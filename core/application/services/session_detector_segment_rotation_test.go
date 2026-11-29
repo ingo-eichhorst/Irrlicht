@@ -483,10 +483,14 @@ func TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment
 
 // Measurement (#2187): the end of a turn written to the old segment just
 // before the rotation is not lost when the daemon handles the new segment's
-// Create while the old segment is still on disk. The turn-end write lands
-// inside the activity debounce window, so its event is coalesced and fires
-// after the old segment has been unlinked; the session must still settle to
-// ready. The barrier before the unlink is that ordering. When the agent
+// Create while the old segment is still on disk. The turn-end write's own
+// event can still be coalesced in the debounce window when the rotation
+// arrives; here it is delivered only after the rotation, so the one pass that
+// could read the turn end runs after the Create has moved the session. That
+// makes the outcome independent of how long the debounce window has left —
+// an earlier version sent the event inside the window and went green without
+// the drain on a slow CI runner, where the window had already closed. The
+// barrier before the unlink is the Create-first ordering. When the agent
 // unlinks first, the old segment's unread tail is gone from disk before
 // anything can read it, and no ordering of the daemon's own work recovers it.
 func TestSessionDetector_SegmentRotation_OldSegmentTailIsRead(t *testing.T) {
@@ -498,13 +502,13 @@ func TestSessionDetector_SegmentRotation_OldSegmentTailIsRead(t *testing.T) {
 	f.send(agent.EventActivity, f.segment(1))
 	f.awaitStored("segment 1's first step is read", func(s *session.SessionState) bool { return cumInput(s) == 100 })
 
-	f.append(1, "{\"done\":true}\n")
-	f.send(agent.EventActivity, f.segment(1)) // coalesced: inside the window the first event opened
+	f.append(1, "{\"done\":true}\n") // its event is not delivered yet
 	next := f.write(2, "")
 	f.send(agent.EventNewSession, next)
 	f.barrier()
 	f.unlink(1)
 	f.send(agent.EventRemoved, f.segment(1))
+	f.send(agent.EventActivity, f.segment(1)) // the turn-end write's late event
 
 	f.awaitState(session.StateReady)
 }
