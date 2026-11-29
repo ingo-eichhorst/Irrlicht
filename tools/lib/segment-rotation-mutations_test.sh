@@ -3,8 +3,10 @@
 # #2187: following a session across rolling transcript segments.
 #
 # #2187 adds a guard (a segment's Remove does not end a session whose adapter's
-# resolver still names a segment on disk), a follow rule, and three re-point
-# safeguards. Each mutation below removes one of them, and its named test in
+# resolver still names a segment on disk), a follow rule, three re-point
+# safeguards (the drain, the size reset, the retarget) and the unwritten-segment
+# skip at its two sites. Each mutation below removes one of them, and its named
+# test in
 # core/application/services/session_detector_segment_rotation_test.go must go
 # red. §7 of the issue requires the first one committed; the rest are here
 # because each safeguard was added for a measured failure and nothing else
@@ -97,7 +99,7 @@ assert_go_test_goes_red() {
 # ── 1. the removal guard (§7's required fixture) ──
 assert_go_test_goes_red \
   "a Remove ignores the resolver and ends a rotating session" \
-  "$LIFECYCLE" \
+  "$ACTIVITY" \
   'if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {' \
   'if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" && false {' \
   'TestSessionDetector_SegmentRotation_KeepsSessionAndFollows$' \

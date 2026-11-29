@@ -183,16 +183,25 @@ func (f *segmentFixture) load() *session.SessionState {
 	return s
 }
 
-// removalTransitions returns the "transcript removed" transitions recorded for
-// the fixture's session.
-func (f *segmentFixture) removalTransitions() []lifecycle.Event {
+// recorded returns the lifecycle events of kind recorded for the fixture's
+// session, narrowed to those with reason when reason is not empty.
+func (f *segmentFixture) recorded(kind lifecycle.Kind, reason string) []lifecycle.Event {
 	var out []lifecycle.Event
 	for _, ev := range f.rec.snapshot() {
-		if ev.SessionID == f.id && ev.Kind == lifecycle.KindStateTransition && ev.Reason == "transcript removed" {
+		if ev.SessionID != f.id || ev.Kind != kind {
+			continue
+		}
+		if reason == "" || ev.Reason == reason {
 			out = append(out, ev)
 		}
 	}
 	return out
+}
+
+// removalTransitions returns the "transcript removed" transitions recorded for
+// the fixture's session.
+func (f *segmentFixture) removalTransitions() []lifecycle.Event {
+	return f.recorded(lifecycle.KindStateTransition, "transcript removed")
 }
 
 // awaitState polls until the session is in want, failing with the elapsed
@@ -252,6 +261,12 @@ func TestSessionDetector_SegmentRotation_KeepsSessionAndFollows(t *testing.T) {
 				}
 				if got := f.removalTransitions(); len(got) != 0 {
 					t.Errorf("rotation recorded %d \"transcript removed\" transition(s), want none: %+v", len(got), got)
+				}
+				// A recording is replayed and read by tools that take
+				// transcript_removed as the session's end, so a rotation
+				// must not record one.
+				if got := f.recorded(lifecycle.KindTranscriptRemoved, ""); len(got) != 0 {
+					t.Errorf("rotation recorded %d transcript_removed event(s), want none: %+v", len(got), got)
 				}
 			})
 		}
@@ -328,6 +343,9 @@ func TestSessionDetector_SegmentRotation_LastSegmentRemovedEndsSession(t *testin
 
 	if got := f.removalTransitions(); len(got) != 1 {
 		t.Fatalf("recorded %d \"transcript removed\" transition(s), want 1", len(got))
+	}
+	if got := f.recorded(lifecycle.KindTranscriptRemoved, ""); len(got) != 1 {
+		t.Fatalf("recorded %d transcript_removed event(s), want 1", len(got))
 	}
 }
 
@@ -436,11 +454,12 @@ func cumInput(s *session.SessionState) int64 {
 // no usage yet, and the first pass that reads segment 2's usage replaces it
 // with Y. The tailer is per path and MergeMetrics copies a non-zero
 // cumulative count verbatim (session.MergeMetrics, carryCount), so after a
-// switch the counters are whatever the CURRENT segment's tailer reports. That
-// is right for an agent whose segments carry session totals and an undercount
-// for one whose segments carry only their own usage; which one an agent
-// writes is its format, decided with its parser (#2188), not here. This test
-// pins the mechanism so a change to it is deliberate.
+// switch the counters are whatever the CURRENT segment's tailer reports. The
+// synthetic segments here carry only their own usage, so Y is an undercount
+// of the session — which is why agent.CurrentTranscriptFunc's contract
+// requires a declaring adapter's parser to report session totals from each
+// segment on its own. This test pins the mechanism that contract describes,
+// so a change to either is deliberate.
 func TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment(t *testing.T) {
 	const x, y = 100, 7
 	f := newSegmentFixture(t, "cum")
@@ -513,7 +532,14 @@ func TestSessionDetector_SegmentRotation_OldSegmentTailIsRead(t *testing.T) {
 // empty new segment or a late one from the unlinked old segment, stays ready
 // without a forced ready→working bounce.
 func TestSessionDetector_SegmentRotation_NoBounceAfterRotation(t *testing.T) {
-	for _, late := range []string{"empty new segment", "unlinked old segment"} {
+	for _, tc := range []struct {
+		late    string
+		segment int // the segment the late event names
+	}{
+		{"empty new segment", 2},
+		{"unlinked old segment", 1},
+	} {
+		late := tc.late
 		t.Run(late, func(t *testing.T) {
 			f := newSegmentFixture(t, "bounce-"+strings.ReplaceAll(late, " ", "-"))
 			content := "{\"in\":100,\"out\":10}\n{\"done\":true}\n"
@@ -528,17 +554,11 @@ func TestSessionDetector_SegmentRotation_NoBounceAfterRotation(t *testing.T) {
 			f.send(agent.EventNewSession, next)
 			f.unlink(1)
 			f.send(agent.EventRemoved, f.segment(1))
-			if late == "empty new segment" {
-				f.send(agent.EventActivity, next)
-			} else {
-				f.send(agent.EventActivity, f.segment(1))
-			}
+			f.send(agent.EventActivity, f.segment(tc.segment))
 			f.barrier()
 
-			for _, ev := range f.rec.snapshot() {
-				if ev.SessionID == f.id && ev.Kind == lifecycle.KindStateTransition && ev.Reason == services.ForceReadyToWorkingReason {
-					t.Fatalf("an event from the %s bounced the ready session: %+v", late, ev)
-				}
+			if got := f.recorded(lifecycle.KindStateTransition, services.ForceReadyToWorkingReason); len(got) != 0 {
+				t.Fatalf("an event from the %s bounced the ready session: %+v", late, got)
 			}
 			if got := f.load().State; got != session.StateReady {
 				t.Fatalf("state = %q, want ready kept", got)
@@ -569,8 +589,14 @@ func TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics(t *testing
 			f.barrier()
 
 			m := f.load().Metrics
-			if m == nil || m.LastEventType != "turn_done" || m.CumInputTokens != 100 {
-				t.Fatalf("metrics after a pass over the unwritten segment = %+v, want LastEventType turn_done and 100 input tokens kept", m)
+			if m == nil {
+				t.Fatal("metrics after a pass over the unwritten segment = nil, want them kept")
+			}
+			if m.LastEventType != "turn_done" {
+				t.Errorf("LastEventType after a pass over the unwritten segment = %q, want LastEventType turn_done kept", m.LastEventType)
+			}
+			if m.CumInputTokens != 100 {
+				t.Errorf("CumInputTokens after a pass over the unwritten segment = %d, want 100 kept", m.CumInputTokens)
 			}
 		})
 	}

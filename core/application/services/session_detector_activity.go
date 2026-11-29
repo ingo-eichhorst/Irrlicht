@@ -41,6 +41,18 @@ func (d *SessionDetector) handleTranscriptEvent(id agent.Identity, ev agent.Even
 		d.record(lifecycle.Event{Kind: lifecycle.KindTranscriptActivity, SessionID: ev.SessionID, Adapter: id.Name, TranscriptPath: ev.TranscriptPath, FileSize: ev.Size})
 		d.onActivity(id, ev)
 	case agent.EventRemoved:
+		// An adapter that rolls its transcript into newer sibling segments
+		// unlinks the old segment once the new one exists (#2187). Its
+		// resolver reads the disk, so this holds whichever of the Create and
+		// the Remove the watcher delivered first: a segment still on disk
+		// means the session continues there. Nothing ended, so no
+		// transcript_removed is recorded — recordings are replayed, and the
+		// tools that read them take that event as the session's end. Only ""
+		// (no segment left) is a removal.
+		if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {
+			d.onSegmentRotated(ev, next)
+			return
+		}
 		d.record(lifecycle.Event{Kind: lifecycle.KindTranscriptRemoved, SessionID: ev.SessionID, Adapter: id.Name, TranscriptPath: ev.TranscriptPath})
 		d.onRemoved(id, ev)
 	}
@@ -639,10 +651,12 @@ func (d *SessionDetector) unwrittenSegment(adapter, path string) bool {
 // "unlinked old segment"). Runs after followRolledTranscript, so an event from
 // the newest segment has already moved the session and is left as it is.
 func (d *SessionDetector) retargetToCurrentSegment(state *session.SessionState, ev agent.Event) agent.Event {
-	if d.currentTranscripts[state.Adapter] == nil || state.TranscriptPath == "" || ev.TranscriptPath == "" {
+	if d.currentTranscripts[state.Adapter] == nil || ev.TranscriptPath == "" {
 		return ev
 	}
-	ev.TranscriptPath = state.TranscriptPath
+	if state.TranscriptPath != "" {
+		ev.TranscriptPath = state.TranscriptPath
+	}
 	return ev
 }
 

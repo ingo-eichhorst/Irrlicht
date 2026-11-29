@@ -105,13 +105,27 @@ type FilesUnderRoot struct {
 //
 // The session detector asks it in two places. On a Remove, a non-empty answer
 // means the session continues there: the detector re-points the session and
-// keeps its state, PID and metrics instead of ending it. On a create or
-// activity event from a different file of a known session, the detector
-// follows that file only when this resolver names it, so a late event from an
-// older segment never moves the session back. Declaring it also opts the
-// adapter into the detector's segment handling: a late event from an older
+// keeps its state, PID and the metrics it holds instead of ending it. On a
+// create or activity event from a different file of a known session, the
+// detector follows that file only when this resolver names it, so a late event
+// from an older segment never moves the session back. Declaring it also opts
+// the adapter into the detector's segment handling: a late event from an older
 // segment is processed against the current one, and a zero-byte segment gets
 // no metrics pass.
+//
+// Metrics are kept through the rotation, not merged across segments. Each
+// segment gets a tailer of its own, and once the new segment yields values
+// they replace the session's (session.MergeMetrics keeps an old value only
+// where the new one is zero; measured by the services test
+// TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment).
+// So a declaring adapter's parser must report SESSION totals from each
+// segment on its own — for a cumulative usage counter, a fresh parser starts
+// its high-water mark at zero, so its first delta is the whole session's use.
+// A parser that seeds that mark from the segment's start reports only the
+// segment's own use, and the session then shows only that. What a fresh
+// tailer cannot recover from one segment's lines is reset per segment: the
+// elapsed time (measured from the earliest timestamp in the segment), open
+// tool calls and background processes.
 //
 // It must stay cheap and side-effect-free: it runs on the watcher event loop.
 type CurrentTranscriptFunc func(path string) string

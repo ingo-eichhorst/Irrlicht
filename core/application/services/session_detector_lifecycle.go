@@ -29,16 +29,8 @@ func (d *SessionDetector) onRemoved(id agent.Identity, ev agent.Event) {
 		}
 	}
 
-	// An adapter that rolls its transcript into newer sibling segments
-	// unlinks the old segment once the new one exists (#2187). Its resolver
-	// reads the disk, so this holds whichever of the Create and the Remove the
-	// watcher delivered first: a segment still on disk means the session
-	// continues there, and it keeps its state, PID, metrics and history. Only
-	// "" — no segment left — falls through to the removal below.
-	if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {
-		d.onSegmentRotated(ev, next)
-		return
-	}
+	// A rolling-segment adapter's rotation never reaches here:
+	// handleTranscriptEvent routes it to onSegmentRotated first (#2187).
 
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, "session removed")
 
@@ -123,11 +115,12 @@ func (d *SessionDetector) onRelocated(ev agent.Event, newPath string) {
 // onSegmentRotated handles the Remove of a segment while the session still has
 // a segment on disk (#2187): next is the one the adapter's resolver names. It
 // re-points the session there unless a create or activity event already did,
-// and skips every step of a real removal: the ready transition, the prune of
-// the current segment's metrics, the history drop, forgetSessionScopedState,
-// and the cancel of a pending debounced activity event. That last one is
-// deliberate: the coalesced event may carry the old segment's last writes, and
-// retargetToCurrentSegment processes it against the segment the session is on.
+// and skips every step of a real removal: the transcript_removed record, the
+// ready transition, the prune of the current segment's metrics, the history
+// drop, forgetSessionScopedState, and the cancel of a pending debounced
+// activity event. That last one is deliberate: the coalesced event may carry
+// the old segment's last writes, and retargetToCurrentSegment processes it
+// against the segment the session is on.
 func (d *SessionDetector) onSegmentRotated(ev agent.Event, next string) {
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
 		fmt.Sprintf("transcript segment %s removed — session continues in %s, not marking ready",
