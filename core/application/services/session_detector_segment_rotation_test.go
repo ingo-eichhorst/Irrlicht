@@ -338,6 +338,48 @@ func TestSessionDetector_SegmentRotation_LastSegmentRemovedEndsSession(t *testin
 	}
 }
 
+// Lock (#2187): a real end still ends when two segments are on disk at once,
+// which is what Vibe 3.1.5 keeps (measured in #2188's capture). Removing the
+// session directory then delivers one Remove per segment — assumed from
+// fsnotify's behaviour, not verified here — in either order. The first Remove
+// still has a segment to name, so it re-points the session (backwards, in the
+// "newer first" order); the second has none, and ends the session with exactly
+// one "transcript removed" transition and one transcript_removed event.
+func TestSessionDetector_SegmentRotation_TwoSegmentDirectoryRemovalEndsSession(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		seededOn      int // the segment the session is on
+		first, second int // the order the segments are removed in
+	}{
+		{"older first", 1, 1, 2},
+		{"newer first", 2, 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSegmentFixture(t, "twoseg-"+strings.ReplaceAll(tc.name, " ", "-"))
+			f.write(1, "{}\n")
+			f.write(2, "{}\n")
+			f.seed(session.StateWorking, tc.seededOn)
+			f.start(nil, optedIn())
+
+			f.unlink(tc.first)
+			f.send(agent.EventRemoved, f.segment(tc.first))
+			f.barrier()
+			f.assertContinuedOn(session.StateWorking, f.segment(tc.second))
+
+			f.unlink(tc.second)
+			f.send(agent.EventRemoved, f.segment(tc.second))
+			f.awaitState(session.StateReady)
+
+			if got := f.removalTransitions(); len(got) != 1 {
+				t.Errorf("recorded %d \"transcript removed\" transition(s), want 1", len(got))
+			}
+			if got := f.recorded(lifecycle.KindTranscriptRemoved, ""); len(got) != 1 {
+				t.Errorf("recorded %d transcript_removed event(s), want 1", len(got))
+			}
+		})
+	}
+}
+
 // Lock (#2187): an adapter that declares no resolver keeps today's rule even
 // with a newer sibling on disk — its Remove forces ready.
 func TestSessionDetector_SegmentRotation_NonOptedAdapterRemoveEndsSession(t *testing.T) {

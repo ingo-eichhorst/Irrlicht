@@ -5,10 +5,10 @@
 # #2187 adds a guard (a segment's Remove does not end a session whose adapter's
 # resolver still names a segment on disk), a follow rule, three re-point
 # safeguards (the drain, the size reset, the retarget) and the unwritten-segment
-# skip at its two sites. Each mutation below removes one of them, and its named
-# test in
-# core/application/services/session_detector_segment_rotation_test.go must go
-# red. §7 of the issue requires the first one committed; the rest are here
+# skip at its two sites, and a rotation that loads the session inside the
+# state lock. Each mutation below removes one of them, and its named test in
+# core/application/services/session_detector_segment_rotation_test.go (or, for
+# the last, session_detector_segments_internal_test.go) must go red. §7 of the issue requires the first one committed; the rest are here
 # because each safeguard was added for a measured failure and nothing else
 # re-runs that measurement.
 #
@@ -168,6 +168,15 @@ assert_go_test_goes_red \
   $'\td.enricher.RefreshMetrics(state)' \
   'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^startup$' \
   'want LastEventType turn_done'
+
+# ── 9. the rotation loads the session inside the state lock (#2161 shape) ──
+assert_go_test_goes_red \
+  "onSegmentRotated loads the session before taking the state lock" \
+  "$SEGMENTS" \
+  $'\td.pidMgr.WithSessionStateLock(func() {\n\t\tstate, err := d.repo.Load(ev.SessionID)\n\t\tif err != nil || state == nil {\n\t\t\treturn\n\t\t}' \
+  $'\tstate, err := d.repo.Load(ev.SessionID)\n\tif err != nil || state == nil {\n\t\treturn\n\t}\n\td.pidMgr.WithSessionStateLock(func() {' \
+  'TestOnSegmentRotated_NeverOverwritesAConcurrentFollow$' \
+  'saved its older copy over it'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

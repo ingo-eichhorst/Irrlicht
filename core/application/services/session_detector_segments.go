@@ -33,13 +33,19 @@ func (d *SessionDetector) onSegmentRotated(ev agent.Event, next string) {
 		fmt.Sprintf("transcript segment %s removed — session continues in %s, not marking ready",
 			filepath.Base(ev.TranscriptPath), filepath.Base(next)))
 
-	state, err := d.repo.Load(ev.SessionID)
-	if err != nil || state == nil {
-		return
-	}
-	// Under the PIDManager's state lock for the same reason as onRelocated: a
-	// PID-discovery goroutine may be writing state.PID on this pointer (#606).
+	// The Load is inside the session-state lock, as processActivity's is
+	// (#2161): the debounce goroutine's activity pass can follow the session
+	// to next, read the turn end and save it ready while this Remove is on the
+	// watcher loop, and a copy loaded before that save would pass the check
+	// below and put the older state back
+	// (TestOnSegmentRotated_NeverOverwritesAConcurrentFollow, seen red with the
+	// Load outside). onRelocated still loads outside; it is claude-code's path
+	// and left as it was.
 	d.pidMgr.WithSessionStateLock(func() {
+		state, err := d.repo.Load(ev.SessionID)
+		if err != nil || state == nil {
+			return
+		}
 		if state.TranscriptPath == next {
 			return // a create or activity event already followed the rotation
 		}
