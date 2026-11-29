@@ -41,6 +41,11 @@ func (d *SessionDetector) handleTranscriptEvent(id agent.Identity, ev agent.Even
 		d.record(lifecycle.Event{Kind: lifecycle.KindTranscriptActivity, SessionID: ev.SessionID, Adapter: id.Name, TranscriptPath: ev.TranscriptPath, FileSize: ev.Size})
 		d.onActivity(id, ev)
 	case agent.EventRemoved:
+		// A segment rotation is not a removal and records none (#2187).
+		if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {
+			d.onSegmentRotated(ev, next)
+			return
+		}
 		d.record(lifecycle.Event{Kind: lifecycle.KindTranscriptRemoved, SessionID: ev.SessionID, Adapter: id.Name, TranscriptPath: ev.TranscriptPath})
 		d.onRemoved(id, ev)
 	}
@@ -532,15 +537,19 @@ func (d *SessionDetector) backfillExistingSession(id agent.Identity, ev agent.Ev
 //
 // Only for an adapter that declares a release probe: that probe asks about
 // state.TranscriptPath, and the old segment would answer "released" for a
-// live thread. Every other adapter keeps the path it has — muse depends on
+// live thread. The new file must also be newer (transcriptRolledOver), so a
+// late event from the old segment never moves the session back. An adapter
+// that declares a rolling-segment resolver follows by followSegment's rule
+// instead (#2187). Every other adapter keeps the path it has — muse depends on
 // that, because its shadow file maps to the same id as the transcript that
-// carries the session (see muse's sessionIDFromPath). The new file must also
-// be newer (transcriptRolledOver), so a late event from the old segment never
-// moves the session back.
+// carries the session (see muse's sessionIDFromPath).
 //
 // Like onRelocated, it drops the old path's tailer cache. Callers hold
 // PIDManager.WithSessionStateLock and persist state themselves.
 func (d *SessionDetector) followRolledTranscript(state *session.SessionState, ev agent.Event) bool {
+	if d.rollsSegments(state.Adapter) {
+		return d.followSegment(state, ev.TranscriptPath)
+	}
 	if !d.pidMgr.probesRelease(state.Adapter) || !transcriptRolledOver(state.TranscriptPath, ev.TranscriptPath) {
 		return false
 	}
@@ -815,6 +824,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event) {
 func (d *SessionDetector) processActivityLocked(id agent.Identity, state *session.SessionState, ev agent.Event) {
 	d.backfillAdapterFromIdentity(id, state, ev)
 	d.followRolledTranscript(state, ev)
+	ev = d.retargetToCurrentSegment(state, ev)
 	d.applyPendingPID(state, ev)
 
 	// Retry PID discovery if not yet known.
@@ -822,8 +832,10 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 		go d.pidMgr.TryDiscoverPID(ev.SessionID, state.CWD, ev.TranscriptPath, state.Adapter)
 	}
 
-	// Refresh CWD/branch/project and metrics from transcript.
-	d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
+	// Refresh CWD/branch/project and metrics from transcript (see unwrittenSegment).
+	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
+		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
+	}
 
 	transcriptGrew := d.observeTranscriptGrowth(state, ev)
 

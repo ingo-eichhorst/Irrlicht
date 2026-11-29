@@ -161,8 +161,14 @@ func guardedConstructions() []guardedConstruction {
 		{
 			typeName:  "SessionDetector",
 			allocator: "newSessionDetector",
-			// Every map and channel on SessionDetector is allocator-owned;
-			// nothing is dependency-supplied, so there is nothing to exempt.
+			// Every other map and channel on SessionDetector is
+			// allocator-owned; currentTranscripts is the one
+			// dependency-supplied map.
+			nilTolerant: map[string]string{
+				"currentTranscripts": "dependency-supplied (#2187; nil means no adapter declares " +
+					"a rolling-segment resolver) and only ever read — rollsSegments and " +
+					"currentSegment each do one index-read, and a nil-map read is legal",
+			},
 			mustBeNonZero: map[string]string{
 				"deletedCooldown": "at zero every tombstoned session is immediately re-creatable from " +
 					"the late-arriving writes of a dying process — the exact ghost-session bug the " +

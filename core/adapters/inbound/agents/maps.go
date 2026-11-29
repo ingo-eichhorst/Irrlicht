@@ -89,6 +89,19 @@ func ReleasedPIDs(agents []agent.Agent) map[string]agent.ReleasedPIDFunc {
 	return m
 }
 
+// CurrentTranscripts projects opt-in rolling-segment resolvers (#2187): the
+// FilesUnderRoot adapters whose session transcript continues in newer sibling
+// files. Other adapters keep ending a session when its transcript is removed.
+func CurrentTranscripts(agents []agent.Agent) map[string]agent.CurrentTranscriptFunc {
+	m := make(map[string]agent.CurrentTranscriptFunc)
+	for _, a := range agents {
+		if s, ok := a.Source.(agent.FilesUnderRoot); ok && s.CurrentTranscript != nil {
+			m[a.Identity.Name] = s.CurrentTranscript
+		}
+	}
+	return m
+}
+
 // ProcessNames produces the adapter-name → OS-process-name map used by
 // the startup zombie sweep. For ExactName matchers the OS process name
 // IS the matcher name. For CommandPattern matchers no reliable OS

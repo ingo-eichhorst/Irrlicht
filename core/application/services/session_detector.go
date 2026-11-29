@@ -312,6 +312,11 @@ type SessionDetector struct {
 	// tests and replay tooling that construct detectors directly are not
 	// consent-managed.
 	consentGate func(adapter string) bool
+
+	// currentTranscripts holds the opt-in rolling-segment resolvers (#2187),
+	// keyed by adapter name. Dependency-supplied and only ever read, so nil
+	// means no adapter opted in. See rollsSegments.
+	currentTranscripts map[string]agent.CurrentTranscriptFunc
 }
 
 // SessionDetectorDeps bundles NewSessionDetector's dependencies beyond the
@@ -328,8 +333,12 @@ type SessionDetectorDeps struct {
 	PIDDiscovers    map[string]agent.PIDDiscoverFunc
 	SharedPIDOwners map[string]agent.SharedPIDOwnerFunc
 	ReleasedPIDs    map[string]agent.ReleasedPIDFunc
-	ProcessNames    map[string]string
-	LiveCWDs        LiveCWDsFunc
+	// CurrentTranscripts maps an adapter name to its rolling-segment
+	// resolver (#2187). Only adapters whose FilesUnderRoot declares one
+	// appear; nil means none did.
+	CurrentTranscripts map[string]agent.CurrentTranscriptFunc
+	ProcessNames       map[string]string
+	LiveCWDs           LiveCWDsFunc
 }
 
 // newSessionDetector is the one function in this package allowed to write a
@@ -402,6 +411,7 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 	det.version = deps.Version
 	det.enricher = newMetadataEnricher(deps.Git, deps.Metrics)
 	det.metrics = deps.Metrics
+	det.currentTranscripts = deps.CurrentTranscripts
 	det.pidMgr = NewPIDManager(PIDManagerDeps{
 		PW:                deps.PW,
 		Repo:              deps.Repo,

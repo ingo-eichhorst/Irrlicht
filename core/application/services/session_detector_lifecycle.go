@@ -561,7 +561,11 @@ func (d *SessionDetector) seedReevaluateStates(states []*session.SessionState) {
 // for idle sessions that never get another transcript_activity event to
 // trigger RefreshOnActivity + Save.
 func (d *SessionDetector) seedReevaluateOne(state *session.SessionState) {
-	d.enricher.RefreshMetrics(state)
+	// A daemon restarted right after a rotation finds the session on a segment
+	// the agent has not written yet, which has nothing to re-read (#2187).
+	if !d.unwrittenSegment(state.Adapter, state.TranscriptPath) {
+		d.enricher.RefreshMetrics(state)
+	}
 
 	// Probe background-process liveness before re-classifying so a session
 	// persisted as `working` solely because a Bash run_in_background

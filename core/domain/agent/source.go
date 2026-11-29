@@ -84,7 +84,51 @@ type FilesUnderRoot struct {
 	// rather than their directory layout. Returning "" leaves the session
 	// top-level.
 	ParentSessionIDFromPath func(path string) string
+
+	// CurrentTranscript optionally declares that a session's transcript
+	// continues in newer sibling files — rolling segments — rather than living
+	// in one file for the session's whole life (#2187). Nil (the common case)
+	// keeps the one-file-per-session rule: a Remove of the transcript ends the
+	// session.
+	//
+	// See CurrentTranscriptFunc for the contract.
+	CurrentTranscript CurrentTranscriptFunc
 }
+
+// CurrentTranscriptFunc resolves a session's current transcript segment for
+// an adapter that rolls its transcript into newer sibling files (#2187).
+// Given any segment path of a session — including one that has just been
+// removed — it returns that session's newest segment that exists on disk, or
+// "" when none is left. It reads the disk rather than trusting the order of
+// watcher events, so it answers the same whether the agent creates the new
+// segment before or after it unlinks the old one.
+//
+// The session detector asks it in two places. On a Remove, a non-empty answer
+// means the session continues there: the detector re-points the session and
+// keeps its state, PID and the metrics it holds instead of ending it. On a
+// create or activity event from a different file of a known session, the
+// detector follows that file only when this resolver names it, so a late event
+// from an older segment never moves the session back. Declaring it also opts
+// the adapter into the detector's segment handling: a late event from an older
+// segment is processed against the current one, and a zero-byte segment gets
+// no metrics pass.
+//
+// Metrics are kept through the rotation, not merged across segments. Each
+// segment gets a tailer of its own, and once the new segment yields values
+// they replace the session's (session.MergeMetrics keeps an old value only
+// where the new one is zero; measured by the services test
+// TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment).
+// So a declaring adapter's parser must report SESSION totals from each
+// segment on its own — for a cumulative usage counter, a fresh parser starts
+// its high-water mark at zero, so its first delta is the whole session's use.
+// A parser that seeds that mark from the segment's start reports only the
+// segment's own use, and the session then shows only that. What a fresh
+// tailer cannot recover from one segment's lines is reset per segment: the
+// elapsed time (measured from the earliest timestamp in the segment), open
+// tool calls and background processes.
+//
+// It must stay cheap and side-effect-free: it runs on the watcher event loop.
+type CurrentTranscriptFunc func(path string) string
 
 func (FilesUnderRoot) isSource() {
 	// sealing marker — deliberately empty
