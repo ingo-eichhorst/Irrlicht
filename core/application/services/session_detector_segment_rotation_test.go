@@ -210,47 +210,60 @@ func (f *segmentFixture) awaitState(want string) {
 // that is working or waiting at the rotation keeps its state and its PID and
 // ends up on the newest segment, with no "transcript removed" transition.
 func TestSessionDetector_SegmentRotation_KeepsSessionAndFollows(t *testing.T) {
-	for _, state := range []string{session.StateWorking, session.StateWaiting} {
-		for _, withCreate := range []bool{true, false} {
-			name := state + "/remove only"
-			if withCreate {
-				name = state + "/create then remove"
-			}
-			t.Run(name, func(t *testing.T) {
-				f := newSegmentFixture(t, "rot-"+strings.ReplaceAll(name, " ", "-"))
-				f.write(1, "{}\n")
-				f.seed(state, 1)
-				f.start(nil, optedIn())
-
-				next := f.write(2, "")
-				if withCreate {
-					f.send(agent.EventNewSession, next)
-				}
-				f.unlink(1)
-				f.send(agent.EventRemoved, f.segment(1))
-				f.barrier()
-
-				s := f.load()
-				if s.State != state {
-					t.Errorf("state after rotation = %q, want %q kept", s.State, state)
-				}
-				if s.PID != f.pid {
-					t.Errorf("PID after rotation = %d, want %d kept", s.PID, f.pid)
-				}
-				if s.TranscriptPath != next {
-					t.Errorf("transcript after rotation = %q, want the newest segment %q", s.TranscriptPath, next)
-				}
-				if got := f.removalTransitions(); len(got) != 0 {
-					t.Errorf("rotation recorded %d \"transcript removed\" transition(s), want none: %+v", len(got), got)
-				}
-				// A recording is replayed and read by tools that take
-				// transcript_removed as the session's end, so a rotation
-				// must not record one.
-				if got := f.recorded(lifecycle.KindTranscriptRemoved, ""); len(got) != 0 {
-					t.Errorf("rotation recorded %d transcript_removed event(s), want none: %+v", len(got), got)
-				}
-			})
+	for _, tc := range []struct {
+		state      string
+		withCreate bool
+	}{
+		{session.StateWorking, true},
+		{session.StateWorking, false},
+		{session.StateWaiting, true},
+		{session.StateWaiting, false},
+	} {
+		name := tc.state + "/remove only"
+		if tc.withCreate {
+			name = tc.state + "/create then remove"
 		}
+		t.Run(name, func(t *testing.T) {
+			f := newSegmentFixture(t, "rot-"+strings.ReplaceAll(name, " ", "-"))
+			f.write(1, "{}\n")
+			f.seed(tc.state, 1)
+			f.start(nil, optedIn())
+
+			next := f.write(2, "")
+			if tc.withCreate {
+				f.send(agent.EventNewSession, next)
+			}
+			f.unlink(1)
+			f.send(agent.EventRemoved, f.segment(1))
+			f.barrier()
+
+			f.assertContinuedOn(tc.state, next)
+		})
+	}
+}
+
+// assertContinuedOn checks that the session survived a rotation: still in
+// state, on its PID, on segment next, with neither a "transcript removed"
+// transition nor a transcript_removed event recorded. A recording is replayed
+// and read by tools that take transcript_removed as the session's end, so a
+// rotation must not record one.
+func (f *segmentFixture) assertContinuedOn(state, next string) {
+	f.t.Helper()
+	s := f.load()
+	if s.State != state {
+		f.t.Errorf("state after rotation = %q, want %q kept", s.State, state)
+	}
+	if s.PID != f.pid {
+		f.t.Errorf("PID after rotation = %d, want %d kept", s.PID, f.pid)
+	}
+	if s.TranscriptPath != next {
+		f.t.Errorf("transcript after rotation = %q, want the newest segment %q", s.TranscriptPath, next)
+	}
+	if got := f.removalTransitions(); len(got) != 0 {
+		f.t.Errorf("rotation recorded %d \"transcript removed\" transition(s), want none: %+v", len(got), got)
+	}
+	if got := f.recorded(lifecycle.KindTranscriptRemoved, ""); len(got) != 0 {
+		f.t.Errorf("rotation recorded %d transcript_removed event(s), want none: %+v", len(got), got)
 	}
 }
 

@@ -109,39 +109,6 @@ func (d *SessionDetector) onRelocated(ev agent.Event, newPath string) {
 	})
 }
 
-// onSegmentRotated handles the Remove of a segment while the session still has
-// a segment on disk (#2187): next is the one the adapter's resolver names. It
-// re-points the session there unless a create or activity event already did.
-// It runs instead of onRemoved, so none of a real removal's steps happen —
-// including the cancel of a pending debounced activity event, deliberately:
-// the coalesced event may carry the old segment's last writes, and
-// retargetToCurrentSegment processes it against the segment the session is on.
-func (d *SessionDetector) onSegmentRotated(ev agent.Event, next string) {
-	d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
-		fmt.Sprintf("transcript segment %s removed — session continues in %s, not marking ready",
-			filepath.Base(ev.TranscriptPath), filepath.Base(next)))
-
-	state, err := d.repo.Load(ev.SessionID)
-	if err != nil || state == nil {
-		return
-	}
-	// Under the PIDManager's state lock for the same reason as onRelocated: a
-	// PID-discovery goroutine may be writing state.PID on this pointer (#606).
-	d.pidMgr.WithSessionStateLock(func() {
-		if state.TranscriptPath == next {
-			return // a create or activity event already followed the rotation
-		}
-		d.switchSegment(state, next)
-		state.UpdatedAt = d.nowFn().Unix()
-		if err := d.repo.Save(state); err != nil {
-			d.log.LogError(logComponentSessionDetector, ev.SessionID,
-				fmt.Sprintf("failed to save rotated transcript path: %v", err))
-			return
-		}
-		d.broadcast(outbound.PushTypeUpdated, state)
-	})
-}
-
 // relocatedTranscript reports whether a transcript that fsnotify flagged as
 // removed actually still exists under a *different* project-dir slug — i.e. it
 // was moved, not deleted. Returns the surviving path, or "" for a genuine

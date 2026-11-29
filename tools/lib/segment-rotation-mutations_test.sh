@@ -54,6 +54,7 @@ fi
 fails=0
 LIFECYCLE="core/application/services/session_detector_lifecycle.go"
 ACTIVITY="core/application/services/session_detector_activity.go"
+SEGMENTS="core/application/services/session_detector_segments.go"
 PKG="./core/application/services/..."
 
 assert_go_test_goes_red() {
@@ -109,15 +110,15 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a resolver adapter no longer follows its newest segment" \
   "$ACTIVITY" \
-  $'\tif d.rollsSegments(state.Adapter) {\n\t\tif !d.isCurrentSegment(state, ev.TranscriptPath) {' \
-  $'\tif d.rollsSegments(state.Adapter) && false {\n\t\tif !d.isCurrentSegment(state, ev.TranscriptPath) {' \
+  $'\tif d.rollsSegments(state.Adapter) {\n\t\treturn d.followSegment(state, ev.TranscriptPath)' \
+  $'\tif d.rollsSegments(state.Adapter) && false {\n\t\treturn d.followSegment(state, ev.TranscriptPath)' \
   'TestSessionDetector_SegmentRotation_NewerSegmentEventFollows$' \
   'after an event from the newest segment'
 
 # ── 3. the follow rule asks the resolver, so an older segment never wins ──
 assert_go_test_goes_red \
   "any existing segment is followed, not only the one the resolver names" \
-  "$ACTIVITY" \
+  "$SEGMENTS" \
   'd.currentSegment(state.Adapter, candidate) == candidate' \
   'd.currentSegment(state.Adapter, candidate) != ""' \
   'TestSessionDetector_SegmentRotation_OlderSegmentEventDoesNotMoveBack$' \
@@ -126,7 +127,7 @@ assert_go_test_goes_red \
 # ── 4. the drain of the segment the session leaves ──
 assert_go_test_goes_red \
   "switchSegment drops the old segment's tailer without reading its tail" \
-  "$ACTIVITY" \
+  "$SEGMENTS" \
   $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
   $'\t_ = os.Stat' \
   'TestSessionDetector_SegmentRotation_OldSegmentTailIsRead$' \
@@ -135,7 +136,7 @@ assert_go_test_goes_red \
 # ── 5. LastTranscriptSize measured the old file ──
 assert_go_test_goes_red \
   "switchSegment keeps the old file's size as the growth baseline" \
-  "$ACTIVITY" \
+  "$SEGMENTS" \
   $'\tstate.LastTranscriptSize = 0\n' \
   $'\t_ = state.LastTranscriptSize\n' \
   'TestSessionDetector_SegmentRotation_NoBounceAfterRotation$/^empty_new_segment$' \

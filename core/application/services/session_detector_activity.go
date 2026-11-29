@@ -41,11 +41,7 @@ func (d *SessionDetector) handleTranscriptEvent(id agent.Identity, ev agent.Even
 		d.record(lifecycle.Event{Kind: lifecycle.KindTranscriptActivity, SessionID: ev.SessionID, Adapter: id.Name, TranscriptPath: ev.TranscriptPath, FileSize: ev.Size})
 		d.onActivity(id, ev)
 	case agent.EventRemoved:
-		// A rolling-segment adapter unlinks its old segment once the new one
-		// exists (#2187): while the resolver still names a segment, the
-		// session continues there. Nothing ended, so no transcript_removed is
-		// recorded — recordings are replayed, and the tools that read them
-		// take that event as the session's end.
+		// A segment rotation is not a removal and records none (#2187).
 		if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {
 			d.onSegmentRotated(ev, next)
 			return
@@ -539,28 +535,20 @@ func (d *SessionDetector) backfillExistingSession(id agent.Identity, ev agent.Ev
 // machine on 2026-10-10, `lsof -p` of the 0.162.1 managed daemon listed the
 // `_01a12665…` segment of thread 01a1181a and not its 2026/10/07 rollout.
 //
-// Two kinds of adapter opt in, and every other adapter keeps the path it has —
-// muse depends on that, because its shadow file maps to the same id as the
-// transcript that carries the session (see muse's sessionIDFromPath):
-//
-//   - An adapter that declares a rolling-segment resolver
-//     (FilesUnderRoot.CurrentTranscript, #2187) follows ev's file only when
-//     the resolver names it as the session's current segment, so a late event
-//     from an older segment never moves the session back, whatever its mtime.
-//   - An adapter that declares a release probe (codex): that probe asks about
-//     state.TranscriptPath, and the old segment would answer "released" for a
-//     live thread. The new file must be newer (transcriptRolledOver), so a
-//     late event from the old segment never moves the session back.
+// Only for an adapter that declares a release probe: that probe asks about
+// state.TranscriptPath, and the old segment would answer "released" for a
+// live thread. The new file must also be newer (transcriptRolledOver), so a
+// late event from the old segment never moves the session back. An adapter
+// that declares a rolling-segment resolver follows by followSegment's rule
+// instead (#2187). Every other adapter keeps the path it has — muse depends on
+// that, because its shadow file maps to the same id as the transcript that
+// carries the session (see muse's sessionIDFromPath).
 //
 // Like onRelocated, it drops the old path's tailer cache. Callers hold
 // PIDManager.WithSessionStateLock and persist state themselves.
 func (d *SessionDetector) followRolledTranscript(state *session.SessionState, ev agent.Event) bool {
 	if d.rollsSegments(state.Adapter) {
-		if !d.isCurrentSegment(state, ev.TranscriptPath) {
-			return false
-		}
-		d.switchSegment(state, ev.TranscriptPath)
-		return true
+		return d.followSegment(state, ev.TranscriptPath)
 	}
 	if !d.pidMgr.probesRelease(state.Adapter) || !transcriptRolledOver(state.TranscriptPath, ev.TranscriptPath) {
 		return false
@@ -570,107 +558,6 @@ func (d *SessionDetector) followRolledTranscript(state *session.SessionState, ev
 	d.enricher.PruneMetrics(state.TranscriptPath)
 	state.TranscriptPath = ev.TranscriptPath
 	return true
-}
-
-// rollsSegments reports whether adapter declares a rolling-segment resolver
-// (#2187), the opt-in every piece of segment handling is gated on.
-func (d *SessionDetector) rollsSegments(adapter string) bool {
-	return d.currentTranscripts[adapter] != nil
-}
-
-// currentSegment asks adapter's rolling-segment resolver (#2187) for the
-// current segment of the session that path belongs to. It returns "" for an
-// adapter that declares no resolver, for an empty path, and when the resolver
-// finds no segment left on disk.
-func (d *SessionDetector) currentSegment(adapter, path string) string {
-	resolve := d.currentTranscripts[adapter]
-	if resolve == nil || path == "" {
-		return ""
-	}
-	return resolve(path)
-}
-
-// isCurrentSegment reports whether candidate is a different file of the
-// session than the one it is on, and the one the adapter's resolver names as
-// current. It compares no mtimes: the resolver decides.
-func (d *SessionDetector) isCurrentSegment(state *session.SessionState, candidate string) bool {
-	return candidate != "" && candidate != state.TranscriptPath &&
-		d.currentSegment(state.Adapter, candidate) == candidate
-}
-
-// switchSegment moves state onto next, the segment the adapter's resolver
-// names as current (#2187), and drops the tailer cache of the segment the
-// session leaves. Callers hold PIDManager.WithSessionStateLock and persist
-// state themselves. Two of its steps exist for a failure measured without
-// them; tools/lib/segment-rotation-mutations_test.sh removes each and re-runs
-// the named test:
-//
-//   - It reads what is left of the segment the session leaves before dropping
-//     that segment's tailer. The agent writes the end of a turn there just
-//     before it rotates, so that write's event can still be coalesced in the
-//     debounce window; once the tailer is gone, nothing reads it again, and
-//     the session stayed working
-//     (TestSessionDetector_SegmentRotation_OldSegmentTailIsRead). It only
-//     helps while the old segment is still on disk with bytes in it, so it is
-//     skipped otherwise — on the Remove path the old segment is already
-//     unlinked, and its unread tail is lost.
-//   - It resets LastTranscriptSize, which measured the file the session
-//     leaves. Compared against the new segment's size it read as growth and
-//     bounced a ready session to working
-//     (TestSessionDetector_SegmentRotation_NoBounceAfterRotation).
-func (d *SessionDetector) switchSegment(state *session.SessionState, next string) {
-	d.log.LogInfo(logComponentSessionDetector, state.SessionID,
-		fmt.Sprintf("transcript continued in segment %s — following it", filepath.Base(next)))
-	if fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {
-		d.enricher.RefreshMetrics(state)
-	}
-	d.enricher.PruneMetrics(state.TranscriptPath)
-	state.TranscriptPath = next
-	state.LastTranscriptSize = 0
-}
-
-// unwrittenSegment reports whether path is a zero-byte segment of an adapter
-// that declares a rolling-segment resolver (#2187) — a segment the agent has
-// created and not yet written, which is what a rotation at the end of a turn
-// leaves the session on. A metrics pass over it is skipped: the tailer for a
-// path it has not read before returns zero-valued metrics rather than nil, and
-// MergeMetrics copies the per-pass fields verbatim, so the pass erased the
-// LastEventType the session's state was classified from
-// (TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics). A file
-// that cannot be stat'ed is not reported, so its pass runs as before.
-//
-// Zero bytes approximates "the tailer has read no complete line" from
-// outside the tailer. It misses a segment whose first line is still partly
-// written, or whose first lines the parser all skips: a pass over either
-// erases the same fields. Whether an agent writes such a segment is for the
-// adapter that opts in to check.
-func (d *SessionDetector) unwrittenSegment(adapter, path string) bool {
-	if !d.rollsSegments(adapter) {
-		return false
-	}
-	fi, err := os.Stat(path)
-	return err == nil && fi.Size() == 0
-}
-
-// retargetToCurrentSegment points every activity pass of an adapter that
-// declares a rolling-segment resolver at the segment the session is on
-// (#2187), so such a session is always read at state.TranscriptPath. The case
-// that needs it is a late event from a segment the session has left: a
-// coalesced debounce event or a background-probe nudge that captured the old
-// path. Processed against
-// its own path it re-created a tailer for an unlinked file and, because the
-// growth check treats a file it cannot stat as grown, bounced a ready session
-// to working (TestSessionDetector_SegmentRotation_NoBounceAfterRotation,
-// "unlinked old segment"). Runs after followRolledTranscript, so an event from
-// the newest segment has already moved the session and is left as it is.
-func (d *SessionDetector) retargetToCurrentSegment(state *session.SessionState, ev agent.Event) agent.Event {
-	if !d.rollsSegments(state.Adapter) || ev.TranscriptPath == "" {
-		return ev
-	}
-	if state.TranscriptPath != "" {
-		ev.TranscriptPath = state.TranscriptPath
-	}
-	return ev
 }
 
 // transcriptRolledOver reports whether candidate is a different, existing
@@ -945,8 +832,7 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 		go d.pidMgr.TryDiscoverPID(ev.SessionID, state.CWD, ev.TranscriptPath, state.Adapter)
 	}
 
-	// Refresh CWD/branch/project and metrics from transcript. A segment the
-	// agent has not written yet has nothing to read (see unwrittenSegment).
+	// Refresh CWD/branch/project and metrics from transcript (see unwrittenSegment).
 	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
 		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
 	}
