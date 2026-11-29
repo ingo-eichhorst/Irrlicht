@@ -98,11 +98,42 @@ func TestSharedPIDOwners_OptInSet(t *testing.T) {
 
 // TestReleasedPIDs_OptInSet pins which adapters end a root whose live PID
 // released its transcript (#2080): only codex. Opting in also turns on
-// followRolledTranscript, which muse's shadow file must not get.
+// followRolledTranscript's release-probe rule, which muse's shadow file must
+// not get.
 func TestReleasedPIDs_OptInSet(t *testing.T) {
 	got := slices.Sorted(maps.Keys(agents.ReleasedPIDs(agents.All())))
 	if want := []string{codex.AdapterName}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("released-transcript probes = %v, want %v", got, want)
+	}
+}
+
+// TestCurrentTranscripts_OptInSet pins which adapters declare a
+// rolling-segment resolver (#2187): none yet — vibe 3.x is the first
+// candidate (#2188). Opting in turns on followRolledTranscript's resolver rule
+// and stops a segment's Remove from ending the session, so muse's shadow file
+// must never get it.
+func TestCurrentTranscripts_OptInSet(t *testing.T) {
+	if got := slices.Sorted(maps.Keys(agents.CurrentTranscripts(agents.All()))); len(got) != 0 {
+		t.Fatalf("rolling-segment resolvers = %v, want none", got)
+	}
+}
+
+// TestCurrentTranscripts_ProjectsFilesUnderRootResolver pins the projection
+// itself, which the empty production set above cannot: a FilesUnderRoot
+// adapter's resolver is keyed by its name, and an adapter without one, or with
+// another Source variant, is left out.
+func TestCurrentTranscripts_ProjectsFilesUnderRootResolver(t *testing.T) {
+	resolve := func(path string) string { return path + ".next" }
+	segmented := agent.Agent{
+		Identity: agent.Identity{Name: "segmented"},
+		Source:   agent.FilesUnderRoot{Dir: ".segmented", CurrentTranscript: resolve},
+	}
+	got := agents.CurrentTranscripts([]agent.Agent{segmented, claudecode.Agent(), opencode.Agent()})
+	if keys := slices.Sorted(maps.Keys(got)); !reflect.DeepEqual(keys, []string{"segmented"}) {
+		t.Fatalf("projected adapters = %v, want [segmented]", keys)
+	}
+	if out := got["segmented"]("a.jsonl"); out != "a.jsonl.next" {
+		t.Fatalf("projected resolver answered %q, want the declared one's %q", out, "a.jsonl.next")
 	}
 }
 

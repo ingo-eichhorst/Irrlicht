@@ -29,6 +29,17 @@ func (d *SessionDetector) onRemoved(id agent.Identity, ev agent.Event) {
 		}
 	}
 
+	// An adapter that rolls its transcript into newer sibling segments
+	// unlinks the old segment once the new one exists (#2187). Its resolver
+	// reads the disk, so this holds whichever of the Create and the Remove the
+	// watcher delivered first: a segment still on disk means the session
+	// continues there, and it keeps its state, PID, metrics and history. Only
+	// "" — no segment left — falls through to the removal below.
+	if next := d.currentSegment(id.Name, ev.TranscriptPath); next != "" {
+		d.onSegmentRotated(ev, next)
+		return
+	}
+
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, "session removed")
 
 	// Cancel any pending debounce timer for this session.
@@ -103,6 +114,40 @@ func (d *SessionDetector) onRelocated(ev agent.Event, newPath string) {
 		if err := d.repo.Save(state); err != nil {
 			d.log.LogError(logComponentSessionDetector, ev.SessionID,
 				fmt.Sprintf("failed to save relocated transcript path: %v", err))
+			return
+		}
+		d.broadcast(outbound.PushTypeUpdated, state)
+	})
+}
+
+// onSegmentRotated handles the Remove of a segment while the session still has
+// a segment on disk (#2187): next is the one the adapter's resolver names. It
+// re-points the session there unless a create or activity event already did,
+// and skips every step of a real removal: the ready transition, the prune of
+// the current segment's metrics, the history drop, forgetSessionScopedState,
+// and the cancel of a pending debounced activity event. That last one is
+// deliberate: the coalesced event may carry the old segment's last writes, and
+// retargetToCurrentSegment processes it against the segment the session is on.
+func (d *SessionDetector) onSegmentRotated(ev agent.Event, next string) {
+	d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
+		fmt.Sprintf("transcript segment %s removed — session continues in %s, not marking ready",
+			filepath.Base(ev.TranscriptPath), filepath.Base(next)))
+
+	state, err := d.repo.Load(ev.SessionID)
+	if err != nil || state == nil {
+		return
+	}
+	// Under the PIDManager's state lock for the same reason as onRelocated: a
+	// PID-discovery goroutine may be writing state.PID on this pointer (#606).
+	d.pidMgr.WithSessionStateLock(func() {
+		if state.TranscriptPath == next {
+			return // a create or activity event already followed the rotation
+		}
+		d.switchSegment(state, next)
+		state.UpdatedAt = d.nowFn().Unix()
+		if err := d.repo.Save(state); err != nil {
+			d.log.LogError(logComponentSessionDetector, ev.SessionID,
+				fmt.Sprintf("failed to save rotated transcript path: %v", err))
 			return
 		}
 		d.broadcast(outbound.PushTypeUpdated, state)
@@ -561,7 +606,11 @@ func (d *SessionDetector) seedReevaluateStates(states []*session.SessionState) {
 // for idle sessions that never get another transcript_activity event to
 // trigger RefreshOnActivity + Save.
 func (d *SessionDetector) seedReevaluateOne(state *session.SessionState) {
-	d.enricher.RefreshMetrics(state)
+	// A daemon restarted right after a rotation finds the session on a segment
+	// the agent has not written yet, which has nothing to re-read (#2187).
+	if !d.unwrittenSegment(state.Adapter, state.TranscriptPath) {
+		d.enricher.RefreshMetrics(state)
+	}
 
 	// Probe background-process liveness before re-classifying so a session
 	// persisted as `working` solely because a Bash run_in_background

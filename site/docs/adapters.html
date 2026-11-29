@@ -412,6 +412,7 @@ type FilesUnderRoot struct {
     ExtraDirs               []string                  // additional roots watched alongside Dir
     SessionIDFromPath       func(path string) string  // override: derive session ID from path, not filename stem
     ParentSessionIDFromPath func(path string) string  // derive a session's parent from its transcript; "" = top-level
+    CurrentTranscript       CurrentTranscriptFunc     // optional: transcript rolls into newer sibling segments; returns the newest on disk, "" when none is left (#2187)
 }
 
 // One transcript per running process inside its CWD (aider).

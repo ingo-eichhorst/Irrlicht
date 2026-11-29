@@ -84,7 +84,37 @@ type FilesUnderRoot struct {
 	// rather than their directory layout. Returning "" leaves the session
 	// top-level.
 	ParentSessionIDFromPath func(path string) string
+
+	// CurrentTranscript optionally declares that a session's transcript
+	// continues in newer sibling files — rolling segments — rather than living
+	// in one file for the session's whole life (#2187). Nil (the common case)
+	// keeps the one-file-per-session rule: a Remove of the transcript ends the
+	// session.
+	//
+	// See CurrentTranscriptFunc for the contract.
+	CurrentTranscript CurrentTranscriptFunc
 }
+
+// CurrentTranscriptFunc resolves a session's current transcript segment for
+// an adapter that rolls its transcript into newer sibling files (#2187).
+// Given any segment path of a session — including one that has just been
+// removed — it returns that session's newest segment that exists on disk, or
+// "" when none is left. It reads the disk rather than trusting the order of
+// watcher events, so it answers the same whether the agent creates the new
+// segment before or after it unlinks the old one.
+//
+// The session detector asks it in two places. On a Remove, a non-empty answer
+// means the session continues there: the detector re-points the session and
+// keeps its state, PID and metrics instead of ending it. On a create or
+// activity event from a different file of a known session, the detector
+// follows that file only when this resolver names it, so a late event from an
+// older segment never moves the session back. Declaring it also opts the
+// adapter into the detector's segment handling: a late event from an older
+// segment is processed against the current one, and a zero-byte segment gets
+// no metrics pass.
+//
+// It must stay cheap and side-effect-free: it runs on the watcher event loop.
+type CurrentTranscriptFunc func(path string) string
 
 func (FilesUnderRoot) isSource() {
 	// sealing marker — deliberately empty
