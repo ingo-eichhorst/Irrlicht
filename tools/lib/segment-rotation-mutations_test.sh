@@ -109,8 +109,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a resolver adapter no longer follows its newest segment" \
   "$ACTIVITY" \
-  $'\tif d.currentTranscripts[state.Adapter] != nil {\n\t\tif !d.isNewerSegment(state, ev.TranscriptPath) {' \
-  $'\tif d.currentTranscripts[state.Adapter] != nil && false {\n\t\tif !d.isNewerSegment(state, ev.TranscriptPath) {' \
+  $'\tif d.rollsSegments(state.Adapter) {\n\t\tif !d.isCurrentSegment(state, ev.TranscriptPath) {' \
+  $'\tif d.rollsSegments(state.Adapter) && false {\n\t\tif !d.isCurrentSegment(state, ev.TranscriptPath) {' \
   'TestSessionDetector_SegmentRotation_NewerSegmentEventFollows$' \
   'after an event from the newest segment'
 
@@ -127,8 +127,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "switchSegment drops the old segment's tailer without reading its tail" \
   "$ACTIVITY" \
-  $'\tif !d.unwrittenSegment(state.Adapter, state.TranscriptPath) {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
-  $'\t_ = d.unwrittenSegment' \
+  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
+  $'\t_ = os.Stat' \
   'TestSessionDetector_SegmentRotation_OldSegmentTailIsRead$' \
   'want "ready"'
 

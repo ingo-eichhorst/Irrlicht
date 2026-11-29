@@ -1,7 +1,6 @@
 package services_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,14 +56,13 @@ func newestSegment(path string) string {
 
 // segmentFixture is one synthetic session laid out as rolling segments.
 type segmentFixture struct {
-	t       *testing.T
-	root    string // the session directory
-	journal string // <root>/journal
-	id      string
-	pid     int
-	tw      *mockAgentWatcher
-	repo    *mockRepo
-	rec     *mockRecorder
+	t    *testing.T
+	root string // the session directory; segments live in <root>/journal
+	id   string
+	pid  int
+	tw   *mockAgentWatcher
+	repo *mockRepo
+	rec  *mockRecorder
 }
 
 func newSegmentFixture(t *testing.T, id string) *segmentFixture {
@@ -75,7 +73,7 @@ func newSegmentFixture(t *testing.T, id string) *segmentFixture {
 		t.Fatal(err)
 	}
 	return &segmentFixture{
-		t: t, root: root, journal: journal, id: id, pid: os.Getpid(),
+		t: t, root: root, id: id, pid: os.Getpid(),
 		tw:   newMockAgentWatcher().withIdentity(agent.Identity{Name: segmentedAdapter}),
 		repo: newMockRepo(),
 		rec:  &mockRecorder{},
@@ -84,7 +82,7 @@ func newSegmentFixture(t *testing.T, id string) *segmentFixture {
 
 // segment returns the path of segment n.
 func (f *segmentFixture) segment(n int) string {
-	return filepath.Join(f.journal, strconv.Itoa(n)+".jsonl")
+	return filepath.Join(f.root, "journal", strconv.Itoa(n)+".jsonl")
 }
 
 // write lays segment n down with the given content.
@@ -106,10 +104,10 @@ func (f *segmentFixture) unlink(n int) {
 }
 
 // seed stores the session in state on segment n, bound to a live PID.
-func (f *segmentFixture) seed(state string, n int, adapter string) {
+func (f *segmentFixture) seed(state string, n int) {
 	now := time.Now().Unix()
 	f.repo.states[f.id] = &session.SessionState{
-		SessionID: f.id, Adapter: adapter, State: state, CWD: f.root,
+		SessionID: f.id, Adapter: segmentedAdapter, State: state, CWD: f.root,
 		PID: f.pid, TranscriptPath: f.segment(n), FirstSeen: now - 10, UpdatedAt: now,
 	}
 }
@@ -128,13 +126,7 @@ func (f *segmentFixture) start(metrics outbound.MetricsCollector, resolvers map[
 		CurrentTranscripts: resolvers,
 	})
 	det.SetRecorder(f.rec)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- det.Run(ctx) }()
-	f.t.Cleanup(func() {
-		cancel()
-		<-done
-	})
+	runDetector(f.t, det)
 }
 
 // optedIn is the CurrentTranscripts map of a daemon whose segmented adapter
@@ -208,18 +200,7 @@ func (f *segmentFixture) removalTransitions() []lifecycle.Event {
 // time otherwise.
 func (f *segmentFixture) awaitState(want string) {
 	f.t.Helper()
-	start := time.Now()
-	var got string
-	if !pollUntil(rotationDeadline, func() bool {
-		s, err := f.repo.Load(f.id)
-		if err != nil {
-			return false
-		}
-		got = s.State
-		return got == want
-	}) {
-		f.t.Fatalf("after %v session %s is %q, want %q", time.Since(start).Round(time.Millisecond), f.id, got, want)
-	}
+	f.awaitStored(fmt.Sprintf("want %q", want), func(s *session.SessionState) bool { return s.State == want })
 }
 
 // Red-first (#2187): a segment rotation is not the end of the session. Vibe
@@ -238,7 +219,7 @@ func TestSessionDetector_SegmentRotation_KeepsSessionAndFollows(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				f := newSegmentFixture(t, "rot-"+strings.ReplaceAll(name, " ", "-"))
 				f.write(1, "{}\n")
-				f.seed(state, 1, segmentedAdapter)
+				f.seed(state, 1)
 				f.start(nil, optedIn())
 
 				next := f.write(2, "")
@@ -282,7 +263,7 @@ func TestSessionDetector_SegmentRotation_NewerSegmentEventFollows(t *testing.T) 
 		t.Run(string(typ), func(t *testing.T) {
 			f := newSegmentFixture(t, "follow-"+string(typ))
 			f.write(1, "{}\n")
-			f.seed(session.StateReady, 1, segmentedAdapter)
+			f.seed(session.StateReady, 1)
 			f.start(nil, optedIn())
 
 			next := f.write(2, "{}\n")
@@ -305,15 +286,10 @@ func TestSessionDetector_SegmentRotation_OlderSegmentEventDoesNotMoveBack(t *tes
 		t.Run(string(typ), func(t *testing.T) {
 			f := newSegmentFixture(t, "back-"+string(typ))
 			now := time.Now()
-			older := f.write(1, "{}\n")
-			current := f.write(2, "{}\n")
-			if err := os.Chtimes(current, now.Add(-time.Minute), now.Add(-time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(older, now, now); err != nil {
-				t.Fatal(err)
-			}
-			f.seed(session.StateReady, 2, segmentedAdapter)
+			older, current := f.segment(1), f.segment(2)
+			writeTranscript(t, older, now)
+			writeTranscript(t, current, now.Add(-time.Minute))
+			f.seed(session.StateReady, 2)
 			f.start(nil, optedIn())
 
 			f.send(typ, older)
@@ -332,7 +308,7 @@ func TestSessionDetector_SegmentRotation_OlderSegmentEventDoesNotMoveBack(t *tes
 func TestSessionDetector_SegmentRotation_LastSegmentRemovedEndsSession(t *testing.T) {
 	f := newSegmentFixture(t, "end")
 	f.write(1, "{}\n")
-	f.seed(session.StateWorking, 1, segmentedAdapter)
+	f.seed(session.StateWorking, 1)
 	f.start(nil, optedIn())
 
 	if err := os.RemoveAll(f.root); err != nil {
@@ -354,7 +330,7 @@ func TestSessionDetector_SegmentRotation_LastSegmentRemovedEndsSession(t *testin
 func TestSessionDetector_SegmentRotation_NonOptedAdapterRemoveEndsSession(t *testing.T) {
 	f := newSegmentFixture(t, "nonopt")
 	f.write(1, "{}\n")
-	f.seed(session.StateWorking, 1, segmentedAdapter)
+	f.seed(session.StateWorking, 1)
 	f.start(nil, nil)
 
 	f.write(2, "")
@@ -409,14 +385,7 @@ func realSegmentMetrics(t *testing.T) *metrics.Adapter {
 // append adds content to segment n.
 func (f *segmentFixture) append(n int, content string) {
 	f.t.Helper()
-	fh, err := os.OpenFile(f.segment(n), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	defer fh.Close()
-	if _, err := fh.WriteString(content); err != nil {
-		f.t.Fatal(err)
-	}
+	appendTranscriptLine(f.t, f.segment(n), content)
 }
 
 // awaitStored polls the stored session until cond holds, failing with what
@@ -464,7 +433,7 @@ func TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment
 	const x, y = 100, 7
 	f := newSegmentFixture(t, "cum")
 	f.write(1, fmt.Sprintf("{\"in\":%d,\"out\":10}\n", x))
-	f.seed(session.StateWorking, 1, segmentedAdapter)
+	f.seed(session.StateWorking, 1)
 	f.start(realSegmentMetrics(t), optedIn())
 
 	f.send(agent.EventActivity, f.segment(1))
@@ -510,7 +479,7 @@ func TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment
 func TestSessionDetector_SegmentRotation_OldSegmentTailIsRead(t *testing.T) {
 	f := newSegmentFixture(t, "tail")
 	f.write(1, "{\"in\":100,\"out\":10}\n")
-	f.seed(session.StateWorking, 1, segmentedAdapter)
+	f.seed(session.StateWorking, 1)
 	f.start(realSegmentMetrics(t), optedIn())
 
 	f.send(agent.EventActivity, f.segment(1))
@@ -539,12 +508,11 @@ func TestSessionDetector_SegmentRotation_NoBounceAfterRotation(t *testing.T) {
 		{"empty new segment", 2},
 		{"unlinked old segment", 1},
 	} {
-		late := tc.late
-		t.Run(late, func(t *testing.T) {
-			f := newSegmentFixture(t, "bounce-"+strings.ReplaceAll(late, " ", "-"))
+		t.Run(tc.late, func(t *testing.T) {
+			f := newSegmentFixture(t, "bounce-"+strings.ReplaceAll(tc.late, " ", "-"))
 			content := "{\"in\":100,\"out\":10}\n{\"done\":true}\n"
 			f.write(1, content)
-			f.seed(session.StateReady, 1, segmentedAdapter)
+			f.seed(session.StateReady, 1)
 			stored := f.repo.states[f.id]
 			stored.LastTranscriptSize = int64(len(content))
 			stored.Metrics = &session.SessionMetrics{LastEventType: "turn_done"}
@@ -558,7 +526,7 @@ func TestSessionDetector_SegmentRotation_NoBounceAfterRotation(t *testing.T) {
 			f.barrier()
 
 			if got := f.recorded(lifecycle.KindStateTransition, services.ForceReadyToWorkingReason); len(got) != 0 {
-				t.Fatalf("an event from the %s bounced the ready session: %+v", late, got)
+				t.Fatalf("an event from the %s bounced the ready session: %+v", tc.late, got)
 			}
 			if got := f.load().State; got != session.StateReady {
 				t.Fatalf("state = %q, want ready kept", got)
@@ -579,7 +547,7 @@ func TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics(t *testing
 		t.Run(path, func(t *testing.T) {
 			f := newSegmentFixture(t, "unwritten-"+path)
 			next := f.write(2, "")
-			f.seed(session.StateReady, 2, segmentedAdapter)
+			f.seed(session.StateReady, 2)
 			f.repo.states[f.id].Metrics = &session.SessionMetrics{LastEventType: "turn_done", CumInputTokens: 100}
 			f.start(realSegmentMetrics(t), optedIn())
 

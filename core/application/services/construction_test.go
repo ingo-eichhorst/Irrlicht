@@ -166,9 +166,8 @@ func guardedConstructions() []guardedConstruction {
 			// dependency-supplied map.
 			nilTolerant: map[string]string{
 				"currentTranscripts": "dependency-supplied (#2187; nil means no adapter declares " +
-					"a rolling-segment resolver) and only ever read — every use is an index-read " +
-					"(currentSegment, followRolledTranscript, retargetToCurrentSegment, " +
-					"unwrittenSegment), and a nil-map read is legal",
+					"a rolling-segment resolver) and only ever read — rollsSegments and " +
+					"currentSegment each do one index-read, and a nil-map read is legal",
 			},
 			mustBeNonZero: map[string]string{
 				"deletedCooldown": "at zero every tombstoned session is immediately re-creatable from " +

@@ -29,9 +29,6 @@ func (d *SessionDetector) onRemoved(id agent.Identity, ev agent.Event) {
 		}
 	}
 
-	// A rolling-segment adapter's rotation never reaches here:
-	// handleTranscriptEvent routes it to onSegmentRotated first (#2187).
-
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, "session removed")
 
 	// Cancel any pending debounce timer for this session.
@@ -114,13 +111,11 @@ func (d *SessionDetector) onRelocated(ev agent.Event, newPath string) {
 
 // onSegmentRotated handles the Remove of a segment while the session still has
 // a segment on disk (#2187): next is the one the adapter's resolver names. It
-// re-points the session there unless a create or activity event already did,
-// and skips every step of a real removal: the transcript_removed record, the
-// ready transition, the prune of the current segment's metrics, the history
-// drop, forgetSessionScopedState, and the cancel of a pending debounced
-// activity event. That last one is deliberate: the coalesced event may carry
-// the old segment's last writes, and retargetToCurrentSegment processes it
-// against the segment the session is on.
+// re-points the session there unless a create or activity event already did.
+// It runs instead of onRemoved, so none of a real removal's steps happen —
+// including the cancel of a pending debounced activity event, deliberately:
+// the coalesced event may carry the old segment's last writes, and
+// retargetToCurrentSegment processes it against the segment the session is on.
 func (d *SessionDetector) onSegmentRotated(ev agent.Event, next string) {
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
 		fmt.Sprintf("transcript segment %s removed — session continues in %s, not marking ready",

@@ -315,7 +315,7 @@ type SessionDetector struct {
 
 	// currentTranscripts holds the opt-in rolling-segment resolvers (#2187),
 	// keyed by adapter name. Dependency-supplied and only ever read, so nil
-	// means no adapter opted in. See currentSegment and switchSegment.
+	// means no adapter opted in. See rollsSegments.
 	currentTranscripts map[string]agent.CurrentTranscriptFunc
 }
 
