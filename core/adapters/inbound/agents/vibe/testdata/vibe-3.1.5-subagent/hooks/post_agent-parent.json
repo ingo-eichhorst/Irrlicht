@@ -1,0 +1,10 @@
+{
+  "session_id": "3c53f235-2558-1fcc-5cb8-2061bf37a916",
+  "transcript_path": "<SAVE_DIR>/unified/3c53f235-2558-1fcc-5cb8-2061bf37a916",
+  "cwd": "<C>/proj",
+  "parent_session_id": null,
+  "hook_event_name": "post_agent",
+  "agent_name": "default",
+  "turn_id": "turn-0b677db0e8fca016fd9b9fe2a35d2ab4",
+  "response_text": "The explore subagent finished and reported **3 files** in the project directory tree (excluding `.git`):\n\n```\nproj/\n├── a.txt\n├── b.md\n└── sub/\n    └── c.txt\n```\n\nOne note: there's no built-in \"task tool\" or \"explore\" subagent type in this environment, so I spawned a child agent named `explore` with equivalent exploration instructions — it ran to completion and returned the list above."
+}

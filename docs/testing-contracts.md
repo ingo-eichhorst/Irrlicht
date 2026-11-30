@@ -291,6 +291,15 @@ below.
   hook-receiving adapter wires one call (see any hooks-declaring adapter's
   `hookpath_test.go`; claudecode wires it twice, because its statusline
   endpoint is a receiver too and was the one the original fix forgot).
+  One receiver also accepts a FOLDER: Vibe 3.x's `post_agent` names the
+  session's `unified/<id>` folder, so mistral-vibe's confiner is built
+  `WithDirectories` (#2189) — the folder must resolve in full, lie inside the
+  root, be a directory and match the adapter's shape — and the journal segment
+  it then finds there is confined again before dispatch. The contract grades
+  that receiver's file mode only; the directory mode is pinned by
+  `hookjson`'s `TestConfine_DirectoryMode`, the receiver's
+  `TestPostAgentHook_A3x*` tests and
+  `tools/lib/vibe-hook-folder-mutations_test.sh`.
   **A confinement refusal answers 2xx** — it is reported by the log and the
   counter, never by a status code on the user's critical path. The path is
   already contained by not being forwarded, so the status buys no security,

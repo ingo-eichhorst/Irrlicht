@@ -14,7 +14,6 @@
 package vibe
 
 import (
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,7 +21,6 @@ import (
 	"testing"
 
 	"irrlicht/core/domain/agent"
-	"irrlicht/core/internal/contracttesting"
 )
 
 // hooksDeclaration returns the real hooks permission.
@@ -314,64 +312,6 @@ func TestPostAgentHook_DispatchesToHandleStopHook(t *testing.T) {
 	if got := stops[0]; got.sessionID != "sess-post-agent" || got.transcriptPath != tp ||
 		got.lastAssistantText != "" || got.waitingCue {
 		t.Errorf("dispatch = %+v, want session sess-post-agent, the confined path, no text and no cue", got)
-	}
-}
-
-// TestPostAgentHook_A3xSessionDirectoryIsRefusedNotDispatched is a LOCK on
-// what the receiver does with the body Vibe 3.1.4 sends, which this ticket
-// does NOT make work. It passed before the change too, because the path is
-// refused before the event name is read.
-//
-// Measured in #2171's live-fire, one 3.1.4 turn against an isolated dev
-// daemon built from this change:
-//   - the hook fired and the beacon delivered it;
-//   - the receiver logged `rejected hook transcript_path
-//     "<VIBE_HOME>/logs/session/unified/<uuid>": wrong_suffix`;
-//   - there were 0 messages.jsonl files under VIBE_HOME, and the session lived
-//     at logs/session/unified/<uuid>/journal/*.jsonl.
-//
-// The source agrees. The 3.1.4 wheel's
-// mistralai_vibe_local_harness/vibe/_foreign_hooks.py (_base_payload) sets
-// transcript_path to the session's storage root, and
-// app_server/_unified_harness_backend_adapter.py (_session_dir) names it
-// <save_dir>/unified/<session_id>. The body also carries response_text,
-// agent_name and turn_id, which the body below reproduces. sessionIDFromPath
-// accepts only messages.jsonl, so this adapter's transcript Source does not
-// mint a 3.x session either. That gap is out of this ticket's scope and keeps
-// #2171 open.
-//
-// What it pins: 200, no dispatch, and one error log line per POST — so a
-// 3.x user's hook costs one log line per turn, not a retry storm.
-func TestPostAgentHook_A3xSessionDirectoryIsRefusedNotDispatched(t *testing.T) {
-	root := vibeSessionRoot(t)
-	sessionDir := filepath.Join(root, "unified", "4f1c2d9e-0000-4000-8000-000000000000")
-	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	target := &mockTarget{}
-	log := &contracttesting.RecordingLogger{}
-	h := NewHookHandler(target, keyedGate{PermissionKeyHooks: true, PermissionKeyTranscripts: true}, log)
-
-	raw, err := json.Marshal(map[string]any{
-		"hook_event_name": "post_agent", "session_id": "4f1c2d9e-0000-4000-8000-000000000000",
-		"transcript_path": sessionDir, "cwd": "/tmp", "parent_session_id": nil,
-		"agent_name": "default", "turn_id": "turn-1", "response_text": "done",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(raw)
-	for i := 1; i <= 2; i++ {
-		rec := post(t, h, body)
-		if rec.Code != http.StatusOK {
-			t.Errorf("POST %d: status = %d, want 200", i, rec.Code)
-		}
-		if n := len(log.Errors()); n != i {
-			t.Errorf("after POST %d: %d error log line(s), want %d (one per refused body): %v", i, n, i, log.Errors())
-		}
-	}
-	if n := target.totalCalls(); n != 0 {
-		t.Errorf("dispatched %d times for a 3.x session directory, want 0", n)
 	}
 }
 

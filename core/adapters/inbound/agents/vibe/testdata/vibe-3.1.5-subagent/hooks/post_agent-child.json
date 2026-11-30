@@ -1,0 +1,10 @@
+{
+  "session_id": "child-51dcb0ede879714065413aa2",
+  "transcript_path": "<SAVE_DIR>/unified/child-51dcb0ede879714065413aa2",
+  "cwd": "<C>/proj",
+  "parent_session_id": "3c53f235-2558-1fcc-5cb8-2061bf37a916",
+  "hook_event_name": "post_agent",
+  "agent_name": "default",
+  "turn_id": "child-51dcb0ede879714065413aa2:turn:1",
+  "response_text": "The directory tree contains 3 files (excluding `.git`):\n\n1. `<C>/proj/a.txt`\n2. `<C>/proj/b.md`\n3. `<C>/proj/sub/c.txt`\n\nThat's the complete list: two files at the root (`a.txt`, `b.md`) and one file in the `sub/` subdirectory (`sub/c.txt`)."
+}

@@ -97,3 +97,33 @@ func TestVibeUnifiedSessionDir_ChildStore(t *testing.T) {
 		t.Errorf("VibeUnifiedSessionDir(top-level segment) = %q, want %q", got, want)
 	}
 }
+
+// TestVibeUnifiedFolders pins the folder-level form of the 3.x path rule
+// (#2189), which the mistral-vibe hook receiver reads a post_agent's
+// transcript_path with: every unified/<name> folder is a store, and only a
+// store that is not a subagent's child-* is a session's folder.
+func TestVibeUnifiedFolders(t *testing.T) {
+	tests := []struct {
+		dir            string
+		store, session bool
+	}{
+		{"/x/unified/3c53f235-2558-1fcc-5cb8-2061bf37a916", true, true},
+		{"/x/unified/child-51dcb0ede879714065413aa2", true, false},
+		{"/x/3c53f235-2558-1fcc-5cb8-2061bf37a916", false, false},                 // a 2.x session folder
+		{"/x/unified/3c53f235-2558-1fcc-5cb8-2061bf37a916/journal", false, false}, // inside a store
+		{"/x/unified", false, false},
+		{"/unified", false, false},
+	}
+	for _, tt := range tests {
+		dir := filepath.FromSlash(tt.dir)
+		if got := IsVibeUnifiedStore(dir); got != tt.store {
+			t.Errorf("IsVibeUnifiedStore(%q) = %v, want %v", dir, got, tt.store)
+		}
+		if got := IsVibeUnifiedSessionFolder(dir); got != tt.session {
+			t.Errorf("IsVibeUnifiedSessionFolder(%q) = %v, want %v", dir, got, tt.session)
+		}
+	}
+	if got, want := VibeUnifiedJournalDir(filepath.FromSlash("/x/unified/s")), filepath.FromSlash("/x/unified/s/journal"); got != want {
+		t.Errorf("VibeUnifiedJournalDir = %q, want %q", got, want)
+	}
+}

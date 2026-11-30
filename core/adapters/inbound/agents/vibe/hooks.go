@@ -14,14 +14,24 @@
 // from 2.21.0's bundled wire-protocol doc (vibe/core/skills/builtins/vibe.py)
 // and agent_loop_hooks.py's _hook_session_context, both source-read.
 //
-// Vibe 3.1.4 is NOT served (measured in the same live-fire). Its post_agent
-// arrives with transcript_path set to the session's folder,
-// <save_dir>/unified/<session-id>, which the receiver refuses
-// ("rejected hook transcript_path …: wrong_suffix"). That Vibe wrote no
-// messages.jsonl at all: the session lives under unified/<id>/journal/*.jsonl.
-// sessionIDFromPath accepts those segments since #2188, so 3.x sessions are
-// discovered and tailed, but a folder is still no .jsonl and the receiver
-// still refuses it; serving 3.x hooks is #2189.
+// Vibe 3.x's post_agent names the session's FOLDER as transcript_path,
+// <save_dir>/unified/<session-id>, not a file: measured on 3.1.4 in #2171's
+// live-fire, where the receiver of the time refused it as wrong_suffix, and in
+// the 3.1.5 captures of 2026-11-29 and 2026-11-30. That Vibe writes no
+// messages.jsonl; the session lives in unified/<id>/journal/<16 digits>.jsonl
+// segments (#2188, unified.go). Since #2189 the confiner accepts such a folder
+// (WithDirectories) and the receiver dispatches under <id> with the session's
+// current segment (hookTranscript). The body's other fields — agent_name,
+// turn_id, response_text — are not read; the dispatch keeps the empty text and
+// false cue of the 2.x path.
+//
+// In the 2026-11-30 capture a subagent's turn fired post_agent too, naming its
+// own store, unified/child-<24 hex>, with the parent as parent_session_id,
+// while the parent's turn was still running (three child bodies across two
+// delegating sessions). A child store is not a session, so that hook is
+// dropped with a 200: dispatched under the parent it would mark the parent
+// ready mid-turn. On an interrupted turn (2026-11-29, one sample) post_agent did not fire, so
+// the turn end stays the journal's job.
 //
 // Vibe 2.19.1's payload for post_agent_turn carries no message
 // content at all — source-read
@@ -60,10 +70,12 @@ package vibe
 
 import (
 	"net/http"
+	"path/filepath"
 	"runtime"
 
 	"irrlicht/core/adapters/inbound/agents/hookjson"
 	"irrlicht/core/domain/agent"
+	"irrlicht/core/pkg/transcript"
 	"irrlicht/core/ports/outbound"
 )
 
@@ -78,8 +90,9 @@ const PermissionKeyHooks = agent.HooksPermissionKey
 const logComponentHookReceiver = "vibe-hook-receiver"
 
 // transcriptExt is the file extension the hook receiver confines
-// caller-supplied paths to — messages.jsonl, the constant filename every
-// Vibe session transcript uses (see adapter.go's transcriptFilename).
+// caller-supplied file paths to — messages.jsonl for 2.x (see adapter.go's
+// transcriptFilename) and the journal segments of 3.x. A path without it is
+// confined as a 3.x session folder (transcriptConfiner).
 const transcriptExt = ".jsonl"
 
 // vibeHookPayload is the JSON body Vibe POSTs on a hook event — live-fired
@@ -137,8 +150,43 @@ func NewHookHandler(target HookTarget, gate ConsentGranter, log outbound.Logger)
 // Source declaration (issue #1361) rather than re-derived from the
 // adapter's constants — so the tree the receiver confines to cannot drift
 // from the one the daemon watches.
+//
+// Its directory mode (#2189) accepts any unified/<name> store folder, a
+// subagent's included, so that a subagent's hook is legitimate traffic that
+// hookTranscript drops quietly rather than a refusal logged on every
+// subagent turn.
 func transcriptConfiner() *hookjson.PathConfiner {
-	return hookjson.ConfinerForSource(Source, runtime.GOOS, transcriptExt)
+	return hookjson.ConfinerForSource(Source, runtime.GOOS, transcriptExt).
+		WithDirectories(transcript.IsVibeUnifiedStore)
+}
+
+// hookTranscript returns the transcript a hook dispatches with, given the
+// confined path its body named. It reports false when there is nothing to
+// dispatch, and the response has then already been written.
+//
+// A file path is returned as it is. A 3.x session folder (#2189) maps to the
+// session's current journal segment (sessionFolderSegment). A subagent's
+// store, or a journal with no segment yet, maps to nothing and is answered
+// with a quiet 200, as a path this adapter does not own is.
+//
+// The segment is a path the confiner has not seen — the folder's journal/ can
+// be a symlink out of the tree — so it is confined too, by the same confiner,
+// before anything opens it, and a refusal names the segment.
+func hookTranscript(w http.ResponseWriter, log outbound.Logger, confiner *hookjson.PathConfiner, confined string) (string, bool) {
+	if filepath.Ext(confined) == transcriptExt {
+		return confined, true
+	}
+	segment := sessionFolderSegment(confined)
+	if segment == "" {
+		w.WriteHeader(http.StatusOK)
+		return "", false
+	}
+	transcriptPath, reason := confiner.Confine(segment)
+	if reason != hookjson.RejectNone {
+		hookjson.RejectPath(w, log, logComponentHookReceiver, segment, reason)
+		return "", false
+	}
+	return transcriptPath, true
 }
 
 // serveHookRequest is NewHookHandler's request logic, pulled out of the
@@ -183,7 +231,10 @@ func serveHookRequest(target HookTarget, consent hookjson.Consent, log outbound.
 	) {
 		return
 	}
-	transcriptPath := payload.TranscriptPath
+	transcriptPath, ok := hookTranscript(w, log, confiner, payload.TranscriptPath)
+	if !ok {
+		return
+	}
 
 	sessionID := sessionIDFromPath(transcriptPath)
 	if sessionID == "" {

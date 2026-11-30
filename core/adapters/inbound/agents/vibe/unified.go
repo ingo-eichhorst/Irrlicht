@@ -65,6 +65,24 @@ func currentSegment(path string) string {
 		return ""
 	}
 	journal := filepath.Dir(path)
+	return newestSegment(journal)
+}
+
+// sessionFolderSegment returns the current segment of the 3.x session whose
+// folder is dir, <root>/unified/<session-id> — what Vibe 3.x's post_agent hook
+// names as its transcript_path (#2189) — and "" when dir is not a top-level
+// session's folder (a subagent's unified/child-*/ store included) or its
+// journal holds no segment.
+func sessionFolderSegment(dir string) string {
+	if !transcript.IsVibeUnifiedSessionFolder(dir) {
+		return ""
+	}
+	return newestSegment(transcript.VibeUnifiedJournalDir(dir))
+}
+
+// newestSegment returns the newest segment in a 3.x journal folder, or "" when
+// it holds none or cannot be listed.
+func newestSegment(journal string) string {
 	entries, err := os.ReadDir(journal)
 	if err != nil {
 		return ""
