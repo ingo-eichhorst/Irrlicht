@@ -151,9 +151,14 @@ func TestParser_Metrics_ModelAndContext(t *testing.T) {
 
 // TestParser_UnknownRowsSkip pins that a row type this parser does not know
 // never stops the tail or changes the state: the store has no row-level
-// version, and a later Kiro will add row types.
+// version, and a later Kiro will add row types. The same holds for an
+// interaction row it cannot pair: a pending_interaction without a toolCallId
+// (never seen), and an interaction_resolved naming no open prompt (as after
+// a turn_end closed it, or after a restart that resumed mid-wait).
 func TestParser_UnknownRowsSkip(t *testing.T) {
 	for _, raw := range []string{
+		`{"id":"x","timestamp":"2026-11-30T21:07:19.718Z","payload":{"type":"pending_interaction","interactionType":"tool_approval"}}`,
+		`{"id":"x","timestamp":"2026-11-30T21:07:22.065Z","payload":{"type":"interaction_resolved","toolCallId":"run_command_never_opened","outcome":"selected","selectedOption":"accept"}}`,
 		`{"id":"x","timestamp":"2026-07-15T16:45:55.898Z","payload":{"type":"tool_use_future","name":"x"}}`,
 		`{"id":"x","timestamp":"2026-07-15T16:45:55.898Z"}`,
 		`{"id":"x","timestamp":"2026-07-15T16:45:55.898Z","payload":"not an object"}`,

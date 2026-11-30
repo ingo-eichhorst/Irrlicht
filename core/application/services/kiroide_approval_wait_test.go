@@ -93,9 +93,13 @@ func (r *approvalReplay) rowThrough(t *testing.T, rowType string) int {
 	return -1
 }
 
-// appendThrough appends the rows up to and including index last.
+// appendThrough appends the rows up to and including index last. With
+// nothing left before last it appends nothing.
 func (r *approvalReplay) appendThrough(t *testing.T, last int) {
 	t.Helper()
+	if last < r.cursor {
+		return
+	}
 	f, err := os.OpenFile(filepath.Join(r.dir, kirov3.TranscriptFilename), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +109,17 @@ func (r *approvalReplay) appendThrough(t *testing.T, last int) {
 		t.Fatal(err)
 	}
 	r.cursor = last + 1
+}
+
+// remove takes the first row of rowType out of the replay and returns it, so
+// a test can write the rows in an order Kiro has not been seen to use.
+func (r *approvalReplay) remove(t *testing.T, rowType string) string {
+	t.Helper()
+	i := r.rowThrough(t, rowType)
+	row := r.rows[i]
+	r.rows = append(r.rows[:i:i], r.rows[i+1:]...)
+	r.types = append(r.types[:i:i], r.types[i+1:]...)
+	return row
 }
 
 // payloadOf decodes row i's payload.
@@ -143,13 +158,14 @@ func (r *approvalReplay) expect(t *testing.T, want, step string) {
 // see.
 //
 // Kiro writes a pending_interaction row when it asks the user to approve a
-// tool call and an interaction_resolved row when the user answers, while
-// session.json says in_progress throughout (the fixture's
-// session.during-wait.json). Before this test, a session sat in working for
-// the whole wait: the live run that found it showed working for a 72 s
-// approval wait.
+// tool call and an interaction_resolved row when the user answers. The copy
+// of session.json taken during each wait (the fixture's
+// session.during-wait.json) says in_progress. Before this test, a session sat
+// in working for the whole wait: the live run that found it showed working
+// for a 72 s approval wait.
 //
-//   - While the approval is pending the session is waiting.
+//   - While the approval is pending the session is waiting, including after
+//     the session_metadata rows Kiro 1.6.2 wrote during the wait.
 //   - Once it is resolved, whatever the answer, the wait is over and the turn
 //     has not ended, so the session is working. In the cancel session the
 //     turn_end follows 3 ms later.
@@ -176,6 +192,9 @@ func TestClassifyState_KiroIDE_ToolApprovalWait(t *testing.T) {
 			r.expect(t, session.StateWaiting, "tool approval pending")
 
 			resolved := r.rowThrough(t, "interaction_resolved")
+			r.appendThrough(t, resolved-1)
+			r.expect(t, session.StateWaiting, "tool approval pending, rows written during the wait")
+
 			p := r.payloadOf(t, resolved)
 			selected, _ := p["selectedOption"].(string)
 			if p["outcome"] != c.wantOutcome || selected != c.wantSelected {
@@ -194,4 +213,33 @@ func TestClassifyState_KiroIDE_ToolApprovalWait(t *testing.T) {
 			r.expect(t, session.StateReady, "turn_end ("+c.wantStopReason+")")
 		})
 	}
+}
+
+// TestClassifyState_KiroIDE_TurnEndClosesApproval — SYNTHESIZED orderings,
+// never observed: every real approval session in testdata/approval/ writes
+// interaction_resolved before turn_end. These are the real rows with the
+// interaction_resolved row moved after turn_end, or dropped. A turn_end ends
+// the turn, so nothing in it can still be waiting on the user: the session
+// is ready after turn_end, and a resolution written after it does not move
+// the finished turn back to working.
+func TestClassifyState_KiroIDE_TurnEndClosesApproval(t *testing.T) {
+	t.Run("interaction_resolved written after turn_end", func(t *testing.T) {
+		r := newApprovalReplay(t, kirov3test.ApprovalCancel)
+		late := r.remove(t, "interaction_resolved")
+		r.appendThrough(t, r.rowThrough(t, "pending_interaction"))
+		r.expect(t, session.StateWaiting, "tool approval pending")
+		r.appendThrough(t, r.rowThrough(t, "turn_end"))
+		r.expect(t, session.StateReady, "turn_end with the approval still open")
+		r.rows, r.types = append(r.rows, late), append(r.types, "interaction_resolved")
+		r.appendThrough(t, len(r.rows)-1)
+		r.expect(t, session.StateReady, "interaction_resolved after the turn ended")
+	})
+	t.Run("no interaction_resolved written", func(t *testing.T) {
+		r := newApprovalReplay(t, kirov3test.ApprovalDeny)
+		r.remove(t, "interaction_resolved")
+		r.appendThrough(t, r.rowThrough(t, "pending_interaction"))
+		r.expect(t, session.StateWaiting, "tool approval pending")
+		r.appendThrough(t, r.rowThrough(t, "turn_end"))
+		r.expect(t, session.StateReady, "turn_end with no interaction_resolved")
+	})
 }

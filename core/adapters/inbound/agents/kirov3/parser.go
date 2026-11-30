@@ -17,9 +17,9 @@
 //   - session.json's shape comes from those sessions and from two real
 //     launch-created sessions written by Kiro IDE 1.5.49 (2026-11-30).
 //   - The lease shape comes from a live capture while Kiro IDE 1.5.49 ran.
-//   - Of session.json's status values, in_progress (during a turn, including
-//     a tool-approval wait) and idle (after it) were observed in the approval
-//     sessions. The rest of the vocabulary, parentSessionId and createdReason
+//   - Of session.json's status values, in_progress (in the copy taken during
+//     each tool-approval wait) and idle (in the copy taken after the turn)
+//     were observed in the approval sessions. The rest of the vocabulary, parentSessionId and createdReason
 //     were read statically from the 1.5.49 extension bundle, not observed.
 package kirov3
 
@@ -39,7 +39,7 @@ import (
 // in testdata/approval/ has none). The real IDE sessions open with an
 // agent_note row before the first user row, and a turn that asks to approve a
 // tool call writes tool_call, pending_interaction, interaction_resolved and
-// tool_result between turn_start and the assistant reply.
+// tool_result, in that order, after turn_start and before turn_end.
 const (
 	rowUser                = "user"
 	rowTurnStart           = "turn_start"
@@ -74,7 +74,8 @@ const waitingPermissionID = "kiro-v3-waiting-on-user"
 //     its toolCallId (waiting); interaction_resolved → permission_completed,
 //     closing it whatever the outcome (see parsePendingInteraction).
 //   - turn_end → turn_done (ready). Every turn_end is the boundary, whatever
-//     its stopReason; end_turn and cancelled have been observed.
+//     its stopReason; end_turn and cancelled have been observed. It also
+//     closes any prompt its turn left open (drainOpenInteractions).
 //   - session_metadata/contextUsage → context fill, Skip=true bookkeeping.
 //   - usage_summary, session_event, session_start, agent_note, tool_call and
 //     tool_result → Skip=true. A usage_summary carries Kiro credits and a
@@ -103,6 +104,13 @@ type Parser struct {
 	// takes every processed event's type as LastEventType: a status change
 	// typed anything else would move a finished turn off turn_done.
 	turnType string
+	// openInteractions holds the toolCallIds of the pending_interaction rows
+	// this parser has opened and not yet seen resolved (the junie
+	// openInputRequests precedent). A turn_end closes whatever its turn left
+	// open, and an interaction_resolved naming no open prompt is skipped. A
+	// user row empties it without resolving anything, because the tailer
+	// clears every open permission on that row itself.
+	openInteractions map[string]struct{}
 }
 
 // SetTranscriptPath implements tailer.TranscriptPathAware: session.json sits
@@ -116,22 +124,25 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 	switch str(payload, "type") {
 	case rowUser:
 		parseUser(payload, ev)
+		p.openInteractions = nil
 	case rowTurnStart:
 		ev.EventType = "turn_start"
 	case rowAssistant:
 		parseAssistant(raw, payload, ev)
 	case rowPendingInteraction:
-		parsePendingInteraction(payload, ev)
+		p.parsePendingInteraction(payload, ev)
 	case rowInteractionResolved:
-		parseInteractionResolved(payload, ev)
+		p.parseInteractionResolved(payload, ev)
 	case rowTurnEnd:
 		ev.EventType = "turn_done"
+		ev.PermissionResolvedIDs = p.drainOpenInteractions()
 	case rowSessionMetadata:
 		parseSessionMetadata(payload, ev)
 	default:
 		// usage_summary, session_event, session_start, agent_note, tool_call,
-		// tool_result, and every row type a later Kiro adds: the store is unversioned at the row level, so a
-		// row this parser cannot read must never stop the tail.
+		// tool_result, and every row type a later Kiro adds: the store is
+		// unversioned at the row level, so a row this parser cannot read must
+		// never stop the tail.
 		ev.Skip = true
 	}
 	if !ev.Skip {
@@ -198,20 +209,30 @@ func parseAssistant(raw, payload map[string]any, ev *tailer.ParsedEvent) {
 
 // parsePendingInteraction opens a prompt the user has to answer. Kiro wrote
 // this row when it asked the user to approve a tool call (interactionType
-// tool_approval, the only type seen) and wrote nothing more until the user
-// answered, while session.json said in_progress for the whole wait: live
-// Kiro IDE 1.5.49 and 1.6.2 on 2026-11-30, testdata/approval/.
+// tool_approval, the only type seen), and wrote no row that ends the wait
+// until the user answered (1.6.2 wrote creditSplit and contextUsage
+// session_metadata rows right after it, which are bookkeeping). The copy of
+// session.json taken during each wait said in_progress. Source: live Kiro
+// IDE 1.5.49 and 1.6.2 on 2026-11-30, testdata/approval/.
 //
 // The prompt is keyed on the row's own toolCallId, which its
 // interaction_resolved row repeats (run_command_tooluse_… on both rows in all
 // three captures). The tool_call row's toolCallId lacks the run_command_
 // prefix, so the prompt is not paired with the tool call. A row without a
-// toolCallId opens nothing; none has been seen.
-func parsePendingInteraction(payload map[string]any, ev *tailer.ParsedEvent) {
-	ev.EventType = "permission_requested"
-	if id := str(payload, "toolCallId"); id != "" {
-		ev.PermissionRequestIDs = []string{id}
+// toolCallId is skipped, as dsh skips an approval without an id; none has
+// been seen.
+func (p *Parser) parsePendingInteraction(payload map[string]any, ev *tailer.ParsedEvent) {
+	id := str(payload, "toolCallId")
+	if id == "" {
+		ev.Skip = true
+		return
 	}
+	if p.openInteractions == nil {
+		p.openInteractions = make(map[string]struct{})
+	}
+	p.openInteractions[id] = struct{}{}
+	ev.EventType = "permission_requested"
+	ev.PermissionRequestIDs = []string{id}
 }
 
 // parseInteractionResolved closes the prompt its toolCallId names, whatever
@@ -219,11 +240,37 @@ func parsePendingInteraction(payload map[string]any, ev *tailer.ParsedEvent) {
 // selectedOption accept), denied (selected, reject) and cancelled. After an
 // allow or a deny the turn goes on, so the session reads working until its
 // turn_end; a cancel was followed by a turn_end with stopReason cancelled.
-func parseInteractionResolved(payload map[string]any, ev *tailer.ParsedEvent) {
-	ev.EventType = "permission_completed"
-	if id := str(payload, "toolCallId"); id != "" {
-		ev.PermissionResolvedIDs = []string{id}
+//
+// A row naming no open prompt is skipped, so it cannot move a finished turn
+// off turn_done: a resolution written after its turn_end (never seen; the
+// turn_end already closed the prompt), or one read after a restart that
+// resumed the transcript mid-wait.
+func (p *Parser) parseInteractionResolved(payload map[string]any, ev *tailer.ParsedEvent) {
+	id := str(payload, "toolCallId")
+	if _, open := p.openInteractions[id]; !open {
+		ev.Skip = true
+		return
 	}
+	delete(p.openInteractions, id)
+	ev.EventType = "permission_completed"
+	ev.PermissionResolvedIDs = []string{id}
+}
+
+// drainOpenInteractions returns the open prompts' ids and forgets them. A
+// turn_end carries them as resolutions: once the turn has ended nothing in it
+// is still waiting on the user, so a turn_end with a prompt still open (never
+// seen; every real approval was resolved before its turn_end) reads ready
+// rather than waiting.
+func (p *Parser) drainOpenInteractions() []string {
+	if len(p.openInteractions) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(p.openInteractions))
+	for id := range p.openInteractions {
+		ids = append(ids, id)
+	}
+	p.openInteractions = nil
+	return ids
 }
 
 // parseSessionMetadata maps the contextUsage key; every other key is skipped.
