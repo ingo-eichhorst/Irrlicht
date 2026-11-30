@@ -56,6 +56,9 @@ const (
 	// Covers plain out-of-tree paths, parent traversal, and symlinks planted
 	// inside the tree that point out of it.
 	RejectEscapesRoot RejectReason = "escapes_root"
+	// RejectWrongDirectory — a directory inside a declared root that is not one
+	// the adapter's directory mode accepts (see PathConfiner.WithDirectories).
+	RejectWrongDirectory RejectReason = "wrong_directory"
 )
 
 // PathConfiner confines a caller-supplied path to an adapter's declared
@@ -66,6 +69,9 @@ const (
 type PathConfiner struct {
 	roots  func() []string
 	suffix string
+
+	// dirShape is nil unless WithDirectories set it (#2189).
+	dirShape func(dir string) bool
 
 	// One counter per reason, indexed by rejectReasons order. A fixed array of
 	// atomics rather than a mutex-guarded map: the counters exist to observe a
@@ -83,6 +89,7 @@ var rejectReasons = [...]RejectReason{
 	RejectNoRoots,
 	RejectUnresolvable,
 	RejectEscapesRoot,
+	RejectWrongDirectory,
 }
 
 // NewPathConfiner builds a confiner over roots, accepting only files whose
@@ -138,6 +145,28 @@ func ConfinerForSource(src func() agent.Source, goos, suffix string) *PathConfin
 	}, suffix)
 }
 
+// WithDirectories sets c to also accept a DIRECTORY, and returns c (#2189):
+// for an agent whose hook names a session's folder rather than a transcript
+// file. A confiner built without it refuses a directory as before
+// (TestConfine_DirectoryModeIsOptIn).
+//
+// A path without the transcript suffix is then confined as a directory: it
+// must resolve in full, symlinks included, lie inside a declared root, be a
+// directory, and satisfy shape. There is no allowance for a missing leaf:
+// unlike a transcript file, which a hook can name before it is flushed, a
+// folder that does not exist names nothing to dispatch. shape is given the
+// confined path, rebuilt on the declared root as for a file, and says which
+// directories the adapter accepts. A path with the suffix is confined exactly
+// as without this mode.
+//
+// Nothing inside the accepted directory has been confined: a subfolder can be
+// a symlink out of the tree, so the adapter must not follow one when it opens
+// what is inside (an os.Root on the directory refuses to).
+func (c *PathConfiner) WithDirectories(shape func(dir string) bool) *PathConfiner {
+	c.dirShape = shape
+	return c
+}
+
 // Confine resolves raw and returns the path the daemon may open, or the reason
 // it was refused. A non-empty reason means the caller must reject the request;
 // the returned path is empty in that case.
@@ -170,12 +199,16 @@ func (c *PathConfiner) Confine(raw string) (string, RejectReason) {
 	if !filepath.IsAbs(raw) {
 		return "", c.count(RejectRelativePath)
 	}
-	if c.suffix != "" && filepath.Ext(raw) != c.suffix {
+	directory := c.suffix != "" && filepath.Ext(raw) != c.suffix
+	if directory && c.dirShape == nil {
 		return "", c.count(RejectWrongSuffix)
 	}
-	roots := c.roots()
+	roots := declaredRoots(c.roots())
 	if len(roots) == 0 {
 		return "", c.count(RejectNoRoots)
+	}
+	if directory {
+		return c.confineDirectory(raw, roots)
 	}
 	resolved, err := resolvePath(raw)
 	if err != nil {
@@ -188,12 +221,41 @@ func (c *PathConfiner) Confine(raw string) (string, RejectReason) {
 	if c.suffix != "" && filepath.Ext(resolved) != c.suffix {
 		return "", c.count(RejectWrongSuffix)
 	}
-	for _, declared := range roots {
-		if confined, ok := containedIn(declared, resolved); ok {
-			return confined, RejectNone
-		}
+	if confined, ok := roots.contain(resolved); ok {
+		return confined, RejectNone
 	}
 	return "", c.count(RejectEscapesRoot)
+}
+
+// confineDirectory is Confine for a path without the transcript suffix, on a
+// confiner built WithDirectories. See WithDirectories for the rules.
+func (c *PathConfiner) confineDirectory(raw string, roots declaredRoots) (string, RejectReason) {
+	resolved, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		return "", c.count(RejectUnresolvable)
+	}
+	confined, ok := roots.contain(resolved)
+	if !ok {
+		return "", c.count(RejectEscapesRoot)
+	}
+	// confined is clean, so it holds ".." only inside a name ("a..b"), and such
+	// a directory is refused. That includes every directory under a declared
+	// root whose own path has such a name, which no agent's default root does.
+	// The check is the plain strings.Contains form CodeQL's go/path-injection
+	// query takes as a sanitizer, as in resolvePath: without it, CodeQL raised
+	// a high alert on the Stat below (#2189, PR #2195).
+	if strings.Contains(confined, "..") {
+		return "", c.count(RejectWrongDirectory)
+	}
+	// confined names the same directory as resolved: its relative part is the
+	// resolved one, and only its root is spelled as declared.
+	if fi, err := os.Stat(confined); err != nil || !fi.IsDir() {
+		return "", c.count(RejectWrongSuffix)
+	}
+	if !c.dirShape(confined) {
+		return "", c.count(RejectWrongDirectory)
+	}
+	return confined, RejectNone
 }
 
 // RejectPath writes the uniform refusal every hook receiver owes a confinement
@@ -284,6 +346,20 @@ func (c *PathConfiner) count(reason RejectReason) RejectReason {
 		}
 	}
 	return reason
+}
+
+// declaredRoots are the transcript roots a confiner guards, as its roots func
+// returned them for one Confine call.
+type declaredRoots []string
+
+// contain is containedIn over every declared root; the first match wins.
+func (roots declaredRoots) contain(resolved string) (string, bool) {
+	for _, declared := range roots {
+		if confined, ok := containedIn(declared, resolved); ok {
+			return confined, true
+		}
+	}
+	return "", false
 }
 
 // containedIn reports whether resolved (already symlink-resolved and absolute)

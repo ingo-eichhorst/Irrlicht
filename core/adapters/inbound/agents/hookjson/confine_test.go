@@ -3,6 +3,7 @@ package hookjson
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"irrlicht/core/domain/agent"
@@ -164,6 +165,91 @@ func TestConfine_SuffixIsRecheckedAfterResolution(t *testing.T) {
 	}
 }
 
+// storeShape is the directory rule the directory-mode tests below confine
+// with: a folder whose parent is named "stores" (#2189).
+func storeShape(dir string) bool { return filepath.Base(filepath.Dir(dir)) == "stores" }
+
+func dirConfiner(root string) *PathConfiner { return staticRoots(root).WithDirectories(storeShape) }
+
+func mkdirAll(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	return path
+}
+
+func symlink(t *testing.T, target, link string) string {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	return link
+}
+
+// TestConfine_DirectoryMode pins what a confiner built WithDirectories accepts
+// and why it refuses (#2189); each reason names the check that refused.
+// tools/lib/vibe-hook-folder-mutations_test.sh loosens each of these checks
+// in turn and requires the case it alone refuses to go red.
+func TestConfine_DirectoryMode(t *testing.T) {
+	root := t.TempDir()
+	store := mkdirAll(t, filepath.Join(root, "stores", "s1"))
+	mkdirAll(t, filepath.Join(root, "other", "s1"))
+	writeFile(t, filepath.Join(root, "stores", "plain-file"))
+	outsideStores := filepath.Join(t.TempDir(), "stores")
+	outside := mkdirAll(t, filepath.Join(outsideStores, "s2"))
+	mkdirAll(t, filepath.Join(outsideStores, "s1"))
+	linked := symlink(t, outside, filepath.Join(root, "stores", "linked"))
+	dangling := symlink(t, filepath.Join(outsideStores, "never-created"), filepath.Join(root, "stores", "dangling"))
+	dotted := mkdirAll(t, filepath.Join(root, "stores", "a..b"))
+
+	tests := map[string]struct {
+		path string
+		want RejectReason
+	}{
+		"a store folder in the tree":  {store, RejectNone},
+		"a folder outside every root": {outside, RejectEscapesRoot},
+		"parent traversal out of the root": {
+			root + strings.Repeat("/..", 32) + outside, RejectEscapesRoot},
+		// Resolved, this is <outside>/stores/s1; cleaned as a string first, it
+		// would be <root>/stores/s1, a real in-tree store.
+		"parent traversal through an in-tree symlink": {
+			linked + "/../s1", RejectEscapesRoot},
+		"an in-tree symlink to a folder outside": {linked, RejectEscapesRoot},
+		"a folder the shape does not accept":     {filepath.Join(root, "other", "s1"), RejectWrongDirectory},
+		"a file without the suffix":              {filepath.Join(root, "stores", "plain-file"), RejectWrongSuffix},
+		"a folder that does not exist":           {filepath.Join(root, "stores", "missing"), RejectUnresolvable},
+		"a dangling in-tree symlink":             {dangling, RejectUnresolvable},
+		// Refused for the ".." in its name, which keeps the Stat behind
+		// CodeQL's recognised sanitizer (see confineDirectory).
+		"a store whose name holds ..":         {dotted, RejectWrongDirectory},
+		"the root itself":                     {root, RejectEscapesRoot},
+		"a file with the suffix still a file": {filepath.Join(root, "stores", "later.jsonl"), RejectNone},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, reason := dirConfiner(root).Confine(tt.path)
+			if reason != tt.want {
+				t.Fatalf("Confine(%q) = (%q, %q), want reason %q", tt.path, got, reason, tt.want)
+			}
+			if reason == RejectNone && got == "" {
+				t.Error("accepted path came back empty")
+			}
+		})
+	}
+}
+
+// TestConfine_DirectoryModeIsOptIn is a lock (#2189): a confiner built without
+// WithDirectories refuses a directory as it always has, so a receiver that
+// does not opt in is not weakened.
+func TestConfine_DirectoryModeIsOptIn(t *testing.T) {
+	root := t.TempDir()
+	store := mkdirAll(t, filepath.Join(root, "stores", "s1"))
+	if got, reason := staticRoots(root).Confine(store); reason != RejectWrongSuffix {
+		t.Errorf("Confine(%q) without directory mode = (%q, %q), want %q", store, got, reason, RejectWrongSuffix)
+	}
+}
+
 // TestConfinerForSource_EmptyRootIsNotHome is the fail-open this guards. A root
 // of "" resolves under $HOME, so an adapter whose DirFunc failed would confine
 // to the entire home directory instead of to nothing.
@@ -182,13 +268,15 @@ func TestConfinerForSource_EmptyRootIsNotHome(t *testing.T) {
 // report. Nothing publishes them yet, which is exactly why they need a test:
 // an uncounted rejection is indistinguishable from no rejection.
 func TestConfine_CountsEveryRejectionByReason(t *testing.T) {
-	c := staticRoots(t.TempDir())
+	root := t.TempDir()
+	c := dirConfiner(root)
 	c.Confine("")
 	c.Confine("")
 	c.Confine("relative.jsonl")
+	c.Confine(mkdirAll(t, filepath.Join(root, "other", "s1")))
 
-	if n := c.RejectionCount(); n != 3 {
-		t.Errorf("RejectionCount = %d, want 3", n)
+	if n := c.RejectionCount(); n != 4 {
+		t.Errorf("RejectionCount = %d, want 4", n)
 	}
 	counts := c.Rejections()
 	if counts[RejectEmptyPath] != 2 {
@@ -196,6 +284,9 @@ func TestConfine_CountsEveryRejectionByReason(t *testing.T) {
 	}
 	if counts[RejectRelativePath] != 1 {
 		t.Errorf("relative_path count = %d, want 1", counts[RejectRelativePath])
+	}
+	if counts[RejectWrongDirectory] != 1 {
+		t.Errorf("wrong_directory count = %d, want 1", counts[RejectWrongDirectory])
 	}
 	// The snapshot must be a copy, not the live map.
 	counts[RejectEmptyPath] = 99

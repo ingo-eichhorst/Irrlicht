@@ -28,31 +28,57 @@ func IsVibeSegmentName(name string) bool {
 // sets _CHILD_PREFIX = "child-".
 const vibeChildStorePrefix = "child-"
 
+// The two folder names of the Vibe 3.x layout: every store sits in
+// <root>/unified/, and keeps its journal segments in <store>/journal/.
+const (
+	vibeUnifiedDirName = "unified"
+	VibeJournalDirName = "journal"
+)
+
 // VibeUnifiedSessionDir returns the unified/<session-id>/ folder of a Vibe 3.x
 // top-level session's journal segment,
 // <root>/unified/<session-id>/journal/<16 digits>.jsonl, and "" for any other
 // path (#2188) — a subagent's unified/child-*/ store included: subagents are
 // not tracked, and a child runs inside its parent's process, so as a session
 // of its own it would carry no cwd or model and could take the parent's PID.
-// It is the one statement of that path shape: the mistral-vibe adapter derives
-// its session ID, its rolling-segment resolver and its sidecar from it, and
+// It is the one statement of that path shape, with the folder-level helpers
+// below: the mistral-vibe adapter derives its session ID, its rolling-segment
+// resolver, its sidecar and its hook receiver's folder rule from them, and
 // ExtractCWDFromVibeMetaJSON its cwd fallback, so they cannot drift apart.
 func VibeUnifiedSessionDir(path string) string {
 	if !IsVibeSegmentName(filepath.Base(path)) {
 		return ""
 	}
 	journal := filepath.Dir(path)
-	if filepath.Base(journal) != "journal" {
+	if filepath.Base(journal) != VibeJournalDirName {
 		return ""
 	}
 	sessionDir := filepath.Dir(journal)
-	if filepath.Base(filepath.Dir(sessionDir)) != "unified" {
-		return ""
-	}
-	if strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) {
+	if !IsVibeUnifiedSessionFolder(sessionDir) {
 		return ""
 	}
 	return sessionDir
+}
+
+// IsVibeUnifiedStore reports whether dir is a store folder of the Vibe 3.x
+// layout, <root>/unified/<name> — a top-level session's or a subagent's
+// unified/child-*/ store alike. Vibe 3.x's post_agent hook names such a folder
+// as its transcript_path (#2189), and fires for a subagent's turn too.
+func IsVibeUnifiedStore(dir string) bool {
+	return filepath.Base(filepath.Dir(dir)) == vibeUnifiedDirName
+}
+
+// IsVibeUnifiedSessionFolder reports whether sessionDir is a Vibe 3.x
+// top-level session's folder, <root>/unified/<session-id>: a unified store
+// that is not a subagent's child-* store (see VibeUnifiedSessionDir).
+func IsVibeUnifiedSessionFolder(sessionDir string) bool {
+	if !IsVibeUnifiedStore(sessionDir) {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) {
+		return false
+	}
+	return true
 }
 
 // ExtractCWDFromVibeMetaJSON resolves the working directory for a mistral-vibe

@@ -1,6 +1,8 @@
 package vibe
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -69,12 +71,69 @@ func currentSegment(path string) string {
 	if err != nil {
 		return ""
 	}
-	// os.ReadDir returns the entries sorted by name, and segment names are
-	// fixed-width numbers, so the last segment in the listing is the newest.
-	for i := len(entries) - 1; i >= 0; i-- {
-		if e := entries[i]; e.Type().IsRegular() && transcript.IsVibeSegmentName(e.Name()) {
-			return filepath.Join(journal, e.Name())
-		}
+	if name := newestSegmentName(entries); name != "" {
+		return filepath.Join(journal, name)
 	}
 	return ""
+}
+
+// sessionFolderSegment returns the current segment of the 3.x session whose
+// folder is dir, <root>/unified/<session-id> — what Vibe 3.x's post_agent hook
+// names as its transcript_path (#2189). It returns "" with no error when dir
+// is not a top-level session's folder (a subagent's unified/child-*/ store
+// included) or its journal holds no segment or is not there, and an error
+// when the journal is there but cannot be listed beneath dir.
+//
+// dir is the folder a hook receiver confined; nothing inside it has been
+// confined. So the journal is opened through an os.Root on dir, which refuses
+// a journal/ symlink leading out of the folder ("path escapes from parent")
+// rather than following it, and only a regular file is taken for a segment;
+// the path returned is dir, journal/ and that file's name
+// (TestPostAgentHook_A3xJournalSymlinkOutOfTheFolderIsRefused).
+func sessionFolderSegment(dir string) (string, error) {
+	if !transcript.IsVibeUnifiedSessionFolder(dir) {
+		return "", nil
+	}
+	entries, err := listJournalBeneath(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name := newestSegmentName(entries)
+	if name == "" {
+		return "", nil
+	}
+	return filepath.Join(dir, transcript.VibeJournalDirName, name), nil
+}
+
+// listJournalBeneath lists dir's journal/ through an os.Root opened on dir.
+func listJournalBeneath(dir string) ([]os.DirEntry, error) {
+	folder, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.Close()
+	journal, err := folder.Open(transcript.VibeJournalDirName)
+	if err != nil {
+		return nil, err
+	}
+	defer journal.Close()
+	return journal.ReadDir(-1)
+}
+
+// newestSegmentName returns the name of the newest segment among a journal's
+// entries, or "" when none is a regular file with a segment name. Segment
+// names are fixed-width numbers, so the greatest name is the newest; the
+// entries need not be sorted (an *os.File's ReadDir does not sort them).
+func newestSegmentName(entries []os.DirEntry) string {
+	newest := ""
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !transcript.IsVibeSegmentName(e.Name()) {
+			continue
+		}
+		newest = max(newest, e.Name())
+	}
+	return newest
 }
