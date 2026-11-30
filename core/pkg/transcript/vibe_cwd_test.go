@@ -123,7 +123,4 @@ func TestVibeUnifiedFolders(t *testing.T) {
 			t.Errorf("IsVibeUnifiedSessionFolder(%q) = %v, want %v", dir, got, tt.session)
 		}
 	}
-	if got, want := VibeUnifiedJournalDir(filepath.FromSlash("/x/unified/s")), filepath.FromSlash("/x/unified/s/journal"); got != want {
-		t.Errorf("VibeUnifiedJournalDir = %q, want %q", got, want)
-	}
 }

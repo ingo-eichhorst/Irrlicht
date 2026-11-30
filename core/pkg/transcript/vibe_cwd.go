@@ -32,7 +32,7 @@ const vibeChildStorePrefix = "child-"
 // <root>/unified/, and keeps its journal segments in <store>/journal/.
 const (
 	vibeUnifiedDirName = "unified"
-	vibeJournalDirName = "journal"
+	VibeJournalDirName = "journal"
 )
 
 // VibeUnifiedSessionDir returns the unified/<session-id>/ folder of a Vibe 3.x
@@ -50,7 +50,7 @@ func VibeUnifiedSessionDir(path string) string {
 		return ""
 	}
 	journal := filepath.Dir(path)
-	if filepath.Base(journal) != vibeJournalDirName {
+	if filepath.Base(journal) != VibeJournalDirName {
 		return ""
 	}
 	sessionDir := filepath.Dir(journal)
@@ -79,12 +79,6 @@ func IsVibeUnifiedSessionFolder(sessionDir string) bool {
 		return false
 	}
 	return true
-}
-
-// VibeUnifiedJournalDir returns the folder a Vibe 3.x store keeps its journal
-// segments in, <store>/journal.
-func VibeUnifiedJournalDir(storeDir string) string {
-	return filepath.Join(storeDir, vibeJournalDirName)
 }
 
 // ExtractCWDFromVibeMetaJSON resolves the working directory for a mistral-vibe

@@ -70,8 +70,7 @@ type PathConfiner struct {
 	roots  func() []string
 	suffix string
 
-	// dirShape is nil unless WithDirectories set it, which only the
-	// mistral-vibe receiver does (#2189).
+	// dirShape is nil unless WithDirectories set it (#2189).
 	dirShape func(dir string) bool
 
 	// One counter per reason, indexed by rejectReasons order. A fixed array of
@@ -146,10 +145,10 @@ func ConfinerForSource(src func() agent.Source, goos, suffix string) *PathConfin
 	}, suffix)
 }
 
-// WithDirectories sets c to also accept a DIRECTORY, and returns c (#2189). It
-// exists for Vibe 3.x, whose post_agent hook names the session's folder,
-// <save_dir>/unified/<session-id>, rather than a transcript file. Every other
-// receiver's confiner is built without it and refuses a directory as before.
+// WithDirectories sets c to also accept a DIRECTORY, and returns c (#2189):
+// for an agent whose hook names a session's folder rather than a transcript
+// file. A confiner built without it refuses a directory as before
+// (TestConfine_DirectoryModeIsOptIn).
 //
 // A path without the transcript suffix is then confined as a directory: it
 // must resolve in full, symlinks included, lie inside a declared root, be a
@@ -160,9 +159,9 @@ func ConfinerForSource(src func() agent.Source, goos, suffix string) *PathConfin
 // directories the adapter accepts. A path with the suffix is confined exactly
 // as without this mode.
 //
-// A path the adapter then builds inside the accepted directory is one this
-// confiner has not seen, and must go through Confine again before it is
-// opened: a subfolder can be a symlink out of the tree.
+// Nothing inside the accepted directory has been confined: a subfolder can be
+// a symlink out of the tree, so the adapter must not follow one when it opens
+// what is inside (an os.Root on the directory refuses to).
 func (c *PathConfiner) WithDirectories(shape func(dir string) bool) *PathConfiner {
 	c.dirShape = shape
 	return c
@@ -204,7 +203,7 @@ func (c *PathConfiner) Confine(raw string) (string, RejectReason) {
 	if directory && c.dirShape == nil {
 		return "", c.count(RejectWrongSuffix)
 	}
-	roots := c.roots()
+	roots := declaredRoots(c.roots())
 	if len(roots) == 0 {
 		return "", c.count(RejectNoRoots)
 	}
@@ -222,7 +221,7 @@ func (c *PathConfiner) Confine(raw string) (string, RejectReason) {
 	if c.suffix != "" && filepath.Ext(resolved) != c.suffix {
 		return "", c.count(RejectWrongSuffix)
 	}
-	if confined, ok := containedInAny(roots, resolved); ok {
+	if confined, ok := roots.contain(resolved); ok {
 		return confined, RejectNone
 	}
 	return "", c.count(RejectEscapesRoot)
@@ -230,14 +229,23 @@ func (c *PathConfiner) Confine(raw string) (string, RejectReason) {
 
 // confineDirectory is Confine for a path without the transcript suffix, on a
 // confiner built WithDirectories. See WithDirectories for the rules.
-func (c *PathConfiner) confineDirectory(raw string, roots []string) (string, RejectReason) {
+func (c *PathConfiner) confineDirectory(raw string, roots declaredRoots) (string, RejectReason) {
 	resolved, err := filepath.EvalSymlinks(raw)
 	if err != nil {
 		return "", c.count(RejectUnresolvable)
 	}
-	confined, ok := containedInAny(roots, resolved)
+	confined, ok := roots.contain(resolved)
 	if !ok {
 		return "", c.count(RejectEscapesRoot)
+	}
+	// confined is clean, so it holds ".." only inside a name ("a..b"), and such
+	// a directory is refused. That includes every directory under a declared
+	// root whose own path has such a name, which no agent's default root does.
+	// The check is the plain strings.Contains form CodeQL's go/path-injection
+	// query takes as a sanitizer, as in resolvePath: without it, CodeQL raised
+	// a high alert on the Stat below (#2189, PR #2195).
+	if strings.Contains(confined, "..") {
+		return "", c.count(RejectWrongDirectory)
 	}
 	// confined names the same directory as resolved: its relative part is the
 	// resolved one, and only its root is spelled as declared.
@@ -340,8 +348,12 @@ func (c *PathConfiner) count(reason RejectReason) RejectReason {
 	return reason
 }
 
-// containedInAny is containedIn over every declared root, first match wins.
-func containedInAny(roots []string, resolved string) (string, bool) {
+// declaredRoots are the transcript roots a confiner guards, as its roots func
+// returned them for one Confine call.
+type declaredRoots []string
+
+// contain is containedIn over every declared root; the first match wins.
+func (roots declaredRoots) contain(resolved string) (string, bool) {
 	for _, declared := range roots {
 		if confined, ok := containedIn(declared, resolved); ok {
 			return confined, true

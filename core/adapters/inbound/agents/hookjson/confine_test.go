@@ -166,8 +166,7 @@ func TestConfine_SuffixIsRecheckedAfterResolution(t *testing.T) {
 }
 
 // storeShape is the directory rule the directory-mode tests below confine
-// with: a folder whose parent is named "stores", standing in for the
-// mistral-vibe receiver's unified/<name> (#2189).
+// with: a folder whose parent is named "stores" (#2189).
 func storeShape(dir string) bool { return filepath.Base(filepath.Dir(dir)) == "stores" }
 
 func dirConfiner(root string) *PathConfiner { return staticRoots(root).WithDirectories(storeShape) }
@@ -190,9 +189,8 @@ func symlink(t *testing.T, target, link string) string {
 
 // TestConfine_DirectoryMode pins what a confiner built WithDirectories accepts
 // and why it refuses (#2189); each reason names the check that refused.
-// tools/lib/vibe-hook-folder-mutations_test.sh loosens the containment, shape
-// and is-a-directory checks in turn and requires the cases each one alone
-// refuses to go red.
+// tools/lib/vibe-hook-folder-mutations_test.sh loosens each of these checks
+// in turn and requires the case it alone refuses to go red.
 func TestConfine_DirectoryMode(t *testing.T) {
 	root := t.TempDir()
 	store := mkdirAll(t, filepath.Join(root, "stores", "s1"))
@@ -202,6 +200,8 @@ func TestConfine_DirectoryMode(t *testing.T) {
 	outside := mkdirAll(t, filepath.Join(outsideStores, "s2"))
 	mkdirAll(t, filepath.Join(outsideStores, "s1"))
 	linked := symlink(t, outside, filepath.Join(root, "stores", "linked"))
+	dangling := symlink(t, filepath.Join(outsideStores, "never-created"), filepath.Join(root, "stores", "dangling"))
+	dotted := mkdirAll(t, filepath.Join(root, "stores", "a..b"))
 
 	tests := map[string]struct {
 		path string
@@ -219,8 +219,12 @@ func TestConfine_DirectoryMode(t *testing.T) {
 		"a folder the shape does not accept":     {filepath.Join(root, "other", "s1"), RejectWrongDirectory},
 		"a file without the suffix":              {filepath.Join(root, "stores", "plain-file"), RejectWrongSuffix},
 		"a folder that does not exist":           {filepath.Join(root, "stores", "missing"), RejectUnresolvable},
-		"the root itself":                        {root, RejectEscapesRoot},
-		"a file with the suffix still a file":    {filepath.Join(root, "stores", "later.jsonl"), RejectNone},
+		"a dangling in-tree symlink":             {dangling, RejectUnresolvable},
+		// Refused for the ".." in its name, which keeps the Stat behind
+		// CodeQL's recognised sanitizer (see confineDirectory).
+		"a store whose name holds ..":         {dotted, RejectWrongDirectory},
+		"the root itself":                     {root, RejectEscapesRoot},
+		"a file with the suffix still a file": {filepath.Join(root, "stores", "later.jsonl"), RejectNone},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -236,8 +240,8 @@ func TestConfine_DirectoryMode(t *testing.T) {
 }
 
 // TestConfine_DirectoryModeIsOptIn is a lock (#2189): a confiner built without
-// WithDirectories — every receiver's but mistral-vibe's — refuses a directory
-// as it always has, so no other receiver's confinement is weakened.
+// WithDirectories refuses a directory as it always has, so a receiver that
+// does not opt in is not weakened.
 func TestConfine_DirectoryModeIsOptIn(t *testing.T) {
 	root := t.TempDir()
 	store := mkdirAll(t, filepath.Join(root, "stores", "s1"))

@@ -69,6 +69,7 @@
 package vibe
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"runtime"
@@ -152,8 +153,8 @@ func NewHookHandler(target HookTarget, gate ConsentGranter, log outbound.Logger)
 // from the one the daemon watches.
 //
 // Its directory mode (#2189) accepts any unified/<name> store folder, a
-// subagent's included, so that a subagent's hook is legitimate traffic that
-// hookTranscript drops quietly rather than a refusal logged on every
+// subagent's included, so that a subagent's hook is dropped quietly (see
+// sessionFolderSegment) rather than refused with an error line on every
 // subagent turn.
 func transcriptConfiner() *hookjson.PathConfiner {
 	return hookjson.ConfinerForSource(Source, runtime.GOOS, transcriptExt).
@@ -161,32 +162,21 @@ func transcriptConfiner() *hookjson.PathConfiner {
 }
 
 // hookTranscript returns the transcript a hook dispatches with, given the
-// confined path its body named. It reports false when there is nothing to
-// dispatch, and the response has then already been written.
-//
-// A file path is returned as it is. A 3.x session folder (#2189) maps to the
-// session's current journal segment (sessionFolderSegment). A subagent's
-// store, or a journal with no segment yet, maps to nothing and is answered
-// with a quiet 200, as a path this adapter does not own is.
-//
-// The segment is a path the confiner has not seen — the folder's journal/ can
-// be a symlink out of the tree — so it is confined too, by the same confiner,
-// before anything opens it, and a refusal names the segment.
-func hookTranscript(w http.ResponseWriter, log outbound.Logger, confiner *hookjson.PathConfiner, confined string) (string, bool) {
+// confined path its body named. A file path is returned as it is; a 3.x
+// session folder (#2189) maps to its current journal segment
+// (sessionFolderSegment). "" means nothing to dispatch, which the caller
+// answers as it does a path this adapter does not own; a journal that cannot
+// be listed beneath its folder also logs an error line.
+func hookTranscript(log outbound.Logger, confined string) string {
 	if filepath.Ext(confined) == transcriptExt {
-		return confined, true
+		return confined
 	}
-	segment := sessionFolderSegment(confined)
-	if segment == "" {
-		w.WriteHeader(http.StatusOK)
-		return "", false
+	segment, err := sessionFolderSegment(confined)
+	if err != nil {
+		log.LogError(logComponentHookReceiver, "",
+			fmt.Sprintf("dropped hook for session folder %q: its journal cannot be listed beneath it: %v", confined, err))
 	}
-	transcriptPath, reason := confiner.Confine(segment)
-	if reason != hookjson.RejectNone {
-		hookjson.RejectPath(w, log, logComponentHookReceiver, segment, reason)
-		return "", false
-	}
-	return transcriptPath, true
+	return segment
 }
 
 // serveHookRequest is NewHookHandler's request logic, pulled out of the
@@ -231,15 +221,13 @@ func serveHookRequest(target HookTarget, consent hookjson.Consent, log outbound.
 	) {
 		return
 	}
-	transcriptPath, ok := hookTranscript(w, log, confiner, payload.TranscriptPath)
-	if !ok {
-		return
-	}
+	transcriptPath := hookTranscript(log, payload.TranscriptPath)
 
 	sessionID := sessionIDFromPath(transcriptPath)
 	if sessionID == "" {
-		// Not a path this adapter owns — drop rather than guess an id. The
-		// transcript tailer covers the state regardless.
+		// Not a path this adapter owns, or a 3.x folder with nothing to
+		// dispatch — drop rather than guess an id. The transcript tailer
+		// covers the state regardless.
 		w.WriteHeader(http.StatusOK)
 		return
 	}
