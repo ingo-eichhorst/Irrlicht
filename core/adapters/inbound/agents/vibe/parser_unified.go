@@ -339,8 +339,9 @@ func (p *Parser) startUserTurn(sess map[string]any, ev *tailer.ParsedEvent) {
 }
 
 // closeOpen releases, at the turn end, the prompts this parser still holds
-// open. The tailer clears open prompts only on a user message, never at
-// turn_done (applyPermissionDeltas), unlike open tools, which it sweeps there.
+// open. The tailer clears open prompts on a user message
+// (applyPermissionDeltas) and on a rotation reset, never at turn_done —
+// unlike open tools, which it sweeps there.
 //
 // ASSUMED, not measured: the capture's answered approval resolved before the
 // idle envelope, but a denial, cancel_turn, or an interrupt during a prompt

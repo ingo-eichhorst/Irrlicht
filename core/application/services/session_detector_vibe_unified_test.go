@@ -648,6 +648,12 @@ func (r *legacyVibeRun) trail() []string {
 // knew only messages.jsonl, so every 3.x segment came back with no cwd and the
 // session stayed invisible until the next prompt. Uses the real git adapter,
 // as the startup scan's create events for both segments on disk arrive.
+//
+// Measured (second review): the session is admitted on the newest segment,
+// which Vibe created empty at the last turn end, so it reads ready but shows
+// no model or tokens until its next turn writes there — the restart cost the
+// issue accepted (#2188 §1, as opencode 2.x did in #2106). The finished
+// segment beside it is not read.
 func TestSessionDetector_VibeUnified_IdleLiveSessionIsAdmittedOnFirstDiscovery(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	f := newVibeFixture(t)
@@ -681,4 +687,5 @@ func TestSessionDetector_VibeUnified_IdleLiveSessionIsAdmittedOnFirstDiscovery(t
 	}) {
 		t.Fatalf("after %v the live idle 3.x session was never created: skipped as an orphan transcript", rotationDeadline)
 	}
+	f.awaitState(session.StateReady)
 }

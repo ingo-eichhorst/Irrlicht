@@ -185,6 +185,21 @@ func TestUnifiedParser_TurnEndClosesWhatIsStillOpen(t *testing.T) {
 	}
 }
 
+// An answer that ends on a question sets the waiting cue the classifier
+// routes a finished turn to waiting by, from the answer's full text.
+func TestUnifiedParser_QuestionAnswerSetsTheWaitingCue(t *testing.T) {
+	answer := map[string]any{"op": "append_entry", "entry": map[string]any{
+		"type": "message", "role": "assistant", "id": "assistant-1",
+		"content": []any{map[string]any{"type": "text", "text": "I can do that two ways. Which one do you want?"}},
+	}}
+	idle := envelope(map[string]any{"type": "idle"}, map[string]any{"id": "t", "status": "completed"})
+	ev := parse(&Parser{}, record(t, "projection_delta", delta(answer, setEnvelope(idle))))
+	if ev.EventType != "turn_done" || !ev.PendingWaitingCue || ev.AssistantText == "" {
+		t.Fatalf("EventType %q, waiting cue %v, text %q; want a turn end carrying the question as a waiting cue",
+			ev.EventType, ev.PendingWaitingCue, ev.AssistantText)
+	}
+}
+
 // Source-read (_storage.py ProjectionDeltaPayloadV1 makes no op mandatory):
 // a projection_delta without a set_envelope is not seen in 3.1.5, where all 25
 // carried one. Its entries still count — the user's prompt starts a turn, a

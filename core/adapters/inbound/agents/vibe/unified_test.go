@@ -292,6 +292,30 @@ func reportOf(m *tailer.SessionMetrics) segmentReport {
 	}
 }
 
+// Red-first (#2188 second review): the text the parser takes from 3.x message
+// entries — the user's prompt and the assistant's answer, content[] text
+// blocks — reaches the tailer. Segment 0001's prompt becomes the session's
+// first-prompt summary and its answer the last answer; segment 0015's answer
+// is the one after the tool call.
+func TestUnifiedParser_FixtureMessageText(t *testing.T) {
+	for _, tc := range []struct {
+		seg, prompt, answer string
+	}{
+		{seg1, "Reply with exactly the word: ok", "ok"},
+		{seg15, "Use the bash tool to run exactly this command: ls -la", "notes.txt"},
+	} {
+		t.Run(tc.seg, func(t *testing.T) {
+			m := tail(t, tailer.NewTranscriptTailer(fixtureSegment(tc.seg), &Parser{}, AdapterName))
+			if !strings.HasPrefix(m.FirstUserText, tc.prompt) {
+				t.Errorf("FirstUserText = %q, want the turn's prompt %q…", m.FirstUserText, tc.prompt)
+			}
+			if !strings.Contains(m.LastAssistantText, tc.answer) {
+				t.Errorf("LastAssistantText = %q, want the turn's answer (containing %q)", m.LastAssistantText, tc.answer)
+			}
+		})
+	}
+}
+
 // replayStep is one point in a segment's replay: after the record with this
 // sequence number has been read, the metrics must satisfy check.
 type replayStep struct {
