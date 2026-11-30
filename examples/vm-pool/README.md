@@ -84,6 +84,25 @@ A headless run (`claude -p`) ends the container when the task is done, so the
 slot turns free with its exit code. An interactive session that ends a turn
 stays busy, since it still holds its VM.
 
+For Mistral Vibe, `guest/vibe-hooks.toml` maps:
+
+| Vibe hook | State |
+| --- | --- |
+| `notification` (`approval_requested`, `question_asked`) | `waiting` |
+| `pre_agent`, `post_tool` | `busy` |
+| `session_end` | `done` |
+
+It needs Vibe 3.1.1 or newer: `pre_agent`, `notification` and `session_end`
+first appear in that release. Copy it to `~/.vibe/hooks.toml` inside the
+image. A project-level `.vibe/hooks.toml` only loads in a trusted folder, so
+the user level is the safer place in a pool image. `post_tool` runs only when
+a tool actually ran, so it does not fire when the user denies an approval: the
+task stays `waiting` until the agent runs its next tool or the user sends the
+next prompt. `session_end` does not run after a crash or a kill;
+`guest/entrypoint` still records the end and the exit code when `vibe` exits,
+and a guest that stops reporting turns stale. A headless run
+(`vibe -p --auto-approve`) never asks, so it reports `busy` and `done` only.
+
 ## Backends
 
 | `--backend` | Isolation | Notes |
