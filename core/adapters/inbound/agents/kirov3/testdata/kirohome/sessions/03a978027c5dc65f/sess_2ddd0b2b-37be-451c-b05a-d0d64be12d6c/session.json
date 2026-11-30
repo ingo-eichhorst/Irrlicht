@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_2ddd0b2b-37be-451c-b05a-d0d64be12d6c",
+  "title": "Reply with exactly: V3 storage probe complete",
+  "agentMode": "vibe",
+  "workspacePaths": [
+    "/tmp/kiro-v3-probe/cwd"
+  ],
+  "createdAt": "2026-07-15T16:45:46.140Z",
+  "lastModifiedAt": "2026-07-15T16:45:55.902Z",
+  "autopilot": true,
+  "semanticReviewEnabled": true,
+  "ftaEnabled": false,
+  "specPlanEnabled": false,
+  "specWorkflow": "quick",
+  "specSkipClarificationEnabled": true,
+  "status": "idle"
+}

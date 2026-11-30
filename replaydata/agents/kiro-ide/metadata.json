@@ -1,0 +1,11 @@
+{
+  "id": "kiro-ide",
+  "name": "Kiro IDE",
+  "provider": "aws",
+  "prerequisites": [
+    "Kiro IDE >=1.5.49 installed as /Applications/Kiro.app (brew install --cask kiro); the shell launcher /usr/local/bin/kiro links to its bundled code script",
+    "Signed in to a Kiro account inside the IDE; no chat can run without it, and none was signed in when this column was added (#513)",
+    "Observe-only adapter: no hooks. Sessions are read from Kiro's unified V3 store, ~/.kiro/sessions/<workspace-hash>/sess_<id>/messages.jsonl, shared with kiro-cli V3; a session is attributed to the IDE by its ~/.kiro/session-leases/<id>.lease (clientName kiro-ide) or its session_start prompt",
+    "Driving the IDE for recordings (CDP) is tracked in #2192"
+  ]
+}

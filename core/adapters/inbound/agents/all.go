@@ -11,6 +11,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/hermes"
 	"irrlicht/core/adapters/inbound/agents/junie"
 	"irrlicht/core/adapters/inbound/agents/kirocli"
+	"irrlicht/core/adapters/inbound/agents/kiroide"
 	"irrlicht/core/adapters/inbound/agents/muse"
 	"irrlicht/core/adapters/inbound/agents/opencode"
 	"irrlicht/core/adapters/inbound/agents/pi"
@@ -39,5 +40,6 @@ func All() []agent.Agent {
 		junie.Agent(),
 		muse.Agent(),
 		dsh.Agent(),
+		kiroide.Agent(),
 	}
 }

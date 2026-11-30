@@ -2,7 +2,7 @@
 
 Irrlicht is a daemon that monitors coding agent sessions. It watches transcript files and processes to classify sessions into the states declared by `session.CanonicalStates()` (`core/domain/session/session.go`) — currently **working**, **waiting**, **ready**, **error**. Any upstream agent change that alters the items below can break detection.
 
-This file exists to brief a release-sweep analysis (`/ir:agent-releases`) on what it should actually look for. `core/adapters/inbound/agents/` ships **fourteen agent adapters** (`all.go`'s `All()` — claude-code, codex, pi, aider, opencode, kiro-cli, gemini-cli, antigravity, mistral-vibe, copilot, hermes, junie, muse, dsh), and this file has **eleven numbered sections**: ten of those fourteen adapters **plus the Gas Town orchestrator**, which is a different layer entirely (`core/adapters/inbound/orchestrators/gastown` — it polls a CLI, has no `Source` variant, and so is absent from the discovery table below). **Copilot, Hermes, Muse and DeepSeek Harness (`dsh`) have no section of their own yet** — they appear only in the inline tables below, so a release sweep must not treat "no section" as "not monitored".
+This file exists to brief a release-sweep analysis (`/ir:agent-releases`) on what it should actually look for. `core/adapters/inbound/agents/` ships **fifteen agent adapters** (`all.go`'s `All()` — claude-code, codex, pi, aider, opencode, kiro-cli, gemini-cli, antigravity, mistral-vibe, copilot, hermes, junie, muse, dsh, kiro-ide), and this file has **eleven numbered sections**: ten of those fifteen adapters **plus the Gas Town orchestrator**, which is a different layer entirely (`core/adapters/inbound/orchestrators/gastown` — it polls a CLI, has no `Source` variant, and so is absent from the discovery table below). **Copilot, Hermes, Muse, DeepSeek Harness (`dsh`) and Kiro IDE (`kiro-ide`) have no section of their own yet** — they appear only in the inline tables below, so a release sweep must not treat "no section" as "not monitored".
 
 *(#1090's title says "4 of 10 agent adapters" and its body lists nine names "+ the gastown orchestrator". At that time: nine adapters + one orchestrator = ten sections; there were not ten agent adapters. Noted because the miscount is exactly the kind of thing this file is supposed to stop — and it recurred. Per `git log -p` on this file, the count was right at "ten sections / nine adapters"; copilot (#1256) and hermes (#1325) then each incremented it **without adding a section**, and junie inherited that accumulated drift (it did add `### 11`), leaving a claim of thirteen against a file holding eleven. Count with `grep -cE '^### [0-9]+\.'` on this file instead of incrementing the previous number.)*
 
@@ -29,7 +29,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 
 | Variant | Adapters | How sessions are discovered |
 |---|---|---|
-| `agent.FilesUnderRoot` | claude-code, codex, pi, gemini-cli, mistral-vibe, kiro-cli, antigravity, copilot, junie, muse, dsh | fswatcher over a `$HOME`-relative root |
+| `agent.FilesUnderRoot` | claude-code, codex, pi, gemini-cli, mistral-vibe, kiro-cli, antigravity, copilot, junie, muse, dsh, kiro-ide | fswatcher over a `$HOME`-relative root. kiro-ide's root (`~/.kiro/sessions`, Kiro's V3 store) **contains** kiro-cli's (`~/.kiro/sessions/cli`): kiro-ide's `SessionIDFromPath` accepts only `<workspace-hash>/sess_<id>/messages.jsonl`, and claims a V3 session only on an IDE lease (`~/.kiro/session-leases/<id>.lease`, `clientName: kiro-ide`) or an IDE `session_start` prompt, because kiro-cli V3 writes the same store (#513) |
 | `agent.FilesUnderCWD` | aider | **No watcher at all** — the process scanner stat-polls `<pid's CWD>/<filename>` |
 | `agent.ProcessOwnedStore` | opencode, hermes | Dedicated SQLite watcher; full tailer bypass |
 
@@ -49,7 +49,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 | Tier | Adapters | Meaning |
 |---|---|---|
 | **(a)** Tailer only | claude-code, codex, pi, gemini-cli, aider, copilot, junie, muse, dsh | No second file feeds the parser. (claude-code is still not *purely* transcript-driven — its hooks deliver `PermissionPending`/`CompactInProgress` out-of-band, and `settings.json` supplies the model fallback.) |
-| **(b)** Tailer + sibling side-read | antigravity, kiro-cli, mistral-vibe | Parser reads a sibling store for data the transcript lacks, via the `TranscriptPathAware` seam |
+| **(b)** Tailer + sibling side-read | antigravity, kiro-cli, mistral-vibe, kiro-ide | Parser reads a sibling store for data the transcript lacks, via the `TranscriptPathAware` seam |
 | **(c)** Full bypass | **opencode**, **hermes** | `MetricsProvider` short-circuits before a tailer is ever constructed (`core/adapters/outbound/metrics/adapter.go`, `ComputeMetrics`) |
 
 ⚠️ **corrected (#1090):** tier (b) previously read as "everything except opencode uses the tailer normally." Antigravity, kiro-cli, and vibe each depend on a **second file** whose schema is its own break surface.
@@ -125,10 +125,10 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics.go:388-397`) matc
 |---|---|
 | `TranscriptParser` (required) | all |
 | `RawLineParser` | aider |
-| `idleFlusher` | aider |
+| `idleFlusher` | aider, kiro-ide (not a turn flush: it re-reads `session.json` so a status change with no new row still lands) |
 | `rotationResetter` (`ResetForRotation`) | vibe |
 | `queuedTurnSplitter` | vibe |
-| `TranscriptPathAware` | vibe, kiro-cli, antigravity |
+| `TranscriptPathAware` | vibe, kiro-cli, antigravity, kiro-ide |
 | `pendingContributor` | claude-code |
 | `ParserStateProvider` | claude-code, codex, dsh, vibe (3.x token cursor) |
 | `ReplayStoreStager` | antigravity |
@@ -175,7 +175,7 @@ That fallback is **not universal**, and two adapters depend on its absence:
 
 ### `turn_done`: marker vs. heuristic
 
-The single highest-value thing to know per adapter. **Six adapters get an explicit signal from upstream; the rest infer it**, and every inference has the same two failure modes: a trailing text-only message mid-turn fires a **premature ready**, and a turn ending on a tool call **sticks in `working` forever**.
+The single highest-value thing to know per adapter. **Seven adapters get an explicit signal from upstream; the rest infer it**, and every inference has the same two failure modes: a trailing text-only message mid-turn fires a **premature ready**, and a turn ending on a tool call **sticks in `working` forever**.
 
 | Adapter | `turn_done` source |
 |---|---|
@@ -189,6 +189,7 @@ The single highest-value thing to know per adapter. **Six adapters get an explic
 | gemini-cli | *heuristic* — non-empty content **and** zero tool calls |
 | copilot | **explicit** — `assistant.turn_end`. Note copilot closes the turn after *every* tool call and immediately opens a continuation, so a turn_end is only terminal when no `assistant.turn_start` follows without an intervening `user.message` |
 | aider | *synthesized* — `idleFlusher` after 1500ms idle; the only adapter |
+| kiro-ide | **explicit** — a `turn_end` row (only `stopReason: end_turn` observed, and only in a kiro-cli V3 session: no IDE turn has been recorded). Waiting comes from `session.json` `status: waiting_on_user`, read from the 1.5.49 bundle and never observed |
 | junie | **explicit** — `TaskState`, written once when the task finalizes (after failures too — state `COMPLETED` follows `AgentTaskFailedEvent`), so it is the turn boundary, not a success verdict |
 
 **There is no inactivity sweep on `working`** for the heuristic adapters (except aider's idle flush) — a session that never emits its terminal line stays `working` indefinitely. That is why the heuristic adapters are the ones to scrutinize on any upstream turn-shape change: the explicit adapters degrade loudly, the rest degrade silently.
@@ -211,7 +212,7 @@ The single highest-value thing to know per adapter. **Six adapters get an explic
 #### Transcript parsing dependencies
 - **JSONL event structure**: each line is a JSON object with role/type fields
 - **Event types recognized**: `user`, `assistant`, `tool_use`, `tool_result`, `turn_done`
-- **`turn_done` event**: primary signal that agent finished its turn — one of the six adapters with an explicit upstream marker (see the marker-vs-heuristic table above)
+- **`turn_done` event**: primary signal that agent finished its turn — one of the seven adapters with an explicit upstream marker (see the marker-vs-heuristic table above)
 - **Tool call structure**: `tool_use` blocks with `name` field; matched against `tool_result`
 - **User-blocking tools**: `AskUserQuestion`, `ExitPlanMode` — trigger immediate waiting state
 - **`is_error` on tool_result**: indicates ESC/rejection (maps to ready state)

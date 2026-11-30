@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_cb09459b-195e-44f1-9272-7e3a8139e06f",
+  "title": "New Session",
+  "agentMode": "vibe",
+  "workspacePaths": [
+    "/Users/user/project"
+  ],
+  "rootPaths": [
+    "/Users/user/project"
+  ],
+  "createdAt": "2026-11-29T23:49:53.032Z",
+  "lastModifiedAt": "2026-11-29T23:49:53.125Z",
+  "modelId": "qwen3-coder-next",
+  "modelNamedBy": {
+    "modelId": "qwen3-coder-next",
+    "by": "client"
+  },
+  "autopilot": false,
+  "workflowLaunch": "when-asked",
+  "semanticReviewEnabled": true,
+  "disableAutoCompaction": false,
+  "ftaEnabled": false,
+  "workflowsEnabled": false,
+  "specPlanEnabled": false,
+  "specWorkflow": "quick",
+  "specSkipClarificationEnabled": true,
+  "memoryConfig": {
+    "mode": "disabled",
+    "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "memoryToolProfile": "legacy",
+  "_meta": {
+    "kiro": {
+      "policyPreset": [
+        "edit-workspace"
+      ],
+      "shellType": "zsh",
+      "settings": {
+        "workflows": {
+          "enabled": false
+        },
+        "goal": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}

@@ -38,7 +38,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/cli-version.sh"
 
 # 1. Adapter is supported by a driver.
 case "$ADAPTER" in
-  claudecode|codex|pi|aider|opencode|opencode-v2|kiro-cli|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|deepseek-harness) ;;
+  claudecode|codex|pi|aider|opencode|opencode-v2|kiro-cli|kiro-ide|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|deepseek-harness) ;;
   *)
     fail "unknown adapter: $ADAPTER"
     ;;
@@ -129,6 +129,8 @@ MIN_VERSION="$(jq -r --arg a "$ADAPTER" '.meta.min_versions[$a] // empty' "$CATA
 # second "Run 'copilot update'..." line, so the caller takes the head line).
 # muse --version → "Muse Code 1.2.1 (1.2.1-R2847.1)" (verified against 1.2.1 —
 # the version is the 3rd field).
+# kiro (Kiro IDE's shell launcher) --version → "1.5.49" on its first line, then
+# the commit and the arch (verified against 1.5.49 under a throwaway HOME).
 # opencode-v2 → "@store": NO binary is run; the version is the newest
 # session_v2.version in the 2.x service's store (lib/cli-version.sh says why
 # running one here is a hazard, not just a wrong answer).
@@ -140,6 +142,7 @@ case "$ADAPTER" in
   opencode)    CLI_BIN="opencode"; VER_FIELD=1 ;;
   opencode-v2) CLI_BIN="@store"; VER_FIELD=0 ;;
   kiro-cli)    CLI_BIN="kiro-cli"; VER_FIELD=2 ;;
+  kiro-ide)    CLI_BIN="kiro";     VER_FIELD=1 ;;
   gemini-cli)  CLI_BIN="gemini";   VER_FIELD=1 ;;
   antigravity) CLI_BIN="agy";      VER_FIELD=1 ;;
   mistral-vibe) CLI_BIN="vibe";    VER_FIELD=2 ;;

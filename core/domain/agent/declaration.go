@@ -702,8 +702,10 @@ type Process struct {
 	// that reaches admission as a new session (the startup scan, or a backfill
 	// after consent is granted) when PIDForSession names a live process holding
 	// it open (#2081). So an adapter declaring it must have a PIDForSession that
-	// is a transcript-writer probe, never a cwd match: a cwd match would admit
-	// every stale transcript in a directory one of its processes runs in. Its
+	// is a per-session probe — a transcript-writer probe, or kiro-ide's session
+	// lease, which names the one session's holder (#513) — never a cwd match:
+	// a cwd match would admit every stale transcript in a directory one of its
+	// processes runs in. Its
 	// Source must also declare ParentSessionIDFromPath, because that admission
 	// excludes subagents only through the event's ParentSessionID.
 	//

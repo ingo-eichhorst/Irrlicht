@@ -19,6 +19,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/hermes"
 	"irrlicht/core/adapters/inbound/agents/junie"
 	"irrlicht/core/adapters/inbound/agents/kirocli"
+	"irrlicht/core/adapters/inbound/agents/kiroide"
 	"irrlicht/core/adapters/inbound/agents/muse"
 	"irrlicht/core/adapters/inbound/agents/opencode"
 	"irrlicht/core/adapters/inbound/agents/pi"
@@ -77,7 +78,9 @@ func TestPIDDiscoverers_coversAllAdapters(t *testing.T) {
 // one `muse serve` host holds every hosted session's lock, so concurrent muse
 // roots share one PID. OpenCode opted in for #2107: the one 2.x
 // `serve --service` process hosts every session no client runs, so concurrent
-// client-less opencode roots share its PID. Projected from agents.All(), the
+// client-less opencode roots share its PID. Kiro IDE opted in for #513: one
+// extension host per Kiro window holds the lease of every chat in it, so
+// that window's kiro-ide roots share its PID. Projected from agents.All(), the
 // slice the daemon wires at boot, so an adapter opting in anywhere changes
 // this set.
 func TestSharedPIDOwners_OptInSet(t *testing.T) {
@@ -89,7 +92,7 @@ func TestSharedPIDOwners_OptInSet(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{codex.AdapterName, dsh.AdapterName, muse.AdapterName, opencode.AdapterName}
+	want := []string{codex.AdapterName, dsh.AdapterName, kiroide.AdapterName, muse.AdapterName, opencode.AdapterName}
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared PID owners = %v, want %v", got, want)
@@ -140,12 +143,13 @@ func TestCurrentTranscripts_ProjectsFilesUnderRootResolver(t *testing.T) {
 
 // TestSessionHosts_OptInSet pins which adapters declare a session host
 // (#2082): codex, whose app-server hosts every TUI's threads, and opencode,
-// whose 2.x background service (`serve --service`) hosts its sessions (#2105).
+// whose 2.x background service (`serve --service`) hosts its sessions (#2105),
+// and kiro-ide, whose main Kiro.app process hosts the chats (#513).
 // Startup projects this set into SetSessionHosts, so an adapter dropping out of
 // it turns the hosted-placeholder pairing off for that adapter.
 func TestSessionHosts_OptInSet(t *testing.T) {
 	got := slices.Sorted(maps.Keys(agents.SessionHosts(agents.All())))
-	if want := []string{codex.AdapterName, opencode.AdapterName}; !reflect.DeepEqual(got, want) {
+	if want := []string{codex.AdapterName, kiroide.AdapterName, opencode.AdapterName}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("session hosts = %v, want %v", got, want)
 	}
 }
@@ -226,7 +230,7 @@ func TestSourceCensus(t *testing.T) {
 			kirocli.AdapterName, geminicli.AdapterName,
 			antigravity.AdapterName, vibe.AdapterName,
 			copilot.AdapterName, junie.AdapterName, muse.AdapterName,
-			dsh.AdapterName,
+			dsh.AdapterName, kiroide.AdapterName,
 		},
 		"FilesUnderCWD":     {aider.AdapterName},
 		"ProcessOwnedStore": {opencode.AdapterName, hermes.AdapterName},
@@ -287,7 +291,7 @@ func TestParserSeamCensus(t *testing.T) {
 		{"RawLineParser", func(p any) bool { _, ok := p.(tailer.RawLineParser); return ok },
 			[]string{aider.AdapterName}},
 		{"idleFlusher", func(p any) bool { _, ok := p.(idleFlusher); return ok },
-			[]string{aider.AdapterName}},
+			[]string{aider.AdapterName, kiroide.AdapterName}},
 		{"queuedTurnSplitter", func(p any) bool { _, ok := p.(queuedTurnSplitter); return ok },
 			[]string{vibe.AdapterName}},
 		{"rotationResetter (ResetForRotation)", func(p any) bool { _, ok := p.(rotationResetter); return ok },
@@ -299,7 +303,7 @@ func TestParserSeamCensus(t *testing.T) {
 		{"ParserStateProvider", func(p any) bool { _, ok := p.(tailer.ParserStateProvider); return ok },
 			[]string{claudecode.AdapterName, codex.AdapterName, dsh.AdapterName, vibe.AdapterName}},
 		{"TranscriptPathAware", func(p any) bool { _, ok := p.(tailer.TranscriptPathAware); return ok },
-			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName}},
+			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName, kiroide.AdapterName}},
 		{"ReplayStoreStager", func(p any) bool { _, ok := p.(tailer.ReplayStoreStager); return ok },
 			[]string{antigravity.AdapterName}},
 		// agent.SubagentCounter — projected by maps.SubagentCounters, which is

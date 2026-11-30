@@ -945,11 +945,14 @@ func (pm *PIDManager) HasLiveProcessInCWD(adapter, cwd string) bool {
 // not asked, and an error when the probe could not run.
 //
 // Only an adapter declaring a SharedPIDOwner is asked, because its
-// PIDForSession is a writer probe: read in each such adapter's pid.go (codex,
-// dsh and muse on 2026-10-11), each one asks
+// PIDForSession is a per-session probe: read in each such adapter's pid.go
+// (codex, dsh and muse on 2026-10-11), each one asks
 // processlifecycle.DiscoverPIDByTranscriptWriter about the transcript or its
 // session lock. Muse asks about the lock and then the transcript, so a muse
-// session nobody holds costs two probes. Opencode declares one too (#2107),
+// session nobody holds costs two probes. Kiro-ide (#513) reads the session's
+// lease file instead and returns the leasing process only while it is alive
+// with a Kiro IDE argv (kiroide/pid.go) — a holder of that one session, not a
+// writer, and no lsof. Opencode declares one too (#2107),
 // with a cwd-match PIDForSession, and is never asked here: its keys are
 // DB-backed (`?session=`), for which isStaleTranscript is false, so
 // admitStaleTranscript admits before reaching this probe (see

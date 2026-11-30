@@ -33,7 +33,8 @@ func TestDeclaredMatchesRegistry(t *testing.T) {
 	got := Declared()
 
 	// Exhaustive as of this commit: every registry adapter EXCEPT aider, dsh,
-	// junie, and muse declares a hooks permission. The dsh adapter is
+	// junie, muse and kiro-ide declares a hooks permission (kiro-ide is
+	// observe-only, #513). The dsh adapter is
 	// observe-only in this bounded #1980 change; dsh hook support remains
 	// unresolved in the issue. Junie's and muse's upstream research both found
 	// no native hook/callback system, so both adapters are observe-only — muse's
@@ -65,7 +66,7 @@ func TestDeclaredMatchesRegistry(t *testing.T) {
 		"aider": false, "antigravity": true, "claudecode": true, "codex": true,
 		"copilot": true, "dsh": false, "gemini-cli": true, "hermes": true, "junie": false,
 		"kiro-cli": true, "mistral-vibe": true, "muse": false, "opencode": true, "pi": true,
-		"deepseek-harness": false, "opencode-v2": true,
+		"deepseek-harness": false, "opencode-v2": true, "kiro-ide": false,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Declared() = %v\nwant %v", got, want)

@@ -195,7 +195,7 @@ func (d *SessionDetector) admitStaleTranscript(id agent.Identity, ev *agent.Even
 	}
 	if pid := d.staleTranscriptHolder(id.Name, *ev); pid > 0 {
 		d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
-			fmt.Sprintf("stale transcript but pid %d holds it open for writing — creating session", pid))
+			fmt.Sprintf("stale transcript but pid %d holds it (open for writing, or by session lease) — creating session", pid))
 		return true
 	}
 	liveCWD, live := d.isLiveStaleSession(id.Name, *ev)

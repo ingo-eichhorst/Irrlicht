@@ -63,6 +63,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/geminicli"
 	"irrlicht/core/adapters/inbound/agents/hermes"
 	"irrlicht/core/adapters/inbound/agents/kirocli"
+	"irrlicht/core/adapters/inbound/agents/kiroide"
 	"irrlicht/core/adapters/inbound/agents/muse"
 	"irrlicht/core/adapters/inbound/agents/opencode"
 	"irrlicht/core/adapters/inbound/agents/pi"
@@ -82,6 +83,7 @@ var allAgents = []agent.Agent{
 	aider.Agent(),
 	opencode.Agent(),
 	kirocli.Agent(),
+	kiroide.Agent(),
 	geminicli.Agent(),
 	antigravity.Agent(),
 	vibe.Agent(),
@@ -143,8 +145,8 @@ func detectAdapter(path string) (string, error) {
 		return aider.AdapterName, nil
 	case strings.Contains(abs, "/.local/share/opencode/"):
 		return opencode.AdapterName, nil
-	case strings.Contains(abs, "/.kiro/sessions/cli/"):
-		return kirocli.AdapterName, nil
+	case strings.Contains(abs, "/.kiro/sessions/"):
+		return kiroAdapterFor(abs), nil
 	case strings.Contains(abs, "/.gemini/antigravity-cli/"),
 		strings.Contains(abs, "/.gemini/antigravity/brain/"):
 		return antigravity.AdapterName, nil
@@ -166,7 +168,17 @@ func detectAdapter(path string) (string, error) {
 	case strings.Contains(abs, "/.dsh/sessions/"):
 		return dsh.AdapterName, nil
 	}
-	return "", fmt.Errorf("cannot infer adapter from path %q — pass --adapter claude-code|codex|pi|aider|opencode|kiro-cli|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|dsh", abs)
+	return "", fmt.Errorf("cannot infer adapter from path %q — pass --adapter claude-code|codex|pi|aider|opencode|kiro-cli|kiro-ide|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|dsh", abs)
+}
+
+// kiroAdapterFor picks the adapter for a path under ~/.kiro/sessions/:
+// kiro-cli's v2 root, sessions/cli/, is nested inside Kiro's V3 store, which
+// kiro-ide reads (#513; kiro-cli V3 shares the store but is not read today).
+func kiroAdapterFor(abs string) string {
+	if strings.Contains(abs, "/.kiro/sessions/cli/") {
+		return kirocli.AdapterName
+	}
+	return kiroide.AdapterName
 }
 
 // replaydataColumn returns the column slug of a path under

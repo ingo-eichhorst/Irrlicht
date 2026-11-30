@@ -278,6 +278,13 @@ type ParsedEvent struct {
 	// aider `> Aider vX.Y.Z`). Empty otherwise. See issue #374.
 	AgentVersion  string
 	ContextWindow int64
+	// ContextUtilizationPct is the context window's fill as a percentage,
+	// for an agent that reports only that: Kiro's V3 session store writes
+	// session_metadata/contextUsage {usagePercentage} with no token count and
+	// no window (#513). The tailer uses it only while the session has no
+	// token snapshot, so an agent that reports tokens is unaffected. Zero
+	// means "not reported".
+	ContextUtilizationPct float64
 	// Tokens is the latest-turn snapshot used for context-utilization display.
 	// It is NOT used for cost accumulation — use Contribution for that.
 	Tokens *TokenSnapshot
@@ -722,12 +729,15 @@ type pendingContributor interface {
 	PendingContribution() *PerTurnContribution
 }
 
-// idleFlusher is an optional interface for raw-line parsers whose source
-// format has no in-band end-of-turn marker. The tailer calls IdleFlush after
-// each TailAndProcess pass with the elapsed wall-clock time since the parser
-// last saw a transcript line. Implementations return a synthesized turn_done
-// event when both (a) a turn is open and (b) idleFor exceeds the parser's
-// own threshold; otherwise return nil. See aider/parser.go.
+// idleFlusher is an optional interface for a parser that needs a say at the
+// end of every TailAndProcess pass, new lines or not. The tailer calls
+// IdleFlush with the elapsed wall-clock time since the parser last saw a
+// transcript line, and processes a returned event like any other; nil means
+// nothing to add. Two uses today: aider's raw-line parser, whose format has
+// no in-band end-of-turn marker, returns a synthesized turn_done once a turn
+// has been idle past its threshold (aider/parser.go); kirov3's parser ignores
+// idleFor and returns an event when the session.json status it reads beside
+// the transcript changed (kirov3/parser.go).
 type idleFlusher interface {
 	IdleFlush(idleFor time.Duration) *ParsedEvent
 }
