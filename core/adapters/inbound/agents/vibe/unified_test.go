@@ -399,9 +399,11 @@ func TestUnifiedParser_InterruptEndsTheTurnWithoutError(t *testing.T) {
 	}
 }
 
-// Red-first (#2188, #2191's carried-over measurement): every rolled segment of
-// the capture starts with command_reserved (turn/start), and the poller's first
-// non-empty copy of each already held four records. A 0.1 s poll cannot rule
+// Red-first (#2188, #2191's carried-over measurement): every segment of the
+// first capture opens a turn and starts with command_reserved (turn/start), and
+// the poller's first non-empty copy of each already held four records. (A
+// segment that rolls mid-turn starts otherwise; see
+// TestUnifiedParser_MidTurnSegment.) A 0.1 s poll cannot rule
 // out a pass that sees only the first line or two, and #2191 found that a pass
 // over a segment whose lines the parser all skips erases LastEventType. So the
 // first record is not skipped: a pass over a one- or two-record prefix of any
@@ -459,5 +461,97 @@ func TestUnifiedParser_ElapsedTimeRunsFromSessionCreation(t *testing.T) {
 	}
 	if m.ElapsedSeconds != 57 {
 		t.Errorf("ElapsedSeconds = %d, want 57 (createdAt to the turn end)", m.ElapsedSeconds)
+	}
+}
+
+// Red-first (#2188, one sample + source constant): Vibe 3.1.5 keeps a
+// subagent's session as a store of its own, unified/child-<24 hex>/ (measured
+// once: child-d21b4c8ff71a3c91b862ce47, with CURRENT, generations/, chunks/ and
+// a journal/ that rolls like the parent's, and no meta.json; source:
+// vibe/app_server/_storage_usage/attribution.py:46, _CHILD_PREFIX = "child-").
+// The child runs inside the parent's process, so as a top-level session it
+// had no cwd or model and, bound to the parent's PID, would evict the parent
+// through same-PID dedup. Subagents are a non-goal here, so a child store
+// mints no session and the resolver never names one of its segments.
+func TestUnifiedChildStoreIsNotASession(t *testing.T) {
+	child := filepath.Join(t.TempDir(), "unified", "child-d21b4c8ff71a3c91b862ce47", "journal")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	older := filepath.Join(child, "0000000000000037.jsonl")
+	newer := filepath.Join(child, "0000000000000068.jsonl")
+	appendLines(t, older, "{}\n")
+	appendLines(t, newer)
+
+	if got := sessionIDFromPath(older); got != "" {
+		t.Errorf("sessionIDFromPath(child segment) = %q, want \"\" (no session for a subagent store)", got)
+	}
+	if got := currentTranscriptOf(t)(older); got != "" {
+		t.Errorf("resolver(child segment) = %q, want \"\"", got)
+	}
+	if got := sessionIDFromPath(fixtureSegment(seg1)); got != fixtureSessionID {
+		t.Errorf("sessionIDFromPath(top-level segment) = %q, want %q kept", got, fixtureSessionID)
+	}
+}
+
+// The second capture (Vibe 3.1.5, 2026-11-30): a turn that delegated to a
+// subagent rolled the parent's journal several times while it ran
+// (0001 → 0027 → 0030 → 0040 → 0042 → 0060 within 3 s; only 0042 → 0060 was
+// the turn end), so a segment does not start a turn. Segment 0042 starts with
+// action_result and core_input, carries running envelopes, and ends on the
+// idle envelope and its receipt.
+const subagentFixtureRoot = "testdata/vibe-3.1.5-subagent/unified"
+
+func subagentSegment(session, seg string) string {
+	return filepath.Join(subagentFixtureRoot, session, "journal", seg+".jsonl")
+}
+
+// Lock (#2188): a fresh parser on a segment that rolled mid-turn — the common
+// case whenever a subagent or a hook runs — reads the turn's activity from its
+// first envelope on, then its end, and reports session totals from that first
+// envelope (71996 tokens, the session's use so far), not the segment's own.
+// The two leading records are skipped, so a pass over only them leaves no
+// event at all; the detector then keeps the session's state (a working one
+// stays working: ClassifyStateOnEvidence discards an evidence-free verdict).
+func TestUnifiedParser_MidTurnSegment(t *testing.T) {
+	lines := func() []string {
+		b, err := os.ReadFile(subagentSegment("b82ca26f-b8d0-c8a1-54b8-192374a89fe1", "0000000000000042"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs := strings.SplitAfter(string(b), "\n")
+		return recs[:len(recs)-1]
+	}()
+	path := filepath.Join(unifiedSession(t), "0000000000000042.jsonl")
+	appendLines(t, path)
+	tl := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+
+	appendLines(t, path, lines[:2]...) // action_result, core_input
+	if m := tail(t, tl); m.LastEventType != "" {
+		t.Fatalf("after the two leading records: LastEventType = %q, want none (both skipped)", m.LastEventType)
+	}
+	appendLines(t, path, lines[2]) // the first running envelope
+	m := tail(t, tl)
+	if m.LastEventType != "assistant_message" || sessionTotal(m) != 71996 {
+		t.Fatalf("after the first envelope: LastEventType %q, total %d; want activity and the session's 71996",
+			m.LastEventType, sessionTotal(m))
+	}
+	appendLines(t, path, lines[3:]...) // through the idle envelope and its receipt
+	m = tail(t, tl)
+	if m.LastEventType != "turn_done" || sessionTotal(m) != 84985 {
+		t.Fatalf("at the segment's end: LastEventType %q, total %d; want turn_done and the session's 84985",
+			m.LastEventType, sessionTotal(m))
+	}
+}
+
+// Lock (#2188, second capture): the segment Vibe opens at a turn end is not
+// always empty. In a plain session (3c53f235…) its first record, written
+// about 1 s after the roll, was the idle/completed envelope itself, which a
+// fresh parser reads as the turn's end with the session's totals.
+func TestUnifiedParser_PostTurnSegmentOpensWithTheIdleEnvelope(t *testing.T) {
+	m := tail(t, tailer.NewTranscriptTailer(
+		subagentSegment("3c53f235-2558-1fcc-5cb8-2061bf37a916", "0000000000000015"), &Parser{}, AdapterName))
+	if m.LastEventType != "turn_done" || sessionTotal(m) != 10841 {
+		t.Fatalf("LastEventType %q, total %d; want turn_done and the session's 10841", m.LastEventType, sessionTotal(m))
 	}
 }

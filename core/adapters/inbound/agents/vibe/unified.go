@@ -15,11 +15,16 @@ import (
 //	    meta.json                   working directory, active model
 //	    CURRENT, generations/, chunks/, …   not read
 //
-// Measured on Vibe 3.1.5 (2026-11-29 capture, see unified_test.go): Vibe wrote
-// no messages.jsonl at all; the journal rolled into a new, empty segment at
-// every turn end, named by the sequence number of its first record; and two
-// segments were on disk at a time, the older one unlinked when the next one
-// appeared. Some 2.25 and 2.26 installs run the same backend behind the
+// Measured on Vibe 3.1.5 (the #2188 captures, see unified_test.go): Vibe wrote
+// no messages.jsonl at all. The journal rolled into a new segment, named by
+// the sequence number of its first record, at every turn end — and also
+// mid-turn: a turn that delegated to a subagent rolled the parent's journal
+// five times in 3 s (0001 → 0027 → 0030 → 0040 → 0042 → 0060, only the last
+// at the turn end). So a segment is not a turn: it may start with any record.
+// A segment opened at a turn end was empty in one session and held the idle
+// envelope a second later in another. Two segments were on disk at a time,
+// the older one unlinked when the next one appeared. A subagent's store,
+// unified/child-*/, is not a session (transcript.VibeUnifiedSessionDir). Some 2.25 and 2.26 installs run the same backend behind the
 // server-assigned experiment vibe_cli_unified_harness_rollout (2.26.1
 // vibe/core/experiments/active.py, source-read), so the layout is told apart
 // by path shape, never by version.

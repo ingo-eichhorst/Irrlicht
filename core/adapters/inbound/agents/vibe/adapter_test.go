@@ -167,3 +167,25 @@ func assertCmdRegexMatches(t *testing.T, want bool, cmds []string) {
 		}
 	}
 }
+
+// Red-first (#2188, measured by the orchestrator on Vibe 3.1.5, 2026-11-30):
+// Vibe 3's `vibe` entry point is a Python script that execs the Rust binary
+// vibe-rs in the same PID (vibe/cli/launcher.py:15, _BIN_NAME = "vibe-rs"), so
+// the running process's command line is vibe-rs's. Its two children are
+// vibe-app-server, which shares the TUI's cwd (lsof), and vibe-background,
+// whose cwd is VIBE_HOME. Only vibe-rs may match: a second match in the same
+// cwd would give PID discovery two candidates per session. The live `ps -axo
+// command` lines below are the capture's, with the install path replaced by
+// /opt/uv. The old pattern matched none of them, so no 3.x session was ever
+// bound to a PID and the ghost reaper deleted it about 2 min after each turn.
+func TestProcessCmdRegex_Vibe3Processes(t *testing.T) {
+	assertCmdRegexMatches(t, true, []string{
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs --trust --approval-policy ask",
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs",
+	})
+	assertCmdRegexMatches(t, false, []string{
+		"vibe-app-server",
+		"vibe-background",
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs-helper",
+	})
+}

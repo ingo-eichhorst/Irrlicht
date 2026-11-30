@@ -16,8 +16,8 @@ const PermissionKeyTranscripts = "transcripts"
 // Source() documents.
 //
 // CurrentTranscript opts the adapter into #2187's rolling-segment handling for
-// Vibe 3.x, whose journal rolls into a new segment at every turn end
-// (currentSegment). The opt-in is per adapter, so it reaches 2.x sessions too:
+// Vibe 3.x, whose journal rolls into a new segment at every turn end and, when
+// a subagent or hook runs, mid-turn too (currentSegment). The opt-in is per adapter, so it reaches 2.x sessions too:
 // for a 2.x messages.jsonl the resolver answers "", which keeps a Remove ending
 // the session and the session on its one file, while the detector's two
 // unconditional segment rules still apply to it — no metrics pass over a
@@ -71,7 +71,7 @@ func Agent() agent.Agent {
 					"token count (context-window usage). For Vibe 3, which writes no messages.jsonl, " +
 					"it tails the newest journal segment, ~/.vibe/logs/session/unified/<session-id>/" +
 					"journal/<number>.jsonl, for state, activity, timeline and token usage — Vibe " +
-					"starts a new segment at every turn end, so it lists that journal/ folder to find " +
+					"starts new segments as it goes, so it lists that journal/ folder to find " +
 					"the newest — and reads unified/<session-id>/meta.json for the working directory " +
 					"and active model; nothing else under unified/ is read. " +
 					"Reads one key from ~/.vibe/config.toml " +

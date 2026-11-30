@@ -7,8 +7,9 @@
 # not that each rule inside it is. #2188 adds rules a base cannot exercise —
 # the resolver's non-segment guard, the session-total high-water mark and its
 # ledger, the readable first record, the createdAt stamp, the turn end's
-# close of what is still open, the callback-kind allowlist, the discarded
-# answer — so each mutation below removes one, and its named test in
+# release of an open prompt, the callback-kind allowlist, the discarded
+# answer, the vibe-rs process match and the child-store exclusion — so each
+# mutation below removes one, and its named test in
 # core/adapters/inbound/agents/vibe/ must go red.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
@@ -54,6 +55,8 @@ fails=0
 UNIFIED="core/adapters/inbound/agents/vibe/unified.go"
 PARSER="core/adapters/inbound/agents/vibe/parser_unified.go"
 LEDGER="core/adapters/inbound/agents/vibe/parser.go"
+ADAPTER="core/adapters/inbound/agents/vibe/adapter.go"
+PATHRULE="core/pkg/transcript/vibe_cwd.go"
 PKG="./core/adapters/inbound/agents/vibe/..."
 
 assert_go_test_goes_red() {
@@ -167,6 +170,24 @@ assert_go_test_goes_red \
   '' \
   'TestUnifiedParser_InterruptEndsTheTurnWithoutError$' \
   'want the discarded essay left out'
+
+# ── 9. Vibe 3's process, vibe-rs, is matched (measured: no PID was ever bound) ──
+assert_go_test_goes_red \
+  "the process pattern matches only Vibe 2.x's Python command lines" \
+  "$ADAPTER" \
+  '`(^|/)vibe( |$)|mistral-vibe/bin/python|(^|/)vibe-rs( |$)`' \
+  '`(^|/)vibe( |$)|mistral-vibe/bin/python`' \
+  'TestProcessCmdRegex_Vibe3Processes$' \
+  'want true'
+
+# ── 10. a subagent's unified/child-*/ store is not a session ──
+assert_go_test_goes_red \
+  "a subagent's child store is minted as a top-level session" \
+  "$PATHRULE" \
+  $'\tif strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) {' \
+  $'\tif strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) && false {' \
+  'TestUnifiedChildStoreIsNotASession$' \
+  'no session for a subagent store'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

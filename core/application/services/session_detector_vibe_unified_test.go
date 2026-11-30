@@ -37,7 +37,7 @@ const (
 	vibeSeg15 vibeSegment = "0000000000000015"
 	vibeSeg42 vibeSegment = "0000000000000042"
 	vibeSeg71 vibeSegment = "0000000000000071"
-	vibeSeg79 vibeSegment = "0000000000000079" // created empty at the last turn end
+	vibeSeg79 vibeSegment = "0000000000000079" // opened empty at the last turn end
 
 	// waitingExitDeadline bounds the wait for a waiting → working exit: the
 	// 6 s dwell plus one 5 s refresh tick, with margin.
@@ -336,7 +336,7 @@ func vibeSessionTotal(s *session.SessionState) int64 {
 }
 
 // Red-first (#2188): the capture's four turns, written segment by segment as
-// Vibe wrote them, with the rotation at every turn end, read through the
+// Vibe wrote them, with the rotation at each turn end, read through the
 // detector. The session goes working → ready for the plain answer and the
 // auto-approved `ls`, working → waiting → working → ready across the approval
 // prompt, and working → ready for the interrupted turn, ending on the newest
@@ -451,7 +451,7 @@ func TestSessionDetector_VibeUnified_RolledSegmentsReportUnrolledTotals(t *testi
 }
 
 // Measurement (#2188, carried over from #2191): what Vibe writes first into a
-// new segment. Every rolled segment of the capture starts command_reserved
+// new segment that opens a turn. Every such segment of the capture starts command_reserved
 // (turn/start), core_input, projection_delta; the poller's first non-empty
 // copy of each held four records, but a 0.1 s poll cannot rule out a pass
 // over only the first one or two. #2191 skips the metrics pass for a zero-byte
@@ -648,6 +648,15 @@ func (r *legacyVibeRun) trail() []string {
 // knew only messages.jsonl, so every 3.x segment came back with no cwd and the
 // session stayed invisible until the next prompt. Uses the real git adapter,
 // as the startup scan's create events for both segments on disk arrive.
+//
+// What this test does NOT show (by reading, found after #2188's second
+// capture): its LiveCWDs stub answers for any process name. In the daemon,
+// HasLiveProcessInCWD looks up processes by agents.ProcessNames' name, which
+// for a CommandPattern adapter is the adapter's own name — `pgrep -x
+// mistral-vibe` — and neither Vibe 2.x (python) nor 3.x (vibe-rs) runs under
+// that name. So the cwd half fixed here is necessary, but in production the
+// stale-transcript admission still finds no live vibe process; that gap
+// predates #2188 and is shared with 2.x.
 //
 // Measured (second review): the session is admitted on the newest segment,
 // which Vibe created empty at the last turn end, so it reads ready but shows

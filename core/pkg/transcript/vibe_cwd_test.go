@@ -55,7 +55,7 @@ func TestExtractCWDFromVibeMetaJSON_UnifiedSegment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sessionDir, "meta.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The newest segment is the empty one Vibe creates at a turn end.
+	// The newest segment, here the empty one Vibe can open at a turn end.
 	segment := filepath.Join(journal, "0000000000000079.jsonl")
 	if got := ExtractCWDFromVibeMetaJSON(segment); got != "/Users/test/project" {
 		t.Errorf("3.x segment: got %q, want /Users/test/project from unified/<id>/meta.json", got)
@@ -68,5 +68,32 @@ func TestExtractCWDFromVibeMetaJSON_UnifiedSegment(t *testing.T) {
 		if got := ExtractCWDFromVibeMetaJSON(p); got != "" {
 			t.Errorf("%s: got %q, want empty", p, got)
 		}
+	}
+}
+
+// Red-first (#2188, one sample + source constant): a subagent's store,
+// unified/child-<24 hex>/, is not a top-level session's folder, so the shared
+// path rule names none for its segments (see the vibe adapter's
+// TestUnifiedChildStoreIsNotASession for the measurement).
+func TestVibeUnifiedSessionDir_ChildStore(t *testing.T) {
+	child := filepath.Join("/x", "unified", "child-d21b4c8ff71a3c91b862ce47", "journal", "0000000000000068.jsonl")
+	if got := VibeUnifiedSessionDir(child); got != "" {
+		t.Errorf("VibeUnifiedSessionDir(child segment) = %q, want \"\"", got)
+	}
+	// The cwd fallback follows the same rule: even with a meta.json in the
+	// child's folder (the measured child had none), it names no cwd for it.
+	childDir := filepath.Join(t.TempDir(), "unified", "child-d21b4c8ff71a3c91b862ce47")
+	if err := os.MkdirAll(filepath.Join(childDir, "journal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(childDir, "meta.json"), []byte(`{"environment":{"working_directory":"/p"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ExtractCWDFromVibeMetaJSON(filepath.Join(childDir, "journal", "0000000000000068.jsonl")); got != "" {
+		t.Errorf("ExtractCWDFromVibeMetaJSON(child segment) = %q, want \"\"", got)
+	}
+	top := filepath.Join("/x", "unified", "b82ca26f-b8d0-c8a1-54b8-192374a89fe1", "journal", "0000000000000060.jsonl")
+	if got, want := VibeUnifiedSessionDir(top), filepath.Join("/x", "unified", "b82ca26f-b8d0-c8a1-54b8-192374a89fe1"); got != want {
+		t.Errorf("VibeUnifiedSessionDir(top-level segment) = %q, want %q", got, want)
 	}
 }

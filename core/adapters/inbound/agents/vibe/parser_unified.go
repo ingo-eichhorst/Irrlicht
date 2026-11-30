@@ -22,9 +22,13 @@ import (
 // skipped:
 //
 //   - command_reserved with method turn/start: the user submitted a prompt.
-//     It is the first record of every segment in the capture, so reading it
-//     keeps a pass over the first line or two of a new segment from being
-//     all-skipped, which would erase LastEventType (#2191).
+//     It is the first record of every segment that opens a turn (both
+//     captures), so reading it keeps a pass over the first line or two of
+//     such a segment from being all-skipped, which would erase LastEventType
+//     (#2191). A segment that rolls mid-turn starts with action_result,
+//     core_input or action_intent instead (second capture); a pass over only
+//     those reads no event, and the detector keeps the session's state —
+//     working, then (TestUnifiedParser_MidTurnSegment).
 //   - projection_delta: ops on the session's public projection. append_entry
 //     and replace_entry carry the user's and the assistant's messages and the
 //     tool effects; set_envelope carries the public session state, whose
@@ -317,10 +321,13 @@ func (p *Parser) applyActivity(sess map[string]any, user bool, ev *tailer.Parsed
 //
 // It is stamped with the session's createdAt (measured: the envelope carries
 // it) rather than its own time. The tailer measures elapsed time from the
-// earliest event it reads, and each segment — one turn, for Vibe — gets a
-// tailer of its own, so from journal times alone elapsed time would restart
-// at every turn. With this stamp it runs from the session's creation
-// (TestUnifiedParser_ElapsedTimeRunsFromSessionCreation). Besides
+// earliest event it reads, and each segment gets a tailer of its own, so from
+// journal times alone elapsed time would restart at every segment. With this
+// stamp a segment that opens a turn measures from the session's creation
+// (TestUnifiedParser_ElapsedTimeRunsFromSessionCreation). A segment that
+// rolled mid-turn holds no user message, so its elapsed time still runs from
+// its own first event — by reading, not measured; restamping other events
+// would move times more readers use. Besides
 // SessionStartAt, the tailer reads a user event's time only into its message
 // history — LastMessageAt and the rate window (RecentEventCount,
 // MessagesPerMinute), which move with it — and none of those three is copied

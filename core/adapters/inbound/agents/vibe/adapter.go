@@ -77,9 +77,9 @@ func sessionsDir() string {
 }
 
 // processCmdPattern recognizes a running Vibe process on the full command
-// line. Vibe ships as a Python console-script (no setproctitle), so the OS
-// process name is the interpreter, not "vibe" — an ExactName match on "vibe"
-// would never fire. The launched command line is
+// line. Vibe 2.x ships as a Python console-script (no setproctitle), so the
+// OS process name is the interpreter, not "vibe" — an ExactName match on
+// "vibe" would never fire. Its launched command line is
 //
 //	<uv-tools>/mistral-vibe/bin/python3 <prefix>/bin/vibe [args]
 //
@@ -87,7 +87,18 @@ func sessionsDir() string {
 // executable token bounded by "/" and a space/end. `/vibe/logs` (the
 // transcript root) does not match — `/vibe` there is followed by "/", not a
 // space or end — so the daemon's own watchers never self-trip the matcher.
-const processCmdPattern = `(^|/)vibe( |$)|mistral-vibe/bin/python`
+//
+// Vibe 3's `vibe` script execs the Rust binary vibe-rs in the same PID
+// (vibe/cli/launcher.py:15, _BIN_NAME = "vibe-rs"), so its process reads
+//
+//	<site-packages>/vibe/_bin/vibe-rs [args]
+//
+// measured on 3.1.5 by the #2188 orchestrator (live `ps -axo command`). The
+// third alternative anchors on that executable token alone. vibe-rs's
+// children must stay unmatched: vibe-app-server shares the TUI's cwd (lsof),
+// so matching it would give PID discovery two candidates per session, and
+// vibe-background runs in VIBE_HOME (TestProcessCmdRegex_Vibe3Processes).
+const processCmdPattern = `(^|/)vibe( |$)|mistral-vibe/bin/python|(^|/)vibe-rs( |$)`
 
 var processCmdRegex = regexp.MustCompile(processCmdPattern)
 

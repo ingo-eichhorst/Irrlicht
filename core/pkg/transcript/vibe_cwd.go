@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // vibeSegmentNameRegex matches a Vibe 3.x journal segment's file name: the
@@ -19,11 +20,23 @@ func IsVibeSegmentName(name string) bool {
 	return vibeSegmentNameRegex.MatchString(name)
 }
 
+// vibeChildStorePrefix names a Vibe 3.x subagent's store, unified/child-<24
+// hex>/. One sample plus the source constant, not a guarantee: the #2188
+// orchestrator measured child-d21b4c8ff71a3c91b862ce47 (a journal that rolls
+// like the parent's, no meta.json, the parent's id as its envelope's
+// parentSessionId), and 3.1.5's vibe/app_server/_storage_usage/attribution.py:46
+// sets _CHILD_PREFIX = "child-".
+const vibeChildStorePrefix = "child-"
+
 // VibeUnifiedSessionDir returns the unified/<session-id>/ folder of a Vibe 3.x
-// journal segment, <root>/unified/<session-id>/journal/<16 digits>.jsonl, and
-// "" for any other path (#2188). It is the one statement of that path shape:
-// the mistral-vibe adapter derives its session ID and sidecar from it, and
-// ExtractCWDFromVibeMetaJSON its cwd fallback, so the two cannot drift apart.
+// top-level session's journal segment,
+// <root>/unified/<session-id>/journal/<16 digits>.jsonl, and "" for any other
+// path (#2188) — a subagent's unified/child-*/ store included: subagents are
+// not tracked, and a child runs inside its parent's process, so as a session
+// of its own it would carry no cwd or model and could take the parent's PID.
+// It is the one statement of that path shape: the mistral-vibe adapter derives
+// its session ID, its rolling-segment resolver and its sidecar from it, and
+// ExtractCWDFromVibeMetaJSON its cwd fallback, so they cannot drift apart.
 func VibeUnifiedSessionDir(path string) string {
 	if !IsVibeSegmentName(filepath.Base(path)) {
 		return ""
@@ -34,6 +47,9 @@ func VibeUnifiedSessionDir(path string) string {
 	}
 	sessionDir := filepath.Dir(journal)
 	if filepath.Base(filepath.Dir(sessionDir)) != "unified" {
+		return ""
+	}
+	if strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) {
 		return ""
 	}
 	return sessionDir

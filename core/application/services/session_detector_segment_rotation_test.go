@@ -21,7 +21,7 @@ import (
 )
 
 // Issue #2187: an adapter whose session transcript continues in newer sibling
-// files (Vibe 3.x rolls journal/<seq>.jsonl at every turn end, creating
+// files (Vibe 3.x rolls journal/<seq>.jsonl at every turn end and mid-turn, creating
 // <seq+1> before it unlinks <seq>) declares FilesUnderRoot.CurrentTranscript.
 // The detector then follows the newest segment and treats the old segment's
 // Remove as a rotation, not as the end of the session.

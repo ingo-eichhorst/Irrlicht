@@ -109,7 +109,7 @@ func TestReleasedPIDs_OptInSet(t *testing.T) {
 
 // TestCurrentTranscripts_OptInSet pins which adapters declare a
 // rolling-segment resolver (#2187): only mistral-vibe, whose 3.x journal rolls
-// into a new segment at every turn end (#2188). Opting in turns on
+// into a new segment at every turn end, and mid-turn too (#2188). Opting in turns on
 // followRolledTranscript's resolver rule and stops a segment's Remove from
 // ending the session, so muse's shadow file must never get it.
 func TestCurrentTranscripts_OptInSet(t *testing.T) {
