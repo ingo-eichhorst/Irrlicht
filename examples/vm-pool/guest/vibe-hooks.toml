@@ -1,7 +1,9 @@
 # Mistral Vibe hook mapping for report-state (counterpart of claude-settings.json).
-# Install as ~/.vibe/hooks.toml in the guest image.
+# Install as ~/.vibe/hooks.toml in the guest image. Needs Vibe 3.1.1 or newer
+# (pre_agent, notification and session_end first appear in that release).
 # Hooks never read stdin; only one word leaves the VM.
-# session_end does not run after a crash or kill; the heartbeat covers that.
+# session_end does not run after a crash or kill; the entrypoint still writes
+# the end and exit code, and the heartbeat covers a guest that dies.
 
 [[hooks]]
 name = "irrlicht-busy-prompt"

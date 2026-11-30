@@ -92,11 +92,15 @@ For Mistral Vibe, `guest/vibe-hooks.toml` maps:
 | `pre_agent`, `post_tool` | `busy` |
 | `session_end` | `done` |
 
-Copy it to `~/.vibe/hooks.toml` inside the image. A project-level
-`.vibe/hooks.toml` only loads in a trusted folder, so the user level is the
-safer place in a pool image. `post_tool` also fires when the user denies an
-approval, so the state returns to `busy` then. `session_end` does not run
-after a crash or a kill; the heartbeat marks such a task stale. A headless run
+It needs Vibe 3.1.1 or newer: `pre_agent`, `notification` and `session_end`
+first appear in that release. Copy it to `~/.vibe/hooks.toml` inside the
+image. A project-level `.vibe/hooks.toml` only loads in a trusted folder, so
+the user level is the safer place in a pool image. `post_tool` runs only when
+a tool actually ran, so it does not fire when the user denies an approval: the
+task stays `waiting` until the agent runs its next tool or the user sends the
+next prompt. `session_end` does not run after a crash or a kill;
+`guest/entrypoint` still records the end and the exit code when `vibe` exits,
+and a guest that stops reporting turns stale. A headless run
 (`vibe -p --auto-approve`) never asks, so it reports `busy` and `done` only.
 
 ## Backends
