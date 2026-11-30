@@ -127,14 +127,14 @@
     "package": "npm run build && vsce package --no-dependencies --baseImagesUrl https://github.com/ingo-eichhorst/Irrlicht/raw/HEAD/platforms/vscode --baseContentUrl https://github.com/ingo-eichhorst/Irrlicht/blob/HEAD/platforms/vscode"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/vscode": "1.90.0",
     "@types/ws": "8.18.2",
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.1",
+    "vitest": "5.1.2",
     "ws": "8.23.0"
   }
 }
