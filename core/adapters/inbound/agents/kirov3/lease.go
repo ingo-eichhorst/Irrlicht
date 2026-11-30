@@ -24,12 +24,11 @@ const ClientNameIDE = "kiro-ide"
 //	 "acquiredAt":"…","token":"…","clientName":"kiro-ide"}
 //
 // where pid was the extension host ("Kiro Helper (Plugin)") and parentPid the
-// main Kiro process. The lease's token and host id are deliberately not
-// decoded: the monitor needs neither, and a value it never holds is one it
-// can never log or expose.
+// main Kiro process. Only what the monitor uses is decoded; the token and host
+// id in particular are not, because a value it never holds is one it can
+// never log or expose.
 type Lease struct {
 	PID        int    `json:"pid"`
-	ParentPID  int    `json:"parentPid"`
 	ClientName string `json:"clientName"`
 }
 

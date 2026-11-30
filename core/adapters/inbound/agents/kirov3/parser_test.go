@@ -2,71 +2,22 @@ package kirov3
 
 import (
 	"encoding/json"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"irrlicht/core/adapters/inbound/agents/kirov3test"
 	"irrlicht/core/pkg/tailer"
 )
 
-// Fixtures under testdata/kirohome are laid out as a Kiro home directory.
-// Public repository, so every local path was replaced and the 11.8k-character
-// session_start system prompt was trimmed to its first sentence.
-//
-//   - sessions/03a978027c5dc65f/sess_2ddd0b2b-…: REAL. The only V3 session
-//     ever observed with rows, written by `kiro-cli --v3` on 2026-07-15
-//     (8 rows: user, turn_start, assistant, session_metadata,
-//     usage_summary, session_event, turn_end, session_start).
-//   - sessions/f54c48de88ec6a0d/sess_cb09459b-…: REAL. A session Kiro IDE
-//     1.5.49 created on launch (2026-11-30): session.json, no messages.jsonl.
-//   - session-leases/sess_cb09459b-….lease: REAL. The lease Kiro IDE held
-//     for that session while it ran; token and host id redacted.
-//   - sessions/f54c48de88ec6a0d/sess_5e1f0513-…: SYNTHESIZED. No IDE chat
-//     has been observed (no Kiro sign-in). The real CLI rows re-keyed to a
-//     new id, with the IDE system-prompt sentence from the 1.5.49 extension
-//     bundle; its session.json carries a "_fixture" note saying so.
-//
-// The workspace-hash directory names are sha256(workspace path)[:16] of the
-// replacement paths, the rule checked against both real directories.
+// The fixture home and what in it is real or synthesized are described on
+// kirov3test's session constants.
 const (
-	cliSessionRel   = "sessions/03a978027c5dc65f/sess_2ddd0b2b-37be-451c-b05a-d0d64be12d6c"
-	emptySessionRel = "sessions/f54c48de88ec6a0d/sess_cb09459b-195e-44f1-9272-7e3a8139e06f"
-	ideSessionRel   = "sessions/f54c48de88ec6a0d/sess_5e1f0513-0000-4000-8000-000000000513"
+	cliSessionRel = kirov3test.CLISessionRel
+	ideSessionRel = kirov3test.IDESessionRel
 )
-
-// kiroHome copies testdata/kirohome into a temp dir, so a test can add or
-// rewrite files, and returns its path.
-func kiroHome(t *testing.T) string {
-	t.Helper()
-	src := filepath.Join("testdata", "kirohome")
-	dst := t.TempDir()
-	copied := 0
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, path)
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		copied++
-		return os.WriteFile(filepath.Join(dst, rel), data, 0o644)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if copied < 6 {
-		t.Fatalf("copied %d fixture files, want at least 6; the fixture tree is missing", copied)
-	}
-	return dst
-}
 
 // rows reads a session's messages.jsonl as raw lines.
 func rows(t *testing.T, sessionDir string) []string {
@@ -134,7 +85,7 @@ func tail(t *testing.T, tl *tailer.TranscriptTailer) *tailer.SessionMetrics {
 // and turn_end settles it — including with session_start arriving after the
 // turn_end, as it did on disk.
 func TestParser_RealSession_WorkingThenReady(t *testing.T) {
-	dir := filepath.Join(kiroHome(t), cliSessionRel)
+	dir := filepath.Join(kirov3test.CopyHome(t), cliSessionRel)
 	all := rows(t, dir)
 	if len(all) != 8 {
 		t.Fatalf("fixture has %d rows, want the real session's 8", len(all))
@@ -166,7 +117,7 @@ func TestParser_RealSession_WorkingThenReady(t *testing.T) {
 // TestParser_TurnStart_IsWorking pins the row that opens a turn on its own:
 // a pass that has read only user + turn_start must already be working.
 func TestParser_TurnStart_IsWorking(t *testing.T) {
-	dir := filepath.Join(kiroHome(t), cliSessionRel)
+	dir := filepath.Join(kirov3test.CopyHome(t), cliSessionRel)
 	path := writeRows(t, dir, rows(t, dir)[:2])
 	m := tail(t, tailer.NewTranscriptTailer(path, &Parser{}, "kiro-ide"))
 	if m.LastEventType != "turn_start" {
@@ -178,7 +129,7 @@ func TestParser_TurnStart_IsWorking(t *testing.T) {
 // the context fill from the session_metadata/contextUsage row (2.1326… in
 // the real row) on the IDE-shaped session, whose session.json names a model.
 func TestParser_Metrics_ModelAndContext(t *testing.T) {
-	dir := filepath.Join(kiroHome(t), ideSessionRel)
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
 	m := tail(t, tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide"))
 	if m.ModelName != "qwen3-coder-next" {
 		t.Errorf("ModelName = %q, want session.json's modelId", m.ModelName)
@@ -224,7 +175,7 @@ func TestParser_UnknownRowsSkip(t *testing.T) {
 // must not open the request, or the tailer wipes it in the same call), and a
 // status change alone — no new row — releases it through IdleFlush.
 func TestParser_WaitingFromSessionStatus(t *testing.T) {
-	dir := filepath.Join(kiroHome(t), ideSessionRel)
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
 	setStatus(t, dir, StatusWaitingOnUser)
 	tl := tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide")
 
@@ -233,8 +184,15 @@ func TestParser_WaitingFromSessionStatus(t *testing.T) {
 	}
 
 	setStatus(t, dir, StatusIdle)
-	if m := tail(t, tl); m.TranscriptPermissionPending {
+	m := tail(t, tl)
+	if m.TranscriptPermissionPending {
 		t.Fatal("status idle with no new row did not release the waiting session")
+	}
+	// The turn had ended (turn_end) before the release: releasing must not
+	// leave a non-boundary event type behind, or the classifier reads a
+	// finished turn as working.
+	if m.LastEventType != "turn_done" {
+		t.Fatalf("after releasing a finished turn LastEventType = %q, want turn_done", m.LastEventType)
 	}
 
 	setStatus(t, dir, StatusWaitingOnUser)
@@ -243,11 +201,67 @@ func TestParser_WaitingFromSessionStatus(t *testing.T) {
 	}
 }
 
+// TestParser_UnreadableSessionJSON_KeepsWaiting: session.json is rewritten in
+// place, so a read can catch it half-written. An unparseable file is no
+// information, not "not waiting" — it must not release an open prompt.
+func TestParser_UnreadableSessionJSON_KeepsWaiting(t *testing.T) {
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
+	setStatus(t, dir, StatusWaitingOnUser)
+	tl := tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide")
+	if m := tail(t, tl); !m.TranscriptPermissionPending {
+		t.Fatal("status waiting_on_user did not leave the session waiting")
+	}
+	if err := os.WriteFile(filepath.Join(dir, MetaFilename), []byte(`{"id":"sess_5e1f`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := tail(t, tl); !m.TranscriptPermissionPending {
+		t.Fatal("a half-written session.json released the waiting session")
+	}
+}
+
+// TestParser_FailedStatus_SurvivesMultiTurnBackfill: the tailer clears an
+// unknown-phase error on every later user row, so a session whose
+// session.json says failed must still read failed after a backfill of more
+// than one turn — the status is the session's current one, not turn 1's.
+func TestParser_FailedStatus_SurvivesMultiTurnBackfill(t *testing.T) {
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
+	turn := rows(t, dir)
+	second := make([]string, 0, 4)
+	for _, r := range turn[:3] { // user, turn_start, assistant
+		second = append(second, strings.ReplaceAll(r, "2026-07-15T16:45:5", "2026-07-15T16:46:5"))
+	}
+	second = append(second, strings.ReplaceAll(turn[6], "2026-07-15T16:45:5", "2026-07-15T16:46:5")) // turn_end
+	writeRows(t, dir, append(turn, second...))
+	setStatus(t, dir, StatusFailed)
+	m := tail(t, tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide"))
+	if m.SessionError == nil || m.SessionError.Class != "session_failed" {
+		t.Fatalf("after a two-turn backfill SessionError = %+v, want class session_failed", m.SessionError)
+	}
+}
+
+// TestParser_FailedStatus_WithoutNewRow: a status that turns failed after the
+// turn's last row still reaches the session, through IdleFlush, and does not
+// move the finished turn off turn_done.
+func TestParser_FailedStatus_WithoutNewRow(t *testing.T) {
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
+	tl := tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide")
+	if m := tail(t, tl); m.SessionError != nil {
+		t.Fatalf("idle session: SessionError = %+v, want none", m.SessionError)
+	}
+	setStatus(t, dir, StatusFailed)
+	m := tail(t, tl)
+	if m.SessionError == nil || m.SessionError.Class != "session_failed" {
+		t.Fatalf("status failed with no new row: SessionError = %+v, want class session_failed", m.SessionError)
+	}
+	if m.LastEventType != "turn_done" {
+		t.Fatalf("LastEventType = %q, want the finished turn's turn_done", m.LastEventType)
+	}
+}
+
 // TestParser_FailedStatus_RaisesSessionError — status failed is read from
-// the bundle's schema, not observed. It must reach the session as an error
-// once, through a skipped bookkeeping row too.
+// the bundle's schema, not observed. It must reach the session as an error.
 func TestParser_FailedStatus_RaisesSessionError(t *testing.T) {
-	dir := filepath.Join(kiroHome(t), ideSessionRel)
+	dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
 	setStatus(t, dir, StatusFailed)
 	m := tail(t, tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide"))
 	if m.SessionError == nil || m.SessionError.Class != "session_failed" {
@@ -261,8 +275,11 @@ func TestParser_NoPath_ReadsNothing(t *testing.T) {
 	var row map[string]any
 	_ = json.Unmarshal([]byte(`{"id":"x","timestamp":"2026-07-15T16:45:51.928Z","payload":{"type":"turn_start"}}`), &row)
 	ev := (&Parser{}).ParseLine(row)
-	if ev.EventType != "turn_start" || ev.ModelName != "" || ev.CWD != "" {
-		t.Fatalf("ParseLine = %+v", ev)
+	if ev.EventType != "turn_start" {
+		t.Fatalf("EventType = %q, want turn_start", ev.EventType)
+	}
+	if read := ev.ModelName + ev.CWD; read != "" {
+		t.Fatalf("a parser with no path read session.json: ModelName=%q CWD=%q", ev.ModelName, ev.CWD)
 	}
 }
 

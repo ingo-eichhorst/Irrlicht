@@ -175,7 +175,7 @@ That fallback is **not universal**, and two adapters depend on its absence:
 
 ### `turn_done`: marker vs. heuristic
 
-The single highest-value thing to know per adapter. **Six adapters get an explicit signal from upstream; the rest infer it**, and every inference has the same two failure modes: a trailing text-only message mid-turn fires a **premature ready**, and a turn ending on a tool call **sticks in `working` forever**.
+The single highest-value thing to know per adapter. **Seven adapters get an explicit signal from upstream; the rest infer it**, and every inference has the same two failure modes: a trailing text-only message mid-turn fires a **premature ready**, and a turn ending on a tool call **sticks in `working` forever**.
 
 | Adapter | `turn_done` source |
 |---|---|
@@ -212,7 +212,7 @@ The single highest-value thing to know per adapter. **Six adapters get an explic
 #### Transcript parsing dependencies
 - **JSONL event structure**: each line is a JSON object with role/type fields
 - **Event types recognized**: `user`, `assistant`, `tool_use`, `tool_result`, `turn_done`
-- **`turn_done` event**: primary signal that agent finished its turn — one of the six adapters with an explicit upstream marker (see the marker-vs-heuristic table above)
+- **`turn_done` event**: primary signal that agent finished its turn — one of the seven adapters with an explicit upstream marker (see the marker-vs-heuristic table above)
 - **Tool call structure**: `tool_use` blocks with `name` field; matched against `tool_result`
 - **User-blocking tools**: `AskUserQuestion`, `ExitPlanMode` — trigger immediate waiting state
 - **`is_error` on tool_result**: indicates ESC/rejection (maps to ready state)

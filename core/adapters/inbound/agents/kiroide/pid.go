@@ -59,9 +59,6 @@ var isLiveKiroProcess = func(pid int) bool {
 	if !processlifecycle.IsAlive(pid) {
 		return false
 	}
-	argv, err := processlifecycle.Observer().ArgvOf(pid)
-	if err != nil || len(argv) == 0 {
-		return false
-	}
-	return strings.Contains(strings.Join(argv, " "), kiroBundleMarker)
+	argv := processlifecycle.ReadArgv(pid) // nil when unreadable
+	return len(argv) > 0 && strings.Contains(strings.Join(argv, " "), kiroBundleMarker)
 }

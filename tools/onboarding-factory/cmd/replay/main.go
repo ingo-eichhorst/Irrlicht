@@ -145,12 +145,8 @@ func detectAdapter(path string) (string, error) {
 		return aider.AdapterName, nil
 	case strings.Contains(abs, "/.local/share/opencode/"):
 		return opencode.AdapterName, nil
-	case strings.Contains(abs, "/.kiro/sessions/cli/"):
-		return kirocli.AdapterName, nil
-	// Kiro's V3 store, which kiro-cli V3 shares; only kiro-ide reads it
-	// today. After the kiro-cli case, whose v2 root is nested inside it.
 	case strings.Contains(abs, "/.kiro/sessions/"):
-		return kiroide.AdapterName, nil
+		return kiroAdapterFor(abs), nil
 	case strings.Contains(abs, "/.gemini/antigravity-cli/"),
 		strings.Contains(abs, "/.gemini/antigravity/brain/"):
 		return antigravity.AdapterName, nil
@@ -173,6 +169,16 @@ func detectAdapter(path string) (string, error) {
 		return dsh.AdapterName, nil
 	}
 	return "", fmt.Errorf("cannot infer adapter from path %q — pass --adapter claude-code|codex|pi|aider|opencode|kiro-cli|kiro-ide|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|dsh", abs)
+}
+
+// kiroAdapterFor picks the adapter for a path under ~/.kiro/sessions/:
+// kiro-cli's v2 root, sessions/cli/, is nested inside Kiro's V3 store, which
+// kiro-ide reads (#513; kiro-cli V3 shares the store but is not read today).
+func kiroAdapterFor(abs string) string {
+	if strings.Contains(abs, "/.kiro/sessions/cli/") {
+		return kirocli.AdapterName
+	}
+	return kiroide.AdapterName
 }
 
 // replaydataColumn returns the column slug of a path under

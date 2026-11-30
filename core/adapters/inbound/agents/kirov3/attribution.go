@@ -45,8 +45,6 @@ const (
 // a decided session must not be re-read, and an undecided one is scanned only
 // from where the last scan stopped.
 type Attributor struct {
-	leaseDir string
-
 	mu       sync.Mutex
 	sessions map[string]*attribution
 }
@@ -63,12 +61,15 @@ type attribution struct {
 	scanned int64
 }
 
-// NewAttributor returns an Attributor that reads leases from leaseDir.
-func NewAttributor(leaseDir string) *Attributor {
-	return &Attributor{leaseDir: leaseDir, sessions: make(map[string]*attribution)}
+// NewAttributor returns an empty Attributor.
+func NewAttributor() *Attributor {
+	return &Attributor{sessions: make(map[string]*attribution)}
 }
 
-// Client returns the client that wrote the session in sessionDir.
+// Client returns the client that wrote the session in sessionDir, reading its
+// lease from leaseDir. The cache is keyed by the absolute session directory,
+// which already lies under the lease directory's Kiro home, so one Attributor
+// serves any number of homes.
 //
 // The rules, in order:
 //
@@ -82,7 +83,7 @@ func NewAttributor(leaseDir string) *Attributor {
 //     (the IDE marker, else the CLI marker, else ClientOther).
 //  4. Otherwise the session stays ClientUnknown and is asked again on the
 //     next event.
-func (a *Attributor) Client(sessionDir string) Client {
+func (a *Attributor) Client(leaseDir, sessionDir string) Client {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := a.sessions[sessionDir]
@@ -93,7 +94,7 @@ func (a *Attributor) Client(sessionDir string) Client {
 	if st.client != ClientUnknown {
 		return st.client
 	}
-	if l := ReadLease(a.leaseDir, filepath.Base(sessionDir)); l != nil && l.ClientName != "" {
+	if l := ReadLease(leaseDir, filepath.Base(sessionDir)); l != nil && l.ClientName != "" {
 		st.client = clientFromLeaseName(l.ClientName)
 		return st.client
 	}
@@ -109,9 +110,9 @@ func clientFromLeaseName(name string) Client {
 	return ClientOther
 }
 
-// ClientFromPrompt maps a session_start row's content onto a Client, or
+// clientFromPrompt maps a session_start row's content onto a Client, or
 // ClientOther when it names neither client.
-func ClientFromPrompt(content string) Client {
+func clientFromPrompt(content string) Client {
 	switch {
 	case strings.Contains(content, promptMarkerIDE):
 		return ClientIDE
@@ -159,7 +160,7 @@ func scanForPrompt(transcriptPath string, offset *int64) Client {
 			} `json:"payload"`
 		}
 		if json.Unmarshal(line, &row) == nil && row.Payload.Type == rowSessionStart {
-			return ClientFromPrompt(row.Payload.Content)
+			return clientFromPrompt(row.Payload.Content)
 		}
 	}
 }

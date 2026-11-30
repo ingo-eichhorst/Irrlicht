@@ -21,8 +21,24 @@
 #      no context fill;
 #   7. waiting opens on the user row        → the tailer wipes it in the same
 #      call and a waiting session reads as working after a backfill;
-#   8. no IdleFlush                         → a session.json status change with
-#      no new row never reaches the session.
+#   8. IdleFlush not applying the waiting status → a session.json status
+#      change with no new row never reaches the session;
+#   9. a status-only event typed permission_completed → releasing a finished
+#      turn moves it off turn_done, and the classifier reads it as working;
+#  10. an unreadable session.json counts as "not waiting" → a half-written
+#      rewrite releases an open prompt;
+#  11. the failed latch survives a user row → a multi-turn backfill of a failed
+#      session ends without its error, because the tailer cleared it;
+#  12. IdleFlush ignores the failed status  → a session that fails after its
+#      last row never shows the error;
+#  13. the lease PID is trusted without the liveness check, and
+#  14. the argv check accepts any live process → a lease left by a crash binds
+#      a session to whatever process now has that PID;
+#  15. the process pattern widened to the Kiro bundle → the "Kiro Helper"
+#      processes match too.
+#
+# 9–15 were added for the review of #513; 9–12 were also seen red on the code
+# before those fixes (the review's own defect tests).
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -136,8 +152,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "attribution ignoring the session lease" \
   "$ATTR" \
-  'if l := ReadLease(a.leaseDir, filepath.Base(sessionDir)); l != nil && l.ClientName != "" {' \
-  'if l := ReadLease(a.leaseDir, filepath.Base(sessionDir)); false && l != nil {' \
+  'if l := ReadLease(leaseDir, filepath.Base(sessionDir)); l != nil && l.ClientName != "" {' \
+  'if l := ReadLease(leaseDir, filepath.Base(sessionDir)); false && l != nil {' \
   "$KIROIDE_PKG" "^TestSessionIDFromPath_LeaseClaimsBeforeSessionStart\$" \
   "leased session without session_start"
 
@@ -179,14 +195,79 @@ assert_go_test_goes_red \
   "$KIROV3_PKG" "^TestParser_WaitingFromSessionStatus\$" \
   "did not leave the session waiting after a backfill"
 
-# ── 8. no IdleFlush ──
+# ── 8. IdleFlush not applying the waiting status ──
 assert_go_test_goes_red \
-  "IdleFlush not reading session.json" \
+  "IdleFlush not applying the waiting status" \
   "$PARSER" \
-  $'\tp.applyWaiting(p.meta.Read(), ev)\n\tif ev.Skip {' \
-  $'\tif ev.Skip {' \
+  $'\tp.applyWaiting(m, ev)\n\tp.applyFailed(m, ev)\n\tif ev.SessionError != nil {' \
+  $'\tp.applyFailed(m, ev)\n\tif ev.SessionError != nil {' \
   "$KIROV3_PKG" "^TestParser_WaitingFromSessionStatus\$" \
   "status idle with no new row did not release the waiting session"
+
+PID="core/adapters/inbound/agents/kiroide/pid.go"
+
+# ── 9. a status-only event typed permission_completed ──
+assert_go_test_goes_red \
+  "status event not typed after the turn" \
+  "$PARSER" \
+  $'\tt := p.turnType\n\tif t == "" {' \
+  $'\tt := ""\n\tif t == "" {' \
+  "$KIROV3_PKG" "^TestParser_WaitingFromSessionStatus\$" \
+  'after releasing a finished turn LastEventType = "permission_completed"'
+
+# ── 10. an unreadable session.json counts as "not waiting" ──
+assert_go_test_goes_red \
+  "unreadable session.json releasing a waiting prompt" \
+  "$PARSER" \
+  $'\tif m == nil {\n\t\treturn\n\t}\n\twaiting := m.Status == StatusWaitingOnUser' \
+  $'\tif m == nil {\n\t\tm = &Meta{}\n\t}\n\twaiting := m.Status == StatusWaitingOnUser' \
+  "$KIROV3_PKG" "^TestParser_UnreadableSessionJSON_KeepsWaiting\$" \
+  "a half-written session.json released the waiting session"
+
+# ── 11. the failed latch survives a user row ──
+assert_go_test_goes_red \
+  "failed latch not reset on a user row" \
+  "$PARSER" \
+  $'\tif ev.ClearToolNames {\n\t\tp.failed = false\n\t\treturn\n\t}' \
+  $'\tif ev.ClearToolNames {\n\t\treturn\n\t}' \
+  "$KIROV3_PKG" "^TestParser_FailedStatus_SurvivesMultiTurnBackfill\$" \
+  "after a two-turn backfill SessionError = <nil>"
+
+# ── 12. IdleFlush ignores the failed status ──
+assert_go_test_goes_red \
+  "IdleFlush not raising a failed status" \
+  "$PARSER" \
+  $'\tp.applyWaiting(m, ev)\n\tp.applyFailed(m, ev)\n\tif ev.SessionError != nil {' \
+  $'\tp.applyWaiting(m, ev)\n\tif ev.SessionError != nil {' \
+  "$KIROV3_PKG" "^TestParser_FailedStatus_WithoutNewRow\$" \
+  "status failed with no new row: SessionError = <nil>"
+
+# ── 13. the lease PID is trusted without the liveness check ──
+assert_go_test_goes_red \
+  "DiscoverPID trusting a lease PID unchecked" \
+  "$PID" \
+  $'\tif pid <= 0 || !isLiveKiroProcess(pid) {' \
+  $'\tif pid <= 0 {' \
+  "$KIROIDE_PKG" "^TestDiscoverPID_FromLease\$" \
+  "lease naming a dead or non-Kiro pid"
+
+# ── 14. the argv check accepts any live process ──
+assert_go_test_goes_red \
+  "isLiveKiroProcess accepting a non-Kiro argv" \
+  "$PID" \
+  'return len(argv) > 0 && strings.Contains(strings.Join(argv, " "), kiroBundleMarker)' \
+  'return len(argv) > 0 && strings.Contains(strings.Join(argv, " "), "")' \
+  "$KIROIDE_PKG" "^TestIsLiveKiroProcess\$" \
+  "the test binary itself (alive, no Kiro argv): isLiveKiroProcess = true"
+
+# ── 15. the process pattern widened to the Kiro bundle ──
+assert_go_test_goes_red \
+  "processCmdPattern matching the Kiro helpers" \
+  "$AGENT" \
+  'const processCmdPattern = `(^|/)Kiro\.app/Contents/MacOS/Kiro( |$)`' \
+  'const processCmdPattern = `Kiro\.app/Contents/`' \
+  "$KIROIDE_PKG" "^TestProcessCmdRegex\$" \
+  "processCmdRegex accepted"
 
 if [[ $fails -gt 0 ]]; then
   echo "kiroide-mutations: $fails FAILED"

@@ -1,56 +1,32 @@
 package kiroide
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"irrlicht/core/adapters/inbound/agents/kirov3"
+	"irrlicht/core/adapters/inbound/agents/kirov3test"
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/permission"
 )
 
-// The store fixtures are shared with the kirov3 package; its parser_test.go
-// says which are real and which are synthesized.
+// The fixture store is kirov3test's; its session constants say which
+// sessions are real and which are synthesized.
 const (
-	cliSessionRel   = "sessions/03a978027c5dc65f/sess_2ddd0b2b-37be-451c-b05a-d0d64be12d6c"
-	emptySessionRel = "sessions/f54c48de88ec6a0d/sess_cb09459b-195e-44f1-9272-7e3a8139e06f"
-	ideSessionRel   = "sessions/f54c48de88ec6a0d/sess_5e1f0513-0000-4000-8000-000000000513"
+	cliSessionRel   = kirov3test.CLISessionRel
+	emptySessionRel = kirov3test.EmptySessionRel
+	ideSessionRel   = kirov3test.IDESessionRel
 )
 
-// kiroHome copies the kirov3 fixture home into a temp dir, points KIRO_HOME
-// at it, and returns it.
+// kiroHome copies the fixture home into a temp dir, points KIRO_HOME at it,
+// and returns it.
 func kiroHome(t *testing.T) string {
 	t.Helper()
-	src := filepath.Join("..", "kirov3", "testdata", "kirohome")
-	dst := t.TempDir()
-	copied := 0
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, path)
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		copied++
-		return os.WriteFile(filepath.Join(dst, rel), data, 0o644)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if copied < 6 {
-		t.Fatalf("copied %d fixture files, want at least 6; the fixture tree is missing", copied)
-	}
-	t.Setenv(kiroHomeEnvVar, dst)
-	return dst
+	home := kirov3test.CopyHome(t)
+	t.Setenv(kiroHomeEnvVar, home)
+	return home
 }
 
 // writeFile creates path (and its parents) with body.
@@ -64,12 +40,11 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-// writeLease writes a lease for the session directory sessionDir.
-func writeLease(t *testing.T, home, sessionDir, clientName string, pid int) {
+// writeLease leases the session in sessionDir, under home, to clientName/pid.
+func writeLease(t *testing.T, home, sessionDir string, l kirov3test.Lease) {
 	t.Helper()
-	body := `{"v":1,"pid":` + strconv.Itoa(pid) + `,"parentPid":1,"instanceId":"i","hostId":"<host>",` +
-		`"acquiredAt":"2026-11-29T23:49:53.013Z","token":"<redacted>","clientName":"` + clientName + `"}`
-	writeFile(t, filepath.Join(home, kirov3.LeaseDirName, filepath.Base(sessionDir)+".lease"), body)
+	l.SessionID = filepath.Base(sessionDir)
+	kirov3test.WriteLease(t, home, l)
 }
 
 // truncateToFirstRows keeps the first n rows of a session's messages.jsonl.
@@ -151,7 +126,7 @@ func TestSessionIDFromPath_LeaseClaimsBeforeSessionStart(t *testing.T) {
 	home := kiroHome(t)
 	dir := filepath.Join(home, ideSessionRel)
 	truncateToFirstRows(t, dir, 2) // user, turn_start
-	writeLease(t, home, dir, kirov3.ClientNameIDE, 4242)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: kirov3.ClientNameIDE, PID: 4242})
 	if got := sessionIDFromPath(filepath.Join(dir, kirov3.TranscriptFilename)); got != filepath.Base(dir) {
 		t.Fatalf("leased session without session_start: sessionIDFromPath = %q, want %q", got, filepath.Base(dir))
 	}
@@ -184,15 +159,15 @@ func TestDiscoverPID_FromLease(t *testing.T) {
 	if pid, err := DiscoverPID("", transcript, nil); pid != 0 || err != nil {
 		t.Fatalf("no lease: DiscoverPID = %d, %v; want 0, nil", pid, err)
 	}
-	writeLease(t, home, dir, kirov3.ClientNameIDE, 4242)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: kirov3.ClientNameIDE, PID: 4242})
 	if pid, _ := DiscoverPID("", transcript, nil); pid != 4242 {
 		t.Fatalf("live IDE lease: DiscoverPID = %d, want 4242", pid)
 	}
-	writeLease(t, home, dir, kirov3.ClientNameIDE, 5353)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: kirov3.ClientNameIDE, PID: 5353})
 	if pid, _ := DiscoverPID("", transcript, nil); pid != 0 {
 		t.Fatalf("lease naming a dead or non-Kiro pid: DiscoverPID = %d, want 0", pid)
 	}
-	writeLease(t, home, dir, "kiro-cli", 4242)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: "kiro-cli", PID: 4242})
 	if pid, _ := DiscoverPID("", transcript, nil); pid != 0 {
 		t.Fatalf("non-IDE lease: DiscoverPID = %d, want 0", pid)
 	}
@@ -207,14 +182,14 @@ func TestOwnsSharedPID(t *testing.T) {
 	if OwnsSharedPID("", transcript, 4242) {
 		t.Fatal("no lease: OwnsSharedPID = true")
 	}
-	writeLease(t, home, dir, kirov3.ClientNameIDE, 4242)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: kirov3.ClientNameIDE, PID: 4242})
 	if !OwnsSharedPID("", transcript, 4242) {
 		t.Fatal("IDE lease naming 4242: OwnsSharedPID(4242) = false")
 	}
 	if OwnsSharedPID("", transcript, 5353) {
 		t.Fatal("IDE lease naming 4242: OwnsSharedPID(5353) = true")
 	}
-	writeLease(t, home, dir, "kiro-cli", 4242)
+	writeLease(t, home, dir, kirov3test.Lease{ClientName: "kiro-cli", PID: 4242})
 	if OwnsSharedPID("", transcript, 4242) {
 		t.Fatal("non-IDE lease: OwnsSharedPID = true")
 	}
@@ -321,11 +296,17 @@ func TestAgent_ObserveOnly(t *testing.T) {
 		t.Fatalf("len(Permissions) = %d, want 1", len(a.Permissions))
 	}
 	p := a.Permissions[0]
-	if p.Key != PermissionKeyTranscripts || p.Kind != permission.KindObserve {
-		t.Errorf("permission = %q / %v", p.Key, p.Kind)
+	if p.Key != PermissionKeyTranscripts {
+		t.Errorf("Key = %q, want %q", p.Key, PermissionKeyTranscripts)
 	}
-	if p.Apply != nil || p.Remove != nil || p.Writes != nil {
-		t.Error("observe permission must carry no Apply/Remove/Writes effects")
+	if p.Kind != permission.KindObserve {
+		t.Errorf("Kind = %v, want KindObserve", p.Kind)
+	}
+	if hasEffects := p.Apply != nil || p.Remove != nil; hasEffects {
+		t.Error("observe permission must carry no Apply/Remove effects")
+	}
+	if p.Writes != nil {
+		t.Error("observe permission must declare no Writes")
 	}
 	for _, read := range []string{"~/.kiro/sessions/", "~/.kiro/session-leases/"} {
 		if !strings.Contains(p.Touches, read) {

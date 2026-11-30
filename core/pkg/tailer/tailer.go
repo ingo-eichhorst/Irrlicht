@@ -663,12 +663,12 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 		t.captureResumeFingerprint(file)
 	}
 
-	// Idle-flush hook: parsers whose transcript has no in-band end-of-turn
-	// marker (currently aider) synthesize turn_done when the file has been
-	// quiet for long enough. The parser owns the threshold and decides
-	// whether to flush; the tailer just routes the resulting event through
-	// the normal processing path so tool sweeps and LastEventType update
-	// the same way they do for an in-band turn_done.
+	// Idle-flush hook: a parser gets the last word on every pass (see
+	// idleFlusher). aider synthesizes turn_done when its file has been quiet
+	// long enough; kirov3 reports a session.json status change. The parser
+	// decides whether to return an event; the tailer just routes it through
+	// the normal processing path so tool sweeps and LastEventType update the
+	// same way they do for an in-band event.
 	if flusher, ok := t.parser.(idleFlusher); ok && !t.lastLineSeenAt.IsZero() {
 		if ev := flusher.IdleFlush(time.Since(t.lastLineSeenAt)); ev != nil {
 			t.processParsedEvent(ev, &scan.sawUserBlockingClosed)

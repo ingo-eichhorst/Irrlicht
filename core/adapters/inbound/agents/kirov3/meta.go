@@ -15,13 +15,12 @@ const (
 	MetaFilename = "session.json"
 )
 
-// Session status values from the 1.5.49 extension bundle's session.json
-// schema. Read statically, not observed: the two real launch-created IDE
-// sessions carry no status, and the real kiro-cli session carries "idle".
+// Session status values the monitor acts on, from the 1.5.49 extension
+// bundle's session.json schema (in_progress, waiting_on_user, completed,
+// idle, failed). Read statically, not observed: the two real launch-created
+// IDE sessions carry no status, and the real kiro-cli session carries "idle".
 const (
-	StatusInProgress    = "in_progress"
 	StatusWaitingOnUser = "waiting_on_user"
-	StatusCompleted     = "completed"
 	StatusIdle          = "idle"
 	StatusFailed        = "failed"
 )
@@ -34,8 +33,6 @@ const CreatedReasonSubagent = "subagent"
 // Meta is the slice of session.json the monitor reads. Every field is
 // optional on disk; unknown fields are ignored.
 type Meta struct {
-	ID              string   `json:"id"`
-	Title           string   `json:"title"`
 	WorkspacePaths  []string `json:"workspacePaths"`
 	ModelID         string   `json:"modelId"`
 	Status          string   `json:"status"`
@@ -67,28 +64,33 @@ func ReadMeta(sessionDir string) *Meta {
 	return &m
 }
 
-// MetaReader reads one session's session.json, memoized on the file's
+// metaReader reads one session's session.json, memoized on the file's
 // (mtime, size): the parser consults it on every row, and during a backfill
 // of a long transcript the file does not change between rows (the kirocli
 // sidecar_metrics.go precedent). The zero value reads nothing.
-type MetaReader struct {
+type metaReader struct {
 	dir   string
 	mtime time.Time
 	size  int64
 	meta  *Meta
 }
 
-// NewMetaReader returns a reader for the session.json beside transcriptPath.
-func NewMetaReader(transcriptPath string) MetaReader {
+// newMetaReader returns a reader for the session.json beside transcriptPath.
+func newMetaReader(transcriptPath string) metaReader {
 	if transcriptPath == "" {
-		return MetaReader{}
+		return metaReader{}
 	}
-	return MetaReader{dir: filepath.Dir(transcriptPath)}
+	return metaReader{dir: filepath.Dir(transcriptPath)}
+}
+
+// unchanged reports whether fi is the session.json last read.
+func (r *metaReader) unchanged(fi os.FileInfo) bool {
+	return fi.ModTime().Equal(r.mtime) && fi.Size() == r.size
 }
 
 // Read returns the current session.json, re-reading only when its mtime or
 // size changed. A file that vanishes or stops parsing yields nil.
-func (r *MetaReader) Read() *Meta {
+func (r *metaReader) Read() *Meta {
 	if r.dir == "" {
 		return nil
 	}
@@ -97,7 +99,7 @@ func (r *MetaReader) Read() *Meta {
 		r.meta = nil
 		return nil
 	}
-	if r.meta != nil && fi.ModTime().Equal(r.mtime) && fi.Size() == r.size {
+	if r.meta != nil && r.unchanged(fi) {
 		return r.meta
 	}
 	r.meta = ReadMeta(r.dir)

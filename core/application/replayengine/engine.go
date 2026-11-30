@@ -42,8 +42,8 @@ const (
 	CauseDebounceCoalesce Cause = "debounce_coalesce"
 	// CauseIdleFlush is emitted when the engine forces the parser's
 	// idleFlusher hook after all transcript batches have been consumed,
-	// simulating the daemon's periodic poll catching the parser past its
-	// idle threshold (currently aider-only).
+	// simulating the daemon's periodic poll: aider's parser past its idle
+	// threshold, or kirov3's parser reporting a session.json status change.
 	CauseIdleFlush Cause = "idle_flush"
 )
 

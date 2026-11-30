@@ -3,12 +3,12 @@ package services_test
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/inbound/agents/kiroide"
+	"irrlicht/core/adapters/inbound/agents/kirov3test"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/session"
@@ -69,14 +69,7 @@ func (f *kiroIDESharedPIDFixture) leasePath(id string) string {
 
 func (f *kiroIDESharedPIDFixture) lease(t *testing.T, id string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(f.leasePath(id)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := `{"v":1,"pid":` + strconv.Itoa(f.pid) + `,"parentPid":1,"instanceId":"i","hostId":"<host>",` +
-		`"acquiredAt":"2026-11-30T10:00:00.000Z","token":"<redacted>","clientName":"kiro-ide"}`
-	if err := os.WriteFile(f.leasePath(id), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	kirov3test.WriteLease(t, f.home, kirov3test.Lease{SessionID: id, ClientName: "kiro-ide", PID: f.pid})
 }
 
 // seed stores both roots. pidOfSecond is 0 for the assignment path, where the

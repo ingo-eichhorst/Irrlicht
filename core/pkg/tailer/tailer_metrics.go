@@ -820,20 +820,6 @@ func ComputeContextUtilization(modelName string, totalTokens int64, capacityMgr 
 	return effectiveContextWindow, utilizationPercentage, pressureLevelFor(utilizationPercentage), false
 }
 
-// pressureLevelFor maps a utilization percentage onto its pressure level.
-func pressureLevelFor(utilizationPercentage float64) string {
-	switch {
-	case utilizationPercentage >= 90:
-		return "critical"
-	case utilizationPercentage >= 80:
-		return "warning"
-	case utilizationPercentage >= 60:
-		return "caution"
-	default:
-		return "safe"
-	}
-}
-
 func (t *TranscriptTailer) computeContextUtilization() {
 	// An agent that reports its fill only as a percentage (Kiro V3, #513)
 	// has no tokens and no window to divide; its own figure is the answer.

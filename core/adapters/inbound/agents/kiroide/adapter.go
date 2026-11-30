@@ -68,23 +68,8 @@ var workspaceDirPattern = regexp.MustCompile(`^([0-9a-f]{16}|_global)$`)
 // sessionDirPattern matches a session directory, sess_<uuid> on disk.
 var sessionDirPattern = regexp.MustCompile(`^sess_[0-9A-Za-z-]+$`)
 
-// attributors holds one Attributor per lease directory, so a test that
-// relocates KIRO_HOME gets its own cache instead of a stale verdict.
-var (
-	attributorsMu sync.Mutex
-	attributors   = map[string]*kirov3.Attributor{}
-)
-
-func attributorFor(dir string) *kirov3.Attributor {
-	attributorsMu.Lock()
-	defer attributorsMu.Unlock()
-	a := attributors[dir]
-	if a == nil {
-		a = kirov3.NewAttributor(dir)
-		attributors[dir] = a
-	}
-	return a
-}
+// attributor caches, per session directory, which client wrote it.
+var attributor = kirov3.NewAttributor()
 
 // unattributedLogged records the session directories already logged as
 // carrying no client evidence, so each is logged once rather than per event.
@@ -100,7 +85,7 @@ func sessionIDFromPath(path string) string {
 		return ""
 	}
 	sessionDir := filepath.Dir(path)
-	switch attributorFor(leaseDir()).Client(sessionDir) {
+	switch attributor.Client(leaseDir(), sessionDir) {
 	case kirov3.ClientIDE:
 		return id
 	case kirov3.ClientUnknown:
