@@ -34,6 +34,7 @@ adapter_slug_to_daemon_name() {
   case "$1" in
     claudecode) printf '%s' "claude-code" ;;
     deepseek-harness) printf '%s' "dsh" ;;
+    mistral-vibe-v3) printf '%s' "mistral-vibe" ;;
     opencode-v2) printf '%s' "opencode" ;;
     *) printf '%s' "$1" ;;
   esac

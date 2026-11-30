@@ -236,6 +236,7 @@ if [[ -z "$AGENT_VER" ]]; then
     gemini-cli)   CLI_BIN="gemini";   VER_FIELD=1 ;;
     antigravity)  CLI_BIN="agy";      VER_FIELD=1 ;;
     mistral-vibe) CLI_BIN="vibe";     VER_FIELD=2 ;;
+    mistral-vibe-v3) CLI_BIN="vibe";  VER_FIELD=2 ;;
     copilot)      CLI_BIN="copilot";  VER_FIELD=4 ;;
     hermes)       CLI_BIN="hermes";   VER_FIELD=3 ;;
     muse)         CLI_BIN="muse";     VER_FIELD=3 ;;

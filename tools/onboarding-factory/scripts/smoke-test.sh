@@ -87,6 +87,12 @@ echo "== unit tests (replaydata/agents/deepseek-harness/child-turn_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/child-turn_test.sh" || rc=1
 echo "== unit tests (replaydata/agents/deepseek-harness/parent-ready_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/parent-ready_test.sh" || rc=1
+# The mistral-vibe-v3 driver run end to end against a stub vibe and a stub tmux
+# (#2190): the journal archive over rolling segments, the turn count, the
+# staging contract, the launch and the refusals — everything about the driver
+# that does not need a model turn.
+echo "== unit tests (replaydata/agents/mistral-vibe-v3/driver-stub_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/mistral-vibe-v3/driver-stub_test.sh" || rc=1
 
 echo ""
 # The advisory shellcheck pass that used to live here is gone (#1684). It was

@@ -210,6 +210,9 @@
         "workflow_fanout": "absent"
       }
     },
+    "mistral-vibe-v3": {
+      "maturity": "planned"
+    },
     "muse": {
       "maturity": "alpha",
       "capabilities": {

@@ -58,15 +58,17 @@ func TestDeclaredMatchesRegistry(t *testing.T) {
 	// make one impossible: no home override, and a login-keychain credential
 	// keyed off $HOME). A GAP here is the honest reading of that, not a defect.
 	//
-	// deepseek-harness and opencode-v2 are COLUMN keys (#2109): the
-	// deepseek-harness column is the dsh adapter's, and the opencode-v2 column
-	// (OpenCode 2.x) is the opencode adapter's second column. Each answers for
-	// its adapter.
+	// deepseek-harness, opencode-v2 and mistral-vibe-v3 are COLUMN keys
+	// (#2109, #2190): the deepseek-harness column is the dsh adapter's, and the
+	// opencode-v2 column (OpenCode 2.x) and the mistral-vibe-v3 column (Vibe
+	// 3.x) are the opencode and mistral-vibe adapters' second columns. Each
+	// answers for its adapter.
 	want := map[string]bool{
 		"aider": false, "antigravity": true, "claudecode": true, "codex": true,
 		"copilot": true, "dsh": false, "gemini-cli": true, "hermes": true, "junie": false,
 		"kiro-cli": true, "mistral-vibe": true, "muse": false, "opencode": true, "pi": true,
 		"deepseek-harness": false, "opencode-v2": true, "kiro-ide": false,
+		"mistral-vibe-v3": true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Declared() = %v\nwant %v", got, want)
