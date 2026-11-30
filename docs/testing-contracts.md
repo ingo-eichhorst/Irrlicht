@@ -298,11 +298,16 @@ below.
   the folder's journal through an `os.Root`, so a `journal/` symlink out of
   the folder is not followed. The receiver wires this contract twice, like
   claudecode: once on a 2.x `.jsonl` body and once on a folder body
-  (`TestHookPathConfined_SessionFolder`), so every obligation also grades the
-  directory mode. What the contract does not see — the refusal reason, the
-  adapter's shape rule, a `journal/` symlink — is pinned by `hookjson`'s
-  `TestConfine_DirectoryMode`, the receiver's `TestPostAgentHook_A3x*` tests
-  and `tools/lib/vibe-hook-folder-mutations_test.sh`.
+  (`TestHookPathConfined_SessionFolder`), so its obligations also run on the
+  directory mode — with one gap: the symlink obligation plants its link
+  outside `unified/`, where the adapter's shape rule refuses it too, so for
+  folders it stays green even with the folder left unresolved (measured with
+  the fixture's second mutation). Resolution order for folders is pinned by
+  `TestConfine_DirectoryMode` and the receiver's
+  `TestPostAgentHook_A3xFolderRefusals/a_symlinked_folder`. What the contract
+  does not see at all — the refusal reason, the shape rule, a `journal/`
+  symlink — is pinned by those tests, the other `TestPostAgentHook_A3x*`
+  tests and `tools/lib/vibe-hook-folder-mutations_test.sh`.
   **A confinement refusal answers 2xx** — it is reported by the log and the
   counter, never by a status code on the user's critical path. The path is
   already contained by not being forwarded, so the status buys no security,

@@ -27,12 +27,16 @@ func TestHookPathConfined(t *testing.T) {
 }
 
 // TestHookPathConfined_SessionFolder runs the same contract on a Vibe 3.x
-// body, which names the session's unified/<id> folder (#2189), so every
-// obligation grades the confiner's directory mode: the "transcript" the
+// body, which names the session's unified/<id> folder (#2189), so its
+// obligations run on the confiner's directory mode: the "transcript" the
 // contract writes is a session folder holding one journal segment, and its
 // decoys carry no extension (TranscriptExt "") so that they take that mode
-// too. What the contract cannot see — the refusal's reason, the shape rule,
-// a journal/ symlink — is pinned in hooks_unified_test.go.
+// too. Its symlink obligation does not grade resolution order here: the link
+// sits outside unified/, where the shape rule refuses it too, and it stayed
+// green with the folder left unresolved (the mutation fixture's second
+// mutation). That order, the refusal's reason, the shape rule and a journal/
+// symlink are pinned in hooks_unified_test.go and hookjson's
+// TestConfine_DirectoryMode.
 func TestHookPathConfined_SessionFolder(t *testing.T) {
 	contracttesting.AssertHookPathConfined(t, contracttesting.HookReceiver{
 		Root: vibeSessionRoot,
