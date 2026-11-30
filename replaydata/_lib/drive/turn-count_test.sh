@@ -98,6 +98,9 @@ assert_count "deepseek-harness 1-1" deepseek-harness "$(find_transcript deepseek
 assert_count "gemini-cli   1-1"  gemini-cli   "$(find_transcript gemini-cli 1-1_session-start)"   1
 assert_count "kiro-cli     1-1"  kiro-cli     "$(find_transcript kiro-cli 1-1_session-start)"     1
 assert_count "mistral-vibe 1-1"  mistral-vibe "$(find_transcript mistral-vibe 1-1_session-start)" 1
+# The 3.x column's first recording is 2-1, not 1-1 (#2190): its transcript is
+# the driver's merged journal.
+assert_count "mistral-vibe-v3 2-1" mistral-vibe-v3 "$(find_transcript mistral-vibe-v3 2-1_basic-turn)" 1
 assert_count "pi           1-1"  pi           "$(find_transcript pi 1-1_session-start)"           1
 # aider's 1-1 recording never reaches an LLM turn — it captures the OpenRouter
 # auth prompt — so its own baseline is a cell that did complete one.
