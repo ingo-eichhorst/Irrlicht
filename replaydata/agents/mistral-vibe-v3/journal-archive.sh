@@ -31,28 +31,35 @@ CHILD_STORE_GLOB='child-*'
 # the copies concatenated in segment order (the name is the zero-padded
 # sequence of the segment's first record, so name order is journal order).
 #
-# The tick is the one #2188's capture poller used (0.1 s), which copied every
-# segment of the 2026-11-29 four-turn session before Vibe unlinked it. A
-# segment's tail is lost only when two rolls land inside one tick; the fastest
-# rolls measured were five in 3 s, during a subagent turn
-# (core/adapters/inbound/agents/vibe/unified.go).
+# Polling can lose a tail, so the loss is made loud rather than prevented:
+# #2188's subagent capture, polled at this same 0.1 s tick, ended with segment
+# 0060 holding 8 records where 13 belonged (the next segment is 0073) and a
+# child store's 0032 empty where 4 belonged (the next is 0036). journal_gaps
+# finds exactly that shape, and the driver fails a run that has one.
 ARCHIVE_TICK_S=0.1
 
-# archive_once — one pass of the archiver. A copy that races an unlink fails
-# and is skipped; a copy cut short mid-line is replaced on a later pass, or its
-# last line is dropped by journal_merge if the segment is gone by then.
+# stores_not_in <paths> — the session stores under UNIFIED_ROOT that are not in
+# <paths> (newline-separated) and are not a subagent's, one per line, in C
+# collation. A fixed number of processes however many stores the home holds:
+# an operator's VIBE_HOME keeps every earlier run's stores, and a per-store
+# fork on every tick is what let a pass outlast a segment's life.
+stores_not_in() {
+  find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name "$CHILD_STORE_GLOB" 2>/dev/null \
+    | LC_ALL=C sort | LC_ALL=C comm -13 <(printf '%s\n' "${1:-}" | LC_ALL=C sort) -
+}
+
+# archive_once — one pass of the archiver over the stores this run created. A
+# copy that races an unlink fails and is skipped; a copy cut short mid-line is
+# replaced on a later pass, or its last line is dropped by journal_merge if the
+# segment is gone by then.
 archive_once() {
   local d id f seg dst
-  for d in "$UNIFIED_ROOT"/*/; do
-    [[ -d "$d" ]] || continue
-    d="${d%/}"
-    id="$(basename "$d")"
-    # shellcheck disable=SC2053  # the right-hand side is a glob on purpose
-    [[ "$id" == $CHILD_STORE_GLOB ]] && continue
-    grep -qxF "$d" <<<"$RUN_PRE_DIRS" && continue
+  while IFS= read -r d; do
+    [[ -n "$d" ]] || continue
+    id="${d##*/}"
     for f in "$d"/journal/*.jsonl; do
       [[ -f "$f" ]] || continue
-      seg="$(basename "$f")"
+      seg="${f##*/}"
       dst="$JOURNAL_ARCHIVE/$id/segments/$seg"
       # 2>/dev/null BEFORE the redirect, so a segment unlinked since the glob
       # fails quietly instead of printing the shell's open error.
@@ -65,7 +72,7 @@ archive_once() {
         fi
       fi
     done
-  done
+  done < <(stores_not_in "$RUN_PRE_DIRS")
   return 0
 }
 
@@ -91,17 +98,44 @@ stop_archiver() {
   ARCHIVER_PID=""
 }
 
-# journal_merge <id> — (re)write the session's merged journal from its archived
-# segments and print its path. Only lines that parse as a JSON object are kept,
-# byte for byte as Vibe wrote them (jq -R + -r re-emits the raw line, never a
-# re-serialised one).
+# journal_merge <id> — (re)write the session's merged journal,
+# $JOURNAL_ARCHIVE/<id>/transcript.jsonl, from its archived segments. Only
+# lines that parse as a JSON object are kept, byte for byte as Vibe wrote them
+# (jq -R + -r re-emits the raw line, never a re-serialised one). `awk 1` ends
+# every file's last line with a newline, so a copy cut mid-line is dropped on
+# its own instead of swallowing the next segment's first line. One awk for all
+# segments, because wait_turn re-merges every second and the archive only grows.
 journal_merge() {
-  local id="$1" out
+  local id="$1" out f
+  local -a segs=()
   out="$JOURNAL_ARCHIVE/$id/transcript.jsonl"
   mkdir -p "$JOURNAL_ARCHIVE/$id/segments"
-  find "$JOURNAL_ARCHIVE/$id/segments" -maxdepth 1 -type f -name '*.jsonl' 2>/dev/null | sort \
-    | while IFS= read -r f; do cat "$f"; [[ -n "$(tail -c1 "$f")" ]] && echo; done \
+  for f in "$JOURNAL_ARCHIVE/$id/segments"/*.jsonl; do
+    [[ -f "$f" ]] && segs+=("$f")
+  done
+  if (( ${#segs[@]} > 0 )); then LC_ALL=C awk 1 "${segs[@]}"; fi \
     | jq -rR 'select((fromjson? | type) == "object")' > "$out.tmp" 2>/dev/null || true
   mv -f "$out.tmp" "$out"
-  echo "$out"
+}
+
+# journal_gaps <id> — print one line per hole between the session's archived
+# segments, nothing when there is none. A segment is named by the sequence of
+# its first record, one record per line, so segment N holding L complete lines
+# must be followed by segment N+L. That held for every complete pair in #2188's
+# captures (1+14=15, 15+27=42, 42+29=71) and in the 2-1 recording (1+14=15);
+# the only pairs it failed were the two the capture poller lost records from
+# (see above). The last segment has no successor and is not checked. wc -l
+# counts newlines, so a line cut off mid-copy is a missing record here too —
+# as it is in the merged journal, which drops it.
+journal_gaps() {
+  local id="$1" f name lines next="" prev=""
+  while IFS= read -r f; do
+    name="${f##*/}"; name="${name%.jsonl}"
+    if [[ -n "$next" && "$((10#$name))" -ne "$next" ]]; then
+      echo "after segment $prev the journal continues at record $next, but the next archived segment is $name"
+    fi
+    lines="$(wc -l < "$f" | tr -d ' ')"
+    next=$(( 10#$name + lines )); prev="$name"
+  done < <(find "$JOURNAL_ARCHIVE/$id/segments" -maxdepth 1 -type f -name '*.jsonl' 2>/dev/null | sort)
+  return 0
 }

@@ -5,7 +5,7 @@
 # executing the driver. Reads $TRANSCRIPT, echoes the completed-turn count.
 #
 # $TRANSCRIPT here is the driver's merged journal (journal_merge in
-# driver-interactive.sh): every record of one Vibe 3.x session, gathered from
+# journal-archive.sh): every record of one Vibe 3.x session, gathered from
 # the rolling journal/<16 digits>.jsonl segments while they were on disk. A
 # single live segment would not do — Vibe 3.1.5 keeps only two, so the records
 # of earlier turns are gone by the time later ones are counted.
@@ -16,7 +16,8 @@
 # capture (four turns, the fourth interrupted with Esc; its journal is
 # core/adapters/inbound/agents/vibe/testdata/vibe-3.1.5/): its latestTurn
 # statuses were in_progress, completed and interrupted, and this counter
-# answers 3 over the four segments (replaydata/_lib/drive/turn-count_test.sh). "interrupted" is excluded because
+# answers 3 over the four segments (replaydata/_lib/drive/turn-count_test.sh).
+# "interrupted" is excluded because
 # step_interrupt already takes the aborted turn off EXPECTED_TURNS, as the 2.x
 # counter's missing assistant line does. "failed" is excluded too; it is
 # source-read in the daemon's parser (core/adapters/inbound/agents/vibe/

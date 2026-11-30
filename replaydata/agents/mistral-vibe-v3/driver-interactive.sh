@@ -22,9 +22,9 @@
 #     copies into one file per session (see below).
 #   - A turn's end is an envelope whose latestTurn.status is "completed"
 #     (turn-count.sh), not a text-only assistant line.
-#   - The process. The `vibe` script execs vibe-rs in the same PID, so the
-#     tmux pane's pid is still the session's process; its children
-#     vibe-app-server and vibe-background are not sessions.
+#   - The process. The `vibe` script execs vibe-rs in the same PID (measured
+#     2026-11-30: vibe-rs's ppid was the shell that had started `vibe`); its
+#     children vibe-app-server and vibe-background are not sessions.
 #   - The interrupt key is Escape: the 2026-11-29 capture interrupted its
 #     fourth turn with Esc, and that turn's journal (0000000000000071.jsonl in
 #     the testdata above) records latestTurn.status "interrupted".
@@ -64,7 +64,10 @@ DRIVER_LOG="$STAGING/driver.log"
 
 # EXIT_DRIVER_FAULT — driver.exit-reason for "the driver itself could not
 # proceed"; contracts.sh maps nonzero(N) to exit code N.
+# EXIT_JOURNAL_GAP  — the archive lost journal records (journal_gaps), so the
+# transcript this run hands the rig is not the session's.
 EXIT_DRIVER_FAULT="nonzero(2)"
+EXIT_JOURNAL_GAP="nonzero(4)"
 
 if [[ -z "${VIBE_HOME:-}" ]]; then
   echo "[driver] VIBE_HOME is required for the mistral-vibe-v3 column: Vibe 3 runs" >&2
@@ -164,7 +167,9 @@ SES_EXPECTED=()
 # shellcheck disable=SC2034  # driver-owned slot array; the sourced replaydata/_lib/drive/slots.sh reads it (save_active/load_slot/alloc_slot)
 SES_MARKER=()
 SES_CWD=()
-SES_OWNED=()
+# The stores that existed when each slot launched (boot_vibe_active), so a
+# slot binds only a store that appeared after its own launch.
+SES_PRE_DIRS=()
 
 # recipe-lint contract (#508 #4): the step types this driver ELICITS, read from
 # this file's source by tools/onboarding-factory/scripts/lib/recipe-lint.sh. A
@@ -173,12 +178,21 @@ SES_OWNED=()
 #   slash, reset_session — whether /clear, /new or /compact rotate the unified
 #                          store to a new <id> is not known for 3.x
 #   resume               — which id `vibe --resume` takes in 3.x is not known
-# The rest: send/wait_turn/sleep are the 2-1 recipe; interrupt is Escape
-# (measured, see the header); keys/session/start_session/restart/sigkill/
-# exit_clean are tmux and process mechanics the 3.x process tree does not
-# change (the pane's pid is vibe-rs).
+#   exit_clean           — /exit is a string in the 3.1.5 binary; a 3.x
+#                          shutdown through it was never run
+#   restart, start_session — their bare launch waits on TUI markers no 3.x
+#                          pane was seen rendering
+#   sigkill              — that the pane's pid is vibe-rs is inferred from two
+#                          execs (env's and the vibe script's), not observed
+# Those arms fail as not_implemented; the 2.x driver's
+# (replaydata/agents/mistral-vibe/driver-interactive.sh) are where porting one
+# starts, for the recording that first observes it. What is listed:
+# send/wait_turn/sleep, the recorded 2-1 recipe;
+# interrupt, Escape, which the 2026-11-29 capture sent through tmux and saw
+# end the turn as "interrupted"; keys and session, which are tmux keystrokes
+# and slot bookkeeping with no 3.x behaviour of their own.
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
-DRIVE_ELICITS="send sleep wait_turn exit_clean restart sigkill keys start_session session interrupt"
+DRIVE_ELICITS="send sleep wait_turn keys session interrupt"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
 DRIVE_SLASH_REQUIRES_STEP_TYPE=false
 RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
@@ -188,18 +202,13 @@ DEADLINE=$(( $(date +%s) + TIMEOUT_S ))
 EXIT_REASON="ok"
 REACHED_EPILOGUE=0
 SESSION=""
-# Session stores that already existed when the CURRENT slot launched (the
-# set-difference resolve_transcript binds against), and those that existed when
-# the RUN started (what the archiver must never copy: an operator's or an
-# earlier run's sessions).
-PRE_LAUNCH_DIRS=""
+# Session stores that existed when the RUN started: what the archiver must
+# never copy (an operator's or an earlier run's sessions). Each slot's own
+# launch-time set is SES_PRE_DIRS.
 # shellcheck disable=SC2034  # read by the sourced journal-archive.sh (archive_once)
-RUN_PRE_DIRS="$(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)"
+RUN_PRE_DIRS="$(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)"
 
-# --- The journal archive (journal-archive.sh) ---------------------------------
-# A transcript read from Vibe's store at the end of a run would hold only the
-# last two journal segments, so the driver archives every segment while it is
-# on disk and hands the rig a merged copy. journal-archive.sh says why and how.
+# --- The journal archive: journal-archive.sh says why and how ----------------
 JOURNAL_ARCHIVE="$STAGING/vibe3-journal"
 # shellcheck disable=SC2034  # read and written by the sourced journal-archive.sh (start_archiver/stop_archiver)
 ARCHIVER_PID=""
@@ -221,36 +230,47 @@ daemon_sid() {
 remaining_seconds() { local now; now=$(date +%s); (( now >= DEADLINE )) && echo 0 || echo $((DEADLINE - now)); }
 
 # resolve_transcript binds the active slot to the unified store Vibe minted for
-# it: the one that did not exist at this slot's launch, is not a subagent's,
-# and whose journal has a non-empty segment. Lazy, as in 2.x — called from
-# wait_turn — because the store is not known to exist before the first prompt
-# (not measured for 3.x; the 2.x store appeared only then).
+# it: one that did not exist at THIS slot's launch (SES_PRE_DIRS), is not a
+# subagent's, and whose journal has a non-empty segment. Lazy, as in 2.x —
+# called from wait_turn — because the store is not known to exist before the
+# first prompt (not measured for 3.x; the 2.x store appeared only then). More
+# than one such store is refused rather than guessed: binding the wrong one
+# would count another session's turns. That is also what a slot resolved only
+# after a later slot's store appeared gets — a refusal, not a wrong bind.
 #
-# [wait-seconds] bounds the poll, 30 by default (the 2.x driver's 60 × 0.5 s).
-# wait_turn passes the rest of the cell's deadline instead: how long a cold
-# 3.x launch takes to write its first journal record was never timed, and a
-# recording lost to a guessed 30 s is a credentialed run spent for nothing.
+# [wait-seconds] bounds the poll; by default the smaller of 30 s (the 2.x
+# driver's 60 × 0.5 s) and what is left of the cell's deadline, so no caller
+# runs past it. wait_turn passes the whole rest of the deadline: how long a
+# cold 3.x launch takes to write its first journal record was never timed, and
+# a recording lost to a guessed 30 s is a credentialed run spent for nothing.
 resolve_transcript() {
   [[ -n "$TRANSCRIPT" ]] && return 0
-  local wait_s="${1:-30}" d cand f end
+  local wait_s="${1:-}" d f n end
+  local -a cands
+  if [[ -z "$wait_s" ]]; then
+    wait_s="$(remaining_seconds)"
+    if (( wait_s > 30 )); then wait_s=30; fi
+  fi
   end=$(( $(date +%s) + wait_s ))
   while :; do
-    cand=""
+    cands=()
     while IFS= read -r d; do
-      [[ -z "$d" ]] && continue
-      # shellcheck disable=SC2053  # the right-hand side is a glob on purpose
-      [[ "$(basename "$d")" == $CHILD_STORE_GLOB ]] && continue
-      grep -qxF "$d" <<<"$PRE_LAUNCH_DIRS" && continue
+      [[ -n "$d" ]] || continue
       for f in "$d"/journal/*.jsonl; do
-        [[ -s "$f" ]] && { cand="$d"; break; }
+        if [[ -s "$f" ]]; then cands+=("$d"); break; fi
       done
-    done < <(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)
-    if [[ -n "$cand" ]]; then
-      UUID="$(basename "$cand")"
+    done < <(stores_not_in "${SES_PRE_DIRS[$ACTIVE]:-}")
+    n=${#cands[@]}
+    if [[ "$n" -gt 1 ]]; then
+      echo "[driver] resolve_transcript[s$ACTIVE]: $n new session stores, and nothing says which is this slot's: ${cands[*]}" >&2
+      return 1
+    fi
+    if [[ "$n" -eq 1 ]]; then
+      UUID="${cands[0]##*/}"
       TRANSCRIPT="$JOURNAL_ARCHIVE/$UUID/transcript.jsonl"
       SES_TRANSCRIPT[$ACTIVE]="$TRANSCRIPT"
       SES_UUID[$ACTIVE]="$UUID"
-      echo "[driver] resolve_transcript[s$ACTIVE]: store $cand (sid=$UUID), merged journal $TRANSCRIPT" >&2
+      echo "[driver] resolve_transcript[s$ACTIVE]: store ${cands[0]} (sid=$UUID), merged journal $TRANSCRIPT" >&2
       return 0
     fi
     (( $(date +%s) >= end )) && return 1
@@ -308,7 +328,7 @@ FIRST_SEND_PENDING=0
 boot_vibe_active() {
   local prompt="$1"
   command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
-  PRE_LAUNCH_DIRS="$(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)"
+  SES_PRE_DIRS[$ACTIVE]="$(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)"
   tmux kill-session -t "$SESSION" 2>/dev/null || true
   : > "$DRIVER_LOG.stdout.$ACTIVE"
   mkdir -p "${SES_CWD[$ACTIVE]}"
@@ -370,7 +390,7 @@ wait_turn() {
   }
   local now=0
   while [[ $(date +%s) -lt $DEADLINE ]]; do
-    journal_merge "$UUID" >/dev/null
+    journal_merge "$UUID"
     now=$(turn_count)
     if [[ $now -ge $EXPECTED_TURNS ]]; then
       echo "[driver] wait_turn[s$ACTIVE]: count=$now (expected >= $EXPECTED_TURNS)" >&2
@@ -424,67 +444,6 @@ step_interrupt() {
   sleep 1
 }
 
-# step_exit_clean — type /exit and require the pane to be gone, as in 2.x
-# (the 3.1.5 vibe-rs binary carries "/exit"; a 3.x shutdown was not timed).
-step_exit_clean() {
-  resolve_transcript || true
-  type_enter "/exit"
-  if require_tmux_session_gone "$SESSION" "$DRIVE_EXIT_CLEAN_CAP_S"; then
-    SES_OWNED[$ACTIVE]=0
-    echo "[driver] exit_clean[s$ACTIVE]: sent /exit; process exited (sid=$(daemon_sid "$TRANSCRIPT"))" >&2
-  else
-    echo "[driver] exit_clean[s$ACTIVE]: FAILED — $SESSION still alive ${DRIVE_EXIT_CLEAN_CAP_S}s after /exit;" \
-         "killing it explicitly, so this recording has no clean-exit process_exited." >&2
-    tmux kill-session -t "$SESSION" 2>/dev/null || true
-    SES_OWNED[$ACTIVE]=0
-    EXIT_REASON="$EXIT_DRIVER_FAULT"
-  fi
-}
-
-# step_restart — end the active session and start a fresh one in a fresh cwd.
-step_restart() {
-  resolve_transcript || true
-  save_active
-  SES_OWNED[$ACTIVE]=0
-  tmux kill-session -t "$SESSION" 2>/dev/null || true
-  sleep 1
-  local idx=$(( N_SLOTS + 1 ))
-  alloc_slot "mistral-vibe-v3drv-$$-$(date +%s)-${idx}" "${RUN_CWD}-${idx}"
-  echo "[driver] restart: new session slot #${ACTIVE} (cwd=${SES_CWD[$ACTIVE]})" >&2
-  boot_vibe_active ""
-}
-
-# step_sigkill — kill -9 the pane's process. tmux runs `env … vibe …` as the
-# pane's own process; env execs vibe, and the vibe script execs vibe-rs
-# without forking (measured 2026-11-30: vibe-rs's ppid was the tmux shell that
-# had started `vibe`). So the pane pid should be vibe-rs's — inferred from
-# those two execs, not yet observed through this driver.
-step_sigkill() {
-  resolve_transcript || true
-  local pid
-  pid=$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -1)
-  if [[ -n "$pid" ]]; then
-    echo "[driver] sigkill[s$ACTIVE]: killed PID $pid (sid=$(daemon_sid "$TRANSCRIPT"))" >&2
-  else
-    echo "[driver] sigkill[s$ACTIVE]: no vibe PID found (session=$SESSION)" >&2
-  fi
-  sigkill_and_wait "$pid" 1
-  # shellcheck disable=SC2034  # part of the shared slot model replaydata/_lib/drive/slots.sh:64 (alloc_slot) initialises; this driver keeps it current but has no branch that reads it, as the 2.x column's does not
-  SES_OWNED[$ACTIVE]=0
-}
-
-# step_start_session — a concurrent session; the active one stays up.
-step_start_session() {
-  local req_cwd="$1"
-  resolve_transcript || true
-  save_active
-  local idx=$(( N_SLOTS + 1 ))
-  local new_cwd="${req_cwd:-$RUN_CWD}"
-  alloc_slot "mistral-vibe-v3drv-$$-$(date +%s)-start${idx}" "$new_cwd"
-  echo "[driver] start_session: concurrent session slot #${ACTIVE} (cwd=$new_cwd, prior slots stay alive)" >&2
-  boot_vibe_active ""
-}
-
 # --- Step dispatch: every standard arm present; unported ones fail loudly -----
 launch_repl
 EXPECTED_TURNS=0
@@ -513,11 +472,11 @@ while IFS= read -r step; do
                      echo "[driver] keys[s$ACTIVE]: $ks" >&2
                      sleep 0.5 ;;
     reset_session)   not_implemented reset_session || break ;;
-    restart)         step_restart ;;
+    restart)         not_implemented restart || break ;;
     resume)          not_implemented resume || break ;;
-    sigkill)         step_sigkill ;;
-    exit_clean)      step_exit_clean ;;
-    start_session)   step_start_session "$(jq -r '.cwd // empty' <<<"$step")" ;;
+    sigkill)         not_implemented sigkill || break ;;
+    exit_clean)      not_implemented exit_clean || break ;;
+    start_session)   not_implemented start_session || break ;;
     session)         : ;;
     *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
@@ -527,13 +486,22 @@ done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 # --- Write the staging contract ----------------------------------------------
 # Bind a slot no wait_turn resolved, stop the archiver, take one last pass so
 # the segments still on disk are archived at their final size, and merge every
-# slot's journal before the contract names it.
+# slot's journal before the contract names it. A hole in a merged journal fails
+# the run (EXIT_JOURNAL_GAP) rather than handing the rig a transcript with
+# records missing; a verdict already formed (a timeout, say) is kept.
 resolve_transcript || true
 save_active
 stop_archiver
 archive_once
 for (( i = 1; i <= N_SLOTS; i++ )); do
-  [[ -n "${SES_UUID[$i]:-}" ]] && journal_merge "${SES_UUID[$i]}" >/dev/null
+  [[ -n "${SES_UUID[$i]:-}" ]] || continue
+  journal_merge "${SES_UUID[$i]}"
+  gaps="$(journal_gaps "${SES_UUID[$i]}")"
+  if [[ -n "$gaps" ]]; then
+    echo "[driver] JOURNAL GAP in session ${SES_UUID[$i]} (slot $i) — the archive lost records Vibe wrote:" >&2
+    printf '[driver]   %s\n' "$gaps" >&2
+    [[ "$EXIT_REASON" == "ok" ]] && EXIT_REASON="$EXIT_JOURNAL_GAP"
+  fi
 done
 emit_session_contract "$(daemon_sid "${SES_TRANSCRIPT[1]}")"
 REACHED_EPILOGUE=1

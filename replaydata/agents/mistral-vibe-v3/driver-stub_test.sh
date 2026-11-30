@@ -6,21 +6,30 @@
 # What a live recording cannot cheaply tell you, and this can:
 #   - the journal archive: the stub replays the #2188 capture's four committed
 #     journal segments (core/adapters/inbound/agents/vibe/testdata/vibe-3.1.5/)
-#     the way Vibe 3.1.5 wrote them — one at a time, the segment before the
-#     previous one unlinked as each new one appears — so by the end the live
-#     journal holds two segments, and the transcript the driver hands the rig
-#     must still be all four, byte for byte;
+#     the way Vibe 3.1.5 wrote them — one at a time, each grown in two writes
+#     with the first ending mid-line, the segment before the previous one
+#     unlinked as each new one appears — so by the end the live journal holds
+#     two segments, and the transcript the driver hands the rig must still be
+#     all four, byte for byte (journal-archive_test.sh covers the archive's
+#     parts one by one);
 #   - the turn count over that archive (three completed turns, the fourth
 #     interrupted), which the driver's wait_turn blocks on;
 #   - the staging contract: session.uuid is the unified/<id> folder, and
 #     transcript.path is the merged journal;
 #   - that a subagent's child-* store and a store that existed before the run
-#     are neither bound nor archived;
+#     are neither bound nor archived (the earlier store's name sorts after the
+#     session's, so a resolve that skipped the launch-time set would see two
+#     candidates and refuse);
 #   - the launch: the absolute vibe the driver probed, with the env prefix the
 #     tmux pane needs (VIBE_HOME, IRRLICHT_BIND_ADDR, PATH);
 #   - that the archiver does not outlive the driver;
 #   - every refusal before launch: no VIBE_HOME, a relative one, no vibe on
-#     PATH, a 2.x vibe, and a save_dir outside the isolated home.
+#     PATH, a 2.x vibe, and a save_dir outside the isolated home;
+#   - a hole in the journal (the stub names its second segment one record too
+#     high) fails the run with exit 4.
+#
+# Every driver run gets HOME=$TMP/home, so a driver that fell back to
+# $HOME/.vibe would write into the test's directory, never the operator's.
 #
 # What it does NOT show: Vibe's TUI timing, its real roll cadence, or the
 # daemon's view — those need the credentialed recording.
@@ -35,8 +44,8 @@ set -uo pipefail   # NOT -e: assertions capture non-zero return codes
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 DRIVER="$HERE/driver-interactive.sh"
-CORPUS="$ROOT/core/adapters/inbound/agents/vibe/testdata/vibe-3.1.5/unified/6fa8ed43-24d0-e578-676b-b084370488a3/journal"
 SID="6fa8ed43-24d0-e578-676b-b084370488a3"
+CORPUS="$ROOT/core/adapters/inbound/agents/vibe/testdata/vibe-3.1.5/unified/$SID/journal"
 
 command -v jq >/dev/null || { echo "driver-stub_test: jq is required" >&2; exit 2; }
 segments=()
@@ -82,11 +91,23 @@ printf '{"working_directory":"%s"}\n' "$PWD" > "$u/$FAKE_SID/meta.json"
 cp "$FAKE_CORPUS/0000000000000001.jsonl" "$u/child-d21b4c8ff71a3c91b862ce47/journal/0000000000000001.jsonl"
 laid=()
 while IFS= read -r seg; do
-  cp "$seg" "$j/.tmp" && mv "$j/.tmp" "$j/$(basename "$seg")"
-  laid+=("$(basename "$seg")")
+  name="${seg##*/}"
+  # FAKE_VIBE_GAP: name the second segment one record too high, a hole in the
+  # journal's numbering that the driver must refuse to hand on.
+  [[ -n "${FAKE_VIBE_GAP:-}" && "$name" == 0000000000000015.jsonl ]] && name=0000000000000016.jsonl
+  # Two writes, the first ending 40 characters into a line, three archiver
+  # ticks apart: the archiver sees the segment partial, then grown.
+  half=$(( ($(wc -l < "$seg") + 1) / 2 ))
+  head -n "$half" "$seg" > "$j/$name"
+  cut_line="$(sed -n "$((half + 1))p" "$seg")"
+  printf '%s' "${cut_line:0:40}" >> "$j/$name"
+  sleep 0.3
+  [[ -n "$cut_line" ]] && printf '%s\n' "${cut_line:40}" >> "$j/$name"
+  tail -n "+$((half + 2))" "$seg" >> "$j/$name"
+  laid+=("$name")
   n=${#laid[@]}
   (( n >= 3 )) && rm -f "$j/${laid[$((n - 3))]}"
-  sleep 0.6
+  sleep 0.3
 done < <(find "$FAKE_CORPUS" -maxdepth 1 -name '*.jsonl' | sort)
 echo done > "$FAKE_STATE/vibe.laid"
 exec sleep 600
@@ -121,6 +142,7 @@ case "$sub" in
     printf '%s\n' "$@" > "$d/$name.argv"
     ( cd "$cwd" && PATH="$FAKE_SERVER_PATH" exec "$@" ) </dev/null >/dev/null 2>&1 &
     echo $! > "$d/$name.pid"
+    echo $! >> "$d/panes.pids"
     exit 0 ;;
   kill-session|has-session|pipe-pane|capture-pane|send-keys|list-panes)
     while [[ $# -gt 0 ]]; do
@@ -154,7 +176,7 @@ run_driver() {
   local staging="$1" script="$2"; shift 2
   mkdir -p "$staging"
   echo '{}' > "$staging/settings.json"
-  env -u VIBE_HOME PATH="$BASE_PATH" IRRLICHT_BIND_ADDR=127.0.0.1:7899 "$@" \
+  env -u VIBE_HOME HOME="$TMP/home" PATH="$BASE_PATH" IRRLICHT_BIND_ADDR=127.0.0.1:7899 "$@" \
     bash "$DRIVER" "$staging" "unused-uuid" "${DRIVER_STUB_TIMEOUT_S:-30}" "$staging/settings.json" "$script" \
     > "$staging/run.out" 2> "$staging/run.err"
   echo $?
@@ -162,89 +184,139 @@ run_driver() {
 
 new_sessions() { grep -c '^new-session' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 
+# DRIVER_STUB_ONLY=e2e|refusals|gap runs one section, so the mutation fixture
+# can exercise the section a mutation targets instead of the whole file (about
+# 50 s instead of 110 s over its ten stub mutations, measured). Unset runs all
+# three. An unknown name is refused: a typo that ran nothing would pass.
+ONLY="${DRIVER_STUB_ONLY:-}"
+case "$ONLY" in
+  ''|e2e|refusals|gap) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals or gap)" >&2; exit 2 ;;
+esac
+want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+
 # --- 1. the end-to-end run -------------------------------------------------------
-echo "== a three-turn run over rolling segments =="
-VH="$TMP/vh"
-mkdir -p "$VH/logs/session/unified/0aaaaaaa-pre-existing/journal"
-cp "${segments[0]}" "$VH/logs/session/unified/0aaaaaaa-pre-existing/journal/0000000000000001.jsonl"
-ST="$TMP/staging"
-# The trailing sleep is the recipe's own settle step, as in a real cell. The
-# stub lays its last segment about 2 s after launch (four segments, 0.6 s
-# apart, so each lives 1.2 s against the archiver's 0.1 s tick); "the stub
-# laid all four segments" below fails first, and says so, if a loaded host
-# ever stretches that past the driver's epilogue.
-SCRIPT='[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"send","text":"two"},{"type":"send","text":"three"},{"type":"wait_turn"},{"type":"sleep","seconds":3}]'
-rc="$(run_driver "$ST" "$SCRIPT" VIBE_HOME="$VH")"
-check "driver exits 0" "0" "$rc"
-check "driver.exit-reason is ok" "ok" "$(cat "$ST/driver.exit-reason" 2>/dev/null)"
-check "session.uuid is the unified/<id> folder" "$SID" "$(cat "$ST/session.uuid" 2>/dev/null)"
-check "transcript.path is the merged journal" "$ST/vibe3-journal/$SID/transcript.jsonl" "$(cat "$ST/transcript.path" 2>/dev/null)"
-check "the stub laid all four segments" "done" "$(cat "$TMP/vibe.laid" 2>/dev/null)"
-live="$(find "$VH/logs/session/unified/$SID/journal" -name '*.jsonl' | wc -l | tr -d ' ')"
-check "the live journal kept only two segments (the shape the archive exists for)" "2" "$live"
-cat "${segments[@]}" > "$TMP/want.jsonl"
-if cmp -s "$TMP/want.jsonl" "$ST/vibe3-journal/$SID/transcript.jsonl"; then
-  pass "the merged journal is all four segments, byte for byte"
-else
-  fail "the merged journal is all four segments, byte for byte — got $(wc -l < "$ST/vibe3-journal/$SID/transcript.jsonl" 2>/dev/null || echo 0) of $(wc -l < "$TMP/want.jsonl") lines"
-fi
-check "only this run's session was archived" "$SID" "$(ls "$ST/vibe3-journal" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
-grep -q "wait_turn\[s1\]: count=3 (expected >= 3)" "$ST/run.err" \
-  && pass "wait_turn returned on three completed turns" \
-  || fail "wait_turn returned on three completed turns — $(grep 'wait_turn' "$ST/run.err" | tail -1)"
+if want_section e2e; then
+  echo "== a three-turn run over rolling segments =="
+  VH="$TMP/vh"
+  mkdir -p "$VH/logs/session/unified/ffffffff-pre-existing/journal" "$TMP/home"
+  cp "${segments[0]}" "$VH/logs/session/unified/ffffffff-pre-existing/journal/0000000000000001.jsonl"
+  ST="$TMP/staging"
+  # The trailing sleep is the recipe's own settle step, as in a real cell. The
+  # stub lays its last segment about 2 s after launch (four segments, 0.6 s
+  # apart, so each lives 1.2 s against the archiver's 0.1 s tick); "the stub
+  # laid all four segments" below fails first, and says so, if a loaded host
+  # ever stretches that past the driver's epilogue.
+  SCRIPT='[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"send","text":"two"},{"type":"send","text":"three"},{"type":"wait_turn"},{"type":"sleep","seconds":3}]'
+  rc="$(run_driver "$ST" "$SCRIPT" VIBE_HOME="$VH")"
+  check "driver exits 0" "0" "$rc"
+  check "driver.exit-reason is ok" "ok" "$(cat "$ST/driver.exit-reason" 2>/dev/null)"
+  check "session.uuid is the unified/<id> folder" "$SID" "$(cat "$ST/session.uuid" 2>/dev/null)"
+  check "transcript.path is the merged journal" "$ST/vibe3-journal/$SID/transcript.jsonl" "$(cat "$ST/transcript.path" 2>/dev/null)"
+  check "the stub laid all four segments" "done" "$(cat "$TMP/vibe.laid" 2>/dev/null)"
+  live="$(find "$VH/logs/session/unified/$SID/journal" -name '*.jsonl' | wc -l | tr -d ' ')"
+  check "the live journal kept only two segments (the shape the archive exists for)" "2" "$live"
+  cat "${segments[@]}" > "$TMP/want.jsonl"
+  if cmp -s "$TMP/want.jsonl" "$ST/vibe3-journal/$SID/transcript.jsonl"; then
+    pass "the merged journal is all four segments, byte for byte"
+  else
+    fail "the merged journal is all four segments, byte for byte — got $(wc -l < "$ST/vibe3-journal/$SID/transcript.jsonl" 2>/dev/null || echo 0) of $(wc -l < "$TMP/want.jsonl") lines"
+  fi
+  check "only this run's session was archived" "$SID" "$(ls "$ST/vibe3-journal" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+  grep -q "wait_turn\[s1\]: count=3 (expected >= 3)" "$ST/run.err" \
+    && pass "wait_turn returned on three completed turns" \
+    || fail "wait_turn returned on three completed turns — $(grep 'wait_turn' "$ST/run.err" | tail -1)"
 
-echo "== the launch =="
-argv_file="$(ls "$TMP"/tmux/*.argv 2>/dev/null | head -1)"
-check "exactly one pane was launched" "1" "$(new_sessions)"
-check "the pane ran the probed vibe, by absolute path" "$TMP/bin/vibe" "$(grep -v '=' "$argv_file" | sed -n 2p)"
-[[ -f "$TMP/decoy.ran" ]] && fail "the decoy on the tmux server's PATH ran: $(cat "$TMP/decoy.ran")" \
-                          || pass "the decoy on the tmux server's PATH did not run"
-check "VIBE_HOME reached the pane" "VIBE_HOME=$VH" "$(grep '^VIBE_HOME=' "$TMP/vibe.env")"
-check "IRRLICHT_BIND_ADDR reached the pane" "IRRLICHT_BIND_ADDR=127.0.0.1:7899" "$(grep '^IRRLICHT_BIND_ADDR=' "$TMP/vibe.env")"
-check "the first send is the positional prompt" "Reply with exactly the word: ok" "$(tail -1 "$TMP/vibe.argv")"
-grep -qx -- '--approval-policy' "$TMP/vibe.argv" && grep -qx -- 'ask' "$TMP/vibe.argv" \
-  && pass "launched with --approval-policy ask" || fail "launched with --approval-policy ask — argv: $(tr '\n' ' ' < "$TMP/vibe.argv")"
-keys="$(cat "$TMP"/tmux/*.keys 2>/dev/null)"
-grep -q -- "-l -- two" <<<"$keys" && grep -q -- "-l -- three" <<<"$keys" \
-  && pass "the later sends were typed into the pane" || fail "the later sends were typed into the pane — keys: $keys"
+  echo "== the launch =="
+  argv_file="$(ls "$TMP"/tmux/*.argv 2>/dev/null | head -1)"
+  check "exactly one pane was launched" "1" "$(new_sessions)"
+  check "the pane ran the probed vibe, by absolute path" "$TMP/bin/vibe" "$(grep -v '=' "$argv_file" | sed -n 2p)"
+  [[ -f "$TMP/decoy.ran" ]] && fail "the decoy on the tmux server's PATH ran: $(cat "$TMP/decoy.ran")" \
+                            || pass "the decoy on the tmux server's PATH did not run"
+  check "VIBE_HOME reached the pane" "VIBE_HOME=$VH" "$(grep '^VIBE_HOME=' "$TMP/vibe.env")"
+  check "IRRLICHT_BIND_ADDR reached the pane" "IRRLICHT_BIND_ADDR=127.0.0.1:7899" "$(grep '^IRRLICHT_BIND_ADDR=' "$TMP/vibe.env")"
+  check "PATH reached the pane" "PATH=$BASE_PATH" "$(grep '^PATH=' "$TMP/vibe.env")"
+  check "the first send is the positional prompt" "Reply with exactly the word: ok" "$(tail -1 "$TMP/vibe.argv")"
+  grep -qx -- '--approval-policy' "$TMP/vibe.argv" && grep -qx -- 'ask' "$TMP/vibe.argv" \
+    && pass "launched with --approval-policy ask" || fail "launched with --approval-policy ask — argv: $(tr '\n' ' ' < "$TMP/vibe.argv")"
+  keys="$(cat "$TMP"/tmux/*.keys 2>/dev/null)"
+  grep -q -- "-l -- two" <<<"$keys" && grep -q -- "-l -- three" <<<"$keys" \
+    && pass "the later sends were typed into the pane" || fail "the later sends were typed into the pane — keys: $keys"
 
-echo "== teardown =="
-apid="$(sed -n 's/.*journal archiver started (pid \([0-9]*\),.*/\1/p' "$ST/run.err" | head -1)"
-if [[ -z "$apid" ]]; then
-  fail "the archiver announced its pid"
-elif kill -0 "$apid" 2>/dev/null; then
-  fail "the archiver (pid $apid) outlived the driver"
-else
-  pass "the archiver (pid $apid) is gone after the driver"
+  echo "== teardown =="
+  apid="$(sed -n 's/.*journal archiver started (pid \([0-9]*\),.*/\1/p' "$ST/run.err" | head -1)"
+  if [[ -z "$apid" ]]; then
+    fail "the archiver announced its pid"
+  elif kill -0 "$apid" 2>/dev/null; then
+    fail "the archiver (pid $apid) outlived the driver"
+  else
+    pass "the archiver (pid $apid) is gone after the driver"
+  fi
+  # Every pane the stub tmux ever started (panes.pids — kill-session forgets
+  # nothing), polled to a deadline: the stub's kill does not wait, so a single
+  # look could race the kill. A pane is `sleep 600` once its stub is done.
+  # shellcheck source=../../../tools/lib/await-gone.sh
+  . "$ROOT/tools/lib/await-gone.sh"
+  panes_gone() {
+    local p
+    AWAIT_GONE_LOOKED=0
+    AWAIT_GONE_ALIVE=""
+    [[ -s "$TMP/tmux/panes.pids" ]] || return 0
+    # shellcheck disable=SC2034  # AWAIT_GONE_LOOKED / AWAIT_GONE_ALIVE are read by the sourced await-gone.sh
+    AWAIT_GONE_LOOKED=1
+    while IFS= read -r p; do
+      if kill -0 "$p" 2>/dev/null; then AWAIT_GONE_ALIVE+="pid $p "; fi
+    done < "$TMP/tmux/panes.pids"
+    return 0
+  }
+  await_gone 3 600 panes_gone "a stub pane's own sleep"
+  case $? in
+    0) pass "no pane outlived the driver (gone on look $AWAIT_GONE_LOOKS)" ;;
+    1) fail "no pane outlived the driver — still there after ${AWAIT_GONE_ELAPSED}s: $AWAIT_GONE_LAST" ;;
+    *) fail "no pane outlived the driver — could not look: $AWAIT_GONE_REASON" ;;
+  esac
 fi
-left=0
-for p in "$TMP"/tmux/*.pid; do [[ -f "$p" ]] && kill -0 "$(cat "$p")" 2>/dev/null && left=$((left + 1)); done
-check "no pane outlived the driver" "0" "$left"
 
 # --- 2. refusals before launch ---------------------------------------------------
-echo "== refusals: nothing is launched =="
-refuses() { # <label> <stderr-pattern> <env assignments…>
-  local label="$1" pat="$2" st before rc
-  shift 2
-  st="$TMP/refuse-$RANDOM"
-  before="$(new_sessions)"
-  rc="$(run_driver "$st" '[{"type":"send","text":"x"},{"type":"wait_turn"}]' "$@")"
-  if [[ "$rc" == "1" && "$(new_sessions)" == "$before" ]] && grep -q -- "$pat" "$st/run.err"; then
-    pass "$label"
-  else
-    fail "$label — rc=$rc, panes ${before} -> $(new_sessions), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-200)"
-  fi
-  return 0
-}
-refuses "no VIBE_HOME" "VIBE_HOME is required"
-refuses "a relative VIBE_HOME" "VIBE_HOME must be absolute" VIBE_HOME=relative/vh
-refuses "a 2.x vibe on PATH" "is not a 3.x Vibe" VIBE_HOME="$TMP/vh2" FAKE_VIBE_VERSION=2.19.1
-mkdir -p "$TMP/novibe"
-ln -s "$TMP/bin/tmux" "$TMP/novibe/tmux"
-refuses "no vibe on PATH" "no 'vibe' executable on PATH" VIBE_HOME="$TMP/vh3" PATH="$TMP/novibe:/usr/bin:/bin"
-mkdir -p "$TMP/vh4"
-printf '[session_logging]\nsave_dir = "%s"\n' "$TMP/elsewhere" > "$TMP/vh4/config.toml"
-refuses "a save_dir outside VIBE_HOME" "which is OUTSIDE the isolated VIBE_HOME" VIBE_HOME="$TMP/vh4"
+if want_section refusals; then
+  echo "== refusals: nothing is launched =="
+  # A refusal returns before launch (0.1–0.3 s, measured); the 3 s budget only
+  # bounds the run a mutation that removed a refusal turns into a launch.
+  refuses() { # <label> <stderr-pattern> <env assignments…>
+    local label="$1" pat="$2" st before rc DRIVER_STUB_TIMEOUT_S=3
+    shift 2
+    st="$TMP/refuse-$RANDOM"
+    before="$(new_sessions)"
+    rc="$(run_driver "$st" '[{"type":"send","text":"x"},{"type":"wait_turn"}]' "$@")"
+    if [[ "$rc" == "1" && "$(new_sessions)" == "$before" ]] && grep -q -- "$pat" "$st/run.err"; then
+      pass "$label"
+    else
+      fail "$label — rc=$rc, panes ${before} -> $(new_sessions), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-200)"
+    fi
+    return 0
+  }
+  refuses "no VIBE_HOME" "VIBE_HOME is required"
+  refuses "a relative VIBE_HOME" "VIBE_HOME must be absolute" VIBE_HOME=relative/vh
+  refuses "a 2.x vibe on PATH" "is not a 3.x Vibe" VIBE_HOME="$TMP/vh2" FAKE_VIBE_VERSION=2.19.1
+  mkdir -p "$TMP/novibe"
+  ln -s "$TMP/bin/tmux" "$TMP/novibe/tmux"
+  refuses "no vibe on PATH" "no 'vibe' executable on PATH" VIBE_HOME="$TMP/vh3" PATH="$TMP/novibe:/usr/bin:/bin"
+  mkdir -p "$TMP/vh4"
+  printf '[session_logging]\nsave_dir = "%s"\n' "$TMP/elsewhere" > "$TMP/vh4/config.toml"
+  refuses "a save_dir outside VIBE_HOME" "which is OUTSIDE the isolated VIBE_HOME" VIBE_HOME="$TMP/vh4"
+fi
+
+# --- 3. a hole in the journal fails the run ------------------------------------
+if want_section gap; then
+  echo "== a journal gap: exit 4, and the driver says why =="
+  GST="$TMP/gap-staging"
+  rc="$(run_driver "$GST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"sleep","seconds":2}]' VIBE_HOME="$TMP/vh-gap" FAKE_VIBE_GAP=1)"
+  check "the run exits 4" "4" "$rc"
+  check "driver.exit-reason names the gap" "nonzero(4)" "$(cat "$GST/driver.exit-reason" 2>/dev/null)"
+  grep -q "JOURNAL GAP in session $SID" "$GST/run.err" && grep -q "continues at record 15, but the next archived segment is 0000000000000016" "$GST/run.err" \
+    && pass "the gap is named: record 15 expected, segment 0016 found" \
+    || fail "the gap is named — stderr: $(grep -A2 'JOURNAL GAP' "$GST/run.err" | tr '\n' ' ' | cut -c1-240)"
+fi
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

@@ -8,22 +8,37 @@
 #
 #   1. the archiver never starts → the merged journal loses the segments Vibe
 #      unlinked during the run (driver-stub_test.sh)
-#   2. the archiver copies a subagent's child-* store → a second id archived
+#   2. the store listing keeps a subagent's child-* store → a second id is
+#      archived
 #   3. the archiver copies a store that existed before the run → ditto
 #   4. the version guard accepts a 2.x vibe → the 2.x refusal launches
-#   5. the pane runs a bare `vibe` without the forwarded PATH → the tmux
-#      server's decoy runs instead of the probed binary
-#   6. the VIBE_HOME requirement is dropped → no refusal names it
-#   7. the save_dir confinement is dropped → the refusal launches
-#   8. turn_count counts every latestTurn with completedAt → the interrupted
+#   5. the pane runs a bare `vibe` (PATH still forwarded) → the launch argv
+#      no longer names the probed binary
+#   6. the pane gets no forwarded PATH → the pane's PATH is the tmux server's
+#   7. the VIBE_HOME requirement is dropped and the driver falls back to
+#      $HOME/.vibe (the stub test's own HOME) → the refusal launches
+#   8. the save_dir confinement is dropped → the refusal launches
+#   9. a slot's resolve ignores the stores that existed at its launch → the
+#      pre-existing store is a second candidate and nothing is bound
+#  10. the archiver copies a segment once and never again → the merged journal
+#      is the first, partial copy (journal-archive_test.sh)
+#  11. journal_merge keeps every line → a line cut mid-copy survives, glued
+#      into the merged journal
+#  12. journal_gaps never reports → a lost record goes unnamed
+#  13. the driver's epilogue ignores a reported gap → a gapped run exits 0
+#      (driver-stub_test.sh)
+#  14. turn_count counts every latestTurn with completedAt → the interrupted
 #      turn counts (turn-count_test.sh)
-#   9. turn_count counts completed records, not distinct ids → a re-stated
+#  15. turn_count counts completed records, not distinct ids → a re-stated
 #      idle envelope counts twice
 #
-# Mutations 1, 5 and 7 leave the stub driver run waiting on a turn count it
-# never reaches, so each costs the stub test's whole driver budget; this file
-# lowers it to 12 s (DRIVER_STUB_TIMEOUT_S), still twice the ~5 s a passing
-# run takes on the machine it was written on.
+# Each stub-test mutation runs only the section of driver-stub_test.sh it
+# targets (DRIVER_STUB_ONLY). Mutations 1, 5 and 8 leave the stub driver
+# waiting on a turn count it never reaches until its deadline, so this file
+# lowers the driver budget to 12 s (DRIVER_STUB_TIMEOUT_S; a passing driver run
+# takes about 5 s) and the refusals section bounds its own runs at 3 s.
+# resolve_transcript's default wait is clamped to what is left of the
+# deadline, so the driver's epilogue adds no wait on top of it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -70,17 +85,21 @@ ARCHIVE="$V3/journal-archive.sh"
 COUNTER="$V3/turn-count.sh"
 STUB_TEST="$V3/driver-stub_test.sh"
 COUNT_TEST="replaydata/_lib/drive/turn-count_test.sh"
+ARCHIVE_TEST="$V3/journal-archive_test.sh"
 
-# assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want>
+# assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
+#
+# [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals or gap):
+# the stub test runs only the section the mutation targets.
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
 # <want> in its output — an assertion naming the rule, not a syntax error.
 assert_bash_test_goes_red() {
-  local label="$1" file="$2" anchor="$3" replacement="$4" test="$5" want="$6"
+  local label="$1" file="$2" anchor="$3" replacement="$4" test="$5" want="$6" only="${7:-}"
   local out rc
 
   out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$file" "$anchor" "$replacement" \
-    env DRIVER_STUB_TIMEOUT_S=12 bash -c "bash '$test' 2>&1; echo TEST_RC=\$?" 2>&1)"
+    env DRIVER_STUB_TIMEOUT_S=12 DRIVER_STUB_ONLY="$only" bash -c "bash '$test' 2>&1; echo TEST_RC=\$?" 2>&1)"
   rc=$?
 
   if [[ $rc -ne 0 ]]; then
@@ -97,7 +116,7 @@ assert_bash_test_goes_red() {
     fails=$((fails + 1))
     return 0
   fi
-  if grep -qE 'syntax error|unexpected EOF|command not found' <<<"$out"; then
+  if grep -qE 'syntax error|unexpected EOF|command not found|unbound variable' <<<"$out"; then
     echo "FAIL: $label — the mutation broke the SCRIPT rather than the rule."
     echo "$out" | sed 's/^/      | /'
     fails=$((fails + 1))
@@ -123,25 +142,28 @@ assert_bash_test_goes_red \
   '  [[ -n "$ARCHIVER_PID" ]] && return 0' \
   '  return 0' \
   "$STUB_TEST" \
-  "FAIL: the merged journal is all four segments, byte for byte"
+  "FAIL: the merged journal is all four segments, byte for byte" \
+  e2e
 
-# ── 2. a subagent's store is archived ──
+# ── 2. the store listing keeps a subagent's store ──
 assert_bash_test_goes_red \
-  "the archiver copying a child-* store" \
+  "the store listing keeping a child-* store" \
   "$ARCHIVE" \
-  '    [[ "$id" == $CHILD_STORE_GLOB ]] && continue' \
-  '    :' \
+  '-type d ! -name "$CHILD_STORE_GLOB"' \
+  '-type d' \
   "$STUB_TEST" \
-  "FAIL: only this run's session was archived"
+  "FAIL: only this run's session was archived" \
+  e2e
 
 # ── 3. a store from before the run is archived ──
 assert_bash_test_goes_red \
   "the archiver copying a store that existed before the run" \
   "$ARCHIVE" \
-  '    grep -qxF "$d" <<<"$RUN_PRE_DIRS" && continue' \
-  '    :' \
+  'done < <(stores_not_in "$RUN_PRE_DIRS")' \
+  'done < <(stores_not_in "")' \
   "$STUB_TEST" \
-  "FAIL: only this run's session was archived"
+  "FAIL: only this run's session was archived" \
+  e2e
 
 # ── 4. the version guard accepts 2.x ──
 assert_bash_test_goes_red \
@@ -150,36 +172,99 @@ assert_bash_test_goes_red \
   'if [[ ! "$VIBE_VERSION_LINE" =~ ^vibe\ 3\.[0-9]+\.[0-9]+ ]]; then' \
   'if [[ ! "$VIBE_VERSION_LINE" =~ ^vibe\ [23]\.[0-9]+\.[0-9]+ ]]; then' \
   "$STUB_TEST" \
-  "FAIL: a 2.x vibe on PATH"
+  "FAIL: a 2.x vibe on PATH" \
+  refusals
 
-# ── 5. the pane runs a bare vibe on the server's PATH ──
+# ── 5. the pane runs a bare vibe ──
 assert_bash_test_goes_red \
-  "the pane launching a bare vibe without the forwarded PATH" \
+  "the pane launching a bare vibe" \
+  "$DRIVER" \
+  '"PATH=$PATH" "$VIBE_BIN"' \
+  '"PATH=$PATH" vibe' \
+  "$STUB_TEST" \
+  "FAIL: the pane ran the probed vibe, by absolute path" \
+  e2e
+
+# ── 6. the pane gets the tmux server's PATH ──
+assert_bash_test_goes_red \
+  "the pane launching without the forwarded PATH" \
   "$DRIVER" \
   '"VIBE_ENABLE_UPDATE_CHECKS=0" "PATH=$PATH" "$VIBE_BIN"' \
-  '"VIBE_ENABLE_UPDATE_CHECKS=0" vibe' \
+  '"VIBE_ENABLE_UPDATE_CHECKS=0" "$VIBE_BIN"' \
   "$STUB_TEST" \
-  "FAIL: the pane ran the probed vibe, by absolute path"
+  "FAIL: PATH reached the pane" \
+  e2e
 
-# ── 6. VIBE_HOME is not required ──
+# ── 7. VIBE_HOME is not required ──
+# As run: the guard is gone AND the driver falls back to $HOME/.vibe, so the
+# mutation shows what dropping the guard does rather than tripping set -u.
 assert_bash_test_goes_red \
   "the driver running without VIBE_HOME" \
   "$DRIVER" \
   'if [[ -z "${VIBE_HOME:-}" ]]; then' \
-  'if false; then' \
+  'VIBE_HOME="${VIBE_HOME:-$HOME/.vibe}"; if false; then' \
   "$STUB_TEST" \
-  "FAIL: no VIBE_HOME"
+  "FAIL: no VIBE_HOME" \
+  refusals
 
-# ── 7. save_dir is not confined ──
+# ── 8. save_dir is not confined ──
 assert_bash_test_goes_red \
   "the driver accepting a save_dir outside VIBE_HOME" \
   "$DRIVER" \
   'if [[ "$VIBE_SESSION_ROOT" != "$VIBE_HOME_RESOLVED"/* ]]; then' \
   'if false; then' \
   "$STUB_TEST" \
-  "FAIL: a save_dir outside VIBE_HOME"
+  "FAIL: a save_dir outside VIBE_HOME" \
+  refusals
 
-# ── 8. an interrupted turn counts ──
+# ── 9. a slot ignores its launch-time stores ──
+assert_bash_test_goes_red \
+  "resolve_transcript ignoring the stores that existed at the slot's launch" \
+  "$DRIVER" \
+  'done < <(stores_not_in "${SES_PRE_DIRS[$ACTIVE]:-}")' \
+  'done < <(stores_not_in "")' \
+  "$STUB_TEST" \
+  "FAIL: session.uuid is the unified/<id> folder" \
+  e2e
+
+# ── 10. a segment is copied once ──
+assert_bash_test_goes_red \
+  "the archiver copying a segment once and never again" \
+  "$ARCHIVE" \
+  'if [[ ! -f "$dst" || "$(wc -c 2>/dev/null < "$f" || echo 0)" -ne "$(wc -c < "$dst")" ]]; then' \
+  'if [[ ! -f "$dst" ]]; then' \
+  "$ARCHIVE_TEST" \
+  "FAIL: the merged journal is the grown segment, not its first copy"
+
+# ── 11. journal_merge keeps every line ──
+assert_bash_test_goes_red \
+  "journal_merge keeping a line cut mid-copy" \
+  "$ARCHIVE" \
+  "    | jq -rR 'select((fromjson? | type) == \"object\")' > \"\$out.tmp\" 2>/dev/null || true" \
+  '    | cat > "$out.tmp" 2>/dev/null || true' \
+  "$ARCHIVE_TEST" \
+  "FAIL: the cut line is dropped and the next segment's first line survives"
+
+# ── 12. journal_gaps never reports ──
+assert_bash_test_goes_red \
+  "journal_gaps never reporting a hole" \
+  "$ARCHIVE" \
+  'if [[ -n "$next" && "$((10#$name))" -ne "$next" ]]; then' \
+  'if false; then' \
+  "$ARCHIVE_TEST" \
+  "FAIL: journal_gaps names the lost records"
+
+# ── 13. the epilogue ignores a gap ──
+assert_bash_test_goes_red \
+  "the driver's epilogue ignoring a reported gap" \
+  "$DRIVER" \
+  '    [[ "$EXIT_REASON" == "ok" ]] && EXIT_REASON="$EXIT_JOURNAL_GAP"' \
+  '    :' \
+  "$STUB_TEST" \
+  "FAIL: the run exits 4" \
+  gap
+
+# ── 14. an interrupted turn counts ──
 assert_bash_test_goes_red \
   "turn_count counting every latestTurn with completedAt" \
   "$COUNTER" \
@@ -188,7 +273,7 @@ assert_bash_test_goes_red \
   "$COUNT_TEST" \
   "FAIL: four turns, the fourth interrupted -> 3"
 
-# ── 9. completed records, not distinct turns ──
+# ── 15. completed records, not distinct turns ──
 assert_bash_test_goes_red \
   "turn_count counting completed records instead of distinct ids" \
   "$COUNTER" \

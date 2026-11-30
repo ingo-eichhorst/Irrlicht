@@ -600,6 +600,15 @@ if want tools; then
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
 
+  # One fixture, scoped to what it mutates (#2190). vibe3-column-mutations_test.sh's
+  # anchors live in replaydata/agents/mistral-vibe-v3/ and its rules are asserted
+  # by turn-count_test.sh, so a commit editing only one of those is exactly the
+  # one that can strand an anchor or break a guarded rule — but widening the
+  # suite trigger above for it would run all of tools/lib for one fixture. When
+  # both fire, the fixture runs twice (~50 s).
+  run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
+                  "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
+
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
   # Every other gate here has a corpus you can name — tools/lib/, a workflow
@@ -697,10 +706,14 @@ if want go; then
   # tools/promote-recording.sh's CLI-version table against precheck's, and
   # turn-count_test.sh covers replaydata/agents/*/turn-count.sh. Without those
   # two alternatives, `--changed` would pass a push that edits only the file a
-  # new test was written to protect — the #1209 shape exactly. The
-  # mistral-vibe-v3 alternative is the same rule for that column's
-  # driver-stub_test.sh, which runs its driver and both of its libs (#2190).
-  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/turn-count\.sh$|^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/' \
+  # new test was written to protect — the #1209 shape exactly. The same rule
+  # covers every per-column script under replaydata/agents/ (#2190), not one
+  # column's: drive-lib_test.sh grades every driver, turn-count_test.sh every
+  # counter, and the per-column suites smoke-test.sh runs (codex's boot gates,
+  # deepseek-harness's child-turn and parent-ready, mistral-vibe-v3's archive
+  # and stub driver) test files beside them; plus the vibe adapter's committed
+  # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay.
+  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.sh$|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
                   "recording-rig smoke test" bash tools/onboarding-factory/scripts/smoke-test.sh
   # linux.yml's replay-fixtures step, run natively — see the header. Scoped to
   # everything a golden is derived from: the recordings themselves, the replay
