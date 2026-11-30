@@ -280,8 +280,14 @@ func TestAgent_Source_FilesUnderRoot(t *testing.T) {
 	if !ok {
 		t.Fatalf("Source is %T, want FilesUnderRoot", Agent().Source)
 	}
-	if src.Dir != defaultRootDir || src.SessionIDFromPath == nil || src.ParentSessionIDFromPath == nil {
-		t.Errorf("Source = %+v", src)
+	if src.Dir != defaultRootDir {
+		t.Errorf("Dir = %q, want %q", src.Dir, defaultRootDir)
+	}
+	if src.SessionIDFromPath == nil {
+		t.Error("expected SessionIDFromPath")
+	}
+	if src.ParentSessionIDFromPath == nil {
+		t.Error("expected ParentSessionIDFromPath")
 	}
 	if _, ok := src.Parser.(agent.JSONLineParser); !ok {
 		t.Errorf("Parser is %T, want JSONLineParser", src.Parser)
@@ -308,9 +314,15 @@ func TestAgent_ObserveOnly(t *testing.T) {
 	if p.Writes != nil {
 		t.Error("observe permission must declare no Writes")
 	}
+}
+
+// TestAgent_PermissionNamesItsReads: the consent copy names both trees the
+// adapter reads.
+func TestAgent_PermissionNamesItsReads(t *testing.T) {
+	touches := Agent().Permissions[0].Touches
 	for _, read := range []string{"~/.kiro/sessions/", "~/.kiro/session-leases/"} {
-		if !strings.Contains(p.Touches, read) {
-			t.Errorf("Touches does not name %s: %q", read, p.Touches)
+		if !strings.Contains(touches, read) {
+			t.Errorf("Touches does not name %s: %q", read, touches)
 		}
 	}
 }
@@ -321,10 +333,20 @@ func TestAgent_Process(t *testing.T) {
 	if _, ok := p.Match.(agent.CommandPattern); !ok {
 		t.Errorf("Match is %T, want CommandPattern", p.Match)
 	}
-	if p.PIDForSession == nil || p.SharedPIDOwner == nil || p.SessionHostArgv == nil {
-		t.Error("expected PIDForSession, SharedPIDOwner and SessionHostArgv")
+	declared := map[string]bool{
+		"PIDForSession":   p.PIDForSession != nil,
+		"SharedPIDOwner":  p.SharedPIDOwner != nil,
+		"SessionHostArgv": p.SessionHostArgv != nil,
+		"ReleasedPID":     p.ReleasedPID != nil,
+		"LauncherPID":     p.LauncherPID != nil,
 	}
-	if p.ReleasedPID != nil || p.LauncherPID != nil {
-		t.Error("ReleasedPID and LauncherPID are not declared for Kiro IDE")
+	want := map[string]bool{
+		"PIDForSession": true, "SharedPIDOwner": true, "SessionHostArgv": true,
+		"ReleasedPID": false, "LauncherPID": false,
+	}
+	for name, w := range want {
+		if declared[name] != w {
+			t.Errorf("Process.%s declared = %v, want %v", name, declared[name], w)
+		}
 	}
 }
