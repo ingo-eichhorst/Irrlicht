@@ -1,6 +1,7 @@
 package vibe
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -68,14 +69,14 @@ type unifiedState struct {
 	// generation's projection-state.json, which would report only the
 	// segment's own use. A daemon restart restores it with the tailer's
 	// ledger (GetParserLedger), as codex's cursor is.
-	cursor *tailer.UsageBreakdown
+	cursor tailer.UsageBreakdown
 	// lastTS is the newest record time read, stamped on records that carry
 	// none of their own.
 	lastTS time.Time
-	// openEffects and openCallbacks are the tool effects and user prompts this
-	// parser has opened and not yet seen settle, so the turn end can close
-	// them (see closeOpen).
-	openEffects   map[string]struct{}
+	// openCallbacks are the user prompts this parser has opened and not yet
+	// seen resolved, so the turn end can close them (see closeOpen). Open
+	// tool effects need no such set: the tailer sweeps them at turn_done
+	// (sweepOpenToolCallsOnTurnDone).
 	openCallbacks map[string]struct{}
 }
 
@@ -111,11 +112,11 @@ func (p *Parser) parseUnifiedRecord(raw map[string]any) *tailer.ParsedEvent {
 	return ev
 }
 
-// stamp returns a record's own time when it has one, and otherwise the newest
-// record time already read — or now, for a segment's first record, which
-// (command_reserved) carries none.
-func (u *unifiedState) stamp(t time.Time, ok bool) time.Time {
-	if ok {
+// stamp returns a record's own time when it has one (t is not zero), and
+// otherwise the newest record time already read — or now, for a segment's
+// first record, which (command_reserved) carries none.
+func (u *unifiedState) stamp(t time.Time) time.Time {
+	if !t.IsZero() {
 		if t.After(u.lastTS) {
 			u.lastTS = t
 		}
@@ -130,8 +131,8 @@ func (u *unifiedState) stamp(t time.Time, ok bool) time.Time {
 // recordTime reads the time a record carries (milliseconds since the epoch on
 // disk): the envelope's session.updatedAt, a core_input's
 // input.determinism.time_unix_ms, a callback's routing.createdAt. The other
-// record types carry none.
-func recordTime(typ string, payload, env map[string]any) (time.Time, bool) {
+// record types carry none, and get the zero time.
+func recordTime(typ string, payload, env map[string]any) time.Time {
 	var ms int64
 	switch {
 	case env != nil:
@@ -142,9 +143,9 @@ func recordTime(typ string, payload, env map[string]any) (time.Time, bool) {
 		ms = jsonInt(jsonObject(payload, "routing"), "createdAt")
 	}
 	if ms <= 0 {
-		return time.Time{}, false
+		return time.Time{}
 	}
-	return time.UnixMilli(ms), true
+	return time.UnixMilli(ms)
 }
 
 // envelopeOf returns the public session state a record carries: a
@@ -189,7 +190,7 @@ func (p *Parser) applyEntries(payload map[string]any, ev *tailer.ParsedEvent) bo
 		case "message":
 			user = applyMessageEntry(name, entry, ev) || user
 		case "effect":
-			p.applyEffectEntry(name, entry, ev)
+			applyEffectEntry(name, entry, ev)
 		}
 	}
 	return user
@@ -201,15 +202,15 @@ func (p *Parser) applyEntries(payload map[string]any, ev *tailer.ParsedEvent) bo
 // session's last answer and is left out. It reports whether the entry was the
 // user's message.
 func applyMessageEntry(op string, entry map[string]any, ev *tailer.ParsedEvent) bool {
-	body := entryText(entry)
 	switch jsonString(entry, "role") {
 	case "user":
 		if op != "append_entry" {
 			return false
 		}
-		ev.UserText = strings.TrimSpace(body)
+		ev.UserText = tailer.ExtractUserText(entry)
 		return true
 	case "assistant":
+		body := tailer.ExtractAssistantFullText(entry)
 		if jsonString(jsonObject(entry, "outcome"), "type") == "discarded" || strings.TrimSpace(body) == "" {
 			return false
 		}
@@ -225,22 +226,11 @@ func applyMessageEntry(op string, entry map[string]any, ev *tailer.ParsedEvent) 
 	return false
 }
 
-// entryText joins a message entry's text parts (content[].text).
-func entryText(entry map[string]any) string {
-	var parts []string
-	for _, c := range jsonObjects(entry, "content") {
-		if t := jsonString(c, "text"); t != "" {
-			parts = append(parts, t)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
 // applyEffectEntry reads a tool effect: appended with generationStatus
 // in_progress when the tool starts (an open tool call), replaced with a
 // settled status when it ends (measured: file_system.bash in the capture). An
 // effect appended already settled opens and closes in one event.
-func (p *Parser) applyEffectEntry(op string, entry map[string]any, ev *tailer.ParsedEvent) {
+func applyEffectEntry(op string, entry map[string]any, ev *tailer.ParsedEvent) {
 	detail := jsonObject(entry, "detail")
 	id := jsonString(entry, "id")
 	if id == "" || jsonString(detail, "kind") != "tool" {
@@ -248,11 +238,9 @@ func (p *Parser) applyEffectEntry(op string, entry map[string]any, ev *tailer.Pa
 	}
 	if op == "append_entry" {
 		ev.ToolUses = append(ev.ToolUses, tailer.ToolUse{ID: id, Name: jsonString(detail, "toolName")})
-		p.unified.openEffects = addID(p.unified.openEffects, id)
 	}
 	if jsonString(entry, "generationStatus") != "in_progress" {
 		ev.ToolResultIDs = append(ev.ToolResultIDs, id)
-		delete(p.unified.openEffects, id)
 	}
 }
 
@@ -263,14 +251,7 @@ func (p *Parser) applyEffectEntry(op string, entry map[string]any, ev *tailer.Pa
 // activity when its entries carried anything, and skipped otherwise.
 func (p *Parser) applyEnvelope(env map[string]any, user bool, ev *tailer.ParsedEvent) {
 	if env == nil {
-		switch {
-		case user:
-			p.startUserTurn(nil, ev)
-		case ev.AssistantText != "" || len(ev.ToolUses) > 0 || len(ev.ToolResultIDs) > 0:
-			ev.EventType = "assistant_message"
-		default:
-			ev.Skip = true
-		}
+		p.applyEntriesOnly(user, ev)
 		return
 	}
 	sess := jsonObject(env, "session")
@@ -278,26 +259,58 @@ func (p *Parser) applyEnvelope(env map[string]any, user bool, ev *tailer.ParsedE
 	status := jsonObject(sess, "status")
 	switch jsonString(status, "type") {
 	case "blocked":
-		// Source-read (session_protocol.py BlockedSessionStatus): the
-		// callback the session waits on. Not seen in the 3.1.5 journal.
-		ev.EventType = "permission_requested"
-		if id := jsonString(status, "callbackId"); id != "" {
-			ev.PermissionRequestIDs = append(ev.PermissionRequestIDs, id)
-			p.unified.openCallbacks = addID(p.unified.openCallbacks, id)
-		}
+		p.openBlockedPrompt(status, ev)
 	case "idle", "failed", "archived":
 		ev.EventType = "turn_done"
 		ev.SessionError = envelopeError(status, jsonObject(env, "latestTurn"))
 		p.closeOpen(ev)
 	default:
-		if user {
-			p.startUserTurn(sess, ev)
-			return
-		}
-		// "assistant_message", never "assistant": IsAgentDone reads the
-		// latter as a finished turn.
-		ev.EventType = "assistant_message"
+		p.applyActivity(sess, user, ev)
 	}
+}
+
+// applyEntriesOnly types a delta that carried no envelope (not seen in 3.1.5,
+// where all 25 projection_delta records carried one): activity when its
+// entries carried anything, and skipped otherwise.
+func (p *Parser) applyEntriesOnly(user bool, ev *tailer.ParsedEvent) {
+	carried := user || ev.AssistantText != "" || len(ev.ToolUses) > 0 || len(ev.ToolResultIDs) > 0
+	if !carried {
+		ev.Skip = true
+		return
+	}
+	p.applyActivity(nil, user, ev)
+}
+
+// openBlockedPrompt reads a blocked status. Source-read
+// (session_protocol.py BlockedSessionStatus): it names the callback the
+// session waits on. Not seen in the 3.1.5 journal.
+func (p *Parser) openBlockedPrompt(status map[string]any, ev *tailer.ParsedEvent) {
+	ev.EventType = "permission_requested"
+	p.openCallback(jsonString(status, "callbackId"), ev)
+}
+
+// openCallback opens the prompt id on ev, unless id is empty.
+func (p *Parser) openCallback(id string, ev *tailer.ParsedEvent) {
+	if id == "" {
+		return
+	}
+	ev.PermissionRequestIDs = append(ev.PermissionRequestIDs, id)
+	if p.unified.openCallbacks == nil {
+		p.unified.openCallbacks = make(map[string]struct{})
+	}
+	p.unified.openCallbacks[id] = struct{}{}
+}
+
+// applyActivity reads a running session: the user's prompt when the delta
+// appended it, and otherwise the turn's ongoing activity —
+// "assistant_message", never "assistant", which IsAgentDone reads as a
+// finished turn.
+func (p *Parser) applyActivity(sess map[string]any, user bool, ev *tailer.ParsedEvent) {
+	if user {
+		p.startUserTurn(sess, ev)
+		return
+	}
+	ev.EventType = "assistant_message"
 }
 
 // startUserTurn marks ev as the user's prompt, which starts a new turn.
@@ -315,9 +328,8 @@ func (p *Parser) applyEnvelope(env map[string]any, user bool, ev *tailer.ParsedE
 func (p *Parser) startUserTurn(sess map[string]any, ev *tailer.ParsedEvent) {
 	ev.EventType = "user_message"
 	ev.ClearToolNames = true
-	// The tailer drops its open tools and prompts on a user message; so does
-	// the parser, so the turn end has nothing stale to close.
-	p.unified.openEffects = nil
+	// The tailer drops its open prompts on a user message; so does the parser,
+	// so the turn end has nothing stale to close.
 	p.unified.openCallbacks = nil
 	if ms := jsonInt(sess, "createdAt"); ms > 0 {
 		if created := time.UnixMilli(ms); created.Before(ev.Timestamp) {
@@ -326,19 +338,18 @@ func (p *Parser) startUserTurn(sess map[string]any, ev *tailer.ParsedEvent) {
 	}
 }
 
-// closeOpen closes, at the turn end, the tool effects and prompts this parser
-// still holds open.
+// closeOpen releases, at the turn end, the prompts this parser still holds
+// open. The tailer clears open prompts only on a user message, never at
+// turn_done (applyPermissionDeltas), unlike open tools, which it sweeps there.
 //
-// ASSUMED, not measured: the capture's settled tool and answered approval both
-// closed before the idle envelope, but a denial, cancel_turn, or an interrupt
-// during a tool were not captured. The idle envelope's activeCallbacks was
-// empty every time (measured) and an idle session waits on nothing, so
-// leaving an id open would pin the session in working or waiting until the
-// next segment's fresh tailer, for no evidence that anything is still open.
+// ASSUMED, not measured: the capture's answered approval resolved before the
+// idle envelope, but a denial, cancel_turn, or an interrupt during a prompt
+// were not captured. The idle envelope's activeCallbacks was empty every time
+// (measured) and an idle session waits on nothing, so leaving an id open
+// would pin the session in waiting until the next segment's fresh tailer, for
+// no evidence that anything is still open.
 func (p *Parser) closeOpen(ev *tailer.ParsedEvent) {
-	ev.ToolResultIDs = append(ev.ToolResultIDs, slices.Sorted(maps.Keys(p.unified.openEffects))...)
 	ev.PermissionResolvedIDs = append(ev.PermissionResolvedIDs, slices.Sorted(maps.Keys(p.unified.openCallbacks))...)
-	p.unified.openEffects = nil
 	p.unified.openCallbacks = nil
 }
 
@@ -354,7 +365,7 @@ func envelopeError(status, latestTurn map[string]any) *tailer.SessionError {
 		return &tailer.SessionError{
 			Phase:   tailer.ErrorPhaseTerminal,
 			Class:   "session_failed",
-			Message: orDefault(jsonString(status, "message"), "Mistral Vibe session failed"),
+			Message: cmp.Or(jsonString(status, "message"), "Mistral Vibe session failed"),
 		}
 	}
 	if jsonString(latestTurn, "status") != "failed" {
@@ -363,8 +374,8 @@ func envelopeError(status, latestTurn map[string]any) *tailer.SessionError {
 	e := jsonObject(latestTurn, "error")
 	return &tailer.SessionError{
 		Phase:   tailer.ErrorPhaseTerminal,
-		Class:   orDefault(jsonString(e, "code"), "turn_failed"),
-		Message: orDefault(jsonString(e, "message"), "Mistral Vibe turn failed"),
+		Class:   cmp.Or(jsonString(e, "code"), "turn_failed"),
+		Message: cmp.Or(jsonString(e, "message"), "Mistral Vibe turn failed"),
 	}
 }
 
@@ -390,10 +401,7 @@ func (p *Parser) applyUsage(sess map[string]any, ev *tailer.ParsedEvent) {
 		Output:    jsonInt(usage, "outputTokens"),
 		CacheRead: cached,
 	}
-	var prev tailer.UsageBreakdown
-	if p.unified.cursor != nil {
-		prev = *p.unified.cursor
-	}
+	prev := p.unified.cursor
 	delta := tailer.UsageBreakdown{
 		Input:     max(0, cum.Input-prev.Input),
 		Output:    max(0, cum.Output-prev.Output),
@@ -402,7 +410,7 @@ func (p *Parser) applyUsage(sess map[string]any, ev *tailer.ParsedEvent) {
 	if delta == (tailer.UsageBreakdown{}) {
 		return
 	}
-	p.unified.cursor = &cum
+	p.unified.cursor = cum
 	ev.Contribution = &tailer.PerTurnContribution{Usage: delta}
 }
 
@@ -414,8 +422,7 @@ func (p *Parser) parseCallbackRegistered(payload map[string]any, ev *tailer.Pars
 		return
 	}
 	ev.EventType = "permission_requested"
-	ev.PermissionRequestIDs = []string{id}
-	p.unified.openCallbacks = addID(p.unified.openCallbacks, id)
+	p.openCallback(id, ev)
 }
 
 // parseCallbackResolved closes a prompt this parser opened, whatever the
@@ -438,36 +445,10 @@ func (p *Parser) parseCallbackResolved(payload map[string]any, ev *tailer.Parsed
 // or compaction threshold — tokens come from the journal, and no context
 // window is read).
 func (p *Parser) applyUnifiedSidecar(ev *tailer.ParsedEvent) {
-	if p.path == "" {
+	if p.sidecarIdentity(ev) == nil || ev.Contribution == nil {
 		return
 	}
-	st := readSidecar(p.path, &p.sidecar)
-	if st == nil {
-		return
-	}
-	ev.CWD = st.cwd
-	if st.model == "" {
-		return
-	}
-	ev.ModelName = tailer.NormalizeModelName(st.model)
-	if ev.Contribution != nil {
-		ev.Contribution.Model = ev.ModelName
-	}
-}
-
-func addID(set map[string]struct{}, id string) map[string]struct{} {
-	if set == nil {
-		set = make(map[string]struct{})
-	}
-	set[id] = struct{}{}
-	return set
-}
-
-func orDefault(s, fallback string) string {
-	if s == "" {
-		return fallback
-	}
-	return s
+	ev.Contribution.Model = ev.ModelName
 }
 
 func jsonObject(m map[string]any, key string) map[string]any {

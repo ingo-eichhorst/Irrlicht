@@ -3,6 +3,7 @@ package vibe
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"irrlicht/core/pkg/tailer"
@@ -78,7 +79,7 @@ func TestUnifiedParser_BlockedStatusOpensThePrompt(t *testing.T) {
 		map[string]any{"type": "blocked", "activeTurnId": "turn-1", "callbackId": "cb-1", "callbackKind": "approval"},
 		map[string]any{"id": "turn-1", "status": "in_progress"},
 	)))))
-	if ev.Skip || len(ev.PermissionRequestIDs) != 1 || ev.PermissionRequestIDs[0] != "cb-1" {
+	if ev.Skip || !slices.Equal(ev.PermissionRequestIDs, []string{"cb-1"}) {
 		t.Fatalf("blocked envelope → skip %v, requests %v; want the prompt cb-1 open", ev.Skip, ev.PermissionRequestIDs)
 	}
 }
@@ -126,7 +127,8 @@ func TestUnifiedParser_FailureEndsTheTurnWithAnError(t *testing.T) {
 			if got := ev.SessionError != nil; got != tc.wantError {
 				t.Fatalf("SessionError = %+v, want present=%v", ev.SessionError, tc.wantError)
 			}
-			if tc.wantError && (ev.SessionError.Phase != tailer.ErrorPhaseTerminal || ev.SessionError.Message == "") {
+			notTerminal := tc.wantError && (ev.SessionError.Phase != tailer.ErrorPhaseTerminal || ev.SessionError.Message == "")
+			if notTerminal {
 				t.Fatalf("SessionError = %+v, want a terminal error with a message", ev.SessionError)
 			}
 		})
@@ -144,38 +146,80 @@ func TestUnifiedParser_ProjectionAdvancedIsAnEnvelope(t *testing.T) {
 	if ev.EventType != "turn_done" {
 		t.Fatalf("EventType = %q, want turn_done", ev.EventType)
 	}
-	if ev.Contribution == nil || ev.Contribution.Usage.Input+ev.Contribution.Usage.CacheRead+ev.Contribution.Usage.Output != 110 {
+	if ev.Contribution == nil || ev.Contribution.Usage.Total() != 110 {
 		t.Fatalf("Contribution = %+v, want the snapshot's 110 tokens", ev.Contribution)
 	}
 }
 
 // Assumed, not measured (#2188): a deny, cancel_turn, or an interrupt during a
-// tool were not captured, so it is not known whether Vibe always settles the
-// tool effect and resolves the callback before the session goes idle. The
-// idle envelope itself lists no active callbacks (measured), and the session
-// it describes is waiting on nothing, so the turn end closes whatever the
-// parser still holds open rather than pinning the session in working or
-// waiting until the next segment.
+// tool or a prompt were not captured, so it is not known whether Vibe always
+// settles the tool effect and resolves the callback before the session goes
+// idle. The idle envelope itself lists no active callbacks (measured), and the
+// session it describes is waiting on nothing, so at the turn end neither stays
+// open — observed on the tailer's metrics, the subject: the tailer sweeps the
+// open tool at turn_done, and the parser releases the prompt, which the
+// tailer would otherwise keep until the next user message.
 func TestUnifiedParser_TurnEndClosesWhatIsStillOpen(t *testing.T) {
-	p := &Parser{}
 	running := envelope(map[string]any{"type": "running", "activeTurnId": "t"}, map[string]any{"id": "t", "status": "in_progress"})
-	open := parse(p, record(t, "projection_delta", delta(effectEntry("append_entry", "effect-1", "in_progress"), setEnvelope(running))))
-	if len(open.ToolUses) != 1 || open.ToolUses[0].ID != "effect-1" || open.ToolUses[0].Name != "file_system.bash" {
-		t.Fatalf("ToolUses = %+v, want effect-1 file_system.bash", open.ToolUses)
-	}
-	parse(p, record(t, "callback_registered", map[string]any{"callback_id": "cb-1", "kind": "approval", "routing": map[string]any{}}))
-
 	idle := envelope(map[string]any{"type": "idle"}, map[string]any{"id": "t", "status": "interrupted"})
-	end := parse(p, record(t, "projection_delta", delta(setEnvelope(idle))))
-	if end.EventType != "turn_done" {
-		t.Fatalf("EventType = %q, want turn_done", end.EventType)
+	path := filepath.Join(unifiedSession(t), "0000000000000001.jsonl")
+	tl := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+
+	appendLines(t, path,
+		recordLine(t, "projection_delta", delta(effectEntry("append_entry", "effect-1", "in_progress"), setEnvelope(running))),
+		recordLine(t, "callback_registered", map[string]any{"callback_id": "cb-1", "kind": "approval", "routing": map[string]any{}}))
+	if m := tail(t, tl); !m.HasOpenToolCall || !m.TranscriptPermissionPending {
+		t.Fatalf("before the turn end: tool open %v, prompt open %v, want both open", m.HasOpenToolCall, m.TranscriptPermissionPending)
 	}
-	if len(end.ToolResultIDs) != 1 || end.ToolResultIDs[0] != "effect-1" {
-		t.Errorf("ToolResultIDs = %v, want the open effect-1 closed", end.ToolResultIDs)
+
+	appendLines(t, path, recordLine(t, "projection_delta", delta(setEnvelope(idle))))
+	m := tail(t, tl)
+	if m.LastEventType != "turn_done" {
+		t.Fatalf("LastEventType = %q, want turn_done", m.LastEventType)
 	}
-	if len(end.PermissionResolvedIDs) != 1 || end.PermissionResolvedIDs[0] != "cb-1" {
-		t.Errorf("PermissionResolvedIDs = %v, want the open cb-1 released", end.PermissionResolvedIDs)
+	if m.HasOpenToolCall {
+		t.Errorf("tool still open after the idle envelope, want the open effect-1 closed")
 	}
+	if m.TranscriptPermissionPending {
+		t.Errorf("prompt still open after the idle envelope, want the open cb-1 released")
+	}
+}
+
+// Source-read (_storage.py ProjectionDeltaPayloadV1 makes no op mandatory):
+// a projection_delta without a set_envelope is not seen in 3.1.5, where all 25
+// carried one. Its entries still count — the user's prompt starts a turn, a
+// tool effect is activity — and a delta with nothing in it is skipped.
+func TestUnifiedParser_DeltaWithoutEnvelope(t *testing.T) {
+	user := map[string]any{"op": "append_entry", "entry": map[string]any{
+		"type": "message", "role": "user", "content": []any{map[string]any{"type": "text", "text": "go"}},
+	}}
+	cases := []struct {
+		name string
+		ops  []map[string]any
+		want string
+	}{
+		{"user prompt", []map[string]any{user}, "user_message"},
+		{"tool effect", []map[string]any{effectEntry("append_entry", "effect-1", "in_progress")}, "assistant_message"},
+		{"nothing", []map[string]any{{"op": "remove_entry", "id": "x"}}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := parse(&Parser{}, record(t, "projection_delta", delta(tc.ops...)))
+			if ev.EventType != tc.want || ev.Skip != (tc.want == "") {
+				t.Fatalf("EventType %q skip %v, want %q", ev.EventType, ev.Skip, tc.want)
+			}
+		})
+	}
+}
+
+// recordLine is record's JSON line, newline-terminated.
+func recordLine(t *testing.T, typ string, payload any) string {
+	t.Helper()
+	b, err := json.Marshal(record(t, typ, payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b) + "\n"
 }
 
 // Lock (#2188): the 2.x messages.jsonl shape still parses as before — the

@@ -114,18 +114,17 @@ func (p *Parser) ResetForRotation() {
 // (TestUnifiedParser_RestartMidSegmentDoesNotDoubleCount). A 2.x parser has no
 // cursor and saves an empty ledger, so its restart behaviour is unchanged.
 func (p *Parser) GetParserLedger() tailer.ParserLedger {
-	if p.unified.cursor == nil {
+	cursor := p.unified.cursor
+	if cursor == (tailer.UsageBreakdown{}) {
 		return tailer.ParserLedger{}
 	}
-	cursor := *p.unified.cursor
 	return tailer.ParserLedger{CumCursor: &cursor}
 }
 
 // SetParserLedger implements tailer.ParserStateProvider.
 func (p *Parser) SetParserLedger(ledger tailer.ParserLedger) {
 	if ledger.CumCursor != nil {
-		cursor := *ledger.CumCursor
-		p.unified.cursor = &cursor
+		p.unified.cursor = *ledger.CumCursor
 	}
 }
 
@@ -227,18 +226,9 @@ func parseToolResultMessage(raw map[string]any, ev *tailer.ParsedEvent) {
 // no project label, model, or context bar. A missing sidecar leaves the event
 // unchanged.
 func (p *Parser) applySidecar(ev *tailer.ParsedEvent) {
-	if p.path == "" {
-		return
-	}
-	st := readSidecar(p.path, &p.sidecar)
+	st := p.sidecarIdentity(ev)
 	if st == nil {
 		return
-	}
-	if st.cwd != "" {
-		ev.CWD = st.cwd
-	}
-	if st.model != "" {
-		ev.ModelName = tailer.NormalizeModelName(st.model)
 	}
 	if ev.EventType == "turn_done" {
 		if st.contextTokens > 0 {
@@ -249,6 +239,26 @@ func (p *Parser) applySidecar(ev *tailer.ParsedEvent) {
 		}
 		p.emitContribution(st, ev)
 	}
+}
+
+// sidecarIdentity sets the event's cwd and model from the session's meta.json
+// — the part of the sidecar both of Vibe's formats read — and returns the
+// sidecar, or nil when there is none to read.
+func (p *Parser) sidecarIdentity(ev *tailer.ParsedEvent) *sidecarState {
+	if p.path == "" {
+		return nil
+	}
+	st := readSidecar(p.path, &p.sidecar)
+	if st == nil {
+		return nil
+	}
+	if st.cwd != "" {
+		ev.CWD = st.cwd
+	}
+	if st.model != "" {
+		ev.ModelName = tailer.NormalizeModelName(st.model)
+	}
+	return st
 }
 
 // emitContribution attaches the turn's usage as the DELTA of the session-

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"irrlicht/core/pkg/transcript"
 )
 
 // sidecarState is the subset of Vibe's meta.json the adapter needs: the
@@ -84,7 +86,10 @@ func (c *sidecarCache) matches(fi os.FileInfo) bool {
 // sidecarPath is the session's meta.json: next to a 2.x messages.jsonl, and
 // in the unified/<id>/ folder two levels above a 3.x journal segment.
 func sidecarPath(transcriptPath string) string {
-	return filepath.Join(sessionDirOf(transcriptPath), "meta.json")
+	if dir := transcript.VibeUnifiedSessionDir(transcriptPath); dir != "" {
+		return filepath.Join(dir, "meta.json")
+	}
+	return filepath.Join(filepath.Dir(transcriptPath), "meta.json")
 }
 
 // readSidecar decodes meta.json next to transcriptPath, memoized by

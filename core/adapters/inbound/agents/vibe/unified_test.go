@@ -1,9 +1,9 @@
 package vibe
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,22 +57,13 @@ func fixtureSegment(seg string) string {
 // still ending in its newline.
 func fixtureLines(t *testing.T, seg string) []string {
 	t.Helper()
-	f, err := os.Open(fixtureSegment(seg))
+	b, err := os.ReadFile(fixtureSegment(seg))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	var lines []string
-	r := bufio.NewReader(f)
-	for {
-		line, err := r.ReadString('\n')
-		if line != "" {
-			lines = append(lines, line)
-		}
-		if err != nil {
-			break
-		}
-	}
+	// Each record ends in a newline, so the split's last element is empty.
+	lines := strings.SplitAfter(string(b), "\n")
+	lines = lines[:len(lines)-1]
 	if len(lines) == 0 {
 		t.Fatalf("fixture segment %s holds no records", seg)
 	}
@@ -264,31 +255,40 @@ var fixtureSegments = []segmentWant{
 func TestUnifiedParser_FixtureSegmentsReportSessionTotals(t *testing.T) {
 	for _, w := range fixtureSegments {
 		t.Run(w.seg, func(t *testing.T) {
-			tl := tailer.NewTranscriptTailer(fixtureSegment(w.seg), &Parser{}, AdapterName)
-			m := tail(t, tl)
-			if m.LastEventType != "turn_done" {
-				t.Errorf("LastEventType = %q, want turn_done (the idle envelope ends every segment)", m.LastEventType)
+			m := tail(t, tailer.NewTranscriptTailer(fixtureSegment(w.seg), &Parser{}, AdapterName))
+			want := segmentReport{
+				lastEvent: "turn_done", // the idle envelope ends every segment
+				input:     w.input - w.cached, cacheRead: w.cached, output: w.output,
+				context: w.context,
+				cwd:     fixtureCWD, model: tailer.NormalizeModelName(fixtureModel),
 			}
-			if m.CumInputTokens != w.input-w.cached || m.CumCacheReadTokens != w.cached || m.CumOutputTokens != w.output {
-				t.Errorf("cumulative (input, cache read, output) = (%d, %d, %d), want (%d, %d, %d)",
-					m.CumInputTokens, m.CumCacheReadTokens, m.CumOutputTokens, w.input-w.cached, w.cached, w.output)
+			if got := reportOf(m); got != want {
+				t.Errorf("segment report = %+v\nwant              %+v", got, want)
 			}
-			if got, want := sessionTotal(m), w.input+w.output; got != want {
-				t.Errorf("session total = %d, want the envelope's totalTokens %d", got, want)
-			}
-			if m.TotalTokens != w.context {
-				t.Errorf("TotalTokens (context) = %d, want contextUsage.totalTokens %d", m.TotalTokens, w.context)
-			}
-			if m.LastCWD != fixtureCWD {
-				t.Errorf("LastCWD = %q, want meta.json's environment.working_directory %q", m.LastCWD, fixtureCWD)
-			}
-			if m.ModelName != tailer.NormalizeModelName(fixtureModel) {
-				t.Errorf("ModelName = %q, want meta.json's config.active_model %q", m.ModelName, fixtureModel)
-			}
-			if m.HasOpenToolCall || m.TranscriptPermissionPending {
-				t.Errorf("open tool = %v, open prompt = %v at the turn end, want neither", m.HasOpenToolCall, m.TranscriptPermissionPending)
+			if got, total := sessionTotal(m), w.input+w.output; got != total {
+				t.Errorf("session total = %d, want the envelope's totalTokens %d", got, total)
 			}
 		})
+	}
+}
+
+// segmentReport is what one segment's tailer reports at its end, compared as
+// a whole so every field is checked on every segment.
+type segmentReport struct {
+	lastEvent                string
+	input, cacheRead, output int64
+	context                  int64
+	cwd, model               string
+	toolOpen, promptOpen     bool
+}
+
+func reportOf(m *tailer.SessionMetrics) segmentReport {
+	return segmentReport{
+		lastEvent: m.LastEventType,
+		input:     m.CumInputTokens, cacheRead: m.CumCacheReadTokens, output: m.CumOutputTokens,
+		context: m.TotalTokens,
+		cwd:     m.LastCWD, model: m.ModelName,
+		toolOpen: m.HasOpenToolCall, promptOpen: m.TranscriptPermissionPending,
 	}
 }
 
@@ -330,9 +330,9 @@ func replayIncrementally(t *testing.T, seg string, steps []replayStep) {
 // carries.
 func firstSequence(t *testing.T, seg string) int {
 	t.Helper()
-	n := 0
-	for _, c := range strings.TrimLeft(seg, "0") {
-		n = n*10 + int(c-'0')
+	n, err := strconv.Atoi(seg)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return n
 }

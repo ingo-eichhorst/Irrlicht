@@ -17,8 +17,14 @@ const PermissionKeyTranscripts = "transcripts"
 //
 // CurrentTranscript opts the adapter into #2187's rolling-segment handling for
 // Vibe 3.x, whose journal rolls into a new segment at every turn end
-// (currentSegment). The opt-in is per adapter; for a 2.x messages.jsonl the
-// resolver answers "", which leaves 2.x sessions as they were.
+// (currentSegment). The opt-in is per adapter, so it reaches 2.x sessions too:
+// for a 2.x messages.jsonl the resolver answers "", which keeps a Remove ending
+// the session and the session on its one file, while the detector's two
+// unconditional segment rules still apply to it — no metrics pass over a
+// zero-byte transcript (unwrittenSegment), and every pass read at the
+// session's own transcript path (retargetToCurrentSegment). That the 2.x
+// lifecycle reads the same either way is measured by
+// TestSessionDetector_VibeLegacySessionUnchangedByTheOptIn, not argued here.
 func Source() agent.Source {
 	return agent.FilesUnderRoot{
 		DirFunc:           sessionsDir,

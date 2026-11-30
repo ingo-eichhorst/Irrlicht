@@ -3,7 +3,8 @@ package vibe
 import (
 	"os"
 	"path/filepath"
-	"regexp"
+
+	"irrlicht/core/pkg/transcript"
 )
 
 // Vibe 3.x keeps a session as a "unified" session store (#2188), not as a
@@ -22,37 +23,22 @@ import (
 // server-assigned experiment vibe_cli_unified_harness_rollout (2.26.1
 // vibe/core/experiments/active.py, source-read), so the layout is told apart
 // by path shape, never by version.
-const (
-	unifiedDirName = "unified"
-	journalDirName = "journal"
-)
-
-// segmentNameRegex matches a journal segment's file name: the zero-padded,
-// 16-digit sequence number of its first record (0000000000000042.jsonl in the
-// capture). Fixed width, so the names sort in sequence order.
-var segmentNameRegex = regexp.MustCompile(`^[0-9]{16}\.jsonl$`)
+//
+// The path shape — and the 16-digit segment name, the zero-padded sequence
+// number of the segment's first record — is stated once, in
+// transcript.VibeUnifiedSessionDir, which the daemon's cwd fallback for
+// discovery reads too (#2188 review: that fallback had not been taught the
+// 3.x layout, so a live idle 3.x session was skipped as an orphan).
 
 // unifiedSessionID returns the <session-id> of a 3.x journal segment,
 // <root>/unified/<session-id>/journal/<16 digits>.jsonl, and "" for any other
 // path — meta.json, CURRENT, generations/, chunks/ and anything outside
 // unified/ included, so one session is minted per unified/<id>/ folder.
 func unifiedSessionID(path string) string {
-	if !segmentNameRegex.MatchString(filepath.Base(path)) {
-		return ""
+	if dir := transcript.VibeUnifiedSessionDir(path); dir != "" {
+		return filepath.Base(dir)
 	}
-	journal := filepath.Dir(path)
-	if filepath.Base(journal) != journalDirName {
-		return ""
-	}
-	sessionDir := filepath.Dir(journal)
-	if filepath.Base(filepath.Dir(sessionDir)) != unifiedDirName {
-		return ""
-	}
-	id := filepath.Base(sessionDir)
-	if isEmptyOrRootDirName(id) {
-		return ""
-	}
-	return id
+	return ""
 }
 
 // currentSegment is the Source's CurrentTranscript (#2187): given any segment
@@ -79,19 +65,9 @@ func currentSegment(path string) string {
 	// os.ReadDir returns the entries sorted by name, and segment names are
 	// fixed-width numbers, so the last segment in the listing is the newest.
 	for i := len(entries) - 1; i >= 0; i-- {
-		if e := entries[i]; e.Type().IsRegular() && segmentNameRegex.MatchString(e.Name()) {
+		if e := entries[i]; e.Type().IsRegular() && transcript.IsVibeSegmentName(e.Name()) {
 			return filepath.Join(journal, e.Name())
 		}
 	}
 	return ""
-}
-
-// sessionDirOf returns the folder that holds a session's meta.json: for a 3.x
-// journal segment the unified/<session-id>/ folder two levels up, for a 2.x
-// messages.jsonl the folder it sits in.
-func sessionDirOf(transcriptPath string) string {
-	if unifiedSessionID(transcriptPath) != "" {
-		return filepath.Dir(filepath.Dir(transcriptPath))
-	}
-	return filepath.Dir(transcriptPath)
 }

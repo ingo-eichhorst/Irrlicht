@@ -109,8 +109,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a fresh parser seeds its mark from the segment's first envelope" \
   "$PARSER" \
-  $'\tvar prev tailer.UsageBreakdown\n\tif p.unified.cursor != nil {\n\t\tprev = *p.unified.cursor\n\t}' \
-  $'\tif p.unified.cursor == nil {\n\t\tp.unified.cursor = &cum\n\t}\n\tprev := *p.unified.cursor' \
+  $'\tprev := p.unified.cursor\n' \
+  $'\tif p.unified.cursor == (tailer.UsageBreakdown{}) {\n\t\tp.unified.cursor = cum\n\t}\n\tprev := p.unified.cursor\n' \
   'TestUnifiedParser_FixtureSegmentsReportSessionTotals$' \
   "want the envelope's totalTokens"
 
@@ -118,8 +118,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a restart resumes with the parser's mark back at zero" \
   "$LEDGER" \
-  $'\tcursor := *p.unified.cursor\n\treturn tailer.ParserLedger{CumCursor: &cursor}' \
-  $'\treturn tailer.ParserLedger{}' \
+  $'\treturn tailer.ParserLedger{CumCursor: &cursor}' \
+  $'\t_ = cursor\n\treturn tailer.ParserLedger{}' \
   'TestUnifiedParser_RestartMidSegmentDoesNotDoubleCount$' \
   'not counted twice'
 
@@ -143,12 +143,12 @@ assert_go_test_goes_red \
 
 # ── 6. the turn end closes what the parser still holds open (assumed shape) ──
 assert_go_test_goes_red \
-  "an idle envelope leaves an open tool and prompt open" \
+  "an idle envelope leaves an open prompt open" \
   "$PARSER" \
   $'\t\tp.closeOpen(ev)\n' \
   $'\t\t_ = p.closeOpen\n' \
   'TestUnifiedParser_TurnEndClosesWhatIsStillOpen$' \
-  'want the open effect-1 closed'
+  'want the open cb-1 released'
 
 # ── 7. only approval and user_input callbacks wait on the user ──
 assert_go_test_goes_red \

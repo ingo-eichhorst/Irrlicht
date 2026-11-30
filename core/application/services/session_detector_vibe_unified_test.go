@@ -1,17 +1,18 @@
 package services_test
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/inbound/agents/vibe"
+	gitadapter "irrlicht/core/adapters/outbound/git"
 	"irrlicht/core/adapters/outbound/metrics"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/agent"
@@ -32,22 +33,37 @@ const (
 	vibeFixtureID   = "6fa8ed43-24d0-e578-676b-b084370488a3"
 	vibeFixtureRoot = "../../adapters/inbound/agents/vibe/testdata/vibe-3.1.5/unified/" + vibeFixtureID
 
-	vibeSeg1  = "0000000000000001"
-	vibeSeg15 = "0000000000000015"
-	vibeSeg42 = "0000000000000042"
-	vibeSeg71 = "0000000000000071"
+	vibeSeg1  vibeSegment = "0000000000000001"
+	vibeSeg15 vibeSegment = "0000000000000015"
+	vibeSeg42 vibeSegment = "0000000000000042"
+	vibeSeg71 vibeSegment = "0000000000000071"
+	vibeSeg79 vibeSegment = "0000000000000079" // created empty at the last turn end
 
-	// vibeTurn2Total is the envelope's session.tokenUsage.totalTokens at the
-	// end of the second turn (segment 0015) and vibeFinalTotal at the end of
-	// the session (54694, which matched Vibe's own exit line in the capture).
 	// waitingExitDeadline bounds the wait for a waiting → working exit: the
 	// 6 s dwell plus one 5 s refresh tick, with margin.
 	waitingExitDeadline = 20 * time.Second
 
+	// The envelope's session.tokenUsage.totalTokens at the end of the first
+	// turn (segment 0001), the second (0015), and the session (54694, which
+	// matched Vibe's own exit line in the capture).
 	vibeTurn1Total = 10746
 	vibeTurn2Total = 32499
 	vibeFinalTotal = 54694
 )
+
+// vibeSegment names one journal segment by its file name's stem: the
+// 16-digit sequence number of its first record.
+type vibeSegment string
+
+// first is the sequence number of the segment's first record.
+func (s vibeSegment) first(t *testing.T) int {
+	t.Helper()
+	n, err := strconv.Atoi(string(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
 
 // vibeAgents is the one adapter these tests register, as startup.go would.
 func vibeAgents() []agent.Agent { return []agent.Agent{vibe.Agent()} }
@@ -78,13 +94,13 @@ func newVibeFixture(t *testing.T) *vibeFixture {
 		repo: newMockRepo(),
 		rec:  &mockRecorder{},
 	}
-	f.writeMeta(filepath.Join(sessionDir, "meta.json"))
+	f.writeMeta()
 	return f
 }
 
-// writeMeta copies the capture's meta.json with its working directory moved
-// to f.cwd.
-func (f *vibeFixture) writeMeta(dst string) {
+// writeMeta copies the capture's meta.json beside the journal, with its
+// working directory moved to f.cwd.
+func (f *vibeFixture) writeMeta() {
 	f.t.Helper()
 	raw, err := os.ReadFile(filepath.Join(vibeFixtureRoot, "meta.json"))
 	if err != nil {
@@ -99,39 +115,31 @@ func (f *vibeFixture) writeMeta(dst string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := os.WriteFile(dst, out, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(filepath.Dir(f.journal), "meta.json"), out, 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
-// records returns a committed segment's records, each ending in its newline.
-func vibeRecords(t *testing.T, seg string) []string {
+// vibeRecords returns a committed segment's records, each ending in its
+// newline.
+func vibeRecords(t *testing.T, seg vibeSegment) []string {
 	t.Helper()
-	fh, err := os.Open(filepath.Join(vibeFixtureRoot, "journal", seg+".jsonl"))
+	b, err := os.ReadFile(filepath.Join(vibeFixtureRoot, "journal", string(seg)+".jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fh.Close()
-	var out []string
-	r := bufio.NewReader(fh)
-	for {
-		line, err := r.ReadString('\n')
-		if line != "" {
-			out = append(out, line)
-		}
-		if err != nil {
-			return out
-		}
-	}
+	// Each record ends in a newline, so the split's last element is empty.
+	recs := strings.SplitAfter(string(b), "\n")
+	return recs[:len(recs)-1]
 }
 
-func (f *vibeFixture) segment(seg string) string {
-	return filepath.Join(f.journal, seg+".jsonl")
+func (f *vibeFixture) segment(seg vibeSegment) string {
+	return filepath.Join(f.journal, string(seg)+".jsonl")
 }
 
 // write creates segment seg holding the given records (none = a zero-byte
 // segment, as Vibe creates the next one at a turn end).
-func (f *vibeFixture) write(seg string, records ...string) string {
+func (f *vibeFixture) write(seg vibeSegment, records ...string) string {
 	f.t.Helper()
 	p := f.segment(seg)
 	if err := os.WriteFile(p, []byte(strings.Join(records, "")), 0o644); err != nil {
@@ -143,11 +151,11 @@ func (f *vibeFixture) write(seg string, records ...string) string {
 // appendThrough appends seg's records from the file's current end up to and
 // including the record with sequence number last, and sends the activity
 // event the write produces.
-func (f *vibeFixture) appendThrough(seg string, last int) {
+func (f *vibeFixture) appendThrough(seg vibeSegment, last int) {
 	f.t.Helper()
 	recs := vibeRecords(f.t, seg)
-	first := sequenceOf(f.t, recs[0])
-	have := countRecords(f.t, f.segment(seg))
+	first := seg.first(f.t)
+	have := f.recordsOn(seg)
 	upto := last - first + 1
 	if upto > len(recs) || upto < have {
 		f.t.Fatalf("segment %s holds records %d..%d, cannot append through %d", seg, first, first+len(recs)-1, last)
@@ -155,30 +163,30 @@ func (f *vibeFixture) appendThrough(seg string, last int) {
 	for _, r := range recs[have:upto] {
 		appendTranscriptLine(f.t, f.segment(seg), r)
 	}
-	f.send(agent.EventActivity, f.segment(seg))
+	f.send(agent.EventActivity, seg)
 }
 
-func sequenceOf(t *testing.T, rec string) int {
-	t.Helper()
-	var r struct {
-		Sequence int `json:"sequence"`
-	}
-	if err := json.Unmarshal([]byte(rec), &r); err != nil {
-		t.Fatal(err)
-	}
-	return r.Sequence
-}
-
-func countRecords(t *testing.T, path string) int {
-	t.Helper()
-	b, err := os.ReadFile(path)
+// recordsOn counts the records written to segment seg so far.
+func (f *vibeFixture) recordsOn(seg vibeSegment) int {
+	f.t.Helper()
+	b, err := os.ReadFile(f.segment(seg))
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
 	return strings.Count(string(b), "\n")
 }
 
-func (f *vibeFixture) unlink(seg string) {
+// size is segment seg's size on disk.
+func (f *vibeFixture) size(seg vibeSegment) int64 {
+	f.t.Helper()
+	fi, err := os.Stat(f.segment(seg))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+func (f *vibeFixture) unlink(seg vibeSegment) {
 	f.t.Helper()
 	if err := os.Remove(f.segment(seg)); err != nil {
 		f.t.Fatal(err)
@@ -186,7 +194,7 @@ func (f *vibeFixture) unlink(seg string) {
 }
 
 // seed stores the session in state on segment seg, bound to a live PID.
-func (f *vibeFixture) seed(state, seg string, m *session.SessionMetrics) {
+func (f *vibeFixture) seed(state string, seg vibeSegment, m *session.SessionMetrics) {
 	f.repo.states[vibeFixtureID] = &session.SessionState{
 		SessionID: vibeFixtureID, Adapter: vibe.AdapterName, State: state, CWD: f.cwd,
 		PID: f.pid, TranscriptPath: f.segment(seg), Metrics: m,
@@ -210,8 +218,8 @@ func (f *vibeFixture) start() {
 	runDetector(f.t, det)
 }
 
-func (f *vibeFixture) send(typ agent.EventType, path string) {
-	f.tw.ch <- agent.Event{Type: typ, SessionID: vibeFixtureID, TranscriptPath: path}
+func (f *vibeFixture) send(typ agent.EventType, seg vibeSegment) {
+	f.tw.ch <- agent.Event{Type: typ, SessionID: vibeFixtureID, TranscriptPath: f.segment(seg)}
 }
 
 // barrier returns once every event sent before it has been handled, observed
@@ -239,12 +247,13 @@ func (f *vibeFixture) barrier() {
 // rotate does what Vibe 3.1.5 does at a turn end (measured): it creates the
 // next, empty segment, and unlinks the one before the segment just finished,
 // so two segments stay on disk.
-func (f *vibeFixture) rotate(next, unlink string) {
+func (f *vibeFixture) rotate(next, unlink vibeSegment) {
 	f.t.Helper()
-	f.send(agent.EventNewSession, f.write(next))
+	f.write(next)
+	f.send(agent.EventNewSession, next)
 	if unlink != "" {
 		f.unlink(unlink)
-		f.send(agent.EventRemoved, f.segment(unlink))
+		f.send(agent.EventRemoved, unlink)
 	}
 	f.barrier()
 }
@@ -407,7 +416,7 @@ func TestSessionDetector_VibeUnified_RolledSegmentsReportUnrolledTotals(t *testi
 	if err := os.MkdirAll(unrolledDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unrolled := filepath.Join(unrolledDir, vibeSeg1+".jsonl")
+	unrolled := filepath.Join(unrolledDir, string(vibeSeg1)+".jsonl")
 	all := append(vibeRecords(t, vibeSeg1), vibeRecords(t, vibeSeg15)...)
 	if err := os.WriteFile(unrolled, []byte(strings.Join(all, "")), 0o644); err != nil {
 		t.Fatal(err)
@@ -425,7 +434,7 @@ func TestSessionDetector_VibeUnified_RolledSegmentsReportUnrolledTotals(t *testi
 	f.write(vibeSeg1, vibeRecords(t, vibeSeg1)...)
 	f.seed(session.StateWorking, vibeSeg1, nil)
 	f.start()
-	f.send(agent.EventActivity, f.segment(vibeSeg1))
+	f.send(agent.EventActivity, vibeSeg1)
 	f.awaitStored("segment 0001's total", func(s *session.SessionState) bool { return vibeSessionTotal(s) == vibeTurn1Total })
 
 	f.rotate(vibeSeg15, "")
@@ -434,20 +443,11 @@ func TestSessionDetector_VibeUnified_RolledSegmentsReportUnrolledTotals(t *testi
 	}
 	f.appendThrough(vibeSeg15, 41)
 	s := f.awaitStored("a pass read all of segment 0015", func(s *session.SessionState) bool {
-		return s.LastTranscriptSize == fileSize(t, f.segment(vibeSeg15))
+		return s.LastTranscriptSize == f.size(vibeSeg15)
 	})
 	if got := vibeSessionTotal(s); got != unrolledTotal {
 		t.Fatalf("rolled total = %d, want the unrolled %d", got, unrolledTotal)
 	}
-}
-
-func fileSize(t *testing.T, path string) int64 {
-	t.Helper()
-	fi, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fi.Size()
 }
 
 // Measurement (#2188, carried over from #2191): what Vibe writes first into a
@@ -470,7 +470,7 @@ func TestSessionDetector_VibeUnified_NewSegmentPrefixReadsAsTurnStart(t *testing
 
 			f.appendThrough(vibeSeg15, last)
 			s := f.awaitStored("a pass read the prefix", func(s *session.SessionState) bool {
-				return s.LastTranscriptSize == fileSize(t, f.segment(vibeSeg15))
+				return s.LastTranscriptSize == f.size(vibeSeg15)
 			})
 			if s.Metrics == nil || s.Metrics.LastEventType == "" {
 				t.Fatalf("LastEventType after the prefix = %q, want a turn start (not erased)", lastEventType(s))
@@ -513,8 +513,8 @@ func TestSessionDetector_VibeUnified_RestartAfterTheSavedSegmentWasUnlinked(t *t
 			s.State, vibeSessionTotal(s), vibeTurn1Total)
 	}
 
-	f.send(agent.EventNewSession, f.segment(vibeSeg15))
-	f.send(agent.EventNewSession, f.segment(vibeSeg42))
+	f.send(agent.EventNewSession, vibeSeg15)
+	f.send(agent.EventNewSession, vibeSeg42)
 	f.barrier()
 	s := f.load()
 	if s.TranscriptPath != f.segment(vibeSeg42) || s.State != session.StateReady {
@@ -539,67 +539,8 @@ func TestSessionDetector_VibeUnified_RestartAfterTheSavedSegmentWasUnlinked(t *t
 // working, and removing messages.jsonl ends the session as
 // "transcript removed" even with a segment-named sibling beside it.
 func TestSessionDetector_VibeLegacySessionUnchangedByTheOptIn(t *testing.T) {
-	run := func(t *testing.T, resolvers map[string]agent.CurrentTranscriptFunc) []string {
-		t.Helper()
-		t.Setenv("HOME", t.TempDir())
-		const id = "session_20260706_101952_48e134e3"
-		dir := filepath.Join(t.TempDir(), id)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		transcript := filepath.Join(dir, "messages.jsonl")
-		writeFile(t, transcript, "")
-		writeFile(t, filepath.Join(dir, "0000000000000001.jsonl"), "{}\n")
-		repo, rec := newMockRepo(), &mockRecorder{}
-		repo.states[id] = &session.SessionState{
-			SessionID: id, Adapter: vibe.AdapterName, State: session.StateReady, CWD: dir,
-			PID: os.Getpid(), TranscriptPath: transcript,
-		}
-		tw := newMockAgentWatcher().withIdentity(agent.Identity{Name: vibe.AdapterName})
-		det := services.NewSessionDetector([]inbound.Watcher{tw}, services.SessionDetectorDeps{
-			PW: newMockProcessWatcher(), Repo: repo, Log: &mockLogger{}, Git: &mockGit{},
-			Metrics: metrics.New(metrics.Registry{Parsers: agents.Parsers(vibeAgents())}), Version: "test",
-			CurrentTranscripts: resolvers,
-		})
-		det.SetRecorder(rec)
-		runDetector(t, det)
-		awaitLegacy := func(want string) {
-			t.Helper()
-			if !pollUntil(rotationDeadline, func() bool {
-				s, err := repo.Load(id)
-				return err == nil && s.State == want
-			}) {
-				t.Fatalf("legacy session never reached %q", want)
-			}
-		}
-
-		tw.ch <- agent.Event{Type: agent.EventActivity, SessionID: id, TranscriptPath: transcript}
-		appendTranscriptLine(t, transcript, `{"role":"user","content":"go","injected":false,"message_id":"u1"}`+"\n")
-		tw.ch <- agent.Event{Type: agent.EventActivity, SessionID: id, TranscriptPath: transcript}
-		awaitLegacy(session.StateWorking)
-		if err := os.Remove(transcript); err != nil {
-			t.Fatal(err)
-		}
-		tw.ch <- agent.Event{Type: agent.EventRemoved, SessionID: id, TranscriptPath: transcript}
-		awaitLegacy(session.StateReady)
-
-		var trail []string
-		for _, ev := range rec.snapshot() {
-			if ev.SessionID != id {
-				continue
-			}
-			switch ev.Kind {
-			case lifecycle.KindStateTransition:
-				trail = append(trail, ev.NewState+" ("+ev.Reason+")")
-			case lifecycle.KindTranscriptRemoved:
-				trail = append(trail, "transcript_removed")
-			}
-		}
-		return trail
-	}
-
-	base := run(t, nil)
-	optedIn := run(t, agents.CurrentTranscripts(vibeAgents()))
+	base := newLegacyVibeRun(t, nil).lifecycle()
+	optedIn := newLegacyVibeRun(t, agents.CurrentTranscripts(vibeAgents())).lifecycle()
 	if strings.Join(base, " | ") != strings.Join(optedIn, " | ") {
 		t.Fatalf("2.x lifecycle with the opt-in = %v, want the same as without it: %v", optedIn, base)
 	}
@@ -608,9 +549,136 @@ func TestSessionDetector_VibeLegacySessionUnchangedByTheOptIn(t *testing.T) {
 	}
 }
 
-func writeFile(t *testing.T, path, content string) {
+// legacyVibeRun is one Vibe 2.x session — <id>/messages.jsonl, with a
+// segment-named sibling — under a detector given resolvers.
+type legacyVibeRun struct {
+	t          *testing.T
+	transcript string
+	repo       *mockRepo
+	rec        *mockRecorder
+	tw         *mockAgentWatcher
+}
+
+const legacyVibeID = "session_20260706_101952_48e134e3"
+
+func newLegacyVibeRun(t *testing.T, resolvers map[string]agent.CurrentTranscriptFunc) *legacyVibeRun {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	t.Setenv("HOME", t.TempDir())
+	dir := filepath.Join(t.TempDir(), legacyVibeID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	r := &legacyVibeRun{
+		t: t, transcript: filepath.Join(dir, "messages.jsonl"),
+		repo: newMockRepo(), rec: &mockRecorder{},
+		tw: newMockAgentWatcher().withIdentity(agent.Identity{Name: vibe.AdapterName}),
+	}
+	for p, content := range map[string]string{r.transcript: "", filepath.Join(dir, "0000000000000001.jsonl"): "{}\n"} {
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.repo.states[legacyVibeID] = &session.SessionState{
+		SessionID: legacyVibeID, Adapter: vibe.AdapterName, State: session.StateReady, CWD: dir,
+		PID: os.Getpid(), TranscriptPath: r.transcript,
+	}
+	det := services.NewSessionDetector([]inbound.Watcher{r.tw}, services.SessionDetectorDeps{
+		PW: newMockProcessWatcher(), Repo: r.repo, Log: &mockLogger{}, Git: &mockGit{},
+		Metrics: metrics.New(metrics.Registry{Parsers: agents.Parsers(vibeAgents())}), Version: "test",
+		CurrentTranscripts: resolvers,
+	})
+	det.SetRecorder(r.rec)
+	runDetector(t, det)
+	return r
+}
+
+// lifecycle drives the session through an empty transcript, a prompt and the
+// transcript's removal, and returns what the detector recorded for it.
+func (r *legacyVibeRun) lifecycle() []string {
+	r.t.Helper()
+	r.send(agent.EventActivity)
+	appendTranscriptLine(r.t, r.transcript, `{"role":"user","content":"go","injected":false,"message_id":"u1"}`+"\n")
+	r.send(agent.EventActivity)
+	r.await(session.StateWorking)
+	if err := os.Remove(r.transcript); err != nil {
+		r.t.Fatal(err)
+	}
+	r.send(agent.EventRemoved)
+	r.await(session.StateReady)
+	return r.trail()
+}
+
+func (r *legacyVibeRun) send(typ agent.EventType) {
+	r.tw.ch <- agent.Event{Type: typ, SessionID: legacyVibeID, TranscriptPath: r.transcript}
+}
+
+func (r *legacyVibeRun) await(want string) {
+	r.t.Helper()
+	if !pollUntil(rotationDeadline, func() bool {
+		s, err := r.repo.Load(legacyVibeID)
+		return err == nil && s.State == want
+	}) {
+		r.t.Fatalf("legacy session never reached %q", want)
+	}
+}
+
+// trail is the session's recorded transitions (with reasons) and removals.
+func (r *legacyVibeRun) trail() []string {
+	var trail []string
+	for _, ev := range r.rec.snapshot() {
+		if ev.SessionID != legacyVibeID {
+			continue
+		}
+		switch ev.Kind {
+		case lifecycle.KindStateTransition:
+			trail = append(trail, ev.NewState+" ("+ev.Reason+")")
+		case lifecycle.KindTranscriptRemoved:
+			trail = append(trail, "transcript_removed")
+		}
+	}
+	return trail
+}
+
+// Red-first (#2188 review): a live Vibe 3.x session that has been idle longer
+// than orphanTranscriptAge when the daemon first sees it — the first start
+// after upgrading to this release, or after the transcripts permission is
+// granted — is admitted, not skipped as an orphan. The detector admits a stale
+// transcript only when a live process of the adapter owns its cwd, and finds
+// that cwd through the git adapter's transcript fallbacks; the vibe fallback
+// knew only messages.jsonl, so every 3.x segment came back with no cwd and the
+// session stayed invisible until the next prompt. Uses the real git adapter,
+// as the startup scan's create events for both segments on disk arrive.
+func TestSessionDetector_VibeUnified_IdleLiveSessionIsAdmittedOnFirstDiscovery(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	f := newVibeFixture(t)
+	f.cwd = rescueCWD(t)
+	f.writeMeta()
+	finished := f.write(vibeSeg71, vibeRecords(t, vibeSeg71)...)
+	newest := f.write(vibeSeg79)
+	idle := time.Now().Add(-10 * time.Minute)
+	for i, p := range []string{finished, newest} {
+		at := idle.Add(time.Duration(i) * time.Second)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	det := services.NewSessionDetector([]inbound.Watcher{f.tw}, services.SessionDetectorDeps{
+		PW: newMockProcessWatcher(), Repo: f.repo, Log: &mockLogger{}, Git: gitadapter.New(),
+		Metrics:            metrics.New(metrics.Registry{Parsers: agents.Parsers(vibeAgents())}),
+		Version:            "test",
+		CurrentTranscripts: agents.CurrentTranscripts(vibeAgents()),
+		ProcessNames:       agents.ProcessNames(vibeAgents()),
+		LiveCWDs:           liveCWDSet(f.cwd),
+	})
+	runDetector(t, det)
+	f.send(agent.EventNewSession, vibeSeg71)
+	f.send(agent.EventNewSession, vibeSeg79)
+
+	if !pollUntil(rotationDeadline, func() bool {
+		_, err := f.repo.Load(vibeFixtureID)
+		return err == nil
+	}) {
+		t.Fatalf("after %v the live idle 3.x session was never created: skipped as an orphan transcript", rotationDeadline)
 	}
 }
