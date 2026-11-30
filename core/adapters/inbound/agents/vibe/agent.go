@@ -14,10 +14,16 @@ const PermissionKeyTranscripts = "transcripts"
 // daemon watches and the tree the receiver confines caller-supplied
 // transcript paths to cannot drift apart — the same reasoning geminicli's
 // Source() documents.
+//
+// CurrentTranscript opts the adapter into #2187's rolling-segment handling for
+// Vibe 3.x, whose journal rolls into a new segment at every turn end
+// (currentSegment). The opt-in is per adapter; for a 2.x messages.jsonl the
+// resolver answers "", which leaves 2.x sessions as they were.
 func Source() agent.Source {
 	return agent.FilesUnderRoot{
 		DirFunc:           sessionsDir,
 		SessionIDFromPath: sessionIDFromPath,
+		CurrentTranscript: currentSegment,
 		Parser: agent.JSONLineParser{
 			NewParser: func() agent.LineParser { return &Parser{} },
 		},
@@ -50,12 +56,19 @@ func Agent() agent.Agent {
 				Title:           "Read session transcripts",
 				FeatureUnlocked: "Session list, timeline, state, model & context-window usage",
 				Touches: "Reads session transcripts and their meta.json sidecar under " +
-					"~/.vibe/logs/session/, ~/.vibe/config.toml to locate that folder, and " +
+					"~/.vibe/logs/session/ — including Vibe 3's unified/<session-id>/journal/ " +
+					"segments, whose folder it lists — ~/.vibe/config.toml to locate that folder, and " +
 					"the working directory of running vibe processes",
 				Detail: "Tails messages.jsonl files under ~/.vibe/logs/session/<session-id>/ " +
 					"to derive session state, activity, and timeline, and reads the sibling " +
 					"meta.json sidecar for the working directory, active model, and context-" +
-					"token count (context-window usage). Reads one key from ~/.vibe/config.toml " +
+					"token count (context-window usage). For Vibe 3, which writes no messages.jsonl, " +
+					"it tails the newest journal segment, ~/.vibe/logs/session/unified/<session-id>/" +
+					"journal/<number>.jsonl, for state, activity, timeline and token usage — Vibe " +
+					"starts a new segment at every turn end, so it lists that journal/ folder to find " +
+					"the newest — and reads unified/<session-id>/meta.json for the working directory " +
+					"and active model; nothing else under unified/ is read. " +
+					"Reads one key from ~/.vibe/config.toml " +
 					"([session_logging].save_dir) because it can move that folder elsewhere — " +
 					"no other setting is read. Also scans for running vibe processes " +
 					"and reads their working directory to bind a session to its process. " +

@@ -1,0 +1,39 @@
+{
+  "session_id": "6fa8ed43-24d0-e578-676b-b084370488a3",
+  "parent_session_id": null,
+  "start_time": "2026-11-29T14:30:06.346000+00:00",
+  "end_time": "2026-11-29T14:31:42.035000+00:00",
+  "git_commit": null,
+  "git_branch": null,
+  "environment": {
+    "working_directory": "/tmp/vibe3cap/proj"
+  },
+  "origin_directory": "/tmp/vibe3cap/proj",
+  "username": "user",
+  "child_sessions": [],
+  "loops": [],
+  "title": null,
+  "title_source": "auto",
+  "bumped_at": "2026-11-29T14:31:37.964059+00:00",
+  "pinned_at": null,
+  "archived_at": null,
+  "unseen_at": "2026-11-29T14:31:03.364672+00:00",
+  "seen_at": "2026-11-29T14:31:55.949913+00:00",
+  "experiments": null,
+  "config": {
+    "active_model": "zai-glm-5-3-flash-vibe-free",
+    "model_name": "zai-glm-5-3-flash-vibe-free"
+  },
+  "runtime_path": "session_api",
+  "runtime": "local",
+  "import_provenance": null,
+  "created_worktree": null,
+  "project": null,
+  "artifacts": [],
+  "worktrees": [],
+  "owed_replies": [],
+  "pending_context_notes": [],
+  "repository_root": null,
+  "checkout_root": null,
+  "skill_pins": []
+}

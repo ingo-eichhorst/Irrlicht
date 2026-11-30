@@ -26,8 +26,9 @@ import (
 // The detector then follows the newest segment and treats the old segment's
 // Remove as a rotation, not as the end of the session.
 //
-// The adapter here is synthetic: no adapter declares the resolver yet (#2188
-// is the first), so these tests pin the services contract on its own.
+// The adapter here is synthetic, so these tests pin the services contract on
+// its own; mistral-vibe is the first adapter to declare the resolver, and
+// session_detector_vibe_unified_test.go drives it over a real capture (#2188).
 
 const (
 	segmentedAdapter = "segmented-fixture"

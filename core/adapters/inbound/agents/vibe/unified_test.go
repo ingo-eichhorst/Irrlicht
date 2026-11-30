@@ -1,0 +1,439 @@
+package vibe
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"irrlicht/core/domain/agent"
+	"irrlicht/core/pkg/tailer"
+)
+
+// The Vibe 3.x unified-session fixture (#2188). Captured by the fleet
+// orchestrator on 2026-11-29 from Vibe 3.1.5 (`uv tool install
+// mistral-vibe==3.1.5`, isolated VIBE_HOME, the TUI driven in tmux with
+// `vibe --trust --approval-policy ask`, model zai-glm-5-3-flash-vibe-free),
+// four turns:
+//
+//	0000000000000001  a plain answer ("ok")
+//	0000000000000015  a read-only `ls`, auto-approved
+//	0000000000000042  `touch`: an approval prompt held ~4 s, then approved
+//	0000000000000071  a long answer interrupted with Esc
+//
+// Each file is the final version of that journal segment, copied by a 0.1 s
+// poller before Vibe unlinked it; every partial copy the poller took is a
+// byte prefix of the committed final (checked with head -c | shasum). Only
+// the journal segments and meta.json are committed: runtime-state.json lists
+// environment-variable names, and checkpoint.json and chunks/ hold Vibe's
+// system prompt. The capture's local paths and the username were replaced
+// (/tmp/vibe3cap, "user"), so the records' record_sha256 hash chain no longer
+// verifies and nothing here checks it.
+const (
+	fixtureSessionID = "6fa8ed43-24d0-e578-676b-b084370488a3"
+	fixtureRoot      = "testdata/vibe-3.1.5"
+	fixtureCWD       = "/tmp/vibe3cap/proj"
+	fixtureModel     = "zai-glm-5-3-flash-vibe-free"
+
+	seg1  = "0000000000000001"
+	seg15 = "0000000000000015"
+	seg42 = "0000000000000042"
+	seg71 = "0000000000000071"
+)
+
+// fixtureSessionDir is the committed unified/<id>/ folder.
+func fixtureSessionDir() string {
+	return filepath.Join(fixtureRoot, "unified", fixtureSessionID)
+}
+
+// fixtureSegment is the committed path of one journal segment.
+func fixtureSegment(seg string) string {
+	return filepath.Join(fixtureSessionDir(), "journal", seg+".jsonl")
+}
+
+// fixtureLines returns a committed segment's records, one per element, each
+// still ending in its newline.
+func fixtureLines(t *testing.T, seg string) []string {
+	t.Helper()
+	f, err := os.Open(fixtureSegment(seg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var lines []string
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadString('\n')
+		if line != "" {
+			lines = append(lines, line)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatalf("fixture segment %s holds no records", seg)
+	}
+	return lines
+}
+
+// unifiedSession lays out an empty unified/<id>/journal/ folder under a temp
+// root with the fixture's meta.json beside it, and returns the journal dir.
+func unifiedSession(t *testing.T) string {
+	t.Helper()
+	sessionDir := filepath.Join(t.TempDir(), "unified", fixtureSessionID)
+	journal := filepath.Join(sessionDir, "journal")
+	if err := os.MkdirAll(journal, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := os.ReadFile(filepath.Join(fixtureSessionDir(), "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir, "meta.json"), meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return journal
+}
+
+func appendLines(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, l := range lines {
+		if _, err := f.WriteString(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func tail(t *testing.T, tl *tailer.TranscriptTailer) *tailer.SessionMetrics {
+	t.Helper()
+	m, err := tl.TailAndProcess()
+	if err != nil {
+		t.Fatalf("TailAndProcess: %v", err)
+	}
+	return m
+}
+
+// sessionTotal is the sum of the token buckets the tailer accumulated, which
+// for Vibe 3.x is the envelope's tokenUsage.totalTokens (input, cached input
+// included, plus output).
+func sessionTotal(m *tailer.SessionMetrics) int64 {
+	return m.CumInputTokens + m.CumCacheReadTokens + m.CumOutputTokens
+}
+
+// Red-first (#2188): Vibe 3.x writes a session as rolling journal segments
+// under <root>/unified/<id>/journal/<16 digits>.jsonl, and no messages.jsonl
+// at all. Discovery maps a segment to the <id> folder and nothing else under
+// unified/ to a session. On base sessionIDFromPath accepted only
+// messages.jsonl, so a 3.x session never appeared.
+func TestSessionIDFromPath_UnifiedJournalSegment(t *testing.T) {
+	root := "/home/u/.vibe/logs/session"
+	sessionDir := filepath.Join(root, "unified", fixtureSessionID)
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"committed fixture segment", fixtureSegment(seg42), fixtureSessionID},
+		{"journal segment", filepath.Join(sessionDir, "journal", "0000000000000079.jsonl"), fixtureSessionID},
+		{"meta.json", filepath.Join(sessionDir, "meta.json"), ""},
+		{"CURRENT", filepath.Join(sessionDir, "CURRENT"), ""},
+		{"generation manifest", filepath.Join(sessionDir, "generations", "0000000000000078", "manifest.json"), ""},
+		{"chunk", filepath.Join(sessionDir, "chunks", "a2f2e77f.json"), ""},
+		{"segment name with 15 digits", filepath.Join(sessionDir, "journal", "000000000000079.jsonl"), ""},
+		{"segment name not numeric", filepath.Join(sessionDir, "journal", "000000000000007x.jsonl"), ""},
+		{"jsonl beside journal/", filepath.Join(sessionDir, "0000000000000079.jsonl"), ""},
+		{"journal/ outside unified/", filepath.Join(root, "other", fixtureSessionID, "journal", "0000000000000079.jsonl"), ""},
+		{"2.x messages.jsonl (lock)", filepath.Join(root, "session_20260706_101952_48e134e3", "messages.jsonl"), "session_20260706_101952_48e134e3"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sessionIDFromPath(tc.path); got != tc.want {
+				t.Errorf("sessionIDFromPath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+// currentTranscriptOf returns the Source's rolling-segment resolver, failing
+// (not panicking) when the adapter declares none, as on base.
+func currentTranscriptOf(t *testing.T) agent.CurrentTranscriptFunc {
+	t.Helper()
+	s, ok := Source().(agent.FilesUnderRoot)
+	if !ok {
+		t.Fatalf("Source() = %T, want agent.FilesUnderRoot", Source())
+	}
+	if s.CurrentTranscript == nil {
+		t.Fatal("the vibe Source declares no CurrentTranscript, so a 3.x segment's Remove ends the session (#2187)")
+	}
+	return s.CurrentTranscript
+}
+
+// Red-first (#2188): the Source declares #2187's resolver, which names the
+// newest journal segment still on disk, also when asked about one that has
+// just been unlinked. Vibe 3.1.5 keeps two segments at a time (measured in the
+// capture: the poller saw 0001 → 0015 → 0042 → 0071 → 0079, and the final
+// snapshot held 0071 and 0079), so the newest is never the only one.
+func TestCurrentTranscript_NamesNewestSegment(t *testing.T) {
+	resolve := currentTranscriptOf(t)
+	journal := unifiedSession(t)
+	older := filepath.Join(journal, seg71+".jsonl")
+	newer := filepath.Join(journal, "0000000000000079.jsonl")
+	appendLines(t, older, "{}\n")
+	appendLines(t, newer)
+
+	if got := resolve(older); got != newer {
+		t.Errorf("resolve(older segment) = %q, want the newest %q", got, newer)
+	}
+	if got := resolve(newer); got != newer {
+		t.Errorf("resolve(newest segment) = %q, want itself", got)
+	}
+	if err := os.Remove(older); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(older); got != newer {
+		t.Errorf("resolve(unlinked segment) = %q, want the newest %q", got, newer)
+	}
+	// A file that is not a segment never counts as one.
+	appendLines(t, filepath.Join(journal, "9999999999999999.tmp"), "{}\n")
+	if got := resolve(older); got != newer {
+		t.Errorf("resolve with a non-segment sibling = %q, want %q", got, newer)
+	}
+	if err := os.RemoveAll(filepath.Dir(journal)); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(newer); got != "" {
+		t.Errorf("resolve after the session folder is gone = %q, want \"\" (the session ends)", got)
+	}
+}
+
+// Lock (#2188): the resolver answers "" for every path that is not a 3.x
+// journal segment. The opt-in is per adapter, so 2.x sessions get the
+// detector's segment handling too; this is what keeps a 2.x messages.jsonl
+// Remove ending its session, even with a newer sibling on disk.
+func TestCurrentTranscript_IgnoresNonSegments(t *testing.T) {
+	resolve := currentTranscriptOf(t)
+	dir := filepath.Join(t.TempDir(), "session_20260706_101952_48e134e3")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, transcriptFilename)
+	appendLines(t, legacy, "{}\n")
+	appendLines(t, filepath.Join(dir, "0000000000000001.jsonl"), "{}\n")
+	for _, p := range []string{legacy, filepath.Join(dir, "meta.json"), "", "/"} {
+		if got := resolve(p); got != "" {
+			t.Errorf("resolve(%q) = %q, want \"\"", p, got)
+		}
+	}
+}
+
+// segmentWant is what one fixture segment, read on its own by a fresh parser,
+// must report: the session's state at the segment's end, as Vibe's own
+// envelope gives it.
+type segmentWant struct {
+	seg string
+	// input, cached and output are the envelope's last session.tokenUsage —
+	// SESSION totals, not the segment's own use (#2191's metrics contract).
+	input, cached, output int64
+	// context is the last envelope's contextUsage.totalTokens.
+	context int64
+}
+
+var fixtureSegments = []segmentWant{
+	{seg1, 10743, 6912, 3, 10746},
+	{seg15, 32420, 25344, 79, 10967},
+	{seg42, 54509, 43776, 185, 11129},
+	// The interrupted turn adds no usage: its completion was discarded, and
+	// the envelope keeps the previous total (54694, matching Vibe's own exit
+	// line in the capture).
+	{seg71, 54509, 43776, 185, 11129},
+}
+
+// Red-first (#2188): each committed segment, read on its own by a fresh parser
+// as the daemon reads the segment it follows, ends on the turn end and reports
+// the session's totals, cwd and model. Cached input sits inside inputTokens
+// (every envelope has totalTokens = inputTokens + outputTokens), so it is
+// split out as cache reads the way codex's cached_tokens are.
+func TestUnifiedParser_FixtureSegmentsReportSessionTotals(t *testing.T) {
+	for _, w := range fixtureSegments {
+		t.Run(w.seg, func(t *testing.T) {
+			tl := tailer.NewTranscriptTailer(fixtureSegment(w.seg), &Parser{}, AdapterName)
+			m := tail(t, tl)
+			if m.LastEventType != "turn_done" {
+				t.Errorf("LastEventType = %q, want turn_done (the idle envelope ends every segment)", m.LastEventType)
+			}
+			if m.CumInputTokens != w.input-w.cached || m.CumCacheReadTokens != w.cached || m.CumOutputTokens != w.output {
+				t.Errorf("cumulative (input, cache read, output) = (%d, %d, %d), want (%d, %d, %d)",
+					m.CumInputTokens, m.CumCacheReadTokens, m.CumOutputTokens, w.input-w.cached, w.cached, w.output)
+			}
+			if got, want := sessionTotal(m), w.input+w.output; got != want {
+				t.Errorf("session total = %d, want the envelope's totalTokens %d", got, want)
+			}
+			if m.TotalTokens != w.context {
+				t.Errorf("TotalTokens (context) = %d, want contextUsage.totalTokens %d", m.TotalTokens, w.context)
+			}
+			if m.LastCWD != fixtureCWD {
+				t.Errorf("LastCWD = %q, want meta.json's environment.working_directory %q", m.LastCWD, fixtureCWD)
+			}
+			if m.ModelName != tailer.NormalizeModelName(fixtureModel) {
+				t.Errorf("ModelName = %q, want meta.json's config.active_model %q", m.ModelName, fixtureModel)
+			}
+			if m.HasOpenToolCall || m.TranscriptPermissionPending {
+				t.Errorf("open tool = %v, open prompt = %v at the turn end, want neither", m.HasOpenToolCall, m.TranscriptPermissionPending)
+			}
+		})
+	}
+}
+
+// replayStep is one point in a segment's replay: after the record with this
+// sequence number has been read, the metrics must satisfy check.
+type replayStep struct {
+	afterSeq int
+	what     string
+	check    func(*tailer.SessionMetrics) bool
+}
+
+// replayIncrementally appends a fixture segment's records one at a time to a
+// live segment file and runs a tailer pass after each, as the daemon does on
+// every write, checking each step once its record has been read.
+func replayIncrementally(t *testing.T, seg string, steps []replayStep) {
+	t.Helper()
+	path := filepath.Join(unifiedSession(t), seg+".jsonl")
+	appendLines(t, path)
+	tl := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+	first := firstSequence(t, seg)
+	next := 0
+	for i, line := range fixtureLines(t, seg) {
+		appendLines(t, path, line)
+		m := tail(t, tl)
+		for next < len(steps) && steps[next].afterSeq == first+i {
+			if !steps[next].check(m) {
+				t.Errorf("after record %d: want %s (LastEventType %q, prompt open %v, tool open %v)",
+					first+i, steps[next].what, m.LastEventType, m.TranscriptPermissionPending, m.HasOpenToolCall)
+			}
+			next++
+		}
+	}
+	if next != len(steps) {
+		t.Fatalf("only %d of %d steps were reached — a step names a sequence the segment does not hold", next, len(steps))
+	}
+}
+
+// firstSequence is the first record number of a segment, which its name
+// carries.
+func firstSequence(t *testing.T, seg string) int {
+	t.Helper()
+	n := 0
+	for _, c := range strings.TrimLeft(seg, "0") {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// Red-first (#2188): the approval turn, replayed one record at a time. The
+// journal never shows a `blocked` status (measured): the prompt is the
+// callback_registered record of kind approval (51), released by its
+// callback_resolved (52), while the tool effect stays open from its append
+// (50) to its settled replace (59).
+func TestUnifiedParser_ApprovalTurnOpensAndReleasesThePrompt(t *testing.T) {
+	isWorking := func(m *tailer.SessionMetrics) bool {
+		return m.LastEventType != "" && m.LastEventType != "turn_done" && !m.TranscriptPermissionPending
+	}
+	replayIncrementally(t, seg42, []replayStep{
+		{42, "the turn has started (command_reserved turn/start)", isWorking},
+		{44, "the user message", func(m *tailer.SessionMetrics) bool { return m.LastEventType == "user_message" }},
+		{50, "the bash tool open", func(m *tailer.SessionMetrics) bool { return m.HasOpenToolCall && isWorking(m) }},
+		{51, "the approval prompt open", func(m *tailer.SessionMetrics) bool { return m.TranscriptPermissionPending }},
+		{52, "the prompt released", isWorking},
+		{59, "the tool settled", func(m *tailer.SessionMetrics) bool { return !m.HasOpenToolCall && isWorking(m) }},
+		{69, "the turn end", func(m *tailer.SessionMetrics) bool { return m.LastEventType == "turn_done" }},
+		{70, "the turn end kept past the receipt", func(m *tailer.SessionMetrics) bool { return m.LastEventType == "turn_done" }},
+	})
+}
+
+// Red-first (#2188): an Esc interrupt ends as idle with latestTurn.status
+// "interrupted" (measured), which is a turn end, not a failure. Its assistant
+// text was discarded by Vibe and is not the session's last answer.
+func TestUnifiedParser_InterruptEndsTheTurnWithoutError(t *testing.T) {
+	tl := tailer.NewTranscriptTailer(fixtureSegment(seg71), &Parser{}, AdapterName)
+	m := tail(t, tl)
+	if m.LastEventType != "turn_done" {
+		t.Fatalf("LastEventType = %q, want turn_done", m.LastEventType)
+	}
+	if m.SessionError != nil {
+		t.Errorf("SessionError = %+v, want none: an interrupt is not a failure", m.SessionError)
+	}
+	if strings.Contains(m.LastAssistantText, "Lighthouses") || strings.Contains(m.LastAssistantText, "Pharos") {
+		t.Errorf("LastAssistantText = %q, want the discarded essay left out", m.LastAssistantText)
+	}
+}
+
+// Red-first (#2188, #2191's carried-over measurement): every rolled segment of
+// the capture starts with command_reserved (turn/start), and the poller's first
+// non-empty copy of each already held four records. A 0.1 s poll cannot rule
+// out a pass that sees only the first line or two, and #2191 found that a pass
+// over a segment whose lines the parser all skips erases LastEventType. So the
+// first record is not skipped: a pass over a one- or two-record prefix of any
+// segment reads a turn start.
+func TestUnifiedParser_SegmentPrefixIsNeverAllSkipped(t *testing.T) {
+	for _, seg := range []string{seg1, seg15, seg42, seg71} {
+		lines := fixtureLines(t, seg)
+		for _, n := range []int{1, 2} {
+			path := filepath.Join(unifiedSession(t), seg+".jsonl")
+			appendLines(t, path, lines[:n]...)
+			m := tail(t, tailer.NewTranscriptTailer(path, &Parser{}, AdapterName))
+			if m.LastEventType == "" || m.LastEventType == "turn_done" {
+				t.Errorf("segment %s, %d-record prefix: LastEventType = %q, want a turn start", seg, n, m.LastEventType)
+			}
+		}
+	}
+}
+
+// Red-first (#2188): a daemon restart resumes a segment's tailer at its saved
+// offset with the session totals it had counted. The parser's high-water mark
+// is restored with them (as codex's cumulative cursor is), or the first
+// envelope after the restart adds the whole session total a second time. This
+// restores the parser's own state; it is not the seeding from
+// projection-state.json that #2191's contract rules out.
+func TestUnifiedParser_RestartMidSegmentDoesNotDoubleCount(t *testing.T) {
+	lines := fixtureLines(t, seg15)
+	path := filepath.Join(unifiedSession(t), seg15+".jsonl")
+	// Through record 23: the second envelope, 21532 tokens.
+	appendLines(t, path, lines[:9]...)
+	before := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+	if got := sessionTotal(tail(t, before)); got != 21532 {
+		t.Fatalf("session total before the restart = %d, want 21532", got)
+	}
+	ledger := before.GetLedgerState()
+
+	appendLines(t, path, lines[9:]...)
+	after := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+	after.SetLedgerState(ledger)
+	if got := sessionTotal(tail(t, after)); got != 32499 {
+		t.Fatalf("session total after the restart = %d, want the envelope's 32499 (not counted twice)", got)
+	}
+}
+
+// Measurement (#2188): elapsed time. The tailer measures it from the earliest
+// event timestamp it reads, and each segment gets a tailer of its own, so read
+// from journal times alone it would restart at every turn. The turn's user
+// message is stamped with the envelope's session.createdAt instead, so a
+// segment's elapsed time runs from the session's creation: for the third turn
+// (0042) from createdAt 1795962606346 to its idle envelope at 1795962663358,
+// 57 s, where the segment's own first event gives 18 s.
+func TestUnifiedParser_ElapsedTimeRunsFromSessionCreation(t *testing.T) {
+	m := tail(t, tailer.NewTranscriptTailer(fixtureSegment(seg42), &Parser{}, AdapterName))
+	if want := time.UnixMilli(1795962606346); !m.SessionStartAt.Equal(want) {
+		t.Errorf("SessionStartAt = %v, want session.createdAt %v", m.SessionStartAt, want)
+	}
+	if m.ElapsedSeconds != 57 {
+		t.Errorf("ElapsedSeconds = %d, want 57 (createdAt to the turn end)", m.ElapsedSeconds)
+	}
+}

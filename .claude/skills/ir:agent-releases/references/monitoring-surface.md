@@ -76,7 +76,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 - **Recursive, unbounded depth** — `filepath.WalkDir` per root child (`watcher.go:490-499`), plus `addSubtree` for dirs created at runtime (`watcher.go:566-577`). The recursion is load-bearing for Claude Code's `subagents/`, gemini's `chats/<uuid>/`, vibe's `agents/`, and antigravity's 3-deep layout.
 - **`.jsonl` by default** (`transcriptExt`, enforced by `rejectsDefaultSuffix` in `watcher.go`). This is how sibling non-transcripts are ignored for free (gemini's `logs.json`/`.project_root`, kiro's `.json`/`.lock`). An adapter that declares `SessionIDFromPath` (antigravity, codex, copilot, dsh, junie, muse, vibe) owns the path rule instead: vibe's returns no id for `meta.json`, and dsh's transcript is `.jsonl.zstd`. aider's `.md` is invisible to it entirely — hence `FilesUnderCWD`.
 - **Session ID** defaults to the filename stem (`extractSessionID`, `watcher.go:608-614`), overridable per adapter via `FilesUnderRoot.SessionIDFromPath`; returning `""` **skips the file** (antigravity uses this to ignore `transcript_full.jsonl`).
-- **Rolling segments**: an adapter whose transcript continues in newer sibling files declares `FilesUnderRoot.CurrentTranscript` (#2187; no adapter yet, vibe 3.x is the first candidate in #2188). The watcher still emits a Remove for each unlinked segment; the session detector asks the resolver and treats it as a rotation, not the end of the session, while a segment is left on disk.
+- **Rolling segments**: an adapter whose transcript continues in newer sibling files declares `FilesUnderRoot.CurrentTranscript` (#2187; mistral-vibe is the only one, for its 3.x `unified/<id>/journal/` segments, #2188). The watcher still emits a Remove for each unlinked segment; the session detector asks the resolver and treats it as a rotation, not the end of the session, while a segment is left on disk.
 - **Max session age**: default **5 days** (`core/domain/config/config.go:13`), overridable via `IRRLICHT_MAX_SESSION_AGE`. Applied to Create/Write, **not** to Remove/Rename (`watcher.go:341-344`).
 - Broadcast is non-blocking with a 64-cap channel (`watcher.go:273-279`) — **events are dropped silently** if a subscriber is slow.
 
@@ -91,7 +91,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 
 `ParseTimestamp` (`core/pkg/tailer/parser.go:825-839`) tries `raw["timestamp"]` as RFC3339, then `2006-01-02T15:04:05.000Z`, then a positive `float64` as Unix seconds — and otherwise **returns `time.Now()`**. There is no error path. An upstream timestamp-format change is therefore **invisible** (no error, no log) but silently re-anchors every event to wall-clock, corrupting `SessionStartAt`, `ElapsedSeconds`, and `MessagesPerMinute`, and making replay goldens non-deterministic.
 
-Adapters with no timestamps in-band at all (**vibe**, **aider**, and every kiro event except `Prompt`) always take this path — their backfilled history reads as "just now".
+Adapters with no timestamps in-band at all (**vibe 2.x**, **aider**, and every kiro event except `Prompt`) always take this path — their backfilled history reads as "just now".
 
 ### Context utilization
 
@@ -130,7 +130,7 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics.go:388-397`) matc
 | `queuedTurnSplitter` | vibe |
 | `TranscriptPathAware` | vibe, kiro-cli, antigravity |
 | `pendingContributor` | claude-code |
-| `ParserStateProvider` | claude-code, codex, dsh |
+| `ParserStateProvider` | claude-code, codex, dsh, vibe (3.x token cursor) |
 | `ReplayStoreStager` | antigravity |
 | `SubagentCounter` | claude-code, copilot |
 
@@ -260,7 +260,7 @@ The single highest-value thing to know per adapter. **Six adapters get an explic
 
 ### 5. Mistral Vibe (`mistral-vibe`)
 
-- **Transcript path**: `<root>/<session-dir>/messages.jsonl`, plus a **sibling `meta.json`** (tier (b) — load-bearing, see below). `<root>` is `[session_logging].save_dir` when set, else `$VIBE_HOME/logs/session`, else `~/.vibe/logs/session` — see Env override and Config below.
+- **Transcript path**: `<root>/<session-dir>/messages.jsonl`, plus a **sibling `meta.json`** (tier (b) — load-bearing, see below). Vibe 3.x (and 2.25/2.26 installs in the `vibe_cli_unified_harness_rollout` experiment) writes `<root>/unified/<id>/journal/<16 digits>.jsonl` instead — see "Vibe 3.x unified sessions" below. `<root>` is `[session_logging].save_dir` when set, else `$VIBE_HOME/logs/session`, else `~/.vibe/logs/session` — see Env override and Config below.
 - **Session ID = the directory name, and irrlicht reads no naming shape.** ⚠️ **corrected (#1090):** there is no glob and no regex. `sessionIDFromPath` (`adapter.go:56-65`) accepts a file iff its basename is exactly `messages.jsonl`, then takes `filepath.Base(filepath.Dir(path))` as the ID. Upstream *does* mint `session_<ts>_<shortid>`, but **nothing in irrlicht parses it** — a bare `<session-id>` dir would work identically. Do not write that irrlicht depends on the timestamp pattern.
 - **Env override**: **`VIBE_HOME`** (#1095, `adapter.go`) → `<VIBE_HOME>/logs/session`. **Absolute paths only** — a relative or `~`-prefixed value is logged and ignored, so irrlicht is narrower than upstream, which also `expanduser().resolve()`s those. One caveat of the two that `KIRO_HOME` below carries: irrlicht watches **exactly one** root. Vibe is the **exception to the boot-time-snapshot rule** — since #1115 its root resolves through `FilesUnderRoot.DirFunc` at watcher-build time (which the `PermissionService` reaches only after an observe grant, so the `config.toml` read happens under consent), so it re-resolves on every grant rather than freezing at `Agent()`. Upstream honors it in **source but not in its docs** (v2.19.1 `vibe/core/paths/_vibe_home.py`) — which is why the adapter was hardcoded until #1095; the old "Vibe documents no env var" comment read the docs, not the source. `adapter.go`'s `vibeHomeEnvVar` is the single assertion of this fact.
 - **Process**: `agent.CommandPattern{Regex: "(^|/)vibe( |$)|mistral-vibe/bin/python"}` → `pgrep -f` over the **full command line** (`adapter.go:43`, `agent.go:30`). Vibe is a Python console-script with no `setproctitle`, so `ExactName{"vibe"}` would never fire. No `ExcludeArgv`.
@@ -289,6 +289,14 @@ Read on `turn_done` only; memoized by `(mtime, size)`; failures return last-good
 - **`ResetForRotation`** — vibe is the **only** adapter implementing it, because 2.19.1's ACP `/rewind` rewrites `messages.jsonl` **in place**. It's also the only `queuedTurnSplitter` (#988, the in-memory `message_queue.py` drain).
 - **User-blocking: unreachable.** Vibe's tool is `exit_plan_mode` (snake_case). It was absent from the hardcoded list until #1256 added it (for GitHub Copilot, which uses the same name); that alias does not help vibe, because vibe flushes `messages.jsonl` **per-turn, not per-message** — the call and its result land on disk together, *after* the user already answered, so the open-tool window never exists on disk.
 - **Backfill quirk**: the sidecar retains only final cumulative totals, so the first `turn_done` on a backfill emits the whole session's tokens and later turns emit nothing. Session total is correct; the per-turn split is lost.
+
+#### Vibe 3.x unified sessions (#2188, measured on 3.1.5)
+- **Layout**: `<root>/unified/<id>/{journal/<16 digits>.jsonl, meta.json, CURRENT, generations/, chunks/}`; no `messages.jsonl`. Only `journal/` (listed and tailed) and `meta.json` are read. The format is chosen **by line shape** (`recovery_journal_record_version` vs `role`), never by version.
+- **Rolling segments**: the journal rolls into a new, empty segment at every turn end and the one before the finished segment is unlinked (two on disk). The Source declares `CurrentTranscript` (`unified.go`'s `currentSegment`), which answers `""` for any non-segment path, so 2.x sessions keep their rules.
+- **Records read**: `command_reserved` (`turn/start`) → turn start; `projection_delta` / `projection_advanced` → the camelCase envelope's `session.status.type` decides (`running` working, `idle`/`failed`/`archived` turn end, `blocked` waiting); `callback_registered` kinds `approval` (measured) and `user_input` (source-read) → waiting, released by `callback_resolved`. The journal never showed `blocked`. An interrupt ends `idle` with `latestTurn.status: "interrupted"` → ready.
+- **Tokens**: `session.tokenUsage` is session-cumulative; each segment's fresh parser starts its high-water mark at zero (#2191's contract), and the mark is saved in the tailer ledger (`ParserStateProvider`). `cachedInputTokens` is inside `inputTokens`. `contextUsage.totalTokens` → context. No context window: 3.x `meta.json` has no `auto_compact_threshold`.
+- **Per-segment resets** (one segment = one turn): user-turn count and first-prompt summary. Elapsed time is kept session-wide by stamping the turn's user message with `session.createdAt`.
+- **Break surfaces**: a renamed record type or envelope key, a segment name that is not 16 digits, a non-cumulative `tokenUsage`, or `meta.json` moving out of `unified/<id>/`.
 
 #### What breaks it
 - Rename `messages.jsonl`, move the root, drop the `.jsonl` extension, or flatten to `<root>/<id>.jsonl` (which would collapse every session onto the ID `session`) → **silent total blackout**.

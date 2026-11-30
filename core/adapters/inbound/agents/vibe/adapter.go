@@ -1,13 +1,16 @@
 // Package vibe provides an inbound adapter that watches Mistral Vibe
-// transcript files under $VIBE_HOME/logs/session/<session-id>/messages.jsonl
-// (default ~/.vibe/logs/session).
+// transcript files under $VIBE_HOME/logs/session (default ~/.vibe/logs/session):
+// <session-id>/messages.jsonl for Vibe 2.x, and
+// unified/<session-id>/journal/<16 digits>.jsonl for Vibe 3.x (#2188).
 //
 // Mistral Vibe (https://github.com/mistralai/mistral-vibe) is Mistral AI's
-// open-source CLI coding agent. It appends one JSON object per line to a
+// open-source CLI coding agent. Vibe 2.x appends one JSON object per line to a
 // per-session messages.jsonl and keeps a sibling meta.json sidecar with the
 // working directory, active model, and running token/cost stats — the JSONL
 // itself carries no cwd, model, or usage, so those derive from the sidecar
-// (mirroring kiro-cli and antigravity).
+// (mirroring kiro-cli and antigravity). Vibe 3.x writes a session journal in
+// rolling segments instead (unified.go), whose records carry the session's
+// state and token usage; its meta.json supplies only cwd and model.
 package vibe
 
 import (
@@ -90,14 +93,19 @@ var processCmdRegex = regexp.MustCompile(processCmdPattern)
 
 // sessionIDFromPath derives the session ID from a transcript path, and
 // reports "" for any file the adapter does not own so the watcher skips it.
-// Vibe writes
+// Vibe 2.x writes
 //
 //	~/.vibe/logs/session/<session-id>/messages.jsonl
 //
 // so the ID is the <session-id> directory one level above the file. Only the
 // constant messages.jsonl is accepted; the sibling meta.json (and anything
-// else) returns "" so exactly one session is minted per directory.
+// else) returns "" so exactly one session is minted per directory. Vibe 3.x
+// writes ~/.vibe/logs/session/unified/<session-id>/journal/<16 digits>.jsonl
+// instead, whose ID is the <session-id> folder (unifiedSessionID, #2188).
 func sessionIDFromPath(path string) string {
+	if id := unifiedSessionID(path); id != "" {
+		return id
+	}
 	if filepath.Base(path) != transcriptFilename {
 		return ""
 	}
