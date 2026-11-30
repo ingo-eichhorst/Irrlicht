@@ -108,13 +108,14 @@ func TestReleasedPIDs_OptInSet(t *testing.T) {
 }
 
 // TestCurrentTranscripts_OptInSet pins which adapters declare a
-// rolling-segment resolver (#2187): none yet — vibe 3.x is the first
-// candidate (#2188). Opting in turns on followRolledTranscript's resolver rule
-// and stops a segment's Remove from ending the session, so muse's shadow file
-// must never get it.
+// rolling-segment resolver (#2187): only mistral-vibe, whose 3.x journal rolls
+// into a new segment at every turn end, and mid-turn too (#2188). Opting in turns on
+// followRolledTranscript's resolver rule and stops a segment's Remove from
+// ending the session, so muse's shadow file must never get it.
 func TestCurrentTranscripts_OptInSet(t *testing.T) {
-	if got := slices.Sorted(maps.Keys(agents.CurrentTranscripts(agents.All()))); len(got) != 0 {
-		t.Fatalf("rolling-segment resolvers = %v, want none", got)
+	got := slices.Sorted(maps.Keys(agents.CurrentTranscripts(agents.All())))
+	if want := []string{vibe.AdapterName}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("rolling-segment resolvers = %v, want %v", got, want)
 	}
 }
 
@@ -296,7 +297,7 @@ func TestParserSeamCensus(t *testing.T) {
 		{"pendingContributor", func(p any) bool { _, ok := p.(agent.PendingContributor); return ok },
 			[]string{claudecode.AdapterName}},
 		{"ParserStateProvider", func(p any) bool { _, ok := p.(tailer.ParserStateProvider); return ok },
-			[]string{claudecode.AdapterName, codex.AdapterName, dsh.AdapterName}},
+			[]string{claudecode.AdapterName, codex.AdapterName, dsh.AdapterName, vibe.AdapterName}},
 		{"TranscriptPathAware", func(p any) bool { _, ok := p.(tailer.TranscriptPathAware); return ok },
 			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName}},
 		{"ReplayStoreStager", func(p any) bool { _, ok := p.(tailer.ReplayStoreStager); return ok },

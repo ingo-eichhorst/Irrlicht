@@ -8,7 +8,12 @@ import (
 	"irrlicht/core/pkg/tailer"
 )
 
-// Parser implements tailer.TranscriptParser for Mistral Vibe transcripts.
+// Parser implements tailer.TranscriptParser for Mistral Vibe transcripts, in
+// both of Vibe's on-disk formats. It picks the format by each line's shape,
+// never by Vibe's version: a line with recovery_journal_record_version is a
+// Vibe 3.x journal record (parser_unified.go, #2188), and a line with a role
+// is a 2.x messages.jsonl message, described here.
+//
 // Each messages.jsonl line is one message sharing the envelope
 // {role, content, message_id, injected} plus role-specific fields:
 //
@@ -42,6 +47,8 @@ type Parser struct {
 	// delta exactly once (dedup across re-reads of the same static sidecar).
 	lastPromptTokens     int64
 	lastCompletionTokens int64
+	// unified is the state for Vibe 3.x journal records (parser_unified.go).
+	unified unifiedState
 }
 
 // SetTranscriptPath implements tailer.TranscriptPathAware: the tailer injects
@@ -88,16 +95,47 @@ func (p *Parser) SplitsQueuedFollowUpTurns() bool { return true }
 // sidecarCache is keyed by meta.json's own (mtime, size) — it self-invalidates
 // the moment Vibe rewrites the sidecar for the rewound session, so it needs
 // no manual reset here.
+//
+// The 3.x state is reset too: its token cursor is the same kind of
+// high-water mark, against a tailer that has just zeroed its totals. A 3.x
+// journal segment is append-only, so this is not expected to fire for one.
 func (p *Parser) ResetForRotation() {
 	p.lastPromptTokens = 0
 	p.lastCompletionTokens = 0
 	p.todos = tailer.TodoReconciler{}
+	p.unified = unifiedState{}
 }
 
-// ParseLine normalizes one Vibe transcript line into a ParsedEvent. Each role
+// GetParserLedger implements tailer.ParserStateProvider: it saves the 3.x
+// token cursor with the tailer's ledger, as codex saves its cumulative
+// cursor. A daemon restart resumes a segment's tailer at its saved offset with
+// the totals it had counted, and without the cursor the next envelope would
+// add the whole session total a second time
+// (TestUnifiedParser_RestartMidSegmentDoesNotDoubleCount). A 2.x parser has no
+// cursor and saves an empty ledger, so its restart behaviour is unchanged.
+func (p *Parser) GetParserLedger() tailer.ParserLedger {
+	cursor := p.unified.cursor
+	if cursor == (tailer.UsageBreakdown{}) {
+		return tailer.ParserLedger{}
+	}
+	return tailer.ParserLedger{CumCursor: &cursor}
+}
+
+// SetParserLedger implements tailer.ParserStateProvider.
+func (p *Parser) SetParserLedger(ledger tailer.ParserLedger) {
+	if ledger.CumCursor != nil {
+		p.unified.cursor = *ledger.CumCursor
+	}
+}
+
+// ParseLine normalizes one Vibe transcript line into a ParsedEvent. A 3.x
+// journal record goes to parseUnifiedRecord. For a 2.x message each role
 // carries its own well-defined shape, so the per-role logic is delegated to a
 // dedicated parseXMessage function instead of growing one large switch body.
 func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
+	if isUnifiedRecord(raw) {
+		return p.parseUnifiedRecord(raw)
+	}
 	role, _ := raw["role"].(string)
 	if role == "" {
 		return &tailer.ParsedEvent{Skip: true}
@@ -188,18 +226,9 @@ func parseToolResultMessage(raw map[string]any, ev *tailer.ParsedEvent) {
 // no project label, model, or context bar. A missing sidecar leaves the event
 // unchanged.
 func (p *Parser) applySidecar(ev *tailer.ParsedEvent) {
-	if p.path == "" {
-		return
-	}
-	st := readSidecar(p.path, &p.sidecar)
+	st := p.sidecarIdentity(ev)
 	if st == nil {
 		return
-	}
-	if st.cwd != "" {
-		ev.CWD = st.cwd
-	}
-	if st.model != "" {
-		ev.ModelName = tailer.NormalizeModelName(st.model)
 	}
 	if ev.EventType == "turn_done" {
 		if st.contextTokens > 0 {
@@ -210,6 +239,26 @@ func (p *Parser) applySidecar(ev *tailer.ParsedEvent) {
 		}
 		p.emitContribution(st, ev)
 	}
+}
+
+// sidecarIdentity sets the event's cwd and model from the session's meta.json
+// — the part of the sidecar both of Vibe's formats read — and returns the
+// sidecar, or nil when there is none to read.
+func (p *Parser) sidecarIdentity(ev *tailer.ParsedEvent) *sidecarState {
+	if p.path == "" {
+		return nil
+	}
+	st := readSidecar(p.path, &p.sidecar)
+	if st == nil {
+		return nil
+	}
+	if st.cwd != "" {
+		ev.CWD = st.cwd
+	}
+	if st.model != "" {
+		ev.ModelName = tailer.NormalizeModelName(st.model)
+	}
+	return st
 }
 
 // emitContribution attaches the turn's usage as the DELTA of the session-

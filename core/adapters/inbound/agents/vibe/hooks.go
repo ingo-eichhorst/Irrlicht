@@ -18,9 +18,10 @@
 // arrives with transcript_path set to the session's folder,
 // <save_dir>/unified/<session-id>, which the receiver refuses
 // ("rejected hook transcript_path …: wrong_suffix"). That Vibe wrote no
-// messages.jsonl at all: the session lives under unified/<id>/journal/*.jsonl,
-// which sessionIDFromPath does not accept either. #2171 stays open for that
-// gap.
+// messages.jsonl at all: the session lives under unified/<id>/journal/*.jsonl.
+// sessionIDFromPath accepts those segments since #2188, so 3.x sessions are
+// discovered and tailed, but a folder is still no .jsonl and the receiver
+// still refuses it; serving 3.x hooks is #2189.
 //
 // Vibe 2.19.1's payload for post_agent_turn carries no message
 // content at all — source-read

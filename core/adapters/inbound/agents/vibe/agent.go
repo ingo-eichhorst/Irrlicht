@@ -14,10 +14,23 @@ const PermissionKeyTranscripts = "transcripts"
 // daemon watches and the tree the receiver confines caller-supplied
 // transcript paths to cannot drift apart — the same reasoning geminicli's
 // Source() documents.
+//
+// CurrentTranscript opts the adapter into #2187's rolling-segment handling for
+// Vibe 3.x, whose journal rolls into a new segment at every turn end and, when
+// a subagent or hook runs, mid-turn too (currentSegment). The opt-in is per
+// adapter, so it reaches 2.x sessions too: for a 2.x messages.jsonl the
+// resolver answers "", which keeps a Remove ending
+// the session and the session on its one file, while the detector's two
+// unconditional segment rules still apply to it — no metrics pass over a
+// zero-byte transcript (unwrittenSegment), and every pass read at the
+// session's own transcript path (retargetToCurrentSegment). That the 2.x
+// lifecycle reads the same either way is measured by
+// TestSessionDetector_VibeLegacySessionUnchangedByTheOptIn, not argued here.
 func Source() agent.Source {
 	return agent.FilesUnderRoot{
 		DirFunc:           sessionsDir,
 		SessionIDFromPath: sessionIDFromPath,
+		CurrentTranscript: currentSegment,
 		Parser: agent.JSONLineParser{
 			NewParser: func() agent.LineParser { return &Parser{} },
 		},
@@ -25,11 +38,12 @@ func Source() agent.Source {
 }
 
 // Agent returns the Mistral Vibe adapter registration. The Source watches
-// ~/.vibe/logs/session and derives each session's ID from the <session-id>
-// directory (sessionIDFromPath) since the transcript filename is the constant
-// messages.jsonl. The CommandPattern matcher binds the Python `vibe` process
-// for liveness (an ExactName match on "vibe" would never fire — the OS process
-// name is the interpreter).
+// ~/.vibe/logs/session and derives each session's ID from a folder name
+// (sessionIDFromPath): the <session-id> folder of a 2.x messages.jsonl, or the
+// unified/<session-id> folder of a 3.x journal segment. The CommandPattern
+// matcher (processCmdPattern) binds the session's process for liveness: the
+// Python interpreter running `vibe` for 2.x, where an ExactName match on
+// "vibe" would never fire, and vibe-rs for 3.x.
 func Agent() agent.Agent {
 	return agent.Agent{
 		Identity: agent.Identity{
@@ -41,6 +55,7 @@ func Agent() agent.Agent {
 		Process: agent.Process{
 			Match:         agent.CommandPattern{Regex: processCmdRegex},
 			PIDForSession: DiscoverPID,
+			ExcludeArgv:   isHelperArgv,
 		},
 		Source: Source(),
 		Permissions: []agent.Permission{
@@ -50,12 +65,19 @@ func Agent() agent.Agent {
 				Title:           "Read session transcripts",
 				FeatureUnlocked: "Session list, timeline, state, model & context-window usage",
 				Touches: "Reads session transcripts and their meta.json sidecar under " +
-					"~/.vibe/logs/session/, ~/.vibe/config.toml to locate that folder, and " +
+					"~/.vibe/logs/session/ — including Vibe 3's unified/<session-id>/journal/ " +
+					"segments, whose folder it lists — ~/.vibe/config.toml to locate that folder, and " +
 					"the working directory of running vibe processes",
 				Detail: "Tails messages.jsonl files under ~/.vibe/logs/session/<session-id>/ " +
 					"to derive session state, activity, and timeline, and reads the sibling " +
 					"meta.json sidecar for the working directory, active model, and context-" +
-					"token count (context-window usage). Reads one key from ~/.vibe/config.toml " +
+					"token count (context-window usage). For Vibe 3, which writes no messages.jsonl, " +
+					"it tails the newest journal segment, ~/.vibe/logs/session/unified/<session-id>/" +
+					"journal/<number>.jsonl, for state, activity, timeline and token usage — Vibe " +
+					"starts new segments as it goes, so it lists that journal/ folder to find " +
+					"the newest — and reads unified/<session-id>/meta.json for the working directory " +
+					"and active model; nothing else under unified/ is read. " +
+					"Reads one key from ~/.vibe/config.toml " +
 					"([session_logging].save_dir) because it can move that folder elsewhere — " +
 					"no other setting is read. Also scans for running vibe processes " +
 					"and reads their working directory to bind a session to its process. " +

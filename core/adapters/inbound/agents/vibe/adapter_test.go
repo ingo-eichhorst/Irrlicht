@@ -167,3 +167,99 @@ func assertCmdRegexMatches(t *testing.T, want bool, cmds []string) {
 		}
 	}
 }
+
+// Red-first (#2188, measured by the orchestrator on Vibe 3.1.5, 2026-11-30):
+// Vibe 3's `vibe` entry point is a Python script that execs the Rust binary
+// vibe-rs in the same PID (vibe/cli/launcher.py:15, _BIN_NAME = "vibe-rs"), so
+// the running process's command line is vibe-rs's. Its two children are
+// vibe-app-server, which shares the TUI's cwd (lsof), and vibe-background,
+// whose cwd is VIBE_HOME. Only vibe-rs may match: a second match in the same
+// cwd would give PID discovery two candidates per session. The live `ps -axo
+// command` lines below are the capture's, with the install path replaced by
+// /opt/uv. The old pattern matched none of them, so no 3.x session was ever
+// bound to a PID and the ghost reaper deleted it about 2 min after each turn.
+func TestProcessCmdRegex_Vibe3Processes(t *testing.T) {
+	assertCmdRegexMatches(t, true, []string{
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs --trust --approval-policy ask",
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs",
+	})
+	assertCmdRegexMatches(t, false, []string{
+		"vibe-app-server",
+		"vibe-background",
+		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs-helper",
+	})
+}
+
+// Red-first (#2188 third review): vibe-rs's two helper processes are Python
+// processes from the same uv venv, and until each sets its process title
+// (setproctitle, after argument parsing and imports) its command line matches
+// the pattern's interpreter alternative, mistral-vibe/bin/python. The scanner
+// would mint a pre-session for one caught in that window — vibe-app-server's
+// in the project's own cwd — and PID discovery would see it as a second
+// candidate there. ExcludeArgv rejects both helpers, in their launch form
+// (source-read: launcher.py runs the vibe-app-server console script, and
+// _background_worker.py:_default_command runs `python -P -c "from
+// vibe.app_server._background_worker_process import main; main()"`) and in
+// their titled form (measured: `vibe-app-server`, `vibe-background`).
+// Sessions' own processes — 3.x vibe-rs, 2.x python running bin/vibe or
+// bin/vibe-acp — and an unreadable argv are never excluded.
+func TestExcludeArgv_Vibe3HelperProcesses(t *testing.T) {
+	exclude := Agent().Process.ExcludeArgv
+	if exclude == nil {
+		t.Fatal("the vibe adapter declares no ExcludeArgv, so vibe-rs's helpers can be taken for sessions while they start")
+	}
+	py := "/opt/uv/mistral-vibe/bin/python"
+	for _, tc := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{py, "/opt/uv/mistral-vibe/bin/vibe-app-server"}, true},
+		{[]string{py, "-P", "-c", "from vibe.app_server._background_worker_process import main; main()"}, true},
+		{[]string{"vibe-app-server"}, true},
+		{[]string{"vibe-background"}, true},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "--trust"}, false},
+		{[]string{py + "3", "/Users/x/.local/bin/vibe", "--yolo"}, false},
+		{[]string{py, "/opt/uv/mistral-vibe/bin/vibe-acp"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "explain vibe-app-server to me"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "fix scripts/vibe-app-server"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "-c", backgroundWorkerCode + " main; main()"}, false},
+		{nil, false},
+	} {
+		if got := exclude(tc.argv); got != tc.want {
+			t.Errorf("ExcludeArgv(%q) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}
+
+// Red-first (#2188 fourth review): DiscoverPID drops vibe-rs's helpers too,
+// not only the scanner. vibe-app-server shares the session's cwd, and while it
+// starts its command line matches the pattern; with two candidates there,
+// the caller's disambiguator (highest PID wins in this stand-in, as the
+// claim-aware one falls back to) would bind the session to the helper.
+func TestDiscoverPID_DropsHelperCandidates(t *testing.T) {
+	candidates := map[int][]string{
+		100: {"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "--trust"},
+		200: {"/opt/uv/mistral-vibe/bin/python", "/opt/uv/mistral-vibe/bin/vibe-app-server"},
+	}
+	orig := discoverByCWDAndCmdLine
+	t.Cleanup(func() { discoverByCWDAndCmdLine = orig })
+	discoverByCWDAndCmdLine = func(_, _ string, disambiguate func([]int) int, excludeArgv func([]string) bool) (int, error) {
+		var kept []int
+		for pid, argv := range candidates {
+			if excludeArgv == nil || !excludeArgv(argv) {
+				kept = append(kept, pid)
+			}
+		}
+		return disambiguate(kept), nil
+	}
+	highest := func(pids []int) int {
+		best := 0
+		for _, p := range pids {
+			best = max(best, p)
+		}
+		return best
+	}
+	if got, err := DiscoverPID("/p", "", highest); err != nil || got != 100 {
+		t.Fatalf("DiscoverPID = %d, %v; want vibe-rs (100), with the app-server helper (200) dropped", got, err)
+	}
+}
