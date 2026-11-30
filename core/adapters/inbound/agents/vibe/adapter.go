@@ -119,16 +119,23 @@ const (
 // is one of vibe-rs's helper processes rather than a session's own process —
 // vibe-app-server, run as its console script and later titled so (measured
 // title; launcher.py, source-read), or vibe-background, run as `python -P -c
-// "<backgroundWorkerCode> …"` and later titled so (measured title). Only
-// argv[0] (the title, or the interpreter) and the token right after it, or
-// the `-c` program, are read, so a session whose prompt text mentions a
-// helper is never excluded. Per the ExcludeArgv contract an unreadable (nil)
-// argv is not excluded.
+// "<backgroundWorkerCode> …"` and later titled so (measured title). The
+// launch forms are read only when argv[0] is a Python interpreter, which both
+// are: vibe-rs passes the user's arguments through (a positional prompt, and
+// -c is its --continue), so a session's own argv may name a helper anywhere
+// after argv[0] and is never excluded for it. Per the ExcludeArgv contract an
+// unreadable (nil) argv is not excluded.
 func isHelperArgv(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if isHelperName(argv[0]) || (len(argv) > 1 && filepath.Base(argv[1]) == appServerName) {
+	if isHelperName(argv[0]) {
+		return true
+	}
+	if !strings.HasPrefix(filepath.Base(argv[0]), "python") {
+		return false
+	}
+	if len(argv) > 1 && filepath.Base(argv[1]) == appServerName {
 		return true
 	}
 	for i := 1; i+1 < len(argv); i++ {

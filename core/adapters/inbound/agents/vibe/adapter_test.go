@@ -221,10 +221,45 @@ func TestExcludeArgv_Vibe3HelperProcesses(t *testing.T) {
 		{[]string{py + "3", "/Users/x/.local/bin/vibe", "--yolo"}, false},
 		{[]string{py, "/opt/uv/mistral-vibe/bin/vibe-acp"}, false},
 		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "explain vibe-app-server to me"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "fix scripts/vibe-app-server"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "-c", backgroundWorkerCode + " main; main()"}, false},
 		{nil, false},
 	} {
 		if got := exclude(tc.argv); got != tc.want {
 			t.Errorf("ExcludeArgv(%q) = %v, want %v", tc.argv, got, tc.want)
 		}
+	}
+}
+
+// Red-first (#2188 fourth review): DiscoverPID drops vibe-rs's helpers too,
+// not only the scanner. vibe-app-server shares the session's cwd, and while it
+// starts its command line matches the pattern; with two candidates there,
+// the caller's disambiguator (highest PID wins in this stand-in, as the
+// claim-aware one falls back to) would bind the session to the helper.
+func TestDiscoverPID_DropsHelperCandidates(t *testing.T) {
+	candidates := map[int][]string{
+		100: {"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "--trust"},
+		200: {"/opt/uv/mistral-vibe/bin/python", "/opt/uv/mistral-vibe/bin/vibe-app-server"},
+	}
+	orig := discoverByCWDAndCmdLine
+	t.Cleanup(func() { discoverByCWDAndCmdLine = orig })
+	discoverByCWDAndCmdLine = func(_, _ string, disambiguate func([]int) int, excludeArgv func([]string) bool) (int, error) {
+		var kept []int
+		for pid, argv := range candidates {
+			if excludeArgv == nil || !excludeArgv(argv) {
+				kept = append(kept, pid)
+			}
+		}
+		return disambiguate(kept), nil
+	}
+	highest := func(pids []int) int {
+		best := 0
+		for _, p := range pids {
+			best = max(best, p)
+		}
+		return best
+	}
+	if got, err := DiscoverPID("/p", "", highest); err != nil || got != 100 {
+		t.Fatalf("DiscoverPID = %d, %v; want vibe-rs (100), with the app-server helper (200) dropped", got, err)
 	}
 }

@@ -8,9 +8,10 @@
 # the resolver's non-segment guard, the session-total high-water mark and its
 # ledger, the readable first record, the createdAt stamp, the turn end's
 # release of an open prompt, the callback-kind allowlist, the discarded
-# answer, the vibe-rs process match, the helper-process exclusion and the
-# child-store exclusion — so each mutation below removes one, and its named
-# test in core/adapters/inbound/agents/vibe/ must go red.
+# answer, the vibe-rs process match, the helper-process exclusion (declared
+# and used in PID discovery) and the child-store exclusion — so each mutation
+# below removes one, and its named test in core/adapters/inbound/agents/vibe/
+# must go red.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -58,6 +59,7 @@ LEDGER="core/adapters/inbound/agents/vibe/parser.go"
 ADAPTER="core/adapters/inbound/agents/vibe/adapter.go"
 PATHRULE="core/pkg/transcript/vibe_cwd.go"
 AGENT="core/adapters/inbound/agents/vibe/agent.go"
+PID="core/adapters/inbound/agents/vibe/pid.go"
 PKG="./core/adapters/inbound/agents/vibe/..."
 
 assert_go_test_goes_red() {
@@ -198,6 +200,15 @@ assert_go_test_goes_red \
   '' \
   'TestExcludeArgv_Vibe3HelperProcesses$' \
   'declares no ExcludeArgv'
+
+# ── 12. PID discovery drops the helpers too, not only the scanner ──
+assert_go_test_goes_red \
+  "DiscoverPID passes no argv exclusion, so the app-server helper can win" \
+  "$PID" \
+  'return discoverByCWDAndCmdLine(processCmdPattern, cwd, disambiguate, isHelperArgv)' \
+  'return discoverByCWDAndCmdLine(processCmdPattern, cwd, disambiguate, nil)' \
+  'TestDiscoverPID_DropsHelperCandidates$' \
+  'with the app-server helper (200) dropped'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -21,5 +21,10 @@ func DiscoverPID(cwd, transcriptPath string, disambiguate func([]int) int) (int,
 	if cwd == "" {
 		cwd = cwdFromSidecar(transcriptPath)
 	}
-	return processlifecycle.DiscoverPIDByCWDAndCmdLineExcludingArgv(processCmdPattern, cwd, disambiguate, isHelperArgv)
+	return discoverByCWDAndCmdLine(processCmdPattern, cwd, disambiguate, isHelperArgv)
 }
+
+// discoverByCWDAndCmdLine is the OS-level cwd and command-line match with
+// vibe-rs's helpers excluded by argv. A package variable so a test can stand
+// in for the real pgrep call (geminicli's pid.go has the same seam).
+var discoverByCWDAndCmdLine = processlifecycle.DiscoverPIDByCWDAndCmdLineExcludingArgv

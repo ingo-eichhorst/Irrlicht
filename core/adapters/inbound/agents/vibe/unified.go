@@ -35,7 +35,7 @@ import (
 // number of the segment's first record — is stated once, in
 // transcript.VibeUnifiedSessionDir, which the daemon's cwd fallback for
 // discovery reads too (#2188 review: that fallback had not been taught the
-// 3.x layout, so a live idle 3.x session was skipped as an orphan).
+// 3.x layout, so a stale 3.x segment found no cwd).
 
 // unifiedSessionID returns the <session-id> of a 3.x journal segment,
 // <root>/unified/<session-id>/journal/<16 digits>.jsonl, and "" for any other
