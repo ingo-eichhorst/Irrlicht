@@ -8,9 +8,9 @@
 # the resolver's non-segment guard, the session-total high-water mark and its
 # ledger, the readable first record, the createdAt stamp, the turn end's
 # release of an open prompt, the callback-kind allowlist, the discarded
-# answer, the vibe-rs process match and the child-store exclusion — so each
-# mutation below removes one, and its named test in
-# core/adapters/inbound/agents/vibe/ must go red.
+# answer, the vibe-rs process match, the helper-process exclusion and the
+# child-store exclusion — so each mutation below removes one, and its named
+# test in core/adapters/inbound/agents/vibe/ must go red.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -57,6 +57,7 @@ PARSER="core/adapters/inbound/agents/vibe/parser_unified.go"
 LEDGER="core/adapters/inbound/agents/vibe/parser.go"
 ADAPTER="core/adapters/inbound/agents/vibe/adapter.go"
 PATHRULE="core/pkg/transcript/vibe_cwd.go"
+AGENT="core/adapters/inbound/agents/vibe/agent.go"
 PKG="./core/adapters/inbound/agents/vibe/..."
 
 assert_go_test_goes_red() {
@@ -188,6 +189,15 @@ assert_go_test_goes_red \
   $'\tif strings.HasPrefix(filepath.Base(sessionDir), vibeChildStorePrefix) && false {' \
   'TestUnifiedChildStoreIsNotASession$' \
   'no session for a subagent store'
+
+# ── 11. vibe-rs's helper processes are never taken for sessions ──
+assert_go_test_goes_red \
+  "the adapter declares no argv exclusion for vibe-app-server and vibe-background" \
+  "$AGENT" \
+  $'\t\t\tExcludeArgv:   isHelperArgv,\n' \
+  '' \
+  'TestExcludeArgv_Vibe3HelperProcesses$' \
+  'declares no ExcludeArgv'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

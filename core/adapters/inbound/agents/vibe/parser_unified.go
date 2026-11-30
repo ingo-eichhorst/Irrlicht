@@ -326,8 +326,10 @@ func (p *Parser) applyActivity(sess map[string]any, user bool, ev *tailer.Parsed
 // stamp a segment that opens a turn measures from the session's creation
 // (TestUnifiedParser_ElapsedTimeRunsFromSessionCreation). A segment that
 // rolled mid-turn holds no user message, so its elapsed time still runs from
-// its own first event — by reading, not measured; restamping other events
-// would move times more readers use. Besides
+// its own first event: measured on the second capture's mid-turn segment
+// 0042, 1 s where the session had run 16 s, and MergeMetrics takes the smaller
+// non-zero value. A known limitation; restamping other events would move
+// times more readers use. Besides
 // SessionStartAt, the tailer reads a user event's time only into its message
 // history — LastMessageAt and the rate window (RecentEventCount,
 // MessagesPerMinute), which move with it — and none of those three is copied

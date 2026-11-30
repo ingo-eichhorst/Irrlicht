@@ -24,8 +24,10 @@ import (
 // A segment opened at a turn end was empty in one session and held the idle
 // envelope a second later in another. Two segments were on disk at a time,
 // the older one unlinked when the next one appeared. A subagent's store,
-// unified/child-*/, is not a session (transcript.VibeUnifiedSessionDir). Some 2.25 and 2.26 installs run the same backend behind the
-// server-assigned experiment vibe_cli_unified_harness_rollout (2.26.1
+// unified/child-*/, is not a session (transcript.VibeUnifiedSessionDir).
+//
+// Some 2.25 and 2.26 installs run the same backend behind the server-assigned
+// experiment vibe_cli_unified_harness_rollout (2.26.1
 // vibe/core/experiments/active.py, source-read), so the layout is told apart
 // by path shape, never by version.
 //

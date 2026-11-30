@@ -189,3 +189,42 @@ func TestProcessCmdRegex_Vibe3Processes(t *testing.T) {
 		"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs-helper",
 	})
 }
+
+// Red-first (#2188 third review): vibe-rs's two helper processes are Python
+// processes from the same uv venv, and until each sets its process title
+// (setproctitle, after argument parsing and imports) its command line matches
+// the pattern's interpreter alternative, mistral-vibe/bin/python. The scanner
+// would mint a pre-session for one caught in that window — vibe-app-server's
+// in the project's own cwd — and PID discovery would see it as a second
+// candidate there. ExcludeArgv rejects both helpers, in their launch form
+// (source-read: launcher.py runs the vibe-app-server console script, and
+// _background_worker.py:_default_command runs `python -P -c "from
+// vibe.app_server._background_worker_process import main; main()"`) and in
+// their titled form (measured: `vibe-app-server`, `vibe-background`).
+// Sessions' own processes — 3.x vibe-rs, 2.x python running bin/vibe or
+// bin/vibe-acp — and an unreadable argv are never excluded.
+func TestExcludeArgv_Vibe3HelperProcesses(t *testing.T) {
+	exclude := Agent().Process.ExcludeArgv
+	if exclude == nil {
+		t.Fatal("the vibe adapter declares no ExcludeArgv, so vibe-rs's helpers can be taken for sessions while they start")
+	}
+	py := "/opt/uv/mistral-vibe/bin/python"
+	for _, tc := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{py, "/opt/uv/mistral-vibe/bin/vibe-app-server"}, true},
+		{[]string{py, "-P", "-c", "from vibe.app_server._background_worker_process import main; main()"}, true},
+		{[]string{"vibe-app-server"}, true},
+		{[]string{"vibe-background"}, true},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "--trust"}, false},
+		{[]string{py + "3", "/Users/x/.local/bin/vibe", "--yolo"}, false},
+		{[]string{py, "/opt/uv/mistral-vibe/bin/vibe-acp"}, false},
+		{[]string{"/opt/uv/mistral-vibe/lib/python3.12/site-packages/vibe/_bin/vibe-rs", "explain vibe-app-server to me"}, false},
+		{nil, false},
+	} {
+		if got := exclude(tc.argv); got != tc.want {
+			t.Errorf("ExcludeArgv(%q) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}

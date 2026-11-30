@@ -639,18 +639,16 @@ func (r *legacyVibeRun) trail() []string {
 	return trail
 }
 
-// Red-first (#2188 review): a live Vibe 3.x session that has been idle longer
-// than orphanTranscriptAge when the daemon first sees it — the first start
-// after upgrading to this release, or after the transcripts permission is
-// granted — is admitted, not skipped as an orphan. The detector admits a stale
-// transcript only when a live process of the adapter owns its cwd, and finds
-// that cwd through the git adapter's transcript fallbacks; the vibe fallback
-// knew only messages.jsonl, so every 3.x segment came back with no cwd and the
-// session stayed invisible until the next prompt. Uses the real git adapter,
-// as the startup scan's create events for both segments on disk arrive.
+// Red-first (#2188 review), for the cwd half of the stale-transcript rescue: a
+// 3.x segment older than orphanTranscriptAge is admitted when a live process
+// owns its cwd. The detector finds that cwd through the git adapter's
+// transcript fallbacks; the vibe fallback knew only messages.jsonl, so every
+// 3.x segment came back with no cwd and was skipped as an orphan. Uses the
+// real git adapter, as the startup scan's create events for both segments on
+// disk arrive.
 //
-// What this test does NOT show (by reading, found after #2188's second
-// capture): its LiveCWDs stub answers for any process name. In the daemon,
+// What this test does NOT show (by reading, confirmed by the third review's
+// trace of the daemon wiring): its LiveCWDs stub answers for any process name. In the daemon,
 // HasLiveProcessInCWD looks up processes by agents.ProcessNames' name, which
 // for a CommandPattern adapter is the adapter's own name — `pgrep -x
 // mistral-vibe` — and neither Vibe 2.x (python) nor 3.x (vibe-rs) runs under
@@ -663,7 +661,7 @@ func (r *legacyVibeRun) trail() []string {
 // no model or tokens until its next turn writes there — the restart cost the
 // issue accepted (#2188 §1, as opencode 2.x did in #2106). The finished
 // segment beside it is not read.
-func TestSessionDetector_VibeUnified_IdleLiveSessionIsAdmittedOnFirstDiscovery(t *testing.T) {
+func TestSessionDetector_VibeUnified_StaleSegmentIsAdmittedWhenALiveProcessOwnsItsCWD(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	f := newVibeFixture(t)
 	f.cwd = rescueCWD(t)

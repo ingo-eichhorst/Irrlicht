@@ -13,9 +13,13 @@ import (
 // The transcript carries no cwd; when the caller has none yet (the first
 // discovery attempt races sidecar enrichment), fall back to the meta.json
 // sidecar next to the transcript.
+//
+// Vibe 3's helper processes are dropped by isHelperArgv, the same predicate
+// the scanner applies: vibe-app-server shares the session's cwd and matches
+// the pattern while it starts.
 func DiscoverPID(cwd, transcriptPath string, disambiguate func([]int) int) (int, error) {
 	if cwd == "" {
 		cwd = cwdFromSidecar(transcriptPath)
 	}
-	return processlifecycle.DiscoverPIDByCWDAndCmdLine(processCmdPattern, cwd, disambiguate)
+	return processlifecycle.DiscoverPIDByCWDAndCmdLineExcludingArgv(processCmdPattern, cwd, disambiguate, isHelperArgv)
 }

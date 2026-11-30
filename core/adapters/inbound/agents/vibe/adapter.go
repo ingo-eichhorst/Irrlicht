@@ -16,6 +16,7 @@ package vibe
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"irrlicht/core/adapters/inbound/agents/agentpaths"
 )
@@ -95,10 +96,53 @@ func sessionsDir() string {
 //
 // measured on 3.1.5 by the #2188 orchestrator (live `ps -axo command`). The
 // third alternative anchors on that executable token alone. vibe-rs's
-// children must stay unmatched: vibe-app-server shares the TUI's cwd (lsof),
-// so matching it would give PID discovery two candidates per session, and
-// vibe-background runs in VIBE_HOME (TestProcessCmdRegex_Vibe3Processes).
+// children must not be taken for sessions: vibe-app-server shares the TUI's
+// cwd (lsof), so it would be a second PID candidate per session, and
+// vibe-background runs in VIBE_HOME. Under their process titles neither
+// matches (TestProcessCmdRegex_Vibe3Processes); while they start, before the
+// title is set, both are Python processes of this venv and the interpreter
+// alternative does match them, so isHelperArgv excludes them by argv.
 const processCmdPattern = `(^|/)vibe( |$)|mistral-vibe/bin/python|(^|/)vibe-rs( |$)`
+
+// Vibe 3's helper processes, as their argv reads before and after each sets
+// its process title.
+const (
+	appServerName        = "vibe-app-server"
+	backgroundWorkerName = "vibe-background"
+	// backgroundWorkerCode is the `-c` program vibe-rs's app-server runs the
+	// background worker with (3.1.5 vibe/app_server/_background_worker.py,
+	// _default_command; source-read).
+	backgroundWorkerCode = "from vibe.app_server._background_worker_process import"
+)
+
+// isHelperArgv is the adapter's Process.ExcludeArgv: it reports whether argv
+// is one of vibe-rs's helper processes rather than a session's own process —
+// vibe-app-server, run as its console script and later titled so (measured
+// title; launcher.py, source-read), or vibe-background, run as `python -P -c
+// "<backgroundWorkerCode> …"` and later titled so (measured title). Only
+// argv[0] (the title, or the interpreter) and the token right after it, or
+// the `-c` program, are read, so a session whose prompt text mentions a
+// helper is never excluded. Per the ExcludeArgv contract an unreadable (nil)
+// argv is not excluded.
+func isHelperArgv(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	if isHelperName(argv[0]) || (len(argv) > 1 && filepath.Base(argv[1]) == appServerName) {
+		return true
+	}
+	for i := 1; i+1 < len(argv); i++ {
+		if argv[i] == "-c" {
+			return strings.HasPrefix(argv[i+1], backgroundWorkerCode)
+		}
+	}
+	return false
+}
+
+func isHelperName(arg string) bool {
+	name := filepath.Base(arg)
+	return name == appServerName || name == backgroundWorkerName
+}
 
 var processCmdRegex = regexp.MustCompile(processCmdPattern)
 
