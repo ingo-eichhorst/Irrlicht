@@ -194,7 +194,8 @@ func TestUnifiedParser_QuestionAnswerSetsTheWaitingCue(t *testing.T) {
 	}}
 	idle := envelope(map[string]any{"type": "idle"}, map[string]any{"id": "t", "status": "completed"})
 	ev := parse(&Parser{}, record(t, "projection_delta", delta(answer, setEnvelope(idle))))
-	if ev.EventType != "turn_done" || !ev.PendingWaitingCue || ev.AssistantText == "" {
+	waitingTurnEnd := ev.EventType == "turn_done" && ev.PendingWaitingCue && ev.AssistantText != ""
+	if !waitingTurnEnd {
 		t.Fatalf("EventType %q, waiting cue %v, text %q; want a turn end carrying the question as a waiting cue",
 			ev.EventType, ev.PendingWaitingCue, ev.AssistantText)
 	}
