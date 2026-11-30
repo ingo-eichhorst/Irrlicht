@@ -121,10 +121,13 @@ const (
 // title; launcher.py, source-read), or vibe-background, run as `python -P -c
 // "<backgroundWorkerCode> …"` and later titled so (measured title). The
 // launch forms are read only when argv[0] is a Python interpreter, which both
-// are: vibe-rs passes the user's arguments through (a positional prompt, and
-// -c is its --continue), so a session's own argv may name a helper anywhere
-// after argv[0] and is never excluded for it. Per the ExcludeArgv contract an
-// unreadable (nil) argv is not excluded.
+// are, because vibe-rs passes the user's arguments through (its prompt is
+// positional), so vibe-rs's own argv is never excluded for naming a helper
+// (TestExcludeArgv_Vibe3HelperProcesses). A Python-run session — 2.x, or 3.x
+// before the exec — would still be excluded if one of its arguments were `-c`
+// followed by the worker's import line; that is a contrived prompt, left as
+// it is. Per the ExcludeArgv contract an unreadable (nil) argv is not
+// excluded.
 func isHelperArgv(argv []string) bool {
 	if len(argv) == 0 {
 		return false

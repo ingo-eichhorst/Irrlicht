@@ -38,11 +38,12 @@ func Source() agent.Source {
 }
 
 // Agent returns the Mistral Vibe adapter registration. The Source watches
-// ~/.vibe/logs/session and derives each session's ID from the <session-id>
-// directory (sessionIDFromPath) since the transcript filename is the constant
-// messages.jsonl. The CommandPattern matcher binds the Python `vibe` process
-// for liveness (an ExactName match on "vibe" would never fire — the OS process
-// name is the interpreter).
+// ~/.vibe/logs/session and derives each session's ID from a folder name
+// (sessionIDFromPath): the <session-id> folder of a 2.x messages.jsonl, or the
+// unified/<session-id> folder of a 3.x journal segment. The CommandPattern
+// matcher (processCmdPattern) binds the session's process for liveness: the
+// Python interpreter running `vibe` for 2.x, where an ExactName match on
+// "vibe" would never fire, and vibe-rs for 3.x.
 func Agent() agent.Agent {
 	return agent.Agent{
 		Identity: agent.Identity{
