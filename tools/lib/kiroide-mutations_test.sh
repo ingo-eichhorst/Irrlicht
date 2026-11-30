@@ -35,7 +35,12 @@
 #  14. the argv check accepts any live process → a lease left by a crash binds
 #      a session to whatever process now has that PID;
 #  15. the process pattern widened to the Kiro bundle → the "Kiro Helper"
-#      processes match too.
+#      processes match too;
+#  16. turn_end skipped                     → a finished turn stays working;
+#  17. turn_start skipped                   → a turn that has only started reads
+#      as the user's prompt rather than working;
+#  18. the parser drops contextUsage        → no context fill;
+#  19. the model is not read from session.json → no model.
 #
 # 9–15 were added for the review of #513; 9–12 were also seen red on the code
 # before those fixes (the review's own defect tests).
@@ -268,6 +273,39 @@ assert_go_test_goes_red \
   'const processCmdPattern = `Kiro\.app/Contents/`' \
   "$KIROIDE_PKG" "^TestProcessCmdRegex\$" \
   "processCmdRegex accepted"
+
+# ── 16–19. the row mapping and the session.json metrics ──
+assert_go_test_goes_red \
+  "turn_end not mapped to turn_done" \
+  "$PARSER" \
+  $'\tcase rowTurnEnd:\n\t\tev.EventType = "turn_done"' \
+  $'\tcase rowTurnEnd:\n\t\tev.Skip = true' \
+  "$KIROV3_PKG" "^TestParser_RealSession_WorkingThenReady\$" \
+  "after turn_end LastEventType"
+
+assert_go_test_goes_red \
+  "turn_start skipped" \
+  "$PARSER" \
+  $'\tcase rowTurnStart:\n\t\tev.EventType = "turn_start"' \
+  $'\tcase rowTurnStart:\n\t\tev.Skip = true' \
+  "$KIROV3_PKG" "^TestParser_TurnStart_IsWorking\$" \
+  'LastEventType = "user_message", want turn_start'
+
+assert_go_test_goes_red \
+  "contextUsage percentage dropped" \
+  "$PARSER" \
+  $'\t\tev.ContextUtilizationPct = pct' \
+  $'\t\t_ = pct' \
+  "$KIROV3_PKG" "^TestParser_Metrics_ModelAndContext\$" \
+  "ContextUtilization = 0"
+
+assert_go_test_goes_red \
+  "model not read from session.json" \
+  "$PARSER" \
+  $'\t\tev.ModelName = tailer.NormalizeModelName(m.ModelID)' \
+  $'\t\t_ = m.ModelID' \
+  "$KIROV3_PKG" "^TestParser_Metrics_ModelAndContext\$" \
+  'ModelName = "", want'
 
 if [[ $fails -gt 0 ]]; then
   echo "kiroide-mutations: $fails FAILED"
