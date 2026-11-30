@@ -278,6 +278,13 @@ type ParsedEvent struct {
 	// aider `> Aider vX.Y.Z`). Empty otherwise. See issue #374.
 	AgentVersion  string
 	ContextWindow int64
+	// ContextUtilizationPct is the context window's fill as a percentage,
+	// for an agent that reports only that: Kiro's V3 session store writes
+	// session_metadata/contextUsage {usagePercentage} with no token count and
+	// no window (#513). The tailer uses it only while the session has no
+	// token snapshot, so an agent that reports tokens is unaffected. Zero
+	// means "not reported".
+	ContextUtilizationPct float64
 	// Tokens is the latest-turn snapshot used for context-utilization display.
 	// It is NOT used for cost accumulation — use Contribution for that.
 	Tokens *TokenSnapshot

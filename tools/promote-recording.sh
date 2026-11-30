@@ -232,6 +232,7 @@ if [[ -z "$AGENT_VER" ]]; then
     opencode)     CLI_BIN="opencode"; VER_FIELD=1 ;;
     opencode-v2)  CLI_BIN="@store"; VER_FIELD=0 ;;
     kiro-cli)     CLI_BIN="kiro-cli"; VER_FIELD=2 ;;
+    kiro-ide)     CLI_BIN="kiro";     VER_FIELD=1 ;;
     gemini-cli)   CLI_BIN="gemini";   VER_FIELD=1 ;;
     antigravity)  CLI_BIN="agy";      VER_FIELD=1 ;;
     mistral-vibe) CLI_BIN="vibe";     VER_FIELD=2 ;;

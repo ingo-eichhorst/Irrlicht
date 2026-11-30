@@ -285,6 +285,9 @@ func (t *TranscriptTailer) applyModelMetadata(parsed *ParsedEvent) {
 	if parsed.ContextWindow > 0 {
 		t.contextWindowOverride = parsed.ContextWindow
 	}
+	if parsed.ContextUtilizationPct > 0 {
+		t.reportedContextPct = parsed.ContextUtilizationPct
+	}
 	// AgentVersion is sticky: the transcript exposes it once (header line), so
 	// keep the first non-empty value rather than letting later events blank it.
 	if parsed.AgentVersion != "" && t.metrics.AgentVersion == "" {
@@ -814,19 +817,33 @@ func ComputeContextUtilization(modelName string, totalTokens int64, capacityMgr 
 
 	utilizationPercentage := (float64(totalTokens) / float64(effectiveContextWindow)) * 100
 
-	pressureLevel := "safe"
-	if utilizationPercentage >= 90 {
-		pressureLevel = "critical"
-	} else if utilizationPercentage >= 80 {
-		pressureLevel = "warning"
-	} else if utilizationPercentage >= 60 {
-		pressureLevel = "caution"
-	}
+	return effectiveContextWindow, utilizationPercentage, pressureLevelFor(utilizationPercentage), false
+}
 
-	return effectiveContextWindow, utilizationPercentage, pressureLevel, false
+// pressureLevelFor maps a utilization percentage onto its pressure level.
+func pressureLevelFor(utilizationPercentage float64) string {
+	switch {
+	case utilizationPercentage >= 90:
+		return "critical"
+	case utilizationPercentage >= 80:
+		return "warning"
+	case utilizationPercentage >= 60:
+		return "caution"
+	default:
+		return "safe"
+	}
 }
 
 func (t *TranscriptTailer) computeContextUtilization() {
+	// An agent that reports its fill only as a percentage (Kiro V3, #513)
+	// has no tokens and no window to divide; its own figure is the answer.
+	// The window stays unset rather than invented, and ContextWindowUnknown
+	// is left alone, as the early return below does.
+	if t.metrics.TotalTokens == 0 && t.reportedContextPct > 0 {
+		t.metrics.ContextUtilization = t.reportedContextPct
+		t.metrics.PressureLevel = pressureLevelFor(t.reportedContextPct)
+		return
+	}
 	if t.metrics.TotalTokens == 0 || t.metrics.ModelName == "" {
 		t.metrics.ContextUtilization = 0.0
 		t.metrics.PressureLevel = "unknown"

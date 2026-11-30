@@ -356,6 +356,11 @@ type TranscriptTailer struct {
 	// Context window override from transcript or extended context model suffix.
 	contextWindowOverride int64
 
+	// reportedContextPct is the latest ParsedEvent.ContextUtilizationPct, the
+	// fill an agent reports as a bare percentage. Used only while
+	// metrics.TotalTokens is zero (computeContextUtilization).
+	reportedContextPct float64
+
 	// openToolCalls is the single source of truth for currently-open tool
 	// calls. Keyed by tool call ID; value is the tool name. Tool uses
 	// insert by ID (idempotent — duplicate IDs overwrite), tool results

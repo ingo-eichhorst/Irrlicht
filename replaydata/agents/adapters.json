@@ -185,6 +185,9 @@
         "token_usage": "untraced"
       }
     },
+    "kiro-ide": {
+      "maturity": "planned"
+    },
     "mistral-vibe": {
       "maturity": "alpha",
       "capabilities": {

@@ -684,6 +684,11 @@ func TestDetectAdapter(t *testing.T) {
 		{"pi agent sessions", "/Users/u/.pi/agent/sessions/s.jsonl", "pi"},
 		{"pi sessions", "/Users/u/.pi/sessions/s.jsonl", "pi"},
 		{"pi replaydata", "replaydata/agents/pi/scenarios/01/transcript.jsonl", "pi"},
+		// kiro-cli's v2 root is nested inside Kiro's V3 store; it must keep
+		// resolving to kiro-cli, and only the V3 layout to kiro-ide (#513).
+		{"kiro-cli v2 session root", "/Users/u/.kiro/sessions/cli/0c3e2f8a.jsonl", "kiro-cli"},
+		{"kiro V3 store", "/Users/u/.kiro/sessions/f54c48de88ec6a0d/sess_abc/messages.jsonl", "kiro-ide"},
+		{"kiro-ide replaydata", "replaydata/agents/kiro-ide/scenarios/01/messages.jsonl", "kiro-ide"},
 		{"dsh session root", "/Users/u/.dsh/sessions/--tmp--/session-00000000-0000-0000-0000-000000000001/session.v3.jsonl.zstd", "dsh"},
 		{"dsh replaydata", "replaydata/agents/deepseek-harness/scenarios/01/transcript.jsonl.zstd", "dsh"},
 		// #2109: the opencode-v2 column records OpenCode 2.x and replays through

@@ -1,0 +1,53 @@
+{
+  "_fixture": "SYNTHESIZED (#513): no Kiro IDE chat has been observed, because no Kiro account is signed in. This file is the real Kiro IDE 1.5.49 launch-created session.json with the real kiro-cli V3 session's title, timestamps and status; messages.jsonl is that session's 8 real rows re-keyed to this id, with the IDE system-prompt sentence from the 1.5.49 extension bundle in place of the CLI one.",
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_5e1f0513-0000-4000-8000-000000000513",
+  "title": "Reply with exactly: V3 storage probe complete",
+  "agentMode": "vibe",
+  "workspacePaths": [
+    "/Users/user/project"
+  ],
+  "rootPaths": [
+    "/Users/user/project"
+  ],
+  "createdAt": "2026-07-15T16:45:46.140Z",
+  "lastModifiedAt": "2026-07-15T16:45:55.902Z",
+  "modelId": "qwen3-coder-next",
+  "modelNamedBy": {
+    "modelId": "qwen3-coder-next",
+    "by": "client"
+  },
+  "autopilot": false,
+  "workflowLaunch": "when-asked",
+  "semanticReviewEnabled": true,
+  "disableAutoCompaction": false,
+  "ftaEnabled": false,
+  "workflowsEnabled": false,
+  "specPlanEnabled": false,
+  "specWorkflow": "quick",
+  "specSkipClarificationEnabled": true,
+  "memoryConfig": {
+    "mode": "disabled",
+    "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "memoryToolProfile": "legacy",
+  "_meta": {
+    "kiro": {
+      "policyPreset": [
+        "edit-workspace"
+      ],
+      "shellType": "zsh",
+      "settings": {
+        "workflows": {
+          "enabled": false
+        },
+        "goal": {
+          "enabled": false
+        }
+      }
+    }
+  },
+  "status": "idle"
+}
