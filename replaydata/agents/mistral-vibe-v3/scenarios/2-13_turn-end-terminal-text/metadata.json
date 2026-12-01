@@ -1,0 +1,89 @@
+{
+  "scenario_id": "turn-end-terminal-text",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.1.5",
+    "confidence": 0.6,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "turn-end-terminal-text",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-01T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.6,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-13_turn-end-terminal-text) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full.** The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage, which the 3.x parser reads, so tokens_nonzero is asserted. Model: meta.json config.active_model, a sidecar the replay does not stage, so it is not asserted. Cost: no USD-per-token entry for the Mistral model in core/pkg/capacity, so not asserted.",
+      "caveats": [
+        "PROVISIONAL: written from the 2.x sibling before the 3.1.5 recording; the recording settles it."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "3.x session = unified/<id> folder; rolling journal segments, two on disk at a time"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "3.x records: envelope session.status drives working/ready; tokenUsage/contextUsage"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "3.x post_agent (folder transcript_path) accepted as the turn end since #2195"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe/scenarios/2-13_turn-end-terminal-text/metadata.json",
+          "note": "2.x sibling: recipe and scenario reading"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "v3 tmux driver"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.1.5) first on PATH, an absolute isolated VIBE_HOME, the real HOME (Keychain key), UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
+        "Vibe is launched in <staging>/cwd under tmux with the prompt as its positional INITIAL_PROMPT, --trust and --approval-policy ask; the session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly: hello world"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
+      "verify": [
+        "events.jsonl mints exactly one session for the ~/.vibe/logs/session/<id> directory within 1000 ms",
+        "events.jsonl contains exactly one state_transition to working and exactly one to ready for that session",
+        "events.jsonl contains NO tool_use events for the session",
+        "the final messages.jsonl line is a role:assistant message with non-empty content and no tool_calls",
+        "final session state is ready",
+        "messages.jsonl contains exactly 1 user line and 1 assistant line for the turn"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}

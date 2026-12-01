@@ -1,0 +1,6 @@
+{"notes":"PROVISIONAL Vibe 3.x spec for task-list (#2190 phase 2), from the 2.x sibling; finalized against the 3.1.5 recording.","observations":{"tokens_nonzero":true},"scenario_id":"task-list","schema_version":1,"source":"replaydata/agents/mistral-vibe/scenarios/2-3_task-list"}
+{"phase": "t1_start", "expected_state": "working", "relative_to": "start", "text": "Turn 1 -> working; only the real unified/<id> session works, so this is the session anchor"}
+{"phase": "session_birth", "kind": "transcript_new", "relative_to": "start", "same_session_as": "t1_start", "text": "The unified/<id> session's first journal segment (the proc-<PID> presession may come first or after)"}
+{"phase": "pid_bind", "kind": "pid_discovered", "relative_to": "start", "same_session_as": "t1_start", "text": "The vibe-rs pid binds to the session by cwd"}
+{"phase": "t1_hook", "kind": "hook_received", "relative_to": "t1_start", "same_session_as": "t1_start", "text": "Turn 1's post_agent hook"}
+{"phase": "t1_end", "expected_state": "ready", "relative_to": "t1_hook", "same_session_as": "t1_start", "text": "Turn 1 completes -> ready"}

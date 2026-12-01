@@ -1,0 +1,18 @@
+{"notes":"PROVISIONAL Vibe 3.x spec for task-estimate-marker (#2190 phase 2), from the 2.x sibling; finalized against the 3.1.5 recording.","observations":{"tokens_nonzero":true},"scenario_id":"task-estimate-marker","schema_version":1,"source":"replaydata/agents/mistral-vibe/scenarios/5-8_task-estimate-marker"}
+{"phase": "t1_start", "expected_state": "working", "relative_to": "start", "text": "Turn 1 -> working; only the real unified/<id> session works, so this is the session anchor"}
+{"phase": "session_birth", "kind": "transcript_new", "relative_to": "start", "same_session_as": "t1_start", "text": "The unified/<id> session's first journal segment (the proc-<PID> presession may come first or after)"}
+{"phase": "pid_bind", "kind": "pid_discovered", "relative_to": "start", "same_session_as": "t1_start", "text": "The vibe-rs pid binds to the session by cwd"}
+{"phase": "t1_hook", "kind": "hook_received", "relative_to": "t1_start", "same_session_as": "t1_start", "text": "Turn 1's post_agent hook"}
+{"phase": "t1_end", "expected_state": "ready", "relative_to": "t1_hook", "same_session_as": "t1_start", "text": "Turn 1 completes -> ready"}
+{"phase": "t2_work", "expected_state": "working", "relative_to": "t1_end", "same_session_as": "t1_start", "text": "Turn 2 -> working"}
+{"phase": "t2_hook", "kind": "hook_received", "relative_to": "t1_end", "same_session_as": "t1_start", "text": "Turn 2's post_agent hook"}
+{"phase": "t2_end", "expected_state": "ready", "relative_to": "t2_hook", "same_session_as": "t1_start", "text": "Turn 2 completes -> ready"}
+{"phase": "t3_work", "expected_state": "working", "relative_to": "t2_end", "same_session_as": "t1_start", "text": "Turn 3 -> working"}
+{"phase": "t3_hook", "kind": "hook_received", "relative_to": "t2_end", "same_session_as": "t1_start", "text": "Turn 3's post_agent hook"}
+{"phase": "t3_end", "expected_state": "ready", "relative_to": "t3_hook", "same_session_as": "t1_start", "text": "Turn 3 completes -> ready"}
+{"phase": "t4_work", "expected_state": "working", "relative_to": "t3_end", "same_session_as": "t1_start", "text": "Turn 4 -> working"}
+{"phase": "t4_hook", "kind": "hook_received", "relative_to": "t3_end", "same_session_as": "t1_start", "text": "Turn 4's post_agent hook"}
+{"phase": "t4_end", "expected_state": "ready", "relative_to": "t4_hook", "same_session_as": "t1_start", "text": "Turn 4 completes -> ready"}
+{"phase": "t5_work", "expected_state": "working", "relative_to": "t4_end", "same_session_as": "t1_start", "text": "Turn 5 -> working"}
+{"phase": "t5_hook", "kind": "hook_received", "relative_to": "t4_end", "same_session_as": "t1_start", "text": "Turn 5's post_agent hook"}
+{"phase": "t5_end", "expected_state": "ready", "relative_to": "t5_hook", "same_session_as": "t1_start", "text": "Turn 5 completes -> ready"}
