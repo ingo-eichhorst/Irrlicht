@@ -68,6 +68,9 @@
 #   tools/preflight.sh --only skills   # just the .claude/skills/**/*.md linter
 #   tools/preflight.sh --only site     # just the static-site link + markup lint
 #   tools/preflight.sh --only swift    # just the macOS Swift build + test suite
+#                                        (a Mac with no XCTest -- Command Line
+#                                        Tools only -- builds, then SKIPs the
+#                                        test half by name: CI runs it)
 #   tools/preflight.sh --only posix    # just the #!/bin/sh POSIX/bashism lint
 #   tools/preflight.sh --only bash     # just the shellcheck lint over bash scripts
 #   tools/preflight.sh --only linux    # just the Linux Docker gate
@@ -222,6 +225,9 @@ changed_matches() {
 NAMES=()
 RESULTS=()
 overall=0
+# Set by the swift group when it skips the test half for want of XCTest; read
+# by the closing note after the summary table.
+SWIFT_TEST_SKIPPED_NO_XCTEST=0
 SEPARATOR="=============================================================="
 
 # The group whose gates are currently being run, so a TIMEOUT can name the
@@ -831,7 +837,7 @@ fi
 #
 # Scoped to platforms/macos plus the workflow, since nothing else can break it
 # — the Swift app talks to the daemon over HTTP, not by importing Go.
-swift_suite() {
+swift_build() {
   if ! command -v swift >/dev/null 2>&1; then
     # Loud, not a silent pass: a gate whose absence reads as success is the
     # failure mode #1423 and #1209 were both about. Reachable only ON macOS —
@@ -840,7 +846,11 @@ swift_suite() {
     return 1
   fi
 
-  ( cd platforms/macos && swift build --force-resolved-versions ) || return 1
+  ( cd platforms/macos && swift build --force-resolved-versions )
+}
+
+swift_suite() {
+  swift_build || return 1
 
   # The suite runs through tools/lib/swift-suite.sh rather than being invoked
   # directly, because this gate's exit code was not a sufficient signal and the
@@ -907,14 +917,43 @@ if want swift; then
   # set and `swift_suite` fails hard on a missing toolchain. The distinction
   # this preserves is the one that matters: "this platform does not run this
   # check" is a SKIP, while "this platform runs it and the tool is missing" is
-  # a FAIL.
+  # a FAIL — with one named exception, below, for XCTest on a Mac that has
+  # only the Command Line Tools.
+  #
+  # tools/lib/swift-suite.sh is in the trigger set because the harness this
+  # gate runs lives there rather than in this file — without it, a push that
+  # rewrites the watchdog skips the one gate that exercises it against a real
+  # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
+  SWIFT_GATE_RE='^platforms/macos/|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
-    # tools/lib/swift-suite.sh is in the trigger set because the harness this
-    # gate runs lives there rather than in this file — without it, a push that
-    # rewrites the watchdog skips the one gate that exercises it against a real
-    # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
-    run_gate_scoped '^platforms/macos/|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$' \
-                    "macOS Swift build + test" swift_suite
+    # A Mac with the Command Line Tools and no Xcode has `swift` but no
+    # XCTest.framework, so `swift test` cannot run there at all — not today,
+    # and not after any fix in this repo. The maintainer decided (2026-12-01)
+    # that such a host is not made to install Xcode: its suite runs in CI's
+    # macos-swift.yml instead. So on a POSITIVE `absent` from the probe (see
+    # tools/lib/swift-suite.sh for why only a positive finding counts) the
+    # build half still runs here as a real gate — `swift build` needs no
+    # XCTest, and a compile break is the cheapest thing to catch before a
+    # push — and the test half is recorded as its own SKIP row, so the summary
+    # never shows a PASS for tests nobody ran. `unknown` and `available` run
+    # the full gate exactly as before. Scope is checked first: a diff that
+    # cannot break the gate is the ordinary SKIP whatever the host has.
+    if changed_matches "$SWIFT_GATE_RE" && [[ "$(swift_xctest_probe)" == absent ]]; then
+      run_gate "macOS Swift build" swift_build
+      echo
+      echo "$SEPARATOR"
+      echo "  macOS Swift test  — SKIP (no XCTest on this host: CI's macos-swift.yml runs it)"
+      echo "$SEPARATOR"
+      echo "  This Mac has the Command Line Tools ($(xcode-select -p 2>/dev/null)) and no"
+      echo "  XCTest.framework, so \`swift test\` cannot run here. Do not run it by hand:"
+      echo "  the PR's macos-swift.yml check is where this suite is judged. CI skips the"
+      echo "  seven reference-host-only image-snapshot suites (docs/swift-testing.md),"
+      echo "  so those are graded on no machine until it runs on a Mac with Xcode."
+      NAMES+=("macOS Swift test"); RESULTS+=("SKIP")
+      SWIFT_TEST_SKIPPED_NO_XCTEST=1
+    else
+      run_gate_scoped "$SWIFT_GATE_RE" "macOS Swift build + test" swift_suite
+    fi
   else
     echo
     echo "$SEPARATOR"
@@ -971,6 +1010,17 @@ if [[ ${#unfinished[@]} -gt 0 ]]; then
   printf '    - %s\n' "${unfinished[@]}"
   echo "  They are NOT passes. Run them unbounded before pushing, or push with a"
   echo "  larger budget:  PREPUSH_BUDGET=1800 git push"
+fi
+
+# Unlike a scope SKIP, the no-XCTest one is not "this diff cannot break it": the
+# diff CAN break the suite, this host just cannot run it. That is not a reason
+# to refuse the push (the maintainer's call, see the swift group), but it is a
+# reason to say once more, after the table, where the answer will come from.
+if [[ "$SWIFT_TEST_SKIPPED_NO_XCTEST" == 1 ]]; then
+  echo
+  echo "  macOS Swift test was SKIPPED for want of XCTest, not because this diff"
+  echo "  cannot break it. Wait for the PR's macos-swift.yml check before calling"
+  echo "  the Swift side green."
 fi
 
 exit "$overall"
