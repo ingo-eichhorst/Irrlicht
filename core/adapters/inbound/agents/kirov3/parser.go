@@ -117,18 +117,32 @@ type Parser struct {
 // beside messages.jsonl in the session directory.
 func (p *Parser) SetTranscriptPath(path string) { p.meta = newMetaReader(path) }
 
-// ParseLine maps one messages.jsonl row onto a ParsedEvent.
+// ParseLine maps one messages.jsonl row onto a ParsedEvent. The rows that
+// open or close a prompt go through parseInteractionRow, every other row
+// through parseRow.
 func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 	ev := &tailer.ParsedEvent{Timestamp: tailer.ParseTimestamp(raw)}
 	payload, _ := raw["payload"].(map[string]any)
-	switch str(payload, "type") {
+	rowType := str(payload, "type")
+	if !p.parseInteractionRow(rowType, payload, ev) {
+		parseRow(rowType, raw, payload, ev)
+	}
+	if !ev.Skip {
+		p.turnType = ev.EventType
+	}
+	p.applySessionMeta(ev)
+	return ev
+}
+
+// parseInteractionRow maps the rows that change which prompts are open
+// (openInteractions): pending_interaction opens one, interaction_resolved
+// closes one, turn_end closes whatever its turn left open, and a user row
+// forgets them all. It reports false for any other row.
+func (p *Parser) parseInteractionRow(rowType string, payload map[string]any, ev *tailer.ParsedEvent) bool {
+	switch rowType {
 	case rowUser:
 		parseUser(payload, ev)
 		p.openInteractions = nil
-	case rowTurnStart:
-		ev.EventType = "turn_start"
-	case rowAssistant:
-		parseAssistant(raw, payload, ev)
 	case rowPendingInteraction:
 		p.parsePendingInteraction(payload, ev)
 	case rowInteractionResolved:
@@ -136,6 +150,19 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 	case rowTurnEnd:
 		ev.EventType = "turn_done"
 		ev.PermissionResolvedIDs = p.drainOpenInteractions()
+	default:
+		return false
+	}
+	return true
+}
+
+// parseRow maps every row that leaves the open prompts alone.
+func parseRow(rowType string, raw, payload map[string]any, ev *tailer.ParsedEvent) {
+	switch rowType {
+	case rowTurnStart:
+		ev.EventType = "turn_start"
+	case rowAssistant:
+		parseAssistant(raw, payload, ev)
 	case rowSessionMetadata:
 		parseSessionMetadata(payload, ev)
 	default:
@@ -145,11 +172,6 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 		// never stop the tail.
 		ev.Skip = true
 	}
-	if !ev.Skip {
-		p.turnType = ev.EventType
-	}
-	p.applySessionMeta(ev)
-	return ev
 }
 
 // IdleFlush applies session.json's status at the end of a pass, so the
