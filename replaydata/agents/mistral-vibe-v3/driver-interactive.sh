@@ -181,8 +181,8 @@ SES_PRE_DIRS=()
 # needing it is a semantic_gap before any recording is spent on it:
 #   reset_session        — /clear in Vibe 3.1.5 chains a second session onto
 #                          the process (the 2026-12-01 probe; see the slash
-#                          section), which no slot here stages; /new is not a
-#                          3.1.5 command
+#                          section), which no slot here stages; /new is its
+#                          alias in 3.1.5
 #   resume               — which id `vibe --resume` takes in 3.x is not known
 #   exit_clean           — /exit is a string in the 3.1.5 binary; a 3.x
 #                          shutdown through it was never run
@@ -198,12 +198,12 @@ SES_PRE_DIRS=()
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
 # and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
 # the TUI with no turn expected, as the 2026-12-01 probe typed /status, /help,
-# /compact and /model (slash_cmd) — a slash that chains a session, or one as
-# the first step, is refused before launch (refuse_unstaged_slashes).
+# /compact and /model (slash_cmd) — any other slash, or one before the first
+# send, is refused before launch (refuse_unstaged_slashes).
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
 DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
-DRIVE_SLASH_REQUIRES_STEP_TYPE=false
+DRIVE_SLASH_REQUIRES_STEP_TYPE=true
 RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
 mkdir -p "$RUN_CWD"
 RUN_CWD="$(cd "$RUN_CWD" && pwd -P)"   # canonicalize (resolve symlinks) for the daemon's cwd match
@@ -318,7 +318,8 @@ trap cleanup EXIT
 # Only a plain `send` first step becomes vibe's launch positional prompt
 # (vibe-rs --help: "INITIAL_PROMPT  Initial prompt for the interactive
 # session"); a `!` shell escape must be typed into the live TUI, as in 2.x. A
-# slash as the first step is refused before launch (refuse_unstaged_slashes).
+# slash before the first plain send is refused before launch
+# (refuse_unstaged_slashes).
 FIRST_PROMPT="$(jq -r '.[0] | select(.type=="send" and ((.text // "") | startswith("!") | not)) | .text // empty' <<<"$SCRIPT_JSON" 2>/dev/null || true)"
 FIRST_SEND_PENDING=0
 
@@ -475,38 +476,50 @@ step_interrupt() {
 #   /clear         — printed "New conversation started. Previous session:
 #                    <8 hex>", and the NEXT prompt created a second
 #                    unified/<id> store: a chained session.
-# Not run on 3.x: /rewind, which the probe found in the 3.1.5 binary ("Rewind
-# to a previous message") and which forks to a new session in 2.x. /new is not
-# a 3.1.5 command.
+# Not typed on 3.x, but in 3.1.5's own command list — the vibe-rs command
+# table (`strings` on the 3.1.5 vibe-rs binary) and the "Built-in Slash
+# Commands" of the skills/vibe/SKILL.md Vibe installs into VIBE_HOME, both read
+# 2026-12-02: /new is /clear's alias ("Start a new conversation. Optionally
+# pass a prompt to seed it"); /branch (/fork) forks into a new resumable
+# session; /resume, /continue and /sessions open the Sessions page; /rewind
+# rewinds to a previous message (in 2.x it forks); /loop with arguments,
+# /retry and /goal send to the model.
 #
 # refuse_unstaged_slashes — before launch, end the run with EXIT_NOT_PORTED on
-# a recipe holding a slash this column does not stage, so it spends no model
-# turn (opencode-v2 refuses a service signal the same way):
-#   - a CHAINING_SLASHES command, matched on the slash's first word. This
-#     driver binds one store per slot, and tools/curate-lifecycle-fixture.sh
-#     refuses a segment layout for a multi-session run (#2199), so a chained
-#     cell could not land. /rewind is listed from its 2.x behaviour, /new so a
-#     recipe ported from 2.x cannot type it.
-#   - a slash as the first step: only a plain send becomes the launch
-#     positional, so vibe would start bare — the launch that keeps restart and
-#     start_session out of DRIVE_ELICITS.
-# The jq reads are plain assignments so that, under set -e, a script jq cannot
-# parse aborts the driver rather than reading as a recipe with no slashes.
-CHAINING_SLASHES="/clear /rewind /new"
+# a recipe with a slash this column cannot drive, so it spends no model turn
+# (opencode-v2 refuses a service signal the same way). It reads the slash's
+# first word, so a "/clear <prompt>" is /clear:
+#   - a slash not in PROBED_SLASHES, the ones seen to stay in the session
+#     without a turn. /clear and /new chain a second session, which this
+#     driver binds no slot for and tools/curate-lifecycle-fixture.sh refuses a
+#     segment layout for (#2199); the rest are unprobed on 3.x, and an allowed
+#     slash that ran a turn or switched the session would leave wait_turn
+#     counting the wrong turns.
+#   - a slash before the first plain (not `!`) send: only that send becomes the
+#     launch positional, so the slash would be typed into a bare-launched TUI
+#     — the launch that keeps restart and start_session out of DRIVE_ELICITS.
+# A slash typed through a send step is recipe-lint's to refuse, as a
+# semantic_gap, since DRIVE_SLASH_REQUIRES_STEP_TYPE is true. The script is
+# read in one plain assignment so that, under set -e, a script jq cannot parse
+# aborts the driver rather than reading as a recipe with no slashes.
+PROBED_SLASHES="/help /status /compact /model"
 refuse_unstaged_slashes() {
-  local first cmds cmd
-  first="$(jq -r '.[0].type // empty' <<<"$SCRIPT_JSON")"
-  if [[ "$first" == "slash" ]]; then
-    echo "[driver] REFUSED: a slash as the first step needs a bare launch (no positional prompt), and no 3.x pane was seen through one — start the recipe with a send" >&2
-    EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
-  fi
-  cmds="$(jq -r '.[] | select(.type == "slash") | [(.text // "") | scan("\\S+")][0] // ""' <<<"$SCRIPT_JSON")"
-  while IFS= read -r cmd; do
-    if [[ -n "$cmd" && " $CHAINING_SLASHES " == *" $cmd "* ]]; then
-      echo "[driver] REFUSED: slash '$cmd' chains a second session (a new unified/<id> store) onto this slot, and chained sessions are not staged for mistral-vibe-v3 yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)" >&2
+  local steps kind plain cmd seen_plain_send=0
+  # One line per step: its type; "plain" for a send FIRST_PROMPT would take as
+  # the launch prompt, else "-"; and the first word of its text, or "-".
+  steps="$(jq -r '.[] | "\(.type) \(if .type == "send" and ((.text // "") | startswith("!") | not) then "plain" else "-" end) \([(.text // "") | scan("\\S+")][0] // "-")"' <<<"$SCRIPT_JSON")"
+  while read -r kind plain cmd; do
+    if [[ "$plain" == "plain" ]]; then seen_plain_send=1; fi
+    [[ "$kind" == "slash" ]] || continue
+    if [[ "$seen_plain_send" -eq 0 ]]; then
+      echo "[driver] REFUSED: slash '$cmd' comes before the first send, so it would be typed into a bare-launched TUI (no positional prompt), and no 3.x pane was seen through one — put a send first" >&2
       EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
     fi
-  done <<<"$cmds"
+    if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
+      echo "[driver] REFUSED: slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)" >&2
+      EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+    fi
+  done <<<"$steps"
   return 0
 }
 
