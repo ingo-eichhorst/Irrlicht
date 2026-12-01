@@ -178,7 +178,7 @@ case "$sub" in
   has-session)  alive ;;
   pipe-pane)    exit 0 ;;
   # FAKE_TMUX_PANE: what capture-pane prints, nothing by default. Not a 3.x
-  # observation: only the slash section's before-the-first-send and
+  # observation: only the slash-refuse section's bare-launch and
   # unparseable-script cases set it, to the 2.x driver's "Type /help" marker,
   # so a mutation that removes their refusal bare-launches past
   # boot_vibe_active's marker poll at once rather than after all 120 of its
@@ -212,17 +212,46 @@ run_driver() {
 new_sessions() { grep -c '^new-session' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 send_keys_calls() { grep -c '^send-keys' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash runs one section, so the
-# mutation fixture can exercise the section a mutation targets instead of the
-# whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
+# refused_before_launch <label> <want-rc> <want-exit-reason> <script-json>
+#                       <stderr-pattern> [NAME=value…]
+# Run the driver on a script it must refuse before launch. Passes when the exit
+# code is <want-rc> ("nonzero": anything but 0), driver.exit-reason is
+# <want-exit-reason> ("-": not checked — a refusal before `trap cleanup EXIT`
+# writes none), the stderr matches <stderr-pattern>, and no pane was launched
+# and no key sent. A refusal returns before launch (0.1–0.3 s, measured); the
+# 3 s budget only bounds the run a mutation that removed a refusal turns into
+# a launch.
+refused_before_launch() {
+  local label="$1" want_rc="$2" want_reason="$3" script="$4" pat="$5"
+  local st panes keys rc reason DRIVER_STUB_TIMEOUT_S=3
+  shift 5
+  st="$TMP/refuse-$RANDOM"
+  panes="$(new_sessions)"
+  keys="$(send_keys_calls)"
+  rc="$(run_driver "$st" "$script" "$@")"
+  reason="$(cat "$st/driver.exit-reason" 2>/dev/null)"
+  if { [[ "$want_rc" == nonzero && "$rc" != 0 ]] || [[ "$rc" == "$want_rc" ]]; } \
+     && [[ "$want_reason" == "-" || "$reason" == "$want_reason" ]] \
+     && [[ "$(new_sessions)" == "$panes" && "$(send_keys_calls)" == "$keys" ]] \
+     && grep -q -- "$pat" "$st/run.err"; then
+    pass "$label"
+  else
+    fail "$label — rc=$rc, exit-reason=${reason:-<none>}, panes $panes -> $(new_sessions), send-keys $keys -> $(send_keys_calls), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-240)"
+  fi
+  return 0
+}
+
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-refuse
+# runs one section, so the mutation fixture can exercise the section a
+# mutation targets instead of the whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
 # for its first 20 mutations on 2026-12-01, against 1m47s when every mutation
-# ran the whole file; 1m57s for 29, with the slash section's nine, on
-# 2026-12-02 at a load average of about 5). Unset runs all five. An unknown
+# ran the whole file; 1m27s for 29, with the three slash sections' nine, on
+# 2026-12-02 at a load average of about 6). Unset runs all seven. An unknown
 # name is refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
-  ''|e2e|refusals|gap|twostores|slash) ;;
-  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores or slash)" >&2; exit 2 ;;
+  ''|e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-refuse) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed or slash-refuse)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -322,30 +351,16 @@ fi
 # --- 2. refusals before launch ---------------------------------------------------
 if want_section refusals; then
   echo "== refusals: nothing is launched =="
-  # A refusal returns before launch (0.1–0.3 s, measured); the 3 s budget only
-  # bounds the run a mutation that removed a refusal turns into a launch.
-  refuses() { # <label> <stderr-pattern> <env assignments…>
-    local label="$1" pat="$2" st before rc DRIVER_STUB_TIMEOUT_S=3
-    shift 2
-    st="$TMP/refuse-$RANDOM"
-    before="$(new_sessions)"
-    rc="$(run_driver "$st" '[{"type":"send","text":"x"},{"type":"wait_turn"}]' "$@")"
-    if [[ "$rc" == "1" && "$(new_sessions)" == "$before" ]] && grep -q -- "$pat" "$st/run.err"; then
-      pass "$label"
-    else
-      fail "$label — rc=$rc, panes ${before} -> $(new_sessions), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-200)"
-    fi
-    return 0
-  }
-  refuses "no VIBE_HOME" "VIBE_HOME is required"
-  refuses "a relative VIBE_HOME" "VIBE_HOME must be absolute" VIBE_HOME=relative/vh
-  refuses "a 2.x vibe on PATH" "is not a 3.x Vibe" VIBE_HOME="$TMP/vh2" FAKE_VIBE_VERSION=2.19.1
+  R='[{"type":"send","text":"x"},{"type":"wait_turn"}]'
+  refused_before_launch "no VIBE_HOME" 1 - "$R" "VIBE_HOME is required"
+  refused_before_launch "a relative VIBE_HOME" 1 - "$R" "VIBE_HOME must be absolute" VIBE_HOME=relative/vh
+  refused_before_launch "a 2.x vibe on PATH" 1 - "$R" "is not a 3.x Vibe" VIBE_HOME="$TMP/vh2" FAKE_VIBE_VERSION=2.19.1
   mkdir -p "$TMP/novibe"
   ln -s "$TMP/bin/tmux" "$TMP/novibe/tmux"
-  refuses "no vibe on PATH" "no 'vibe' executable on PATH" VIBE_HOME="$TMP/vh3" PATH="$TMP/novibe:/usr/bin:/bin"
+  refused_before_launch "no vibe on PATH" 1 - "$R" "no 'vibe' executable on PATH" VIBE_HOME="$TMP/vh3" PATH="$TMP/novibe:/usr/bin:/bin"
   mkdir -p "$TMP/vh4"
   printf '[session_logging]\nsave_dir = "%s"\n' "$TMP/elsewhere" > "$TMP/vh4/config.toml"
-  refuses "a save_dir outside VIBE_HOME" "which is OUTSIDE the isolated VIBE_HOME" VIBE_HOME="$TMP/vh4"
+  refused_before_launch "a save_dir outside VIBE_HOME" 1 - "$R" "which is OUTSIDE the isolated VIBE_HOME" VIBE_HOME="$TMP/vh4"
 fi
 
 # --- 3. a hole in the journal fails the run ------------------------------------
@@ -372,8 +387,8 @@ if want_section twostores; then
     || fail "two new stores: the refusal is named — stderr: $(grep 'wait_turn' "$TST/run.err" | tr '\n' ' ' | cut -c1-200)"
 fi
 
-# --- 5. slash steps --------------------------------------------------------------
-if want_section slash; then
+# --- 5–7. slash steps, three sections so a mutation runs only the one it targets
+if want_section slash-lint; then
   echo "== slash: recipe-lint's reading of the driver =="
   # recipe-lint gates a recording on these readings of the driver's source: a
   # step type missing from DRIVE_ELICITS is a semantic_gap, an arm whose body
@@ -390,10 +405,12 @@ if want_section slash; then
     || fail "slash: recipe-lint reads slash as a dispatched arm, not a stub — got: $(driver_step_types_from_file "$DRIVER" | tr '\n' ' ')"
   check "slash: recipe-lint requires a slash to use the slash step, not a send" \
     "true" "$(driver_slash_requires_step_type "$DRIVER")"
+fi
 
+if want_section slash-typed; then
   echo "== slash: typed into the pane, no turn expected =="
   SST="$TMP/slash-staging"
-  rc="$(run_driver "$SST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/help"},{"type":"slash","text":"/status"},{"type":"slash","text":"/compact keep the decisions"},{"type":"slash","text":"/model"},{"type":"wait_turn"}]' VIBE_HOME="$TMP/vh-slash")"
+  rc="$(run_driver "$SST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/help"},{"type":"slash","text":"/status"},{"type":"wait_turn"},{"type":"slash","text":"/compact keep the decisions"},{"type":"slash","text":"/model"}]' VIBE_HOME="$TMP/vh-slash")"
   check "slash: driver exits 0" "0" "$rc"
   check "slash: driver.exit-reason is ok" "ok" "$(cat "$SST/driver.exit-reason" 2>/dev/null)"
   # The first send is the launch positional, so the pane's keys are the four
@@ -407,66 +424,51 @@ if want_section slash; then
     || fail "slash: each slash is logged as expecting no turn — stderr: $(grep 'slash' "$SST/run.err" | tr '\n' ' ' | cut -c1-240)"
   # The stub always completes three turns, so a slash that raised the expected
   # count would still be satisfied; the second wait_turn's own expectation is
-  # what shows the slashes left the count alone.
+  # what shows the two slashes before it left the count alone. Only two sit
+  # there, so a count they raised (to three) is met at once rather than
+  # waited out.
   waits="$(grep -o 'wait_turn\[s1\]: count=[0-9]* (expected >= [0-9]*)' "$SST/run.err")"
   check "slash: the turn count is unaffected — both wait_turns expect one turn" \
     "(expected >= 1)|(expected >= 1)|" "$(grep -o '(expected >= [0-9]*)' <<<"$waits" | tr '\n' '|')"
+fi
 
+if want_section slash-refuse; then
   echo "== slash: refused before launch, nothing typed =="
-  # A refusal returns before launch; the 3 s budget only bounds the run a
-  # mutation that removed a refusal turns into a launch.
-  refuses_slash() { # <label> <script-json> <stderr-pattern> [NAME=value…]
-    local label="$1" script="$2" pat="$3" st panes keys rc DRIVER_STUB_TIMEOUT_S=3
-    shift 3
-    st="$TMP/slash-refuse-$RANDOM"
-    panes="$(new_sessions)"
-    keys="$(send_keys_calls)"
-    rc="$(run_driver "$st" "$script" VIBE_HOME="$st/vh" "$@")"
-    if [[ "$rc" == "3" && "$(cat "$st/driver.exit-reason" 2>/dev/null)" == "nonzero(3)" \
-          && "$(new_sessions)" == "$panes" && "$(send_keys_calls)" == "$keys" ]] \
-       && grep -q -- "$pat" "$st/run.err"; then
-      pass "$label"
-    else
-      fail "$label — rc=$rc, exit-reason=$(cat "$st/driver.exit-reason" 2>/dev/null), panes $panes -> $(new_sessions), send-keys $keys -> $(send_keys_calls), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-240)"
-    fi
-    return 0
-  }
   # Only the probed slashes are staged; the rest are refused whatever they do.
   # /clear chains a second session (probed), /new is its alias, and /rewind,
   # /branch and /loop are 3.1.5 commands nothing typed on 3.x. Every refusal
   # names chained sessions, so the /clear case is covered by the same pattern.
   for cmd in /clear /new /rewind /branch /loop; do
-    refuses_slash "slash: $cmd is refused before launch" \
+    refused_before_launch "slash: $cmd is refused before launch" 3 "nonzero(3)" \
       '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"'"$cmd"'"},{"type":"send","text":"Reply with exactly the word: fresh"},{"type":"wait_turn"}]' \
-      "slash '$cmd' is not staged for mistral-vibe-v3.*chained sessions are not staged yet"
+      "slash '$cmd' is not staged for mistral-vibe-v3.*chained sessions are not staged yet" \
+      VIBE_HOME="$TMP/vh-slash-$RANDOM"
   done
-  refuses_slash "slash: a slash with an argument is refused by its command word" \
+  refused_before_launch "slash: a slash with an argument is refused by its command word" 3 "nonzero(3)" \
     '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":" /clear now"},{"type":"wait_turn"}]' \
-    "slash '/clear' is not staged"
-  # A probed slash is still refused before the first plain send, which is
-  # what makes the launch bare. FAKE_TMUX_PANE: see the stub tmux.
-  refuses_slash "slash: a slash as the first step is refused before launch" \
-    '[{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]' \
-    "slash '/help' comes before the first send" FAKE_TMUX_PANE="Type /help for more information"
-  refuses_slash "slash: a slash after a leading sleep, before any send, is refused before launch" \
-    '[{"type":"sleep","seconds":0},{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]' \
-    "slash '/help' comes before the first send" FAKE_TMUX_PANE="Type /help for more information"
-  refuses_slash "slash: a slash after a ! shell escape, before any plain send, is refused before launch" \
-    '[{"type":"send","text":"!true"},{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]' \
-    "slash '/help' comes before the first send" FAKE_TMUX_PANE="Type /help for more information"
+    "slash '/clear' is not staged" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  # A probed slash is still refused when the first step is not a plain send,
+  # which is what makes the launch bare. FAKE_TMUX_PANE: see the stub tmux.
+  bare_launch_refused() { # <label> <script-json>
+    refused_before_launch "slash: $1" 3 "nonzero(3)" "$2" \
+      "slash '/help' would be typed into a bare-launched TUI" \
+      VIBE_HOME="$TMP/vh-slash-$RANDOM" FAKE_TMUX_PANE="Type /help for more information"
+  }
+  bare_launch_refused "a slash as the first step is refused before launch" \
+    '[{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]'
+  bare_launch_refused "a slash after a leading sleep is refused before launch" \
+    '[{"type":"sleep","seconds":0},{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]'
+  bare_launch_refused "a slash after a ! shell escape is refused before launch" \
+    '[{"type":"send","text":"!true"},{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]'
+  bare_launch_refused "a slash after a send that a leading sleep keeps off the launch is refused" \
+    '[{"type":"sleep","seconds":0},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/help"}]'
 
   echo "== slash: a script jq cannot parse aborts before launch =="
   # refuse_unstaged_slashes reads the script before the launch; a script it
   # cannot read must not pass as one with no slashes.
-  MST="$TMP/slash-malformed"
-  panes="$(new_sessions)"
-  rc="$(DRIVER_STUB_TIMEOUT_S=3 run_driver "$MST" 'not json [' VIBE_HOME="$MST/vh" FAKE_TMUX_PANE="Type /help for more information")"
-  if [[ "$rc" != "0" && "$(cat "$MST/driver.exit-reason" 2>/dev/null)" == "nonzero(2)" && "$(new_sessions)" == "$panes" ]] \
-     && grep -q 'aborted before the epilogue' "$MST/run.err"; then
-    pass "slash: a script jq cannot parse aborts before launch, as a driver fault"
-  else
-    fail "slash: a script jq cannot parse aborts before launch, as a driver fault — rc=$rc, exit-reason=$(cat "$MST/driver.exit-reason" 2>/dev/null), panes $panes -> $(new_sessions), stderr: $(tr '\n' ' ' < "$MST/run.err" | cut -c1-240)"
-  fi
+  refused_before_launch "slash: a script jq cannot parse aborts before launch, as a driver fault" nonzero "nonzero(2)" \
+    'not json [' "aborted before the epilogue" \
+    VIBE_HOME="$TMP/vh-slash-$RANDOM" FAKE_TMUX_PANE="Type /help for more information"
 fi
 
 echo ""

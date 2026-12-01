@@ -197,9 +197,9 @@ SES_PRE_DIRS=()
 # interrupt, Escape, which the 2026-11-29 capture sent through tmux and saw
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
 # and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
-# the TUI with no turn expected, as the 2026-12-01 probe typed /status, /help,
-# /compact and /model (slash_cmd) — any other slash, or one before the first
-# send, is refused before launch (refuse_unstaged_slashes).
+# the TUI with no turn expected, for the slashes the 2026-12-01 probe typed
+# (PROBED_SLASHES, slash_cmd) — any other slash, or a slash in a recipe that
+# launches vibe bare, is refused before launch (refuse_unstaged_slashes).
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
 DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
@@ -318,7 +318,7 @@ trap cleanup EXIT
 # Only a plain `send` first step becomes vibe's launch positional prompt
 # (vibe-rs --help: "INITIAL_PROMPT  Initial prompt for the interactive
 # session"); a `!` shell escape must be typed into the live TUI, as in 2.x. A
-# slash before the first plain send is refused before launch
+# recipe with a slash and no positional prompt is refused before launch
 # (refuse_unstaged_slashes).
 FIRST_PROMPT="$(jq -r '.[0] | select(.type=="send" and ((.text // "") | startswith("!") | not)) | .text // empty' <<<"$SCRIPT_JSON" 2>/dev/null || true)"
 FIRST_SEND_PENDING=0
@@ -495,31 +495,29 @@ step_interrupt() {
 #     segment layout for (#2199); the rest are unprobed on 3.x, and an allowed
 #     slash that ran a turn or switched the session would leave wait_turn
 #     counting the wrong turns.
-#   - a slash before the first plain (not `!`) send: only that send becomes the
-#     launch positional, so the slash would be typed into a bare-launched TUI
-#     — the launch that keeps restart and start_session out of DRIVE_ELICITS.
+#   - any slash when FIRST_PROMPT is empty: vibe then starts bare, and the
+#     slash would be typed into that TUI — the launch that keeps restart and
+#     start_session out of DRIVE_ELICITS.
 # A slash typed through a send step is recipe-lint's to refuse, as a
 # semantic_gap, since DRIVE_SLASH_REQUIRES_STEP_TYPE is true. The script is
 # read in one plain assignment so that, under set -e, a script jq cannot parse
 # aborts the driver rather than reading as a recipe with no slashes.
 PROBED_SLASHES="/help /status /compact /model"
 refuse_unstaged_slashes() {
-  local steps kind plain cmd seen_plain_send=0
-  # One line per step: its type; "plain" for a send FIRST_PROMPT would take as
-  # the launch prompt, else "-"; and the first word of its text, or "-".
-  steps="$(jq -r '.[] | "\(.type) \(if .type == "send" and ((.text // "") | startswith("!") | not) then "plain" else "-" end) \([(.text // "") | scan("\\S+")][0] // "-")"' <<<"$SCRIPT_JSON")"
-  while read -r kind plain cmd; do
-    if [[ "$plain" == "plain" ]]; then seen_plain_send=1; fi
-    [[ "$kind" == "slash" ]] || continue
-    if [[ "$seen_plain_send" -eq 0 ]]; then
-      echo "[driver] REFUSED: slash '$cmd' comes before the first send, so it would be typed into a bare-launched TUI (no positional prompt), and no 3.x pane was seen through one — put a send first" >&2
-      EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
-    fi
+  local cmds cmd
+  # The first word of each slash step's text, "-" when it has none.
+  cmds="$(jq -r '.[] | select(.type == "slash") | [(.text // "") | scan("\\S+")][0] // "-"' <<<"$SCRIPT_JSON")"
+  [[ -n "$cmds" ]] || return 0
+  if [[ -z "$FIRST_PROMPT" ]]; then
+    echo "[driver] REFUSED: slash '${cmds%%$'\n'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no 3.x pane was seen through that launch; put a send first" >&2
+    EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+  fi
+  while IFS= read -r cmd; do
     if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
       echo "[driver] REFUSED: slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)" >&2
       EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
     fi
-  done <<<"$steps"
+  done <<<"$cmds"
   return 0
 }
 
