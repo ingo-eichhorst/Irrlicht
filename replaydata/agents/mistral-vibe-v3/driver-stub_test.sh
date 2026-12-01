@@ -90,10 +90,15 @@ u="$VIBE_HOME/logs/session/unified"
 j="$u/$FAKE_SID/journal"
 mkdir -p "$j" "$u/child-d21b4c8ff71a3c91b862ce47/journal"
 # FAKE_VIBE_SECOND_STORE: a second, non-child store appears beside the
-# session's, which the driver must refuse to choose between.
+# session's, which the driver must refuse to choose between. Its first segment
+# is a hard link to the session's, created empty: the session's first write
+# below (`head … >` truncates and writes the same inode) fills both at once, so
+# a poll sees no non-empty store or two, never only the second one — which the
+# driver would bind.
 if [[ -n "${FAKE_VIBE_SECOND_STORE:-}" ]]; then
   mkdir -p "$u/eeeeeeee-second-store/journal"
-  cp "$FAKE_CORPUS/0000000000000001.jsonl" "$u/eeeeeeee-second-store/journal/0000000000000001.jsonl"
+  : > "$j/0000000000000001.jsonl"
+  ln "$j/0000000000000001.jsonl" "$u/eeeeeeee-second-store/journal/0000000000000001.jsonl"
 fi
 printf '{"working_directory":"%s"}\n' "$PWD" > "$u/$FAKE_SID/meta.json"
 cp "$FAKE_CORPUS/0000000000000001.jsonl" "$u/child-d21b4c8ff71a3c91b862ce47/journal/0000000000000001.jsonl"
@@ -192,10 +197,11 @@ run_driver() {
 
 new_sessions() { grep -c '^new-session' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores runs one section, so the mutation fixture
-# can exercise the section a mutation targets instead of the whole file (about
-# 50 s instead of 110 s over its ten stub mutations, measured). Unset runs all
-# three. An unknown name is refused: a typo that ran nothing would pass.
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores runs one section, so the
+# mutation fixture can exercise the section a mutation targets instead of the
+# whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
+# on 2026-12-01, against 1m47s when every mutation ran the whole file). Unset
+# runs all four. An unknown name is refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
   ''|e2e|refusals|gap|twostores) ;;
