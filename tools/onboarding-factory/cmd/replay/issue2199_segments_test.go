@@ -257,7 +257,10 @@ type issue2199Refusal struct {
 	name, layout, sidecar, wantReason string
 }
 
-// issue2199Refusals builds the refusal cases from the good merge.
+// issue2199Refusals builds the refusal cases from the good merge. The
+// line-start case moves the LAST segment, which has no next offset: moving an
+// earlier one would also make it shorter than its own events, and the
+// segment-end check would refuse it whatever the line-start check did.
 func issue2199Refusals(t *testing.T, merged []byte, segs []issue2199Segment) []issue2199Refusal {
 	good, sidecar := issue2199Layout(segs), issue2199Sidecar(segs)
 	withOffsets := func(offsets ...int64) string {
@@ -276,7 +279,7 @@ func issue2199Refusals(t *testing.T, merged []byte, segs []issue2199Segment) []i
 		{"the first offset is not 0", withOffsets(segs[1].offset, segs[1].offset, segs[2].offset, segs[3].offset), sidecar, "the first segment starts at byte"},
 		{"offsets that do not ascend", withOffsets(0, segs[2].offset, segs[1].offset, segs[3].offset), sidecar, "not after the previous segment's"},
 		{"an offset past the end of the transcript", withOffsets(0, segs[1].offset, segs[2].offset, int64(len(merged))+1), sidecar, "past the end of the transcript"},
-		{"an offset that is not a line start", withOffsets(0, segs[1].offset+1, segs[2].offset, segs[3].offset), sidecar, "not the start of a line"},
+		{"an offset that is not a line start", withOffsets(0, segs[1].offset, segs[2].offset, segs[3].offset+1), sidecar, "not the start of a line"},
 		{"a duplicated segment", issue2199Layout([]issue2199Segment{segs[0], segs[1], {name: segs[1].name, offset: segs[2].offset}, segs[3]}), sidecar, "lists segment 0000000000000015.jsonl twice"},
 		{"no segments", `{"schema_version":1,"segments":[]}`, sidecar, "lists no segments"},
 		{"an unknown schema version", issue2199MustReplace(t, good, `"schema_version":1`, `"schema_version":2`), sidecar, "schema_version 2"},

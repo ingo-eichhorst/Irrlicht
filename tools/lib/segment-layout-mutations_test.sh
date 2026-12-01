@@ -12,12 +12,15 @@
 #   1. the layout is loaded but never applied → the four-segment replay
 #      diverges from the transcript-only replay of the same merged file
 #   2. a sized event on a segment the layout does not list is placed at
-#      segment 0 → that refusal case replays instead
+#      segment 0 (the miss becomes index 0 and the refusal is skipped) → that
+#      refusal case replays instead
 #   3. no segment-end check → an event reaching into the next segment's bytes
 #      replays instead
 #   4. the EOF check counts an offset AT the end as past it → the empty last
 #      segment journal_merge lists at EOF is refused
-#   5. no line-start check → an offset inside a line replays instead
+#   5. no line-start check → a last segment starting inside a line replays
+#      instead (the last one, because an earlier one is also refused by the
+#      segment-end check)
 #   6. no ascent check → misordered offsets are refused for the wrong reason
 #   7. any read error reads as "no layout" → an unreadable segments.json falls
 #      through to the single-file reading
@@ -36,7 +39,7 @@
 #      the real producer wrote (the producer/reader contract test)
 #
 # The driver's layout writer has its own mutations in
-# vibe3-column-mutations_test.sh (18 and 19), beside the rest of that column's.
+# vibe3-column-mutations_test.sh (18, 19 and 20), beside the rest of that column's.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -110,8 +113,8 @@ assert_goes_red() {
     fails=$((fails + 1))
     return 0
   fi
-  if grep -qE '^# |build failed|cannot use|undefined:|syntax error|unexpected EOF|command not found|unbound variable' <<<"$out"; then
-    echo "FAIL: $label — the mutation broke the BUILD or the SCRIPT rather than the guard."
+  if grep -qE '^# |build failed|cannot use|undefined:|syntax error|unexpected EOF|command not found|unbound variable|^panic: ' <<<"$out"; then
+    echo "FAIL: $label — the mutation broke the BUILD or the SCRIPT, or crashed, rather than the guard."
     echo "$out" | quote_output
     fails=$((fails + 1))
     return 0
@@ -149,7 +152,7 @@ assert_goes_red \
   "an event on a segment the layout does not list being placed" \
   "$LAYOUT" \
   '	if i < 0 {' \
-  '	if false && i < 0 {' \
+  $'\tif i < 0 {\n\t\ti = 0\n\t}\n\tif false {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/a_sized_event_on_a_segment_the_layout_does_not_list" \
   go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
 

@@ -154,11 +154,12 @@ the `replaydata/agents/adapters.json` maturity + capability model.
   (`segment_layout.go`) maps every sized primary-session event to
   `offset[basename(transcript_path)] + file_size` before anything reads it, so
   `readTo` and the read-boundary logic stay single-file. A recording without
-  the file replays exactly as before; one whose layout cannot be trusted
-  (first offset not 0, offsets not ascending, past EOF or inside a line) or
-  cannot place an event (no `transcript_path`, an unlisted segment, a size
-  past the next segment's offset) is not drivable, and the reason lands in
-  the golden's `sidecar_fallback`. A last segment has no next offset, so an
+  the file replays exactly as before; one whose layout cannot be read or
+  trusted, or cannot place an event, is not drivable, and the reason lands in
+  the golden's `sidecar_fallback`. The full list is `decodeSegmentLayout`,
+  `check` and `place` in `segment_layout.go`: among others an unknown field
+  or schema_version, offsets out of order, past EOF or inside a line, and an
+  event on an unlisted segment or past the next segment's offset. A last segment has no next offset, so an
   event past EOF there is clamped as in any single-file recording. Not
   guarded: a multi-segment recording promoted WITHOUT a layout still replays
   every size against one file. Proof:
