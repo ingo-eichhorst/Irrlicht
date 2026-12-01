@@ -56,7 +56,8 @@
       "preconditions": [
         "Vibe 3.x (recorded on 3.1.5) first on PATH, an absolute isolated VIBE_HOME, the real HOME (Keychain key), UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
         "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
-        "no other vibe session in the staging cwd (the PID binds by cwd)"
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "the recording daemon runs with IRRLICHT_READY_SESSION_TTL=15s (export it before of record run; tools/onboarding-factory/scripts/lib/spawn-record-daemon.sh forwards it only when set), so the 20 s idle outlasts readyTTL and the PID-liveness skip is what keeps the session; with the 30 min default the idle never reaches the sweep and the cell proves nothing"
       ],
       "setup": [
         "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
