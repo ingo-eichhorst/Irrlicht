@@ -318,14 +318,16 @@ NEW_STARTED_AT="$NEW_TS"
 #    recording only becomes real if the validator accepts it (#1333 / B2).
 #    transcript.md covers markdown-transcript adapters (aider); transcript.json
 #    is the metadata sidecar of sidecar-reading adapters (kiro-cli, #599) which
-#    replay stages next to its scratch copy; -f guards no-op otherwise.
+#    replay stages next to its scratch copy; segments.json is the segment layout
+#    sidecar replay reads beside a merged transcript (mistral-vibe-v3, #2199);
+#    -f guards no-op otherwise.
 # BEGIN recording_manifest_population
 populate_recording() {
   local dst="$1" f
   # Desktop Local recordings preserve the raw identity chain that
   # `of validate` reads. CLI staging does not create these files, so the same
   # allow-list remains a no-op for every existing recording profile.
-  for f in events.jsonl session_updates.jsonl transcript.jsonl transcript.jsonl.zstd transcript.md transcript.json \
+  for f in events.jsonl session_updates.jsonl transcript.jsonl transcript.jsonl.zstd transcript.md transcript.json segments.json \
     desktop-registry.json desktop-environment.json hooks.jsonl process.json \
     irrlicht-session.json; do
     if [[ -f "$STAGED_DIR/$f" ]]; then

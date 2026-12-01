@@ -105,9 +105,8 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		return nil, notDrivable("no transcript_new event names a real session")
 	}
 	buckets := bucketSidecarEvents(sidecarEvents, primarySessionID)
-	if len(buckets.fswatches) == 0 {
-		return nil, notDrivable(fmt.Sprintf(
-			"no transcript_activity events with file_size for primary session %s", primarySessionID))
+	if err := placeFSWatches(transcriptPath, srcBytes, buckets.fswatches, primarySessionID); err != nil {
+		return nil, notDrivable(err.Error())
 	}
 
 	r, cleanup, err := newSidecarReplayer(transcriptPath, srcBytes, cfg, buckets.fswatches, buckets.children)
@@ -127,6 +126,22 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		summaryMetrics(transcriptPath, cfg, r.lastMetrics), cfg.Adapter)
 	r.report.Sessions = buildSessionTimelines(sidecarEvents)
 	return r.report, nil
+}
+
+// placeFSWatches readies the primary session's sized transcript_activity
+// events for the replay: there must be at least one, and when the recording
+// has a segments.json their segment-relative sizes are mapped into the merged
+// transcript before anything reads them (#2199, segment_layout.go). A non-nil
+// error is a not-drivable reason.
+func placeFSWatches(transcriptPath string, src []byte, fswatches []lifecycle.Event, primarySessionID string) error {
+	if len(fswatches) == 0 {
+		return fmt.Errorf("no transcript_activity events with file_size for primary session %s", primarySessionID)
+	}
+	layout, err := loadSegmentLayout(transcriptPath, src)
+	if err != nil {
+		return err
+	}
+	return layout.mapToTranscript(fswatches)
 }
 
 // summaryMetrics returns the token/cost/model vector for the report summary,

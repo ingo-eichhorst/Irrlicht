@@ -35,6 +35,8 @@
 #         sorted by seq
 #   <agents-root>/<adapter>/scenarios/<scenario>/subagents/agent-*.jsonl
 #       — each subagent transcript found under <parent>/subagents/
+#   <agents-root>/<adapter>/scenarios/<scenario>/segments.json
+#       — the segment layout, when the transcript has one beside it (#2199)
 
 set -euo pipefail
 
@@ -53,7 +55,7 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     -h|--help)
-      sed -n '2,35p' "$0"
+      sed -n '2,/^$/p' "$0"
       exit 0
       ;;
     -*)
@@ -67,7 +69,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -ne 5 ]]; then
-  sed -n '2,35p' "$0"
+  sed -n '2,/^$/p' "$0"
   exit 2
 fi
 
@@ -151,6 +153,17 @@ if [[ "$EVENT_COUNT" -eq 0 ]]; then
   exit 1
 fi
 
+# Segment layout (#2199; format: tools/onboarding-factory/cmd/replay/
+# segment_layout.go): a transcript merged from rolling segments has a
+# segments.json beside it. It describes one merged transcript, so a
+# multi-session run, whose transcript below is a concatenation, is refused
+# rather than given a layout that no longer matches it or none at all.
+SEGMENTS_SRC="$(dirname "$TRANSCRIPT")/segments.json"
+if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then
+  echo "$SEGMENTS_SRC describes one merged transcript, but this multi-session run concatenates several (IRRLICHT_EXTRA_TRANSCRIPTS); a layout for the concatenation is not implemented" >&2
+  exit 1
+fi
+
 # Transcript: single-session is a straight copy. Multi-session
 # (IRRLICHT_EXTRA_TRANSCRIPTS set by run-cell.sh) concatenates all
 # transcripts in the order the driver chained the sessions. Plain JSONL
@@ -175,6 +188,10 @@ SIDECAR_SRC="${TRANSCRIPT%.jsonl}.json"
 if [[ "$TRANSCRIPT" == *.jsonl && -f "$SIDECAR_SRC" ]]; then
   cp "$SIDECAR_SRC" "$SCENARIO_DIR/transcript.json"
   echo "wrote $SCENARIO_DIR/transcript.json (metadata sidecar)"
+fi
+if [[ -f "$SEGMENTS_SRC" ]]; then
+  cp "$SEGMENTS_SRC" "$SCENARIO_DIR/segments.json"
+  echo "wrote $SCENARIO_DIR/segments.json (segment layout)"
 fi
 
 # Antigravity conversation store: token usage and the canonical model id live in
