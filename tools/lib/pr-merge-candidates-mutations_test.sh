@@ -49,7 +49,7 @@ assert_mutation_is_red 'dropping the CI-pending rule is caught' "$S" \
   '#102 CI pending'
 
 assert_mutation_is_red 'dropping the CI-failed rule is caught' "$S" \
-  '  + [ $checks[] | select(check_state == "failed") | "ci-failed:\(shown_check($required))" ];' \
+  '  + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];' \
   '  + [];' \
   '#103 CI failed'
 
@@ -62,6 +62,47 @@ assert_mutation_is_red 'dropping the CLEAN requirement is caught' "$S" \
   '  if .mergeable == "MERGEABLE" and .mergeStateStatus == "CLEAN" then []' \
   '  if true then []' \
   '#115 not CLEAN alone'
+
+# ── Advisory checks (owner decision 2026-12-01) ─────────────────────────────
+assert_mutation_is_red 'refusing UNSTABLE with only an advisory check red is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '  elif false then []' \
+  '#151 UNSTABLE, CodeScene red'
+
+assert_mutation_is_red 'accepting UNSTABLE without an advisory check red is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" then []' \
+  '#153 UNSTABLE, no advisory red'
+
+assert_mutation_is_red 'letting an advisory failure excuse any merge state is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and advisory_failed($advisory) then []' \
+  '#155 advisory red, BEHIND'
+
+assert_mutation_is_red 'excusing every non-required failure is caught' "$S" \
+  '  + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];' \
+  '  + [ $checks[] | select(check_state == "failed" and (check_name as $n | $required | any(. == $n))) | "ci-failed:\(shown_check($required))" ];' \
+  '#154 advisory red, swift-test red'
+
+assert_mutation_is_red 'matching an advisory name as a prefix is caught' "$S" \
+  'def advisory($advisory): check_name as $n | $advisory | any(. == $n);' \
+  'def advisory($advisory): check_name as $n | $advisory | any(. as $a | $n | startswith($a));' \
+  '#156 red look-alike of an advisory'
+
+assert_mutation_is_red 'dropping CodeScene from the advisory list is caught' "$S" \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate"]\'' \
+  '#151 UNSTABLE, CodeScene red'
+
+assert_mutation_is_red 'dropping ars-gate from the advisory list is caught' "$S" \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'["CodeScene Code Health Review (main)"]\'' \
+  '#152 UNSTABLE, ars-gate red'
+
+assert_mutation_is_red 'dropping the required/advisory overlap refusal is caught' "$S" \
+  $'  \'[$a[] | select(. as $x | $r | index($x))] | length == 0\' >/dev/null 2>&1; then' \
+  $'  \'true\' >/dev/null 2>&1; then' \
+  'a required check listed as advisory'
 
 assert_mutation_is_red 'dropping the handled-at-this-SHA skip is caught' "$S" \
   $'  if [ "$(jq -r \'.sha // ""\' "$TMP/marker.json")" = "$head_sha" ]; then' \

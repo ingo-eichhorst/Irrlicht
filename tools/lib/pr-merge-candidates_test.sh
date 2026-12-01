@@ -142,6 +142,15 @@ row 'commits API error'               148 hold   dependabot '["unreadable:commit
 row 'file name ending in a newline'   149 hold   trusted    '["sensitive:unusual-path"]'
 row 'a skill file (ir:<name>)'        150 hold   trusted    '["sensitive:agent-config"]'
 
+# Advisory checks (owner decision 2026-12-01): red advisory checks excuse
+# UNSTABLE and nothing else.
+row 'UNSTABLE, CodeScene red'         151 review trusted    '[]'
+row 'UNSTABLE, ars-gate red'          152 review trusted    '[]'
+row 'UNSTABLE, no advisory red'       153 skip   trusted    '["not-clean:MERGEABLE/UNSTABLE"]'
+row 'advisory red, swift-test red'    154 skip   trusted    '["ci-failed:other"]'
+row 'advisory red, BEHIND'            155 skip   trusted    '["not-clean:MERGEABLE/BEHIND"]'
+row 'red look-alike of an advisory'   156 skip   trusted    '["ci-failed:other"]'
+
 # #131 carries one file per path rule, and several rules share a reason code
 # (three agent-config patterns, two agent-instructions ones), so pin the exact
 # hits: deleting any single pattern removes exactly one path from this list.
@@ -261,6 +270,21 @@ refuse 'gh failing'                    world PRM_STUB_FAIL=1
 refuse 'an HTTP error on the collaborator list' world PRM_STUB_FAIL_ON=collaborators
 refuse 'non-JSON from pr list'         world 'PRM_STUB_GARBAGE_ON=pr list'
 refuse 'an empty collaborator list'    nocollab
+
+# A check on both lists would let a required check be red. The lists are
+# constants, so the refusal is driven from a copy of the script.
+sed 's/^PRM_ADVISORY_CHECKS=.*$/PRM_ADVISORY_CHECKS='"'"'["ars-gate","go-test"]'"'"'/' "$SCRIPT" >"$WORK/overlap.sh"
+if grep -q '"go-test"]' "$WORK/overlap.sh"; then
+  PATH="$WORK/bin:$PATH" PRM_STUB_WORLD="$TD/world" bash "$WORK/overlap.sh" >"$WORK/out" 2>"$WORK/err"
+  GOT=$?
+  if [ "$GOT" -eq 2 ] && [ ! -s "$WORK/out" ] && grep -q '^REFUSE:.*both PRM_REQUIRED_CHECKS and PRM_ADVISORY_CHECKS' "$WORK/err"; then
+    echo '  PASS: a required check also listed as advisory refuses with exit 2'
+  else
+    fail "a required check listed as advisory — wanted exit 2 and a REFUSE line, got exit $GOT: $(head -c 200 "$WORK/err")"
+  fi
+else
+  fail 'could not rewrite PRM_ADVISORY_CHECKS in a copy of the script; the overlap refusal is untested'
+fi
 
 # Non-JSON on one PR's read holds that PR, never the run. One PR of the same
 # world is enough: rows #145-#148 already show the rest of a run continuing.
