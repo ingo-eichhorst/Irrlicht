@@ -1,0 +1,3 @@
+advisory CodeScene red, everything else green -> review. mergeStateStatus
+UNSTABLE is what GitHub reports for exactly this rollup; owner decision
+2026-12-01 (precedent #2195, recorded with CodeScene FAILURE and UNSTABLE).

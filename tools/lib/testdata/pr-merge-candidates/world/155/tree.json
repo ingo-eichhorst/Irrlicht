@@ -1,0 +1,13 @@
+{
+ "sha": "c511721125e55e4d587b0e50d6b4bb132d7d01a8",
+ "truncated": false,
+ "tree": [
+  {
+   "path": "core/pkg/example/example.go",
+   "mode": "100644",
+   "type": "blob",
+   "sha": "704092f32bc91366ade6f374074d655544433ab9",
+   "size": 1234
+  }
+ ]
+}
