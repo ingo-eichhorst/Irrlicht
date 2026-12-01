@@ -1,3 +1,4 @@
-advisory CodeScene red, everything else green -> review. mergeStateStatus
-UNSTABLE is what GitHub reports for exactly this rollup; owner decision
-2026-12-01 (precedent #2195, recorded with CodeScene FAILURE and UNSTABLE).
+advisory CodeScene red, everything else green -> review. Synthetic: #104's
+rollup with CodeScene FAILURE, the conclusion #2195 carried when it merged
+(recorded 2026-12-01), and mergeStateStatus UNSTABLE, which is what GitHub
+reports for that rollup but which a merged PR no longer shows.
