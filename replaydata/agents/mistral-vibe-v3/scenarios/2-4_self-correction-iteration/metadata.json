@@ -20,7 +20,7 @@
       "confidence": 0.85,
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-4_self-correction-iteration) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
       "caveats": [
-        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x self-correction (#2190 phase 2), recorded on 3.1.5 with --auto-approve: the model runs bash 'false', sees it fail and retries with bash 'echo recovered', then replies; the session stays working across both attempts (the 2.x cell's 2000 ms hold, re-asserted here on the turn's own working transition) and the post_agent hook ends the turn at ready. Not pinned: ~2.3 s after the post-turn segment roll the live daemon flipped ready → working → ready within 1 ms, as in the other 3.x recordings. Order-agnostic birth as in 1-1.",
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x self-correction (#2190 phase 2), recorded on 3.1.5 with --auto-approve: the model runs bash 'false', sees it fail and retries with bash 'echo recovered', then replies; the session stays working across both attempts (a 2.4 s hold on the turn's own working transition, covering the turn up to its hook) and the post_agent hook ends the turn at ready. Not pinned: ~2.3 s after the post-turn segment roll the live daemon flipped ready → working → ready within 1 ms, as in the other 3.x recordings. Order-agnostic birth as in 1-1.",
         "Vacuous-pass check: a model that succeeded on its first attempt would pass too; the transcript shows both bash 'false' and bash 'echo recovered', which the spec does not assert."
       ],
       "sources": [
@@ -76,13 +76,10 @@
         }
       ],
       "verify": [
-        "events.jsonl shows exactly one ready→working transition for the session_<ts>_<hash> session",
-        "events.jsonl contains at least 2 tool-call events inside the working span (the failing attempt and the recovery)",
-        "events.jsonl contains NO state_transition to ready between the failing tool_result and the recovery tool call",
-        "events.jsonl contains NO state_transition to waiting at any point during the working span",
-        "events.jsonl shows exactly one working→ready transition at the terminal text-only assistant message",
-        "final session state is ready",
-        "meta.json sidecar supplies model mistral-medium-3.5 and a non-zero context_tokens on turn_done"
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "working held ≥2.4 s across bash 'false' and bash 'echo recovered', no ready or waiting",
+        "the post_agent hook ends it at ready"
       ],
       "settings": {
         "bypass_tool_permissions": true

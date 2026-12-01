@@ -169,7 +169,7 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/1-1_session-start/recordings/2026-12-01-21-14-11_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
-	"mistral-vibe-v3/scenarios/1-3_long-idle-live-session/recordings/2026-12-01-21-17-45_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+	"mistral-vibe-v3/scenarios/1-3_long-idle-live-session/recordings/2026-12-01-22-11-40_irrlichd-0.6.10+d423ad5/transcript.jsonl": {
 		Stops: 2, Reproduced: 2,
 	},
 	"mistral-vibe-v3/scenarios/2-13_turn-end-terminal-text/recordings/2026-12-01-21-14-40_irrlichd-0.6.10+e610ec3/transcript.jsonl": {

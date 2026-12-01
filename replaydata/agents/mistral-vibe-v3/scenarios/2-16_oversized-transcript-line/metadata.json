@@ -20,8 +20,8 @@
       "confidence": 0.85,
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-16_oversized-transcript-line) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
       "caveats": [
-        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x oversized transcript line (#2190 phase 2), recorded on 3.1.5 with --auto-approve: bash prints 200000 'x' characters, so three journal records exceed 200 KB (201201, 201235 and 201252 bytes in the recorded transcript). The tailer reads past them without a stall: one ready → working → ready on the unified/<id> session, ended by the post_agent hook, and the replay reads the final 'done' after the oversized records. Not pinned: ~3.1 s after the post-turn segment roll the live daemon flipped ready → working → ready within 1 ms, as in 5-1, 1-8, 2-21 and 2-2. Order-agnostic birth as in 1-1.",
-        "Vacuous-pass check: a short command output would pass too; the three >200 KB records are evidenced by the recorded transcript's line lengths, not asserted. Born working: this recording's session was admitted already working, as in the 1-3 recording."
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x oversized transcript line (#2190 phase 2), recorded on 3.1.5 with --auto-approve: bash prints 200000 'x' characters, so six journal records exceed 200,000 bytes (200748 to 201252 bytes, lines 10, 11, 13, 14, 15 and 17 of the recorded transcript). The tailer reads past them without a stall: one ready → working → ready on the unified/<id> session, ended by the post_agent hook, and the replay reads the final 'done' after the oversized records. Not pinned: ~3.1 s after the post-turn segment roll the live daemon flipped ready → working → ready within 1 ms, as in 5-1, 1-8, 2-21 and 2-2. Replay: the live session was born working (admitted with its first activity) while the replay starts ready, so the ordered comparison shifts by one (3 state_differs, 1 extra_in_replay). Order-agnostic birth as in 1-1.",
+        "Vacuous-pass check: a short command output would pass too; the six >200,000-byte records are evidenced by the recorded transcript's line lengths, not asserted. Born working: this recording's session was admitted already working, as in an earlier 1-3 recording."
       ],
       "sources": [
         {
@@ -76,14 +76,9 @@
         }
       ],
       "verify": [
-        "events.jsonl mints the session_<...> session in ready shortly after launch (single-birth; id from the transcript directory)",
-        "events.jsonl contains a pid_discovered event binding the vibe PID to the session (matched by cwd)",
-        "events.jsonl shows exactly one state_transition to working as the large-reply turn begins",
-        "events.jsonl shows exactly one state_transition to ready at turn end — completion of the arc is the parser-resilience proof: if the tailer had wedged on the oversized single line this transition would never fire (the genuine >64 MB cap behavior is pinned by core/pkg/tailer/large_line_test.go, issue #270)",
-        "irrlichd logs do NOT contain a 'skipping oversized line' warning for the session transcript (a 5000-word line is well under the 64 MB cap)",
-        "no state_transition to waiting occurs (a one-sentence reply has no trailing question mark)",
-        "final session state is ready before the driver tears the REPL down",
-        "observation vector: model=mistral-medium-3.5, tokens_nonzero=true, cost_nonzero=false"
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "the >200,000-byte journal records do not stall the tailer: the turn still ends at ready after its post_agent hook"
       ],
       "settings": {
         "bypass_tool_permissions": true

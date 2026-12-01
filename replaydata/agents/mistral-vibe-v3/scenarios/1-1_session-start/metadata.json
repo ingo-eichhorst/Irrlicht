@@ -76,12 +76,9 @@
         }
       ],
       "verify": [
-        "events.jsonl contains a presession_created event for proc-<PID> within 1000 ms of the tmux new-session timestamp",
-        "events.jsonl contains a state_transition to ready for proc-<PID> within 100 ms of presession_created",
-        "events.jsonl contains a pid_discovered event within 1000 ms",
-        "events.jsonl contains a transcript_new event for the session_<ts>_<hash> session once messages.jsonl materializes",
-        "final session state is ready",
-        "meta.json sidecar supplies model mistral-medium-3.5 and a non-zero context_tokens on turn_done"
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "the session is ready within 1 s and the pid bound within 1 s of the recording's first event",
+        "one ready → working → ready turn ended by a post_agent hook_received"
       ],
       "settings": {},
       "timeout_seconds": 180

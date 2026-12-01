@@ -20,8 +20,8 @@
       "confidence": 0.85,
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-21_streaming-partial-writes) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
       "caveats": [
-        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x streaming writes (#2190 phase 2), recorded on 3.1.5: a prose-only answer the journal records in many writes (14 transcript_activity sizes on the turn's segment in the recording, 794 → 21231 bytes) while the session holds working: one ready → working → ready on the unified/<id> session, ended by the post_agent hook. Unlike 2.x (one atomic assistant line), 3.x journals the turn incrementally, and no write mid-turn ends the turn early. The 2.x cell's teardown process_exited phase is not carried over: the 3.x recording has no process_exited event. Not pinned: ~2 s after the post-turn segment roll the live daemon flips ready → working → ready within 1 ms (\"force ready→working on first activity\", then turn_done), so no post-turn quiescence is asserted. Order-agnostic birth as in 1-1.",
-        "Vacuous-pass check: a reply written as one record would pass too; the 14 sizes during the turn are evidenced by the recording's transcript_activity events, not asserted."
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x streaming writes (#2190 phase 2), recorded on 3.1.5: a prose-only answer, one ready → working → ready on the unified/<id> session ended by the post_agent hook, and the session holds working with no flicker to ready for at least 1.5 s of the 3.4 s turn. Vibe 3 journals the turn as several records rather than one atomic line: the turn's segment reached 21231 bytes through 14 sizes the daemon observed (794 → 21231). The daemon's observation times are coalesced — 3 of the 14 inside the working span, the other 10 batched after the ready — so they do not time Vibe's writes. The 2.x cell's teardown process_exited phase is not carried over: the 3.x recording has no process_exited event. Not pinned: the live daemon's post-roll flip (ready → working → ready within ~1 ms, \"force ready→working on first activity\" then turn_done, ~2-3 s after the post-turn segment roll; seen live in 2-2, 2-4, 2-16, 2-21 and 5-1); it lands after the turn. The replay misses that live flip (2 missing_in_replay). Order-agnostic birth as in 1-1.",
+        "Vacuous-pass check: a reply journalled as one record would pass too; the record count is evidence in the transcript, not asserted, and the daemon's coalesced observation times do not show when Vibe wrote them."
       ],
       "sources": [
         {
@@ -76,14 +76,10 @@
         }
       ],
       "verify": [
-        "events.jsonl contains a presession (proc-<PID>) event in ready within ~2s of REPL launch",
-        "events.jsonl contains a pid_discovered event bound to the live vibe session",
-        "events.jsonl shows exactly one ready→working transition for the session when the prompt lands (the streaming window opens here)",
-        "across the streaming window the session holds working with NO state_transition to ready before the terminal message, and NO state_transition to waiting (the no-flicker invariant)",
-        "events.jsonl shows exactly one working→ready transition at the terminal text-only assistant message (turn_done)",
-        "the session's final live state is ready before teardown",
-        "events.jsonl contains exactly one process_exited on the session at REPL teardown",
-        "observations: model resolves to mistral-medium-3.5 (sidecar config.active_model), tokens_nonzero (context_tokens on turn_done), cost is zero (never emitted by the adapter)"
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "working held ≥1.5 s with no flicker to ready while the reply is journalled",
+        "the post_agent hook ends the turn at ready"
       ],
       "settings": {},
       "timeout_seconds": 180

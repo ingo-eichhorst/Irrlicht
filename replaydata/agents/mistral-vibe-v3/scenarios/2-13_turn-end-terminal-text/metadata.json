@@ -20,7 +20,7 @@
       "confidence": 0.85,
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-13_turn-end-terminal-text) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
       "caveats": [
-        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x terminal-text turn end (#2190 phase 2), recorded on 3.1.5: one prompt, one text-only answer (no tool), ready → working → ready on the unified/<id> session. On 3.x the turn end reaches the daemon twice: the post_agent hook (0.55 s before the ready in the recording) and the journal envelope's completed latestTurn with the assistant text; the spec pins the hook and the ready after it. Order-agnostic birth as in 1-1.",
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x terminal-text turn end (#2190 phase 2), recorded on 3.1.5: one prompt, one text-only answer (no tool), ready → working → ready on the unified/<id> session. On 3.x the turn end reaches the daemon twice: the post_agent hook (0.55 s before the ready in the recording) and the journal envelope's completed latestTurn with the assistant text; the spec pins the hook and the ready after it. Order-agnostic birth as in 1-1. Replay: it adds a debounce-coalesced ready → working → ready ~4 s after the hook that the live events do not have (2 extra_in_replay), the 2-1 cell's documented replay blip.",
         "Vacuous-pass check: the spec pins the post_agent hook and the ready after it, so it would pass whichever end signal closed the turn; the journal's terminal-text record is evidence in the transcript, not asserted."
       ],
       "sources": [
@@ -76,12 +76,10 @@
         }
       ],
       "verify": [
-        "events.jsonl mints exactly one session for the ~/.vibe/logs/session/<id> directory within 1000 ms",
-        "events.jsonl contains exactly one state_transition to working and exactly one to ready for that session",
-        "events.jsonl contains NO tool_use events for the session",
-        "the final messages.jsonl line is a role:assistant message with non-empty content and no tool_calls",
-        "final session state is ready",
-        "messages.jsonl contains exactly 1 user line and 1 assistant line for the turn"
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "one text-only turn: ready → working → ready",
+        "the post_agent hook precedes the ready"
       ],
       "settings": {},
       "timeout_seconds": 180
