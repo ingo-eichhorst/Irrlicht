@@ -1,5 +1,5 @@
 {
-  "_fixture": "SYNTHESIZED (#513): no Kiro IDE chat has been observed, because no Kiro account is signed in. This file is the real Kiro IDE 1.5.49 launch-created session.json with the real kiro-cli V3 session's title, timestamps and status; messages.jsonl is that session's 8 real rows re-keyed to this id, with the IDE system-prompt sentence from the 1.5.49 extension bundle in place of the CLI one.",
+  "_fixture": "SYNTHESIZED (#513), before any Kiro IDE chat had been observed, because no Kiro account was signed in then (real IDE chats were captured later; see kirov3/testdata/approval/). This file is the real Kiro IDE 1.5.49 launch-created session.json with the real kiro-cli V3 session's title, timestamps and status; messages.jsonl is that session's 8 real rows re-keyed to this id, with the IDE system-prompt sentence from the 1.5.49 extension bundle in place of the CLI one.",
   "schemaVersion": "1.0.0",
   "dataModelVersion": 1,
   "id": "sess_5e1f0513-0000-4000-8000-000000000513",

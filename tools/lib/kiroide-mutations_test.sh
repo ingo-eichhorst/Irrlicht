@@ -40,10 +40,23 @@
 #  17. turn_start skipped                   → a turn that has only started reads
 #      as the user's prompt rather than working;
 #  18. the parser drops contextUsage        → no context fill;
-#  19. the model is not read from session.json → no model.
+#  19. the model is not read from session.json → no model;
+#  20. pending_interaction skipped          → a session waiting on a tool
+#      approval reads as working, the defect the live acceptance run found;
+#  21. interaction_resolved closing nothing → an answered approval keeps the
+#      session waiting until the next user row;
+#  22. turn_end not closing the turn's open prompts → a turn that ends with
+#      an approval unresolved stays waiting;
+#  23. an interaction_resolved naming no open prompt not skipped → a
+#      resolution written after turn_end moves the finished turn to working.
 #
 # 9–15 were added for the review of #513; 9–12 were also seen red on the code
-# before those fixes (the review's own defect tests).
+# before those fixes (the review's own defect tests). 20–21 were added with
+# the fix for the live acceptance run's finding; the test they break,
+# TestClassifyState_KiroIDE_ToolApprovalWait, was also seen red on the code
+# before that fix. 22–23 were added for that fix's review; the test they
+# break, TestClassifyState_KiroIDE_TurnEndClosesApproval, was seen red on the
+# code before those changes.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -306,6 +319,42 @@ assert_go_test_goes_red \
   $'\t\t_ = m.ModelID' \
   "$KIROV3_PKG" "^TestParser_Metrics_ModelAndContext\$" \
   'ModelName = "", want'
+
+# ── 20–21. the tool-approval wait, on the real Kiro IDE approval sessions ──
+SERVICES_PKG="./core/application/services/"
+
+assert_go_test_goes_red \
+  "pending_interaction skipped" \
+  "$PARSER" \
+  $'\tcase rowPendingInteraction:\n\t\tp.parsePendingInteraction(payload, ev)' \
+  $'\tcase rowPendingInteraction:\n\t\tev.Skip = true' \
+  "$SERVICES_PKG" "^TestClassifyState_KiroIDE_ToolApprovalWait\$" \
+  'tool approval pending: state = "working"'
+
+assert_go_test_goes_red \
+  "interaction_resolved closing no prompt" \
+  "$PARSER" \
+  $'\tev.PermissionResolvedIDs = []string{id}' \
+  $'\t_ = id' \
+  "$SERVICES_PKG" "^TestClassifyState_KiroIDE_ToolApprovalWait\$" \
+  'approval resolved (selected), turn not ended: state = "waiting"'
+
+# ── 22–23. a turn_end closes its turn's prompts (synthesized orderings) ──
+assert_go_test_goes_red \
+  "turn_end not closing the turn's open prompts" \
+  "$PARSER" \
+  $'\t\tev.PermissionResolvedIDs = p.drainOpenInteractions()' \
+  '' \
+  "$SERVICES_PKG" "^TestClassifyState_KiroIDE_TurnEndClosesApproval\$" \
+  'turn_end with no interaction_resolved: state = "waiting"'
+
+assert_go_test_goes_red \
+  "interaction_resolved naming no open prompt not skipped" \
+  "$PARSER" \
+  $'\tif _, open := p.openInteractions[id]; !open {' \
+  $'\tif _, open := p.openInteractions[id]; false && !open {' \
+  "$SERVICES_PKG" "^TestClassifyState_KiroIDE_TurnEndClosesApproval\$" \
+  'interaction_resolved after the turn ended: state = "working"'
 
 if [[ $fails -gt 0 ]]; then
   echo "kiroide-mutations: $fails FAILED"
