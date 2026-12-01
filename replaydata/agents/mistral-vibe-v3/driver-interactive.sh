@@ -234,9 +234,10 @@ remaining_seconds() { local now; now=$(date +%s); (( now >= DEADLINE )) && echo 
 # subagent's, and whose journal has a non-empty segment. Lazy, as in 2.x —
 # called from wait_turn — because the store is not known to exist before the
 # first prompt (not measured for 3.x; the 2.x store appeared only then). More
-# than one such store is refused rather than guessed: binding the wrong one
-# would count another session's turns. That is also what a slot resolved only
-# after a later slot's store appeared gets — a refusal, not a wrong bind.
+# than one such store is refused rather than guessed (return 2, not 1):
+# binding the wrong one would count another session's turns. That is also what
+# a slot resolved only after a later slot's store appeared gets — a refusal,
+# not a wrong bind.
 #
 # [wait-seconds] bounds the poll; by default the smaller of 30 s (the 2.x
 # driver's 60 × 0.5 s) and what is left of the cell's deadline, so no caller
@@ -263,7 +264,7 @@ resolve_transcript() {
     n=${#cands[@]}
     if [[ "$n" -gt 1 ]]; then
       echo "[driver] resolve_transcript[s$ACTIVE]: $n new session stores, and nothing says which is this slot's: ${cands[*]}" >&2
-      return 1
+      return 2
     fi
     if [[ "$n" -eq 1 ]]; then
       UUID="${cands[0]##*/}"
@@ -383,11 +384,17 @@ launch_repl() {
 # "Allow for remainder of this session" are both strings in the 3.1.5 vibe-rs
 # binary, not observed in a 3.x pane).
 wait_turn() {
-  resolve_transcript "$(remaining_seconds)" || {
+  local rc=0
+  resolve_transcript "$(remaining_seconds)" || rc=$?
+  if [[ $rc -eq 2 ]]; then
+    echo "[driver] wait_turn[s$ACTIVE]: refusing to guess this slot's session store (above)" >&2
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
+    return 1
+  elif [[ $rc -ne 0 ]]; then
     echo "[driver] wait_turn[s$ACTIVE]: vibe created no session store under $UNIFIED_ROOT" >&2
     EXIT_REASON="readiness_timeout"
     return 1
-  }
+  fi
   local now=0
   while [[ $(date +%s) -lt $DEADLINE ]]; do
     journal_merge "$UUID"

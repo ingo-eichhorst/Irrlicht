@@ -42,7 +42,10 @@ ARCHIVE_TICK_S=0.1
 # <paths> (newline-separated) and are not a subagent's, one per line, in C
 # collation. A fixed number of processes however many stores the home holds:
 # an operator's VIBE_HOME keeps every earlier run's stores, and a per-store
-# fork on every tick is what let a pass outlast a segment's life.
+# fork on every tick could let a pass outlast a segment's life (measured in
+# review: ~1.7–1.9 s per pass with 200 stale stores, 0.011 s this way, against
+# ~1.2 s for the shortest-lived segment — an estimate from the fastest rolls
+# measured).
 stores_not_in() {
   find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name "$CHILD_STORE_GLOB" 2>/dev/null \
     | LC_ALL=C sort | LC_ALL=C comm -13 <(printf '%s\n' "${1:-}" | LC_ALL=C sort) -
@@ -118,21 +121,33 @@ journal_merge() {
   mv -f "$out.tmp" "$out"
 }
 
-# journal_gaps <id> — print one line per hole between the session's archived
-# segments, nothing when there is none. A segment is named by the sequence of
+# journal_gaps <id> — print one line per hole in the session's archived
+# journal, nothing when there is none. A segment is named by the sequence of
 # its first record, one record per line, so segment N holding L complete lines
-# must be followed by segment N+L. That held for every complete pair in #2188's
-# captures (1+14=15, 15+27=42, 42+29=71) and in the 2-1 recording (1+14=15);
-# the only pairs it failed were the two the capture poller lost records from
-# (see above). The last segment has no successor and is not checked. wc -l
-# counts newlines, so a line cut off mid-copy is a missing record here too —
-# as it is in the merged journal, which drops it.
+# must be followed by segment N+L. That held for every complete pair in
+# #2188's captures (1+14=15, 15+27=42, 42+29=71) and in the 2-1 recording
+# (1+14=15); the only pairs it failed were the two the capture poller lost
+# records from (see above). The last segment has no successor and is not
+# checked.
+#
+# The first segment must also be record 1. Every session store whose first
+# segment was captured (6fa8ed43, b82ca26f and 3c53f235 in #2188's polls) and
+# the 2-1 recording's start at 0000000000000001; child-* stores start later
+# (0009 in the subagent capture), and the driver never binds one, nor a store
+# that existed at launch (resume is not elicited).
+#
+# wc -l counts newlines, so a line cut off mid-copy is a missing record here
+# too — as it is in the merged journal, which drops it.
 journal_gaps() {
-  local id="$1" f name lines next="" prev=""
+  local id="$1" f name lines next=1 prev=""
   while IFS= read -r f; do
     name="${f##*/}"; name="${name%.jsonl}"
-    if [[ -n "$next" && "$((10#$name))" -ne "$next" ]]; then
-      echo "after segment $prev the journal continues at record $next, but the next archived segment is $name"
+    if [[ "$((10#$name))" -ne "$next" ]]; then
+      if [[ -z "$prev" ]]; then
+        echo "the journal starts at record 1, but the first archived segment is $name"
+      else
+        echo "after segment $prev the journal continues at record $next, but the next archived segment is $name"
+      fi
     fi
     lines="$(wc -l < "$f" | tr -d ' ')"
     next=$(( 10#$name + lines )); prev="$name"

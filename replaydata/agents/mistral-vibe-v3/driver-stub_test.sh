@@ -26,7 +26,9 @@
 #   - every refusal before launch: no VIBE_HOME, a relative one, no vibe on
 #     PATH, a 2.x vibe, and a save_dir outside the isolated home;
 #   - a hole in the journal (the stub names its second segment one record too
-#     high) fails the run with exit 4.
+#     high) fails the run with exit 4;
+#   - a second new store beside the session's is refused with exit 2, not
+#     guessed between.
 #
 # Every driver run gets HOME=$TMP/home, so a driver that fell back to
 # $HOME/.vibe would write into the test's directory, never the operator's.
@@ -87,6 +89,12 @@ env > "$FAKE_STATE/vibe.env"
 u="$VIBE_HOME/logs/session/unified"
 j="$u/$FAKE_SID/journal"
 mkdir -p "$j" "$u/child-d21b4c8ff71a3c91b862ce47/journal"
+# FAKE_VIBE_SECOND_STORE: a second, non-child store appears beside the
+# session's, which the driver must refuse to choose between.
+if [[ -n "${FAKE_VIBE_SECOND_STORE:-}" ]]; then
+  mkdir -p "$u/eeeeeeee-second-store/journal"
+  cp "$FAKE_CORPUS/0000000000000001.jsonl" "$u/eeeeeeee-second-store/journal/0000000000000001.jsonl"
+fi
 printf '{"working_directory":"%s"}\n' "$PWD" > "$u/$FAKE_SID/meta.json"
 cp "$FAKE_CORPUS/0000000000000001.jsonl" "$u/child-d21b4c8ff71a3c91b862ce47/journal/0000000000000001.jsonl"
 laid=()
@@ -169,7 +177,7 @@ BASE_PATH="$TMP/bin:$PATH"
 
 # run_driver <staging> <script-json> [NAME=value…] — run the driver with a
 # budget of its own (DRIVER_STUB_TIMEOUT_S, 30 s by default; the mutation
-# fixture lowers it, since three of its mutations leave the driver waiting out
+# fixture lowers it, since one of its mutations leaves the driver waiting out
 # the whole budget) and echo its exit code. An inherited VIBE_HOME is dropped
 # first; the assignments given here, PATH included, win over the defaults.
 run_driver() {
@@ -184,14 +192,14 @@ run_driver() {
 
 new_sessions() { grep -c '^new-session' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap runs one section, so the mutation fixture
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores runs one section, so the mutation fixture
 # can exercise the section a mutation targets instead of the whole file (about
 # 50 s instead of 110 s over its ten stub mutations, measured). Unset runs all
 # three. An unknown name is refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
-  ''|e2e|refusals|gap) ;;
-  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals or gap)" >&2; exit 2 ;;
+  ''|e2e|refusals|gap|twostores) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap or twostores)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -316,6 +324,18 @@ if want_section gap; then
   grep -q "JOURNAL GAP in session $SID" "$GST/run.err" && grep -q "continues at record 15, but the next archived segment is 0000000000000016" "$GST/run.err" \
     && pass "the gap is named: record 15 expected, segment 0016 found" \
     || fail "the gap is named — stderr: $(grep -A2 'JOURNAL GAP' "$GST/run.err" | tr '\n' ' ' | cut -c1-240)"
+fi
+
+# --- 4. two new stores are refused, not guessed between ---------------------------
+if want_section twostores; then
+  echo "== two new stores: exit 2, and the driver says why =="
+  TST="$TMP/twostores-staging"
+  rc="$(run_driver "$TST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]' VIBE_HOME="$TMP/vh-two" FAKE_VIBE_SECOND_STORE=1)"
+  check "two new stores: exit 2" "2" "$rc"
+  check "two new stores: driver.exit-reason is a driver fault" "nonzero(2)" "$(cat "$TST/driver.exit-reason" 2>/dev/null)"
+  grep -q "refusing to guess this slot's session store" "$TST/run.err" \
+    && pass "two new stores: the refusal is named" \
+    || fail "two new stores: the refusal is named — stderr: $(grep 'wait_turn' "$TST/run.err" | tr '\n' ' ' | cut -c1-200)"
 fi
 
 echo ""

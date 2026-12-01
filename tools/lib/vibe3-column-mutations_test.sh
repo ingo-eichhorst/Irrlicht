@@ -25,6 +25,10 @@
 #  11. journal_merge keeps every line → a line cut mid-copy survives, glued
 #      into the merged journal
 #  12. journal_gaps never reports → a lost record goes unnamed
+#  16. journal_gaps does not check that the journal starts at record 1 → an
+#      archive that missed the first segments reads as whole
+#  17. resolve_transcript reports two new stores as "no store" (return 1, not
+#      2) → the run is graded readiness_timeout, not a driver fault
 #  13. the driver's epilogue ignores a reported gap → a gapped run exits 0
 #      (driver-stub_test.sh)
 #  14. turn_count counts every latestTurn with completedAt → the interrupted
@@ -33,12 +37,15 @@
 #      idle envelope counts twice
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
-# targets (DRIVER_STUB_ONLY). Mutations 1, 5 and 8 leave the stub driver
-# waiting on a turn count it never reaches until its deadline, so this file
-# lowers the driver budget to 12 s (DRIVER_STUB_TIMEOUT_S; a passing driver run
-# takes about 5 s) and the refusals section bounds its own runs at 3 s.
-# resolve_transcript's default wait is clamped to what is left of the
-# deadline, so the driver's epilogue adds no wait on top of it.
+# targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
+# mutation 1 leaves wait_turn polling a turn count that stays 0 until the
+# driver budget, which this file lowers to 12 s (DRIVER_STUB_TIMEOUT_S;
+# measured 13 s); mutation 8 launches and waits for a store under the
+# unconfined save_dir until the refusals section's own 3 s bound; every other
+# stub mutation finishes within about 5 s (most stop sooner: the refusals,
+# gap and two-store sections run alone, and mutations 2 and 9 are refused on
+# two stores). resolve_transcript's default wait is clamped to what is left of
+# the deadline, so the driver's epilogue adds no wait on top of it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -249,10 +256,31 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "journal_gaps never reporting a hole" \
   "$ARCHIVE" \
-  'if [[ -n "$next" && "$((10#$name))" -ne "$next" ]]; then' \
-  'if false; then' \
+  '    if [[ "$((10#$name))" -ne "$next" ]]; then' \
+  '    if false; then' \
   "$ARCHIVE_TEST" \
   "FAIL: journal_gaps names the lost records"
+
+# ── 16. the journal's start is not checked ──
+assert_bash_test_goes_red \
+  "journal_gaps not checking the journal's start" \
+  "$ARCHIVE" \
+  '        echo "the journal starts at record 1, but the first archived segment is $name"' \
+  '        :' \
+  "$ARCHIVE_TEST" \
+  "FAIL: journal_gaps names a hole at the start"
+
+# ── 17. two stores read as none ──
+assert_bash_test_goes_red \
+  "resolve_transcript reporting two new stores as no store" \
+  "$DRIVER" \
+  "      echo \"[driver] resolve_transcript[s\$ACTIVE]: \$n new session stores, and nothing says which is this slot's: \${cands[*]}\" >&2
+      return 2" \
+  "      echo \"[driver] resolve_transcript[s\$ACTIVE]: \$n new session stores, and nothing says which is this slot's: \${cands[*]}\" >&2
+      return 1" \
+  "$STUB_TEST" \
+  "FAIL: two new stores: exit 2" \
+  twostores
 
 # ── 13. the epilogue ignores a gap ──
 assert_bash_test_goes_red \

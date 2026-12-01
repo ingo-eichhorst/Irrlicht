@@ -84,6 +84,15 @@ same_bytes "all four segments merged, two of them no longer on disk" "$TMP/roll-
 gaps="$(journal_gaps s)"
 [[ -z "$gaps" ]] && pass "a chain with no hole reports no gap" || fail "a chain with no hole reports no gap — got [$gaps]"
 
+echo "== a journal whose first segments were never archived =="
+fresh start
+cp "$CORPUS/0000000000000042.jsonl" "$CORPUS/0000000000000071.jsonl" "$J/"
+archive_once
+gaps="$(journal_gaps s)"
+[[ "$gaps" == "the journal starts at record 1, but the first archived segment is 0000000000000042" ]] \
+  && pass "journal_gaps names a hole at the start (record 1 expected, segment 0042 found)" \
+  || fail "journal_gaps names a hole at the start — got [$gaps]"
+
 echo "== only this run's stores are archived =="
 fresh scope
 mkdir -p "$UNIFIED_ROOT/earlier/journal" "$UNIFIED_ROOT/child-d21b4c8ff71a3c91b862ce47/journal"

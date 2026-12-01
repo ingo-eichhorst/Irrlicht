@@ -597,6 +597,7 @@ if want tools; then
   # that could drop a rule. It sits before ir:test-mac/ so
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow list after it, still matches.
+  shell_lib_idx=${#RESULTS[@]}
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
 
@@ -604,10 +605,25 @@ if want tools; then
   # anchors live in replaydata/agents/mistral-vibe-v3/ and its rules are asserted
   # by turn-count_test.sh, so a commit editing only one of those is exactly the
   # one that can strand an anchor or break a guarded rule — but widening the
-  # suite trigger above for it would run all of tools/lib for one fixture. When
-  # both fire, the fixture runs twice (~50 s).
-  run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
-                  "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
+  # suite trigger above for it would run all of tools/lib for one fixture. The
+  # suite runs this file too, so when the suite gate ran (PASS or FAIL —
+  # always, without --changed) this gate stands aside: the fixture runs once
+  # either way. A suite TIMEOUT or NOT RUN under --budget is not a run, so this
+  # gate is then left to the budget too. Read from the suite gate's own
+  # recorded result (shell_lib_idx, its row) rather than by repeating its
+  # trigger: tools/lib/test-mac-script_test.sh reads that trigger off the
+  # run_gate_scoped line above.
+  case "${RESULTS[$shell_lib_idx]}" in
+    PASS|FAIL)
+      echo
+      echo "$SEPARATOR"
+      echo "  mistral-vibe-v3 mutation fixture  — SKIP (run inside tools/lib shell-lib tests)"
+      echo "$SEPARATOR"
+      NAMES+=("mistral-vibe-v3 mutation fixture"); RESULTS+=("SKIP") ;;
+    *)
+      run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
+                      "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh ;;
+  esac
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
