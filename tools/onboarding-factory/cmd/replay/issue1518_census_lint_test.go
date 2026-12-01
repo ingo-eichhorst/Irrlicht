@@ -146,6 +146,11 @@ var coincidentalCensusFigures = []censusFigureExemption{
 	// two historical entries here; P5b-2's twelve moved it OFF both (this check
 	// reported each as suppressing nothing, so they are deleted) and ONTO the
 	// two below, both historical too. (No value stated, per the note above.)
+	// #2190 phase 2's twelve mistral-vibe-v3 recordings moved
+	// DivergentByCountsAndKinds OFF timing_drift.go's "<1ms" histogram row,
+	// whose entry this check then reported as suppressing nothing (deleted), and
+	// ONTO issue1342_debounce_test.go's historical sentence below. (No value
+	// stated, per the note above.)
 	{
 		File:   "issue1480_timing_test.go",
 		Marker: "#1980's final DSH fixture tree moves the aggregate bounds",
@@ -165,14 +170,13 @@ var coincidentalCensusFigures = []censusFigureExemption{
 			"PairedButUngraded reached the same integer.",
 	},
 	{
-		File:   "timing_drift.go",
-		Marker: "<1ms       190   23.0%",
-		Reason: "the first row of #1480's historical timing-distribution " +
-			"table, not a live catalog census. The surrounding comment names " +
-			"the table as the 826-pair calibration measurement and says it is " +
-			"deliberately not refreshed as the catalog grows. It collided only " +
-			"when the live DivergentByCountsAndKinds figure reached the same " +
-			"integer.",
+		File:   "issue1342_debounce_test.go",
+		Marker: "tools/replay-fixtures.sh said 198.",
+		Reason: "a historical sentence about the hand-typed figure #1503 " +
+			"removed from that comment: what tools/replay-fixtures.sh printed " +
+			"at the time, quoted to show the drift, not a live catalog census. " +
+			"It collides only because DivergentByCountsAndKinds reached the " +
+			"same integer.",
 	},
 }
 
