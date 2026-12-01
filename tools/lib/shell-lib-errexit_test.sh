@@ -539,6 +539,15 @@ row 'swift-suite.sh::_swift_suite_hung_headline' '_swift_suite_hung_headline' 0 
 row 'swift-suite.sh::swift_suite_verdict' 'swift_suite_verdict (a clean run)' 0 \
     '. tools/lib/swift-suite.sh' \
     'swift_suite_verdict 0 tools/lib/testdata/swift-suite/clean.log >/dev/null 2>&1'
+# Always 0 — the answer is the printed word. The second row forces the path a
+# CLT-only host takes (xcrun FAILING inside the probe) through stubs, so it is
+# driven under `-e` on an Xcode runner too, where the real xcrun succeeds.
+row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (this host)' 0 \
+    '. tools/lib/swift-suite.sh' \
+    'swift_xctest_probe >/dev/null'
+row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (xcrun fails: the CLT-only path)' 0 \
+    '. tools/lib/swift-suite.sh; mkdir -p "$TW_TMP/xct/bin" "$TW_TMP/xct/dev"; printf "#!/bin/sh\necho %s\n" "$TW_TMP/xct/dev" >"$TW_TMP/xct/bin/xcode-select"; printf "#!/bin/sh\nexit 1\n" >"$TW_TMP/xct/bin/xcrun"; chmod +x "$TW_TMP/xct/bin/xcode-select" "$TW_TMP/xct/bin/xcrun"; PATH="$TW_TMP/xct/bin:$PATH"' \
+    'test "$(swift_xctest_probe)" = absent'
 row 'swift-suite.sh::_swift_suite_descendants' '_swift_suite_descendants' 0 \
     '. tools/lib/swift-suite.sh' \
     '_swift_suite_descendants $$ >/dev/null'
