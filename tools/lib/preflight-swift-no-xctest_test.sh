@@ -19,7 +19,12 @@
 #
 # The probe's own branches are graded in swift-suite_test.sh; this file grades
 # only the wiring around it. uname, xcode-select, xcrun and swift are stubbed on
-# PATH, so it runs the same on any host and never builds the real app.
+# PATH, so it answers the same on a CLT-only Mac and on an Xcode Mac and never
+# builds the real app. macOS-only all the same, like swift-suite_test.sh: case
+# 3 drives swift-suite.sh's real runner (BSD script(1), defaults(1)).
+#
+# A check this change ADDS, so its red is proven by committed mutations:
+# tools/lib/preflight-swift-no-xctest-mutations_test.sh.
 set -uo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
@@ -27,7 +32,7 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 
 rc=0
 pass() { echo "  ok   — $1"; }
-fail() { echo "  FAIL — $1" >&2; rc=1; }
+fail() { echo "FAIL: $1" >&2; rc=1; }
 
 ROOT_TMP=$(mktemp -d -t preflight-swift-no-xctest) || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$ROOT_TMP"' EXIT
