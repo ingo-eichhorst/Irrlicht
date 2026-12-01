@@ -95,13 +95,11 @@ func decodeSegmentLayout(body []byte) (*segmentLayout, error) {
 	return &layout, nil
 }
 
-// check refuses a layout that cannot describe src: an unknown schema, no
-// segments, a name listed twice, a first segment not at byte 0, offsets that
-// do not strictly ascend, or an offset past EOF or inside a line. An offset AT
-// EOF is accepted: it is a last segment with no kept lines yet, the empty
-// segment Vibe opens at a turn end. A middle segment cannot be empty in a
-// driver-accepted archive (journal_gaps would report the hole), so strict
-// ascent costs no valid layout.
+// check refuses a layout that cannot describe src (checkOrder and
+// checkWithin list how). An offset AT EOF is accepted: it is a last segment
+// with no kept lines yet, the empty segment Vibe opens at a turn end. A middle
+// segment cannot be empty in a driver-accepted archive (journal_gaps would
+// report the hole), so strict ascent costs no valid layout.
 func (l *segmentLayout) check(src []byte) error {
 	if l.SchemaVersion != segmentLayoutSchemaVersion {
 		return fmt.Errorf("%s: schema_version %d, want %d", segmentLayoutName, l.SchemaVersion, segmentLayoutSchemaVersion)

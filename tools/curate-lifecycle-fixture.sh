@@ -55,7 +55,7 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     -h|--help)
-      sed -n '2,39p' "$0"
+      sed -n '2,/^$/p' "$0"
       exit 0
       ;;
     -*)
@@ -69,7 +69,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -ne 5 ]]; then
-  sed -n '2,39p' "$0"
+  sed -n '2,/^$/p' "$0"
   exit 2
 fi
 
@@ -153,13 +153,11 @@ if [[ "$EVENT_COUNT" -eq 0 ]]; then
   exit 1
 fi
 
-# Segment layout (#2199): a transcript merged from rolling segments — Vibe
-# 3.x's journal, merged by replaydata/agents/mistral-vibe-v3/journal-archive.sh
-# — has a segments.json beside it saying where each segment starts in the
-# merge, which replay needs to place the segment-relative file_size the daemon
-# recorded. It describes one merged transcript, so a multi-session run, whose
-# transcript below is a concatenation, is refused here rather than given a
-# layout that no longer matches it or none at all.
+# Segment layout (#2199; format: tools/onboarding-factory/cmd/replay/
+# segment_layout.go): a transcript merged from rolling segments has a
+# segments.json beside it. It describes one merged transcript, so a
+# multi-session run, whose transcript below is a concatenation, is refused
+# rather than given a layout that no longer matches it or none at all.
 SEGMENTS_SRC="$(dirname "$TRANSCRIPT")/segments.json"
 if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then
   echo "$SEGMENTS_SRC describes one merged transcript, but this multi-session run concatenates several (IRRLICHT_EXTRA_TRANSCRIPTS); a layout for the concatenation is not implemented" >&2

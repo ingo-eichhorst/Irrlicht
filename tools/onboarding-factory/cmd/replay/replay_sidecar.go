@@ -129,11 +129,10 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 }
 
 // placeFSWatches readies the primary session's sized transcript_activity
-// events for the replay. There must be at least one. And a session kept as
-// rolling segments records each size relative to its segment, so when the
-// recording has a segments.json the sizes are mapped into the merged
-// transcript here, before anything reads them (#2199, segment_layout.go). A
-// non-nil error is a not-drivable reason.
+// events for the replay: there must be at least one, and when the recording
+// has a segments.json their segment-relative sizes are mapped into the merged
+// transcript before anything reads them (#2199, segment_layout.go). A non-nil
+// error is a not-drivable reason.
 func placeFSWatches(transcriptPath string, src []byte, fswatches []lifecycle.Event, primarySessionID string) error {
 	if len(fswatches) == 0 {
 		return fmt.Errorf("no transcript_activity events with file_size for primary session %s", primarySessionID)

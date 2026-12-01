@@ -207,6 +207,33 @@ assert_goes_red \
   "contains a path — goldens would differ between clones" \
   go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2199_UnreadableLayoutFailsLoudly$' -count=1 -v
 
+# ── 9. promotion drops the layout ──
+assert_goes_red \
+  "promote-recording.sh's allow-list without segments.json" \
+  "$PROMOTE" \
+  'transcript.json segments.json \' \
+  'transcript.json \' \
+  "FAIL: a staged segment layout reaches the recording (#2199)" \
+  bash tools/onboarding-factory/scripts/lib/recording-profile-manifest_test.sh
+
+# ── 10. curate drops the layout ──
+assert_goes_red \
+  "curate-lifecycle-fixture.sh never copying segments.json" \
+  "$CURATE" \
+  '  cp "$SEGMENTS_SRC" "$SCENARIO_DIR/segments.json"' \
+  '  :' \
+  "FAIL: the staged cell carries segments.json, byte for byte" \
+  bash tools/lib/curate-segment-layout_test.sh
+
+# ── 11. curate carries a layout into a concatenation ──
+assert_goes_red \
+  "curate-lifecycle-fixture.sh carrying a layout into a multi-session transcript" \
+  "$CURATE" \
+  'if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then' \
+  'if false; then' \
+  "FAIL: curate refuses to carry a layout into a concatenated transcript" \
+  bash tools/lib/curate-segment-layout_test.sh
+
 # ── 12. a field this reader does not know is ignored ──
 assert_goes_red \
   "strict decoding dropped" \
@@ -233,33 +260,6 @@ assert_goes_red \
   '.[1]' \
   "replay refuses the layout journal_merge wrote" \
   go test "$REPLAY" -run '^TestIssue2199_JournalMergeWritesWhatReplayReads$' -count=1 -v
-
-# ── 9. promotion drops the layout ──
-assert_goes_red \
-  "promote-recording.sh's allow-list without segments.json" \
-  "$PROMOTE" \
-  'transcript.json segments.json \' \
-  'transcript.json \' \
-  "FAIL: CLI manifest keeps entrypoint and version identity" \
-  bash tools/onboarding-factory/scripts/lib/recording-profile-manifest_test.sh
-
-# ── 10. curate drops the layout ──
-assert_goes_red \
-  "curate-lifecycle-fixture.sh never copying segments.json" \
-  "$CURATE" \
-  '  cp "$SEGMENTS_SRC" "$SCENARIO_DIR/segments.json"' \
-  '  :' \
-  "FAIL: the staged cell carries segments.json, byte for byte" \
-  bash tools/lib/curate-segment-layout_test.sh
-
-# ── 11. curate carries a layout into a concatenation ──
-assert_goes_red \
-  "curate-lifecycle-fixture.sh carrying a layout into a multi-session transcript" \
-  "$CURATE" \
-  'if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then' \
-  'if false; then' \
-  "FAIL: curate refuses to carry a layout into a concatenated transcript" \
-  bash tools/lib/curate-segment-layout_test.sh
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

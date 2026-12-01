@@ -111,19 +111,17 @@ stop_archiver() {
 # segment's first line. One pipeline for all segments, because wait_turn
 # re-merges every second and the archive only grows.
 #
-# The layout (#2199). The daemon records each transcript_activity's file_size
-# relative to the segment it fired on, so replay needs to know where each
-# segment starts in the merge. The offsets are counted from the merge's own
-# output, not from the copies' sizes, because the filter drops lines: the
-# first awk puts a marker line before each segment's lines, jq passes markers
-# through, and the last awk writes every other line to the transcript and
-# records, at each marker, how many bytes it has written so far (LC_ALL=C, so
-# length() counts bytes). A segment with no kept lines yet — the empty one Vibe
+# The layout (#2199; format and why replay needs it: segment_layout.go in
+# tools/onboarding-factory/cmd/replay). The offsets are counted from the
+# merge's own output, not from the copies' sizes, because the filter drops
+# lines: the first awk puts a marker line before each segment's lines, jq
+# passes markers through, and the last awk writes every other line to the
+# transcript and prints, at each marker, the segment's name and how many bytes
+# it has written so far (LC_ALL=C, so length() counts bytes) for the last jq to
+# turn into the layout. A segment with no kept lines yet — the empty one Vibe
 # opens at a turn end — is listed at the transcript's end. The marker starts
 # with ASCII RS (\036), which no JSON text can start with, so no kept line is
-# ever taken for one. Shape: {"schema_version":1,"segments":[{"name":
-# "<16 digits>.jsonl","offset":<bytes>}, ...]}, in merge order; replay's reader
-# is tools/onboarding-factory/cmd/replay/segment_layout.go.
+# ever taken for one.
 journal_merge() {
   local id="$1" out layout f
   local -a segs=()
@@ -144,13 +142,12 @@ journal_merge() {
     }' "${segs[@]}"
   fi \
     | jq -rR 'if startswith("\u001esegment ") then . else select((fromjson? | type) == "object") end' 2>/dev/null \
-    | LC_ALL=C awk -v out="$out.tmp" -v lay="$layout.tsv.tmp" '
-        BEGIN { printf "" > out; printf "" > lay }
-        /^\036segment / { print substr($0, 10) "\t" (bytes + 0) > lay; next }
-        { print > out; bytes += length($0) + 1 }' || true
-  jq -nR '{schema_version: 1, segments: [inputs | split("\t") | {name: .[0], offset: (.[1] | tonumber)}]}' \
-    < "$layout.tsv.tmp" > "$layout.tmp" 2>/dev/null || true
-  rm -f "$layout.tsv.tmp"
+    | LC_ALL=C awk -v out="$out.tmp" '
+        BEGIN { printf "" > out }
+        /^\036segment / { print substr($0, 10) "\t" (bytes + 0); next }
+        { print > out; bytes += length($0) + 1 }' \
+    | jq -nR '{schema_version: 1, segments: [inputs | split("\t") | {name: .[0], offset: (.[1] | tonumber)}]}' \
+      > "$layout.tmp" 2>/dev/null || true
   mv -f "$out.tmp" "$out"
   mv -f "$layout.tmp" "$layout"
 }

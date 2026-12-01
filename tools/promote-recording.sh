@@ -319,8 +319,8 @@ NEW_STARTED_AT="$NEW_TS"
 #    transcript.md covers markdown-transcript adapters (aider); transcript.json
 #    is the metadata sidecar of sidecar-reading adapters (kiro-cli, #599) which
 #    replay stages next to its scratch copy; segments.json is the segment layout
-#    of a transcript merged from rolling segments (mistral-vibe-v3, #2199), which
-#    sidecar replay reads beside the transcript; -f guards no-op otherwise.
+#    sidecar replay reads beside a merged transcript (mistral-vibe-v3, #2199);
+#    -f guards no-op otherwise.
 # BEGIN recording_manifest_population
 populate_recording() {
   local dst="$1" f

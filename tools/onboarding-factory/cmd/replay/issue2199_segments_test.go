@@ -15,6 +15,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/vibe"
 	"irrlicht/core/domain/lifecycle"
+	"irrlicht/core/domain/session"
 )
 
 // Issue #2199: Vibe 3.x keeps a session's journal as rolling segments
@@ -187,11 +188,17 @@ func issue2199MustReplace(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
+// issue2199EmptySegmentAtEOF is the segment Vibe opens at a turn end, before
+// it holds a line: journal_merge lists it at the end of the merged journal.
+func issue2199EmptySegmentAtEOF(merged []byte) issue2199Segment {
+	return issue2199Segment{name: "0000000000000079.jsonl", offset: int64(len(merged))}
+}
+
 // issue2199TurnEnds counts working → ready transitions.
 func issue2199TurnEnds(trs []transition) int {
 	n := 0
 	for _, tr := range trs {
-		if tr.PrevState == "working" && tr.NewState == "ready" {
+		if tr.PrevState == session.StateWorking && tr.NewState == session.StateReady {
 			n++
 		}
 	}
@@ -264,7 +271,7 @@ func issue2199Refusals(t *testing.T, merged []byte, segs []issue2199Segment) []i
 	firstOn15 := fmt.Sprintf(`%s","file_size":%d`, seg15, segs[1].lineEnd[0])
 	return []issue2199Refusal{
 		{"a sized event on a segment the layout does not list", issue2199Layout(segs[:3]), sidecar, "segment 0000000000000071.jsonl, which segments.json does not list"},
-		{"a sized event with no transcript_path", good, issue2199MustReplace(t, sidecar, `"transcript_path":"`+firstOn15, `"file_size":`+strings.SplitAfter(firstOn15, `"file_size":`)[1]), "no transcript_path"},
+		{"a sized event with no transcript_path", good, issue2199MustReplace(t, sidecar, `"transcript_path":"`+firstOn15, fmt.Sprintf(`"file_size":%d`, segs[1].lineEnd[0])), "no transcript_path"},
 		{"a sized event past its segment's end", good, issue2199MustReplace(t, sidecar, firstOn15, fmt.Sprintf(`%s","file_size":%d`, seg15, segs[2].offset-segs[1].offset+1)), "past that segment's end"},
 		{"the first offset is not 0", withOffsets(segs[1].offset, segs[1].offset, segs[2].offset, segs[3].offset), sidecar, "the first segment starts at byte"},
 		{"offsets that do not ascend", withOffsets(0, segs[2].offset, segs[1].offset, segs[3].offset), sidecar, "not after the previous segment's"},
@@ -354,7 +361,7 @@ func TestReplayWithSidecar_Issue2199_LayoutBoundariesAreAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("four-segment replay: %v", err)
 	}
-	empty := issue2199Segment{name: "0000000000000079.jsonl", offset: int64(len(merged))}
+	empty := issue2199EmptySegmentAtEOF(merged)
 	last := segs[len(segs)-1]
 	lastEnd := last.lineEnd[len(last.lineEnd)-1]
 	lastEvent := func(size int64) string {
@@ -386,7 +393,7 @@ func TestReplayWithSidecar_Issue2199_LayoutBoundariesAreAccepted(t *testing.T) {
 // rather than skips: a contract nobody checked is not a contract that held.
 func TestIssue2199_JournalMergeWritesWhatReplayReads(t *testing.T) {
 	merged, segs := issue2199Merge(t)
-	segs = append(segs, issue2199Segment{name: "0000000000000079.jsonl", offset: int64(len(merged))})
+	segs = append(segs, issue2199EmptySegmentAtEOF(merged))
 	transcriptPath := issue2199RunJournalMerge(t, segs)
 
 	got, err := os.ReadFile(transcriptPath)
@@ -424,7 +431,7 @@ func issue2199RunJournalMerge(t *testing.T, segs []issue2199Segment) string {
 		body, _ := os.ReadFile(filepath.Join(issue2199CorpusDir(t), s.name))
 		writeFile(t, filepath.Join(segDir, s.name), string(body))
 	}
-	lib := mustAbs(t, filepath.Join("..", "..", "..", "..", "replaydata", "agents", "mistral-vibe-v3", "journal-archive.sh"))
+	lib := filepath.Join(replaydataRoot(t), "mistral-vibe-v3", "journal-archive.sh")
 	cmd := exec.Command("bash", "-c", `source "$1" && JOURNAL_ARCHIVE="$2" && journal_merge s`, "bash", lib, archive)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("journal_merge: %v\n%s", err, out)
