@@ -5,7 +5,7 @@
     "daemon_capability": "full",
     "driver_capability": "ready",
     "agent_cli_version": "3.1.5",
-    "confidence": 0.6,
+    "confidence": 0.85,
     "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
   },
   "details": {
@@ -17,10 +17,10 @@
       "agent_supports": "yes",
       "daemon_capability": "full",
       "driver_capability": "ready",
-      "confidence": 0.6,
-      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-16_oversized-transcript-line) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full.** The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage, which the 3.x parser reads, so tokens_nonzero is asserted. Model: meta.json config.active_model, a sidecar the replay does not stage, so it is not asserted. Cost: no USD-per-token entry for the Mistral model in core/pkg/capacity, so not asserted.",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-16_oversized-transcript-line) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage, which the 3.x parser reads, so tokens_nonzero is asserted. Model: meta.json config.active_model, a sidecar the replay does not stage, so it is not asserted. Cost: no USD-per-token entry for the Mistral model in core/pkg/capacity, so not asserted.",
       "caveats": [
-        "PROVISIONAL: written from the 2.x sibling before the 3.1.5 recording; the recording settles it."
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x oversized transcript line (#2190 phase 2), recorded on 3.1.5 with --auto-approve: bash prints 200000 'x' characters, so three journal records exceed 200 KB (201201, 201235 and 201252 bytes in the recorded transcript). The tailer reads past them without a stall: one ready → working → ready on the unified/<id> session, ended by the post_agent hook, and the replay reads the final 'done' after the oversized records. Not pinned: ~3.1 s after the post-turn segment roll the live daemon flipped ready → working → ready within 1 ms, as in 5-1, 1-8, 2-21 and 2-2. Order-agnostic birth as in 1-1."
       ],
       "sources": [
         {
