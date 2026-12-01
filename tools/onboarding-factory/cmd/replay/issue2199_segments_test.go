@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -33,23 +34,29 @@ const issue2199LiveJournal = "/vibe-home/logs/session/unified/" + issue2199Sessi
 
 // issue2199Segment is one archived segment after the merge: its basename, the
 // offset of its first kept line in the merged transcript, and the
-// segment-relative size after each of its lines — the file_size the daemon
-// records for a write that ends that line.
+// segment-relative size after each of its kept lines — the file_size the
+// daemon records for a write that ends that line.
 type issue2199Segment struct {
 	name    string
 	offset  int64
 	lineEnd []int64
 }
 
-// issue2199Merge merges the committed 3.1.5 journal the way journal_merge
-// does: segments in name order, every line newline-terminated (`awk 1`), and
-// only lines that parse as a JSON object kept (`jq -rR 'select((fromjson? |
-// type) == "object")'`). A segment's offset is where its first kept line
-// starts in the merged output, which is how journal_merge computes it.
+func issue2199CorpusDir(t *testing.T) string {
+	t.Helper()
+	return mustAbs(t, filepath.Join("..", "..", "..", "..", "core", "adapters", "inbound", "agents",
+		"vibe", "testdata", "vibe-3.1.5", "unified", issue2199SessionID, "journal"))
+}
+
+// issue2199Merge is the test's own oracle for journal_merge (whose comment in
+// replaydata/agents/mistral-vibe-v3/journal-archive.sh is the specification):
+// segments in name order, every line newline-terminated, only lines that parse
+// as a JSON object kept, byte for byte, and each segment's offset the number
+// of bytes kept before it. TestIssue2199_JournalMergeWritesWhatReplayReads
+// holds the real journal_merge to this oracle.
 func issue2199Merge(t *testing.T) ([]byte, []issue2199Segment) {
 	t.Helper()
-	dir := mustAbs(t, filepath.Join("..", "..", "..", "..", "core", "adapters", "inbound", "agents",
-		"vibe", "testdata", "vibe-3.1.5", "unified", issue2199SessionID, "journal"))
+	dir := issue2199CorpusDir(t)
 	paths, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	if err != nil {
 		t.Fatalf("glob %s: %v", dir, err)
@@ -65,23 +72,32 @@ func issue2199Merge(t *testing.T) ([]byte, []issue2199Segment) {
 		if err != nil {
 			t.Fatalf("read %s: %v", p, err)
 		}
-		seg := issue2199Segment{name: filepath.Base(p), offset: int64(merged.Len())}
-		var rel int64
-		for _, line := range strings.SplitAfter(string(body), "\n") {
-			if line == "" {
-				continue
-			}
-			rel += int64(len(line))
-			text := strings.TrimSuffix(line, "\n")
-			if !json.Valid([]byte(text)) || !strings.HasPrefix(strings.TrimSpace(text), "{") {
-				continue
-			}
-			merged.WriteString(text + "\n")
-			seg.lineEnd = append(seg.lineEnd, rel)
-		}
+		seg, kept := issue2199MergeSegment(filepath.Base(p), body, merged.Len())
+		merged.Write(kept)
 		segs = append(segs, seg)
 	}
 	return merged.Bytes(), segs
+}
+
+// issue2199MergeSegment returns one segment's kept lines and its entry, given
+// how many bytes the merge already holds.
+func issue2199MergeSegment(name string, body []byte, offset int) (issue2199Segment, []byte) {
+	seg := issue2199Segment{name: name, offset: int64(offset)}
+	var kept bytes.Buffer
+	var rel int64
+	for _, line := range strings.SplitAfter(string(body), "\n") {
+		rel += int64(len(line))
+		if issue2199KeepsLine(line) {
+			kept.WriteString(strings.TrimSuffix(line, "\n") + "\n")
+			seg.lineEnd = append(seg.lineEnd, rel)
+		}
+	}
+	return seg, kept.Bytes()
+}
+
+// issue2199KeepsLine is the merge's filter: a line that parses as a JSON object.
+func issue2199KeepsLine(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "{") && json.Valid([]byte(line))
 }
 
 // issue2199Layout renders segments.json for the given segments.
@@ -153,30 +169,52 @@ func issue2199Settings() reportSettings {
 	return reportSettings{Adapter: vibe.AdapterName, FlickerMaxDuration: 10 * time.Second}
 }
 
-func issue2199StatePath(trs []transition) []string {
+func issue2199StatePath(trs []transition) string {
 	out := make([]string, 0, len(trs))
 	for _, tr := range trs {
 		out = append(out, fmt.Sprintf("%s->%s@%d", tr.PrevState, tr.NewState, tr.EventIndex))
 	}
-	return out
+	return strings.Join(out, " ")
+}
+
+// issue2199MustReplace edits s once, failing the test when old is not in it,
+// so a case can never silently test the unedited input.
+func issue2199MustReplace(t *testing.T, s, old, new string) string {
+	t.Helper()
+	if !strings.Contains(s, old) {
+		t.Fatalf("test edit does not apply: %q not found", old)
+	}
+	return strings.Replace(s, old, new, 1)
+}
+
+// issue2199TurnEnds counts working → ready transitions.
+func issue2199TurnEnds(trs []transition) int {
+	n := 0
+	for _, tr := range trs {
+		if tr.PrevState == "working" && tr.NewState == "ready" {
+			n++
+		}
+	}
+	return n
 }
 
 // TestReplayWithSidecar_Issue2199_SegmentedJournalReachesEveryTurn is the
 // red-first test for #2199. The four-segment journal holds four turns, the
-// fourth interrupted; a sidecar replay that read every recorded size as an
-// offset into the merged file consumed nothing once a later segment's sizes
-// fell below what it had already read, and lost the later turns' transitions.
-// With segments.json the sidecar replay must reach every turn, and since each
-// line is classified on its own in both modes, its state path must be the
-// transcript-only replay's, line for line.
+// fourth interrupted. Before the change, the sidecar replay read every later
+// segment's sizes as offsets into the merged file: turn 1 replayed, then its
+// transitions landed on the wrong lines and turns 3 and 4 never appeared
+// (as run: `->ready@-1 ready->working@0 working->ready@12 ready->working@27
+// working->ready@27 ready->working@28`). With segments.json it must reach every
+// turn, and since each line is classified on its own in both modes, its state
+// path must be the transcript-only replay's, line for line.
 func TestReplayWithSidecar_Issue2199_SegmentedJournalReachesEveryTurn(t *testing.T) {
 	merged, segs := issue2199Merge(t)
 	// Each earlier segment's last event ends exactly at the next segment's
 	// offset, so the good path also runs the "past that segment's end"
 	// refusal's boundary and must not trip it.
 	for i := 0; i+1 < len(segs); i++ {
-		if last := segs[i].lineEnd[len(segs[i].lineEnd)-1]; last != segs[i+1].offset-segs[i].offset {
-			t.Fatalf("segment %s ends at %d, but the next starts %d bytes after it", segs[i].name, last, segs[i+1].offset-segs[i].offset)
+		if last, span := segs[i].lineEnd[len(segs[i].lineEnd)-1], segs[i+1].offset-segs[i].offset; last != span {
+			t.Fatalf("segment %s ends at %d, but the next starts %d bytes after it", segs[i].name, last, span)
 		}
 	}
 	transcriptPath, sidecarPath := issue2199Recording(t, merged, issue2199Sidecar(segs), issue2199Layout(segs))
@@ -192,35 +230,29 @@ func TestReplayWithSidecar_Issue2199_SegmentedJournalReachesEveryTurn(t *testing
 
 	// The transcript-only path is the reference, so it must itself show the
 	// four turns, or an agreement below would prove nothing.
-	readies := 0
-	for _, tr := range want.Transitions {
-		if tr.PrevState == "working" && tr.NewState == "ready" {
-			readies++
-		}
-	}
-	if readies != 4 {
-		t.Fatalf("transcript-only replay of the merged journal ends %d turns, want 4: %v",
-			readies, issue2199StatePath(want.Transitions))
+	if n := issue2199TurnEnds(want.Transitions); n != 4 {
+		t.Fatalf("transcript-only replay of the merged journal ends %d turns, want 4: %s",
+			n, issue2199StatePath(want.Transitions))
 	}
 
 	// The transcript-only engine indexes lines; the sidecar replay indexes its
 	// transcript_activity events. Both are one per kept line, in order, so the
 	// two indices name the same line.
-	wantPath, gotPath := issue2199StatePath(want.Transitions), issue2199StatePath(got.Transitions)
-	if strings.Join(gotPath, " ") != strings.Join(wantPath, " ") {
-		t.Errorf("sidecar replay over %d segments diverges from the transcript-only replay of the same merged file\n got: %v\nwant: %v",
-			len(segs), gotPath, wantPath)
+	if g, w := issue2199StatePath(got.Transitions), issue2199StatePath(want.Transitions); g != w {
+		t.Errorf("sidecar replay over %d segments diverges from the transcript-only replay of the same merged file\n got: %s\nwant: %s",
+			len(segs), g, w)
 	}
 }
 
-// TestReplayWithSidecar_Issue2199_LayoutFailsLoudly pins the refusals: a
-// layout that cannot be trusted, or an event it cannot place, makes the
-// sidecar not drivable — the replay falls back to transcript-only and says why
-// — rather than replaying against the wrong bytes. Each case is one defect in
-// otherwise good data.
-func TestReplayWithSidecar_Issue2199_LayoutFailsLoudly(t *testing.T) {
-	merged, segs := issue2199Merge(t)
-	goodSidecar := issue2199Sidecar(segs)
+// issue2199Refusal is one defect in otherwise good data, and the words the
+// not-drivable reason must name it by.
+type issue2199Refusal struct {
+	name, layout, sidecar, wantReason string
+}
+
+// issue2199Refusals builds the refusal cases from the good merge.
+func issue2199Refusals(t *testing.T, merged []byte, segs []issue2199Segment) []issue2199Refusal {
+	good, sidecar := issue2199Layout(segs), issue2199Sidecar(segs)
 	withOffsets := func(offsets ...int64) string {
 		mut := append([]issue2199Segment(nil), segs...)
 		for i := range mut {
@@ -228,87 +260,33 @@ func TestReplayWithSidecar_Issue2199_LayoutFailsLoudly(t *testing.T) {
 		}
 		return issue2199Layout(mut)
 	}
-	cases := []struct {
-		name, layout, sidecar, wantReason string
-	}{
-		{
-			name:       "a sized event on a segment the layout does not list",
-			layout:     issue2199Layout(segs[:3]),
-			sidecar:    goodSidecar,
-			wantReason: "segment 0000000000000071.jsonl, which segments.json does not list",
-		},
-		{
-			name:       "a sized event with no transcript_path",
-			layout:     issue2199Layout(segs),
-			sidecar:    strings.Replace(goodSidecar, `"transcript_path":"`+issue2199LiveJournal+`0000000000000015.jsonl","file_size"`, `"file_size"`, 1),
-			wantReason: "no transcript_path",
-		},
-		{
-			name:       "the first offset is not 0",
-			layout:     withOffsets(segs[1].offset, segs[1].offset, segs[2].offset, segs[3].offset),
-			sidecar:    goodSidecar,
-			wantReason: "the first segment starts at byte",
-		},
-		{
-			name:       "offsets that do not ascend",
-			layout:     withOffsets(0, segs[2].offset, segs[1].offset, segs[3].offset),
-			sidecar:    goodSidecar,
-			wantReason: "not after the previous segment's",
-		},
-		{
-			name:       "an offset past the end of the transcript",
-			layout:     withOffsets(0, segs[1].offset, segs[2].offset, int64(len(merged))+1),
-			sidecar:    goodSidecar,
-			wantReason: "past the end of the transcript",
-		},
-		{
-			name:       "an offset that is not a line start",
-			layout:     withOffsets(0, segs[1].offset+1, segs[2].offset, segs[3].offset),
-			sidecar:    goodSidecar,
-			wantReason: "not the start of a line",
-		},
-		{
-			name:       "a sized event past its segment's end",
-			layout:     issue2199Layout(segs),
-			sidecar:    strings.Replace(goodSidecar, fmt.Sprintf(`0000000000000015.jsonl","file_size":%d`, segs[1].lineEnd[0]), fmt.Sprintf(`0000000000000015.jsonl","file_size":%d`, segs[2].offset-segs[1].offset+1), 1),
-			wantReason: "past that segment's end",
-		},
-		{
-			name:       "a duplicated segment",
-			layout:     issue2199Layout([]issue2199Segment{segs[0], segs[1], {name: segs[1].name, offset: segs[2].offset}, segs[3]}),
-			sidecar:    goodSidecar,
-			wantReason: "lists segment 0000000000000015.jsonl twice",
-		},
-		{
-			name:       "no segments",
-			layout:     `{"schema_version":1,"segments":[]}`,
-			sidecar:    goodSidecar,
-			wantReason: "lists no segments",
-		},
-		{
-			name:       "an unknown schema version",
-			layout:     strings.Replace(issue2199Layout(segs), `"schema_version":1`, `"schema_version":2`, 1),
-			sidecar:    goodSidecar,
-			wantReason: "schema_version 2",
-		},
-		{
-			name:       "a layout that is not JSON",
-			layout:     "not json\n",
-			sidecar:    goodSidecar,
-			wantReason: "segments.json: ",
-		},
+	seg15 := issue2199LiveJournal + segs[1].name
+	firstOn15 := fmt.Sprintf(`%s","file_size":%d`, seg15, segs[1].lineEnd[0])
+	return []issue2199Refusal{
+		{"a sized event on a segment the layout does not list", issue2199Layout(segs[:3]), sidecar, "segment 0000000000000071.jsonl, which segments.json does not list"},
+		{"a sized event with no transcript_path", good, issue2199MustReplace(t, sidecar, `"transcript_path":"`+firstOn15, `"file_size":`+strings.SplitAfter(firstOn15, `"file_size":`)[1]), "no transcript_path"},
+		{"a sized event past its segment's end", good, issue2199MustReplace(t, sidecar, firstOn15, fmt.Sprintf(`%s","file_size":%d`, seg15, segs[2].offset-segs[1].offset+1)), "past that segment's end"},
+		{"the first offset is not 0", withOffsets(segs[1].offset, segs[1].offset, segs[2].offset, segs[3].offset), sidecar, "the first segment starts at byte"},
+		{"offsets that do not ascend", withOffsets(0, segs[2].offset, segs[1].offset, segs[3].offset), sidecar, "not after the previous segment's"},
+		{"an offset past the end of the transcript", withOffsets(0, segs[1].offset, segs[2].offset, int64(len(merged))+1), sidecar, "past the end of the transcript"},
+		{"an offset that is not a line start", withOffsets(0, segs[1].offset+1, segs[2].offset, segs[3].offset), sidecar, "not the start of a line"},
+		{"a duplicated segment", issue2199Layout([]issue2199Segment{segs[0], segs[1], {name: segs[1].name, offset: segs[2].offset}, segs[3]}), sidecar, "lists segment 0000000000000015.jsonl twice"},
+		{"no segments", `{"schema_version":1,"segments":[]}`, sidecar, "lists no segments"},
+		{"an unknown schema version", issue2199MustReplace(t, good, `"schema_version":1`, `"schema_version":2`), sidecar, "schema_version 2"},
+		{"a field this reader does not know", issue2199MustReplace(t, good, `"offset":0}`, `"offset":0,"extra":1}`), sidecar, `unknown field "extra"`},
+		{"content after the layout object", good + good, sidecar, "content after the layout object"},
+		{"a layout that is not JSON", "not json\n", sidecar, "segments.json: "},
 	}
-	for _, tc := range cases {
+}
+
+// TestReplayWithSidecar_Issue2199_LayoutFailsLoudly pins the refusals: a
+// layout that cannot be trusted, or an event it cannot place, makes the
+// sidecar not drivable — the replay falls back to transcript-only and says why
+// — rather than replaying against the wrong bytes.
+func TestReplayWithSidecar_Issue2199_LayoutFailsLoudly(t *testing.T) {
+	merged, segs := issue2199Merge(t)
+	for _, tc := range issue2199Refusals(t, merged, segs) {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.sidecar == goodSidecar && tc.layout == issue2199Layout(segs) {
-				t.Fatal("the case changes nothing — it would test the good path")
-			}
-			if tc.name == "a sized event with no transcript_path" && tc.sidecar == goodSidecar {
-				t.Fatal("the sidecar edit did not apply")
-			}
-			if tc.name == "a sized event past its segment's end" && tc.sidecar == goodSidecar {
-				t.Fatal("the sidecar edit did not apply")
-			}
 			transcriptPath, sidecarPath := issue2199Recording(t, merged, tc.sidecar, tc.layout)
 			_, err := replayWithSidecar(transcriptPath, sidecarPath, issue2199Settings())
 			if !errors.Is(err, errSidecarNotDrivable) {
@@ -317,8 +295,6 @@ func TestReplayWithSidecar_Issue2199_LayoutFailsLoudly(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantReason) {
 				t.Errorf("reason %q does not name the defect (want %q)", err, tc.wantReason)
 			}
-			// Through the dispatcher the refusal is the recorded fallback, not
-			// a replay against misplaced bytes.
 			assertIssue2199Fallback(t, transcriptPath, sidecarPath, tc.wantReason)
 		})
 	}
@@ -331,9 +307,14 @@ func TestReplayWithSidecar_Issue2199_LayoutFailsLoudly(t *testing.T) {
 func assertIssue2199Fallback(t *testing.T, transcriptPath, sidecarPath, wantReason string) {
 	t.Helper()
 	report, drove, err := dispatchReplay(transcriptPath, sidecarPath, true, issue2199Settings())
-	if err != nil || drove || !strings.Contains(report.SidecarFallback, wantReason) {
-		t.Fatalf("dispatchReplay = (drove %v, err %v), want a transcript-only fallback naming %q",
-			drove, err, wantReason)
+	if err != nil {
+		t.Fatalf("dispatchReplay: %v, want a transcript-only fallback", err)
+	}
+	if drove {
+		t.Fatalf("dispatchReplay drove the sidecar, want a transcript-only fallback naming %q", wantReason)
+	}
+	if !strings.Contains(report.SidecarFallback, wantReason) {
+		t.Errorf("SidecarFallback %q does not name %q", report.SidecarFallback, wantReason)
 	}
 	if strings.Contains(report.SidecarFallback, "/") {
 		t.Errorf("SidecarFallback %q contains a path — goldens would differ between clones", report.SidecarFallback)
@@ -367,39 +348,94 @@ func TestReplayWithSidecar_Issue2199_UnreadableLayoutFailsLoudly(t *testing.T) {
 // Both must replay the same state path as the plain four-segment layout.
 func TestReplayWithSidecar_Issue2199_LayoutBoundariesAreAccepted(t *testing.T) {
 	merged, segs := issue2199Merge(t)
-	transcriptPath, sidecarPath := issue2199Recording(t, merged, issue2199Sidecar(segs), issue2199Layout(segs))
+	layout, sidecar := issue2199Layout(segs), issue2199Sidecar(segs)
+	transcriptPath, sidecarPath := issue2199Recording(t, merged, sidecar, layout)
 	base, err := replayWithSidecar(transcriptPath, sidecarPath, issue2199Settings())
 	if err != nil {
 		t.Fatalf("four-segment replay: %v", err)
 	}
 	empty := issue2199Segment{name: "0000000000000079.jsonl", offset: int64(len(merged))}
 	last := segs[len(segs)-1]
-	pastEOF := fmt.Sprintf(`0000000000000071.jsonl","file_size":%d}`, last.lineEnd[len(last.lineEnd)-1])
+	lastEnd := last.lineEnd[len(last.lineEnd)-1]
+	lastEvent := func(size int64) string {
+		return fmt.Sprintf(`%s%s","file_size":%d}`, issue2199LiveJournal, last.name, size)
+	}
 	cases := []struct{ name, layout, sidecar string }{
-		{
-			name:    "an empty last segment at EOF",
-			layout:  issue2199Layout(append(append([]issue2199Segment(nil), segs...), empty)),
-			sidecar: issue2199Sidecar(segs),
-		},
-		{
-			name:    "a last-segment event past EOF",
-			layout:  issue2199Layout(segs),
-			sidecar: strings.Replace(issue2199Sidecar(segs), pastEOF, strings.Replace(pastEOF, fmt.Sprint(last.lineEnd[len(last.lineEnd)-1]), fmt.Sprint(last.lineEnd[len(last.lineEnd)-1]+500), 1), 1),
-		},
+		{"an empty last segment at EOF", issue2199Layout(append(append([]issue2199Segment(nil), segs...), empty)), sidecar},
+		{"a last-segment event past EOF", layout, issue2199MustReplace(t, sidecar, lastEvent(lastEnd), lastEvent(lastEnd+500))},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.layout == issue2199Layout(segs) && tc.sidecar == issue2199Sidecar(segs) {
-				t.Fatal("the case changes nothing — it would test the good path")
-			}
 			transcriptPath, sidecarPath := issue2199Recording(t, merged, tc.sidecar, tc.layout)
 			got, err := replayWithSidecar(transcriptPath, sidecarPath, issue2199Settings())
 			if err != nil {
 				t.Fatalf("replay refused a valid layout: %v", err)
 			}
-			if g, w := strings.Join(issue2199StatePath(got.Transitions), " "), strings.Join(issue2199StatePath(base.Transitions), " "); g != w {
+			if g, w := issue2199StatePath(got.Transitions), issue2199StatePath(base.Transitions); g != w {
 				t.Errorf("state path changed\n got: %s\nwant: %s", g, w)
 			}
 		})
 	}
+}
+
+// TestIssue2199_JournalMergeWritesWhatReplayReads is the contract between the
+// producer and the reader: it runs the real journal_merge over the corpus plus
+// an empty last segment, requires the merged journal to be the oracle's bytes,
+// and requires loadSegmentLayout to accept the layout it wrote with the
+// oracle's offsets (the empty segment at EOF). Without bash or jq it fails
+// rather than skips: a contract nobody checked is not a contract that held.
+func TestIssue2199_JournalMergeWritesWhatReplayReads(t *testing.T) {
+	merged, segs := issue2199Merge(t)
+	segs = append(segs, issue2199Segment{name: "0000000000000079.jsonl", offset: int64(len(merged))})
+	transcriptPath := issue2199RunJournalMerge(t, segs)
+
+	got, err := os.ReadFile(transcriptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, merged) {
+		t.Fatalf("journal_merge wrote %d bytes, the oracle merges %d", len(got), len(merged))
+	}
+	layout, err := loadSegmentLayout(transcriptPath, got)
+	if err != nil {
+		t.Fatalf("replay refuses the layout journal_merge wrote: %v", err)
+	}
+	if g, w := fmt.Sprint(layout.Segments), issue2199LayoutRecords(segs); g != w {
+		t.Errorf("journal_merge's layout\n got: %s\nwant: %s", g, w)
+	}
+}
+
+// issue2199RunJournalMerge archives segs (each corpus segment by name, any
+// other name as an empty segment) and runs the real journal_merge over them,
+// returning the merged journal's path; segments.json is beside it.
+func issue2199RunJournalMerge(t *testing.T, segs []issue2199Segment) string {
+	t.Helper()
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Fatalf("%s is required to run journal_merge: %v", tool, err)
+		}
+	}
+	archive := t.TempDir()
+	segDir := filepath.Join(archive, "s", "segments")
+	if err := os.MkdirAll(segDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range segs {
+		body, _ := os.ReadFile(filepath.Join(issue2199CorpusDir(t), s.name))
+		writeFile(t, filepath.Join(segDir, s.name), string(body))
+	}
+	lib := mustAbs(t, filepath.Join("..", "..", "..", "..", "replaydata", "agents", "mistral-vibe-v3", "journal-archive.sh"))
+	cmd := exec.Command("bash", "-c", `source "$1" && JOURNAL_ARCHIVE="$2" && journal_merge s`, "bash", lib, archive)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("journal_merge: %v\n%s", err, out)
+	}
+	return filepath.Join(archive, "s", "transcript.jsonl")
+}
+
+func issue2199LayoutRecords(segs []issue2199Segment) string {
+	out := make([]layoutRecord, 0, len(segs))
+	for _, s := range segs {
+		out = append(out, layoutRecord{Name: s.name, Offset: s.offset})
+	}
+	return fmt.Sprint(out)
 }

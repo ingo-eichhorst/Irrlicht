@@ -36,10 +36,13 @@ same_bytes() { # <label> <want-file> <got-file>
 }
 
 # same_layout <label> <want "name offset" lines> <segments.json> — the layout
-# must be schema 1 and list exactly the wanted segments, in order.
+# must be schema 1 and list exactly the wanted segments, in order. The offset
+# is rendered with tojson, so a string "0" does not pass for the number 0 the
+# Go reader decodes (cmd/replay's TestIssue2199_JournalMergeWritesWhatReplayReads
+# feeds this function's real output to that reader).
 same_layout() {
   local got
-  got="$(jq -r 'select(.schema_version == 1) | .segments[] | "\(.name) \(.offset)"' "$3" 2>/dev/null)"$'\n'
+  got="$(jq -r 'select(.schema_version == 1) | .segments[] | "\(.name) \(.offset | tojson)"' "$3" 2>/dev/null)"$'\n'
   if [[ "$got" == "$2" ]]; then pass "$1"; else fail "$1 — want [$(tr '\n' ',' <<<"$2")] got [$(tr '\n' ',' <<<"$got")]"; fi
   return 0
 }

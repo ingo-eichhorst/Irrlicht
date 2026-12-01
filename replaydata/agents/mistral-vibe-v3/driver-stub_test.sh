@@ -248,7 +248,7 @@ if want_section e2e; then
     want_layout+="$name $(awk -v n=$(( 10#${name%.jsonl} - 1 )) 'NR <= n' "$ST/vibe3-journal/$SID/transcript.jsonl" | wc -c | tr -d ' '),"
   done
   check "segments.json beside the merged journal places segment N at line N" "$want_layout" \
-    "$(jq -r 'select(.schema_version == 1) | .segments[] | "\(.name) \(.offset)"' "$ST/vibe3-journal/$SID/segments.json" 2>/dev/null | tr '\n' ',')"
+    "$(jq -r 'select(.schema_version == 1) | .segments[] | "\(.name) \(.offset | tojson)"' "$ST/vibe3-journal/$SID/segments.json" 2>/dev/null | tr '\n' ',')"
   check "only this run's session was archived" "$SID" "$(ls "$ST/vibe3-journal" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
   grep -q "wait_turn\[s1\]: count=3 (expected >= 3)" "$ST/run.err" \
     && pass "wait_turn returned on three completed turns" \

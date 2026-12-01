@@ -29,6 +29,11 @@
 #      (curate-segment-layout_test.sh)
 #  11. curate without the multi-session refusal → a layout is carried into a
 #      concatenated transcript it does not describe
+#  12. no strict decoding → a layout with a field this reader does not know
+#      replays with the field ignored
+#  13. no end-of-input check → content after the layout object is ignored
+#  14. journal_merge writing string offsets → the reader refuses the layout
+#      the real producer wrote (the producer/reader contract test)
 #
 # The driver's layout writer has its own mutations in
 # vibe3-column-mutations_test.sh (18 and 19), beside the rest of that column's.
@@ -127,14 +132,15 @@ LAYOUT="tools/onboarding-factory/cmd/replay/segment_layout.go"
 REPLAY="./tools/onboarding-factory/cmd/replay/"
 PROMOTE="tools/promote-recording.sh"
 CURATE="tools/curate-lifecycle-fixture.sh"
+ARCHIVE="replaydata/agents/mistral-vibe-v3/journal-archive.sh"
 FAILS_LOUDLY='^TestReplayWithSidecar_Issue2199_LayoutFailsLoudly$'
 
 # ── 1. the layout is never applied ──
 assert_goes_red \
   "sidecar replay not applying the segment layout" \
   "$SIDECAR" \
-  '		err = layout.mapToTranscript(buckets.fswatches)' \
-  '		_ = layout' \
+  '	return layout.mapToTranscript(fswatches)' \
+  $'\t_ = layout\n\treturn nil' \
   "diverges from the transcript-only replay of the same merged file" \
   go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2199_SegmentedJournalReachesEveryTurn$' -count=1 -v
 
@@ -142,8 +148,8 @@ assert_goes_red \
 assert_goes_red \
   "an event on a segment the layout does not list being placed" \
   "$LAYOUT" \
-  '		if !ok {' \
-  '		if false && !ok {' \
+  '	if i < 0 {' \
+  '	if false && i < 0 {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/a_sized_event_on_a_segment_the_layout_does_not_list" \
   go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
 
@@ -151,8 +157,8 @@ assert_goes_red \
 assert_goes_red \
   "an event reaching past its segment's end being placed" \
   "$LAYOUT" \
-  '		if i+1 < len(l.Segments) {' \
-  '		if false && i+1 < len(l.Segments) {' \
+  '	if size := l.segmentSize(i); ev.FileSize > size {' \
+  '	if size := l.segmentSize(i); false && ev.FileSize > size {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/a_sized_event_past_its_segment's_end" \
   go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
 
@@ -160,8 +166,8 @@ assert_goes_red \
 assert_goes_red \
   "the EOF check refusing an empty last segment at EOF" \
   "$LAYOUT" \
-  '		case s.Offset > int64(len(src)):' \
-  '		case s.Offset >= int64(len(src)):' \
+  '	if s.Offset > int64(len(src)) {' \
+  '	if s.Offset >= int64(len(src)) {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutBoundariesAreAccepted/an_empty_last_segment_at_EOF" \
   go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2199_LayoutBoundariesAreAccepted$' -count=1 -v
 
@@ -169,8 +175,8 @@ assert_goes_red \
 assert_goes_red \
   "an offset inside a line being accepted" \
   "$LAYOUT" \
-  "		case s.Offset > 0 && src[s.Offset-1] != '\\n':" \
-  '		case false:' \
+  "	if s.Offset > 0 && src[s.Offset-1] != '\\n' {" \
+  '	if false {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/an_offset_that_is_not_a_line_start" \
   go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
 
@@ -178,8 +184,8 @@ assert_goes_red \
 assert_goes_red \
   "offsets that do not ascend being accepted" \
   "$LAYOUT" \
-  '		case i > 0 && s.Offset <= l.Segments[i-1].Offset:' \
-  '		case false:' \
+  '	if prev := l.Segments[i-1].Offset; s.Offset <= prev {' \
+  '	if prev := l.Segments[i-1].Offset; false && s.Offset <= prev {' \
   "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/offsets_that_do_not_ascend" \
   go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
 
@@ -196,10 +202,37 @@ assert_goes_red \
 assert_goes_red \
   "the fallback reason carrying segments.json's absolute path" \
   "$LAYOUT" \
-  '			err = pathErr.Err' \
-  '			_ = pathErr' \
+  '		return pathErr.Err' \
+  '		return err' \
   "contains a path — goldens would differ between clones" \
   go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2199_UnreadableLayoutFailsLoudly$' -count=1 -v
+
+# ── 12. a field this reader does not know is ignored ──
+assert_goes_red \
+  "strict decoding dropped" \
+  "$LAYOUT" \
+  '	dec.DisallowUnknownFields()' \
+  '	_ = dec' \
+  "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/a_field_this_reader_does_not_know" \
+  go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
+
+# ── 13. content after the layout object is ignored ──
+assert_goes_red \
+  "content after the layout object accepted" \
+  "$LAYOUT" \
+  '	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {' \
+  '	if err := dec.Decode(&struct{}{}); false && !errors.Is(err, io.EOF) {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2199_LayoutFailsLoudly/content_after_the_layout_object" \
+  go test "$REPLAY" -run "$FAILS_LOUDLY" -count=1 -v
+
+# ── 14. the producer writes what the reader cannot decode ──
+assert_goes_red \
+  "journal_merge writing string offsets, seen by the reader" \
+  "$ARCHIVE" \
+  '(.[1] | tonumber)' \
+  '.[1]' \
+  "replay refuses the layout journal_merge wrote" \
+  go test "$REPLAY" -run '^TestIssue2199_JournalMergeWritesWhatReplayReads$' -count=1 -v
 
 # ── 9. promotion drops the layout ──
 assert_goes_red \

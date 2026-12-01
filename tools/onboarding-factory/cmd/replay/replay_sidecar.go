@@ -105,18 +105,7 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		return nil, notDrivable("no transcript_new event names a real session")
 	}
 	buckets := bucketSidecarEvents(sidecarEvents, primarySessionID)
-	if len(buckets.fswatches) == 0 {
-		return nil, notDrivable(fmt.Sprintf(
-			"no transcript_activity events with file_size for primary session %s", primarySessionID))
-	}
-	// A session kept as rolling segments records each size relative to its
-	// segment; segments.json, when the recording has one, maps them into the
-	// merged transcript before anything reads them (#2199).
-	layout, err := loadSegmentLayout(transcriptPath, srcBytes)
-	if err == nil {
-		err = layout.mapToTranscript(buckets.fswatches)
-	}
-	if err != nil {
+	if err := placeFSWatches(transcriptPath, srcBytes, buckets.fswatches, primarySessionID); err != nil {
 		return nil, notDrivable(err.Error())
 	}
 
@@ -137,6 +126,23 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		summaryMetrics(transcriptPath, cfg, r.lastMetrics), cfg.Adapter)
 	r.report.Sessions = buildSessionTimelines(sidecarEvents)
 	return r.report, nil
+}
+
+// placeFSWatches readies the primary session's sized transcript_activity
+// events for the replay. There must be at least one. And a session kept as
+// rolling segments records each size relative to its segment, so when the
+// recording has a segments.json the sizes are mapped into the merged
+// transcript here, before anything reads them (#2199, segment_layout.go). A
+// non-nil error is a not-drivable reason.
+func placeFSWatches(transcriptPath string, src []byte, fswatches []lifecycle.Event, primarySessionID string) error {
+	if len(fswatches) == 0 {
+		return fmt.Errorf("no transcript_activity events with file_size for primary session %s", primarySessionID)
+	}
+	layout, err := loadSegmentLayout(transcriptPath, src)
+	if err != nil {
+		return err
+	}
+	return layout.mapToTranscript(fswatches)
 }
 
 // summaryMetrics returns the token/cost/model vector for the report summary,

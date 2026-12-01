@@ -39,6 +39,8 @@
 #      → every later segment's offset is short (journal-archive_test.sh)
 #  19. the layout is never moved into place → the driver hands the rig a
 #      merged journal with no segments.json beside it (driver-stub_test.sh)
+#  20. the layout's offsets are written as strings → the Go reader's int64
+#      would refuse every layout (journal-archive_test.sh)
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
@@ -307,6 +309,15 @@ assert_bash_test_goes_red \
   "$STUB_TEST" \
   "FAIL: two new stores: exit 2" \
   twostores
+
+# ── 20. the layout's offsets are strings ──
+assert_bash_test_goes_red \
+  "journal_merge writing the layout's offsets as strings" \
+  "$ARCHIVE" \
+  '(.[1] | tonumber)' \
+  '.[1]' \
+  "$ARCHIVE_TEST" \
+  "FAIL: the layout puts segment N at the byte where line N of the merged journal starts"
 
 # ── 13. the epilogue ignores a gap ──
 assert_bash_test_goes_red \
