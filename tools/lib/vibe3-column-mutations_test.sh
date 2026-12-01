@@ -35,6 +35,10 @@
 #      turn counts (turn-count_test.sh)
 #  15. turn_count counts completed records, not distinct ids → a re-stated
 #      idle envelope counts twice
+#  18. journal_merge's segment layout (#2199) leaves out each line's newline
+#      → every later segment's offset is short (journal-archive_test.sh)
+#  19. the layout is never moved into place → the driver hands the rig a
+#      merged journal with no segments.json beside it (driver-stub_test.sh)
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
@@ -245,13 +249,34 @@ assert_bash_test_goes_red \
   "FAIL: the merged journal is the grown segment, not its first copy"
 
 # ── 11. journal_merge keeps every line ──
+# As run: the segment markers still pass through, so only the line filter is
+# gone (#2199 moved the filter into the jq that also passes the markers).
 assert_bash_test_goes_red \
   "journal_merge keeping a line cut mid-copy" \
   "$ARCHIVE" \
-  "    | jq -rR 'select((fromjson? | type) == \"object\")' > \"\$out.tmp\" 2>/dev/null || true" \
-  '    | cat > "$out.tmp" 2>/dev/null || true' \
+  'else select((fromjson? | type) == "object") end' \
+  'else . end' \
   "$ARCHIVE_TEST" \
   "FAIL: the cut line is dropped and the next segment's first line survives"
+
+# ── 18. the layout counts each line without its newline ──
+assert_bash_test_goes_red \
+  "journal_merge's layout leaving out each line's newline" \
+  "$ARCHIVE" \
+  'bytes += length($0) + 1' \
+  'bytes += length($0)' \
+  "$ARCHIVE_TEST" \
+  "FAIL: the layout puts segment N at the byte where line N of the merged journal starts"
+
+# ── 19. the layout is never moved into place ──
+assert_bash_test_goes_red \
+  "journal_merge never writing segments.json" \
+  "$ARCHIVE" \
+  '  mv -f "$layout.tmp" "$layout"' \
+  '  rm -f "$layout.tmp"' \
+  "$STUB_TEST" \
+  "FAIL: segments.json beside the merged journal places segment N at line N" \
+  e2e
 
 # ── 12. journal_gaps never reports ──
 assert_bash_test_goes_red \

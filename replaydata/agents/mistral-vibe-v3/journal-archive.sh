@@ -102,23 +102,57 @@ stop_archiver() {
 }
 
 # journal_merge <id> — (re)write the session's merged journal,
-# $JOURNAL_ARCHIVE/<id>/transcript.jsonl, from its archived segments. Only
-# lines that parse as a JSON object are kept, byte for byte as Vibe wrote them
-# (jq -R + -r re-emits the raw line, never a re-serialised one). `awk 1` ends
-# every file's last line with a newline, so a copy cut mid-line is dropped on
-# its own instead of swallowing the next segment's first line. One awk for all
-# segments, because wait_turn re-merges every second and the archive only grows.
+# $JOURNAL_ARCHIVE/<id>/transcript.jsonl, from its archived segments, and its
+# segment layout, $JOURNAL_ARCHIVE/<id>/segments.json. Only lines that parse as
+# a JSON object are kept, byte for byte as Vibe wrote them (jq -R + -r re-emits
+# the raw line, never a re-serialised one). The first awk ends every file's
+# last line with a newline (getline returns an unterminated last line too), so
+# a copy cut mid-line is dropped on its own instead of swallowing the next
+# segment's first line. One pipeline for all segments, because wait_turn
+# re-merges every second and the archive only grows.
+#
+# The layout (#2199). The daemon records each transcript_activity's file_size
+# relative to the segment it fired on, so replay needs to know where each
+# segment starts in the merge. The offsets are counted from the merge's own
+# output, not from the copies' sizes, because the filter drops lines: the
+# first awk puts a marker line before each segment's lines, jq passes markers
+# through, and the last awk writes every other line to the transcript and
+# records, at each marker, how many bytes it has written so far (LC_ALL=C, so
+# length() counts bytes). A segment with no kept lines yet — the empty one Vibe
+# opens at a turn end — is listed at the transcript's end. The marker starts
+# with ASCII RS (\036), which no JSON text can start with, so no kept line is
+# ever taken for one. Shape: {"schema_version":1,"segments":[{"name":
+# "<16 digits>.jsonl","offset":<bytes>}, ...]}, in merge order; replay's reader
+# is tools/onboarding-factory/cmd/replay/segment_layout.go.
 journal_merge() {
-  local id="$1" out f
+  local id="$1" out layout f
   local -a segs=()
   out="$JOURNAL_ARCHIVE/$id/transcript.jsonl"
+  layout="$JOURNAL_ARCHIVE/$id/segments.json"
   mkdir -p "$JOURNAL_ARCHIVE/$id/segments"
   for f in "$JOURNAL_ARCHIVE/$id/segments"/*.jsonl; do
     [[ -f "$f" ]] && segs+=("$f")
   done
-  if (( ${#segs[@]} > 0 )); then LC_ALL=C awk 1 "${segs[@]}"; fi \
-    | jq -rR 'select((fromjson? | type) == "object")' > "$out.tmp" 2>/dev/null || true
+  if (( ${#segs[@]} > 0 )); then
+    LC_ALL=C awk 'BEGIN {
+      for (i = 1; i < ARGC; i++) {
+        name = ARGV[i]; sub(/.*\//, "", name); print "\036segment " name
+        while ((getline line < ARGV[i]) > 0) print line
+        close(ARGV[i])
+      }
+      exit
+    }' "${segs[@]}"
+  fi \
+    | jq -rR 'if startswith("\u001esegment ") then . else select((fromjson? | type) == "object") end' 2>/dev/null \
+    | LC_ALL=C awk -v out="$out.tmp" -v lay="$layout.tsv.tmp" '
+        BEGIN { printf "" > out; printf "" > lay }
+        /^\036segment / { print substr($0, 10) "\t" (bytes + 0) > lay; next }
+        { print > out; bytes += length($0) + 1 }' || true
+  jq -nR '{schema_version: 1, segments: [inputs | split("\t") | {name: .[0], offset: (.[1] | tonumber)}]}' \
+    < "$layout.tsv.tmp" > "$layout.tmp" 2>/dev/null || true
+  rm -f "$layout.tsv.tmp"
   mv -f "$out.tmp" "$out"
+  mv -f "$layout.tmp" "$layout"
 }
 
 # journal_gaps <id> — print one line per hole in the session's archived

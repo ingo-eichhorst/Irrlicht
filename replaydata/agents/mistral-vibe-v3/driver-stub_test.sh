@@ -15,7 +15,8 @@
 #   - the turn count over that archive (three completed turns, the fourth
 #     interrupted), which the driver's wait_turn blocks on;
 #   - the staging contract: session.uuid is the unified/<id> folder, and
-#     transcript.path is the merged journal;
+#     transcript.path is the merged journal, with segments.json — where each
+#     segment starts in it (#2199) — beside it;
 #   - that a subagent's child-* store and a store that existed before the run
 #     are neither bound nor archived (the earlier store's name sorts after the
 #     session's, so a resolve that skipped the launch-time set would see two
@@ -237,6 +238,17 @@ if want_section e2e; then
   else
     fail "the merged journal is all four segments, byte for byte — got $(wc -l < "$ST/vibe3-journal/$SID/transcript.jsonl" 2>/dev/null || echo 0) of $(wc -l < "$TMP/want.jsonl") lines"
   fi
+  # The segment layout replay maps each segment-relative file_size through
+  # (#2199): segment N starts at line N of the merged journal, so its offset
+  # is the byte count of the N-1 lines before it, computed here from the
+  # merged bytes, not read back from the driver.
+  want_layout=""
+  for f in "${segments[@]}"; do
+    name="${f##*/}"
+    want_layout+="$name $(awk -v n=$(( 10#${name%.jsonl} - 1 )) 'NR <= n' "$ST/vibe3-journal/$SID/transcript.jsonl" | wc -c | tr -d ' '),"
+  done
+  check "segments.json beside the merged journal places segment N at line N" "$want_layout" \
+    "$(jq -r 'select(.schema_version == 1) | .segments[] | "\(.name) \(.offset)"' "$ST/vibe3-journal/$SID/segments.json" 2>/dev/null | tr '\n' ',')"
   check "only this run's session was archived" "$SID" "$(ls "$ST/vibe3-journal" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
   grep -q "wait_turn\[s1\]: count=3 (expected >= 3)" "$ST/run.err" \
     && pass "wait_turn returned on three completed turns" \

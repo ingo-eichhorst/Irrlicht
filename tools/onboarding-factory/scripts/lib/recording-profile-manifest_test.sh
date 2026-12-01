@@ -61,6 +61,9 @@ check_manifest() (
   mkdir -p "$staged" "$dst"
   printf '%s\n' '{"seq":1,"ts":"2026-09-04T00:00:00Z"}' > "$staged/events.jsonl"
   printf '{"entrypoint":"%s"}\n' "$transcript_entrypoint" > "$staged/transcript.jsonl"
+  # A segment layout (#2199) is optional and profile-independent: whenever
+  # curate staged one, the recording must carry it.
+  printf '{"schema_version":1,"segments":[{"name":"0000000000000001.jsonl","offset":0}]}\n' > "$staged/segments.json"
   if [[ "$profile" == "desktop-local" ]]; then
     for evidence_file in desktop-registry.json desktop-environment.json hooks.jsonl process.json irrlicht-session.json; do
       printf 'raw %s\n' "$evidence_file" > "$staged/$evidence_file"
@@ -104,18 +107,19 @@ check_manifest() (
   elif jq -e 'has("desktop_app_version")' "$dst/manifest.json" >/dev/null; then
     exit 14
   fi
+  cmp -s "$staged/segments.json" "$dst/segments.json" || exit 16
 )
 
 if check_manifest cli-local cli ""; then
   pass "CLI manifest keeps entrypoint and version identity"
 else
-  fail "CLI manifest keeps entrypoint and version identity" "writer output did not match the staged transcript"
+  fail "CLI manifest keeps entrypoint and version identity" "writer output did not match the staged transcript or segment layout"
 fi
 
 if check_manifest desktop-local claude-desktop 1.0.10; then
   pass "Desktop manifest keeps claude-desktop, app version, and raw evidence"
 else
-  fail "Desktop manifest keeps claude-desktop, app version, and raw evidence" "writer output did not match the staged evidence"
+  fail "Desktop manifest keeps claude-desktop, app version, and raw evidence" "writer output did not match the staged evidence or segment layout"
 fi
 
 echo "== a Desktop run stamps only a version something measured =="

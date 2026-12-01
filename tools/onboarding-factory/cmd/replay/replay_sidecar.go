@@ -109,6 +109,16 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		return nil, notDrivable(fmt.Sprintf(
 			"no transcript_activity events with file_size for primary session %s", primarySessionID))
 	}
+	// A session kept as rolling segments records each size relative to its
+	// segment; segments.json, when the recording has one, maps them into the
+	// merged transcript before anything reads them (#2199).
+	layout, err := loadSegmentLayout(transcriptPath, srcBytes)
+	if err == nil {
+		err = layout.mapToTranscript(buckets.fswatches)
+	}
+	if err != nil {
+		return nil, notDrivable(err.Error())
+	}
 
 	r, cleanup, err := newSidecarReplayer(transcriptPath, srcBytes, cfg, buckets.fswatches, buckets.children)
 	if err != nil {
