@@ -29,7 +29,12 @@
 #   - a hole in the journal (the stub names its second segment one record too
 #     high) fails the run with exit 4;
 #   - a second new store beside the session's is refused with exit 2, not
-#     guessed between.
+#     guessed between;
+#   - a slash step: recipe-lint reads `slash` as elicited and dispatched, a
+#     non-chaining slash reaches the pane as its literal keystrokes and Enter
+#     without raising the turn count, and a chaining slash (/clear, /rewind,
+#     /new) or a slash as the first step is refused with exit 3 before any
+#     pane is launched or any key is typed.
 #
 # Every driver run gets HOME=$TMP/home, so a driver that fell back to
 # $HOME/.vibe would write into the test's directory, never the operator's.
@@ -171,7 +176,12 @@ case "$sub" in
   kill-session) alive && kill "$(cat "$pidf")" 2>/dev/null; rm -f "$pidf"; exit 0 ;;
   has-session)  alive ;;
   pipe-pane)    exit 0 ;;
-  capture-pane) exit 0 ;;
+  # FAKE_TMUX_PANE: what capture-pane prints, nothing by default. Not a 3.x
+  # observation: only the first-step-slash refusal sets it, to the 2.x driver's
+  # "Type /help" marker, so a mutation that removes that refusal bare-launches
+  # past boot_vibe_active's marker poll at once rather than after all 120 of
+  # its 0.5 s polls, which is what a pane printing nothing costs.
+  capture-pane) [[ -n "${FAKE_TMUX_PANE:-}" ]] && printf '%s\n' "$FAKE_TMUX_PANE"; exit 0 ;;
   send-keys)    printf '%s\n' "$*" >> "$d/$target.keys"; exit 0 ;;
   list-panes)   alive && cat "$pidf"; exit 0 ;;
 esac
@@ -198,16 +208,19 @@ run_driver() {
 }
 
 new_sessions() { grep -c '^new-session' "$TMP/tmux/calls.log" 2>/dev/null || true; }
+send_keys_calls() { grep -c '^send-keys' "$TMP/tmux/calls.log" 2>/dev/null || true; }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores runs one section, so the
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash runs one section, so the
 # mutation fixture can exercise the section a mutation targets instead of the
 # whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
-# on 2026-12-01, against 1m47s when every mutation ran the whole file). Unset
-# runs all four. An unknown name is refused: a typo that ran nothing would pass.
+# for its first 20 mutations on 2026-12-01, against 1m47s when every mutation
+# ran the whole file; 1m33s for 26, with the slash section's six, later that
+# day at a load average of about 4.5). Unset runs all five. An unknown name is
+# refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
-  ''|e2e|refusals|gap|twostores) ;;
-  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap or twostores)" >&2; exit 2 ;;
+  ''|e2e|refusals|gap|twostores|slash) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores or slash)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -355,6 +368,73 @@ if want_section twostores; then
   grep -q "refusing to guess this slot's session store" "$TST/run.err" \
     && pass "two new stores: the refusal is named" \
     || fail "two new stores: the refusal is named — stderr: $(grep 'wait_turn' "$TST/run.err" | tr '\n' ' ' | cut -c1-200)"
+fi
+
+# --- 5. slash steps --------------------------------------------------------------
+if want_section slash; then
+  echo "== slash: recipe-lint's reading of the driver =="
+  # recipe-lint gates a recording on these two readings of the driver's source:
+  # a step type missing from DRIVE_ELICITS is a semantic_gap, and an arm whose
+  # body names not_implemented is a stub, not a handled type.
+  # shellcheck source=../../../tools/onboarding-factory/scripts/lib/recipe-lint.sh
+  . "$ROOT/tools/onboarding-factory/scripts/lib/recipe-lint.sh"
+  driver_elicits_from_file "$DRIVER" | grep -qx slash \
+    && pass "slash: recipe-lint reads slash as a step type the driver elicits" \
+    || fail "slash: recipe-lint reads slash as a step type the driver elicits — got: $(driver_elicits_from_file "$DRIVER" | tr '\n' ' ')"
+  driver_step_types_from_file "$DRIVER" | grep -qx slash \
+    && pass "slash: recipe-lint reads slash as a dispatched arm, not a stub" \
+    || fail "slash: recipe-lint reads slash as a dispatched arm, not a stub — got: $(driver_step_types_from_file "$DRIVER" | tr '\n' ' ')"
+
+  echo "== slash: typed into the pane, no turn expected =="
+  SST="$TMP/slash-staging"
+  rc="$(run_driver "$SST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/help"},{"type":"slash","text":"/status"},{"type":"wait_turn"}]' VIBE_HOME="$TMP/vh-slash")"
+  check "slash: driver exits 0" "0" "$rc"
+  check "slash: driver.exit-reason is ok" "ok" "$(cat "$SST/driver.exit-reason" 2>/dev/null)"
+  # The first send is the launch positional, so the pane's keys are the two
+  # slashes alone: each as literal text (-l), then Enter.
+  sname="$(sed -n 's/.*tmux started: \([^ ]*\) .*/\1/p' "$SST/run.err" | head -1)"
+  check "slash: the pane got each slash as literal keys then Enter, and nothing else" \
+    "-l -- /help|Enter|-l -- /status|Enter|" "$(tr '\n' '|' 2>/dev/null < "$TMP/tmux/${sname:-none}.keys")"
+  grep -q 'slash\[s1\]: /help (no turn expected)' "$SST/run.err" && grep -q 'slash\[s1\]: /status (no turn expected)' "$SST/run.err" \
+    && pass "slash: each slash is logged as expecting no turn" \
+    || fail "slash: each slash is logged as expecting no turn — stderr: $(grep 'slash' "$SST/run.err" | tr '\n' ' ' | cut -c1-240)"
+  # The stub always completes three turns, so a slash that raised the expected
+  # count would still be satisfied; the second wait_turn's own expectation is
+  # what shows the slashes left the count alone.
+  waits="$(grep -o 'wait_turn\[s1\]: count=[0-9]* (expected >= [0-9]*)' "$SST/run.err")"
+  check "slash: the turn count is unaffected — both wait_turns expect one turn" \
+    "(expected >= 1)|(expected >= 1)|" "$(grep -o '(expected >= [0-9]*)' <<<"$waits" | tr '\n' '|')"
+
+  echo "== slash: refused before launch, nothing typed =="
+  # A refusal returns before launch; the 3 s budget only bounds the run a
+  # mutation that removed a refusal turns into a launch.
+  refuses_slash() { # <label> <script-json> <stderr-pattern> [NAME=value…]
+    local label="$1" script="$2" pat="$3" st panes keys rc DRIVER_STUB_TIMEOUT_S=3
+    shift 3
+    st="$TMP/slash-refuse-$RANDOM"
+    panes="$(new_sessions)"
+    keys="$(send_keys_calls)"
+    rc="$(run_driver "$st" "$script" VIBE_HOME="$st/vh" "$@")"
+    if [[ "$rc" == "3" && "$(cat "$st/driver.exit-reason" 2>/dev/null)" == "nonzero(3)" \
+          && "$(new_sessions)" == "$panes" && "$(send_keys_calls)" == "$keys" ]] \
+       && grep -q -- "$pat" "$st/run.err"; then
+      pass "$label"
+    else
+      fail "$label — rc=$rc, exit-reason=$(cat "$st/driver.exit-reason" 2>/dev/null), panes $panes -> $(new_sessions), send-keys $keys -> $(send_keys_calls), stderr: $(tr '\n' ' ' < "$st/run.err" | cut -c1-240)"
+    fi
+    return 0
+  }
+  for cmd in /clear /rewind /new; do
+    refuses_slash "slash: $cmd is refused before launch" \
+      '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"'"$cmd"'"},{"type":"send","text":"Reply with exactly the word: fresh"},{"type":"wait_turn"}]' \
+      "slash '$cmd' chains a second session"
+  done
+  refuses_slash "slash: a chaining slash with an argument is refused by its command word" \
+    '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":" /clear now"},{"type":"wait_turn"}]' \
+    "slash '/clear' chains a second session"
+  refuses_slash "slash: a slash as the first step is refused before launch" \
+    '[{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]' \
+    "a slash as the first step" FAKE_TMUX_PANE="Type /help for more information"
 fi
 
 echo ""
