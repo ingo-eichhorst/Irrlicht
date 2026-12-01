@@ -38,7 +38,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/cli-version.sh"
 
 # 1. Adapter is supported by a driver.
 case "$ADAPTER" in
-  claudecode|codex|pi|aider|opencode|opencode-v2|kiro-cli|kiro-ide|gemini-cli|antigravity|mistral-vibe|copilot|hermes|muse|deepseek-harness) ;;
+  claudecode|codex|pi|aider|opencode|opencode-v2|kiro-cli|kiro-ide|gemini-cli|antigravity|mistral-vibe|mistral-vibe-v3|copilot|hermes|muse|deepseek-harness) ;;
   *)
     fail "unknown adapter: $ADAPTER"
     ;;
@@ -123,7 +123,8 @@ MIN_VERSION="$(jq -r --arg a "$ADAPTER" '.meta.min_versions[$a] // empty' "$CATA
 # pi --version → "X.Y.Z"; aider --version → "aider X.Y.Z";
 # kiro-cli --version → "kiro-cli X.Y.Z"; gemini --version → "X.Y.Z";
 # agy --version → "X.Y.Z"; vibe --version → "vibe X.Y.Z" (verified against
-# vibe 2.19.0 on this machine — the version is the 2nd field);
+# vibe 2.19.0 on this machine — the version is the 2nd field; 3.1.5 prints
+# "vibe 3.1.5", run 2026-11-30, so the mistral-vibe-v3 column reads the same);
 # copilot --version → "GitHub Copilot CLI 1.0.77." (verified against 1.0.77 —
 # the version is the 4th field, and it carries a trailing period plus a
 # second "Run 'copilot update'..." line, so the caller takes the head line).
@@ -146,6 +147,7 @@ case "$ADAPTER" in
   gemini-cli)  CLI_BIN="gemini";   VER_FIELD=1 ;;
   antigravity) CLI_BIN="agy";      VER_FIELD=1 ;;
   mistral-vibe) CLI_BIN="vibe";    VER_FIELD=2 ;;
+  mistral-vibe-v3) CLI_BIN="vibe"; VER_FIELD=2 ;;
   copilot)     CLI_BIN="copilot";  VER_FIELD=4 ;;
   hermes)      CLI_BIN="hermes";  VER_FIELD=3 ;;
   muse)        CLI_BIN="muse";    VER_FIELD=3 ;;

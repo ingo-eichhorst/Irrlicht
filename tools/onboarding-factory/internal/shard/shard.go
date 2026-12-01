@@ -144,7 +144,8 @@ func SlugForAdapter(identityName string) string {
 // The map is many-to-one by design (#2109): the opencode-v2 column records
 // OpenCode 2.x and replays through the same opencode adapter as the opencode
 // column, so opencode has two columns and SlugForAdapter — one answer per
-// adapter — cannot invert it.
+// adapter — cannot invert it. The mistral-vibe-v3 column (#2190) is the same
+// shape: Vibe 3.x, replayed through the mistral-vibe adapter.
 //
 // The shell rig carries a mirror of this map
 // (scripts/lib/adapter-slug.sh adapter_slug_to_daemon_name), because a
@@ -154,6 +155,7 @@ func SlugForAdapter(identityName string) string {
 var columnAdapters = map[string]string{
 	"claudecode":       "claude-code",
 	"deepseek-harness": "dsh",
+	"mistral-vibe-v3":  "mistral-vibe",
 	"opencode-v2":      "opencode",
 }
 

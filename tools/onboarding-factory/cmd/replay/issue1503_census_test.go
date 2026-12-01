@@ -289,12 +289,18 @@ type catalogCensus struct {
 // the same reason, measured by the same census command; no other field moved.
 // #2109 P5b-2 adds its twelve the same way, measured by the same command; no
 // other field moved.
+// #2190 adds the mistral-vibe-v3 column's first recording (2-1): Recordings,
+// Divergent and DivergentByCountsAndKinds each +1, measured by the same
+// command. It is sidecar-drivable — Vibe 3.x's journal segments carry
+// file_size — and divergent because the replay adds a second
+// ready → working → ready the live events do not have (the cell's caveats say
+// where); no other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                433,
+	Recordings:                434,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 190,
-	DivergentByCountsAndKinds: 189,
+	Divergent:                 191,
+	DivergentByCountsAndKinds: 190,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

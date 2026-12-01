@@ -164,6 +164,11 @@
 #                  one. Defaulting it would also change the recording conditions
 #                  of all 28 existing kiro-cli recordings at once.
 #
+#   mistral-vibe-v3 OPT-IN, as mistral-vibe's row (#2190): the 3.x column of
+#              the same adapter. Its driver REFUSES to run without VIBE_HOME —
+#              the reason is in replaydata/agents/mistral-vibe-v3/
+#              driver-interactive.sh's header.
+#
 #   opencode-v2 OPT-IN, and the one multi-variable row (#2109). The column
 #              records OpenCode 2.x through a running `serve --service` the rig
 #              never starts, so the three values must be the SERVICE'S OWN —
@@ -227,6 +232,7 @@ copilot COPILOT_HOME default
 codex CODEX_HOME optin
 kiro-cli KIRO_HOME optin
 mistral-vibe VIBE_HOME optin
+mistral-vibe-v3 VIBE_HOME optin
 pi PI_CODING_AGENT_DIR optin
 hermes HERMES_HOME optin
 opencode-v2 XDG_CONFIG_HOME,XDG_DATA_HOME,XDG_STATE_HOME:driver optin

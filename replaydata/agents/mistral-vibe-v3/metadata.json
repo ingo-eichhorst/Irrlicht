@@ -1,0 +1,12 @@
+{
+  "id": "mistral-vibe-v3",
+  "name": "Mistral Vibe 3",
+  "provider": "mistral",
+  "prerequisites": [
+    "Mistral Vibe 3.x (recorded on 3.1.5) installed with uv into its own tool directory, its launcher directory FIRST on PATH: 'UV_TOOL_DIR=<dir>/uv UV_TOOL_BIN_DIR=<dir>/uvbin uv tool install mistral-vibe==3.1.5', then PATH=<dir>/uvbin:$PATH. The driver refuses a 'vibe' whose --version is not 3.x and launches the absolute path it probed",
+    "the operator's real HOME (Vibe 3 reads its Mistral API key from the macOS Keychain) and an isolated, absolute VIBE_HOME; the driver refuses an unset or relative one. The #2188 captures' VIBE_HOME held no config.toml",
+    "UV_TOOL_DIR=<dir>/uv exported for the recording daemon, so a hooks grant picks the 3.x hook artifact from that install's dist-info (core/adapters/inbound/agents/vibe/uvtool.go) instead of probing a 2.x 'vibe' on the daemon's PATH",
+    "coexist mode: IRRLICHT_ONBOARD_HOME=<absolute dir> and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR; the driver forwards IRRLICHT_BIND_ADDR into the pane so the hook beacon posts to the recording daemon, not the production one",
+    "HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml. The daemon declares both $VIBE_HOME/hooks.toml and config.toml as managed files, but the 3.x (post_agent) hook artifact writes hooks.toml only, so run-cell's hook-install wait otherwise polls a config.toml nothing writes and refuses the run (measured 2026-11-30 against a stub vibe; the hooks.toml it wrote held the post_agent entry)"
+  ]
+}

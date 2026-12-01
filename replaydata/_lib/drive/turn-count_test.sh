@@ -98,6 +98,9 @@ assert_count "deepseek-harness 1-1" deepseek-harness "$(find_transcript deepseek
 assert_count "gemini-cli   1-1"  gemini-cli   "$(find_transcript gemini-cli 1-1_session-start)"   1
 assert_count "kiro-cli     1-1"  kiro-cli     "$(find_transcript kiro-cli 1-1_session-start)"     1
 assert_count "mistral-vibe 1-1"  mistral-vibe "$(find_transcript mistral-vibe 1-1_session-start)" 1
+# The 3.x column's first recording is 2-1, not 1-1 (#2190): its transcript is
+# the driver's merged journal.
+assert_count "mistral-vibe-v3 2-1" mistral-vibe-v3 "$(find_transcript mistral-vibe-v3 2-1_basic-turn)" 1
 assert_count "pi           1-1"  pi           "$(find_transcript pi 1-1_session-start)"           1
 # aider's 1-1 recording never reaches an LLM turn — it captures the OpenRouter
 # auth prompt — so its own baseline is a cell that did complete one.
@@ -113,7 +116,7 @@ echo "== every counter returns 0 for a missing or empty transcript =="
 # so they have no baseline assert_count above. This generic loop is their
 # initial coverage. Add a 1-1 assert_count when each first recording lands.
 : > "$TMP/empty.jsonl"
-for a in aider antigravity claudecode codex copilot deepseek-harness gemini-cli kiro-cli mistral-vibe muse pi; do
+for a in aider antigravity claudecode codex copilot deepseek-harness gemini-cli kiro-cli mistral-vibe mistral-vibe-v3 muse pi; do
   got="$(count "$a" "$TMP/empty.jsonl")"
   [[ "$got" == "0" ]] && pass "$a: empty -> 0" || fail "$a: empty -> 0" "0" "$got"
   got="$(count "$a" "$TMP/does-not-exist.jsonl")"
@@ -159,6 +162,43 @@ if [[ -f "$T26" ]]; then
   assert_count "prefix before the first prompt -> 0" copilot "$TMP/p5.jsonl"  0
   assert_count "prefix mid-third-turn -> 2"          copilot "$TMP/p20.jsonl" 2
   assert_count "full transcript -> 4"                copilot "$TMP/p34.jsonl" 4
+fi
+
+echo "== mistral-vibe-v3: a turn counts once, and an interrupted turn not at all =="
+# Vibe 3.x has no messages.jsonl: the driver merges the session's rolling
+# journal segments into one file (journal-archive.sh) and counts DISTINCT
+# latestTurn ids whose status is "completed". The corpus is #2188's captures,
+# committed with the vibe adapter's tests. Two shapes make it discriminate:
+#   - the 2026-11-29 journal has four turns, the fourth interrupted with Esc,
+#     and that turn's envelope carries completedAt too (status "interrupted"),
+#     so counting every latestTurn with completedAt says 4;
+#   - a segment opened at a turn end can re-state the idle envelope: the
+#     2026-11-30 capture's 3c53f235…/journal/0000000000000015.jsonl is exactly
+#     one such record. A merged journal then holds that turn's completed
+#     envelope twice, so counting completed RECORDS says 2 for one turn.
+VD="$ROOT/core/adapters/inbound/agents/vibe/testdata"
+V3J="$VD/vibe-3.1.5/unified/6fa8ed43-24d0-e578-676b-b084370488a3/journal"
+V3POST="$VD/vibe-3.1.5-subagent/unified/3c53f235-2558-1fcc-5cb8-2061bf37a916/journal/0000000000000015.jsonl"
+if compgen -G "$V3J/*.jsonl" >/dev/null && [[ -f "$V3POST" ]]; then
+  cat "$V3J"/*.jsonl > "$TMP/v3-merged.jsonl"
+  assert_count "four turns, the fourth interrupted -> 3" mistral-vibe-v3 "$TMP/v3-merged.jsonl" 3
+  done_at="$(jq -rR 'fromjson? | .. | objects | .latestTurn? | objects | select(.completedAt) | .id' "$TMP/v3-merged.jsonl" | sort -u | grep -c . || true)"
+  [[ "$done_at" == "4" ]] && pass "the corpus still has the discriminating shape (4 turns carry completedAt)" \
+                          || fail "the corpus still has the discriminating shape (completedAt)" "4" "$done_at"
+  # That turn's own segment was not committed, so the pair is modelled by the
+  # re-stated record twice: the same turn id completed in two places, which is
+  # what journal_merge's join of the two segments holds.
+  { cat "$V3POST"; cat "$V3POST"; } > "$TMP/v3-restated.jsonl"
+  assert_count "a turn whose idle envelope is re-stated -> 1" mistral-vibe-v3 "$TMP/v3-restated.jsonl" 1
+  recs="$(grep -c '"status":"completed"' "$TMP/v3-restated.jsonl" || true)"
+  [[ "$recs" -ge 2 ]] && pass "the re-stated journal holds the completed envelope $recs times" \
+                      || fail "the re-stated journal holds the completed envelope twice" ">=2" "$recs"
+  # A prefix cut inside turn 2 (segment 0015, before its idle envelope) holds
+  # one completed turn.
+  { cat "$V3J/0000000000000001.jsonl"; head -5 "$V3J/0000000000000015.jsonl"; } > "$TMP/v3-prefix.jsonl"
+  assert_count "prefix inside turn 2 -> 1" mistral-vibe-v3 "$TMP/v3-prefix.jsonl" 1
+else
+  fail "mistral-vibe-v3 corpus" "the vibe adapter's 3.1.5 journal segments" "missing under $VD"
 fi
 
 echo "== counts are numeric single lines (guards the 0\\n0 class outright) =="
