@@ -92,9 +92,10 @@ mkdir -p "$j" "$u/child-d21b4c8ff71a3c91b862ce47/journal"
 # FAKE_VIBE_SECOND_STORE: a second, non-child store appears beside the
 # session's, which the driver must refuse to choose between. Its first segment
 # is a hard link to the session's, created empty: the session's first write
-# below (`head … >` truncates and writes the same inode) fills both at once, so
-# a poll sees no non-empty store or two, never only the second one — which the
-# driver would bind.
+# below (`head … >` truncates and writes the same inode) fills both at once.
+# That narrows, not closes, the window in which a poll could see only the
+# second store non-empty and bind it: from the few forks between two separate
+# writes to the gap between resolve_transcript's two per-store `-s` checks.
 if [[ -n "${FAKE_VIBE_SECOND_STORE:-}" ]]; then
   mkdir -p "$u/eeeeeeee-second-store/journal"
   : > "$j/0000000000000001.jsonl"

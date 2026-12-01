@@ -96,7 +96,8 @@ ARCHIVE_TEST="$V3/journal-archive_test.sh"
 
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
-# [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals or gap):
+# [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals, gap or
+# twostores):
 # the stub test runs only the section the mutation targets.
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
