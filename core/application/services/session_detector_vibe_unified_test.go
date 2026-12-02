@@ -39,10 +39,6 @@ const (
 	vibeSeg71 vibeSegment = "0000000000000071"
 	vibeSeg79 vibeSegment = "0000000000000079" // opened empty at the last turn end
 
-	// waitingExitDeadline bounds the wait for a waiting → working exit: the
-	// 6 s dwell plus one 5 s refresh tick, with margin.
-	waitingExitDeadline = 20 * time.Second
-
 	// The envelope's session.tokenUsage.totalTokens at the end of the first
 	// turn (segment 0001), the second (0015), and the session (54694, which
 	// matched Vibe's own exit line in the capture).
@@ -269,13 +265,8 @@ func (f *vibeFixture) load() *session.SessionState {
 
 func (f *vibeFixture) awaitStored(what string, cond func(*session.SessionState) bool) *session.SessionState {
 	f.t.Helper()
-	return f.awaitStoredWithin(rotationDeadline, what, cond)
-}
-
-func (f *vibeFixture) awaitStoredWithin(deadline time.Duration, what string, cond func(*session.SessionState) bool) *session.SessionState {
-	f.t.Helper()
 	var s *session.SessionState
-	if !pollUntil(deadline, func() bool {
+	if !pollUntil(rotationDeadline, func() bool {
 		got, err := f.repo.Load(vibeFixtureID)
 		if err != nil {
 			return false
@@ -283,7 +274,7 @@ func (f *vibeFixture) awaitStoredWithin(deadline time.Duration, what string, con
 		s = got
 		return cond(s)
 	}) {
-		f.t.Fatalf("after %v: %s never held (last stored %s, transitions %v)", deadline, what, describeVibe(s), f.states())
+		f.t.Fatalf("after %v: %s never held (last stored %s, transitions %v)", rotationDeadline, what, describeVibe(s), f.states())
 	}
 	return s
 }
@@ -366,11 +357,11 @@ func TestSessionDetector_VibeUnified_FixtureReplaysStateTransitions(t *testing.T
 	f.appendThrough(vibeSeg42, 51) // the approval prompt
 	f.awaitState(session.StateWaiting)
 	f.appendThrough(vibeSeg42, 66) // approved, the tool ran, the answer is being written
-	// waiting → working is the one exit the detector debounces (#1366,
-	// session.waitingExitDwell, 6 s), published by the 5 s stale-session
-	// refresh once the dwell has passed — so this step waits longer.
-	f.awaitStoredWithin(waitingExitDeadline, "state working after the approval",
-		func(s *session.SessionState) bool { return s.State == session.StateWorking })
+	// The pass that reads the approval's resolution publishes working at
+	// once: the #1366 waiting-exit dwell (6 s) does not hold an exit decided
+	// on a pass whose transcript recorded the answer (#2205), so this awaits
+	// within rotationDeadline (5 s), which the dwell alone would outlast.
+	f.awaitState(session.StateWorking)
 	f.appendThrough(vibeSeg42, 70)
 	f.awaitState(session.StateReady)
 

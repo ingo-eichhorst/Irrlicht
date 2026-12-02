@@ -101,6 +101,19 @@ type SessionMetrics struct {
 	// ParsedEvent.PermissionRequestIDs for why the two stay separate.
 	TranscriptPermissionPending bool `json:"transcript_permission_pending,omitempty"`
 
+	// TranscriptPermissionResolvedThisPass is true when this pass read a
+	// resolution (PermissionResolvedIDs) naming a prompt that was open when it
+	// was read: an answer the agent recorded, or a parser's own drain of its
+	// open prompts (junie at a user prompt, task end or cancel; kirov3 at
+	// turn_end; vibe 3.x at its idle envelope). A user row that clears the
+	// prompts without naming them, a rotation's reset, and a resolution naming
+	// no open prompt do not set it; the re-read after a rotation can read an
+	// answered pair again and does. Per-pass transient, cleared at the start
+	// of every TailAndProcess. The detector reads it to publish the session's
+	// exit from waiting without the #1366 dwell (#2205). Every case is pinned
+	// by TestTailAndProcess_TranscriptPermissionResolvedThisPass.
+	TranscriptPermissionResolvedThisPass bool `json:"-"`
+
 	// OpenSubagents is the number of in-process child agents currently
 	// running. The tailer leaves this at zero; adapters populate it from
 	// LastOpenToolNames or whatever adapter-specific signal they use.
@@ -641,6 +654,7 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 	// discovered in this scan (see issue #134).
 	t.metrics.SubagentCompletions = nil
 	t.metrics.AppliedTaskDeltas = nil
+	t.metrics.TranscriptPermissionResolvedThisPass = false
 
 	// Where to resume, and whether the previous contents' accumulators survive
 	// this pass. See rotation_detect.go.
@@ -1126,7 +1140,8 @@ func (t *TranscriptTailer) applyToolCallDeltas(parsed *ParsedEvent, sawUserBlock
 // deltas to openPermissions. Requests insert by id (idempotent — a re-read of
 // the same line overwrites rather than double-counting), resolutions delete by
 // id (an orphan resolution with no matching request is a harmless no-op, which
-// is what a backfill starting mid-prompt produces).
+// is what a backfill starting mid-prompt produces). A resolution that closes an
+// open prompt also marks the pass (TranscriptPermissionResolvedThisPass).
 //
 // A user message also clears the set: some agents abandon an outstanding
 // prompt when the user types something else instead of answering it, and a
@@ -1141,11 +1156,22 @@ func (t *TranscriptTailer) applyPermissionDeltas(parsed *ParsedEvent) {
 		}
 	}
 	for _, id := range parsed.PermissionResolvedIDs {
-		delete(t.openPermissions, id)
+		t.resolvePermission(id)
 	}
 	if parsed.ClearToolNames && len(parsed.PermissionResolvedIDs) == 0 {
 		t.openPermissions = make(map[string]struct{})
 	}
+}
+
+// resolvePermission closes prompt id and marks the pass
+// (TranscriptPermissionResolvedThisPass) when id is open; an id naming no open
+// prompt changes nothing.
+func (t *TranscriptTailer) resolvePermission(id string) {
+	if _, open := t.openPermissions[id]; !open {
+		return
+	}
+	delete(t.openPermissions, id)
+	t.metrics.TranscriptPermissionResolvedThisPass = true
 }
 
 // applyTaskDeltas folds the parser's TaskCreate/AssignID/Update deltas into
