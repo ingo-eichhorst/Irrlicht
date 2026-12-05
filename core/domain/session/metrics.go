@@ -336,6 +336,14 @@ type SessionMetrics struct {
 	// hook-delivered verdict from a transcript-derived one.
 	TranscriptPermissionPending bool `json:"transcript_permission_pending,omitempty"`
 
+	// TranscriptPermissionResolvedThisPass is the last tailer pass's
+	// tailer.SessionMetrics.TranscriptPermissionResolvedThisPass (its doc
+	// defines what sets it): the pass resolved, by naming it, a transcript
+	// prompt that was open. The detector publishes a waiting exit decided on
+	// such a pass without the #1366 dwell (#2205). Transient — per-pass, not
+	// persisted.
+	TranscriptPermissionResolvedThisPass bool `json:"-"`
+
 	// HookTurnDone is true when Claude Code's Stop hook fired for this session's
 	// current turn — an authoritative, per-adapter turn-done push delivered at
 	// true turn end (issue #1161). Transient and live-only: the detector's
@@ -812,6 +820,11 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// carryForwardOverlayState — see the field's own comment for why a
 		// carry-forward would make the error unclearable.
 		SessionError: newM.SessionError,
+
+		// Per-pass, so newM's value is this pass's and is copied verbatim. It
+		// is listed for the reason TranscriptPermissionPending is: a field
+		// this allowlist omits never reaches the classify pass live (#2205).
+		TranscriptPermissionResolvedThisPass: newM.TranscriptPermissionResolvedThisPass,
 
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the
