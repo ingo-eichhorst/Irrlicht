@@ -249,8 +249,9 @@ fi
 # step 2 reviews for the owner. Any other hold is labelled and marked from the
 # classifier's fields alone, so on its own it exits 1. Its row is still
 # printed and still counts as actionable, so a run that does start holds it.
-# One-PR runs of the fixture world, one per case in the friction reports:
-# #108 a trusted PR's first hold, #110 a held PR re-pushed after its marker.
+# One-PR runs of the fixture world: #108 a trusted PR's first hold and #110 a
+# held PR re-pushed after its marker (the two cases the gate was reported
+# for), and #106 a dependabot major, which no longer starts an agent either.
 alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent>
   local label="$1" num="$2" want_rc="$3" want="$4,$5" got
   run_world world PRM_STUB_ONLY_PR="$num"
@@ -265,6 +266,7 @@ alone 'trusted and clean'      104 0 review 1
 alone 'external author'        107 0 hold   1
 alone 'sensitive path'         108 1 hold   0
 alone 're-pushed after a hold' 110 1 hold   0
+alone 'dependabot major'       106 1 hold   0
 
 refuse() { # refuse <label> <world> [ENV=value ...]
   local label="$1" world="$2"

@@ -235,9 +235,10 @@ author pushes a new head. Removing the label alone does nothing, because the
 marker still skips the PR at the head it was decided on.
 
 A hold no run has written yet has no label to cap it. The Factory gate starts
-no agent for holds alone (exit 1), so the first hold on a trusted PR is
-written by the next run that starts for another PR. A push that drops the
-PR's sensitive file before then makes it an ordinary `review` PR.
+no agent while every actionable PR is a hold without `external-author`
+(exit 1): a sensitive path, a dependabot major, a failed read. Such a hold is
+written by the next run that starts for another PR. A push that clears its
+reason before then makes the PR an ordinary `review` PR.
 
 ## 4 · Report
 
