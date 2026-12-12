@@ -1,12 +1,15 @@
 package session
 
-import "regexp"
+import (
+	"regexp"
+	"slices"
+)
 
 // Non-English waiting-cue patterns, mirroring the same A–E coverage buckets
-// as waitingCuePatterns (issue #381) for the languages LLM responses are
-// most commonly observed in. See issue #933: the cue detector was English-
-// only, so a turn ending on e.g. "Sag mir Bescheid, bevor ich fortfahre"
-// never registered as waiting.
+// as the English waitingCueBuckets (issue #381) for the languages LLM
+// responses are most commonly observed in. See issue #933: the cue detector
+// was English-only, so a turn ending on e.g. "Sag mir Bescheid, bevor ich
+// fortfahre" never registered as waiting.
 //
 // No language detection: all buckets are OR'd together regardless of the
 // text's language, same as the English set. The false-positive surface of a
@@ -125,15 +128,17 @@ var (
 	}
 )
 
-// allWaitingCuePatterns is the full multilingual set ExtractWaitingCue
-// scans against — the English set (waitingCuePatterns, issue #381) plus the
-// per-language buckets above (issue #933).
-var allWaitingCuePatterns = concatRegexps(
-	waitingCuePatterns,
-	waitingCuePatternsDE, waitingCuePatternsES,
-	waitingCuePatternsFR, waitingCuePatternsPT,
-	waitingCuePatternsJA, waitingCuePatternsZH,
-)
+// allWaitingCueBuckets is the full multilingual set ExtractWaitingCue scans:
+// the English buckets (waitingCueBuckets, issue #381) plus the per-language
+// buckets above (issue #933), which no #2211 veto applies to.
+var allWaitingCueBuckets = slices.Concat(waitingCueBuckets, []cueBucket{
+	{patterns: waitingCuePatternsDE},
+	{patterns: waitingCuePatternsES},
+	{patterns: waitingCuePatternsFR},
+	{patterns: waitingCuePatternsPT},
+	{patterns: waitingCuePatternsJA},
+	{patterns: waitingCuePatternsZH},
+})
 
 // i18nAnswerPrefixes extend answerPrefixes (the rhetorical-question veto,
 // issue #236) with the top languages' "because/since" equivalents, so a

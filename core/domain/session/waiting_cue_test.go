@@ -2,7 +2,6 @@ package session
 
 import (
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -220,6 +219,40 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"#2211 lock: approval framing inside a list item", "Status:\n- Ready for your review.", true},
 		{"#2211 lock: imperative outside a quote", "Check the logs for \"timeout\" errors.", true},
 
+		// #2211 review: a negation only vetoes when it negates the framing. A
+		// negated auxiliary has to sit directly before it, "no" has to open the
+		// clause, and a negating subject may sit anywhere in the clause.
+		{"#2211 lock: determiner no on another noun", "The PR with no conflicts is ready for your review.", true},
+		{"#2211 lock: determiner no inside the subject", "A fix with no new dependencies is ready for your review.", true},
+		{"#2211 lock: no- compound", "This no-op refactor needs your review.", true},
+		{"#2211 lock: negated auxiliary in a reduced relative clause", "The one thing I couldn't verify needs your review.", true},
+		{"#2211 lock: negated auxiliary on another verb", "Anything I couldn't reproduce locally needs your input.", true},
+		{"#2211 lock: leading because-clause without a comma", "Because I don't have prod access this needs your approval.", true},
+		{"#2211 lock: negating subject, ask in a because-clause", "Nothing is merged yet because it needs your approval.", true},
+		{"#2211 lock: negating subject, ask after so", "Nothing is merged yet so it needs your approval.", true},
+		{"neg #2211 negated: no longer needs", "This no longer needs your review.", false},
+		{"neg #2211 negated: n't + adverb", "This doesn't really need your review.", false},
+		{"neg #2211 negated: n't + yet", "It isn't yet ready for review.", false},
+		{"neg #2211 negated: won't be ready", "This won't be ready for review until Monday.", false},
+		{"neg #2211 negated: clause-initial no", "No step here needs your input.", false},
+		{"neg #2211 negated: so far does not end the clause", "Nothing so far needs your input.", false},
+		// #2211 review: a straight quote or backtick that cannot open or close
+		// a span (an inch mark, the tail of a quote the scan window cut) must
+		// not shift the pairs after it and mask a real ask.
+		{"#2211 lock: inch mark before a real ask", "The 12\" panel looks off. Please check the \"layout\" output.", true},
+		{"#2211 lock: inch mark hugging the next word", "The 12\"-wide panel looks off. Please check the \"layout\" output.", true},
+		{"#2211 lock: scan window starting inside a quote", "preset string the old config used\" as its preset and the new one leaves it unset, so please check the \"logs\" output.", true},
+		{"#2211 lock: quote cut after its terminator", "the end of the old preset.\" Now it is unset, so please check the \"logs\" output.", true},
+		{"#2211 lock: quoted ask of two whole sentences", "Done. \"Check the logs. Confirm the fix.\"", true},
+		{"#2211 lock: code span followed by a letter", "The `Foo`s are fine. Check the `bar` output.", true},
+		{"#2211 lock: straight quote left open on an earlier line", "He pasted \"the old preset\nPlease check the \"logs\" output.", true},
+		{"#2211 lock: curly quote left open on an earlier line", "He pasted “the old preset\nPlease check the “logs” output.", true},
+		{"neg #2211 quoted: polite imperative inside an example prompt", "I posted the reply. To keep watching it, use a prompt like \"please check the thread for replies\".", false},
+		// #2211 review: "please"/"kindly" address the reader, so the list veto
+		// does not take them; bare imperatives on a list line stay vetoed.
+		{"#2211 lock: polite ask on a list line", "Before I merge:\n- Please confirm the staging deploy looks right.\n- Please approve the PR.", true},
+		{"#2211 lock: polite ask after a bold label on a list line", "Next steps:\n- **Action:** please review the diff.", true},
+
 		// Non-English cue patterns — issue #933.
 		{"de: sag mir bescheid", "Sag mir Bescheid, bevor ich fortfahre.", true},
 		{"de: bitte + verb", "Bitte prüfe die Änderungen.", true},
@@ -259,19 +292,17 @@ func TestExtractWaitingCue(t *testing.T) {
 	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
 }
 
-// TestTailCueSentences_SameSentencesAsSplitSentences pins the claim in
-// tailCueSentences' comment: splitting each source line on its own yields the
-// trimmed, non-empty sentences splitSentences(text) does, so the per-line split
-// #2211 needs for its list-item and quote vetoes leaves ExtractWaitingCue's
-// tail window where it was. The alphabet leans on what moves a boundary:
-// terminators of every script, markdown wrappers, quotes, CRLF and list
-// markers.
-func TestTailCueSentences_SameSentencesAsSplitSentences(t *testing.T) {
+// TestSplitSentences_CoversText pins the premise sentenceOffsets builds on:
+// splitSentences returns consecutive substrings that cover text, so summing
+// their lengths gives each sentence's byte offset, which the #2211 vetoes use
+// to find a sentence's line and its quoted spans. The alphabet leans on what
+// moves a boundary: terminators of every script, markdown wrappers, quotes,
+// CRLF and list markers.
+func TestSplitSentences_CoversText(t *testing.T) {
 	alphabet := []string{
 		"ab", "c", " ", " ", "\t", "\n", "\r\n", ".", "!", "?", "e.g.", "1.", "-",
-		"*", "**", "_", "~", "`", "\"", "'", ")", "]", "“", "”", "。", "？", "！", "؟", ";",
+		"*", "**", "_", "~", "`", "\"", "'", ")", "]", "“", "”", "。", "？", "！", "؟", ";", "…",
 	}
-	const tail = 3
 	rng := rand.New(rand.NewPCG(2211, 0))
 	for range 20000 {
 		var b strings.Builder
@@ -279,19 +310,8 @@ func TestTailCueSentences_SameSentencesAsSplitSentences(t *testing.T) {
 			b.WriteString(alphabet[rng.IntN(len(alphabet))])
 		}
 		text := b.String()
-		var want []string
-		for _, s := range splitSentences(text) {
-			if s = strings.TrimSpace(s); s != "" {
-				want = append(want, s)
-			}
-		}
-		want = want[max(0, len(want)-tail):]
-		var got []string
-		for _, c := range tailCueSentences(text, tail) {
-			got = append(got, c.text)
-		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("text=%q: per-line tail %q, splitSentences tail %q", text, got, want)
+		if got := strings.Join(splitSentences(text), ""); got != text {
+			t.Fatalf("splitSentences(%q) joins back to %q", text, got)
 		}
 	}
 }
