@@ -53,8 +53,16 @@ import (
 //     turn_duration (5 of the 8 async-launch transcripts without one in the
 //     same scan were Desktop sessions), and a mark that only a count could
 //     clear would hold a Desktop launch exempt forever. A CLI session's turns
-//     before its first turn_duration fall under this rule too, which leaves
-//     the residual window above for those turns only.
+//     before its first turn_duration fall under this rule too, so both gaps
+//     the first bullet closes stay open for them: the pass between
+//     stop_hook_summary and turn_duration, and a Stop hook that blocks the
+//     stop, after which the launch is unexempt for the rest of that turn. No
+//     field of stop_hook_summary tells a blocked stop from a real one
+//     (hookErrors is set on 15 real turn ends too). On the factory host 79 of
+//     the 330 async launches in CLI transcripts came before that transcript's
+//     first turn_duration, and 1 of 1,657 stop_hook_summary lines was a
+//     blocked stop, in a test session with no launch (one-off scans on
+//     2026-12-12, not committed).
 //
 // Neither turn end follows an interrupt: on the factory host 0 of 11
 // interrupts had a turn_duration before the next prompt (the acceptance
@@ -64,11 +72,14 @@ import (
 // agents_killed.
 //
 // BackgroundAgentsKilled (system/agents_killed) closes every open launch,
-// clears the mark and sets the count to 0. Claude Code 2.1.283's bundled
-// source (read on the factory host; 2.1.346's is not readable as text) writes
-// that line from one function, which first stops every running background
-// agent: Ctrl+C with no turn running, and the ctrl+x ctrl+k chord pressed
-// twice, call it. The function sets each stopped agent's `notified` flag
+// clears the mark and sets the count to 0. In Claude Code 2.1.283's bundled
+// source (read on the factory host; 2.1.346's is not readable as text) the
+// line is written by the function that stops every running background agent,
+// right after it has stopped them. Ctrl+C with no turn running and the
+// ctrl+x ctrl+k chord pressed twice call that function. The chord handler
+// also writes the line itself when the function found no agent to stop but
+// the chord stopped an observer agent, so then there was nothing open to
+// close anyway. The function sets each stopped agent's `notified` flag
 // (read as "its completion notice is spent", not traced further), and its own
 // notice is plain text naming descriptions, not ids. Observed once: the one
 // agents_killed line on the factory host (2.1.282, after a /clear, agent

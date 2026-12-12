@@ -151,8 +151,9 @@ func TestLedger_CountBearingTurnEndSurvivesRestart(t *testing.T) {
 
 // TestParser_AgentsKilled_SignalsWithoutEndingTheTurn pins the parser's half
 // of the agents_killed close: the line raises BackgroundAgentsKilled and stays
-// a skipped, non-turn_done event. The ctrl+x ctrl+k chord writes it with no
-// turn running, so a turn_done here would invent a turn end.
+// a skipped, non-turn_done event. Ctrl+C writes it with no turn running, and
+// the ctrl+x ctrl+k chord can write it mid-turn, so a turn_done here would
+// invent a turn end either way.
 // tools/lib/bg-subagent-reap-mutations_test.sh drops the signal and requires
 // the tailer test above to go red.
 func TestParser_AgentsKilled_SignalsWithoutEndingTheTurn(t *testing.T) {
