@@ -361,6 +361,41 @@
         "name": "#2211 lock: muse event, spaced hyphen before awaiting",
         "text": "No runnable deliverable to verify - incremental planning step awaiting approval.",
         "want": true
+      },
+      {
+        "name": "#2211 lock: yes / no pair is not a clause boundary",
+        "text": "A yes / no answer needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: go / no go pair is not a clause boundary",
+        "text": "The go / no go decision needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: yes - no pair is not a clause boundary",
+        "text": "The yes - no toggle needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: go, then a comma and a no-clause",
+        "text": "We're a go, no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: go earlier, then a spaced hyphen and no",
+        "text": "Let's go with this - no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: yes–no pair, unspaced en dash",
+        "text": "A yes–no question needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: go, then a spaced hyphen and a later no",
+        "text": "None of the flags say go - the build with no cache needs your review.",
+        "want": true
       }
     ]
   },
@@ -485,7 +520,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3: None and Nothing as code identifiers are not negating subjects. A capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji; lowercase counts anywhere in the clause.",
+    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -536,11 +571,51 @@
         "name": "neg #2211 negated: No opening a paren-numbered item",
         "text": "Status:\n1) No step here needs your input.",
         "want": false
+      },
+      {
+        "name": "#2211 lock: None in a code span opening the sentence",
+        "text": "`None` as the default needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: Nothing in a code span opening the sentence",
+        "text": "`Nothing` on failure needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: lowercase none in a code span",
+        "text": "Setting `display: none` on the mobile nav needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: lowercase none code span mid-clause",
+        "text": "The `none` fallback for the auth mode needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: a digit before None is not a clause start",
+        "text": "3 None values need your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a colon-less bold label",
+        "text": "**Status** Nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a quoted colon-less bold label",
+        "text": "> **Note** Nothing needs your input right now.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: None after bold text that is not a label",
+        "text": "The **None** branch needs your review.",
+        "want": true
       }
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6: a subordinator that opens its clause heads it, so in a comma-less lead-in only a negated auxiliary next to the framing negates it. A negation in the lead-in belongs to the lead-in.",
+    "about": "#2211 acceptance review, nit 6, and its delegated review: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only from right before it, give or take one word. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing else needs your input.\") is still vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -571,6 +646,81 @@
         "name": "neg #2211 negated: lead-in, then a negated auxiliary",
         "text": "If the CI passes this doesn't need your review.",
         "want": false
+      },
+      {
+        "name": "#2211 lock: even-if lead-in with nothing, no comma",
+        "text": "Even if nothing else changes the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: even-if lead-in with no, no comma",
+        "text": "Even if no one objects the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause after a comma",
+        "text": "I'll stop here, since nothing else needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause before a comma",
+        "text": "Since nothing needs your input, I'll wrap up here.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: though-clause after a comma",
+        "text": "Deployed to staging, though nothing needs your review yet.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause after and, no comma",
+        "text": "Tests pass and since nothing needs your input I'm done.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: lead-in, subject next to the framing",
+        "text": "If the CI passes nothing needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: prepositional since",
+        "text": "Since Monday nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: when-clause holding the framing",
+        "text": "When nothing needs your attention the session goes ready.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause opening with no",
+        "text": "Since no step needs your input, the run is finished.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: main clause after a comma-ended lead-in",
+        "text": "If the CI passes, nothing in this PR needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: no qualifying a later noun in a subordinate clause",
+        "text": "Since the branch with no conflicts needs your review, I left it open.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: because-clause with none of it",
+        "text": "Because none of it needs your review, I merged it directly.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause with none of the tests",
+        "text": "I merged it, since none of the tests need your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in with none of the tests, no comma",
+        "text": "If none of the tests fail the PR is ready for your review.",
+        "want": true
       }
     ]
   },
@@ -591,11 +741,16 @@
         "name": "#2211 lock: not merely needs",
         "text": "This change not merely needs your review but also a CI rerun.",
         "want": true
+      },
+      {
+        "name": "neg #2211 negated: only outside the auxiliary's gap",
+        "text": "This is the only change that doesn't need your review.",
+        "want": false
       }
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 2: a list item whose clause opens with \"you\" right before the imperative offers the reader an option, so the list veto lets it stand. The first text is a real Claude Code turn that read waiting on main. Bare imperatives, \"you may want to\" and conditional \"if you\" items stay vetoed; the third is a real list item from the same corpus.",
+    "about": "#2211 acceptance review, finding 2: a list item whose clause opens with \"you\" right before the imperative offers the reader an option, so the list veto lets it stand. The first text is a real Claude Code turn that read waiting on main. Bare imperatives, \"you may want to\" and conditional \"if you\" items stay vetoed; the third is a real list item from the same corpus. Its delegated review: the item must name the writer's part too (I, we), so a test plan or workflow item that only describes the reader's step stays vetoed.",
     "cases": [
       {
         "name": "#2211 lock: real turn, options addressed to you",
@@ -625,6 +780,51 @@
       {
         "name": "neg #2211 list item: you inside a quoted prompt",
         "text": "Options:\n- \"You check the logs\" was the old prompt; check the new one.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you-step in a workflow description",
+        "text": "How it works:\n- You approve the PR and the bot merges it.\n- The bot tags the release.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you-step in a test plan",
+        "text": "Test plan:\n- You review the diff in the UI.\n- The badge shows green.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a bold label",
+        "text": "Options:\n- **Option A:** you approve the change and I merge.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: you-option, writer's part as we",
+        "text": "Two ways forward:\n- You approve the plan and we start tomorrow.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 list item: you after another word, writer's part named",
+        "text": "Two ways forward:\n- Then you check the logs and I fix the parser.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you can, writer's part named",
+        "text": "Options:\n- You can check the logs and I fix the parser.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: quoted you, writer's part named",
+        "text": "Options:\n- \"You check the logs\" was the old prompt; I'd check the new one.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a colon-less bold label",
+        "text": "Options:\n- **Option A** you approve the change and I merge.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 list item: conditional if you, writer's part named",
+        "text": "Two ways forward:\n- If you check the logs first, I fix the parser after.",
         "want": false
       }
     ]
@@ -670,6 +870,31 @@
       {
         "name": "#2211 lock: unclosed curly quote on the same line",
         "text": "He pasted “the old preset. Please check the “logs” output.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting straight quotes",
+        "text": "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the PR titled \"Fix login\" for replies\".",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting a quoted word",
+        "text": "To keep watching, use a prompt like \"review the \"auth\" diff every hour\".",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting curly quotes",
+        "text": "To keep watching, use a prompt like “review the “auth” diff every hour”.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: whole-sentence quoted ask after a newline",
+        "text": "Done.\n\"Check the logs and confirm the fix.\"",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: whole-sentence curly-quoted ask after a newline",
+        "text": "Done.\n“Confirm the migration ran.”",
         "want": true
       }
     ]

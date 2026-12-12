@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // boolCueCase is the shared table shape for the four suites in this file
@@ -280,7 +281,9 @@ func parse2211Cases(raw []byte) ([]boolCueCase, error) {
 
 // rejectRepeatedKeys walks the JSON value dec reads next and fails on an
 // object that names a key twice, which json.Decoder resolves silently to the
-// last value: a second "cases" would drop the first group's cases.
+// last value: a second "cases" would drop the first group's cases. Keys are
+// compared case-insensitively, as json.Decoder matches them to fields, so
+// "want" and "Want" are the same key.
 func rejectRepeatedKeys(dec *json.Decoder) error {
 	tok, err := dec.Token()
 	if err != nil {
@@ -289,7 +292,7 @@ func rejectRepeatedKeys(dec *json.Decoder) error {
 	if tok != json.Delim('{') && tok != json.Delim('[') {
 		return nil
 	}
-	seen := map[string]bool{}
+	var seen []string
 	for dec.More() {
 		if tok == json.Delim('{') {
 			key, err := dec.Token()
@@ -297,10 +300,10 @@ func rejectRepeatedKeys(dec *json.Decoder) error {
 				return err
 			}
 			k, _ := key.(string)
-			if seen[k] {
+			if slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, k) }) {
 				return fmt.Errorf("key %q repeated", k)
 			}
-			seen[k] = true
+			seen = append(seen, k)
 		}
 		if err := rejectRepeatedKeys(dec); err != nil {
 			return err
@@ -346,6 +349,8 @@ func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
 		"data after the array": `[{"cases": [{"name": "a", "text": "x", "want": true}]}]` + "\n" +
 			`,{"about": "dropped", "cases": [{"name": "b", "text": "y", "want": false}]}]`,
 		"repeated key": `[{"cases": [{"name": "a", "text": "x", "want": true}], "cases": [{"name": "b", "text": "y", "want": false}]}]`,
+		// json.Decoder matches "Want" to the want field, so it repeats "want".
+		"repeated key, other case": `[{"cases": [{"name": "a", "text": "x", "want": true, "Want": false}]}]`,
 	} {
 		if _, err := parse2211Cases([]byte(raw)); err == nil {
 			t.Errorf("%s: parsed without error", name)
@@ -382,6 +387,116 @@ func TestSplitSentences_CoversText(t *testing.T) {
 			t.Fatalf("splitSentences(%q) joins back to %q", text, got)
 		}
 	}
+}
+
+// TestStrippedBounds_MatchesStripCueWrapper pins that strippedBounds gives
+// the offsets of exactly what stripCueWrapper returns for a sentence, so the
+// negation veto can read the code-blanked copy of the text at the same
+// offsets as the stripped sentence it matched (#2211).
+func TestStrippedBounds_MatchesStripCueWrapper(t *testing.T) {
+	alphabet := []string{
+		"a", "b c", " ", "\t", "\n", "\r\n", "*", "**", "_", "~", "`", "\"", "'", ")", "]", "(",
+		".", "?", "\u00a0", "\u2003", "é", "\xff", "“", "”",
+	}
+	rng := rand.New(rand.NewPCG(2211, 77))
+	for range 20000 {
+		var b strings.Builder
+		for n := rng.IntN(20); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		for _, sp := range sentenceOffsets(text) {
+			a, e := strippedBounds(text, sp[0], sp[1])
+			if want := stripCueWrapper(strings.TrimSpace(text[sp[0]:sp[1]])); text[a:e] != want {
+				t.Fatalf("text %q, sentence %v: strippedBounds gives %q, stripCueWrapper %q", text, sp, text[a:e], want)
+			}
+		}
+	}
+}
+
+// TestMaskInteriorQuotes_MatchesPerSpanReference pins maskInteriorQuotes and
+// blankInteriors to the per-span form they replaced (#2211): trimming the
+// text around each span to decide whether it covers whole sentences, and
+// blanking every span on its own. The replacements measure each sentence once
+// and skip a span nested in one already blanked, which keeps a run of quote
+// marks or nested quotes linear; this checks they decide and blank the same.
+func TestMaskInteriorQuotes_MatchesPerSpanReference(t *testing.T) {
+	alphabet := []string{
+		"a", "Bc", " ", "\t", "\n", "\"", "`", "“", "”", "'", ".", "?", "!", "…", "*", "_", ")",
+		"\xff", "é", "。",
+	}
+	rng := rand.New(rand.NewPCG(2211, 91))
+	nested, whole := 0, 0
+	for range 30000 {
+		var b strings.Builder
+		for n := rng.IntN(30); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		sentences := sentenceOffsets(text)
+		spans := quotedSpans(text)
+		if got, want := blankInteriors(text, spans), blankEachSpan(text, spans); got != want {
+			t.Fatalf("text %q, spans %v: blankInteriors gives %q, the per-span form %q", text, spans, got, want)
+		}
+		kept := slices.DeleteFunc(slices.Clone(spans), func(sp [2]int) bool {
+			return trimmedWholeSentences(text, sentences, sp)
+		})
+		if got, want := maskInteriorQuotes(text, sentences), blankEachSpan(text, kept); got != want {
+			t.Fatalf("text %q, spans %v: maskInteriorQuotes gives %q, the per-span form %q", text, spans, got, want)
+		}
+		if len(kept) < len(spans) {
+			whole++
+		}
+		if hasNestedSpan(spans) {
+			nested++
+		}
+	}
+	// The inputs must reach both shortcuts, or agreement says nothing.
+	if nested == 0 || whole == 0 {
+		t.Fatalf("inputs never exercised the shortcuts: %d with a nested span, %d with a whole-sentence span", nested, whole)
+	}
+}
+
+// hasNestedSpan reports whether one span lies inside another.
+func hasNestedSpan(spans [][2]int) bool {
+	for _, a := range spans {
+		for _, b := range spans {
+			if a != b && b[0] <= a[0] && a[1] <= b[1] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trimmedWholeSentences is the per-span form of spansWholeSentences: a linear
+// sentence search and a trim of the text on either side of the span.
+func trimmedWholeSentences(text string, sentences [][2]int, sp [2]int) bool {
+	at := func(i int) [2]int {
+		for _, s := range sentences {
+			if i < s[1] {
+				return s
+			}
+		}
+		return sentences[len(sentences)-1]
+	}
+	first, last := at(sp[0]), at(sp[1]-1)
+	before := strings.TrimLeft(text[first[0]:sp[0]], " \t"+markdownWrapper)
+	after := strings.TrimFunc(text[sp[1]:last[1]], isSentenceTail)
+	return before == "" && after == ""
+}
+
+// blankEachSpan blanks every span's interior on its own.
+func blankEachSpan(text string, spans [][2]int) string {
+	b := []byte(text)
+	for _, sp := range spans {
+		_, open := utf8.DecodeRuneInString(text[sp[0]:])
+		_, closing := utf8.DecodeLastRuneInString(text[:sp[1]])
+		for i := sp[0] + open; i < sp[1]-closing; i++ {
+			b[i] = ' '
+		}
+	}
+	return string(b)
 }
 
 func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {

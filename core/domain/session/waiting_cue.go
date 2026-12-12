@@ -261,26 +261,37 @@ var waitingCueBuckets = []cueBucket{
 //     negate: "This not only needs your review but a CI rerun." asks.
 //
 // A clause's first word may follow a list bullet, a markdown wrapper, an
-// emoji or whitespace (cueClauseStart), but not a backtick: in "Done: `None`
-// as the default needs your review." the code span is code. A sentence's
-// own leading backtick is gone before this runs (stripCueWrapper removes
-// it), so "`None` as the default needs your review." still reads negated.
+// emoji, whitespace or a bold label (cueClauseStart): "**Status** Nothing
+// needs your input." A digit is a word: "3 None values need your review."
+// asks. The clause is read with code spans blanked (cueSentence.prose), so
+// an identifier in one is no word at all: "Setting `display: none` needs
+// your review." asks.
+//
+// A clause that a subordinator opens may be a comma-less lead-in running on
+// into its main clause ("If no one objects the PR is ready for your
+// review."), so there a negating subject or an opening "no" negates the
+// framing only from right before it, give or take one word
+// (cueSubordinateNegation); the subject may carry an "of" phrase of up to
+// two words. "…, since nothing else needs your input." and "Because none of
+// it needs your review, …" are vetoed; "Even if nothing else changes the PR
+// is ready for your review." asks.
 const (
-	cueClauseStart      = "^[^\\pL\\pN`]*"
+	cueClauseStart      = `^[^\pL\pN]*(?:[\pL\pN][^*\n]{0,40}\*\*\s+)?`
 	cueNegatingSubjects = `nothing|none|neither|nobody`
 	cueSubordinators    = `because|since|until|unless|although|though|while|if|when`
 )
 
 var (
-	cueNegatingSubject  = regexp.MustCompile(cueClauseStart + `(?i:` + cueNegatingSubjects + `)\b|\b(?:` + cueNegatingSubjects + `)\b`)
-	cueClauseInitialNo  = regexp.MustCompile(cueClauseStart + `(?i:no)\s`)
-	cueNegatedAuxiliary = regexp.MustCompile(`(?i)(?:n['’]t|\bnot|\bnever|\bcannot|\bno longer)((?:\s+(?:be|yet|even|\w+ly)){0,2})\s*$`)
-	cueFocusAdverb      = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
-	cueClauseBoundary   = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
-	cueSubordinator     = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
-	cueLeadIn           = regexp.MustCompile(cueClauseStart + `(?i:` + cueSubordinators + `)\b`)
-	cueOpening          = regexp.MustCompile(cueClauseStart + `$`)
-	cueSoFar            = regexp.MustCompile(`(?i)^so\s+far\b`)
+	cueNegatingSubject     = regexp.MustCompile(cueClauseStart + `(?i:` + cueNegatingSubjects + `)\b|\b(?:` + cueNegatingSubjects + `)\b`)
+	cueClauseInitialNo     = regexp.MustCompile(cueClauseStart + `(?i:no)\s`)
+	cueSubordinateNegation = regexp.MustCompile(cueClauseStart + `(?i:no)\s+\w+(?:\s+\w+)?\s+$|\b(?:` + cueNegatingSubjects + `)(?:\s+of(?:\s+\w+){1,2})?(?:\s+\w+)?\s+$`)
+	cueNegatedAuxiliary    = regexp.MustCompile(`(?i)(?:n['’]t|\bnot|\bnever|\bcannot|\bno longer)((?:\s+(?:be|yet|even|\w+ly)){0,2})\s*$`)
+	cueFocusAdverb         = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
+	cueClauseBoundary      = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
+	cueSubordinator        = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
+	cuePairBefore          = regexp.MustCompile(`(?i)\b(?:yes|go)$`)
+	cuePairAfter           = regexp.MustCompile(`(?i)^no\b`)
+	cueSoFar               = regexp.MustCompile(`(?i)^so\s+far\b`)
 )
 
 // negatedInItsClause vetoes an approval framing whose every occurrence is
@@ -289,22 +300,18 @@ var (
 // need your decision" still fires.
 func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
 	for _, loc := range re.FindAllStringIndex(c.stripped, -1) {
-		if !negatesFraming(clauseBefore(c.stripped, loc[0])) {
+		if !negatesFraming(clauseBefore(c.prose, loc[0])) {
 			return false
 		}
 	}
 	return true
 }
 
-// negatesFraming reports whether clause, the text of a clause up to an
-// approval framing, negates it by one of the three rules above. A clause
-// that a subordinator opens is a comma-less lead-in running into its main
-// clause ("If no one objects the PR is ready for your review."), where a
-// negating subject or an opening "no" belongs to the lead-in; only the
-// auxiliary next to the framing still negates it.
-func negatesFraming(clause string) bool {
-	if cueLeadIn.MatchString(clause) {
-		return negatedAuxiliary(clause)
+// negatesFraming reports whether the clause up to an approval framing
+// negates it by one of the rules above.
+func negatesFraming(clause string, subordinate bool) bool {
+	if subordinate {
+		return cueSubordinateNegation.MatchString(clause) || negatedAuxiliary(clause)
 	}
 	return cueNegatingSubject.MatchString(clause) ||
 		cueClauseInitialNo.MatchString(clause) ||
@@ -319,31 +326,32 @@ func negatedAuxiliary(clause string) bool {
 }
 
 // clauseBefore returns the text between the last clause boundary before
-// s[at] and at. A clause ends at , ; : — – ( ) …, at a spaced hyphen, double
-// hyphen or slash, and at a coordinating (and, but, so) or subordinating
-// conjunction; the subordinators keep "Nothing is merged yet because it
-// needs your approval." an ask.
-func clauseBefore(s string, at int) string {
+// s[at] and at, and whether a subordinator is that boundary. A clause ends
+// at , ; : — – ( ) …, at a spaced hyphen, double hyphen or slash, and at a
+// coordinating (and, but, so) or subordinating conjunction; the
+// subordinators keep "Nothing is merged yet because it needs your approval."
+// an ask.
+func clauseBefore(s string, at int) (clause string, subordinate bool) {
 	prefix := s[:at]
 	start := 0
 	for _, b := range cueClauseBoundary.FindAllStringIndex(prefix, -1) {
-		if endsClause(prefix, start, b) {
+		if endsClause(prefix, b) {
 			start = b[1]
+			subordinate = cueSubordinator.MatchString(prefix[b[0]:b[1]])
 		}
 	}
-	return prefix[start:]
+	return prefix[start:], subordinate
 }
 
-// endsClause reports whether boundary b ends the clause that began at start.
-// "so far" does not: "Nothing so far needs your input." Nor does "::", a
-// path separator in code: "The new Option::None branch needs your review."
-// Nor does a subordinator that opens the clause; it heads the clause
-// instead, which is what negatesFraming reads as a lead-in.
-func endsClause(prefix string, start int, b []int) bool {
-	if prefix[b[0]:b[1]] == "::" || cueSoFar.MatchString(prefix[b[0]:]) {
-		return false
-	}
-	return !cueSubordinator.MatchString(prefix[b[0]:b[1]]) || !cueOpening.MatchString(prefix[start:b[0]])
+// endsClause reports whether boundary b ends a clause. "so far" does not:
+// "Nothing so far needs your input." Nor does "::", a path separator in
+// code: "The new Option::None branch needs your review." Nor does a
+// separator inside a yes/no or go/no-go pair, the separator's own spaces
+// included: "A yes / no answer needs your input.", "A yes–no question …"
+func endsClause(prefix string, b []int) bool {
+	sep := prefix[b[0]:b[1]]
+	pair := cuePairBefore.MatchString(prefix[:b[0]]) && cuePairAfter.MatchString(prefix[b[1]:])
+	return sep != "::" && !pair && !cueSoFar.MatchString(prefix[b[0]:])
 }
 
 // imperativeNotAddressed vetoes a curated imperative on a markdown list
@@ -358,14 +366,23 @@ func imperativeNotAddressed(re *regexp.Regexp, c cueSentence) bool {
 // cueYouOpens matches a clause, up to its verb, whose first word is "you".
 var cueYouOpens = regexp.MustCompile(cueClauseStart + `(?i:you)\s+$`)
 
+// cueFirstPerson matches the writer as a subject: I, I'll, we, we'll.
+var cueFirstPerson = regexp.MustCompile(`\bI\b|\b(?i:we)\b`)
+
 // offeredToReader reports whether a match of re outside quotes is the verb of
-// a clause that "you" opens. Such a list item offers the reader an option
-// ("2. You confirm the tool name, and I search for it again."), so it asks
-// as a bare imperative item does not. "You can check …", "If you check …"
-// and "you may want to check …" are not offers and stay vetoed.
+// a main clause that "you" opens, in a sentence that names the writer's part
+// too. Such a list item offers the reader an option ("2. You confirm the
+// tool name, and I search for it again."), so it asks as a bare imperative
+// item does not. "You can check …", "If you check …" and "you may want to
+// check …" are not offers and stay vetoed, and so does an item that only
+// describes the reader's step, as a test plan or a workflow does ("- You
+// review the diff in the UI.").
 func offeredToReader(re *regexp.Regexp, c cueSentence) bool {
+	if !cueFirstPerson.MatchString(c.unquoted) {
+		return false
+	}
 	for _, loc := range re.FindAllStringIndex(c.unquoted, -1) {
-		if cueYouOpens.MatchString(clauseBefore(c.unquoted, loc[0])) {
+		if clause, subordinate := clauseBefore(c.unquoted, loc[0]); !subordinate && cueYouOpens.MatchString(clause) {
 			return true
 		}
 	}
@@ -427,6 +444,7 @@ func (b cueBucket) lets(re *regexp.Regexp, c cueSentence) bool {
 type cueSentence struct {
 	text     string // the sentence, whitespace-trimmed; what is returned
 	stripped string // text without its markdown wrapper; what is matched
+	prose    string // stripped, byte for byte, with code-span interiors blanked (#2211)
 	unquoted string // stripped, with interior quoted spans blanked (#2211)
 	listItem bool   // its source line is a markdown list item (#2211)
 }
@@ -443,6 +461,7 @@ var listItemLine = regexp.MustCompile(`^[ \t]*(?:[-*+]|\d+[.)])[ \t]`)
 // sits in a list item.
 func tailCueSentences(text string, n int) []cueSentence {
 	sentences := sentenceOffsets(text)
+	prose := blankInteriors(text, symmetricQuotedSpans(text, '`'))
 	unquoted := maskInteriorQuotes(text, sentences)
 	out := make([]cueSentence, 0, n)
 	for i := len(sentences) - 1; i >= 0 && len(out) < n; i-- {
@@ -452,9 +471,11 @@ func tailCueSentences(text string, n int) []cueSentence {
 			continue
 		}
 		lineStart := strings.LastIndexByte(text[:start], '\n') + 1
+		a, b := strippedBounds(text, start, end)
 		out = append(out, cueSentence{
 			text:     sentence,
-			stripped: stripCueWrapper(sentence),
+			stripped: text[a:b],
+			prose:    prose[a:b],
 			unquoted: stripCueWrapper(strings.TrimSpace(unquoted[start:end])),
 			listItem: listItemLine.MatchString(text[lineStart:]),
 		})
@@ -481,45 +502,61 @@ func stripCueWrapper(s string) string {
 	return strings.TrimLeft(strings.TrimRight(s, trailingMarkdownNoise), markdownWrapper)
 }
 
+// strippedBounds returns the [a, b) byte offsets in text of
+// stripCueWrapper(strings.TrimSpace(text[start:end])), so the same offsets
+// index any copy of text that keeps every byte's place, such as the one with
+// code spans blanked.
+func strippedBounds(text string, start, end int) (a, b int) {
+	a = end - len(strings.TrimLeftFunc(text[start:end], unicode.IsSpace))
+	t := strings.TrimRight(strings.TrimRightFunc(text[a:end], unicode.IsSpace), trailingMarkdownNoise)
+	b = a + len(t)
+	return b - len(strings.TrimLeft(t, markdownWrapper)), b
+}
+
 // maskInteriorQuotes returns text with the interior of every quoted span
 // that opens or closes inside a sentence blanked to spaces. The delimiters
 // stay and every byte keeps its offset, so sentences index the result too.
 // A span made of whole sentences is the quoted text itself and stays:
 // `Done. "Check the logs. Confirm the fix."` still asks.
 func maskInteriorQuotes(text string, sentences [][2]int) string {
-	spans := slices.DeleteFunc(quotedSpans(text), func(sp [2]int) bool {
-		return spansWholeSentences(text, sentences, sp)
-	})
+	edges := sentenceEdges{text: text, sentences: sentences, measured: map[int][2]int{}}
+	spans := slices.DeleteFunc(quotedSpans(text), edges.spansWholeSentences)
 	return blankInteriors(text, spans)
 }
-
-// curlyQuoted pairs “…” spans within one line; the two marks differ, so they
-// pair by direction, and a second “ before the ” starts the span afresh.
-// Single quotes are never paired: they collide with apostrophes (I'll,
-// you've).
-var curlyQuoted = regexp.MustCompile(`“[^“”\n]*”`)
 
 // quotedSpans returns the [start, end) byte spans of text's quoted text:
 // “…”, "…" and `…`. Spans pair within one source line, so a quote left open
 // on an earlier line cannot swallow a later one. Code spans pair first and
 // are literal: a quote inside one ("Use `"` as the delimiter") opens nothing.
+// Single quotes are never paired: they collide with apostrophes (I'll,
+// you've).
 func quotedSpans(text string) [][2]int {
 	spans := symmetricQuotedSpans(text, '`')
 	prose := blankInteriors(text, spans)
-	for _, sp := range curlyQuoted.FindAllStringIndex(prose, -1) {
-		spans = append(spans, [2]int{sp[0], sp[1]})
-	}
+	spans = append(spans, curlyQuotedSpans(prose)...)
 	return append(spans, symmetricQuotedSpans(prose, '"')...)
 }
 
 // blankInteriors returns text with the bytes inside each span, delimiters
-// excluded, replaced by spaces; every byte keeps its offset.
+// excluded, replaced by spaces; every byte keeps its offset. Spans are taken
+// in order of their start, and one ending inside a span already blanked is
+// skipped: it lies inside that span, and no two spans share a delimiter byte,
+// so its interior is blank already. That keeps nested quotes linear rather
+// than quadratic; TestMaskInteriorQuotes_MatchesPerSpanReference checks the
+// result against blanking every span.
 func blankInteriors(text string, spans [][2]int) string {
 	if len(spans) == 0 {
 		return text
 	}
+	spans = slices.Clone(spans)
+	slices.SortFunc(spans, func(x, y [2]int) int { return x[0] - y[0] })
 	b := []byte(text)
+	reach := 0
 	for _, sp := range spans {
+		if sp[1] <= reach {
+			continue
+		}
+		reach = sp[1]
 		_, open := utf8.DecodeRuneInString(text[sp[0]:])
 		_, closing := utf8.DecodeLastRuneInString(text[:sp[1]])
 		for i := sp[0] + open; i < sp[1]-closing; i++ {
@@ -529,22 +566,47 @@ func blankInteriors(text string, spans [][2]int) string {
 	return string(b)
 }
 
-// symmetricQuotedSpans pairs a delimiter that opens and closes alike, within
-// one line. An occurrence is opening-shaped when it does not follow a letter
-// or digit and is not followed by whitespace.
-//   - With no span open, an opening-shaped occurrence opens one and any other
-//     is skipped, so an inch mark ("The 12" panel") or the tail of a quote the
-//     scan window cut ("…its preset." Now…) cannot shift the pairs after it.
-//   - With a span open, the next occurrence closes it, unless it is
-//     opening-shaped and follows whitespace. That one opens a new span
-//     instead, so a stray or unclosed delimiter ("Updated the "Save button.
-//     Please check the "Settings" page.") cannot mask the text up to it.
+// Both pairing scanners below keep a stack of open quotes per line. A closer
+// pairs with the innermost open quote and the outer one stays open, so a
+// prompt that nests quotes ("a prompt like "review the "auth" diff"") is
+// masked whole, while a quote still open at the end of its line pairs with
+// nothing ("Updated the "Save button. Please check the "Settings" page."
+// masks only "Settings").
+
+// curlyQuotedSpans pairs “ with ”: the two marks differ, so they pair by
+// direction.
+func curlyQuotedSpans(text string) [][2]int {
+	var spans [][2]int
+	var open []int
+	for i, r := range text {
+		switch {
+		case r == '\n':
+			open = open[:0]
+		case r == '“':
+			open = append(open, i)
+		case r == '”' && len(open) > 0:
+			spans = append(spans, [2]int{open[len(open)-1], i + len("”")})
+			open = open[:len(open)-1]
+		}
+	}
+	return spans
+}
+
+// symmetricQuotedSpans pairs a delimiter that opens and closes alike. An
+// occurrence is opening-shaped when it does not follow a letter or digit and
+// is not followed by whitespace.
+//   - With no quote open, an opening-shaped occurrence opens one and any
+//     other is skipped, so an inch mark ("The 12" panel") or the tail of a
+//     quote the scan window cut ("…its preset." Now…) cannot shift the pairs
+//     after it.
+//   - With a quote open, the next occurrence closes it, unless it is
+//     opening-shaped and follows whitespace: that one opens a nested quote.
 func symmetricQuotedSpans(text string, delim byte) [][2]int {
 	var spans [][2]int
-	open := -1
+	var open []int
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' {
-			open = -1
+			open = open[:0]
 		}
 		if text[i] != delim {
 			continue
@@ -553,11 +615,11 @@ func symmetricQuotedSpans(text string, delim byte) [][2]int {
 		after, _ := utf8.DecodeRuneInString(text[i+1:])
 		opening := !isWordRune(before) && !unicode.IsSpace(after)
 		switch {
-		case open >= 0 && !(opening && unicode.IsSpace(before)):
-			spans = append(spans, [2]int{open, i + 1})
-			open = -1
-		case opening:
-			open = i
+		case opening && (len(open) == 0 || unicode.IsSpace(before)):
+			open = append(open, i)
+		case len(open) > 0:
+			spans = append(spans, [2]int{open[len(open)-1], i + 1})
+			open = open[:len(open)-1]
 		}
 	}
 	return spans
@@ -569,14 +631,34 @@ func isWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
+// sentenceEdges measures, once per sentence, where its leading markdown
+// wrapper and whitespace end and where its trailing tail (terminator, ellipsis,
+// markdown noise) starts. Trimming the text around each span instead cost a
+// sentence's length per span, so a run of quote marks was quadratic.
+type sentenceEdges struct {
+	text      string
+	sentences [][2]int
+	measured  map[int][2]int // sentence index -> {wrapper end, tail start}
+}
+
 // spansWholeSentences reports whether the quoted span sp starts where a
 // sentence starts and ends where a sentence ends, give or take markdown
 // wrappers, whitespace and the terminator.
-func spansWholeSentences(text string, sentences [][2]int, sp [2]int) bool {
-	first, last := sentenceAt(sentences, sp[0]), sentenceAt(sentences, sp[1]-1)
-	before := strings.TrimLeft(text[first[0]:sp[0]], " \t"+markdownWrapper)
-	after := strings.TrimFunc(text[sp[1]:last[1]], isSentenceTail)
-	return before == "" && after == ""
+func (e sentenceEdges) spansWholeSentences(sp [2]int) bool {
+	first, last := e.edges(sentenceAt(e.sentences, sp[0])), e.edges(sentenceAt(e.sentences, sp[1]-1))
+	return sp[0] <= first[0] && sp[1] >= last[1]
+}
+
+// edges returns sentence k's {wrapper end, tail start}.
+func (e sentenceEdges) edges(k int) [2]int {
+	if m, ok := e.measured[k]; ok {
+		return m
+	}
+	start, end := e.sentences[k][0], e.sentences[k][1]
+	s := e.text[start:end]
+	m := [2]int{end - len(strings.TrimLeft(s, " \t"+markdownWrapper)), start + len(strings.TrimRightFunc(s, isSentenceTail))}
+	e.measured[k] = m
+	return m
 }
 
 // isSentenceTail reports a rune that may follow a quote at the end of its
@@ -585,13 +667,13 @@ func isSentenceTail(r rune) bool {
 	return isSentenceTerminatorRune(r) || r == '…' || strings.ContainsRune(trailingMarkdownNoise, r)
 }
 
-// sentenceAt returns the sentence holding byte offset i of the text.
-// sentences cover the text in order, so one always does, and a binary search
-// finds it: maskInteriorQuotes asks once per quoted span, which a linear
-// scan made quadratic in the text's length.
-func sentenceAt(sentences [][2]int, i int) [2]int {
+// sentenceAt returns the index of the sentence holding byte offset i of the
+// text. sentences cover the text in order, so one always does, and a binary
+// search finds it: maskInteriorQuotes asks once per quoted span, which a
+// linear scan made quadratic in the text's length.
+func sentenceAt(sentences [][2]int, i int) int {
 	k := sort.Search(len(sentences), func(k int) bool { return i < sentences[k][1] })
-	return sentences[min(k, len(sentences)-1)]
+	return min(k, len(sentences)-1)
 }
 
 // answerPrefixes flag a sentence as starting with an explanatory answer to a
