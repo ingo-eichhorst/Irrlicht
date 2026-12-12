@@ -3,8 +3,9 @@ name: ir:release
 description: >
   Build and publish an irrlicht release. Bumps version, builds Go daemon + Swift
   app, creates signed app bundle with icon, packages DMG (branded installer) + PKG,
-  updates docs/changelog/landing page, commits, tags, pushes, and creates GitHub
-  release with assets. Default: patch bump. Use "/ir:release minor" or "/ir:release major".
+  updates docs/changelog/landing page, commits, tags, pushes, creates GitHub
+  release with assets, and publishes the VS Code extension to the Marketplace
+  and Open VSX. Default: patch bump. Use "/ir:release minor" or "/ir:release major".
 ---
 
 # Irrlicht Release
@@ -394,7 +395,12 @@ from `gh api`, the token is missing the `security_events` scope:
 > - **Variables it sets:** `DEVELOPER_ID`, `NOTARYTOOL_KEYCHAIN_PROFILE`,
 >   `NOTARYTOOL_KEYCHAIN` (the release keychain),
 >   `RELEASE_KEYCHAIN_PASSWORD_FILE`, `SPARKLE_ED_KEY_FILE`,
->   `IRRLICHT_SMOKE_PORT` and `IRRLICHT_CANARY_APP`.
+>   `IRRLICHT_SMOKE_PORT` and `IRRLICHT_CANARY_APP`. Step 8.6 also reads
+>   `VSCE_AZURE_TENANT_ID` and `VSCE_AZURE_CLIENT_ID` (the Entra app that
+>   publishes to the Marketplace), and `VSCE_AZURE_SECRET_ITEM` and
+>   `OVSX_PAT_ITEM`: the names of the release-keychain items that hold that
+>   app's client secret and the Open VSX token. Until the maintainer has added
+>   them, Step 8.6 fails with a line naming each missing one.
 > - **Nobody types a password.** A keychain is unlocked per login session, so
 >   an unlock in an `ssh -t factory` window never reaches an agent's session.
 >   Instead, the script unlocks the release keychain in its own session from
@@ -444,7 +450,8 @@ from `gh api`, the token is missing the `security_events` scope:
 > **Artifact paths: `.build/`, not `/tmp/`.** `build-release.sh` (the default)
 > writes the bundle, DMG, PKG, tarballs, and `checksums.sha256` under
 > `.build/`. The post-script hand-steps, Step 6.5 (cask sha), Step 8 (`gh
-> release create`), and Step 9 (canary download) all read from `.build/`. The
+> release create`), Step 8.6 (the `.vsix` and the staged vsce/ovsx), and
+> Step 9 (canary download) all read from `.build/`. The
 > per-command build sub-sections further down still show `/tmp/` paths — they
 > are a drifted manual fallback only; if you actually run them, relocate their
 > outputs to `.build/` (or just use the script).
@@ -1306,6 +1313,58 @@ fi
 If the tap repo doesn't exist yet (first release), the publish step exits 0
 without `--push`; the verification will report a mismatch you can ignore.
 
+## Step 8.6: Publish the VS Code extension to the Marketplace and Open VSX
+
+Publish the `.vsix` that Step 8 attached to the release, so both listings
+offer exactly the checksummed artifact. `tools/vscode-publish.sh` refuses
+unless release `v$NEW_VERSION` exists and the file's sha256 equals its
+`checksums.sha256` entry. Then it handles each registry on its own: it reads
+the listing, publishes only when the version is not there yet, and reads the
+listing back until it reports the version. The GitHub release already exists,
+so, as in Step 8.5, a failure prints a WARNING and the release continues.
+Shell variables do not survive between commands, so source `release.env`
+again in the same command. Run it as one foreground command with the
+600-second timeout: each registry's read-back polls for up to 180 s.
+
+```bash
+source ~/.config/irrlicht-release/release.env
+tools/vscode-publish.sh "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
+  || echo "WARNING: VS Code extension publish failed — the GitHub release is unaffected. The script's last line is the command to re-run."
+```
+
+How to read its output:
+
+- **`… is already published`**: that registry already lists the version, for
+  example on a retried release. Nothing was published there, and that is done.
+- **`ERROR: <registry>: not configured …` or `… no credential …`**: a
+  `release.env` name or a release-keychain item is missing (see Step 6). The
+  line names which one. Nothing was published to that registry.
+- **`ERROR: <registry>: could not read the listing …`**: the registry did not
+  answer in a shape the script recognises, so it published nothing there.
+  Re-run later.
+- **`… published, but the listing still does not report … after Ns`**: the
+  publish went through, but the listing lagged past the deadline. Marketplace
+  verification can take a while. Re-run later; once the listing shows the
+  version, the re-run reports it as already published.
+
+The script runs vsce and ovsx from `.build/vscode-staging/node_modules/.bin`,
+which Step 6's build installs from the lockfile. If `.build/` is gone, do not
+rebuild the `.vsix`: the script refuses any file whose hash differs from the
+release's. Download the release's own file instead and point the script at a
+lockfile install of the tools:
+
+```bash
+source ~/.config/irrlicht-release/release.env
+gh release download "v$NEW_VERSION" --pattern "irrlicht-vscode-$NEW_VERSION.vsix" --dir .build
+(cd platforms/vscode && npm ci --ignore-scripts)
+VSCODE_PUBLISH_TOOLS_DIR=platforms/vscode/node_modules/.bin \
+  tools/vscode-publish.sh "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix"
+```
+
+The registry accounts, the Entra app and the keychain items are set up once
+by the maintainer (#2174). Until then, this step prints the not-configured
+lines above on every release.
+
 ## Step 9: Verify — including a real end-to-end install canary
 
 1. Confirm release URL is returned.
@@ -1318,7 +1377,7 @@ without `--push`; the verification will report a mismatch you can ignore.
    - `Irrlicht-$NEW_VERSION.dmg`
    - `Irrlicht-$NEW_VERSION-mac-installer.pkg`
    - `Irrlicht-$NEW_VERSION.zip` *(required by the curl installer)*
-   - `irrlicht-vscode-$NEW_VERSION.vsix` *(the VS Code extension, sideloaded; built by `tools/build-release.sh` since #2169)*
+   - `irrlicht-vscode-$NEW_VERSION.vsix` *(the VS Code extension, built by `tools/build-release.sh` since #2169; the same file Step 8.6 publishes)*
    - `checksums.sha256`
 3. **Download an asset and confirm it matches the shipped checksum.**
    The pre-upload checksum file can drift from the actual uploaded bytes
@@ -1443,7 +1502,16 @@ without `--push`; the verification will report a mismatch you can ignore.
      && echo "OK irrlicht.io/install.sh in sync with main" \
      || echo "NOTE: irrlicht.io/install.sh hasn't caught up to main yet — wait for Pages rebuild"
    ```
-6. Print summary: version, number of commits included, asset sizes.
+6. **VS Code extension listings.** `--check` reuses Step 8.6's reads. It
+   reads no credential, publishes nothing, and exits 0 only when both
+   listings report `$NEW_VERSION`. Its output tells "does not report"
+   apart from "could not read the listing", just as Step 8.6's does. Neither
+   is fatal here; Step 8.6's re-run command is the fix for the first.
+   ```bash
+   tools/vscode-publish.sh --check "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
+     || echo "WARNING: the VS Code extension listings do not both report $NEW_VERSION (see the lines above and Step 8.6)"
+   ```
+7. Print summary: version, number of commits included, asset sizes.
 
 ## Step 10: Install script maintenance
 

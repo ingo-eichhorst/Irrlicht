@@ -4,6 +4,8 @@
   "description": "Irrlicht dashboard, session-state status bar and agent terminals for VS Code.",
   "publisher": "irrlicht",
   "version": "0.0.0",
+  "preview": true,
+  "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -133,6 +135,7 @@
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
+    "ovsx": "1.4.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "ws": "8.23.1"
