@@ -268,7 +268,7 @@ var waitingCueBuckets = []cueBucket{
 // your review." asks. The backtick still counts, so a code span opening the
 // clause keeps the word after it from being the first: "`get_user` None
 // handling needs your review." asks. A framing that itself sits in a code
-// span is read with the code left in (framingText).
+// span is read with the code left in (framingNegated).
 //
 // A clause that a subordinator opens may be a comma-less lead-in running on
 // into its main clause ("If no one objects the PR is ready for your
@@ -317,24 +317,33 @@ var (
 // need your decision" still fires.
 func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
 	for _, loc := range re.FindAllStringIndex(c.stripped, -1) {
-		if !negatesFraming(clauseBefore(framingText(c, loc[0]), loc[0])) {
+		if !framingNegated(c, loc[0]) {
 			return false
 		}
 	}
 	return true
 }
 
-// framingText returns the copy of the sentence that the clause of a framing
-// at byte at is read from: the one with code spans blanked, unless the
-// framing itself sits in a code span (UI copy, a log line), where the code is
-// the clause: "The banner now reads `nothing here needs your review`." is
-// negated. A framing starts with a letter, so its first byte is blank in
-// prose exactly when it lies inside a code span.
-func framingText(c cueSentence, at int) string {
-	if c.prose[at] != c.stripped[at] {
-		return c.stripped
+// framingNegated reports whether the clause of the framing at byte at
+// negates it. The clause is read from the copy with code spans blanked,
+// unless the framing itself sits in a code span (UI copy, a log line): there
+// the code is the clause, read both from the sentence's last boundary and
+// from the span's opening backtick, so UI copy that negates itself is vetoed
+// whether its subject is lowercase ("The banner now reads `nothing here needs
+// your review`.") or opens the span ("The empty state now says `Nothing
+// needs your attention`."). Every waitingCueApprovalFramings pattern opens on
+// an ASCII letter (a, w, n or r, none of which case-folds outside ASCII), and
+// blanking writes a space over every interior byte, so the framing's first
+// byte differs between the two copies exactly when it lies in a code span.
+func framingNegated(c cueSentence, at int) bool {
+	if c.prose[at] == c.stripped[at] {
+		return negatesFraming(clauseBefore(c.prose, at))
 	}
-	return c.prose
+	if negatesFraming(clauseBefore(c.stripped, at)) {
+		return true
+	}
+	open := strings.LastIndexByte(c.stripped[:at], '`') + 1
+	return negatesFraming(clauseBefore(c.stripped[open:], at-open))
 }
 
 // negatesFraming reports whether the clause up to an approval framing

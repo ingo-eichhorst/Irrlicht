@@ -535,7 +535,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, so UI copy that negates itself stays ready. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject.",
+    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, from the sentence's last boundary and from the span's own start, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -670,6 +670,31 @@
       {
         "name": "neg #2211 residual: None after a bold word reads as a subject",
         "text": "**Fixed** None handling in the parser needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: capitalised Nothing opening a code span",
+        "text": "The empty state now says `Nothing needs your attention`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: capitalised None opening a code span",
+        "text": "Set the idle text to `None of your sessions need your input`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no opening a code span",
+        "text": "Updated the status line to `no session needs your attention`.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: a code span ends before the framing",
+        "text": "Set the idle text to `None`, which needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: negation outside the code span, framing inside",
+        "text": "Nothing in the UI says `needs your review` anymore.",
         "want": false
       }
     ]
@@ -885,7 +910,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 2: a list item whose clause opens with \"you\" right before the imperative offers the reader an option, so the list veto lets it stand. The first text is a real Claude Code turn that read waiting on main. Bare imperatives, \"you may want to\" and conditional \"if you\" items stay vetoed; the third is a real list item from the same corpus. Its delegated review: the item must name the writer's part too (I, we), so a test plan or workflow item that only describes the reader's step stays vetoed.",
+    "about": "#2211 acceptance review, finding 2: a list item whose clause opens with \"you\" right before the imperative offers the reader an option, so the list veto lets it stand. The first text is a real Claude Code turn that read waiting on main. Bare imperatives, \"you may want to\" and conditional \"if you\" items stay vetoed; the third is a real list item from the same corpus. Its delegated review: the item must name the writer's part too (I, we), so a test plan or workflow item that only describes the reader's step stays vetoed. Residual, pinned: the writer's part is looked for in the option's own sentence only, so one named in the next sentence on the same list line is missed.",
     "cases": [
       {
         "name": "#2211 lock: real turn, options addressed to you",
@@ -960,6 +985,11 @@
       {
         "name": "neg #2211 list item: conditional if you, writer's part named",
         "text": "Two ways forward:\n- If you check the logs first, I fix the parser after.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 residual: writer's part in the option's next sentence",
+        "text": "Options:\n- You review the diff. I merge right after.",
         "want": false
       }
     ]
