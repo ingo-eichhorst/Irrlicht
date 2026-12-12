@@ -554,11 +554,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 	bgTaskID := backgroundTaskIDOf(raw)
 	createdTaskID := createdTaskIDOf(raw)
 	monitor := monitorLaunchOf(raw)
-	// A background Agent launch (#2184). The structured toolUseResult alone
-	// identifies it, so it is registered once per line, not per result block.
-	if id := asyncAgentLaunchOf(raw); id != "" {
-		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, id)
-	}
+	recordAsyncAgentLaunch(raw, ev)
 	var askUserQuestion string
 	for _, item := range contentArr {
 		block, ok := item.(map[string]interface{})
@@ -859,6 +855,15 @@ func monitorLaunchOf(raw map[string]interface{}) monitorLaunch {
 	}
 	persistent, _ := tur["persistent"].(bool)
 	return monitorLaunch{ID: id, TimeoutMs: timeoutMs, Persistent: persistent}
+}
+
+// recordAsyncAgentLaunch appends the line's background Agent launch, if it has
+// one, to ev.BackgroundAgentLaunches (#2184). The structured toolUseResult
+// alone identifies it, so it is recorded once per line, not per result block.
+func recordAsyncAgentLaunch(raw map[string]interface{}, ev *tailer.ParsedEvent) {
+	if id := asyncAgentLaunchOf(raw); id != "" {
+		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, id)
+	}
 }
 
 // asyncAgentLaunchOf returns the structured `toolUseResult.agentId` of an Agent
