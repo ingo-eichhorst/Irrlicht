@@ -31,8 +31,8 @@
 #   7. the merge allowlist drops the field → the merge test goes red.
 #   8. the replay converter aliases the tailer's slice → the converter test
 #      goes red.
-#   9. the predicate ignores both the count and the turn → the liveness
-#      sweep's count-zero row (turn ended) goes red.
+#   9. the predicate ignores both the count and the launched-this-turn mark →
+#      the liveness sweep's count-zero row (turn ended) goes red.
 #  10. the predicate ignores the open set → the foreground-child lock goes red.
 #  11. isOrphanedChild loses the exemption → the promotion red-first test goes
 #      red again.
@@ -47,11 +47,19 @@
 #      tailer's rotation test goes red.
 #  17. the predicate drops its pending-count term → the count-pending row
 #      (turn ended) is reaped.
-#  18. the predicate drops its running-turn term → the launching-turn row
-#      (count still 0) is reaped.
+#  18. the predicate drops its launched-this-turn term → the this-turn row
+#      (count still 0, parent reading as done) is reaped.
 #  19. the open set is fed only on non-skipped events, as it would be from
 #      processParsedEvent → the task-notification close test goes red: both
 #      completion shapes are Skip=true.
+#  20. the predicate is bounded by the parent's turn state instead, as at
+#      adbe7391e → the detector test for the pass between the turn's final
+#      reply and turn_duration goes red: the child is promoted.
+#  21–26. the tailer's launched-this-turn mark: not set on a launch, not
+#      cleared at a turn end, not published, not saved, not restored, not reset
+#      on rotation → the claudecode, ledger and rotation tests go red.
+#  27–29. the mark's domain plumbing: json:"-", dropped from the merge
+#      allowlist, dropped from the replay converter.
 #
 # Moving the tailer's open/close call from applyMetadata into
 # processParsedEvent takes two edits in two files, which tools/mutate.sh does
@@ -152,6 +160,12 @@ TAILER_METRICS="core/pkg/tailer/tailer_metrics.go"
 TAILER_BG="core/pkg/tailer/tailer_bg_agents.go"
 TAILER_LEDGER="core/pkg/tailer/tailer_ledger.go"
 DOMAIN_METRICS="core/domain/session/metrics.go"
+ROTATION="core/pkg/tailer/rotation_detect.go"
+CONVERTER="core/application/replayengine/metrics.go"
+REPLAY="./core/application/replayengine/"
+DOMAIN="./core/domain/session/"
+TAILER="./core/pkg/tailer/"
+THIS_TURN='^TestTailer_BackgroundAgent_LaunchedThisTurnUntilTurnEnd$'
 SUBAGENT_FILE="core/application/services/session_detector_subagent.go"
 PM_FILE="core/application/services/pid_manager.go"
 SWEEP='^TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge$'
@@ -251,7 +265,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without its may-still-run bound" \
   "$DOMAIN_METRICS" \
-  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return true' \
   "$SERVICES" \
   "$SWEEP/^background_agent_with_count_zero\$" \
@@ -331,20 +345,20 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without the pending-count term" \
   "$DOMAIN_METRICS" \
-  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
-  'return !m.IsAgentDone()' \
+  'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
+  'return m.BackgroundAgentLaunchedThisTurn' \
   "$SERVICES" \
   "$SWEEP/^open_background_agent,_count_pending\$" \
   "was reaped by the liveness sweep, want kept"
 
 # ── 18. the launching turn no longer exempts before its count arrives ──
 assert_go_test_goes_red \
-  "AwaitsBackgroundAgent without the running-turn term" \
+  "AwaitsBackgroundAgent without the launched-this-turn term" \
   "$DOMAIN_METRICS" \
-  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return m.PendingBackgroundAgentCount > 0' \
   "$SERVICES" \
-  "$SWEEP/^open_background_agent,_launching_turn_still_running\$" \
+  "$SWEEP/^open_background_agent_launched_this_turn,_count_not_yet_reported\$" \
   "was reaped by the liveness sweep, want kept"
 
 # ── 19. the open set is fed only on non-skipped events ──
@@ -356,6 +370,106 @@ assert_go_test_goes_red \
   "$CC" \
   '^TestTailer_BackgroundAgent_ClosedByTaskNotification$' \
   "open after aaaa1111's task-notification"
+
+# ── 20. the bound reads the parent's turn state instead (adbe7391e's bound) ──
+assert_go_test_goes_red \
+  "AwaitsBackgroundAgent bounded by the parent's turn state" \
+  "$DOMAIN_METRICS" \
+  'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
+  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  "$SERVICES" \
+  '^TestSessionDetector_BackgroundAgentChild_ExemptWhenTheTurnEndsBeforeItsCount$' \
+  "parent pass never logged"
+
+# ── 21. a launch no longer sets the mark ──
+assert_go_test_goes_red \
+  "the tailer without the launched-this-turn mark" \
+  "$TAILER_BG" \
+  $'\t\tt.backgroundAgentLaunchedThisTurn = true\n' \
+  '' \
+  "$CC" \
+  "$THIS_TURN" \
+  "after a launch BackgroundAgentLaunchedThisTurn = false"
+
+# ── 22. a turn end no longer clears the mark ──
+assert_go_test_goes_red \
+  "the tailer without the turn-end clear" \
+  "$TAILER_BG" \
+  $'\t\tt.backgroundAgentLaunchedThisTurn = false\n' \
+  '' \
+  "$CC" \
+  "$THIS_TURN" \
+  "after stop_hook_summary BackgroundAgentLaunchedThisTurn = true"
+
+# ── 23. the mark is not published ──
+assert_go_test_goes_red \
+  "surfaceSporadicMetrics without the launched-this-turn mark" \
+  "$TAILER_METRICS" \
+  $'\tt.metrics.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn\n' \
+  '' \
+  "$CC" \
+  "$THIS_TURN" \
+  "after a launch BackgroundAgentLaunchedThisTurn = false"
+
+# ── 24. the ledger save drops the mark ──
+assert_go_test_goes_red \
+  "GetLedgerState without the launched-this-turn mark" \
+  "$TAILER_LEDGER" \
+  $'\ts.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn\n' \
+  '' \
+  "$CC" \
+  "$RESTART" \
+  "ledger BackgroundAgentLaunchedThisTurn = false"
+
+# ── 25. the ledger restore drops the mark ──
+assert_go_test_goes_red \
+  "SetLedgerState without the launched-this-turn mark" \
+  "$TAILER_LEDGER" \
+  $'\tt.backgroundAgentLaunchedThisTurn = s.BackgroundAgentLaunchedThisTurn\n' \
+  '' \
+  "$CC" \
+  "$RESTART" \
+  "post-restart BackgroundAgentLaunchedThisTurn = false"
+
+# ── 26. a rotation keeps the previous file's mark ──
+assert_go_test_goes_red \
+  "resetAccumulatorsForRotation without the mark reset" \
+  "$ROTATION" \
+  $'\tt.backgroundAgentLaunchedThisTurn = false\n' \
+  '' \
+  "$TAILER" \
+  '^TestResetAccumulatorsForRotation_ClearsOpenBackgroundAgents$' \
+  "the previous file's mark leaked"
+
+# ── 27. the domain field is tagged json:"-" ──
+assert_go_test_goes_red \
+  "SessionMetrics.BackgroundAgentLaunchedThisTurn tagged json:\"-\"" \
+  "$DOMAIN_METRICS" \
+  'BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`' \
+  'BackgroundAgentLaunchedThisTurn bool `json:"-"`' \
+  "$DOMAIN" \
+  '^TestSessionMetrics_OpenBackgroundAgentIDsSurviveJSON$' \
+  "BackgroundAgentLaunchedThisTurn is lost"
+
+# ── 28. the merge allowlist drops the mark ──
+assert_go_test_goes_red \
+  "newMergedMetrics without BackgroundAgentLaunchedThisTurn" \
+  "$DOMAIN_METRICS" \
+  $'\t\tBackgroundAgentLaunchedThisTurn: newM.BackgroundAgentLaunchedThisTurn,\n' \
+  '' \
+  "$DOMAIN" \
+  '^TestMergeMetrics_OpenBackgroundAgentIDsCopiedVerbatim$' \
+  "merged BackgroundAgentLaunchedThisTurn = false"
+
+# ── 29. the replay converter drops the mark ──
+assert_go_test_goes_red \
+  "MetricsConverter.Convert without BackgroundAgentLaunchedThisTurn" \
+  "$CONVERTER" \
+  $'\t\tBackgroundAgentLaunchedThisTurn:   m.BackgroundAgentLaunchedThisTurn,\n' \
+  '' \
+  "$REPLAY" \
+  '^TestTailerToDomain_BackgroundAgentLaunchedThisTurn$' \
+  "BackgroundAgentLaunchedThisTurn = false after Convert"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

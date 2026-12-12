@@ -889,7 +889,8 @@ type ReplayStoreStager interface {
 // assistant message without measuring its hedge language, so an old ledger
 // resumed at LastOffset would score an in-flight session from its NEXT message
 // only — the re-scan derives the score from the whole transcript instead);
-// 9 — #2184 (OpenBackgroundAgents persisted; a pre-#2184 parser consumed every
+// 9 — #2184 (OpenBackgroundAgents and BackgroundAgentLaunchedThisTurn
+// persisted; a pre-#2184 parser consumed every
 // background Agent launch line without registering it, so an old ledger
 // resumed at LastOffset would never re-read the launch of an agent already in
 // flight at upgrade time, and that agent's child would stay exposed to the
@@ -969,6 +970,10 @@ type LedgerState struct {
 	// promotion and the stale-transcript reap. Bumped the schema to 9: see
 	// LedgerSchemaVersion. See issue #2184.
 	OpenBackgroundAgents []string `json:"open_background_agents,omitempty"`
+	// BackgroundAgentLaunchedThisTurn persists the tailer's mark that a launch
+	// arrived since the last turn end, for the same restart reason. Added in
+	// schema 9 with OpenBackgroundAgents. See issue #2184.
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 	// PendingBashPolls persists in-flight BashOutput polls (poll tool_use id →
 	// background id) so a restart between a poll's tool_use and its terminated
 	// tool_result can still attribute the termination and clear the process.

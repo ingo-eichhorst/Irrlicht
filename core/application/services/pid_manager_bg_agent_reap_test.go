@@ -16,23 +16,26 @@ import (
 // deleted here.
 //
 // The first two rows are red-first: on the base the child is deleted with
-// "child transcript stale — liveness sweep". The second row is the launching
-// turn, before Claude Code has reported a count for it
-// (session.SessionMetrics.backgroundAgentsMayRun). The rest are locks. The
-// exemption covers only the stale-mtime branch for an identified background
-// agent, so a foreground child, a zero count after the turn ended, a deleted
-// transcript and a ready child are all still reaped. Every row's parent has
-// the one open launch "bg".
+// "child transcript stale — liveness sweep". The second row is a launch from
+// the current turn, which Claude Code's count does not cover yet; its parent
+// reads as done, the state between the turn's final reply and turn_duration
+// (session.SessionMetrics.backgroundAgentsMayRun). The row "launch from an
+// earlier turn while the next turn runs" was red at adbe7391e, which exempted
+// on the parent's turn state. The rest are locks. The exemption covers only the
+// stale-mtime branch for an identified background agent, so a foreground
+// child, a zero count after the turn ended, a deleted transcript and a ready
+// child are all still reaped. Every row's parent has the one open launch "bg".
 func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 	cases := []struct {
-		name          string
-		parentCount   int
-		parentMidTurn bool
-		agentID       string
-		childState    string
-		deleteFile    bool
-		wantKept      bool
-		why           string
+		name        string
+		parentCount int
+		parentLast  string // the parent's LastEventType; "" means "turn_done"
+		thisTurn    bool   // the parent's BackgroundAgentLaunchedThisTurn
+		agentID     string
+		childState  string
+		deleteFile  bool
+		wantKept    bool
+		why         string
 	}{
 		{
 			name: "open background agent, count pending", parentCount: 1,
@@ -40,14 +43,14 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 			why: "an open background agent counted pending is running, however long its transcript is quiet",
 		},
 		{
-			name: "open background agent, launching turn still running", parentCount: 0, parentMidTurn: true,
-			agentID: "bg", childState: session.StateWorking, wantKept: true,
-			why: "the count is reported only at turn end, so a zero count mid-turn does not cover this turn's launches",
+			name: "open background agent launched this turn, count not yet reported", parentLast: "assistant",
+			thisTurn: true, agentID: "bg", childState: session.StateWorking, wantKept: true,
+			why: "the count is reported only at turn end, so the previous turn's zero does not cover this turn's launches",
 		},
 		{
-			name: "foreground child while the launching turn is still running", parentCount: 0, parentMidTurn: true,
+			name: "foreground child while a launch is uncounted", parentLast: "assistant", thisTurn: true,
 			agentID: "fg", childState: session.StateWorking,
-			why: "a mid-turn parent spares only its open background agents",
+			why: "an uncounted launch spares only the open background agents",
 		},
 		{
 			name: "foreground child not in the open set", parentCount: 1,
@@ -58,6 +61,11 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 			name: "background agent with count zero", parentCount: 0,
 			agentID: "bg", childState: session.StateWorking,
 			why: "the exemption ends when the turn ends with Claude Code counting no agents pending",
+		},
+		{
+			name: "launch from an earlier turn while the next turn runs", parentLast: "user",
+			agentID: "bg", childState: session.StateWorking,
+			why: "a launch Claude Code has already counted at 0 stays unexempt in later turns",
 		},
 		{
 			name: "background agent whose transcript was deleted", parentCount: 1,
@@ -84,18 +92,19 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 				writeTranscript(t, childTranscript, time.Now().Add(-3*time.Minute))
 			}
 
-			parentLast := "turn_done"
-			if tc.parentMidTurn {
-				parentLast = "user" // a tool_result: the turn is still running
+			parentLast := tc.parentLast
+			if parentLast == "" {
+				parentLast = "turn_done"
 			}
 			repo := newMockRepo()
 			repo.states["parent"] = &session.SessionState{
 				SessionID: "parent", Adapter: "claude-code", State: session.StateWorking,
 				TranscriptPath: parentTranscript, UpdatedAt: time.Now().Unix(),
 				Metrics: &session.SessionMetrics{
-					LastEventType:               parentLast,
-					PendingBackgroundAgentCount: tc.parentCount,
-					OpenBackgroundAgentIDs:      []string{"bg"},
+					LastEventType:                   parentLast,
+					PendingBackgroundAgentCount:     tc.parentCount,
+					BackgroundAgentLaunchedThisTurn: tc.thisTurn,
+					OpenBackgroundAgentIDs:          []string{"bg"},
 				},
 			}
 			childID := "agent-" + tc.agentID

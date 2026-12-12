@@ -82,6 +82,13 @@ type SessionMetrics struct {
 	// TestSessionMetrics_OpenBackgroundAgentIDsSurviveJSON pins the tag.
 	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
 
+	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
+	// arrived after the transcript's last turn end, so
+	// PendingBackgroundAgentCount, reported only at turn end, does not count it
+	// yet (issue #2184). A real JSON tag for the reason OpenBackgroundAgentIDs
+	// carries one.
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
+
 	// BackgroundProcessCount is the number of agent-spawned background
 	// processes the transcript shows as still open — for Claude Code, a
 	// `Bash` tool call with `run_in_background: true` that has not yet been
@@ -779,19 +786,26 @@ func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool 
 }
 
 // backgroundAgentsMayRun reports whether this session can still have a
-// background agent running: Claude Code counts agents pending, or the turn is
-// still running (#2184).
+// background agent running: Claude Code counts agents pending, or a launch
+// arrived after the transcript's last turn end and so is not counted yet
+// (#2184).
 //
-// The turn term exists because Claude Code reports the count only at a turn
-// boundary: applyPendingBackgroundAgentCount reads it off turn_duration. During
-// the turn that launches an agent the count is still the previous turn's
-// value, which is 0 for a first launch. In #2184's own session the agents were
-// launched at 19:44:15–19:44:59Z and first counted at 19:48:26Z, longer than
-// the 2-minute stale reap. Either way the bound is a hold that already exists:
-// a count above zero holds the parent working in hasActiveChildren, and a
-// running turn is the parent's own work.
+// The second term exists because Claude Code reports the count only at a turn
+// boundary: applyPendingBackgroundAgentCount reads it off turn_duration. Until
+// then the count is the previous turn's value, 0 for a first launch. In #2184's
+// own session the agents were launched at 19:44:15–19:44:59Z and first counted
+// at 19:48:26Z, longer than the 2-minute stale reap. The gap also outlasts the
+// turn itself: the parent reads as done on its final reply and on its Stop
+// hook, both before turn_duration (at most 0.441s later across 433 turn ends
+// with agents pending, in a one-off scan of the factory host on 2026-12-12, not
+// committed), and the orphan promotion runs on exactly such a pass. So the term
+// is read off the transcript's lines, never off the parent's turn state.
+//
+// The tailer clears the mark on any turn end, so it lasts at most the rest of
+// the launching turn. After that only the count keeps the exemption, and a
+// count above zero already holds the parent working in hasActiveChildren.
 func (m *SessionMetrics) backgroundAgentsMayRun() bool {
-	return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()
+	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
 }
 
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
@@ -837,6 +851,8 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// Sticky in the tailer like the count above, and an empty set is a
 		// real "none open" verdict, so it is copied verbatim too (#2184).
 		OpenBackgroundAgentIDs: newM.OpenBackgroundAgentIDs,
+		// Recomputed by the tailer every pass, and false is a real verdict.
+		BackgroundAgentLaunchedThisTurn: newM.BackgroundAgentLaunchedThisTurn,
 		// Background-process fields are recomputed from the transcript every
 		// pass (count + output paths + PIDs) — copy the new values verbatim.
 		// HasLiveBackgroundProcess is set by the detector's probe *after* this

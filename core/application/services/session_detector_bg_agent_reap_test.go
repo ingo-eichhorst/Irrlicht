@@ -170,6 +170,28 @@ func TestSessionDetector_BackgroundAgentChild_ExemptOnTheSamePassTheCountArrives
 	r.assertStillWorking(t, child, "the pass's own metrics name it an open background agent")
 }
 
+// TestSessionDetector_BackgroundAgentChild_ExemptWhenTheTurnEndsBeforeItsCount
+// is the end of the launching turn. Claude Code writes the turn's final reply,
+// runs its Stop hooks, and only then writes turn_duration with the count. A
+// pass in between sees a parent whose turn is done (here through the final
+// assistant line; the Stop hook's own pass sees HookTurnDone) and a count that
+// is still the previous turn's 0. The launch arrived in this turn, so that 0
+// does not cover it. Red at adbe7391e, whose bound was the parent's turn state:
+// the child is promoted, so the parent is never held.
+func TestSessionDetector_BackgroundAgentChild_ExemptWhenTheTurnEndsBeforeItsCount(t *testing.T) {
+	r := startBgReapDetector(t, &mockMetrics{})
+	parentPath := r.saveParent(t, "parent-2184e", &session.SessionMetrics{
+		LastEventType:                   "assistant",
+		BackgroundAgentLaunchedThisTurn: true,
+		OpenBackgroundAgentIDs:          []string{"bg2184e"},
+	})
+	child := r.saveChild(t, "parent-2184e", "bg2184e", bgReapQuiet)
+
+	r.parentActivity("parent-2184e", parentPath)
+	r.awaitHold(t)
+	r.assertStillWorking(t, child, "a launch from this turn is not covered by a count Claude Code has not reported yet")
+}
+
 // Lock: a child whose agent id is not in the open set is a foreground
 // subagent, and keeps today's 90s promotion even while the parent counts
 // background agents pending. A gate on the count alone would exempt it.

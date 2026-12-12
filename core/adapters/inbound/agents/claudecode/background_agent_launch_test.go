@@ -121,6 +121,42 @@ func TestTailer_BackgroundAgent_ClosedByQueuedCommandAttachment(t *testing.T) {
 	}
 }
 
+// tailLaunchedThisTurn runs tl one pass and returns the published
+// BackgroundAgentLaunchedThisTurn.
+func tailLaunchedThisTurn(t *testing.T, tl *tailer.TranscriptTailer) bool {
+	t.Helper()
+	m, err := tl.TailAndProcess()
+	if err != nil {
+		t.Fatalf("TailAndProcess: %v", err)
+	}
+	return m.BackgroundAgentLaunchedThisTurn
+}
+
+// A launch marks the turn until the transcript's next turn end, whichever
+// line ends it: stop_hook_summary carries no count (and is the only turn end
+// a Claude Desktop session writes), turn_duration carries the count.
+func TestTailer_BackgroundAgent_LaunchedThisTurnUntilTurnEnd(t *testing.T) {
+	path := writeBgTranscript(t, []map[string]interface{}{
+		agentLaunchResult("toolu_1", "aaaa1111", "async_launched"),
+	})
+	tl := newCCTailer(path)
+	if !tailLaunchedThisTurn(t, tl) {
+		t.Fatal("after a launch BackgroundAgentLaunchedThisTurn = false, want true")
+	}
+	appendTranscriptLine(t, path, map[string]interface{}{"type": "system", "subtype": "stop_hook_summary"})
+	if tailLaunchedThisTurn(t, tl) {
+		t.Error("after stop_hook_summary BackgroundAgentLaunchedThisTurn = true, want false: the turn ended")
+	}
+	appendTranscriptLine(t, path, agentLaunchResult("toolu_2", "bbbb2222", "async_launched"))
+	if !tailLaunchedThisTurn(t, tl) {
+		t.Fatal("after a second launch BackgroundAgentLaunchedThisTurn = false, want true")
+	}
+	appendTranscriptLine(t, path, map[string]interface{}{"type": "system", "subtype": "turn_duration", "pendingBackgroundAgentCount": float64(2)})
+	if tailLaunchedThisTurn(t, tl) {
+		t.Error("after turn_duration BackgroundAgentLaunchedThisTurn = true, want false: the count now covers the launch")
+	}
+}
+
 // TestLedger_PersistsOpenBackgroundAgents is the restart case. A restarted
 // tailer resumes at LastOffset and reads no lines, so the open set has to come
 // from the ledger and be published on that empty pass.
@@ -137,11 +173,21 @@ func TestLedger_PersistsOpenBackgroundAgents(t *testing.T) {
 	if !slices.Equal(ledger.OpenBackgroundAgents, []string{"aaaa1111", "bbbb2222"}) {
 		t.Fatalf("ledger OpenBackgroundAgents = %v, want [aaaa1111 bbbb2222] (sorted)", ledger.OpenBackgroundAgents)
 	}
+	if !ledger.BackgroundAgentLaunchedThisTurn {
+		t.Fatal("ledger BackgroundAgentLaunchedThisTurn = false, want true: no turn end followed the launches")
+	}
 
 	tl2 := newCCTailer(path)
 	tl2.SetLedgerState(ledger)
-	if got := tailOpenAgents(t, tl2); !slices.Equal(got, []string{"aaaa1111", "bbbb2222"}) {
-		t.Errorf("post-restart open = %v, want [aaaa1111 bbbb2222]: a resume-at-EOF pass must publish the restored set", got)
+	m, err := tl2.TailAndProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.OpenBackgroundAgentIDs, []string{"aaaa1111", "bbbb2222"}) {
+		t.Errorf("post-restart open = %v, want [aaaa1111 bbbb2222]: a resume-at-EOF pass must publish the restored set", m.OpenBackgroundAgentIDs)
+	}
+	if !m.BackgroundAgentLaunchedThisTurn {
+		t.Error("post-restart BackgroundAgentLaunchedThisTurn = false, want the restored true")
 	}
 }
 

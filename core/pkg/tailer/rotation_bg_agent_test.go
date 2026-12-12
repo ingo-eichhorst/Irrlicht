@@ -47,4 +47,18 @@ func TestResetAccumulatorsForRotation_ClearsOpenBackgroundAgents(t *testing.T) {
 	if !slices.Equal(m.OpenBackgroundAgentIDs, []string{"cccc3333"}) {
 		t.Errorf("post-rotation OpenBackgroundAgentIDs = %v, want [cccc3333]; the previous file's launches leaked", m.OpenBackgroundAgentIDs)
 	}
+
+	// A second rotation, to a file with no launch at all: the previous file's
+	// launched-this-turn mark must not survive either.
+	if err := os.WriteFile(path, []byte(`{"noop":1}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err = tl.TailAndProcess()
+	if err != nil {
+		t.Fatalf("third (rotated) TailAndProcess: %v", err)
+	}
+	if len(m.OpenBackgroundAgentIDs) != 0 || m.BackgroundAgentLaunchedThisTurn {
+		t.Errorf("after rotating to a file with no launch: open = %v, launched this turn = %v; want none, false (the previous file's mark leaked)",
+			m.OpenBackgroundAgentIDs, m.BackgroundAgentLaunchedThisTurn)
+	}
 }

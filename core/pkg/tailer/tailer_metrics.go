@@ -613,6 +613,7 @@ func (t *TranscriptTailer) surfaceSporadicMetrics() {
 	// above: a pass that resumes a restored ledger at EOF reads no lines, and
 	// computeMetrics returns early on it (issue #2184).
 	t.metrics.OpenBackgroundAgentIDs = t.openBackgroundAgentIDs()
+	t.metrics.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn
 
 	// Surfaced HERE rather than in computeMetrics, and that placement is the
 	// behaviour: computeMetrics returns early on a pass that read no new

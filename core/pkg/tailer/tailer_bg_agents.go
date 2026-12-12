@@ -32,7 +32,22 @@ import (
 // line with no status, which that scan found only for non-agent tasks. An id
 // that is not open (a Bash or Monitor task's) is a no-op. Launches are applied
 // before completions, so an event carrying both ends with the agent closed.
+//
+// It also tracks whether a launch arrived since the last turn end. Claude Code
+// reports PendingBackgroundAgentCount only at turn end (turn_duration), so
+// until then the count does not include this turn's launches. A turn_done
+// event clears the mark whether or not it carries a count: stop_hook_summary
+// never does, and Claude Desktop sessions end turns with it and never write
+// turn_duration at all (5 of the 8 async-launch transcripts without a
+// turn_duration line in a one-off scan of the factory host on 2026-12-12, not
+// committed).
 func (t *TranscriptTailer) applyBackgroundAgentDeltas(parsed *ParsedEvent) {
+	if parsed.EventType == "turn_done" {
+		t.backgroundAgentLaunchedThisTurn = false
+	}
+	if slices.ContainsFunc(parsed.BackgroundAgentLaunches, func(id string) bool { return id != "" }) {
+		t.backgroundAgentLaunchedThisTurn = true
+	}
 	t.addOpenBackgroundAgents(parsed.BackgroundAgentLaunches)
 	for _, c := range parsed.SubagentCompletions {
 		delete(t.openBackgroundAgents, c.AgentID)

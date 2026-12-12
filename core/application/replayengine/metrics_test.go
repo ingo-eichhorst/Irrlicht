@@ -267,6 +267,13 @@ func TestTailerToDomain_CopiesTranscriptPermissionResolvedThisPass(t *testing.T)
 	}
 }
 
+// The launched-this-turn mark reaches the domain metrics too (issue #2184).
+func TestTailerToDomain_BackgroundAgentLaunchedThisTurn(t *testing.T) {
+	if !TailerToDomain(&tailer.SessionMetrics{BackgroundAgentLaunchedThisTurn: true}).BackgroundAgentLaunchedThisTurn {
+		t.Error("BackgroundAgentLaunchedThisTurn = false after Convert, want true")
+	}
+}
+
 // The open background-agent set reaches the domain metrics (issue #2184), as a
 // copy: the domain value must not alias the tailer's slice.
 func TestTailerToDomain_OpenBackgroundAgentIDs(t *testing.T) {
