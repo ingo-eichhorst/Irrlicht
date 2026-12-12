@@ -9,6 +9,7 @@ package session
 import (
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -585,14 +586,12 @@ func isSentenceTail(r rune) bool {
 }
 
 // sentenceAt returns the sentence holding byte offset i of the text.
-// sentences cover the text, so one always does.
+// sentences cover the text in order, so one always does, and a binary search
+// finds it: maskInteriorQuotes asks once per quoted span, which a linear
+// scan made quadratic in the text's length.
 func sentenceAt(sentences [][2]int, i int) [2]int {
-	for _, s := range sentences {
-		if i < s[1] {
-			return s
-		}
-	}
-	return sentences[len(sentences)-1]
+	k := sort.Search(len(sentences), func(k int) bool { return i < sentences[k][1] })
+	return sentences[min(k, len(sentences)-1)]
 }
 
 // answerPrefixes flag a sentence as starting with an explanatory answer to a
