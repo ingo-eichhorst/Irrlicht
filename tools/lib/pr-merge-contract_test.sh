@@ -164,6 +164,20 @@ grep -qF 'def marker_re: "<!-- ir:pr-merge sha=(?<sha>[0-9a-f]{40}) verdict=(?<v
 grep -qF '/ir:pr-merge' AGENTS.md || fail 'AGENTS.md Short Cuts no longer names /ir:pr-merge'
 grep -qF 'never merges' AGENTS.md || fail 'AGENTS.md no longer says ir:exec never merges'
 grep -qF 'merges nothing' AGENTS.md || fail 'AGENTS.md no longer says ir:fleet merges nothing'
+# Every check the classifier lets be red is named, verbatim, where AGENTS.md
+# states the advisory merge rule and in the skill, so the list cannot grow in
+# the script alone.
+advisory=$(sed -n "s/^PRM_ADVISORY_CHECKS='\\(.*\\)'$/\\1/p" "$SCRIPT")
+if ! names=$(jq -er '.[]' <<<"$advisory" 2>/dev/null) || [ -z "$names" ]; then
+  fail "could not read PRM_ADVISORY_CHECKS from $SCRIPT; the advisory-list pin cannot run"
+else
+  rule=$(awk '/^- Merging with an advisory check red/ { armed = 1 } armed && /^- / && !/^- Merging/ { exit } armed { print }' AGENTS.md | tr '\n' ' ' | tr -s ' ')
+  [ -n "$rule" ] || fail 'AGENTS.md no longer states the advisory merge rule ("Merging with an advisory check red")'
+  while IFS= read -r n; do
+    check agents "$rule" "\`$n\`" "the classifier treats '$n' as advisory, but AGENTS.md's advisory merge rule does not name it"
+    check classify "$classify" "\`$n\`" "the classifier treats '$n' as advisory, but the skill's Classify section does not name it"
+  done <<<"$names"
+fi
 # AGENTS.md calls ir:pr-merge the one skill that merges other contributors'
 # PRs. ir:release merges only its own release PR (its SKILL.md step 7b).
 # Every other skill, present or future, must not run gh pr merge.

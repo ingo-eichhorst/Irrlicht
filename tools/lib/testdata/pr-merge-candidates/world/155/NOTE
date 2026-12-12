@@ -1,0 +1,2 @@
+advisory CodeScene red on a BEHIND PR: an advisory failure excuses UNSTABLE
+only, never another mergeStateStatus -> skip not-clean. Synthetic.

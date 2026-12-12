@@ -1,0 +1,3 @@
+a red check named like an advisory one ("ars-gate (required)") beside a real
+CodeScene failure: the advisory list matches whole names, so the look-alike
+is an ordinary check -> skip ci-failed:other. Synthetic.

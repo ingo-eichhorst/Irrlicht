@@ -36,8 +36,14 @@
 #   tier      trusted | dependabot | external
 #   decision  review  eligible for the LLM review, and may merge if it is clean
 #             hold    needs a human by a deterministic rule; never merged
-#             skip    nothing to do now (draft, CI not green, not CLEAN,
-#                     already decided at this head SHA)
+#             skip    nothing to do now (draft, a non-advisory check not
+#                     green, not mergeable, already decided at this head SHA)
+#
+# Mergeable means MERGEABLE and either CLEAN, or UNSTABLE while at least one
+# advisory check (PRM_ADVISORY_CHECKS) is red. GitHub reports UNSTABLE for a
+# PR whose required checks pass but some other check does not, so an advisory
+# check that fails can never leave a PR CLEAN. Every check on neither list
+# must still be green.
 #   actionable = the number of PRs whose decision is `review` or `hold`.
 #
 # Exit codes:
@@ -63,10 +69,18 @@ set -uo pipefail
 
 # The ruleset "Protect Main" (id 15993081) requires exactly these two checks,
 # read with `gh api repos/ingo-eichhorst/Irrlicht/rulesets/15993081` on
-# 2026-11-08. Every OTHER check on the head SHA must also be green, but these
-# two must be present at all; a PR whose required check never reported is not
-# green, it is unknown.
+# 2026-11-08 and again on 2026-12-01. They must be present at all; a PR whose
+# required check never reported is not green, it is unknown.
 PRM_REQUIRED_CHECKS='["go-test","build-test"]'
+# The checks AGENTS.md and docs/ci-gates.md call advisory, not a merge gate,
+# and that ruleset does not require: the ARS architecture gate and CodeScene's
+# app check, which names the base branch in parentheses. The owner decided on
+# 2026-12-01 that a PR whose only red checks are these may merge (precedent:
+# #2169, #2173, #2191 and #2195 merged with CodeScene red). Matched by the
+# whole name, so a look-alike is an ordinary check. A pending advisory check
+# still waits. Every check on NEITHER list must be green, SonarCloud, CodeQL,
+# the Swift and web tests included. A name on both lists is a refusal.
+PRM_ADVISORY_CHECKS='["ars-gate","CodeScene Code Health Review (main)"]'
 PRM_HOLD_LABEL='needs-human'
 PRM_LIST_LIMIT=500
 # GitHub's pulls/N/files API returns at most 3000 files.
@@ -185,7 +199,13 @@ def check_success:
 # only the required names are printed. Every other check reads as `other`.
 def shown_check($required): check_name as $n | if ($required | any(. == $n)) then $n else "other" end;
 
-def ci_reasons($required):
+# Whole-name equality, never a prefix or pattern: a check named like an
+# advisory one is an ordinary check.
+def advisory($advisory): check_name as $n | $advisory | any(. == $n);
+def advisory_failed($advisory):
+  any((.statusCheckRollup // [])[]; check_state == "failed" and advisory($advisory));
+
+def ci_reasons($required; $advisory):
   (.statusCheckRollup // []) as $checks
   | [ $required[] as $r
       | ($checks | map(select(check_name == $r))) as $m
@@ -194,10 +214,13 @@ def ci_reasons($required):
         elif ($m | all(check_success)) then empty
         else "ci-required-not-success:\($r)" end ]
   + [ $checks[] | select(check_state == "pending") | "ci-pending:\(shown_check($required))" ]
-  + [ $checks[] | select(check_state == "failed") | "ci-failed:\(shown_check($required))" ];
+  + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];
 
-def mergeable_reasons:
+# UNSTABLE is accepted only with an advisory check red to explain it; any
+# other non-green check already skips the PR through ci_reasons.
+def mergeable_reasons($advisory):
   if .mergeable == "MERGEABLE" and .mergeStateStatus == "CLEAN" then []
+  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []
   else ["not-clean:\(.mergeable // "null" | safe)/\(.mergeStateStatus // "null" | safe)"] end;
 
 # The tier by login alone. A dependabot CLAIM is confirmed or demoted in
@@ -208,11 +231,11 @@ def login_tier($collab):
     elif .author.is_bot != true and .isCrossRepository == false and ($collab | any(. == $u)) then "trusted"
     else "external" end;
 
-def cheap($required; $collab):
+def cheap($required; $advisory; $collab):
   { number, head_sha: .headRefOid, author: (.author.login // "" | safe),
     tier: login_tier($collab),
     reasons: ((if .isDraft == false then [] else ["draft"] end)
-              + mergeable_reasons + (ci_reasons($required) | unique)) };
+              + mergeable_reasons($advisory) + (ci_reasons($required; $advisory) | unique)) };
 
 # The marker the skill writes. Only a push collaborator'"'"'s comment counts, so
 # an outsider cannot plant a "handled" marker on their own PR.
@@ -385,6 +408,13 @@ if ! jq_err=$(jq -n "$JQ_LIB"' 1' 2>&1 >/dev/null); then
   echo "REFUSE: pr-merge-candidates — the embedded jq program does not compile ($(printf '%s' "$jq_err" | head -c 300))" >&2
   exit 2
 fi
+# A required check listed as advisory would let it be red. Say so loudly
+# rather than pick one meaning.
+if ! jq -e -n --argjson r "$PRM_REQUIRED_CHECKS" --argjson a "$PRM_ADVISORY_CHECKS" \
+  '[$a[] | select(. as $x | $r | index($x))] | length == 0' >/dev/null 2>&1; then
+  echo "REFUSE: pr-merge-candidates — a check is in both PRM_REQUIRED_CHECKS and PRM_ADVISORY_CHECKS" >&2
+  exit 2
+fi
 
 # ── Gather and classify ──────────────────────────────────────────────────────
 # refuse_run <what> — a global read failed; nothing can be classified.
@@ -438,8 +468,9 @@ unreadable() {
 for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   jq --argjson n "$num" '.[] | select(.number == $n)' "$TMP/prs.json" >"$TMP/pr.json"
 
-  jq -c --argjson required "$PRM_REQUIRED_CHECKS" --slurpfile collab "$TMP/collab.json" \
-    "$JQ_LIB"' cheap($required; $collab[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
+  jq -c --argjson required "$PRM_REQUIRED_CHECKS" --argjson advisory "$PRM_ADVISORY_CHECKS" \
+    --slurpfile collab "$TMP/collab.json" \
+    "$JQ_LIB"' cheap($required; $advisory; $collab[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
 
   if [ "$(jq '.reasons | length' "$TMP/base.json")" -gt 0 ]; then
     emit '. + {decision: "skip", sensitive_hits: [], marker: null}'
