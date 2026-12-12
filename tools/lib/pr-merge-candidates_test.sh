@@ -244,6 +244,30 @@ else
   fail "quiet world — nothing actionable must exit 1 with actionable 0, got exit $GOT, out: $(head -c 200 "$WORK/out")"
 fi
 
+# Exit 0 starts an agent (the Factory gate), so it means a PR needs the
+# skill's LLM review: a `review` PR, or a hold with `external-author`, which
+# step 2 reviews for the owner. Any other hold is labelled and marked from the
+# classifier's fields alone, so on its own it exits 1. Its row is still
+# printed and still counts as actionable, so a run that does start holds it.
+# One-PR runs of the fixture world: #108 a trusted PR's first hold and #110 a
+# held PR re-pushed after its marker (the two cases the gate was reported
+# for), and #106 a dependabot major, which no longer starts an agent either.
+alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent>
+  local label="$1" num="$2" want_rc="$3" want="$4,$5" got
+  run_world world PRM_STUB_ONLY_PR="$num"
+  got=$(jq -r 'if (.prs | length) == 1 then "\(.prs[0].decision),\(.needs_agent)" else "wrong PR count" end' "$WORK/out" 2>/dev/null)
+  if [ "$GOT" -eq "$want_rc" ] && [ "$got" = "$want" ]; then
+    echo "  PASS: #$num $label alone exits $want_rc (decision,needs_agent = $got)"
+  else
+    fail "#$num $label alone — wanted exit $want_rc and decision,needs_agent $want; got exit $GOT and ${got:-no JSON}"
+  fi
+}
+alone 'trusted and clean'      104 0 review 1
+alone 'external author'        107 0 hold   1
+alone 'sensitive path'         108 1 hold   0
+alone 're-pushed after a hold' 110 1 hold   0
+alone 'dependabot major'       106 1 hold   0
+
 refuse() { # refuse <label> <world> [ENV=value ...]
   local label="$1" world="$2"
   shift 2
@@ -264,12 +288,14 @@ refuse 'an empty collaborator list'    nocollab
 
 # Non-JSON on one PR's read holds that PR, never the run. One PR of the same
 # world is enough: rows #145-#148 already show the rest of a run continuing.
+# A trusted hold alone needs no review, so the answer is exit 1 with the row
+# printed, never the refusal's exit 2 with nothing.
 run_world world PRM_STUB_ONLY_PR=104 PRM_STUB_GARBAGE_ON=pulls/104/files
 r104=$(jq -c 'if (.prs | length) == 1 then .prs[0] | [.decision, .reasons] else "wrong PR count" end' "$WORK/out" 2>/dev/null)
-if [ "$GOT" -eq 0 ] && [ "$r104" = '["hold",["unreadable:files"]]' ]; then
+if [ "$GOT" -eq 1 ] && [ "$r104" = '["hold",["unreadable:files"]]' ]; then
   echo '  PASS: non-JSON on one PR'"'"'s files holds that PR and the run continues'
 else
-  fail "non-JSON on one PR's files — wanted exit 0 and #104 held unreadable:files, got exit $GOT and $r104"
+  fail "non-JSON on one PR's files — wanted exit 1 and #104 held unreadable:files, got exit $GOT and $r104"
 fi
 
 # shellcheck source=tools/lib/checker-assert.sh
