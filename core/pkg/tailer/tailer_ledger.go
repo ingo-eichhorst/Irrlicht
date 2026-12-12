@@ -57,6 +57,7 @@ func (t *TranscriptTailer) GetLedgerState() LedgerState {
 		maps.Copy(pp, t.pendingBashPolls)
 		s.PendingBashPolls = pp
 	}
+	s.OpenBackgroundAgents = t.openBackgroundAgentIDs()
 	// Estimate pointers are only ever reassigned (fresh allocations from
 	// ScanTaskEstimate), never mutated in place, so direct assignment is
 	// safe under the same marshal-while-locked guarantee as CumByModel.
@@ -146,6 +147,13 @@ func (t *TranscriptTailer) SetLedgerState(s LedgerState) {
 	restoreStringMap(&t.openBackgroundProcs, s.BackgroundProcs)
 	t.restoreBackgroundDeadlines(s.BackgroundDeadlines)
 	restoreStringMap(&t.pendingBashPolls, s.PendingBashPolls)
+	// Only the private set: surfaceSporadicMetrics publishes it every pass,
+	// above computeMetrics' empty-history early return (issue #2184).
+	for _, id := range s.OpenBackgroundAgents {
+		if id != "" {
+			t.openBackgroundAgents[id] = struct{}{}
+		}
+	}
 	t.lastTaskEstimate = s.LastTaskEstimate
 	t.firstTaskEstimate = s.FirstTaskEstimate
 	t.lastTaskSummary = s.LastTaskSummary

@@ -7,7 +7,11 @@
 // before.
 package session
 
-import "strings"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // SessionMetrics holds computed performance metrics from transcript analysis.
 type SessionMetrics struct {
@@ -60,6 +64,22 @@ type SessionMetrics struct {
 	// file-based check remains the source of truth this signal is only ORed
 	// against, never a replacement for it.
 	PendingBackgroundAgentCount int `json:"pending_background_agent_count,omitempty"`
+
+	// OpenBackgroundAgentIDs lists, sorted, the agent ids of the background
+	// Agent launches this session made whose task-notification has not arrived
+	// yet (issue #2184). A child whose transcript is agent-<id>.jsonl for one of
+	// these ids is a background agent still running, however long its
+	// transcript has been quiet: see AwaitsBackgroundAgent.
+	//
+	// It carries a real JSON tag on purpose. The production repository hands
+	// out JSON round-tripped copies (filesystem.SessionRepository.Load reads
+	// the session file; cachedSessionRepository.ListAll copies through
+	// json.Marshal), and the liveness sweep and reevaluateParent find the
+	// parent that way. A `json:"-"` field would read empty there and the
+	// exemption would never fire, while the services tests' mockRepo, which
+	// copies structs, would keep it and stay green.
+	// TestSessionMetrics_OpenBackgroundAgentIDsSurviveJSON pins the tag.
+	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
 
 	// BackgroundProcessCount is the number of agent-spawned background
 	// processes the transcript shows as still open — for Claude Code, a
@@ -721,6 +741,37 @@ func (m *SessionMetrics) IsAgentDone() bool {
 	return false
 }
 
+// AwaitsBackgroundAgent reports whether the child whose transcript is at
+// childTranscriptPath is a background agent this session launched and still
+// waits on (issue #2184): the transcript is Claude Code's
+// agent-<id>.jsonl, <id> is in OpenBackgroundAgentIDs, and Claude Code still
+// counts background agents pending.
+//
+// Such a child is running however long its transcript has been quiet. A long
+// model call writes nothing until the response lands, so #2184's background
+// agents went 184–288s without a write, past both the 90s orphan promotion and
+// the 2-minute stale reap that this predicate exempts them from. Its end comes
+// from the parent's task-notification instead, or from the parent's process
+// exiting.
+//
+// Both conditions are required. The open set alone could hold a child whose
+// completion the parser never saw; the count alone would exempt every
+// foreground subagent of a parent that also has a background one running. The
+// count is the bound: it is the same value hasActiveChildren holds the parent
+// working on, so the exemption cannot outlast that hold. Nil-safe: a session
+// with no metrics awaits nothing.
+func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool {
+	if m == nil || m.PendingBackgroundAgentCount <= 0 || len(m.OpenBackgroundAgentIDs) == 0 {
+		return false
+	}
+	id, ok := strings.CutPrefix(filepath.Base(childTranscriptPath), "agent-")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, ".jsonl")
+	return ok && slices.Contains(m.OpenBackgroundAgentIDs, id)
+}
+
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
 func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 	if newM == nil {
@@ -761,6 +812,9 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// "none pending" verdict — so it's copied verbatim, like
 		// BackgroundProcessCount, with no zero-carry-forward here.
 		PendingBackgroundAgentCount: newM.PendingBackgroundAgentCount,
+		// Sticky in the tailer like the count above, and an empty set is a
+		// real "none open" verdict, so it is copied verbatim too (#2184).
+		OpenBackgroundAgentIDs: newM.OpenBackgroundAgentIDs,
 		// Background-process fields are recomputed from the transcript every
 		// pass (count + output paths + PIDs) — copy the new values verbatim.
 		// HasLiveBackgroundProcess is set by the detector's probe *after* this

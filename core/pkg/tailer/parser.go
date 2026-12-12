@@ -234,6 +234,14 @@ type ParsedEvent struct {
 	// its open-background-process set. See issue #445.
 	BackgroundSpawns []BackgroundSpawn
 
+	// BackgroundAgentLaunches are the agent ids of background Agent launches
+	// observed in this event (Claude Code's `toolUseResult.status ==
+	// "async_launched"` result). The tailer keeps each open until a
+	// SubagentCompletion or a TerminatedBackgroundTaskIDs entry names the same
+	// id, and publishes the open set as SessionMetrics.OpenBackgroundAgentIDs.
+	// See issue #2184.
+	BackgroundAgentLaunches []string
+
 	// BashOutputPolls are BashOutput tool_use calls in this event, pairing the
 	// poll's tool_use id with the background id it targets. See issue #445.
 	BashOutputPolls []BashOutputPoll
@@ -880,8 +888,14 @@ type ReplayStoreStager interface {
 // 8 — #737 (ExecutionConfidence persisted; a pre-#737 parser consumed every
 // assistant message without measuring its hedge language, so an old ledger
 // resumed at LastOffset would score an in-flight session from its NEXT message
-// only — the re-scan derives the score from the whole transcript instead).
-const LedgerSchemaVersion = 8
+// only — the re-scan derives the score from the whole transcript instead);
+// 9 — #2184 (OpenBackgroundAgents persisted; a pre-#2184 parser consumed every
+// background Agent launch line without registering it, so an old ledger
+// resumed at LastOffset would never re-read the launch of an agent already in
+// flight at upgrade time, and that agent's child would stay exposed to the
+// quiet-window promotion and the stale-transcript reap the open set exempts it
+// from — the re-scan registers it).
+const LedgerSchemaVersion = 9
 
 // LedgerState is the durable portion of a tailer's accumulation state, written
 // to disk after every TailAndProcess pass so that daemon restarts don't reset
@@ -949,6 +963,12 @@ type LedgerState struct {
 	// any clock-bound entry that needs one rather than reading the zero value
 	// as "already expired".
 	BackgroundDeadlines map[string]int64 `json:"background_deadlines,omitempty"`
+	// OpenBackgroundAgents persists the open background-agent launches (agent
+	// ids, sorted) so a daemon restart that resumes at LastOffset keeps
+	// exempting a still-running background agent's child from the orphan
+	// promotion and the stale-transcript reap. Bumped the schema to 9: see
+	// LedgerSchemaVersion. See issue #2184.
+	OpenBackgroundAgents []string `json:"open_background_agents,omitempty"`
 	// PendingBashPolls persists in-flight BashOutput polls (poll tool_use id →
 	// background id) so a restart between a poll's tool_use and its terminated
 	// tool_result can still attribute the termination and clear the process.

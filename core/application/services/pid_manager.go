@@ -1566,6 +1566,11 @@ type livenessSnapshot struct {
 	// and so the only ones the sweep re-resolves (#1405 for herdr, #1501 for
 	// tmux; refreshMultiplexerHosts).
 	multiplexerPane bool
+	// awaitedBackgroundAgent marks a child its parent still awaits as a
+	// running background agent (session.SessionMetrics.AwaitsBackgroundAgent),
+	// read off the parent in the same locked pass as every other field here
+	// (#2184). reapStaleChild spares such a child its stale-transcript reap.
+	awaitedBackgroundAgent bool
 }
 
 // hostedInAMultiplexerPane reports whether l's host belongs to an attached
@@ -1608,21 +1613,39 @@ func (pm *PIDManager) snapshotLivenessStates() []livenessSnapshot {
 	if err != nil {
 		return nil
 	}
+	byID := make(map[string]*session.SessionState, len(states))
+	for _, state := range states {
+		byID[state.SessionID] = state
+	}
 	snaps := make([]livenessSnapshot, 0, len(states))
 	for _, state := range states {
 		snaps = append(snaps, livenessSnapshot{
-			state:           state,
-			pid:             state.PID,
-			sessionState:    state.State,
-			updatedAt:       state.UpdatedAt,
-			parentSessionID: state.ParentSessionID,
-			transcriptPath:  state.TranscriptPath,
-			adapter:         state.Adapter,
-			cwd:             state.CWD,
-			multiplexerPane: hostedInAMultiplexerPane(state.Launcher),
+			state:                  state,
+			pid:                    state.PID,
+			sessionState:           state.State,
+			updatedAt:              state.UpdatedAt,
+			parentSessionID:        state.ParentSessionID,
+			transcriptPath:         state.TranscriptPath,
+			adapter:                state.Adapter,
+			cwd:                    state.CWD,
+			multiplexerPane:        hostedInAMultiplexerPane(state.Launcher),
+			awaitedBackgroundAgent: awaitedByParent(byID, state),
 		})
 	}
 	return snaps
+}
+
+// awaitedByParent reports whether state is a child that its parent, looked up
+// in byID, still awaits as a running background agent (#2184). Called from
+// snapshotLivenessStates, so the parent is read from the same ListAll, under
+// the same assignMu hold, as the child's own fields, never from snap.state
+// later in the sweep (#628).
+func awaitedByParent(byID map[string]*session.SessionState, state *session.SessionState) bool {
+	if state.ParentSessionID == "" {
+		return false
+	}
+	parent := byID[state.ParentSessionID]
+	return parent != nil && parent.Metrics.AwaitsBackgroundAgent(state.TranscriptPath)
 }
 
 // CheckPIDLiveness checks all sessions for dead PIDs and stale state.
@@ -2022,7 +2045,14 @@ func (pm *PIDManager) reapStaleChild(snap livenessSnapshot) {
 	// isDeletedTranscript can't tell "deleted" apart from "not written yet",
 	// so it's only trusted once the child has existed for orphanTranscriptAge
 	// — long past any normal spawn-to-first-write race.
-	transcriptGone := isStaleTranscript(snap.transcriptPath) ||
+	//
+	// A background agent its parent still awaits is spared the stale-mtime
+	// term only (#2184): a long model call leaves its transcript unwritten
+	// past orphanTranscriptAge while the agent runs. A ready child and a
+	// deleted transcript are still reaped for it, and the parent's own exit
+	// removes it through deleteWithChildren.
+	stale := isStaleTranscript(snap.transcriptPath) && !snap.awaitedBackgroundAgent
+	transcriptGone := stale ||
 		(isDeletedTranscript(snap.transcriptPath) &&
 			time.Since(time.Unix(snap.state.FirstSeen, 0)) > orphanTranscriptAge)
 	if snap.sessionState != session.StateReady && !transcriptGone {

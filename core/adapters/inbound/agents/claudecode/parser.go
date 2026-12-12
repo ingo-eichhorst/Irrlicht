@@ -554,6 +554,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 	bgTaskID := backgroundTaskIDOf(raw)
 	createdTaskID := createdTaskIDOf(raw)
 	monitor := monitorLaunchOf(raw)
+	asyncAgentID := asyncAgentLaunchOf(raw)
 	var askUserQuestion string
 	for _, item := range contentArr {
 		block, ok := item.(map[string]interface{})
@@ -566,7 +567,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 				askUserQuestion = q
 			}
 		case "tool_result":
-			collectToolResult(block, ev, bgTaskID, createdTaskID, monitor)
+			collectToolResult(block, ev, bgTaskID, createdTaskID, asyncAgentID, monitor)
 		case "text":
 			handleTextBlock(block, ev)
 		}
@@ -747,7 +748,11 @@ func backgroundID(input map[string]interface{}) string {
 // `toolUseResult.taskId`/`timeoutMs`/`persistent` (the zero value when
 // absent) — gates Monitor-task registration the same way bgTaskID gates a
 // Bash spawn. See issue #1982.
-func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgTaskID, createdTaskID string, monitor monitorLaunch) {
+// asyncAgentID is asyncAgentLaunchOf's reading of the event's structured
+// `toolUseResult.agentId` ("" unless `toolUseResult.status` is
+// "async_launched") — the background Agent launch the tailer keeps open until
+// that agent's task-notification arrives. See issue #2184.
+func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgTaskID, createdTaskID, asyncAgentID string, monitor monitorLaunch) {
 	toolUseID, _ := block["tool_use_id"].(string)
 	if toolUseID != "" {
 		ev.ToolResultIDs = append(ev.ToolResultIDs, toolUseID)
@@ -761,6 +766,12 @@ func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgT
 			ID:        createdTaskID,
 			ToolUseID: toolUseID,
 		})
+	}
+	// A background Agent launch. Registered before the empty-text return below
+	// because the structured fields alone identify it: the result text is
+	// prose meant for the model, and nothing here reads it.
+	if asyncAgentID != "" {
+		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, asyncAgentID)
 	}
 
 	text := toolResultText(block)
@@ -854,6 +865,35 @@ func monitorLaunchOf(raw map[string]interface{}) monitorLaunch {
 	}
 	persistent, _ := tur["persistent"].(bool)
 	return monitorLaunch{ID: id, TimeoutMs: timeoutMs, Persistent: persistent}
+}
+
+// asyncAgentLaunchOf returns the structured `toolUseResult.agentId` of an Agent
+// tool_result that launched a background agent, or "" for anything else.
+//
+// The gate is `toolUseResult.status == "async_launched"`. A synchronous Agent
+// result carries an agentId too, with `status: "completed"`, and must not
+// register: that agent has already finished. agentId is also required,
+// because the Workflow tool writes `status: "async_launched"` with a taskId
+// and a runId but no agentId (replaydata claudecode 3-5_workflow-fanout).
+// Its runs are not Agent launches and have no agent-<id>.jsonl child to key on.
+//
+// Measured on the factory host on 2026-12-12 by a one-off scan (not
+// committed) of every toolUseResult carrying an agentId in
+// ~/.claude/projects/*/*.jsonl and */*/subagents/*.jsonl: 493 had status
+// "async_launched" and 9 had status "completed", the latter with the
+// synchronous result's totalDurationMs/usage keys. The `run_in_background:
+// true` tool_use input is not a usable signal: in #2184's triage scan, 205 of
+// the 317 launches that could be matched to their child had no such flag.
+func asyncAgentLaunchOf(raw map[string]interface{}) string {
+	tur, ok := raw["toolUseResult"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	if status, _ := tur["status"].(string); status != "async_launched" {
+		return ""
+	}
+	id, _ := tur["agentId"].(string)
+	return id
 }
 
 // createdTaskIDOf returns the structured `toolUseResult.task.id` from a Claude

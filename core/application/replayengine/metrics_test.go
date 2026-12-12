@@ -265,3 +265,17 @@ func TestTailerToDomain_CopiesTranscriptPermissionResolvedThisPass(t *testing.T)
 		t.Error("TranscriptPermissionResolvedThisPass = false after Convert, want true")
 	}
 }
+
+// The open background-agent set reaches the domain metrics (issue #2184), as a
+// copy: the domain value must not alias the tailer's slice.
+func TestTailerToDomain_OpenBackgroundAgentIDs(t *testing.T) {
+	src := []string{"aaaa1111", "bbbb2222"}
+	got := TailerToDomain(&tailer.SessionMetrics{OpenBackgroundAgentIDs: src}).OpenBackgroundAgentIDs
+	if len(got) != 2 || got[0] != "aaaa1111" || got[1] != "bbbb2222" {
+		t.Fatalf("OpenBackgroundAgentIDs = %v, want [aaaa1111 bbbb2222]", got)
+	}
+	src[0] = "mutated"
+	if got[0] != "aaaa1111" {
+		t.Errorf("domain OpenBackgroundAgentIDs aliases the tailer slice: got %v after mutating the source", got)
+	}
+}

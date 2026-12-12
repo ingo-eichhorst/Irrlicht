@@ -10,7 +10,7 @@ import (
 // pinnedLedgerSchemaVersion is the schema version the field set below belongs
 // to. A LITERAL, not the constant — a pin that reads the value it pins cannot
 // notice it moving.
-const pinnedLedgerSchemaVersion = 8
+const pinnedLedgerSchemaVersion = 9
 
 // pinnedLedgerFieldSignature is the wire shape of LedgerState at
 // pinnedLedgerSchemaVersion: one `jsonName:goType` line per field, sorted by
@@ -31,6 +31,7 @@ last_task_estimate:*tailer.TaskEstimate
 last_task_question:*tailer.TaskQuestion
 last_task_summary:*tailer.TaskSummary
 model_name:string
+open_background_agents:[]string
 parser_state:*tailer.ParserLedger
 pending_background_agent_count:int
 pending_bash_polls:map[string]string
