@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -305,8 +306,12 @@ func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
 			t.Errorf("%s: parsed without error", name)
 		}
 	}
-	if got, err := parse2211Cases([]byte(`[{"cases": [{"name": "a", "text": "x", "want": false}]}]`)); err != nil || len(got) != 1 || got[0] != (boolCueCase{"a", "x", false}) {
-		t.Errorf("well-formed file: got %v, %v", got, err)
+	got, err := parse2211Cases([]byte(`[{"cases": [{"name": "a", "text": "x", "want": false}]}]`))
+	if err != nil {
+		t.Fatalf("well-formed file: %v", err)
+	}
+	if want := []boolCueCase{{"a", "x", false}}; !slices.Equal(got, want) {
+		t.Errorf("well-formed file: got %v, want %v", got, want)
 	}
 }
 
