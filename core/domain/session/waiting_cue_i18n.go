@@ -128,23 +128,12 @@ var (
 // allWaitingCuePatterns is the full multilingual set ExtractWaitingCue
 // scans against — the English set (waitingCuePatterns, issue #381) plus the
 // per-language buckets above (issue #933).
-var allWaitingCuePatterns = concatWaitingCuePatterns()
-
-func concatWaitingCuePatterns() []*regexp.Regexp {
-	all := make([]*regexp.Regexp, 0,
-		len(waitingCuePatterns)+
-			len(waitingCuePatternsDE)+len(waitingCuePatternsES)+
-			len(waitingCuePatternsFR)+len(waitingCuePatternsPT)+
-			len(waitingCuePatternsJA)+len(waitingCuePatternsZH))
-	all = append(all, waitingCuePatterns...)
-	all = append(all, waitingCuePatternsDE...)
-	all = append(all, waitingCuePatternsES...)
-	all = append(all, waitingCuePatternsFR...)
-	all = append(all, waitingCuePatternsPT...)
-	all = append(all, waitingCuePatternsJA...)
-	all = append(all, waitingCuePatternsZH...)
-	return all
-}
+var allWaitingCuePatterns = concatRegexps(
+	waitingCuePatterns,
+	waitingCuePatternsDE, waitingCuePatternsES,
+	waitingCuePatternsFR, waitingCuePatternsPT,
+	waitingCuePatternsJA, waitingCuePatternsZH,
+)
 
 // i18nAnswerPrefixes extend answerPrefixes (the rhetorical-question veto,
 // issue #236) with the top languages' "because/since" equivalents, so a

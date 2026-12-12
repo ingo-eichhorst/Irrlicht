@@ -80,6 +80,29 @@ func TestClassifyState_IdlePromptRule(t *testing.T) {
 			},
 			wantState: session.StateReady,
 		},
+		{
+			// #2211: a turn that ends by saying nothing is needed is finished.
+			// Without the hook this is the agent_done rule's verdict.
+			name:    "working → ready (turn_done, negated cue, no idle prompt hook)",
+			current: session.StateWorking,
+			metrics: &session.SessionMetrics{
+				LastEventType:     "turn_done",
+				LastAssistantText: "The MR is merged and the ticket is closed. Nothing needs your input right now.",
+			},
+			wantState:  session.StateReady,
+			wantReason: true,
+		},
+		{
+			// #2211: the 60 s idle_prompt hook on the same turn keeps it ready.
+			name:    "ready stays ready (idle prompt hook, negated cue)",
+			current: session.StateReady,
+			metrics: &session.SessionMetrics{
+				IdlePromptPending: true,
+				LastEventType:     "turn_done",
+				LastAssistantText: "The MR is merged and the ticket is closed. Nothing needs your input right now.",
+			},
+			wantState: session.StateReady,
+		},
 	}
 
 	runClassifyStateCases(t, tests)

@@ -1,6 +1,11 @@
 package session
 
-import "testing"
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // boolCueCase is the shared table shape for the four suites in this file
 // that assert a text-to-bool classification; runBoolCueCases is their
@@ -175,6 +180,46 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"neg wait for background agents (their)", "The Go and JS agents are still running — I'll wait for their completion before merging.", false},
 		{"neg wait for it", "The background job is almost done — I'll wait for it to finish before continuing.", false},
 
+		// #2211: a cue keyword in a sentence that asks nothing of the user now.
+		// The first four quote the issue's table verbatim.
+		{"neg #2211 negated: nothing needs your input", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
+		{"neg #2211 negated: nothing on this topic needs your input", "Both tickets are released. Nothing on this topic needs your input right now.", false},
+		{"neg #2211 list item: follow-up imperative", "**When something happens**\n- **The next release ships:** check that the fix is live there and add the date to the ticket.", false},
+		{"neg #2211 quoted: example prompt", "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies from the reviewer\".", false},
+		// The period inside the closing quote: the sentence strip eats that
+		// quote, so spans are paired before it runs.
+		{"neg #2211 quoted: terminator inside the quote", "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies.\"", false},
+		{"neg #2211 quoted: curly quotes", "I posted the reply. If you want it watched, start `/loop` with a prompt like “check the thread for replies”.", false},
+		{"neg #2211 quoted: backtick span", "Run `check the logs` from the repo root to reproduce it.", false},
+		{"neg #2211 list item: second sentence of the item", "Status:\n- The release ships Friday. Check that the fix is live.", false},
+		{"neg #2211 list item: numbered", "Next steps:\n1. Check the dashboard tomorrow.\n2. Confirm the alert cleared.", false},
+		{"neg #2211 list item: paren-numbered", "Next steps:\n1) Check the dashboard tomorrow.\n2) Confirm the alert cleared.", false},
+		{"neg #2211 list item: star bullet", "Test plan:\n* review the diff\n* confirm the migration ran", false},
+		// Recall given up on purpose: an ask written only as bare-imperative
+		// list items reads ready. The lead-in's "before I merge" sits outside
+		// the two-sentence tail.
+		{"neg #2211 list item: bare-imperative ask (recall given up)", "Before I merge, please:\n- review the diff\n- confirm the migration ran", false},
+		{"neg #2211 negated: doesn't need your review", "This doesn't need your review.", false},
+		{"neg #2211 negated: curly apostrophe", "The deploy isn’t waiting for your input.", false},
+		{"neg #2211 negated: not ready for review", "Not ready for review yet.", false},
+		{"neg #2211 negated: nothing is awaiting", "Nothing is awaiting your approval.", false},
+		{"neg #2211 negated: every occurrence negated", "Nothing needs your input, and nothing needs your review.", false},
+
+		// #2211 near misses: each must still fire.
+		{"#2211 lock: negation in an earlier clause (and)", "I can't proceed and need your decision on X.", true},
+		{"#2211 lock: negation in an earlier clause (but)", "Nothing else is blocked, but I need your approval on the schema.", true},
+		{"#2211 lock: negation in a main clause, ask in a because-clause", "I can't push because I need your approval.", true},
+		{"#2211 lock: negation before a dash, direct ask after", "I haven't pushed — let me know if you want me to.", true},
+		{"#2211 lock: second occurrence not negated", "I don't need your review, but I need your approval.", true},
+		{"#2211 lock: approval grant is not negation-vetoed", "I won't merge without your go-ahead.", true},
+		{"#2211 lock: quoted non-imperative cue still counts", "Reply \"go ahead\" and I'll merge.", true},
+		{"#2211 lock: whole sentence quoted ask", "\"Check the logs and confirm the fix.\"", true},
+		{"#2211 lock: whole sentence curly-quoted ask", "Done. “Confirm the migration ran.”", true},
+		{"#2211 lock: bold sentence is not a list item", "**Confirm the migration ran.**", true},
+		{"#2211 lock: direct ask inside a list item", "Next steps:\n- Let me know if the build is green.", true},
+		{"#2211 lock: approval framing inside a list item", "Status:\n- Ready for your review.", true},
+		{"#2211 lock: imperative outside a quote", "Check the logs for \"timeout\" errors.", true},
+
 		// Non-English cue patterns — issue #933.
 		{"de: sag mir bescheid", "Sag mir Bescheid, bevor ich fortfahre.", true},
 		{"de: bitte + verb", "Bitte prüfe die Änderungen.", true},
@@ -214,6 +259,43 @@ func TestExtractWaitingCue(t *testing.T) {
 	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
 }
 
+// TestTailCueSentences_SameSentencesAsSplitSentences pins the claim in
+// tailCueSentences' comment: splitting each source line on its own yields the
+// trimmed, non-empty sentences splitSentences(text) does, so the per-line split
+// #2211 needs for its list-item and quote vetoes leaves ExtractWaitingCue's
+// tail window where it was. The alphabet leans on what moves a boundary:
+// terminators of every script, markdown wrappers, quotes, CRLF and list
+// markers.
+func TestTailCueSentences_SameSentencesAsSplitSentences(t *testing.T) {
+	alphabet := []string{
+		"ab", "c", " ", " ", "\t", "\n", "\r\n", ".", "!", "?", "e.g.", "1.", "-",
+		"*", "**", "_", "~", "`", "\"", "'", ")", "]", "“", "”", "。", "？", "！", "؟", ";",
+	}
+	const tail = 3
+	rng := rand.New(rand.NewPCG(2211, 0))
+	for range 20000 {
+		var b strings.Builder
+		for n := rng.IntN(30); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		var want []string
+		for _, s := range splitSentences(text) {
+			if s = strings.TrimSpace(s); s != "" {
+				want = append(want, s)
+			}
+		}
+		want = want[max(0, len(want)-tail):]
+		var got []string
+		for _, c := range tailCueSentences(text, tail) {
+			got = append(got, c.text)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("text=%q: per-line tail %q, splitSentences tail %q", text, got, want)
+		}
+	}
+}
+
 func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
 	// Public-API assertion: with the cue detector OR'd into the question
 	// detector, turns that end with an imperative gate now register as
@@ -232,6 +314,10 @@ func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
 		{"done tests pass stays ready", "Done. The tests pass.", false},
 		{"all green pushed stays ready", "All green. Pushed to main.", false},
 		{"confirmed past tense stays ready", "Confirmed: the migration ran cleanly.", false},
+		// #2211: a status summary that says nothing is needed stays ready, and
+		// the issue's control question still reads waiting.
+		{"#2211 negated status summary stays ready", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
+		{"#2211 control: trailing question", "Done. Should I merge it?", true},
 	}
 	runBoolCueCases(t, cases, isWaitingForUserInput)
 }

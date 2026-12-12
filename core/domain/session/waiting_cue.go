@@ -8,6 +8,7 @@ package session
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -126,48 +127,88 @@ func ExtractQuestionSnippet(text string) string {
 	return ""
 }
 
-// waitingCuePatterns matches imperative or implicit waiting cues — non-
-// question requests that should still register as a waiting turn. Bucketed
-// from the coverage matrix in issue #381: A direct ask, B approval framing,
-// C action gates, D curated imperatives (multi-word to minimise FPs),
-// E trailing soft asks.
+// The English waiting cues — imperative or implicit, non-question requests
+// that should still register as a waiting turn. Bucketed from the coverage
+// matrix in issue #381: A direct ask, B approval framing (split below into
+// framings and grants), C action gates, D curated imperatives (multi-word to
+// minimise FPs), E trailing soft asks. waitingCuePatterns concatenates the
+// buckets; waitingCueVetoes names the two whose matches can be vetoed.
 //
 // The set favours recall: first-person intent statements that share an
 // imperative shape ("Let me verify it's right.", "I'll check the logs.",
-// "before I merged") may also match. That tradeoff is intentional per
-// #381 — under-detecting a real waiting state defeats the dashboard's
-// purpose, while a transient false-positive resolves on the next event.
-var waitingCuePatterns = []*regexp.Regexp{
+// "before I merged") may also match. That tradeoff is intentional per #381.
+// A false positive is not transient, though: a finished turn that reads
+// waiting stays waiting until the session's next turn (#2211; no ClassifyState
+// rule moves a done turn out of waiting without new activity). So the vetoes
+// take back the three shapes #2211 measured, and one of them gives up recall
+// on purpose: an ask written only as bare-imperative list items ("Before I
+// merge, please:\n- review the diff\n- confirm the migration ran") reads
+// ready, because its lead-in sits outside the two-sentence tail.
+var (
 	// A. Direct ask (second-person verb)
-	regexp.MustCompile(`(?i)\b(?:let me know|lmk|tell me|ping me|email me|reach out|holler|shout|hit me up)\b`),
-	regexp.MustCompile(`(?i)\b(?:could|can|would|will) you\b`),
-	// B. Approval / review framings
-	regexp.MustCompile(`(?i)\bawaiting\b`),
-	regexp.MustCompile(`(?i)\b(?:waiting for|need|needs|require[ds]?) your\b`),
-	regexp.MustCompile(`(?i)\bready for (?:your|review|feedback|approval|sign[- ]?off)\b`),
-	regexp.MustCompile(`(?i)\bgive me (?:the )?(?:go[- ]?ahead|green light|nod|ok|signal|word)\b`),
-	regexp.MustCompile(`(?i)\byour (?:call|choice|move|turn|pick|shout)\b`),
-	regexp.MustCompile(`(?i)\b(?:sign[- ]?off|green[- ]?light|go[- ]?ahead)\b`),
+	waitingCueDirectAsks = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\b(?:let me know|lmk|tell me|ping me|email me|reach out|holler|shout|hit me up)\b`),
+		regexp.MustCompile(`(?i)\b(?:could|can|would|will) you\b`),
+	}
+	// B. Approval / review framings. Negation-vetoed (#2211): "Nothing needs
+	// your input right now." says the opposite of a request.
+	waitingCueApprovalFramings = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bawaiting\b`),
+		regexp.MustCompile(`(?i)\b(?:waiting for|need|needs|require[ds]?) your\b`),
+		regexp.MustCompile(`(?i)\bready for (?:your|review|feedback|approval|sign[- ]?off)\b`),
+	}
+	// B. Approval grants. Not negation-vetoed: "I won't merge without your
+	// go-ahead." negates its own clause and is still a request.
+	waitingCueApprovalGrants = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bgive me (?:the )?(?:go[- ]?ahead|green light|nod|ok|signal|word)\b`),
+		regexp.MustCompile(`(?i)\byour (?:call|choice|move|turn|pick|shout)\b`),
+		regexp.MustCompile(`(?i)\b(?:sign[- ]?off|green[- ]?light|go[- ]?ahead)\b`),
+	}
 	// C. Action gates
-	regexp.MustCompile(`(?i)\bbefore (?:I|we)\s+\w+\b`),
-	regexp.MustCompile(`(?i)\bonce you(?:'ve| have)?\b`),
-	regexp.MustCompile(`(?i)\bI'?ll wait\b`),
-	regexp.MustCompile(`(?i)\bstop me if\b`),
+	waitingCueActionGates = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bbefore (?:I|we)\s+\w+\b`),
+		regexp.MustCompile(`(?i)\bonce you(?:'ve| have)?\b`),
+		regexp.MustCompile(`(?i)\bI'?ll wait\b`),
+		regexp.MustCompile(`(?i)\bstop me if\b`),
+	}
 	// D. Curated imperatives — multi-word and verb+determiner shapes keep
 	// the false-positive surface small ("test failures", "review of the
 	// diff", "drop in coverage" don't fire because the determiner gate
 	// fails). Bare verb forms only; gerunds ("Trying with caution.",
 	// "Verifying locally.") aren't covered — rare in turn-enders.
-	regexp.MustCompile(`(?i)\btake a look\b`),
-	regexp.MustCompile(`(?i)\b(?:sanity|double)[- ]check\b`),
-	regexp.MustCompile(`(?i)\b(?:please|kindly)\s+\w+\b`),
-	regexp.MustCompile(`(?i)\b(?:try|confirm|verify|check|review|approve|test|drop|paste|share|reply)\s+(?:the|that|this|it|whether|if)\b`),
-	regexp.MustCompile(`(?i)^(?:try|confirm|verify|check|review|approve|test|drop|paste|share|reply)\s+(?:\w+ly|with)\b`),
+	// Quote- and list-vetoed (#2211): an imperative inside a quoted example
+	// prompt, or on a follow-up list line, is not addressed to the user now.
+	waitingCueImperatives = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\btake a look\b`),
+		regexp.MustCompile(`(?i)\b(?:sanity|double)[- ]check\b`),
+		regexp.MustCompile(`(?i)\b(?:please|kindly)\s+\w+\b`),
+		regexp.MustCompile(`(?i)\b(?:try|confirm|verify|check|review|approve|test|drop|paste|share|reply)\s+(?:the|that|this|it|whether|if)\b`),
+		regexp.MustCompile(`(?i)^(?:try|confirm|verify|check|review|approve|test|drop|paste|share|reply)\s+(?:\w+ly|with)\b`),
+	}
 	// E. Trailing soft asks
-	regexp.MustCompile(`(?i)\bwdyt\b`),
-	regexp.MustCompile(`(?i)\bthoughts\b[.?!]?\s*$`),
-	regexp.MustCompile(`(?i)\b(?:any|any other) (?:feedback|thoughts|concerns|questions)\b`),
-	regexp.MustCompile(`(?i)\bis (?:that|this) (?:right|correct|ok|okay|fine|good|what you wanted)\b`),
+	waitingCueSoftAsks = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\bwdyt\b`),
+		regexp.MustCompile(`(?i)\bthoughts\b[.?!]?\s*$`),
+		regexp.MustCompile(`(?i)\b(?:any|any other) (?:feedback|thoughts|concerns|questions)\b`),
+		regexp.MustCompile(`(?i)\bis (?:that|this) (?:right|correct|ok|okay|fine|good|what you wanted)\b`),
+	}
+)
+
+// waitingCuePatterns is the English cue set, every bucket above.
+var waitingCuePatterns = concatRegexps(
+	waitingCueDirectAsks,
+	waitingCueApprovalFramings, waitingCueApprovalGrants,
+	waitingCueActionGates,
+	waitingCueImperatives,
+	waitingCueSoftAsks,
+)
+
+func concatRegexps(sets ...[]*regexp.Regexp) []*regexp.Regexp {
+	var all []*regexp.Regexp
+	for _, set := range sets {
+		all = append(all, set...)
+	}
+	return all
 }
 
 // waitingCueExclusions veto an otherwise-matched cue when the sentence names
@@ -191,12 +232,73 @@ func isSelfReferentialWait(s string) bool {
 	return false
 }
 
+// cueVeto reports whether every match re has in c asks nothing of the user
+// (#2211). A veto covers its own pattern only: ExtractWaitingCue goes on to
+// try the next pattern against the same sentence.
+type cueVeto func(re *regexp.Regexp, c cueSentence) bool
+
+// waitingCueVetoes maps each vetoable English pattern to its veto. Patterns
+// absent from the map have none.
+var waitingCueVetoes = func() map[*regexp.Regexp]cueVeto {
+	vetoes := make(map[*regexp.Regexp]cueVeto)
+	for _, re := range waitingCueApprovalFramings {
+		vetoes[re] = negatedInItsClause
+	}
+	for _, re := range waitingCueImperatives {
+		vetoes[re] = imperativeNotAddressed
+	}
+	return vetoes
+}()
+
+// cueNegation is a negating subject (nothing, no, none, neither) or a
+// negated auxiliary (not, n't, never, cannot; "no longer" via "no").
+var cueNegation = regexp.MustCompile(`(?i)\b(?:nothing|no|none|neither|not|never|cannot)\b|n['’]t\b`)
+
+// clauseBoundary ends a clause for the negation veto: , ; : — – ( or a
+// coordinating (and, but, so) or subordinating conjunction. The
+// subordinators keep a negation on the main verb from vetoing an ask in a
+// dependent clause: "I can't push because I need your approval."
+var clauseBoundary = regexp.MustCompile(`[,;:—–(]|\b(?i:and|but|so|because|since|until|unless|although|though|while|if|when)\b`)
+
+// negatedInItsClause vetoes an approval framing whose every occurrence is
+// negated inside its own clause — "Nothing needs your input right now."
+// A negation in an earlier clause does not reach it: "I can't proceed and
+// need your decision" still fires.
+func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
+	for _, loc := range re.FindAllStringIndex(c.stripped, -1) {
+		if !cueNegation.MatchString(clauseBefore(c.stripped, loc[0])) {
+			return false
+		}
+	}
+	return true
+}
+
+// clauseBefore returns the text between the last clause boundary before
+// s[at] and at.
+func clauseBefore(s string, at int) string {
+	prefix := s[:at]
+	if b := clauseBoundary.FindAllStringIndex(prefix, -1); len(b) > 0 {
+		return prefix[b[len(b)-1][1]:]
+	}
+	return prefix
+}
+
+// imperativeNotAddressed vetoes a curated imperative on a markdown list
+// line — a trailing list holds follow-ups, a test plan or a playbook — and
+// one that occurs only inside quoted text, such as an example prompt.
+// Other buckets still count in both places: `Reply "go ahead" and I'll
+// merge.` fires on the grant.
+func imperativeNotAddressed(re *regexp.Regexp, c cueSentence) bool {
+	return c.listItem || !re.MatchString(c.unquoted)
+}
+
 // ExtractWaitingCue returns the trailing sentence that carries an imperative
 // or implicit waiting cue, or "" when none is present. Unlike
 // ExtractQuestionSnippet it does not require a literal '?'; it matches the
-// last 1–2 non-empty sentences against waitingCuePatterns. Restricting the
-// scan to the tail prevents earlier paragraph content (status notes, code
-// snippets) from triggering a spurious waiting verdict.
+// last 1–2 non-empty sentences against allWaitingCuePatterns, minus the
+// matches waitingCueVetoes rejects. Restricting the scan to the tail
+// prevents earlier paragraph content (status notes, code snippets) from
+// triggering a spurious waiting verdict.
 func ExtractWaitingCue(text string) string {
 	if text == "" {
 		return ""
@@ -205,41 +307,138 @@ func ExtractWaitingCue(text string) string {
 	// Walk the tail newest-first so when both the last and second-to-last
 	// sentence match a cue, the more recent (and usually more natural for
 	// display) sentence is returned.
-	tail := lastNonEmptySentences(splitSentences(text), 2)
+	tail := tailCueSentences(text, 2)
 	for i := len(tail) - 1; i >= 0; i-- {
-		s := tail[i]
-		stripped := strings.TrimLeft(strings.TrimRight(s, trailingMarkdownNoise), markdownWrapper)
-		if stripped == "" {
+		c := tail[i]
+		if c.stripped == "" || isSelfReferentialWait(c.stripped) {
 			continue
 		}
-		if isSelfReferentialWait(stripped) {
-			continue
-		}
-		for _, re := range allWaitingCuePatterns {
-			if re.MatchString(stripped) {
-				return s
-			}
+		if carriesWaitingCue(c) {
+			return c.text
 		}
 	}
 	return ""
 }
 
-// lastNonEmptySentences returns up to n trailing sentences from the input,
-// trimmed of surrounding whitespace and with empty entries skipped, in their
-// original order.
-func lastNonEmptySentences(sentences []string, n int) []string {
-	out := make([]string, 0, n)
-	for i := len(sentences) - 1; i >= 0 && len(out) < n; i-- {
-		t := strings.TrimSpace(sentences[i])
-		if t == "" {
+// carriesWaitingCue reports whether some pattern matches c and its veto,
+// if it has one, lets the match stand.
+func carriesWaitingCue(c cueSentence) bool {
+	for _, re := range allWaitingCuePatterns {
+		if !re.MatchString(c.stripped) {
 			continue
 		}
-		out = append(out, t)
+		if veto := waitingCueVetoes[re]; veto != nil && veto(re, c) {
+			continue
+		}
+		return true
 	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+	return false
+}
+
+// cueSentence is one tail sentence as ExtractWaitingCue judges it.
+type cueSentence struct {
+	text     string // the sentence, whitespace-trimmed; what is returned
+	stripped string // text without its markdown wrapper; what is matched
+	unquoted string // stripped, with interior quoted spans blanked (#2211)
+	listItem bool   // its source line is a markdown list item (#2211)
+}
+
+// listItemLine matches a markdown list line: -, * or + bullets and N. or
+// N) items. The marker must be followed by whitespace, so a bold
+// "**Confirm the migration ran.**" is not a list line.
+var listItemLine = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s`)
+
+// tailCueSentences returns up to n trailing non-empty sentences of text, in
+// their original order. It splits each source line on its own, which yields
+// the same trimmed sentences splitSentences(text) does, because
+// sentenceBoundaryAfter ends a sentence at every '\n'
+// (TestTailCueSentences_SameSentencesAsSplitSentences pins it). Working per
+// line is what tells a sentence its line: splitSentences cuts "1. " into a
+// sentence of its own and the wrapper strip removes a "* " bullet, so the
+// sentence alone cannot say it sits in a list item.
+func tailCueSentences(text string, n int) []cueSentence {
+	lines := strings.Split(text, "\n")
+	out := make([]cueSentence, 0, n)
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		out = appendLineTail(out, lines[i], n)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// appendLineTail appends line's non-empty sentences to out, newest first,
+// until out holds n.
+func appendLineTail(out []cueSentence, line string, n int) []cueSentence {
+	sentences := splitSentences(line)
+	masked, spans := maskQuotedSpans(line)
+	listItem := listItemLine.MatchString(line)
+	// splitSentences returns consecutive substrings that cover line, so a
+	// sentence's offset is the sum of the lengths before it.
+	end := len(line)
+	for i := len(sentences) - 1; i >= 0 && len(out) < n; i-- {
+		start := end - len(sentences[i])
+		if text := strings.TrimSpace(line[start:end]); text != "" {
+			unquoted := masked[start:end]
+			if quoteWrapsSentence(line, spans, start, end) {
+				unquoted = line[start:end]
+			}
+			out = append(out, cueSentence{
+				text:     text,
+				stripped: stripCueWrapper(text),
+				unquoted: stripCueWrapper(strings.TrimSpace(unquoted)),
+				listItem: listItem,
+			})
+		}
+		end = start
 	}
 	return out
+}
+
+func stripCueWrapper(s string) string {
+	return strings.TrimLeft(strings.TrimRight(s, trailingMarkdownNoise), markdownWrapper)
+}
+
+// quotedSpan pairs a double-quoted ("…", “…”) or backtick span. Single
+// quotes are not paired: they collide with apostrophes (I'll, you've).
+var quotedSpan = regexp.MustCompile("\"[^\"]*\"|“[^”]*”|`[^`]*`")
+
+// maskQuotedSpans returns line with the interior of every quoted span
+// blanked to spaces, and the spans. The delimiters stay and every byte
+// keeps its offset, so the sentences of line index the masked copy too.
+// Spans are paired within one source line, never across the whole text:
+// a scan window that starts mid-quote would otherwise flip the pairing.
+// An unpaired delimiter masks nothing.
+func maskQuotedSpans(line string) (string, [][]int) {
+	spans := quotedSpan.FindAllStringIndex(line, -1)
+	if spans == nil {
+		return line, nil
+	}
+	b := []byte(line)
+	for _, sp := range spans {
+		_, open := utf8.DecodeRuneInString(line[sp[0]:])
+		_, closing := utf8.DecodeLastRuneInString(line[:sp[1]])
+		for i := sp[0] + open; i < sp[1]-closing; i++ {
+			b[i] = ' '
+		}
+	}
+	return string(b), spans
+}
+
+// quoteWrapsSentence reports whether one quoted span is the whole of
+// line[start:end], give or take markdown wrappers and the terminator. That
+// sentence is the quoted ask itself, so it is not masked.
+func quoteWrapsSentence(line string, spans [][]int, start, end int) bool {
+	for _, sp := range spans {
+		if sp[0] < start || sp[1] > end {
+			continue
+		}
+		before := strings.TrimLeft(line[start:sp[0]], " \t"+markdownWrapper)
+		after := strings.Trim(line[sp[1]:end], ".!?…"+trailingMarkdownNoise)
+		if before == "" && after == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // answerPrefixes flag a sentence as starting with an explanatory answer to a
