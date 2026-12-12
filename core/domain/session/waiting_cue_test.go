@@ -1,7 +1,12 @@
 package session
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"math/rand/v2"
+	"os"
 	"strings"
 	"testing"
 )
@@ -179,80 +184,6 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"neg wait for background agents (their)", "The Go and JS agents are still running — I'll wait for their completion before merging.", false},
 		{"neg wait for it", "The background job is almost done — I'll wait for it to finish before continuing.", false},
 
-		// #2211: a cue keyword in a sentence that asks nothing of the user now.
-		// The first four quote the issue's table verbatim.
-		{"neg #2211 negated: nothing needs your input", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
-		{"neg #2211 negated: nothing on this topic needs your input", "Both tickets are released. Nothing on this topic needs your input right now.", false},
-		{"neg #2211 list item: follow-up imperative", "**When something happens**\n- **The next release ships:** check that the fix is live there and add the date to the ticket.", false},
-		{"neg #2211 quoted: example prompt", "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies from the reviewer\".", false},
-		// The period inside the closing quote: the sentence strip eats that
-		// quote, so spans are paired before it runs.
-		{"neg #2211 quoted: terminator inside the quote", "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies.\"", false},
-		{"neg #2211 quoted: curly quotes", "I posted the reply. If you want it watched, start `/loop` with a prompt like “check the thread for replies”.", false},
-		{"neg #2211 quoted: backtick span", "Run `check the logs` from the repo root to reproduce it.", false},
-		{"neg #2211 list item: second sentence of the item", "Status:\n- The release ships Friday. Check that the fix is live.", false},
-		{"neg #2211 list item: numbered", "Next steps:\n1. Check the dashboard tomorrow.\n2. Confirm the alert cleared.", false},
-		{"neg #2211 list item: paren-numbered", "Next steps:\n1) Check the dashboard tomorrow.\n2) Confirm the alert cleared.", false},
-		{"neg #2211 list item: star bullet", "Test plan:\n* review the diff\n* confirm the migration ran", false},
-		// Recall given up on purpose: an ask written only as bare-imperative
-		// list items reads ready. The lead-in's "before I merge" sits outside
-		// the two-sentence tail.
-		{"neg #2211 list item: bare-imperative ask (recall given up)", "Before I merge, please:\n- review the diff\n- confirm the migration ran", false},
-		{"neg #2211 negated: doesn't need your review", "This doesn't need your review.", false},
-		{"neg #2211 negated: curly apostrophe", "The deploy isn’t waiting for your input.", false},
-		{"neg #2211 negated: not ready for review", "Not ready for review yet.", false},
-		{"neg #2211 negated: nothing is awaiting", "Nothing is awaiting your approval.", false},
-		{"neg #2211 negated: every occurrence negated", "Nothing needs your input, and nothing needs your review.", false},
-
-		// #2211 near misses: each must still fire.
-		{"#2211 lock: negation in an earlier clause (and)", "I can't proceed and need your decision on X.", true},
-		{"#2211 lock: negation in an earlier clause (but)", "Nothing else is blocked, but I need your approval on the schema.", true},
-		{"#2211 lock: negation in a main clause, ask in a because-clause", "I can't push because I need your approval.", true},
-		{"#2211 lock: negation before a dash, direct ask after", "I haven't pushed — let me know if you want me to.", true},
-		{"#2211 lock: second occurrence not negated", "I don't need your review, but I need your approval.", true},
-		{"#2211 lock: approval grant is not negation-vetoed", "I won't merge without your go-ahead.", true},
-		{"#2211 lock: quoted non-imperative cue still counts", "Reply \"go ahead\" and I'll merge.", true},
-		{"#2211 lock: whole sentence quoted ask", "\"Check the logs and confirm the fix.\"", true},
-		{"#2211 lock: whole sentence curly-quoted ask", "Done. “Confirm the migration ran.”", true},
-		{"#2211 lock: bold sentence is not a list item", "**Confirm the migration ran.**", true},
-		{"#2211 lock: direct ask inside a list item", "Next steps:\n- Let me know if the build is green.", true},
-		{"#2211 lock: approval framing inside a list item", "Status:\n- Ready for your review.", true},
-		{"#2211 lock: imperative outside a quote", "Check the logs for \"timeout\" errors.", true},
-
-		// #2211 review: a negation only vetoes when it negates the framing. A
-		// negated auxiliary has to sit directly before it, "no" has to open the
-		// clause, and a negating subject may sit anywhere in the clause.
-		{"#2211 lock: determiner no on another noun", "The PR with no conflicts is ready for your review.", true},
-		{"#2211 lock: determiner no inside the subject", "A fix with no new dependencies is ready for your review.", true},
-		{"#2211 lock: no- compound", "This no-op refactor needs your review.", true},
-		{"#2211 lock: negated auxiliary in a reduced relative clause", "The one thing I couldn't verify needs your review.", true},
-		{"#2211 lock: negated auxiliary on another verb", "Anything I couldn't reproduce locally needs your input.", true},
-		{"#2211 lock: leading because-clause without a comma", "Because I don't have prod access this needs your approval.", true},
-		{"#2211 lock: negating subject, ask in a because-clause", "Nothing is merged yet because it needs your approval.", true},
-		{"#2211 lock: negating subject, ask after so", "Nothing is merged yet so it needs your approval.", true},
-		{"neg #2211 negated: no longer needs", "This no longer needs your review.", false},
-		{"neg #2211 negated: n't + adverb", "This doesn't really need your review.", false},
-		{"neg #2211 negated: n't + yet", "It isn't yet ready for review.", false},
-		{"neg #2211 negated: won't be ready", "This won't be ready for review until Monday.", false},
-		{"neg #2211 negated: clause-initial no", "No step here needs your input.", false},
-		{"neg #2211 negated: so far does not end the clause", "Nothing so far needs your input.", false},
-		// #2211 review: a straight quote or backtick that cannot open or close
-		// a span (an inch mark, the tail of a quote the scan window cut) must
-		// not shift the pairs after it and mask a real ask.
-		{"#2211 lock: inch mark before a real ask", "The 12\" panel looks off. Please check the \"layout\" output.", true},
-		{"#2211 lock: inch mark hugging the next word", "The 12\"-wide panel looks off. Please check the \"layout\" output.", true},
-		{"#2211 lock: scan window starting inside a quote", "preset string the old config used\" as its preset and the new one leaves it unset, so please check the \"logs\" output.", true},
-		{"#2211 lock: quote cut after its terminator", "the end of the old preset.\" Now it is unset, so please check the \"logs\" output.", true},
-		{"#2211 lock: quoted ask of two whole sentences", "Done. \"Check the logs. Confirm the fix.\"", true},
-		{"#2211 lock: code span followed by a letter", "The `Foo`s are fine. Check the `bar` output.", true},
-		{"#2211 lock: straight quote left open on an earlier line", "He pasted \"the old preset\nPlease check the \"logs\" output.", true},
-		{"#2211 lock: curly quote left open on an earlier line", "He pasted “the old preset\nPlease check the “logs” output.", true},
-		{"neg #2211 quoted: polite imperative inside an example prompt", "I posted the reply. To keep watching it, use a prompt like \"please check the thread for replies\".", false},
-		// #2211 review: "please"/"kindly" address the reader, so the list veto
-		// does not take them; bare imperatives on a list line stay vetoed.
-		{"#2211 lock: polite ask on a list line", "Before I merge:\n- Please confirm the staging deploy looks right.\n- Please approve the PR.", true},
-		{"#2211 lock: polite ask after a bold label on a list line", "Next steps:\n- **Action:** please review the diff.", true},
-
 		// Non-English cue patterns — issue #933.
 		{"de: sag mir bescheid", "Sag mir Bescheid, bevor ich fortfahre.", true},
 		{"de: bitte + verb", "Bitte prüfe die Änderungen.", true},
@@ -289,7 +220,80 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"neg en: 'turn on a dime' does not trigger Spanish dime-cue", "It could turn on a dime.", false},
 		{"neg en: 'I'll revise' does not trigger Portuguese revise-cue", "I'll revise my approach and continue.", false},
 	}
+	cases = append(cases, waitingCue2211Cases(t)...)
 	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
+}
+
+// waitingCue2211Cases returns #2211's cases from testdata: sentences whose
+// cue keyword asks nothing of the user (want false) and the near misses that
+// must still fire (want true), in groups under the note that explains them.
+// They are data rather than a Go table because, as one, their run of
+// same-shaped rows read to SonarCloud's copy-paste detection as duplicated
+// code: 15% of PR #2215's new lines, paired with rows whose strings differ.
+func waitingCue2211Cases(t *testing.T) []boolCueCase {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/waiting_cue_2211.json")
+	if err != nil {
+		t.Fatalf("read #2211 cases: %v", err)
+	}
+	cases, err := parse2211Cases(raw)
+	if err != nil {
+		t.Fatalf("testdata/waiting_cue_2211.json: %v", err)
+	}
+	return cases
+}
+
+// parse2211Cases decodes the #2211 case file. A field it does not know, a
+// missing want, a repeated name or no cases at all is an error rather than a
+// silently different assertion (TestParse2211Cases_RejectsWhatItCannotAssert).
+func parse2211Cases(raw []byte) ([]boolCueCase, error) {
+	var groups []struct {
+		About string `json:"about"`
+		Cases []struct {
+			Name string `json:"name"`
+			Text string `json:"text"`
+			Want *bool  `json:"want"`
+		} `json:"cases"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&groups); err != nil {
+		return nil, err
+	}
+	var cases []boolCueCase
+	seen := map[string]bool{}
+	for _, g := range groups {
+		for _, c := range g.Cases {
+			if c.Name == "" || c.Text == "" || c.Want == nil || seen[c.Name] {
+				return nil, fmt.Errorf("case %q needs a unique name, a text and a want", c.Name)
+			}
+			seen[c.Name] = true
+			cases = append(cases, boolCueCase{c.Name, c.Text, *c.Want})
+		}
+	}
+	if len(cases) == 0 {
+		return nil, errors.New("no cases")
+	}
+	return cases, nil
+}
+
+func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
+	for name, raw := range map[string]string{
+		"misspelt want":   `[{"cases": [{"name": "a", "text": "x", "wnat": true}]}]`,
+		"misspelt cases":  `[{"cases": [{"name": "a", "text": "x", "want": true}]}, {"csaes": [{"name": "b", "text": "y", "want": true}]}]`,
+		"missing want":    `[{"cases": [{"name": "a", "text": "x"}]}]`,
+		"missing text":    `[{"cases": [{"name": "a", "want": true}]}]`,
+		"repeated name":   `[{"cases": [{"name": "a", "text": "x", "want": true}, {"name": "a", "text": "y", "want": false}]}]`,
+		"no cases":        `[{"about": "empty", "cases": []}]`,
+		"not a case file": `{"cases": []}`,
+	} {
+		if _, err := parse2211Cases([]byte(raw)); err == nil {
+			t.Errorf("%s: parsed without error", name)
+		}
+	}
+	if got, err := parse2211Cases([]byte(`[{"cases": [{"name": "a", "text": "x", "want": false}]}]`)); err != nil || len(got) != 1 || got[0] != (boolCueCase{"a", "x", false}) {
+		t.Errorf("well-formed file: got %v, %v", got, err)
+	}
 }
 
 // TestSplitSentences_CoversText pins the premise sentenceOffsets builds on:

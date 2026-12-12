@@ -268,14 +268,19 @@ var (
 // need your decision" still fires.
 func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
 	for _, loc := range re.FindAllStringIndex(c.stripped, -1) {
-		clause := clauseBefore(c.stripped, loc[0])
-		if !cueNegatingSubject.MatchString(clause) &&
-			!cueClauseInitialNo.MatchString(clause) &&
-			!cueNegatedAuxiliary.MatchString(clause) {
+		if !negatesFraming(clauseBefore(c.stripped, loc[0])) {
 			return false
 		}
 	}
 	return true
+}
+
+// negatesFraming reports whether clause, the text of a clause up to an
+// approval framing, negates it by one of the three rules above.
+func negatesFraming(clause string) bool {
+	return cueNegatingSubject.MatchString(clause) ||
+		cueClauseInitialNo.MatchString(clause) ||
+		cueNegatedAuxiliary.MatchString(clause)
 }
 
 // clauseBefore returns the text between the last clause boundary before
