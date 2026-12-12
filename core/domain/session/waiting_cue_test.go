@@ -1,6 +1,16 @@
 package session
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // boolCueCase is the shared table shape for the four suites in this file
 // that assert a text-to-bool classification; runBoolCueCases is their
@@ -211,7 +221,122 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"neg en: 'turn on a dime' does not trigger Spanish dime-cue", "It could turn on a dime.", false},
 		{"neg en: 'I'll revise' does not trigger Portuguese revise-cue", "I'll revise my approach and continue.", false},
 	}
+	cases = append(cases, waitingCue2211Cases(t)...)
 	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
+}
+
+// waitingCue2211Cases returns #2211's cases from testdata: sentences whose
+// cue keyword asks nothing of the user (want false) and the near misses that
+// must still fire (want true), in groups under the note that explains them.
+// They are data rather than a Go table because, as one, their run of
+// same-shaped rows read to SonarCloud's copy-paste detection as duplicated
+// code: 15% of PR #2215's new lines, paired with rows whose strings differ.
+func waitingCue2211Cases(t *testing.T) []boolCueCase {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/waiting_cue_2211.json")
+	if err != nil {
+		t.Fatalf("read #2211 cases: %v", err)
+	}
+	cases, err := parse2211Cases(raw)
+	if err != nil {
+		t.Fatalf("testdata/waiting_cue_2211.json: %v", err)
+	}
+	return cases
+}
+
+// parse2211Cases decodes the #2211 case file. A field it does not know, a
+// missing want, a repeated name or no cases at all is an error rather than a
+// silently different assertion (TestParse2211Cases_RejectsWhatItCannotAssert).
+func parse2211Cases(raw []byte) ([]boolCueCase, error) {
+	var groups []case2211Group
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&groups); err != nil {
+		return nil, err
+	}
+	var cases []boolCueCase
+	seen := map[string]bool{}
+	for _, g := range groups {
+		for _, c := range g.Cases {
+			if err := c.check(seen); err != nil {
+				return nil, err
+			}
+			cases = append(cases, boolCueCase{c.Name, c.Text, *c.Want})
+		}
+	}
+	if len(cases) == 0 {
+		return nil, errors.New("no cases")
+	}
+	return cases, nil
+}
+
+type case2211Group struct {
+	About string     `json:"about"`
+	Cases []case2211 `json:"cases"`
+}
+
+type case2211 struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+	Want *bool  `json:"want"`
+}
+
+// check rejects a case that cannot be asserted as written: one missing its
+// name, text or want, or repeating a name already in seen. It adds c's name.
+func (c case2211) check(seen map[string]bool) error {
+	complete := c.Name != "" && c.Text != "" && c.Want != nil
+	if !complete || seen[c.Name] {
+		return fmt.Errorf("case %q needs a unique name, a text and a want", c.Name)
+	}
+	seen[c.Name] = true
+	return nil
+}
+
+func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
+	for name, raw := range map[string]string{
+		"misspelt want":   `[{"cases": [{"name": "a", "text": "x", "wnat": true}]}]`,
+		"misspelt cases":  `[{"cases": [{"name": "a", "text": "x", "want": true}]}, {"csaes": [{"name": "b", "text": "y", "want": true}]}]`,
+		"missing want":    `[{"cases": [{"name": "a", "text": "x"}]}]`,
+		"missing text":    `[{"cases": [{"name": "a", "want": true}]}]`,
+		"repeated name":   `[{"cases": [{"name": "a", "text": "x", "want": true}, {"name": "a", "text": "y", "want": false}]}]`,
+		"no cases":        `[{"about": "empty", "cases": []}]`,
+		"not a case file": `{"cases": []}`,
+	} {
+		if _, err := parse2211Cases([]byte(raw)); err == nil {
+			t.Errorf("%s: parsed without error", name)
+		}
+	}
+	got, err := parse2211Cases([]byte(`[{"cases": [{"name": "a", "text": "x", "want": false}]}]`))
+	if err != nil {
+		t.Fatalf("well-formed file: %v", err)
+	}
+	if want := []boolCueCase{{"a", "x", false}}; !slices.Equal(got, want) {
+		t.Errorf("well-formed file: got %v, want %v", got, want)
+	}
+}
+
+// TestSplitSentences_CoversText pins the premise sentenceOffsets builds on:
+// splitSentences returns consecutive substrings that cover text, so summing
+// their lengths gives each sentence's byte offset, which the #2211 vetoes use
+// to find a sentence's line and its quoted spans. The alphabet leans on what
+// moves a boundary: terminators of every script, markdown wrappers, quotes,
+// CRLF and list markers.
+func TestSplitSentences_CoversText(t *testing.T) {
+	alphabet := []string{
+		"ab", "c", " ", " ", "\t", "\n", "\r\n", ".", "!", "?", "e.g.", "1.", "-",
+		"*", "**", "_", "~", "`", "\"", "'", ")", "]", "“", "”", "。", "？", "！", "؟", ";", "…",
+	}
+	rng := rand.New(rand.NewPCG(2211, 0))
+	for range 20000 {
+		var b strings.Builder
+		for n := rng.IntN(30); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		if got := strings.Join(splitSentences(text), ""); got != text {
+			t.Fatalf("splitSentences(%q) joins back to %q", text, got)
+		}
+	}
 }
 
 func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
@@ -232,6 +357,10 @@ func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
 		{"done tests pass stays ready", "Done. The tests pass.", false},
 		{"all green pushed stays ready", "All green. Pushed to main.", false},
 		{"confirmed past tense stays ready", "Confirmed: the migration ran cleanly.", false},
+		// #2211: a status summary that says nothing is needed stays ready, and
+		// the issue's control question still reads waiting.
+		{"#2211 negated status summary stays ready", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
+		{"#2211 control: trailing question", "Done. Should I merge it?", true},
 	}
 	runBoolCueCases(t, cases, isWaitingForUserInput)
 }
