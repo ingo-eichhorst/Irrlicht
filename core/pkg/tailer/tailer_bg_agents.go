@@ -41,6 +41,14 @@ import (
 // turn_duration at all (5 of the 8 async-launch transcripts without a
 // turn_duration line in a one-off scan of the factory host on 2026-12-12, not
 // committed).
+//
+// Known gap: a Stop hook that blocks the stop also writes stop_hook_summary,
+// and the turn then goes on with no turn_duration until it really ends. The
+// mark clears at the blocked stop, so a launch from before it is unexempt for
+// the rest of that turn. No field of the line tells a blocked stop from a real
+// one (hookErrors is set on 15 real turn ends too). The same scan found 1
+// blocked stop among 1,657 stop_hook_summary lines, in an e2e test session
+// with no launch, and none inside the 339 launches' windows.
 func (t *TranscriptTailer) applyBackgroundAgentDeltas(parsed *ParsedEvent) {
 	if parsed.EventType == "turn_done" {
 		t.backgroundAgentLaunchedThisTurn = false
