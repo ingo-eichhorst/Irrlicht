@@ -30,11 +30,19 @@ VSIX_NAME="irrlicht-vscode-${VERSION}.vsix"
 # `npm ci --ignore-scripts` is used (as web-test.yml does): the lockfile's
 # esbuild and @vscode/vsce both work without install-time lifecycle scripts
 # (esbuild ships its binary in a platform package, not a postinstall download),
-# so no dependency script needs to run on the release machine.
+# so no dependency script needs to run on the release machine. ovsx (#2174)
+# was checked the same way: after this install, `ovsx --version` and
+# `node -e 'require("ovsx")'` ran in the staging copy.
+# The README's relative links are rewritten to the release tag rather than
+# HEAD (the dev `npm run package` keeps HEAD), so a published version's README
+# keeps showing the images and links it shipped with. The same `npm ci` also
+# installs the lockfile-pinned ovsx, which tools/vscode-publish.sh runs from
+# this staging directory together with vsce.
 build_vscode_extension() {
     local src="$ROOT_DIR/platforms/vscode"
     local staging="$ROOT_DIR/$BUILD_DIR/vscode-staging"
     local out="$ROOT_DIR/$BUILD_DIR/$VSIX_NAME"
+    local repo_url="https://github.com/ingo-eichhorst/Irrlicht"
     local tool
     for tool in node npm rsync; do
         if ! command -v "$tool" >/dev/null 2>&1; then
@@ -50,7 +58,11 @@ build_vscode_extension() {
     ( cd "$staging" \
         && node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=process.argv[1];fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")' "$VERSION" \
         && npm ci --ignore-scripts \
-        && npm run package -- --out "$out" ) || {
+        && npm run build \
+        && ./node_modules/.bin/vsce package --no-dependencies \
+            --baseImagesUrl "$repo_url/raw/v$VERSION/platforms/vscode" \
+            --baseContentUrl "$repo_url/blob/v$VERSION/platforms/vscode" \
+            --out "$out" ) || {
         echo "ERROR: VS Code extension build failed" >&2
         return 1
     }
