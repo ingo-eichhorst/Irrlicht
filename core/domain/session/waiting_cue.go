@@ -265,34 +265,50 @@ var waitingCueBuckets = []cueBucket{
 // needs your input." A digit is a word: "3 None values need your review."
 // asks. The clause is read with code spans blanked (cueSentence.prose), so
 // an identifier in one is no word at all: "Setting `display: none` needs
-// your review." asks.
+// your review." asks. The backtick still counts, so a code span opening the
+// clause keeps the word after it from being the first: "`get_user` None
+// handling needs your review." asks. A framing that itself sits in a code
+// span is read with the code left in (framingText).
 //
 // A clause that a subordinator opens may be a comma-less lead-in running on
 // into its main clause ("If no one objects the PR is ready for your
 // review."), so there a negating subject or an opening "no" negates the
-// framing only from right before it, give or take one word
-// (cueSubordinateNegation); the subject may carry an "of" phrase of up to
-// two words. "…, since nothing else needs your input." and "Because none of
-// it needs your review, …" are vetoed; "Even if nothing else changes the PR
-// is ready for your review." asks.
+// framing only when nothing that could be a verb stands between them
+// (cueSubordinateNegation): at most one word, a short prepositional phrase,
+// then "here", "yet" or a relative "that". "…, since nothing
+// in this PR needs your review." and "Because none of it needs your review,
+// …" are vetoed; "Even if nothing else changes the PR is ready for your
+// review." asks, and so does "If none of them fail it needs your review."
 const (
-	cueClauseStart      = `^[^\pL\pN]*(?:[\pL\pN][^*\n]{0,40}\*\*\s+)?`
+	cueClauseStart      = "^[^\\pL\\pN`]*(?:[\\pL\\pN][^*\\n]{0,40}\\*\\*\\s+)?"
 	cueNegatingSubjects = `nothing|none|neither|nobody`
 	cueSubordinators    = `because|since|until|unless|although|though|while|if|when`
+	cuePrepositions     = `in|on|of|at|for|from|with|by|to|under|about|across|inside|within|among`
+	cueDeterminers      = `the|a|an|this|its|our|your|my|their|his|her`
+	// cueSubjectTail is what may stand between a negating subject and its
+	// verb in a subordinate clause: one word, a prepositional phrase whose
+	// object is one word or a determiner and up to two more ("of it", "in
+	// this PR", "of the remaining items"), then here/there/yet/now or a
+	// relative that/which/who. "these" and "those" are no determiners here:
+	// in "If none of these break this needs your review." "these" is the
+	// whole object.
+	cueSubjectTail = `(?:\s+\w+)?(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|\w+))?(?:\s+(?:here|there|yet|now|that|which|who))?\s+$`
 )
 
 var (
 	cueNegatingSubject     = regexp.MustCompile(cueClauseStart + `(?i:` + cueNegatingSubjects + `)\b|\b(?:` + cueNegatingSubjects + `)\b`)
 	cueClauseInitialNo     = regexp.MustCompile(cueClauseStart + `(?i:no)\s`)
-	cueSubordinateNegation = regexp.MustCompile(cueClauseStart + `(?i:no)\s+\w+(?:\s+\w+)?\s+$|\b(?:` + cueNegatingSubjects + `)(?:\s+of(?:\s+\w+){1,2})?(?:\s+\w+)?\s+$`)
-	cueNegatedAuxiliary    = regexp.MustCompile(`(?i)(?:n['’]t|\bnot|\bnever|\bcannot|\bno longer)((?:\s+(?:be|yet|even|\w+ly)){0,2})\s*$`)
-	cueFocusAdverb         = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
-	cueClauseBoundary      = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
-	cueSubordinator        = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
-	cuePairBefore          = regexp.MustCompile(`(?i)\b(yes|go)$`)
-	cuePairAfter           = regexp.MustCompile(`(?i)^no\b`)
-	cueNoGoAfter           = regexp.MustCompile(`(?i)^no[\s-]?go\b`)
-	cueSoFar               = regexp.MustCompile(`(?i)^so\s+far\b`)
+	cueSubordinateNegation = regexp.MustCompile(cueClauseStart + `(?i:no)\s+\w+` + cueSubjectTail +
+		`|\b(?:` + cueNegatingSubjects + `)` + cueSubjectTail +
+		`|\bneither(?:\s+\w+){1,2}\s+nor(?:\s+\w+){1,2}\s+$`)
+	cueNegatedAuxiliary = regexp.MustCompile(`(?i)(?:n['’]t|\bnot|\bnever|\bcannot|\bno longer)((?:\s+(?:be|yet|even|\w+ly)){0,2})\s*$`)
+	cueFocusAdverb      = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
+	cueClauseBoundary   = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
+	cueSubordinator     = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
+	cuePairBefore       = regexp.MustCompile(`(?i)\b(yes|go)$`)
+	cuePairAfter        = regexp.MustCompile(`(?i)^no\b`)
+	cueNoGoAfter        = regexp.MustCompile(`(?i)^no[\s-]?go\b`)
+	cueSoFar            = regexp.MustCompile(`(?i)^so\s+far\b`)
 )
 
 // negatedInItsClause vetoes an approval framing whose every occurrence is
@@ -301,11 +317,24 @@ var (
 // need your decision" still fires.
 func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
 	for _, loc := range re.FindAllStringIndex(c.stripped, -1) {
-		if !negatesFraming(clauseBefore(c.prose, loc[0])) {
+		if !negatesFraming(clauseBefore(framingText(c, loc[0]), loc[0])) {
 			return false
 		}
 	}
 	return true
+}
+
+// framingText returns the copy of the sentence that the clause of a framing
+// at byte at is read from: the one with code spans blanked, unless the
+// framing itself sits in a code span (UI copy, a log line), where the code is
+// the clause: "The banner now reads `nothing here needs your review`." is
+// negated. A framing starts with a letter, so its first byte is blank in
+// prose exactly when it lies inside a code span.
+func framingText(c cueSentence, at int) string {
+	if c.prose[at] != c.stripped[at] {
+		return c.stripped
+	}
+	return c.prose
 }
 
 // negatesFraming reports whether the clause up to an approval framing
@@ -360,7 +389,10 @@ func endsClause(prefix string, b []int) bool {
 // no go decision …". "go" pairs only with "no go": "Good to go - no step
 // here needs your input." ends its clause at the hyphen.
 func pairSeparator(before, after string) bool {
-	m := cuePairBefore.FindStringSubmatch(before)
+	// Only before's last word matters. Eight bytes hold "yes" or "go" and
+	// the byte before it, so \b reads the same as on all of before, and the
+	// match costs the same at every boundary of a long sentence.
+	m := cuePairBefore.FindStringSubmatch(before[max(0, len(before)-8):])
 	if m == nil {
 		return false
 	}
@@ -587,7 +619,10 @@ func blankInteriors(text string, spans [][2]int) string {
 // prompt that nests quotes ("a prompt like "review the "auth" diff"") is
 // masked whole, while a quote still open at the end of its line pairs with
 // nothing ("Updated the "Save button. Please check the "Settings" page."
-// masks only "Settings").
+// masks only "Settings"). The cost: a stray opener does pair with a later
+// closing-shaped quote on its line, an inch mark included, and masks what
+// lies between ("Renamed the "Save button. Please check the "Settings" page
+// and the 12" panel." reads ready).
 
 // curlyQuotedSpans pairs “ with ”: the two marks differ, so they pair by
 // direction.

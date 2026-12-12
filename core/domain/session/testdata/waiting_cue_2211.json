@@ -384,7 +384,7 @@
       },
       {
         "name": "neg #2211 negated: yes earlier, then a spaced hyphen and no",
-        "text": "Let's say yes to this - no step here needs your input.",
+        "text": "Say yes now - no step here needs your input.",
         "want": false
       },
       {
@@ -405,6 +405,11 @@
       {
         "name": "neg #2211 negated: good to go, then a spaced slash and no",
         "text": "All set, good to go / no blockers need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: eyes, then a spaced hyphen and no",
+        "text": "Rested my eyes - no step here needs your input.",
         "want": false
       }
     ]
@@ -530,7 +535,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike.",
+    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, so UI copy that negates itself stays ready. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -631,11 +636,46 @@
         "name": "neg #2211 negated: Nothing after a plain label",
         "text": "Done: Nothing needs your input.",
         "want": false
+      },
+      {
+        "name": "neg #2211 negated: framing and negation inside one code span",
+        "text": "Changed the empty-state copy to `nothing needs your input right now`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: UI copy in a code span",
+        "text": "The banner now reads `nothing here needs your review`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: none of these, inside a code span",
+        "text": "The tooltip falls back to `none of these need your review` when the list is empty.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: code span opening the sentence, then None",
+        "text": "`get_user` None handling needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: code span after a bullet, then None",
+        "text": "- `load()` None fallback needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: code span after a label, then None",
+        "text": "Done: `Option` None branch needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 residual: None after a bold word reads as a subject",
+        "text": "**Fixed** None handling in the parser needs your review.",
+        "want": false
       }
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6, and its delegated review: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only from right before it, give or take one word. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing else needs your input.\") is still vetoed.",
+    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/yet or a relative that. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -719,7 +759,7 @@
       },
       {
         "name": "neg #2211 negated: main clause after a comma-ended lead-in",
-        "text": "If the CI passes, nothing in this PR needs your review.",
+        "text": "If the CI passes, nothing I changed today needs your review.",
         "want": false
       },
       {
@@ -740,6 +780,81 @@
       {
         "name": "#2211 lock: if-lead-in with none of the tests, no comma",
         "text": "If none of the tests fail the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, subject with a prepositional phrase",
+        "text": "I'll stop here, since nothing in this PR needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause first, subject with a prepositional phrase",
+        "text": "Since nothing in this PR needs your review, I merged it.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nothing in the diff",
+        "text": "I merged it directly, because nothing in the diff needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, no file in this PR",
+        "text": "I'll leave it there, since no file in this PR needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, no other change here",
+        "text": "Merged, since no other change here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nothing else on the list",
+        "text": "Pushed the fix, because nothing else on the list needs your attention.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing left that",
+        "text": "I'll wrap up, since there's nothing left that needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause first, nobody on the team",
+        "text": "Since nobody on the team needs your review, I merged it.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, neither nor",
+        "text": "Wrapping up, since neither the docs nor the tests need your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in after and, no comma",
+        "text": "Tests pass, and if no one objects the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of them, one-word subject",
+        "text": "If none of them fail it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of these, one-word subject",
+        "text": "If none of these break this needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing of note",
+        "text": "If nothing of note changes it needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of the remaining items",
+        "text": "I'm done for now, since none of the remaining items need your input.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of the tests, one-word subject",
+        "text": "If none of the tests fail it needs your review.",
         "want": true
       }
     ]
@@ -850,7 +965,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 5: a code span is literal, so a quote inside it opens nothing; and with a span open, a quote that is opening-shaped and follows whitespace starts a new span, so a stray or unclosed delimiter cannot mask the ask after it. The fifth is the PR's own documented false negative.",
+    "about": "#2211 acceptance review, nit 5, and its delegated reviews: a code span is literal, so a quote inside it opens nothing; open quotes stack, so a quote nested in an example prompt is masked with the prompt, and a quote left open to the end of its line masks nothing after it. The fifth is the PR's own documented false negative. Residual, pinned: a stray opener does pair with a later closing-shaped quote on its line, and masks what lies between.",
     "cases": [
       {
         "name": "#2211 lock: straight quote inside a code span, then a quoted word",
@@ -916,11 +1031,16 @@
         "name": "#2211 lock: whole-sentence curly-quoted ask after a newline",
         "text": "Done.\n“Confirm the migration ran.”",
         "want": true
+      },
+      {
+        "name": "neg #2211 residual: stray quote pairs with a later inch mark",
+        "text": "Renamed the \"Save button. Please check the \"Settings\" page and the 12\" panel.",
+        "want": false
       }
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 5 follow-up: once an opening-shaped quote after whitespace can re-open a span, the earlier quote locks no longer pin the pairing rules, because each ends on an opening-shaped quote that re-opening rescues. Each case here ends on a closing-shaped quote instead (an inch mark or a closer after a word), which nothing rescues.",
+    "about": "#2211 acceptance review, nit 5 follow-up: once an opening-shaped quote after whitespace can open a quote of its own (first by re-opening, now by nesting), a lock that ends on such a quote no longer pins the pairing rules. Each case here ends on a closing-shaped quote instead (an inch mark or a closer after a word), with no quoted pair between it and the earlier quote.",
     "cases": [
       {
         "name": "#2211 lock: inch mark hugging a word, then another inch mark",
