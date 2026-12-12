@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -245,14 +246,21 @@ func waitingCue2211Cases(t *testing.T) []boolCueCase {
 }
 
 // parse2211Cases decodes the #2211 case file. A field it does not know, a
-// missing want, a repeated name or no cases at all is an error rather than a
-// silently different assertion (TestParse2211Cases_RejectsWhatItCannotAssert).
+// repeated key, data after the array, a missing want, a repeated name or no
+// cases at all is an error rather than a silently different assertion
+// (TestParse2211Cases_RejectsWhatItCannotAssert).
 func parse2211Cases(raw []byte) ([]boolCueCase, error) {
+	if err := rejectRepeatedKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
+		return nil, err
+	}
 	var groups []case2211Group
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&groups); err != nil {
 		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("data after the case array")
 	}
 	var cases []boolCueCase
 	seen := map[string]bool{}
@@ -268,6 +276,38 @@ func parse2211Cases(raw []byte) ([]boolCueCase, error) {
 		return nil, errors.New("no cases")
 	}
 	return cases, nil
+}
+
+// rejectRepeatedKeys walks the JSON value dec reads next and fails on an
+// object that names a key twice, which json.Decoder resolves silently to the
+// last value: a second "cases" would drop the first group's cases.
+func rejectRepeatedKeys(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok != json.Delim('{') && tok != json.Delim('[') {
+		return nil
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if tok == json.Delim('{') {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			k, _ := key.(string)
+			if seen[k] {
+				return fmt.Errorf("key %q repeated", k)
+			}
+			seen[k] = true
+		}
+		if err := rejectRepeatedKeys(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
 }
 
 type case2211Group struct {
@@ -301,6 +341,11 @@ func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
 		"repeated name":   `[{"cases": [{"name": "a", "text": "x", "want": true}, {"name": "a", "text": "y", "want": false}]}]`,
 		"no cases":        `[{"about": "empty", "cases": []}]`,
 		"not a case file": `{"cases": []}`,
+		// #2211 acceptance review, nit 8: an array closed early drops every
+		// group after it, and a repeated key keeps only its last value.
+		"data after the array": `[{"cases": [{"name": "a", "text": "x", "want": true}]}]` + "\n" +
+			`,{"about": "dropped", "cases": [{"name": "b", "text": "y", "want": false}]}]`,
+		"repeated key": `[{"cases": [{"name": "a", "text": "x", "want": true}], "cases": [{"name": "b", "text": "y", "want": false}]}]`,
 	} {
 		if _, err := parse2211Cases([]byte(raw)); err == nil {
 			t.Errorf("%s: parsed without error", name)
