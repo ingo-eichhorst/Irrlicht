@@ -275,7 +275,7 @@ var (
 	cueClauseInitialNo  = regexp.MustCompile(cueClauseStart + `(?i:no)\s`)
 	cueNegatedAuxiliary = regexp.MustCompile(`(?i)(?:n['’]t|\bnot|\bnever|\bcannot|\bno longer)((?:\s+(?:be|yet|even|\w+ly)){0,2})\s*$`)
 	cueFocusAdverb      = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
-	cueClauseBoundary   = regexp.MustCompile(`[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
+	cueClauseBoundary   = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
 	cueSubordinator     = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
 	cueLeadIn           = regexp.MustCompile(cueClauseStart + `(?i:` + cueSubordinators + `)\b`)
 	cueOpening          = regexp.MustCompile(cueClauseStart + `$`)
@@ -334,11 +334,12 @@ func clauseBefore(s string, at int) string {
 }
 
 // endsClause reports whether boundary b ends the clause that began at start.
-// "so far" does not: "Nothing so far needs your input." Nor does a
-// subordinator that opens the clause; it heads the clause instead, which is
-// what negatesFraming reads as a lead-in.
+// "so far" does not: "Nothing so far needs your input." Nor does "::", a
+// path separator in code: "The new Option::None branch needs your review."
+// Nor does a subordinator that opens the clause; it heads the clause
+// instead, which is what negatesFraming reads as a lead-in.
 func endsClause(prefix string, start int, b []int) bool {
-	if cueSoFar.MatchString(prefix[b[0]:]) {
+	if prefix[b[0]:b[1]] == "::" || cueSoFar.MatchString(prefix[b[0]:]) {
 		return false
 	}
 	return !cueSubordinator.MatchString(prefix[b[0]:b[1]]) || !cueOpening.MatchString(prefix[start:b[0]])

@@ -508,6 +508,11 @@
         "want": true
       },
       {
+        "name": "#2211 lock: Rust Option::None",
+        "text": "The new Option::None branch needs your review.",
+        "want": true
+      },
+      {
         "name": "neg #2211 negated: Nothing after a list bullet",
         "text": "Status:\n- Nothing needs your input right now.",
         "want": false
