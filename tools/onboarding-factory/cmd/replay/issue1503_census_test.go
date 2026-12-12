@@ -295,12 +295,24 @@ type catalogCensus struct {
 // file_size — and divergent because the replay adds a second
 // ready → working → ready the live events do not have (the cell's caveats say
 // where); no other field moved.
+//
+// #2190 phase 2 adds 9 mistral-vibe-v3 recordings (1-1, 1-3, 2-2, 2-4, 2-13,
+// 2-16, 2-19, 2-21, 5-1): Recordings +9 and Divergent and
+// DivergentByCountsAndKinds +6 each, measured by the same command. All nine
+// are sidecar-drivable, and 1-1, 2-4 and 2-19 do not diverge. The six divergent
+// ones split three ways. In 2-16 the live session was born working while the
+// replay starts ready, so the ordered comparison shifts by one. In 2-2 and
+// 2-21 the replay misses a live ready → working → ready that the daemon logged
+// ~2-3 s after a segment roll. In 1-3, 2-13 and 5-1 the replay adds the 2-1
+// cell's debounce-coalesced ready → working → ready after a turn (after every
+// turn in 5-1, where the first one matches a live flip). Each cell's notes and
+// caveats name its own case. No other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                434,
+	Recordings:                443,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 191,
-	DivergentByCountsAndKinds: 190,
+	Divergent:                 197,
+	DivergentByCountsAndKinds: 196,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

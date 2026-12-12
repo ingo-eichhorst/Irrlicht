@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "source_transcript": "",
+  "generated_at": "0001-01-01T00:00:00Z",
+  "settings": {
+    "adapter": "mistral-vibe",
+    "debounce_window": 2000000000,
+    "flicker_max_duration": 10000000000
+  },
+  "summary": {
+    "total_events": 29,
+    "consumed_events": 29,
+    "total_transitions": 7,
+    "first_event_time": "2026-12-01T22:11:40.695568+01:00",
+    "last_event_time": "2026-12-01T22:12:07.46103+01:00",
+    "wall_clock_session_duration": 26765462000,
+    "state_durations": {
+      "ready": 23359748000,
+      "working": 3405714000
+    },
+    "flicker_count": 3,
+    "flickers_by_category": {
+      "ready_between_working": 1,
+      "working_between_ready": 2
+    },
+    "flickers_by_reason": {
+      "agent finished turn → ready": 1,
+      "force ready→working on first activity": 2
+    },
+    "cum_input_tokens": 3430,
+    "cum_output_tokens": 6,
+    "cum_cache_read_tokens": 18432,
+    "execution_confidence": 100
+  },
+  "transitions": [
+    {
+      "index": 0,
+      "event_index": -1,
+      "virtual_time": "2026-12-01T22:11:40.695568+01:00",
+      "cause": "init",
+      "prev_state": "",
+      "new_state": "ready",
+      "reason": "initial state",
+      "last_event_type": "",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 1,
+      "event_index": 0,
+      "virtual_time": "2026-12-01T22:11:40.695568+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 2,
+      "event_index": -1,
+      "virtual_time": "2026-12-01T22:11:43.256889+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "user_message",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 3,
+      "event_index": 15,
+      "virtual_time": "2026-12-01T22:12:04.588584+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "ok"
+    },
+    {
+      "index": 4,
+      "event_index": -1,
+      "virtual_time": "2026-12-01T22:12:05.432977+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "ok"
+    },
+    {
+      "index": 5,
+      "event_index": 28,
+      "virtual_time": "2026-12-01T22:12:07.46103+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "alive"
+    },
+    {
+      "index": 6,
+      "event_index": 28,
+      "virtual_time": "2026-12-01T22:12:07.46103+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "alive"
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "58cf5ede-58fa-bd94-1663-d32a4dcc6bb0",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-01T22:11:40.594021+01:00",
+      "last_seen": "2026-12-01T22:12:05.461035+01:00",
+      "duration_ms": 24867,
+      "event_count": 66,
+      "state_changes": 5,
+      "final_state": "ready",
+      "pid": 46962,
+      "pid_discovery_lag_ms": 640,
+      "debounce_coalesced_events": 26,
+      "state_durations_ms": {
+        "ready": 21054,
+        "working": 3811
+      }
+    },
+    {
+      "session_id": "proc-46962",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-01T22:11:41.338118+01:00",
+      "last_seen": "2026-12-01T22:11:43.745043+01:00",
+      "duration_ms": 2406,
+      "event_count": 5,
+      "state_changes": 1,
+      "final_state": "ready",
+      "pid": 46962,
+      "pid_discovery_lag_ms": 48,
+      "debounce_coalesced_events": 0,
+      "state_durations_ms": {
+        "ready": 2360
+      }
+    }
+  ],
+  "extended_check": {
+    "sidecar_path": "",
+    "recorded_transition_count": 4,
+    "replayed_transition_count": 6,
+    "ordered_matches": 4,
+    "ordered_mismatches": [
+      {
+        "index": 4,
+        "kind": "extra_in_replay",
+        "replayed": "ready→working"
+      },
+      {
+        "index": 5,
+        "kind": "extra_in_replay",
+        "replayed": "working→ready"
+      }
+    ],
+    "recorded_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ],
+    "replayed_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "scenario_id": "streaming-partial-writes",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.1.5",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "streaming-partial-writes",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-01T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/2-21_streaming-partial-writes) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
+      "caveats": [
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x streaming writes (#2190 phase 2), recorded on 3.1.5: a prose-only answer, one ready → working → ready on the unified/<id> session ended by the post_agent hook, and the session holds working with no flicker to ready for at least 1.5 s of the 3.4 s turn. Vibe 3 journals the turn as several records rather than one atomic line: the turn's segment reached 21231 bytes through 14 sizes the daemon observed (794 → 21231). The daemon's observation times are coalesced — 3 of the 14 inside the working span, the other 10 batched after the ready — so they do not time Vibe's writes. The 2.x cell's teardown process_exited phase is not carried over: the 3.x recording has no process_exited event. Not pinned: the live daemon's post-roll flip (ready → working → ready within ~1 ms, \"force ready→working on first activity\" then turn_done, ~2-3 s after the post-turn segment roll; seen live in 2-2, 2-4, 2-16, 2-21 and 5-1); it lands after the turn. The replay misses that live flip (2 missing_in_replay). Order-agnostic birth as in 1-1.",
+        "Vacuous-pass check: a reply journalled as one record would pass too; the record count is evidence in the transcript, not asserted, and the daemon's coalesced observation times do not show when Vibe wrote them."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "3.x session = unified/<id> folder; rolling journal segments, two on disk at a time"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "3.x records: envelope session.status drives working/ready; tokenUsage/contextUsage"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "3.x post_agent (folder transcript_path) accepted as the turn end since #2195"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe/scenarios/2-21_streaming-partial-writes/metadata.json",
+          "note": "2.x sibling: recipe and scenario reading"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "v3 tmux driver"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.1.5) first on PATH, an absolute isolated VIBE_HOME, the real HOME (Keychain key), UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
+        "Vibe is launched in <staging>/cwd under tmux with the prompt as its positional INITIAL_PROMPT, --trust and --approval-policy ask; the session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "In four sentences of plain prose, explain what a binary search tree is and how lookup works. Do not use any tools, do not read or write any files — just answer directly in prose."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 15
+        }
+      ],
+      "verify": [
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "working held ≥1.5 s with no flicker to ready while the reply is journalled",
+        "the post_agent hook ends the turn at ready"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}

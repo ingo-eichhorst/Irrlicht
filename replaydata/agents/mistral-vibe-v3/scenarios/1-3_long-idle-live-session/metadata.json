@@ -1,0 +1,101 @@
+{
+  "scenario_id": "long-idle-live-session",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.1.5",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "long-idle-live-session",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-01T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The 2.x sibling cell (replaydata/agents/mistral-vibe/scenarios/1-3_long-idle-live-session) records this scenario on Vibe 2.19 with the same script; Vibe 3.1.5 keeps the interactive TUI, the tool loop and the approval flags the v3 driver launches with (--trust, --approval-policy ask, or --auto-approve under bypass_tool_permissions).\n\n2. **daemon_capability = full** (settled by the 3.1.5 recording). The mistral-vibe adapter reads 3.x since #2193: a session is the unified/<id> folder, the parser derives working/ready from the journal envelope's session.status, #2191 follows the session across the rolling journal segments, and #2195 accepts the 3.x post_agent hook as the turn end. Open approval/user_input callbacks map to waiting (parser_unified.go waitingCallbackKinds).\n\n3. **driver_capability = ready.** The script uses only step types replaydata/agents/mistral-vibe-v3/driver-interactive.sh implements (send, sleep, wait_turn, keys, interrupt, session); the driver archives every journal segment and writes segments.json so sidecar replay reaches every turn (#2199).\n\n## Model / cost / tokens\n\nTokens: the journal envelope carries cumulative session.tokenUsage (cachedInputTokens split out as cache reads), which the 3.x parser reads, so tokens_nonzero is asserted. Model: every phase-2 recording ran Vibe 3.1.5's default for a VIBE_HOME with no config.toml, zai-glm-5-3-flash-vibe-free (meta.json config.active_model in each recording's home); meta.json is a sidecar the replay does not stage, so the replay never sees the model, and neither the model nor a cost derived from it is asserted.",
+      "caveats": [
+        "Recorded on 3.1.5 on 2026-12-01. Vibe 3.x long idle (#2190 phase 2), recorded on 3.1.5 with IRRLICHT_READY_SESSION_TTL=15s exported (the recipe's precondition; the rig's record_daemon_env forwards it to the daemon only when set, probed): one turn, a 20 s idle that outlasts the 15 s readyTTL, then a second turn on the same unified/<id> session. The session stays ready through the idle (20.9 s in the recording) — no transcript_removed, no working, no waiting — and the next prompt resumes ready → working → ready, each turn ended by the post_agent hook. The 2.x cell is known_failing; this 3.x recording passes. CAVEAT, not pinned away: the live daemon's post-roll flip (ready → working → ready within ~1 ms, \"force ready→working on first activity\" then turn_done, ~2-3 s after the post-turn segment roll; seen live in 2-2, 2-4, 2-16, 2-21 and 5-1). This recording shows none live, and its replay's only blip lands after turn 2, outside the idle window; a re-recording that catches the flip inside the window fails idle_window, which is the right outcome, since it is a real state_transition the idle claim forbids. An earlier recording of this cell (without the TTL, so it never reached the sweep) was replaced. Order-agnostic birth as in 1-1.",
+        "Vacuous-pass check: without IRRLICHT_READY_SESSION_TTL=15s the 20 s idle never reaches the readyTTL sweep and the cell proves nothing (hence the precondition); the idle also needs the recipe's 20 s sleep to outlast the 15 s window (it held 20.9 s here)."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "3.x session = unified/<id> folder; rolling journal segments, two on disk at a time"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "3.x records: envelope session.status drives working/ready; tokenUsage/contextUsage"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "3.x post_agent (folder transcript_path) accepted as the turn end since #2195"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe/scenarios/1-3_long-idle-live-session/metadata.json",
+          "note": "2.x sibling: recipe and scenario reading"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "v3 tmux driver"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.1.5) first on PATH, an absolute isolated VIBE_HOME, the real HOME (Keychain key), UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "the recording daemon runs with IRRLICHT_READY_SESSION_TTL=15s (export it before of record run; tools/onboarding-factory/scripts/lib/spawn-record-daemon.sh forwards it only when set), so the 20 s idle outlasts readyTTL and the PID-liveness skip is what keeps the session; with the 30 min default the idle never reaches the sweep and the cell proves nothing"
+      ],
+      "setup": [
+        "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
+        "Vibe is launched in <staging>/cwd under tmux with the prompt as its positional INITIAL_PROMPT, --trust and --approval-policy ask; the session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 20
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: alive"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "a transcript_new for the unified/<id> session (the proc-<PID> presession may come first or after)",
+        "pid_discovered binds the vibe-rs pid to that session",
+        "turn 1 ends at ready after its post_agent hook",
+        "ready held ≥15 s past the 15 s readyTTL with no transcript_removed, working or waiting",
+        "turn 2 resumes ready → working → ready after its hook"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}
