@@ -659,6 +659,66 @@ swift_suite_witness_verdict() {
   return "$ok"
 }
 
+# ---------------------------------------------------------------------------
+# Does this host have XCTest at all?
+# ---------------------------------------------------------------------------
+#
+# swift_xctest_probe — prints exactly one word: `available`, `absent` or
+# `unknown`. Always returns 0; the word is the answer.
+#
+# A Mac with the Command Line Tools and no Xcode (the Factory build host) has
+# `swift` and builds the app, but ships no XCTest.framework — only
+# Testing.framework — so every `swift test` here dies at the first
+# `import XCTest` with "no such module 'XCTest'". On such a host the suite can
+# only run in CI (macos-swift.yml), and preflight's swift gate SKIPs the test
+# half by name instead of failing a push on a tool the host will never have.
+#
+# Why a file probe and not `swiftc -typecheck` on `import XCTest`: a bare
+# swiftc does not search the platform's Developer frameworks the way SwiftPM
+# does, so on this host it rejected `import Testing` too, whose framework IS
+# installed — the same probe would very likely say "no XCTest" on an Xcode Mac.
+# That false negative is the expensive direction: it would skip the gate on the
+# reference host, the only machine that runs the seven image-snapshot suites.
+# So `absent` is only ever a POSITIVE finding:
+#
+#   available  XCTest.framework exists where SwiftPM looks for it — under the
+#              platform path `xcrun` resolves (Xcode), or under the selected
+#              developer dir's own Library/Developer/Frameworks (where the
+#              Command Line Tools keep Testing.framework).
+#   absent     `xcode-select -p` names a real directory, `xcrun` cannot resolve
+#              a macOS platform path at all (the CLT-only answer), and that
+#              directory carries no XCTest.framework either.
+#   unknown    anything else — no xcode-select, a developer dir that is not a
+#              directory, or a platform path WITHOUT XCTest under it (a layout
+#              this probe was not written against). The caller runs the suite
+#              exactly as before, so a surprise fails loudly instead of
+#              skipping quietly.
+#
+# Covered by swift-suite_test.sh against stubbed xcode-select/xcrun trees, plus
+# one live assertion: wherever `xcrun` DOES resolve a platform path (any Xcode
+# host, a GitHub macOS runner included), the probe must answer `available`.
+swift_xctest_probe() {
+  local dev plat
+  dev=$(xcode-select -p 2>/dev/null) || { echo unknown; return 0; }
+  if [[ -z "$dev" || ! -d "$dev" ]]; then
+    echo unknown
+    return 0
+  fi
+  if [[ -d "$dev/Library/Developer/Frameworks/XCTest.framework" ]]; then
+    echo available
+    return 0
+  fi
+  if plat=$(xcrun --sdk macosx --show-sdk-platform-path 2>/dev/null) && [[ -n "$plat" ]]; then
+    if [[ -d "$plat/Developer/Library/Frameworks/XCTest.framework" ]]; then
+      echo available
+    else
+      echo unknown
+    fi
+    return 0
+  fi
+  echo absent
+}
+
 # swift_suite_completed <log> — did the test bundle report its own result?
 swift_suite_completed() {
   grep $SWIFT_SUITE_GREP_OPTS -qE "Test Suite '.*\.xctest' (passed|failed) at" "$1"
