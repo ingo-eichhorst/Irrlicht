@@ -346,12 +346,17 @@ func ExtractWaitingCue(text string) string {
 func carriesWaitingCue(c cueSentence) bool {
 	for _, b := range allWaitingCueBuckets {
 		for _, re := range b.patterns {
-			if re.MatchString(c.stripped) && (b.veto == nil || !b.veto(re, c)) {
+			if re.MatchString(c.stripped) && b.lets(re, c) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// lets reports whether b's veto, if it has one, lets re's match in c stand.
+func (b cueBucket) lets(re *regexp.Regexp, c cueSentence) bool {
+	return b.veto == nil || !b.veto(re, c)
 }
 
 // cueSentence is one tail sentence as ExtractWaitingCue judges it.

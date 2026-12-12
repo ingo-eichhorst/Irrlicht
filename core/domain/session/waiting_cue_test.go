@@ -247,14 +247,7 @@ func waitingCue2211Cases(t *testing.T) []boolCueCase {
 // missing want, a repeated name or no cases at all is an error rather than a
 // silently different assertion (TestParse2211Cases_RejectsWhatItCannotAssert).
 func parse2211Cases(raw []byte) ([]boolCueCase, error) {
-	var groups []struct {
-		About string `json:"about"`
-		Cases []struct {
-			Name string `json:"name"`
-			Text string `json:"text"`
-			Want *bool  `json:"want"`
-		} `json:"cases"`
-	}
+	var groups []case2211Group
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&groups); err != nil {
@@ -264,10 +257,9 @@ func parse2211Cases(raw []byte) ([]boolCueCase, error) {
 	seen := map[string]bool{}
 	for _, g := range groups {
 		for _, c := range g.Cases {
-			if c.Name == "" || c.Text == "" || c.Want == nil || seen[c.Name] {
-				return nil, fmt.Errorf("case %q needs a unique name, a text and a want", c.Name)
+			if err := c.check(seen); err != nil {
+				return nil, err
 			}
-			seen[c.Name] = true
 			cases = append(cases, boolCueCase{c.Name, c.Text, *c.Want})
 		}
 	}
@@ -275,6 +267,28 @@ func parse2211Cases(raw []byte) ([]boolCueCase, error) {
 		return nil, errors.New("no cases")
 	}
 	return cases, nil
+}
+
+type case2211Group struct {
+	About string     `json:"about"`
+	Cases []case2211 `json:"cases"`
+}
+
+type case2211 struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+	Want *bool  `json:"want"`
+}
+
+// check rejects a case that cannot be asserted as written: one missing its
+// name, text or want, or repeating a name already in seen. It adds c's name.
+func (c case2211) check(seen map[string]bool) error {
+	complete := c.Name != "" && c.Text != "" && c.Want != nil
+	if !complete || seen[c.Name] {
+		return fmt.Errorf("case %q needs a unique name, a text and a want", c.Name)
+	}
+	seen[c.Name] = true
+	return nil
 }
 
 func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
