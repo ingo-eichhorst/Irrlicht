@@ -36,14 +36,18 @@
 #   tier      trusted | dependabot | external
 #   decision  review  eligible for the LLM review, and may merge if it is clean
 #             hold    needs a human by a deterministic rule; never merged
-#             skip    nothing to do now (draft, a non-advisory check not
-#                     green, not mergeable, already decided at this head SHA)
+#             skip    nothing to do now (draft, a check not green other than
+#                     a red advisory one, not mergeable, already decided at
+#                     this head SHA)
 #
 # Mergeable means MERGEABLE and either CLEAN, or UNSTABLE while at least one
-# advisory check (PRM_ADVISORY_CHECKS) is red. GitHub reports UNSTABLE for a
-# PR whose required checks pass but some other check does not, so an advisory
-# check that fails can never leave a PR CLEAN. Every check on neither list
-# must still be green.
+# advisory check (PRM_ADVISORY_CHECKS) is red and gh returned fewer than
+# PRM_MAX_CHECKS checks, so the list is known to be whole. GitHub's GraphQL
+# MergeStateStatus defines CLEAN as "Mergeable and passing commit status" and
+# UNSTABLE as "Mergeable with non-passing commit status" (read 2026-12-12 with
+# gh api graphql -f query='{ __type(name:"MergeStateStatus"){ enumValues{ name
+# description } } }'), so a red advisory check can never leave a PR CLEAN.
+# Every check on neither list must still be green.
 #   actionable = the number of PRs whose decision is `review` or `hold`.
 #   needs_agent = the number of those the skill's LLM must read (its step 2):
 #              every `review` PR, and every `hold` whose reasons include
@@ -88,6 +92,12 @@ PRM_REQUIRED_CHECKS='["go-test","build-test"]'
 PRM_ADVISORY_CHECKS='["ars-gate","CodeScene Code Health Review (main)"]'
 PRM_HOLD_LABEL='needs-human'
 PRM_LIST_LIMIT=500
+# gh pr list asks for statusCheckRollup as contexts(first:100) and exports the
+# nodes without pageInfo (gh v2.97.0, read 2026-12-12: api/query_builder.go
+# StatusCheckRollupGraphQLWithoutCountByState, api/export_pr.go ExportData), so
+# a PR showing 100 checks may have more that this script never sees. Such a
+# list excuses no UNSTABLE: a red check past the 100th would be invisible.
+PRM_MAX_CHECKS=100
 # GitHub's pulls/N/files API returns at most 3000 files.
 PRM_MAX_FILES=3000
 PRM_MAX_FILE_BYTES=1048576
@@ -222,10 +232,13 @@ def ci_reasons($required; $advisory):
   + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];
 
 # UNSTABLE is accepted only with an advisory check red to explain it; any
-# other non-green check already skips the PR through ci_reasons.
-def mergeable_reasons($advisory):
+# other non-green check already skips the PR through ci_reasons. That holds
+# only when ci_reasons saw every check, so a list gh may have cut at
+# $max_checks (row #157) excuses nothing.
+def checks_whole($max_checks): ((.statusCheckRollup // []) | length) < $max_checks;
+def mergeable_reasons($advisory; $max_checks):
   if .mergeable == "MERGEABLE" and .mergeStateStatus == "CLEAN" then []
-  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []
+  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []
   else ["not-clean:\(.mergeable // "null" | safe)/\(.mergeStateStatus // "null" | safe)"] end;
 
 # The tier by login alone. A dependabot CLAIM is confirmed or demoted in
@@ -236,11 +249,11 @@ def login_tier($collab):
     elif .author.is_bot != true and .isCrossRepository == false and ($collab | any(. == $u)) then "trusted"
     else "external" end;
 
-def cheap($required; $advisory; $collab):
+def cheap($required; $advisory; $max_checks; $collab):
   { number, head_sha: .headRefOid, author: (.author.login // "" | safe),
     tier: login_tier($collab),
     reasons: ((if .isDraft == false then [] else ["draft"] end)
-              + mergeable_reasons($advisory) + (ci_reasons($required; $advisory) | unique)) };
+              + mergeable_reasons($advisory; $max_checks) + (ci_reasons($required; $advisory) | unique)) };
 
 # The marker the skill writes. Only a push collaborator'"'"'s comment counts, so
 # an outsider cannot plant a "handled" marker on their own PR.
@@ -474,8 +487,8 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   jq --argjson n "$num" '.[] | select(.number == $n)' "$TMP/prs.json" >"$TMP/pr.json"
 
   jq -c --argjson required "$PRM_REQUIRED_CHECKS" --argjson advisory "$PRM_ADVISORY_CHECKS" \
-    --slurpfile collab "$TMP/collab.json" \
-    "$JQ_LIB"' cheap($required; $advisory; $collab[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
+    --argjson max_checks "$PRM_MAX_CHECKS" --slurpfile collab "$TMP/collab.json" \
+    "$JQ_LIB"' cheap($required; $advisory; $max_checks; $collab[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
 
   if [ "$(jq '.reasons | length' "$TMP/base.json")" -gt 0 ]; then
     emit '. + {decision: "skip", sensitive_hits: [], marker: null}'

@@ -206,8 +206,8 @@ assert_mutation_is_red 'AGENTS.md dropping the advisory merge rule is caught' AG
   'AGENTS.md no longer states the advisory merge rule'
 
 assert_mutation_is_red 'the skill dropping an advisory name is caught' "$K" \
-  '`CodeScene Code Health Review (main)`. A red advisory check never skips a PR.' \
-  'CodeScene. A red advisory check never skips a PR.' \
+  '`CodeScene Code Health Review (main)`. A red advisory check is never `ci-failed`.' \
+  'CodeScene. A red advisory check is never `ci-failed`.' \
   "the classifier treats 'CodeScene Code Health Review (main)' as advisory, but the skill"
 
 assert_mutation_is_red 'ir:exec gaining a merge is caught' .claude/skills/ir:exec/SKILL.md \
