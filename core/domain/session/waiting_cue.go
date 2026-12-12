@@ -289,8 +289,9 @@ var (
 	cueFocusAdverb         = regexp.MustCompile(`(?i)\b(?:only|merely)\b`)
 	cueClauseBoundary      = regexp.MustCompile(`::|[,;:—–()…]|\s-{1,2}\s|\s/\s|\b(?i:and|but|so|` + cueSubordinators + `)\b`)
 	cueSubordinator        = regexp.MustCompile(`(?i)^(?:` + cueSubordinators + `)$`)
-	cuePairBefore          = regexp.MustCompile(`(?i)\b(?:yes|go)$`)
+	cuePairBefore          = regexp.MustCompile(`(?i)\b(yes|go)$`)
 	cuePairAfter           = regexp.MustCompile(`(?i)^no\b`)
+	cueNoGoAfter           = regexp.MustCompile(`(?i)^no[\s-]?go\b`)
 	cueSoFar               = regexp.MustCompile(`(?i)^so\s+far\b`)
 )
 
@@ -346,12 +347,27 @@ func clauseBefore(s string, at int) (clause string, subordinate bool) {
 // endsClause reports whether boundary b ends a clause. "so far" does not:
 // "Nothing so far needs your input." Nor does "::", a path separator in
 // code: "The new Option::None branch needs your review." Nor does a
-// separator inside a yes/no or go/no-go pair, the separator's own spaces
-// included: "A yes / no answer needs your input.", "A yes–no question …"
+// separator inside a yes/no or go/no-go pair (pairSeparator).
 func endsClause(prefix string, b []int) bool {
 	sep := prefix[b[0]:b[1]]
-	pair := cuePairBefore.MatchString(prefix[:b[0]]) && cuePairAfter.MatchString(prefix[b[1]:])
+	pair := pairSeparator(prefix[:b[0]], prefix[b[1]:])
 	return sep != "::" && !pair && !cueSoFar.MatchString(prefix[b[0]:])
+}
+
+// pairSeparator reports whether a boundary between before and after, its
+// own spaces included, separates the halves of a yes/no or go/no-go pair:
+// "A yes / no answer needs your input.", "A yes–no question …", "The go /
+// no go decision …". "go" pairs only with "no go": "Good to go - no step
+// here needs your input." ends its clause at the hyphen.
+func pairSeparator(before, after string) bool {
+	m := cuePairBefore.FindStringSubmatch(before)
+	if m == nil {
+		return false
+	}
+	if strings.EqualFold(m[1], "go") {
+		return cueNoGoAfter.MatchString(after)
+	}
+	return cuePairAfter.MatchString(after)
 }
 
 // imperativeNotAddressed vetoes a curated imperative on a markdown list

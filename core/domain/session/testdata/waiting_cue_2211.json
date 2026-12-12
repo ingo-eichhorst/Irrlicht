@@ -378,13 +378,13 @@
         "want": true
       },
       {
-        "name": "neg #2211 negated: go, then a comma and a no-clause",
-        "text": "We're a go, no step here needs your input.",
+        "name": "neg #2211 negated: yes, then a comma and a no-clause",
+        "text": "We said yes, no step here needs your input.",
         "want": false
       },
       {
-        "name": "neg #2211 negated: go earlier, then a spaced hyphen and no",
-        "text": "Let's go with this - no step here needs your input.",
+        "name": "neg #2211 negated: yes earlier, then a spaced hyphen and no",
+        "text": "Let's say yes to this - no step here needs your input.",
         "want": false
       },
       {
@@ -393,9 +393,19 @@
         "want": true
       },
       {
-        "name": "#2211 lock: go, then a spaced hyphen and a later no",
-        "text": "None of the flags say go - the build with no cache needs your review.",
+        "name": "#2211 lock: yes, then a spaced hyphen and a later no",
+        "text": "None of the flags say yes - the build with no cache needs your review.",
         "want": true
+      },
+      {
+        "name": "neg #2211 negated: good to go, then a spaced hyphen and no",
+        "text": "Good to go - no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: good to go, then a spaced slash and no",
+        "text": "All set, good to go / no blockers need your review.",
+        "want": false
       }
     ]
   },
@@ -520,7 +530,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause.",
+    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -611,6 +621,16 @@
         "name": "#2211 lock: None after bold text that is not a label",
         "text": "The **None** branch needs your review.",
         "want": true
+      },
+      {
+        "name": "neg #2211 residual: bare None after a label reads as a subject",
+        "text": "Done: None as the default needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a plain label",
+        "text": "Done: Nothing needs your input.",
+        "want": false
       }
     ]
   },
