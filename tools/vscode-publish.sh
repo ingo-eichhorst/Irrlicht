@@ -3,7 +3,11 @@
 # Marketplace and to Open VSX, then read each listing back (#2174).
 #
 # Usage:
-#   tools/vscode-publish.sh <version> <path/to/irrlicht-vscode-<version>.vsix>
+#   tools/vscode-publish.sh [--check] <version> <path/to/irrlicht-vscode-<version>.vsix>
+#
+#   --check  Read-only: run checks 1 and 2 below and read both listings, then
+#            report. Reads no credential and publishes nothing. Exits 0 only
+#            when both listings report <version>. /ir:release Step 9 uses it.
 #
 # /ir:release Step 8.6 runs it after Step 8 has created GitHub release
 # v<version>. It publishes only the .vsix that release carries:
@@ -29,16 +33,21 @@
 #     read failure. tools/lib/testdata/vscode-publish/ holds the probed shapes.
 #   - Publish, with credentials read from the release keychain:
 #     Marketplace: `vsce publish --azure-credential --packagePath <vsix>`,
-#       as an Entra service principal. The child gets AZURE_TENANT_ID,
-#       AZURE_CLIENT_ID and AZURE_CLIENT_SECRET, which @azure/identity's
-#       EnvironmentCredential reads, and VSCE_PAT is unset for it: vsce
-#       takes a PAT before --azure-credential (vsce 4.1.1 out/publish.js:278).
-#     Open VSX: `ovsx publish <vsix>`, with OVSX_PAT in the child's
-#       environment. OVSX_REGISTRY_URL is unset for it, so the token cannot go
-#       to a registry other than the one read back.
+#       as an Entra service principal. Every exported VSCE_* and AZURE_*
+#       variable is removed from the child, which then gets only
+#       AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET, the three
+#       @azure/identity's EnvironmentCredential reads. vsce takes a VSCE_PAT
+#       before --azure-credential (vsce 4.1.1 out/publish.js:278), and
+#       AZURE_AUTHORITY_HOST would send the secret to another authority.
+#     Open VSX: `ovsx publish <vsix>`. Every exported OVSX_* variable is
+#       removed from the child, which then gets only OVSX_PAT, so the token
+#       cannot go to another registry (OVSX_REGISTRY_URL, ovsx 1.4.0
+#       lib/util.js:35).
 #     Secrets go only into the publishing child's environment, never onto a
-#     command line and never to stdout or stderr. Stdin is /dev/null, so a
-#     missing token makes the tool fail instead of prompting.
+#     command line and never to stdout or stderr. Stdin is /dev/null so that
+#     neither tool can read from a terminal; a publish without a credential
+#     is prevented by load_credentials, which never lets a registry with an
+#     empty secret reach its publish.
 #   - Read the listing back until it reports <version>, polling up to a
 #     deadline. On timeout it fails and names the elapsed seconds.
 #
@@ -90,9 +99,14 @@ case "${1:-}" in
 esac
 
 usage() {
-    echo "usage: $0 <version> <path/to/irrlicht-vscode-<version>.vsix>" >&2
+    echo "usage: $0 [--check] <version> <path/to/irrlicht-vscode-<version>.vsix>" >&2
     exit 2
 }
+CHECK_ONLY=""
+if [[ "${1:-}" == --check ]]; then
+    CHECK_ONLY=1
+    shift
+fi
 [[ $# -eq 2 ]] || usage
 VERSION="$1"
 VSIX="$2"
@@ -134,20 +148,21 @@ label() {
     esac
 }
 
-# Per-registry state, kept in plain variables (bash 3.2 has no associative
-# arrays): <reg>_STATE is pending | ok | failed.
-# shellcheck disable=SC2034  # read and written through set_state/get_state
-marketplace_STATE=pending
-# shellcheck disable=SC2034  # read and written through set_state/get_state
-openvsx_STATE=pending
+# The registries still to be handled. A registry leaves the list once its
+# listing reports <version> (done) or once it fails (named in FAILED).
+PENDING="$REGISTRIES"
 FAILED=""
-set_state() { eval "${1}_STATE=\$2"; }
-get_state() { eval "printf '%s' \"\$${1}_STATE\""; }
+done_with() { # <reg>: drop it from PENDING
+    PENDING=" $PENDING "
+    PENDING="${PENDING/ $1 / }"
+    PENDING="${PENDING# }"
+    PENDING="${PENDING% }"
+}
 fail_registry() {
     local reg="$1"
     shift
     printf '%s: ERROR: %s: %s\n' "$NAME" "$(label "$reg")" "$*" >&2
-    set_state "$reg" failed
+    done_with "$reg"
     FAILED="$FAILED $(label "$reg");"
 }
 
@@ -258,7 +273,7 @@ for reg in $REGISTRIES; do
     case "$LISTING" in
         published)
             say "$(label "$reg"): $EXT_ID $VERSION is already published"
-            set_state "$reg" ok ;;
+            done_with "$reg" ;;
         absent)
             say "$(label "$reg"): $EXT_ID $VERSION is not published yet ($LISTING_DETAIL)" ;;
         *)
@@ -266,37 +281,65 @@ for reg in $REGISTRIES; do
     esac
 done
 
+RERUN="source ~/.config/irrlicht-release/release.env && tools/vscode-publish.sh $VERSION $VSIX"
+
+# --check stops here: a listing that does not report <version> is a failure,
+# and nothing below (credentials, publish) runs.
+if [[ -n "$CHECK_ONLY" ]]; then
+    for reg in $PENDING; do
+        fail_registry "$reg" "the listing does not report $VERSION"
+    done
+    if [[ -n "$FAILED" ]]; then
+        printf '%s: CHECK FAILED:%s. To publish: %s\n' "$NAME" "${FAILED%;}" "$RERUN" >&2
+        exit 1
+    fi
+    say "check: $EXT_ID $VERSION is on the Marketplace and on Open VSX"
+    exit 0
+fi
+
 # ── 5. Credentials, only for the registries that still need a publish ────
 MKT_SECRET=""
 OVSX_SECRET=""
 
-read_item() { # <item> -> secret on stdout (captured by the caller, never printed)
-    security find-generic-password -w -s "$1" "$NOTARYTOOL_KEYCHAIN" 2>/dev/null
+SECRET=""
+# load_secret <registry> <name of the variable holding the item name>: sets
+# SECRET, or fails the registry. Only security's exit 44 means the item is
+# not there (`could not be found in the keychain`, measured on a throwaway
+# keychain); any other failure says the item could not be read. The secret is
+# on stdout and goes straight into SECRET; stderr carries no secret.
+load_secret() {
+    local reg="$1" var="$2" item rc
+    item="${!2}"
+    SECRET="$(security find-generic-password -w -s "$item" "$NOTARYTOOL_KEYCHAIN" 2>"$WORK/security.err")"
+    rc=$?
+    if [[ $rc -eq 44 ]]; then
+        fail_registry "$reg" "no credential: keychain item '$item' ($var) is not in $NOTARYTOOL_KEYCHAIN"
+    elif [[ $rc -ne 0 ]]; then
+        fail_registry "$reg" "no credential: could not read keychain item '$item' ($var) from $NOTARYTOOL_KEYCHAIN (security exit $rc: $(head -n 1 "$WORK/security.err"))"
+    elif [[ -z "$SECRET" ]]; then
+        fail_registry "$reg" "no credential: keychain item '$item' ($var) in $NOTARYTOOL_KEYCHAIN is empty"
+    fi
+}
+
+config_vars() { # <reg>: the release.env names it needs
+    case "$1" in
+        marketplace) echo "VSCE_AZURE_TENANT_ID VSCE_AZURE_CLIENT_ID VSCE_AZURE_SECRET_ITEM" ;;
+        openvsx) echo "OVSX_PAT_ITEM" ;;
+    esac
 }
 
 load_credentials() {
-    local need="" reg state
-    for reg in $REGISTRIES; do
-        [[ "$(get_state "$reg")" == pending ]] && need="$need $reg"
-    done
-    [[ -n "$need" ]] || return 0
-
+    local need reg state missing v
     # Configuration first: a registry whose names are missing never touches
     # the keychain.
-    if [[ "$need" == *marketplace* ]]; then
-        local missing="" v
-        for v in VSCE_AZURE_TENANT_ID VSCE_AZURE_CLIENT_ID VSCE_AZURE_SECRET_ITEM; do
+    for reg in $PENDING; do
+        missing=""
+        for v in $(config_vars "$reg"); do
             [[ -n "${!v:-}" ]] || missing="$missing $v"
         done
-        [[ -z "$missing" ]] || fail_registry marketplace "not configured:$missing unset (release.env)"
-    fi
-    if [[ "$need" == *openvsx* && -z "${OVSX_PAT_ITEM:-}" ]]; then
-        fail_registry openvsx "not configured: OVSX_PAT_ITEM unset (release.env)"
-    fi
-    need=""
-    for reg in $REGISTRIES; do
-        [[ "$(get_state "$reg")" == pending ]] && need="$need $reg"
+        [[ -z "$missing" ]] || fail_registry "$reg" "not configured:$missing unset (release.env)"
     done
+    need="$PENDING"
     [[ -n "$need" ]] || return 0
 
     local why=""
@@ -317,8 +360,11 @@ load_credentials() {
         esac
     else
         state="$("$KEYCHAIN_HELPER" status "$NOTARYTOOL_KEYCHAIN" 2>"$WORK/keychain.err")"
-        [[ "$state" == unlocked ]] \
-            || why="$NOTARYTOOL_KEYCHAIN is not unlocked (status '${state}') and RELEASE_KEYCHAIN_PASSWORD_FILE is unset"
+        case "$state" in
+            unlocked) ;;
+            locked) why="$NOTARYTOOL_KEYCHAIN is not unlocked (status 'locked') and RELEASE_KEYCHAIN_PASSWORD_FILE is unset" ;;
+            *) why="could not read the status of $NOTARYTOOL_KEYCHAIN (status '${state}': $(head -n 1 "$WORK/keychain.err"))" ;;
+        esac
     fi
     if [[ -n "$why" ]]; then
         for reg in $need; do fail_registry "$reg" "no credential: $why"; done
@@ -326,15 +372,14 @@ load_credentials() {
     fi
 
     if [[ "$need" == *marketplace* ]]; then
-        MKT_SECRET="$(read_item "$VSCE_AZURE_SECRET_ITEM")"
-        [[ -n "$MKT_SECRET" ]] \
-            || fail_registry marketplace "no credential: keychain item '$VSCE_AZURE_SECRET_ITEM' (VSCE_AZURE_SECRET_ITEM) is missing or empty in $NOTARYTOOL_KEYCHAIN"
+        load_secret marketplace VSCE_AZURE_SECRET_ITEM
+        MKT_SECRET="$SECRET"
     fi
     if [[ "$need" == *openvsx* ]]; then
-        OVSX_SECRET="$(read_item "$OVSX_PAT_ITEM")"
-        [[ -n "$OVSX_SECRET" ]] \
-            || fail_registry openvsx "no credential: keychain item '$OVSX_PAT_ITEM' (OVSX_PAT_ITEM) is missing or empty in $NOTARYTOOL_KEYCHAIN"
+        load_secret openvsx OVSX_PAT_ITEM
+        OVSX_SECRET="$SECRET"
     fi
+    SECRET=""
 
     # Lock again straight after the read, when this run was the one that
     # unlocked it; the EXIT trap covers a run that dies before this line.
@@ -350,11 +395,24 @@ load_credentials() {
 load_credentials
 
 # ── 6. Publish, then read back until the listing reports <version> ───────
+unexport_prefixed() { # <prefix>...: unset every exported variable whose name starts with one
+    local name prefix
+    for name in $(compgen -e); do
+        for prefix in "$@"; do
+            case "$name" in "$prefix"*) unset "$name" ;; esac
+        done
+    done
+}
+
+# Each publish runs in a subshell, so the unset and the exports reach only
+# the tool it execs.
 publish_marketplace() {
     (
-        unset VSCE_PAT
-        export AZURE_TENANT_ID="$VSCE_AZURE_TENANT_ID"
-        export AZURE_CLIENT_ID="$VSCE_AZURE_CLIENT_ID"
+        tenant="$VSCE_AZURE_TENANT_ID"
+        client="$VSCE_AZURE_CLIENT_ID"
+        unexport_prefixed VSCE_ AZURE_
+        export AZURE_TENANT_ID="$tenant"
+        export AZURE_CLIENT_ID="$client"
         export AZURE_CLIENT_SECRET="$MKT_SECRET"
         exec "$TOOLS_DIR/vsce" publish --azure-credential --packagePath "$VSIX"
     ) </dev/null
@@ -362,7 +420,7 @@ publish_marketplace() {
 
 publish_openvsx() {
     (
-        unset OVSX_REGISTRY_URL
+        unexport_prefixed OVSX_
         export OVSX_PAT="$OVSX_SECRET"
         exec "$TOOLS_DIR/ovsx" publish "$VSIX"
     ) </dev/null
@@ -381,7 +439,7 @@ await_listing() { # <reg>: poll until the listing reports <version> or the deadl
         read_listing "$reg"
         if [[ "$LISTING" == published ]]; then
             say "$(label "$reg"): published $EXT_ID $VERSION; the listing confirmed it after $((SECONDS - start))s"
-            set_state "$reg" ok
+            done_with "$reg"
             return 0
         fi
         left=$((start + DEADLINE_SECS - SECONDS))
@@ -395,8 +453,7 @@ await_listing() { # <reg>: poll until the listing reports <version> or the deadl
     done
 }
 
-for reg in $REGISTRIES; do
-    [[ "$(get_state "$reg")" == pending ]] || continue
+for reg in $PENDING; do
     tool="$(tool_for "$reg")"
     if [[ ! -x "$TOOLS_DIR/$tool" ]]; then
         fail_registry "$reg" "$tool is not in $TOOLS_DIR (VSCODE_PUBLISH_TOOLS_DIR); tools/build-release.sh stages it, or run 'npm ci --ignore-scripts' in platforms/vscode and point VSCODE_PUBLISH_TOOLS_DIR at its node_modules/.bin"
@@ -411,11 +468,9 @@ for reg in $REGISTRIES; do
     fi
     await_listing "$reg"
 done
-MKT_SECRET=""
-OVSX_SECRET=""
 
 if [[ -n "$FAILED" ]]; then
-    printf '%s: FAILED:%s. Re-run: tools/vscode-publish.sh %s %s\n' "$NAME" "${FAILED%;}" "$VERSION" "$VSIX" >&2
+    printf '%s: FAILED:%s. Re-run: %s\n' "$NAME" "${FAILED%;}" "$RERUN" >&2
     exit 1
 fi
 say "done: $EXT_ID $VERSION is on the Marketplace and on Open VSX"

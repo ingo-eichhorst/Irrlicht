@@ -1329,7 +1329,7 @@ again in the same command. Run it as one foreground command with the
 ```bash
 source ~/.config/irrlicht-release/release.env
 tools/vscode-publish.sh "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
-  || echo "WARNING: VS Code extension publish failed — the GitHub release is unaffected. Re-run: tools/vscode-publish.sh $NEW_VERSION .build/irrlicht-vscode-$NEW_VERSION.vsix"
+  || echo "WARNING: VS Code extension publish failed — the GitHub release is unaffected. The script's last line is the command to re-run."
 ```
 
 How to read its output:
@@ -1354,6 +1354,7 @@ release's. Download the release's own file instead and point the script at a
 lockfile install of the tools:
 
 ```bash
+source ~/.config/irrlicht-release/release.env
 gh release download "v$NEW_VERSION" --pattern "irrlicht-vscode-$NEW_VERSION.vsix" --dir .build
 (cd platforms/vscode && npm ci --ignore-scripts)
 VSCODE_PUBLISH_TOOLS_DIR=platforms/vscode/node_modules/.bin \
@@ -1501,18 +1502,14 @@ lines above on every release.
      && echo "OK irrlicht.io/install.sh in sync with main" \
      || echo "NOTE: irrlicht.io/install.sh hasn't caught up to main yet — wait for Pages rebuild"
    ```
-6. **VS Code extension listings.** Read both listings for exactly
-   `$NEW_VERSION`. A WARNING here repeats what Step 8.6 reported; Step 8.6's
-   re-run command is the fix.
+6. **VS Code extension listings.** `--check` reuses Step 8.6's reads. It
+   reads no credential, publishes nothing, and exits 0 only when both
+   listings report `$NEW_VERSION`. Its output tells "does not report"
+   apart from "could not read the listing", just as Step 8.6's does. Neither
+   is fatal here; Step 8.6's re-run command is the fix for the first.
    ```bash
-   .build/vscode-staging/node_modules/.bin/vsce show irrlicht.irrlicht-vscode --json \
-     | jq -e --arg v "$NEW_VERSION" 'any(.versions[]; .version == $v)' >/dev/null \
-     && echo "OK Marketplace lists $NEW_VERSION" \
-     || echo "WARNING: the Marketplace does not list $NEW_VERSION (Step 8.6)"
-   curl -fsS "https://open-vsx.org/api/irrlicht/irrlicht-vscode/$NEW_VERSION" \
-     | jq -e --arg v "$NEW_VERSION" '.version == $v' >/dev/null \
-     && echo "OK Open VSX lists $NEW_VERSION" \
-     || echo "WARNING: Open VSX does not list $NEW_VERSION (Step 8.6)"
+   tools/vscode-publish.sh --check "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
+     || echo "WARNING: the VS Code extension listings do not both report $NEW_VERSION (see the lines above and Step 8.6)"
    ```
 7. Print summary: version, number of commits included, asset sizes.
 
