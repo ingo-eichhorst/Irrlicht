@@ -673,5 +673,35 @@
         "want": true
       }
     ]
+  },
+  {
+    "about": "#2211 acceptance review, nit 5 follow-up: once an opening-shaped quote after whitespace can re-open a span, the earlier quote locks no longer pin the pairing rules, because each ends on an opening-shaped quote that re-opening rescues. Each case here ends on a closing-shaped quote instead (an inch mark or a closer after a word), which nothing rescues.",
+    "cases": [
+      {
+        "name": "#2211 lock: inch mark hugging a word, then another inch mark",
+        "text": "The 12\"-wide panel is off, so please check the 14\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quote cut after its terminator, then an inch mark",
+        "text": "the end of the old preset.\" Now it is unset, so please check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: closer before a letter, then an inch mark",
+        "text": "Two \"no\"s came back; please check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote left open on an earlier line, then an inch mark",
+        "text": "He pasted \"the old preset\nPlease check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: curly quote left open on an earlier line, then a curly inch mark",
+        "text": "He pasted “the old preset\nPlease check the panel’s 12” edge.",
+        "want": true
+      }
+    ]
   }
 ]
