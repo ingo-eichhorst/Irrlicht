@@ -132,9 +132,12 @@ func tailLaunchedThisTurn(t *testing.T, tl *tailer.TranscriptTailer) bool {
 	return m.BackgroundAgentLaunchedThisTurn
 }
 
-// A launch marks the turn until the transcript's next turn end, whichever
-// line ends it: stop_hook_summary carries no count (and is the only turn end
-// a Claude Desktop session writes), turn_duration carries the count.
+// A launch marks the turn until the transcript's next turn end. In a
+// transcript that has not shown a count yet, either line ends it:
+// stop_hook_summary carries no count (and is the only turn end a Claude
+// Desktop session writes), turn_duration carries the count. This is the lock
+// for that case; TestTailer_BackgroundAgent_CountlessTurnEndKeepsTheMarkOnceCountsArrive
+// is the case after the first count.
 func TestTailer_BackgroundAgent_LaunchedThisTurnUntilTurnEnd(t *testing.T) {
 	path := writeBgTranscript(t, []map[string]interface{}{
 		agentLaunchResult("toolu_1", "aaaa1111", "async_launched"),

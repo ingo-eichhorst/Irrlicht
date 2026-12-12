@@ -148,3 +148,19 @@ func TestLedger_CountBearingTurnEndSurvivesRestart(t *testing.T) {
 		t.Error("after a restart, stop_hook_summary cleared BackgroundAgentLaunchedThisTurn: the restored tailer forgot that this transcript reports counts")
 	}
 }
+
+// TestParser_AgentsKilled_SignalsWithoutEndingTheTurn pins the parser's half
+// of the agents_killed close: the line raises BackgroundAgentsKilled and stays
+// a skipped, non-turn_done event. The ctrl+x ctrl+k chord writes it with no
+// turn running, so a turn_done here would invent a turn end.
+// tools/lib/bg-subagent-reap-mutations_test.sh drops the signal and requires
+// the tailer test above to go red.
+func TestParser_AgentsKilled_SignalsWithoutEndingTheTurn(t *testing.T) {
+	ev := (&Parser{}).ParseLine(map[string]interface{}{"type": "system", "subtype": "agents_killed", "isMeta": false})
+	if !ev.BackgroundAgentsKilled {
+		t.Error("BackgroundAgentsKilled = false on system/agents_killed, want true")
+	}
+	if !ev.Skip || ev.EventType == "turn_done" {
+		t.Errorf("Skip = %v, EventType = %q; want a skipped event that is not turn_done", ev.Skip, ev.EventType)
+	}
+}

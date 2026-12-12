@@ -60,6 +60,22 @@
 #      on rotation → the claudecode, ledger and rotation tests go red.
 #  27–29. the mark's domain plumbing: json:"-", dropped from the merge
 #      allowlist, dropped from the replay converter.
+#  30–33. Claude Code's system/agents_killed line (PR #2214's acceptance
+#      review, finding 1): the parser no longer raises BackgroundAgentsKilled;
+#      or the tailer, on it, no longer closes the open launches, no longer
+#      clears the mark, or no longer sets the count to 0 → the agents_killed
+#      test goes red on the matching assertion.
+#  34–35. count-bearing turn ends (finding 2): a count-less turn end clears
+#      the mark even after the transcript has shown a count, or the latch that
+#      records a count is never set → the finding-2 test goes red: the mark
+#      clears on stop_hook_summary before turn_duration.
+#  36–37. the ledger save or restore drops that latch → the restart test for
+#      it goes red: the first stop_hook_summary after a restart clears the
+#      mark again.
+#  38. a rotation keeps the latch → the tailer's latch rotation test goes red.
+#  39. the latch also gates a transcript that never showed a count → the
+#      launched-this-turn test goes red: a Claude Desktop session's
+#      stop_hook_summary would no longer end the mark.
 #
 # Moving the tailer's open/close call from applyMetadata into
 # processParsedEvent takes two edits in two files, which tools/mutate.sh does
@@ -170,6 +186,9 @@ SUBAGENT_FILE="core/application/services/session_detector_subagent.go"
 PM_FILE="core/application/services/pid_manager.go"
 SWEEP='^TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge$'
 RESTART='^TestLedger_PersistsOpenBackgroundAgents$'
+KILLED='^TestTailer_BackgroundAgent_AgentsKilledStopsEveryLaunch$'
+COUNTED='^TestTailer_BackgroundAgent_CountlessTurnEndKeepsTheMarkOnceCountsArrive$'
+LATCH_RESTART='^TestLedger_CountBearingTurnEndSurvivesRestart$'
 
 # ── 0. the parser registers any agentId ──
 assert_go_test_goes_red \
@@ -470,6 +489,106 @@ assert_go_test_goes_red \
   "$REPLAY" \
   '^TestTailerToDomain_BackgroundAgentLaunchedThisTurn$' \
   "BackgroundAgentLaunchedThisTurn = false after Convert"
+
+# ── 30. the parser no longer raises the agents_killed signal ──
+assert_go_test_goes_red \
+  "handleSystemEvent without BackgroundAgentsKilled" \
+  "$PARSER_FILE" \
+  $'\t\tev.BackgroundAgentsKilled = true\n' \
+  '' \
+  "$CC" \
+  "$KILLED" \
+  "open after agents_killed = [aaaa1111 bbbb2222]"
+
+# ── 31. agents_killed no longer closes the open launches ──
+assert_go_test_goes_red \
+  "stopAllBackgroundAgents without closing the open set" \
+  "$TAILER_BG" \
+  $'\tclear(t.openBackgroundAgents)\n' \
+  '' \
+  "$CC" \
+  "$KILLED" \
+  "open after agents_killed = [aaaa1111 bbbb2222]"
+
+# ── 32. agents_killed no longer clears the mark ──
+assert_go_test_goes_red \
+  "stopAllBackgroundAgents without clearing the launched-this-turn mark" \
+  "$TAILER_BG" \
+  $'\tclear(t.openBackgroundAgents)\n\tt.backgroundAgentLaunchedThisTurn = false\n' \
+  $'\tclear(t.openBackgroundAgents)\n' \
+  "$CC" \
+  "$KILLED" \
+  "after agents_killed BackgroundAgentLaunchedThisTurn = true"
+
+# ── 33. agents_killed no longer sets the count to 0 ──
+assert_go_test_goes_red \
+  "stopAllBackgroundAgents without zeroing the pending count" \
+  "$TAILER_BG" \
+  $'\tt.lastPendingBackgroundAgentCount = 0\n' \
+  '' \
+  "$CC" \
+  "$KILLED" \
+  "after agents_killed PendingBackgroundAgentCount = 1"
+
+# ── 34. a count-less turn end clears the mark after a count was seen ──
+assert_go_test_goes_red \
+  "the turn-end clear without the count-bearing gate" \
+  "$TAILER_BG" \
+  'if parsed.EventType == "turn_done" && (carriesCount || !t.turnEndCountSeen) {' \
+  'if parsed.EventType == "turn_done" {' \
+  "$CC" \
+  "$COUNTED" \
+  "after stop_hook_summary BackgroundAgentLaunchedThisTurn = false, want true"
+
+# ── 35. the count-seen latch is never set ──
+assert_go_test_goes_red \
+  "the tailer without setting the count-seen latch" \
+  "$TAILER_BG" \
+  $'\t\tt.turnEndCountSeen = true\n' \
+  '' \
+  "$CC" \
+  "$COUNTED" \
+  "after stop_hook_summary BackgroundAgentLaunchedThisTurn = false, want true"
+
+# ── 36. the ledger save drops the latch ──
+assert_go_test_goes_red \
+  "GetLedgerState without TurnEndCountSeen" \
+  "$TAILER_LEDGER" \
+  $'\ts.TurnEndCountSeen = t.turnEndCountSeen\n' \
+  '' \
+  "$CC" \
+  "$LATCH_RESTART" \
+  "after a restart, stop_hook_summary cleared BackgroundAgentLaunchedThisTurn"
+
+# ── 37. the ledger restore drops the latch ──
+assert_go_test_goes_red \
+  "SetLedgerState without TurnEndCountSeen" \
+  "$TAILER_LEDGER" \
+  $'\tt.turnEndCountSeen = s.TurnEndCountSeen\n' \
+  '' \
+  "$CC" \
+  "$LATCH_RESTART" \
+  "after a restart, stop_hook_summary cleared BackgroundAgentLaunchedThisTurn"
+
+# ── 38. a rotation keeps the previous file's latch ──
+assert_go_test_goes_red \
+  "resetAccumulatorsForRotation without the latch reset" \
+  "$ROTATION" \
+  $'\tt.turnEndCountSeen = false\n' \
+  '' \
+  "$TAILER" \
+  '^TestResetAccumulatorsForRotation_ForgetsTurnEndCounts$' \
+  "the previous file's count latch leaked"
+
+# ── 39. the latch also gates a transcript that never showed a count ──
+assert_go_test_goes_red \
+  "the turn-end clear gated on a count even before one was seen" \
+  "$TAILER_BG" \
+  'if parsed.EventType == "turn_done" && (carriesCount || !t.turnEndCountSeen) {' \
+  'if parsed.EventType == "turn_done" && carriesCount {' \
+  "$CC" \
+  "$THIS_TURN" \
+  "after stop_hook_summary BackgroundAgentLaunchedThisTurn = true"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

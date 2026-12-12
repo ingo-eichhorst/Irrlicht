@@ -43,7 +43,8 @@ resume_fingerprint:uint64
 schema_version:int
 session_error:*tailer.SessionError
 task_seq:int
-tasks:[]tailer.Task`
+tasks:[]tailer.Task
+turn_end_count_seen:bool`
 
 // TestLedgerState_FieldSetChangeRequiresASchemaDecision is the tripwire that
 // #1815 needed and did not have.

@@ -35,23 +35,59 @@ import (
 //
 // It also tracks whether a launch arrived since the last turn end. Claude Code
 // reports PendingBackgroundAgentCount only at turn end (turn_duration), so
-// until then the count does not include this turn's launches. A turn_done
-// event clears the mark whether or not it carries a count: stop_hook_summary
-// never does, and Claude Desktop sessions end turns with it and never write
-// turn_duration at all (5 of the 8 async-launch transcripts without a
-// turn_duration line in a one-off scan of the factory host on 2026-12-12, not
-// committed).
+// until then the count does not include this turn's launches. Which turn end
+// clears the mark depends on whether this transcript has ever shown a count:
 //
-// Known gap: a Stop hook that blocks the stop also writes stop_hook_summary,
-// and the turn then goes on with no turn_duration until it really ends. The
-// mark clears at the blocked stop, so a launch from before it is unexempt for
-// the rest of that turn. No field of the line tells a blocked stop from a real
-// one (hookErrors is set on 15 real turn ends too). The same scan found 1
-// blocked stop among 1,657 stop_hook_summary lines, in an e2e test session
-// with no launch, and none inside the 339 launches' windows.
+//   - Once a turn end has carried one (a CLI session's turn_duration), only a
+//     turn end that carries one clears the mark. stop_hook_summary comes just
+//     before turn_duration (at most 0.036s earlier across 318 launches in a
+//     one-off scan of the factory host on 2026-12-12, not committed), and a
+//     pass between the two used to read mark false with the previous count.
+//     A Stop hook slower than the 2s activity debounce makes that pass run on
+//     stop_hook_summary's own write: PR #2214's acceptance review counted 7
+//     of 1,670 turn ends with more than 2s from the final reply to
+//     stop_hook_summary. The same rule makes a Stop hook that blocks the stop
+//     harmless here: it writes stop_hook_summary mid-turn, and the mark now
+//     waits for the turn_duration that really ends the turn.
+//   - Before any count, any turn end clears it. Claude Desktop never writes
+//     turn_duration (5 of the 8 async-launch transcripts without one in the
+//     same scan were Desktop sessions), and a mark that only a count could
+//     clear would hold a Desktop launch exempt forever. A CLI session's turns
+//     before its first turn_duration fall under this rule too, which leaves
+//     the residual window above for those turns only.
+//
+// Neither turn end follows an interrupt: on the factory host 0 of 11
+// interrupts had a turn_duration before the next prompt (the acceptance
+// review's count). In Claude Code 2.1.283's source (below), Esc, and Ctrl+C
+// while a turn runs, cancel the turn and leave background agents running, so
+// the mark rightly stays until the next count. What stops them is
+// agents_killed.
+//
+// BackgroundAgentsKilled (system/agents_killed) closes every open launch,
+// clears the mark and sets the count to 0. Claude Code 2.1.283's bundled
+// source (read on the factory host; 2.1.346's is not readable as text) writes
+// that line from one function, which first stops every running background
+// agent: Ctrl+C with no turn running, and the ctrl+x ctrl+k chord pressed
+// twice, call it. The function sets each stopped agent's `notified` flag
+// (read as "its completion notice is spent", not traced further), and its own
+// notice is plain text naming descriptions, not ids. Observed once: the one
+// agents_killed line on the factory host (2.1.282, after a /clear, agent
+// a2af5c4487641b727) has no line naming that agent after it, in either the
+// pre- or the post-/clear transcript. So "close every launch" is the only
+// granularity the transcript offers. Without it the stopped children stayed
+// exempt and working, and hasActiveChildren held the parent working until
+// another turn ended. Caveats: the host has no interrupt with a launch open,
+// so the sequence is read from the source, not observed; and 2.1.283 has a
+// flag-gated mode (tengu_zinc_harbor, off by default) in which Ctrl+C parks
+// the agents instead and writes no agents_killed. Its notice ("interrupted by
+// the user and parked") appears in no transcript on the factory host.
 func (t *TranscriptTailer) applyBackgroundAgentDeltas(parsed *ParsedEvent) {
-	if parsed.EventType == "turn_done" {
+	carriesCount := parsed.PendingBackgroundAgentCount != nil
+	if parsed.EventType == "turn_done" && (carriesCount || !t.turnEndCountSeen) {
 		t.backgroundAgentLaunchedThisTurn = false
+	}
+	if carriesCount {
+		t.turnEndCountSeen = true
 	}
 	if slices.ContainsFunc(parsed.BackgroundAgentLaunches, func(id string) bool { return id != "" }) {
 		t.backgroundAgentLaunchedThisTurn = true
@@ -63,6 +99,17 @@ func (t *TranscriptTailer) applyBackgroundAgentDeltas(parsed *ParsedEvent) {
 	for _, id := range parsed.TerminatedBackgroundTaskIDs {
 		delete(t.openBackgroundAgents, id)
 	}
+	if parsed.BackgroundAgentsKilled {
+		t.stopAllBackgroundAgents()
+	}
+}
+
+// stopAllBackgroundAgents records Claude Code's agents_killed line: no
+// background agent is open, launched this turn, or pending any more.
+func (t *TranscriptTailer) stopAllBackgroundAgents() {
+	clear(t.openBackgroundAgents)
+	t.backgroundAgentLaunchedThisTurn = false
+	t.lastPendingBackgroundAgentCount = 0
 }
 
 // openBackgroundAgentIDs returns the open background-agent launches sorted, or
