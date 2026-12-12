@@ -621,6 +621,11 @@
         "name": "neg #2211 list item: you can",
         "text": "Options:\n- You can check the logs at /var/log.",
         "want": false
+      },
+      {
+        "name": "neg #2211 list item: you inside a quoted prompt",
+        "text": "Options:\n- \"You check the logs\" was the old prompt; check the new one.",
+        "want": false
       }
     ]
   },
@@ -640,6 +645,11 @@
       {
         "name": "#2211 lock: curly quote inside a code span",
         "text": "The `“` mark is handled; please check the “raw” view.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote inside a code span, then an inch mark",
+        "text": "Use `\"` for strings and check the 12\" limit.",
         "want": true
       },
       {
