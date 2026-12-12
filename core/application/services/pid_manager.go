@@ -2037,25 +2037,7 @@ func (pm *PIDManager) reapStaleChild(snap livenessSnapshot) {
 	if strings.Contains(snap.transcriptPath, "?session=") {
 		return
 	}
-	// A subagent whose transcript has been deleted outright (its worktree
-	// was torn down mid-run, or similar) is orphaned regardless of its own
-	// State or inherited PID — subagents share their parent's PID rather than
-	// owning one, so a live PID proves nothing about this specific child, and
-	// the sweep is its only backstop (see the comment on isStartupZombie).
-	// isDeletedTranscript can't tell "deleted" apart from "not written yet",
-	// so it's only trusted once the child has existed for orphanTranscriptAge
-	// — long past any normal spawn-to-first-write race.
-	//
-	// A background agent its parent still awaits is spared the stale-mtime
-	// term only (#2184): a long model call leaves its transcript unwritten
-	// past orphanTranscriptAge while the agent runs. A ready child and a
-	// deleted transcript are still reaped for it, and the parent's own exit
-	// removes it through deleteWithChildren.
-	stale := isStaleTranscript(snap.transcriptPath) && !snap.awaitedBackgroundAgent
-	transcriptGone := stale ||
-		(isDeletedTranscript(snap.transcriptPath) &&
-			time.Since(time.Unix(snap.state.FirstSeen, 0)) > orphanTranscriptAge)
-	if snap.sessionState != session.StateReady && !transcriptGone {
+	if snap.sessionState != session.StateReady && !snap.childTranscriptGone() {
 		return
 	}
 	reason := "child ready — liveness sweep"
@@ -2066,6 +2048,30 @@ func (pm *PIDManager) reapStaleChild(snap livenessSnapshot) {
 	if pm.onChildDeleted != nil {
 		pm.onChildDeleted(snap.parentSessionID)
 	}
+}
+
+// childTranscriptGone reports whether the child's transcript says it is
+// finished or gone, for reapStaleChild.
+//
+// A subagent whose transcript has been deleted outright (its worktree
+// was torn down mid-run, or similar) is orphaned regardless of its own
+// State or inherited PID — subagents share their parent's PID rather than
+// owning one, so a live PID proves nothing about this specific child, and
+// the sweep is its only backstop (see the comment on isStartupZombie).
+// isDeletedTranscript can't tell "deleted" apart from "not written yet",
+// so it's only trusted once the child has existed for orphanTranscriptAge
+// — long past any normal spawn-to-first-write race.
+//
+// A background agent its parent still awaits is spared the stale-mtime
+// term only (#2184): a long model call leaves its transcript unwritten
+// past orphanTranscriptAge while the agent runs. A deleted transcript still
+// counts as gone for it, reapStaleChild still reaps it once it is ready, and
+// the parent's own exit removes it through deleteWithChildren.
+func (snap livenessSnapshot) childTranscriptGone() bool {
+	stale := !snap.awaitedBackgroundAgent && isStaleTranscript(snap.transcriptPath)
+	return stale ||
+		(isDeletedTranscript(snap.transcriptPath) &&
+			time.Since(time.Unix(snap.state.FirstSeen, 0)) > orphanTranscriptAge)
 }
 
 // reapUnboundReadyGhost deletes snap when it's a ready, non-child session

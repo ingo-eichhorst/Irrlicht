@@ -31,8 +31,8 @@
 #   7. the merge allowlist drops the field → the merge test goes red.
 #   8. the replay converter aliases the tailer's slice → the converter test
 #      goes red.
-#   9. the predicate ignores the pending count → the liveness sweep's
-#      count-zero row goes red.
+#   9. the predicate ignores both the count and the turn → the liveness
+#      sweep's count-zero row (turn ended) goes red.
 #  10. the predicate ignores the open set → the foreground-child lock goes red.
 #  11. isOrphanedChild loses the exemption → the promotion red-first test goes
 #      red again.
@@ -45,11 +45,18 @@
 #  15. the exemption also covers a ready child → the ready row goes red.
 #  16. a transcript rotation keeps the previous file's launches open → the
 #      tailer's rotation test goes red.
+#  17. the predicate drops its pending-count term → the count-pending row
+#      (turn ended) is reaped.
+#  18. the predicate drops its running-turn term → the launching-turn row
+#      (count still 0) is reaped.
+#  19. the open set is fed only on non-skipped events, as it would be from
+#      processParsedEvent → the task-notification close test goes red: both
+#      completion shapes are Skip=true.
 #
-# Not covered: moving the tailer's open/close call from applyMetadata into
+# Moving the tailer's open/close call from applyMetadata into
 # processParsedEvent takes two edits in two files, which tools/mutate.sh does
-# not do. TestTailer_BackgroundAgent_ClosedByTaskNotification drives the real
-# Skip=true notification line, which is the path that move would break.
+# not do. Mutation 19 has the same effect in one edit: it skips the call on a
+# Skip=true event, which is every event processParsedEvent never sees.
 #
 # Runs `go test` without -race, unlike the codex fixtures: every mutation
 # recompiles its package, and the race detector adds nothing to a red/green
@@ -142,6 +149,7 @@ CC="./core/adapters/inbound/agents/claudecode/"
 SERVICES="./core/application/services/"
 PARSER_FILE="core/adapters/inbound/agents/claudecode/parser.go"
 TAILER_METRICS="core/pkg/tailer/tailer_metrics.go"
+TAILER_BG="core/pkg/tailer/tailer_bg_agents.go"
 TAILER_LEDGER="core/pkg/tailer/tailer_ledger.go"
 DOMAIN_METRICS="core/domain/session/metrics.go"
 SUBAGENT_FILE="core/application/services/session_detector_subagent.go"
@@ -162,7 +170,7 @@ assert_go_test_goes_red \
 # ── 1. a SubagentCompletion no longer closes a launch ──
 assert_go_test_goes_red \
   "the tailer without the SubagentCompletion close" \
-  "$TAILER_METRICS" \
+  "$TAILER_BG" \
   $'\tfor _, c := range parsed.SubagentCompletions {\n\t\tdelete(t.openBackgroundAgents, c.AgentID)\n\t}\n' \
   '' \
   "$CC" \
@@ -172,7 +180,7 @@ assert_go_test_goes_red \
 # ── 2. TerminatedBackgroundTaskIDs no longer closes a launch ──
 assert_go_test_goes_red \
   "the tailer without the TerminatedBackgroundTaskIDs close" \
-  "$TAILER_METRICS" \
+  "$TAILER_BG" \
   $'\tfor _, id := range parsed.TerminatedBackgroundTaskIDs {\n\t\tdelete(t.openBackgroundAgents, id)\n\t}\n' \
   '' \
   "$CC" \
@@ -183,8 +191,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "SetLedgerState without the open-set restore" \
   "$TAILER_LEDGER" \
-  't.openBackgroundAgents[id] = struct{}{}' \
-  '_ = id' \
+  $'\tt.addOpenBackgroundAgents(s.OpenBackgroundAgents)\n' \
+  '' \
   "$CC" \
   "$RESTART" \
   "post-restart open"
@@ -239,15 +247,15 @@ assert_go_test_goes_red \
   '^TestTailerToDomain_OpenBackgroundAgentIDs$' \
   "aliases the tailer slice"
 
-# ── 9. the predicate ignores the pending count ──
+# ── 9. the predicate ignores the count and the turn ──
 assert_go_test_goes_red \
-  "AwaitsBackgroundAgent without the pending-count condition" \
+  "AwaitsBackgroundAgent without its may-still-run bound" \
   "$DOMAIN_METRICS" \
-  'if m == nil || m.PendingBackgroundAgentCount <= 0 || len(m.OpenBackgroundAgentIDs) == 0 {' \
-  'if m == nil || len(m.OpenBackgroundAgentIDs) == 0 {' \
+  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  'return true' \
   "$SERVICES" \
   "$SWEEP/^background_agent_with_count_zero\$" \
-  "the exemption ends when Claude Code counts no agents pending"
+  "the exemption ends when the turn ends with Claude Code counting no agents pending"
 
 # ── 10. the predicate ignores the open set ──
 assert_go_test_goes_red \
@@ -283,7 +291,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "reapStaleChild without the background-agent exemption" \
   "$PM_FILE" \
-  'stale := isStaleTranscript(snap.transcriptPath) && !snap.awaitedBackgroundAgent' \
+  'stale := !snap.awaitedBackgroundAgent && isStaleTranscript(snap.transcriptPath)' \
   'stale := isStaleTranscript(snap.transcriptPath)' \
   "$SERVICES" \
   "$SWEEP/^open_background_agent,_count_pending\$" \
@@ -303,8 +311,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "reapStaleChild exempting a ready child" \
   "$PM_FILE" \
-  'if snap.sessionState != session.StateReady && !transcriptGone {' \
-  'if (snap.sessionState != session.StateReady || snap.awaitedBackgroundAgent) && !transcriptGone {' \
+  'if snap.sessionState != session.StateReady && !snap.childTranscriptGone() {' \
+  'if (snap.sessionState != session.StateReady || snap.awaitedBackgroundAgent) && !snap.childTranscriptGone() {' \
   "$SERVICES" \
   "$SWEEP/^ready_background_agent\$" \
   "a ready child is reaped whatever the parent says"
@@ -318,6 +326,36 @@ assert_go_test_goes_red \
   "./core/pkg/tailer/" \
   '^TestResetAccumulatorsForRotation_ClearsOpenBackgroundAgents$' \
   "the previous file's launches leaked"
+
+# ── 17. a count above zero no longer exempts once the turn has ended ──
+assert_go_test_goes_red \
+  "AwaitsBackgroundAgent without the pending-count term" \
+  "$DOMAIN_METRICS" \
+  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  'return !m.IsAgentDone()' \
+  "$SERVICES" \
+  "$SWEEP/^open_background_agent,_count_pending\$" \
+  "was reaped by the liveness sweep, want kept"
+
+# ── 18. the launching turn no longer exempts before its count arrives ──
+assert_go_test_goes_red \
+  "AwaitsBackgroundAgent without the running-turn term" \
+  "$DOMAIN_METRICS" \
+  'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
+  'return m.PendingBackgroundAgentCount > 0' \
+  "$SERVICES" \
+  "$SWEEP/^open_background_agent,_launching_turn_still_running\$" \
+  "was reaped by the liveness sweep, want kept"
+
+# ── 19. the open set is fed only on non-skipped events ──
+assert_go_test_goes_red \
+  "applyMetadata feeding the open set only when the event is not skipped" \
+  "$TAILER_METRICS" \
+  $'\tt.applyBackgroundAgentDeltas(parsed)\n' \
+  $'\tif !parsed.Skip {\n\t\tt.applyBackgroundAgentDeltas(parsed)\n\t}\n' \
+  "$CC" \
+  '^TestTailer_BackgroundAgent_ClosedByTaskNotification$' \
+  "open after aaaa1111's task-notification"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

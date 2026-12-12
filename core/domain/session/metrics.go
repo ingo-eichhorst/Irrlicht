@@ -68,8 +68,9 @@ type SessionMetrics struct {
 	// OpenBackgroundAgentIDs lists, sorted, the agent ids of the background
 	// Agent launches this session made whose task-notification has not arrived
 	// yet (issue #2184). A child whose transcript is agent-<id>.jsonl for one of
-	// these ids is a background agent still running, however long its
-	// transcript has been quiet: see AwaitsBackgroundAgent.
+	// these ids is treated as a background agent still running, however long
+	// its transcript has been quiet, while the parent can still have one
+	// running: see AwaitsBackgroundAgent.
 	//
 	// It carries a real JSON tag on purpose. The production repository hands
 	// out JSON round-tripped copies (filesystem.SessionRepository.Load reads
@@ -743,25 +744,30 @@ func (m *SessionMetrics) IsAgentDone() bool {
 
 // AwaitsBackgroundAgent reports whether the child whose transcript is at
 // childTranscriptPath is a background agent this session launched and still
-// waits on (issue #2184): the transcript is Claude Code's
-// agent-<id>.jsonl, <id> is in OpenBackgroundAgentIDs, and Claude Code still
-// counts background agents pending.
+// waits on (issue #2184): the transcript is Claude Code's agent-<id>.jsonl,
+// <id> is in OpenBackgroundAgentIDs, and backgroundAgentsMayRun holds.
 //
-// Such a child is running however long its transcript has been quiet. A long
-// model call writes nothing until the response lands, so #2184's background
-// agents went 184–288s without a write, past both the 90s orphan promotion and
-// the 2-minute stale reap that this predicate exempts them from. Its end comes
-// from the parent's task-notification instead, or from the parent's process
-// exiting.
+// Such a child is treated as running however long its transcript has been
+// quiet. A long model call writes nothing until the response lands, so #2184's
+// background agents went 184–288s without a write, past both the 90s orphan
+// promotion and the 2-minute stale reap that this predicate exempts them from.
+// The exemption ends when the parent's completion line closes the open entry,
+// when the parent's turn ends with no agents counted pending, or when the
+// parent's process exits and takes its children with it. Closing the entry
+// does not end the child by itself. A task-notification user line also
+// promotes it (applySubagentCompletions). A queued_command attachment only
+// closes the entry, after which the ordinary orphan promotion and stale reap
+// end it as they did before #2184. The attachment is the common shape: it
+// closed 247 of 335 launches in a one-off scan of the factory host's
+// transcripts on 2026-12-12 (not committed).
 //
-// Both conditions are required. The open set alone could hold a child whose
-// completion the parser never saw; the count alone would exempt every
-// foreground subagent of a parent that also has a background one running. The
-// count is the bound: it is the same value hasActiveChildren holds the parent
-// working on, so the exemption cannot outlast that hold. Nil-safe: a session
-// with no metrics awaits nothing.
+// Both the open set and backgroundAgentsMayRun are required. The open set
+// alone could hold a child whose completion the parser never saw; the second
+// condition alone would exempt every foreground subagent of a parent that also
+// has a background one running. Nil-safe: a session with no metrics awaits
+// nothing.
 func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool {
-	if m == nil || m.PendingBackgroundAgentCount <= 0 || len(m.OpenBackgroundAgentIDs) == 0 {
+	if m == nil || !m.backgroundAgentsMayRun() {
 		return false
 	}
 	id, ok := strings.CutPrefix(filepath.Base(childTranscriptPath), "agent-")
@@ -770,6 +776,22 @@ func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool 
 	}
 	id, ok = strings.CutSuffix(id, ".jsonl")
 	return ok && slices.Contains(m.OpenBackgroundAgentIDs, id)
+}
+
+// backgroundAgentsMayRun reports whether this session can still have a
+// background agent running: Claude Code counts agents pending, or the turn is
+// still running (#2184).
+//
+// The turn term exists because Claude Code reports the count only at a turn
+// boundary: applyPendingBackgroundAgentCount reads it off turn_duration. During
+// the turn that launches an agent the count is still the previous turn's
+// value, which is 0 for a first launch. In #2184's own session the agents were
+// launched at 19:44:15–19:44:59Z and first counted at 19:48:26Z, longer than
+// the 2-minute stale reap. Either way the bound is a hold that already exists:
+// a count above zero holds the parent working in hasActiveChildren, and a
+// running turn is the parent's own work.
+func (m *SessionMetrics) backgroundAgentsMayRun() bool {
+	return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()
 }
 
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.

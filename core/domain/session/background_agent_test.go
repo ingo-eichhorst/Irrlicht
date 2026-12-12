@@ -46,7 +46,8 @@ func TestMergeMetrics_OpenBackgroundAgentIDsCopiedVerbatim(t *testing.T) {
 
 func TestAwaitsBackgroundAgent(t *testing.T) {
 	const child = "/home/.claude/projects/-p/parent/subagents/agent-a400b.jsonl"
-	awaiting := &SessionMetrics{PendingBackgroundAgentCount: 1, OpenBackgroundAgentIDs: []string{"a134c", "a400b"}}
+	awaiting := &SessionMetrics{LastEventType: "turn_done", PendingBackgroundAgentCount: 1, OpenBackgroundAgentIDs: []string{"a134c", "a400b"}}
+	launchingTurn := &SessionMetrics{LastEventType: "user", OpenBackgroundAgentIDs: []string{"a400b"}}
 	cases := []struct {
 		name string
 		m    *SessionMetrics
@@ -56,8 +57,11 @@ func TestAwaitsBackgroundAgent(t *testing.T) {
 		{"open launch, count pending", awaiting, child, true},
 		{"basename match below a nested subagents directory", awaiting, "/p/parent/subagents/workflows/wf_1/agent-a400b.jsonl", true},
 		{"id not in the open set", awaiting, "/p/parent/subagents/agent-a757d.jsonl", false},
-		{"count zero", &SessionMetrics{OpenBackgroundAgentIDs: []string{"a400b"}}, child, false},
-		{"no open set", &SessionMetrics{PendingBackgroundAgentCount: 1}, child, false},
+		{"count zero after the turn ended", &SessionMetrics{LastEventType: "turn_done", OpenBackgroundAgentIDs: []string{"a400b"}}, child, false},
+		{"count zero while the launching turn runs", launchingTurn, child, true},
+		{"launching turn, id not in the open set", launchingTurn, "/p/parent/subagents/agent-a757d.jsonl", false},
+		{"no open set", &SessionMetrics{LastEventType: "turn_done", PendingBackgroundAgentCount: 1}, child, false},
+		{"no open set, launching turn", &SessionMetrics{LastEventType: "user"}, child, false},
 		{"nil metrics", nil, child, false},
 		{"not an agent transcript", awaiting, "/p/parent/subagents/a400b.jsonl", false},
 		{"id is only a prefix of the basename", awaiting, "/p/parent/subagents/agent-a400bX.jsonl", false},

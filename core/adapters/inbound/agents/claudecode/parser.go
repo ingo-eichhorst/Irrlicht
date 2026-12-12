@@ -554,7 +554,11 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 	bgTaskID := backgroundTaskIDOf(raw)
 	createdTaskID := createdTaskIDOf(raw)
 	monitor := monitorLaunchOf(raw)
-	asyncAgentID := asyncAgentLaunchOf(raw)
+	// A background Agent launch (#2184). The structured toolUseResult alone
+	// identifies it, so it is registered once per line, not per result block.
+	if id := asyncAgentLaunchOf(raw); id != "" {
+		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, id)
+	}
 	var askUserQuestion string
 	for _, item := range contentArr {
 		block, ok := item.(map[string]interface{})
@@ -567,7 +571,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 				askUserQuestion = q
 			}
 		case "tool_result":
-			collectToolResult(block, ev, bgTaskID, createdTaskID, asyncAgentID, monitor)
+			collectToolResult(block, ev, bgTaskID, createdTaskID, monitor)
 		case "text":
 			handleTextBlock(block, ev)
 		}
@@ -748,11 +752,7 @@ func backgroundID(input map[string]interface{}) string {
 // `toolUseResult.taskId`/`timeoutMs`/`persistent` (the zero value when
 // absent) — gates Monitor-task registration the same way bgTaskID gates a
 // Bash spawn. See issue #1982.
-// asyncAgentID is asyncAgentLaunchOf's reading of the event's structured
-// `toolUseResult.agentId` ("" unless `toolUseResult.status` is
-// "async_launched") — the background Agent launch the tailer keeps open until
-// that agent's task-notification arrives. See issue #2184.
-func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgTaskID, createdTaskID, asyncAgentID string, monitor monitorLaunch) {
+func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgTaskID, createdTaskID string, monitor monitorLaunch) {
 	toolUseID, _ := block["tool_use_id"].(string)
 	if toolUseID != "" {
 		ev.ToolResultIDs = append(ev.ToolResultIDs, toolUseID)
@@ -766,12 +766,6 @@ func collectToolResult(block map[string]interface{}, ev *tailer.ParsedEvent, bgT
 			ID:        createdTaskID,
 			ToolUseID: toolUseID,
 		})
-	}
-	// A background Agent launch. Registered before the empty-text return below
-	// because the structured fields alone identify it: the result text is
-	// prose meant for the model, and nothing here reads it.
-	if asyncAgentID != "" {
-		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, asyncAgentID)
 	}
 
 	text := toolResultText(block)

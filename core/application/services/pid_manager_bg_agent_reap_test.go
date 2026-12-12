@@ -15,47 +15,59 @@ import (
 // the issue ran 184–288s, so a child the orphan promotion spares would still be
 // deleted here.
 //
-// The first row is red-first: on the base the child is deleted with "child
-// transcript stale — liveness sweep". The rest are locks. The exemption covers
-// only the stale-mtime branch for an identified background agent, so a
-// foreground child, a zero count, a deleted transcript and a ready child are
-// all still reaped.
+// The first two rows are red-first: on the base the child is deleted with
+// "child transcript stale — liveness sweep". The second row is the launching
+// turn, before Claude Code has reported a count for it
+// (session.SessionMetrics.backgroundAgentsMayRun). The rest are locks. The
+// exemption covers only the stale-mtime branch for an identified background
+// agent, so a foreground child, a zero count after the turn ended, a deleted
+// transcript and a ready child are all still reaped. Every row's parent has
+// the one open launch "bg".
 func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 	cases := []struct {
 		name          string
 		parentCount   int
-		parentOpen    []string
+		parentMidTurn bool
 		agentID       string
 		childState    string
 		deleteFile    bool
 		wantKept      bool
-		wantKeptWhy   string
-		wantReapedWhy string
+		why           string
 	}{
 		{
-			name: "open background agent, count pending", parentCount: 1, parentOpen: []string{"bg"},
+			name: "open background agent, count pending", parentCount: 1,
 			agentID: "bg", childState: session.StateWorking, wantKept: true,
-			wantKeptWhy: "an open background agent counted pending is running, however long its transcript is quiet",
+			why: "an open background agent counted pending is running, however long its transcript is quiet",
 		},
 		{
-			name: "foreground child not in the open set", parentCount: 1, parentOpen: []string{"bg"},
+			name: "open background agent, launching turn still running", parentCount: 0, parentMidTurn: true,
+			agentID: "bg", childState: session.StateWorking, wantKept: true,
+			why: "the count is reported only at turn end, so a zero count mid-turn does not cover this turn's launches",
+		},
+		{
+			name: "foreground child while the launching turn is still running", parentCount: 0, parentMidTurn: true,
 			agentID: "fg", childState: session.StateWorking,
-			wantReapedWhy: "a child that is not an open background agent keeps the 2-minute stale reap",
+			why: "a mid-turn parent spares only its open background agents",
 		},
 		{
-			name: "background agent with count zero", parentCount: 0, parentOpen: []string{"bg"},
+			name: "foreground child not in the open set", parentCount: 1,
+			agentID: "fg", childState: session.StateWorking,
+			why: "a child that is not an open background agent keeps the 2-minute stale reap",
+		},
+		{
+			name: "background agent with count zero", parentCount: 0,
 			agentID: "bg", childState: session.StateWorking,
-			wantReapedWhy: "the exemption ends when Claude Code counts no agents pending",
+			why: "the exemption ends when the turn ends with Claude Code counting no agents pending",
 		},
 		{
-			name: "background agent whose transcript was deleted", parentCount: 1, parentOpen: []string{"bg"},
+			name: "background agent whose transcript was deleted", parentCount: 1,
 			agentID: "bg", childState: session.StateWorking, deleteFile: true,
-			wantReapedWhy: "a deleted transcript is reaped whatever the parent says",
+			why: "a deleted transcript is reaped whatever the parent says",
 		},
 		{
-			name: "ready background agent", parentCount: 1, parentOpen: []string{"bg"},
+			name: "ready background agent", parentCount: 1,
 			agentID: "bg", childState: session.StateReady,
-			wantReapedWhy: "a ready child is reaped whatever the parent says",
+			why: "a ready child is reaped whatever the parent says",
 		},
 	}
 	for _, tc := range cases {
@@ -72,14 +84,18 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 				writeTranscript(t, childTranscript, time.Now().Add(-3*time.Minute))
 			}
 
+			parentLast := "turn_done"
+			if tc.parentMidTurn {
+				parentLast = "user" // a tool_result: the turn is still running
+			}
 			repo := newMockRepo()
 			repo.states["parent"] = &session.SessionState{
 				SessionID: "parent", Adapter: "claude-code", State: session.StateWorking,
 				TranscriptPath: parentTranscript, UpdatedAt: time.Now().Unix(),
 				Metrics: &session.SessionMetrics{
-					LastEventType:               "turn_done",
+					LastEventType:               parentLast,
 					PendingBackgroundAgentCount: tc.parentCount,
-					OpenBackgroundAgentIDs:      tc.parentOpen,
+					OpenBackgroundAgentIDs:      []string{"bg"},
 				},
 			}
 			childID := "agent-" + tc.agentID
@@ -94,10 +110,10 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 
 			kept := repo.states[childID] != nil
 			if tc.wantKept && !kept {
-				t.Errorf("%s was reaped by the liveness sweep, want kept — %s", childID, tc.wantKeptWhy)
+				t.Errorf("%s was reaped by the liveness sweep, want kept — %s", childID, tc.why)
 			}
 			if !tc.wantKept && kept {
-				t.Errorf("%s survived the liveness sweep, want reaped — %s", childID, tc.wantReapedWhy)
+				t.Errorf("%s survived the liveness sweep, want reaped — %s", childID, tc.why)
 			}
 			if repo.states["parent"] == nil {
 				t.Error("the parent must survive the child sweep")

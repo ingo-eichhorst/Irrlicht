@@ -1,6 +1,7 @@
 package replayengine
 
 import (
+	"slices"
 	"testing"
 
 	"irrlicht/core/domain/session"
@@ -271,7 +272,7 @@ func TestTailerToDomain_CopiesTranscriptPermissionResolvedThisPass(t *testing.T)
 func TestTailerToDomain_OpenBackgroundAgentIDs(t *testing.T) {
 	src := []string{"aaaa1111", "bbbb2222"}
 	got := TailerToDomain(&tailer.SessionMetrics{OpenBackgroundAgentIDs: src}).OpenBackgroundAgentIDs
-	if len(got) != 2 || got[0] != "aaaa1111" || got[1] != "bbbb2222" {
+	if !slices.Equal(got, []string{"aaaa1111", "bbbb2222"}) {
 		t.Fatalf("OpenBackgroundAgentIDs = %v, want [aaaa1111 bbbb2222]", got)
 	}
 	src[0] = "mutated"

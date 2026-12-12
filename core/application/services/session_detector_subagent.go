@@ -100,11 +100,9 @@ func (d *SessionDetector) isOrphanedChild(s *session.SessionState, parentID stri
 	if s.Metrics == nil || s.Metrics.HasOpenToolCall {
 		return false
 	}
-	// A background agent the parent still awaits is running, not orphaned. A
-	// long model call writes nothing to its transcript until the response
-	// lands, so no quiet window can tell it from a finished foreground
-	// subagent (#2184 measured 184–288s gaps against this 90s window). It
-	// ends through the parent's task-notification (applySubagentCompletions).
+	// A background agent the parent still awaits is running, not orphaned: no
+	// quiet window can tell its long model call from a finished foreground
+	// subagent. SessionMetrics.AwaitsBackgroundAgent says how long that lasts.
 	if parentMetrics.AwaitsBackgroundAgent(s.TranscriptPath) {
 		return false
 	}

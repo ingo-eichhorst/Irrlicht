@@ -863,7 +863,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>open_background_agent_ids</code></td>
             <td>[]string</td>
-            <td>Agent ids of the session&rsquo;s background Agent launches whose completion notification has not arrived yet, sorted (Claude Code only; absent when none). While <code>pending_background_agent_count</code> is above zero, a child whose transcript is <code>agent-&lt;id&gt;.jsonl</code> for one of these ids is kept <code>working</code> through long quiet stretches instead of being finished or removed</td>
+            <td>Agent ids of the session&rsquo;s background Agent launches whose completion notification has not arrived yet, sorted (Claude Code only; absent when none). While <code>pending_background_agent_count</code> is above zero, or the turn that launched the agent is still running, a child whose transcript is <code>agent-&lt;id&gt;.jsonl</code> for one of these ids is kept <code>working</code> through long quiet stretches instead of being finished or removed</td>
           </tr>
           <tr>
             <td><code>background_process_count</code></td>

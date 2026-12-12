@@ -114,10 +114,9 @@ func IsCanonicalState(s string) bool {
 // non-ready child whose transcript has been idle past orphanTranscriptAge (2
 // minutes) and fires onChildDeleted, which releases the parent. The one child
 // it spares is a background agent the parent still awaits
-// (SessionMetrics.AwaitsBackgroundAgent, #2184), and only while the parent's
-// PendingBackgroundAgentCount is above zero, which holds the parent working
-// by itself in hasActiveChildren; that spares nothing the count was not
-// already holding. DB-backed
+// (SessionMetrics.AwaitsBackgroundAgent, #2184), and only while the parent is
+// not releasable anyway (see backgroundAgentsMayRun), so the exemption adds no
+// hold of its own. DB-backed
 // children (the `?session=` adapters — hermes, opencode, antigravity) are
 // exempt from that sweep, so there a stuck Phase==retrying child holds its
 // parent until the adapter's own maxAge or the 12h ceiling. That is latent

@@ -1,7 +1,6 @@
 package services_test
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,10 +54,7 @@ func startBgReapDetector(t *testing.T, metrics outbound.MetricsCollector) *bgRea
 		Version: "test",
 	})
 	det.SetRecorder(r.rec)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- det.Run(ctx) }()
-	t.Cleanup(func() { cancel(); <-done })
+	runDetector(t, det)
 	if !waitForLogMessage(r.log, seedFromDiskStartedMsg, 2*time.Second) {
 		t.Fatalf("detector never logged %q", seedFromDiskStartedMsg)
 	}
@@ -91,13 +87,7 @@ func (r *bgReapRig) saveChild(t *testing.T, parentID, agentID string, quiet time
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "agent-"+agentID+".jsonl")
-	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mtime := time.Now().Add(-quiet)
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatal(err)
-	}
+	writeTranscript(t, path, time.Now().Add(-quiet))
 	id := "agent-" + agentID
 	now := time.Now().Unix()
 	r.repo.Save(&session.SessionState{

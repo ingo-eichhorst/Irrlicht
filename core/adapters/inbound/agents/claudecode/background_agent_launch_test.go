@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,13 +96,7 @@ func TestTailer_BackgroundAgent_ClosedByTaskNotification(t *testing.T) {
 // TerminatedBackgroundTaskIDs entry. tools/lib/bg-subagent-reap-mutations_test.sh
 // removes that close and requires this test to go red.
 func TestTailer_BackgroundAgent_ClosedByStatuslessTaskNotification(t *testing.T) {
-	path := writeBgTranscript(t, []map[string]interface{}{
-		agentLaunchResult("toolu_1", "aaaa1111", "async_launched"),
-	})
-	tl := newCCTailer(path)
-	if got := tailOpenAgents(t, tl); !slices.Equal(got, []string{"aaaa1111"}) {
-		t.Fatalf("open after launch = %v, want [aaaa1111]", got)
-	}
+	path, tl := tailOneOpenLaunch(t)
 	appendTranscriptLine(t, path, map[string]interface{}{
 		"type":   "user",
 		"origin": map[string]interface{}{"kind": "task-notification"},
@@ -121,13 +114,7 @@ func TestTailer_BackgroundAgent_ClosedByStatuslessTaskNotification(t *testing.T)
 // a SubagentCompletion. tools/lib/bg-subagent-reap-mutations_test.sh removes
 // that close and requires this test to go red.
 func TestTailer_BackgroundAgent_ClosedByQueuedCommandAttachment(t *testing.T) {
-	path := writeBgTranscript(t, []map[string]interface{}{
-		agentLaunchResult("toolu_1", "aaaa1111", "async_launched"),
-	})
-	tl := newCCTailer(path)
-	if got := tailOpenAgents(t, tl); !slices.Equal(got, []string{"aaaa1111"}) {
-		t.Fatalf("open after launch = %v, want [aaaa1111]", got)
-	}
+	path, tl := tailOneOpenLaunch(t)
 	appendTranscriptLine(t, path, taskNotifAttachmentEvent("aaaa1111", "completed"))
 	if got := tailOpenAgents(t, tl); len(got) != 0 {
 		t.Errorf("open after a queued_command completion = %v, want none", got)
@@ -170,7 +157,11 @@ func TestTailer_BackgroundAgent_RecordedQueuedCommandCompletion(t *testing.T) {
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("want exactly one regression-13 recording, got %v (err %v)", matches, err)
 	}
-	lines := readLines(t, matches[0])
+	raw, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 	launch := slices.IndexFunc(lines, func(l string) bool {
 		return strings.Contains(l, `"async_launched"`) && strings.Contains(l, agentID)
 	})
@@ -179,7 +170,7 @@ func TestTailer_BackgroundAgent_RecordedQueuedCommandCompletion(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "transcript.jsonl")
-	writeRaw(t, path, lines[:launch+1])
+	appendRaw(t, path, lines[:launch+1])
 	tl := newCCTailer(path)
 	if got := tailOpenAgents(t, tl); !slices.Contains(got, agentID) {
 		t.Fatalf("open after the launch line = %v, want it to contain %s", got, agentID)
@@ -190,35 +181,25 @@ func TestTailer_BackgroundAgent_RecordedQueuedCommandCompletion(t *testing.T) {
 	}
 }
 
-func readLines(t *testing.T, path string) []string {
+// tailOneOpenLaunch writes a transcript holding one background launch of agent
+// aaaa1111, tails it, and asserts the launch is open, so a close test cannot
+// pass on a launch that never registered.
+func tailOneOpenLaunch(t *testing.T) (string, *tailer.TranscriptTailer) {
 	t.Helper()
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
+	path := writeBgTranscript(t, []map[string]interface{}{
+		agentLaunchResult("toolu_1", "aaaa1111", "async_launched"),
+	})
+	tl := newCCTailer(path)
+	if got := tailOpenAgents(t, tl); !slices.Equal(got, []string{"aaaa1111"}) {
+		t.Fatalf("open after launch = %v, want [aaaa1111]", got)
 	}
-	defer f.Close()
-	var out []string
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
-	for sc.Scan() {
-		out = append(out, sc.Text())
-	}
-	if err := sc.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return path, tl
 }
 
-func writeRaw(t *testing.T, path string, lines []string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
+// appendRaw appends recorded lines verbatim, creating the file if needed.
 func appendRaw(t *testing.T, path string, lines []string) {
 	t.Helper()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
 	}
