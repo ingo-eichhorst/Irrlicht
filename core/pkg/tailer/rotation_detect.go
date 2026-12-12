@@ -172,6 +172,9 @@ func (t *TranscriptTailer) resetAccumulatorsForRotation() {
 	t.openBackgroundProcs = make(map[string]string)
 	t.openBackgroundDeadlines = make(map[string]time.Time)
 	t.pendingBashPolls = make(map[string]string)
+	// The open background-agent launches were read from the prior file too.
+	t.openBackgroundAgents = make(map[string]struct{})
+	t.backgroundAgentLaunchedThisTurn = false
 	// Drop the pre-rotation idle anchor so the post-scan idleFlusher
 	// hook doesn't synthesize a phantom turn_done against stale time.
 	t.lastLineSeenAt = time.Time{}

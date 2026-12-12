@@ -112,7 +112,12 @@ func IsCanonicalState(s string) bool {
 // worse bug than the one being fixed. For transcript-backed children the hold
 // is bounded well below the error's own 12h ceiling: reapStaleChild reaps any
 // non-ready child whose transcript has been idle past orphanTranscriptAge (2
-// minutes) and fires onChildDeleted, which releases the parent. DB-backed
+// minutes) and fires onChildDeleted, which releases the parent. The one child
+// it spares is a background agent the parent still awaits
+// (SessionMetrics.AwaitsBackgroundAgent, #2184), and only while Claude Code
+// counts agents pending, which holds the parent working by itself in
+// hasActiveChildren, or for the rest of the turn that launched it, before the
+// count can cover it (see backgroundAgentsMayRun). DB-backed
 // children (the `?session=` adapters — hermes, opencode, antigravity) are
 // exempt from that sweep, so there a stuck Phase==retrying child holds its
 // parent until the adapter's own maxAge or the 12h ceiling. That is latent

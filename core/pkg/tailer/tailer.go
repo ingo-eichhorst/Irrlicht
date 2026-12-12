@@ -340,6 +340,20 @@ type SessionMetrics struct {
 	// does need to tell "this event carried no field" from "carried zero"
 	// to decide whether to touch the sticky value at all).
 	PendingBackgroundAgentCount int `json:"pending_background_agent_count,omitempty"`
+
+	// OpenBackgroundAgentIDs lists, sorted, the agent ids of background Agent
+	// launches whose task-notification has not arrived yet (issue #2184). The
+	// daemon reads it beside PendingBackgroundAgentCount to tell a background
+	// agent that is quiet on a long model call from a finished foreground
+	// subagent. Nil when none are open; never set by adapters other than
+	// claudecode.
+	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
+
+	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
+	// arrived after the transcript's last turn end (a turn_done event), so
+	// PendingBackgroundAgentCount, which Claude Code reports only at turn end,
+	// does not count it yet (issue #2184).
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 }
 
 // TranscriptTailer monitors transcript files and computes metrics.
@@ -563,6 +577,14 @@ type TranscriptTailer struct {
 	// id it targets, so a later tool_result reporting a terminated status can
 	// be attributed to the right background process. See issue #445.
 	pendingBashPolls map[string]string
+	// openBackgroundAgents is the set of background Agent launches (agent id)
+	// whose completion has not been seen yet. A BackgroundAgentLaunches entry
+	// inserts; a SubagentCompletion or a TerminatedBackgroundTaskIDs entry with
+	// the same id removes. Published as OpenBackgroundAgentIDs. See issue #2184.
+	openBackgroundAgents map[string]struct{}
+	// backgroundAgentLaunchedThisTurn: a launch arrived since the last
+	// turn_done event. Published as BackgroundAgentLaunchedThisTurn.
+	backgroundAgentLaunchedThisTurn bool
 
 	// lastLineSeenAt is the wall-clock time at which the parser last consumed
 	// a transcript line. Used by idleFlusher-implementing parsers (aider) to
@@ -617,6 +639,7 @@ func NewTranscriptTailer(path string, parser TranscriptParser, adapter string) *
 		openBackgroundProcs:     make(map[string]string),
 		openBackgroundDeadlines: make(map[string]time.Time),
 		pendingBashPolls:        make(map[string]string),
+		openBackgroundAgents:    make(map[string]struct{}),
 		pendingTaskCreates:      make(map[string]string),
 		cumByModel:              make(map[string]*UsageBreakdown),
 		metrics: &SessionMetrics{
