@@ -365,6 +365,62 @@ func TestClassify_AHookTierVerdictIsNotDebounced(t *testing.T) {
 	}
 }
 
+// answeredMetrics is workingMetrics on a pass whose transcript recorded the
+// answer to an open prompt (#2205).
+func answeredMetrics() *session.SessionMetrics {
+	m := workingMetrics()
+	m.TranscriptPermissionResolvedThisPass = true
+	return m
+}
+
+// TestClassify_AnAnsweredPromptLeavesWaitingAtOnce is admitTransition's THIRD
+// class (#2205) at the gate itself: a working verdict on a pass whose
+// transcript recorded the answer is published on that pass, and leaves no
+// dwell behind. The detector-level proof over real Kiro IDE rows is
+// TestSessionDetector_KiroIDE_AnsweredApprovalLeavesWaitingAtOnce.
+func TestClassify_AnAnsweredPromptLeavesWaitingAtOnce(t *testing.T) {
+	clock := holdT0
+	d, rec := dwellDetector(&clock)
+
+	state := dwellSession(session.StateWaiting, answeredMetrics())
+	d.classifyAndTransition(state, agent.Event{SessionID: "s"})
+
+	got := transitions(rec)
+	if len(got) != 1 {
+		t.Fatalf("expected one waiting→working transition on the answer's pass, got %+v", got)
+	}
+	if got[0].PrevState != session.StateWaiting {
+		t.Errorf("published a transition from %q, want from waiting", got[0].PrevState)
+	}
+	if got[0].NewState != session.StateWorking {
+		t.Errorf("published a transition to %q, want to working", got[0].NewState)
+	}
+	if d.dwell.Pending("s") {
+		t.Error("the published exit left a dwell outstanding")
+	}
+}
+
+// TestClassify_AnAnsweredPromptStillYieldsToAHookHold is a LOCK on the THIRD
+// class's reach: it exempts an exit the classifier decided, and decides
+// nothing itself. With a permission-prompt hook hold still up the classifier
+// says waiting, so an answered transcript prompt on the same pass publishes
+// nothing.
+func TestClassify_AnAnsweredPromptStillYieldsToAHookHold(t *testing.T) {
+	clock := holdT0
+	d, rec := dwellDetector(&clock)
+
+	state := dwellSession(session.StateWaiting, answeredMetrics())
+	d.signals.Hold("s", session.SignalPermissionPrompt, session.SignalPayload{}, clock)
+	d.classifyAndTransition(state, agent.Event{SessionID: "s"})
+
+	if got := transitions(rec); len(got) != 0 {
+		t.Fatalf("a session the hook still holds at waiting must not move, got %+v", got)
+	}
+	if state.State != session.StateWaiting {
+		t.Errorf("session state = %q, want waiting", state.State)
+	}
+}
+
 // TestSessionDetector_ReapingASessionEvictsItsDwellAndHolds covers the
 // teardown path a review found uncovered.
 //
