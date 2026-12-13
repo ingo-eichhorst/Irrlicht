@@ -180,6 +180,10 @@ var waitingCuePatterns = []*regexp.Regexp{
 // notification" must not register as waiting on the user.
 var waitingCueExclusions = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bwait(?:ing)?\s+(?:for|on)\s+(?:its|their|it)\b`),
+	// A negated cue says the opposite of waiting: "Nothing needs your input
+	// right now" matches the "needs your" pattern but asks nothing (#2211).
+	regexp.MustCompile(`(?i)\bnothing\s+(?:on this topic\s+)?(?:needs?|requires?)\s+your\b`),
+	regexp.MustCompile(`(?i)\bno\s+(?:action|input|response|reply)\s+(?:is\s+)?(?:needed|required)?\s*(?:from|by)\s+you\b`),
 }
 
 func isSelfReferentialWait(s string) bool {

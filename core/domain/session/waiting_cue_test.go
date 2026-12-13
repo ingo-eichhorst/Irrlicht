@@ -296,3 +296,16 @@ func TestIsWaitingForUserInput_PendingWaitingCue(t *testing.T) {
 		}
 	})
 }
+
+func TestExtractWaitingCue_IgnoresNegatedCues(t *testing.T) {
+	// A negated cue says the opposite of waiting. Agents that close a turn
+	// with "Nothing needs your input right now" read as waiting forever (#2211).
+	cases := []boolCueCase{
+		{"nothing needs your input", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
+		{"nothing on this topic", "Both tickets are released. Nothing on this topic needs your input right now.", false},
+		{"no action from you", "The release is out. No action from you is needed.", false},
+		{"a real ask still fires", "The branch is pushed. Let me know if the wording is right.", true},
+		{"a real direct ask still fires", "The diff is small. Could you review it before I merge?", true},
+	}
+	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
+}
