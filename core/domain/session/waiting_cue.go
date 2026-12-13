@@ -265,38 +265,54 @@ var waitingCueBuckets = []cueBucket{
 // needs your input." A digit is a word: "3 None values need your review."
 // asks. The clause is read with code spans blanked (cueSentence.prose), so
 // an identifier in one is no word at all: "Setting `display: none` needs
-// your review." asks. The backtick still counts, so a code span opening the
-// clause keeps the word after it from being the first: "`get_user` None
-// handling needs your review." asks. A framing that itself sits in a code
-// span is read with the code left in (framingNegated).
+// your review." asks. For a capitalised negating subject the backtick still
+// counts (cueSubjectStart), so a code span opening the clause keeps the
+// word after it from being the first: "`get_user` None handling needs your
+// review." asks, while "- `api` No change here needs your input." and
+// "**`main`** Nothing needs your attention." are negated: a bold label may
+// hold a code span. A framing that itself sits in a code span is read with the code
+// left in as well (framingNegated).
 //
 // A clause that a subordinator opens may be a comma-less lead-in running on
 // into its main clause ("If no one objects the PR is ready for your
 // review."), so there a negating subject or an opening "no" negates the
 // framing only when nothing that could be a verb stands between them
-// (cueSubordinateNegation): at most one word, a short prepositional phrase,
-// then "here", "yet" or a relative "that". "…, since nothing
-// in this PR needs your review." and "Because none of it needs your review,
+// (cueSubordinateNegation, cueSubjectTail). "…, since nothing in this PR
+// needs your review." and "Because none of it actually needs your review,
 // …" are vetoed; "Even if nothing else changes the PR is ready for your
-// review." asks, and so does "If none of them fail it needs your review."
+// review." asks, and so do "If none of them fail it needs your review." and
+// "If nothing in this breaks it needs your review."
 const (
-	cueClauseStart      = "^[^\\pL\\pN`]*(?:[\\pL\\pN][^*\\n]{0,40}\\*\\*\\s+)?"
+	cueClauseStart      = `^[^\pL\pN]*(?:[\pL\pN][^*\n]{0,40}\*\*\s+)?`
+	cueSubjectStart     = "^[^\\pL\\pN`]*(?:[\\pL\\pN`][^*\\n]{0,40}\\*\\*\\s+)?"
 	cueNegatingSubjects = `nothing|none|neither|nobody`
 	cueSubordinators    = `because|since|until|unless|although|though|while|if|when`
 	cuePrepositions     = `in|on|of|at|for|from|with|by|to|under|about|across|inside|within|among`
-	cueDeterminers      = `the|a|an|this|its|our|your|my|their|his|her`
+	cueDeterminers      = `the|a|an|its|our|your|my|their`
+	cueDemonstratives   = `this|that|these|those|his|her`
+	// cueWordEnd ends a negating word that is a word on its own: a hyphen
+	// joins it to the next word as a modifier ("the none-default PR",
+	// "`None-handling fix ready for review`").
+	cueWordEnd = `(?:[^-\w]|$)`
+	// cuePrepPhrase is a prepositional phrase whose object is one word, a
+	// determiner and up to two more ("of the remaining items"), or a
+	// demonstrative and at most one more. A demonstrative may be the whole
+	// object, so a second word after it could be the lead-in's verb: in "If
+	// nothing in this breaks it needs your review." "this" is the object.
+	cuePrepPhrase = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|(?:` + cueDemonstratives + `)(?:\s+\w+)?|\w+))?`
 	// cueSubjectTail is what may stand between a negating subject and its
-	// verb in a subordinate clause: one word, a prepositional phrase whose
-	// object is one word or a determiner and up to two more ("of it", "in
-	// this PR", "of the remaining items"), then here/there/yet/now or a
-	// relative that/which/who. "these" and "those" are no determiners here:
-	// in "If none of these break this needs your review." "these" is the
-	// whole object.
-	cueSubjectTail = `(?:\s+\w+)?(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|\w+))?(?:\s+(?:here|there|yet|now|that|which|who))?\s+$`
+	// verb in a subordinate clause: one word, a prepositional phrase, then
+	// here/there/yet/now/still or an -ly adverb ("none of them actually");
+	// or a relative that/which/who, after at most one of else, left, more,
+	// other, here or there and a prepositional phrase ("nothing left that"). The word before a relative
+	// is closed, because an open one could be the lead-in's verb: in "If no
+	// one objects that needs your approval." "that" is the main subject.
+	cueSubjectTail = `(?:(?:\s+\w+)?` + cuePrepPhrase + `(?:\s+(?:here|there|yet|now|still|\w+ly))?` +
+		`|(?:\s+(?:else|left|more|other|here|there))?` + cuePrepPhrase + `\s+(?:that|which|who))\s+$`
 )
 
 var (
-	cueNegatingSubject     = regexp.MustCompile(cueClauseStart + `(?i:` + cueNegatingSubjects + `)\b|\b(?:` + cueNegatingSubjects + `)\b`)
+	cueNegatingSubject     = regexp.MustCompile(cueSubjectStart + `(?i:` + cueNegatingSubjects + `)` + cueWordEnd + `|\b(?:` + cueNegatingSubjects + `)` + cueWordEnd)
 	cueClauseInitialNo     = regexp.MustCompile(cueClauseStart + `(?i:no)\s`)
 	cueSubordinateNegation = regexp.MustCompile(cueClauseStart + `(?i:no)\s+\w+` + cueSubjectTail +
 		`|\b(?:` + cueNegatingSubjects + `)` + cueSubjectTail +
@@ -325,22 +341,24 @@ func negatedInItsClause(re *regexp.Regexp, c cueSentence) bool {
 }
 
 // framingNegated reports whether the clause of the framing at byte at
-// negates it. The clause is read from the copy with code spans blanked,
-// unless the framing itself sits in a code span (UI copy, a log line): there
-// the code is the clause, read both from the sentence's last boundary and
-// from the span's opening backtick, so UI copy that negates itself is vetoed
-// whether its subject is lowercase ("The banner now reads `nothing here needs
-// your review`.") or opens the span ("The empty state now says `Nothing
-// needs your attention`."). Every waitingCueApprovalFramings pattern opens on
+// negates it. The clause is read from the copy with code spans blanked. A
+// framing that itself sits in a code span (UI copy, a log line) is negated
+// by that reading too, so a negation outside the span counts, and also by
+// its own span read with the code left in, from the opening backtick on, so
+// UI copy that negates itself is vetoed whether its subject is lowercase
+// ("The banner now reads `nothing here needs your review`.") or opens the
+// span ("The empty state now says `Nothing needs your attention`."). Other
+// code spans stay blanked: "The `display: none` fix is `ready for review`."
+// asks. Every waitingCueApprovalFramings pattern opens on
 // an ASCII letter (a, w, n or r, none of which case-folds outside ASCII), and
 // blanking writes a space over every interior byte, so the framing's first
 // byte differs between the two copies exactly when it lies in a code span.
 func framingNegated(c cueSentence, at int) bool {
-	if c.prose[at] == c.stripped[at] {
-		return negatesFraming(clauseBefore(c.prose, at))
-	}
-	if negatesFraming(clauseBefore(c.stripped, at)) {
+	if negatesFraming(clauseBefore(c.prose, at)) {
 		return true
+	}
+	if c.prose[at] == c.stripped[at] {
+		return false
 	}
 	open := strings.LastIndexByte(c.stripped[:at], '`') + 1
 	return negatesFraming(clauseBefore(c.stripped[open:], at-open))

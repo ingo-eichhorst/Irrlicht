@@ -535,7 +535,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3, and its delegated review: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, from the sentence's last boundary and from the span's own start, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject.",
+    "about": "#2211 acceptance review, finding 3, and its delegated reviews: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, from the sentence's last boundary and from the span's own start, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject. A negating word hyphenated to the next word is a modifier, not a subject.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -696,11 +696,81 @@
         "name": "neg #2211 negated: negation outside the code span, framing inside",
         "text": "Nothing in the UI says `needs your review` anymore.",
         "want": false
+      },
+      {
+        "name": "#2211 lock: framing in a code span, identifier none in another",
+        "text": "The `display: none` fix `needs your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: ready-for in a code span, identifier none in another",
+        "text": "The `display: none` fix is `ready for review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: framing in a code span, nothing in another",
+        "text": "The `nothing` keyword fix is `ready for your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: framing in a code span, nobody in another",
+        "text": "The `nobody` user migration is `ready for your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: awaiting in a code span, neither in another",
+        "text": "The `neither` branch of the match is `awaiting review`.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: if in another code span is no boundary",
+        "text": "Nothing in the `if` branch says `needs your review` anymore.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: a comma in another code span is no boundary",
+        "text": "Nothing in the `a, b` tuple says `needs your review` anymore.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no after a code-span label",
+        "text": "- `api` no change here needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no after a code-span path",
+        "text": "- `core/` no file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: No after a bold code-span label",
+        "text": "**`api`** No change here needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: hyphenated None opening a code span",
+        "text": "Set the PR title to `None-handling fix ready for review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: hyphenated none as a modifier",
+        "text": "The none-default PR is `awaiting review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: hyphenated nothing as a modifier",
+        "text": "The nothing-to-commit check needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a bold code-span label",
+        "text": "**`main`** Nothing needs your attention.",
+        "want": false
       }
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/yet or a relative that. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
+    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most else/left/more/other. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object. Residual, pinned: a determiner and two words, then a relative, can still swallow a lead-in's verb. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -881,6 +951,106 @@
         "name": "#2211 lock: if-lead-in, none of the tests, one-word subject",
         "text": "If none of the tests fail it needs your review.",
         "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, in this, then its verb",
+        "text": "If nothing in this breaks it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, no tests in this, then its verb",
+        "text": "If no tests in this fail it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, about her, then its verb",
+        "text": "If nothing about her changes it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in after and, in this, then its verb",
+        "text": "Once CI is green, and if nothing in this regresses it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, that as the main subject",
+        "text": "If no one objects that needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of this, then its verb",
+        "text": "If none of this fails it needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them actually",
+        "text": "I'll leave these, since none of them actually need your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them really",
+        "text": "Merged, since none of them really need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, none of it actually",
+        "text": "Merged it, because none of it actually needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them still",
+        "text": "Done, since none of them still need your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else there",
+        "text": "Merged it, since nothing else there needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else now",
+        "text": "Merged it, since nothing else now needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else yet",
+        "text": "Merged it, since nothing else yet needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nobody else who",
+        "text": "I merged it because nobody else who needs your review is left.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else which",
+        "text": "Merged it, since nothing else which needs your review is left.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing from the last run",
+        "text": "Merged it, since nothing from the last run needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing in our last run",
+        "text": "Merged it, since nothing in our last run needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing in these files",
+        "text": "Merged it, since nothing in these files needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 residual: a prepositional phrase and a relative swallow a lead-in verb",
+        "text": "If nothing on the list breaks that needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing here that",
+        "text": "Merged it, since there's nothing here that needs your attention.",
+        "want": false
       }
     ]
   },
@@ -991,6 +1161,11 @@
         "name": "neg #2211 residual: writer's part in the option's next sentence",
         "text": "Options:\n- You review the diff. I merge right after.",
         "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a code-span label",
+        "text": "Two ways forward:\n1. `fast` You check the logs, and I fix the parser after.",
+        "want": true
       }
     ]
   },
