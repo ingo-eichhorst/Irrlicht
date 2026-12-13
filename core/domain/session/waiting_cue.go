@@ -294,21 +294,28 @@ const (
 	// joins it to the next word as a modifier ("the none-default PR",
 	// "`None-handling fix ready for review`").
 	cueWordEnd = `(?:[^-\w]|$)`
-	// cuePrepPhrase is a prepositional phrase whose object is one word, a
-	// determiner and up to two more ("of the remaining items"), or a
-	// demonstrative and at most one more. A demonstrative may be the whole
-	// object, so a second word after it could be the lead-in's verb: in "If
-	// nothing in this breaks it needs your review." "this" is the object.
-	cuePrepPhrase = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|(?:` + cueDemonstratives + `)(?:\s+\w+)?|\w+))?`
+	// cueShortObject is a prepositional object that may be all of it: one
+	// word, or a demonstrative and at most one more. A demonstrative may be
+	// the whole object, so a second word after it could be the lead-in's
+	// verb: in "If nothing in this breaks it needs your review." "this" is
+	// the object.
+	cueShortObject = `(?:` + cueDemonstratives + `)(?:\s+\w+)?|\w+`
+	// cuePrepPhrase may also take a determiner and up to two words ("of the
+	// remaining items"); cueShortPrepPhrase, which follows a word that could
+	// be the lead-in's verb, only one ("If nothing breaks on the branch it
+	// needs your review." asks).
+	cuePrepPhrase      = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|` + cueShortObject + `))?`
+	cueShortPrepPhrase = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)\s+\w+|` + cueShortObject + `))?`
 	// cueSubjectTail is what may stand between a negating subject and its
-	// verb in a subordinate clause: one word, a prepositional phrase, then
-	// here/there/yet/now/still or an -ly adverb ("none of them actually");
-	// or a relative that/which/who, after at most one of else, left, more,
-	// other, here or there and a prepositional phrase ("nothing left that"). The word before a relative
-	// is closed, because an open one could be the lead-in's verb: in "If no
-	// one objects that needs your approval." "that" is the main subject.
-	cueSubjectTail = `(?:(?:\s+\w+)?` + cuePrepPhrase + `(?:\s+(?:here|there|yet|now|still|\w+ly))?` +
-		`|(?:\s+(?:else|left|more|other|here|there))?` + cuePrepPhrase + `\s+(?:that|which|who))\s+$`
+	// verb in a subordinate clause: a prepositional phrase, or one word and a
+	// short one, then here/there/yet/now/still or a lowercase -ly adverb
+	// ("none of them actually"); or a relative that/which/who, after at most
+	// one of else, left, more, other, here or there and a short prepositional
+	// phrase ("nothing left that"). The word before a relative is closed,
+	// because an open one could be the lead-in's verb: in "If no one objects
+	// that needs your approval." "that" is the main subject.
+	cueSubjectTail = `(?:(?:\s+\w+` + cueShortPrepPhrase + `|` + cuePrepPhrase + `)(?:\s+(?:here|there|yet|now|still|[a-z]+ly))?` +
+		`|(?:\s+(?:else|left|more|other|here|there))?` + cueShortPrepPhrase + `\s+(?:that|which|who))\s+$`
 )
 
 var (

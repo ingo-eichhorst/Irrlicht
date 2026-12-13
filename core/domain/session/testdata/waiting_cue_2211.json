@@ -770,7 +770,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most else/left/more/other. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object. Residual, pinned: a determiner and two words, then a relative, can still swallow a lead-in's verb. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
+    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most else/left/more/other. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -1043,14 +1043,39 @@
         "want": false
       },
       {
-        "name": "neg #2211 residual: a prepositional phrase and a relative swallow a lead-in verb",
+        "name": "#2211 lock: a lead-in verb, a phrase, then that as the main subject",
         "text": "If nothing on the list breaks that needs your review.",
-        "want": false
+        "want": true
       },
       {
         "name": "neg #2211 negated: since-clause, nothing here that",
         "text": "Merged it, since there's nothing here that needs your attention.",
         "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in, verb, then a determiner phrase",
+        "text": "If nothing breaks on the branch it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, no one objects by the deadline",
+        "text": "If no one objects by the deadline this needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing fails in the build",
+        "text": "If nothing fails in the build it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nobody objects in the meantime",
+        "text": "If nobody objects in the meantime it needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, verb, then a name ending in ly",
+        "text": "If nothing breaks Emily needs your review.",
+        "want": true
       }
     ]
   },
