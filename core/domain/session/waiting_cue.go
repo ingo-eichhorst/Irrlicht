@@ -301,21 +301,29 @@ const (
 	// the object.
 	cueShortObject = `(?:` + cueDemonstratives + `)(?:\s+\w+)?|\w+`
 	// cuePrepPhrase may also take a determiner and up to two words ("of the
-	// remaining items"); cueShortPrepPhrase, which follows a word that could
-	// be the lead-in's verb, only one ("If nothing breaks on the branch it
-	// needs your review." asks).
-	cuePrepPhrase      = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|` + cueShortObject + `))?`
-	cueShortPrepPhrase = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)\s+\w+|` + cueShortObject + `))?`
+	// remaining items"). cueShortPrepPhrase, which follows the one open word
+	// (that word could be the lead-in's verb), takes a determiner and one
+	// word: "If nothing breaks on the branch it needs your review." asks.
+	// cueRelativePrepPhrase, before a relative pronoun, takes no
+	// demonstrative and word either, since that word could be the lead-in's
+	// verb and the relative its main subject: "If none of these fail that
+	// needs your review." asks. Both short forms also keep some negated
+	// clauses from being read as negated ("…, since nothing else in the
+	// final diff needs your review." fires); the residual cases pin them.
+	cuePrepPhrase         = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)(?:\s+\w+){1,2}|` + cueShortObject + `))?`
+	cueShortPrepPhrase    = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)\s+\w+|` + cueShortObject + `))?`
+	cueRelativePrepPhrase = `(?:\s+(?:` + cuePrepositions + `)\s+(?:(?:` + cueDeterminers + `)\s+\w+|\w+))?`
 	// cueSubjectTail is what may stand between a negating subject and its
 	// verb in a subordinate clause: a prepositional phrase, or one word and a
 	// short one, then here/there/yet/now/still or a lowercase -ly adverb
 	// ("none of them actually"); or a relative that/which/who, after at most
-	// one of else, left, more, other, here or there and a short prepositional
+	// one of else, left, more, here or there and a relative prepositional
 	// phrase ("nothing left that"). The word before a relative is closed,
 	// because an open one could be the lead-in's verb: in "If no one objects
-	// that needs your approval." "that" is the main subject.
+	// that needs your approval." "that" is the main subject. The cost: "…,
+	// since there's nothing pending that needs your input." fires.
 	cueSubjectTail = `(?:(?:\s+\w+` + cueShortPrepPhrase + `|` + cuePrepPhrase + `)(?:\s+(?:here|there|yet|now|still|[a-z]+ly))?` +
-		`|(?:\s+(?:else|left|more|other|here|there))?` + cueShortPrepPhrase + `\s+(?:that|which|who))\s+$`
+		`|(?:\s+(?:else|left|more|here|there))?` + cueRelativePrepPhrase + `\s+(?:that|which|who))\s+$`
 )
 
 var (

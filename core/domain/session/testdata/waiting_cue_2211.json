@@ -535,7 +535,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, finding 3, and its delegated reviews: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read with the code left in, from the sentence's last boundary and from the span's own start, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject. A negating word hyphenated to the next word is a modifier, not a subject.",
+    "about": "#2211 acceptance review, finding 3, and its delegated reviews: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read like any other, from the sentence's last boundary with code spans blanked, and also from its own span's opening backtick with the code left in, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject. A negating word hyphenated to the next word is a modifier, not a subject.",
     "cases": [
       {
         "name": "#2211 lock: Python None as an object",
@@ -770,7 +770,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6, and its two delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most else/left/more/other. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
+    "about": "#2211 acceptance review, nit 6, and its delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most one of else/left/more/here/there and a prepositional phrase whose object is one word or a determiner and one word. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. Residuals, pinned: each short form keeps some negated clauses firing (a demonstrative and two words, an adjective or a two-word determiner object before a relative, a two-word determiner object after \"else\"). An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -1076,6 +1076,176 @@
         "name": "#2211 lock: if-lead-in, verb, then a name ending in ly",
         "text": "If nothing breaks Emily needs your review.",
         "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of these, verb, then that",
+        "text": "If none of these fail that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing in these, verb, then that",
+        "text": "If nothing in these fails that needs your attention.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of those, verb, then that",
+        "text": "If none of those apply that needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: when-lead-in, none of these, verb, then that",
+        "text": "When none of these fail that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing in this, verb, then that",
+        "text": "If nothing in this breaks that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing about her, verb, then that",
+        "text": "If nothing about her changes that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a demonstrative and a word before a relative",
+        "text": "Merged, since there's nothing in these files that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: an adjective before a relative",
+        "text": "I'll wrap up here, since there's nothing pending that needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a two-word determiner object before a relative",
+        "text": "Merged, since there's nothing in the new code that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a two-word determiner object after else",
+        "text": "Merged, since nothing else in the final diff needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a demonstrative and two words",
+        "text": "Merged it, since nothing in this pull request needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: word at",
+        "text": "Merged it, since nothing at the moment needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word for",
+        "text": "Merged it, since nothing for the release needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word with",
+        "text": "Merged it, since nothing with a failing test needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word by",
+        "text": "Merged it, since nothing by the bot needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word to",
+        "text": "Merged it, since no change to the schema needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word under",
+        "text": "Merged it, since nothing under the docs folder needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word about",
+        "text": "Merged it, since nothing about the API needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word across",
+        "text": "Merged it, since nothing across the repo needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word inside",
+        "text": "Merged it, since nothing inside the module needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word within",
+        "text": "Merged it, since nothing within the diff needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word among",
+        "text": "Merged it, since nothing among the changes needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word a",
+        "text": "Merged it, since nothing in a test file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word an",
+        "text": "Merged it, since nothing in an old commit needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word its",
+        "text": "Merged it, since nothing in its test suite needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word your",
+        "text": "Merged it, since nothing in your config file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word my",
+        "text": "Merged it, since nothing in my last commit needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word their",
+        "text": "Merged it, since nothing in their fork branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word that",
+        "text": "Merged it, since nothing in that file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word those",
+        "text": "Merged it, since none of those files need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word his",
+        "text": "Merged it, since nothing in his branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word her",
+        "text": "Merged it, since nothing in her branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word more",
+        "text": "Merged it, since there's nothing more that needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word there",
+        "text": "Merged it, since there's nothing there that needs your review.",
+        "want": false
       }
     ]
   },
