@@ -770,7 +770,7 @@
     ]
   },
   {
-    "about": "#2211 acceptance review, nit 6, and its delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or an -ly adverb, or a relative that/which/who after at most one of else/left/more/here/there and a prepositional phrase whose object is one word or a determiner and one word. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. Residuals, pinned: each short form keeps some negated clauses firing (a demonstrative and two words, an adjective or a two-word determiner object before a relative, a two-word determiner object after \"else\"). An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
+    "about": "#2211 acceptance review, nit 6, and its delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or a lowercase -ly adverb, or a relative that/which/who after at most one of else/left/more/here/there and a prepositional phrase whose object is one word or a determiner and one word. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. Residuals, pinned: each short form keeps some negated clauses firing (a demonstrative and two words, an adjective or a two-word determiner object before a relative, a two-word determiner object after \"else\"), and the adverb slot reads a lowercase noun ending in -ly as an adverb, so \"If nothing breaks assembly needs your review.\" is missed, as on 68543ec64. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
     "cases": [
       {
         "name": "#2211 lock: if-lead-in with no, no comma",
@@ -1076,6 +1076,11 @@
         "name": "#2211 lock: if-lead-in, verb, then a name ending in ly",
         "text": "If nothing breaks Emily needs your review.",
         "want": true
+      },
+      {
+        "name": "neg #2211 residual: if-lead-in, verb, then a noun ending in ly",
+        "text": "If nothing breaks assembly needs your review.",
+        "want": false
       },
       {
         "name": "#2211 lock: if-lead-in, none of these, verb, then that",
