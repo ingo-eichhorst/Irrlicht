@@ -46,6 +46,10 @@
 #   replaydata/agents/<adapter>/scenarios/<folder>/{transcript,events}.jsonl
 #   reports/<adapter>.staged.json
 #   daemon.log, run-manifest.json
+# Every exit from staging on also copies that directory to a durable run bundle
+# outside the worktree, $IRRLICHT_ONBOARD_RUNS_DIR (default
+# ~/.local/state/irrlicht-onboard/runs)/_multi/<scenario>-<ts>-<pid>/, with a
+# verdict even when the run wrote none (#2223, lib/run-bundle.sh).
 
 set -euo pipefail
 
@@ -92,6 +96,11 @@ source "$SCRIPT_DIR/lib/agent-home.sh"
 # production daemon, in a shared workspace two adapters were both writing to.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+# The durable run bundle and the EXIT handler that writes it on every exit from
+# staging on (#2223). Sourced after spawn-record-daemon.sh, whose EXIT trap it
+# takes over — see both headers.
+# shellcheck source=lib/run-bundle.sh
+source "$SCRIPT_DIR/lib/run-bundle.sh"
 
 DRY_RUN=0
 positional=()
@@ -241,6 +250,14 @@ for a in "${ADAPTERS[@]}"; do
   fi
 done
 rm -rf "$PRECHECK_TMPDIR"
+
+# From here on every exit leaves a durable run bundle with a verdict (#2223).
+run_bundle_arm "$STAGING" "_multi/$SCENARIO-$TS" \
+  "$(jq -nc --arg scenario "$SCENARIO" --argjson adapters "$(printf '%s\n' "${ADAPTERS[@]}" | jq -R . | jq -s .)" \
+      '{scenario: $scenario, cross_adapter: $adapters}')" || exit 1
+for a in "${ADAPTERS[@]}"; do
+  run_bundle_track_cli "$a" "$STAGING/$a/precheck.json"
+done
 GIT_HEAD_START="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 MANIFEST="$STAGING/run-manifest.json"

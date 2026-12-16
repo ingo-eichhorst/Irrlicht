@@ -109,6 +109,13 @@ if [[ -f "$MANIFEST" ]]; then
     driver_tmux_teardown_unreadable) emit "driver_teardown_unverifiable" \
       "The tmux-teardown check could not be made, so whether the driver leaked is UNKNOWN — not a pass" \
       "$(jq -r '.tmux_teardown_detail // empty' "$MANIFEST" 2>/dev/null || echo "")" ;;
+    # Deliberately no emit, for the same reason as driver_failed below:
+    # lib/run-bundle.sh writes exited_without_verdict when a run left staging
+    # without writing a verdict of its own (#2223) — the replay failure, a
+    # failed spawn, a set -e abort, a signal. That code says only that the rig
+    # did not get to classify the run, so the log heuristics below can still
+    # refine it, and the final `unknown` carries the line that exited.
+    exited_without_verdict) ;;
     # Deliberately no emit: run-cell-multi.sh writes driver_failed when a driver
     # exited non-zero or resolved no session, which is the least informative
     # thing known about the failure. The driver-log and daemon-log heuristics
@@ -166,4 +173,5 @@ if [[ -f "$DAEMON_LOG" ]] && grep -qE "^panic:|fatal error:" "$DAEMON_LOG" 2>/de
   emit "daemon_crashed" "irrlichd panicked or hit a fatal runtime error" "$(grep -m1 -E "^panic:|fatal error:" "$DAEMON_LOG")"
 fi
 
-emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually"
+emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually" \
+  "$(jq -r '.failed_at | select(. != null) | "\(.file):\(.line): \(.text)"' "$MANIFEST" 2>/dev/null || true)"

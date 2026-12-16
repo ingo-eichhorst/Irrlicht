@@ -29,6 +29,11 @@
 #   driver.log, driver.exit-reason, daemon.log
 #   settings.json          — scenario's settings blob, written here for driver
 #   run-manifest.json      — summary for the summarizer step
+#
+# Every exit from staging on also copies that directory to a durable run bundle
+# outside the worktree, $IRRLICHT_ONBOARD_RUNS_DIR (default
+# ~/.local/state/irrlicht-onboard/runs)/<adapter>/<scenario>-<ts>/, with a
+# verdict even when the run wrote none (#2223, lib/run-bundle.sh).
 
 set -euo pipefail
 
@@ -89,6 +94,12 @@ source "$SCRIPT_DIR/lib/recipe-runtime.sh"
 # left a live agent + tmux session behind while reporting `ok`.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+
+# The durable run bundle and the EXIT handler that writes it on every exit from
+# staging on (#2223). Sourced after spawn-record-daemon.sh, whose EXIT trap it
+# takes over — see both headers.
+# shellcheck source=lib/run-bundle.sh
+source "$SCRIPT_DIR/lib/run-bundle.sh"
 
 RECORDER="off"
 ATTACH=0
@@ -320,12 +331,17 @@ start_recipe_mock() {
   # read back what IS armed and assert it is the one thing this composition
   # knows how to preserve; a different value means the lib changed and this
   # block is stale, which is a stop, not something to guess through.
+  #
+  # Since #2223 the EXIT trap is lib/run-bundle.sh's handler on every path that
+  # reaches here (it is armed when staging is created, and spawn-record-daemon.sh
+  # hands it the daemon teardown instead of re-arming), so the mock's teardown
+  # joins that handler, which runs it before the daemon's.
   local armed
   armed="$(trap -p EXIT)"
   case "$armed" in
-    "") trap stop_recipe_mock EXIT ;;
-    "trap -- 'stop_record_daemon' EXIT")
-      trap 'stop_recipe_mock; stop_record_daemon' EXIT ;;
+    "trap -- 'run_bundle_on_exit' EXIT")
+      # shellcheck disable=SC2034  # read by lib/run-bundle.sh's run_bundle_on_exit
+      RUN_BUNDLE_PRE_TEARDOWN=stop_recipe_mock ;;
     *)
       echo "runtime_gap: unexpected EXIT trap [$armed] — run-cell.sh's mock teardown does not know how to compose with it" >&2
       kill "$MOCK_PID" 2>/dev/null || true
@@ -416,6 +432,12 @@ if [[ -s "$PRECHECK_JSON_TMP" ]]; then
   mv "$PRECHECK_JSON_TMP" "$STAGING/precheck.json"
 fi
 rm -f "$PRECHECK_JSON_TMP"
+
+# From here on every exit leaves a durable run bundle with a verdict (#2223).
+run_bundle_arm "$STAGING" "$ADAPTER/$FOLDER-$TS" \
+  "$(jq -nc --arg adapter "$ADAPTER" --arg scenario "$FOLDER" --arg execution_profile "$EXECUTION_PROFILE" \
+      '{adapter: $adapter, scenario: $scenario, execution_profile: $execution_profile}')" || exit 1
+run_bundle_track_cli "$ADAPTER" "$STAGING/precheck.json"
 
 # Repo provenance (#1333 / B7). Serialized recording assumes exclusive use of
 # the worktree; nothing enforced it, so a concurrent session's commits could

@@ -28,6 +28,8 @@ source "$_DRIVE_LIB/slots.sh"
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 # The factory reads this value directly from the source. List only primitives
 # that the dispatch loop below implements.
@@ -619,6 +621,7 @@ while IFS= read -r step; do
       break
     fi
   fi
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)          step_send "$(jq -r '.text' <<<"$step")" ;;
     slash)         step_slash "$(jq -r '.text' <<<"$step")" ;;

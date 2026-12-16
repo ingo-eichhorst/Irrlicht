@@ -227,9 +227,10 @@ if [[ -n "${PRECHECK_JSON_OUT:-}" ]]; then
     --arg adapter "$ADAPTER" \
     --arg cli_bin "$CLI_BIN" \
     --arg cli_version "${CLI_VER:-}" \
+    --arg ver_field "${VER_FIELD:-}" \
     --arg min_version "${MIN_VERSION:-}" \
     --arg daemon_version "$VERSION_STR" \
-    '{adapter: $adapter, cli_bin: $cli_bin, cli_version: $cli_version,
+    '{adapter: $adapter, cli_bin: $cli_bin, cli_version: $cli_version, ver_field: $ver_field,
       min_version: $min_version, daemon_version: $daemon_version}' \
     > "$PRECHECK_JSON_OUT" 2>/dev/null || true
 fi
