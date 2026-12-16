@@ -131,17 +131,25 @@ func checkAdapterModelEdit(maturity string, caps map[string]string, pinTraced []
 		return fmt.Errorf("maturity %q is not one of: %s", maturity, strings.Join(matrix.Maturities, ", "))
 	}
 	for trait, state := range caps {
-		if err := requireKnownTrait(trait); err != nil {
+		if err := checkCapability(trait, state); err != nil {
 			return err
-		}
-		if !matrix.IsValidCapabilityState(state) {
-			return fmt.Errorf("capability state %q is not one of: %s", state, strings.Join(matrix.CapabilityStates, ", "))
 		}
 	}
 	for _, trait := range pinTraced {
 		if err := requireKnownTrait(trait); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkCapability rejects one --capability trait=state pair.
+func checkCapability(trait, state string) error {
+	if err := requireKnownTrait(trait); err != nil {
+		return err
+	}
+	if !matrix.IsValidCapabilityState(state) {
+		return fmt.Errorf("capability state %q is not one of: %s", state, strings.Join(matrix.CapabilityStates, ", "))
 	}
 	return nil
 }

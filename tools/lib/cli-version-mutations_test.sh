@@ -160,7 +160,7 @@ assert_go_red "version check accepting anything" "$VERSIONS" \
 
 # ── 6. the matrix-column check never fires ──
 assert_go_red "a key that is no matrix column" "$VERSIONS" \
-  $'\t\t\tif _, ok := columns[agent]; !ok {' $'\t\t\tif false {' \
+  $'\t\tif _, ok := columns[agent]; !ok {' $'\t\tif false {' \
   "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_for_a_key_that_is_not_a_matrix_column"
 
 # ── 7–8. a release source's key set unchecked ──
@@ -189,7 +189,7 @@ assert_go_red "of agent update without the capability-model pre-check" "$WRITE" 
 
 # ── 12. a null map read as an empty one ──
 assert_go_red "a null map read as an empty one" "$VERSIONS" \
-  $'err != nil || entries == nil {\n\t\t\tadd(catalogRelPath' $'err != nil {\n\t\t\tadd(catalogRelPath' \
+  $'err != nil || entries == nil {\n\t\tadd(catalogRelPath' $'err != nil {\n\t\tadd(catalogRelPath' \
   "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/release_sources_that_is_null"
 
 # ── 13. of validate without the meta key set ──

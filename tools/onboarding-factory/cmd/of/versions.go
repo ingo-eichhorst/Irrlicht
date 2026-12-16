@@ -65,10 +65,7 @@ type releaseSource struct {
 // check returns why src is not a valid release source, or nil.
 func (src releaseSource) check() error {
 	if src.Kind == releaseKindNone {
-		if src.ID != "" || src.Major != "" {
-			return fmt.Errorf("kind none takes no id or major")
-		}
-		return nil
+		return src.checkNone()
 	}
 	idRe, ok := releaseIDRe[src.Kind]
 	if !ok {
@@ -78,16 +75,31 @@ func (src releaseSource) check() error {
 		return fmt.Errorf("kind %q needs an id", src.Kind)
 	}
 	if !idRe.MatchString(src.ID) {
-		hint := ""
-		if strings.LastIndex(src.ID, "@") > 0 {
-			hint = " (a major constraint is written @<N>.x)"
-		}
-		return fmt.Errorf("id %q is not a %s package id%s", src.ID, src.Kind, hint)
+		return fmt.Errorf("id %q is not a %s package id%s", src.ID, src.Kind, majorHint(src.ID))
 	}
 	if src.Major != "" && !majorRe.MatchString(src.Major) {
 		return fmt.Errorf("major %q is not <N>.x", src.Major)
 	}
 	return nil
+}
+
+// checkNone: kind none declares that there is no machine-readable source, so
+// it carries nothing else.
+func (src releaseSource) checkNone() error {
+	if src.ID != "" || src.Major != "" {
+		return fmt.Errorf("kind none takes no id or major")
+	}
+	return nil
+}
+
+// majorHint explains an id refused for an "@" past its first character: the
+// writer splits a major off only when it is <N>.x, so "opencode-ai@2" reaches
+// the id check whole.
+func majorHint(id string) string {
+	if strings.LastIndex(id, "@") > 0 {
+		return " (a major constraint is written @<N>.x)"
+	}
+	return ""
 }
 
 // parseReleaseSource reads --release-source's kind:id[@major] spelling, or the
@@ -163,37 +175,40 @@ func validateCatalogMeta(raw json.RawMessage, add func(path, msg string)) {
 	// reported as not a column rather than accepted.
 	var columns map[string]json.RawMessage
 	_ = json.Unmarshal(meta["min_versions"], &columns)
-	check := func(key string, entry func(raw json.RawMessage) error) {
-		raw, ok := meta[key]
-		if !ok {
-			return
-		}
-		var entries map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
-			add(catalogRelPath, fmt.Sprintf("meta.%s is not an object keyed by agent: %s", key, raw))
-			return
-		}
-		for agent, v := range entries {
-			loc := fmt.Sprintf("meta.%s[%q]", key, agent)
-			if _, ok := columns[agent]; !ok {
-				add(catalogRelPath, loc+": not a matrix column (see meta.min_versions)")
-			}
-			if err := entry(v); err != nil {
-				add(catalogRelPath, loc+": "+err.Error())
-			}
-		}
-	}
-	check(metaReleaseSources, func(raw json.RawMessage) error {
+	checkAgentMap(meta, metaReleaseSources, columns, add, func(raw json.RawMessage) error {
 		_, err := decodeReleaseSource(raw)
 		return err
 	})
-	check(metaVerifiedVersions, func(raw json.RawMessage) error {
+	checkAgentMap(meta, metaVerifiedVersions, columns, add, func(raw json.RawMessage) error {
 		var v string
 		if json.Unmarshal(raw, &v) != nil {
 			return fmt.Errorf("%s is not a string", raw)
 		}
 		return checkVerifiedVersion(v)
 	})
+}
+
+// checkAgentMap checks one per-agent map, meta[key], when it is present: it is
+// an object, each key is a matrix column, and each value passes entry.
+func checkAgentMap(meta map[string]json.RawMessage, key string, columns map[string]json.RawMessage, add func(path, msg string), entry func(raw json.RawMessage) error) {
+	raw, ok := meta[key]
+	if !ok {
+		return
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
+		add(catalogRelPath, fmt.Sprintf("meta.%s is not an object keyed by agent: %s", key, raw))
+		return
+	}
+	for agent, v := range entries {
+		loc := fmt.Sprintf("meta.%s[%q]", key, agent)
+		if _, ok := columns[agent]; !ok {
+			add(catalogRelPath, loc+": not a matrix column (see meta.min_versions)")
+		}
+		if err := entry(v); err != nil {
+			add(catalogRelPath, loc+": "+err.Error())
+		}
+	}
 }
 
 // releaseSourceFields is an entry's exact key set. The keys are compared as
