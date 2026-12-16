@@ -2260,9 +2260,11 @@ func (pm *PIDManager) backfillLauncher(state *session.SessionState) {
 // This is what makes a permission granted AFTER a session's first PID
 // assignment actually take effect for that already-running session: nothing
 // re-probes a live process's env continuously, so seeding at the next daemon
-// startup is the sole retry path (#2002 review finding — captureRoute alone,
-// called only from assignPIDLocked on a NEW pid, would otherwise never run
-// again for a session whose PID never changes).
+// startup is the sole retry path (#2002 review finding). Outside this seed,
+// captureRoute runs only where a PID is first bound: assignPIDLocked on a NEW
+// pid, and the activity pass that applies a pending one (#2010,
+// processActivityLocked). Neither runs again for a session whose PID never
+// changes.
 func (pm *PIDManager) backfillRoute(state *session.SessionState) {
 	if state.Route != nil && state.Route.Status != session.RouteDenied {
 		return

@@ -19,6 +19,7 @@ import (
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/inbound"
+	"irrlicht/core/ports/outbound"
 )
 
 func TestSessionDetector_PIDAssigned_CleansUpOldSession(t *testing.T) {
@@ -475,5 +476,118 @@ func TestSessionDetector_HandlePIDAssigned_CleansUpOldSession(t *testing.T) {
 	}
 	if newState.PID != 42 {
 		t.Errorf("new session PID: got %d, want 42", newState.PID)
+	}
+}
+
+// TestSessionDetector_PendingPIDCapturesRoute covers the startup race PR
+// #2161 left open (#2010): HandlePIDAssigned stores the pending PID before
+// assignPIDLocked loads the session, so when the detector's activity pass
+// binds the PID first — here because the session is not yet in the repo
+// when the PID is assigned — assignPIDLocked finds nothing to do and its
+// captureRoute never runs. The activity pass then binds the PID through
+// applyPendingPID, which captured the launcher but not the route, so a
+// Z.ai-routed session stayed unbound until the next daemon start's
+// backfillRoute.
+func TestSessionDetector_PendingPIDCapturesRoute(t *testing.T) {
+	// A real directory: the startup seed deletes a PID-less session whose
+	// cwd is missing as an orphan.
+	cwd := t.TempDir()
+	assertPendingPIDCapturesRoute(t, cwd, cwd, &mockGit{})
+}
+
+// TestSessionDetector_PendingPIDRouteReadsTheRefreshedCWD pins where the
+// pending-path capture runs: after the activity pass's CWD refresh. A Claude
+// Code route read with no working directory answers unreadable, and
+// captureRoute keeps that answer, so a capture placed before the refresh
+// would lock in a wrong route for a session whose cwd comes from the
+// transcript (the fswatcher path, see cwdGit).
+func TestSessionDetector_PendingPIDRouteReadsTheRefreshedCWD(t *testing.T) {
+	cwd := t.TempDir()
+	// failFor 1: the startup seed's lookup answers "" and the activity
+	// pass's refresh is the first to learn the cwd — the order in which a
+	// capture placed before the refresh reads an empty one. Mutation as run:
+	// moving the capture into applyPendingPID makes this test fail with
+	// `route reader got … cwd=""`; TestSessionDetector_PendingPIDCapturesRoute,
+	// whose cwd is known from the start, still passes under it.
+	assertPendingPIDCapturesRoute(t, "", cwd, &cwdGit{cwd: cwd, failFor: 1})
+}
+
+func assertPendingPIDCapturesRoute(t *testing.T, initialCWD, wantCWD string, git outbound.GitResolver) {
+	t.Helper()
+	tw := newMockAgentWatcher()
+	pw := newMockProcessWatcher()
+	repo := newMockRepo()
+	det := newDetectorWithLiveCWDs(tw, pw, repo, git, nil, nil)
+	// A live PID: the liveness checks reap a session bound to a dead one.
+	pid := os.Getpid()
+
+	type routeCall struct {
+		pid     int
+		adapter string
+		cwd     string
+	}
+	calls := make(chan routeCall, 4)
+	det.SetRouteReader(func(pid int, adapter, cwd string) *session.RouteObservation {
+		calls <- routeCall{pid, adapter, cwd}
+		return &session.RouteObservation{Status: session.RouteObserved, Endpoint: "https://api.example.com"}
+	})
+
+	// The PID arrives before the session exists: the pending PID is
+	// stored, the direct assignment finds no session.
+	det.HandlePIDAssigned(pid, "s")
+	if len(calls) != 0 {
+		t.Fatalf("route reader ran with no session to bind: %d calls", len(calls))
+	}
+
+	now := time.Now().Unix()
+	repo.mu.Lock()
+	repo.states["s"] = &session.SessionState{
+		SessionID:      "s",
+		Adapter:        "claude-code",
+		State:          session.StateWorking,
+		CWD:            initialCWD,
+		TranscriptPath: "/home/.claude/projects/-work-proj/s.jsonl",
+		FirstSeen:      now,
+		UpdatedAt:      now,
+	}
+	repo.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- det.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+
+	tw.ch <- agent.Event{
+		Type:           agent.EventActivity,
+		SessionID:      "s",
+		ProjectDir:     "-work-proj",
+		TranscriptPath: "/home/.claude/projects/-work-proj/s.jsonl",
+	}
+
+	// Poll for the subject — the bound PID — rather than sleeping.
+	start := time.Now()
+	deadline := start.Add(3 * time.Second)
+	var got *session.SessionState
+	for time.Now().Before(deadline) {
+		if s, _ := repo.Load("s"); s != nil && s.PID == pid {
+			got = s
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got == nil {
+		s, _ := repo.Load("s")
+		t.Fatalf("pending PID was never applied within %v; state=%+v", time.Since(start), s)
+	}
+	if got.Route == nil || got.Route.Status != session.RouteObserved {
+		t.Fatalf("PID bound through the pending path without a route: Route = %+v", got.Route)
+	}
+	select {
+	case c := <-calls:
+		if c.pid != pid || c.adapter != "claude-code" || c.cwd != wantCWD {
+			t.Errorf("route reader got pid=%d adapter=%q cwd=%q, want %d claude-code %q", c.pid, c.adapter, c.cwd, pid, wantCWD)
+		}
+	default:
+		t.Fatal("route set but the reader was never called")
 	}
 }
