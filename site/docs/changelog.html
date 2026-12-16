@@ -93,6 +93,47 @@
       <h1>Changelog</h1>
       <p class="page-subtitle">All notable changes to Irrlicht, following Keep a Changelog conventions.</p>
 
+      <h2 id="v0-6-11">v0.6.11 <small>(2026-12-16)</small></h2>
+      <h3>Kiro IDE joins the watched agents, Vibe 3.x is understood, and long sessions survive rolling transcripts</h3>
+      <h3>Also in this release</h3>
+      <h4>Added</h4>
+      <ul>
+        <li>Observe Kiro IDE sessions in Kiro's V3 session store, which Kiro IDE 1.x and kiro-cli 3.x now share (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2194" target="_blank" rel="noopener">#2194</a>)</li>
+        <li>Discover and parse Mistral Vibe 3.x unified sessions, and accept the session-folder <code>transcript_path</code> in the Vibe hook receiver (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2193" target="_blank" rel="noopener">#2193</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2195" target="_blank" rel="noopener">#2195</a>)</li>
+        <li>Follow one session across rolling transcript segments instead of losing it when the file rolls (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2191" target="_blank" rel="noopener">#2191</a>)</li>
+        <li>Map Mistral Vibe hooks to <code>report-state</code> in the vm-pool example (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2170" target="_blank" rel="noopener">#2170</a>)</li>
+        <li>Publish the VS Code extension to the Marketplace and Open VSX as part of the release (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2213" target="_blank" rel="noopener">#2213</a>)</li>
+        <li>Price DeepSeek V4.1 Flash sessions correctly: added 2 new aliases synced from codeburn (<code>deepseek-v4.1-flash</code>, <code>deepseek/deepseek-v4.1-flash</code>)</li>
+      </ul>
+      <h4>Fixed</h4>
+      <ul>
+        <li>Kiro IDE now reports <code>waiting</code> while it asks you to approve a tool call (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/513" target="_blank" rel="noopener">#513</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2198" target="_blank" rel="noopener">#2198</a>)</li>
+        <li>A session leaves <code>waiting</code> on the pass that reads the answer to its prompt, instead of one sweep later (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2205" target="_blank" rel="noopener">#2205</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2206" target="_blank" rel="noopener">#2206</a>)</li>
+        <li>Negated, quoted and list-item text no longer counts as a "waiting" cue (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2211" target="_blank" rel="noopener">#2211</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2215" target="_blank" rel="noopener">#2215</a>)</li>
+        <li>Running background subagents are no longer reaped as finished (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2184" target="_blank" rel="noopener">#2184</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2214" target="_blank" rel="noopener">#2214</a>)</li>
+        <li>The vm-pool example reads Apple container's run state from <code>.status.state</code> (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2183" target="_blank" rel="noopener">#2183</a>)</li>
+      </ul>
+      <h4>Security / Dependencies</h4>
+      <ul>
+        <li>Bump <code>golang.org/x/net</code> to v0.64.0 for GO-2026-7051 and GO-2026-7052 (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2216" target="_blank" rel="noopener">#2216</a>)</li>
+        <li>Routine dependency bumps: Sparkle, <code>modernc.org/sqlite</code>, <code>klauspost/compress</code>, <code>ws</code>, <code>@types/node</code> and npm minor/patch groups (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2212" target="_blank" rel="noopener">#2212</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2207" target="_blank" rel="noopener">#2207</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2185" target="_blank" rel="noopener">#2185</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2177" target="_blank" rel="noopener">#2177</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2218" target="_blank" rel="noopener">#2218</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2208" target="_blank" rel="noopener">#2208</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2186" target="_blank" rel="noopener">#2186</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2179" target="_blank" rel="noopener">#2179</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2178" target="_blank" rel="noopener">#2178</a>)</li>
+      </ul>
+      <h4>Docs / Tooling</h4>
+      <ul>
+        <li><code>pr-merge</code> merges a PR whose only red checks are advisory, and exits 0 only when a PR needs the LLM review (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2203" target="_blank" rel="noopener">#2203</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2209" target="_blank" rel="noopener">#2209</a>)</li>
+        <li><code>preflight</code> skips the Swift test half on a Mac without XCTest but keeps the build (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2202" target="_blank" rel="noopener">#2202</a>)</li>
+        <li>Replay: a <code>mistral-vibe-v3</code> column with a Vibe 3.x driver, the 2-1 recording, nine Vibe 3.1.5 recordings, the slash step, and sidecar replay across rolling segments (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2190" target="_blank" rel="noopener">#2190</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2197" target="_blank" rel="noopener">#2197</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2200" target="_blank" rel="noopener">#2200</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2201" target="_blank" rel="noopener">#2201</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2204" target="_blank" rel="noopener">#2204</a>)</li>
+      </ul>
+      <h3>Technical appendix</h3>
+      <ul>
+        <li><code>kiroide</code> adapter reads Kiro's V3 store at <code>~/.kiro/sessions/&lt;hash&gt;/sess_*</code>; a lease with clientName <code>kiro-ide</code> identifies the IDE, and an approval wait is a <code>pending_interaction</code> row (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2194" target="_blank" rel="noopener">#2194</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2198" target="_blank" rel="noopener">#2198</a>).</li>
+        <li>The session pipeline follows a session across rolling transcript segments, and replay reconstructs sessions from rolling segments through the sidecar (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2191" target="_blank" rel="noopener">#2191</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2200" target="_blank" rel="noopener">#2200</a>).</li>
+        <li>Vibe 3.x discovery and parsing live in the vibe adapter; the hook receiver accepts the session-folder form of <code>transcript_path</code> (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2193" target="_blank" rel="noopener">#2193</a>, <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2195" target="_blank" rel="noopener">#2195</a>).</li>
+        <li>The exit lag from the <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/1366" target="_blank" rel="noopener">#1366</a> dwell is fixed by <a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2206" target="_blank" rel="noopener">#2206</a> (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2205" target="_blank" rel="noopener">#2205</a>); the waiting-cue veto is in the session package (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2215" target="_blank" rel="noopener">#2215</a>).</li>
+        <li>Background-subagent reaping is fixed in the daemon (<a href="https://github.com/ingo-eichhorst/Irrlicht/issues/2214" target="_blank" rel="noopener">#2214</a>). <code>core/pkg/capacity/aliases.go</code> gains two DeepSeek entries whose canonical <code>deepseek-flash</code> is present in LiteLLM's table (checked against the local capacity cache).</li>
+        <li>Every other entry above is a dependency bump or tooling change with no runtime effect on session monitoring.</li>
+      </ul>
+
       <h2 id="v0-6-10">v0.6.10 <small>(2026-11-24)</small></h2>
       <h3>Irrlicht in three new places: a VS Code extension, a panel inside Claude Code, and a Herdr.app mod</h3>
       <h3>Highlights</h3>
