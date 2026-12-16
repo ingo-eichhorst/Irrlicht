@@ -87,8 +87,8 @@ rc=$?
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | at least one PR is actionable | continue |
-| 1 | nothing is actionable | report the per-PR table, stop |
+| 0 | at least one PR needs this skill's review (`needs_agent`): a `review` PR, or a `hold` with `external-author` | continue |
+| 1 | no PR needs a review; `hold` PRs may still be listed | skip step 2, do step 3 for the `hold` PRs only, report, stop |
 | 2 | REFUSAL: the script could not look | report its `REFUSE:` line, change nothing, stop |
 
 Each PR carries a `decision`. The skill turns it into a verdict:
@@ -234,6 +234,12 @@ releases it: by merging it by hand, or by removing the label after the
 author pushes a new head. Removing the label alone does nothing, because the
 marker still skips the PR at the head it was decided on.
 
+A hold no run has written yet has no label to cap it. The Factory gate starts
+no agent while every actionable PR is a hold without `external-author`
+(exit 1): a sensitive path, a dependabot major, a failed read. Such a hold is
+written by the next run that starts for another PR. A push that clears its
+reason before then makes the PR an ordinary `review` PR.
+
 ## 4 · Report
 
 End with one row per open PR. Factory records this text as the run result.
@@ -267,8 +273,8 @@ These steps live outside the repository and only the owner can take them.
   ```bash
   tools/pr-merge-candidates.sh >/dev/null
   case $? in
-    0) factory task run <task-id> ;;   # something to act on
-    1) exit 0 ;;                       # nothing actionable: no agent starts
+    0) factory task run <task-id> ;;   # a PR needs the LLM review
+    1) exit 0 ;;                       # nothing needs it: no agent starts
     *) exit 1 ;;                       # could not look: fail the gate visibly
   esac
   ```

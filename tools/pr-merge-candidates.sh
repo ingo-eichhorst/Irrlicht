@@ -28,7 +28,7 @@
 #   GH_REPO=owner/name tools/pr-merge-candidates.sh
 #
 # Output (stdout, only when the exit status is 0 or 1):
-#   {"actionable": N,
+#   {"actionable": N, "needs_agent": N,
 #    "prs": [{"number", "head_sha", "author", "tier", "decision",
 #             "reasons": [...], "sensitive_hits": [{"rule","path"}],
 #             "marker": {"comment_id","sha","verdict"} | null}]}
@@ -39,10 +39,15 @@
 #             skip    nothing to do now (draft, CI not green, not CLEAN,
 #                     already decided at this head SHA)
 #   actionable = the number of PRs whose decision is `review` or `hold`.
+#   needs_agent = the number of those the skill's LLM must read (its step 2):
+#              every `review` PR, and every `hold` whose reasons include
+#              `external-author`. Any other hold is a label and a marker
+#              written from this JSON alone, which needs no model.
 #
 # Exit codes:
-#   0  at least one PR is actionable
-#   1  nothing is actionable (the JSON is still printed)
+#   0  at least one PR needs the agent (needs_agent > 0)
+#   1  no PR needs the agent (the JSON is still printed, and may still list
+#      `hold` PRs: a run started for another PR holds them too)
 #   2  REFUSAL — could not look: one of the two global reads (the collaborator
 #      list, the open-PR list) failed or was not the JSON shape asked for, the
 #      collaborator list came back empty, or the open-PR list may be truncated.
@@ -490,9 +495,15 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
     "$TMP/pr.json" >>"$TMP/results.jsonl" || exit 2
 done
 
-jq -s '{actionable: (map(select(.decision != "skip")) | length), prs: .}' "$TMP/results.jsonl" >"$TMP/out.json" || exit 2
+# The exit status is what starts the Factory gate's agent, so it follows
+# needs_agent, not actionable. Before, the gate started a full agent run whose
+# only PR was a trusted hold, just to add a label and rewrite a marker (filed
+# five times as friction by the gate's merge runs, up to 2026-12-06).
+jq -s '{actionable: (map(select(.decision != "skip")) | length),
+        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),
+        prs: .}' "$TMP/results.jsonl" >"$TMP/out.json" || exit 2
 cat "$TMP/out.json"
-if [ "$(jq '.actionable' "$TMP/out.json")" -gt 0 ]; then
+if [ "$(jq '.needs_agent' "$TMP/out.json")" -gt 0 ]; then
   exit 0
 fi
 exit 1

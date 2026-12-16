@@ -206,6 +206,23 @@ assert_mutation_is_red 'exiting 0 when nothing is actionable is caught' "$S" \
   $'  exit 0\nfi\nexit 0' \
   'quiet world'
 
+# Exit 0 starts the Factory gate's agent, so it follows needs_agent: a review
+# PR or an external-author hold, never a hold the skill writes without reading.
+assert_mutation_is_red 'starting an agent for a hold that needs no review is caught' "$S" \
+  '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
+  '        needs_agent: (map(select(.decision != "skip")) | length),' \
+  '#108 sensitive path alone'
+
+assert_mutation_is_red 'starting no agent for an external-author hold is caught' "$S" \
+  '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
+  '        needs_agent: (map(select(.decision == "review")) | length),' \
+  '#107 external author alone'
+
+assert_mutation_is_red 'exiting on actionable instead of needs_agent is caught' "$S" \
+  $'if [ "$(jq \'.needs_agent\' "$TMP/out.json")" -gt 0 ]; then' \
+  $'if [ "$(jq \'.actionable\' "$TMP/out.json")" -gt 0 ]; then' \
+  '#110 re-pushed after a hold alone'
+
 assert_mutation_is_red 'ignoring a failed gh call is caught' "$S" \
   $'  if [ "$rc" -ne 0 ]; then\n    echo "pr-merge-candidates: could not read' \
   $'  if false; then\n    echo "pr-merge-candidates: could not read' \
