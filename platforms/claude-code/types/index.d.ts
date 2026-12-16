@@ -27,7 +27,6 @@ export type IrrlichtPanelDetail = {
   textKind: '' | 'question' | 'last reply'
   text: string
   branch: string
-  id: string
 }
 
 /** One session row; `depth` is 1 for a child (subagent) of the row above. */

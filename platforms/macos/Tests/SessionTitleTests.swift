@@ -5,7 +5,8 @@ import XCTest
 /// session title. The daemon sends `metrics.session_title`; this client
 /// decodes it and names the row with it, falling back to the git branch.
 /// `SessionState.rowLabel` / `rowLabelTooltip` mirror `sessionLabel` /
-/// `sessionLabelTooltip` in platforms/web/formatters.js.
+/// `sessionLabelTooltip` in platforms/web/formatters.js. The key itself is
+/// checked against the Go tag in ExecutionConfidenceTests.
 final class SessionTitleTests: XCTestCase {
 
     private func decodeSession(metrics: String, branch: String? = "develop") throws -> SessionState {
@@ -16,11 +17,6 @@ final class SessionTitleTests: XCTestCase {
     }
 
     // MARK: - Decode
-
-    func testDecodesSessionTitle() throws {
-        let s = try decodeSession(metrics: #","session_title":"Fix the flaky replay test""#)
-        XCTAssertEqual(s.metrics?.sessionTitle, "Fix the flaky replay test")
-    }
 
     func testAbsentSessionTitleDecodesToNil() throws {
         let s = try decodeSession(metrics: "")
@@ -33,20 +29,6 @@ final class SessionTitleTests: XCTestCase {
         let metrics = try XCTUnwrap(s.metrics)
         let again = try JSONDecoder().decode(SessionMetrics.self, from: JSONEncoder().encode(metrics))
         XCTAssertEqual(again.sessionTitle, "t")
-    }
-
-    /// The key is right only if it is the daemon's key: read the Go struct tag
-    /// rather than trusting a copy, as ExecutionConfidenceTests does.
-    func testSessionTitleKeyIsTheDaemonsJSONTag() throws {
-        let metricsGo = URL(fileURLWithPath: #filePath)  // …/platforms/macos/Tests/<this file>
-            .deletingLastPathComponent()                 // …/platforms/macos/Tests
-            .deletingLastPathComponent()                 // …/platforms/macos
-            .deletingLastPathComponent()                 // …/platforms
-            .deletingLastPathComponent()                 // repo root
-            .appendingPathComponent("core/domain/session/metrics.go")
-        let source = try String(contentsOf: metricsGo, encoding: .utf8)
-        let tag = #"json:"\#(SessionMetrics.CodingKeys.sessionTitle.rawValue),omitempty""#
-        XCTAssertTrue(source.contains(tag), "metrics.go has no \(tag)")
     }
 
     // MARK: - Row label

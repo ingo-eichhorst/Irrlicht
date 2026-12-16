@@ -46,14 +46,18 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 // cleans to nothing is ignored, so it can neither blank the current title nor
 // claim the custom kind.
 func (t *TranscriptTailer) applySessionTitle(s *SessionTitle) {
+	if t.sessionTitle != nil && t.sessionTitle.Custom && !s.Custom {
+		return
+	}
 	text := cleanSummaryText(s.Text)
 	if text == "" {
 		return
 	}
-	if t.sessionTitle != nil && t.sessionTitle.Custom && !s.Custom {
-		return
+	next := SessionTitle{Text: text, Custom: s.Custom}
+	if t.sessionTitle != nil && *t.sessionTitle == next {
+		return // Claude Code repeats one ai-title record many times per session
 	}
-	t.sessionTitle = &SessionTitle{Text: text, Custom: s.Custom}
+	t.sessionTitle = &next
 }
 
 // applySessionError maintains the sticky session-level error (issue #1798):

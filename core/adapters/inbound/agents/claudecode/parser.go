@@ -133,8 +133,7 @@ func resolveEventType(raw map[string]interface{}) string {
 
 // handleEarlyReturn processes event types that never reach the message-content
 // pipeline (system/turn_done, user meta/interrupts, permission-mode, session
-// titles). Returns
-// true when the caller should return ev immediately.
+// titles). Returns true when the caller should return ev immediately.
 func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.ParsedEvent) bool {
 	switch eventType {
 	case "system":
@@ -149,10 +148,10 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 		ev.Skip = true
 		return true
 	case "custom-title":
-		applySessionTitle(raw, "customTitle", true, ev)
+		readSessionTitle(raw, "customTitle", true, ev)
 		return true
 	case "ai-title":
-		applySessionTitle(raw, "aiTitle", false, ev)
+		readSessionTitle(raw, "aiTitle", false, ev)
 		return true
 	case "attachment":
 		handleAttachmentEvent(raw, ev)
@@ -161,7 +160,7 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 	return false
 }
 
-// applySessionTitle reads a session-title record (issue #2210) onto ev:
+// readSessionTitle reads a session-title record (issue #2210) onto ev:
 //
 //	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — a title set for the session
 //	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's generated title
@@ -171,10 +170,9 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 // 24 committed recordings carrying one are Desktop sessions with no /rename
 // (`rg -l '"type":"custom-title"' replaydata/agents/claudecode`, then each
 // file's "entrypoint"). Neither record carries a timestamp, so the tailer
-// decides by file order.
-// The event is always skipped: a title is never turn activity. The tailer
-// cleans the text and drops an empty one.
-func applySessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {
+// decides by file order. The event is always skipped: a title is never turn
+// activity.
+func readSessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {
 	ev.Skip = true
 	if text, _ := raw[key].(string); text != "" {
 		ev.SessionTitle = &tailer.SessionTitle{Text: text, Custom: custom}

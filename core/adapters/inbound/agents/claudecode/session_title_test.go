@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"irrlicht/core/pkg/tailer"
@@ -45,13 +46,8 @@ func TestParser_SessionTitle(t *testing.T) {
 			if ev == nil || !ev.Skip {
 				t.Fatalf("event = %+v, want a skipped event — a title record is never turn activity", ev)
 			}
-			switch {
-			case tc.want == nil && ev.SessionTitle != nil:
-				t.Errorf("SessionTitle = %+v, want nil", *ev.SessionTitle)
-			case tc.want != nil && ev.SessionTitle == nil:
-				t.Errorf("SessionTitle = nil, want %+v", *tc.want)
-			case tc.want != nil && *ev.SessionTitle != *tc.want:
-				t.Errorf("SessionTitle = %+v, want %+v", *ev.SessionTitle, *tc.want)
+			if !reflect.DeepEqual(ev.SessionTitle, tc.want) {
+				t.Errorf("SessionTitle = %+v, want %+v", ev.SessionTitle, tc.want)
 			}
 		})
 	}
@@ -60,7 +56,7 @@ func TestParser_SessionTitle(t *testing.T) {
 // End to end through the real parser and tailer: a custom title outranks a
 // later generated one, and a real user prompt in between does not reset it.
 func TestTailer_SessionTitle_CustomSurvivesUserPromptAndLaterAITitle(t *testing.T) {
-	path := writeBgTranscript(t, []map[string]interface{}{
+	m := runBgTailer(t, []map[string]interface{}{
 		{"type": "user", "timestamp": compactionTS(0), "message": map[string]interface{}{
 			"role": "user", "content": "write a haiku",
 		}},
@@ -71,10 +67,6 @@ func TestTailer_SessionTitle_CustomSurvivesUserPromptAndLaterAITitle(t *testing.
 		}},
 		{"type": "ai-title", "aiTitle": "Rivers at dawn haiku", "sessionId": "s"},
 	})
-	m, err := tailer.NewTranscriptTailer(path, &Parser{}, "claude-code").TailAndProcess()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if m.UserTurns != 2 {
 		t.Fatalf("UserTurns = %d, want 2 — both prompts must register for this test to cover the reset", m.UserTurns)
 	}

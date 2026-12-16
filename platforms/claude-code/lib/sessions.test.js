@@ -91,7 +91,7 @@ describe('sessionDetail', () => {
     expect(other.detail).toEqual({
       state: 'waiting', elapsed: '1h2m', cost: '<$0.01',
       textKind: 'question', text: 'Apply the migration to the staging database?',
-      branch: 'feature/a-very-long-branch-name-that-will-not-fit', id: 'sess-other-0003',
+      branch: 'feature/a-very-long-branch-name-that-will-not-fit',
     });
   });
 
@@ -99,7 +99,7 @@ describe('sessionDetail', () => {
     expect(here.detail).toEqual({
       state: 'working', elapsed: '10m5s', cost: '$1.23',
       textKind: 'last reply', text: 'Refactored the loader into two passes.',
-      branch: 'main', id: 'sess-here-0001',
+      branch: 'main',
     });
   });
 
@@ -111,7 +111,7 @@ describe('sessionDetail', () => {
 
   test('nothing reported, nothing invented', () => {
     expect(sessionDetail({ state: 'ready' })).toEqual({
-      state: 'ready', elapsed: '', cost: '', textKind: '', text: '', branch: '', id: '',
+      state: 'ready', elapsed: '', cost: '', textKind: '', text: '', branch: '',
     });
   });
 });

@@ -2,7 +2,6 @@ package tailer
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -204,17 +203,10 @@ func TestSessionTitle_ResetsOnRewrite(t *testing.T) {
 	tl := newTitleTailer(path)
 	tailTitle(t, tl)
 
-	rewritten := writeTranscriptLines(t, []map[string]interface{}{
+	rewriteTranscriptLines(t, path, []map[string]interface{}{
 		aiTitle("New generated name"),
 		{"type": "padding", "pad": strings.Repeat("x", 2000)},
 	})
-	data, err := os.ReadFile(rewritten)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	if got := tailTitle(t, tl).SessionTitle; got != "New generated name" {
 		t.Errorf("after an in-place rewrite SessionTitle = %q, want the rewritten file's title — "+

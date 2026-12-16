@@ -68,7 +68,8 @@ export function isHere(session, hereSessionId) {
 export const DETAIL_TEXT_MAX = 200;
 
 // sessionDetail is what pressing a row reveals. A terminal row has no hover,
-// so the branch and the session id the row's label may hide live here (#2210).
+// so the branch the row's label may hide lives here, drawn beside the row's
+// id (#2210).
 export function sessionDetail(session) {
   const m = metricsOf(session);
   const { textKind, text } = detailText(m);
@@ -79,7 +80,6 @@ export function sessionDetail(session) {
     textKind,
     text: oneLine(text, DETAIL_TEXT_MAX),
     branch: session?.git_branch || '',
-    id: session?.session_id || '',
   };
 }
 

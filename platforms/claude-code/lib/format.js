@@ -87,12 +87,13 @@ export function fitRow(row, width) {
     [label, ...keep.map(k => row[k]), ...tail].filter(Boolean).join(' ');
 
   const label = row.label || '—';
+  const labelMin = Math.min(columns(label), 6);
   let keep = ['tokens', 'context', 'model'].filter(k => row[k]);
   const dropOrder = ['model', 'context', 'tokens'];
   for (;;) {
     const labelRoom = room - spaceTaken(compose('', keep));
-    if (labelRoom >= Math.min(columns(label), 6) || keep.length === 0) {
-      return compose(shortenToColumns(label, Math.max(1, labelRoom)), keep);
+    if (labelRoom >= labelMin || keep.length === 0) {
+      return compose(shorten(label, Math.max(1, labelRoom), columnWidth), keep);
     }
     const drop = dropOrder.find(k => keep.includes(k));
     keep = keep.filter(k => k !== drop);
@@ -124,10 +125,9 @@ function rowTail(row) {
 }
 
 // spaceTaken is how many columns `text` takes beside the label, the space
-// that separates them included; none when there is no text. `text` is the
-// row's figures, tag and marker, all one column per UTF-16 unit.
+// that separates them included; none when there is no text.
 function spaceTaken(text) {
-  return text ? text.length + 1 : 0;
+  return text ? columns(text) + 1 : 0;
 }
 
 // columnWidth is how many terminal columns one code point takes: 2 for East
@@ -149,32 +149,29 @@ function columnWidth(ch) {
     ? 2 : 1;
 }
 
-// columns is how many terminal columns `text` takes.
-function columns(text) {
+// oneColumn counts every code point as one column: shorten's default, which
+// caps text by characters.
+const oneColumn = () => 1;
+
+// columns is how wide `text` is, measuring each code point with `widthOf`
+// (terminal columns by default).
+function columns(text, widthOf = columnWidth) {
   let n = 0;
-  for (const ch of text) n += columnWidth(ch);
+  for (const ch of text) n += widthOf(ch);
   return n;
 }
 
-// shortenToColumns cuts `text` to at most `max` terminal columns, the last an
-// ellipsis. For ASCII it cuts exactly where shorten does.
-function shortenToColumns(text, max) {
-  if (columns(text) <= max) return text;
+// shorten cuts `text` to at most `max` columns, the last an ellipsis, by code
+// point so an emoji is never split into a lone surrogate. `widthOf` measures a
+// code point: one column each by default, columnWidth for terminal columns.
+function shorten(text, max, widthOf = oneColumn) {
+  if (columns(text, widthOf) <= max) return text;
   let out = '';
   let used = 0;
   for (const ch of text) {
-    const w = columnWidth(ch);
-    if (used + w > max - 1) break;
+    used += widthOf(ch);
+    if (used > max - 1) break;
     out += ch;
-    used += w;
   }
   return out.trimEnd() + '…';
-}
-
-// shorten cuts `text` to `max` characters, the last an ellipsis, by code
-// point so an emoji is never split into a lone surrogate.
-function shorten(text, max) {
-  const chars = Array.from(text);
-  if (chars.length <= max) return text;
-  return chars.slice(0, Math.max(0, max - 1)).join('').trimEnd() + '…';
 }

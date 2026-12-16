@@ -876,7 +876,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       // this returns (renderRowRoleBadge sets an iconOverride flag it reads).
       renderRowStateIcon(el, state);
       renderRowAdapterIcon(el, agent);
-      renderRowBranch(el, agent);
+      renderRowLabel(el, agent);
       renderRowOrigin(el, agent);
       renderRowSubBadge(el, agent);
       renderRowBgBadge(el, agent);
@@ -959,12 +959,10 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
 
     // Label slot: the session title when the agent reports one, else the
     // branch (#2210). textContent only — a custom title is user text.
-    function renderRowBranch(el, agent) {
-      const label = sessionLabel(agent) || '—';
-      const tooltip = sessionLabelTooltip(agent);
-      const branchEl = el.querySelector('.row-branch');
-      if (branchEl.textContent !== label) branchEl.textContent = label;
-      if (branchEl.title !== tooltip) branchEl.title = tooltip;
+    function renderRowLabel(el, agent) {
+      const labelEl = el.querySelector('.row-branch');
+      setIfChanged(labelEl, 'textContent', sessionLabel(agent) || '—');
+      setIfChanged(labelEl, 'title', sessionLabelTooltip(agent));
     }
 
     // Origin glyph (#538) — a cloud marks a session delivered by a relay

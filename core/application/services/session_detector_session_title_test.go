@@ -34,15 +34,10 @@ func TestSessionDetector_TitleOnlyPass_KeepsStateAndBroadcastsTitle(t *testing.T
 		}, nil
 	}}
 	bc := &mockBroadcaster{}
-	det := services.NewSessionDetector([]inbound.Watcher{tw}, services.SessionDetectorDeps{
-		PW:          newMockProcessWatcher(),
-		Repo:        repo,
-		Log:         &mockLogger{},
-		Git:         &mockGit{},
-		Metrics:     metrics,
-		Broadcaster: bc,
-		Version:     "test",
-	})
+	deps := defaultSessionDetectorDeps(newMockProcessWatcher(), repo, nil)
+	deps.Metrics = metrics
+	deps.Broadcaster = bc
+	det := services.NewSessionDetector([]inbound.Watcher{tw}, deps)
 
 	// A live PID keeps the dead-PID sweep from reaping the session mid-test
 	// (see TestSessionDetector_Activity_NoSubstantiveActivity_HoldsState).
@@ -60,6 +55,7 @@ func TestSessionDetector_TitleOnlyPass_KeepsStateAndBroadcastsTitle(t *testing.T
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- det.Run(ctx) }()
+	defer func() { cancel(); <-done }()
 	time.Sleep(20 * time.Millisecond) // let seedFromDisk finish, as the #329 test does
 
 	tw.ch <- agent.Event{
@@ -67,38 +63,22 @@ func TestSessionDetector_TitleOnlyPass_KeepsStateAndBroadcastsTitle(t *testing.T
 		SessionID:      "title1",
 		TranscriptPath: path,
 	}
+	waitFor(t, "the title-only activity pass (EventCount 5 -> 6)", func() bool {
+		return repo.eventCountOf("title1") >= 6
+	})
 
-	broadcastTitle := func() bool {
-		for _, msg := range bc.messages() {
-			if msg.Session != nil && msg.Session.SessionID == "title1" &&
-				msg.Session.Metrics != nil && msg.Session.Metrics.SessionTitle == title {
-				return true
-			}
-		}
-		return false
-	}
-	waitForCondition(func() bool { return repo.eventCountOf("title1") >= 6 }, 2*time.Second)
-	cancel()
-	<-done
-
-	if repo.eventCountOf("title1") < 6 {
-		t.Fatalf("the activity pass never landed (EventCount %d) — this test observed nothing", repo.eventCountOf("title1"))
-	}
 	state, _ := repo.Load("title1")
 	if state.State != session.StateReady {
 		t.Errorf("state = %q, want ready — a title-only pass must not re-classify", state.State)
 	}
 	if state.Metrics == nil || state.Metrics.SessionTitle != title {
-		t.Errorf("saved SessionTitle = %q, want %q", titleOf(state.Metrics), title)
+		t.Errorf("saved metrics lack SessionTitle %q", title)
 	}
-	if !broadcastTitle() {
-		t.Errorf("no session update carried metrics.session_title %q", title)
+	for _, msg := range bc.messages() {
+		if msg.Session != nil && msg.Session.SessionID == "title1" &&
+			msg.Session.Metrics != nil && msg.Session.Metrics.SessionTitle == title {
+			return
+		}
 	}
-}
-
-func titleOf(m *session.SessionMetrics) string {
-	if m == nil {
-		return "<nil metrics>"
-	}
-	return m.SessionTitle
+	t.Errorf("no session update carried metrics.session_title %q", title)
 }
