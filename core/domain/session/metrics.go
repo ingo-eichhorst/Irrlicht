@@ -321,6 +321,12 @@ type SessionMetrics struct {
 	// this field, and the only comparison anywhere is `== ""` (see below).
 	PermissionMode string `json:"permission_mode,omitempty"`
 
+	// SessionTitle is the agent's own name for the session (issue #2210; the
+	// tailer's applySessionTitle has the precedence). Renderers label the
+	// session row with it and fall back to the git branch when it is empty.
+	// Display only; ClassifyState never reads it.
+	SessionTitle string `json:"session_title,omitempty"`
+
 	// PermissionPending is true when a PermissionRequest hook has fired and no
 	// corresponding PostToolUse/PostToolUseFailure has cleared it. Transient —
 	// set by the hook receiver in processActivity, not derived from transcript.
@@ -792,6 +798,7 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// all green while live behaviour was broken (#1256).
 		TranscriptPermissionPending: newM.TranscriptPermissionPending,
 		PermissionMode:              newM.PermissionMode,
+		SessionTitle:                newM.SessionTitle, // verbatim, empty included: the tailer owns the title's clearing rule (#2210)
 		SubagentCompletions:         newM.SubagentCompletions,
 		AppliedTaskDeltas:           newM.AppliedTaskDeltas,
 		CumInputTokens:              newM.CumInputTokens,

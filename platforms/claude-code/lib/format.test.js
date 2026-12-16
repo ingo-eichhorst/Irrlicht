@@ -46,7 +46,7 @@ describe('formatting', () => {
 
 describe('fitRow', () => {
   const row = {
-    branch: 'feature/a-very-long-branch-name', tokens: '177K', context: '17.7%', model: 'opus-5.5',
+    label: 'feature/a-very-long-branch-name', tokens: '177K', context: '17.7%', model: 'opus-5.5',
     adapterTag: '[pi]', isHere: true,
   };
 
@@ -54,7 +54,7 @@ describe('fitRow', () => {
     expect(fitRow(row, 80)).toBe('feature/a-very-long-branch-name 177K 17.7% opus-5.5 [pi] ← here');
   });
 
-  test('the branch is shortened first', () => {
+  test('the label is shortened first', () => {
     expect(fitRow(row, 44)).toBe('feature/a… 177K 17.7% opus-5.5 [pi] ← here');
     expect(fitRow(row, 40)).toBe('featu… 177K 17.7% opus-5.5 [pi] ← here');
   });
@@ -71,7 +71,24 @@ describe('fitRow', () => {
     }
   });
 
-  test('a row with no branch shows a dash', () => {
+  // #2210 review: a session title can be CJK, whose characters take two
+  // terminal columns each. Counted by code point, such a label overran the row
+  // by its own length and wrapped the tag and the marker off it. The width
+  // here is measured independently of format.js: an ideograph is 2 columns.
+  test('a wide-character label is cut by terminal columns, not characters', () => {
+    const cols = (s) => Array.from(s).reduce((n, ch) => n + (/[　-鿿]/.test(ch) ? 2 : 1), 0);
+    const wide = { ...row, label: '不安定なリプレイテストを修正する' };
+    for (let width = 16; width <= 80; width++) {
+      const text = fitRow(wide, width);
+      expect(cols(text), `width ${width}: ${text}`).toBeLessThanOrEqual(width - 2);
+      expect(text.endsWith('[pi] ← here'), `width ${width}: ${text}`).toBe(true);
+    }
+    // 38 columns of room, 32 taken by the figures, tag and marker: 6 left,
+    // so two ideographs (4) and the ellipsis.
+    expect(fitRow(wide, 40)).toBe('不安… 177K 17.7% opus-5.5 [pi] ← here');
+  });
+
+  test('a row with no label shows a dash', () => {
     expect(fitRow({ tokens: '1K' }, 40)).toBe('— 1K');
   });
 });

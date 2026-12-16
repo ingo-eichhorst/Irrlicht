@@ -265,6 +265,9 @@ export const register: Register = (on, options) => {
               <Text dimColor wrap="wrap">
                 {[d.state, d.elapsed, d.cost].filter(Boolean).join(' · ')}
               </Text>
+              <Text dimColor wrap="wrap">
+                {[d.branch, r.id].filter(Boolean).join(' · ')}
+              </Text>
               {d.text !== '' && (
                 <Text wrap="wrap">
                   {d.textKind === 'question' ? '? ' : '› '}

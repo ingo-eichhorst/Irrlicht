@@ -95,6 +95,16 @@ describe('rowLabel', () => {
   test('returns "session" when all fields are absent', () => {
     expect(rowLabel({})).toBe('session')
   })
+
+  // #2210: the notification names the session the way its row does.
+  test('uses the session title over the branch when the agent reports one', () => {
+    expect(rowLabel({ project_name: 'myapp', git_branch: 'develop', metrics: { session_title: 'Fix the build' } }))
+      .toBe('myapp · Fix the build')
+  })
+
+  test('uses the session title alone when project and branch are absent', () => {
+    expect(rowLabel({ metrics: { session_title: 'Fix the build' } })).toBe('Fix the build')
+  })
 })
 
 describe('maybeNotifyOnUpdate', () => {

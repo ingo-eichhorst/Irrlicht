@@ -65,6 +65,7 @@ final class ExecutionConfidenceTests: XCTestCase {
         let source = try String(contentsOf: metricsGo, encoding: .utf8)
         let keys: [SessionMetrics.CodingKeys] = [
             .executionConfidence, .executionConfidenceLow, .executionConfidenceTooltip,
+            .sessionTitle, // #2210
         ]
         for key in keys {
             XCTAssertTrue(source.contains(#"json:"\#(key.rawValue),omitempty""#),

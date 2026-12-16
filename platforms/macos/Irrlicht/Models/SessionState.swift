@@ -564,6 +564,9 @@ struct SessionMetrics: Codable {
     /// bare "The session failed" fallback as though the daemon had said
     /// nothing, which looks exactly like working code.
     let sessionError: SessionError?
+    /// The agent's own name for the session (#2210), `json:"session_title"` in
+    /// `core/domain/session/metrics.go`. nil when the agent reports none.
+    let sessionTitle: String?
 
     enum CodingKeys: String, CodingKey {
         case elapsedSeconds = "elapsed_seconds"
@@ -593,6 +596,7 @@ struct SessionMetrics: Codable {
         case executionConfidenceLow = "execution_confidence_low"
         case executionConfidenceTooltip = "execution_confidence_tooltip"
         case sessionError = "session_error"
+        case sessionTitle = "session_title"
     }
 
     init(from decoder: Decoder) throws {
@@ -636,6 +640,7 @@ struct SessionMetrics: Codable {
         executionConfidenceLow = try c.decodeIfPresent(Bool.self, forKey: .executionConfidenceLow)
         executionConfidenceTooltip = try c.decodeIfPresent(String.self, forKey: .executionConfidenceTooltip)
         sessionError = try c.decodeIfPresent(SessionError.self, forKey: .sessionError)
+        sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
     }
 
     /// Explicit memberwise initializer for SwiftUI previews and tests that
@@ -668,7 +673,8 @@ struct SessionMetrics: Codable {
         executionConfidence: Int? = nil,
         executionConfidenceLow: Bool? = nil,
         executionConfidenceTooltip: String? = nil,
-        sessionError: SessionError? = nil
+        sessionError: SessionError? = nil,
+        sessionTitle: String? = nil
     ) {
         self.elapsedSeconds = elapsedSeconds
         self.totalTokens = totalTokens
@@ -697,6 +703,7 @@ struct SessionMetrics: Codable {
         self.executionConfidenceLow = executionConfidenceLow
         self.executionConfidenceTooltip = executionConfidenceTooltip
         self.sessionError = sessionError
+        self.sessionTitle = sessionTitle
     }
 
     func encode(to encoder: Encoder) throws {
@@ -728,6 +735,7 @@ struct SessionMetrics: Codable {
         try c.encodeIfPresent(executionConfidenceLow, forKey: .executionConfidenceLow)
         try c.encodeIfPresent(executionConfidenceTooltip, forKey: .executionConfidenceTooltip)
         try c.encodeIfPresent(sessionError, forKey: .sessionError)
+        try c.encodeIfPresent(sessionTitle, forKey: .sessionTitle)
     }
     
     // Computed properties for UI display
@@ -1124,6 +1132,24 @@ struct SessionState: Identifiable, Codable {
     /// persisted session order are unchanged. Only ever compared/keyed, never
     /// split, so a "/" delimiter is safe.
     var rowID: String { daemonID.map { "\($0)/\(id)" } ?? id }
+
+    /// The text a session row is named by (#2210): the agent's own session
+    /// title when it reports one, else the git branch. nil when neither.
+    /// Mirrors `sessionLabel` in platforms/web/formatters.js.
+    var rowLabel: String? {
+        if let title = metrics?.sessionTitle, !title.isEmpty { return title }
+        return gitBranch
+    }
+
+    /// The row label's tooltip (#2210): the full title, the branch and the
+    /// session id, so rows on one branch can be told apart. Mirrors
+    /// `sessionLabelTooltip` in platforms/web/formatters.js.
+    var rowLabelTooltip: String {
+        [metrics?.sessionTitle, gitBranch, id]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
 
     /// Why this session failed, when `state == .error` (#1802).
     ///

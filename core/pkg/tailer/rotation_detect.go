@@ -146,6 +146,10 @@ func (t *TranscriptTailer) resetAccumulatorsForRotation() {
 	// Re-reading from byte 0 counts every surviving user turn again, so the
 	// count restarts rather than adding them on top (#2109).
 	t.userTurns = 0
+	// The title is read from the file's records, so the re-read from byte 0
+	// re-derives it; a kept custom title would outrank whatever the rewritten
+	// file says (TestSessionTitle_ResetsOnRewrite, #2210).
+	t.sessionTitle = nil
 	t.tasks = nil
 	t.taskSeq = 0
 	t.pendingTaskCreates = make(map[string]string)

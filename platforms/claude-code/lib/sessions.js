@@ -67,7 +67,9 @@ export function isHere(session, hereSessionId) {
 // already caps last_assistant_text near this length.
 export const DETAIL_TEXT_MAX = 200;
 
-// sessionDetail is what pressing a row reveals.
+// sessionDetail is what pressing a row reveals. A terminal row has no hover,
+// so the branch the row's label may hide lives here, drawn beside the row's
+// id (#2210).
 export function sessionDetail(session) {
   const m = metricsOf(session);
   const { textKind, text } = detailText(m);
@@ -77,6 +79,7 @@ export function sessionDetail(session) {
     cost: detailCost(m),
     textKind,
     text: oneLine(text, DETAIL_TEXT_MAX),
+    branch: session?.git_branch || '',
   };
 }
 
@@ -101,7 +104,8 @@ export function sessionRow(session, depth, hereSessionId) {
     depth,
     state: session.state || '',
     color: stateColor(session.state),
-    branch: session.git_branch || '',
+    // The agent's own session title, else the branch (#2210).
+    label: m.session_title || session.git_branch || '',
     tokens: formatTokens(m.total_tokens),
     context: formatPercent(m.context_utilization_percentage),
     model: shortModel(modelOf(session)),
