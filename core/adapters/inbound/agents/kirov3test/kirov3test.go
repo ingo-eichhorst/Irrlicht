@@ -31,8 +31,9 @@ import (
 //     (2026-11-30): session.json, no messages.jsonl. Its lease, under
 //     session-leases/, is the one Kiro IDE held while it ran; token and host
 //     id redacted.
-//   - IDESessionRel: SYNTHESIZED. No IDE chat has been observed (no Kiro
-//     sign-in). The real CLI rows re-keyed to a new id, with the IDE
+//   - IDESessionRel: SYNTHESIZED, before any IDE chat had been observed (no
+//     Kiro sign-in at the time; the real IDE rows are the approval sessions
+//     below). The real CLI rows re-keyed to a new id, with the IDE
 //     system-prompt sentence from the 1.5.49 extension bundle; its
 //     session.json carries a "_fixture" note saying so.
 //
@@ -44,19 +45,72 @@ const (
 	IDESessionRel   = "sessions/f54c48de88ec6a0d/sess_5e1f0513-0000-4000-8000-000000000513"
 )
 
+// Tool-approval sessions, one directory each under kirov3's
+// testdata/approval/. REAL: written by Kiro IDE in a live acceptance run on
+// 2026-11-30, Supervised mode, each turn asking to approve one shell command.
+// They were copied from ~/.kiro/sessions/ while the approval was pending and
+// again after the turn ended, then anonymized for this public repository: the
+// workspace path became /Users/user/project and the agent_note and
+// session_start content was trimmed to a stub. Each directory holds the full
+// messages.jsonl, session.json as it stood after the turn, and
+// DuringWaitMetaFilename.
+//
+//   - ApprovalAccept: Kiro IDE 1.5.49, two turns. The second asked for
+//     approval and the user allowed it (interaction_resolved outcome
+//     selected, selectedOption accept).
+//   - ApprovalDeny: Kiro IDE 1.6.2, denied (selectedOption reject).
+//   - ApprovalCancel: Kiro IDE 1.6.2, the turn cancelled while the approval
+//     was pending (outcome cancelled, then turn_end stopReason cancelled).
+const (
+	ApprovalAccept = "accept"
+	ApprovalDeny   = "deny"
+	ApprovalCancel = "cancel"
+)
+
+// DuringWaitMetaFilename is the copy of session.json taken while the approval
+// was pending. Its status is in_progress in all three sessions; the
+// session.json taken after the turn says idle.
+const DuringWaitMetaFilename = "session.during-wait.json"
+
+// approvalFiles is what every approval directory must hold.
+var approvalFiles = []string{"messages.jsonl", "session.json", DuringWaitMetaFilename}
+
 // fixtureFiles is how many files the fixture home holds; CopyHome fails when
 // it copied fewer, so a missing tree is loud rather than an empty home.
 const fixtureFiles = 6
+
+// testdataDir returns kirov3's testdata directory.
+func testdataDir(t testing.TB) string {
+	t.Helper()
+	_, here, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("kirov3test: cannot locate kirov3's testdata")
+	}
+	return filepath.Join(filepath.Dir(here), "..", "kirov3", "testdata")
+}
+
+// CopyApproval copies one tool-approval session (ApprovalAccept, ApprovalDeny
+// or ApprovalCancel) into a temp dir and returns it. It fails when a file the
+// directory must hold did not arrive, so a missing fixture is loud.
+func CopyApproval(t testing.TB, ending string) string {
+	t.Helper()
+	dst := t.TempDir()
+	if err := os.CopyFS(dst, os.DirFS(filepath.Join(testdataDir(t), "approval", ending))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range approvalFiles {
+		if _, err := os.Stat(filepath.Join(dst, name)); err != nil {
+			t.Fatalf("approval fixture %q: %v", ending, err)
+		}
+	}
+	return dst
+}
 
 // CopyHome copies the fixture Kiro home into a temp dir, so a test can add or
 // rewrite files, and returns its path.
 func CopyHome(t testing.TB) string {
 	t.Helper()
-	_, here, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("kirov3test: cannot locate the fixture home")
-	}
-	src := filepath.Join(filepath.Dir(here), "..", "kirov3", "testdata", "kirohome")
+	src := filepath.Join(testdataDir(t), "kirohome")
 	dst := t.TempDir()
 	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
 		t.Fatal(err)

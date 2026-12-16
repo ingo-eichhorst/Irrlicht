@@ -1114,14 +1114,14 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	// Did this pass re-base what the classifier was reading, rather than merely
 	// read it? Two things can: a synthesizer moved the session's current state
 	// out from under the verdict, or a hold ceiling expired and changed the
-	// metrics. Both matter twice below — to the dwell gate and to the
-	// provenance stamp — so the question is asked once, here.
+	// metrics. Both feed the dwell gate below (the provenance stamp re-tests
+	// the synthesizer half inline), so the question is asked once, here.
 	// Three things make this pass's verdict authoritative rather than a guess
 	// the dwell should sit on; admitTransition's doc argues each. A hook-tier
 	// verdict IS the correction the dwell waits for; a synthesizer moved the
 	// current state out from under the verdict; a hold ceiling changed the
 	// metrics it read. Folded here rather than passed separately so the gate
-	// keeps one question, and because the last two are also read below.
+	// keeps one question.
 	// releasedHookHolds is the #1368 sibling of the expiry term, and it has to
 	// be here rather than fall out of expiries: checkHookLiveness deletes the
 	// hold BEFORE Overlay runs, so a watchdog release can never appear in
@@ -1133,7 +1133,7 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	// point (relief in minutes rather than #1360's twelve hours) is handed
 	// straight back to a dwell.
 	rebased := state.State != stateBeforeSynthesis || len(expiries) > 0 || releasedHookHolds > 0
-	authoritative := verdict.Tier == session.TierHook || rebased
+	authoritative := isAuthoritativePass(verdict.Tier, rebased, state.Metrics)
 
 	if d.admitTransition(state, newState, authoritative, passStart) {
 		applied := stateTransitionUpdate{NewState: newState, Reason: reason, Now: now}
@@ -1162,6 +1162,15 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	}
 }
 
+// isAuthoritativePass reports whether this pass's verdict skips the #1366
+// dwell: a hook-tier verdict (admitTransition's FIRST class), a pass that
+// re-based what the classifier read (SECOND), or a pass whose transcript
+// resolved a prompt that was open (THIRD, #2205). The third is kept out of
+// rebased because resolving a prompt re-bases nothing the classifier read.
+func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.SessionMetrics) bool {
+	return tier == session.TierHook || rebased || (m != nil && m.TranscriptPermissionResolvedThisPass)
+}
+
 // admitTransition is the #1366 grace-timer gate: the single place that decides
 // whether this pass's classified state change is published or held back.
 //
@@ -1170,8 +1179,8 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 // learns that a proposal was reversed by being told the classifier now agrees
 // with the current state, and never learns it otherwise.
 //
-// Two classes of change skip the dwell outright. Both are cases where delaying
-// publication could only lose information, never smooth it.
+// Three classes of change skip the dwell outright. All are cases where
+// delaying publication could only lose information, never smooth it.
 //
 // FIRST: a HOOK-TIER VERDICT. The dwell exists to absorb a lower-tier guess
 // being corrected; a TierHook verdict IS the correction, delivered out of band
@@ -1212,6 +1221,19 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 //     synthetic waiting the same pass already knows has ended: inventing a
 //     stall rather than suppressing a flap.
 //     TestClassify_ASynthesizedWaitingIsNotLeftStranded.
+//
+// THIRD: THIS PASS'S TRANSCRIPT RESOLVED A PROMPT THAT WAS OPEN, by naming it
+// (SessionMetrics.TranscriptPermissionResolvedThisPass, #2205; the tailer
+// field's doc lists what sets it). The dwell waits for a slower signal to
+// correct a guess; here the transcript itself ended the wait, and only a new
+// row opens another. A drain at a user prompt is the user typing instead of
+// answering, so working is right; a turn_end drain decides ready
+// (TestClassifyState_KiroIDE_TurnEndClosesApproval), which is not dwelled
+// anyway. A verdict that the session is still waiting — another prompt open,
+// a hook hold up — is unaffected, because the classifier decides waiting and
+// there is no exit to publish
+// (TestClassify_AnAnsweredPromptStillYieldsToAHookHold). The live case it
+// fixes is TestSessionDetector_KiroIDE_AnsweredApprovalLeavesWaitingAtOnce.
 func (d *SessionDetector) admitTransition(
 	state *session.SessionState,
 	newState string,

@@ -1,6 +1,18 @@
 package session
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 // boolCueCase is the shared table shape for the four suites in this file
 // that assert a text-to-bool classification; runBoolCueCases is their
@@ -211,7 +223,280 @@ func TestExtractWaitingCue(t *testing.T) {
 		{"neg en: 'turn on a dime' does not trigger Spanish dime-cue", "It could turn on a dime.", false},
 		{"neg en: 'I'll revise' does not trigger Portuguese revise-cue", "I'll revise my approach and continue.", false},
 	}
+	cases = append(cases, waitingCue2211Cases(t)...)
 	runBoolCueCases(t, cases, func(text string) bool { return ExtractWaitingCue(text) != "" })
+}
+
+// waitingCue2211Cases returns #2211's cases from testdata: sentences whose
+// cue keyword asks nothing of the user (want false) and the near misses that
+// must still fire (want true), in groups under the note that explains them.
+// They are data rather than a Go table because, as one, their run of
+// same-shaped rows read to SonarCloud's copy-paste detection as duplicated
+// code: 15% of PR #2215's new lines, paired with rows whose strings differ.
+func waitingCue2211Cases(t *testing.T) []boolCueCase {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/waiting_cue_2211.json")
+	if err != nil {
+		t.Fatalf("read #2211 cases: %v", err)
+	}
+	cases, err := parse2211Cases(raw)
+	if err != nil {
+		t.Fatalf("testdata/waiting_cue_2211.json: %v", err)
+	}
+	return cases
+}
+
+// parse2211Cases decodes the #2211 case file. A field it does not know, a
+// repeated key, data after the array, a missing want, a repeated name or no
+// cases at all is an error rather than a silently different assertion
+// (TestParse2211Cases_RejectsWhatItCannotAssert).
+func parse2211Cases(raw []byte) ([]boolCueCase, error) {
+	if err := rejectRepeatedKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
+		return nil, err
+	}
+	var groups []case2211Group
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&groups); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("data after the case array")
+	}
+	var cases []boolCueCase
+	seen := map[string]bool{}
+	for _, g := range groups {
+		for _, c := range g.Cases {
+			if err := c.check(seen); err != nil {
+				return nil, err
+			}
+			cases = append(cases, boolCueCase{c.Name, c.Text, *c.Want})
+		}
+	}
+	if len(cases) == 0 {
+		return nil, errors.New("no cases")
+	}
+	return cases, nil
+}
+
+// rejectRepeatedKeys walks the JSON value dec reads next and fails on an
+// object that names a key twice, which json.Decoder resolves silently to the
+// last value: a second "cases" would drop the first group's cases. Keys are
+// compared case-insensitively, as json.Decoder matches them to fields, so
+// "want" and "Want" are the same key.
+func rejectRepeatedKeys(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok != json.Delim('{') && tok != json.Delim('[') {
+		return nil
+	}
+	var seen []string
+	for dec.More() {
+		if tok == json.Delim('{') {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			k, _ := key.(string)
+			if slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, k) }) {
+				return fmt.Errorf("key %q repeated", k)
+			}
+			seen = append(seen, k)
+		}
+		if err := rejectRepeatedKeys(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
+}
+
+type case2211Group struct {
+	About string     `json:"about"`
+	Cases []case2211 `json:"cases"`
+}
+
+type case2211 struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+	Want *bool  `json:"want"`
+}
+
+// check rejects a case that cannot be asserted as written: one missing its
+// name, text or want, or repeating a name already in seen. It adds c's name.
+func (c case2211) check(seen map[string]bool) error {
+	complete := c.Name != "" && c.Text != "" && c.Want != nil
+	if !complete || seen[c.Name] {
+		return fmt.Errorf("case %q needs a unique name, a text and a want", c.Name)
+	}
+	seen[c.Name] = true
+	return nil
+}
+
+func TestParse2211Cases_RejectsWhatItCannotAssert(t *testing.T) {
+	for name, raw := range map[string]string{
+		"misspelt want":   `[{"cases": [{"name": "a", "text": "x", "wnat": true}]}]`,
+		"misspelt cases":  `[{"cases": [{"name": "a", "text": "x", "want": true}]}, {"csaes": [{"name": "b", "text": "y", "want": true}]}]`,
+		"missing want":    `[{"cases": [{"name": "a", "text": "x"}]}]`,
+		"missing text":    `[{"cases": [{"name": "a", "want": true}]}]`,
+		"repeated name":   `[{"cases": [{"name": "a", "text": "x", "want": true}, {"name": "a", "text": "y", "want": false}]}]`,
+		"no cases":        `[{"about": "empty", "cases": []}]`,
+		"not a case file": `{"cases": []}`,
+		// #2211 acceptance review, nit 8: an array closed early drops every
+		// group after it, and a repeated key keeps only its last value.
+		"data after the array": `[{"cases": [{"name": "a", "text": "x", "want": true}]}]` + "\n" +
+			`,{"about": "dropped", "cases": [{"name": "b", "text": "y", "want": false}]}]`,
+		"repeated key": `[{"cases": [{"name": "a", "text": "x", "want": true}], "cases": [{"name": "b", "text": "y", "want": false}]}]`,
+		// json.Decoder matches "Want" to the want field, so it repeats "want".
+		"repeated key, other case": `[{"cases": [{"name": "a", "text": "x", "want": true, "Want": false}]}]`,
+	} {
+		if _, err := parse2211Cases([]byte(raw)); err == nil {
+			t.Errorf("%s: parsed without error", name)
+		}
+	}
+	got, err := parse2211Cases([]byte(`[{"cases": [{"name": "a", "text": "x", "want": false}]}]`))
+	if err != nil {
+		t.Fatalf("well-formed file: %v", err)
+	}
+	if want := []boolCueCase{{"a", "x", false}}; !slices.Equal(got, want) {
+		t.Errorf("well-formed file: got %v, want %v", got, want)
+	}
+}
+
+// TestSplitSentences_CoversText pins the premise sentenceOffsets builds on:
+// splitSentences returns consecutive substrings that cover text, so summing
+// their lengths gives each sentence's byte offset, which the #2211 vetoes use
+// to find a sentence's line and its quoted spans. The alphabet leans on what
+// moves a boundary: terminators of every script, markdown wrappers, quotes,
+// CRLF and list markers.
+func TestSplitSentences_CoversText(t *testing.T) {
+	alphabet := []string{
+		"ab", "c", " ", " ", "\t", "\n", "\r\n", ".", "!", "?", "e.g.", "1.", "-",
+		"*", "**", "_", "~", "`", "\"", "'", ")", "]", "“", "”", "。", "？", "！", "؟", ";", "…",
+	}
+	rng := rand.New(rand.NewPCG(2211, 0))
+	for range 20000 {
+		var b strings.Builder
+		for n := rng.IntN(30); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		if got := strings.Join(splitSentences(text), ""); got != text {
+			t.Fatalf("splitSentences(%q) joins back to %q", text, got)
+		}
+	}
+}
+
+// TestStrippedBounds_MatchesStripCueWrapper pins that strippedBounds gives
+// the offsets of exactly what stripCueWrapper returns for a sentence, so the
+// negation veto can read the code-blanked copy of the text at the same
+// offsets as the stripped sentence it matched (#2211).
+func TestStrippedBounds_MatchesStripCueWrapper(t *testing.T) {
+	alphabet := []string{
+		"a", "b c", " ", "\t", "\n", "\r\n", "*", "**", "_", "~", "`", "\"", "'", ")", "]", "(",
+		".", "?", "\u00a0", "\u2003", "é", "\xff", "“", "”",
+	}
+	rng := rand.New(rand.NewPCG(2211, 77))
+	for range 20000 {
+		var b strings.Builder
+		for n := rng.IntN(20); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		for _, sp := range sentenceOffsets(text) {
+			a, e := strippedBounds(text, sp[0], sp[1])
+			if want := stripCueWrapper(strings.TrimSpace(text[sp[0]:sp[1]])); text[a:e] != want {
+				t.Fatalf("text %q, sentence %v: strippedBounds gives %q, stripCueWrapper %q", text, sp, text[a:e], want)
+			}
+		}
+	}
+}
+
+// TestMaskInteriorQuotes_MatchesPerSpanReference pins maskInteriorQuotes and
+// blankInteriors to the per-span form they replaced (#2211): trimming the
+// text around each span to decide whether it covers whole sentences, and
+// blanking every span on its own. The replacements measure each sentence once
+// and skip a span nested in one already blanked, which keeps a run of quote
+// marks or nested quotes linear; this checks they decide and blank the same.
+func TestMaskInteriorQuotes_MatchesPerSpanReference(t *testing.T) {
+	alphabet := []string{
+		"a", "Bc", " ", "\t", "\n", "\"", "`", "“", "”", "'", ".", "?", "!", "…", "*", "_", ")",
+		"\xff", "é", "。",
+	}
+	rng := rand.New(rand.NewPCG(2211, 91))
+	nested, whole := 0, 0
+	for range 30000 {
+		var b strings.Builder
+		for n := rng.IntN(30); n > 0; n-- {
+			b.WriteString(alphabet[rng.IntN(len(alphabet))])
+		}
+		text := b.String()
+		sentences := sentenceOffsets(text)
+		spans := quotedSpans(text)
+		if got, want := blankInteriors(text, spans), blankEachSpan(text, spans); got != want {
+			t.Fatalf("text %q, spans %v: blankInteriors gives %q, the per-span form %q", text, spans, got, want)
+		}
+		kept := slices.DeleteFunc(slices.Clone(spans), func(sp [2]int) bool {
+			return trimmedWholeSentences(text, sentences, sp)
+		})
+		if got, want := maskInteriorQuotes(text, sentences), blankEachSpan(text, kept); got != want {
+			t.Fatalf("text %q, spans %v: maskInteriorQuotes gives %q, the per-span form %q", text, spans, got, want)
+		}
+		if len(kept) < len(spans) {
+			whole++
+		}
+		if hasNestedSpan(spans) {
+			nested++
+		}
+	}
+	// The inputs must reach both shortcuts, or agreement says nothing.
+	if nested == 0 || whole == 0 {
+		t.Fatalf("inputs never exercised the shortcuts: %d with a nested span, %d with a whole-sentence span", nested, whole)
+	}
+}
+
+// hasNestedSpan reports whether one span lies inside another.
+func hasNestedSpan(spans [][2]int) bool {
+	for _, a := range spans {
+		for _, b := range spans {
+			if a != b && b[0] <= a[0] && a[1] <= b[1] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trimmedWholeSentences is the per-span form of spansWholeSentences: a linear
+// sentence search and a trim of the text on either side of the span.
+func trimmedWholeSentences(text string, sentences [][2]int, sp [2]int) bool {
+	at := func(i int) [2]int {
+		for _, s := range sentences {
+			if i < s[1] {
+				return s
+			}
+		}
+		return sentences[len(sentences)-1]
+	}
+	first, last := at(sp[0]), at(sp[1]-1)
+	before := strings.TrimLeft(text[first[0]:sp[0]], " \t"+markdownWrapper)
+	after := strings.TrimFunc(text[sp[1]:last[1]], isSentenceTail)
+	return before == "" && after == ""
+}
+
+// blankEachSpan blanks every span's interior on its own.
+func blankEachSpan(text string, spans [][2]int) string {
+	b := []byte(text)
+	for _, sp := range spans {
+		_, open := utf8.DecodeRuneInString(text[sp[0]:])
+		_, closing := utf8.DecodeLastRuneInString(text[:sp[1]])
+		for i := sp[0] + open; i < sp[1]-closing; i++ {
+			b[i] = ' '
+		}
+	}
+	return string(b)
 }
 
 func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
@@ -232,6 +517,10 @@ func TestIsWaitingForUserInput_ImperativeCues(t *testing.T) {
 		{"done tests pass stays ready", "Done. The tests pass.", false},
 		{"all green pushed stays ready", "All green. Pushed to main.", false},
 		{"confirmed past tense stays ready", "Confirmed: the migration ran cleanly.", false},
+		// #2211: a status summary that says nothing is needed stays ready, and
+		// the issue's control question still reads waiting.
+		{"#2211 negated status summary stays ready", "The MR is merged and the ticket is closed. Nothing needs your input right now.", false},
+		{"#2211 control: trailing question", "Done. Should I merge it?", true},
 	}
 	runBoolCueCases(t, cases, isWaitingForUserInput)
 }

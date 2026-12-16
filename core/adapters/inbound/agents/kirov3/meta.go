@@ -17,8 +17,13 @@ const (
 
 // Session status values the monitor acts on, from the 1.5.49 extension
 // bundle's session.json schema (in_progress, waiting_on_user, completed,
-// idle, failed). Read statically, not observed: the two real launch-created
-// IDE sessions carry no status, and the real kiro-cli session carries "idle".
+// idle, failed). What has been seen on disk: the two real launch-created IDE
+// sessions carry no status, the real kiro-cli session carries "idle", and
+// the three real IDE tool-approval sessions (testdata/approval/, Kiro IDE
+// 1.5.49 and 1.6.2, 2026-11-30) said "in_progress" in the copy taken while
+// the approval was pending and "idle" in the copy taken after the turn.
+// waiting_on_user and failed have never been observed; an approval wait is
+// read from its pending_interaction row instead (Parser).
 const (
 	StatusWaitingOnUser = "waiting_on_user"
 	StatusIdle          = "idle"

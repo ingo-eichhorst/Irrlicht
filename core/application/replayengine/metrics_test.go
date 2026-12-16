@@ -256,3 +256,12 @@ func TestTailerToDomain_CopiesUserTurns(t *testing.T) {
 		t.Errorf("UserTurns = %d, want 3", got)
 	}
 }
+
+// TestTailerToDomain_CopiesTranscriptPermissionResolvedThisPass: the per-pass
+// flag the detector's waiting-exit gate reads (#2205) must survive the
+// tailer→domain conversion.
+func TestTailerToDomain_CopiesTranscriptPermissionResolvedThisPass(t *testing.T) {
+	if !TailerToDomain(&tailer.SessionMetrics{TranscriptPermissionResolvedThisPass: true}).TranscriptPermissionResolvedThisPass {
+		t.Error("TranscriptPermissionResolvedThisPass = false after Convert, want true")
+	}
+}

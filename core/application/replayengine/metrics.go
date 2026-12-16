@@ -188,6 +188,8 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		AppliedTaskDeltas:                 convertAppliedTaskDeltas(m.AppliedTaskDeltas),
 		Tasks:                             convertTasks(m.Tasks),
 		SessionError:                      convertSessionError(m.SessionError),
+
+		TranscriptPermissionResolvedThisPass: m.TranscriptPermissionResolvedThisPass,
 	}
 	// Execution confidence (#737): derived here so live and replay agree.
 	session.ApplyExecutionConfidence(result, m.ExecutionConfidence)

@@ -1,0 +1,1477 @@
+[
+  {
+    "about": "#2211: a cue keyword in a sentence that asks nothing of the user now. The first four quote the issue's table verbatim.",
+    "cases": [
+      {
+        "name": "neg #2211 negated: nothing needs your input",
+        "text": "The MR is merged and the ticket is closed. Nothing needs your input right now.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: nothing on this topic needs your input",
+        "text": "Both tickets are released. Nothing on this topic needs your input right now.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: follow-up imperative",
+        "text": "**When something happens**\n- **The next release ships:** check that the fix is live there and add the date to the ticket.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: example prompt",
+        "text": "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies from the reviewer\".",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "The period inside the closing quote: the sentence strip eats that quote, so spans are paired before it runs.",
+    "cases": [
+      {
+        "name": "neg #2211 quoted: terminator inside the quote",
+        "text": "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the thread for replies.\"",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: curly quotes",
+        "text": "I posted the reply. If you want it watched, start `/loop` with a prompt like “check the thread for replies”.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: backtick span",
+        "text": "Run `check the logs` from the repo root to reproduce it.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: second sentence of the item",
+        "text": "Status:\n- The release ships Friday. Check that the fix is live.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: numbered",
+        "text": "Next steps:\n1. Check the dashboard tomorrow.\n2. Confirm the alert cleared.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: paren-numbered",
+        "text": "Next steps:\n1) Check the dashboard tomorrow.\n2) Confirm the alert cleared.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: star bullet",
+        "text": "Test plan:\n* review the diff\n* confirm the migration ran",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "Recall given up on purpose: an ask written only as bare-imperative list items reads ready. The lead-in's \"before I merge\" sits outside the two-sentence tail.",
+    "cases": [
+      {
+        "name": "neg #2211 list item: bare-imperative ask (recall given up)",
+        "text": "Before I merge, please:\n- review the diff\n- confirm the migration ran",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: doesn't need your review",
+        "text": "This doesn't need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: curly apostrophe",
+        "text": "The deploy isn’t waiting for your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: not ready for review",
+        "text": "Not ready for review yet.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: nothing is awaiting",
+        "text": "Nothing is awaiting your approval.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: every occurrence negated",
+        "text": "Nothing needs your input, and nothing needs your review.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 near misses: each must still fire.",
+    "cases": [
+      {
+        "name": "#2211 lock: negation in an earlier clause (and)",
+        "text": "I can't proceed and need your decision on X.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negation in an earlier clause (but)",
+        "text": "Nothing else is blocked, but I need your approval on the schema.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negation in a main clause, ask in a because-clause",
+        "text": "I can't push because I need your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negation before a dash, direct ask after",
+        "text": "I haven't pushed — let me know if you want me to.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: second occurrence not negated",
+        "text": "I don't need your review, but I need your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: approval grant is not negation-vetoed",
+        "text": "I won't merge without your go-ahead.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quoted non-imperative cue still counts",
+        "text": "Reply \"go ahead\" and I'll merge.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: whole sentence quoted ask",
+        "text": "\"Check the logs and confirm the fix.\"",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: whole sentence curly-quoted ask",
+        "text": "Done. “Confirm the migration ran.”",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: bold sentence is not a list item",
+        "text": "**Confirm the migration ran.**",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: direct ask inside a list item",
+        "text": "Next steps:\n- Let me know if the build is green.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: approval framing inside a list item",
+        "text": "Status:\n- Ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: imperative outside a quote",
+        "text": "Check the logs for \"timeout\" errors.",
+        "want": true
+      }
+    ]
+  },
+  {
+    "about": "#2211 review: a negation only vetoes when it negates the framing. A negated auxiliary has to sit directly before it, \"no\" has to open the clause, and a negating subject may sit anywhere in the clause.",
+    "cases": [
+      {
+        "name": "#2211 lock: determiner no on another noun",
+        "text": "The PR with no conflicts is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: determiner no inside the subject",
+        "text": "A fix with no new dependencies is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: no- compound",
+        "text": "This no-op refactor needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negated auxiliary in a reduced relative clause",
+        "text": "The one thing I couldn't verify needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negated auxiliary on another verb",
+        "text": "Anything I couldn't reproduce locally needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: leading because-clause without a comma",
+        "text": "Because I don't have prod access this needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negating subject, ask in a because-clause",
+        "text": "Nothing is merged yet because it needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: negating subject, ask after so",
+        "text": "Nothing is merged yet so it needs your approval.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: no longer needs",
+        "text": "This no longer needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: n't + adverb",
+        "text": "This doesn't really need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: n't + yet",
+        "text": "It isn't yet ready for review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: won't be ready",
+        "text": "This won't be ready for review until Monday.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: clause-initial no",
+        "text": "No step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: so far does not end the clause",
+        "text": "Nothing so far needs your input.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 review: a straight quote or backtick that cannot open or close a span (an inch mark, the tail of a quote the scan window cut) must not shift the pairs after it and mask a real ask.",
+    "cases": [
+      {
+        "name": "#2211 lock: inch mark before a real ask",
+        "text": "The 12\" panel looks off. Please check the \"layout\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: inch mark hugging the next word",
+        "text": "The 12\"-wide panel looks off. Please check the \"layout\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: scan window starting inside a quote",
+        "text": "preset string the old config used\" as its preset and the new one leaves it unset, so please check the \"logs\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quote cut after its terminator",
+        "text": "the end of the old preset.\" Now it is unset, so please check the \"logs\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quoted ask of two whole sentences",
+        "text": "Done. \"Check the logs. Confirm the fix.\"",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: code span followed by a letter",
+        "text": "The `Foo`s are fine. Check the `bar` output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote left open on an earlier line",
+        "text": "He pasted \"the old preset\nPlease check the \"logs\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: curly quote left open on an earlier line",
+        "text": "He pasted “the old preset\nPlease check the “logs” output.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 quoted: polite imperative inside an example prompt",
+        "text": "I posted the reply. To keep watching it, use a prompt like \"please check the thread for replies\".",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 review: \"please\"/\"kindly\" address the reader, so the list veto does not take them; bare imperatives on a list line stay vetoed.",
+    "cases": [
+      {
+        "name": "#2211 lock: polite ask on a list line",
+        "text": "Before I merge:\n- Please confirm the staging deploy looks right.\n- Please approve the PR.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: polite ask after a bold label on a list line",
+        "text": "Next steps:\n- **Action:** please review the diff.",
+        "want": true
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, finding 1: an ASCII dash, a spaced slash, a closing parenthesis and an ellipsis end a clause, as an em dash already did. Each text fires on main; the last is LLM-written text from a muse event in replaydata.",
+    "cases": [
+      {
+        "name": "#2211 lock: no rush, then a spaced hyphen",
+        "text": "No rush - this needs your review whenever you get a chance.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: no blockers, then a spaced hyphen",
+        "text": "No blockers on my end - this is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: none failed, then a spaced hyphen",
+        "text": "None of the tests failed - ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: no rush, then a spaced double hyphen",
+        "text": "No rush -- it needs your review when you get a chance.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: no rush, then a spaced slash",
+        "text": "No rush / it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: no rush, then an ellipsis",
+        "text": "No rush… it's ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: parenthetical no, then the framing",
+        "text": "The schema change (no downtime expected) needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: parenthetical nothing, then the framing",
+        "text": "The patch (nothing else changed) needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: parenthetical no, then awaiting",
+        "text": "The migration (no data loss) is awaiting your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: muse event, spaced hyphen before awaiting",
+        "text": "No runnable deliverable to verify - incremental planning step awaiting approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: yes / no pair is not a clause boundary",
+        "text": "A yes / no answer needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: go / no go pair is not a clause boundary",
+        "text": "The go / no go decision needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: yes - no pair is not a clause boundary",
+        "text": "The yes - no toggle needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: yes, then a comma and a no-clause",
+        "text": "We said yes, no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: yes earlier, then a spaced hyphen and no",
+        "text": "Say yes now - no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: yes–no pair, unspaced en dash",
+        "text": "A yes–no question needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: yes, then a spaced hyphen and a later no",
+        "text": "None of the flags say yes - the build with no cache needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: good to go, then a spaced hyphen and no",
+        "text": "Good to go - no step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: good to go, then a spaced slash and no",
+        "text": "All set, good to go / no blockers need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: eyes, then a spaced hyphen and no",
+        "text": "Rested my eyes - no step here needs your input.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, finding 4: one case per clause boundary and per negation word, so dropping any one of them turns a case red. Each boundary case puts a negating subject and the framing on either side of exactly that boundary.",
+    "cases": [
+      {
+        "name": "#2211 lock: boundary comma",
+        "text": "Nothing else changed, the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary semicolon",
+        "text": "Nothing else changed; the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary colon",
+        "text": "Nothing else changed: the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary em dash",
+        "text": "Nothing else changed — the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary en dash",
+        "text": "Nothing else changed – the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary opening parenthesis",
+        "text": "Nothing else changed (the migration needs your approval).",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary and",
+        "text": "Nothing else is blocked and the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary but",
+        "text": "Nothing else is blocked but the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary since",
+        "text": "Nothing is merged yet since it needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary until",
+        "text": "Nothing merges until the release is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary unless",
+        "text": "Nothing else is blocked unless the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary although",
+        "text": "Nothing else is blocked although the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary though",
+        "text": "Nothing else is blocked though the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary while",
+        "text": "Nothing else is blocked while the migration is awaiting your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary if",
+        "text": "Nothing else is blocked if the migration needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: boundary when",
+        "text": "Nothing else moves when the release is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: none",
+        "text": "None of the steps needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: neither",
+        "text": "Neither change needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: nobody",
+        "text": "Nobody here is awaiting your approval.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: never",
+        "text": "This never needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: cannot",
+        "text": "This cannot be ready for review before Monday.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: n't + even",
+        "text": "This doesn't even need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: lowercase negating subject mid-clause",
+        "text": "Right now nothing needs your input.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, finding 3, and its delegated reviews: None and Nothing as code identifiers are not negating subjects. The clause is read with code spans blanked, and a capitalised negating subject counts only as its clause's first word, after any bullet, label or emoji (not a digit); lowercase counts anywhere in the clause. Residual, pinned so a change to it is seen: a bare capitalised None after a label reads as a subject, because \"Done: None as the default needs your review.\" and \"Done: Nothing needs your input.\" open their clauses alike. A framing inside a code span is read like any other, from the sentence's last boundary with code spans blanked, and also from its own span's opening backtick with the code left in, so UI copy that negates itself stays ready, lowercase or capitalised. A code span opening a clause keeps a capitalised None after it from being the first word. Residual, pinned: a bold word opening a sentence reads as a label, so a capitalised None after it reads as a subject. A negating word hyphenated to the next word is a modifier, not a subject.",
+    "cases": [
+      {
+        "name": "#2211 lock: Python None as an object",
+        "text": "Returning None instead of raising needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: None as a default value",
+        "text": "Defaulting `timeout` to None needs your approval since it changes the API.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: Haskell Nothing as a value",
+        "text": "Changing the return type to Maybe with Nothing on failure needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: None in a code span opening a later clause",
+        "text": "Done: `None` as the default needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: Rust Option::None",
+        "text": "The new Option::None branch needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a list bullet",
+        "text": "Status:\n- Nothing needs your input right now.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a bold label",
+        "text": "**Status:** Nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after an emoji",
+        "text": "✅ Nothing else needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: No opening a dash list item",
+        "text": "Status:\n- No step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: No opening a paren-numbered item",
+        "text": "Status:\n1) No step here needs your input.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: None in a code span opening the sentence",
+        "text": "`None` as the default needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: Nothing in a code span opening the sentence",
+        "text": "`Nothing` on failure needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: lowercase none in a code span",
+        "text": "Setting `display: none` on the mobile nav needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: lowercase none code span mid-clause",
+        "text": "The `none` fallback for the auth mode needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: a digit before None is not a clause start",
+        "text": "3 None values need your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a colon-less bold label",
+        "text": "**Status** Nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a quoted colon-less bold label",
+        "text": "> **Note** Nothing needs your input right now.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: None after bold text that is not a label",
+        "text": "The **None** branch needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 residual: bare None after a label reads as a subject",
+        "text": "Done: None as the default needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a plain label",
+        "text": "Done: Nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: framing and negation inside one code span",
+        "text": "Changed the empty-state copy to `nothing needs your input right now`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: UI copy in a code span",
+        "text": "The banner now reads `nothing here needs your review`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: none of these, inside a code span",
+        "text": "The tooltip falls back to `none of these need your review` when the list is empty.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: code span opening the sentence, then None",
+        "text": "`get_user` None handling needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: code span after a bullet, then None",
+        "text": "- `load()` None fallback needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: code span after a label, then None",
+        "text": "Done: `Option` None branch needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 residual: None after a bold word reads as a subject",
+        "text": "**Fixed** None handling in the parser needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: capitalised Nothing opening a code span",
+        "text": "The empty state now says `Nothing needs your attention`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: capitalised None opening a code span",
+        "text": "Set the idle text to `None of your sessions need your input`.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no opening a code span",
+        "text": "Updated the status line to `no session needs your attention`.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: a code span ends before the framing",
+        "text": "Set the idle text to `None`, which needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: negation outside the code span, framing inside",
+        "text": "Nothing in the UI says `needs your review` anymore.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: framing in a code span, identifier none in another",
+        "text": "The `display: none` fix `needs your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: ready-for in a code span, identifier none in another",
+        "text": "The `display: none` fix is `ready for review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: framing in a code span, nothing in another",
+        "text": "The `nothing` keyword fix is `ready for your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: framing in a code span, nobody in another",
+        "text": "The `nobody` user migration is `ready for your review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: awaiting in a code span, neither in another",
+        "text": "The `neither` branch of the match is `awaiting review`.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: if in another code span is no boundary",
+        "text": "Nothing in the `if` branch says `needs your review` anymore.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: a comma in another code span is no boundary",
+        "text": "Nothing in the `a, b` tuple says `needs your review` anymore.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no after a code-span label",
+        "text": "- `api` no change here needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: no after a code-span path",
+        "text": "- `core/` no file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: No after a bold code-span label",
+        "text": "**`api`** No change here needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: hyphenated None opening a code span",
+        "text": "Set the PR title to `None-handling fix ready for review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: hyphenated none as a modifier",
+        "text": "The none-default PR is `awaiting review`.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: hyphenated nothing as a modifier",
+        "text": "The nothing-to-commit check needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: Nothing after a bold code-span label",
+        "text": "**`main`** Nothing needs your attention.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, nit 6, and its delegated reviews: a clause a subordinator opened may be a comma-less lead-in running on into its main clause, so there a negating subject or an opening \"no\" negates the framing only when nothing that could be a verb stands between them: at most one word, a prepositional phrase whose object is one word or a determiner and up to two more, then here/there/yet/now/still or a lowercase -ly adverb, or a relative that/which/who after at most one of else/left/more/here/there and a prepositional phrase whose object is one word or a determiner and one word. A demonstrative (this, these, his, her) takes at most one word after it, since it can be the whole object, and after a word that could be the lead-in's verb a determiner takes only one. Residuals, pinned: each short form keeps some negated clauses firing (a demonstrative and two words, an adjective or a two-word determiner object before a relative, a two-word determiner object after \"else\"), and the adverb slot reads a lowercase noun ending in -ly as an adverb, so \"If nothing breaks assembly needs your review.\" is missed, as on 68543ec64. An adjacent negated auxiliary still negates it, and a framing the subordinate clause itself negates (\"…, since nothing in this PR needs your review.\") is vetoed.",
+    "cases": [
+      {
+        "name": "#2211 lock: if-lead-in with no, no comma",
+        "text": "If no one objects the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: when-lead-in with no, no comma",
+        "text": "When no check fails the release is awaiting your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: since-lead-in with nobody, no comma",
+        "text": "Since nobody else has prod access this needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: because-lead-in with nothing, no comma",
+        "text": "Because nothing else touches the schema this only needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in with nothing, no comma",
+        "text": "If nothing breaks the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: lead-in, then a negated auxiliary",
+        "text": "If the CI passes this doesn't need your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: even-if lead-in with nothing, no comma",
+        "text": "Even if nothing else changes the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: even-if lead-in with no, no comma",
+        "text": "Even if no one objects the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause after a comma",
+        "text": "I'll stop here, since nothing else needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause before a comma",
+        "text": "Since nothing needs your input, I'll wrap up here.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: though-clause after a comma",
+        "text": "Deployed to staging, though nothing needs your review yet.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause after and, no comma",
+        "text": "Tests pass and since nothing needs your input I'm done.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: lead-in, subject next to the framing",
+        "text": "If the CI passes nothing needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: prepositional since",
+        "text": "Since Monday nothing needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: when-clause holding the framing",
+        "text": "When nothing needs your attention the session goes ready.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause opening with no",
+        "text": "Since no step needs your input, the run is finished.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: main clause after a comma-ended lead-in",
+        "text": "If the CI passes, nothing I changed today needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: no qualifying a later noun in a subordinate clause",
+        "text": "Since the branch with no conflicts needs your review, I left it open.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: because-clause with none of it",
+        "text": "Because none of it needs your review, I merged it directly.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause with none of the tests",
+        "text": "I merged it, since none of the tests need your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in with none of the tests, no comma",
+        "text": "If none of the tests fail the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, subject with a prepositional phrase",
+        "text": "I'll stop here, since nothing in this PR needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause first, subject with a prepositional phrase",
+        "text": "Since nothing in this PR needs your review, I merged it.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nothing in the diff",
+        "text": "I merged it directly, because nothing in the diff needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, no file in this PR",
+        "text": "I'll leave it there, since no file in this PR needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, no other change here",
+        "text": "Merged, since no other change here needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nothing else on the list",
+        "text": "Pushed the fix, because nothing else on the list needs your attention.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing left that",
+        "text": "I'll wrap up, since there's nothing left that needs your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause first, nobody on the team",
+        "text": "Since nobody on the team needs your review, I merged it.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, neither nor",
+        "text": "Wrapping up, since neither the docs nor the tests need your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in after and, no comma",
+        "text": "Tests pass, and if no one objects the PR is ready for your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of them, one-word subject",
+        "text": "If none of them fail it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of these, one-word subject",
+        "text": "If none of these break this needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing of note",
+        "text": "If nothing of note changes it needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of the remaining items",
+        "text": "I'm done for now, since none of the remaining items need your input.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of the tests, one-word subject",
+        "text": "If none of the tests fail it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, in this, then its verb",
+        "text": "If nothing in this breaks it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, no tests in this, then its verb",
+        "text": "If no tests in this fail it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, about her, then its verb",
+        "text": "If nothing about her changes it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in after and, in this, then its verb",
+        "text": "Once CI is green, and if nothing in this regresses it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, that as the main subject",
+        "text": "If no one objects that needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of this, then its verb",
+        "text": "If none of this fails it needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them actually",
+        "text": "I'll leave these, since none of them actually need your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them really",
+        "text": "Merged, since none of them really need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, none of it actually",
+        "text": "Merged it, because none of it actually needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, none of them still",
+        "text": "Done, since none of them still need your input.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else there",
+        "text": "Merged it, since nothing else there needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else now",
+        "text": "Merged it, since nothing else now needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else yet",
+        "text": "Merged it, since nothing else yet needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: because-clause, nobody else who",
+        "text": "I merged it because nobody else who needs your review is left.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing else which",
+        "text": "Merged it, since nothing else which needs your review is left.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing from the last run",
+        "text": "Merged it, since nothing from the last run needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing in our last run",
+        "text": "Merged it, since nothing in our last run needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing in these files",
+        "text": "Merged it, since nothing in these files needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: a lead-in verb, a phrase, then that as the main subject",
+        "text": "If nothing on the list breaks that needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: since-clause, nothing here that",
+        "text": "Merged it, since there's nothing here that needs your attention.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in, verb, then a determiner phrase",
+        "text": "If nothing breaks on the branch it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, no one objects by the deadline",
+        "text": "If no one objects by the deadline this needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing fails in the build",
+        "text": "If nothing fails in the build it needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nobody objects in the meantime",
+        "text": "If nobody objects in the meantime it needs your approval.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, verb, then a name ending in ly",
+        "text": "If nothing breaks Emily needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 residual: if-lead-in, verb, then a noun ending in ly",
+        "text": "If nothing breaks assembly needs your review.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of these, verb, then that",
+        "text": "If none of these fail that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing in these, verb, then that",
+        "text": "If nothing in these fails that needs your attention.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, none of those, verb, then that",
+        "text": "If none of those apply that needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: when-lead-in, none of these, verb, then that",
+        "text": "When none of these fail that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing in this, verb, then that",
+        "text": "If nothing in this breaks that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: if-lead-in, nothing about her, verb, then that",
+        "text": "If nothing about her changes that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a demonstrative and a word before a relative",
+        "text": "Merged, since there's nothing in these files that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: an adjective before a relative",
+        "text": "I'll wrap up here, since there's nothing pending that needs your input.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a two-word determiner object before a relative",
+        "text": "Merged, since there's nothing in the new code that needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a two-word determiner object after else",
+        "text": "Merged, since nothing else in the final diff needs your review.",
+        "want": true
+      },
+      {
+        "name": "#2211 residual: a demonstrative and two words",
+        "text": "Merged it, since nothing in this pull request needs your review.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: word at",
+        "text": "Merged it, since nothing at the moment needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word for",
+        "text": "Merged it, since nothing for the release needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word with",
+        "text": "Merged it, since nothing with a failing test needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word by",
+        "text": "Merged it, since nothing by the bot needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word to",
+        "text": "Merged it, since no change to the schema needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word under",
+        "text": "Merged it, since nothing under the docs folder needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word about",
+        "text": "Merged it, since nothing about the API needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word across",
+        "text": "Merged it, since nothing across the repo needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word inside",
+        "text": "Merged it, since nothing inside the module needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word within",
+        "text": "Merged it, since nothing within the diff needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word among",
+        "text": "Merged it, since nothing among the changes needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word a",
+        "text": "Merged it, since nothing in a test file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word an",
+        "text": "Merged it, since nothing in an old commit needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word its",
+        "text": "Merged it, since nothing in its test suite needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word your",
+        "text": "Merged it, since nothing in your config file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word my",
+        "text": "Merged it, since nothing in my last commit needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word their",
+        "text": "Merged it, since nothing in their fork branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word that",
+        "text": "Merged it, since nothing in that file needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word those",
+        "text": "Merged it, since none of those files need your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word his",
+        "text": "Merged it, since nothing in his branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word her",
+        "text": "Merged it, since nothing in her branch needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word more",
+        "text": "Merged it, since there's nothing more that needs your review.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 negated: word there",
+        "text": "Merged it, since there's nothing there that needs your review.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, nit 7: only and merely after a negation focus it (not only X but Y) rather than negate the framing.",
+    "cases": [
+      {
+        "name": "#2211 lock: not only needs",
+        "text": "This change not only needs your review but also a CI rerun.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: not only ready for review",
+        "text": "It's not only ready for review but already deployed to staging.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: not merely needs",
+        "text": "This change not merely needs your review but also a CI rerun.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 negated: only outside the auxiliary's gap",
+        "text": "This is the only change that doesn't need your review.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, finding 2: a list item whose clause opens with \"you\" right before the imperative offers the reader an option, so the list veto lets it stand. The first text is a real Claude Code turn that read waiting on main. Bare imperatives, \"you may want to\" and conditional \"if you\" items stay vetoed; the third is a real list item from the same corpus. Its delegated review: the item must name the writer's part too (I, we), so a test plan or workflow item that only describes the reader's step stays vetoed. Residual, pinned: the writer's part is looked for in the option's own sentence only, so one named in the next sentence on the same list line is missed.",
+    "cases": [
+      {
+        "name": "#2211 lock: real turn, options addressed to you",
+        "text": "I cannot complete your request as written. Tell me how to proceed. You can choose one of these options:\n1. I track the three steps as plain text in my replies, not through a task-list tool.\n2. You confirm the tool name, and I search for it again.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: blocked, two options addressed to you",
+        "text": "I'm blocked on the migration. Two ways forward:\n- You approve the schema change and I run it.\n- You review the diff first and I wait.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 list item: you may want to",
+        "text": "- These files record every command, file content and prompt, so on the remote machine you may want to check that none were committed or synced anywhere.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: conditional if you",
+        "text": "Options:\n- If you check the logs you'll see the error.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you can",
+        "text": "Options:\n- You can check the logs at /var/log.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you inside a quoted prompt",
+        "text": "Options:\n- \"You check the logs\" was the old prompt; check the new one.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you-step in a workflow description",
+        "text": "How it works:\n- You approve the PR and the bot merges it.\n- The bot tags the release.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you-step in a test plan",
+        "text": "Test plan:\n- You review the diff in the UI.\n- The badge shows green.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a bold label",
+        "text": "Options:\n- **Option A:** you approve the change and I merge.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: you-option, writer's part as we",
+        "text": "Two ways forward:\n- You approve the plan and we start tomorrow.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 list item: you after another word, writer's part named",
+        "text": "Two ways forward:\n- Then you check the logs and I fix the parser.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: you can, writer's part named",
+        "text": "Options:\n- You can check the logs and I fix the parser.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 list item: quoted you, writer's part named",
+        "text": "Options:\n- \"You check the logs\" was the old prompt; I'd check the new one.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a colon-less bold label",
+        "text": "Options:\n- **Option A** you approve the change and I merge.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 list item: conditional if you, writer's part named",
+        "text": "Two ways forward:\n- If you check the logs first, I fix the parser after.",
+        "want": false
+      },
+      {
+        "name": "neg #2211 residual: writer's part in the option's next sentence",
+        "text": "Options:\n- You review the diff. I merge right after.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: you-option after a code-span label",
+        "text": "Two ways forward:\n1. `fast` You check the logs, and I fix the parser after.",
+        "want": true
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, nit 5, and its delegated reviews: a code span is literal, so a quote inside it opens nothing; open quotes stack, so a quote nested in an example prompt is masked with the prompt, and a quote left open to the end of its line masks nothing after it. The fifth is the PR's own documented false negative. Residual, pinned: a stray opener does pair with a later closing-shaped quote on its line, and masks what lies between.",
+    "cases": [
+      {
+        "name": "#2211 lock: straight quote inside a code span, then a quoted word",
+        "text": "The `\"` escape is fixed; please check the \"raw\" view.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote inside a code span, imperative between",
+        "text": "Use `\"` as the delimiter and check the \"csv\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: curly quote inside a code span",
+        "text": "The `“` mark is handled; please check the “raw” view.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote inside a code span, then an inch mark",
+        "text": "Use `\"` for strings and check the 12\" limit.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: unclosed backtick before a code span",
+        "text": "The `foo argument is gone. Please check the `bar` output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: unclosed straight quote before a quoted word",
+        "text": "Updated the \"Save button. Please check the \"Settings\" page.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quote cut before a comma",
+        "text": "done?\", so please check the \"logs\" output.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: unclosed curly quote on the same line",
+        "text": "He pasted “the old preset. Please check the “logs” output.",
+        "want": true
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting straight quotes",
+        "text": "I posted the reply. If you want it watched, start `/loop` with a prompt like \"check the PR titled \"Fix login\" for replies\".",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting a quoted word",
+        "text": "To keep watching, use a prompt like \"review the \"auth\" diff every hour\".",
+        "want": false
+      },
+      {
+        "name": "neg #2211 quoted: example prompt nesting curly quotes",
+        "text": "To keep watching, use a prompt like “review the “auth” diff every hour”.",
+        "want": false
+      },
+      {
+        "name": "#2211 lock: whole-sentence quoted ask after a newline",
+        "text": "Done.\n\"Check the logs and confirm the fix.\"",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: whole-sentence curly-quoted ask after a newline",
+        "text": "Done.\n“Confirm the migration ran.”",
+        "want": true
+      },
+      {
+        "name": "neg #2211 residual: stray quote pairs with a later inch mark",
+        "text": "Renamed the \"Save button. Please check the \"Settings\" page and the 12\" panel.",
+        "want": false
+      }
+    ]
+  },
+  {
+    "about": "#2211 acceptance review, nit 5 follow-up: once an opening-shaped quote after whitespace can open a quote of its own (first by re-opening, now by nesting), a lock that ends on such a quote no longer pins the pairing rules. Each case here ends on a closing-shaped quote instead (an inch mark or a closer after a word), with no quoted pair between it and the earlier quote.",
+    "cases": [
+      {
+        "name": "#2211 lock: inch mark hugging a word, then another inch mark",
+        "text": "The 12\"-wide panel is off, so please check the 14\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: quote cut after its terminator, then an inch mark",
+        "text": "the end of the old preset.\" Now it is unset, so please check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: closer before a letter, then an inch mark",
+        "text": "Two \"no\"s came back; please check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: straight quote left open on an earlier line, then an inch mark",
+        "text": "He pasted \"the old preset\nPlease check the 12\" panel.",
+        "want": true
+      },
+      {
+        "name": "#2211 lock: curly quote left open on an earlier line, then a curly inch mark",
+        "text": "He pasted “the old preset\nPlease check the panel’s 12” edge.",
+        "want": true
+      }
+    ]
+  }
+]

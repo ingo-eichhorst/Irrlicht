@@ -41,17 +41,41 @@
 #      merged journal with no segments.json beside it (driver-stub_test.sh)
 #  20. the layout's offsets are written as strings → the Go reader's int64
 #      would refuse every layout (journal-archive_test.sh)
+#  21. a slash raises EXPECTED_TURNS → the wait_turn after two slashes
+#      expects three turns, not one (driver-stub_test.sh, slash section)
+#  22. the unprobed-slash refusal never fires → /clear launches a pane and is
+#      typed into it
+#  23. the staging check reads the slash's whole text, not its command word →
+#      "/compact keep the decisions" is refused, and the probed run exits 3
+#  24. the refusal of a slash in a bare-launched recipe never fires → the
+#      recipe bare-launches and the slash is typed
+#  25. slash is dropped from DRIVE_ELICITS → recipe-lint would call every
+#      slash recipe a semantic_gap
+#  26. the slash arm is a not_implemented stub again → recipe-lint reads no
+#      slash arm
+#  27. DRIVE_SLASH_REQUIRES_STEP_TYPE is false again → recipe-lint passes a
+#      slash typed through a send, past the refusal
+#  28. FIRST_PROMPT takes a `!` shell escape as the launch prompt → a slash
+#      after one is no longer refused as typed into a bare launch
+#  29. the script read swallows jq's failure (`|| true`) → a script jq cannot
+#      parse reads as one with no slashes and launches
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
 # mutation 1 leaves wait_turn polling a turn count that stays 0 until the
 # driver budget, which this file lowers to 12 s (DRIVER_STUB_TIMEOUT_S;
 # measured 13 s); mutation 8 launches and waits for a store under the
-# unconfined save_dir until the refusals section's own 3 s bound; every other
-# stub mutation finishes within about 5 s (most stop sooner: the refusals,
-# gap and two-store sections run alone, and mutations 2 and 9 are refused on
-# two stores). resolve_transcript's default wait is clamped to what is left of
-# the deadline, so the driver's epilogue adds no wait on top of it.
+# unconfined save_dir until the refusals section's own 3 s bound. In the
+# slash sections (as run 2026-12-02, load average about 6): mutation 22 turns
+# slash-refuse's six refused slashes into launches under its 3 s bound
+# (measured 13 s), and mutation 24 bare-launches its four bare-launch cases
+# through the stub tmux's FAKE_TMUX_PANE marker and boot_vibe_active's 2 s
+# settle (measured 12 s); mutations 21, 23 and 25-29 took 3 s or less. Every
+# other stub mutation finishes within about 5 s (most stop sooner: the
+# refusals, gap, two-store and slash sections run alone, and mutations 2 and 9
+# are refused on two stores). resolve_transcript's default wait is clamped to
+# what is left of the deadline, so the driver's epilogue adds no wait on top
+# of it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -102,8 +126,8 @@ ARCHIVE_TEST="$V3/journal-archive_test.sh"
 
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
-# [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals, gap or
-# twostores):
+# [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals, gap,
+# twostores, slash-lint, slash-typed or slash-refuse):
 # the stub test runs only the section the mutation targets.
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
@@ -346,6 +370,96 @@ assert_bash_test_goes_red \
   '| grep -c . || true' \
   "$COUNT_TEST" \
   "FAIL: a turn whose idle envelope is re-stated -> 1"
+
+# ── 21. a slash raises the expected turn count ──
+assert_bash_test_goes_red \
+  "a slash raising EXPECTED_TURNS" \
+  "$DRIVER" \
+  '  echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2' \
+  '  EXPECTED_TURNS=$((EXPECTED_TURNS + 1)); echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2' \
+  "$STUB_TEST" \
+  "FAIL: slash: the turn count is unaffected" \
+  slash-typed
+
+# ── 22. an unprobed slash is typed ──
+assert_bash_test_goes_red \
+  "the unprobed-slash refusal never firing" \
+  "$DRIVER" \
+  '    if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then' \
+  '    if false; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: /clear is refused before launch" \
+  slash-refuse
+
+# ── 23. the staging check reads the whole text ──
+assert_bash_test_goes_red \
+  "the staging check reading the slash's whole text" \
+  "$DRIVER" \
+  '[(.text // "") | scan("\\S+")][0] // "-"' \
+  '(.text // "-")' \
+  "$STUB_TEST" \
+  "FAIL: slash: driver exits 0" \
+  slash-typed
+
+# ── 24. a slash in a bare-launched recipe is typed ──
+assert_bash_test_goes_red \
+  "the bare-launch slash refusal never firing" \
+  "$DRIVER" \
+  '  if [[ -z "$FIRST_PROMPT" ]]; then' \
+  '  if false; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: a slash as the first step is refused before launch" \
+  slash-refuse
+
+# ── 25. slash is not elicited ──
+assert_bash_test_goes_red \
+  "slash dropped from DRIVE_ELICITS" \
+  "$DRIVER" \
+  'DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"' \
+  'DRIVE_ELICITS="send sleep wait_turn keys session interrupt"' \
+  "$STUB_TEST" \
+  "FAIL: slash: recipe-lint reads slash as a step type the driver elicits" \
+  slash-lint
+
+# ── 26. the slash arm is a stub ──
+assert_bash_test_goes_red \
+  "the slash arm reverting to a not_implemented stub" \
+  "$DRIVER" \
+  "    slash)           slash_cmd \"\$(jq -r '.text' <<<\"\$step\")\" ;;" \
+  '    slash)           not_implemented slash || break ;;' \
+  "$STUB_TEST" \
+  "FAIL: slash: recipe-lint reads slash as a dispatched arm, not a stub" \
+  slash-lint
+
+# ── 27. a slash may ride a send ──
+assert_bash_test_goes_red \
+  "DRIVE_SLASH_REQUIRES_STEP_TYPE back to false" \
+  "$DRIVER" \
+  'DRIVE_SLASH_REQUIRES_STEP_TYPE=true' \
+  'DRIVE_SLASH_REQUIRES_STEP_TYPE=false' \
+  "$STUB_TEST" \
+  "FAIL: slash: recipe-lint requires a slash to use the slash step, not a send" \
+  slash-lint
+
+# ── 28. a ! shell escape becomes the launch prompt ──
+assert_bash_test_goes_red \
+  "FIRST_PROMPT taking a ! shell escape as the launch prompt" \
+  "$DRIVER" \
+  'select(.type=="send" and ((.text // "") | startswith("!") | not))' \
+  'select(.type=="send")' \
+  "$STUB_TEST" \
+  "FAIL: slash: a slash after a ! shell escape is refused before launch" \
+  slash-refuse
+
+# ── 29. the script read swallows jq's failure ──
+assert_bash_test_goes_red \
+  "the script read swallowing jq's failure" \
+  "$DRIVER" \
+  '[0] // "-"'"'"' <<<"$SCRIPT_JSON")"' \
+  '[0] // "-"'"'"' <<<"$SCRIPT_JSON")" || true' \
+  "$STUB_TEST" \
+  "FAIL: slash: a script jq cannot parse aborts before launch" \
+  slash-refuse
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

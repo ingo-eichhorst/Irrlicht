@@ -43,3 +43,17 @@ func TestMergeMetrics_ClearsTranscriptPermissionWhenResolved(t *testing.T) {
 			"true would pin the session in waiting permanently")
 	}
 }
+
+// TestMergeMetrics_TakesThisPassesPermissionResolution pins both directions
+// of the per-pass flag through newMergedMetrics' allowlist (#2205): a pass
+// that resolved a prompt carries true into the classify pass, and a later
+// pass that resolved nothing must not inherit the earlier true, or a waiting
+// exit decided then would skip the #1366 dwell on no evidence.
+func TestMergeMetrics_TakesThisPassesPermissionResolution(t *testing.T) {
+	if !MergeMetrics(&SessionMetrics{TranscriptPermissionResolvedThisPass: true}, &SessionMetrics{}).TranscriptPermissionResolvedThisPass {
+		t.Error("TranscriptPermissionResolvedThisPass = false after merging a pass that set it; newMergedMetrics drops the field")
+	}
+	if MergeMetrics(&SessionMetrics{}, &SessionMetrics{TranscriptPermissionResolvedThisPass: true}).TranscriptPermissionResolvedThisPass {
+		t.Error("TranscriptPermissionResolvedThisPass = true after merging a pass that did not set it; the per-pass flag was carried forward")
+	}
+}

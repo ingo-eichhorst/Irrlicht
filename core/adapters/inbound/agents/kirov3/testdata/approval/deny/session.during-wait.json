@@ -1,0 +1,57 @@
+{
+  "_fixture": "REAL (#513): written by Kiro IDE 1.6.2 on 2026-11-30 in a live acceptance run, Supervised mode, one shell-command tool approval, ended by Deny (outcome selected, selectedOption reject). Anonymized: the workspace path is /Users/user/project and agent_note/session_start content is trimmed. This is session.json as copied while the approval was still pending.",
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_542b4ac3-5055-4662-bf52-f7494e9a4bb9",
+  "title": "Run Echo Command and Report Output",
+  "agentMode": "vibe",
+  "workspacePaths": [
+    "/Users/user/project"
+  ],
+  "rootPaths": [
+    "/Users/user/project"
+  ],
+  "createdAt": "2026-11-30T21:07:15.533Z",
+  "lastModifiedAt": "2026-11-30T21:07:19.749Z",
+  "modelId": "qwen3-coder-next",
+  "modelNamedBy": {
+    "modelId": "qwen3-coder-next",
+    "by": "client"
+  },
+  "autopilot": false,
+  "workflowLaunch": "when-asked",
+  "contextSnapshotModelDisplay": {
+    "modelId": "qwen3-coder-next",
+    "display": "Qwen3 Coder Next"
+  },
+  "semanticReviewEnabled": true,
+  "disableAutoCompaction": false,
+  "ftaEnabled": false,
+  "workflowsEnabled": false,
+  "specPlanEnabled": false,
+  "specWorkflow": "quick",
+  "specSkipClarificationEnabled": true,
+  "memoryConfig": {
+    "mode": "disabled",
+    "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "memoryToolProfile": "legacy",
+  "status": "in_progress",
+  "_meta": {
+    "kiro": {
+      "policyPreset": [
+        "edit-workspace"
+      ],
+      "shellType": "zsh",
+      "settings": {
+        "workflows": {
+          "enabled": false
+        },
+        "goal": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}
