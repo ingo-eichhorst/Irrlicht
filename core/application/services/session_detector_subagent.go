@@ -62,14 +62,22 @@ func (d *SessionDetector) refreshSubagentSummary(state *session.SessionState) {
 // Safety: we only promote children whose metrics show no open tool calls.
 // A child that is genuinely still running a tool keeps an entry in the
 // FIFO and is left alone.
-func (d *SessionDetector) finishOrphanedChildren(parentID string) {
+//
+// parentMetrics is the parent's metrics as the caller holds them. They are
+// passed in rather than read back from the repository because the parent's
+// own activity pass recomputes its metrics in memory and saves them only at
+// the end of the pass (finalizeActivityPass), after this runs: a repository
+// read would miss a pending count and open set that arrived in this very pass
+// (#2184; TestSessionDetector_BackgroundAgentChild_ExemptOnTheSamePassTheCountArrives
+// goes red that way).
+func (d *SessionDetector) finishOrphanedChildren(parentID string, parentMetrics *session.SessionMetrics) {
 	states, err := d.repo.ListAll()
 	if err != nil {
 		return
 	}
 	now := d.nowFn().Unix()
 	for _, s := range states {
-		if !d.isOrphanedChild(s, parentID) {
+		if !d.isOrphanedChild(s, parentID, parentMetrics) {
 			continue
 		}
 		d.promoteOrphanedChild(s, parentID, now)
@@ -79,9 +87,10 @@ func (d *SessionDetector) finishOrphanedChildren(parentID string) {
 // isOrphanedChild reports whether s is a child of parentID that finished its
 // work but never received a proper end_turn (the in-process-subagent quirk
 // described in finishOrphanedChildren's doc), and is safe to promote: no
-// open tool call, and quiet for at least SubagentQuietWindow so a
-// still-running background agent isn't mistaken for orphaned mid-write.
-func (d *SessionDetector) isOrphanedChild(s *session.SessionState, parentID string) bool {
+// open tool call, not a background agent the parent still awaits, and quiet
+// for at least SubagentQuietWindow so a background agent the parent did not
+// identify isn't mistaken for orphaned mid-write.
+func (d *SessionDetector) isOrphanedChild(s *session.SessionState, parentID string, parentMetrics *session.SessionMetrics) bool {
 	if s.ParentSessionID != parentID {
 		return false
 	}
@@ -89,6 +98,12 @@ func (d *SessionDetector) isOrphanedChild(s *session.SessionState, parentID stri
 		return false
 	}
 	if s.Metrics == nil || s.Metrics.HasOpenToolCall {
+		return false
+	}
+	// A background agent the parent still awaits is running, not orphaned: no
+	// quiet window can tell its long model call from a finished foreground
+	// subagent. SessionMetrics.AwaitsBackgroundAgent says how long that lasts.
+	if parentMetrics.AwaitsBackgroundAgent(s.TranscriptPath) {
 		return false
 	}
 	// Safety: a child whose transcript has been written in the last
@@ -254,7 +269,7 @@ func (d *SessionDetector) hasActiveChildren(parentID string, metrics *session.Se
 // when it does (#897) — a single call site keeps that hold logic from
 // drifting out of sync between the two.
 func (d *SessionDetector) holdIfChildrenActive(sessionID string, metrics *session.SessionMetrics) bool {
-	d.finishOrphanedChildren(sessionID)
+	d.finishOrphanedChildren(sessionID, metrics)
 	return d.hasActiveChildren(sessionID, metrics)
 }
 
@@ -324,7 +339,7 @@ func (d *SessionDetector) reevaluateParent(parentID string) {
 	}
 	// Fast-forward orphaned subagents (finished work but no stop_reason)
 	// — see finishOrphanedChildren doc for rationale.
-	d.finishOrphanedChildren(parentID)
+	d.finishOrphanedChildren(parentID, parent.Metrics)
 
 	// Still have active children, per hasActiveChildren — stay working.
 	if d.hasActiveChildren(parentID, parent.Metrics) {

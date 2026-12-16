@@ -7,7 +7,11 @@
 // before.
 package session
 
-import "strings"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // SessionMetrics holds computed performance metrics from transcript analysis.
 type SessionMetrics struct {
@@ -60,6 +64,30 @@ type SessionMetrics struct {
 	// file-based check remains the source of truth this signal is only ORed
 	// against, never a replacement for it.
 	PendingBackgroundAgentCount int `json:"pending_background_agent_count,omitempty"`
+
+	// OpenBackgroundAgentIDs lists, sorted, the agent ids of the background
+	// Agent launches this session made whose task-notification has not arrived
+	// yet (issue #2184). A child whose transcript is agent-<id>.jsonl for one of
+	// these ids is treated as a background agent still running, however long
+	// its transcript has been quiet, while the parent can still have one
+	// running: see AwaitsBackgroundAgent.
+	//
+	// It carries a real JSON tag on purpose. The production repository hands
+	// out JSON round-tripped copies (filesystem.SessionRepository.Load reads
+	// the session file; cachedSessionRepository.ListAll copies through
+	// json.Marshal), and the liveness sweep and reevaluateParent find the
+	// parent that way. A `json:"-"` field would read empty there and the
+	// exemption would never fire, while the services tests' mockRepo, which
+	// copies structs, would keep it and stay green.
+	// TestSessionMetrics_OpenBackgroundAgentIDsSurviveJSON pins the tag.
+	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
+
+	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
+	// arrived after the transcript's last turn end, so
+	// PendingBackgroundAgentCount, reported only at turn end, does not count it
+	// yet (issue #2184). A real JSON tag for the reason OpenBackgroundAgentIDs
+	// carries one.
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 
 	// BackgroundProcessCount is the number of agent-spawned background
 	// processes the transcript shows as still open — for Claude Code, a
@@ -721,6 +749,65 @@ func (m *SessionMetrics) IsAgentDone() bool {
 	return false
 }
 
+// AwaitsBackgroundAgent reports whether the child whose transcript is at
+// childTranscriptPath is a background agent this session launched and still
+// waits on (issue #2184): the transcript is Claude Code's agent-<id>.jsonl,
+// <id> is in OpenBackgroundAgentIDs, and backgroundAgentsMayRun holds.
+//
+// Such a child is treated as running however long its transcript has been
+// quiet. A long model call writes nothing until the response lands, so #2184's
+// background agents went 184–288s without a write, past both the 90s orphan
+// promotion and the 2-minute stale reap that this predicate exempts them from.
+// The exemption ends when the parent's completion line closes the open entry,
+// when the parent's turn ends with no agents counted pending, or when the
+// parent's process exits and takes its children with it. Closing the entry
+// does not end the child by itself. A task-notification user line also
+// promotes it (applySubagentCompletions). A queued_command attachment only
+// closes the entry, after which the ordinary orphan promotion and stale reap
+// end it as they did before #2184. The attachment is the common shape: it
+// closed 247 of 335 launches in a one-off scan of the factory host's
+// transcripts on 2026-12-12 (not committed).
+//
+// Both the open set and backgroundAgentsMayRun are required. The open set
+// alone could hold a child whose completion the parser never saw; the second
+// condition alone would exempt every foreground subagent of a parent that also
+// has a background one running. Nil-safe: a session with no metrics awaits
+// nothing.
+func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool {
+	if m == nil || !m.backgroundAgentsMayRun() {
+		return false
+	}
+	id, ok := strings.CutPrefix(filepath.Base(childTranscriptPath), "agent-")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, ".jsonl")
+	return ok && slices.Contains(m.OpenBackgroundAgentIDs, id)
+}
+
+// backgroundAgentsMayRun reports whether this session can still have a
+// background agent running: Claude Code counts agents pending, or a launch
+// arrived after the transcript's last turn end and so is not counted yet
+// (#2184).
+//
+// The second term exists because Claude Code reports the count only at a turn
+// boundary: applyPendingBackgroundAgentCount reads it off turn_duration. Until
+// then the count is the previous turn's value, 0 for a first launch. In #2184's
+// own session the agents were launched at 19:44:15–19:44:59Z and first counted
+// at 19:48:26Z, longer than the 2-minute stale reap. The gap also outlasts the
+// turn itself: the parent reads as done on its final reply and on its Stop
+// hook, both before turn_duration (at most 0.441s later across 433 turn ends
+// with agents pending, in a one-off scan of the factory host on 2026-12-12, not
+// committed), and the orphan promotion runs on exactly such a pass. So the term
+// is read off the transcript's lines, never off the parent's turn state.
+//
+// The tailer clears the mark on any turn end, so it lasts at most the rest of
+// the launching turn. After that only the count keeps the exemption, and a
+// count above zero already holds the parent working in hasActiveChildren.
+func (m *SessionMetrics) backgroundAgentsMayRun() bool {
+	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
+}
+
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
 func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 	if newM == nil {
@@ -761,6 +848,11 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// "none pending" verdict — so it's copied verbatim, like
 		// BackgroundProcessCount, with no zero-carry-forward here.
 		PendingBackgroundAgentCount: newM.PendingBackgroundAgentCount,
+		// Sticky in the tailer like the count above, and an empty set is a
+		// real "none open" verdict, so it is copied verbatim too (#2184).
+		OpenBackgroundAgentIDs: newM.OpenBackgroundAgentIDs,
+		// Recomputed by the tailer every pass, and false is a real verdict.
+		BackgroundAgentLaunchedThisTurn: newM.BackgroundAgentLaunchedThisTurn,
 		// Background-process fields are recomputed from the transcript every
 		// pass (count + output paths + PIDs) — copy the new values verbatim.
 		// HasLiveBackgroundProcess is set by the detector's probe *after* this

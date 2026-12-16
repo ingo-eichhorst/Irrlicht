@@ -554,6 +554,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 	bgTaskID := backgroundTaskIDOf(raw)
 	createdTaskID := createdTaskIDOf(raw)
 	monitor := monitorLaunchOf(raw)
+	recordAsyncAgentLaunch(raw, ev)
 	var askUserQuestion string
 	for _, item := range contentArr {
 		block, ok := item.(map[string]interface{})
@@ -854,6 +855,44 @@ func monitorLaunchOf(raw map[string]interface{}) monitorLaunch {
 	}
 	persistent, _ := tur["persistent"].(bool)
 	return monitorLaunch{ID: id, TimeoutMs: timeoutMs, Persistent: persistent}
+}
+
+// recordAsyncAgentLaunch appends the line's background Agent launch, if it has
+// one, to ev.BackgroundAgentLaunches (#2184). The structured toolUseResult
+// alone identifies it, so it is recorded once per line, not per result block.
+func recordAsyncAgentLaunch(raw map[string]interface{}, ev *tailer.ParsedEvent) {
+	if id := asyncAgentLaunchOf(raw); id != "" {
+		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, id)
+	}
+}
+
+// asyncAgentLaunchOf returns the structured `toolUseResult.agentId` of an Agent
+// tool_result that launched a background agent, or "" for anything else.
+//
+// The gate is `toolUseResult.status == "async_launched"`. A synchronous Agent
+// result carries an agentId too, with `status: "completed"`, and must not
+// register: that agent has already finished. agentId is also required,
+// because the Workflow tool writes `status: "async_launched"` with a taskId
+// and a runId but no agentId (replaydata claudecode 3-5_workflow-fanout).
+// Its runs are not Agent launches and have no agent-<id>.jsonl child to key on.
+//
+// Measured on the factory host on 2026-12-12 by a one-off scan (not
+// committed) of every toolUseResult carrying an agentId in
+// ~/.claude/projects/*/*.jsonl and */*/subagents/*.jsonl: 493 had status
+// "async_launched" and 9 had status "completed", the latter with the
+// synchronous result's totalDurationMs/usage keys. The `run_in_background:
+// true` tool_use input is not a usable signal: in #2184's triage scan, 205 of
+// the 317 launches that could be matched to their child had no such flag.
+func asyncAgentLaunchOf(raw map[string]interface{}) string {
+	tur, ok := raw["toolUseResult"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	if status, _ := tur["status"].(string); status != "async_launched" {
+		return ""
+	}
+	id, _ := tur["agentId"].(string)
+	return id
 }
 
 // createdTaskIDOf returns the structured `toolUseResult.task.id` from a Claude

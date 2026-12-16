@@ -30,6 +30,7 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	if parsed.PendingBackgroundAgentCount != nil {
 		t.lastPendingBackgroundAgentCount = *parsed.PendingBackgroundAgentCount
 	}
+	t.applyBackgroundAgentDeltas(parsed)
 	return t.applySessionError(parsed)
 }
 
@@ -608,6 +609,11 @@ func (t *TranscriptTailer) surfaceSporadicMetrics() {
 	t.metrics.ExecutionConfidence = t.executionConfidence
 	t.metrics.AwaySummary = t.lastAwaySummary
 	t.metrics.PendingBackgroundAgentCount = t.lastPendingBackgroundAgentCount
+	// Here rather than in computeMetrics for the same reason as the count
+	// above: a pass that resumes a restored ledger at EOF reads no lines, and
+	// computeMetrics returns early on it (issue #2184).
+	t.metrics.OpenBackgroundAgentIDs = t.openBackgroundAgentIDs()
+	t.metrics.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn
 
 	// Surfaced HERE rather than in computeMetrics, and that placement is the
 	// behaviour: computeMetrics returns early on a pass that read no new
