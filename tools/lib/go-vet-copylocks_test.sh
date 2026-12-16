@@ -72,7 +72,7 @@ fi
 # post-restore emptiness check could prove nothing then.
 #
 # A DIRTY TREE MUST NOT SILENTLY PASS. This suite's runner (shell-lib-suite.sh)
-# judges a script by its EXIT STATUS and has no self-skip protocol, so an
+# judges a script by its EXIT STATUS and reads exit 0 as a pass, so an
 # `exit 0` here would make "the guard was verified" and "the guard could not
 # be checked at all" produce byte-identical results at the gate — exactly the
 # shape AGENTS.md forbids, and the same shape as the tripwire blind spot this

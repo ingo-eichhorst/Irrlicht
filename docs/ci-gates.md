@@ -447,6 +447,19 @@ CI parity section (chunking, the budget, and what it makes visible).
   re-measured on every run, which doubles as the vacuity guard — if bash ever
   stopped aborting, the fix would be protecting nothing and would pass for the
   wrong reason.
+  A file that cannot run on the host at all has its own answer, distinct from
+  pass, fail and refusal: it exits `SHELL_LIB_SUITE_SKIP_STATUS` (77) after
+  writing one line of reason into `$SHELL_LIB_SUITE_SKIP_NOTE`, and the census
+  gains a `self-skipped N (names)` column (absent when N is 0, so the line is
+  otherwise unchanged). 77 without a reason is a FAILURE, because a status a
+  file can exit by accident is not evidence of a skip. When
+  `$SHELL_LIB_SUITE_SKIP_LOG` names a file, each self-skip is appended there;
+  that is how preflight's tools gate prints its own `SKIP` row and closing note
+  for them, since under `--budget` the gate runs in a background subshell. The
+  one user today is the no-XCTest skip of the Swift mutation fixtures
+  ([swift-testing.md](swift-testing.md)). Tests:
+  `tools/lib/shell-lib-self-skip_test.sh`, with mutations in
+  `tools/lib/swift-fixture-xctest-skip-mutations_test.sh`.
 - The ARS badge job: `tools/lib/ars-badge-push_test.sh` EXTRACTS each of
   three of `.github/workflows/ars.yml`'s four `run:` steps (`Run ARS scan`,
   `Extract ARS badge`, `Update Gist with ARS score`) out of the workflow
