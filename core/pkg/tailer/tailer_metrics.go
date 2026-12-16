@@ -24,6 +24,13 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	if parsed.PermissionMode != "" {
 		t.metrics.PermissionMode = parsed.PermissionMode
 	}
+	// Applied here, on both routing paths: claudecode's title records are
+	// Skip=true, and only applyMetadata runs for those as well as for ordinary
+	// events (the #1256 trap). A title is a passive upgrade like away_summary
+	// and does not make the pass substantive.
+	if parsed.SessionTitle != nil {
+		t.applySessionTitle(parsed.SessionTitle)
+	}
 	if parsed.RateLimit != nil {
 		t.ingestRateLimit(parsed.RateLimit)
 	}
@@ -69,6 +76,22 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 //
 // Returns whether this event retired a standing error — see
 // clearSessionErrorOnRecovery.
+// applySessionTitle keeps the session's title (issue #2210). A custom title
+// wins by kind, not by recency: a later generated title never replaces it, a
+// newer custom title does. Otherwise the latest title wins. A title that
+// cleans to nothing is ignored, so it can neither blank the current title nor
+// claim the custom kind.
+func (t *TranscriptTailer) applySessionTitle(s *SessionTitle) {
+	text := cleanSummaryText(s.Text)
+	if text == "" {
+		return
+	}
+	if t.sessionTitle != nil && t.sessionTitle.Custom && !s.Custom {
+		return
+	}
+	t.sessionTitle = &SessionTitle{Text: text, Custom: s.Custom}
+}
+
 func (t *TranscriptTailer) applySessionError(parsed *ParsedEvent) bool {
 	cleared := t.clearSessionErrorOnRecovery(parsed)
 	if parsed.SessionError != nil {
@@ -608,6 +631,10 @@ func (t *TranscriptTailer) surfaceSporadicMetrics() {
 	t.metrics.ExecutionConfidence = t.executionConfidence
 	t.metrics.AwaySummary = t.lastAwaySummary
 	t.metrics.PendingBackgroundAgentCount = t.lastPendingBackgroundAgentCount
+	t.metrics.SessionTitle = ""
+	if t.sessionTitle != nil {
+		t.metrics.SessionTitle = t.sessionTitle.Text
+	}
 
 	// Surfaced HERE rather than in computeMetrics, and that placement is the
 	// behaviour: computeMetrics returns early on a pass that read no new

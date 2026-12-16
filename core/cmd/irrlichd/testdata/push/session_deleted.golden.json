@@ -37,6 +37,7 @@
       "cum_cache_creation_tokens": 500,
       "last_assistant_text": "Working on it.",
       "permission_mode": "default",
+      "session_title": "Fix the flaky test",
       "tasks": [
         {
           "id": "task-1",

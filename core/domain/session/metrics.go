@@ -321,6 +321,12 @@ type SessionMetrics struct {
 	// this field, and the only comparison anywhere is `== ""` (see below).
 	PermissionMode string `json:"permission_mode,omitempty"`
 
+	// SessionTitle is the agent's own name for the session (issue #2210) —
+	// for Claude Code, the latest /rename title, else its generated title.
+	// Renderers label the session row with it and fall back to the git branch
+	// when it is empty. Display only; ClassifyState never reads it.
+	SessionTitle string `json:"session_title,omitempty"`
+
 	// PermissionPending is true when a PermissionRequest hook has fired and no
 	// corresponding PostToolUse/PostToolUseFailure has cleared it. Transient —
 	// set by the hook receiver in processActivity, not derived from transcript.
@@ -792,6 +798,7 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// all green while live behaviour was broken (#1256).
 		TranscriptPermissionPending: newM.TranscriptPermissionPending,
 		PermissionMode:              newM.PermissionMode,
+		SessionTitle:                newM.SessionTitle, // a field omitted here never reaches the live path (#1256, #2210)
 		SubagentCompletions:         newM.SubagentCompletions,
 		AppliedTaskDeltas:           newM.AppliedTaskDeltas,
 		CumInputTokens:              newM.CumInputTokens,
@@ -925,6 +932,11 @@ func carryForwardIdentityFields(merged, oldM *SessionMetrics) {
 	// many markerless passes that follow, exactly like ModelName.
 	if merged.AgentVersion == "" && oldM.AgentVersion != "" {
 		merged.AgentVersion = oldM.AgentVersion
+	}
+	// Carried like AgentVersion: a pass that reports no title must not blank
+	// the label the session row already shows (#2210).
+	if merged.SessionTitle == "" && oldM.SessionTitle != "" {
+		merged.SessionTitle = oldM.SessionTitle
 	}
 }
 

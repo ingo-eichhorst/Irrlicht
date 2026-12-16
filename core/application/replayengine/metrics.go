@@ -179,6 +179,7 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		PendingWaitingCue:                 m.PendingWaitingCue,
 		TranscriptPermissionPending:       m.TranscriptPermissionPending,
 		PermissionMode:                    m.PermissionMode,
+		SessionTitle:                      m.SessionTitle,
 		SawUserBlockingToolClosedThisPass: m.SawUserBlockingToolClosedThisPass,
 		NoSubstantiveActivity:             m.NoSubstantiveActivity,
 		SawManualCompactBoundary:          m.SawManualCompactBoundary,

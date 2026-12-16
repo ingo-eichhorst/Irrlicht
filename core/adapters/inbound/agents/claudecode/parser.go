@@ -132,7 +132,8 @@ func resolveEventType(raw map[string]interface{}) string {
 }
 
 // handleEarlyReturn processes event types that never reach the message-content
-// pipeline (system/turn_done, user meta/interrupts, permission-mode). Returns
+// pipeline (system/turn_done, user meta/interrupts, permission-mode, session
+// titles). Returns
 // true when the caller should return ev immediately.
 func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.ParsedEvent) bool {
 	switch eventType {
@@ -147,11 +148,32 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 		}
 		ev.Skip = true
 		return true
+	case "custom-title":
+		applySessionTitle(raw, "customTitle", true, ev)
+		return true
+	case "ai-title":
+		applySessionTitle(raw, "aiTitle", false, ev)
+		return true
 	case "attachment":
 		handleAttachmentEvent(raw, ev)
 		return true
 	}
 	return false
+}
+
+// applySessionTitle reads a session-title record (issue #2210) onto ev:
+//
+//	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — the user's /rename
+//	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's own title
+//
+// Neither record carries a timestamp, so the tailer decides by file order.
+// The event is always skipped: a title is never turn activity. The tailer
+// cleans the text and drops an empty one.
+func applySessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {
+	ev.Skip = true
+	if text, _ := raw[key].(string); text != "" {
+		ev.SessionTitle = &tailer.SessionTitle{Text: text, Custom: custom}
+	}
 }
 
 // handleAttachmentEvent extracts task_reminder snapshots into ev.TaskSnapshot

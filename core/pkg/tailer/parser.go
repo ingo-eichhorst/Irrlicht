@@ -353,6 +353,14 @@ type ParsedEvent struct {
 	// simply never set this field.
 	AwaySummary *AwaySummary
 
+	// SessionTitle, when non-nil, is the agent's own name for the session read
+	// off this event (issue #2210) — for Claude Code, a `custom-title` record
+	// (the user's /rename) or an `ai-title` record (the title it generates).
+	// The tailer holds one title across passes; applySessionTitle owns the
+	// precedence between the two kinds. Adapters without session titles never
+	// set it.
+	SessionTitle *SessionTitle
+
 	// UserText is the prose of a genuine user prompt on this event (not a
 	// tool result). The tailer captures the FIRST non-empty one as the
 	// heuristic-fallback task summary (issue #738). Adapters that don't set
@@ -644,6 +652,19 @@ type AwaySummary struct {
 	// ObservedAt is the unix-seconds timestamp of the transcript event the
 	// recap appeared in (replay-deterministic), used for latest-wins.
 	ObservedAt int64
+}
+
+// SessionTitle is an agent's own name for a session (issue #2210): for Claude
+// Code, the title its VS Code tab, desktop app and `claude agents` show.
+// Custom marks a title the user chose — Claude Code's /rename writes it as a
+// `custom-title` record — as opposed to one the agent generated (`ai-title`).
+// A custom title outranks a generated one regardless of file order; see
+// TranscriptTailer.applySessionTitle.
+//
+// The struct tags exist for LedgerState.SessionTitle, which persists it.
+type SessionTitle struct {
+	Text   string `json:"text"`
+	Custom bool   `json:"custom,omitempty"`
 }
 
 // TokenSnapshot holds a token breakdown from a single event.
@@ -1069,6 +1090,22 @@ type LedgerState struct {
 	// at LastOffset keeps the score instead of starting it over from the
 	// first new message. nil until an assistant message has been scored.
 	ExecutionConfidence *session.ExecutionConfidenceAccumulator `json:"execution_confidence,omitempty"`
+	// SessionTitle persists the tailer's session title together with its kind
+	// (issue #2210). The kind is the part a restart cannot re-derive: a resume
+	// at LastOffset reads only the bytes after it, so without the persisted
+	// Custom flag the next `ai-title` would replace a /rename title the
+	// restarted tailer never saw.
+	//
+	// Added WITHOUT a schema bump — the BackgroundDeadlines trade-off, not the
+	// "same reading, missing shortcut" case. A pre-field ledger has consumed
+	// title records that the old parser skipped and this one reads, so a
+	// session in flight at upgrade time shows no title (renderers fall back to
+	// the branch) until its next title record. Claude Code 2.1.348 wrote no
+	// further `ai-title` in two turns after a /rename (observed for #2210), so
+	// for a session renamed before the upgrade that gap can last until the next
+	// /rename. A bump would instead discard and re-scan every live session's
+	// ledger to recover a display label.
+	SessionTitle *SessionTitle `json:"session_title,omitempty"`
 }
 
 // --- Shared helpers used by multiple parsers ---
