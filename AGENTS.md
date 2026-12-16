@@ -122,6 +122,16 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Code health (advisory): CodeScene posts a "CodeScene Code Health Review"
   check on every PR automatically. For concrete file:line findings, run
   `/ir:sonarqube-report`.
+- Merging with an advisory check red (owner decision 2026-12-01): a PR whose
+  only red checks are the two advisory ones above, `ars-gate` and
+  `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR
+  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`, and `UNSTABLE` is mergeable
+  when every check the "Protect Main" ruleset requires (`go-test` and
+  `build-test`) is green and every check on neither list is green too. A
+  pending check, advisory or not, still waits. The two lists live once, as
+  `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS` in
+  `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
+  becomes advisory by being added there and here, never ad hoc.
 - Every `contracttesting` obligation — permission gating, hook endpoints,
   hook disclosure, hook path confinement, hook version floors, unrecognized
   hook events, hook entry presence, hook receipts, managed user files, plus

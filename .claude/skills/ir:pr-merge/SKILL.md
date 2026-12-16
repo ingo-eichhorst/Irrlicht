@@ -95,9 +95,17 @@ Each PR carries a `decision`. The skill turns it into a verdict:
 
 | `decision` | Means | Verdict |
 |---|---|---|
-| `skip` | draft, CI not green, not `CLEAN`, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
+| `skip` | draft, a check not green (other than a red advisory check), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
 | `hold` | a deterministic rule needs a human (external author, sensitive path, dependabot major, `needs-human` label, incomplete file list, a failed read of its files, tree or commits) | `needs-human` |
 | `review` | a trusted or dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
+
+Mergeable means `MERGEABLE` and `CLEAN`, or `MERGEABLE` and `UNSTABLE` with
+an advisory check red. The advisory checks are `ars-gate` and
+`CodeScene Code Health Review (main)`. A red advisory check never skips a PR.
+A red or pending check of any other name does, and so does `UNSTABLE` with no
+advisory check red. AGENTS.md states the rule ("Merging with an advisory
+check red"). The classifier's `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS`
+are its only source, so never merge a PR on your own reading of its checks.
 
 The review can turn `merge` into `needs-human`. Nothing turns `hold` or
 `skip` into `merge`. `reasons` and `sensitive_hits` are stable codes and
