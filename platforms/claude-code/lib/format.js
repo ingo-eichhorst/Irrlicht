@@ -73,25 +73,26 @@ export function quotaBar(percent, width) {
 }
 
 // fitRow lays one session row out in `width` columns. The row reads
-//   ● <branch> <tokens> <context> <model> [adapter] ← here
-// and when it is too wide the branch is shortened first (it is the one free
-// text), then the model, then the context figure: the state dot, the adapter
-// tag and the here-marker are what the row is for, so they go last.
+//   ● <label> <tokens> <context> <model> [adapter] ← here
+// where the label is the session's title, else its branch (#2210), and when
+// it is too wide the label is shortened first (it is the one free text), then
+// the model, then the context figure: the state dot, the adapter tag and the
+// here-marker are what the row is for, so they go last.
 // Returns the text after the dot, the dot itself drawn by the caller in the
 // state's colour.
 export function fitRow(row, width) {
   const tail = rowTail(row);
   const room = Math.max(0, width - 2); // "● " is drawn ahead of this text
-  const compose = (branch, keep) =>
-    [branch, ...keep.map(k => row[k]), ...tail].filter(Boolean).join(' ');
+  const compose = (label, keep) =>
+    [label, ...keep.map(k => row[k]), ...tail].filter(Boolean).join(' ');
 
-  const branch = row.branch || '—';
+  const label = row.label || '—';
   let keep = ['tokens', 'context', 'model'].filter(k => row[k]);
   const dropOrder = ['model', 'context', 'tokens'];
   for (;;) {
-    const branchRoom = room - spaceTaken(compose('', keep));
-    if (branchRoom >= Math.min(branch.length, 6) || keep.length === 0) {
-      return compose(shorten(branch, Math.max(1, branchRoom)), keep);
+    const labelRoom = room - spaceTaken(compose('', keep));
+    if (labelRoom >= Math.min(label.length, 6) || keep.length === 0) {
+      return compose(shorten(label, Math.max(1, labelRoom)), keep);
     }
     const drop = dropOrder.find(k => keep.includes(k));
     keep = keep.filter(k => k !== drop);

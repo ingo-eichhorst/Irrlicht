@@ -110,6 +110,7 @@ async function expectSessionRows(ui: Drawing) {
   expect(here?.type).toBe('Button')
   expect(here?.text).toContain('main 177K 17.7% opus-5.5 ← here')
   expect(await textOf(ui, { key: 'row:sess-pi-0004' })).toContain('[pi]')
+  expect(await textOf(ui, { key: 'row:sess-pi-0004' })).toContain('Map the lighthouse beams')
   expect(await textOf(ui, { key: 'row:sess-child-0002' })).toContain('↳')
   expect(await ui.find({ type: 'Text', text: /24h \$16\.50/ })).toBeDefined()
 }
@@ -121,6 +122,7 @@ async function expectRowPressTogglesDetail(ui: Drawing) {
   expect(await textOf(ui, { type: 'Text', text: /Refactored the loader/ }))
     .toBe('› Refactored the loader into two passes.')
   expect(await textOf(ui, { type: 'Text', text: /^working · / })).toBe('working · 10m5s · $1.23')
+  expect(await textOf(ui, { type: 'Text', text: /sess-here-0001/ })).toBe('main · sess-here-0001')
   await ui.press({ key: 'row:sess-other-0003' })
   expect(await textOf(ui, { type: 'Text', text: /staging database/ }))
     .toBe('? Apply the migration to the staging database?')

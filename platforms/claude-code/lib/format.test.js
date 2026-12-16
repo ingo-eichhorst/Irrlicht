@@ -46,7 +46,7 @@ describe('formatting', () => {
 
 describe('fitRow', () => {
   const row = {
-    branch: 'feature/a-very-long-branch-name', tokens: '177K', context: '17.7%', model: 'opus-5.5',
+    label: 'feature/a-very-long-branch-name', tokens: '177K', context: '17.7%', model: 'opus-5.5',
     adapterTag: '[pi]', isHere: true,
   };
 
@@ -54,7 +54,7 @@ describe('fitRow', () => {
     expect(fitRow(row, 80)).toBe('feature/a-very-long-branch-name 177K 17.7% opus-5.5 [pi] ← here');
   });
 
-  test('the branch is shortened first', () => {
+  test('the label is shortened first', () => {
     expect(fitRow(row, 44)).toBe('feature/a… 177K 17.7% opus-5.5 [pi] ← here');
     expect(fitRow(row, 40)).toBe('featu… 177K 17.7% opus-5.5 [pi] ← here');
   });
@@ -71,7 +71,7 @@ describe('fitRow', () => {
     }
   });
 
-  test('a row with no branch shows a dash', () => {
+  test('a row with no label shows a dash', () => {
     expect(fitRow({ tokens: '1K' }, 40)).toBe('— 1K');
   });
 });

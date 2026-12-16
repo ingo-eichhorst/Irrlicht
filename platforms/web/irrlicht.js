@@ -13,7 +13,7 @@ import { relayFrameKind, seqGap, aggregateConnState, disconnectedBannerText, rel
 import {
   stateIcon, shortModel, formatCost, costCellDisplay, fmtDuration, formatElapsed,
   taskEtaPresentation, shortID, pressureClass, pressureColor, formatTokens, esc, activeSubagentCount,
-  cacheBloatBadgeText, executionConfidenceChip,
+  cacheBloatBadgeText, executionConfidenceChip, sessionLabel, sessionLabelTooltip,
 } from './formatters.js';
 import { reconcile, paintRowNum } from './domReconcile.js';
 import { initElfdans } from './elfdans.js';
@@ -252,11 +252,12 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       }
     }
     function rowLabel(s) {
-      // Best-effort "project · branch" label that matches what the row shows.
+      // Best-effort "project · label" text that matches what the row shows:
+      // the session title when the agent reports one, else the branch (#2210).
       const proj = s?.project_name || '';
-      const branch = s?.git_branch || '';
-      if (proj && branch) return proj + ' · ' + branch;
-      return proj || branch || (s?.session_id ? displaySessionId(s.session_id).slice(0, 8) : 'session');
+      const label = sessionLabel(s);
+      if (proj && label) return proj + ' · ' + label;
+      return proj || label || (s?.session_id ? displaySessionId(s.session_id).slice(0, 8) : 'session');
     }
     function maybeNotifyOnUpdate(prev, next) {
       if (!next) return;
@@ -807,7 +808,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       el.dataset.sessionId = agent.session_id;
       // Slot order mirrors the overlay row anatomy
       // (issue #354; assets/overlay-reference.png):
-      // 1 state · 2 project/branch · 3 context-bar · 4 tokens · 5 cost ·
+      // 1 state · 2 project/title-or-branch · 3 context-bar · 4 tokens · 5 cost ·
       // 6 model · 7 adapter icon. Extras (role badge, in-progress task dots,
       // waiting question, active-tool label, ETA, low execution-confidence
       // chip, elapsed/id, history canvas) are
@@ -956,11 +957,14 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       }
     }
 
-    // Branch
+    // Label slot: the session title when the agent reports one, else the
+    // branch (#2210). textContent only — a /rename title is user text.
     function renderRowBranch(el, agent) {
-      const branch = agent.git_branch || '';
+      const label = sessionLabel(agent) || '—';
+      const tooltip = sessionLabelTooltip(agent);
       const branchEl = el.querySelector('.row-branch');
-      if (branchEl.textContent !== branch) branchEl.textContent = branch || '—';
+      if (branchEl.textContent !== label) branchEl.textContent = label;
+      if (branchEl.title !== tooltip) branchEl.title = tooltip;
     }
 
     // Origin glyph (#538) — a cloud marks a session delivered by a relay
