@@ -66,8 +66,12 @@ DRIVER_LOG="$STAGING/driver.log"
 # proceed"; contracts.sh maps nonzero(N) to exit code N.
 # EXIT_JOURNAL_GAP  — the archive lost journal records (journal_gaps), so the
 # transcript this run hands the rig is not the session's.
+# EXIT_NOT_PORTED   — the recipe needs a behaviour this column has not ported:
+# an unported step type (not_implemented) or an unstaged slash
+# (refuse_unstaged_slashes).
 EXIT_DRIVER_FAULT="nonzero(2)"
 EXIT_JOURNAL_GAP="nonzero(4)"
+EXIT_NOT_PORTED="nonzero(3)"
 
 if [[ -z "${VIBE_HOME:-}" ]]; then
   echo "[driver] VIBE_HOME is required for the mistral-vibe-v3 column: Vibe 3 runs" >&2
@@ -175,8 +179,10 @@ SES_PRE_DIRS=()
 # this file's source by tools/onboarding-factory/scripts/lib/recipe-lint.sh. A
 # step type whose 3.x behaviour nothing has shown yet is left out, so a recipe
 # needing it is a semantic_gap before any recording is spent on it:
-#   slash, reset_session — whether /clear, /new or /compact rotate the unified
-#                          store to a new <id> is not known for 3.x
+#   reset_session        — /clear in Vibe 3.1.5 chains a second session onto
+#                          the process (the 2026-12-01 probe; see the slash
+#                          section), which no slot here stages; /new is its
+#                          alias in 3.1.5
 #   resume               — which id `vibe --resume` takes in 3.x is not known
 #   exit_clean           — /exit is a string in the 3.1.5 binary; a 3.x
 #                          shutdown through it was never run
@@ -190,11 +196,14 @@ SES_PRE_DIRS=()
 # send/wait_turn/sleep, the recorded 2-1 recipe;
 # interrupt, Escape, which the 2026-11-29 capture sent through tmux and saw
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
-# and slot bookkeeping with no 3.x behaviour of their own.
+# and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
+# the TUI with no turn expected, for the slashes the 2026-12-01 probe typed
+# (PROBED_SLASHES, slash_cmd) — any other slash, or a slash in a recipe that
+# launches vibe bare, is refused before launch (refuse_unstaged_slashes).
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
-DRIVE_ELICITS="send sleep wait_turn keys session interrupt"
+DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
-DRIVE_SLASH_REQUIRES_STEP_TYPE=false
+DRIVE_SLASH_REQUIRES_STEP_TYPE=true
 RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
 mkdir -p "$RUN_CWD"
 RUN_CWD="$(cd "$RUN_CWD" && pwd -P)"   # canonicalize (resolve symlinks) for the daemon's cwd match
@@ -285,7 +294,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/turn-count.sh"
 not_implemented() { # <step-type>
   local step_type="$1"
   echo "[driver] STUB: step type '$step_type' not yet ported for mistral-vibe-v3 (see DRIVE_ELICITS)" >&2
-  EXIT_REASON="nonzero(3)"
+  EXIT_REASON="$EXIT_NOT_PORTED"
   return 3
 }
 
@@ -308,8 +317,9 @@ trap cleanup EXIT
 
 # Only a plain `send` first step becomes vibe's launch positional prompt
 # (vibe-rs --help: "INITIAL_PROMPT  Initial prompt for the interactive
-# session"); a slash or a `!` shell escape must be typed into the live TUI, as
-# in 2.x.
+# session"); a `!` shell escape must be typed into the live TUI, as in 2.x. A
+# recipe with a slash and no positional prompt is refused before launch
+# (refuse_unstaged_slashes).
 FIRST_PROMPT="$(jq -r '.[0] | select(.type=="send" and ((.text // "") | startswith("!") | not)) | .text // empty' <<<"$SCRIPT_JSON" 2>/dev/null || true)"
 FIRST_SEND_PENDING=0
 
@@ -413,10 +423,10 @@ wait_turn() {
   return 1
 }
 
-type_enter() { # <text>
-  local text="$1"
+type_enter() { # <text> [seconds before Enter, default 0.3]
+  local text="$1" settle="${2:-0.3}"
   tmux send-keys -t "$SESSION" -l -- "$text"
-  sleep 0.3
+  sleep "$settle"
   tmux send-keys -t "$SESSION" Enter
 }
 
@@ -451,7 +461,77 @@ step_interrupt() {
   sleep 1
 }
 
+# --- slash ----------------------------------------------------------------------
+# What Vibe 3.1.5 did with each slash the 2026-12-01 probe (#2190) typed into a
+# live TUI after a launch turn — literal text, 0.5 s, Enter — read from the
+# pane and the session's journal after each:
+#   /status, /help — rendered in the pane; no journal record, no new store.
+#   /compact       — journaled compact and checkpoint records and one llm_call
+#                    in the SAME store (2.x rotates on it), and latestTurn
+#                    stayed the previous, completed turn: turn_count over that
+#                    store's archived journal answered 2 for the two prompts
+#                    around it (run 2026-12-01), so compaction is not a turn.
+#   /model         — opened a picker ("Esc cancel"), no journal record; later
+#                    `keys` steps drive it.
+#   /clear         — printed "New conversation started. Previous session:
+#                    <8 hex>", and the NEXT prompt created a second
+#                    unified/<id> store: a chained session.
+# Not typed on 3.x, but in 3.1.5's own command list — the vibe-rs command
+# table (`strings` on the 3.1.5 vibe-rs binary) and the "Built-in Slash
+# Commands" of the skills/vibe/SKILL.md Vibe installs into VIBE_HOME, both read
+# 2026-12-02: /new is /clear's alias ("Start a new conversation. Optionally
+# pass a prompt to seed it"); /branch (/fork) forks into a new resumable
+# session; /resume, /continue and /sessions open the Sessions page; /rewind
+# rewinds to a previous message (in 2.x it forks); /loop with arguments,
+# /retry and /goal send to the model.
+#
+# refuse_unstaged_slashes — before launch, end the run with EXIT_NOT_PORTED on
+# a recipe with a slash this column cannot drive, so it spends no model turn
+# (opencode-v2 refuses a service signal the same way). It reads the slash's
+# first word, so a "/clear <prompt>" is /clear:
+#   - a slash not in PROBED_SLASHES, the ones seen to stay in the session
+#     without a turn. /clear and /new chain a second session, which this
+#     driver binds no slot for and tools/curate-lifecycle-fixture.sh refuses a
+#     segment layout for (#2199); the rest are unprobed on 3.x, and an allowed
+#     slash that ran a turn or switched the session would leave wait_turn
+#     counting the wrong turns.
+#   - any slash when FIRST_PROMPT is empty: vibe then starts bare, and the
+#     slash would be typed into that TUI — the launch that keeps restart and
+#     start_session out of DRIVE_ELICITS.
+# A slash typed through a send step is recipe-lint's to refuse, as a
+# semantic_gap, since DRIVE_SLASH_REQUIRES_STEP_TYPE is true. The script is
+# read in one plain assignment so that, under set -e, a script jq cannot parse
+# aborts the driver rather than reading as a recipe with no slashes.
+PROBED_SLASHES="/help /status /compact /model"
+refuse_unstaged_slashes() {
+  local cmds cmd
+  # The first word of each slash step's text, "-" when it has none.
+  cmds="$(jq -r '.[] | select(.type == "slash") | [(.text // "") | scan("\\S+")][0] // "-"' <<<"$SCRIPT_JSON")"
+  [[ -n "$cmds" ]] || return 0
+  if [[ -z "$FIRST_PROMPT" ]]; then
+    echo "[driver] REFUSED: slash '${cmds%%$'\n'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no 3.x pane was seen through that launch; put a send first" >&2
+    EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+  fi
+  while IFS= read -r cmd; do
+    if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
+      echo "[driver] REFUSED: slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)" >&2
+      EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+    fi
+  done <<<"$cmds"
+  return 0
+}
+
+# slash_cmd — type a slash the refusal let through, with the probe's 0.5 s
+# before Enter (a send's 0.3 s was not tried for a slash). No turn is
+# expected, so EXPECTED_TURNS is left alone.
+slash_cmd() { # <text>
+  local text="$1"
+  type_enter "$text" 0.5
+  echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2
+}
+
 # --- Step dispatch: every standard arm present; unported ones fail loudly -----
+refuse_unstaged_slashes
 launch_repl
 EXPECTED_TURNS=0
 while IFS= read -r step; do
@@ -469,7 +549,7 @@ while IFS= read -r step; do
   fi
   case "$type" in
     send)            send_text "$(jq -r '.text' <<<"$step")" ;;
-    slash)           not_implemented slash || break ;;
+    slash)           slash_cmd "$(jq -r '.text' <<<"$step")" ;;
     wait_turn)       wait_turn || break ;;
     sleep)           sleep "$(jq -r '.seconds // 1' <<<"$step")" ;;
     interrupt)       step_interrupt ;;
