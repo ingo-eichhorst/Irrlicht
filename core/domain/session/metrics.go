@@ -322,7 +322,8 @@ type SessionMetrics struct {
 	PermissionMode string `json:"permission_mode,omitempty"`
 
 	// SessionTitle is the agent's own name for the session (issue #2210) —
-	// for Claude Code, the latest /rename title, else its generated title.
+	// for Claude Code, the latest custom title (a /rename, or the title Claude
+	// Desktop sets), else its generated title.
 	// Renderers label the session row with it and fall back to the git branch
 	// when it is empty. Display only; ClassifyState never reads it.
 	SessionTitle string `json:"session_title,omitempty"`

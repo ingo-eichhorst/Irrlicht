@@ -167,7 +167,7 @@ func (t *TranscriptTailer) SetLedgerState(s LedgerState) {
 	t.sessionError = s.SessionError
 	// Only the private field, for the same reason: surfaceSporadicMetrics
 	// republishes the title every pass. Restoring the kind is what keeps a
-	// /rename title ahead of the next ai-title after a restart (#2210).
+	// custom title ahead of the next ai-title after a restart (#2210).
 	t.sessionTitle = s.SessionTitle
 	// Only the private field: surfaceSporadicMetrics republishes it onto
 	// t.metrics every pass, above computeMetrics' empty-history early return,

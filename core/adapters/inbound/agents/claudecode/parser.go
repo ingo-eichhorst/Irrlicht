@@ -163,10 +163,15 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 
 // applySessionTitle reads a session-title record (issue #2210) onto ev:
 //
-//	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — the user's /rename
-//	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's own title
+//	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — a title set for the session
+//	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's generated title
 //
-// Neither record carries a timestamp, so the tailer decides by file order.
+// A custom-title is not only a /rename. The CLI writes one for /rename (seen
+// on 2.1.348 for #2210), and Claude Desktop writes one on its own: 21 of the
+// 24 committed recordings carrying one are Desktop sessions with no /rename
+// (`rg -l '"type":"custom-title"' replaydata/agents/claudecode`, then each
+// file's "entrypoint"). Neither record carries a timestamp, so the tailer
+// decides by file order.
 // The event is always skipped: a title is never turn activity. The tailer
 // cleans the text and drops an empty one.
 func applySessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {

@@ -40,6 +40,22 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	return t.applySessionError(parsed)
 }
 
+// applySessionTitle keeps the session's title (issue #2210). A custom title
+// wins by kind, not by recency: a later generated title never replaces it, a
+// newer custom title does. Otherwise the latest title wins. A title that
+// cleans to nothing is ignored, so it can neither blank the current title nor
+// claim the custom kind.
+func (t *TranscriptTailer) applySessionTitle(s *SessionTitle) {
+	text := cleanSummaryText(s.Text)
+	if text == "" {
+		return
+	}
+	if t.sessionTitle != nil && t.sessionTitle.Custom && !s.Custom {
+		return
+	}
+	t.sessionTitle = &SessionTitle{Text: text, Custom: s.Custom}
+}
+
 // applySessionError maintains the sticky session-level error (issue #1798):
 // it records a failure the parser reported on this event, and clears a
 // standing one once the session recovers.
@@ -76,22 +92,6 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 //
 // Returns whether this event retired a standing error — see
 // clearSessionErrorOnRecovery.
-// applySessionTitle keeps the session's title (issue #2210). A custom title
-// wins by kind, not by recency: a later generated title never replaces it, a
-// newer custom title does. Otherwise the latest title wins. A title that
-// cleans to nothing is ignored, so it can neither blank the current title nor
-// claim the custom kind.
-func (t *TranscriptTailer) applySessionTitle(s *SessionTitle) {
-	text := cleanSummaryText(s.Text)
-	if text == "" {
-		return
-	}
-	if t.sessionTitle != nil && t.sessionTitle.Custom && !s.Custom {
-		return
-	}
-	t.sessionTitle = &SessionTitle{Text: text, Custom: s.Custom}
-}
-
 func (t *TranscriptTailer) applySessionError(parsed *ParsedEvent) bool {
 	cleared := t.clearSessionErrorOnRecovery(parsed)
 	if parsed.SessionError != nil {

@@ -958,7 +958,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     }
 
     // Label slot: the session title when the agent reports one, else the
-    // branch (#2210). textContent only — a /rename title is user text.
+    // branch (#2210). textContent only — a custom title is user text.
     function renderRowBranch(el, agent) {
       const label = sessionLabel(agent) || '—';
       const tooltip = sessionLabelTooltip(agent);

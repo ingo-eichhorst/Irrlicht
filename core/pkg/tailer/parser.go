@@ -355,7 +355,8 @@ type ParsedEvent struct {
 
 	// SessionTitle, when non-nil, is the agent's own name for the session read
 	// off this event (issue #2210) — for Claude Code, a `custom-title` record
-	// (the user's /rename) or an `ai-title` record (the title it generates).
+	// (a /rename, or the title Claude Desktop sets) or an `ai-title` record
+	// (the title Claude Code generates).
 	// The tailer holds one title across passes; applySessionTitle owns the
 	// precedence between the two kinds. Adapters without session titles never
 	// set it.
@@ -656,8 +657,9 @@ type AwaySummary struct {
 
 // SessionTitle is an agent's own name for a session (issue #2210): for Claude
 // Code, the title its VS Code tab, desktop app and `claude agents` show.
-// Custom marks a title the user chose — Claude Code's /rename writes it as a
-// `custom-title` record — as opposed to one the agent generated (`ai-title`).
+// Custom marks a title set for the session — a `custom-title` record, which
+// the CLI writes for /rename and Claude Desktop writes on its own — as opposed
+// to the one Claude Code generates (`ai-title`).
 // A custom title outranks a generated one regardless of file order; see
 // TranscriptTailer.applySessionTitle.
 //
@@ -951,19 +953,13 @@ type LedgerState struct {
 	// `working` for a Monitor task whose deadline hasn't passed yet, the same
 	// way BackgroundProcs does for a still-alive Bash process.
 	//
-	// Added WITHOUT a schema bump — a DELIBERATE TRADE-OFF, not the #1104/
-	// #1150/#1076 "purely additive, no re-scan needed" case those rows are:
-	// loadLedger (core/adapters/outbound/metrics/ledger.go) discards the whole
-	// ledger and forces a full re-scan on ANY schema mismatch, and an
-	// already-consumed Monitor launch line WOULD register differently under
-	// that re-scan (the #1815 case, which bumped). Not bumping accepts a
-	// bounded, self-healing gap instead: a session with a Monitor already in
-	// flight at daemon-upgrade time never gets that one task's launch line
-	// re-parsed, so it keeps the pre-#1982 flip behaviour until that task
-	// ends — every Monitor launch on any session after that point registers
-	// and is deadline-bounded correctly. Full census and the "bumping would
-	// force a re-scan of every live session, not just ones with a Monitor
-	// open" reasoning: PR for issue #1982.
+	// Shipped WITH the bump to 7, in the same commit as this field (bf9c07a50;
+	// see LedgerSchemaVersion's history entry 7): an already-consumed Monitor
+	// launch line registers differently under the current parser (the #1815
+	// case), so the re-scan re-registers a Monitor already in flight at
+	// upgrade time. An earlier note here said the field was added without a
+	// bump; `git show bf9c07a50 -- core/pkg/tailer/parser.go` shows the
+	// constant moving from 6 to 7 in that commit (corrected for #2210).
 	//
 	// A ledger written before this field existed simply lacks it —
 	// SetLedgerState's restoreBackgroundDeadlines seeds a fresh deadline for
@@ -1093,18 +1089,18 @@ type LedgerState struct {
 	// SessionTitle persists the tailer's session title together with its kind
 	// (issue #2210). The kind is the part a restart cannot re-derive: a resume
 	// at LastOffset reads only the bytes after it, so without the persisted
-	// Custom flag the next `ai-title` would replace a /rename title the
+	// Custom flag the next `ai-title` would replace a custom title the
 	// restarted tailer never saw.
 	//
-	// Added WITHOUT a schema bump — the BackgroundDeadlines trade-off, not the
-	// "same reading, missing shortcut" case. A pre-field ledger has consumed
-	// title records that the old parser skipped and this one reads, so a
-	// session in flight at upgrade time shows no title (renderers fall back to
-	// the branch) until its next title record. Claude Code 2.1.348 wrote no
-	// further `ai-title` in two turns after a /rename (observed for #2210), so
-	// for a session renamed before the upgrade that gap can last until the next
-	// /rename. A bump would instead discard and re-scan every live session's
-	// ledger to recover a display label.
+	// Added WITHOUT a schema bump although this is a different reading, not a
+	// missing shortcut: a pre-field ledger has consumed title records that the
+	// old parser skipped and this one reads. Declined because the field is a
+	// display label and never a state verdict — a session in flight at upgrade
+	// time shows its branch (the renderers' fallback) until its next title
+	// record, while a bump would discard and re-scan every live session's
+	// ledger. Claude Code 2.1.348 wrote no further `ai-title` in two turns after
+	// a /rename (observed for #2210), so for a session renamed before the
+	// upgrade that gap can last until its next /rename.
 	SessionTitle *SessionTitle `json:"session_title,omitempty"`
 }
 

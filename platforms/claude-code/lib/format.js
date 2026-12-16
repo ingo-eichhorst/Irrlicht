@@ -91,8 +91,8 @@ export function fitRow(row, width) {
   const dropOrder = ['model', 'context', 'tokens'];
   for (;;) {
     const labelRoom = room - spaceTaken(compose('', keep));
-    if (labelRoom >= Math.min(label.length, 6) || keep.length === 0) {
-      return compose(shorten(label, Math.max(1, labelRoom)), keep);
+    if (labelRoom >= Math.min(columns(label), 6) || keep.length === 0) {
+      return compose(shortenToColumns(label, Math.max(1, labelRoom)), keep);
     }
     const drop = dropOrder.find(k => keep.includes(k));
     keep = keep.filter(k => k !== drop);
@@ -123,10 +123,52 @@ function rowTail(row) {
   return tail;
 }
 
-// spaceTaken is how many columns `text` takes beside the branch, the space
-// that separates them included; none when there is no text.
+// spaceTaken is how many columns `text` takes beside the label, the space
+// that separates them included; none when there is no text. `text` is the
+// row's figures, tag and marker, all one column per UTF-16 unit.
 function spaceTaken(text) {
   return text ? text.length + 1 : 0;
+}
+
+// columnWidth is how many terminal columns one code point takes: 2 for East
+// Asian wide and fullwidth characters and pictographic emoji, else 1. A short
+// range table rather than the full Unicode East Asian Width data: it covers
+// the scripts a session title is written in (#2210), and the rest of a row is
+// ASCII.
+function columnWidth(ch) {
+  const c = ch.codePointAt(0);
+  return (c >= 0x1100 && c <= 0x115f) || // Hangul Jamo
+    (c >= 0x2e80 && c <= 0xa4cf) || // CJK radicals through Yi, kana included
+    (c >= 0xac00 && c <= 0xd7a3) || // Hangul syllables
+    (c >= 0xf900 && c <= 0xfaff) || // CJK compatibility ideographs
+    (c >= 0xfe30 && c <= 0xfe4f) || // CJK compatibility forms
+    (c >= 0xff00 && c <= 0xff60) || // fullwidth forms
+    (c >= 0xffe0 && c <= 0xffe6) ||
+    (c >= 0x1f300 && c <= 0x1faff) || // emoji and pictographs
+    (c >= 0x20000 && c <= 0x3fffd) // CJK extensions B onward
+    ? 2 : 1;
+}
+
+// columns is how many terminal columns `text` takes.
+function columns(text) {
+  let n = 0;
+  for (const ch of text) n += columnWidth(ch);
+  return n;
+}
+
+// shortenToColumns cuts `text` to at most `max` terminal columns, the last an
+// ellipsis. For ASCII it cuts exactly where shorten does.
+function shortenToColumns(text, max) {
+  if (columns(text) <= max) return text;
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const w = columnWidth(ch);
+    if (used + w > max - 1) break;
+    out += ch;
+    used += w;
+  }
+  return out.trimEnd() + '…';
 }
 
 // shorten cuts `text` to `max` characters, the last an ellipsis, by code
