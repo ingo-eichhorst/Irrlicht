@@ -860,7 +860,7 @@ tools/preflight.sh --only go      # just the test.yml-equivalent gates
 tools/preflight.sh --only arch    # just the ARS architecture gate
 tools/preflight.sh --only skills  # just the .claude/skills/**/*.md linter
 tools/preflight.sh --only bash    # just the shellcheck lint over bash scripts
-tools/preflight.sh --only swift   # just the macOS Swift build + test suite
+tools/preflight.sh --only swift   # just the macOS Swift build + test suite (no XCTest: test half SKIPs)
 tools/preflight.sh --budget 540   # bound the whole run; see "The budget" below
 ```
 
