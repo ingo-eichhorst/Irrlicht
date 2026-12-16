@@ -30,7 +30,9 @@ CLI_VERSION_FROM_STORE="@store"
 # Any other token is refused, because the field an arm names can hold a word:
 # opencode 2.x prints "opencode v2.5.1" (field 1 is "opencode"), and a VS Code
 # Copilot shim prints "Cannot find GitHub Copilot CLI" (field 4 is "Copilot")
-# (#2228; both measured in #2220).
+# (#2228; both measured in #2220). cmd/of's versionPattern is the same pattern
+# for `of validate` and `of agent update --verified-version`, and
+# TestVersionPatternMatchesTheShellResolver keeps the two equal.
 CLI_VERSION_RE='^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$'
 
 # resolve_cli_version <adapter> <cli-bin> <ver-field> prints the version, with

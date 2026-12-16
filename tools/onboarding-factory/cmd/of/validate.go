@@ -69,6 +69,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	add := func(path, msg string) { findings = append(findings, finding{Path: path, Msg: msg}) }
 
 	names := validateCatalog(*repoRoot, add)
+	validateVersionMeta(*repoRoot, add)
 	validateRecordingProfiles(*repoRoot, add)
 	validateCells(*repoRoot, names, add)
 	validateDesktopResults(*repoRoot, add)

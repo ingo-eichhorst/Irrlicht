@@ -339,7 +339,8 @@ func (p *prereqFlag) Set(v string) error { *p = append(*p, v); return nil }
 
 const agentUsage = `usage: of agent add    --id i --name n --provider p [--min-version v] [--transcript-extension ext] [--prereq p]...
        of agent update --id i [--name n] [--provider p] [--min-version v] [--transcript-extension ext] [--prereq p]... [--add-prereq p]...
-                       [--maturity planned|alpha|beta|stable] [--capability trait=absent|untraced|traced]... [--pin-traced trait]...`
+                       [--maturity planned|alpha|beta|stable] [--capability trait=absent|untraced|traced]... [--pin-traced trait]...
+                       [--release-source kind:id[@major]|none] [--verified-version v]`
 
 func runAgent(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -440,6 +441,8 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		minVer        = fs.String("min-version", "", "minimum supported agent version (rewrites the column registration)")
 		transcriptExt = fs.String("transcript-extension", "", "native transcript extension (for example jsonl.zstd)")
 		maturity      = fs.String("maturity", "", "claimed maturity: planned|alpha|beta|stable (#1369)")
+		releaseSource = fs.String("release-source", "", "where the newest release is read: kind:id[@major] (kind npm|pypi|github|brew) or none (#2228)")
+		verifiedVer   = fs.String("verified-version", "", "the version the column's cells were last verified against (#2228)")
 		repoRoot      = fs.String(repoRootFlagName, ".", repoRootFlagUsage)
 	)
 	fs.Var(&prereqs, "prereq", "replace the recording prerequisites with these (repeatable)")
@@ -466,8 +469,12 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	if !agentUpdateHasMutation(fs, addPrereqs, caps, pinTraced) {
 		fmt.Fprintf(stderr, "of agent update: %s — nothing to do; pass at least one of "+
 			"--name, --provider, --prereq, --add-prereq, --min-version, --transcript-extension, --maturity, "+
-			"--capability, --pin-traced\n", *id)
+			"--capability, --pin-traced, --release-source, --verified-version\n", *id)
 		return exitUsage
+	}
+	versionEdit, rc := parseVersionMetaFlags(fs, *repoRoot, *id, *releaseSource, *verifiedVer, stderr)
+	if rc != exitOK {
+		return rc
 	}
 	// TWO FILES, TWO REGISTRIES — and this verb writes to both (#1803).
 	//
@@ -511,6 +518,10 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			am.Prerequisites = append(am.Prerequisites, p)
 		}
 	}
+	if err := writeVersionMeta(*repoRoot, *id, versionEdit); err != nil {
+		fmt.Fprintf(stderr, "of agent update: %v\n", err)
+		return exitFail
+	}
 	if flagPassed(fs, "min-version") || flagPassed(fs, "transcript-extension") {
 		if rc := registerAgentColumn(*repoRoot, *id, *minVer, *transcriptExt, stderr); rc != exitOK {
 			return rc
@@ -535,7 +546,7 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "of agent update: %s ok (provider=%s, prereqs=%d)\n", *id, am.Provider, len(am.Prerequisites))
 		return exitOK
 	}
-	fmt.Fprintf(stdout, "of agent update: %s ok (capability model only; no agent metadata.json)\n", *id)
+	fmt.Fprintf(stdout, "of agent update: %s ok (catalog and capability model only; no agent metadata.json)\n", *id)
 	return exitOK
 }
 
@@ -841,7 +852,8 @@ func marshalNoEscape(v any) ([]byte, error) {
 // — and flagPassed would report true for a `--capability` that failed to
 // parse into an entry.
 func agentUpdateHasMutation(fs *flag.FlagSet, addPrereqs prereqFlag, caps capabilityFlag, pinTraced prereqFlag) bool {
-	for _, name := range []string{"name", "provider", "prereq", "min-version", "transcript-extension", "maturity"} {
+	for _, name := range []string{"name", "provider", "prereq", "min-version", "transcript-extension", "maturity",
+		"release-source", "verified-version"} {
 		if flagPassed(fs, name) {
 			return true
 		}

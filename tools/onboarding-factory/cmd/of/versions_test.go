@@ -1,0 +1,253 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// versionMetaRepo is validRepo with two matrix columns, claudecode and
+// opencode, and extraMeta spliced into the catalog's meta beside min_versions.
+// extraMeta is a JSON object body without its braces, or "".
+func versionMetaRepo(t *testing.T, extraMeta string) string {
+	t.Helper()
+	root := validRepo(t)
+	meta := `"min_versions": {"claudecode": "2.0.0", "opencode": "1.0.0"}`
+	if extraMeta != "" {
+		meta += ", " + extraMeta
+	}
+	write(t, filepath.Join(root, "replaydata", "agents", "scenarios.json"), `{
+  "meta": {`+meta+`},
+  "scenarios": [
+    {"id": "1.1", "name": "session-start", "description": "d", "process": "p", "acceptance_criteria": "a"},
+    {"id": "2.1", "name": "basic-turn", "description": "d", "process": "p", "acceptance_criteria": "a"}
+  ]
+}`)
+	return root
+}
+
+// TestVersionMetaRepoIsClean is the vacuity guard for the cases below: every
+// one of them starts from this tree, so a fixture that was already red would
+// make each of them pass for the wrong reason. It is also the "never
+// verified" rule: opencode has a release source and no verified version, and
+// that absence is valid.
+func TestVersionMetaRepoIsClean(t *testing.T) {
+	root := versionMetaRepo(t, `
+    "release_sources": {
+      "claudecode": {"kind": "github", "id": "anthropics/claude-code"},
+      "opencode": {"kind": "npm", "id": "@opencode/cli", "major": "2.x"}
+    },
+    "verified_versions": {"claudecode": "2.1.260"}`)
+	if msgs := validateFindings(t, root); len(msgs) != 0 {
+		t.Fatalf("a well-formed release_sources/verified_versions pair must validate, got:\n  %v", msgs)
+	}
+}
+
+// TestValidateRejectsMalformedVersionMeta is #2228's `of validate` half. Before
+// it, validate read nothing in meta but min_versions, so every case below
+// validated clean.
+func TestValidateRejectsMalformedVersionMeta(t *testing.T) {
+	cases := []struct {
+		name  string
+		meta  string
+		wants []string
+	}{
+		{"a verified version that is not a version",
+			`"verified_versions": {"opencode": "opencode"}`,
+			[]string{`meta.verified_versions["opencode"]`, `"opencode" is not a version`}},
+		{"a release source of an unknown kind",
+			`"release_sources": {"opencode": {"kind": "ftp", "id": "x"}}`,
+			[]string{`meta.release_sources["opencode"]`, `unknown kind "ftp"`}},
+		{"a verified version for a key that is not a matrix column",
+			`"verified_versions": {"ghost": "1.0.0"}`,
+			[]string{`meta.verified_versions["ghost"]`, "not a matrix column"}},
+		{"a release source for a key that is not a matrix column",
+			`"release_sources": {"ghost": {"kind": "none"}}`,
+			[]string{`meta.release_sources["ghost"]`, "not a matrix column"}},
+		{"a misspelt field in a release source",
+			`"release_sources": {"opencode": {"kind": "npm", "id": "@opencode/cli", "majr": "2.x"}}`,
+			[]string{`meta.release_sources["opencode"]`, `unknown field "majr"`}},
+		{"a release source that is not an object",
+			`"release_sources": {"opencode": "npm:@opencode/cli"}`,
+			[]string{`meta.release_sources["opencode"]`, "not an object"}},
+		{"release_sources that is not a map",
+			`"release_sources": ["npm"]`,
+			[]string{"meta.release_sources", "not an object"}},
+		{"verified_versions that is not a map of strings",
+			`"verified_versions": {"opencode": 1.14}`,
+			[]string{`meta.verified_versions["opencode"]`, "not a string"}},
+		{"a package kind with no id",
+			`"release_sources": {"opencode": {"kind": "npm"}}`,
+			[]string{`meta.release_sources["opencode"]`, `kind "npm" needs an id`}},
+		{"kind none with an id",
+			`"release_sources": {"opencode": {"kind": "none", "id": "x"}}`,
+			[]string{`meta.release_sources["opencode"]`, "kind none takes no id or major"}},
+		{"a major constraint that is not <N>.x",
+			`"release_sources": {"opencode": {"kind": "npm", "id": "@opencode/cli", "major": "2"}}`,
+			[]string{`meta.release_sources["opencode"]`, `major "2" is not <N>.x`}},
+		{"a github id that is not owner/repo",
+			`"release_sources": {"opencode": {"kind": "github", "id": "opencode"}}`,
+			[]string{`meta.release_sources["opencode"]`, `id "opencode" is not a github package id`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := versionMetaRepo(t, tc.meta)
+			assertFindingContains(t, validateFindings(t, root), tc.wants...)
+		})
+	}
+}
+
+func TestParseReleaseSource(t *testing.T) {
+	good := []struct {
+		in   string
+		want releaseSource
+	}{
+		{"npm:@opencode/cli@2.x", releaseSource{Kind: "npm", ID: "@opencode/cli", Major: "2.x"}},
+		{"npm:@deepseek-ai/dsh", releaseSource{Kind: "npm", ID: "@deepseek-ai/dsh"}},
+		{"npm:opencode-ai@1.x", releaseSource{Kind: "npm", ID: "opencode-ai", Major: "1.x"}},
+		{"pypi:mistral-vibe@3.x", releaseSource{Kind: "pypi", ID: "mistral-vibe", Major: "3.x"}},
+		{"github:openai/codex", releaseSource{Kind: "github", ID: "openai/codex"}},
+		{"brew:node@20@20.x", releaseSource{Kind: "brew", ID: "node@20", Major: "20.x"}},
+		{"none", releaseSource{Kind: "none"}},
+	}
+	for _, tc := range good {
+		got, err := parseReleaseSource(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("parseReleaseSource(%q) = %+v, %v; want %+v", tc.in, got, err, tc.want)
+		}
+	}
+	bad := []struct{ in, want string }{
+		{"ftp:x", `unknown kind "ftp"`},
+		{"npm", "is not kind:id[@major] or none"},
+		{"npm:", `kind "npm" needs an id`},
+		{"none:x", "kind none takes no id or major"},
+		{"npm:opencode-ai@2", `major "2" is not <N>.x`},
+		{"pypi:mistral-vibe@3.X", `major "3.X" is not <N>.x`},
+		{"github:codex", `id "codex" is not a github package id`},
+		{"brew:node@20", `major "20" is not <N>.x`},
+	}
+	for _, tc := range bad {
+		if _, err := parseReleaseSource(tc.in); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("parseReleaseSource(%q) err = %v; want one containing %q", tc.in, err, tc.want)
+		}
+	}
+}
+
+// catalogMeta reads the fixture catalog's meta back as JSON values.
+func catalogMeta(t *testing.T, root string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, "replaydata", "agents", "scenarios.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Meta map[string]any `json:"meta"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Meta
+}
+
+// TestAgentUpdateWritesReleaseSourceAndVerifiedVersion is the writer half: both
+// maps are written through `of`, each flag alone is a mutation (not "nothing to
+// do"), the rest of meta survives, and the result validates.
+func TestAgentUpdateWritesReleaseSourceAndVerifiedVersion(t *testing.T) {
+	root := versionMetaRepo(t, "")
+	if code, _, errs := runOf("agent", "update", "--repo-root", root, "--id", "opencode",
+		"--release-source", "npm:@opencode/cli@2.x"); code != exitOK {
+		t.Fatalf("--release-source alone: exit=%d stderr=%s", code, errs)
+	}
+	if code, _, errs := runOf("agent", "update", "--repo-root", root, "--id", "opencode",
+		"--verified-version", "2.1.4"); code != exitOK {
+		t.Fatalf("--verified-version alone: exit=%d stderr=%s", code, errs)
+	}
+	if code, _, errs := runOf("agent", "update", "--repo-root", root, "--id", "claudecode",
+		"--release-source", "github:anthropics/claude-code", "--verified-version", "2.1.260"); code != exitOK {
+		t.Fatalf("both flags: exit=%d stderr=%s", code, errs)
+	}
+	meta := catalogMeta(t, root)
+	wantSources := map[string]any{
+		"opencode":   map[string]any{"kind": "npm", "id": "@opencode/cli", "major": "2.x"},
+		"claudecode": map[string]any{"kind": "github", "id": "anthropics/claude-code"},
+	}
+	if got := meta["release_sources"]; !reflect.DeepEqual(got, wantSources) {
+		t.Errorf("release_sources = %v; want %v", got, wantSources)
+	}
+	wantVerified := map[string]any{"opencode": "2.1.4", "claudecode": "2.1.260"}
+	if got := meta["verified_versions"]; !reflect.DeepEqual(got, wantVerified) {
+		t.Errorf("verified_versions = %v; want %v", got, wantVerified)
+	}
+	wantMin := map[string]any{"claudecode": "2.0.0", "opencode": "1.0.0"}
+	if got := meta["min_versions"]; !reflect.DeepEqual(got, wantMin) {
+		t.Errorf("min_versions = %v; want it untouched (%v)", got, wantMin)
+	}
+	if msgs := validateFindings(t, root); len(msgs) != 0 {
+		t.Fatalf("what `of agent update` writes must validate, got:\n  %v", msgs)
+	}
+}
+
+// TestAgentUpdateRefusesBadVersionMeta checks that the writer refuses what `of
+// validate` would reject, and writes nothing when it does: not the catalog,
+// and not the other files the same call names.
+func TestAgentUpdateRefusesBadVersionMeta(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"a verified version that is not a version",
+			[]string{"--id", "opencode", "--verified-version", "opencode"}, `"opencode" is not a version`},
+		{"a release source of an unknown kind",
+			[]string{"--id", "opencode", "--release-source", "ftp:x"}, `unknown kind "ftp"`},
+		{"a column that is not registered",
+			[]string{"--id", "ghost", "--verified-version", "1.0.0"}, `"ghost" is not an onboarded column`},
+		{"one bad value among other writes",
+			[]string{"--id", "opencode", "--maturity", "alpha", "--min-version", "1.2.0",
+				"--release-source", "npm:@opencode/cli@2.x", "--verified-version", "v2.1.4"}, `"v2.1.4" is not a version`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := versionMetaRepo(t, "")
+			catalog := filepath.Join(root, "replaydata", "agents", "scenarios.json")
+			before, err := os.ReadFile(catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runOf(append([]string{"agent", "update", "--repo-root", root}, tc.args...)...)
+			if code != exitFail || !strings.Contains(errs, tc.want) {
+				t.Fatalf("exit=%d stderr=%q; want exit %d naming %q", code, errs, exitFail, tc.want)
+			}
+			if after, _ := os.ReadFile(catalog); !bytes.Equal(before, after) {
+				t.Errorf("a refused update rewrote the catalog:\n%s", after)
+			}
+			if fileExists(filepath.Join(root, capModelRelPath)) {
+				t.Errorf("a refused update wrote %s", capModelRelPath)
+			}
+		})
+	}
+}
+
+// TestVersionPatternMatchesTheShellResolver keeps `of validate`'s version
+// pattern and the rig resolver's equal: the rig refuses a token as a version
+// by one, and `of` refuses a verified_versions value by the other, so a drift
+// would let one accept what the other refuses.
+func TestVersionPatternMatchesTheShellResolver(t *testing.T) {
+	path := filepath.Join("..", "..", "scripts", "lib", "cli-version.sh")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the resolver: %v", err)
+	}
+	m := regexp.MustCompile(`(?m)^CLI_VERSION_RE='([^']*)'$`).FindAllStringSubmatch(string(b), -1)
+	if len(m) != 1 {
+		t.Fatalf("%s: want exactly one CLI_VERSION_RE='...' line, found %d", path, len(m))
+	}
+	if m[0][1] != versionPattern {
+		t.Fatalf("the shell resolver's CLI_VERSION_RE is %q, `of validate`'s versionPattern is %q", m[0][1], versionPattern)
+	}
+}

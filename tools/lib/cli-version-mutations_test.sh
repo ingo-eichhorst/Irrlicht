@@ -12,6 +12,23 @@
 #       resolves to "opencode" again (cli-version_test.sh);
 #    2. the same mutation → the VS Code Copilot shim resolves to "Copilot".
 #
+#   meta.release_sources / meta.verified_versions (tools/onboarding-factory/
+#   cmd/of/versions.go), checked by `of validate` and written by `of agent
+#   update`:
+#    3. an unknown kind passes the release-source check → `of validate`
+#       accepts kind "ftp";
+#    4. the version check accepts anything → `of validate` accepts
+#       verified_versions.opencode = "opencode";
+#    5. the same mutation → `of agent update --verified-version opencode`
+#       writes it;
+#    6. the matrix-column check never fires → a key that is no column passes;
+#    7. a release source decoded leniently → a misspelt "majr" reads as "no
+#       constraint";
+#    8. `of agent update` ignoring a refused value → the other writes of the
+#       same call land;
+#    9. the shell resolver's CLI_VERSION_RE drifting from cmd/of's
+#       versionPattern → the parity test names both.
+#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -81,6 +98,13 @@ assert_sh_red() { # <label> <file> <anchor> <replacement> <test-file> <want>
   judge "$1" "$rc" "$out" "FAIL:" "$6"
 }
 
+assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>
+  local out rc
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
+    bash -c "go test ./tools/onboarding-factory/cmd/of/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
+  judge "$1" "$rc" "$out" "--- FAIL" "$6"
+}
+
 CLIVER="tools/onboarding-factory/scripts/lib/cli-version.sh"
 CLIVER_TEST="tools/onboarding-factory/scripts/lib/cli-version_test.sh"
 CHECK='  if [[ ! "$ver" =~ $CLI_VERSION_RE ]]; then'
@@ -91,6 +115,47 @@ assert_sh_red "resolver accepting any non-empty token: opencode 2.x banner" "$CL
   "$CHECK" "$NONEMPTY" "$CLIVER_TEST" "FAIL: opencode 2.x banner: prints no version — expected [] got [opencode]"
 assert_sh_red "resolver accepting any non-empty token: copilot shim" "$CLIVER" \
   "$CHECK" "$NONEMPTY" "$CLIVER_TEST" "FAIL: copilot shim: prints no version — expected [] got [Copilot]"
+
+VERSIONS="tools/onboarding-factory/cmd/of/versions.go"
+WRITE="tools/onboarding-factory/cmd/of/write.go"
+REJECTS='^TestValidateRejectsMalformedVersionMeta$'
+REFUSES='^TestAgentUpdateRefusesBadVersionMeta$'
+
+# ── 3. an unknown kind passes the release-source check ──
+assert_go_red "release-source check accepting an unknown kind" "$VERSIONS" \
+  $'\tif !ok {\n\t\treturn fmt.Errorf("unknown kind %q (want one of %s)", src.Kind, releaseKinds())' \
+  $'\tif !ok {\n\t\treturn nil' \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_release_source_of_an_unknown_kind"
+
+# ── 4–5. the version check accepting anything ──
+assert_go_red "version check accepting anything: of validate" "$VERSIONS" \
+  $'\tif !versionRe.MatchString(v) {' $'\tif false {' \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_that_is_not_a_version"
+assert_go_red "version check accepting anything: of agent update" "$VERSIONS" \
+  $'\tif !versionRe.MatchString(v) {' $'\tif false {' \
+  "$REFUSES" "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/a_verified_version_that_is_not_a_version"
+
+# ── 6. the matrix-column check never fires ──
+assert_go_red "a key that is no matrix column" "$VERSIONS" \
+  $'\t\t\tif !columns[agent] {' $'\t\t\tif false {' \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_for_a_key_that_is_not_a_matrix_column"
+
+# ── 7. a release source decoded leniently ──
+assert_go_red "a release source decoded leniently" "$VERSIONS" \
+  $'\tdec.DisallowUnknownFields()\n' "" \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_misspelt_field_in_a_release_source"
+
+# ── 8. of agent update ignoring a refused value ──
+assert_go_red "of agent update ignoring a refused value" "$WRITE" \
+  $'stderr)\n\tif rc != exitOK {\n\t\treturn rc\n\t}\n\t// TWO FILES' \
+  $'stderr)\n\tif false && rc != exitOK {\n\t\treturn rc\n\t}\n\t// TWO FILES' \
+  "$REFUSES" "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/one_bad_value_among_other_writes"
+
+# ── 9. the shell pattern drifting from the Go one ──
+assert_go_red "shell CLI_VERSION_RE drifting from versionPattern" "$CLIVER" \
+  "CLI_VERSION_RE='^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?\$'" \
+  "CLI_VERSION_RE='^[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.-]+)?\$'" \
+  '^TestVersionPatternMatchesTheShellResolver$' "the shell resolver's CLI_VERSION_RE is"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
