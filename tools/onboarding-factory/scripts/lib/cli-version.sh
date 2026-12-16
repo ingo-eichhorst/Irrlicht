@@ -25,25 +25,35 @@
 
 CLI_VERSION_FROM_STORE="@store"
 
+# CLI_VERSION_RE is what a version must look like after the strips: 2 to 4
+# numeric parts, then an optional -prerelease or +build suffix ("0.1.5-rc.2").
+# Any other token is refused, because the field an arm names can hold a word:
+# opencode 2.x prints "opencode v2.5.1" (field 1 is "opencode"), and a VS Code
+# Copilot shim prints "Cannot find GitHub Copilot CLI" (field 4 is "Copilot")
+# (#2228; both measured in #2220).
+CLI_VERSION_RE='^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$'
+
 # resolve_cli_version <adapter> <cli-bin> <ver-field> prints the version, with
 # a trailing period/comma and a leading "v" stripped (copilot prints
 # "… 1.0.77.", hermes "v0.19.0"). Exit 1, with the reason on stderr, when there
-# is no version to print.
+# is no version to print, including when the token found is not a version.
 resolve_cli_version() {
-  local adapter="$1" bin="$2" field="$3" ver
+  local adapter="$1" bin="$2" field="$3" first ver
   if [[ "$bin" == "$CLI_VERSION_FROM_STORE" ]]; then
     ver="$(cli_version_from_store "$adapter")" || return 1
+    first="$ver"
   else
     if ! command -v "$bin" >/dev/null 2>&1; then
       echo "cli-version: $bin CLI not on PATH" >&2
       return 1
     fi
     # Merge stderr — `pi --version` writes to stderr, others to stdout.
-    ver="$("$bin" --version 2>&1 | awk -v f="$field" '{print $f}' | head -n1 | sed 's/[.,]$//')"
+    first="$("$bin" --version 2>&1 | head -n1)"
+    ver="$(printf '%s\n' "$first" | awk -v f="$field" '{print $f}' | sed 's/[.,]$//')"
   fi
   ver="${ver#v}"
-  if [[ -z "$ver" ]]; then
-    echo "cli-version: could not parse a version for $adapter (from ${bin})" >&2
+  if [[ ! "$ver" =~ $CLI_VERSION_RE ]]; then
+    echo "cli-version: could not parse a version for $adapter (from ${bin}): field $field of its first line is [$ver], which is not a version; the line was [$first]" >&2
     return 1
   fi
   printf '%s\n' "$ver"
