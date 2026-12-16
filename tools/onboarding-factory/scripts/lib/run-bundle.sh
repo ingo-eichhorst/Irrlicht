@@ -74,9 +74,10 @@
 # The bundle dir is created mode 700.
 #
 # RETENTION. Arming prunes bundles older than IRRLICHT_ONBOARD_RUNS_KEEP_DAYS
-# (default 30), using a numeric -mtime: this host's find is bfs, which rejects
-# relative dates. Only directories at exactly <root>/<x>/<run> that hold a
-# run-manifest.json are removed. A KEEP_DAYS that is not a whole number, or a
+# (default 30), using a numeric -mtime, which BSD find (the runners'
+# /usr/bin/find), GNU find and bfs all accept; relative dates are not portable.
+# Only directories at exactly <root>/<x>/<run> whose run-manifest.json this lib
+# stamped (its bundle_dir ends in that <x>/<run>) are removed. A KEEP_DAYS that is not a whole number, or a
 # find that fails, is reported loudly and prunes nothing.
 #
 # Sourced as a library (functions only); MUST NOT call `set` at top level.
@@ -112,7 +113,7 @@ run_bundle_new_id() {
 # run_bundle_prune <root> — remove bundles older than KEEP_DAYS. Returns 1, after
 # saying why on stderr, when it could not look; that is never "nothing to prune".
 run_bundle_prune() {
-  local root="$1" keep="${IRRLICHT_ONBOARD_RUNS_KEEP_DAYS-30}" errf found rc d n=0
+  local root="$1" keep="${IRRLICHT_ONBOARD_RUNS_KEEP_DAYS-30}" errf found rc d rel n=0
   if [[ ! "$keep" =~ ^[0-9]+$ ]]; then
     echo "run-bundle: IRRLICHT_ONBOARD_RUNS_KEEP_DAYS='$keep' is not a whole number of days — NOT pruning $root" >&2
     return 1
@@ -133,7 +134,15 @@ run_bundle_prune() {
   while IFS= read -r d; do
     [[ -n "$d" ]] || continue
     [[ "$d" == "$RUN_BUNDLE_DIR" ]] && continue        # never the current run
-    [[ -f "$d/run-manifest.json" ]] || continue         # only what this lib wrote
+    [[ -f "$d/run-manifest.json" ]] || continue
+    # Only what this lib wrote. The file name proves nothing (every runner
+    # writes a run-manifest.json into every staging dir), so the manifest must
+    # carry the bundle_dir this lib stamps, ending in this dir's own <x>/<run>.
+    # A hand-copied staging dir under a custom root, or a bundle whose stamp
+    # failed, is kept.
+    rel="/${d%/*}"; rel="/${rel##*/}/${d##*/}"
+    jq -e --arg rel "$rel" '(.bundle_dir // "") | type == "string" and endswith($rel)' \
+      "$d/run-manifest.json" >/dev/null 2>&1 || continue
     if rm -rf "$d"; then
       n=$((n + 1))
     else
@@ -290,9 +299,19 @@ _run_bundle_copy_tree() {
   return "$rc"
 }
 
-# run_bundle_finalize <exit-status> <line> <file> <command> — steps 3 and 4.
+# _run_bundle_has_verdict — 0 when staging holds a run-manifest.json that
+# parses as an object (the runner wrote its own verdict).
+_run_bundle_has_verdict() {
+  local m="$RUN_BUNDLE_STAGING/run-manifest.json"
+  [[ -s "$m" ]] && jq -e 'type == "object"' "$m" >/dev/null 2>&1
+}
+
+# run_bundle_finalize <status-seen> <exit-status> <line> <file> <command> —
+# steps 3 and 4. <status-seen> is the $? the EXIT trap saw; <exit-status> is
+# what the runner exits with (run_bundle_on_exit decides it), and is stamped as
+# exit_code.
 run_bundle_finalize() {
-  local rc="$1" line="$2" file="$3" cmd="$4" m text failed_at detail stamp excluded
+  local rc="$1" final="$2" line="$3" file="$4" cmd="$5" m text failed_at line_kind detail stamp excluded
   if [[ -z "$RUN_BUNDLE_STAGING" || ! -d "$RUN_BUNDLE_STAGING" ]]; then
     echo "run-bundle: WARNING — the staging dir '$RUN_BUNDLE_STAGING' is gone; there is nothing to bundle" >&2
     return 0
@@ -307,11 +326,20 @@ run_bundle_finalize() {
   if [[ ! -s "$m" ]]; then
     [[ "$line" =~ ^[0-9]+$ ]] || line=0
     text="$(sed -n "${line}p" "$file" 2>/dev/null | sed 's/^[[:space:]]*//')"
+    # line_kind says how far to trust line/text (measured on bash 3.2.57):
+    #   exit      — the run ended on an explicit `exit`: line and text are that
+    #               command's, also inside a sourced lib's function;
+    #   enclosing — anything else (a set -e/-u abort, a signal): bash reports
+    #               the line of the enclosing function definition or compound
+    #               statement (`if`/`case`/`for`), so only `command` is exact.
+    line_kind=enclosing
+    [[ "$cmd" =~ ^exit([[:space:]]|$) ]] && line_kind="exit"
     failed_at="$(jq -nc --arg file "${file##*/}" --argjson line "$line" --arg command "$cmd" --arg text "$text" \
-      '{file: $file, line: $line, command: $command, text: $text}')"
+      --arg line_kind "$line_kind" \
+      '{file: $file, line: $line, command: $command, text: $text, line_kind: $line_kind}')"
     detail="the runner exited with status $rc without writing a verdict"
     if [[ "$rc" -eq 0 ]]; then
-      detail="no verdict and exit status 0 — the runner was most likely killed by a signal (an EXIT trap run by a fatal signal sees \$? = 0)"
+      detail="the EXIT trap saw status 0 with no verdict, which is what bash 3.2 reports for both a fatal signal (TERM, HUP) and a set -u/-e expansion abort (an unbound variable, \${x:?}, an empty array) — reported as exit status $final"
     fi
     run_bundle_write_error_manifest "exited_without_verdict" \
       "$(jq -nc --argjson f "$failed_at" --arg d "$detail" '{failed_at: $f, error_detail: $d}')" ||
@@ -328,7 +356,7 @@ run_bundle_finalize() {
     --arg run_id "$RUN_BUNDLE_ID" \
     --arg started_at "$RUN_BUNDLE_STARTED_AT" \
     --arg ended_at "$(run_bundle_now)" \
-    --argjson exit_code "$rc" \
+    --argjson exit_code "$final" \
     --arg bundle_dir "$RUN_BUNDLE_DIR" \
     --argjson bundle_excluded "$excluded" \
     --argjson cli "$(_run_bundle_cli_json)" \
@@ -347,29 +375,58 @@ run_bundle_finalize() {
 }
 
 # run_bundle_on_exit — THE EXIT trap of a runner that called run_bundle_arm.
-# It captures the exit status and the exiting command FIRST (inside this
-# function BASH_LINENO[0] / BASH_SOURCE[1] name the command that exited, also
-# when it was inside a sourced lib's function — measured on bash 3.2.57), then
-# turns errexit off so a failing teardown can never skip the copy: under `set -e`
-# a non-zero return inside an EXIT trap aborts the rest of the trap and becomes
-# the exit status (measured: `trap 'a; b' EXIT` with `a` returning 3 never ran b
-# and exited 3).
+# It captures the exit status and the exiting command FIRST (BASH_LINENO[0] /
+# BASH_SOURCE[1] / BASH_COMMAND; see finalize's line_kind for how exact the line
+# is), then turns errexit off so a failing teardown can never skip the copy:
+# under `set -e` a non-zero return inside an EXIT trap aborts the rest of the
+# trap and becomes the exit status (measured: `trap 'a; b' EXIT` with `a`
+# returning 3 never ran b and exited 3).
+#
+# A runner whose stdout reader has gone (`run-cell.sh … | head`, a Ctrl-C'd
+# `| tee`) is the next hazard: bash 3.2 keeps the bytes a failed stdout write
+# could not deliver in its buffer, and every later $(…) in this handler
+# inherits and flushes them into its capture, which corrupts every value the
+# manifest is built from (review of #2223, reproduced). So the handler ignores
+# SIGPIPE and sends its own stdout, teardown messages included, to
+# exit-handler.log in staging; its first line flushes the stale buffer there.
+# Its stderr is untouched: the closing "run bundle: <dir>" line stays visible.
+#
+# The status: the run's own, except where the EXIT trap saw 0 but the run did
+# not succeed. A teardown that failed exits with the teardown's status (as
+# under the old `trap stop_record_daemon EXIT` with set -e). A run that wrote no
+# verdict exits 1: after staging every success path writes one, and bash 3.2
+# hands an EXIT trap $? = 0 both for a fatal signal and for a set -u/-e
+# expansion abort, so 0 there would read as success (review of #2223). The cost
+# is that a TERM/HUP death exits 1 instead of 143/129; the manifest's
+# error_detail names both causes, and failed_at.command the command that ran.
 run_bundle_on_exit() {
   local rc=$? line="${BASH_LINENO[0]:-0}" file="${BASH_SOURCE[1]:-}" cmd="${BASH_COMMAND:-}"
   set +eu
-  local teardown_rc=0
+  trap '' PIPE
+  if [[ -n "$RUN_BUNDLE_STAGING" && -d "$RUN_BUNDLE_STAGING" ]]; then
+    exec >>"$RUN_BUNDLE_STAGING/exit-handler.log"
+    # A real write, not an empty one: bash skips an empty printf, which then
+    # leaves the stale buffer to the next capture (measured: it did).
+    echo "run-bundle: exit handler started (the EXIT trap saw status $rc; command: $cmd)"
+  fi
+  local teardown_rc=0 final
   if [[ -n "$RUN_BUNDLE_PRE_TEARDOWN" ]]; then
     "$RUN_BUNDLE_PRE_TEARDOWN" || teardown_rc=$?
   fi
   if [[ "${RECORD_DAEMON_TRAP_ARMED:-0}" == "1" ]]; then
     stop_record_daemon || teardown_rc=$?
   fi
-  run_bundle_finalize "$rc" "$line" "$file" "$cmd"
-  # A teardown that failed on an otherwise clean exit must not read as success
-  # (with the old `trap stop_record_daemon EXIT` under set -e it did not either).
-  # Every other status is the run's own, and returning keeps it.
-  if [[ "$rc" -eq 0 && "$teardown_rc" -ne 0 ]]; then
-    exit "$teardown_rc"
+  final="$rc"
+  if [[ "$rc" -eq 0 ]]; then
+    if [[ "$teardown_rc" -ne 0 ]]; then
+      final="$teardown_rc"
+    elif ! _run_bundle_has_verdict; then
+      final=1
+    fi
+  fi
+  run_bundle_finalize "$rc" "$final" "$line" "$file" "$cmd"
+  if [[ "$final" != "$rc" ]]; then
+    exit "$final"
   fi
   return 0
 }

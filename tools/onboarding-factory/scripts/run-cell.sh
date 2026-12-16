@@ -388,8 +388,9 @@ write_driver_env() {
 # PRECHECK_JSON_OUT captures the CLI version precheck detects, so
 # promote-recording.sh can stamp it instead of re-deriving it (#1333 / B3). It
 # has to be a temp path because $STAGING doesn't exist yet; it moves in below.
-# Cleanup is explicit rather than an EXIT trap: spawn_record_daemon arms its own
-# below, and a second `trap ... EXIT` here would replace it. precheck is the most
+# Cleanup is explicit rather than an EXIT trap: lib/run-bundle.sh arms the one
+# EXIT trap once staging exists (#2223), and a second `trap ... EXIT` would
+# replace it. precheck is the most
 # likely thing on this path to fail (CLI missing, version floor, port busy), so
 # the failure branch is the one that matters.
 PRECHECK_JSON_TMP="$(mktemp -t irr-precheck.XXXXXX)"
@@ -614,10 +615,11 @@ if [[ "$ATTACH" == "1" ]]; then
   fi
   echo "attach: using running daemon's recordings at $ATTACHED_RECORDINGS_DIR"
 else
-  # The lib snapshots the shared agent config, spawns the daemon, arms
-  # stop_record_daemon as the EXIT trap, and waits for its socket. A non-zero
-  # return means the socket never appeared (it has already said so on stderr);
-  # the trap still drains the daemon and restores the config on the way out.
+  # The lib snapshots the shared agent config, spawns the daemon, marks its
+  # teardown armed for lib/run-bundle.sh's EXIT handler (which owns the trap
+  # since #2223), and waits for its socket. A non-zero return means the socket
+  # never appeared (it has already said so on stderr); the handler still drains
+  # the daemon and restores the config on the way out.
   # $ADAPTER narrows grant-all's auto-grant to this run's own adapter, so a
   # cell recording e.g. mistral-vibe no longer auto-grants — and never Applies
   # — every OTHER adapter's hook installer too (claudecode chief among them:

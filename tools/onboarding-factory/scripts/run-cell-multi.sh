@@ -216,7 +216,8 @@ fi
 # One temp DIR keyed by filename, not an associative array: macOS ships bash 3.2,
 # where `declare -A` is a hard runtime error (and this script already says so at
 # its slot bookkeeping). Cleanup is explicit rather than an EXIT trap because
-# spawn_record_daemon arms its own and a second `trap ... EXIT` would replace it.
+# lib/run-bundle.sh arms the one EXIT trap once staging exists (#2223) and a
+# second `trap ... EXIT` would replace it.
 PRECHECK_TMPDIR="$(mktemp -d -t irr-precheck)"
 for a in "${ADAPTERS[@]}"; do
   if ! ATTACH=0 PRECHECK_JSON_OUT="$PRECHECK_TMPDIR/$a.json" "$SCRIPT_DIR/precheck.sh" "$a"; then
@@ -313,11 +314,12 @@ for _a in "${ADAPTERS[@]}"; do
 done
 
 # --- Spawn ONE isolated --record daemon ---------------------------------
-# The lib snapshots the shared agent config, spawns the daemon, arms
-# stop_record_daemon as the EXIT trap, and waits for its socket. A non-zero
-# return means the socket never appeared (it has already said so on stderr); the
-# trap still drains the daemon and restores the config on the way out, so all
-# that is left here is the ERROR manifest the implement skill reads.
+# The lib snapshots the shared agent config, spawns the daemon, marks its
+# teardown armed for lib/run-bundle.sh's EXIT handler (which owns the trap since
+# #2223), and waits for its socket. A non-zero return means the socket never
+# appeared (it has already said so on stderr); the handler still drains the
+# daemon and restores the config on the way out, so all that is left here is the
+# ERROR manifest the implement skill reads.
 # ADAPTERS_CSV narrows grant-all's auto-grant to this run's own pair, so a
 # cross-adapter cell no longer auto-grants — and never Applies — every OTHER
 # adapter's hook installer too (claudecode chief among them: #1769).
@@ -527,7 +529,7 @@ done
 # call under `set -e` aborts before write_error_manifest, so the run that
 # leaves the agent config modified is the one with no manifest saying so.
 TEARDOWN_RC=0
-stop_record_daemon || TEARDOWN_RC=$?   # also disarms the EXIT trap it armed
+stop_record_daemon || TEARDOWN_RC=$?   # also marks its teardown done for the EXIT handler
 if [[ "$TEARDOWN_RC" -ne 0 ]]; then
   write_error_manifest "managed_file_restore_failed"
   echo "run-cell-multi: teardown returned $TEARDOWN_RC — the agent config may still be modified" >&2

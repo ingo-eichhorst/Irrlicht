@@ -51,30 +51,41 @@ run_script() {
 }
 mkdir -p "$TMP/home" "$TMP/bin"
 
+# stamped <dir> — a run-manifest.json the way run_bundle_finalize stamps it
+# (bundle_dir = the bundle's own path), which is what prune requires.
+stamped() { jq -nc --arg d "$1" '{verdict: "ERROR", run_id: "x", bundle_dir: $d}' > "$1/run-manifest.json"; }
+
 # --- prune ---------------------------------------------------------------------
 if want prune; then
   echo "== prune removes an expired bundle and only that =="
   root="$TMP/prune-root"
   mkdir -p "$root/claudecode/old-run" "$root/claudecode/old-not-a-bundle" "$root/claudecode/fresh-run" \
-    "$root/claudecode/old-run-deeper/nested"
-  echo '{}' > "$root/claudecode/old-run/run-manifest.json"
-  echo '{}' > "$root/claudecode/fresh-run/run-manifest.json"
-  echo '{}' > "$root/claudecode/old-run-deeper/nested/run-manifest.json"
+    "$root/claudecode/old-run-deeper/nested" "$root/claudecode/old-staging-copy" "$root/claudecode/old-elsewhere"
+  stamped "$root/claudecode/old-run"
+  stamped "$root/claudecode/fresh-run"
+  stamped "$root/claudecode/old-run-deeper/nested"
+  # The review's case (#2223 F4): a staging dir copied in by hand carries the
+  # same file name but no bundle_dir; one stamped for a different dir is not
+  # this one either.
+  echo '{"verdict": "STAGED", "staging": "/x/.build/refresh/claudecode/c-1"}' > "$root/claudecode/old-staging-copy/run-manifest.json"
+  jq -nc '{bundle_dir: "/somewhere/else/other-run"}' > "$root/claudecode/old-elsewhere/run-manifest.json"
   # 2020-01-01: far past any KEEP_DAYS default, and `touch -t` is the spelling
   # both BSD and GNU touch accept.
   touch -t 202001010000 "$root/claudecode/old-run" "$root/claudecode/old-not-a-bundle" \
-    "$root/claudecode/old-run-deeper/nested"
+    "$root/claudecode/old-run-deeper/nested" "$root/claudecode/old-staging-copy" "$root/claudecode/old-elsewhere"
   # shellcheck source=run-bundle.sh
   out="$( (source "$LIB"; run_bundle_prune "$root"; echo "rc=$?") 2>&1)"
   assert_contains "prune reports success" "rc=0" "$out"
   assert_eq "the expired bundle is GONE" "absent" "$(present "$root/claudecode/old-run")"
   assert_eq "an expired dir with no run-manifest.json is kept (not ours)" "present" "$(present "$root/claudecode/old-not-a-bundle")"
+  assert_eq "an expired staging copy (a run-manifest.json, no bundle_dir) is kept" "present" "$(present "$root/claudecode/old-staging-copy")"
+  assert_eq "an expired dir whose bundle_dir names another dir is kept" "present" "$(present "$root/claudecode/old-elsewhere")"
   assert_eq "a fresh bundle is kept" "present" "$(present "$root/claudecode/fresh-run")"
   assert_eq "nothing deeper than <root>/<x>/<run> is touched" "present" "$(present "$root/claudecode/old-run-deeper/nested")"
   assert_contains "the removal is reported" "pruned 1 bundle" "$out"
 
   echo "== a KEEP_DAYS that is not a whole number prunes NOTHING, loudly =="
-  mkdir -p "$root/x/old2"; echo '{}' > "$root/x/old2/run-manifest.json"; touch -t 202001010000 "$root/x/old2"
+  mkdir -p "$root/x/old2"; stamped "$root/x/old2"; touch -t 202001010000 "$root/x/old2"
   # shellcheck source=run-bundle.sh
   out="$( (source "$LIB"; IRRLICHT_ONBOARD_RUNS_KEEP_DAYS=" 30days" run_bundle_prune "$root"; echo "rc=$?") 2>&1)"
   assert_contains "the refusal names the value" "is not a whole number" "$out"
@@ -85,7 +96,7 @@ if want prune; then
   assert_contains "an EMPTY KEEP_DAYS is refused too" "is not a whole number" "$out"
 
   echo "== prune never removes the current run's bundle, however old it reads =="
-  mkdir -p "$root/y/current"; echo '{}' > "$root/y/current/run-manifest.json"; touch -t 202001010000 "$root/y/current"
+  mkdir -p "$root/y/current"; stamped "$root/y/current"; touch -t 202001010000 "$root/y/current"
   # RUN_BUNDLE_DIR is read by run_bundle_prune, which this subshell sources.
   # shellcheck source=run-bundle.sh disable=SC2034
   out="$( (source "$LIB"; RUN_BUNDLE_DIR="$root/y/current"; run_bundle_prune "$root"; echo "rc=$?") 2>&1)"
@@ -97,7 +108,7 @@ if want prune; then
   printf '#!/bin/sh\necho "find: simulated failure" >&2\nexit 1\n' > "$TMP/badfind/find"
   chmod +x "$TMP/badfind/find"
   # Its own expired bundle: the cases above legitimately pruned theirs.
-  mkdir -p "$root/z/old3"; echo '{}' > "$root/z/old3/run-manifest.json"; touch -t 202001010000 "$root/z/old3"
+  mkdir -p "$root/z/old3"; stamped "$root/z/old3"; touch -t 202001010000 "$root/z/old3"
   # shellcheck source=run-bundle.sh
   out="$( (source "$LIB"; PATH="$TMP/badfind:$PATH" run_bundle_prune "$root"; echo "rc=$?") 2>&1)"
   assert_contains "the failure is reported with find's own words" "could not look under $root (find exit 1: find: simulated failure)" "$out"
@@ -122,6 +133,8 @@ if want handler; then
   assert_eq "the daemon's last word reached the bundle (copied AFTER the stop)" "sigint" "$(cat "$b/daemon.shutdown" 2>/dev/null)"
   assert_eq "a run with no verdict gets ERROR" "ERROR" "$(jq -r .verdict "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "failed_at is the line that exited" "exit 3" "$(jq -r .failed_at.text "$b/run-manifest.json" 2>/dev/null)"
+  assert_eq "…and says the line is exact (an explicit exit)" "exit" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
+  assert_eq "exit_code is the run's" "3" "$(jq -r .exit_code "$b/run-manifest.json" 2>/dev/null)"
 
   echo "== a failing teardown never skips the copy =="
   st="$TMP/h2-staging"; mkdir -p "$st"
@@ -142,12 +155,70 @@ if want handler; then
     RECORD_DAEMON_TRAP_ARMED=1"
   assert_eq "status is the teardown's" "6" "$SCRIPT_RC"
   assert_eq "the run's own verdict is kept" "STAGED" "$(jq -r .verdict "$TMP/h3-runs/ad/cell-3/run-manifest.json" 2>/dev/null)"
+  assert_eq "exit_code is the status the runner exits with, not the 0 the trap saw" "6" "$(jq -r .exit_code "$TMP/h3-runs/ad/cell-3/run-manifest.json" 2>/dev/null)"
 
-  echo "== exit status 0 with no verdict is named as a probable signal =="
+  echo "== exit status 0 with no verdict is not a success =="
   st="$TMP/h4-staging"; mkdir -p "$st"
   run_script h4 "run_bundle_arm '$st' 'ad/cell-4'"
-  assert_contains "error_detail says why a 0 without a verdict is suspect" "killed by a signal" \
-    "$(jq -r .error_detail "$TMP/h4-runs/ad/cell-4/run-manifest.json" 2>/dev/null)"
+  assert_eq "the runner exits 1" "1" "$SCRIPT_RC"
+  assert_eq "…and exit_code says 1" "1" "$(jq -r .exit_code "$TMP/h4-runs/ad/cell-4/run-manifest.json" 2>/dev/null)"
+  assert_contains "error_detail names a signal" "fatal signal" "$(jq -r .error_detail "$TMP/h4-runs/ad/cell-4/run-manifest.json" 2>/dev/null)"
+  assert_contains "…and an expansion abort" "expansion abort" "$(jq -r .error_detail "$TMP/h4-runs/ad/cell-4/run-manifest.json" 2>/dev/null)"
+
+  echo "== a set -u abort after arm exits non-zero (review #2223 F1) =="
+  # bash 3.2 hands an EXIT trap \$? = 0 for an unbound variable; base run-cell.sh
+  # exited 1 there, and the handler must not turn that into a success.
+  st="$TMP/h7-staging"; mkdir -p "$st"
+  run_script h7 "
+    run_bundle_arm '$st' 'ad/cell-7'
+    abort_here() { : \"\$NOT_SET_ANYWHERE\"; }
+    abort_here
+    echo unreachable"
+  b="$TMP/h7-runs/ad/cell-7"
+  assert_eq "the runner exits 1" "1" "$SCRIPT_RC"
+  assert_contains "…it really was the unbound variable" "NOT_SET_ANYWHERE: unbound variable" "$(cat "$TMP/h7.out")"
+  assert_eq "exit_code is 1" "1" "$(jq -r .exit_code "$b/run-manifest.json" 2>/dev/null)"
+  assert_eq "failed_at marks the line as only the enclosing statement" "enclosing" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
+
+  echo "== a set -e abort inside a function: command exact, line only enclosing (F3) =="
+  st="$TMP/h8-staging"; mkdir -p "$st"
+  run_script h8 "
+    run_bundle_arm '$st' 'ad/cell-8'
+    fails_inside() {
+      local x=1
+      false
+    }
+    fails_inside"
+  b="$TMP/h8-runs/ad/cell-8"
+  assert_eq "status is the failing command's" "1" "$SCRIPT_RC"
+  assert_eq "failed_at.command is the command" "false" "$(jq -r .failed_at.command "$b/run-manifest.json" 2>/dev/null)"
+  assert_eq "failed_at.line_kind is enclosing" "enclosing" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
+
+  echo "== a stdout reader that went away does not corrupt the verdict (F2) =="
+  # bash 3.2 keeps the bytes a failed stdout write could not deliver and leaks
+  # them into every later \$(…) of the handler. Both SIGPIPE dispositions: this
+  # harness inherits IGNORE; a terminal gives DEFAULT, under which the runner's
+  # next echo kills it (a fatal signal, so the EXIT trap still runs).
+  for disp in IGNORE DEFAULT; do
+    st="$TMP/h9-$disp-staging"; mkdir -p "$st"
+    {
+      printf 'set -euo pipefail\n'
+      printf 'source %q\n' "$SRD" "$LIB"
+      printf '%s\n' "run_bundle_arm '$st' 'ad/cell-9'" \
+        'sleep 0.3' 'for i in $(seq 1 3000); do echo "line $i of a run whose reader has gone"; done' 'exit 7'
+    } > "$TMP/h9-$disp.sh"
+    env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/h9-$disp-runs" \
+      perl -e '$SIG{PIPE} = shift; exec @ARGV' "$disp" bash "$TMP/h9-$disp.sh" 2> "$TMP/h9-$disp.err" | head -c 1 > /dev/null
+    b="$TMP/h9-$disp-runs/ad/cell-9"
+    assert_eq "$disp: the bundle manifest parses, with the fallback verdict" "ERROR exited_without_verdict" \
+      "$(jq -r '"\(.verdict) \(.error)"' "$b/run-manifest.json" 2>/dev/null || echo "<unparseable or missing>")"
+    assert_eq "$disp: no stray stdout text inside failed_at" "clean" \
+      "$(jq -r '.failed_at | tostring' "$b/run-manifest.json" 2>/dev/null | grep -Eq 'run bundle: |line [0-9]+ of a run' && echo polluted || echo clean)"
+    # The stale bytes are flushed into the handler's log, not into a capture:
+    # BASH_COMMAND is the unexpanded `echo "line $i …"`, the expanded text is
+    # what a leak looks like.
+    assert_eq "$disp: the evidence was copied" "present" "$(present "$b/exit-handler.log")"
+  done
 
   echo "== a bundle path that already exists is refused, not merged into =="
   st="$TMP/h6-staging"; mkdir -p "$st" "$TMP/h6-runs/ad/cell-6"

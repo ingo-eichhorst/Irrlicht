@@ -328,6 +328,10 @@ assert_str "no signal in the logs -> unknown" "unknown" "$(jq -r .code <<<"$got"
 assert_str "…whose evidence is the line that exited" 'run-cell.sh:1185: replay_one "$STAGED_TRANSCRIPT" "$STAGING/reports/staged.json" || exit 1' "$(jq -r .evidence <<<"$got")"
 printf 'panic: runtime error\n' > "$d/daemon.log"
 assert_code "a daemon panic in the log still wins -> daemon_crashed" "daemon_crashed" "$d"
+d="$(manifest_dir no-verdict-abort '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"spawn-record-daemon.sh","line":290,"command":"false","text":"spawn_record_daemon() {","line_kind":"enclosing"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "a set -e abort's evidence names the command, not the enclosing line as the culprit" \
+  'spawn-record-daemon.sh: `false` ended the run (not an explicit exit: line 290 is only the enclosing statement)' "$(jq -r .evidence <<<"$got")"
 
 echo "== MUTATION — a new writer code with no arm goes RED =="
 MUT_NEW="$TMP/run-cell-with-an-unclassified-code.sh"

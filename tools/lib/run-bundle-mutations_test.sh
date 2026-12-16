@@ -29,10 +29,21 @@
 # The verdict code:
 #  13. classify-failure.sh's exited_without_verdict arm deleted →
 #      classify-failure_test.sh's writer tripwire names the code.
+# The review's findings (PR #2242), each fix mutated away:
+#  14. no-verdict-with-status-0 exiting 0 again → a set -u abort after staging
+#      reads as success (F1);
+#  15. the handler keeping the runner's stdout → a dead stdout pipe leaks into
+#      the handler's captures and the manifest comes out empty (F2);
+#  16. failed_at always claiming an exact line → a set -e abort inside a
+#      function names the function's definition line as the culprit (F3);
+#  17. prune trusting the file name alone → a hand-copied staging dir is
+#      deleted (F4);
+#  18. start_recipe_mock not handing its teardown to the handler → a TERMed
+#      mock-backed run leaves the mock running (F5).
 #
 # Each row runs only the section of its test that proves it (the tests'
-# *_ONLY selectors): the whole file took 10.8 s on the reference host
-# (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-16).
+# *_ONLY selectors): the whole file took 21.4 s on the reference host
+# (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-17).
 
 set -uo pipefail
 
@@ -141,8 +152,25 @@ assert_red "the agent homes and the config backup are copied" "$LIB" \
   '    [[ "$name" == "managed-file-backup" || "$name" == *-home ]] && return 0' '    false && return 0' \
   "FAIL: <adapter>-home is left out" "RUN_BUNDLE_TEST_ONLY=exclude bash $LIB_TEST"
 assert_red "a teardown failing on a clean exit returns 0" "$LIB" \
-  '  if [[ "$rc" -eq 0 && "$teardown_rc" -ne 0 ]]; then' '  if false; then' \
+  $'    if [[ "$teardown_rc" -ne 0 ]]; then\n      final="$teardown_rc"' $'    if false; then\n      final="$teardown_rc"' \
   "FAIL: status is the teardown's" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+
+# ── 14-18: the review's findings ──
+assert_red "status 0 with no verdict exits 0 again (F1)" "$LIB" \
+  $'    elif ! _run_bundle_has_verdict; then\n      final=1\n' $'    elif false; then\n      final=1\n' \
+  "FAIL: the runner exits 1" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+assert_red "the handler keeps a dead stdout (F2)" "$LIB" \
+  '    exec >>"$RUN_BUNDLE_STAGING/exit-handler.log"' '    :' \
+  "FAIL: IGNORE: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+assert_red "failed_at always claims an exact line (F3)" "$LIB" \
+  '    line_kind=enclosing' '    line_kind="exit"' \
+  "FAIL: failed_at.line_kind is enclosing" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+assert_red "prune trusts the file name alone (F4)" "$LIB" \
+  '      "$d/run-manifest.json" >/dev/null 2>&1 || continue' '      "$d/run-manifest.json" >/dev/null 2>&1 || :' \
+  "FAIL: an expired staging copy (a run-manifest.json, no bundle_dir) is kept" "RUN_BUNDLE_TEST_ONLY=prune bash $LIB_TEST"
+assert_red "the mock's teardown never reaches the handler (F5)" "tools/onboarding-factory/scripts/run-cell.sh" \
+  '      RUN_BUNDLE_PRE_TEARDOWN=stop_recipe_mock ;;' '      : ;;' \
+  "FAIL: the handler stopped the mock" "RUN_BUNDLE_E2E_ONLY=mock bash $E2E_TEST"
 
 # ── 11-12: the step marks ──
 assert_red "one driver's drive_step_mark removed" "replaydata/agents/pi/driver-interactive.sh" \

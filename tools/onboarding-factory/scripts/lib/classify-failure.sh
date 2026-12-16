@@ -174,4 +174,7 @@ if [[ -f "$DAEMON_LOG" ]] && grep -qE "^panic:|fatal error:" "$DAEMON_LOG" 2>/de
 fi
 
 emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually" \
-  "$(jq -r '.failed_at | select(. != null) | "\(.file):\(.line): \(.text)"' "$MANIFEST" 2>/dev/null || true)"
+  "$(jq -r '.failed_at | select(. != null) |
+      if (.line_kind // "exit") == "exit" then "\(.file):\(.line): \(.text)"
+      else "\(.file): `\(.command)` ended the run (not an explicit exit: line \(.line) is only the enclosing statement)" end' \
+      "$MANIFEST" 2>/dev/null || true)"

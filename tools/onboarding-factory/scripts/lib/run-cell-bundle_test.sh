@@ -35,6 +35,9 @@
 #   replay   — after the explicit stop_record_daemon (the triage's red-first)
 #   clean    — the STAGED path
 #   multi    — run-cell-multi.sh, through its own write_error_manifest
+#   mock     — a cell with a .mock block, the runner TERMed mid-drive: the
+#              handler tears the mock down through RUN_BUNDLE_PRE_TEARDOWN
+#              (start_recipe_mock's trap composition, review of #2223 F5)
 # RUN_BUNDLE_E2E_ONLY=<case> runs one case (the mutation rows use it).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
@@ -80,7 +83,28 @@ cat > "$STUB_BIN/codex" <<'EOF'
 [[ "${1:-}" == "--version" ]] && { echo "codex-cli 1.2.4"; exit 0; }
 exit 1
 EOF
-chmod +x "$STUB_BIN/claude" "$STUB_BIN/codex"
+# A stub `go`: run-cell.sh builds a cell's mock with `go build -o <bin> <pkg>`.
+# The "binary" it lays down is a loopback TCP listener that logs one REQ line
+# per connection and exits on TERM, which is all start_recipe_mock needs.
+cat > "$STUB_BIN/go" <<'EOF'
+#!/usr/bin/env bash
+[[ "${1:-}" == build && "${2:-}" == -o ]] || { echo "stub go: only 'build -o <bin> <pkg>'" >&2; exit 2; }
+cat > "$3" <<'MOCK'
+#!/usr/bin/env bash
+addr=""; while [[ $# -gt 0 ]]; do case "$1" in --addr) addr="$2"; shift 2 ;; *) shift ;; esac; done
+exec python3 -c '
+import signal, socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(4)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+print("stub mock listening", flush=True)
+while True:
+    c, _ = s.accept(); print("REQ", flush=True); c.close()
+' "${addr##*:}"
+MOCK
+chmod +x "$3"
+EOF
+chmod +x "$STUB_BIN/claude" "$STUB_BIN/codex" "$STUB_BIN/go"
 
 # make_repo <dir> — a git repo holding copies of THIS worktree's rig scripts,
 # so a mutation applied to the real file (tools/mutate.sh) is what runs here.
@@ -170,8 +194,15 @@ EOF
   mkdir -p "$r/replaydata/agents/claudecode/scenarios/1-1_basic-turn" \
     "$r/replaydata/agents/claudecode/scenarios/1-2_pair-turn" \
     "$r/replaydata/agents/codex/scenarios/1-2_pair-turn"
-  printf '%s\n' '{"scenario_id": "basic-turn", "details": {"recipe": {"applicable": true, "prompt": "say hi", "timeout_seconds": 30}}}' \
-    > "$r/replaydata/agents/claudecode/scenarios/1-1_basic-turn/metadata.json"
+  if [[ -n "${MOCK_PORT:-}" ]]; then
+    jq -nc --argjson port "$MOCK_PORT" '{scenario_id: "basic-turn", details: {recipe: {applicable: true,
+      prompt: "say hi", timeout_seconds: 30,
+      mock: {package: "./tools/onboarding-factory/recording/mock-stub", port: $port, request_log_pattern: "^REQ"}}}}' \
+      > "$r/replaydata/agents/claudecode/scenarios/1-1_basic-turn/metadata.json"
+  else
+    printf '%s\n' '{"scenario_id": "basic-turn", "details": {"recipe": {"applicable": true, "prompt": "say hi", "timeout_seconds": 30}}}' \
+      > "$r/replaydata/agents/claudecode/scenarios/1-1_basic-turn/metadata.json"
+  fi
   printf '%s\n' '{"scenario_id": "pair-turn", "details": {"recipe": {"applicable": true, "partner_adapter": "codex", "script": [{"type": "send", "text": "hi"}], "timeout_seconds": 30}}}' \
     > "$r/replaydata/agents/claudecode/scenarios/1-2_pair-turn/metadata.json"
   printf '%s\n' '{"scenario_id": "pair-turn", "details": {"recipe": {"applicable": true, "script": [{"type": "send", "text": "hi"}], "timeout_seconds": 30}}}' \
@@ -181,6 +212,12 @@ EOF
 #!/usr/bin/env bash
 # Stub headless driver: <staging> <uuid> <timeout> <settings> <prompt>.
 S="$1"; U="$2"
+# term: the operator kills the runner mid-drive (this driver's parent is
+# run-cell.sh: it is exec'd by the rig's pid-capturing `bash -c`).
+if [[ "${STUB_DRIVER_MODE:-}" == term ]]; then
+  kill -TERM "$PPID"
+  exit 0
+fi
 mkdir -p "$S/agent"
 T="$S/agent/$U.jsonl"
 printf '{"type":"user","text":"hi"}\n' > "$T"
@@ -374,6 +411,42 @@ if want multi; then
     common_fields "multi" "$b"
     assert_eq "start versions are keyed by adapter" '{"claudecode":"9.9.9","codex":"1.2.3"}' "$(mf "$b" '.agent_cli_versions_start | tojson')"
     assert_eq "end versions are re-read per adapter" '{"claudecode":"9.9.10","codex":"1.2.4"}' "$(mf "$b" '.agent_cli_versions_end | tojson')"
+  fi
+  show_log_on_fail "$before" "$c"
+fi
+
+# --- mock: start_recipe_mock's composition, through a signal ---------------------
+if want mock; then
+  ran=$((ran + 1)); before=$fails
+  echo "== a mock-backed cell TERMed mid-drive: the handler stops the mock, then the daemon =="
+  c="$TMP/mock"; mkdir -p "$c"
+  MOCK_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  RIG_ARGS=(claudecode basic-turn)
+  run_rig "$c" run-cell.sh STUB_DRIVER_MODE=term
+  echo "  (run-cell.sh exited $RIG_RC)"
+  MOCK_PORT=""
+  mock_pid="$(sed -n 's/^mock: pid \([0-9][0-9]*\) on .*/\1/p' "$c/out.log" | head -1)"
+  [[ -n "$mock_pid" ]] && pass "the mock was started (pid $mock_pid)" || fail "the mock was started" "a 'mock: pid N' line" "none"
+  assert_eq "no runtime_gap from the trap composition" "" "$(grep -o 'unexpected EXIT trap.*' "$c/out.log")"
+  assert_eq "the runner does not exit 0 (or 5, the composition's refusal)" "nonzero-not-5" \
+    "$( (( RIG_RC != 0 && RIG_RC != 5 )) && echo nonzero-not-5 || echo "rc=$RIG_RC")"
+  if [[ -n "$mock_pid" ]]; then
+    if kill -0 "$mock_pid" 2>/dev/null; then
+      fail "the handler stopped the mock" "pid $mock_pid gone" "still running"; kill "$mock_pid" 2>/dev/null
+    else
+      pass "the handler stopped the mock"
+    fi
+  fi
+  b="$(the_bundle "$c")"
+  [[ -n "$b" ]] && pass "a bundle exists" || fail "a bundle exists" "a dir" "none"
+  if [[ -n "$b" ]]; then
+    assert_eq "error names the missing verdict" "exited_without_verdict" "$(mf "$b" .error)"
+    assert_eq "exit_code is non-zero" "1" "$(mf "$b" .exit_code)"
+    assert_match "error_detail names a signal as a cause" 'fatal signal' "$(mf "$b" '.error_detail // empty')"
+    assert_match "the daemon was stopped too, after the mock" '^sig(int|term)$' "$(cat "$b/daemon.shutdown" 2>/dev/null)"
+    [[ -s "$b/mock.log" ]] && pass "bundle holds mock.log" || fail "bundle holds mock.log" "non-empty" "missing"
+    assert_eq "bundle leaves out the mock binary" "absent" "$([[ -e "$b/mock-server" ]] && echo present || echo absent)"
+    common_fields "mock" "$b"
   fi
   show_log_on_fail "$before" "$c"
 fi
