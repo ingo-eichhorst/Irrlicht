@@ -30,11 +30,22 @@ VSIX_NAME="irrlicht-vscode-${VERSION}.vsix"
 # `npm ci --ignore-scripts` is used (as web-test.yml does): the lockfile's
 # esbuild and @vscode/vsce both work without install-time lifecycle scripts
 # (esbuild ships its binary in a platform package, not a postinstall download),
-# so no dependency script needs to run on the release machine.
+# so no dependency script needs to run on the release machine. The same
+# install stages the lockfile-pinned ovsx, which tools/vscode-publish.sh runs
+# from here together with vsce; it was checked the same way (#2174: after
+# this install, `ovsx --version` and `node -e 'require("ovsx")'` ran in the
+# staging copy).
+# The README's relative links are rewritten to the release tag rather than
+# the `package` script's HEAD, so a published version's README keeps showing
+# the images and links it shipped with. The tag URLs are appended to the
+# script's own flags, and vsce takes the last one given (#2174: a --vsix-only
+# build packed the image URL with v<version>, and a probe README link in the
+# staging copy came out under the appended --baseContentUrl).
 build_vscode_extension() {
     local src="$ROOT_DIR/platforms/vscode"
     local staging="$ROOT_DIR/$BUILD_DIR/vscode-staging"
     local out="$ROOT_DIR/$BUILD_DIR/$VSIX_NAME"
+    local repo_url="https://github.com/ingo-eichhorst/Irrlicht"
     local tool
     for tool in node npm rsync; do
         if ! command -v "$tool" >/dev/null 2>&1; then
@@ -50,7 +61,10 @@ build_vscode_extension() {
     ( cd "$staging" \
         && node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=process.argv[1];fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")' "$VERSION" \
         && npm ci --ignore-scripts \
-        && npm run package -- --out "$out" ) || {
+        && npm run package -- \
+            --baseImagesUrl "$repo_url/raw/v$VERSION/platforms/vscode" \
+            --baseContentUrl "$repo_url/blob/v$VERSION/platforms/vscode" \
+            --out "$out" ) || {
         echo "ERROR: VS Code extension build failed" >&2
         return 1
     }
