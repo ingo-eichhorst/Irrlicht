@@ -35,23 +35,23 @@
 # the clean STAGED path.
 #
 # WHAT THE HANDLER DOES, in this order. The order is the point:
-#   1. RUN_BUNDLE_PRE_TEARDOWN, when a runner composed one (run-cell.sh's mock).
+#   1. The teardowns a runner registered with run_bundle_add_teardown, last
+#      registered first (run-cell.sh's mock).
 #   2. stop_record_daemon, if the daemon lib still has it armed — so daemon.log
 #      and daemon.shutdown are final and the user's agent config is restored
 #      BEFORE anything is copied. Never twice: the explicit stop disarms it.
 #   3. A verdict. If the run wrote no run-manifest.json, write one with
 #      verdict ERROR, error exited_without_verdict, and failed_at = the file,
 #      line, command and source text of the command that exited. Keyed on the
-#      missing manifest, never on the exit status: a fatal signal reaches an
-#      EXIT trap with $? = 0 (measured on bash 3.2.57: SIGTERM and SIGHUP during
-#      a `sleep`, the handler saw 0), so a non-zero test would miss it.
+#      missing manifest, never on the exit status, which cannot tell (see
+#      run_bundle_on_exit).
 #   4. Copy staging into the bundle, then stamp the manifest (below) and copy
 #      the stamped manifest in. A failed copy is a loud warning; it never
 #      changes the exit status and never blocks step 2.
 #
 # MANIFEST FIELDS it stamps onto whatever verdict the run wrote, in staging and
 # in the bundle: run_id, started_at, ended_at (ISO-8601 UTC), exit_code (the
-# status the handler saw — see step 3 for the signal caveat), bundle_dir,
+# status the runner exits with — see run_bundle_on_exit), bundle_dir,
 # bundle_excluded, and the agent CLI version read at both ends of the run. One
 # tracked CLI (run-cell.sh) gives agent_cli_version_start / _end as strings;
 # several (run-cell-multi.sh) give agent_cli_versions_start / _end as objects
@@ -60,7 +60,7 @@
 # exit through resolve_cli_version with precheck's own cli_bin and ver_field
 # (copilot moved 1.0.77 → 1.0.78 mid-sweep in #1333). A version that cannot be
 # read is "unknown", never the other end's value; a run whose precheck measured
-# none (Desktop Local, where cli_bin is Claude.app) executes nothing at exit.
+# none (Desktop Local) executes nothing at exit.
 #
 # WHAT IS LEFT OUT of the copy, and listed in bundle_excluded:
 #   <adapter>-home/ (and <a>/<a>-home/ in the multi rig) — the isolated agent
@@ -77,8 +77,9 @@
 # (default 30), using a numeric -mtime, which BSD find (the runners'
 # /usr/bin/find), GNU find and bfs all accept; relative dates are not portable.
 # Only directories at exactly <root>/<x>/<run> whose run-manifest.json this lib
-# stamped (its bundle_dir ends in that <x>/<run>) are removed. A KEEP_DAYS that is not a whole number, or a
-# find that fails, is reported loudly and prunes nothing.
+# stamped (its bundle_dir ends in that <x>/<run>) are removed. A KEEP_DAYS that
+# is not a whole number, or a find that fails, is reported loudly and prunes
+# nothing.
 #
 # Sourced as a library (functions only); MUST NOT call `set` at top level.
 
@@ -93,9 +94,9 @@ RUN_BUNDLE_ENVELOPE="{}"
 # "<adapter><TAB><precheck.json>" per tracked CLI — bash 3.2 has no `declare -A`.
 RUN_BUNDLE_CLI=()
 RUN_BUNDLE_EXCLUDED=()
-# A function the handler runs before the daemon teardown. run-cell.sh sets it to
-# stop_recipe_mock when it launches a mock (start_recipe_mock).
-RUN_BUNDLE_PRE_TEARDOWN=""
+# Functions the handler runs before the daemon teardown, last added first
+# (run_bundle_add_teardown).
+RUN_BUNDLE_PRE_TEARDOWNS=()
 
 run_bundle_root() {
   printf '%s\n' "${IRRLICHT_ONBOARD_RUNS_DIR:-$HOME/.local/state/irrlicht-onboard/runs}"
@@ -133,7 +134,9 @@ run_bundle_prune() {
   rm -f "$errf"
   while IFS= read -r d; do
     [[ -n "$d" ]] || continue
-    [[ "$d" == "$RUN_BUNDLE_DIR" ]] && continue        # never the current run
+    # Never the current run. Defensive: prune runs before the bundle exists
+    # today, but nothing else stops a later caller from pruning mid-run.
+    [[ "$d" == "$RUN_BUNDLE_DIR" ]] && continue
     [[ -f "$d/run-manifest.json" ]] || continue
     # Only what this lib wrote. The file name proves nothing (every runner
     # writes a run-manifest.json into every staging dir), so the manifest must
@@ -179,7 +182,7 @@ run_bundle_arm() {
     echo "run-bundle: a run bundle already exists at $RUN_BUNDLE_DIR (two runs of this cell in the same second?) — refusing to mix two runs; retry" >&2
     return 1
   fi
-  if ! (umask 077 && mkdir -p "$RUN_BUNDLE_DIR") || ! chmod 700 "$RUN_BUNDLE_DIR"; then
+  if ! (umask 077 && mkdir -p "$RUN_BUNDLE_DIR"); then   # a fresh leaf (above), so 700
     echo "run-bundle: cannot create the run bundle at $RUN_BUNDLE_DIR — refusing to run a cell that would leave no evidence" >&2
     echo "            set IRRLICHT_ONBOARD_RUNS_DIR to a writable directory" >&2
     return 1
@@ -190,26 +193,32 @@ run_bundle_arm() {
   echo "run bundle: $RUN_BUNDLE_DIR"
 }
 
+# run_bundle_add_teardown <function> — run <function> in the handler before the
+# daemon teardown, last added first. Refuses (1) unless this lib's handler owns
+# the EXIT trap: a teardown registered with nothing to run it would leak what it
+# was meant to stop, so a caller treats the refusal as fatal.
+run_bundle_add_teardown() {
+  local armed
+  armed="$(trap -p EXIT)"
+  if [[ "$armed" != "trap -- 'run_bundle_on_exit' EXIT" ]]; then
+    echo "run-bundle: cannot register teardown '$1' — the EXIT trap is [$armed], not run_bundle_on_exit (call run_bundle_arm first)" >&2
+    return 1
+  fi
+  RUN_BUNDLE_PRE_TEARDOWNS+=("$1")
+}
+
 # run_bundle_track_cli <adapter> <precheck.json> — read this adapter's CLI
 # version at both ends of the run (see the header).
 run_bundle_track_cli() {
   RUN_BUNDLE_CLI+=("$1"$'\t'"$2")
 }
 
-_run_bundle_cli_start() {
-  local v
-  v="$(jq -r '.cli_version // empty' "$1" 2>/dev/null)"
-  printf '%s\n' "${v:-unknown}"
-}
-
-_run_bundle_cli_end() {   # <adapter> <precheck.json> <start-value>
-  local adapter="$1" pre="$2" start="$3" bin field v
+_run_bundle_cli_end() {   # <adapter> <start-value> <cli_bin> <ver_field>
+  local adapter="$1" start="$2" bin="$3" field="$4" v
   # Nothing was measured at the start, so nothing is run at the end: this is
-  # how Desktop Local (cli_bin Claude.app, cli_version "") never executes an app.
+  # how Desktop Local (cli_version "", ver_field "") never executes an app.
   [[ "$start" != "unknown" ]] || { echo unknown; return 0; }
-  bin="$(jq -r '.cli_bin // empty' "$pre" 2>/dev/null)"
-  field="$(jq -r '.ver_field // empty' "$pre" 2>/dev/null)"
-  if [[ -z "$bin" || ! "$field" =~ ^[0-9]+$ || "$bin" == "Claude.app" ]]; then
+  if [[ -z "$bin" || ! "$field" =~ ^[0-9]+$ ]]; then
     echo "run-bundle: WARNING — precheck.json for $adapter names no runnable version arm; agent CLI version at exit is unknown" >&2
     echo unknown
     return 0
@@ -224,40 +233,59 @@ _run_bundle_cli_end() {   # <adapter> <precheck.json> <start-value>
 }
 
 # _run_bundle_cli_json — the version fields as one JSON object (see the header).
+# One "<adapter> TAB <start> TAB <end>" row per tracked CLI, shaped by one jq.
+# precheck.json's three fields are read in one jq call, joined on US (0x1f):
+# a non-whitespace IFS keeps an empty field empty, where a tab would collapse it.
 _run_bundle_cli_json() {
-  local n="${#RUN_BUNDLE_CLI[@]}" row adapter pre s e starts="{}" ends="{}"
-  [[ "$n" -gt 0 ]] || { echo "{}"; return 0; }
-  for row in "${RUN_BUNDLE_CLI[@]}"; do
+  local row adapter pre s bin field rows=""
+  for row in ${RUN_BUNDLE_CLI[@]+"${RUN_BUNDLE_CLI[@]}"}; do
     adapter="${row%%$'\t'*}"; pre="${row#*$'\t'}"
-    s="$(_run_bundle_cli_start "$pre")"
-    e="$(_run_bundle_cli_end "$adapter" "$pre" "$s")"
-    starts="$(jq -c --arg k "$adapter" --arg v "$s" '. + {($k): $v}' <<<"$starts")"
-    ends="$(jq -c --arg k "$adapter" --arg v "$e" '. + {($k): $v}' <<<"$ends")"
+    s="" bin="" field=""
+    IFS=$'\x1f' read -r s bin field < <(jq -r \
+      '[.cli_version // "", .cli_bin // "", .ver_field // ""] | map(tostring) | join("\u001f")' "$pre" 2>/dev/null) || true   # no precheck.json: all three stay empty
+    [[ -n "$s" ]] || s=unknown
+    rows+="$adapter"$'\t'"$s"$'\t'"$(_run_bundle_cli_end "$adapter" "$s" "$bin" "$field")"$'\n'
   done
-  if [[ "$n" -eq 1 ]]; then
-    jq -nc --arg s "$s" --arg e "$e" '{agent_cli_version_start: $s, agent_cli_version_end: $e}'
-  else
-    jq -nc --argjson s "$starts" --argjson e "$ends" '{agent_cli_versions_start: $s, agent_cli_versions_end: $e}'
-  fi
+  jq -Rnc '[inputs | select(. != "") | split("\t")] |
+    if length == 0 then {}
+    elif length == 1 then {agent_cli_version_start: .[0][1], agent_cli_version_end: .[0][2]}
+    else {agent_cli_versions_start: (map({(.[0]): .[1]}) | add),
+          agent_cli_versions_end: (map({(.[0]): .[2]}) | add)} end' <<<"$rows"
 }
 
 # run_bundle_write_error_manifest <code> [<extras-json>] — the verdict for a run
 # that ended without one. Named *_write_error_manifest so classify-failure_test's
 # tripwire reads its code literal the way it reads the two rigs' own
 # write_error_manifest calls: the code needs an arm in classify-failure.sh.
+#
+# The driver's exit reason follows each rig's own manifest: run-cell.sh's one
+# driver writes <staging>/driver.exit-reason (driver_exit_reason);
+# run-cell-multi.sh's envelope names its adapters in cross_adapter, and each
+# driver writes <staging>/<adapter>/driver.exit-reason (driver_exit_reasons).
 run_bundle_write_error_manifest() {
-  local code="$1" extras="${2:-}" reason
+  local code="$1" extras="${2:-}" reasons a
   [[ -n "$extras" ]] || extras="{}"
-  reason="$(cat "$RUN_BUNDLE_STAGING/driver.exit-reason" 2>/dev/null || echo missing)"
+  if jq -e '.cross_adapter | type == "array"' <<<"$RUN_BUNDLE_ENVELOPE" >/dev/null 2>&1; then
+    reasons="{}"
+    while IFS= read -r a; do
+      [[ -n "$a" ]] || continue
+      reasons="$(jq -c --arg k "$a" --arg v "$(cat "$RUN_BUNDLE_STAGING/$a/driver.exit-reason" 2>/dev/null || echo missing)" \
+        '. + {($k): $v}' <<<"$reasons")"
+    done < <(jq -r '.cross_adapter[]' <<<"$RUN_BUNDLE_ENVELOPE")
+    reasons="$(jq -c '{driver_exit_reasons: .}' <<<"$reasons")"
+  else
+    reasons="$(jq -nc --arg r "$(cat "$RUN_BUNDLE_STAGING/driver.exit-reason" 2>/dev/null || echo missing)" \
+      '{driver_exit_reason: $r}')"
+  fi
   jq -n \
     --argjson envelope "$RUN_BUNDLE_ENVELOPE" \
     --arg error "$code" \
     --arg staging "$RUN_BUNDLE_STAGING" \
     --arg daemon_shutdown "$(cat "$RUN_BUNDLE_STAGING/daemon.shutdown" 2>/dev/null || echo unknown)" \
-    --arg driver_exit_reason "$reason" \
+    --argjson reasons "$reasons" \
     --argjson extras "$extras" \
-    '$envelope + {verdict: "ERROR", error: $error, driver_exit_reason: $driver_exit_reason,
-                  daemon_shutdown: $daemon_shutdown, staging: $staging} + $extras' \
+    '$envelope + {verdict: "ERROR", error: $error} + $reasons
+               + {daemon_shutdown: $daemon_shutdown, staging: $staging} + $extras' \
     > "$RUN_BUNDLE_STAGING/run-manifest.json"
 }
 
@@ -318,12 +346,12 @@ run_bundle_finalize() {
   fi
   m="$RUN_BUNDLE_STAGING/run-manifest.json"
 
-  # A manifest that does not parse is not a verdict: keep it aside, write one.
-  if [[ -s "$m" ]] && ! jq -e 'type == "object"' "$m" >/dev/null 2>&1; then
-    mv -f "$m" "$m.unparseable"
-    echo "run-bundle: WARNING — run-manifest.json did not parse; kept as run-manifest.json.unparseable" >&2
-  fi
-  if [[ ! -s "$m" ]]; then
+  if ! _run_bundle_has_verdict; then
+    # A manifest that does not parse is not a verdict: keep it aside, write one.
+    if [[ -s "$m" ]]; then
+      mv -f "$m" "$m.unparseable"
+      echo "run-bundle: WARNING — run-manifest.json did not parse; kept as run-manifest.json.unparseable" >&2
+    fi
     [[ "$line" =~ ^[0-9]+$ ]] || line=0
     text="$(sed -n "${line}p" "$file" 2>/dev/null | sed 's/^[[:space:]]*//')"
     # line_kind says how far to trust line/text (measured on bash 3.2.57):
@@ -409,10 +437,10 @@ run_bundle_on_exit() {
     # leaves the stale buffer to the next capture (measured: it did).
     echo "run-bundle: exit handler started (the EXIT trap saw status $rc; command: $cmd)"
   fi
-  local teardown_rc=0 final
-  if [[ -n "$RUN_BUNDLE_PRE_TEARDOWN" ]]; then
-    "$RUN_BUNDLE_PRE_TEARDOWN" || teardown_rc=$?
-  fi
+  local teardown_rc=0 final i
+  for (( i = ${#RUN_BUNDLE_PRE_TEARDOWNS[@]} - 1; i >= 0; i-- )); do
+    "${RUN_BUNDLE_PRE_TEARDOWNS[$i]}" || teardown_rc=$?
+  done
   if [[ "${RECORD_DAEMON_TRAP_ARMED:-0}" == "1" ]]; then
     stop_record_daemon || teardown_rc=$?
   fi

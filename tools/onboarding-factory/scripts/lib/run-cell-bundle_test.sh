@@ -36,7 +36,7 @@
 #   clean    — the STAGED path
 #   multi    — run-cell-multi.sh, through its own write_error_manifest
 #   mock     — a cell with a .mock block, the runner TERMed mid-drive: the
-#              handler tears the mock down through RUN_BUNDLE_PRE_TEARDOWN
+#              handler tears the mock down through run_bundle_add_teardown
 #              (start_recipe_mock's trap composition, review of #2223 F5)
 # RUN_BUNDLE_E2E_ONLY=<case> runs one case (the mutation rows use it).
 
@@ -67,7 +67,7 @@ assert_match() {   # <label> <regex> <value>
   [[ "$3" =~ $2 ]] && pass "$1" || fail "$1" "/$2/" "$3"
   return 0
 }
-want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]] && { ran=$((ran + 1)); return 0; }; return 1; }
 
 # --- the fake repo -----------------------------------------------------------
 
@@ -276,7 +276,9 @@ the_bundle() {
 
 mf() { jq -r "$2" "$1/run-manifest.json" 2>/dev/null || echo "<no manifest>"; }
 
-# common_fields <label> <bundle> — the five #2223 fields plus the exit code.
+# common_fields <label> <bundle> — the identity every bundle carries: run_id,
+# started_at, ended_at and bundle_dir (a case that pins the exit status asserts
+# exit_code itself).
 common_fields() {
   local label="$1" b="$2"
   assert_match "$label: run_id is set" '^[0-9a-f-]{8,}$' "$(mf "$b" '.run_id // empty')"
@@ -294,7 +296,7 @@ show_log_on_fail() {   # dump the rig's output once, if this case failed
 
 # --- replay: the triage's red-first --------------------------------------------
 if want replay; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== replay fails after the explicit daemon stop: the bundle still lands =="
   c="$TMP/replay"; mkdir -p "$c"
   RIG_ARGS=(claudecode basic-turn)
@@ -336,7 +338,7 @@ fi
 
 # --- clean: the STAGED path ----------------------------------------------------
 if want clean; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== a clean run: STAGED, stamped, bundled =="
   c="$TMP/clean"; mkdir -p "$c"
   RIG_ARGS=(claudecode basic-turn)
@@ -357,7 +359,7 @@ fi
 
 # --- armed: the daemon's teardown is still armed when the run dies ------------
 if want armed; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== the socket never appears: the handler drains the daemon BEFORE copying =="
   c="$TMP/armed"; mkdir -p "$c"
   RIG_ARGS=(claudecode basic-turn)
@@ -380,7 +382,7 @@ fi
 
 # --- prespawn: staging exists, the daemon was never armed ---------------------
 if want prespawn; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== spawn refuses before arming its teardown: still a bundle, no daemon stop =="
   c="$TMP/prespawn"; mkdir -p "$c"
   RIG_ARGS=(claudecode basic-turn)
@@ -398,7 +400,7 @@ fi
 
 # --- multi: the cross-adapter rig, through its own write_error_manifest -------
 if want multi; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== run-cell-multi.sh: its own ERROR verdict is kept, stamped and bundled =="
   c="$TMP/multi"; mkdir -p "$c"
   RIG_ARGS=(pair-turn claudecode)
@@ -417,7 +419,7 @@ fi
 
 # --- mock: start_recipe_mock's composition, through a signal ---------------------
 if want mock; then
-  ran=$((ran + 1)); before=$fails
+  before=$fails
   echo "== a mock-backed cell TERMed mid-drive: the handler stops the mock, then the daemon =="
   c="$TMP/mock"; mkdir -p "$c"
   MOCK_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"

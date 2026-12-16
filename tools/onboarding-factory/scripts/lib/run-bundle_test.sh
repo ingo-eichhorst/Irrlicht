@@ -5,8 +5,9 @@
 # file pins the lib's own contracts, each of which a whole-rig run could pass
 # by accident:
 #   - prune removes an expired bundle, and says so loudly when it cannot look;
-#   - the handler runs the mock teardown, then the daemon's, then copies, and a
-#     failing teardown never skips the copy;
+#   - the handler runs the registered teardowns (last first), then the daemon's,
+#     then copies, and a failing teardown never skips the copy;
+#   - a dead stdout pipe never reaches the manifest (section `pipe`);
 #   - spawn-record-daemon.sh's disarm leaves the handler armed (the hand-over);
 #   - the copy leaves out exactly the agent homes, the config backup and the
 #     mock binary, and lists them;
@@ -118,23 +119,34 @@ fi
 
 # --- handler order ---------------------------------------------------------------
 if want handler; then
-  echo "== the handler: mock teardown, then the daemon's, then the copy =="
+  echo "== the handler: registered teardowns (last first), then the daemon's, then the copy =="
   st="$TMP/h1-staging"; mkdir -p "$st"
   run_script h1 "
     mock_down() { echo mock >> '$TMP/h1.order'; }
+    later_down() { echo later >> '$TMP/h1.order'; }
     stop_record_daemon() { echo daemon >> '$TMP/h1.order'; echo sigint > '$st/daemon.shutdown'; RECORD_DAEMON_TRAP_ARMED=0; return 0; }
     run_bundle_arm '$st' 'ad/cell-1'
-    RUN_BUNDLE_PRE_TEARDOWN=mock_down
+    run_bundle_add_teardown mock_down
+    run_bundle_add_teardown later_down
     RECORD_DAEMON_TRAP_ARMED=1
     exit 3"
   b="$TMP/h1-runs/ad/cell-1"
   assert_eq "the run's own status is kept" "3" "$SCRIPT_RC"
-  assert_eq "teardown order" "mock daemon" "$(tr '\n' ' ' < "$TMP/h1.order" 2>/dev/null | sed 's/ $//')"
+  assert_eq "teardown order" "later mock daemon" "$(tr '\n' ' ' < "$TMP/h1.order" 2>/dev/null | sed 's/ $//')"
   assert_eq "the daemon's last word reached the bundle (copied AFTER the stop)" "sigint" "$(cat "$b/daemon.shutdown" 2>/dev/null)"
   assert_eq "a run with no verdict gets ERROR" "ERROR" "$(jq -r .verdict "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "failed_at is the line that exited" "exit 3" "$(jq -r .failed_at.text "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "…and says the line is exact (an explicit exit)" "exit" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "exit_code is the run's" "3" "$(jq -r .exit_code "$b/run-manifest.json" 2>/dev/null)"
+
+  echo "== a teardown cannot be registered with no handler to run it =="
+  run_script h10 "
+    mock_down() { :; }
+    trap 'echo someone-else' EXIT
+    run_bundle_add_teardown mock_down || { echo \"refused-rc=\$?\"; trap - EXIT; exit 0; }
+    echo registered"
+  assert_contains "it is refused" "refused-rc=1" "$(cat "$TMP/h10.out")"
+  assert_contains "…naming the trap it found" "someone-else" "$(cat "$TMP/h10.out")"
 
   echo "== a failing teardown never skips the copy =="
   st="$TMP/h2-staging"; mkdir -p "$st"
@@ -194,31 +206,17 @@ if want handler; then
   assert_eq "failed_at.command is the command" "false" "$(jq -r .failed_at.command "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "failed_at.line_kind is enclosing" "enclosing" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
 
-  echo "== a stdout reader that went away does not corrupt the verdict (F2) =="
-  # bash 3.2 keeps the bytes a failed stdout write could not deliver and leaks
-  # them into every later \$(…) of the handler. Both SIGPIPE dispositions: this
-  # harness inherits IGNORE; a terminal gives DEFAULT, under which the runner's
-  # next echo kills it (a fatal signal, so the EXIT trap still runs).
-  for disp in IGNORE DEFAULT; do
-    st="$TMP/h9-$disp-staging"; mkdir -p "$st"
-    {
-      printf 'set -euo pipefail\n'
-      printf 'source %q\n' "$SRD" "$LIB"
-      printf '%s\n' "run_bundle_arm '$st' 'ad/cell-9'" \
-        'sleep 0.3' 'for i in $(seq 1 3000); do echo "line $i of a run whose reader has gone"; done' 'exit 7'
-    } > "$TMP/h9-$disp.sh"
-    env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/h9-$disp-runs" \
-      perl -e '$SIG{PIPE} = shift; exec @ARGV' "$disp" bash "$TMP/h9-$disp.sh" 2> "$TMP/h9-$disp.err" | head -c 1 > /dev/null
-    b="$TMP/h9-$disp-runs/ad/cell-9"
-    assert_eq "$disp: the bundle manifest parses, with the fallback verdict" "ERROR exited_without_verdict" \
-      "$(jq -r '"\(.verdict) \(.error)"' "$b/run-manifest.json" 2>/dev/null || echo "<unparseable or missing>")"
-    assert_eq "$disp: no stray stdout text inside failed_at" "clean" \
-      "$(jq -r '.failed_at | tostring' "$b/run-manifest.json" 2>/dev/null | grep -Eq 'run bundle: |line [0-9]+ of a run' && echo polluted || echo clean)"
-    # The stale bytes are flushed into the handler's log, not into a capture:
-    # BASH_COMMAND is the unexpanded `echo "line $i …"`, the expanded text is
-    # what a leak looks like.
-    assert_eq "$disp: the evidence was copied" "present" "$(present "$b/exit-handler.log")"
-  done
+  echo "== the multi rig's fallback verdict reads each adapter's exit reason =="
+  # run-cell-multi.sh's drivers write <staging>/<adapter>/driver.exit-reason and
+  # its own manifest carries driver_exit_reasons; the fallback must match.
+  st="$TMP/h11-staging"; mkdir -p "$st/a"; echo "done" > "$st/a/driver.exit-reason"
+  run_script h11 "
+    run_bundle_arm '$st' '_multi/s-11' '{\"scenario\": \"s\", \"cross_adapter\": [\"a\", \"b\"]}'
+    exit 2"
+  m="$TMP/h11-runs/_multi/s-11/run-manifest.json"
+  assert_eq "driver_exit_reasons per adapter" '{"a":"done","b":"missing"}' "$(jq -c .driver_exit_reasons "$m" 2>/dev/null)"
+  assert_eq "…and no single-driver field" "absent" "$(jq -e 'has("driver_exit_reason")' "$m" >/dev/null 2>&1 && echo present || echo absent)"
+  assert_eq "the single rig still gets driver_exit_reason" "missing" "$(jq -r .driver_exit_reason "$TMP/h1-runs/ad/cell-1/run-manifest.json" 2>/dev/null)"
 
   echo "== a bundle path that already exists is refused, not merged into =="
   st="$TMP/h6-staging"; mkdir -p "$st" "$TMP/h6-runs/ad/cell-6"
@@ -231,6 +229,43 @@ if want handler; then
   run_script h5 "run_bundle_arm '$st' 'ad/cell-5'; printf '{\"verdict\": \"STA' > '$st/run-manifest.json'; exit 1"
   assert_eq "it becomes ERROR" "exited_without_verdict" "$(jq -r .error "$TMP/h5-runs/ad/cell-5/run-manifest.json" 2>/dev/null)"
   assert_eq "the original is kept aside" "present" "$(present "$TMP/h5-runs/ad/cell-5/run-manifest.json.unparseable")"
+fi
+
+# --- a dead stdout pipe --------------------------------------------------------------
+if want pipe; then
+  echo "== a stdout reader that went away does not corrupt the verdict (F2) =="
+  # bash 3.2 keeps the bytes a failed stdout write could not deliver and leaks
+  # them into every later \$(…) of the handler. Both SIGPIPE dispositions: this
+  # harness inherits IGNORE; a terminal gives DEFAULT, under which the runner's
+  # next echo kills it (a fatal signal, so the EXIT trap still runs). The reader
+  # takes arm's own first line, closes the pipe and leaves a marker; the run
+  # polls for that marker and only then writes into the dead pipe.
+  for disp in IGNORE DEFAULT; do
+    st="$TMP/h9-$disp-staging"; mkdir -p "$st"
+    gone="$TMP/h9-$disp.gone"
+    {
+      printf 'set -euo pipefail\n'
+      printf 'source %q\n' "$SRD" "$LIB"
+      printf '%s\n' "run_bundle_arm '$st' 'ad/cell-9'" \
+        "for t in \$(seq 1 500); do [[ -e '$gone' ]] && break; sleep 0.01; done" \
+        "[[ -e '$gone' ]] || { echo 'the reader never went away' >&2; exit 99; }" \
+        'echo "the reader went away after $t tick(s)" >&2' \
+        'for i in $(seq 1 3000); do echo "line $i of a run whose reader has gone"; done' 'exit 7'
+    } > "$TMP/h9-$disp.sh"
+    env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/h9-$disp-runs" \
+      perl -e '$SIG{PIPE} = shift; exec @ARGV' "$disp" bash "$TMP/h9-$disp.sh" 2> "$TMP/h9-$disp.err" |
+      { head -c 1 > /dev/null; exec <&-; : > "$gone"; }
+    b="$TMP/h9-$disp-runs/ad/cell-9"
+    assert_contains "$disp: the run wrote only after its reader had gone" "the reader went away after" "$(cat "$TMP/h9-$disp.err")"
+    assert_eq "$disp: the bundle manifest parses, with the fallback verdict" "ERROR exited_without_verdict" \
+      "$(jq -r '"\(.verdict) \(.error)"' "$b/run-manifest.json" 2>/dev/null || echo "<unparseable or missing>")"
+    assert_eq "$disp: no stray stdout text inside failed_at" "clean" \
+      "$(jq -r '.failed_at | tostring' "$b/run-manifest.json" 2>/dev/null | grep -Eq 'run bundle: |line [0-9]+ of a run' && echo polluted || echo clean)"
+    # The stale bytes are flushed into the handler's log, not into a capture:
+    # BASH_COMMAND is the unexpanded `echo "line $i …"`, the expanded text is
+    # what a leak looks like.
+    assert_eq "$disp: the evidence was copied" "present" "$(present "$b/exit-handler.log")"
+  done
 fi
 
 # --- the hand-over seam in spawn-record-daemon.sh -----------------------------------

@@ -97,8 +97,8 @@ source "$SCRIPT_DIR/lib/agent-home.sh"
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
 # The durable run bundle and the EXIT handler that writes it on every exit from
-# staging on (#2223). Sourced after spawn-record-daemon.sh, whose EXIT trap it
-# takes over — see both headers.
+# staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
+# run_bundle_arm runs, whichever lib was sourced first — see both headers.
 # shellcheck source=lib/run-bundle.sh
 source "$SCRIPT_DIR/lib/run-bundle.sh"
 
@@ -253,7 +253,7 @@ done
 rm -rf "$PRECHECK_TMPDIR"
 
 # From here on every exit leaves a durable run bundle with a verdict (#2223).
-run_bundle_arm "$STAGING" "_multi/$SCENARIO-$TS" \
+run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
   "$(jq -nc --arg scenario "$SCENARIO" --argjson adapters "$(printf '%s\n' "${ADAPTERS[@]}" | jq -R . | jq -s .)" \
       '{scenario: $scenario, cross_adapter: $adapters}')" || exit 1
 for a in "${ADAPTERS[@]}"; do

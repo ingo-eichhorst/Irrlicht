@@ -96,8 +96,8 @@ source "$SCRIPT_DIR/lib/recipe-runtime.sh"
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
 
 # The durable run bundle and the EXIT handler that writes it on every exit from
-# staging on (#2223). Sourced after spawn-record-daemon.sh, whose EXIT trap it
-# takes over — see both headers.
+# staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
+# run_bundle_arm runs, whichever lib was sourced first — see both headers.
 # shellcheck source=lib/run-bundle.sh
 source "$SCRIPT_DIR/lib/run-bundle.sh"
 
@@ -325,29 +325,14 @@ start_recipe_mock() {
   MOCK_PID=$!
   echo "mock: pid $MOCK_PID on $MOCK_ADDR (${mock_args[*]})"
 
-  # Compose, don't replace. lib/spawn-record-daemon.sh owns the EXIT trap and
-  # its header says callers never write `trap` themselves — but the mock needs
-  # a teardown too, and on the --attach path nothing arms a trap at all. So
-  # read back what IS armed and assert it is the one thing this composition
-  # knows how to preserve; a different value means the lib changed and this
-  # block is stale, which is a stop, not something to guess through.
-  #
-  # Since #2223 the EXIT trap is lib/run-bundle.sh's handler on every path that
-  # reaches here (it is armed when staging is created, and spawn-record-daemon.sh
-  # hands it the daemon teardown instead of re-arming), so the mock's teardown
-  # joins that handler, which runs it before the daemon's.
-  local armed
-  armed="$(trap -p EXIT)"
-  case "$armed" in
-    "trap -- 'run_bundle_on_exit' EXIT")
-      # shellcheck disable=SC2034  # read by lib/run-bundle.sh's run_bundle_on_exit
-      RUN_BUNDLE_PRE_TEARDOWN=stop_recipe_mock ;;
-    *)
-      echo "runtime_gap: unexpected EXIT trap [$armed] — run-cell.sh's mock teardown does not know how to compose with it" >&2
-      kill "$MOCK_PID" 2>/dev/null || true
-      exit 5
-      ;;
-  esac
+  # The mock's teardown joins lib/run-bundle.sh's EXIT handler, which owns the
+  # trap from staging on and runs it before the daemon's. A refusal means that
+  # handler is not armed, so nothing would stop the mock: a stop, not a guess.
+  run_bundle_add_teardown stop_recipe_mock || {
+    echo "runtime_gap: run-cell.sh's mock teardown could not join the EXIT handler" >&2
+    kill "$MOCK_PID" 2>/dev/null || true
+    exit 5
+  }
 
   recipe_runtime_wait_listening 127.0.0.1 "$port" 15 || {
     echo "runtime_gap: the cell's mock never came up; its log follows" >&2
@@ -435,7 +420,7 @@ fi
 rm -f "$PRECHECK_JSON_TMP"
 
 # From here on every exit leaves a durable run bundle with a verdict (#2223).
-run_bundle_arm "$STAGING" "$ADAPTER/$FOLDER-$TS" \
+run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
   "$(jq -nc --arg adapter "$ADAPTER" --arg scenario "$FOLDER" --arg execution_profile "$EXECUTION_PROFILE" \
       '{adapter: $adapter, scenario: $scenario, execution_profile: $execution_profile}')" || exit 1
 run_bundle_track_cli "$ADAPTER" "$STAGING/precheck.json"

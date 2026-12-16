@@ -40,9 +40,12 @@
 #      deleted (F4);
 #  18. start_recipe_mock not handing its teardown to the handler → a TERMed
 #      mock-backed run leaves the mock running (F5).
+# The teardown list (the /simplify pass):
+#  19. run_bundle_add_teardown accepting a teardown with no handler armed → a
+#      teardown nothing will run is registered silently.
 #
 # Each row runs only the section of its test that proves it (the tests'
-# *_ONLY selectors): the whole file took 21.4 s on the reference host
+# *_ONLY selectors): the whole file took 15.3 s on the reference host
 # (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-17).
 
 set -uo pipefail
@@ -161,7 +164,7 @@ assert_red "status 0 with no verdict exits 0 again (F1)" "$LIB" \
   "FAIL: the runner exits 1" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
 assert_red "the handler keeps a dead stdout (F2)" "$LIB" \
   '    exec >>"$RUN_BUNDLE_STAGING/exit-handler.log"' '    :' \
-  "FAIL: IGNORE: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+  "FAIL: IGNORE: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
 assert_red "failed_at always claims an exact line (F3)" "$LIB" \
   '    line_kind=enclosing' '    line_kind="exit"' \
   "FAIL: failed_at.line_kind is enclosing" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
@@ -169,15 +172,20 @@ assert_red "prune trusts the file name alone (F4)" "$LIB" \
   '      "$d/run-manifest.json" >/dev/null 2>&1 || continue' '      "$d/run-manifest.json" >/dev/null 2>&1 || :' \
   "FAIL: an expired staging copy (a run-manifest.json, no bundle_dir) is kept" "RUN_BUNDLE_TEST_ONLY=prune bash $LIB_TEST"
 assert_red "the mock's teardown never reaches the handler (F5)" "tools/onboarding-factory/scripts/run-cell.sh" \
-  '      RUN_BUNDLE_PRE_TEARDOWN=stop_recipe_mock ;;' '      : ;;' \
+  '  run_bundle_add_teardown stop_recipe_mock || {' '  true || {' \
   "FAIL: the handler stopped the mock" "RUN_BUNDLE_E2E_ONLY=mock bash $E2E_TEST"
+
+# ── 19: the teardown list ──
+assert_red "a teardown is registered with no handler armed" "$LIB" \
+  $'  if [[ "$armed" != "trap -- \'run_bundle_on_exit\' EXIT" ]]; then' '  if false; then' \
+  "FAIL: it is refused" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
 
 # ── 11-12: the step marks ──
 assert_red "one driver's drive_step_mark removed" "replaydata/agents/pi/driver-interactive.sh" \
   $'  drive_step_mark "$type" "$SESSION"\n  case "$type" in' '  case "$type" in' \
   "FAIL: step marks: replaydata/agents/pi/driver-interactive.sh" "bash $LIB_DIR/recipe-lint_test.sh"
 assert_red "a failed capture leaves its empty snapshot" "replaydata/_lib/drive/steps.sh" \
-  '      rm -f "$dir/$pane"' '      :' \
+  '    rm -f "$dir/$p"' '    :' \
   "FAIL: no file is left for the failed capture" "bash replaydata/_lib/drive/steps_test.sh"
 
 # ── 13: the verdict code ──

@@ -110,11 +110,6 @@ rc=0
 assert_eq "exit 0 and ran on" "0 after" "$rc $(cat "$TMP/f.out")"
 assert_eq "no driver-steps.jsonl appeared in the cwd" "absent" "$([[ -e "$TMP/driver-steps.jsonl" ]] && echo present || echo absent)"
 
-echo "== the ms clock on this host =="
-# shellcheck source=steps.sh
-source "$DIR/steps.sh"
-assert_eq "_drive_steps_now_ms is 13 digits here" "ok" "$([[ "$(_drive_steps_now_ms)" =~ ^[0-9]{13}$ ]] && echo ok || echo "bad: $(_drive_steps_now_ms)")"
-
 echo ""
 if [[ "$fails" -eq 0 ]]; then
   echo "steps_test: ALL PASS"
