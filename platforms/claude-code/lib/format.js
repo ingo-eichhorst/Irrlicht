@@ -130,23 +130,26 @@ function spaceTaken(text) {
   return text ? columns(text) + 1 : 0;
 }
 
-// columnWidth is how many terminal columns one code point takes: 2 for East
-// Asian wide and fullwidth characters and pictographic emoji, else 1. A short
-// range table rather than the full Unicode East Asian Width data: it covers
-// the scripts a session title is written in (#2210), and the rest of a row is
-// ASCII.
+// WIDE_RANGES are the code points a terminal draws two columns wide: East
+// Asian wide and fullwidth characters and pictographic emoji. A short table
+// rather than the full Unicode East Asian Width data: it covers the scripts a
+// session title is written in (#2210), and the rest of a row is ASCII.
+const WIDE_RANGES = [
+  [0x1100, 0x115f], // Hangul Jamo
+  [0x2e80, 0xa4cf], // CJK radicals through Yi, kana included
+  [0xac00, 0xd7a3], // Hangul syllables
+  [0xf900, 0xfaff], // CJK compatibility ideographs
+  [0xfe30, 0xfe4f], // CJK compatibility forms
+  [0xff00, 0xff60], // fullwidth forms
+  [0xffe0, 0xffe6], // fullwidth signs
+  [0x1f300, 0x1faff], // emoji and pictographs
+  [0x20000, 0x3fffd], // CJK extensions B onward
+];
+
+// columnWidth is how many terminal columns one code point takes.
 function columnWidth(ch) {
   const c = ch.codePointAt(0);
-  return (c >= 0x1100 && c <= 0x115f) || // Hangul Jamo
-    (c >= 0x2e80 && c <= 0xa4cf) || // CJK radicals through Yi, kana included
-    (c >= 0xac00 && c <= 0xd7a3) || // Hangul syllables
-    (c >= 0xf900 && c <= 0xfaff) || // CJK compatibility ideographs
-    (c >= 0xfe30 && c <= 0xfe4f) || // CJK compatibility forms
-    (c >= 0xff00 && c <= 0xff60) || // fullwidth forms
-    (c >= 0xffe0 && c <= 0xffe6) ||
-    (c >= 0x1f300 && c <= 0x1faff) || // emoji and pictographs
-    (c >= 0x20000 && c <= 0x3fffd) // CJK extensions B onward
-    ? 2 : 1;
+  return WIDE_RANGES.some(([lo, hi]) => c >= lo && c <= hi) ? 2 : 1;
 }
 
 // oneColumn counts every code point as one column: shorten's default, which

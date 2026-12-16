@@ -284,17 +284,22 @@ export function taskEtaPresentation(metrics, state, nowSec) {
 
 export function shortID(id) { return id ? displaySessionId(id).slice(0, 6) : ''; }
 
+// sessionTitle is the agent's own name for a session (#2210), when it
+// reports one.
+function sessionTitle(s) {
+  return s.metrics?.session_title;
+}
+
 // sessionLabel names a session the way its row does (#2210): the agent's own
 // session title when it reports one, else the git branch. '' when neither.
 export function sessionLabel(s) {
-  return s?.metrics?.session_title || s?.git_branch || '';
+  return sessionTitle(s) || s.git_branch || '';
 }
 
 // sessionLabelTooltip is the row label's hover text (#2210): the full title,
 // the branch and the session id, so rows on one branch can be told apart.
 export function sessionLabelTooltip(s) {
-  const id = s?.session_id ? displaySessionId(s.session_id) : '';
-  return [s?.metrics?.session_title, s?.git_branch, id].filter(Boolean).join(' · ');
+  return [sessionTitle(s), s.git_branch, displaySessionId(s.session_id)].filter(Boolean).join(' · ');
 }
 
 export function pressureClass(level) {

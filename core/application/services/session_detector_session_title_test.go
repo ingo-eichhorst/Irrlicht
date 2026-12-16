@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,11 +75,22 @@ func TestSessionDetector_TitleOnlyPass_KeepsStateAndBroadcastsTitle(t *testing.T
 	if state.Metrics == nil || state.Metrics.SessionTitle != title {
 		t.Errorf("saved metrics lack SessionTitle %q", title)
 	}
+	if got := broadcastTitles(bc, "title1"); !slices.Contains(got, title) {
+		t.Errorf("session updates carried titles %q, want one with %q", got, title)
+	}
+}
+
+// broadcastTitles lists metrics.session_title of every push for sessionID.
+func broadcastTitles(bc *mockBroadcaster, sessionID string) []string {
+	var titles []string
 	for _, msg := range bc.messages() {
-		if msg.Session != nil && msg.Session.SessionID == "title1" &&
-			msg.Session.Metrics != nil && msg.Session.Metrics.SessionTitle == title {
-			return
+		s := msg.Session
+		if s == nil || s.Metrics == nil {
+			continue
+		}
+		if s.SessionID == sessionID {
+			titles = append(titles, s.Metrics.SessionTitle)
 		}
 	}
-	t.Errorf("no session update carried metrics.session_title %q", title)
+	return titles
 }
