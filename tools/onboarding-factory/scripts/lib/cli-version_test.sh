@@ -108,19 +108,24 @@ printf '#!/bin/sh\necho "opencode v2.5.1"\n' > "$JUNK/opencode"; chmod +x "$JUNK
 printf '#!/bin/sh\necho "Cannot find GitHub Copilot CLI"\n' > "$JUNK/copilot"; chmod +x "$JUNK/copilot"
 assert_refused "opencode 2.x banner" opencode opencode 1 "opencode v2.5.1"
 assert_refused "copilot shim" copilot copilot 4 "Cannot find GitHub Copilot CLI"
+# Synthetic, not measured: an arm whose adapter is not its binary, as for
+# mistral-vibe and mistral-vibe-v3 (both run `vibe`). Only here does naming the
+# adapter in the reason carry information that the binary and the line do not.
+printf '#!/bin/sh\necho "vibe: error: unrecognized arguments: --version"\n' > "$JUNK/vibe"; chmod +x "$JUNK/vibe"
+assert_refused "vibe arm for mistral-vibe-v3" mistral-vibe-v3 vibe 2 "vibe: error: unrecognized arguments: --version"
 
 echo "== every committed agent_cli_version still parses (#2228 lock) =="
 # Derived, never typed: the distinct agent_cli_version of every committed
 # recording manifest, minus "unknown" (the sentinel promote-recording.sh writes
 # when it could not read one). An empty census is a failure: reading nothing
-# would otherwise pass this section vacuously.
-manifests=0
-versions=""
-while IFS= read -r m; do
-  manifests=$((manifests + 1))
-  versions+="$(jq -r '.agent_cli_version // empty' "$m")"$'\n'
-done < <(find "$ROOT/replaydata/agents" -name manifest.json -type f)
-versions="$(printf '%s' "$versions" | grep -v -x -e '' -e 'unknown' | sort -u)"
+# would otherwise pass this section vacuously. One jq reads every manifest; a
+# manifest it cannot parse makes find exit non-zero (bfs 4.1.1, probed with a
+# broken manifest for #2228), which fails here rather than dropping that file.
+manifests="$(find "$ROOT/replaydata/agents" -name manifest.json -type f | wc -l | tr -d ' ')"
+if ! versions="$(find "$ROOT/replaydata/agents" -name manifest.json -type f -exec jq -r '.agent_cli_version // empty' {} +)"; then
+  fail "the census parsed every committed manifest" "find/jq exited non-zero under $ROOT/replaydata/agents"
+fi
+versions="$(printf '%s\n' "$versions" | grep -v -x -e '' -e 'unknown' | sort -u)"
 nversions="$(printf '%s\n' "$versions" | grep -c .)"
 if [[ "$manifests" -gt 0 && "$nversions" -gt 0 ]]; then
   pass "the census read $manifests manifests and $nversions distinct versions"

@@ -1,14 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
-	"os"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"irrlicht/tools/onboarding-factory/internal/shard"
@@ -54,12 +52,7 @@ var (
 
 // releaseKinds lists the accepted kinds, for messages.
 func releaseKinds() string {
-	kinds := make([]string, 0, len(releaseIDRe)+1)
-	for k := range releaseIDRe {
-		kinds = append(kinds, k)
-	}
-	sort.Strings(kinds)
-	return strings.Join(append(kinds, releaseKindNone), ", ")
+	return strings.Join(append(slices.Sorted(maps.Keys(releaseIDRe)), releaseKindNone), ", ")
 }
 
 // releaseSource is one meta.release_sources entry.
@@ -85,7 +78,11 @@ func (src releaseSource) check() error {
 		return fmt.Errorf("kind %q needs an id", src.Kind)
 	}
 	if !idRe.MatchString(src.ID) {
-		return fmt.Errorf("id %q is not a %s package id", src.ID, src.Kind)
+		hint := ""
+		if strings.LastIndex(src.ID, "@") > 0 {
+			hint = " (a major constraint is written @<N>.x)"
+		}
+		return fmt.Errorf("id %q is not a %s package id%s", src.ID, src.Kind, hint)
 	}
 	if src.Major != "" && !majorRe.MatchString(src.Major) {
 		return fmt.Errorf("major %q is not <N>.x", src.Major)
@@ -94,9 +91,12 @@ func (src releaseSource) check() error {
 }
 
 // parseReleaseSource reads --release-source's kind:id[@major] spelling, or the
-// bare word "none". major is what follows the LAST "@", unless that "@" opens
-// the id: a scoped npm package is "@scope/name", so "npm:@opencode/cli@2.x" is
-// id "@opencode/cli" with major "2.x", and "npm:@deepseek-ai/dsh" has no major.
+// bare word "none". major is what follows the LAST "@" when that is a <N>.x
+// constraint; otherwise the "@" belongs to the id. So "npm:@opencode/cli@2.x"
+// is id "@opencode/cli" with major "2.x", "npm:@deepseek-ai/dsh" has no major,
+// and "brew:node@20" is the versioned formula node@20, which `of validate`
+// accepts too. A malformed constraint ("npm:pkg@2", "npm:pkg@") stays in the id,
+// where the kind's id shape refuses it.
 func parseReleaseSource(s string) (releaseSource, error) {
 	var src releaseSource
 	if s == releaseKindNone {
@@ -104,11 +104,11 @@ func parseReleaseSource(s string) (releaseSource, error) {
 		return src, nil
 	}
 	kind, rest, ok := strings.Cut(s, ":")
-	if !ok {
-		return src, fmt.Errorf("release source %q is not kind:id[@major] or none", s)
+	if !ok || kind == releaseKindNone {
+		return src, fmt.Errorf("release source %q is not kind:id[@major] or the bare word none", s)
 	}
 	src.Kind, src.ID = kind, rest
-	if at := strings.LastIndex(rest, "@"); at > 0 {
+	if at := strings.LastIndex(rest, "@"); at > 0 && majorRe.MatchString(rest[at+1:]) {
 		src.ID, src.Major = rest[:at], rest[at+1:]
 	}
 	if err := src.check(); err != nil {
@@ -125,42 +125,57 @@ func checkVerifiedVersion(v string) error {
 	return nil
 }
 
-// validateVersionMeta is `of validate`'s check of the two maps. Input it cannot
-// read is a finding, never a skip: a misspelt "major" decoded leniently would
-// read as "no constraint", which is the wrong answer stated quietly.
-func validateVersionMeta(repoRoot string, add func(path, msg string)) {
-	b, err := os.ReadFile(shard.File(repoRoot))
-	if err != nil {
-		return // validateCatalog reports an unreadable catalog
-	}
-	var doc struct {
-		Meta json.RawMessage `json:"meta"`
-	}
-	if json.Unmarshal(b, &doc) != nil {
-		return // validateCatalog reports a catalog that is not JSON
-	}
-	var meta map[string]json.RawMessage
-	if err := json.Unmarshal(doc.Meta, &meta); err != nil {
-		add(catalogRelPath, fmt.Sprintf("meta is not a JSON object: %v", err))
+// allowedMetaKeys is the catalog meta's key set: every key a reader consumes
+// (grepped for #2228: shard.Meta's min_versions and transcript_extensions,
+// scripts/lib/completeness-check.sh's ends_unsettled, internal/desktopresults'
+// resultsSwitch, and the two maps here). A key outside it is a finding, so a misspelt map name
+// ("verified_version") is reported rather than read as an absent map. A new
+// meta key is added here, the way a new scenario field joins
+// allowedScenarioKeys.
+var allowedMetaKeys = map[string]bool{
+	"ends_unsettled": true, "min_versions": true, "transcript_extensions": true,
+	"required_execution_profiles_by_agent": true,
+	metaReleaseSources:                     true, metaVerifiedVersions: true,
+}
+
+// validateCatalogMeta is `of validate`'s check of the catalog meta: its key set
+// and the two version maps. validateCatalog passes in the meta it decoded, so
+// the catalog is read once. Input it cannot read is a finding, never a skip: a
+// misspelt "major" decoded leniently would read as "no constraint", which is
+// the wrong answer stated quietly. An absent meta is left alone, as before
+// #2228: it registers no column, so there is nothing to check against.
+func validateCatalogMeta(raw json.RawMessage, add func(path, msg string)) {
+	if len(raw) == 0 {
 		return
 	}
-	columns := map[string]bool{}
-	for _, a := range shard.Agents(repoRoot) {
-		columns[a] = true
+	var meta map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &meta); err != nil || meta == nil {
+		add(catalogRelPath, fmt.Sprintf("meta is not a JSON object: %s", raw))
+		return
 	}
+	for _, k := range slices.Sorted(maps.Keys(meta)) {
+		if !allowedMetaKeys[k] {
+			add(catalogRelPath, fmt.Sprintf("meta has unexpected key %q (allowed: %s)", k, strings.Join(slices.Sorted(maps.Keys(allowedMetaKeys)), ", ")))
+		}
+	}
+	// The matrix columns are min_versions' keys (shard.Agents reads the same
+	// map). One it cannot read leaves no columns, so every key below is
+	// reported as not a column rather than accepted.
+	var columns map[string]json.RawMessage
+	_ = json.Unmarshal(meta["min_versions"], &columns)
 	check := func(key string, entry func(raw json.RawMessage) error) {
 		raw, ok := meta[key]
 		if !ok {
 			return
 		}
 		var entries map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &entries); err != nil {
-			add(catalogRelPath, fmt.Sprintf("meta.%s is not an object keyed by agent: %v", key, err))
+		if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
+			add(catalogRelPath, fmt.Sprintf("meta.%s is not an object keyed by agent: %s", key, raw))
 			return
 		}
 		for agent, v := range entries {
 			loc := fmt.Sprintf("meta.%s[%q]", key, agent)
-			if !columns[agent] {
+			if _, ok := columns[agent]; !ok {
 				add(catalogRelPath, loc+": not a matrix column (see meta.min_versions)")
 			}
 			if err := entry(v); err != nil {
@@ -181,16 +196,26 @@ func validateVersionMeta(repoRoot string, add func(path, msg string)) {
 	})
 }
 
+// releaseSourceFields is an entry's exact key set. The keys are compared as
+// written: encoding/json matches struct fields case-insensitively, even under
+// DisallowUnknownFields, so a "Major" would decode as major for Go and read as
+// absent for a case-sensitive reader such as jq (#2228 review).
+var releaseSourceFields = map[string]bool{"kind": true, "id": true, "major": true}
+
 // decodeReleaseSource reads one entry strictly: it must be an object, carry no
-// field but kind/id/major, and pass check.
+// key but kind/id/major spelled exactly so, and pass check.
 func decodeReleaseSource(raw json.RawMessage) (releaseSource, error) {
 	var src releaseSource
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return src, fmt.Errorf("%s is not an object {kind, id, major}", raw)
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&src); err != nil {
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		if !releaseSourceFields[k] {
+			return src, fmt.Errorf("unknown field %q (allowed: %s)", k, strings.Join(slices.Sorted(maps.Keys(releaseSourceFields)), ", "))
+		}
+	}
+	if err := json.Unmarshal(raw, &src); err != nil {
 		return src, err
 	}
 	return src, src.check()
@@ -203,40 +228,51 @@ type versionMetaEdit struct {
 	verified *string
 }
 
-// parseVersionMetaFlags checks --release-source and --verified-version before
-// runAgentUpdate writes anything: the verb can write three files, and a bad
-// value must leave all three untouched. Both need a registered column, since
-// `of validate` rejects a key that is not one.
-func parseVersionMetaFlags(fs *flag.FlagSet, repoRoot, id, source, verified string, stderr io.Writer) (versionMetaEdit, int) {
+// notAColumnError is the refusal for an id that is no matrix column, shared by
+// every `of agent update` path that needs a registered column.
+func notAColumnError(id string) error {
+	return fmt.Errorf("%q is not an onboarded column (see replaydata/agents/scenarios.json meta.min_versions; use `of agent add` for a new one)", id)
+}
+
+// passedString returns v when the flag name was passed on the command line, and
+// nil otherwise.
+func passedString(fs *flag.FlagSet, name string, v *string) *string {
+	if flagPassed(fs, name) {
+		return v
+	}
+	return nil
+}
+
+// parseVersionMetaFlags checks --release-source and --verified-version (nil
+// when not passed) before runAgentUpdate writes anything: the verb can write
+// three files, and a bad value must leave all three untouched. Both need a
+// registered column, since `of validate` rejects a key that is not one.
+func parseVersionMetaFlags(repoRoot, id string, source, verified *string) (versionMetaEdit, error) {
 	var edit versionMetaEdit
-	if !flagPassed(fs, "release-source") && !flagPassed(fs, "verified-version") {
-		return edit, exitOK
+	if source == nil && verified == nil {
+		return edit, nil
 	}
 	if !agentColumnRegistered(repoRoot, id) {
-		fmt.Fprintf(stderr, "of agent update: %q is not an onboarded column (see replaydata/agents/scenarios.json meta.min_versions; use `of agent add` for a new one)\n", id)
-		return edit, exitFail
+		return edit, notAColumnError(id)
 	}
-	if flagPassed(fs, "release-source") {
-		src, err := parseReleaseSource(source)
+	if source != nil {
+		src, err := parseReleaseSource(*source)
 		if err != nil {
-			fmt.Fprintf(stderr, "of agent update: %v\n", err)
-			return edit, exitFail
+			return edit, err
 		}
 		edit.source = &src
 	}
-	if flagPassed(fs, "verified-version") {
-		if err := checkVerifiedVersion(verified); err != nil {
-			fmt.Fprintf(stderr, "of agent update: --verified-version %v\n", err)
-			return edit, exitFail
+	if verified != nil {
+		if err := checkVerifiedVersion(*verified); err != nil {
+			return edit, fmt.Errorf("--verified-version %w", err)
 		}
-		edit.verified = &verified
+		edit.verified = verified
 	}
-	return edit, exitOK
+	return edit, nil
 }
 
 // writeVersionMeta sets id's entries in the two maps and rewrites the catalog,
-// preserving the rest of meta. It refuses a map it cannot read rather than
-// replace it.
+// preserving the rest of meta.
 func writeVersionMeta(repoRoot, id string, edit versionMetaEdit) error {
 	if edit.source == nil && edit.verified == nil {
 		return nil
@@ -246,38 +282,39 @@ func writeVersionMeta(repoRoot, id string, edit versionMetaEdit) error {
 		return err
 	}
 	var meta map[string]json.RawMessage
-	if err := json.Unmarshal(cat.Meta, &meta); err != nil {
-		return fmt.Errorf("meta is not a JSON object: %w", err)
-	}
-	set := func(key string, v any) error {
-		entries := map[string]json.RawMessage{}
-		if raw, ok := meta[key]; ok {
-			if err := json.Unmarshal(raw, &entries); err != nil {
-				return fmt.Errorf("meta.%s is not an object keyed by agent (fix it before writing): %w", key, err)
-			}
-		}
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		entries[id] = b
-		if meta[key], err = json.Marshal(entries); err != nil {
-			return err
-		}
-		return nil
+	if err := json.Unmarshal(cat.Meta, &meta); err != nil || meta == nil {
+		return fmt.Errorf("meta is not a JSON object: %s", cat.Meta)
 	}
 	if edit.source != nil {
-		if err := set(metaReleaseSources, edit.source); err != nil {
-			return err
-		}
+		err = setAgentEntry(meta, metaReleaseSources, id, edit.source)
 	}
-	if edit.verified != nil {
-		if err := set(metaVerifiedVersions, *edit.verified); err != nil {
-			return err
-		}
+	if err == nil && edit.verified != nil {
+		err = setAgentEntry(meta, metaVerifiedVersions, id, *edit.verified)
+	}
+	if err != nil {
+		return err
 	}
 	if cat.Meta, err = json.Marshal(meta); err != nil {
 		return err
 	}
 	return writeJSONFileAtomic(shard.File(repoRoot), cat)
+}
+
+// setAgentEntry sets meta[key][id] to v. A map it cannot read is refused, not
+// replaced; that includes a JSON null, which decodes to a nil map without an
+// error and would otherwise panic on the assignment.
+func setAgentEntry(meta map[string]json.RawMessage, key, id string, v any) error {
+	entries := map[string]json.RawMessage{}
+	if raw, ok := meta[key]; ok {
+		if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
+			return fmt.Errorf("meta.%s is not an object keyed by agent (fix it before writing): %s", key, raw)
+		}
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	entries[id] = b
+	meta[key], err = json.Marshal(entries)
+	return err
 }

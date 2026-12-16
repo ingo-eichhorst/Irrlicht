@@ -441,7 +441,7 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		minVer        = fs.String("min-version", "", "minimum supported agent version (rewrites the column registration)")
 		transcriptExt = fs.String("transcript-extension", "", "native transcript extension (for example jsonl.zstd)")
 		maturity      = fs.String("maturity", "", "claimed maturity: planned|alpha|beta|stable (#1369)")
-		releaseSource = fs.String("release-source", "", "where the newest release is read: kind:id[@major] (kind npm|pypi|github|brew) or none (#2228)")
+		releaseSource = fs.String("release-source", "", "where the newest release is read: kind:id[@major] or none (kinds: "+releaseKinds()+"; #2228)")
 		verifiedVer   = fs.String("verified-version", "", "the version the column's cells were last verified against (#2228)")
 		repoRoot      = fs.String(repoRootFlagName, ".", repoRootFlagUsage)
 	)
@@ -472,9 +472,18 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			"--capability, --pin-traced, --release-source, --verified-version\n", *id)
 		return exitUsage
 	}
-	versionEdit, rc := parseVersionMetaFlags(fs, *repoRoot, *id, *releaseSource, *verifiedVer, stderr)
-	if rc != exitOK {
-		return rc
+	// Every value this verb checks is checked before its first write below: it
+	// can write three files, and a refused update must leave all three as they
+	// were.
+	if err := checkAdapterModelEdit(*maturity, caps, pinTraced); err != nil {
+		fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
+		return exitUsage
+	}
+	versionEdit, err := parseVersionMetaFlags(*repoRoot, *id,
+		passedString(fs, "release-source", releaseSource), passedString(fs, "verified-version", verifiedVer))
+	if err != nil {
+		fmt.Fprintf(stderr, "of agent update: %v\n", err)
+		return exitFail
 	}
 	// TWO FILES, TWO REGISTRIES — and this verb writes to both (#1803).
 	//
@@ -546,7 +555,7 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "of agent update: %s ok (provider=%s, prereqs=%d)\n", *id, am.Provider, len(am.Prerequisites))
 		return exitOK
 	}
-	fmt.Fprintf(stdout, "of agent update: %s ok (catalog and capability model only; no agent metadata.json)\n", *id)
+	fmt.Fprintf(stdout, "of agent update: %s ok (no agent metadata.json)\n", *id)
 	return exitOK
 }
 
@@ -882,7 +891,7 @@ func loadAgentMetaForUpdate(repoRoot, id string, descriptive bool, stderr io.Wri
 			return am, false, exitFail
 		}
 		if !agentColumnRegistered(repoRoot, id) {
-			fmt.Fprintf(stderr, "of agent update: %q is not an onboarded column (see replaydata/agents/scenarios.json meta.min_versions; use `of agent add` for a new one)\n", id)
+			fmt.Fprintf(stderr, "of agent update: %v\n", notAColumnError(id))
 			return am, false, exitFail
 		}
 		return am, false, exitOK

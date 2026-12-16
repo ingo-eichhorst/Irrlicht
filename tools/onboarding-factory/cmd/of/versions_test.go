@@ -11,23 +11,21 @@ import (
 	"testing"
 )
 
-// versionMetaRepo is validRepo with two matrix columns, claudecode and
-// opencode, and extraMeta spliced into the catalog's meta beside min_versions.
+// versionMetaRepo is validRepo with its catalog's meta replaced: two matrix
+// columns, claudecode and opencode, and extraMeta beside min_versions.
 // extraMeta is a JSON object body without its braces, or "".
 func versionMetaRepo(t *testing.T, extraMeta string) string {
 	t.Helper()
 	root := validRepo(t)
+	path := filepath.Join(root, "replaydata", "agents", "scenarios.json")
 	meta := `"min_versions": {"claudecode": "2.0.0", "opencode": "1.0.0"}`
 	if extraMeta != "" {
 		meta += ", " + extraMeta
 	}
-	write(t, filepath.Join(root, "replaydata", "agents", "scenarios.json"), `{
-  "meta": {`+meta+`},
-  "scenarios": [
-    {"id": "1.1", "name": "session-start", "description": "d", "process": "p", "acceptance_criteria": "a"},
-    {"id": "2.1", "name": "basic-turn", "description": "d", "process": "p", "acceptance_criteria": "a"}
-  ]
-}`)
+	var catalog map[string]any
+	mustReadJSON(t, path, &catalog)
+	catalog["meta"] = json.RawMessage("{" + meta + "}")
+	writeJSONFixture(t, path, catalog)
 	return root
 }
 
@@ -72,9 +70,18 @@ func TestValidateRejectsMalformedVersionMeta(t *testing.T) {
 		{"a misspelt field in a release source",
 			`"release_sources": {"opencode": {"kind": "npm", "id": "@opencode/cli", "majr": "2.x"}}`,
 			[]string{`meta.release_sources["opencode"]`, `unknown field "majr"`}},
+		{"a field name in another case",
+			`"release_sources": {"opencode": {"kind": "npm", "id": "opencode-ai", "Major": "1.x"}}`,
+			[]string{`meta.release_sources["opencode"]`, `unknown field "Major"`}},
 		{"a release source that is not an object",
 			`"release_sources": {"opencode": "npm:@opencode/cli"}`,
 			[]string{`meta.release_sources["opencode"]`, "not an object"}},
+		{"release_sources that is null",
+			`"release_sources": null`,
+			[]string{"meta.release_sources is not an object keyed by agent"}},
+		{"a misspelt map name",
+			`"verified_version": {"opencode": "opencode"}`,
+			[]string{`meta has unexpected key "verified_version"`}},
 		{"release_sources that is not a map",
 			`"release_sources": ["npm"]`,
 			[]string{"meta.release_sources", "not an object"}},
@@ -113,6 +120,7 @@ func TestParseReleaseSource(t *testing.T) {
 		{"pypi:mistral-vibe@3.x", releaseSource{Kind: "pypi", ID: "mistral-vibe", Major: "3.x"}},
 		{"github:openai/codex", releaseSource{Kind: "github", ID: "openai/codex"}},
 		{"brew:node@20@20.x", releaseSource{Kind: "brew", ID: "node@20", Major: "20.x"}},
+		{"brew:node@20", releaseSource{Kind: "brew", ID: "node@20"}},
 		{"none", releaseSource{Kind: "none"}},
 	}
 	for _, tc := range good {
@@ -123,13 +131,14 @@ func TestParseReleaseSource(t *testing.T) {
 	}
 	bad := []struct{ in, want string }{
 		{"ftp:x", `unknown kind "ftp"`},
-		{"npm", "is not kind:id[@major] or none"},
+		{"npm", "is not kind:id[@major] or the bare word none"},
 		{"npm:", `kind "npm" needs an id`},
-		{"none:x", "kind none takes no id or major"},
-		{"npm:opencode-ai@2", `major "2" is not <N>.x`},
-		{"pypi:mistral-vibe@3.X", `major "3.X" is not <N>.x`},
+		{"none:x", "is not kind:id[@major] or the bare word none"},
+		{"none:", "is not kind:id[@major] or the bare word none"},
+		{"npm:opencode-ai@2", `id "opencode-ai@2" is not a npm package id (a major constraint is written @<N>.x)`},
+		{"npm:opencode-ai@", `id "opencode-ai@" is not a npm package id`},
+		{"pypi:mistral-vibe@3.X", `id "mistral-vibe@3.X" is not a pypi package id`},
 		{"github:codex", `id "codex" is not a github package id`},
-		{"brew:node@20", `major "20" is not <N>.x`},
 	}
 	for _, tc := range bad {
 		if _, err := parseReleaseSource(tc.in); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -141,16 +150,10 @@ func TestParseReleaseSource(t *testing.T) {
 // catalogMeta reads the fixture catalog's meta back as JSON values.
 func catalogMeta(t *testing.T, root string) map[string]any {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "replaydata", "agents", "scenarios.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var doc struct {
 		Meta map[string]any `json:"meta"`
 	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
+	mustReadJSON(t, filepath.Join(root, "replaydata", "agents", "scenarios.json"), &doc)
 	return doc.Meta
 }
 
@@ -199,17 +202,27 @@ func TestAgentUpdateRefusesBadVersionMeta(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
+		code int
 		want string
 	}{
 		{"a verified version that is not a version",
-			[]string{"--id", "opencode", "--verified-version", "opencode"}, `"opencode" is not a version`},
+			[]string{"--id", "opencode", "--verified-version", "opencode"}, exitFail, `"opencode" is not a version`},
 		{"a release source of an unknown kind",
-			[]string{"--id", "opencode", "--release-source", "ftp:x"}, `unknown kind "ftp"`},
+			[]string{"--id", "opencode", "--release-source", "ftp:x"}, exitFail, `unknown kind "ftp"`},
 		{"a column that is not registered",
-			[]string{"--id", "ghost", "--verified-version", "1.0.0"}, `"ghost" is not an onboarded column`},
+			[]string{"--id", "ghost", "--verified-version", "1.0.0"}, exitFail, `"ghost" is not an onboarded column`},
 		{"one bad value among other writes",
 			[]string{"--id", "opencode", "--maturity", "alpha", "--min-version", "1.2.0",
-				"--release-source", "npm:@opencode/cli@2.x", "--verified-version", "v2.1.4"}, `"v2.1.4" is not a version`},
+				"--release-source", "npm:@opencode/cli@2.x", "--verified-version", "v2.1.4"}, exitFail, `"v2.1.4" is not a version`},
+		{"a bad maturity beside good version values",
+			[]string{"--id", "opencode", "--min-version", "1.2.0", "--verified-version", "2.1.4", "--maturity", "bogus"},
+			exitUsage, `maturity "bogus" is not one of`},
+		{"an unknown trait beside good version values",
+			[]string{"--id", "opencode", "--release-source", "npm:@opencode/cli@2.x", "--capability", "nosuchtrait=absent"},
+			exitUsage, `"nosuchtrait" is not a known trait`},
+		{"an unknown pinned trait beside good version values",
+			[]string{"--id", "opencode", "--verified-version", "2.1.4", "--pin-traced", "nosuchtrait"},
+			exitUsage, `"nosuchtrait" is not a known trait`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,8 +233,8 @@ func TestAgentUpdateRefusesBadVersionMeta(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, _, errs := runOf(append([]string{"agent", "update", "--repo-root", root}, tc.args...)...)
-			if code != exitFail || !strings.Contains(errs, tc.want) {
-				t.Fatalf("exit=%d stderr=%q; want exit %d naming %q", code, errs, exitFail, tc.want)
+			if code != tc.code || !strings.Contains(errs, tc.want) {
+				t.Fatalf("exit=%d stderr=%q; want exit %d naming %q", code, errs, tc.code, tc.want)
 			}
 			if after, _ := os.ReadFile(catalog); !bytes.Equal(before, after) {
 				t.Errorf("a refused update rewrote the catalog:\n%s", after)
@@ -249,5 +262,33 @@ func TestVersionPatternMatchesTheShellResolver(t *testing.T) {
 	}
 	if m[0][1] != versionPattern {
 		t.Fatalf("the shell resolver's CLI_VERSION_RE is %q, `of validate`'s versionPattern is %q", m[0][1], versionPattern)
+	}
+}
+
+// TestAgentUpdateRefusesAnUnreadableMap: a release_sources or verified_versions
+// map that is not an object is refused, not replaced, and never panics. A JSON
+// null decodes to a nil Go map without an error, so writing into it used to
+// panic (#2228 simplify review).
+func TestAgentUpdateRefusesAnUnreadableMap(t *testing.T) {
+	for _, tc := range []struct{ meta, flag, value string }{
+		{`"release_sources": null`, "--release-source", "npm:opencode-ai@1.x"},
+		{`"verified_versions": null`, "--verified-version", "1.14.50"},
+		{`"verified_versions": ["1.14.50"]`, "--verified-version", "1.14.50"},
+	} {
+		t.Run(tc.meta, func(t *testing.T) {
+			root := versionMetaRepo(t, tc.meta)
+			catalog := filepath.Join(root, "replaydata", "agents", "scenarios.json")
+			before, err := os.ReadFile(catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runOf("agent", "update", "--repo-root", root, "--id", "opencode", tc.flag, tc.value)
+			if code != exitFail || !strings.Contains(errs, "is not an object keyed by agent") {
+				t.Fatalf("exit=%d stderr=%q; want exit %d naming the unreadable map", code, errs, exitFail)
+			}
+			if after, _ := os.ReadFile(catalog); !bytes.Equal(before, after) {
+				t.Errorf("a refused update rewrote the catalog:\n%s", after)
+			}
+		})
 	}
 }

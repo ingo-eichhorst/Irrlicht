@@ -17,14 +17,16 @@ Read these reference files (relative to this skill's directory):
 
 ### 2. Fetch Latest Releases
 
-**The release-source table is the machine-readable list.** Every matrix column's source is in
-`replaydata/agents/scenarios.json` `meta.release_sources` (#2228), as `{kind, id, major}`:
+**The release-source table is the machine-readable list.** Matrix columns' sources are in
+`replaydata/agents/scenarios.json` `meta.release_sources` (#2228), as `{kind, id, major}`. On
+2026-12-16 every column had an entry, but `of validate` does not require one: a column with no
+entry has not been declared yet, which is a different fact from `none`.
 
 - `kind` is `npm`, `pypi`, `github`, `brew` or `none`.
 - `major` narrows a package that ships two columns. `mistral-vibe` and `mistral-vibe-v3` are one
   PyPI package, read as `2.x` and `3.x`.
-- `none` marks an agent with no package or release feed to read. Its note below says where to look
-  instead.
+- `none` marks an agent with no package or release feed to read. Where this skill has a note for
+  that agent below, the note says where to look instead; Kiro IDE has none yet.
 
 `meta.verified_versions` holds the version each column's cells were last verified against. A column
 with no key there has never been verified.
@@ -37,8 +39,9 @@ The per-agent notes below keep what a table cannot: changelog URLs, caveats, and
 source. The ids they name are the evidence the table was transcribed from. When the two disagree, the
 table is what tools read, so correct whichever is wrong in the same change. Change the table with
 `of agent update --id <agent> --release-source kind:id[@major]`, never by hand. This sweep never
-writes `verified_versions`: only re-verifying a column's cells does. Gas Town is not a matrix column,
-so it has no entry.
+writes `verified_versions`. That value is meant to change only after a column's cells have been
+re-verified on a newer version, through `of agent update --verified-version`. No recording step
+updates it on its own. Gas Town is not a matrix column, so it has no entry.
 
 Sources below were verified on 2026-07-15. Prefer the named URL over a search — several
 agents have moved repos or have release pages that lag reality, and the guesses this skill

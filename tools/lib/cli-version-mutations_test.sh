@@ -22,12 +22,32 @@
 #    5. the same mutation → `of agent update --verified-version opencode`
 #       writes it;
 #    6. the matrix-column check never fires → a key that is no column passes;
-#    7. a release source decoded leniently → a misspelt "majr" reads as "no
+#    7. a release source's key set unchecked → a misspelt "majr" reads as "no
 #       constraint";
-#    8. `of agent update` ignoring a refused value → the other writes of the
+#    8. the same mutation → a "Major" (another case, which encoding/json would
+#       match) reads as absent to jq;
+#    9. `of agent update` ignoring a refused value → the other writes of the
 #       same call land;
-#    9. the shell resolver's CLI_VERSION_RE drifting from cmd/of's
+#   10. the shell resolver's CLI_VERSION_RE drifting from cmd/of's
 #       versionPattern → the parity test names both.
+#
+#   Added by the #2228 review:
+#   11. `of agent update` without its capability-model pre-check → a bad
+#       --maturity lands after the catalog was rewritten;
+#   12. `of validate` reading a null map as an empty one;
+#   13. `of validate` without the meta key set → a misspelt map name passes;
+#   14. the resolver's reason without the adapter → an arm whose adapter is not
+#       its binary is no longer named (cli-version_test.sh);
+#   15. --release-source splitting at any "@" → the versioned formula
+#       "brew:node@20", which `of validate` accepts, cannot be written.
+#
+#   Added by the #2228 simplify pass:
+#   16. the census lock reading past a manifest jq cannot parse
+#       (cli-version_test.sh's own guard);
+#   17. `of agent update` writing into a null map → it panics instead of
+#       refusing.
+#
+#   Reasons that share a mutation (1–2, 4–5, 7–8) are judged against one run.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
@@ -58,11 +78,13 @@ fi
 
 fails=0
 
-# judge <label> <mutate-rc> <output> <red-marker> <want>: mutate.sh applied and
-# restored; the inner test went red (its own marker says so); and it went red
-# for the named reason, not because the mutation broke the build or the parse.
+# judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
+# and restored; the inner test went red (its own marker says so); and it went
+# red for every named reason, not because the mutation broke the build or the
+# parse. One mutation, one run: a mutation with several reasons names them all.
 judge() {
-  local label="$1" rc="$2" out="$3" red="$4" want="$5"
+  local label="$1" rc="$2" out="$3" red="$4" want
+  shift 4
   if [[ $rc -ne 0 ]]; then
     echo "FAIL: $label — mutate.sh refused (exit $rc). A STALE or ambiguous anchor means the"
     echo "      guarded source moved and this fixture needs updating — not that the guard is fine."
@@ -82,27 +104,29 @@ judge() {
     echo "FAIL: $label — the mutation broke the BUILD or the shell parse, not the guard."
     echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
   fi
-  if ! grep -qF -- "$want" <<<"$out"; then
-    echo "FAIL: $label — the test failed, but not with the expected message."
-    echo "      wanted to find: $want"
-    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
-  fi
-  echo "ok  $label"
+  for want in "$@"; do
+    if ! grep -qF -- "$want" <<<"$out"; then
+      echo "FAIL: $label — the test failed, but not with the expected message."
+      echo "      wanted to find: $want"
+      echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+    fi
+  done
+  echo "ok  $label ($# reason(s))"
   return 0
 }
 
-assert_sh_red() { # <label> <file> <anchor> <replacement> <test-file> <want>
+assert_sh_red() { # <label> <file> <anchor> <replacement> <test-file> <want>...
   local out rc
   out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
     bash -c "bash $5 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
-  judge "$1" "$rc" "$out" "FAIL:" "$6"
+  judge "$1" "$rc" "$out" "FAIL:" "${@:6}"
 }
 
-assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>
+assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>...
   local out rc
   out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
     bash -c "go test ./tools/onboarding-factory/cmd/of/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
-  judge "$1" "$rc" "$out" "--- FAIL" "$6"
+  judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
 }
 
 CLIVER="tools/onboarding-factory/scripts/lib/cli-version.sh"
@@ -111,10 +135,10 @@ CHECK='  if [[ ! "$ver" =~ $CLI_VERSION_RE ]]; then'
 NONEMPTY='  if [[ -z "$ver" ]]; then'
 
 # ── 1–2. the resolver's version check reverted to "non-empty" ──
-assert_sh_red "resolver accepting any non-empty token: opencode 2.x banner" "$CLIVER" \
-  "$CHECK" "$NONEMPTY" "$CLIVER_TEST" "FAIL: opencode 2.x banner: prints no version — expected [] got [opencode]"
-assert_sh_red "resolver accepting any non-empty token: copilot shim" "$CLIVER" \
-  "$CHECK" "$NONEMPTY" "$CLIVER_TEST" "FAIL: copilot shim: prints no version — expected [] got [Copilot]"
+assert_sh_red "resolver accepting any non-empty token" "$CLIVER" \
+  "$CHECK" "$NONEMPTY" "$CLIVER_TEST" \
+  "FAIL: opencode 2.x banner: prints no version — expected [] got [opencode]" \
+  "FAIL: copilot shim: prints no version — expected [] got [Copilot]"
 
 VERSIONS="tools/onboarding-factory/cmd/of/versions.go"
 WRITE="tools/onboarding-factory/cmd/of/write.go"
@@ -128,34 +152,72 @@ assert_go_red "release-source check accepting an unknown kind" "$VERSIONS" \
   "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_release_source_of_an_unknown_kind"
 
 # ── 4–5. the version check accepting anything ──
-assert_go_red "version check accepting anything: of validate" "$VERSIONS" \
+assert_go_red "version check accepting anything" "$VERSIONS" \
   $'\tif !versionRe.MatchString(v) {' $'\tif false {' \
-  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_that_is_not_a_version"
-assert_go_red "version check accepting anything: of agent update" "$VERSIONS" \
-  $'\tif !versionRe.MatchString(v) {' $'\tif false {' \
-  "$REFUSES" "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/a_verified_version_that_is_not_a_version"
+  '^(TestValidateRejectsMalformedVersionMeta|TestAgentUpdateRefusesBadVersionMeta)$' \
+  "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_that_is_not_a_version" \
+  "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/a_verified_version_that_is_not_a_version"
 
 # ── 6. the matrix-column check never fires ──
 assert_go_red "a key that is no matrix column" "$VERSIONS" \
-  $'\t\t\tif !columns[agent] {' $'\t\t\tif false {' \
+  $'\t\t\tif _, ok := columns[agent]; !ok {' $'\t\t\tif false {' \
   "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_verified_version_for_a_key_that_is_not_a_matrix_column"
 
-# ── 7. a release source decoded leniently ──
-assert_go_red "a release source decoded leniently" "$VERSIONS" \
-  $'\tdec.DisallowUnknownFields()\n' "" \
-  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_misspelt_field_in_a_release_source"
+# ── 7–8. a release source's key set unchecked ──
+assert_go_red "release-source key set unchecked" "$VERSIONS" \
+  $'\t\tif !releaseSourceFields[k] {' $'\t\tif false {' \
+  "$REJECTS" \
+  "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_misspelt_field_in_a_release_source" \
+  "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_field_name_in_another_case"
 
-# ── 8. of agent update ignoring a refused value ──
+# ── 9. of agent update ignoring a refused value ──
 assert_go_red "of agent update ignoring a refused value" "$WRITE" \
-  $'stderr)\n\tif rc != exitOK {\n\t\treturn rc\n\t}\n\t// TWO FILES' \
-  $'stderr)\n\tif false && rc != exitOK {\n\t\treturn rc\n\t}\n\t// TWO FILES' \
+  $'verifiedVer))\n\tif err != nil {' $'verifiedVer))\n\tif false && err != nil {' \
   "$REFUSES" "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/one_bad_value_among_other_writes"
 
-# ── 9. the shell pattern drifting from the Go one ──
+# ── 10. the shell pattern drifting from the Go one ──
 assert_go_red "shell CLI_VERSION_RE drifting from versionPattern" "$CLIVER" \
   "CLI_VERSION_RE='^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?\$'" \
   "CLI_VERSION_RE='^[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.-]+)?\$'" \
   '^TestVersionPatternMatchesTheShellResolver$' "the shell resolver's CLI_VERSION_RE is"
+
+# ── 11. of agent update without its capability-model pre-check ──
+assert_go_red "of agent update without the capability-model pre-check" "$WRITE" \
+  'checkAdapterModelEdit(*maturity, caps, pinTraced); err != nil {' \
+  'checkAdapterModelEdit(*maturity, caps, pinTraced); false && err != nil {' \
+  "$REFUSES" "--- FAIL: TestAgentUpdateRefusesBadVersionMeta/a_bad_maturity_beside_good_version_values"
+
+# ── 12. a null map read as an empty one ──
+assert_go_red "a null map read as an empty one" "$VERSIONS" \
+  $'err != nil || entries == nil {\n\t\t\tadd(catalogRelPath' $'err != nil {\n\t\t\tadd(catalogRelPath' \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/release_sources_that_is_null"
+
+# ── 13. of validate without the meta key set ──
+assert_go_red "of validate without the meta key set" "$VERSIONS" \
+  $'\t\tif !allowedMetaKeys[k] {' $'\t\tif false {' \
+  "$REJECTS" "--- FAIL: TestValidateRejectsMalformedVersionMeta/a_misspelt_map_name"
+
+# ── 14. the resolver's reason without the adapter ──
+assert_sh_red "resolver reason without the adapter" "$CLIVER" \
+  'could not parse a version for $adapter (from ${bin})' 'could not parse a version (from ${bin})' \
+  "$CLIVER_TEST" "FAIL: vibe arm for mistral-vibe-v3: the reason names [mistral-vibe-v3]"
+
+# ── 15. --release-source splitting at any "@" ──
+assert_go_red "--release-source splitting at any @" "$VERSIONS" \
+  'at > 0 && majorRe.MatchString(rest[at+1:]) {' 'at > 0 {' \
+  '^TestParseReleaseSource$' 'parseReleaseSource("brew:node@20")'
+
+# ── 16. the census reading past a manifest it cannot parse ──
+assert_sh_red "census ignoring find/jq's exit status" "$CLIVER_TEST" \
+  "-exec jq -r '.agent_cli_version // empty' {} +)\"; then" "-exec false {} +)\"; then" \
+  "$CLIVER_TEST" "FAIL: the census parsed every committed manifest"
+
+# ── 17. of agent update writing into a null map ──
+assert_go_red "of agent update writing into a null map" "$VERSIONS" \
+  $'err != nil || entries == nil {\n\t\t\treturn fmt.Errorf("meta.%s is not an object keyed by agent (fix it' \
+  $'err != nil {\n\t\t\treturn fmt.Errorf("meta.%s is not an object keyed by agent (fix it' \
+  '^TestAgentUpdateRefusesAnUnreadableMap$' \
+  '--- FAIL: TestAgentUpdateRefusesAnUnreadableMap/"release_sources":_null' 'assignment to entry in nil map'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

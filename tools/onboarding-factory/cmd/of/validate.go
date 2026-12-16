@@ -69,7 +69,6 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	add := func(path, msg string) { findings = append(findings, finding{Path: path, Msg: msg}) }
 
 	names := validateCatalog(*repoRoot, add)
-	validateVersionMeta(*repoRoot, add)
 	validateRecordingProfiles(*repoRoot, add)
 	validateCells(*repoRoot, names, add)
 	validateDesktopResults(*repoRoot, add)
@@ -191,6 +190,7 @@ func validateCatalog(repoRoot string, add func(path, msg string)) map[string]boo
 		add(catalogRelPath, fmt.Sprintf("catalog is not valid JSON: %v", err))
 		return names
 	}
+	validateCatalogMeta(doc.Meta, add)
 	if len(doc.Scenarios) == 0 {
 		add(catalogRelPath, "catalog has no scenarios")
 	}
