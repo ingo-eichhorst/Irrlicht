@@ -318,6 +318,7 @@ of verify --agent a --scenario s [--json]
 of record prereq-check --agent a
 of record run    --agent a --scenario s [--attach] [--dry-run]
 of record verify --agent a --scenario s
+of record check  <staging-dir> [--json]                               grade a staged run, write nothing
 of provider verify [--json]                                           provider manifest schema + fixture replay
 of provider status [--json]                                           claimed vs earned capability, per axis
 ```

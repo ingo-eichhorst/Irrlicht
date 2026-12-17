@@ -246,6 +246,13 @@ each retry costs real credits — turn accounting is the single most defect-pron
 seam in the driver (four separate defects in one run; see
 `replaydata/_lib/drive/turn-count_test.sh` for the shapes).
 
+To grade the staged capture without writing anything (a nightly re-drive must
+never promote), run `of record check <staging-dir> [--json]`. It grades the
+staged events, `reports/staged.json` and the staged transcript against the
+committed `expected.jsonl` on the same axes as `of record verify`, and exits
+0 green, 1 red (failing axes named) or 2 could not grade. Exit 2 is never a
+pass.
+
 Then promote the staged capture into the cell's `recordings/<name>/`:
 
 ```bash
