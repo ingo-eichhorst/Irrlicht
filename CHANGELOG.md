@@ -41,6 +41,7 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 - `pr-merge` merges a PR whose only red checks are advisory, and exits 0 only when a PR needs the LLM review (#2203, #2209)
 - `preflight` skips the Swift test half on a Mac without XCTest but keeps the build (#2202)
 - Replay: a `mistral-vibe-v3` column with a Vibe 3.x driver, the 2-1 recording, nine Vibe 3.1.5 recordings, the slash step, and sidecar replay across rolling segments (#2190, #2197, #2200, #2201, #2204)
+- Onboarding factory: every onboarding run leaves a durable run bundle, `resolve_cli_version` refuses values that are not versions and releases take sources and verified versions through `of`, and the Swift mutation fixtures skip themselves on a Mac without XCTest (#2228, #2241, #2242, #2243)
 
 ### Technical appendix
 
