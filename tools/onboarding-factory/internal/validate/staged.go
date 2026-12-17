@@ -11,10 +11,12 @@ package validate
 // (ValidateExpectedAgainstForProfile, gradeObservations, gradeRecordFile).
 //
 // They differ from the committed-recording validators in one deliberate way:
-// an input they cannot read is an ERROR, never a skip. The committed path skips
-// a cell with no recording or no golden because an unrecorded cell is normal;
-// a staged run missing a file its spec needs is a run nobody graded, and the
-// caller must be able to tell that apart from a pass.
+// a missing spec, a missing input file the spec needs, an unparsable replay
+// report, and an events.jsonl line that does not parse are ERRORS, never a
+// skip. The committed path skips a cell with no recording or no golden because
+// an unrecorded cell is normal, and loadEvents skips an unparsable line; a
+// staged run with any of those is a run nobody fully graded, and the caller
+// must be able to tell that apart from a pass.
 
 import (
 	"bytes"
@@ -40,6 +42,14 @@ func ValidateStagedState(specDir, stagedDir string, profile matrix.ExecutionProf
 			return nil, err
 		}
 	}
+	// loadEvents (shared with `of record verify`) skips a line it cannot
+	// parse, so a garbled line would vanish and an absence invariant could
+	// hold on it. None of the 524 committed events.jsonl has such a line
+	// (counted with a json.loads pass over every non-empty line), so refusing
+	// one here costs no committed cell.
+	if err := requireParsableJSONL(eventsPath); err != nil {
+		return nil, err
+	}
 	report, err := ValidateExpectedAgainstForProfile(expectedPath, eventsPath, profile)
 	if err == nil && report == nil {
 		return nil, fmt.Errorf("the phase validator returned no report for %s", eventsPath)
@@ -60,7 +70,7 @@ func ValidateStagedObservations(specDir, reportPath string, profile matrix.Execu
 	if err != nil {
 		return nil, err
 	}
-	meta, err := loadExpectedMeta(specDir)
+	meta, err := loadStagedSpecMeta(specDir)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +99,7 @@ func ValidateStagedObservations(specDir, reportPath string, profile matrix.Execu
 // specDir's transcript assertions. It returns nil when none are declared, and
 // an error when they are but the staged fixture has no JSONL transcript.
 func ValidateStagedTranscript(specDir, stagedDir string) (*RecordReport, error) {
-	meta, err := loadExpectedMeta(specDir)
+	meta, err := loadStagedSpecMeta(specDir)
 	if err != nil || meta == nil || len(meta.TranscriptAssertions) == 0 {
 		return nil, err
 	}
@@ -103,7 +113,7 @@ func ValidateStagedTranscript(specDir, stagedDir string) (*RecordReport, error) 
 // ValidateStagedEvents checks stagedDir/events.jsonl against specDir's event
 // assertions. It returns nil when none are declared.
 func ValidateStagedEvents(specDir, stagedDir string) (*RecordReport, error) {
-	meta, err := loadExpectedMeta(specDir)
+	meta, err := loadStagedSpecMeta(specDir)
 	if err != nil || meta == nil || len(meta.EventAssertions) == 0 {
 		return nil, err
 	}
@@ -117,7 +127,7 @@ func ValidateStagedEvents(specDir, stagedDir string) (*RecordReport, error) {
 // ValidateStagedSessionUpdates checks stagedDir/session_updates.jsonl against
 // specDir's session-update assertions. It returns nil when none are declared.
 func ValidateStagedSessionUpdates(specDir, stagedDir string) (*RecordReport, error) {
-	meta, err := loadExpectedMeta(specDir)
+	meta, err := loadStagedSpecMeta(specDir)
 	if err != nil || meta == nil || len(meta.SessionUpdateAssertions) == 0 {
 		return nil, err
 	}
@@ -140,6 +150,41 @@ func transcriptGoldenSummary(recDir string) (replaySummary, bool) {
 	}
 	summary, err := readReportSummary(transcript + ".replay.json.golden")
 	return summary, err == nil
+}
+
+// loadStagedSpecMeta is loadExpectedMeta for the staged validators, except that
+// a missing expected.jsonl is an error rather than "no spec" (nil, nil).
+func loadStagedSpecMeta(specDir string) (*ExpectedMeta, error) {
+	if err := requireReadablePath(filepath.Join(specDir, "expected.jsonl")); err != nil {
+		return nil, err
+	}
+	return loadExpectedMeta(specDir)
+}
+
+// requireParsableJSONL refuses a JSONL file with a non-empty line that is not
+// a JSON object, naming how many lines fail and the first one.
+func requireParsableJSONL(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	bad, first := 0, 0
+	for i, line := range splitLines(b) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var record map[string]json.RawMessage
+		if json.Unmarshal(line, &record) != nil {
+			if bad == 0 {
+				first = i + 1
+			}
+			bad++
+		}
+	}
+	if bad > 0 {
+		return fmt.Errorf("%s: %d line(s) do not parse as JSON objects (first: line %d)", path, bad, first)
+	}
+	return nil
 }
 
 // requireReadablePath refuses a path containing ".." (the package's taint

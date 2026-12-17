@@ -2,16 +2,26 @@
 # record-check-mutations_test.sh — committed mutation fixture for #2229's
 # `of record check` (tools/onboarding-factory/cmd/of/check.go).
 #
-# The verb is new, so its tests have no "before the fix" beyond the absent
-# verb. Each mutation below breaks one thing a test claims to protect and
-# requires that test to go red with its own message:
+# The verb is new, so most of its tests have no "before the fix" beyond the
+# absent verb, and several are locks that pin parity with `of record verify`.
+# Each mutation below breaks one thing a test claims to protect and requires
+# that test to go red with its own message:
 #
 #   1. the observations axis reports pass without grading
 #      → TestRecordCheckRedOnPerturbedObservation;
 #   2. a known_failing cell's failing phase is no longer accepted
-#      → TestRecordCheckKnownFailingMirrorsVerify/state;
-#   3. a known_failing record assertion that passes is no longer red
-#      → TestRecordCheckKnownFailingMirrorsVerify/record_assertion...
+#      → TestRecordCheckKnownFailingMatchesVerify/known_failing_cell_...;
+#   3. an event assertion marked known_failing that passes is no longer red
+#      → TestRecordCheckKnownFailingMatchesVerify/event_waiver_on_a_passing_...;
+#   4. the transcript axis honours known_failing, which verify does not
+#      → TestRecordCheckKnownFailingMatchesVerify/transcript_waiver_on_a_failing_...;
+#   5. the plain-name guard on the manifest's adapter and scenario is dropped
+#      → TestRecordCheckRunLevelRefusals/scenario_escapes_the_cell;
+#   6. ungradable outranks red
+#      → TestRecordCheckRedOutranksUngradable.
+#
+# Parity cases 2-4 run `of record verify` on the same evidence, so they compare
+# check with verify itself rather than with a belief about it.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore. Modeled on kiroide-mutations_test.sh.
@@ -88,14 +98,32 @@ assert_go_test_goes_red "observations axis passes without grading" \
 assert_go_test_goes_red "known_failing state no longer accepted" \
   $'\tcase report.Meta.KnownFailing:\n\t\taxis.Verdict = axisKnownFailing' \
   $'\tcase report.Meta.KnownFailing:\n\t\taxis.Verdict = axisFail' \
-  '^TestRecordCheckKnownFailingMirrorsVerify$/^state$' \
-  'known_failing cell with a failing phase: exit=1'
+  '^TestRecordCheckKnownFailingMatchesVerify$/^known_failing_cell_with_a_failing_phase$' \
+  'axis state: of record check says "fail", of record verify says ok=true'
 
-assert_go_test_goes_red "a passing known_failing assertion is not red" \
+assert_go_test_goes_red "a passing known_failing event assertion is not red" \
   $'\tcase !report.ExpectedPass():\n\t\taxis.Verdict = axisFail' \
   $'\tcase !report.ExpectedPass():\n\t\taxis.Verdict = axisPass' \
-  '^TestRecordCheckKnownFailingMirrorsVerify$/^record_assertion' \
-  'an unexpectedly passing known_failing assertion: exit=0'
+  '^TestRecordCheckKnownFailingMatchesVerify$/^event_waiver_on_a_passing_assertion$' \
+  'axis events: of record check says "pass", of record verify says ok=false'
+
+assert_go_test_goes_red "the transcript axis honours known_failing" \
+  'recordAxis("transcript", "transcript", transcript, err, false)' \
+  'recordAxis("transcript", "transcript", transcript, err, true)' \
+  '^TestRecordCheckKnownFailingMatchesVerify$/^transcript_waiver_on_a_failing_assertion$' \
+  'axis transcript: of record check says "known_failing", of record verify says ok=false'
+
+assert_go_test_goes_red "the plain-name guard is dropped" \
+  'if !isPlainName(field.value) {' \
+  'if field.value == "" {' \
+  '^TestRecordCheckRunLevelRefusals$/^scenario_escapes_the_cell$' \
+  'is not a plain directory name'
+
+assert_go_test_goes_red "ungradable outranks red" \
+  $'\tcase len(result.axesWith(axisFail)) > 0:\n\t\tresult.Verdict = checkRed\n\tcase len(result.axesWith(axisUngradable)) > 0:\n\t\tresult.Verdict = checkUngradable' \
+  $'\tcase len(result.axesWith(axisUngradable)) > 0:\n\t\tresult.Verdict = checkUngradable\n\tcase len(result.axesWith(axisFail)) > 0:\n\t\tresult.Verdict = checkRed' \
+  '^TestRecordCheckRedOutranksUngradable$' \
+  'a red axis beside an ungradable one: exit=2'
 
 [[ $fails -gt 0 ]] && exit 1
 echo "record-check-mutations: all mutations went red"

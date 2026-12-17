@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -437,25 +438,29 @@ func TestRecordCheckRunLevelRefusals(t *testing.T) {
 			if err := os.Remove(filepath.Join(f.staging, "run-manifest.json")); err != nil {
 				t.Fatal(err)
 			}
-		}, "run-manifest.json"},
+		}, "cannot read the run manifest"},
 		{"run manifest does not parse", func(t *testing.T, f checkFixture) {
 			write(t, filepath.Join(f.staging, "run-manifest.json"), "{not json\n")
-		}, "run-manifest.json"},
+		}, "run-manifest.json does not parse"},
 		{"run did not stage", func(t *testing.T, f checkFixture) {
 			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder,
 				"verdict": "ERROR", "error": "driver_tmux_session_survived", "execution_profile": "cli-local"})
-		}, "ERROR"},
+		}, `records verdict "ERROR"`},
 		{"no execution profile", func(t *testing.T, f checkFixture) {
 			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder, "verdict": "STAGED"})
-		}, "execution_profile"},
+		}, "records no execution_profile"},
 		{"unknown execution profile", func(t *testing.T, f checkFixture) {
 			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder,
 				"verdict": "STAGED", "execution_profile": "cloud"})
-		}, "execution profile"},
+		}, `unknown execution profile "cloud"`},
 		{"scenario escapes the cell", func(t *testing.T, f checkFixture) {
 			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": "../" + checkFolder,
 				"verdict": "STAGED", "execution_profile": "cli-local"})
-		}, "scenario"},
+		}, `field scenario="../5-2_model-identification" is not a plain directory name`},
+		{"adapter escapes the agent", func(t *testing.T, f checkFixture) {
+			f.writeRunManifest(t, map[string]any{"adapter": "../" + checkAgent, "scenario": checkFolder,
+				"verdict": "STAGED", "execution_profile": "cli-local"})
+		}, `field adapter="../opencode-v2" is not a plain directory name`},
 		{"cell not committed", func(t *testing.T, f checkFixture) {
 			f.writeRunManifest(t, map[string]any{"adapter": "no-such-agent", "scenario": checkFolder,
 				"verdict": "STAGED", "execution_profile": "cli-local"})
@@ -464,12 +469,12 @@ func TestRecordCheckRunLevelRefusals(t *testing.T) {
 			if err := os.Remove(filepath.Join(f.committedCell(), "expected.jsonl")); err != nil {
 				t.Fatal(err)
 			}
-		}, "expected.jsonl"},
+		}, "the committed cell has no spec"},
 		{"no staged fixture", func(t *testing.T, f checkFixture) {
 			if err := os.RemoveAll(f.stagedCell()); err != nil {
 				t.Fatal(err)
 			}
-		}, "staged fixture"},
+		}, "no staged fixture at"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -496,37 +501,162 @@ func TestRecordCheckUsage(t *testing.T) {
 	requireUsageError(t, code, errs, "of record check <staging-dir>")
 }
 
-// known_failing is graded the way `of record verify` grades it. A failing
-// phase in a known_failing cell is accepted and reported as known_failing, not
-// as a pass. A record assertion marked known_failing must still fail: one that
-// now passes is red, so a stale waiver shows up.
-func TestRecordCheckKnownFailingMirrorsVerify(t *testing.T) {
-	t.Run("state", func(t *testing.T) {
-		f := newCheckFixture(t)
-		perturb(t, filepath.Join(f.committedCell(), "expected.jsonl"), `"notes":`, `"known_failing":true,"notes":`)
-		perturb(t, filepath.Join(f.stagedCell(), "events.jsonl"), `"new_state":"ready"`, `"new_state":"working"`)
+// verifyAxesOK runs `of record verify` on the fixture's committed recording
+// and returns its per-axis verdicts. The parity tests below perturb the
+// committed recording and the staged run identically, so both commands grade
+// the same evidence against the same spec.
+func verifyAxesOK(t *testing.T, f checkFixture) map[string]bool {
+	t.Helper()
+	code, out, errs := runOf("verify", "--agent", checkAgent, "--scenario", "model-identification",
+		"--folder", checkFolder, "--repo-root", f.repoRoot, "--json")
+	if code != exitOK && code != exitFail {
+		t.Fatalf("of verify could not grade the fixture (exit %d): %s", code, errs)
+	}
+	var v struct {
+		State          bool `json:"state_pass"`
+		Observations   bool `json:"observations_pass"`
+		Transcript     bool `json:"transcript_pass"`
+		Events         bool `json:"events_pass"`
+		SessionUpdates bool `json:"session_updates_pass"`
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("of verify --json did not print JSON: %v\n%s", err, out)
+	}
+	return map[string]bool{"state": v.State, "observations": v.Observations, "transcript": v.Transcript,
+		"events": v.Events, "session_updates": v.SessionUpdates}
+}
 
-		code, got, _ := runCheckJSON(t, f)
-		if code != exitOK || got.Verdict != "green" {
-			t.Fatalf("known_failing cell with a failing phase: exit=%d verdict=%q, want 0 and green: %+v", code, got.Verdict, got)
+// perturbBoth applies one perturbation to a staged file and to the same file
+// in the committed recording.
+func perturbBoth(t *testing.T, f checkFixture, name, old, replacement string) {
+	t.Helper()
+	perturb(t, filepath.Join(f.stagedCell(), name), old, replacement)
+	perturb(t, filepath.Join(f.committedCell(), "recordings", checkRecording, name), old, replacement)
+}
+
+// requireVerifyParity grades the fixture with both commands and requires every
+// axis to agree: check's pass, known_failing and not_declared are verify's
+// "ok". It also requires the check verdict and per-axis results the caller
+// expects, so two commands that agree on a wrong answer still fail.
+func requireVerifyParity(t *testing.T, f checkFixture, wantExit int, want map[string]string) {
+	t.Helper()
+	verify := verifyAxesOK(t, f)
+	code, got, _ := runCheckJSON(t, f)
+	for axis, ok := range verify {
+		v := got.axis(t, axis)
+		checkOK := v == "pass" || v == "known_failing" || v == "not_declared"
+		if checkOK != ok {
+			t.Errorf("axis %s: of record check says %q, of record verify says ok=%t", axis, v, ok)
 		}
+	}
+	if code != wantExit {
+		t.Errorf("check exit=%d, want %d: %+v", code, wantExit, got)
+	}
+	wantAxes(t, got, want)
+}
+
+// known_failing is graded per axis with `of record verify`'s rule, and each
+// case runs verify on the same evidence. A known_failing cell's failing phase
+// is accepted. An event assertion marked known_failing must fail, so one that
+// passes is red. A transcript assertion takes no waiver: verify grades it by
+// Pass alone (verify.go transcriptOK).
+func TestRecordCheckKnownFailingMatchesVerify(t *testing.T) {
+	spec := func(f checkFixture) string { return filepath.Join(f.committedCell(), "expected.jsonl") }
+	eventWaiver := func(minCount int) string {
+		return fmt.Sprintf(`"event_assertions":[{"name":"the pid is discovered","known_failing":true,"where":{"kind":"pid_discovered"},"min_count":%d}],"transcript_assertions":`, minCount)
+	}
+
+	t.Run("known_failing cell with a failing phase", func(t *testing.T) {
+		f := newCheckFixture(t)
+		perturb(t, spec(f), `"notes":`, `"known_failing":true,"notes":`)
+		perturbBoth(t, f, "events.jsonl", `"new_state":"ready"`, `"new_state":"working"`)
 		want := greenAxes()
 		want["state"] = "known_failing"
-		wantAxes(t, got, want)
+		requireVerifyParity(t, f, exitOK, want)
 	})
-	t.Run("record assertion passing despite its waiver", func(t *testing.T) {
+	t.Run("event waiver on a failing assertion", func(t *testing.T) {
 		f := newCheckFixture(t)
-		perturb(t, filepath.Join(f.committedCell(), "expected.jsonl"), `{"name":"the step ran on the launch model",`,
-			`{"name":"the step ran on the launch model","known_failing":true,`)
-
-		code, got, _ := runCheckJSON(t, f)
-		if code != exitFail || got.Verdict != "red" {
-			t.Fatalf("an unexpectedly passing known_failing assertion: exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
-		}
+		perturb(t, spec(f), `"transcript_assertions":`, eventWaiver(3))
+		want := greenAxes()
+		want["events"] = "known_failing"
+		requireVerifyParity(t, f, exitOK, want)
+	})
+	t.Run("event waiver on a passing assertion", func(t *testing.T) {
+		f := newCheckFixture(t)
+		perturb(t, spec(f), `"transcript_assertions":`, eventWaiver(1))
+		want := greenAxes()
+		want["events"] = "fail"
+		requireVerifyParity(t, f, exitFail, want)
+	})
+	t.Run("transcript waiver on a failing assertion", func(t *testing.T) {
+		f := newCheckFixture(t)
+		perturb(t, spec(f), `{"name":"the step ran on the launch model",`, `{"name":"the step ran on the launch model","known_failing":true,`)
+		perturbBoth(t, f, "transcript.jsonl", `"id":"kolibri-1-4bit-b"`, `"id":"some-other-model"`)
 		want := greenAxes()
 		want["transcript"] = "fail"
-		wantAxes(t, got, want)
+		requireVerifyParity(t, f, exitFail, want)
 	})
+	t.Run("transcript waiver on a passing assertion", func(t *testing.T) {
+		f := newCheckFixture(t)
+		perturb(t, spec(f), `{"name":"the step ran on the launch model",`, `{"name":"the step ran on the launch model","known_failing":true,`)
+		requireVerifyParity(t, f, exitOK, greenAxes())
+	})
+}
+
+// A red axis is reported as red even when another axis could not be graded:
+// a proven failure is not hidden behind "could not grade".
+func TestRecordCheckRedOutranksUngradable(t *testing.T) {
+	f := newCheckFixture(t)
+	perturb(t, filepath.Join(f.stagedCell(), "events.jsonl"), `"new_state":"ready"`, `"new_state":"working"`)
+	if err := os.Remove(f.stagedReport()); err != nil {
+		t.Fatal(err)
+	}
+
+	code, got, _ := runCheckJSON(t, f)
+	if code != exitFail || got.Verdict != "red" {
+		t.Fatalf("a red axis beside an ungradable one: exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
+	}
+	want := greenAxes()
+	want["state"] = "fail"
+	want["observations"] = "ungradable"
+	wantAxes(t, got, want)
+}
+
+// A spec that declares nothing on any axis grades nothing, and that is exit 2,
+// not a green run.
+func TestRecordCheckSpecDeclaringNothingIsUngradable(t *testing.T) {
+	f := newCheckFixture(t)
+	write(t, filepath.Join(f.committedCell(), "expected.jsonl"),
+		`{"schema_version":1,"scenario_id":"model-identification","source":"test"}`+"\n")
+
+	code, got, _ := runCheckJSON(t, f)
+	if code != 2 || got.Verdict != "ungradable" {
+		t.Fatalf("a spec that declares nothing: exit=%d verdict=%q, want 2 and ungradable: %+v", code, got.Verdict, got)
+	}
+	if !strings.Contains(got.Reason, "declares nothing to grade") {
+		t.Fatalf("reason=%q, want it to say the spec declares nothing", got.Reason)
+	}
+}
+
+// A staged events.jsonl line that does not parse would be skipped by the phase
+// validator, and an absence invariant could then hold on the line it dropped.
+// The state axis refuses it instead.
+func TestRecordCheckUnparsableEventLineIsUngradable(t *testing.T) {
+	f := newCheckFixture(t)
+	events := filepath.Join(f.stagedCell(), "events.jsonl")
+	b, err := os.ReadFile(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, events, string(b)+"this is not json {{{\n")
+
+	code, got, _ := runCheckJSON(t, f)
+	if code != 2 || got.axis(t, "state") != "ungradable" {
+		t.Fatalf("an unparsable event line: exit=%d, want 2 with state ungradable: %+v", code, got)
+	}
+	if r := got.axisReason(t, "state"); !strings.Contains(r, "do not parse") {
+		t.Fatalf("reason=%q, want it to say the line does not parse", r)
+	}
 }
 
 // A metric that goes from zero in the committed recording to nonzero in the

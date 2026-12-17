@@ -27,14 +27,16 @@ import (
 // which name wherever the run happened to execute.
 //
 // It grades the same five axes `of record verify` grades for a committed
-// recording, against the committed cell's expected.jsonl: the lifecycle phases
-// (state), the observations block (against reports/staged.json's summary),
-// and the transcript, event and session-update assertions. A metric that
-// moved against the newest committed recording is a `changed` note, never red.
+// recording, with verify's rule for each, against the committed cell's
+// expected.jsonl: the lifecycle phases (state), the observations block
+// (against reports/staged.json's summary), and the transcript, event and
+// session-update assertions. A metric that moved against the newest
+// committed recording is a `changed` note, never red.
 //
 // Exit codes:
 //
 //	0 — every axis the spec declares held (known_failing as declared counts);
+//	    a spec that declares nothing at all is 2, not 0;
 //	1 — a declared assertion broke; the red axes are named;
 //	2 — the run could not be graded: no run manifest, a run that did not stage,
 //	    no committed cell or spec, or an axis whose input is missing or
@@ -125,8 +127,8 @@ type checkResult struct {
 	Scenario string `json:"scenario,omitempty"`
 	Profile  string `json:"profile,omitempty"`
 	Verdict  string `json:"verdict"`
-	// Reason is set when the run as a whole could not be graded; Axes is then
-	// empty.
+	// Reason is set when the run as a whole could not be graded. Axes is then
+	// empty, unless the spec declared nothing and every axis is not_declared.
 	Reason  string              `json:"reason,omitempty"`
 	Axes    []checkAxis         `json:"axes,omitempty"`
 	Changed []validate.ObsDrift `json:"changed,omitempty"`
@@ -177,6 +179,10 @@ func gradeStagedRun(staging, repoRoot string) checkResult {
 		result.Verdict = checkRed
 	case len(result.axesWith(axisUngradable)) > 0:
 		result.Verdict = checkUngradable
+	case len(result.axesWith(axisNotDeclared)) == len(result.Axes):
+		// A spec that declares nothing grades nothing; that is not a pass.
+		result.Verdict = checkUngradable
+		result.Reason = fmt.Sprintf("%s declares nothing to grade", filepath.Join(run.specDir, "expected.jsonl"))
 	default:
 		result.Verdict = checkGreen
 	}
@@ -255,11 +261,11 @@ func gradeStagedAxes(run stagedRun) ([]checkAxis, []validate.ObsDrift) {
 	axes = append(axes, observationsAxis(obs, err))
 
 	transcript, err := validate.ValidateStagedTranscript(run.specDir, run.stagedDir)
-	axes = append(axes, recordAxis("transcript", "transcript", transcript, err))
+	axes = append(axes, recordAxis("transcript", "transcript", transcript, err, false))
 	events, err := validate.ValidateStagedEvents(run.specDir, run.stagedDir)
-	axes = append(axes, recordAxis("events", "event", events, err))
+	axes = append(axes, recordAxis("events", "event", events, err, true))
 	updates, err := validate.ValidateStagedSessionUpdates(run.specDir, run.stagedDir)
-	axes = append(axes, recordAxis("session_updates", "session-update", updates, err))
+	axes = append(axes, recordAxis("session_updates", "session-update", updates, err, true))
 
 	var changed []validate.ObsDrift
 	if obs != nil {
@@ -314,10 +320,13 @@ func observationsAxis(report *validate.ObservationReport, err error) checkAxis {
 	return axis
 }
 
-// recordAxis grades a record-assertion report with `of record verify`'s rule
-// (RecordReport.ExpectedPass): an assertion marked known_failing must fail, so
-// one that now passes is red too.
-func recordAxis(name, kind string, report *validate.RecordReport, err error) checkAxis {
+// recordAxis grades a record-assertion report with the rule `of record verify`
+// applies to that axis (verify.go: transcriptOK, eventsOK, sessionUpdatesOK).
+// With honorsWaivers, the axis is graded by RecordReport.ExpectedPass: an
+// assertion marked known_failing must fail, so one that now passes is red too.
+// Without it, as for transcript assertions, the report's Pass alone decides
+// and known_failing waives nothing.
+func recordAxis(name, kind string, report *validate.RecordReport, err error, honorsWaivers bool) checkAxis {
 	if err != nil {
 		return ungradableAxis(name, err)
 	}
@@ -333,6 +342,10 @@ func recordAxis(name, kind string, report *validate.RecordReport, err error) che
 	}
 	axis := checkAxis{Axis: name, Report: report, Summary: heldSummary(held, len(report.Asserts))}
 	switch {
+	case !honorsWaivers && report.Pass:
+		axis.Verdict = axisPass
+	case !honorsWaivers:
+		axis.Verdict = axisFail
 	case !report.ExpectedPass():
 		axis.Verdict = axisFail
 	case report.Pass:
