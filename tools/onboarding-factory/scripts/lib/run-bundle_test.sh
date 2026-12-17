@@ -49,8 +49,14 @@ want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]] && { ran=$((ran + 1)); return 0; };
 # run_script <name> <body> — run <body> in a fresh bash that has sourced the
 # lib(s) under `set -euo pipefail`, the way the runners do. Output in
 # $TMP/<name>.out, status in SCRIPT_RC.
+# RUN_SCRIPT_SIGPIPE=DEFAULT|IGNORE starts the script with that SIGPIPE
+# disposition instead of the caller's: a disposition ignored when bash starts
+# cannot be trapped or reset from inside it, and GitHub's macOS runner starts
+# steps with SIGPIPE ignored (go-test job 154060434001 printed
+# child-sigpipe=IGNORE for an unpinned run).
 run_script() {
-  local name="$1" body="$2"
+  local name="$1" body="$2" pre=()
+  [[ -z "${RUN_SCRIPT_SIGPIPE:-}" ]] || pre=(perl -e '$SIG{PIPE} = shift; exec @ARGV' "$RUN_SCRIPT_SIGPIPE")
   {
     printf 'set -euo pipefail\n'
     printf 'source %q\n' "$SRD"
@@ -58,7 +64,7 @@ run_script() {
     printf '%s\n' "$body"
   } > "$TMP/$name.sh"
   env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/$name-runs" \
-    PATH="$TMP/bin:$PATH" bash "$TMP/$name.sh" > "$TMP/$name.out" 2>&1
+    PATH="$TMP/bin:$PATH" ${pre[@]+"${pre[@]}"} bash "$TMP/$name.sh" > "$TMP/$name.out" 2>&1
   SCRIPT_RC=$?
 }
 mkdir -p "$TMP/home" "$TMP/bin"
@@ -399,12 +405,20 @@ if want pipe; then
   echo "== after arm, children still get SIGPIPE at its default =="
   # Why the PIPE trap is `exit 141` and not '': an ignored signal is inherited
   # through exec, a caught one is reset (measured: perl saw IGNORE under '').
-  st="$TMP/h14-staging"; mkdir -p "$st"
-  run_script h14 "
-    run_bundle_arm '$st' 'ad/cell-14'
-    perl -e 'print \"child-sigpipe=\", (\$SIG{PIPE} || \"DEFAULT\"), \"\\n\"'
-    echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
-  assert_contains "a child of the runner sees SIGPIPE at DEFAULT" "child-sigpipe=DEFAULT" "$(cat "$TMP/h14.out")"
+  # Each run is started with its disposition pinned (run_script), never the
+  # caller's: CI starts this suite with SIGPIPE ignored.
+  for disp in DEFAULT IGNORE; do
+    st="$TMP/h14-$disp-staging"; mkdir -p "$st"
+    RUN_SCRIPT_SIGPIPE=$disp run_script "h14-$disp" "
+      run_bundle_arm '$st' 'ad/cell-14-$disp'
+      perl -e 'print \"child-sigpipe=\", (\$SIG{PIPE} || \"DEFAULT\"), \"\\n\"'
+      echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
+  done
+  assert_contains "a child of the runner sees SIGPIPE at DEFAULT" "child-sigpipe=DEFAULT" "$(cat "$TMP/h14-DEFAULT.out")"
+  # A lock, not the lib's doing: a runner started with SIGPIPE ignored cannot
+  # trap it (bash refuses silently), so its children inherit the ignore.
+  assert_contains "…while a runner started with SIGPIPE ignored passes the ignore on (bash cannot trap it)" \
+    "child-sigpipe=IGNORE" "$(cat "$TMP/h14-IGNORE.out")"
 fi
 
 # --- failed_at's decision, input by input -------------------------------------------
