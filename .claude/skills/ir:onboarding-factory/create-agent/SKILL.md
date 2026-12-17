@@ -30,6 +30,35 @@ recorded:
    the agent's recipes will need, so the driver gaps are known before the
    assess sweep instead of being rediscovered one `record` round-trip at a time.
 
+## Optional input: a probe report
+
+`of probe <slug> --argv "<launch command>"` runs the agent's CLI in an
+isolated HOME through start, prompt, approve, interrupt and exit. It writes
+`probe.md` and `probe.json` under the run-bundle root's `_probe/` directory, or
+under `--out`. The report lists, per action, every file the agent created,
+modified or deleted under HOME, the working directory and TMPDIR, with the
+latency of each. It also gives the agent's process tree and the pane text at
+the end of each action. When the column already has a driver, it smoke-tests
+the driver's `slash`, `resume`, `restart`, `sigkill`, `exit_clean` and
+`start_session` steps and reports each one as `works`, `not_implemented` or
+`failed`.
+
+The probe launches the agent, so the operator or the dispatcher runs it before
+this task. When your brief names a `probe.md`, read it before step 1. Never run
+`of probe` yourself. Use the report in three places:
+
+- **transport shape** (step 1): the `prompt` action's writes show where the
+  transcript lands. A file under `~/` is FilesUnderRoot. A file under `$CWD/`
+  is FilesUnderCWD. A database file there, such as `*.db` or `*.sqlite`, is
+  ProcessOwnedStore.
+- **prerequisites** (step 1): the `start` action's pane text shows a login,
+  trust or setup screen that a recording has to get past.
+- **driver_needs** (step 4): the primitives the report lists as
+  `not_implemented` or `failed`.
+
+Its "What this probe cannot see" section lists what an empty result does not
+rule out. Without a probe report, this task runs exactly as before.
+
 ## Prerequisite: the Go adapter (maintainer / code task)
 
 The daemon only observes an agent it has an adapter for. Wiring a new adapter is
@@ -158,7 +187,8 @@ next: assess <slug> <scenario>  (per scenario, to fill the column) [— Go adapt
   the driver scaffold is a script file under `replaydata/agents/<slug>/`, copied
   from the template — never hand-edit the catalog.
 - **Don't record or invoke the agent CLI.** Onboarding is research + scaffold
-  only.
+  only. That includes `of probe`, which launches the agent: read the report
+  you were given instead.
 - **Don't block on the missing Go adapter.** Register the column, scaffold the
   driver, flag the adapter gap in `notes`.
 - **Don't over-build the driver.** Sparsest grammar first; `record` grows it on

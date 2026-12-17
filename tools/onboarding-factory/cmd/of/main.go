@@ -61,7 +61,8 @@ const usage = `usage:
   of record verify --agent a --scenario s
   of hookcheck --agent a --events events.jsonl
   of provider verify [--json] [--repo-root .]
-  of provider status [--json] [--repo-root .]`
+  of provider status [--json] [--repo-root .]
+  of probe <agent> [--argv "<cmd>"] [--submit-key Enter] [--approve-key y] [--interrupt-key C-c] [--exit "/exit"] [--skip-smoke|--smoke-only] [--out dir]`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -91,6 +92,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runHookCheck(args[1:], stdout, stderr)
 	case "provider":
 		return runProvider(args[1:], stdout, stderr)
+	case "probe":
+		return runProbe(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return exitUsage

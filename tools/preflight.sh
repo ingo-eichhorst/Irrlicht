@@ -679,6 +679,13 @@ if want tools; then
   # when a file in its TRIGGER_PROBES list is missing from it.
   fixture_gate '^tools/onboarding-factory/cmd/of/(versions|versions_test|write)\.go$|^tools/onboarding-factory/scripts/lib/cli-version(_test)?\.sh$' \
                "cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh
+  # probe-mutations_test.sh (#2226): it mutates internal/probe/ and judges its
+  # rows by cmd/of/probe_test.go, which drives the stubs in testdata/probe/;
+  # the suite trigger matches none of them. The fixture reads this regex off
+  # the line below and fails when a file in its TRIGGER_PROBES list is missing
+  # from it.
+  fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
+               "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #

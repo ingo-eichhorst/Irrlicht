@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# probe-mutations_test.sh — committed mutation fixture for #2226: `of probe`.
+#
+# The probe's tests in tools/onboarding-factory/cmd/of/probe_test.go were seen
+# red before the probe existed (the PR body carries that run). This fixture
+# shows they keep reaching what they protect. Each row removes one behaviour
+# and requires the named test to go red with the named message:
+#
+#   1. the watcher ignores deletions → the exit action no longer lists the
+#      deleted ~/b (TestProbeFakeAgent/writes);
+#   2. the primitive runner reports works on a non-zero driver exit → the stub
+#      driver's exit_clean, which exits 1 with driver.exit-reason ok, reads as
+#      works (TestProbeSmokeClassifiesEachPrimitive);
+#   3. the process tracker stops following descendants → the child the fake
+#      agent forks is missing from the prompt action
+#      (TestProbeFakeAgent/process_tree);
+#   4. the action's keys are sent before polling starts, not alongside it →
+#      the prompt action's polls stop for the 300ms text-to-submit pause
+#      (TestProbeFakeAgent/latency). This is the defect the first manual run
+#      showed: a -52..320ms bracket on the prompt's write;
+#   5. a probe whose pane never reported a pid carries on → it exits 0 having
+#      observed nothing (TestProbeFailsLoudlyWhenThePaneNeverStarts);
+#   6. tools/preflight.sh's scoped gate for this fixture dropping
+#      internal/probe/ → preflight_trigger_check names it;
+#   7. the tracker accepting a root at or below init → pid 0, which `ps -A`
+#      lists on macOS, adopts launchd and everything under it, and teardown
+#      kills what the tracker holds (TestTrackerAdoptsNothingFromARootAtOrBelowInit);
+#   8. teardown's own pid floor removed → init, the probe and its parent read
+#      as killable (TestKillableRefusesInitAndTheProbe).
+#
+# Rows 1 and 2 are the two mutations the #2226 triage asks for.
+#
+# preflight_trigger_check runs first, in every mode and on a dirty tree too
+# (it mutates nothing): tools/preflight.sh --changed runs this fixture through
+# a gate scoped by a regex, and a push editing only a file a row below mutates
+# would otherwise skip it, leaving a stranded anchor to fail first in CI (the
+# #1209 pattern). `--trigger-only` runs just that check; row 6 uses it.
+#
+# tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
+# byte-for-byte restore that never touches git state.
+
+set -uo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$DIR/../.." && pwd)"
+MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
+NAME="probe-mutations"
+
+WATCH="tools/onboarding-factory/internal/probe/watch.go"
+SMOKE="tools/onboarding-factory/internal/probe/smoke.go"
+PROC="tools/onboarding-factory/internal/probe/proc.go"
+PROBE="tools/onboarding-factory/internal/probe/probe.go"
+PROBE_TEST="tools/onboarding-factory/cmd/of/probe_test.go"
+STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
+# Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
+# gate's own trigger matches it), plus the test file and a stub the rows are
+# judged through. A row with a new target adds it here.
+TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_TEST" "$STUBS")
+
+# preflight_trigger_check: the "of probe mutation fixture" gate in
+# tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
+# Reads the regex off that gate's fixture_gate line and refuses to judge when
+# it cannot find exactly one.
+preflight_trigger_check() {
+  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
+  re="$(grep -a -B1 -F '"of probe mutation fixture" bash tools/lib/probe-mutations_test.sh' "$pf" \
+        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
+  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
+    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
+    echo "      of probe mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
+    return 1
+  fi
+  for probe in "${TRIGGER_PROBES[@]}"; do
+    if ! grep -qE -- "$re" <<<"$probe"; then
+      echo "FAIL: preflight-trigger: the of probe gate does NOT fire on $probe — a push editing"
+      echo "      only that file skips this fixture. Regex: $re"
+      bad=1
+    fi
+  done
+  # Vacuity guard: a regex matching everything would satisfy every probe above.
+  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
+    echo "FAIL: preflight-trigger: the of probe gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
+    bad=1
+  fi
+  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
+  return $bad
+}
+
+preflight_trigger_check
+trigger_rc=$?
+[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
+
+for tool in git go; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
+done
+[[ -x "$MUTATE_SH" ]] || { echo "FAIL: $NAME — $MUTATE_SH is missing or not executable" >&2; exit 1; }
+
+if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
+  echo "$NAME: CANNOT RUN — the worktree is dirty, and mutate.sh needs a" >&2
+  echo "  clean tree for its post-restore check to mean anything. Commit or clean up, then:" >&2
+  echo "    bash tools/lib/$NAME""_test.sh" >&2
+  if [[ -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
+    echo "  (failing rather than skipping: CI/strict mode)" >&2
+    exit 1
+  fi
+  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit "$trigger_rc"
+fi
+
+# The unmutated tests must pass, or a red row proves nothing.
+baseline="$(cd "$REPO_ROOT" && go test ./tools/onboarding-factory/cmd/of/ -run '^TestProbe' -count=1 2>&1)"
+if [[ $? -ne 0 ]]; then
+  echo "FAIL: $NAME — the unmutated probe tests failed; mutation results would prove nothing" >&2
+  echo "$baseline" | sed 's/^/      | /' >&2
+  exit 1
+fi
+
+fails=$trigger_rc
+
+# judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
+# and restored; the inner test went red (its own marker says so); and it went
+# red for every named reason, not because the mutation broke the build or the
+# parse.
+judge() {
+  local label="$1" rc="$2" out="$3" red="$4" want
+  shift 4
+  if [[ $rc -ne 0 ]]; then
+    echo "FAIL: $label — mutate.sh refused (exit $rc). A STALE or ambiguous anchor means the"
+    echo "      guarded source moved and this fixture needs updating — not that the guard is fine."
+    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+  fi
+  if ! grep -qF -- "$red" <<<"$out"; then
+    if grep -qE '(GO_TEST|SH_TEST)_RC=[1-9]' <<<"$out"; then
+      echo "FAIL: $label — the test exited non-zero WITHOUT reporting a failure: it could not run"
+      echo "      under the mutation, which is not evidence about the guard."
+    else
+      echo "FAIL: $label — the test stayed GREEN under the mutation, so it does not reach"
+      echo "      what it claims to protect."
+    fi
+    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+  fi
+  if grep -qE '^# |build failed|undefined:|syntax error' <<<"$out"; then
+    echo "FAIL: $label — the mutation broke the BUILD or the shell parse, not the behaviour."
+    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+  fi
+  for want in "$@"; do
+    if ! grep -qF -- "$want" <<<"$out"; then
+      echo "FAIL: $label — the test failed, but not with the expected message."
+      echo "      wanted to find: $want"
+      echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+    fi
+  done
+  echo "ok  $label ($# reason(s))"
+  return 0
+}
+
+assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>...
+  local out rc
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
+    bash -c "go test ./tools/onboarding-factory/cmd/of/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
+  judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
+}
+
+assert_pkg_red() { # <label> <file> <anchor> <replacement> <run> <want>... (internal/probe's own tests)
+  local out rc
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
+    bash -c "go test ./tools/onboarding-factory/internal/probe/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
+  judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
+}
+
+assert_sh_red() { # <label> <file> <anchor> <replacement> <command> <want>...
+  local out rc
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
+    bash -c "$5 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
+  judge "$1" "$rc" "$out" "FAIL:" "${@:6}"
+}
+
+# ── 1. the watcher ignores deletions ──
+assert_go_red "the watcher ignoring deletions" "$WATCH" \
+  'out = append(out, change{key: k, kind: KindDeleted, typ: e.typ, size: e.size})' \
+  '_ = e' \
+  '^TestProbeFakeAgent$/^writes$' \
+  "--- FAIL: TestProbeFakeAgent/writes" \
+  "action exit: writes = []"
+
+# ── 2. the primitive runner reports works on a non-zero driver exit ──
+assert_go_red "the primitive runner reporting works on a non-zero exit" "$SMOKE" \
+  'case run.ExitCode == 0 && run.ReasonFound && run.Reason == "ok":' \
+  'case run.ReasonFound && run.Reason == "ok":' \
+  '^TestProbeSmokeClassifiesEachPrimitive$' \
+  "--- FAIL: TestProbeSmokeClassifiesEachPrimitive" \
+  "exit_clean: result=works"
+
+# ── 3. the tracker stops following descendants ──
+assert_go_red "the process tracker not following descendants" "$PROC" \
+  'if _, ok := t.members[r.PPID]; ok && r.PPID != r.PID {' \
+  'if _, ok := t.members[r.PPID]; ok && false {' \
+  '^TestProbeFakeAgent$/^process_tree$' \
+  "--- FAIL: TestProbeFakeAgent/process_tree" \
+  "do not include the child the agent forked"
+
+# ── 4. the keys sent before polling starts ──
+assert_go_red "the action's keys sent before polling starts" "$PROBE" \
+  'go func() { sent <- send() }()' \
+  'sent <- send()' \
+  '^TestProbeFakeAgent$/^latency$' \
+  "--- FAIL: TestProbeFakeAgent/latency" \
+  "the polls stopped while the keys were sent"
+
+# ── 5. a probe with no pane pid carries on ──
+assert_go_red "a probe whose pane never started carrying on" "$PROBE" \
+  $'\tif pid == 0 {\n\t\treturn fail(' \
+  $'\tif false {\n\t\treturn fail(' \
+  '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
+  "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
+  "exit=0; want 1"
+
+# ── 6. the preflight trigger losing internal/probe/ ──
+assert_sh_red "the preflight trigger losing internal/probe/" tools/preflight.sh \
+  "fixture_gate '^tools/onboarding-factory/internal/probe/|" \
+  "fixture_gate '^tools/onboarding-factory/internal/probe-gone/|" \
+  "bash tools/lib/$NAME""_test.sh --trigger-only" \
+  "FAIL: preflight-trigger: the of probe gate does NOT fire on $WATCH"
+
+# ── 7. the tracker accepting a root at or below init ──
+assert_pkg_red "the tracker accepting a root at or below init" "$PROC" \
+  $'\tif t.root <= 1 {\n\t\treturn nil\n\t}' \
+  $'\tif false {\n\t\treturn nil\n\t}' \
+  '^TestTrackerAdoptsNothingFromARootAtOrBelowInit$' \
+  "--- FAIL: TestTrackerAdoptsNothingFromARootAtOrBelowInit" \
+  "a root at or below init must track nothing"
+
+# ── 8. teardown's pid floor removed ──
+assert_pkg_red "teardown's pid floor removed" "$PROBE" \
+  'return pid > 1 && pid != os.Getpid() && pid != os.Getppid()' \
+  'return pid != os.Getpid() && pid != os.Getppid()' \
+  '^TestKillableRefusesInitAndTheProbe$' \
+  "--- FAIL: TestKillableRefusesInitAndTheProbe" \
+  "killable(1) = true"
+
+if [[ $fails -gt 0 ]]; then
+  echo "$NAME: $fails FAILED"
+  exit 1
+fi
+echo "$NAME: ALL PASS"
