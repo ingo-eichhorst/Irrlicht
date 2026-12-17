@@ -1,32 +1,59 @@
 #!/usr/bin/env node
 // capture-session-updates.mjs — record what a UI client of irrlichd receives
-// (#2225). Usage: capture-session-updates.mjs <ws-url> <output> <ready-file>
+// (#2225). Usage:
+//   capture-session-updates.mjs <ws-url> <output> <ready-file> [<owner-pid>]
+//   capture-session-updates.mjs --preflight
 //
 // Each websocket frame becomes one line of <output>:
 //   {"recv_ms":<Date.now() at receipt>,"frame":<the frame, byte for byte>}
 // A frame that is not JSON is kept as {"recv_ms":…,"frame_text":"<text>"}, so
 // every line still parses. JSON frames are spliced in verbatim rather than
 // parsed and re-serialised, because JSON.stringify would round a number wider
-// than a double. <ready-file> gets "open <ms>" once the socket is open.
+// than a double. A raw CR or LF in valid JSON can only be whitespace between
+// tokens (JSON.parse rejects one inside a string), so it becomes a space and
+// the frame stays on its line. <ready-file> gets "open <ms>" once the socket
+// is open.
+//
+// It needs node's global WebSocket, which Node ships unflagged from 22: without
+// it, it exits 3 before doing anything, and --preflight asks only that.
 //
 // It stops on SIGTERM (exit 0), and on its own when the daemon closes the
-// stream (exit 1) or when the process that started it is gone (exit 0): a
-// capture outliving its run would otherwise keep a client attached to a
-// daemon the run does not own (run-cell.sh --attach). "Gone" is read off
-// process.ppid, which changes when the parent exits and the capture is
-// reparented (checked on macOS: it reads 1 afterwards).
+// stream (exit 1) or when <owner-pid> is gone (exit 0): a capture outliving its
+// run would otherwise keep a client attached to a daemon the run does not own
+// (run-cell.sh --attach). Without <owner-pid> it watches process.ppid, which
+// changes when the parent exits and the capture is reparented (checked on
+// macOS: it reads 1 afterwards).
 import { appendFileSync, writeFileSync } from "node:fs";
 
-const [url, output, ready] = process.argv.slice(2);
+if (typeof WebSocket !== "function") {
+  console.error(`capture-session-updates: node ${process.version} has no global WebSocket — Node 22 or later is required`);
+  process.exit(3);
+}
+if (process.argv[2] === "--preflight") process.exit(0);
+
+const [url, output, ready, ownerArg] = process.argv.slice(2);
 if (!url || !output || !ready) process.exit(2);
+const owner = Number(ownerArg) || 0;
 const parent = process.ppid;
 let stopping = false;
 const ws = new WebSocket(url);
+// irrlichd sends text frames (core/adapters/outbound/websocket/hub.go); a
+// binary one is decoded rather than stored as "[object Blob]".
 ws.binaryType = "arraybuffer";
 const decoder = new TextDecoder();
 
+function ownerGone() {
+  if (!owner) return process.ppid !== parent;
+  try {
+    process.kill(owner, 0);
+    return false;
+  } catch (err) {
+    return err.code === "ESRCH";
+  }
+}
+
 function finish(code) {
-  clearInterval(watchParent);
+  clearInterval(watchOwner);
   process.exit(code);
 }
 
@@ -37,17 +64,16 @@ function stop() {
   setTimeout(() => finish(0), 1000).unref();
 }
 
-const watchParent = setInterval(() => {
-  if (process.ppid !== parent) stop();
+const watchOwner = setInterval(() => {
+  if (ownerGone()) stop();
 }, 1000);
 
 function stamp(data) {
   const recv = Date.now();
   const text = typeof data === "string" ? data : decoder.decode(data);
   try {
-    const parsed = JSON.parse(text);
-    if (!/[\r\n]/.test(text)) return `{"recv_ms":${recv},"frame":${text}}`;
-    return JSON.stringify({ recv_ms: recv, frame: parsed });
+    JSON.parse(text);
+    return `{"recv_ms":${recv},"frame":${text.replace(/[\r\n]/g, " ")}}`;
   } catch {
     return JSON.stringify({ recv_ms: recv, frame_text: text });
   }

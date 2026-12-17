@@ -258,6 +258,7 @@ DAEMON_SHUTDOWN="unknown"
 # each adapter driver's exit-reason (from its per-adapter staging subdir).
 write_error_manifest() {
   local error_code="$1" a r
+  stop_ui_capture   # #2225: graded into this manifest; a no-op unless running
   local extras_json="${2:-}"
   [[ -n "$extras_json" ]] || extras_json="{}"
   local reasons="{}"
@@ -331,6 +332,7 @@ if multi_wipes_state_stores "${ADAPTERS[@]}"; then
   # shellcheck disable=SC2034  # read by the sourced spawn-record-daemon.sh (spawn_record_daemon)
   RECORD_DAEMON_WIPE_STATE_STORES=1
 fi
+ui_capture_preflight || { write_error_manifest "ui_capture_unready"; exit 1; }
 spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTERS_CSV" \
   || { write_error_manifest "daemon_socket_missing"; exit 1; }
 

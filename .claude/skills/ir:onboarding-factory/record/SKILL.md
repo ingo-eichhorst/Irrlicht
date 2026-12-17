@@ -290,9 +290,10 @@ Return `status: infra_fail` and fix the host rather than promoting the staging
 dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too, and so is
 `ui_capture_unready`: `run-cell-multi.sh` could not record the daemon's
 websocket stream, so it refused before any driver ran (#2225). `run-cell.sh`
-refuses the same way, but exits 1 with no manifest, as it does when its daemon
-never comes up; its stderr names the capture, and `ui-capture.log` in the
-staging dir says why.
+refuses the same two ways (no node with a global `WebSocket`, checked before
+any daemon is spawned; or a capture that would not open), but exits 1 with no
+manifest, as it does when its daemon never comes up; its stderr names the
+capture, and `ui-capture.log` in the staging dir says why.
 
 **`driver_pid_unrecorded` means the driver never started (#1828)** — the pid
 wrapper died before it could exec the driver, and an unwritable `$STAGING` is

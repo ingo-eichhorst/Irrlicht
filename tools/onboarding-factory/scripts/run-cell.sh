@@ -536,6 +536,11 @@ export IRRLICHT_BIND_ADDR="$ONBOARD_BIND"
 # is how the daemon and the driver end up on different stores.
 agent_home_isolate "$ADAPTER" "$STAGING/$ADAPTER-home" || exit 1
 
+# The every-run websocket capture (#2225) needs node with a global WebSocket.
+# Checked here, before a daemon is spawned or any agent config is touched,
+# rather than found out after the hook install.
+ui_capture_preflight || exit 1
+
 if [[ "$ATTACH" == "1" ]]; then
   ATTACHED_RECORDINGS_DIR="${IRRLICHT_RECORDINGS_DIR:-$HOME/.local/share/irrlicht/recordings}"
   if [[ ! -d "$ATTACHED_RECORDINGS_DIR" ]]; then
@@ -743,9 +748,13 @@ if ! : >"$DRIVE_TEARDOWN_TIMINGS" 2>/dev/null; then
 fi
 
 # Discovery (#2225): timed from here, the last line before the driver starts.
-# The driver writes session.uuid only in its epilogue, so the watch matches
-# the session by the cwd every driver launches it in.
-start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
+# The driver writes session.uuid only in its epilogue, so live the watch knows
+# the session by the cwd the agent is launched in, or by the preferred $UUID.
+# The claudecode, codex and pi driver.sh launch it in this script's own cwd
+# instead (a grep for STAGING/cwd finds none of the three), which never matches
+# the staging cwd: claudecode honours $UUID, and codex and pi assign their own
+# id, which stop_discovery_watch looks up after the run.
+start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"
 
 # BEGIN driver_pid_capture
 DRIVER_PID_FILE="$STAGING/driver.pid"
@@ -899,6 +908,11 @@ daemon_shutdown_state() {
 write_error_manifest() {
   local error_code="$1"
   local extras_json="$2"
+  # A failure that lands here before the runner's own stops still gets both
+  # #2225 observers stopped and graded into this manifest (both are no-ops
+  # once stopped, or when never started).
+  stop_discovery_watch "${ACTUAL_UUID:-}"
+  stop_ui_capture
   jq -n \
     --arg adapter "$ADAPTER" \
     --arg scenario "$FOLDER" \
@@ -982,7 +996,7 @@ recipe_runtime_assert_mock_used "$STAGING" "$CELL_JSON" "$MOCK_ADDR" || exit 5
 # left to time, and stopping the capture now keeps the frames that trailed the
 # driver's return while leaving no client attached through the daemon's
 # shutdown. Neither can fail the run.
-stop_discovery_watch
+stop_discovery_watch "$ACTUAL_UUID"
 stop_ui_capture
 
 # Flush the daemon's recorder before we curate.

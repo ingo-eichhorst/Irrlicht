@@ -641,7 +641,7 @@ if want tools; then
       echo "$SEPARATOR"
       NAMES+=("drive-daemon mutation fixture"); RESULTS+=("SKIP") ;;
     *)
-      run_gate_scoped '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/lib/daemon-visibility|^tools/promote-recording\.sh$' \
+      run_gate_scoped '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
                       "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh ;;
   esac
 

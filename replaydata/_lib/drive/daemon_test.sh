@@ -93,7 +93,7 @@ fi
 
 echo "== the session never appears =="
 fake_daemon absent '{"groups":[]}'
-run_wait 127.0.0.1:9999 ready 1
+run_wait 127.0.0.1:9999 ready 0
 if [[ $RC -eq 4 && "$OUT" == *'was absent from daemon snapshot'* && "$OUT" == *'never listed'* ]]; then
   pass "an absent session times out as 4 and says it was never listed"
 else

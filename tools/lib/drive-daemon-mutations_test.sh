@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # drive-daemon-mutations_test.sh — committed mutation fixtures for issue #2225:
 # the recording rig's live view of its own daemon (replaydata/_lib/drive/
-# daemon.sh, capture-session-updates.mjs, the deepseek-harness adopter, and
-# tools/onboarding-factory/scripts/lib/daemon-visibility.sh).
+# daemon.sh, capture-session-updates.mjs, the deepseek-harness adopter,
+# tools/onboarding-factory/scripts/lib/daemon-visibility.sh and the two
+# runners' call order).
 #
 # Everything here is ADDED by #2225, so there is no "before the fix" to run
 # red: each mutation below removes one rule and requires the bash test that
@@ -11,12 +12,13 @@
 #   1. wait_daemon_state's timeout returns 0 → the deadline case reads as
 #      reached (daemon_test.sh)
 #   2. the discovery scan counts a proc- placeholder as the session → the
-#      presession is reported as the discovery (daemon-visibility_test.sh)
+#      presession is reported as the discovery (daemon-visibility_test.sh,
+#      like every row but 1, 7 and 8)
 #   3. the slow-discovery warning never fires → no "discovery took Ns,
 #      expected <Xs" past the threshold
 #   4. the capture writes the bare frame again → no line carries recv_ms
-#   5. the capture ignores its parent going away → an orphaned capture stays
-#      attached to the daemon (the --attach path)
+#   5. the capture ignores its owner shell going away → an orphaned capture
+#      stays attached to the daemon (the --attach path)
 #   6. ui-updates.jsonl joins promote-recording.sh's allow-list → the
 #      every-run capture, with every session's paths, would be promoted
 #   7. the deepseek driver falls back to 127.0.0.1:7837 again → a run with no
@@ -29,10 +31,23 @@
 #      before its manifest (daemon-visibility_test.sh's composition section;
 #      the not-seen case, where the watch is still running when it is killed —
 #      a watch that found its session has already exited 0)
+#  10. run-cell-multi.sh loses its stop_ui_capture → the capture stays attached
+#      through the drain and the STAGED manifest has no ui_capture (the order
+#      pin over run-cell-multi.sh)
+#  11. stop_discovery_watch no longer looks up the id the driver reported → a
+#      headless codex or pi cell, whose agent picks its own id, reads
+#      not_seen
+#  12. every proc- row is a placeholder again, transcript or not → an aider
+#      cell, whose session keeps its proc-<PID> id, is never discovered
+#  13. the capture re-serialises a frame that holds a raw CR or LF → a number
+#      wider than a double is rounded (the code before the simplify pass)
+#  14. daemon_capture_start no longer tells a node without WebSocket (the
+#      script's exit 3) from a capture that never opened → an old node reads
+#      as a timeout rather than a refusal that names it
 #
-# As run on 2026-12-17, all nine went red and the whole file took 91 s
-# (`time bash tools/lib/drive-daemon-mutations_test.sh`, the Factory build
-# host). Per-row times were not measured.
+# As run on 2026-12-17, all fourteen went red and the whole file took 100 s
+# (`bash tools/lib/drive-daemon-mutations_test.sh`, timed with date +%s on the
+# Factory build host). Per-row times were not measured.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -133,9 +148,9 @@ assert_bash_test_goes_red \
 # ── 2. a proc- placeholder counts as the session ──
 assert_bash_test_goes_red \
   "the discovery scan counting a proc- placeholder" \
-  "$DAEMON" \
-  '(map(select(.session_id | startswith("proc-") | not)) | first // empty' \
-  '(map(.) | first // empty' \
+  "$VISIBILITY" \
+  '| ($rows | map(select(placeholder | not))) as $real' \
+  '| ($rows) as $real' \
   "$VISIBILITY_TEST" \
   "FAIL: found"
 
@@ -152,16 +167,16 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "the capture dropping recv_ms" \
   "$CAPTURE" \
-  'return `{"recv_ms":${recv},"frame":${text}}`;' \
+  'return `{"recv_ms":${recv},"frame":${text.replace(/[\r\n]/g, " ")}}`;' \
   'return text;' \
   "$VISIBILITY_TEST" \
   "FAIL: recv_ms"
 
 # ── 5. the capture outlives its parent ──
 assert_bash_test_goes_red \
-  "the capture ignoring its parent going away" \
+  "the capture ignoring its owner going away" \
   "$CAPTURE" \
-  'if (process.ppid !== parent) stop();' \
+  'if (ownerGone()) stop();' \
   'if (false) stop();' \
   "$VISIBILITY_TEST" \
   "FAIL: orphan"
@@ -201,6 +216,51 @@ assert_bash_test_goes_red \
   '    wait "$DISCOVERY_WATCH_PID" 2>/dev/null' \
   "$VISIBILITY_TEST" \
   "FAIL: compose early — rc=143"
+
+# ── 10. run-cell-multi.sh drops its capture stop ──
+assert_bash_test_goes_red \
+  "run-cell-multi.sh without its stop_ui_capture" \
+  "tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  $'\nstop_ui_capture\n' \
+  $'\n: stop_ui_capture deleted\n' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell-multi.sh)"
+
+# ── 11. the after-run lookup by reported id is gone ──
+assert_bash_test_goes_red \
+  "stop_discovery_watch ignoring the reported id" \
+  "$VISIBILITY" \
+  '.session_id == $actual) | . + {by: "actual_id"})' \
+  '.session_id == $actual and false) | . + {by: "actual_id"})' \
+  "$VISIBILITY_TEST" \
+  "FAIL: after-run — "
+
+# ── 12. aider's proc- session is a placeholder again ──
+assert_bash_test_goes_red \
+  "every proc- row counting as a placeholder" \
+  "$VISIBILITY" \
+  'def placeholder: (.session_id | startswith("proc-")) and ((.transcript_path? // "") == "");' \
+  'def placeholder: (.session_id | startswith("proc-"));' \
+  "$VISIBILITY_TEST" \
+  "FAIL: aider — "
+
+# ── 13. a multi-line frame is re-serialised ──
+assert_bash_test_goes_red \
+  "the capture re-serialising a frame with a raw newline" \
+  "$CAPTURE" \
+  'return `{"recv_ms":${recv},"frame":${text.replace(/[\r\n]/g, " ")}}`;' \
+  'if (!/[\r\n]/.test(text)) return `{"recv_ms":${recv},"frame":${text}}`; return JSON.stringify({ recv_ms: recv, frame: JSON.parse(text) });' \
+  "$VISIBILITY_TEST" \
+  "FAIL: multi-line frame"
+
+# ── 14. an old node reads as a capture timeout ──
+assert_bash_test_goes_red \
+  "daemon_capture_start not refusing a node without WebSocket" \
+  "$DAEMON" \
+  '      if [[ $rc -eq 3 ]]; then' \
+  '      if false; then' \
+  "$VISIBILITY_TEST" \
+  "FAIL: capture start on an old node"
 
 echo
 if [[ $fails -eq 0 ]]; then

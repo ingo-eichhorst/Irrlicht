@@ -23,12 +23,8 @@ fail() { echo "  FAIL: $1 — $2"; fails=$((fails + 1)); return 0; }
 for tool in jq node; do
   command -v "$tool" >/dev/null 2>&1 || { echo "daemon-visibility_test: $tool is required and not on PATH — this test cannot run" >&2; exit 1; }
 done
-# The capture script uses node's global WebSocket client. A node without it
-# cannot run the capture at all, which is a broken rig, not a skip.
-if ! node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
-  echo "daemon-visibility_test: $(node --version) has no global WebSocket — the capture cannot run on this node" >&2
-  exit 1
-fi
+# A node that cannot run the capture is a broken rig, not a skip.
+ui_capture_preflight || { echo "daemon-visibility_test: the capture cannot run on this host" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
 SERVER_PID=""
@@ -58,14 +54,14 @@ pid_gone() { ! kill -0 "$1"; }
 
 # ─── a stub irrlichd websocket endpoint ────────────────────────────────────
 # Answers any upgrade, records the path it was asked for, sends every line of
-# <frames-file> as one text frame, and closes when the client does. Prints
-# its port to <port-file> once it listens.
+# <frames-file> as one text frame ("<LF>" in a line becomes a raw newline), and
+# closes when the client does. Prints its port to <port-file> once it listens.
 cat > "$TMP/ws-stub.mjs" <<'MJS'
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 const [portFile, framesFile, pathFile] = process.argv.slice(2);
-const frames = readFileSync(framesFile, "utf8").split("\n").filter(Boolean);
+const frames = readFileSync(framesFile, "utf8").split("\n").filter(Boolean).map((l) => l.replaceAll("<LF>", "\n"));
 const frame = (text) => {
   const p = Buffer.from(text, "utf8");
   const head = p.length < 126 ? Buffer.from([0x81, p.length]) : Buffer.from([0x81, 126, p.length >> 8, p.length & 255]);
@@ -87,7 +83,8 @@ SID='session-2225-bbbb'
 printf '%s\n' \
   "{\"type\":\"session_updated\",\"session\":{\"session_id\":\"$SID\",\"state\":\"working\",\"cost\":12345678901234567890}}" \
   'not a json frame' \
-  "{\"type\":\"session_updated\",\"session\":{\"session_id\":\"$SID\",\"state\":\"ready\"}}" > "$TMP/frames"
+  "{\"type\":\"session_updated\",\"session\":{\"session_id\":\"$SID\",\"state\":\"ready\"}}" \
+  '{"type":"session_updated",<LF>"cost":12345678901234567890}' > "$TMP/frames"
 node "$TMP/ws-stub.mjs" "$TMP/port" "$TMP/frames" "$TMP/path" &
 SERVER_PID=$!
 poll_until 10 "the stub websocket server to listen" test -s "$TMP/port" || { echo "daemon-visibility_test: the stub server never listened" >&2; exit 1; }
@@ -98,13 +95,13 @@ ST="$TMP/staging-capture"
 mkdir -p "$ST"
 before_ms="$(visibility_now_ms)"
 if start_ui_capture "$BIND" "$ST" >/dev/null; then pass "start_ui_capture opened the stream"; else fail "start" "rc=$? log=$(cat "$ST/ui-capture.log" 2>/dev/null)"; fi
-poll_until 10 "three captured frames" lines_at_least "$ST/ui-updates.jsonl" 3 || true
+poll_until 10 "four captured frames" lines_at_least "$ST/ui-updates.jsonl" 4 || true
 stop_ui_capture >/dev/null 2>&1
 after_ms="$(visibility_now_ms)"
 OUT="$ST/ui-updates.jsonl"
 if [[ "$(cat "$TMP/path" 2>/dev/null)" == "/api/v1/sessions/stream" ]]; then pass "it asked for /api/v1/sessions/stream"; else fail "path" "asked for [$(cat "$TMP/path" 2>/dev/null)]"; fi
-if [[ "$(wc -l < "$OUT" | tr -d ' ')" == "3" ]]; then pass "one line per frame (3)"; else fail "line count" "$(wc -l < "$OUT" 2>/dev/null) lines"; fi
-if jq -e --argjson lo "$before_ms" --argjson hi "$after_ms" -n '[inputs] | length == 3 and all(.[]; (.recv_ms | type) == "number" and .recv_ms >= $lo and .recv_ms <= $hi)' "$OUT" >/dev/null 2>&1; then
+if [[ "$(wc -l < "$OUT" | tr -d ' ')" == "4" ]]; then pass "one line per frame (4)"; else fail "line count" "$(wc -l < "$OUT" 2>/dev/null) lines"; fi
+if jq -e --argjson lo "$before_ms" --argjson hi "$after_ms" -n '[inputs] | length == 4 and all(.[]; (.recv_ms | type) == "number" and .recv_ms >= $lo and .recv_ms <= $hi)' "$OUT" >/dev/null 2>&1; then
   pass "every line carries a recv_ms inside the run's own wall-clock window"
 else
   fail "recv_ms" "$(head -c 400 "$OUT")"
@@ -119,8 +116,13 @@ if jq -e -s '.[1].frame_text == "not a json frame" and (.[1] | has("frame") | no
 else
   fail "non-JSON frame" "$(sed -n 2p "$OUT")"
 fi
-if jq -e '.status == "stopped" and .frames == 3 and .stamped == 3 and .file == "ui-updates.jsonl"' <<<"$UI_CAPTURE_JSON" >/dev/null; then
-  pass "UI_CAPTURE_JSON reports stopped, 3 frames, 3 stamped"
+if [[ "$(sed -n 4p "$OUT")" == *'"frame":{"type":"session_updated", "cost":12345678901234567890}}' ]]; then
+  pass "a frame with a raw newline stays on one line, its 20-digit number not rounded"
+else
+  fail "multi-line frame" "$(sed -n 4p "$OUT")"
+fi
+if jq -e '.status == "stopped" and .frames == 4 and .stamped == 4 and .file == "ui-updates.jsonl"' <<<"$UI_CAPTURE_JSON" >/dev/null; then
+  pass "UI_CAPTURE_JSON reports stopped, 4 frames, 4 stamped"
 else
   fail "UI_CAPTURE_JSON" "$UI_CAPTURE_JSON"
 fi
@@ -130,7 +132,7 @@ else
   fail "manifest fragment" "$(visibility_manifest_json)"
 fi
 
-echo "== the capture stops itself when its parent shell is gone =="
+echo "== the capture stops itself when the shell that started it is gone =="
 ST="$TMP/staging-orphan"
 mkdir -p "$ST"
 bash -c 'source "$1"; daemon_capture_start "$2" "$3/out.jsonl" "$3/ready" 10 || exit 1; echo "$DAEMON_CAPTURE_PID" > "$3/pid"' \
@@ -159,24 +161,40 @@ else
   pass "nothing listening returns non-zero"
 fi
 if jq -e '.status == "unready"' <<<"$UI_CAPTURE_JSON" >/dev/null; then pass "UI_CAPTURE_JSON says unready"; else fail "unready json" "$UI_CAPTURE_JSON"; fi
+# A node with no global WebSocket: the capture script exits 3 before anything
+# else, and the start is a refusal that names the node, not a timeout.
+mkdir -p "$TMP/oldnode"
+printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" == --version ]] && { echo v20.0.0; exit 0; }' 'exit 3' > "$TMP/oldnode/node"
+chmod +x "$TMP/oldnode/node"
+out="$(PATH="$TMP/oldnode:$PATH" daemon_capture_start 127.0.0.1:9999 "$ST/o.jsonl" "$ST/o.ready" 5 2>&1)"; rc=$?
+if [[ $rc -eq 1 && "$out" == *"v20.0.0 has no global WebSocket"* ]]; then
+  pass "a node without WebSocket is refused at capture start (rc 1), by version"
+else
+  fail "capture start on an old node" "rc=$rc out=$out"
+fi
 
 # ─── discovery ──────────────────────────────────────────────────────────────
 STUBS="$TMP/stubs"
 mkdir -p "$STUBS"
+# A response of "!fail" is a daemon that did not answer (curl exits 7).
 cat > "$STUBS/curl" <<'STUB'
 #!/usr/bin/env bash
 n=$(( $(cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$FAKE_CURL_DIR/calls"
 f="$FAKE_CURL_DIR/$n.json"
 [[ -f "$f" ]] || f="$FAKE_CURL_DIR/last.json"
+[[ "$(cat "$f")" != '!fail' ]] || exit 7
 cat "$f"
 STUB
 chmod +x "$STUBS/curl"
+# Every watch below and in the composition polls every 50 ms, not 0.5 s.
+export IRRLICHT_ONBOARD_DISCOVERY_POLL_S=0.05
 # fake_daemon <name> <response>... — call N answers response N; the last repeats
 fake_daemon() {
   local name="$1" i=0 r
   shift
   FAKE_CURL_DIR="$TMP/$name"
+  rm -rf "$FAKE_CURL_DIR"   # a reused name must not inherit a call count
   mkdir -p "$FAKE_CURL_DIR"
   for r in "$@"; do
     i=$((i + 1))
@@ -190,21 +208,74 @@ row() { # <session_id> <cwd> — one listed agent row
 }
 snapshot() { local IFS=,; printf '{"groups":[{"agents":[%s]}]}' "$*"; }
 
-# discover <name> <warn-s> <polls-to-wait-for> [found] — run a watch for a
-# staging dir whose cwd is $ST/cwd until the stub has answered <polls> times,
-# then stop it. With [found], first wait for the watch to exit on its own,
-# which it does once it has written the session it found.
+# discover <name> <warn-s> <polls|found> [headless <preferred-id> <actual-id>]
+# — run a watch for a staging dir whose cwd is $ST/cwd, then stop it. With a
+# number, stop once the stub has answered that many polls; with "found", once
+# the watch has exited on its own, which it does after writing the session it
+# found. Either wait giving up is a FAIL. With headless, the watch also gets
+# <preferred-id> and the stop <actual-id>: run-cell.sh's arguments for a
+# driver.sh cell, whose agent runs outside $ST/cwd.
 discover() {
-  local name="$1" warn="$2" polls="$3" found="${4:-}"
+  local name="$1" warn="$2" until="$3" mode="${4:-}" pref="${5:-}" actual="${6:-}"
   ST="$TMP/staging-$name"
   mkdir -p "$ST"
   ERR="$TMP/$name.err"
-  PATH="$STUBS:$PATH" IRRLICHT_ONBOARD_DISCOVERY_WARN_S="$warn" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" 2>"$ERR"
-  poll_until 10 "$polls stub polls" calls_at_least "$polls" || true
-  [[ -z "$found" ]] || poll_until 5 "the watch to exit after finding the session" pid_gone "$DISCOVERY_WATCH_PID" || true
-  stop_discovery_watch >/dev/null 2>>"$ERR"
+  [[ "$mode" == headless ]] || { pref=""; actual=""; }
+  PATH="$STUBS:$PATH" IRRLICHT_ONBOARD_DISCOVERY_WARN_S="$warn" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "$pref" 2>"$ERR"
+  if [[ "$until" == found ]]; then
+    poll_until 10 "the watch to exit after finding the session" pid_gone "$DISCOVERY_WATCH_PID" ||
+      fail "$name: wait" "the watch never found the session and exited (polls=$(calls))"
+  else
+    poll_until 10 "$until stub polls" calls_at_least "$until" ||
+      fail "$name: wait" "the stub answered $(calls) poll(s), wanted $until"
+  fi
+  stop_discovery_watch "$actual" >/dev/null 2>>"$ERR"
 }
-calls_at_least() { [[ "$(cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0)" -ge "$1" ]]; }
+calls() { cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0; }
+calls_at_least() { [[ "$(calls)" -ge "$1" ]]; }
+
+echo "== discovery scan: what counts as the run's session =="
+# scan <name> <cwd> <id> <rows-json> — one discovery_scan against a
+# one-snapshot stub; sets OUT (the printed lines) and RC.
+scan() {
+  fake_daemon "$1" "{\"groups\":[{\"agents\":[$4]}]}"
+  OUT="$(PATH="$STUBS:$PATH" discovery_scan http://127.0.0.1:9999 "$2" "$3" 2>&1)"
+  RC=$?
+}
+r() { printf '{"session_id":"%s","adapter":"a","cwd":"%s"}' "$1" "$2"; }
+has_line() { grep -qx -F -- "$(printf '%s\t%s\t%s' "$1" "$2" a)" <<<"$OUT"; }
+P=/runs/x/cwd
+scan cwdmatch "$P" "" "$(r other-1 /else/where),$(r proc-11 "$P"),$(r "${P##*/}x-1" "${P}x"),$(r real-sub "$P/sub")"
+if [[ $RC -eq 0 ]] && has_line session real-sub a && has_line presession proc-11 a &&
+   [[ "$(grep -c '^session' <<<"$OUT")" == "1" ]]; then
+  pass "a directory under the cwd is the session, a proc- row the presession, a lookalike prefix is neither"
+else
+  fail "cwd match" "rc=$RC out=[$OUT]"
+fi
+scan slot "$P" "" "$(r slot-2 "$P-2")"
+if has_line session slot-2 a; then pass "a <cwd>-2 slot matches"; else fail "slot" "out=[$OUT]"; fi
+scan emptycwd "" "" "$(r other-1 /else/where),$(r other-2 "$P")"
+if ! grep -q '^session\|^presession' <<<"$OUT"; then pass "an empty cwd matches nothing"; else fail "empty cwd" "out=[$OUT]"; fi
+scan byid "" "pref-uuid-1" "$(r other-1 /repo/root),$(r pref-uuid-1 /repo/root)"
+if has_line session pref-uuid-1 a && [[ "$(grep -c '^session' <<<"$OUT")" == "1" ]]; then
+  pass "the preferred id alone finds the session, wherever it runs (a headless cell)"
+else
+  fail "id match" "out=[$OUT]"
+fi
+scan idnocwd "$P" "pref-uuid-2" '{"session_id":"pref-uuid-2","adapter":"a"}'
+if has_line session pref-uuid-2 a; then pass "an id match needs no cwd on the row"; else fail "id without cwd" "out=[$OUT]"; fi
+scan aider-scan "$P" "" "{\"session_id\":\"proc-77\",\"adapter\":\"a\",\"cwd\":\"$P\",\"transcript_path\":\"$P/.aider.chat.history.md\"}"
+if has_line session proc-77 a && ! has_line presession proc-77 a && has_line listed proc-77 a; then
+  pass "a proc- row with a transcript_path is a real session (aider keeps its proc- id)"
+else
+  fail "aider proc- session" "out=[$OUT]"
+fi
+scan listed "$P" "" "$(r other-1 /else/where),$(r proc-11 "$P"),$(r real-sub "$P/sub")"
+if has_line listed other-1 a && has_line listed real-sub a && ! has_line listed proc-11 a; then
+  pass "each real session is printed as listed, matched or not; placeholders are not"
+else
+  fail "listed" "out=[$OUT]"
+fi
 
 echo "== discovery finds the run's own session, not its neighbours =="
 CANON="$(cd "$TMP" && pwd -P)"
@@ -212,7 +283,7 @@ fake_daemon found \
   "$(snapshot "$(row other-1 /somewhere/else)")" \
   "$(snapshot "$(row other-1 /somewhere/else)" "$(row proc-4242 "$CANON/staging-found/cwd")")" \
   "$(snapshot "$(row proc-4242 "$CANON/staging-found/cwd")" "$(row "$SID" "$CANON/staging-found/cwd-2")")"
-discover found 10 3 found
+discover found 10 found
 if jq -e --arg sid "$SID" '.status == "seen" and .session_id == $sid and (.discovery_ms | type) == "number" and .discovery_ms >= 0' <<<"$DISCOVERY_JSON" >/dev/null; then
   pass "the real session under the run's cwd (a -2 slot) is the discovery"
 else
@@ -232,7 +303,7 @@ fi
 
 echo "== a slow discovery warns live =="
 fake_daemon slow '{"groups":[]}' "$(snapshot "$(row "$SID" "$CANON/staging-slow/cwd")")"
-discover slow 0 2 found
+discover slow 0 found
 if grep -qE "WARNING: discovery took [0-9]+\.[0-9]s, expected <0s — session $SID" "$ERR"; then
   pass "past the threshold it prints 'discovery took Ns, expected <Xs'"
 else
@@ -253,10 +324,99 @@ else
   fail "manifest null" "$(visibility_manifest_json)"
 fi
 
+echo "== aider: its proc- row becomes the session once it has a transcript =="
+aider_row() { # <transcript-path-or-empty>
+  printf '{"session_id":"proc-7777","state":"working","adapter":"aider","cwd":"%s"%s}' \
+    "$CANON/staging-aider/cwd" "${1:+,\"transcript_path\":\"$1\"}"
+}
+fake_daemon aider "$(snapshot "$(aider_row "")")" "$(snapshot "$(aider_row "$CANON/staging-aider/cwd/.aider.chat.history.md")")"
+discover aider 10 found
+if jq -e '.status == "seen" and .session_id == "proc-7777" and .matched_by == "live"
+          and (.presession_ms | type) == "number" and .presession_ms <= .discovery_ms' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "the placeholder is the presession, the same id with a transcript_path the discovery"
+else
+  fail "aider" "$DISCOVERY_JSON"
+fi
+
+echo "== a poll the daemon does not answer is counted, not fatal =="
+fake_daemon unread '!fail' "$(snapshot "$(row "$SID" "$CANON/staging-unread/cwd")")"
+discover unread 10 found
+if jq -e --arg sid "$SID" '.status == "seen" and .session_id == $sid and .unreadable_polls == 1' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "one unanswered poll is unreadable_polls 1, and the watch carried on"
+else
+  fail "unreadable" "$DISCOVERY_JSON"
+fi
+
 echo "== a row with no cwd never matches =="
 fake_daemon nocwd "{\"groups\":[{\"agents\":[{\"session_id\":\"$SID\",\"state\":\"working\"}]}]}"
 discover nocwd 10 3
 if jq -e '.status == "not_seen"' <<<"$DISCOVERY_JSON" >/dev/null; then pass "a cwd-less row is not_seen"; else fail "nocwd" "$DISCOVERY_JSON"; fi
+
+echo "== a headless cell: the preferred id finds it live =="
+fake_daemon headless-pref "$(snapshot "$(row other-1 /repo/root)" "$(row pref-2225 /repo/root)")"
+discover headless-pref 10 found headless pref-2225 pref-2225
+if jq -e '.status == "seen" and .session_id == "pref-2225" and .matched_by == "live"
+          and .preferred_id == "pref-2225"' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "an agent outside the run's cwd is found live by the preferred id (claudecode's driver.sh honours it)"
+else
+  fail "headless preferred id" "$DISCOVERY_JSON"
+fi
+
+echo "== a headless cell whose agent picks its own id: found after the run =="
+fake_daemon after-run "$(snapshot "$(row other-1 /repo/root)")" \
+  "$(snapshot "$(row other-1 /repo/root)" "$(row codex-own-id /repo/root)")"
+discover after-run 0 4 headless pref-ignored codex-own-id
+if jq -e '.status == "seen" and .session_id == "codex-own-id" and .matched_by == "actual_id"
+          and (.discovery_ms | type) == "number" and .actual_id == "codex-own-id"' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "after-run: the id the driver reported is looked up among the sessions the watch saw listed"
+else
+  fail "after-run" "$DISCOVERY_JSON"
+fi
+if grep -q 'found after the run by the id its driver reported' "$ERR"; then
+  pass "past the threshold, the warning fires at the stop"
+else
+  fail "after-run warning" "$(cat "$ERR")"
+fi
+fake_daemon after-run-none "$(snapshot "$(row other-1 /repo/root)")"
+discover after-run-none 10 3 headless pref-ignored never-listed
+if jq -e '.status == "not_seen" and .discovery_ms == null' <<<"$DISCOVERY_JSON" >/dev/null &&
+   grep -q "never listed this run's session" "$ERR"; then
+  pass "a reported id the daemon never listed is not_seen, and says what it looked for"
+else
+  fail "after-run never" "$DISCOVERY_JSON $(cat "$ERR")"
+fi
+
+echo "== a second stop changes nothing =="
+before="$DISCOVERY_JSON"
+stop_discovery_watch never-listed >/dev/null 2>&1
+if [[ "$DISCOVERY_JSON" == "$before" ]]; then pass "stop_discovery_watch is a no-op once stopped"; else fail "watch idempotent" "$DISCOVERY_JSON"; fi
+UI_CAPTURE_JSON='{"status":"unready","start_rc":2}'
+stop_ui_capture >/dev/null 2>&1
+if [[ "$UI_CAPTURE_JSON" == '{"status":"unready","start_rc":2}' ]]; then
+  pass "stop_ui_capture leaves a capture that never ran as it was"
+else
+  fail "capture idempotent" "$UI_CAPTURE_JSON"
+fi
+
+echo "== the node preflight =="
+if ui_capture_preflight 2>/dev/null; then pass "this node has a global WebSocket"; else fail "preflight" "refused the node this suite runs on"; fi
+# $TMP/oldnode/node, from the refusal section, exits 3 for the --preflight ask.
+if out="$(PATH="$TMP/oldnode:$PATH" ui_capture_preflight 2>&1)"; then
+  fail "old node" "a node without WebSocket was accepted"
+elif [[ "$out" == *"v20.0.0 has no global WebSocket"* ]]; then
+  pass "a node without WebSocket is refused, by version"
+else
+  fail "old node message" "$out"
+fi
+# hash -r: bash would otherwise still find the node it looked up earlier.
+# shellcheck disable=SC2123 # emptying PATH is the point: a host with no node.
+if out="$(PATH=/nonexistent; hash -r; ui_capture_preflight 2>&1)"; then
+  fail "no node" "a host without node was accepted"
+elif [[ "$out" == *"node is not on PATH"* ]]; then
+  pass "no node at all is refused"
+else
+  fail "no node message" "$out"
+fi
 
 echo "== no address: no watch, and said so =="
 ST="$TMP/staging-noaddr"
@@ -276,33 +436,73 @@ fi
 # abort the rig here, after the driver and before the manifest. The order of
 # those calls in the shipped run-cell.sh is checked first, so this composition
 # cannot drift from the one that runs.
-echo "== run-cell.sh calls the lib in the order this composition replays =="
-RUN_CELL="$ROOT/tools/onboarding-factory/scripts/run-cell.sh"
-order=""
-for needle in \
+# assert_order <label> <file> <line>... — each <line> occurs exactly once in
+# <file>, as a whole line once a trailing "  # comment" is dropped, in the order
+# given. The comment is dropped so that rewording one (#2242 rewords the one on
+# run-cell-multi.sh's stop_record_daemon line) does not read as a moved call.
+assert_order() {
+  local label="$1" file="$2" needle n order="" code
+  shift 2
+  code="$(sed -E 's/[[:space:]]+# .*$//' "$file")"
+  for needle in "$@"; do
+    n="$(grep -n -x -F -- "$needle" <<<"$code" | cut -d: -f1)"
+    [[ "$(grep -c -x -F -- "$needle" <<<"$code")" == "1" ]] || n="missing-or-repeated"
+    order="$order $n"
+  done
+  if [[ "$order" != *missing* ]] && [[ "$(tr ' ' '\n' <<<"$order" | sed '/^$/d')" == "$(tr ' ' '\n' <<<"$order" | sed '/^$/d' | sort -n)" ]]; then
+    pass "$label: each call appears once, in order (lines$order)"
+  else
+    fail "rig order ($label)" "line numbers:$order"
+  fi
+}
+echo "== the runners call the lib in the order this composition replays =="
+assert_order run-cell.sh "$ROOT/tools/onboarding-factory/scripts/run-cell.sh" \
+  'ui_capture_preflight || exit 1' \
+  '  spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTER" || exit 1' \
   'start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1' \
-  'start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"' \
+  'start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"' \
   '# BEGIN driver_pid_capture' \
+  'ACTUAL_UUID="$(cat "$STAGING/session.uuid" 2>/dev/null || true)"' \
   '# END driver_teardown_gate' \
-  'stop_discovery_watch' \
+  'stop_discovery_watch "$ACTUAL_UUID"' \
   'stop_ui_capture' \
-  "# Flush the daemon's recorder before we curate."; do
-  n="$(grep -n -x -F -- "$needle" "$RUN_CELL" | cut -d: -f1)"
-  [[ "$(grep -c -x -F -- "$needle" "$RUN_CELL")" == "1" ]] || n="missing-or-repeated"
-  order="$order $n"
-done
-if [[ "$order" != *missing* ]] && [[ "$(tr ' ' '\n' <<<"$order" | sed '/^$/d')" == "$(tr ' ' '\n' <<<"$order" | sed '/^$/d' | sort -n)" ]]; then
-  pass "each call appears once, in order (lines$order)"
+  "# Flush the daemon's recorder before we curate."
+assert_order run-cell-multi.sh "$ROOT/tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  '  stop_ui_capture' \
+  'ui_capture_preflight || { write_error_manifest "ui_capture_unready"; exit 1; }' \
+  'spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTERS_CSV" \' \
+  'start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }' \
+  'stop_ui_capture' \
+  'stop_record_daemon || TEARDOWN_RC=$?'
+# run-cell.sh's write_error_manifest stops both observers before it grades them.
+wem="$(sed -n '/^write_error_manifest() {/,/^}/p' "$ROOT/tools/onboarding-factory/scripts/run-cell.sh")"
+if [[ "$wem" == *'stop_discovery_watch "${ACTUAL_UUID:-}"'* && "$wem" == *'  stop_ui_capture'* ]]; then
+  pass "run-cell.sh's write_error_manifest stops both observers first"
 else
-  fail "rig order" "line numbers:$order"
+  fail "write_error_manifest stops" "not found in run-cell.sh's write_error_manifest"
 fi
 
 cat > "$TMP/rig-compose.sh" <<'RIG'
 #!/usr/bin/env bash
 set -euo pipefail
-# <lib> <bind> <staging> <cwd> [<server-pid-to-kill-before-the-stops>]
+# <lib> <bind> <staging> <cwd> <expect-frames> [<server-pid-to-kill-before-the-stops>]
 source "$1"
-BIND="$2" STAGING="$3" CWD="$4" KILL_SERVER="${5:-}"
+BIND="$2" STAGING="$3" CWD="$4" EXPECT_FRAMES="$5" KILL_SERVER="${6:-}" UUID=pref-compose ACTUAL_UUID=pref-compose
+# wait_for <what> <command...> — the driver's stand-in: poll to a 10 s deadline.
+wait_for() {
+  local what="$1" i
+  shift
+  for (( i = 0; i < 100; i++ )); do
+    if "$@"; then return 0; fi
+    sleep 0.1
+  done
+  echo "rig-compose: gave up waiting for $what after 10s" >&2
+  return 1
+}
+# Three polls, or a watch that already found its session and exited.
+polled() { [[ "$(cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0)" -ge 3 ]] || ! kill -0 "$DISCOVERY_WATCH_PID" 2>/dev/null; }
+framed() { [[ "$(wc -l < "$STAGING/ui-updates.jsonl" | tr -d ' ')" -ge "$EXPECT_FRAMES" ]]; }
+capture_gone() { ! kill -0 "$UI_CAPTURE_PID" 2>/dev/null; }
 start_ui_capture "$BIND" "$STAGING" || {
   # run-cell-multi.sh's refusal: an ERROR manifest carrying the fragment.
   jq -n --argjson visibility "$(visibility_manifest_json)" \
@@ -310,16 +510,14 @@ start_ui_capture "$BIND" "$STAGING" || {
   echo REFUSED
   exit 7
 }
-start_discovery_watch "$BIND" "$STAGING" "$CWD"
-sleep 1.2   # the driver
+start_discovery_watch "$BIND" "$STAGING" "$CWD" "$UUID"
+wait_for "three discovery polls (or the watch's own exit)" polled
+wait_for "$EXPECT_FRAMES captured frame(s)" framed
 if [[ -n "$KILL_SERVER" ]]; then
   kill "$KILL_SERVER"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    kill -0 "$UI_CAPTURE_PID" 2>/dev/null || break
-    sleep 0.25
-  done
+  wait_for "the capture to see the stream close" capture_gone
 fi
-stop_discovery_watch
+stop_discovery_watch "$ACTUAL_UUID"
 stop_ui_capture
 jq -n --argjson visibility "$(visibility_manifest_json)" '{verdict: "STAGED"} + $visibility' > "$STAGING/run-manifest.json"
 echo COMPOSED
@@ -334,15 +532,15 @@ start_stub() {
   poll_until 10 "stub $1 to listen" test -s "$TMP/$1.port" || return 1
   STUB_BIND="127.0.0.1:$(cat "$TMP/$1.port")"
 }
-# compose <name> <bind> [kill-pid] — run the composition; sets COMPOSE_RC,
-# COMPOSE_OUT, COMPOSE_ERR and COMPOSE_MANIFEST.
+# compose <name> <bind> <expect-frames> [kill-pid] — run the composition; sets
+# COMPOSE_RC, COMPOSE_OUT, COMPOSE_ERR and COMPOSE_MANIFEST.
 compose() {
-  local name="$1" bind="$2" kill_pid="${3:-}"
+  local name="$1" bind="$2" frames="$3" kill_pid="${4:-}"
   ST="$TMP/compose-$name"
   mkdir -p "$ST"
   COMPOSE_RC=0
   COMPOSE_OUT="$(PATH="$STUBS:$PATH" UI_CAPTURE_READY_TIMEOUT_S=3 IRRLICHT_ONBOARD_DISCOVERY_WARN_S=10 \
-    bash "$TMP/rig-compose.sh" "$DIR/daemon-visibility.sh" "$bind" "$ST" "$ST/cwd" "$kill_pid" 2>"$ST/err")" || COMPOSE_RC=$?
+    bash "$TMP/rig-compose.sh" "$DIR/daemon-visibility.sh" "$bind" "$ST" "$ST/cwd" "$frames" "$kill_pid" 2>"$ST/err")" || COMPOSE_RC=$?
   COMPOSE_ERR="$(cat "$ST/err")"
   COMPOSE_MANIFEST="$(cat "$ST/run-manifest.json" 2>/dev/null || echo '{}')"
 }
@@ -351,7 +549,7 @@ echo "== composition: session seen, capture stopped =="
 printf '%s\n' '{"type":"session_updated","n":1}' '{"type":"session_updated","n":2}' > "$TMP/frames-two"
 start_stub seen "$TMP/frames-two"
 fake_daemon compose-seen "$(snapshot "$(row "$SID" "$CANON/compose-seen/cwd")")"
-compose seen "$STUB_BIND"
+compose seen "$STUB_BIND" 2
 kill "$STUB_PID" 2>/dev/null; wait "$STUB_PID" 2>/dev/null
 if [[ "$COMPOSE_RC" == "0" && "$COMPOSE_OUT" == *COMPOSED* ]] &&
    jq -e '.ui_capture.status == "stopped" and .ui_capture.frames == 2 and .ui_capture.stamped == 2
@@ -364,7 +562,7 @@ fi
 echo "== composition: session never listed, daemon gone before the stops =="
 start_stub early "$TMP/frames-two"
 fake_daemon compose-early "$(snapshot "$(row other-1 /somewhere/else)")"
-compose early "$STUB_BIND" "$STUB_PID"
+compose early "$STUB_BIND" 2 "$STUB_PID"
 wait "$STUB_PID" 2>/dev/null
 if [[ "$COMPOSE_RC" == "0" && "$COMPOSE_OUT" == *COMPOSED* ]] &&
    jq -e '.ui_capture.status == "ended_early" and .discovery.status == "not_seen" and .discovery_ms == null' <<<"$COMPOSE_MANIFEST" >/dev/null &&
@@ -378,7 +576,7 @@ echo "== composition: no frame at all =="
 : > "$TMP/frames-none"
 start_stub none "$TMP/frames-none"
 fake_daemon compose-none "$(snapshot "$(row "$SID" "$CANON/compose-none/cwd")")"
-compose none "$STUB_BIND"
+compose none "$STUB_BIND" 0
 kill "$STUB_PID" 2>/dev/null; wait "$STUB_PID" 2>/dev/null
 if [[ "$COMPOSE_RC" == "0" && "$COMPOSE_OUT" == *COMPOSED* ]] &&
    jq -e '.ui_capture.status == "stopped" and .ui_capture.frames == 0 and .ui_capture.stamped == 0' <<<"$COMPOSE_MANIFEST" >/dev/null &&
@@ -389,7 +587,7 @@ else
 fi
 
 echo "== composition: no daemon address =="
-compose noaddr ""
+compose noaddr "" 0
 if [[ "$COMPOSE_RC" == "7" && "$COMPOSE_OUT" == REFUSED ]] &&
    jq -e '.error == "ui_capture_unready" and .ui_capture.status == "unready" and .ui_capture.start_rc == 1' <<<"$COMPOSE_MANIFEST" >/dev/null; then
   pass "the rig refuses through its own branch, and the fragment says unready"

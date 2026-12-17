@@ -17,19 +17,26 @@
 #       paths, and the repo is public. daemon-visibility_test.sh pins that
 #       absence.
 #   start_discovery_watch / stop_discovery_watch
-#       How long after the driver started the daemon first listed a real
-#       session under the run's cwd, to within one 0.5 s poll. Warns live, on
-#       stderr, past IRRLICHT_ONBOARD_DISCOVERY_WARN_S (default 10 — an
-#       estimate, not a measurement: nothing in the rig recorded this figure
-#       before this file).
+#       How long after the driver started the daemon first listed this run's
+#       session, to within one poll (IRRLICHT_ONBOARD_DISCOVERY_POLL_S, default
+#       0.5 s). Live, the session is recognised by the run's cwd or the
+#       preferred id the rig hands the driver; a headless claudecode, codex or
+#       pi driver.sh runs the agent in the rig's own cwd and (codex, pi) assigns
+#       its own id, so stop_discovery_watch also looks up the id the driver
+#       reported, against every session the watch saw listed. Warns on stderr
+#       past IRRLICHT_ONBOARD_DISCOVERY_WARN_S (default 10 — an estimate, not a
+#       measurement: nothing in the rig recorded this figure before this file),
+#       live when the session was recognised live, at the stop otherwise.
+#   ui_capture_preflight
+#       Refuses a host whose node cannot run the capture, before the runner
+#       spawns a daemon or touches any agent config (daemon_capture_preflight).
 #   visibility_manifest_json
 #       {discovery_ms, discovery, ui_capture} for run-manifest.json.
 #
 # Neither background process touches the EXIT trap: start_recipe_mock refuses
 # an EXIT trap it does not recognise, and #2223 rewrites that composition. Each
-# ends itself instead. The capture script exits when its parent shell is gone
-# or the daemon closes the stream. The watch exits when it finds the session or
-# its owner shell is gone.
+# ends itself instead, when the runner's shell ($$) is gone: the capture also
+# when the daemon closes the stream, the watch also when it finds the session.
 
 # shellcheck source=../../../../replaydata/_lib/drive/daemon.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../replaydata/_lib/drive" && pwd)/daemon.sh"
@@ -39,6 +46,9 @@ UI_CAPTURE_STAGING=""
 UI_CAPTURE_JSON='{"status":"not_started"}'
 DISCOVERY_WATCH_PID=""
 DISCOVERY_FILE=""
+DISCOVERY_CWD=""
+DISCOVERY_ID=""
+DISCOVERY_WARN_S=10
 DISCOVERY_JSON='{"status":"not_started"}'
 
 # visibility_now_ms — the wall clock in milliseconds. bash 3.2, the stock macOS
@@ -66,6 +76,12 @@ visibility_cwd() {
   fi
 }
 
+# ui_capture_preflight — whether this host's node can run the capture. Says
+# what is missing and returns 1.
+ui_capture_preflight() {
+  daemon_capture_preflight
+}
+
 # start_ui_capture <bind-address> <staging> — call directly, never in $(…)
 # (see daemon_capture_start). Returns non-zero, after saying why, when the
 # capture did not open.
@@ -87,10 +103,12 @@ start_ui_capture() {
 
 # stop_ui_capture — stop the capture and grade what it wrote into
 # UI_CAPTURE_JSON. Never fails the run: a short or unstamped capture is
-# reported, loudly, in the manifest and on stderr.
+# reported, loudly, in the manifest and on stderr. Does nothing unless a
+# capture is running, so a write_error_manifest may call it ahead of the
+# runner's own stop.
 stop_ui_capture() {
   local file rc=0 status frames=0 stamped=0
-  [[ -n "$UI_CAPTURE_STAGING" ]] || return 0
+  [[ -n "$UI_CAPTURE_PID" ]] || return 0
   file="$UI_CAPTURE_STAGING/ui-updates.jsonl"
   daemon_capture_stop "$UI_CAPTURE_PID" || rc=$?
   UI_CAPTURE_PID=""
@@ -120,97 +138,147 @@ stop_ui_capture() {
   return 0
 }
 
-# discovery_watch <url> <bind> <cwd> <start-ms> <warn-s> <out> <owner-pid> —
-# the background half of start_discovery_watch. Appends one tab-separated row
-# per finding to <out>: "presession|session <id> <adapter> <ms>", and
+# discovery_scan <daemon-url> <cwd> <session-id> — one snapshot read. Prints
+# one "<kind>\t<session_id>\t<adapter>" line per finding:
+#   session     the first real session that is this run's: its id is
+#               <session-id>, or its cwd is <cwd>, a slot cwd beside it (<cwd>-2,
+#               the shape the slot model's alloc_slot callers use) or a
+#               directory under it
+#   presession  the first placeholder under <cwd>
+#   listed      every real session in the snapshot, this run's or not, so the
+#               id a driver reports afterwards can be looked up
+# A placeholder is a proc-<PID> row with no transcript_path: what the process
+# scanner lists before any transcript exists. A proc- row WITH one is real:
+# aider keeps its proc- id once the scanner finds its transcript in the cwd
+# (processlifecycle's checkTranscriptFile, which only a FilesUnderCWD adapter —
+# aider alone, by grep — turns on); its committed 1-1_session-start
+# events.jsonl names only proc-76921, and the fifth of its eight events
+# carries the transcript_path. An empty <cwd> matches no cwd and an empty
+# <session-id> no id. Returns 2 or 3 the way daemon_sessions_snapshot does.
+discovery_scan() {
+  local url="$1" cwd="$2" id="$3" response
+  response="$(daemon_sessions_snapshot "$url" "$url" discovery_scan)" || return $?
+  jq -r --arg p "$cwd" --arg id "$id" '
+    def under: $p != "" and (.cwd? | type) == "string"
+      and (.cwd as $c | $c == $p or ($c | startswith($p + "/")) or ($c | startswith($p + "-")));
+    def placeholder: (.session_id | startswith("proc-")) and ((.transcript_path? // "") == "");
+    [.. | objects | select((.session_id? | type) == "string")] as $rows
+    | ($rows | map(select(placeholder | not))) as $real
+    | first($real[] | select(($id != "" and .session_id == $id) or under)
+        | "session\t\(.session_id)\t\(.adapter // "")"),
+      first($rows[] | select(placeholder and under)
+        | "presession\t\(.session_id)\t\(.adapter // "")"),
+      ($real[] | "listed\t\(.session_id)\t\(.adapter // "")")' <<<"$response"
+}
+
+# discovery_watch <url> <start-ms> — the background half of
+# start_discovery_watch; it reads the DISCOVERY_* values that set up. Appends
+# one tab-separated "<kind> <id> <adapter> <ms>" row per finding to
+# DISCOVERY_FILE: presession (once), listed (each id once), session, and
 # "unreadable - - <ms>" for a poll the daemon did not answer. It stops at the
-# first real session, or when <owner-pid> is gone.
+# first session recognised as this run's, or when the runner's shell is gone
+# ($$, which a background subshell still reports as its parent's).
 discovery_watch() {
-  local url="$1" bind="$2" cwd="$3" start_ms="$4" warn_s="$5" out="$6" owner="$7"
-  local scan kind sid adapter ms seen_pre=0 noted=0
+  local url="$1" start_ms="$2" owner="$$" warn_s="$DISCOVERY_WARN_S" poll="${IRRLICHT_ONBOARD_DISCOVERY_POLL_S:-0.5}"
+  local scan kind sid adapter ms seen_pre=0 listed=$'\n' note_at=$(( SECONDS + DISCOVERY_WARN_S ))
   set +e
   while kill -0 "$owner" 2>/dev/null; do
-    if scan="$(daemon_discovery_scan "$url" "$bind" "$cwd" 2>/dev/null)"; then
+    if scan="$(discovery_scan "$url" "$DISCOVERY_CWD" "$DISCOVERY_ID" 2>/dev/null)"; then
+      ms=""
       while IFS=$'\t' read -r kind sid adapter; do
-        ms=$(( $(visibility_now_ms) - start_ms ))
-        if [[ "$kind" == "presession" && $seen_pre -eq 0 ]]; then
-          seen_pre=1
-          printf 'presession\t%s\t%s\t%s\n' "$sid" "$adapter" "$ms" >> "$out"
-        elif [[ "$kind" == "session" ]]; then
-          printf 'session\t%s\t%s\t%s\n' "$sid" "$adapter" "$ms" >> "$out"
-          if (( ms > warn_s * 1000 )); then
-            echo "WARNING: discovery took $(visibility_secs "$ms")s, expected <${warn_s}s — session $sid ($adapter) under $cwd" >&2
-          fi
-          return 0
+        case "$kind" in
+          session) ;;
+          presession) (( seen_pre == 0 )) || continue; seen_pre=1 ;;
+          listed) [[ "$listed" != *$'\n'"$sid"$'\n'* ]] || continue; listed="$listed$sid"$'\n' ;;
+          *) continue ;;
+        esac
+        [[ -n "$ms" ]] || ms=$(( $(visibility_now_ms) - start_ms ))
+        printf '%s\t%s\t%s\t%s\n' "$kind" "$sid" "$adapter" "$ms" >> "$DISCOVERY_FILE"
+        [[ "$kind" == session ]] || continue
+        if (( ms > warn_s * 1000 )); then
+          echo "WARNING: discovery took $(visibility_secs "$ms")s, expected <${warn_s}s — session $sid ($adapter)" >&2
         fi
+        return 0
       done <<<"$scan"
     else
-      printf 'unreadable\t-\t-\t%s\n' "$(( $(visibility_now_ms) - start_ms ))" >> "$out"
+      printf 'unreadable\t-\t-\t%s\n' "$(( $(visibility_now_ms) - start_ms ))" >> "$DISCOVERY_FILE"
     fi
-    if (( noted == 0 && $(visibility_now_ms) - start_ms > warn_s * 1000 )); then
-      noted=1
-      echo "discovery: no session under $cwd is listed after ${warn_s}s — still polling" >&2
+    if (( note_at > 0 && SECONDS >= note_at )); then
+      note_at=0
+      echo "discovery: this run's session is not recognised after ${warn_s}s — still polling" >&2
     fi
-    sleep 0.5
+    sleep "$poll"
   done
   return 0
 }
 
-# start_discovery_watch <bind-address> <staging> <cwd> — start timing, now, how
-# long the daemon takes to list a real session under <cwd>. Call it directly,
-# immediately before the driver starts. It never fails the run.
+# start_discovery_watch <bind-address> <staging> <cwd> [<preferred-id>] — start
+# timing, now, how long the daemon takes to list this run's session: one under
+# <cwd>, or one whose id is <preferred-id>. Call it directly, immediately before
+# the driver starts. It never fails the run.
 start_discovery_watch() {
-  local bind="$1" staging="$2" cwd url warn_s="${IRRLICHT_ONBOARD_DISCOVERY_WARN_S:-10}"
-  cwd="$(visibility_cwd "$3")"
+  local bind="$1" staging="$2" cwd="" id="${4:-}" url warn_s="${IRRLICHT_ONBOARD_DISCOVERY_WARN_S:-10}"
+  [[ -z "$3" ]] || cwd="$(visibility_cwd "$3")"
   if [[ ! "$warn_s" =~ ^[0-9]+$ ]]; then
     echo "discovery: IRRLICHT_ONBOARD_DISCOVERY_WARN_S must be whole seconds, got '$warn_s' — using 10" >&2
     warn_s=10
   fi
-  DISCOVERY_FILE="$staging/discovery.tsv"
   DISCOVERY_CWD="$cwd"
+  DISCOVERY_ID="$id"
   DISCOVERY_WARN_S="$warn_s"
-  : > "$DISCOVERY_FILE"
   if ! url="$(daemon_url "$bind" discovery)"; then
     DISCOVERY_JSON="$(jq -nc --arg cwd "$cwd" --argjson warn_s "$warn_s" \
       '{status: "no_address", discovery_ms: null, warn_s: $warn_s, cwd: $cwd}')"
-    DISCOVERY_FILE=""
     return 0
   fi
+  DISCOVERY_FILE="$staging/discovery.tsv"
+  : > "$DISCOVERY_FILE"
   DISCOVERY_JSON='{"status":"running"}'
-  discovery_watch "$url" "$bind" "$cwd" "$(visibility_now_ms)" "$warn_s" "$DISCOVERY_FILE" "$$" &
+  discovery_watch "$url" "$(visibility_now_ms)" &
   DISCOVERY_WATCH_PID=$!
 }
 
-# stop_discovery_watch — stop the watch and fold what it found into
-# DISCOVERY_JSON. status is "seen" (discovery_ms is a number) or "not_seen"
-# (discovery_ms is null — the session never appeared under the cwd, or the
-# adapter's rows carry no cwd at all).
+# stop_discovery_watch [<actual-id>] — stop the watch and fold what it found
+# into DISCOVERY_JSON. status is "seen" (discovery_ms is a number) or
+# "not_seen" (discovery_ms is null). matched_by says how the session was
+# recognised: "live" (its cwd or the preferred id, while the driver ran) or
+# "actual_id" (<actual-id>, the id the driver reported, looked up afterwards
+# among the sessions the watch saw listed). Does nothing unless a watch was
+# started, so a write_error_manifest may call it ahead of the runner's own stop.
 stop_discovery_watch() {
+  local actual="${1:-}" status ms sid by
   [[ -n "$DISCOVERY_FILE" ]] || return 0
   if [[ -n "$DISCOVERY_WATCH_PID" ]]; then
     kill "$DISCOVERY_WATCH_PID" 2>/dev/null || true
     wait "$DISCOVERY_WATCH_PID" 2>/dev/null || true
     DISCOVERY_WATCH_PID=""
   fi
-  DISCOVERY_JSON="$(jq -nRc --arg cwd "$DISCOVERY_CWD" --argjson warn_s "$DISCOVERY_WARN_S" '
+  DISCOVERY_JSON="$(jq -nRc --arg cwd "$DISCOVERY_CWD" --arg id "$DISCOVERY_ID" --arg actual "$actual" \
+      --argjson warn_s "$DISCOVERY_WARN_S" '
+    def orNull: if . == "" then null else . end;
     [inputs | split("\t") | {kind: .[0], session_id: .[1], adapter: .[2], ms: (.[3] | tonumber? // null)}] as $rows
-    | ($rows | map(select(.kind == "session")) | first) as $s
-    | ($rows | map(select(.kind == "presession")) | first) as $p
+    | (first($rows[] | select(.kind == "session") | . + {by: "live"})
+       // first($rows[] | select(.kind == "listed" and $actual != "" and .session_id == $actual) | . + {by: "actual_id"})
+       // null) as $s
+    | (first($rows[] | select(.kind == "presession")) // null) as $p
     | {status: (if $s then "seen" else "not_seen" end),
-       discovery_ms: (if $s then $s.ms else null end),
-       session_id: (if $s then $s.session_id else null end),
-       adapter: (if $s then $s.adapter else null end),
-       presession_ms: (if $p then $p.ms else null end),
-       unreadable_polls: ($rows | map(select(.kind == "unreadable")) | length),
-       warn_s: $warn_s,
-       cwd: $cwd}' "$DISCOVERY_FILE")" ||
+       discovery_ms: $s.ms, session_id: $s.session_id, adapter: $s.adapter, matched_by: $s.by,
+       presession_ms: $p.ms,
+       unreadable_polls: ([$rows[] | select(.kind == "unreadable")] | length),
+       warn_s: $warn_s, cwd: ($cwd | orNull), preferred_id: ($id | orNull), actual_id: ($actual | orNull)}' \
+      "$DISCOVERY_FILE")" ||
     DISCOVERY_JSON="$(jq -nc --arg cwd "$DISCOVERY_CWD" '{status: "unreadable_record", discovery_ms: null, cwd: $cwd}')"
   DISCOVERY_FILE=""
-  if [[ "$(jq -r '.status' <<<"$DISCOVERY_JSON")" == "seen" ]]; then
-    echo "discovery: $(visibility_secs "$(jq -r '.discovery_ms' <<<"$DISCOVERY_JSON")")s — session $(jq -r '.session_id' <<<"$DISCOVERY_JSON")"
-  else
-    echo "discovery: no session under $DISCOVERY_CWD was listed while the driver ran — discovery_ms is null" \
-         "(an adapter whose rows carry no cwd never matches)" >&2
+  IFS=$'\t' read -r status ms sid by \
+    < <(jq -r '[.status, .discovery_ms, .session_id, .matched_by] | map(tostring) | @tsv' <<<"$DISCOVERY_JSON")
+  if [[ "$status" != "seen" ]]; then
+    echo "discovery: the daemon never listed this run's session while the driver ran (cwd ${DISCOVERY_CWD:-none}," \
+         "preferred id ${DISCOVERY_ID:-none}, reported id ${actual:-none}) — discovery_ms is null" >&2
+    return 0
+  fi
+  echo "discovery: $(visibility_secs "$ms")s — session $sid ($by)"
+  if [[ "$by" == "actual_id" ]] && (( ms > DISCOVERY_WARN_S * 1000 )); then
+    echo "WARNING: discovery took $(visibility_secs "$ms")s, expected <${DISCOVERY_WARN_S}s — session $sid, found after the run by the id its driver reported" >&2
   fi
   return 0
 }

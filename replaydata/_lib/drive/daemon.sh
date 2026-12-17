@@ -12,9 +12,11 @@
 #   daemon_capture_start   record the websocket stream a UI client receives,
 #   daemon_capture_stop    one receive-time-stamped frame per line
 #                          (capture-session-updates.mjs, beside this file).
-#   daemon_discovery_scan  one snapshot read answering "is a session under this
-#                          cwd listed yet", for run-cell.sh's slow-discovery
-#                          warning.
+#   daemon_capture_preflight  whether this host's node can run that capture.
+#
+# Which session is a run's own is the runner's question, not a driver's: the
+# discovery scan behind run-cell.sh's slow-discovery warning lives in
+# tools/onboarding-factory/scripts/lib/daemon-visibility.sh.
 #
 # Every call names its daemon. There is deliberately no default address: the
 # deepseek driver used to fall back to 127.0.0.1:7837, so a run that lost its
@@ -65,6 +67,15 @@ daemon_sessions_snapshot() {
   printf '%s\n' "$response"
 }
 
+# daemon_is_state <word> — whether <word> is one of the four session states
+# (session.CanonicalStates() in core; the shell has no way to derive it).
+daemon_is_state() {
+  case "$1" in
+    ready|working|waiting|error) return 0 ;;
+  esac
+  return 1
+}
+
 # wait_daemon_state <bind-address> <session-id> <state> <deadline-epoch-seconds>
 #
 # Polls until <session-id> is listed in <state>. It always scans once, even
@@ -88,13 +99,10 @@ wait_daemon_state() {
     echo "wait_daemon_state: no session id to wait for" >&2
     return 1
   fi
-  case "$want" in
-    ready|working|waiting|error) ;;
-    *)
-      echo "wait_daemon_state: '$want' is not a session state" >&2
-      return 1
-      ;;
-  esac
+  if ! daemon_is_state "$want"; then
+    echo "wait_daemon_state: '$want' is not a session state" >&2
+    return 1
+  fi
   if [[ ! "$deadline" =~ ^[0-9]+$ ]]; then
     echo "wait_daemon_state: the deadline must be epoch seconds, got '$deadline'" >&2
     return 1
@@ -104,13 +112,10 @@ wait_daemon_state() {
     first_scan=0
     response="$(daemon_sessions_snapshot "$url" "$bind_addr" wait_daemon_state)" || return $?
     if state="$(jq -er --arg id "$session_id" 'first(.. | objects | select(.session_id? == $id) | .state)' <<<"$response" 2>/dev/null)"; then
-      case "$state" in
-        ready|working|waiting|error) ;;
-        *)
-          echo "wait_daemon_state: session $session_id had malformed state $state" >&2
-          return 3
-          ;;
-      esac
+      if ! daemon_is_state "$state"; then
+        echo "wait_daemon_state: session $session_id had malformed state $state" >&2
+        return 3
+      fi
       last_state="$state"
       [[ "$state" == "$want" ]] && return 0
     fi
@@ -124,20 +129,34 @@ wait_daemon_state() {
   return 4
 }
 
+# daemon_capture_preflight — whether this host's node can run the capture
+# (it needs a global WebSocket: Node 22 or later). The capture script answers
+# for itself, so the requirement is written down once. Says what is missing
+# and returns 1.
+daemon_capture_preflight() {
+  if ! command -v node >/dev/null 2>&1; then
+    echo "capture: node is not on PATH — the websocket capture (#2225) needs Node 22 or later" >&2
+    return 1
+  fi
+  if ! node "$DAEMON_CAPTURE_MJS" --preflight >/dev/null 2>&1; then
+    echo "capture: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture (#2225) needs Node 22 or later" >&2
+    return 1
+  fi
+}
+
 # daemon_capture_start <bind-address> <out-file> <ready-file> [ready-timeout-s] [log-file]
 #
 # Starts capture-session-updates.mjs in the background on the daemon's
 # websocket stream, then waits up to [ready-timeout-s] (default 10) for it to
-# open. Sets DAEMON_CAPTURE_PID. The node process is started from the CALLER's
-# shell, so call this directly, never inside $(…): the script stops itself
-# when its parent process goes away, and a command substitution's subshell
-# goes away at once. node's stderr goes to [log-file] when one is given.
+# open. Sets DAEMON_CAPTURE_PID, so call it directly, never inside $(…). The
+# capture stops itself once this shell is gone ($$ is passed as its owner).
+# node's stderr goes to [log-file] when one is given.
 #   0  open and alive
-#   1  refused before starting: a bad address, or no node on PATH
+#   1  refused: a bad address, no node on PATH, or a node with no WebSocket
 #   2  it did not open within the timeout (whatever was started is stopped)
 #   3  it opened and had already exited when checked
 daemon_capture_start() {
-  local bind_addr="$1" out="$2" ready="$3" timeout_s="${4:-10}" log="${5:-}" url ws until
+  local bind_addr="$1" out="$2" ready="$3" timeout_s="${4:-10}" log="${5:-}" url ws until rc=0
   DAEMON_CAPTURE_PID=""
   url="$(daemon_url "$bind_addr" daemon_capture_start)" || return 1
   if ! command -v node >/dev/null 2>&1; then
@@ -147,9 +166,9 @@ daemon_capture_start() {
   ws="${url/#http:/ws:}/api/v1/sessions/stream"
   rm -f "$out" "$ready"
   if [[ -n "$log" ]]; then
-    node "$DAEMON_CAPTURE_MJS" "$ws" "$out" "$ready" 2>>"$log" &
+    node "$DAEMON_CAPTURE_MJS" "$ws" "$out" "$ready" "$$" 2>>"$log" &
   else
-    node "$DAEMON_CAPTURE_MJS" "$ws" "$out" "$ready" &
+    node "$DAEMON_CAPTURE_MJS" "$ws" "$out" "$ready" "$$" &
   fi
   DAEMON_CAPTURE_PID=$!
   until=$(( $(date +%s) + timeout_s ))
@@ -157,9 +176,18 @@ daemon_capture_start() {
     sleep 0.1
   done
   if [[ ! -s "$ready" ]]; then
+    if ! kill -0 "$DAEMON_CAPTURE_PID" 2>/dev/null; then
+      wait "$DAEMON_CAPTURE_PID" 2>/dev/null || rc=$?
+      DAEMON_CAPTURE_PID=""
+      if [[ $rc -eq 3 ]]; then
+        echo "daemon_capture_start: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture needs Node 22 or later" >&2
+        return 1
+      fi
+    else
+      daemon_capture_stop "$DAEMON_CAPTURE_PID" || true
+      DAEMON_CAPTURE_PID=""
+    fi
     echo "daemon_capture_start: the websocket capture did not open within ${timeout_s}s ($ws)" >&2
-    daemon_capture_stop "$DAEMON_CAPTURE_PID" || true
-    DAEMON_CAPTURE_PID=""
     return 2
   fi
   if ! kill -0 "$DAEMON_CAPTURE_PID" 2>/dev/null; then
@@ -196,26 +224,4 @@ daemon_capture_stop() {
   fi
   wait "$pid" 2>/dev/null || true
   return 0
-}
-
-# daemon_discovery_scan <daemon-url> <bind-address> <cwd> — one snapshot read.
-# Prints one "<kind>\t<session_id>\t<adapter>" line for the first row whose
-# cwd is <cwd>, a slot cwd beside it (<cwd>-2, the shape the slot model's
-# alloc_slot callers use) or a directory under it, for each kind found:
-#   session     a real session
-#   presession  a `proc-<PID>` placeholder the process scanner lists before
-#               any transcript exists
-# Nothing printed means nothing under <cwd> is listed yet. A row with no cwd
-# never matches. Returns 2 or 3 the way daemon_sessions_snapshot does.
-daemon_discovery_scan() {
-  local url="$1" bind_addr="$2" cwd="$3" response
-  response="$(daemon_sessions_snapshot "$url" "$bind_addr" daemon_discovery_scan)" || return $?
-  jq -r --arg p "$cwd" '
-    [.. | objects
-        | select((.session_id? | type) == "string" and (.cwd? | type) == "string")
-        | select(.cwd as $c | $c == $p or ($c | startswith($p + "/")) or ($c | startswith($p + "-")))]
-    | (map(select(.session_id | startswith("proc-") | not)) | first // empty
-         | "session\t\(.session_id)\t\(.adapter // "")"),
-      (map(select(.session_id | startswith("proc-"))) | first // empty
-         | "presession\t\(.session_id)\t\(.adapter // "")")' <<<"$response"
 }
