@@ -51,9 +51,13 @@ type PassTrace struct {
 	PassAt     *time.Time `json:"pass_at,omitempty"`
 	VerdictAt  *time.Time `json:"verdict_at,omitempty"`
 
-	// EventTypes are the types of the transcript events this pass applied,
-	// oldest first: the newest 64 of them (tailer.MaxPassEventTypes) when
-	// there were more, and EventCount says how many there were. Skipped
+	// EventTypes are the types of the transcript events this line's pass is
+	// the first to see, oldest first: the newest 64 of them
+	// (session.MaxPassEventTypes) when there were more, and EventCount says
+	// how many there were. Normally the pass read them itself. A rolling
+	// transcript's segment switch handled outside any pass (#2187) reads the
+	// old segment's unread tail, and the session's next pass line lists what
+	// it found, because that is the pass those events decide. Skipped
 	// (non-substantive) lines are not events and are not listed.
 	EventTypes []string `json:"event_types,omitempty"`
 	EventCount int      `json:"event_count,omitempty"`
@@ -108,6 +112,15 @@ const (
 	PassHook = "hook"
 	// PassRefreshTick runs from the 5 s stale-session refresh.
 	PassRefreshTick = "refresh-tick"
+)
+
+// Debounce values of an activity pass.
+const (
+	// DebounceImmediate: no pass ran for the session within the debounce
+	// window, so this one ran at once.
+	DebounceImmediate = "immediate"
+	// DebounceTerminal: a turn-ending event, which skips the debounce.
+	DebounceTerminal = "terminal"
 )
 
 // BypassPrefix starts the Pass of a transition authored outside the classify

@@ -253,6 +253,11 @@ type SessionDetector struct {
 	// disables hysteresis; see session.StateDwell.
 	dwell *session.StateDwell
 
+	// unlisted holds, per session, the transcript event types read but not
+	// yet listed on a decision-trace line (#2222). Its own lock; the zero
+	// value is ready to use. Empty unless a tracer is set.
+	unlisted eventTypeStash
+
 	// now is this detector's clock, read once per classify pass and threaded
 	// into everything that reasons about elapsed time — the signal holds'
 	// ceilings and ripeness rules (holdContext.Now) and the #1366 dwell. nil

@@ -167,8 +167,9 @@ func NewStateDwell() *StateDwell {
 	return &StateDwell{pending: make(map[string]pendingExit)}
 }
 
-// Admit decides whether a classified state change may be published now, and is
-// the only method that advances a dwell. It must be called on EVERY classify
+// Admit decides whether a classified state change may be published now. It and
+// Decide, of which it is a projection, are the only methods that advance a
+// dwell; the detector calls Decide. Either must be called on EVERY classify
 // pass, including the passes where the classifier re-decides the state the
 // session already has — that is how a reversal is observed. Calling it only
 // when current != candidate would leave a reversed proposal on the books and

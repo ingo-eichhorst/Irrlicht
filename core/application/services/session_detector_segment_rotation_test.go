@@ -64,6 +64,8 @@ type segmentFixture struct {
 	tw   *mockAgentWatcher
 	repo *mockRepo
 	rec  *mockRecorder
+	// tracer, when set before start, is wired as the decision tracer (#2222).
+	tracer outbound.DecisionTracer
 }
 
 func newSegmentFixture(t *testing.T, id string) *segmentFixture {
@@ -127,6 +129,9 @@ func (f *segmentFixture) start(metrics outbound.MetricsCollector, resolvers map[
 		CurrentTranscripts: resolvers,
 	})
 	det.SetRecorder(f.rec)
+	if f.tracer != nil {
+		det.SetDecisionTracer(f.tracer)
+	}
 	runDetector(f.t, det)
 }
 

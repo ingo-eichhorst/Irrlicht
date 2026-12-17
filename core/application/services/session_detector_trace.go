@@ -1,6 +1,7 @@
 package services
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -15,12 +16,6 @@ import (
 // decision: with d.tracer nil, nothing is built and nothing is written, and
 // with it set, the recorded lifecycle events are unchanged — the trace reads
 // the recorder's sequence counter and never advances it.
-
-// Debounce values for an activity pass (lifecycle.PassTrace.Debounce).
-const (
-	debounceImmediate = "immediate"
-	debounceTerminal  = "terminal"
-)
 
 // passOrigin says where a classify pass came from: which entry point, and for
 // an activity pass, how it got past the debounce and when onActivity took it.
@@ -39,6 +34,18 @@ func debouncedOrigin(ev agent.Event) passOrigin {
 		return passOrigin{kind: lifecycle.PassHook}
 	}
 	return passOrigin{kind: lifecycle.PassDebounced}
+}
+
+// line starts a trace line for an event this origin brought: the fields every
+// pass line has, whether or not the pass ran.
+func (o passOrigin) line(sessionID string, ev agent.Event) lifecycle.PassTrace {
+	return lifecycle.PassTrace{
+		SessionID:  sessionID,
+		Pass:       o.kind,
+		Debounce:   o.debounce,
+		ObservedAt: stampOrNil(ev.ObservedAt),
+		ActivityAt: stampOrNil(o.activityAt),
+	}
 }
 
 // classifyOutcome is what classifyAndTransition decided, for the trace.
@@ -68,23 +75,68 @@ func (d *SessionDetector) beginPassTrace(o passOrigin, state *session.SessionSta
 		return nil
 	}
 	passAt := d.nowFn()
-	pt := &passTrace{line: lifecycle.PassTrace{
-		SessionID: state.SessionID,
-		Pass:      o.kind,
-		Debounce:  o.debounce,
-		PassAt:    &passAt,
-		PrevState: state.State,
-	}}
-	pt.line.ObservedAt = stampOrNil(ev.ObservedAt)
-	pt.line.ActivityAt = stampOrNil(o.activityAt)
+	pt := &passTrace{line: o.line(state.SessionID, ev)}
+	pt.line.PassAt, pt.line.PrevState = &passAt, state.State
 	return pt
 }
 
+// eventTypeStash is SessionDetector.unlisted: per session, the event types
+// metrics reads have produced since the session's last pass line. It lives in
+// memory, like dwell and signals, because a read outside any pass — a segment
+// switch handled by backfillExistingSession or onSegmentRotated (#2187) —
+// reaches the session's next pass only across a Save and a Load, and the
+// metrics' PassEventTypes is not persisted (production's Load decodes JSON).
+type eventTypeStash struct {
+	mu sync.Mutex
+	m  map[string]stashedEventTypes
+}
+
+type stashedEventTypes struct {
+	types []string
+	count int
+}
+
+// stashEventTypes moves the event types the last metrics read left on state
+// to the session's stash, for its next pass line, and clears them from the
+// metrics. It is called after every read a pass decides from — switchSegment's
+// and processActivityLocked's — because each read replaces the metrics' list.
+func (d *SessionDetector) stashEventTypes(state *session.SessionState) {
+	m := state.Metrics
+	if d.tracer == nil || m == nil || m.PassEventCount == 0 {
+		return
+	}
+	d.unlisted.mu.Lock()
+	defer d.unlisted.mu.Unlock()
+	if d.unlisted.m == nil {
+		d.unlisted.m = make(map[string]stashedEventTypes)
+	}
+	cur := d.unlisted.m[state.SessionID]
+	cur.types = append(cur.types, m.PassEventTypes...)
+	if over := len(cur.types) - session.MaxPassEventTypes; over > 0 {
+		cur.types = cur.types[over:]
+	}
+	cur.count += m.PassEventCount
+	d.unlisted.m[state.SessionID] = cur
+	m.PassEventTypes, m.PassEventCount = nil, 0
+}
+
+// drainEventTypes returns and forgets what the session's stash holds.
+func (d *SessionDetector) drainEventTypes(sessionID string) ([]string, int) {
+	d.unlisted.mu.Lock()
+	defer d.unlisted.mu.Unlock()
+	cur := d.unlisted.m[sessionID]
+	delete(d.unlisted.m, sessionID)
+	return cur.types, cur.count
+}
+
+// stampOrNil copies t to the heap only when it is set: taking &t of the
+// parameter itself would move it there on every call, zero or not.
 func stampOrNil(t time.Time) *time.Time {
 	if t.IsZero() {
 		return nil
 	}
-	return &t
+	c := t
+	return &c
 }
 
 // skip records that the classifier did not run on this pass, and why.
@@ -117,16 +169,13 @@ func (pt *passTrace) classified(out classifyOutcome) {
 }
 
 // endPassTrace completes and writes a pass's line: the state the pass left the
-// session in and the event types it parsed.
+// session in, and the event types read since the session's last line.
 func (d *SessionDetector) endPassTrace(pt *passTrace, state *session.SessionState) {
 	if pt == nil {
 		return
 	}
 	pt.line.State = state.State
-	if m := state.Metrics; m != nil {
-		pt.line.EventTypes = append([]string(nil), m.PassEventTypes...)
-		pt.line.EventCount = m.PassEventCount
-	}
+	pt.line.EventTypes, pt.line.EventCount = d.drainEventTypes(state.SessionID)
 	d.emitTrace(pt.line)
 }
 
@@ -136,14 +185,9 @@ func (d *SessionDetector) traceSkippedEvent(o passOrigin, ev agent.Event, reason
 	if d.tracer == nil {
 		return
 	}
-	d.emitTrace(lifecycle.PassTrace{
-		SessionID:  ev.SessionID,
-		Pass:       o.kind,
-		Debounce:   o.debounce,
-		ObservedAt: stampOrNil(ev.ObservedAt),
-		ActivityAt: stampOrNil(o.activityAt),
-		Skip:       reason,
-	})
+	line := o.line(ev.SessionID, ev)
+	line.Skip = reason
+	d.emitTrace(line)
 }
 
 // recordBypass records a state transition authored outside the classify pass
@@ -152,24 +196,25 @@ func (d *SessionDetector) traceSkippedEvent(o passOrigin, ev agent.Event, reason
 // TestRecordBypass_EveryOtherTransitionRecordGoesThroughIt holds the rest of
 // the package to that.
 func (d *SessionDetector) recordBypass(site string, ev lifecycle.Event) {
-	seq := d.record(ev)
-	d.traceBypass(site, ev.SessionID, ev.PrevState, ev.NewState, ev.Reason, seq)
+	ev.Seq = d.record(ev)
+	d.traceBypass(site, ev)
 }
 
-// traceBypass writes a bypass transition's line. seq is the transition's own
-// recorded seq, so the line joins to exactly that event; seedReevaluateOne,
-// which records no event, passes the counter as it stands.
-func (d *SessionDetector) traceBypass(site, sessionID, prev, next, reason string, seq int64) {
+// traceBypass writes a bypass transition's line. ev.Seq is the transition's
+// own recorded seq, so the line joins to exactly that event, even with other
+// bypasses recording concurrently; seedReevaluateOne, which records no event,
+// passes the counter as it stands.
+func (d *SessionDetector) traceBypass(site string, ev lifecycle.Event) {
 	if d.tracer == nil {
 		return
 	}
 	d.writeTrace(lifecycle.PassTrace{
-		Seq:       seq,
-		SessionID: sessionID,
+		Seq:       ev.Seq,
+		SessionID: ev.SessionID,
 		Pass:      lifecycle.BypassPrefix + site,
-		PrevState: prev,
-		State:     next,
-		Reason:    reason,
+		PrevState: ev.PrevState,
+		State:     ev.NewState,
+		Reason:    ev.Reason,
 	})
 }
 

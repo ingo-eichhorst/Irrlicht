@@ -602,7 +602,10 @@ func (d *SessionDetector) seedReevaluateOne(state *session.SessionState) {
 		}
 		// Records no lifecycle event (it never has, and adding one would
 		// change events.jsonl), so the trace line is all there is (#2222).
-		d.traceBypass("seed-reeval", state.SessionID, state.State, newState, reason, d.recordedSeq())
+		d.traceBypass("seed-reeval", lifecycle.Event{
+			Seq: d.recordedSeq(), SessionID: state.SessionID,
+			PrevState: state.State, NewState: newState, Reason: reason,
+		})
 		state.State = newState
 	}
 	_ = d.repo.Save(state)

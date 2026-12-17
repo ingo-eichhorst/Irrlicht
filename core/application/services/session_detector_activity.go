@@ -684,7 +684,7 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 		})
 		d.debounce[sid] = entry
 		d.debounceMu.Unlock()
-		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: debounceImmediate, activityAt: takenAt})
+		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceImmediate, activityAt: takenAt})
 		return
 	}
 
@@ -695,7 +695,7 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 		delete(d.debounce, sid)
 		d.debounceMu.Unlock()
 		d.record(lifecycle.Event{Kind: lifecycle.KindDebounceTerminal, SessionID: ev.SessionID})
-		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: debounceTerminal, activityAt: takenAt})
+		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceTerminal, activityAt: takenAt})
 		return
 	}
 
@@ -843,17 +843,11 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 		go d.pidMgr.TryDiscoverPID(ev.SessionID, state.CWD, ev.TranscriptPath, state.Adapter)
 	}
 
-	// The event types a pass parsed are per-pass; a pass that does not re-read
-	// the transcript below (an unwritten segment, a metrics error) must not
-	// report the previous pass's. Nothing but the trace reads them.
-	if state.Metrics != nil {
-		state.Metrics.PassEventTypes, state.Metrics.PassEventCount = nil, 0
-	}
-
 	// Refresh CWD/branch/project and metrics from transcript (see unwrittenSegment).
 	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
 		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
 	}
+	d.stashEventTypes(state)
 
 	transcriptGrew := d.observeTranscriptGrowth(state, ev)
 
