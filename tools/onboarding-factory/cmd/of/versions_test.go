@@ -100,6 +100,15 @@ func TestValidateRejectsMalformedVersionMeta(t *testing.T) {
 		{"a github id that is not owner/repo",
 			`"release_sources": {"opencode": {"kind": "github", "id": "opencode"}}`,
 			[]string{`meta.release_sources["opencode"]`, `id "opencode" is not a github package id`}},
+		{"a brew formula with a trailing @",
+			`"release_sources": {"opencode": {"kind": "brew", "id": "pkg@"}}`,
+			[]string{`meta.release_sources["opencode"]`, `id "pkg@" is not a brew package id`}},
+		{"a brew formula with a doubled @",
+			`"release_sources": {"opencode": {"kind": "brew", "id": "pkg@@"}}`,
+			[]string{`meta.release_sources["opencode"]`, `id "pkg@@" is not a brew package id`}},
+		{"an id holding a major constraint, which has its own field",
+			`"release_sources": {"opencode": {"kind": "npm", "id": "opencode-ai@1.x"}}`,
+			[]string{`meta.release_sources["opencode"]`, `(a major constraint goes in the "major" field, as <N>.x)`}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,6 +130,8 @@ func TestParseReleaseSource(t *testing.T) {
 		{"github:openai/codex", releaseSource{Kind: "github", ID: "openai/codex"}},
 		{"brew:node@20@20.x", releaseSource{Kind: "brew", ID: "node@20", Major: "20.x"}},
 		{"brew:node@20", releaseSource{Kind: "brew", ID: "node@20"}},
+		{"brew:python@3.12", releaseSource{Kind: "brew", ID: "python@3.12"}},
+		{"brew:owner/tap/node@20", releaseSource{Kind: "brew", ID: "owner/tap/node@20"}},
 		{"none", releaseSource{Kind: "none"}},
 	}
 	for _, tc := range good {
@@ -139,6 +150,12 @@ func TestParseReleaseSource(t *testing.T) {
 		{"npm:opencode-ai@", `id "opencode-ai@" is not a npm package id`},
 		{"pypi:mistral-vibe@3.X", `id "mistral-vibe@3.X" is not a pypi package id`},
 		{"github:codex", `id "codex" is not a github package id`},
+		// An "@" in a brew id opens a versioned-formula suffix (node@20), so it
+		// must be followed by one (#2228 review).
+		{"brew:pkg@", `id "pkg@" is not a brew package id`},
+		{"brew:pkg@@", `id "pkg@@" is not a brew package id`},
+		{"brew:node@20@", `id "node@20@" is not a brew package id`},
+		{"brew:pkg@@20.x", `id "pkg@" is not a brew package id`},
 	}
 	for _, tc := range bad {
 		if _, err := parseReleaseSource(tc.in); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -223,6 +240,8 @@ func TestAgentUpdateRefusesBadVersionMeta(t *testing.T) {
 		{"an unknown pinned trait beside good version values",
 			[]string{"--id", "opencode", "--verified-version", "2.1.4", "--pin-traced", "nosuchtrait"},
 			exitUsage, `"nosuchtrait" is not a known trait`},
+		{"a brew formula with a trailing @",
+			[]string{"--id", "opencode", "--release-source", "brew:pkg@"}, exitFail, `id "pkg@" is not a brew package id`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -291,4 +310,107 @@ func TestAgentUpdateRefusesAnUnreadableMap(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestReleaseSourceHintFitsTheSpelling: the hint on a refused id says how a
+// major constraint is spelt where the value came from. On --release-source it
+// is "@<N>.x", and it is given only when no major was split off: with one
+// split off, the id is wrong on its own. In a meta.release_sources entry the
+// constraint has its own field. Before the #2228 review both places gave the
+// flag's hint, so the last three cases below were wrong; the first was right
+// and stays so.
+func TestReleaseSourceHintFitsTheSpelling(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"npm:opencode-ai@2", `release source "npm:opencode-ai@2": id "opencode-ai@2" is not a npm package id (a major constraint is written @<N>.x)`},
+		{"npm:a@b@1.x", `release source "npm:a@b@1.x": id "a@b" is not a npm package id`},
+	} {
+		if _, err := parseReleaseSource(tc.in); err == nil || err.Error() != tc.want {
+			t.Errorf("parseReleaseSource(%q) err = %v\n  want %s", tc.in, err, tc.want)
+		}
+	}
+	for _, tc := range []struct{ raw, want string }{
+		{`{"kind": "npm", "id": "opencode-ai@1.x"}`, `id "opencode-ai@1.x" is not a npm package id (a major constraint goes in the "major" field, as <N>.x)`},
+		{`{"kind": "npm", "id": "a@b", "major": "1.x"}`, `id "a@b" is not a npm package id`},
+	} {
+		if _, err := decodeReleaseSource(json.RawMessage(tc.raw)); err == nil || err.Error() != tc.want {
+			t.Errorf("decodeReleaseSource(%s) err = %v\n  want %s", tc.raw, err, tc.want)
+		}
+	}
+}
+
+// TestAgentUpdateReadsTheCapabilityModelBeforeWriting: a capability-model flag
+// beside a catalog flag, with adapters.json unreadable, is refused before the
+// catalog is written. Before the #2228 review adapters.json was first read
+// after writeVersionMeta and registerAgentColumn had already rewritten
+// scenarios.json, so the refusal left half the update behind.
+func TestAgentUpdateReadsTheCapabilityModelBeforeWriting(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"--verified-version and --maturity", []string{"--verified-version", "1.14.51", "--maturity", "beta"}},
+		{"--min-version and --maturity", []string{"--min-version", "1.2.0", "--maturity", "beta"}},
+		{"--release-source and --capability", []string{"--release-source", "npm:opencode-ai@1.x", "--capability", "interrupt=absent"}},
+		{"--verified-version and --pin-traced", []string{"--verified-version", "1.14.51", "--pin-traced", "subscription_signal"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := versionMetaRepo(t, "")
+			catalog := filepath.Join(root, "replaydata", "agents", "scenarios.json")
+			capModel := filepath.Join(root, capModelRelPath)
+			write(t, capModel, `{"schema_version": 1, "adapters": {`)
+			before, err := os.ReadFile(catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runOf(append([]string{"agent", "update", "--repo-root", root, "--id", "opencode"}, tc.args...)...)
+			if code != exitUsage || !strings.Contains(errs, "capability model: ") || !strings.Contains(errs, "adapters.json") {
+				t.Fatalf("exit=%d stderr=%q; want exit %d naming the unreadable adapters.json", code, errs, exitUsage)
+			}
+			if after, _ := os.ReadFile(catalog); !bytes.Equal(before, after) {
+				t.Errorf("a refused update rewrote the catalog:\n%s", after)
+			}
+			if after, _ := os.ReadFile(capModel); string(after) != `{"schema_version": 1, "adapters": {` {
+				t.Errorf("a refused update rewrote adapters.json:\n%s", after)
+			}
+		})
+	}
+}
+
+// TestValidateCatalogMetaNullAndAbsent locks the two edges of
+// validateCatalogMeta: a "meta": null is a finding (it would otherwise decode
+// to a nil map with no error and check nothing), and an absent meta is left
+// alone, as before #2228. These pass by construction; their evidence is the
+// two rows in tools/lib/cli-version-mutations_test.sh that delete each branch
+// and watch this go red.
+func TestValidateCatalogMetaNullAndAbsent(t *testing.T) {
+	const notAnObject = "meta is not a JSON object"
+	setMeta := func(t *testing.T, present bool) string {
+		t.Helper()
+		root := validRepo(t)
+		path := filepath.Join(root, "replaydata", "agents", "scenarios.json")
+		var catalog map[string]any
+		mustReadJSON(t, path, &catalog)
+		delete(catalog, "meta")
+		if present {
+			catalog["meta"] = nil
+		}
+		writeJSONFixture(t, path, catalog)
+		return root
+	}
+	t.Run("null", func(t *testing.T) {
+		assertFindingContains(t, validateFindings(t, setMeta(t, true)), notAnObject+": null")
+	})
+	t.Run("absent", func(t *testing.T) {
+		root := setMeta(t, false)
+		var catalog map[string]json.RawMessage
+		mustReadJSON(t, filepath.Join(root, "replaydata", "agents", "scenarios.json"), &catalog)
+		if _, ok := catalog["meta"]; ok {
+			t.Fatal("fixture: the catalog still has a meta key, so this case checks nothing")
+		}
+		for _, m := range validateFindings(t, root) {
+			if strings.Contains(m, notAnObject) {
+				t.Errorf("an absent meta is a finding: %s", m)
+			}
+		}
+	})
 }

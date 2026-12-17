@@ -41,12 +41,14 @@ var (
 	versionRe = regexp.MustCompile(versionPattern)
 	majorRe   = regexp.MustCompile(`^[0-9]+\.x$`)
 	// releaseIDRe is the id shape per package kind. "none" has no entry: it
-	// takes no id at all.
+	// takes no id at all. A brew id carries at most one "@", and only as a
+	// versioned formula's suffix (node@20, python@3.12), so the "@" must be
+	// followed by one: "pkg@" and "pkg@@" are refused (#2228 review).
 	releaseIDRe = map[string]*regexp.Regexp{
 		"npm":    regexp.MustCompile(`^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$`),
 		"pypi":   regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`),
 		"github": regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`),
-		"brew":   regexp.MustCompile(`^[a-z0-9][a-z0-9@+._/-]*$`),
+		"brew":   regexp.MustCompile(`^[a-z0-9][a-z0-9+._/-]*(@[a-z0-9][a-z0-9+._-]*)?$`),
 	}
 )
 
@@ -62,8 +64,11 @@ type releaseSource struct {
 	Major string `json:"major,omitempty"`
 }
 
-// check returns why src is not a valid release source, or nil.
-func (src releaseSource) check() error {
+// check returns why src is not a valid release source, or nil. idHint is
+// appended to a refused id: the caller passes the hint that fits where src was
+// spelt (see majorHint), because the flag and the catalog spell a major
+// constraint differently.
+func (src releaseSource) check(idHint string) error {
 	if src.Kind == releaseKindNone {
 		return src.checkNone()
 	}
@@ -75,7 +80,7 @@ func (src releaseSource) check() error {
 		return fmt.Errorf("kind %q needs an id", src.Kind)
 	}
 	if !idRe.MatchString(src.ID) {
-		return fmt.Errorf("id %q is not a %s package id%s", src.ID, src.Kind, majorHint(src.ID))
+		return fmt.Errorf("id %q is not a %s package id%s", src.ID, src.Kind, idHint)
 	}
 	if src.Major != "" && !majorRe.MatchString(src.Major) {
 		return fmt.Errorf("major %q is not <N>.x", src.Major)
@@ -92,12 +97,22 @@ func (src releaseSource) checkNone() error {
 	return nil
 }
 
-// majorHint explains an id refused for an "@" past its first character: the
-// writer splits a major off only when it is <N>.x, so "opencode-ai@2" reaches
-// the id check whole.
-func majorHint(id string) string {
-	if strings.LastIndex(id, "@") > 0 {
-		return " (a major constraint is written @<N>.x)"
+// How a major constraint is spelt in each place a release source is read:
+// --release-source's kind:id@<N>.x, and a meta.release_sources entry's own
+// "major" field.
+const (
+	flagMajorSpelling  = "is written @<N>.x"
+	entryMajorSpelling = `goes in the "major" field, as <N>.x`
+)
+
+// majorHint explains an id refused for an "@" past its first character, in
+// the spelling of the place src was read from: on the flag, parseReleaseSource
+// splits a major off only when it is <N>.x, so "opencode-ai@2" reaches the id
+// check whole. When a major is already set ("a@b@1.x"), the id is wrong on its
+// own, and there is no hint (#2228 review).
+func majorHint(src releaseSource, spelling string) string {
+	if src.Major == "" && strings.LastIndex(src.ID, "@") > 0 {
+		return " (a major constraint " + spelling + ")"
 	}
 	return ""
 }
@@ -107,8 +122,9 @@ func majorHint(id string) string {
 // constraint; otherwise the "@" belongs to the id. So "npm:@opencode/cli@2.x"
 // is id "@opencode/cli" with major "2.x", "npm:@deepseek-ai/dsh" has no major,
 // and "brew:node@20" is the versioned formula node@20, which `of validate`
-// accepts too. A malformed constraint ("npm:pkg@2", "npm:pkg@") stays in the id,
-// where the kind's id shape refuses it.
+// accepts too. A malformed constraint ("npm:pkg@2", "npm:pkg@", "brew:pkg@")
+// stays in the id, where the kind's id shape refuses it (TestParseReleaseSource's
+// bad cases run all three shapes).
 func parseReleaseSource(s string) (releaseSource, error) {
 	var src releaseSource
 	if s == releaseKindNone {
@@ -123,7 +139,7 @@ func parseReleaseSource(s string) (releaseSource, error) {
 	if at := strings.LastIndex(rest, "@"); at > 0 && majorRe.MatchString(rest[at+1:]) {
 		src.ID, src.Major = rest[:at], rest[at+1:]
 	}
-	if err := src.check(); err != nil {
+	if err := src.check(majorHint(src, flagMajorSpelling)); err != nil {
 		return src, fmt.Errorf("release source %q: %w", s, err)
 	}
 	return src, nil
@@ -233,7 +249,7 @@ func decodeReleaseSource(raw json.RawMessage) (releaseSource, error) {
 	if err := json.Unmarshal(raw, &src); err != nil {
 		return src, err
 	}
-	return src, src.check()
+	return src, src.check(majorHint(src, entryMajorSpelling))
 }
 
 // versionMetaEdit is what one `of agent update` writes into the two maps; nil

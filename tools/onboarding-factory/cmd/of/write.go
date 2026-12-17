@@ -424,8 +424,9 @@ func runAgentAdd(args []string, stdout, stderr io.Writer) int {
 // Only explicitly-passed fields are written, so an update naming just
 // --add-prereq cannot silently reset a name or provider. --prereq REPLACES the
 // whole list; --add-prereq APPENDS (skipping exact duplicates, so re-running a
-// promotion is idempotent). scenarios.json is touched only when --min-version
-// or --transcript-extension is passed, for the same reason.
+// promotion is idempotent). scenarios.json is touched only when --min-version,
+// --transcript-extension, --release-source or --verified-version is passed, for
+// the same reason.
 func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("of agent update")
 	var prereqs, addPrereqs, pinTraced prereqFlag
@@ -472,9 +473,11 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			"--capability, --pin-traced, --release-source, --verified-version\n", *id)
 		return exitUsage
 	}
-	// Every value this verb checks is checked before its first write below: it
-	// can write three files, and a refused update must leave all three as they
-	// were.
+	// Every value this verb checks is checked, and every file it edits is read
+	// and parsed, before its first write below (adapters.json just above that
+	// write): it can write three files, and a refused update must leave all
+	// three as they were. A write that fails part-way is the one exception: the
+	// files are written one after another, not as one transaction.
 	if err := checkAdapterModelEdit(*maturity, caps, pinTraced); err != nil {
 		fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
 		return exitUsage
@@ -527,6 +530,15 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			am.Prerequisites = append(am.Prerequisites, p)
 		}
 	}
+	// adapters.json is read here, before the catalog writes, not where it is
+	// written: one it cannot parse used to surface only after scenarios.json
+	// had been rewritten (#2228 review).
+	capEdit := flagPassed(fs, "maturity") || len(caps) > 0 || len(pinTraced) > 0
+	capModel, err := loadAdapterModelForEdit(*repoRoot, capEdit)
+	if err != nil {
+		fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
+		return exitUsage
+	}
 	if err := writeVersionMeta(*repoRoot, *id, versionEdit); err != nil {
 		fmt.Fprintf(stderr, "of agent update: %v\n", err)
 		return exitFail
@@ -536,8 +548,8 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			return rc
 		}
 	}
-	if flagPassed(fs, "maturity") || len(caps) > 0 || len(pinTraced) > 0 {
-		if err := setAdapterModel(*repoRoot, *id, *maturity, caps, pinTraced); err != nil {
+	if capEdit {
+		if err := setAdapterModel(*repoRoot, capModel, *id, *maturity, caps, pinTraced); err != nil {
 			fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
 			return exitUsage
 		}

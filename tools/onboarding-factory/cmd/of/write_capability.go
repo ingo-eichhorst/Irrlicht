@@ -51,6 +51,17 @@ func loadCapabilityFile(repoRoot string) (*capabilityFile, error) {
 	return &f, nil
 }
 
+// loadAdapterModelForEdit reads adapters.json for a --maturity, --capability or
+// --pin-traced edit (edit true), and returns nil when there is none to apply.
+// runAgentUpdate calls it before its first write, so an adapters.json it cannot
+// parse refuses the update while the catalog is still untouched (#2228 review).
+func loadAdapterModelForEdit(repoRoot string, edit bool) (*capabilityFile, error) {
+	if !edit {
+		return nil, nil
+	}
+	return loadCapabilityFile(repoRoot)
+}
+
 // ensureAdapterModel gives an adapter an entry if it has none, at the maturity
 // floor that claims nothing. Idempotent: an adapter that already has an entry
 // is left exactly as it is, so re-running `of agent add`-adjacent flows can
@@ -83,12 +94,11 @@ func ensureAdapterModel(repoRoot, id string) error {
 // question deliberately left open. `of validate` requires the pin in exactly
 // that case (#2004); --capability's traced-deletes behavior is unchanged for
 // every other one.
-func setAdapterModel(repoRoot, id, maturity string, caps map[string]string, pinTraced []string) error {
+//
+// f is adapters.json as loadAdapterModelForEdit read it, before runAgentUpdate's
+// first write; setAdapterModel edits it and writes it back.
+func setAdapterModel(repoRoot string, f *capabilityFile, id, maturity string, caps map[string]string, pinTraced []string) error {
 	if err := checkAdapterModelEdit(maturity, caps, pinTraced); err != nil {
-		return err
-	}
-	f, err := loadCapabilityFile(repoRoot)
-	if err != nil {
 		return err
 	}
 	entry, ok := f.Adapters[id]
@@ -155,8 +165,9 @@ func checkCapability(trait, state string) error {
 }
 
 // requireKnownTrait rejects a trait id outside the closed set, shared by
-// setAdapterModel's --capability and --pin-traced loops so the two verbs
-// cannot drift into refusing different sets of invented trait names.
+// checkCapability (--capability) and checkAdapterModelEdit's --pin-traced loop
+// so the two flags cannot drift into refusing different sets of invented trait
+// names.
 func requireKnownTrait(trait string) error {
 	if _, known := matrix.TraitByID(trait); !known {
 		return fmt.Errorf("%q is not a known trait (see internal/matrix/capability.go)", trait)
