@@ -85,8 +85,12 @@ type ledgerRun struct {
 }
 
 // runManifest is the part of a bundle's run-manifest.json the ledger reads.
-// run-cell.sh writes scenario as the cell's folder; run-cell-multi.sh writes
-// the coverage id and names its adapters in cross_adapter.
+// run-cell.sh writes scenario as the cell's folder. run-cell-multi.sh names
+// its adapters in cross_adapter, and writes scenario as the coverage id on a
+// STAGED run but as the operator's argument (a coverage id or a recording
+// folder) on its envelope and ERROR manifests (#2242 at 4182c5811, lines
+// 258, 283 and 664). cellKeys resolves either spelling for this agent's own
+// folders; a partner's variant folder name would land in unmatched.
 type runManifest struct {
 	RunID            string   `json:"run_id"`
 	Scenario         string   `json:"scenario"`
@@ -226,6 +230,11 @@ func readLedgerBundle(bundleDir string, multi bool, req ledgerRequest) (ledgerRu
 	var m runManifest
 	if err := json.Unmarshal(b, &m); err != nil {
 		return ledgerRun{}, keepSkip, fmt.Errorf("run-manifest.json does not parse: %v", err)
+	}
+	if multi && len(m.CrossAdapter) == 0 {
+		// It cannot say whose run it is, so it is reported to every agent
+		// rather than dropped by all of them.
+		return ledgerRun{}, keepSkip, fmt.Errorf("multi-adapter run-manifest.json names no adapter in cross_adapter")
 	}
 	if multi && !containsString(m.CrossAdapter, req.Agent) {
 		return ledgerRun{}, keepSkip, nil

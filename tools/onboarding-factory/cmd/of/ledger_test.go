@@ -37,10 +37,12 @@ type ledgerOut struct {
 			Error  string `json:"error"`
 		} `json:"unreadable"`
 		Cells []struct {
-			Scenario string         `json:"scenario"`
-			Runs     int            `json:"runs"`
-			Retries  int            `json:"retries"`
-			Outcomes map[string]int `json:"outcomes"`
+			Scenario          string         `json:"scenario"`
+			Folder            string         `json:"folder"`
+			Runs              int            `json:"runs"`
+			Retries           int            `json:"retries"`
+			Outcomes          map[string]int `json:"outcomes"`
+			UndatedRecordings int            `json:"undated_recordings"`
 		} `json:"cells"`
 		List []struct {
 			RunID    string `json:"run_id"`
@@ -280,7 +282,7 @@ func TestLedgerTextNamesTheCounts(t *testing.T) {
 		t.Fatalf("exit=%d stderr=%q", code, errOut)
 	}
 	for _, want := range []string{
-		"settled cells: 3, committed live recordings: 4",
+		"settled cells: 3 (3 observed, 0 dead by the capability model), committed live recordings: 4",
 		"runs: 4, retries: 1",
 		"promoted 1",
 		"held cells: 1, not explained: 1",
@@ -346,6 +348,10 @@ func TestValidateHoldSchema(t *testing.T) {
 		name, hold, want string
 	}{
 		{"an unknown key", `{"reason": "r", "explained": false, "note": "x"}`, `unknown field "note"`},
+		// encoding/json matches field names case-insensitively, so a decode
+		// into a struct accepts both of these (the #2251 review's finding 3).
+		{"a key in another case", `{"REASON": "r", "Explained": false}`, `unknown field "REASON"`},
+		{"a duplicate key", `{"reason": "a", "reason": "b", "explained": false}`, `duplicate field "reason"`},
 		{"a blank reason", `{"reason": "  ", "explained": false}`, "reason"},
 		{"no explained", `{"reason": "r"}`, "explained"},
 		{"a string explained", `{"reason": "r", "explained": "no"}`, "explained"},
@@ -466,6 +472,11 @@ func TestLedgerReadsMultiAdapterBundles(t *testing.T) {
 	// rB, 2-1_two's recording, started 08:00:10Z: inside m1.
 	multi("two-20261212T080000Z-111", "m1", []string{"claudecode", "codex"}, "2026-12-12T08:00:00Z", "2026-12-12T08:05:00Z")
 	multi("two-20261212T090000Z-222", "m2", []string{"claudecode", "aider"}, "2026-12-12T09:00:00Z", "2026-12-12T09:05:00Z")
+	// Two multi manifests that cannot say whose run they are: a bare null, and
+	// one with no cross_adapter. Neither may vanish from the report.
+	write(t, filepath.Join(runs, "_multi", "two-20261212T100000Z-333", "run-manifest.json"), "null\n")
+	write(t, filepath.Join(runs, "_multi", "two-20261212T110000Z-444", "run-manifest.json"),
+		`{"run_id": "m4", "scenario": "two", "verdict": "ERROR", "started_at": "2026-12-12T11:00:00Z", "ended_at": "2026-12-12T11:01:00Z"}`+"\n")
 	t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", runs)
 
 	got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
@@ -474,6 +485,14 @@ func TestLedgerReadsMultiAdapterBundles(t *testing.T) {
 	}
 	if len(got.Runs.List) != 1 || got.Runs.List[0].RunID != "m1" || got.Runs.List[0].Scenario != "two" {
 		t.Errorf("runs = %+v; want m1 joined to scenario two", got.Runs.List)
+	}
+	if len(got.Runs.Unreadable) != 2 {
+		t.Fatalf("unreadable = %+v; want the two multi bundles that name no adapter", got.Runs.Unreadable)
+	}
+	for _, u := range got.Runs.Unreadable {
+		if !strings.Contains(u.Error, "cross_adapter") {
+			t.Errorf("unreadable %+v; want an error naming the missing cross_adapter", u)
+		}
 	}
 }
 
@@ -596,5 +615,61 @@ func TestLedgerArguments(t *testing.T) {
 			code, _, errOut := runOf(append([]string{"ledger"}, tc.args...)...)
 			requireUsageError(t, code, errOut, tc.want)
 		})
+	}
+}
+
+// TestLedgerRetriesOfANeverRecordedCell: a cell with no committed recording
+// counts retries from its first run — the number that matters most for a
+// held cell that has never been promoted.
+func TestLedgerRetriesOfANeverRecordedCell(t *testing.T) {
+	root := ledgerRepo(t)
+	runs := t.TempDir()
+	bundle(t, runs, "codex/4-1_four-20261212T090000Z", "f1", "4-1_four", "ERROR", "2026-12-12T09:00:00Z", "2026-12-12T09:02:00Z")
+	bundle(t, runs, "codex/4-1_four-20261212T100000Z", "f2", "4-1_four", "STAGED", "2026-12-12T10:00:00Z", "2026-12-12T10:02:00Z")
+	bundle(t, runs, "codex/4-1_four-20261212T110000Z", "f3", "4-1_four", "STAGED", "2026-12-12T11:00:00Z", "2026-12-12T11:02:00Z")
+	t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", runs)
+
+	got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
+	if intOr(got.Runs.Retries, -1) != 2 || len(got.Runs.Cells) != 1 || got.Runs.Cells[0].Retries != 2 {
+		t.Errorf("retries = %d, cells = %+v; want 2 for 4-1_four's three runs and no recording",
+			intOr(got.Runs.Retries, -1), got.Runs.Cells)
+	}
+}
+
+// TestLedgerJoinEdges pins the two edges of the run↔recording join: a
+// recording that started in the last second of a run (run-bundle.sh writes
+// ended_at to the second, so it reads as later than ended_at at full
+// precision), and a recording with no readable recording_started_at, which
+// is counted as undated and joins nothing.
+func TestLedgerJoinEdges(t *testing.T) {
+	root := ledgerRepo(t)
+	datedRecording(t, root, "codex", "3-1_three", "rE", "2026-12-14T10:05:00.4Z")
+	recording(t, root, "codex", "2-1_two", "rU", false) // manifest {}: no recording_started_at
+	runs := t.TempDir()
+	bundle(t, runs, "codex/3-1_three-20261214T100000Z", "e1", "3-1_three", "STAGED", "2026-12-14T10:00:00Z", "2026-12-14T10:05:00Z")
+	bundle(t, runs, "codex/2-1_two-20261214T120000Z", "u1", "2-1_two", "STAGED", "2026-12-14T12:00:00Z", "2026-12-14T12:05:00Z")
+	t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", runs)
+
+	got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
+	outcome := map[string]string{}
+	for _, r := range got.Runs.List {
+		outcome[r.RunID] = r.Outcome
+	}
+	if outcome["e1"] != "promoted" {
+		t.Errorf("run e1 outcome = %q; want promoted: rE started inside e1's last second", outcome["e1"])
+	}
+	if outcome["u1"] != "STAGED" {
+		t.Errorf("run u1 outcome = %q; want STAGED: an undated recording joins no run", outcome["u1"])
+	}
+	undated := map[string]int{}
+	for _, c := range got.Runs.Cells {
+		undated[c.Folder] = c.UndatedRecordings
+	}
+	if undated["2-1_two"] != 1 || undated["3-1_three"] != 0 {
+		t.Errorf("undated recordings = %v; want 2-1_two: 1, 3-1_three: 0", undated)
+	}
+	code, out, _ := runOf("ledger", "codex", "--repo-root", root)
+	if code != exitOK || !strings.Contains(out, "1 committed recording(s) carry no readable recording_started_at") {
+		t.Errorf("text output (exit %d) does not name the undated recording:\n%s", code, out)
 	}
 }

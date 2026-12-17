@@ -23,7 +23,22 @@
 #   8. a run of another execution profile is counted;
 #   9. `of cell write` skips the hold check → a hold with no reason is written;
 #  10. "settled" narrowed to observed       → the cells the capability model
-#      settles drop out of the ledger, and it disagrees with the core column.
+#      settles drop out of the ledger, and it disagrees with the core column;
+#  11. a never-recorded cell's retries dropped → a held cell that was never
+#      promoted reads as 0 retries however often it was run;
+#  12. an undated recording not counted      → a recording with no readable
+#      recording_started_at vanishes from the report;
+#  13. the join compares at full precision   → a recording that started in a
+#      run's last second (ended_at is written to the second) joins nothing;
+#  14. the not-explained count inverted      → the headline number is wrong;
+#  15. holds not grouped by reason           → each held cell is its own group;
+#  16. a duplicate hold key accepted         → the last value silently wins;
+#  17. a multi manifest naming no adapter dropped → a broken _multi bundle
+#      shrinks every agent's counts in silence.
+#
+# Mutations 11–15 guard tests that pass on the code they protect (they were
+# added after the #2251 review); 16 and 17 guard red-first tests, whose base
+# failures the PR body cites.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -118,6 +133,7 @@ VALIDATE="tools/onboarding-factory/cmd/of/validate.go"
 WRITE="tools/onboarding-factory/cmd/of/write.go"
 LEDGER="tools/onboarding-factory/cmd/of/ledger.go"
 RUNS="tools/onboarding-factory/cmd/of/ledger_runs.go"
+HOLD="tools/onboarding-factory/internal/shard/hold.go"
 
 # ── 1. `of validate` skips the hold check ──
 assert_goes_red \
@@ -208,6 +224,69 @@ assert_goes_red \
   '		settled, structural := cs.DisplayState == matrix.StateObserved, false' \
   "settled = 4 cells, 4 recordings; want 6 cells, 4 recordings" \
   go test "$OF" -run '^TestLedgerSettledIncludesModelDeadCells$' -count=1 -v
+
+# ── 11. a never-recorded cell's retries dropped ──
+assert_goes_red \
+  "retries of a cell with no committed recording dropped" \
+  "$RUNS" \
+  '		if since.IsZero() || r.start.After(since.Truncate(time.Second)) {' \
+  '		if !since.IsZero() && r.start.After(since.Truncate(time.Second)) {' \
+  "want 2 for 4-1_four's three runs and no recording" \
+  go test "$OF" -run '^TestLedgerRetriesOfANeverRecordedCell$' -count=1 -v
+
+# ── 12. an undated recording not counted ──
+assert_goes_red \
+  "a recording with no readable recording_started_at not counted" \
+  "$RUNS" \
+  $'\t\tif parseErr != nil {\n\t\t\tundated++' \
+  $'\t\tif parseErr != nil {\n\t\t\t_ = parseErr' \
+  "want 2-1_two: 1, 3-1_three: 0" \
+  go test "$OF" -run '^TestLedgerJoinEdges$' -count=1 -v
+
+# ── 13. the join compares at full precision ──
+assert_goes_red \
+  "a recording in a run's last second not joined" \
+  "$RUNS" \
+  '			at := rec.at.Truncate(time.Second)' \
+  '			at := rec.at' \
+  'run e1 outcome = "STAGED"; want promoted' \
+  go test "$OF" -run '^TestLedgerJoinEdges$' -count=1 -v
+
+# ── 14. the not-explained count inverted ──
+assert_goes_red \
+  "the not-explained count inverted" \
+  "$LEDGER" \
+  '		if !h.Explained {' \
+  '		if h.Explained {' \
+  "want 3 and 2" \
+  go test "$OF" -run '^TestLedgerGroupsHoldsByReason$' -count=1 -v
+
+# ── 15. holds not grouped by reason ──
+assert_goes_red \
+  "held cells not grouped by reason" \
+  "$LEDGER" \
+  '			groups[h.Reason] = g' \
+  '			groups[c.Folder] = g' \
+  "want {cells:4-1_four,5-1_five notExplained:1}" \
+  go test "$OF" -run '^TestLedgerGroupsHoldsByReason$' -count=1 -v
+
+# ── 16. a duplicate hold key accepted ──
+assert_goes_red \
+  "a hold with a duplicate key accepted" \
+  "$HOLD" \
+  '		if seen[key] {' \
+  '		if false && seen[key] {' \
+  "of validate exit=0; want 1" \
+  go test "$OF" -run '^TestValidateHoldSchema$/^a_duplicate_key$' -count=1 -v
+
+# ── 17. a multi manifest naming no adapter dropped ──
+assert_goes_red \
+  "a multi-adapter manifest with no cross_adapter dropped" \
+  "$RUNS" \
+  '	if multi && len(m.CrossAdapter) == 0 {' \
+  '	if false && multi && len(m.CrossAdapter) == 0 {' \
+  "want the two multi bundles that name no adapter" \
+  go test "$OF" -run '^TestLedgerReadsMultiAdapterBundles$' -count=1 -v
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

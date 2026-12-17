@@ -237,8 +237,9 @@ func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*s
 }
 
 // catalogRank is each scenario's position in the catalog, which LoadAll sorts
-// by numeric section.index — so 2-13 follows 2-2 rather than 2-1, as a plain
-// sort of folder names would have it.
+// by numeric section.index (shard.lessShardID) — so 2-13 follows 2-2. A
+// bytewise sort of folder names puts it first: 2-12, 2-13, 2-1, 2-2 (checked
+// with `printf '%s\n' 2-2_b 2-1_a 2-13_c 2-12_d | LC_ALL=C sort`).
 type catalogRank map[string]int
 
 func loadCatalogRank(repoRoot string) catalogRank {
@@ -317,8 +318,8 @@ func ledgerHoldsOf(m *matrix.Matrix, agent string, cells map[string]*shard.Shard
 func printLedgerText(w io.Writer, v ledgerView) {
 	fmt.Fprintf(w, "onboarding ledger — %s (profile %s)\n\n", v.Agent, v.ExecutionProfile)
 
-	fmt.Fprintf(w, "settled cells: %d, committed live recordings: %d (%d observed, %d dead by the capability model)\n",
-		v.Settled.Cells, v.Settled.Recordings, v.Settled.Observed, v.Settled.Structural)
+	fmt.Fprintf(w, "settled cells: %d (%d observed, %d dead by the capability model), committed live recordings: %d\n",
+		v.Settled.Cells, v.Settled.Observed, v.Settled.Structural, v.Settled.Recordings)
 	for _, c := range v.Settled.List {
 		name := c.Folder
 		if name == "" {
