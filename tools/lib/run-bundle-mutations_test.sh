@@ -51,7 +51,8 @@
 #  24-29. failed_at names a line only when it can check it: each check in
 #      _run_bundle_failed_at and the probe's PIPESTATUS requirement;
 #  25b. run_bundle_arm without its trace attribute (review of the rework) —
-#      it cannot see, and so replaces, a DEBUG trap the runner set;
+#      it cannot see a DEBUG trap the runner set, so it never warns (5.3 also
+#      replaces the trap; 3.2 restores it on return, recorder-less);
 #  30-31. the probe picking each bash's source (bash 5: debug_trap; bash 3:
 #      bash_lineno) — without it h1's `exit 3` line is lost;
 #  32-36. prune: exact bundle_dir, NUL-separated names, inside the root,
@@ -263,7 +264,7 @@ assert_red "bash_lineno trusts a line that does not hold the command" "$LIB" \
   "FAIL: lineno, top-level exit, a line that does not hold it (5.3's 1) -> unknown" "$LOCATE"
 assert_red "a DEBUG trap the runner set is replaced (no trace attribute)" "$LIB" \
   'declare -ft run_bundle_arm' ':' \
-  "FAIL: a DEBUG trap the runner set is still the one after arm" "RUN_BUNDLE_TEST_ONLY=probe bash $LIB_TEST"
+  "FAIL: …arm says failed_at will name no line" "RUN_BUNDLE_TEST_ONLY=probe bash $LIB_TEST"
 assert_red "debug_trap trusts a record of another command" "$LIB" \
   '    if [[ "$ring_cmd" == "$cmd" ]] && _run_bundle_line_has' '    if true && _run_bundle_line_has' \
   "FAIL: debug, the record holds another command -> unknown" "$LOCATE"
