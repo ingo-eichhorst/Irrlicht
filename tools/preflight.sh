@@ -228,6 +228,10 @@ overall=0
 # Set by the swift group when it skips the test half for want of XCTest; read
 # by the closing note after the summary table.
 SWIFT_TEST_SKIPPED_NO_XCTEST=0
+# The tools/lib files that SKIPPED THEMSELVES in the tools gate, one
+# `<basename><TAB><reason>` line each (tools/lib/shell-lib-suite.sh's self-skip
+# status). Set by the tools group; read by the closing note.
+SHELL_LIB_SELF_SKIPS=""
 SEPARATOR="=============================================================="
 
 # The group whose gates are currently being run, so a TIMEOUT can name the
@@ -604,8 +608,36 @@ if want tools; then
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow list after it, still matches.
   shell_lib_idx=${#RESULTS[@]}
+  # A file that skips itself (a Swift mutation fixture on a Mac with no XCTest)
+  # leaves the suite's status at 0, so the gate below reads PASS for what it
+  # GRADED. Which files it could not grade comes back through this file: under
+  # --budget the gate runs in a background subshell, and no variable set there
+  # reaches this shell. Fatal if it cannot be created — those files would then
+  # read as part of the PASS.
+  SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
+    echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
+    exit 2
+  }
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
+  # Its own SKIP row, appended AFTER the suite's (shell_lib_idx above still
+  # names the suite row), so the table never shows a PASS for files nobody
+  # graded — the same split the swift group makes for its test half. Only a
+  # gate that ran can have written here; a scope SKIP leaves the file empty.
+  SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
+  rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
+  unset SHELL_LIB_SUITE_SKIP_LOG
+  if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
+    self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
+    echo
+    echo "$SEPARATOR"
+    echo "  tools/lib fixtures that skipped themselves  — SKIP ($self_skip_count: they could not run here)"
+    echo "$SEPARATOR"
+    while IFS=$'\t' read -r self_skip_file self_skip_reason; do
+      echo "  $self_skip_file — $self_skip_reason"
+    done <<<"$SHELL_LIB_SELF_SKIPS"
+    NAMES+=("tools/lib fixtures that skipped themselves"); RESULTS+=("SKIP")
+  fi
 
   # One fixture, scoped to what it mutates (#2190). vibe3-column-mutations_test.sh's
   # anchors live in replaydata/agents/mistral-vibe-v3/ and its rules are asserted
@@ -1021,6 +1053,20 @@ if [[ "$SWIFT_TEST_SKIPPED_NO_XCTEST" == 1 ]]; then
   echo "  macOS Swift test was SKIPPED for want of XCTest, not because this diff"
   echo "  cannot break it. Wait for the PR's macos-swift.yml check before calling"
   echo "  the Swift side green."
+fi
+
+# The tools-gate counterpart of the note above: a file that skipped itself was
+# not graded here, which is not the same as "this diff cannot break it". Each
+# line carries the file's own reason — for a Swift mutation fixture, no XCTest
+# on this host and the CI step that grades it instead.
+if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
+  echo
+  echo "  $(grep -c . <<<"$SHELL_LIB_SELF_SKIPS") tools/lib fixture(s) SKIPPED THEMSELVES, not because this diff cannot"
+  echo "  break them — they could not run here:"
+  while IFS=$'\t' read -r self_skip_file self_skip_reason; do
+    echo "    - $self_skip_file: $self_skip_reason"
+  done <<<"$SHELL_LIB_SELF_SKIPS"
+  echo "  Wait for the PR's test.yml check before calling them green."
 fi
 
 exit "$overall"
