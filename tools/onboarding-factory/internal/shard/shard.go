@@ -54,6 +54,9 @@ type ShardAgent struct {
 	ScenarioID string        `json:"scenario_id,omitempty"` // coverage_id; set when folder ≠ scenario name
 	Metadata   ShardMetadata `json:"metadata,omitempty"`
 	Details    ShardDetails  `json:"details,omitempty"`
+	// Hold is the cell's optional hold record (#2227), kept raw so the writer
+	// round-trips exactly what was written and ParseHold sees every key.
+	Hold json.RawMessage `json:"hold,omitempty"`
 
 	// Folder is the cell's on-disk folder name (e.g. "5-4_architect-editor-pair").
 	// Populated by the loaders from the directory they read; never serialized

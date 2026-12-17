@@ -311,6 +311,7 @@ func validateCell(loc cellLoc, names map[string]bool, add func(path, msg string)
 		add(rel+metadataJSONSuffix, msg)
 	}
 	validateCellVocabulary(cell, rel, add)
+	validateCellHold(cell, rel, add)
 	// recorded uses the same disk signal validateCellRecording checks
 	// completeness against (validate.RecordingDirs): "at least one
 	// recordings/<name> dir exists". validateCellRecording below calls
@@ -420,6 +421,15 @@ func validateCellVocabulary(cell shard.ShardAgent, rel string, add func(path, ms
 		add(path, fmt.Sprintf("details.assessment is not a well-formed assessment object: %v", err))
 	}
 	checkTier("details.assessment", a.AgentSupports, a.DaemonCapability, a.DriverCapability)
+}
+
+// validateCellHold checks a cell's hold record (#2227) against its schema:
+// shard.ParseHold, the same check `of cell write` runs before it writes one.
+func validateCellHold(cell shard.ShardAgent, rel string, add func(path, msg string)) {
+	_, violations := shard.ParseHold(cell.Hold)
+	for _, msg := range violations {
+		add(rel+metadataJSONSuffix, msg)
+	}
 }
 
 // validateCellFK checks that scenarioID is set and resolves to a catalog
