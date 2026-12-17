@@ -28,8 +28,10 @@ ui_capture_preflight || { echo "daemon-visibility_test: the capture cannot run o
 
 TMP="$(mktemp -d)"
 SERVER_PID=""
+HANG_PID=""
 cleanup() {
   [[ -z "$SERVER_PID" ]] || kill "$SERVER_PID" 2>/dev/null || true
+  [[ -z "$HANG_PID" ]] || kill "$HANG_PID" 2>/dev/null || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -154,33 +156,101 @@ else
   pass "a refused address returns non-zero"
 fi
 kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; SERVER_PID=""
-if UI_CAPTURE_READY_TIMEOUT_S=2 start_ui_capture "$BIND" "$ST" >/dev/null 2>&1; then
+if UI_CAPTURE_READY_TIMEOUT_S=2 start_ui_capture "$BIND" "$ST" >/dev/null 2>"$TMP/dead.err"; then
   fail "no daemon" "the capture claimed to open with nothing listening"
   stop_ui_capture >/dev/null 2>&1
 else
   pass "nothing listening returns non-zero"
 fi
 if jq -e '.status == "unready"' <<<"$UI_CAPTURE_JSON" >/dev/null; then pass "UI_CAPTURE_JSON says unready"; else fail "unready json" "$UI_CAPTURE_JSON"; fi
-# A node with no global WebSocket: the capture script exits 3 before anything
-# else, and the start is a refusal that names the node, not a timeout.
-mkdir -p "$TMP/oldnode"
-printf '%s\n' '#!/usr/bin/env bash' '[[ "$1" == --version ]] && { echo v20.0.0; exit 0; }' 'exit 3' > "$TMP/oldnode/node"
-chmod +x "$TMP/oldnode/node"
-out="$(PATH="$TMP/oldnode:$PATH" daemon_capture_start 127.0.0.1:9999 "$ST/o.jsonl" "$ST/o.ready" 5 2>&1)"; rc=$?
-if [[ $rc -eq 1 && "$out" == *"v20.0.0 has no global WebSocket"* ]]; then
+# Nothing listening refuses the connection at once: the capture exits 1 well
+# inside its timeout, so the refusal says it exited rather than that it timed
+# out, and the log the runner points at holds the capture's own line.
+if grep -q "the websocket capture exited (rc=1) before it opened" "$TMP/dead.err" &&
+   ! grep -q "did not open within" "$TMP/dead.err"; then
+  pass "a capture that dies at once is reported as an exit, not a timeout"
+else
+  fail "dead capture message" "$(cat "$TMP/dead.err")"
+fi
+if grep -qF "websocket error before the stream opened on ws://$BIND/api/v1/sessions/stream" "$ST/ui-capture.log" 2>/dev/null; then
+  pass "the capture's error listener writes what it saw to ui-capture.log"
+else
+  fail "dead capture log" "ui-capture.log holds [$(cat "$ST/ui-capture.log" 2>/dev/null)]"
+fi
+
+# A node with no global WebSocket, running the REAL capture script: a wrapper
+# that execs this host's node with --no-experimental-websocket, a flag the
+# Node 24 CLI docs list (test.yml pins 24). The script's own guard must exit 3,
+# and the start is a refusal that names the node, not a timeout. Checked first:
+# a node that still has a WebSocket under the flag, or rejects the flag, would
+# make every check below pass or fail for a reason that is not the guard.
+REAL_NODE="$(command -v node)"
+mkdir -p "$TMP/nows"
+printf '#!/usr/bin/env bash\nexec "%s" --no-experimental-websocket "$@"\n' "$REAL_NODE" > "$TMP/nows/node"
+chmod +x "$TMP/nows/node"
+NOWS_VERSION="$("$TMP/nows/node" --version 2>/dev/null)"
+if [[ -n "$NOWS_VERSION" ]] && "$TMP/nows/node" -e 'process.exit(typeof WebSocket === "undefined" ? 0 : 1)' 2>/dev/null; then
+  pass "$REAL_NODE --no-experimental-websocket ($NOWS_VERSION) has no global WebSocket, so the old-node checks run the real guard"
+else
+  fail "no-WebSocket node" "$REAL_NODE --no-experimental-websocket (${NOWS_VERSION:-no version}) still has a WebSocket or rejects the flag — the old-node checks cannot run"
+fi
+out="$(PATH="$TMP/nows:$PATH" daemon_capture_start 127.0.0.1:9999 "$ST/o.jsonl" "$ST/o.ready" 5 2>&1)"; rc=$?
+if [[ -n "$NOWS_VERSION" && $rc -eq 1 && "$out" == *"$NOWS_VERSION has no global WebSocket"* ]]; then
   pass "a node without WebSocket is refused at capture start (rc 1), by version"
 else
   fail "capture start on an old node" "rc=$rc out=$out"
 fi
 
+echo "== a capture that never opens is stopped, not left attached =="
+# A listener that accepts the TCP connection and never answers the upgrade: the
+# capture is alive at the timeout, so daemon_capture_start must stop it. A node
+# wrapper records the capture's pid (exec keeps it), so the check observes the
+# capture process itself.
+cat > "$TMP/hang-server.mjs" <<'MJS'
+import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
+const s = createServer((sock) => { sock.on("error", () => {}); });
+s.listen(0, "127.0.0.1", () => writeFileSync(process.argv[2], String(s.address().port)));
+MJS
+node "$TMP/hang-server.mjs" "$TMP/hang.port" &
+HANG_PID=$!
+mkdir -p "$TMP/pidnode"
+printf '#!/usr/bin/env bash\necho "$$" >> "%s"\nexec "%s" "$@"\n' "$TMP/pidnode.pids" "$REAL_NODE" > "$TMP/pidnode/node"
+chmod +x "$TMP/pidnode/node"
+if poll_until 10 "the hanging listener to listen" test -s "$TMP/hang.port"; then
+  rc=0
+  (PATH="$TMP/pidnode:$PATH"; hash -r
+   daemon_capture_start "127.0.0.1:$(cat "$TMP/hang.port")" "$ST/h.jsonl" "$ST/h.ready" 2 "$ST/h.log") 2>"$TMP/hang.err" || rc=$?
+  hang_capture="$(head -n1 "$TMP/pidnode.pids" 2>/dev/null)"
+  if [[ $rc -eq 2 ]] && grep -q "did not open within 2s" "$TMP/hang.err"; then
+    pass "a capture still waiting at the timeout returns 2 and says it did not open in time"
+  else
+    fail "hang rc" "rc=$rc err=$(cat "$TMP/hang.err")"
+  fi
+  if [[ -z "$hang_capture" ]]; then
+    fail "alive-timeout stop" "the pid-recording node wrapper never ran — nothing was observed"
+  elif poll_until 3 "the timed-out capture to be gone" pid_gone "$hang_capture"; then
+    pass "the timed-out capture was stopped before daemon_capture_start returned"
+  else
+    fail "alive-timeout stop" "capture pid $hang_capture is still attached after daemon_capture_start returned 2"
+    kill "$hang_capture" 2>/dev/null
+  fi
+else
+  fail "hang listener" "the hanging listener never wrote its port — the alive-timeout check did not run"
+fi
+kill "$HANG_PID" 2>/dev/null; wait "$HANG_PID" 2>/dev/null; HANG_PID=""
+
 # ─── discovery ──────────────────────────────────────────────────────────────
 STUBS="$TMP/stubs"
 mkdir -p "$STUBS"
-# A response of "!fail" is a daemon that did not answer (curl exits 7).
+# A response of "!fail" is a daemon that did not answer (curl exits 7). Each
+# call also appends its wall-clock millisecond to "times", so the interval the
+# watch polls at is observable.
 cat > "$STUBS/curl" <<'STUB'
 #!/usr/bin/env bash
 n=$(( $(cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$FAKE_CURL_DIR/calls"
+perl -MTime::HiRes=time -e 'printf("%d\n", time() * 1000)' >> "$FAKE_CURL_DIR/times"
 f="$FAKE_CURL_DIR/$n.json"
 [[ -f "$f" ]] || f="$FAKE_CURL_DIR/last.json"
 [[ "$(cat "$f")" != '!fail' ]] || exit 7
@@ -208,19 +278,19 @@ row() { # <session_id> <cwd> — one listed agent row
 }
 snapshot() { local IFS=,; printf '{"groups":[{"agents":[%s]}]}' "$*"; }
 
-# discover <name> <warn-s> <polls|found> [headless <preferred-id> <actual-id>]
+# discover <name> <warn-s> <polls|found> [headless <preferred-id> <actual-id> [<transcript>]]
 # — run a watch for a staging dir whose cwd is $ST/cwd, then stop it. With a
 # number, stop once the stub has answered that many polls; with "found", once
 # the watch has exited on its own, which it does after writing the session it
 # found. Either wait giving up is a FAIL. With headless, the watch also gets
-# <preferred-id> and the stop <actual-id>: run-cell.sh's arguments for a
-# driver.sh cell, whose agent runs outside $ST/cwd.
+# <preferred-id> and the stop <actual-id> and <transcript>: run-cell.sh's
+# arguments for a driver.sh cell, whose agent runs outside $ST/cwd.
 discover() {
-  local name="$1" warn="$2" until="$3" mode="${4:-}" pref="${5:-}" actual="${6:-}"
+  local name="$1" warn="$2" until="$3" mode="${4:-}" pref="${5:-}" actual="${6:-}" transcript="${7:-}"
   ST="$TMP/staging-$name"
   mkdir -p "$ST"
   ERR="$TMP/$name.err"
-  [[ "$mode" == headless ]] || { pref=""; actual=""; }
+  [[ "$mode" == headless ]] || { pref=""; actual=""; transcript=""; }
   PATH="$STUBS:$PATH" IRRLICHT_ONBOARD_DISCOVERY_WARN_S="$warn" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "$pref" 2>"$ERR"
   if [[ "$until" == found ]]; then
     poll_until 10 "the watch to exit after finding the session" pid_gone "$DISCOVERY_WATCH_PID" ||
@@ -229,7 +299,7 @@ discover() {
     poll_until 10 "$until stub polls" calls_at_least "$until" ||
       fail "$name: wait" "the stub answered $(calls) poll(s), wanted $until"
   fi
-  stop_discovery_watch "$actual" >/dev/null 2>>"$ERR"
+  stop_discovery_watch "$actual" "$transcript" >"$TMP/$name.out" 2>>"$ERR"
 }
 calls() { cat "$FAKE_CURL_DIR/calls" 2>/dev/null || echo 0; }
 calls_at_least() { [[ "$(calls)" -ge "$1" ]]; }
@@ -318,6 +388,11 @@ if jq -e '.status == "not_seen" and .discovery_ms == null and .presession_ms == 
 else
   fail "never" "$DISCOVERY_JSON"
 fi
+if jq -e '(.polls | type) == "number" and .polls >= 1' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "not_seen carries the number of snapshots the watch read (at least one)"
+else
+  fail "never: polls" "$DISCOVERY_JSON"
+fi
 if jq -e 'has("discovery_ms") and .discovery_ms == null' <<<"$(visibility_manifest_json)" >/dev/null; then
   pass "the manifest says discovery_ms null rather than leaving it out"
 else
@@ -386,6 +461,144 @@ else
   fail "after-run never" "$DISCOVERY_JSON $(cat "$ERR")"
 fi
 
+echo "== a headless pi cell: the daemon's id is not the driver's, so the transcript path finds it =="
+# pi's driver.sh reports the transcript header's bare uuid; the daemon names the
+# session after the transcript file, <ts>_<uuid> (the committed pi recording
+# 2026-08-22-14-14-18: header id 01a02964-…, transcript_new session_id
+# 2026-08-22T12-14-17-692Z_01a02964-…). The id never matches; the path does.
+PI_UUID=01a02964-a85c-723a-86dd-e21128028d99
+PI_SID="2026-08-22T12-14-17-692Z_$PI_UUID"
+PI_TRANSCRIPT="/h/.pi/agent/sessions/--repo-root--/$PI_SID.jsonl"
+pi_row() { # [<transcript-path>]
+  printf '{"session_id":"%s","state":"working","adapter":"pi","cwd":"/repo/root"%s}' "$PI_SID" "${1:+,\"transcript_path\":\"$1\"}"
+}
+fake_daemon pi-after "$(snapshot "$(row other-1 /repo/root)")" \
+  "$(snapshot "$(row other-1 /repo/root)" "$(pi_row "$PI_TRANSCRIPT")")"
+discover pi-after 10 4 headless pref-ignored "$PI_UUID" "$PI_TRANSCRIPT"
+if jq -e --arg sid "$PI_SID" --arg id "$PI_UUID" '.status == "seen" and .session_id == $sid and .matched_by == "transcript_path"
+          and (.discovery_ms | type) == "number" and .actual_id == $id' <<<"$DISCOVERY_JSON" >/dev/null &&
+   ! grep -q "never listed" "$ERR"; then
+  pass "pi: the session listed as <ts>_<uuid> is found by the transcript path its driver reported"
+else
+  fail "pi after-run" "$DISCOVERY_JSON $(cat "$ERR")"
+fi
+# The path can arrive after the id: transcript_path is omitempty in the
+# snapshot. The discovery time is still the first time the session was listed.
+fake_daemon pi-late-path "$(snapshot "$(pi_row "")")" "$(snapshot "$(pi_row "$PI_TRANSCRIPT")")"
+discover pi-late-path 10 4 headless pref-ignored "$PI_UUID" "$PI_TRANSCRIPT"
+first_listed="$(awk -F'\t' -v sid="$PI_SID" '$1 == "listed" && $2 == sid { print $4; exit }' "$ST/discovery.tsv")"
+if [[ -n "$first_listed" ]] &&
+   jq -e --arg sid "$PI_SID" --argjson first "$first_listed" '.status == "seen" and .session_id == $sid
+          and .matched_by == "transcript_path" and .discovery_ms == $first' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "pi: a path that appears after the id still times discovery from the first listing ($first_listed ms)"
+else
+  fail "pi late path" "first listed=[${first_listed}] $DISCOVERY_JSON"
+fi
+
+echo "== a headless cell past WARN_S: the live note and the after-run result agree =="
+# The driver's own id is known only once it returns, so live the watch can only
+# say what it looked for; after the run the same session is found as listed from
+# the first poll. Neither line may contradict the other.
+fake_daemon note "$(snapshot "$(row codex-own-note /repo/root)")"
+ST="$TMP/staging-note"
+mkdir -p "$ST"
+ERR="$TMP/note.err"
+PATH="$STUBS:$PATH" IRRLICHT_ONBOARD_DISCOVERY_WARN_S=1 start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" pref-note 2>"$ERR"
+poll_until 10 "the live note" grep -q "still polling" "$ERR" || fail "note: wait" "no live note within 10s: [$(cat "$ERR")]"
+stop_discovery_watch codex-own-note "" >"$TMP/note.out" 2>>"$ERR"
+if grep -q "no listed session is under .* or has id pref-note — still polling" "$ERR" &&
+   ! grep -q "this run's session is not recognised" "$ERR"; then
+  pass "the live note names what it matched against, not that the session is absent"
+else
+  fail "live note" "$(cat "$ERR")"
+fi
+if jq -e '.status == "seen" and .matched_by == "actual_id"' <<<"$DISCOVERY_JSON" >/dev/null &&
+   grep -q "session codex-own-note, listed then and matched after the run by the id its driver reported" "$TMP/note.out"; then
+  pass "the after-run line says the session was listed then and matched only after the run"
+else
+  fail "after-run line" "$DISCOVERY_JSON out=[$(cat "$TMP/note.out")]"
+fi
+
+echo "== a watch that never read a snapshot is unpolled, not not_seen =="
+# A curl that never answers before the watch is stopped: no poll completed, so
+# whether the session was listed is unknown. The stub marks that it started and
+# then waits (to a 10 s bound) for its release, so no stub outlives the test.
+BLOCK="$TMP/block"
+mkdir -p "$BLOCK/stubs"
+cat > "$BLOCK/stubs/curl" <<STUB
+#!/usr/bin/env bash
+touch "$BLOCK/started"
+for i in \$(seq 100); do [[ -e "$BLOCK/release" ]] && break; sleep 0.1; done
+exit 7
+STUB
+chmod +x "$BLOCK/stubs/curl"
+ST="$TMP/staging-unpolled"
+mkdir -p "$ST"
+ERR="$TMP/unpolled.err"
+PATH="$BLOCK/stubs:$PATH" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "" 2>"$ERR"
+poll_until 10 "the watch's first request" test -e "$BLOCK/started" || fail "unpolled: wait" "the watch never asked the daemon"
+stop_discovery_watch some-id "" >/dev/null 2>>"$ERR"
+touch "$BLOCK/release"
+if jq -e '.status == "unpolled" and .polls == 0 and .unreadable_polls == 0 and .discovery_ms == null' <<<"$DISCOVERY_JSON" >/dev/null &&
+   grep -q "never read a session snapshot" "$ERR" && ! grep -q "never listed this run's session" "$ERR"; then
+  pass "no completed poll reads unpolled, and says it could not look"
+else
+  fail "unpolled" "$DISCOVERY_JSON $(cat "$ERR")"
+fi
+fake_daemon unread-only '!fail'
+discover unread-only 10 3
+if jq -e '.status == "unpolled" and .polls == 0 and .unreadable_polls >= 2' <<<"$DISCOVERY_JSON" >/dev/null; then
+  pass "a daemon that never answered is unpolled too, with its unanswered polls counted"
+else
+  fail "unread only" "$DISCOVERY_JSON"
+fi
+
+echo "== a bad poll interval is refused, not busy-looped =="
+# poll_gap <name> — the milliseconds between the stub's first two calls.
+poll_gap() {
+  local t
+  t="$(head -n2 "$TMP/$1/times" 2>/dev/null)"
+  [[ "$(grep -c . <<<"$t")" == "2" ]] || { echo ""; return 0; }
+  echo $(( $(sed -n 2p <<<"$t") - $(sed -n 1p <<<"$t") ))
+}
+for bad in abc 0 -1; do
+  fake_daemon "poll$bad" "$(snapshot "$(row other-1 /somewhere/else)")"
+  ST="$TMP/staging-poll$bad"
+  mkdir -p "$ST"
+  PATH="$STUBS:$PATH" IRRLICHT_ONBOARD_DISCOVERY_POLL_S="$bad" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "" 2>"$TMP/poll$bad.err"
+  poll_until 10 "two polls" calls_at_least 2 || true
+  stop_discovery_watch >/dev/null 2>&1
+  gap="$(poll_gap "poll$bad")"
+  if grep -q "IRRLICHT_ONBOARD_DISCOVERY_POLL_S must be a positive number of seconds, got '$bad' — using 0.5" "$TMP/poll$bad.err" &&
+     [[ -n "$gap" ]] && (( gap >= 400 )); then
+    pass "POLL_S=$bad is refused and the watch polls every 0.5 s (${gap} ms between polls)"
+  else
+    fail "poll interval $bad" "gap=[${gap}] ms err=[$(sort -u "$TMP/poll$bad.err" | head -3)]"
+  fi
+done
+
+echo "== the watch stops itself when the shell that started it is gone =="
+# The owner shell waits for the watch's first poll, so the watch is known to be
+# running, then exits without stopping it (an abort, or --attach).
+fake_daemon orphan-watch "$(snapshot "$(row other-1 /somewhere/else)")"
+ST="$TMP/staging-orphan-watch"
+mkdir -p "$ST"
+PATH="$STUBS:$PATH" bash -c '
+  source "$1"
+  start_discovery_watch 127.0.0.1:9999 "$2" "$2/cwd" "" 2>/dev/null
+  for i in $(seq 100); do [[ -s "$FAKE_CURL_DIR/calls" ]] && break; sleep 0.1; done
+  echo "$DISCOVERY_WATCH_PID" > "$2/watch.pid"' bash "$DIR/daemon-visibility.sh" "$ST"
+wpid="$(cat "$ST/watch.pid" 2>/dev/null)"
+if [[ -z "$wpid" || "$(calls)" -lt 1 ]]; then
+  fail "watch orphan" "the watch never polled (pid ${wpid:-<none>}, polls $(calls)) — nothing was observed"
+  [[ -z "$wpid" ]] || kill "$wpid" 2>/dev/null
+elif poll_until 5 "the orphaned watch to exit" pid_gone "$wpid"; then
+  pass "an orphaned watch exits on its own once its owner shell is gone"
+else
+  fail "watch orphan" "watch pid $wpid still running 5s after its owner exited"
+  kill "$wpid" 2>/dev/null
+fi
+
 echo "== a second stop changes nothing =="
 before="$DISCOVERY_JSON"
 stop_discovery_watch never-listed >/dev/null 2>&1
@@ -400,13 +613,23 @@ fi
 
 echo "== the node preflight =="
 if ui_capture_preflight 2>/dev/null; then pass "this node has a global WebSocket"; else fail "preflight" "refused the node this suite runs on"; fi
-# $TMP/oldnode/node, from the refusal section, exits 3 for the --preflight ask.
-if out="$(PATH="$TMP/oldnode:$PATH" ui_capture_preflight 2>&1)"; then
+# $TMP/nows/node, from the refusal section, runs the real script without a
+# WebSocket: its guard exits 3 for the --preflight ask.
+if out="$(PATH="$TMP/nows:$PATH" ui_capture_preflight 2>&1)"; then
   fail "old node" "a node without WebSocket was accepted"
-elif [[ "$out" == *"v20.0.0 has no global WebSocket"* ]]; then
+elif [[ -n "$NOWS_VERSION" && "$out" == *"$NOWS_VERSION has no global WebSocket"* ]]; then
   pass "a node without WebSocket is refused, by version"
 else
   fail "old node message" "$out"
+fi
+# Any other failure of the preflight (here a capture script that is not there)
+# is said as what it is: only exit 3 means "no WebSocket".
+if out="$(DAEMON_CAPTURE_MJS="$TMP/no-such-capture.mjs"; ui_capture_preflight 2>&1)"; then
+  fail "preflight other failure" "a missing capture script was accepted"
+elif [[ "$out" != *"has no global WebSocket"* && "$out" == *"could not run $TMP/no-such-capture.mjs"* ]]; then
+  pass "a preflight that fails for another reason names the script, not a missing WebSocket"
+else
+  fail "preflight other failure" "$out"
 fi
 # hash -r: bash would otherwise still find the node it looked up earlier.
 # shellcheck disable=SC2123 # emptying PATH is the point: a host with no node.
@@ -464,7 +687,7 @@ assert_order run-cell.sh "$ROOT/tools/onboarding-factory/scripts/run-cell.sh" \
   '# BEGIN driver_pid_capture' \
   'ACTUAL_UUID="$(cat "$STAGING/session.uuid" 2>/dev/null || true)"' \
   '# END driver_teardown_gate' \
-  'stop_discovery_watch "$ACTUAL_UUID"' \
+  'stop_discovery_watch "$ACTUAL_UUID" "$TRANSCRIPT"' \
   'stop_ui_capture' \
   "# Flush the daemon's recorder before we curate."
 assert_order run-cell-multi.sh "$ROOT/tools/onboarding-factory/scripts/run-cell-multi.sh" \
@@ -474,20 +697,38 @@ assert_order run-cell-multi.sh "$ROOT/tools/onboarding-factory/scripts/run-cell-
   'start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }' \
   'stop_ui_capture' \
   'stop_record_daemon || TEARDOWN_RC=$?'
-# run-cell.sh's write_error_manifest stops both observers before it grades them.
-wem="$(sed -n '/^write_error_manifest() {/,/^}/p' "$ROOT/tools/onboarding-factory/scripts/run-cell.sh")"
-if [[ "$wem" == *'stop_discovery_watch "${ACTUAL_UUID:-}"'* && "$wem" == *'  stop_ui_capture'* ]]; then
-  pass "run-cell.sh's write_error_manifest stops both observers first"
-else
-  fail "write_error_manifest stops" "not found in run-cell.sh's write_error_manifest"
-fi
+# Each runner's write_error_manifest stops its observers BEFORE it grades them
+# into the manifest: visibility_manifest_json leaves out a part that is still
+# "running", so a stop placed after the jq write would drop ui_capture and
+# discovery from every ERROR manifest. assert_order over the function body
+# alone, so the order is checked inside the function, not against the file.
+# wem_order <runner-label> <runner> <line>...
+wem_order() {
+  local label="$1" file="$2" body="$TMP/wem-$1"
+  shift 2
+  sed -n '/^write_error_manifest() {/,/^}/p' "$file" > "$body"
+  if [[ ! -s "$body" ]]; then
+    fail "write_error_manifest ($label)" "could not extract it from $file — the order check did not run"
+    return 0
+  fi
+  assert_order "$label write_error_manifest" "$body" "$@"
+}
+wem_order run-cell.sh "$ROOT/tools/onboarding-factory/scripts/run-cell.sh" \
+  '  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"' \
+  '  stop_ui_capture' \
+  '    --argjson visibility "$(visibility_manifest_json)" \' \
+  '    > "$MANIFEST"'
+wem_order run-cell-multi.sh "$ROOT/tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  '  stop_ui_capture' \
+  '    --argjson visibility "$(visibility_manifest_json)" \' \
+  '    > "$MANIFEST"'
 
 cat > "$TMP/rig-compose.sh" <<'RIG'
 #!/usr/bin/env bash
 set -euo pipefail
 # <lib> <bind> <staging> <cwd> <expect-frames> [<server-pid-to-kill-before-the-stops>]
 source "$1"
-BIND="$2" STAGING="$3" CWD="$4" EXPECT_FRAMES="$5" KILL_SERVER="${6:-}" UUID=pref-compose ACTUAL_UUID=pref-compose
+BIND="$2" STAGING="$3" CWD="$4" EXPECT_FRAMES="$5" KILL_SERVER="${6:-}" UUID=pref-compose ACTUAL_UUID=pref-compose TRANSCRIPT=""
 # wait_for <what> <command...> — the driver's stand-in: poll to a 10 s deadline.
 wait_for() {
   local what="$1" i
@@ -517,7 +758,7 @@ if [[ -n "$KILL_SERVER" ]]; then
   kill "$KILL_SERVER"
   wait_for "the capture to see the stream close" capture_gone
 fi
-stop_discovery_watch "$ACTUAL_UUID"
+stop_discovery_watch "$ACTUAL_UUID" "$TRANSCRIPT"
 stop_ui_capture
 jq -n --argjson visibility "$(visibility_manifest_json)" '{verdict: "STAGED"} + $visibility' > "$STAGING/run-manifest.json"
 echo COMPOSED
