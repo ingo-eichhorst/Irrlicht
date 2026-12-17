@@ -376,8 +376,11 @@ type SessionMetrics struct {
 	// tailer.SessionMetrics fields of the same names: the event types that
 	// pass applied (the newest MaxPassEventTypes of them) and how many it
 	// applied. Transient — never persisted — and read only by the --record
-	// decision trace (#2222), which moves them off the metrics right after
-	// each read (the services package's SessionDetector.stashEventTypes).
+	// decision trace (#2222), which moves them off the metrics after each
+	// read a classify pass decides from (the services package's
+	// SessionDetector.stashEventTypes). Two reads decide no pass and are left
+	// here, listed on no trace line, until the next Load drops them: a new
+	// session's first read and the startup re-evaluation's.
 	PassEventTypes []string `json:"-"`
 	PassEventCount int      `json:"-"`
 

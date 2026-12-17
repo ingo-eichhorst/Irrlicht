@@ -25,7 +25,9 @@
 #  10. a turn-ending event's pass labelled as an immediate one;
 #  11. a late event for a deleted session dropped with no skip line;
 #  12. the startup re-evaluation changing a state with no bypass line, the
-#      only record that change has.
+#      only record that change has;
+#  13. a torn-down session's unlisted event types outliving it, so a later
+#      session with the same ID lists them.
 #
 # Each row names the assertion message it requires, not only the test: a
 # test with several assertions can go red on the wrong one (the #2222 review
@@ -222,6 +224,15 @@ assert_go_test_goes_red \
   "$SERVICES" \
   "TestDecisionTrace_ASeedReevaluationNamesItsSite" \
   "no trace line for trace-seed was a seed-reeval bypass line"
+
+assert_go_test_goes_red \
+  "a torn-down session's unlisted event types outlive it" \
+  "core/application/services/session_detector_helpers.go" \
+  $'\td.drainEventTypes(sessionID)\n' \
+  $'\t// mutated: the stash outlives its session (#2222 fixture)\n' \
+  "$SERVICES" \
+  "TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads" \
+  "the torn-down session's turn end among them"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -81,7 +81,8 @@ func (d *SessionDetector) beginPassTrace(o passOrigin, state *session.SessionSta
 }
 
 // eventTypeStash is SessionDetector.unlisted: per session, the event types
-// metrics reads have produced since the session's last pass line. It lives in
+// read since the session's last pass line by the reads a pass decides from
+// (see stashEventTypes for which those are). It lives in
 // memory, like dwell and signals, because a read outside any pass — a segment
 // switch handled by backfillExistingSession or onSegmentRotated (#2187) —
 // reaches the session's next pass only across a Save and a Load, and the

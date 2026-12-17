@@ -57,8 +57,10 @@ type PassTrace struct {
 	// how many there were. Normally the pass read them itself. A rolling
 	// transcript's segment switch handled outside any pass (#2187) reads the
 	// old segment's unread tail, and the session's next pass line lists what
-	// it found, because that is the pass those events decide. Skipped
-	// (non-substantive) lines are not events and are not listed.
+	// it found, because that is the pass those events decide. Two reads are
+	// listed on no line: a new session's first read, which its bypass:new-session
+	// line decides from, and the startup re-evaluation's (bypass:seed-reeval).
+	// Skipped (non-substantive) lines are not events and are not listed.
 	EventTypes []string `json:"event_types,omitempty"`
 	EventCount int      `json:"event_count,omitempty"`
 

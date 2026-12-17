@@ -371,6 +371,64 @@ func TestDecisionTrace_ARotationListsTheOldSegmentsTail(t *testing.T) {
 	}
 }
 
+// TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads (#2222
+// delta review): a segment switch outside any pass leaves what it read for
+// the session's next pass line. A session torn down before that pass leaves
+// it behind, and a later session with the same ID must not list it.
+func TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads(t *testing.T) {
+	const step = "{\"in\":7,\"out\":3}\n" // an assistant_message
+	sink := &traceSink{}
+	f := newSegmentFixture(t, "trace-recycled")
+	f.tracer = sink
+	f.noDeletedCooldown = true // the ID may come back at once
+	f.repo.viaJSON = true
+	f.write(1, "{\"in\":100,\"out\":10}\n")
+	f.seed(session.StateWorking, 1)
+	f.start(realSegmentMetrics(t), optedIn())
+
+	f.send(agent.EventActivity, f.segment(1))
+	f.awaitStored("segment 1's first step is read", func(s *session.SessionState) bool { return cumInput(s) == 100 })
+
+	// The Create is handled outside any pass: the switch reads segment 1's
+	// turn end and keeps it for the next pass line.
+	f.append(1, "{\"done\":true}\n")
+	f.send(agent.EventNewSession, f.write(2, ""))
+	f.barrier()
+	for _, l := range sink.snapshot() {
+		if l.SessionID == f.id && slices.Contains(l.EventTypes, "turn_done") {
+			t.Fatalf("precondition: the turn end must still be unlisted when the session goes, but its %s line lists it", l.Pass)
+		}
+	}
+
+	f.det.HandleProcessExit(0, f.id, "test: process exited")
+	exited := len(sink.snapshot())
+
+	// The same ID comes back on segment 2, whose only event is a step, and
+	// runs a classified pass.
+	f.append(2, step)
+	f.send(agent.EventNewSession, f.segment(2))
+	f.awaitStored("the ID comes back", func(*session.SessionState) bool { return true })
+	f.append(2, step)
+	f.send(agent.EventActivity, f.segment(2))
+
+	var got lifecycle.PassTrace
+	start := time.Now()
+	if !pollUntil(traceDeadline, func() bool {
+		for _, l := range sink.snapshot()[exited:] {
+			if l.SessionID == f.id && l.Verdict != nil {
+				got = l
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Fatalf("after %v the recycled session ran no classified pass:%s", time.Since(start).Round(time.Millisecond), describeTrace(sink.snapshot()[exited:], f.id))
+	}
+	if slices.Contains(got.EventTypes, "turn_done") {
+		t.Errorf("the recycled session's first pass lists %v, the torn-down session's turn end among them", got.EventTypes)
+	}
+}
+
 // TestDecisionTrace_AForceReadyBounceNamesItsSite is #2222's second defect
 // test: a transition authored outside the classify pass must leave a line that
 // names where it came from. The force-bounce (forceReadyToWorkingIfActive) is
