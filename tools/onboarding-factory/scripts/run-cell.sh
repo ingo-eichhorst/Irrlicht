@@ -82,6 +82,12 @@ source "$SCRIPT_DIR/lib/unapplied-grants-check.sh"
 # refusal rather than a warning.
 # shellcheck source=lib/recipe-runtime.sh
 source "$SCRIPT_DIR/lib/recipe-runtime.sh"
+# The daemon as the run sees it (#2225): the websocket stream a UI received,
+# captured on every run into ui-updates.jsonl (never promoted), and how long
+# the daemon took to list the session (discovery.tsv, discovery_ms in
+# run-manifest.json).
+# shellcheck source=lib/daemon-visibility.sh
+source "$SCRIPT_DIR/lib/daemon-visibility.sh"
 
 # "Did the driver's tmux sessions actually go away?" — the post-run counterpart
 # to the completeness check, for the same reason (#1825): driver.exit-reason is
@@ -673,6 +679,13 @@ if [[ "$ATTACH" != "1" ]]; then
   fi
 fi
 
+# --- What the UI receives (#2225) ---------------------------------------
+# On every run, from here until just before the daemon is stopped. Refused
+# here, before the driver has spent anything, when it cannot open: a run whose
+# UI stream went unrecorded is a run whose evidence has a hole in it. The
+# capture ends itself if this script dies first (lib/daemon-visibility.sh).
+start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1
+
 # --- Drive the agent ----------------------------------------------------
 # Drivers are responsible for resolving the transcript path and writing
 # session.uuid + transcript.path back to staging. UUID arg $2 is a
@@ -728,6 +741,11 @@ if ! : >"$DRIVE_TEARDOWN_TIMINGS" 2>/dev/null; then
   echo "WARNING: could not create $DRIVE_TEARDOWN_TIMINGS — this run contributes" \
        "no teardown timing (#1828). The recording itself is unaffected." >&2
 fi
+
+# Discovery (#2225): timed from here, the last line before the driver starts.
+# The driver writes session.uuid only in its epilogue, so the watch matches
+# the session by the cwd every driver launches it in.
+start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
 
 # BEGIN driver_pid_capture
 DRIVER_PID_FILE="$STAGING/driver.pid"
@@ -891,6 +909,7 @@ write_error_manifest() {
     --arg staging "$STAGING" \
     --arg execution_profile "${EXECUTION_PROFILE:-cli-local}" \
     --argjson extras "$extras_json" \
+    --argjson visibility "$(visibility_manifest_json)" \
     '{adapter: $adapter,
       scenario: $scenario,
       session_uuid: $session_uuid,
@@ -899,7 +918,7 @@ write_error_manifest() {
       driver_exit_reason: $driver_exit_reason,
       daemon_shutdown: $daemon_shutdown,
       staging: $staging,
-      execution_profile: $execution_profile} + $extras' \
+      execution_profile: $execution_profile} + $visibility + $extras' \
     > "$MANIFEST"
 }
 
@@ -958,6 +977,13 @@ stop_recipe_mock
 recipe_runtime_assert_env_receipt "$STAGING" "$(basename "$DRIVER")" || exit 5
 recipe_runtime_assert_mock_used "$STAGING" "$CELL_JSON" "$MOCK_ADDR" || exit 5
 # END driver_teardown_gate
+
+# Stop both #2225 observers before the daemon goes down: the watch has nothing
+# left to time, and stopping the capture now keeps the frames that trailed the
+# driver's return while leaving no client attached through the daemon's
+# shutdown. Neither can fail the run.
+stop_discovery_watch
+stop_ui_capture
 
 # Flush the daemon's recorder before we curate.
 #  - isolated: SIGINT and wait for graceful shutdown (flushes on Close).
@@ -1238,6 +1264,7 @@ jq -n \
   --arg execution_profile "$EXECUTION_PROFILE" \
   --arg desktop_versions "$STAGING/desktop.versions.json" \
   --arg execution_results "$STAGING/execution-results.json" \
+  --argjson visibility "$(visibility_manifest_json)" \
   '{adapter: $adapter,
     teardown_timings: $teardown_timings,
     scenario: $scenario,
@@ -1261,7 +1288,8 @@ jq -n \
     + (if $execution_profile == "desktop-local" then {
         desktop_versions: $desktop_versions,
         execution_results: $execution_results
-      } else {} end)' \
+      } else {} end)
+    + $visibility' \
   > "$MANIFEST"
 
 echo "staged: $STAGED_TRANSCRIPT"
