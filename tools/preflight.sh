@@ -444,6 +444,30 @@ shell_lib_tests() {
   return $?
 }
 
+# fixture_gate <extended-regex> <name> <cmd...> — one tools/lib mutation
+# fixture, scoped to the files it mutates rather than run through the whole
+# suite (#2190). The suite runs every fixture too, so when the suite gate ran
+# (PASS or FAIL — always, without --changed) this gate stands aside: the
+# fixture runs once either way. A suite TIMEOUT or NOT RUN under --budget is
+# not a run, so this gate is then left to the budget too. Read from the suite
+# gate's own recorded result (shell_lib_idx, its row) rather than by repeating
+# its trigger: tools/lib/test-mac-script_test.sh reads that trigger off its
+# run_gate_scoped line.
+fixture_gate() {
+  local re="$1" name="$2"
+  shift 2
+  case "${RESULTS[$shell_lib_idx]}" in
+    PASS|FAIL)
+      echo
+      echo "$SEPARATOR"
+      echo "  $name  — SKIP (run inside tools/lib shell-lib tests)"
+      echo "$SEPARATOR"
+      NAMES+=("$name"); RESULTS+=("SKIP") ;;
+    *)
+      run_gate_scoped "$re" "$name" "$@" ;;
+  esac
+}
+
 # ===========================================================================
 #  PHASE 1 — the cheap, deterministic gates. Sub-second to ~16s each.
 # ===========================================================================
@@ -639,29 +663,22 @@ if want tools; then
     NAMES+=("tools/lib fixtures that skipped themselves"); RESULTS+=("SKIP")
   fi
 
-  # One fixture, scoped to what it mutates (#2190). vibe3-column-mutations_test.sh's
-  # anchors live in replaydata/agents/mistral-vibe-v3/ and its rules are asserted
-  # by turn-count_test.sh, so a commit editing only one of those is exactly the
-  # one that can strand an anchor or break a guarded rule — but widening the
-  # suite trigger above for it would run all of tools/lib for one fixture. The
-  # suite runs this file too, so when the suite gate ran (PASS or FAIL —
-  # always, without --changed) this gate stands aside: the fixture runs once
-  # either way. A suite TIMEOUT or NOT RUN under --budget is not a run, so this
-  # gate is then left to the budget too. Read from the suite gate's own
-  # recorded result (shell_lib_idx, its row) rather than by repeating its
-  # trigger: tools/lib/test-mac-script_test.sh reads that trigger off the
-  # run_gate_scoped line above.
-  case "${RESULTS[$shell_lib_idx]}" in
-    PASS|FAIL)
-      echo
-      echo "$SEPARATOR"
-      echo "  mistral-vibe-v3 mutation fixture  — SKIP (run inside tools/lib shell-lib tests)"
-      echo "$SEPARATOR"
-      NAMES+=("mistral-vibe-v3 mutation fixture"); RESULTS+=("SKIP") ;;
-    *)
-      run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
-                      "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh ;;
-  esac
+  # Fixtures scoped to what they mutate (see fixture_gate). Widening the suite
+  # trigger above for one would run all of tools/lib for one fixture.
+  #
+  # vibe3-column-mutations_test.sh (#2190): its anchors live in
+  # replaydata/agents/mistral-vibe-v3/ and its rules are asserted by
+  # turn-count_test.sh, so a commit editing only one of those is exactly the
+  # one that can strand an anchor or break a guarded rule.
+  fixture_gate '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
+               "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
+  # cli-version-mutations_test.sh (#2228): it mutates cmd/of's versions.go and
+  # write.go and the rig's cli-version.sh and cli-version_test.sh, and judges
+  # its rows by versions_test.go's subtest names; the suite trigger matches
+  # none of them. The fixture reads this regex off the line below and fails
+  # when a file in its TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/cmd/of/(versions|versions_test|write)\.go$|^tools/onboarding-factory/scripts/lib/cli-version(_test)?\.sh$' \
+               "cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
