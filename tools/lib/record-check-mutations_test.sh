@@ -26,7 +26,13 @@
 #      than the snapshot the goldens use
 #      → scripts/lib/replay-pricing-pin_test.sh, replay_one;
 #   9. the same for run-cell-multi.sh's replay line
-#      → scripts/lib/replay-pricing-pin_test.sh, multi replay.
+#      → scripts/lib/replay-pricing-pin_test.sh, multi replay;
+#  10. run-cell.sh exports the variable at script level, where the rig's
+#      irrlichd would inherit it and its LiteLLM refresh would overwrite the
+#      committed snapshot
+#      → scripts/lib/replay-pricing-pin_test.sh, "only on its replay line";
+#  11. an unreadable transcript golden is reported as unparsable
+#      → TestRecordCheckSaysWhenTheSoftDiffCouldNotRun/transcript_golden_unreadable.
 #
 # Parity cases 2-4 run `of record verify` on the same evidence, so they compare
 # check with verify itself rather than with a belief about it.
@@ -207,6 +213,21 @@ assert_shell_test_goes_red "run-cell-multi.sh's replay line drops the pricing pi
   '&& "$REPLAY_BIN" --quiet --out "$STAGING' \
   "$PIN_TEST" \
   'FAIL: multi replay, caller exports a host cache path'
+
+assert_shell_test_goes_red "run-cell.sh exports the pricing variable to the whole rig" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  'REPLAY_BIN="$REPO_ROOT/.build/refresh/bin/replay"' \
+  "REPLAY_BIN=\"\$REPO_ROOT/.build/refresh/bin/replay\""$'\n'"export ${PIN_ENV% }" \
+  "$PIN_TEST" \
+  'FAIL: run-cell.sh names IRRLICHT_MODEL_CAPACITY_CACHE only on its replay line'
+
+assert_go_test_goes_red "an unreadable transcript golden reads as unparsable" \
+  "$STAGED_GO" \
+  'case errors.As(err, &pathErr):' \
+  'case false && errors.As(err, &pathErr):' \
+  "$CHECK_PKG" \
+  '^TestRecordCheckSaysWhenTheSoftDiffCouldNotRun$/^transcript_golden_unreadable$' \
+  'want "soft diff not run" and "transcript golden could not be read"'
 
 [[ $fails -gt 0 ]] && exit 1
 echo "record-check-mutations: all mutations went red"

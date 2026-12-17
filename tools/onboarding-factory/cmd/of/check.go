@@ -31,14 +31,17 @@ import (
 // (state), the observations block (against reports/staged.json's summary), and
 // the transcript, event and session-update assertions. Each axis is accepted by
 // verify's rule for it (verify.go: stateOK … sessionUpdatesOK). It departs from
-// verify on purpose in two places, both in internal/validate/staged.go:
+// verify on purpose in three places:
 //
 //   - what it will grade from: a missing or unreadable input, a summary-less
 //     report, or a staged events.jsonl line the phase validator would drop
-//     makes the axis ungradable, where verify skips or tolerates it;
+//     makes the axis ungradable, where verify skips or tolerates it
+//     (internal/validate/staged.go);
 //   - the soft diff's prior: the newest committed recording's transcript
 //     golden, where verify diffs the newest recording against the one before
-//     it through the first *.replay.json.golden by name.
+//     it through the first *.replay.json.golden by name (staged.go);
+//   - a spec that declares nothing on any axis: check exits 2, where verify
+//     passes it with 0 (gradeStagedRun, below).
 //
 // A metric that moved against that prior is a `changed` note, never red, as
 // in verify. When there is no prior to diff against, the observations axis

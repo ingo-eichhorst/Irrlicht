@@ -718,6 +718,16 @@ func TestRecordCheckSaysWhenTheSoftDiffCouldNotRun(t *testing.T) {
 		{"transcript golden unparsable", func(t *testing.T, f checkFixture) {
 			write(t, golden(f), "{not json\n")
 		}, "transcript golden is unparsable"},
+		{"transcript golden unreadable", func(t *testing.T, f checkFixture) {
+			// A directory in the golden's place: it exists, but reading it
+			// fails, which is neither missing nor unparsable.
+			if err := os.Remove(golden(f)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(golden(f), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, "transcript golden could not be read"},
 		{"no committed recording", func(t *testing.T, f checkFixture) {
 			if err := os.RemoveAll(filepath.Join(f.committedCell(), "recordings")); err != nil {
 				t.Fatal(err)

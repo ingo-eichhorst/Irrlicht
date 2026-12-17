@@ -20,15 +20,20 @@
 # into its --out file:
 #
 #   run-cell.sh        the replay_one function (`replay_one() {` to `}`);
-#   run-cell-multi.sh  the one line that runs "$REPLAY_BIN".
+#   run-cell-multi.sh  the one line that runs $REPLAY_BIN.
 #
-# Each script must run "$REPLAY_BIN" on exactly one line, and that line must
-# be the one extracted, so a renamed function or a second, unpinned call
-# refuses (exit 2) rather than grading nothing. REPO_ROOT is a temporary
+# Each script must name $REPLAY_BIN (or ${REPLAY_BIN}) on exactly one line, and
+# that line must be the one extracted, so a renamed function or a second,
+# unpinned call refuses (exit 2) rather than grading nothing. REPO_ROOT is a temporary
 # directory whose name holds a space: the pin must resolve from REPO_ROOT,
 # absolute, and survive word splitting. The caller's environment carries a
 # decoy value in one pass and none in the other, so a step that inherited the
 # variable cannot pass either.
+#
+# The variable must also appear on no other non-comment line of either runner.
+# An export or a script-level assignment would reach the rig's irrlichd, whose
+# LiteLLM refresh (FetchAndCacheLiteLLMData) writes the file the variable
+# names: the committed snapshot itself.
 #
 # MUTATION FIXTURES: tools/lib/record-check-mutations_test.sh drops the
 # variable from each runner in turn and requires this file to go red.
@@ -101,18 +106,21 @@ mkdir -p "$FAKE_ROOT"
 WANT="$FAKE_ROOT/$SNAPSHOT_REL"
 DECOY="$TMP/host/.local/share/irrlicht/model-capacity-cache.json"
 
-# replay_lines <script> — every line that runs the replay binary.
-replay_lines() { grep -F '"$REPLAY_BIN"' "$1" | grep -v '^[[:space:]]*#'; }
+# replay_lines <script> — every non-comment line that names $REPLAY_BIN or
+# ${REPLAY_BIN}. The assignment `REPLAY_BIN=...` has no `$`, so it is not one.
+replay_lines() { grep -E '[$][{]?REPLAY_BIN' "$1" | grep -v '^[[:space:]]*#'; }
+# pin_lines <script> — every non-comment line that names the variable.
+pin_lines() { grep -F 'IRRLICHT_MODEL_CAPACITY_CACHE' "$1" | grep -v '^[[:space:]]*#'; }
 
 # --- run-cell.sh: replay_one ------------------------------------------------
 n="$(replay_lines "$RUN_CELL" | grep -c .)"
-[[ "$n" == 1 ]] || refuse "run-cell.sh runs \"\$REPLAY_BIN\" on $n lines, want exactly 1 (inside replay_one)"
+[[ "$n" == 1 ]] || refuse "run-cell.sh names \$REPLAY_BIN on $n lines, want exactly 1 (inside replay_one)"
 n="$(grep -c '^replay_one() {$' "$RUN_CELL")"
 [[ "$n" == 1 ]] || refuse "run-cell.sh defines 'replay_one() {' $n times, want 1"
 REPLAY_ONE="$(sed -n '/^replay_one() {$/,/^}$/p' "$RUN_CELL")"
 case "$REPLAY_ONE" in
   *"$(replay_lines "$RUN_CELL")"*) ;;
-  *) refuse "run-cell.sh's \"\$REPLAY_BIN\" line is not inside the extracted replay_one" ;;
+  *) refuse "run-cell.sh's \$REPLAY_BIN line is not inside the extracted replay_one" ;;
 esac
 
 # run_replay_one <decoy|unset> — prints what the stub saw, or a refusal note.
@@ -138,7 +146,7 @@ assert_eq "replay_one, caller sets nothing" "$WANT" "$(run_replay_one unset)"
 
 # --- run-cell-multi.sh: its one replay line --------------------------------
 n="$(replay_lines "$RUN_CELL_MULTI" | grep -c .)"
-[[ "$n" == 1 ]] || refuse "run-cell-multi.sh runs \"\$REPLAY_BIN\" on $n lines, want exactly 1"
+[[ "$n" == 1 ]] || refuse "run-cell-multi.sh names \$REPLAY_BIN on $n lines, want exactly 1"
 MULTI_LINE="$(replay_lines "$RUN_CELL_MULTI")"
 
 run_multi_line() {
@@ -166,6 +174,13 @@ run_multi_line() {
 echo "== run-cell-multi.sh's replay line pins the pricing cache =="
 assert_eq "multi replay, caller exports a host cache path" "$WANT" "$(run_multi_line decoy)"
 assert_eq "multi replay, caller sets nothing" "$WANT" "$(run_multi_line unset)"
+
+# --- Nowhere else -----------------------------------------------------------
+echo "== the variable is set on the replay command and nowhere else =="
+for script in "$RUN_CELL" "$RUN_CELL_MULTI"; do
+  assert_eq "$(basename "$script") names IRRLICHT_MODEL_CAPACITY_CACHE only on its replay line" \
+    "$(replay_lines "$script")" "$(pin_lines "$script")"
+done
 
 if [[ $fails -gt 0 ]]; then
   echo "replay-pricing-pin_test: $fails failure(s)"
