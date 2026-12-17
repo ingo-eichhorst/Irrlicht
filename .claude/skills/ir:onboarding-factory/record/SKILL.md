@@ -295,10 +295,13 @@ daemon never comes up. A node with no global `WebSocket` is refused before any
 daemon is spawned: stderr names the node version (or, when the capture script
 itself would not run, its exit code and node's error line), and no log is
 written. A capture that would not open is refused after the spawn: stderr says
-whether it timed out or exited (with its exit code) before opening, and
-`ui-capture.log` in the staging dir holds the capture's stderr — the script's
-own `websocket error before the stream opened on <url>` line (node gives a
-refused connection no reason, and the line says so) or node's own error.
+whether it timed out or exited (with its exit code) before opening. When it
+exited, `ui-capture.log` in the staging dir holds why — the script's own
+`websocket error before the stream opened on <url>` line (node gives a refused
+connection no reason, and the line says so) or node's own error. When it timed
+out, the connection neither opened nor failed in time (a listener that accepts
+and never answers the upgrade does this); the capture was stopped while still
+waiting, and its log has no error line of its own.
 
 **`driver_pid_unrecorded` means the driver never started (#1828)** — the pid
 wrapper died before it could exec the driver, and an unwritable `$STAGING` is

@@ -88,8 +88,14 @@ ws.addEventListener("message", (event) => appendFileSync(output, `${stamp(event.
 // The runner points at this script's stderr (ui-capture.log) when the capture
 // fails, so the error says what it saw. node's WebSocket gives a refused
 // connection no reason (on v26.7.0 event.error is a TypeError with an empty
-// message), so the line says that rather than guess one.
+// message), so the line says that rather than guess one. An error while
+// stopping is our own: stop() closing a socket that is still connecting (the
+// start's timeout) fires it too, and that is not something the daemon did.
 ws.addEventListener("error", (event) => {
+  if (stopping) {
+    finish(0);
+    return;
+  }
   const detail = event.error?.message || event.message || "";
   console.error(
     `capture-session-updates: websocket error ${opened ? "after" : "before"} the stream opened on ${url}` +

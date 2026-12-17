@@ -72,12 +72,18 @@
 #  28. the at-stop warning for a session matched after the run never fires
 #  29. IRRLICHT_ONBOARD_DISCOVERY_POLL_S goes unvalidated again → a bad value
 #      polls the daemon back to back
+#  30. the scan writes an empty adapter as nothing → a tab-split read moves
+#      the transcript path into the adapter field, and a session listed with
+#      no adapter is never found by its path
 #
-# As run on 2026-12-17 on the Factory build host, all twenty-nine went red and
-# the whole file took 426 s under /bin/bash 3.2.57 and 375 s under Homebrew
-# bash 5.3.20 (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
-# timed with date +%s; for 5.3 a `bash` symlink to it first on PATH). Per-row
-# times were not measured.
+# Each daemon-visibility_test.sh row runs only the section holding its
+# assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
+# 2026-12-17 on the Factory build host, all thirty went red and the whole file
+# took 71 s under /bin/bash 3.2.57 and 69 s under Homebrew bash 5.3.20
+# (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
+# timed with date +%s; for 5.3 a `bash` symlink to it first on PATH), against
+# 426 s and 375 s for twenty-nine rows when every row ran the whole test.
+# Per-row times were not measured.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -123,16 +129,19 @@ DAEMON_TEST="replaydata/_lib/drive/daemon_test.sh"
 VISIBILITY_TEST="tools/onboarding-factory/scripts/lib/daemon-visibility_test.sh"
 DSH_TEST="replaydata/agents/deepseek-harness/driver-interactive_test.sh"
 
-# assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want>
+# assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
 # <want> in its output — an assertion naming the rule, not a syntax error.
+# [section] is daemon-visibility_test.sh's DAEMON_VISIBILITY_ONLY: that test
+# runs its setup and only the section holding <want>'s assertion. Empty runs
+# the whole test (the other tests ignore the variable).
 assert_bash_test_goes_red() {
-  local label="$1" file="$2" anchor="$3" replacement="$4" test="$5" want="$6"
+  local label="$1" file="$2" anchor="$3" replacement="$4" test="$5" want="$6" only="${7:-}"
   local out rc
 
   out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$file" "$anchor" "$replacement" \
-    bash -c "bash '$test' 2>&1; echo TEST_RC=\$?" 2>&1)"
+    env DAEMON_VISIBILITY_ONLY="$only" bash -c "bash '$test' 2>&1; echo TEST_RC=\$?" 2>&1)"
   rc=$?
 
   if [[ $rc -ne 0 ]]; then
@@ -182,7 +191,8 @@ assert_bash_test_goes_red \
   '| ($rows | map(select(placeholder | not))) as $real' \
   '| ($rows) as $real' \
   "$VISIBILITY_TEST" \
-  "FAIL: found"
+  "FAIL: found" \
+  discovery
 
 # ── 3. the slow-discovery warning never fires ──
 assert_bash_test_goes_red \
@@ -191,7 +201,8 @@ assert_bash_test_goes_red \
   'if (( ms > warn_s * 1000 )); then' \
   'if false; then' \
   "$VISIBILITY_TEST" \
-  "FAIL: warning"
+  "FAIL: warning" \
+  discovery
 
 # ── 4. the capture writes the bare frame ──
 assert_bash_test_goes_red \
@@ -200,7 +211,8 @@ assert_bash_test_goes_red \
   'return `{"recv_ms":${recv},"frame":${text.replace(/[\r\n]/g, " ")}}`;' \
   'return text;' \
   "$VISIBILITY_TEST" \
-  "FAIL: recv_ms"
+  "FAIL: recv_ms" \
+  capture
 
 # ── 5. the capture outlives its parent ──
 assert_bash_test_goes_red \
@@ -209,7 +221,8 @@ assert_bash_test_goes_red \
   'if (ownerGone()) stop();' \
   'if (false) stop();' \
   "$VISIBILITY_TEST" \
-  "FAIL: orphan"
+  "FAIL: orphan" \
+  capture
 
 # ── 6. the every-run capture is promoted ──
 assert_bash_test_goes_red \
@@ -218,7 +231,8 @@ assert_bash_test_goes_red \
   '  for f in events.jsonl session_updates.jsonl transcript.jsonl' \
   '  for f in events.jsonl session_updates.jsonl ui-updates.jsonl transcript.jsonl' \
   "$VISIBILITY_TEST" \
-  "FAIL: allow-list — ui-updates.jsonl is on the promote allow-list"
+  "FAIL: allow-list — ui-updates.jsonl is on the promote allow-list" \
+  promote
 
 # ── 7. the deepseek driver's 7837 fallback is back ──
 assert_bash_test_goes_red \
@@ -245,7 +259,8 @@ assert_bash_test_goes_red \
   '    wait "$DISCOVERY_WATCH_PID" 2>/dev/null || true' \
   '    wait "$DISCOVERY_WATCH_PID" 2>/dev/null' \
   "$VISIBILITY_TEST" \
-  "FAIL: compose early — rc=143"
+  "FAIL: compose early — rc=143" \
+  compose
 
 # ── 10. run-cell-multi.sh drops its capture stop ──
 assert_bash_test_goes_red \
@@ -254,7 +269,8 @@ assert_bash_test_goes_red \
   $'\nstop_ui_capture\n' \
   $'\n: stop_ui_capture deleted\n' \
   "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell-multi.sh)"
+  "FAIL: rig order (run-cell-multi.sh)" \
+  order
 
 # ── 11. the after-run lookup by reported id is gone ──
 assert_bash_test_goes_red \
@@ -263,7 +279,8 @@ assert_bash_test_goes_red \
   '.session_id == $actual) | . + {by: "actual_id"})' \
   '.session_id == $actual and false) | . + {by: "actual_id"})' \
   "$VISIBILITY_TEST" \
-  "FAIL: after-run — "
+  "FAIL: after-run — " \
+  headless
 
 # ── 12. aider's proc- session is a placeholder again ──
 assert_bash_test_goes_red \
@@ -272,7 +289,8 @@ assert_bash_test_goes_red \
   'def placeholder: (.session_id | startswith("proc-")) and ((.transcript_path? // "") == "");' \
   'def placeholder: (.session_id | startswith("proc-"));' \
   "$VISIBILITY_TEST" \
-  "FAIL: aider — "
+  "FAIL: aider — " \
+  discovery
 
 # ── 13. a multi-line frame is re-serialised ──
 assert_bash_test_goes_red \
@@ -281,7 +299,8 @@ assert_bash_test_goes_red \
   'return `{"recv_ms":${recv},"frame":${text.replace(/[\r\n]/g, " ")}}`;' \
   'if (!/[\r\n]/.test(text)) return `{"recv_ms":${recv},"frame":${text}}`; return JSON.stringify({ recv_ms: recv, frame: JSON.parse(text) });' \
   "$VISIBILITY_TEST" \
-  "FAIL: multi-line frame"
+  "FAIL: multi-line frame" \
+  capture
 
 # ── 14. an old node reads as a capture timeout ──
 assert_bash_test_goes_red \
@@ -290,7 +309,8 @@ assert_bash_test_goes_red \
   '    if [[ $rc -eq 3 ]]; then' \
   '    if false; then' \
   "$VISIBILITY_TEST" \
-  "FAIL: capture start on an old node"
+  "FAIL: capture start on an old node" \
+  refusal
 
 # ── 15. the after-run lookup by transcript path is gone ──
 assert_bash_test_goes_red \
@@ -299,7 +319,8 @@ assert_bash_test_goes_red \
   'select($transcript != "" and .transcript_path == $transcript)' \
   'select($transcript != "" and .transcript_path == $transcript and false)' \
   "$VISIBILITY_TEST" \
-  "FAIL: pi after-run — "
+  "FAIL: pi after-run — " \
+  headless
 
 # ── 16. a watch that never polled reads not_seen ──
 assert_bash_test_goes_red \
@@ -308,7 +329,8 @@ assert_bash_test_goes_red \
   '(if $s then "seen" elif $polls > 0 then "not_seen" else "unpolled" end)' \
   '(if $s then "seen" else "not_seen" end)' \
   "$VISIBILITY_TEST" \
-  "FAIL: unpolled — "
+  "FAIL: unpolled — " \
+  unpolled
 
 # ── 17, 18. the stops move after the manifest write ──
 # A whole-function anchor typed by hand would be twenty lines of jq; this
@@ -337,7 +359,8 @@ for runner in run-cell.sh run-cell-multi.sh; do
     "$WEM_ANCHOR" \
     "$WEM_MOVED" \
     "$VISIBILITY_TEST" \
-    "FAIL: rig order ($runner write_error_manifest)"
+    "FAIL: rig order ($runner write_error_manifest)" \
+    order
 done
 
 # ── 19. the watch outlives its owner ──
@@ -347,7 +370,8 @@ assert_bash_test_goes_red \
   '  while kill -0 "$owner" 2>/dev/null; do' \
   '  while true; do' \
   "$VISIBILITY_TEST" \
-  "FAIL: watch orphan — watch pid"
+  "FAIL: watch orphan — watch pid" \
+  watch-orphan
 
 # ── 20. a capture still waiting at the timeout is left running ──
 assert_bash_test_goes_red \
@@ -356,7 +380,8 @@ assert_bash_test_goes_red \
   '      daemon_capture_stop "$DAEMON_CAPTURE_PID" || true' \
   '      : daemon_capture_stop skipped' \
   "$VISIBILITY_TEST" \
-  "FAIL: alive-timeout stop — capture pid"
+  "FAIL: alive-timeout stop — capture pid" \
+  hang
 
 # ── 21. the capture script has no WebSocket guard ──
 assert_bash_test_goes_red \
@@ -365,7 +390,8 @@ assert_bash_test_goes_red \
   'if (typeof WebSocket !== "function") {' \
   'if (false) {' \
   "$VISIBILITY_TEST" \
-  "FAIL: old node — a node without WebSocket was accepted"
+  "FAIL: old node — a node without WebSocket was accepted" \
+  preflight
 
 # ── 22. the capture script's exit-3 contract is broken ──
 assert_bash_test_goes_red \
@@ -374,7 +400,8 @@ assert_bash_test_goes_red \
   '  process.exit(3);' \
   '  process.exit(1);' \
   "$VISIBILITY_TEST" \
-  "FAIL: capture start on an old node"
+  "FAIL: capture start on an old node" \
+  refusal
 
 # ── 23. run-cell.sh no longer preflights node ──
 assert_bash_test_goes_red \
@@ -383,7 +410,8 @@ assert_bash_test_goes_red \
   $'\nui_capture_preflight || exit 1\n' \
   $'\n: ui_capture_preflight deleted\n' \
   "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell.sh) — "
+  "FAIL: rig order (run-cell.sh) — " \
+  order
 
 # ── 24, 25. run-cell.sh's write_error_manifest drops a stop ──
 assert_bash_test_goes_red \
@@ -392,14 +420,16 @@ assert_bash_test_goes_red \
   '  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"' \
   '  : stop_discovery_watch deleted' \
   "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell.sh write_error_manifest)"
+  "FAIL: rig order (run-cell.sh write_error_manifest)" \
+  order
 assert_bash_test_goes_red \
   "run-cell.sh's write_error_manifest without stop_ui_capture" \
   "tools/onboarding-factory/scripts/run-cell.sh" \
   $'"${TRANSCRIPT:-}"\n  stop_ui_capture\n' \
   $'"${TRANSCRIPT:-}"\n  : stop_ui_capture deleted\n' \
   "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell.sh write_error_manifest)"
+  "FAIL: rig order (run-cell.sh write_error_manifest)" \
+  order
 
 # ── 26. run-cell-multi.sh's write_error_manifest drops its stop ──
 assert_bash_test_goes_red \
@@ -408,7 +438,8 @@ assert_bash_test_goes_red \
   '  stop_ui_capture   # #2225: graded into this manifest; a no-op unless running' \
   '  : stop_ui_capture deleted' \
   "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell-multi.sh write_error_manifest)"
+  "FAIL: rig order (run-cell-multi.sh write_error_manifest)" \
+  order
 
 # ── 27. the scan ignores the preferred id ──
 assert_bash_test_goes_red \
@@ -417,7 +448,8 @@ assert_bash_test_goes_red \
   'select(($id != "" and .session_id == $id) or under)' \
   'select(under)' \
   "$VISIBILITY_TEST" \
-  "FAIL: id match"
+  "FAIL: id match" \
+  scan
 
 # ── 28. the after-run warning never fires ──
 assert_bash_test_goes_red \
@@ -426,7 +458,8 @@ assert_bash_test_goes_red \
   '  if (( ms > DISCOVERY_WARN_S * 1000 )); then' \
   '  if false; then' \
   "$VISIBILITY_TEST" \
-  "FAIL: after-run warning"
+  "FAIL: after-run warning" \
+  headless
 
 # ── 29. the poll interval goes unvalidated ──
 assert_bash_test_goes_red \
@@ -435,7 +468,18 @@ assert_bash_test_goes_red \
   '  if [[ ! "$poll" =~ $poll_re || ! "$poll" =~ [1-9] ]]; then' \
   '  if false; then' \
   "$VISIBILITY_TEST" \
-  "FAIL: poll interval abc"
+  "FAIL: poll interval abc" \
+  poll
+
+# ── 30. the scan leaves an empty adapter or path empty ──
+assert_bash_test_goes_red \
+  "the scan writing an empty adapter or path as nothing" \
+  "$VISIBILITY" \
+  'def dash: if . == null or . == "" then "-" else tostring end;' \
+  'def dash: if . == null then "" else tostring end;' \
+  "$VISIBILITY_TEST" \
+  "FAIL: no-adapter after-run" \
+  headless
 
 echo
 if [[ $fails -eq 0 ]]; then
