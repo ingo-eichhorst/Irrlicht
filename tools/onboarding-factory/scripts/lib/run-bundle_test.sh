@@ -421,6 +421,12 @@ if want locate; then
     "$(loc lineno 2 'exit 1' 1 '' '' '' '' "$fx" 0)"
   assert_eq "lineno, a top-level set -e abort -> that line, enclosing" "enclosing 4 bash_lineno false" \
     "$(loc lineno 2 'false' 4 '' '' '' '' "$fx" 0)"
+  # 3.2 reports an abort inside a compound statement at the compound's line, and
+  # a run that fell off the end at a line past it: neither holds the command.
+  assert_eq "lineno, a non-exit ending on a line that does not hold it -> unknown" "unknown null bash_lineno " \
+    "$(loc lineno 2 'false' 3 '' '' '' '' "$fx" 0)"
+  assert_eq "lineno, a line past the end of the file -> unknown" "unknown null bash_lineno " \
+    "$(loc lineno 2 'echo next' 9 '' '' '' '' "$fx" 0)"
   assert_eq "debug, the record's command is the exiting one -> exit" 'exit 3 debug_trap step_one "$A"   ||   exit 1' \
     "$(loc debug 2 'exit 1' 1 3 'exit 1' '' '' "$fx" 0)"
   # The record is of `step_one`, whose line also holds `exit 1`: the line may
@@ -456,6 +462,31 @@ if want probe; then
   assert_eq "one that reports 1, with a DEBUG record that works -> debug" "debug" "$(probe "$(fake b at=1 $'ps=0 1 0\nat=5')")"
   assert_eq "…but a DEBUG trap that resets PIPESTATUS (3.2) -> none" "none" "$(probe "$(fake c at=1 $'ps=0\nat=5')")"
   assert_eq "…and a DEBUG record that misses the exit line -> none" "none" "$(probe "$(fake d at=1 $'ps=0 1 0\nat=1')")"
+  # A DEBUG trap the runner set before arm is kept, and failed_at goes without
+  # a line rather than replacing it. A fake $BASH makes arm pick debug on any
+  # bash, so this runs under 3.2 too.
+  dbg="$(fake e at=1 $'ps=0 1 0\nat=5')"
+  st="$TMP/dbg1-staging"; mkdir -p "$st"
+  run_script dbg1 "
+    trap 'OTHER_DEBUG=1' DEBUG
+    BASH='$dbg'
+    run_bundle_arm '$st' 'ad/cell-dbg1'
+    echo \"after-arm: \$(trap -p DEBUG)\"
+    echo \"mode=\$RUN_BUNDLE_LINE_MODE\"
+    echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
+  assert_contains "a DEBUG trap the runner set is still the one after arm" "after-arm: trap -- 'OTHER_DEBUG=1' DEBUG" "$(cat "$TMP/dbg1.out")"
+  assert_contains "…arm says failed_at will name no line" "a DEBUG trap is already set" "$(cat "$TMP/dbg1.out")"
+  assert_contains "…and picks no line source" "mode=none" "$(cat "$TMP/dbg1.out")"
+  st="$TMP/dbg2-staging"; mkdir -p "$st"
+  run_script dbg2 "
+    BASH='$dbg'
+    run_bundle_arm '$st' 'ad/cell-dbg2'
+    echo \"after-arm: \$(trap -p DEBUG)\"
+    echo \"mode=\$RUN_BUNDLE_LINE_MODE\"
+    echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
+  assert_contains "with no DEBUG trap set, arm installs its recorder" "after-arm: trap -- '_RUN_BUNDLE_AT_U=" "$(cat "$TMP/dbg2.out")"
+  assert_contains "…and picks debug" "mode=debug" "$(cat "$TMP/dbg2.out")"
+
   # The real bash under test. The two measured versions must pick their own.
   real="$(probe "$(command -v bash)")"
   echo "  (bash $(bash -c 'printf %s "$BASH_VERSION"') picks: $real)"

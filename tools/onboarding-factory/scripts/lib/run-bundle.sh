@@ -91,14 +91,17 @@
 #   exit      — an explicit top-level `exit`: line and text are its own;
 #   enclosing — line is the main script's statement the run was in when it
 #               ended: the command's own line for a top-level set -e abort or
-#               signal, the enclosing compound statement on 3.2's
-#               bash_lineno, or the call into the function the run ended in.
-#               Only command is exact;
+#               signal, or the call into the function the run ended in. Only
+#               command is exact;
 #   unknown   — no line could be checked: line is null and text empty. Never a
 #               guess: a line is used only if its text holds the command (or,
-#               for call_stack, the function's name), whitespace ignored. A dead
-#               stdout always reads unknown: 3.2 reports the enclosing loop and
-#               the PIPE trap's own `exit 141`, 5.3's DEBUG record holds line 1.
+#               for call_stack, the function's name), whitespace ignored, on
+#               every source and every kind. So 3.2's report of the enclosing
+#               compound statement for an abort inside one (`for …; do` for a
+#               `false` in its body), or of a line past the end for a run that
+#               fell off it, reads unknown. A dead stdout always reads unknown:
+#               3.2 reports the enclosing loop and the PIPE trap's own
+#               `exit 141`, 5.3's DEBUG record holds line 1.
 #
 # MANIFEST FIELDS it stamps onto whatever verdict the run wrote, in staging and
 # in the bundle: run_id, started_at, ended_at (ISO-8601 UTC), exit_code,
@@ -278,8 +281,12 @@ run_bundle_arm() {
   trap run_bundle_on_exit EXIT
   # A dead stdout ends the run through the handler (WHICH EXITS, header).
   trap 'RUN_BUNDLE_STDOUT_GONE=1; exit 141' PIPE
-  # failed_at's line source (FAILED_AT, header). A DEBUG trap someone else set
-  # is left alone; top-level endings then get no line.
+  # failed_at's line source (FAILED_AT, header). A DEBUG trap the runner set is
+  # left alone; top-level endings then get no line. This function carries the
+  # trace attribute (declare -ft, below it) for exactly this check: without it
+  # bash shows a function no DEBUG trap at all, so `trap -p DEBUG` read empty
+  # and the runner's trap was replaced (review of the rework, reproduced on
+  # 3.2.57 and 5.3.20). A trap set here outlives the function either way.
   RUN_BUNDLE_LINE_MODE="$(_run_bundle_probe_line_mode)"
   if [[ "$RUN_BUNDLE_LINE_MODE" == debug ]]; then
     if [[ -z "$(trap -p DEBUG)" ]]; then
@@ -292,6 +299,7 @@ run_bundle_arm() {
   fi
   echo "run bundle: $RUN_BUNDLE_DIR"
 }
+declare -ft run_bundle_arm
 
 # _run_bundle_probe_line_mode — which failed_at source this bash supports for a
 # top-level ending: lineno, debug or none (FAILED_AT, header). It runs $BASH,
@@ -485,10 +493,9 @@ _run_bundle_failed_at() {
     if _run_bundle_line_has "$file" "$call_line" "$call_fn"; then line="$call_line"; kind=enclosing; fi
   elif [[ "$mode" == lineno ]]; then
     src=bash_lineno
-    if [[ "$cmd" =~ ^exit([[:space:]]|$) ]]; then
-      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind="exit"; fi
-    elif [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then
-      line="$trap_line"; kind=enclosing   # 3.2: this command's line, or its enclosing statement's
+    if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then
+      line="$trap_line"; kind=enclosing
+      [[ "$cmd" =~ ^exit([[:space:]]|$) ]] && kind="exit"
     fi
   elif [[ "$mode" == debug ]]; then
     src=debug_trap
@@ -565,8 +572,10 @@ run_bundle_finalize() {
 
 # run_bundle_on_exit — THE EXIT trap of a runner that called run_bundle_arm.
 # It captures the exit status and where the run ended FIRST ($BASH_COMMAND, the
-# DEBUG record, the call stack; FAILED_AT in the header), stops the DEBUG
-# record, then turns errexit off so a failing teardown can never skip the copy:
+# DEBUG record, the call stack; FAILED_AT in the header). The DEBUG record does
+# not run inside it: bash runs no DEBUG trap inside a function without the
+# trace attribute (measured on 3.2.57 and 5.3.20; a `trap - DEBUG` here was a
+# no-op bash undid on return). Then it turns errexit off so a failing teardown can never skip the copy:
 # under `set -e` a non-zero return inside an EXIT trap aborts the rest of the
 # trap and becomes the exit status (measured: `trap 'a; b' EXIT` with `a`
 # returning 3 never ran b and exited 3).
@@ -594,7 +603,6 @@ run_bundle_finalize() {
 run_bundle_on_exit() {
   local rc=$? cmd="${BASH_COMMAND:-}" frames="${#FUNCNAME[@]}" trap_line="${BASH_LINENO[0]:-}" \
     ring_line="$_RUN_BUNDLE_AT_PREV_LINE" ring_cmd="$_RUN_BUNDLE_AT_PREV_CMD"
-  trap - DEBUG
   local failed_at call_line="" call_fn="" file="${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-}"
   if [[ "$frames" -gt 2 ]]; then
     call_line="${BASH_LINENO[frames-2]:-}"
