@@ -70,7 +70,9 @@
 # Each row runs only the section of its test that proves it (the tests'
 # *_ONLY selectors): the whole file took 15.3 s on the reference host
 # (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-17) before the
-# rows for PR #2242's review were added.
+# rows for PR #2242's review were added, and 43 s with them (37 rows, bash 3.2
+# first on PATH; 41 s with bash 5.3 first — `MUTATION_FIXTURES_STRICT=1`, the
+# same day, timed by the run's own start and end).
 
 set -uo pipefail
 
