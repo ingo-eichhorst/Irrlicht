@@ -29,6 +29,10 @@ REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 # shellcheck source=tools/lib/swift-mutation-assert.sh
 . "$DIR/swift-mutation-assert.sh"
+# First, before any check that needs a toolchain: on a Mac with no XCTest this
+# fixture SKIPS ITSELF by name (exit 77) rather than reporting every mutation
+# as a build break. See tools/lib/swift-mutation-assert.sh.
+swift_mutation_skip_without_xctest workerlist-waiting-swift-mutations
 
 for tool in swift git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: workerlist-waiting-swift-mutations — $tool not found" >&2; exit 1; }

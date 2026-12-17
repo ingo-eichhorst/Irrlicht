@@ -78,6 +78,8 @@ DRIVER_LOG="$STAGING/driver.log"
 _DRIVE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../_lib/drive" && pwd)"
 # shellcheck source=../../_lib/drive/teardown.sh
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=../../_lib/drive/steps.sh
+source "$_DRIVE_LIB/steps.sh"
 
 # recipe-lint contract (#508 #4): the step types this driver genuinely ELICITS
 # (a subset of its case arms — accepting ≠ producing), and whether slash needs a
@@ -700,6 +702,7 @@ while read -r step; do
     fi
   fi
 
+  drive_step_mark "$type" "$CURRENT_TMUX"
   case "$type" in
     send|slash)
       step_send "$(jq -r '.text' <<<"$step")"

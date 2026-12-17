@@ -101,6 +101,8 @@ source "$_DRIVE_LIB/contracts.sh"
 source "$_DRIVE_LIB/dialogs.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 # Copilot writes a CONSTANT transcript basename (events.jsonl), so the daemon
 # keys the session on the PARENT DIRECTORY — see the adapter's
@@ -447,6 +449,7 @@ while IFS= read -r step; do
     save_active
     load_slot "$_tgt"
   fi
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)            send_text "$(jq -r '.text' <<<"$step")" ;;
     slash)           slash_cmd "$(jq -r '.text' <<<"$step")" ;;

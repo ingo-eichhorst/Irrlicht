@@ -97,6 +97,8 @@ DRIVE_MARKER_PREFIX="$STAGING/.hermes-marker"
 source "$_DRIVE_LIB/slots.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/contracts.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 # Slot state the lib reads/writes (the driver owns these globals). A run starts
 # with zero slots; launch_repl allocs slot 1, and restart/start_session alloc
@@ -506,6 +508,7 @@ apply_settings
 launch_repl
 while IFS= read -r step; do
   type="$(jq -r '.type' <<<"$step")"
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send|slash)      send_text "$(jq -r '.text' <<<"$step")" ;;
     wait_turn)       wait_turn || break ;;

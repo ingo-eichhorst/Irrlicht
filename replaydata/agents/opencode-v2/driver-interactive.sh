@@ -111,6 +111,9 @@ source "$_HERE/service-api.sh"
 # drive_exit: the rig's one EXIT_REASON → process-exit-code mapping.
 # shellcheck source=/dev/null
 source "$_HERE/../../_lib/drive/contracts.sh"
+# drive_step_mark: one line per step (#2223); this column has no pane to snapshot.
+# shellcheck source=/dev/null
+source "$_HERE/../../_lib/drive/steps.sh"
 
 # recipe-lint contract (#508 #4): the step types this driver genuinely elicits,
 # scraped from this file by tools/onboarding-factory/scripts/lib/recipe-lint.sh.
@@ -649,6 +652,7 @@ while IFS= read -r step; do
   if [[ -n "$tgt" && "$type" != "start_session" ]]; then
     switch_slot "$tgt" || break
   fi
+  drive_step_mark "$type" ""
   case "$type" in
     send)             step_send "$(jq -r '.text' <<<"$step")" || break ;;
     wait_turn)        step_wait_turn || break ;;

@@ -190,6 +190,7 @@ func validateCatalog(repoRoot string, add func(path, msg string)) map[string]boo
 		add(catalogRelPath, fmt.Sprintf("catalog is not valid JSON: %v", err))
 		return names
 	}
+	validateCatalogMeta(doc.Meta, add)
 	if len(doc.Scenarios) == 0 {
 		add(catalogRelPath, "catalog has no scenarios")
 	}

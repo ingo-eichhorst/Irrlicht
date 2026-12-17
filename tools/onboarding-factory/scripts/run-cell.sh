@@ -29,6 +29,11 @@
 #   driver.log, driver.exit-reason, daemon.log
 #   settings.json          — scenario's settings blob, written here for driver
 #   run-manifest.json      — summary for the summarizer step
+#
+# Every exit from staging on also copies that directory to a durable run bundle
+# outside the worktree, $IRRLICHT_ONBOARD_RUNS_DIR (default
+# ~/.local/state/irrlicht-onboard/runs)/<adapter>/<scenario>-<ts>/, with a
+# verdict even when the run wrote none (#2223, lib/run-bundle.sh).
 
 set -euo pipefail
 
@@ -95,6 +100,12 @@ source "$SCRIPT_DIR/lib/daemon-visibility.sh"
 # left a live agent + tmux session behind while reporting `ok`.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+
+# The durable run bundle and the EXIT handler that writes it on every exit from
+# staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
+# run_bundle_arm runs, whichever lib was sourced first — see both headers.
+# shellcheck source=lib/run-bundle.sh
+source "$SCRIPT_DIR/lib/run-bundle.sh"
 
 RECORDER="off"
 ATTACH=0
@@ -320,24 +331,14 @@ start_recipe_mock() {
   MOCK_PID=$!
   echo "mock: pid $MOCK_PID on $MOCK_ADDR (${mock_args[*]})"
 
-  # Compose, don't replace. lib/spawn-record-daemon.sh owns the EXIT trap and
-  # its header says callers never write `trap` themselves — but the mock needs
-  # a teardown too, and on the --attach path nothing arms a trap at all. So
-  # read back what IS armed and assert it is the one thing this composition
-  # knows how to preserve; a different value means the lib changed and this
-  # block is stale, which is a stop, not something to guess through.
-  local armed
-  armed="$(trap -p EXIT)"
-  case "$armed" in
-    "") trap stop_recipe_mock EXIT ;;
-    "trap -- 'stop_record_daemon' EXIT")
-      trap 'stop_recipe_mock; stop_record_daemon' EXIT ;;
-    *)
-      echo "runtime_gap: unexpected EXIT trap [$armed] — run-cell.sh's mock teardown does not know how to compose with it" >&2
-      kill "$MOCK_PID" 2>/dev/null || true
-      exit 5
-      ;;
-  esac
+  # The mock's teardown joins lib/run-bundle.sh's EXIT handler, which owns the
+  # trap from staging on and runs it before the daemon's. A refusal means that
+  # handler is not armed, so nothing would stop the mock: a stop, not a guess.
+  run_bundle_add_teardown stop_recipe_mock || {
+    echo "runtime_gap: run-cell.sh's mock teardown could not join the EXIT handler" >&2
+    kill "$MOCK_PID" 2>/dev/null || true
+    exit 5
+  }
 
   recipe_runtime_wait_listening 127.0.0.1 "$port" 15 || {
     echo "runtime_gap: the cell's mock never came up; its log follows" >&2
@@ -378,8 +379,10 @@ write_driver_env() {
 # PRECHECK_JSON_OUT captures the CLI version precheck detects, so
 # promote-recording.sh can stamp it instead of re-deriving it (#1333 / B3). It
 # has to be a temp path because $STAGING doesn't exist yet; it moves in below.
-# Cleanup is explicit rather than an EXIT trap: spawn_record_daemon arms its own
-# below, and a second `trap ... EXIT` here would replace it. precheck is the most
+# Cleanup is explicit rather than an EXIT trap. No EXIT trap is armed yet at
+# this point; lib/run-bundle.sh's run_bundle_arm sets the runner's one EXIT trap
+# once staging exists (#2223) and replaces whatever trap it finds, so a trap set
+# here would silently stop covering anything from then on. precheck is the most
 # likely thing on this path to fail (CLI missing, version floor, port busy), so
 # the failure branch is the one that matters.
 PRECHECK_JSON_TMP="$(mktemp -t irr-precheck.XXXXXX)"
@@ -422,6 +425,12 @@ if [[ -s "$PRECHECK_JSON_TMP" ]]; then
   mv "$PRECHECK_JSON_TMP" "$STAGING/precheck.json"
 fi
 rm -f "$PRECHECK_JSON_TMP"
+
+# From here on every exit leaves a durable run bundle with a verdict (#2223).
+run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
+  "$(jq -nc --arg adapter "$ADAPTER" --arg scenario "$FOLDER" --arg execution_profile "$EXECUTION_PROFILE" \
+      '{adapter: $adapter, scenario: $scenario, execution_profile: $execution_profile}')" || exit 1
+run_bundle_track_cli "$ADAPTER" "$STAGING/precheck.json"
 
 # Repo provenance (#1333 / B7). Serialized recording assumes exclusive use of
 # the worktree; nothing enforced it, so a concurrent session's commits could
@@ -603,10 +612,11 @@ if [[ "$ATTACH" == "1" ]]; then
   fi
   echo "attach: using running daemon's recordings at $ATTACHED_RECORDINGS_DIR"
 else
-  # The lib snapshots the shared agent config, spawns the daemon, arms
-  # stop_record_daemon as the EXIT trap, and waits for its socket. A non-zero
-  # return means the socket never appeared (it has already said so on stderr);
-  # the trap still drains the daemon and restores the config on the way out.
+  # The lib snapshots the shared agent config, spawns the daemon, marks its
+  # teardown armed for lib/run-bundle.sh's EXIT handler (which owns the trap
+  # since #2223), and waits for its socket. A non-zero return means the socket
+  # never appeared (it has already said so on stderr); the handler still drains
+  # the daemon and restores the config on the way out.
   # $ADAPTER narrows grant-all's auto-grant to this run's own adapter, so a
   # cell recording e.g. mistral-vibe no longer auto-grants — and never Applies
   # — every OTHER adapter's hook installer too (claudecode chief among them:

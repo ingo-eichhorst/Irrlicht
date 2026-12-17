@@ -174,6 +174,8 @@ source "$_DRIVE_LIB/slots.sh"
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 # Slot state the lib reads/writes (the driver owns these globals). A run starts
 # with zero slots; launch_repl allocs slot 1, and restart/start_session alloc
@@ -941,6 +943,7 @@ while IFS= read -r step; do
     fi
   fi
 
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send|slash)      step_send "$(jq -r '.text' <<<"$step")" ;;
     wait_turn)       step_wait_turn || break ;;

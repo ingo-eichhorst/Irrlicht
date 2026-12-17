@@ -22,6 +22,16 @@
 # daemon down and hands the user's config back), and stop_record_daemon disarms
 # it. Callers never write `trap` themselves.
 #
+# One exception, and it is a hand-over rather than a second writer: a caller
+# whose own action must run on EVERY exit names its handler in
+# RECORD_DAEMON_EXIT_HANDLER (after sourcing). This lib then never touches the
+# trap. It sets RECORD_DAEMON_TRAP_ARMED to 1 where it would have armed and to 0
+# where it would have disarmed, and the handler calls stop_record_daemon while
+# that reads 1. run-bundle.sh is the one such handler (#2223): with a plain
+# `trap - EXIT` here, every exit after the explicit stop_record_daemon (the
+# replay, the manifest) ran with no trap at all, so the run bundle could not be
+# guaranteed on any of them.
+#
 # Artifacts it writes under <staging>:
 #   daemon.log           — the daemon's stdout+stderr
 #   daemon.shutdown      — how it ended: sigint | sigterm | sigkill | unknown
@@ -44,6 +54,10 @@ RECORD_DAEMON_WIPE_STATE_STORES=0
 RECORD_DAEMON_SOCK=""
 RECORD_DAEMON_STAGING=""
 RECORD_DAEMON_START_GATE=""
+# The EXIT-trap hand-over (see the header). Reset on source for the same reason
+# as the wipe switch: only a caller that sets it after sourcing gets it.
+RECORD_DAEMON_EXIT_HANDLER=""
+RECORD_DAEMON_TRAP_ARMED=0
 
 # Test boundary called after fork and before the parent stores $!. Production
 # does nothing. A test overrides it to simulate EXIT at that exact boundary.
@@ -314,7 +328,8 @@ spawn_record_daemon() {
   # exec the daemon until the parent stores its exact $!. If the parent exits
   # in that gap, the orphan wrapper reaches its bounded deadline and exits
   # without touching shared config.
-  trap stop_record_daemon EXIT
+  RECORD_DAEMON_TRAP_ARMED=1
+  [[ -n "$RECORD_DAEMON_EXIT_HANDLER" ]] || trap stop_record_daemon EXIT
   RECORD_DAEMON_START_GATE="$staging/.daemon-start-gate"
   rm -f "$RECORD_DAEMON_START_GATE" "$staging/.daemon-start-aborted"
   (
@@ -399,13 +414,23 @@ kill_record_daemon() {
 stop_record_daemon() {
   if ! kill_record_daemon; then
     echo "recording daemon death is unverified; refusing managed-file restore" >&2
-    trap - EXIT
+    record_daemon_disarm_exit_trap
     return 1
   fi
   [[ -n "$RECORD_DAEMON_START_GATE" ]] && rm -f "$RECORD_DAEMON_START_GATE"
   local restore_rc=0
   restore_managed_files || restore_rc=$?
   RECORD_DAEMON_START_GATE=""
-  trap - EXIT
+  record_daemon_disarm_exit_trap
   return "$restore_rc"
+}
+
+# record_daemon_disarm_exit_trap — the disarm half of the hand-over in the
+# header: clear this lib's own trap, or, when a handler owns the trap, leave it
+# armed and only mark the daemon's teardown as done.
+record_daemon_disarm_exit_trap() {
+  # shellcheck disable=SC2034  # read by lib/run-bundle.sh's run_bundle_on_exit, sourced beside this lib
+  RECORD_DAEMON_TRAP_ARMED=0
+  [[ -n "$RECORD_DAEMON_EXIT_HANDLER" ]] || trap - EXIT
+  return 0
 }

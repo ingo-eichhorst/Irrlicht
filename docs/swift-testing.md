@@ -33,6 +33,17 @@ timeout/witness design.
   rather than implied: the seven reference-host-only image-snapshot suites
   below are graded on no machine for a change made on such a host until the
   gate runs on a Mac with Xcode.
+  The same probe governs the five `tools/lib` Swift mutation fixtures (the
+  files that run `swift test --filter` under `tools/mutate.sh`). Each calls
+  `swift_mutation_skip_without_xctest` (`tools/lib/swift-mutation-assert.sh`)
+  first; on `absent` it prints a `SKIP:` line naming the fixture, the probe's
+  answer and test.yml's "Test the shared shell libs" step, and exits with the
+  shared runner's self-skip status, so `tools/preflight.sh --only tools` lists
+  them in a `tools/lib fixtures that skipped themselves` `SKIP` row instead of
+  failing every mutation as a build break. Under `CI` or
+  `MUTATION_FIXTURES_STRICT` it fails rather than skips, and on `unknown` or
+  `available` the fixture runs as before. `tools/lib/swift-fixture-xctest-skip_test.sh`
+  fails any `tools/lib` file that builds Swift without calling it first.
   **Image snapshots are graded on the reference host only, permanently and by
   choice. This paragraph is the decision record for #1615; `macos-swift.yml`'s
   header, `ImageSnapshotCIScopeTests` and the issue threads point here rather
