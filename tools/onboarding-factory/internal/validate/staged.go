@@ -74,7 +74,7 @@ func ValidateStagedObservations(specDir, reportPath string, profile matrix.Execu
 	}
 	var prior *replaySummary
 	if len(recordings) > 0 {
-		if p, ok := readGoldenSummary(recordings[0].Dir); ok {
+		if p, ok := transcriptGoldenSummary(recordings[0].Dir); ok {
 			prior = &p
 		}
 	}
@@ -126,6 +126,20 @@ func ValidateStagedSessionUpdates(specDir, stagedDir string) (*RecordReport, err
 		return nil, err
 	}
 	return gradeRecordFile("session-update", meta.SessionUpdateAssertions, path)
+}
+
+// transcriptGoldenSummary reads the summary of the golden that belongs to
+// recDir's transcript. readGoldenSummary takes the first *.replay.json.golden
+// by name instead, and in the 21 desktop-local recordings that carry a
+// hooks.jsonl.replay.json.golden that is the hooks file's, whose summary is
+// empty (TestRecordCheckPriorIsTheTranscriptGolden was red on it).
+func transcriptGoldenSummary(recDir string) (replaySummary, bool) {
+	transcript := internalreplay.TranscriptPath(recDir)
+	if transcript == "" {
+		return replaySummary{}, false
+	}
+	summary, err := readReportSummary(transcript + ".replay.json.golden")
+	return summary, err == nil
 }
 
 // requireReadablePath refuses a path containing ".." (the package's taint

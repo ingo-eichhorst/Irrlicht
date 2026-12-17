@@ -528,3 +528,42 @@ func TestRecordCheckKnownFailingMirrorsVerify(t *testing.T) {
 		wantAxes(t, got, want)
 	})
 }
+
+// A metric that goes from zero in the committed recording to nonzero in the
+// staged run is an infinite percentage delta (addNumDrift). encoding/json
+// refuses +Inf, which made --json print nothing at all for such a run; found
+// by grading claudecode/1-1_session-start's desktop-local recording.
+func TestRecordCheckZeroToNonzeroDriftStillPrintsJSON(t *testing.T) {
+	f := newCheckFixture(t)
+	perturb(t, f.stagedReport(), `"cum_output_tokens": 111,`, `"estimated_cost_usd": 0.25, "cum_output_tokens": 111,`)
+
+	code, got, _ := runCheckJSON(t, f)
+	if code != exitOK || got.Verdict != "green" {
+		t.Fatalf("a zero→nonzero drift must stay green: exit=%d verdict=%q: %+v", code, got.Verdict, got)
+	}
+	var fields []string
+	for _, c := range got.Changed {
+		fields = append(fields, c.Field)
+	}
+	if !strings.Contains(strings.Join(fields, ","), "cost_usd") {
+		t.Fatalf("changed notes = %v, want cost_usd", fields)
+	}
+}
+
+// The soft-diff prior is the committed recording's TRANSCRIPT golden. A
+// desktop-local recording also carries hooks.jsonl.replay.json.golden, whose
+// summary is empty and which sorts first by name; taking the first golden
+// reported every metric of an unchanged run as changed.
+func TestRecordCheckPriorIsTheTranscriptGolden(t *testing.T) {
+	f := newCheckFixture(t)
+	write(t, filepath.Join(f.committedCell(), "recordings", checkRecording, "hooks.jsonl.replay.json.golden"),
+		`{"schema_version": 1, "summary": {"total_events": 0}}`+"\n")
+
+	code, got, _ := runCheckJSON(t, f)
+	if code != exitOK || got.Verdict != "green" {
+		t.Fatalf("exit=%d verdict=%q, want 0 and green: %+v", code, got.Verdict, got)
+	}
+	if len(got.Changed) != 0 {
+		t.Fatalf("an unchanged run must report no changed notes; got %+v", got.Changed)
+	}
+}

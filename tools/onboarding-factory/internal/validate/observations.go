@@ -55,6 +55,19 @@ type ObsDrift struct {
 	PctDelta float64 `json:"pct_delta,omitempty"`
 }
 
+// MarshalJSON leaves out a PctDelta that is not finite. addNumDrift records a
+// zero→nonzero flip as +Inf, which encoding/json refuses, and that refusal
+// dropped the whole report (TestRecordCheckZeroToNonzeroDriftStillPrintsJSON
+// was red on it). Prior and Current still show the flip.
+func (d ObsDrift) MarshalJSON() ([]byte, error) {
+	type plain ObsDrift
+	p := plain(d)
+	if math.IsInf(p.PctDelta, 0) || math.IsNaN(p.PctDelta) {
+		p.PctDelta = 0
+	}
+	return json.Marshal(p)
+}
+
 // ObservationReport is the result of comparing a recording's metric vector
 // against the spec (hard) and the prior recording (soft). Pass is false only
 // when a hard assertion fails; drifts never flip it.
