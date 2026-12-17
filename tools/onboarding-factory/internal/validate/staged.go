@@ -10,18 +10,33 @@ package validate
 // expected.jsonl, through the same cores `of record verify` uses
 // (ValidateExpectedAgainstForProfile, gradeObservations, gradeRecordFile).
 //
-// They differ from the committed-recording validators in one deliberate way:
-// a missing spec, a missing input file the spec needs, an unparsable replay
-// report, and an events.jsonl line the phase validator cannot use are ERRORS,
-// never a skip. The committed path skips a cell with no recording or no golden
-// because an unrecorded cell is normal, and loadEvents skips a line it cannot
-// use; a staged run with any of those is a run nobody fully graded, and the
-// caller must be able to tell that apart from a pass.
+// They differ from the committed-recording validators in two deliberate ways:
+//
+//  1. A missing spec, a missing input file the spec needs, an unparsable replay
+//     report, and an events.jsonl line the phase validator cannot use are
+//     ERRORS, never a skip. The committed path skips a cell with no recording
+//     or no golden because an unrecorded cell is normal, and loadEvents skips a
+//     line it cannot use; a staged run with any of those is a run nobody fully
+//     graded, and the caller must be able to tell that apart from a pass.
+//  2. The soft diff's prior. The committed path diffs the newest recording's
+//     golden against the recording before it (recordings[1]), read by
+//     readGoldenSummary, which takes the first *.replay.json.golden by name.
+//     Here the staged report is the run under test, so the prior is the newest
+//     committed recording (recordings[0]), through the golden that belongs to
+//     its transcript (stagedSoftDiffPrior). When there is no usable prior, the
+//     report's note says why.
+//
+// The observations axis grades reports/staged.json, not a committed golden.
+// run-cell.sh writes that report with the pricing cache pinned to the snapshot
+// the replay goldens are generated under, so the two are priced alike
+// (scripts/lib/replay-pricing-pin_test.sh; it was red before the pin).
 
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -86,16 +101,9 @@ func ValidateStagedObservations(specDir, reportPath string, profile matrix.Execu
 	if err != nil {
 		return nil, err
 	}
-	var prior *replaySummary
-	if len(recordings) > 0 {
-		if p, ok := transcriptGoldenSummary(recordings[0].Dir); ok {
-			prior = &p
-		}
-	}
+	prior, notRun := stagedSoftDiffPrior(recordings, profile)
 	rep := gradeObservations(spec, cur, prior)
-	if prior == nil {
-		rep.Note = fmt.Sprintf("no committed %s recording with a replay golden to diff against", profile)
-	}
+	rep.Note = notRun
 	return rep, nil
 }
 
@@ -141,18 +149,42 @@ func validateStagedRecords(specDir, path, kind string, pick func(*ExpectedMeta) 
 	return gradeRecordFile(kind, pick(meta), path)
 }
 
-// transcriptGoldenSummary reads the summary of the golden that belongs to
-// recDir's transcript. readGoldenSummary takes the first *.replay.json.golden
-// by name instead, and in the 21 desktop-local recordings that carry a
+// stagedSoftDiffPrior returns the summary of the golden that belongs to the
+// transcript of the newest committed recording, the soft diff's prior. When
+// there is none it returns nil and a note saying why the soft diff did not
+// run: no committed recording of profile, no transcript in it, or a golden
+// that is missing, unreadable or unparsable. Each cause is its own note, which
+// check prints, so a run it could not diff never reads like one it diffed and
+// found unchanged (TestRecordCheckSaysWhenTheSoftDiffCouldNotRun was red on
+// both: the text said nothing, and the note named the wrong cause).
+//
+// readGoldenSummary takes the first *.replay.json.golden by name instead, and
+// in the 21 desktop-local recordings that carry a
 // hooks.jsonl.replay.json.golden that is the hooks file's, whose summary is
 // empty (TestRecordCheckPriorIsTheTranscriptGolden was red on it).
-func transcriptGoldenSummary(recDir string) (replaySummary, bool) {
-	transcript := internalreplay.TranscriptPath(recDir)
-	if transcript == "" {
-		return replaySummary{}, false
+func stagedSoftDiffPrior(recordings []matrix.Recording, profile matrix.ExecutionProfile) (*replaySummary, string) {
+	const notRun = "soft diff not run: "
+	if len(recordings) == 0 {
+		return nil, fmt.Sprintf(notRun+"no committed %s recording to diff against", profile)
 	}
-	summary, err := readReportSummary(transcript + ".replay.json.golden")
-	return summary, err == nil
+	newest := recordings[0].Dir
+	transcript := internalreplay.TranscriptPath(newest)
+	if transcript == "" {
+		return nil, fmt.Sprintf(notRun+"the newest committed %s recording has no transcript: %s", profile, newest)
+	}
+	golden := transcript + ".replay.json.golden"
+	summary, err := readReportSummary(golden)
+	var pathErr *fs.PathError
+	switch {
+	case err == nil:
+		return &summary, ""
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Sprintf(notRun+"the newest committed %s recording's transcript golden is missing: %s", profile, golden)
+	case errors.As(err, &pathErr):
+		return nil, fmt.Sprintf(notRun+"the newest committed %s recording's transcript golden could not be read: %v", profile, err)
+	default:
+		return nil, fmt.Sprintf(notRun+"the newest committed %s recording's transcript golden is unparsable: %v", profile, err)
+	}
 }
 
 // loadStagedSpecMeta is loadExpectedMeta for the staged validators, except that

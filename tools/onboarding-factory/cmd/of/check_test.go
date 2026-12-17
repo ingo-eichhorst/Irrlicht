@@ -178,6 +178,11 @@ type checkOutputAxis struct {
 	Axis    string `json:"axis"`
 	Verdict string `json:"verdict"`
 	Reason  string `json:"reason"`
+	// Report.Note is the observations report's note; no other axis's report
+	// carries a "note" field.
+	Report struct {
+		Note string `json:"note"`
+	} `json:"report"`
 }
 
 func (o checkOutput) find(t *testing.T, name string) checkOutputAxis {
@@ -688,4 +693,69 @@ func TestRecordCheckPriorIsTheTranscriptGolden(t *testing.T) {
 	if len(got.Changed) != 0 {
 		t.Fatalf("an unchanged run must report no changed notes; got %+v", got.Changed)
 	}
+}
+
+// When the soft diff cannot run, check says so in its text output as well as
+// in the JSON note, and says why. A committed transcript golden that is missing
+// or unparsable used to leave the text byte-identical to a run that was diffed
+// and found nothing, and the JSON note named the wrong cause for the corrupt
+// one (foreman review of PR #2246, finding 2). The verdict does not change: the
+// soft diff is never red.
+func TestRecordCheckSaysWhenTheSoftDiffCouldNotRun(t *testing.T) {
+	golden := func(f checkFixture) string {
+		return filepath.Join(f.committedCell(), "recordings", checkRecording, "transcript.jsonl.replay.json.golden")
+	}
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, f checkFixture)
+		cause string
+	}{
+		{"transcript golden missing", func(t *testing.T, f checkFixture) {
+			if err := os.Remove(golden(f)); err != nil {
+				t.Fatal(err)
+			}
+		}, "transcript golden is missing"},
+		{"transcript golden unparsable", func(t *testing.T, f checkFixture) {
+			write(t, golden(f), "{not json\n")
+		}, "transcript golden is unparsable"},
+		{"no committed recording", func(t *testing.T, f checkFixture) {
+			if err := os.RemoveAll(filepath.Join(f.committedCell(), "recordings")); err != nil {
+				t.Fatal(err)
+			}
+		}, "no committed cli-local recording to diff against"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCheckFixture(t)
+			tc.setup(t, f)
+
+			code, got, _ := runCheckJSON(t, f)
+			if code != exitOK || got.Verdict != "green" {
+				t.Fatalf("exit=%d verdict=%q, want 0 and green (the soft diff is never red): %+v", code, got.Verdict, got)
+			}
+			note := got.find(t, "observations").Report.Note
+			if !strings.Contains(note, "soft diff not run") || !strings.Contains(note, tc.cause) {
+				t.Errorf("JSON observations note = %q, want \"soft diff not run\" and %q", note, tc.cause)
+			}
+
+			_, text, _ := runOf("record", "check", f.staging, "--repo-root", f.repoRoot)
+			if !strings.Contains(text, "soft diff not run") || !strings.Contains(text, tc.cause) {
+				t.Errorf("text output does not say the soft diff did not run (%s):\n%s", tc.cause, text)
+			}
+		})
+	}
+
+	// The lock that keeps the line meaningful: a run that was diffed prints no
+	// such line and carries no note.
+	t.Run("a diffed run says nothing of the kind", func(t *testing.T) {
+		f := newCheckFixture(t)
+		_, got, _ := runCheckJSON(t, f)
+		if note := got.find(t, "observations").Report.Note; note != "" {
+			t.Errorf("JSON observations note = %q on a run that was diffed, want none", note)
+		}
+		_, text, _ := runOf("record", "check", f.staging, "--repo-root", f.repoRoot)
+		if strings.Contains(text, "soft diff not run") {
+			t.Errorf("text output says the soft diff did not run on a run that was diffed:\n%s", text)
+		}
+	})
 }

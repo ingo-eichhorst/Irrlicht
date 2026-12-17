@@ -27,11 +27,22 @@ import (
 // which name wherever the run happened to execute.
 //
 // It grades the same five axes `of record verify` grades for a committed
-// recording, with verify's rule for each, against the committed cell's
-// expected.jsonl: the lifecycle phases (state), the observations block
-// (against reports/staged.json's summary), and the transcript, event and
-// session-update assertions. A metric that moved against the newest
-// committed recording is a `changed` note, never red.
+// recording against the committed cell's expected.jsonl: the lifecycle phases
+// (state), the observations block (against reports/staged.json's summary), and
+// the transcript, event and session-update assertions. Each axis is accepted by
+// verify's rule for it (verify.go: stateOK … sessionUpdatesOK). It departs from
+// verify on purpose in two places, both in internal/validate/staged.go:
+//
+//   - what it will grade from: a missing or unreadable input, a summary-less
+//     report, or a staged events.jsonl line the phase validator would drop
+//     makes the axis ungradable, where verify skips or tolerates it;
+//   - the soft diff's prior: the newest committed recording's transcript
+//     golden, where verify diffs the newest recording against the one before
+//     it through the first *.replay.json.golden by name.
+//
+// A metric that moved against that prior is a `changed` note, never red, as
+// in verify. When there is no prior to diff against, the observations axis
+// says why instead of printing nothing.
 //
 // Exit codes:
 //
@@ -398,6 +409,11 @@ func printCheckAxis(stdout io.Writer, axis checkAxis) {
 		}
 	case *validate.ObservationReport:
 		printObservationAsserts(stdout, report.Asserts)
+		// The note says why the soft diff did not run; without it, a run
+		// that could not be diffed prints what an unchanged one prints.
+		if report.Note != "" {
+			fmt.Fprintf(stdout, "    ! %s\n", report.Note)
+		}
 	case *validate.RecordReport:
 		printRecordAsserts(stdout, report.Asserts)
 	}
