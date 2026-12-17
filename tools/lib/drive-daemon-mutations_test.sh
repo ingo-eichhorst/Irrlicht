@@ -83,18 +83,21 @@
 #  33. run-cell.sh no longer registers stop_visibility_on_exit with the
 #      bundle's EXIT handler → a signalled run's bundle (the mock case) logs
 #      the websocket error of a capture left attached through the daemon drain
-#  34. run-cell-multi.sh no longer registers it → its order pin fails (no
-#      bundle case reaches that runner's capture)
+#  34. run-cell-multi.sh no longer registers it → a TERMed multi run's bundle
+#      (the multiterm case) logs the same websocket error
 #  35. the teardown returns non-zero → the handler would count it against
 #      the run
 #  36. run-cell-bundle_test.sh under a node without WebSocket (an input, no
 #      source mutation) must refuse with exit 2 rather than run its cases
+#  37. the teardown no longer sends its stderr to stdout → its warnings reach
+#      the caller's stderr, a dead pipe under `… 2>&1 | head`
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
 # assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
-# 2026-12-17 on the Factory build host, all thirty-six went red (rows 1–31
-# and 33–35 under their mutation, checks 32 and 36 under their input) and the
-# whole file took 86 s under /bin/bash 3.2.57 and 86 s under Homebrew bash 5.3.20
+# 2026-12-17 on the Factory build host, all thirty-seven went red (rows 1–31,
+# 33–35 and 37 under their mutation, checks 32 and 36 under their input) and
+# the whole file took 104 s under /bin/bash 3.2.57 and 108 s under Homebrew
+# bash 5.3.20
 # (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
 # timed with date +%s; for 5.3 a `bash` symlink to it first on PATH), against
 # 426 s and 375 s for twenty-nine rows when every row ran the whole test.
@@ -532,23 +535,22 @@ assert_bash_test_goes_red \
   "$BUNDLE_TEST" \
   "FAIL: mock: the handler stopped the capture before the daemon"
 
-# ── 34. run-cell-multi.sh no longer registers it (no bundle case reaches its
-#        capture, so the order pin is what holds it) ──
+# ── 34. run-cell-multi.sh no longer registers it ──
+# The bundle test's multiterm case TERMs that runner with its capture attached.
 assert_bash_test_goes_red \
   "run-cell-multi.sh not registering stop_visibility_on_exit" \
   "tools/onboarding-factory/scripts/run-cell-multi.sh" \
   'run_bundle_add_teardown stop_visibility_on_exit || {' \
   'true || {' \
-  "$VISIBILITY_TEST" \
-  "FAIL: rig order (run-cell-multi.sh) — " \
-  order
+  "$BUNDLE_TEST" \
+  "FAIL: multiterm: the handler stopped the capture before the daemon"
 
 # ── 35. the teardown's status reaches the handler ──
 assert_bash_test_goes_red \
   "stop_visibility_on_exit returning non-zero" \
   "$VISIBILITY" \
-  $'  stop_ui_capture\n  return 0\n}\n\nvisibility_manifest_json() {' \
-  $'  stop_ui_capture\n  return 1\n}\n\nvisibility_manifest_json() {' \
+  $'  } 2>&1\n  return 0\n}\n' \
+  $'  } 2>&1\n  return 1\n}\n' \
   "$VISIBILITY_TEST" \
   "FAIL: exit-stop running" \
   exit-stop
@@ -575,6 +577,17 @@ else
   fails=$((fails + 1))
 fi
 rm -rf "$nows_dir"
+
+# ── 37. the teardown's warnings go to stderr ──
+# Under bash 3.2 a dead stderr keeps them buffered into daemon.shutdown.
+assert_bash_test_goes_red \
+  "stop_visibility_on_exit writing to stderr" \
+  "$VISIBILITY" \
+  $'    stop_ui_capture\n  } 2>&1\n' \
+  $'    stop_ui_capture\n  }\n' \
+  "$VISIBILITY_TEST" \
+  "FAIL: exit-stop stderr" \
+  exit-stop
 
 echo
 if [[ $fails -eq 0 ]]; then

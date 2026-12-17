@@ -697,13 +697,27 @@ if want_section exit-stop; then
     fail "exit-stop" "nothing to stop (watch ${wpid:-<none>}, capture ${cpid:-<none>}, polls $(calls)) — nothing was observed"
   else
     rc=0
-    stop_visibility_on_exit >/dev/null 2>"$TMP/exit-stop.err" || rc=$?
+    stop_visibility_on_exit >"$TMP/exit-stop.out" 2>"$TMP/exit-stop.err" || rc=$?
     if [[ $rc -eq 0 ]] && pid_gone "$wpid" 2>/dev/null && pid_gone "$cpid" 2>/dev/null &&
        jq -e '.status == "stopped"' <<<"$UI_CAPTURE_JSON" >/dev/null 2>&1 &&
        jq -e '.status == "not_seen" and .polls >= 1' <<<"$DISCOVERY_JSON" >/dev/null 2>&1; then
       pass "the teardown stops a running watch and capture and grades both (rc 0)"
     else
       fail "exit-stop running" "rc=$rc ui=[$UI_CAPTURE_JSON] discovery=[$DISCOVERY_JSON] err=[$(head -c 300 "$TMP/exit-stop.err")]"
+    fi
+    # In the handler stdout is exit-handler.log and stderr is still the
+    # caller's: a dead pipe under `run-cell.sh … 2>&1 | head`. Under bash 3.2 a
+    # stderr write that fails stays buffered and reaches the handler's next
+    # file write, daemon.shutdown (review of 08f01378d, run). So the teardown
+    # writes its grades, warnings included, to stdout alone. Here the watch
+    # read no session and the capture no frame, so both stops also warn, and
+    # those warnings are stderr writes inside the stops.
+    if [[ ! -s "$TMP/exit-stop.err" ]] && grep -q '^ui capture: ' "$TMP/exit-stop.out" &&
+       grep -q '^discovery: the daemon never listed' "$TMP/exit-stop.out" &&
+       grep -q '^WARNING: the websocket capture received no frame' "$TMP/exit-stop.out"; then
+      pass "the teardown writes both grades to stdout (the handler's log) and nothing to stderr"
+    else
+      fail "exit-stop stderr" "stdout=[$(head -c 300 "$TMP/exit-stop.out")] stderr=[$(head -c 300 "$TMP/exit-stop.err")]"
     fi
     # After the runner's own stops (here, the call above) it does nothing. A
     # lock: both stops were already no-ops once run. Not in $(…), so a changed

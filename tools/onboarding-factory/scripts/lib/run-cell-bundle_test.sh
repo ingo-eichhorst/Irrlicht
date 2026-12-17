@@ -48,6 +48,8 @@
 #   deadpipe — the runner's stdout reader goes away while the daemon is armed
 #              (`run-cell.sh … | head`); under bash 5.3 a default SIGPIPE
 #              killed the runner without its EXIT trap (review of PR #2242)
+#   multiterm — run-cell-multi.sh TERMed while its drivers run: the handler
+#              stops the websocket capture before the daemon (#2225)
 # RUN_BUNDLE_E2E_ONLY=<case> runs one case (the mutation rows use it).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
@@ -62,9 +64,9 @@ for tool in jq git python3 node; do
   command -v "$tool" >/dev/null || { echo "run-cell-bundle_test: $tool is required" >&2; exit 2; }
 done
 # Both runners refuse, before any spawn, a node that cannot run the websocket
-# capture (#2225). Under such a node every case would end at that refusal, and
-# one (prespawn) would still read as a pass, so refuse here instead, as
-# daemon-visibility_test.sh does.
+# capture (#2225). Under such a node every case would end at that refusal and
+# fail for it rather than for what the case tests, so refuse here instead,
+# naming the cause, as daemon-visibility_test.sh does.
 node "$REAL_REPO/replaydata/_lib/drive/capture-session-updates.mjs" --preflight >/dev/null 2>&1 || {
   echo "run-cell-bundle_test: $(node --version 2>/dev/null) cannot run the websocket capture (it needs Node 22 or later) — every case would end at the runners' refusal" >&2
   exit 2
@@ -321,6 +323,13 @@ esac
 # deadpipe: note what the run looks like with the daemon up, tell the reader to
 # go, and return only once it has, so the runner's next write is into a dead
 # pipe. Bounded: a reader that never leaves is reported, not waited on.
+# term: the operator kills run-cell-multi.sh while its drivers run (it starts
+# each driver with `&`, so this driver's parent is the runner). One adapter's
+# driver sends it.
+if [[ "${STUB_DRIVER_MODE:-}" == term && "$STAGING" == */claudecode ]]; then
+  kill -TERM "$PPID"
+  exit 0
+fi
 if [[ "${STUB_DRIVER_MODE:-}" == deadpipe ]]; then
   dpid="$(cat "$IRRLICHT_ONBOARD_HOME/stub-daemon.pid" 2>/dev/null)"
   printf 'daemon=%s config=%s\n' "$([[ -n "$dpid" ]] && kill -0 "$dpid" 2>/dev/null && echo alive || echo dead)" \
@@ -401,9 +410,6 @@ the_bundle() {
 
 mf() { jq -r "$2" "$1/run-manifest.json" 2>/dev/null || echo "<no manifest>"; }
 
-# common_fields <label> <bundle> — the identity every bundle carries: run_id,
-# started_at, ended_at and bundle_dir (a case that pins the exit status asserts
-# exit_code itself).
 # capture_stopped_first <case> <bundle> — the EXIT handler stopped the websocket
 # capture before it drained the daemon (#2225). A capture still attached
 # through the shutdown sees the stream fail and logs a websocket error that the
@@ -418,6 +424,9 @@ capture_stopped_first() {
     "$(grep -h 'websocket error' "$log")"
 }
 
+# common_fields <label> <bundle> — the identity every bundle carries: run_id,
+# started_at, ended_at and bundle_dir (a case that pins the exit status asserts
+# exit_code itself).
 common_fields() {
   local label="$1" b="$2"
   assert_match "$label: run_id is set" '^[0-9a-f-]{8,}$' "$(mf "$b" '.run_id // empty')"
@@ -630,6 +639,29 @@ if want deadpipe; then
     assert_eq "daemon.shutdown was written before the copy" "sigint" "$(cat "$b/daemon.shutdown" 2>/dev/null)"
     capture_stopped_first "deadpipe" "$b"
     common_fields "deadpipe" "$b"
+  fi
+  show_log_on_fail "$before" "$c"
+fi
+
+# --- multiterm: run-cell-multi.sh TERMed with its capture attached -------------
+if want multiterm; then
+  before=$fails
+  echo "== run-cell-multi.sh TERMed while its drivers run: the capture is stopped before the daemon =="
+  c="$TMP/multiterm"; mkdir -p "$c"
+  RIG_ARGS=(pair-turn claudecode)
+  run_rig "$c" run-cell-multi.sh STUB_DRIVER_MODE=term
+  # bash re-raises TERM after the EXIT handler: 128+15.
+  assert_eq "the TERMed runner exits 143" "143" "$RIG_RC"
+  b="$(the_bundle "$c")"
+  assert_match "a bundle exists at <root>/_multi/<scenario>-<ts>-<pid>" "/runs/_multi/pair-turn-[0-9]{8}T[0-9]{6}-[0-9]+$" "$b"
+  if [[ -n "$b" ]]; then
+    assert_eq "error names the missing verdict" "exited_without_verdict" "$(mf "$b" .error)"
+    assert_match "the daemon was stopped, after the capture" '^sig(int|term)$' "$(cat "$b/daemon.shutdown" 2>/dev/null)"
+    # The capture was running: the handler's log holds its grade.
+    assert_match "the handler graded the capture it stopped" '^ui capture: [0-9]+ frame' \
+      "$(grep -h '^ui capture: [0-9]' "$b/exit-handler.log" 2>/dev/null | head -1)"
+    capture_stopped_first "multiterm" "$b"
+    common_fields "multiterm" "$b"
   fi
   show_log_on_fail "$before" "$c"
 fi

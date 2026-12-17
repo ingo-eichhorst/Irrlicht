@@ -682,12 +682,13 @@ if want tools; then
   # drive-daemon-mutations_test.sh (#2225): its anchors live in the drive lib
   # (daemon.sh and the capture script), the deepseek driver, the rig's
   # visibility lib, both runners (run-cell.sh and run-cell-multi.sh, whose
-  # order the visibility test pins) and promote-recording.sh, and its rows run
-  # run-cell-bundle_test.sh too. The suite trigger above matches none of those
-  # but promote-recording.sh (`^tools/[^/]*\.sh$`), which is listed anyway so
-  # the regex names every file the fixture reads; the fixture file itself
-  # triggers it too.
-  fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
+  # order the visibility test pins) and promote-recording.sh. Its rows also
+  # run run-cell-bundle_test.sh, whose teardown rows observe lib/run-bundle.sh's
+  # EXIT handler, so both are listed. The suite trigger above matches none of
+  # these but promote-recording.sh (`^tools/[^/]*\.sh$`), listed anyway so the
+  # regex names every file the fixture mutates. The other libraries the tests
+  # source are not listed. The fixture file itself triggers it too.
+  fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|lib/run-bundle\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
                "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).

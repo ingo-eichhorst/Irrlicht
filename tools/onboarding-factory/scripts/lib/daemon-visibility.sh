@@ -355,21 +355,27 @@ stop_discovery_watch() {
   return 0
 }
 
-# visibility_manifest_json — the run-manifest.json fragment. A part that was
-# never started, or is still running (an exit before the stop), is left out
-# rather than reported with a value nobody measured.
 # stop_visibility_on_exit — see the header. Each stop is a no-op once it has
 # run (stop_discovery_watch clears DISCOVERY_FILE, stop_ui_capture clears
 # UI_CAPTURE_PID), so after the runner's own stops this does nothing; the
-# exit-stop section of daemon-visibility_test.sh holds that. Returns 0 whatever
-# a stop says, since the handler counts a teardown's status against the run,
-# and each stop reports its own trouble.
+# exit-stop section of daemon-visibility_test.sh holds that. Everything the
+# stops print goes to stdout, which the handler points at exit-handler.log:
+# its stderr is still the caller's, and under bash 3.2 a write to a dead
+# stderr stays buffered and lands in the handler's next file write,
+# daemon.shutdown (review of 08f01378d, as run). Returns 0 whatever a stop
+# says, since the handler counts a teardown's status against the run, and each
+# stop reports its own trouble.
 stop_visibility_on_exit() {
-  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"
-  stop_ui_capture
+  {
+    stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"
+    stop_ui_capture
+  } 2>&1
   return 0
 }
 
+# visibility_manifest_json — the run-manifest.json fragment. A part that was
+# never started, or is still running (an exit before the stop), is left out
+# rather than reported with a value nobody measured.
 visibility_manifest_json() {
   jq -nc --argjson d "$DISCOVERY_JSON" --argjson u "$UI_CAPTURE_JSON" '
     (if ($d.status == "not_started" or $d.status == "running") then {}
