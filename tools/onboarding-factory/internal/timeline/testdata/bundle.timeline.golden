@@ -1,0 +1,48 @@
+run bundle: bundle — claudecode 1-1_basic-turn, verdict STAGED
+lanes, in tie-break order:
+  driver      present  3 entries
+              driver-steps.jsonl: 3 entries
+  screen      present  2 entries
+              panes/: 2 entries; 1 untimed (no driver step names it): panes/009-orphan.txt
+  transcript  present  2 entries
+              replaydata/agents/claudecode/scenarios/1-1_basic-turn/transcript.jsonl: 2 entries; 1 untimed line
+  daemon      present  7 entries
+              recordings/2026-12-17T100000-0a0b0c.jsonl: 7 entries
+  decision    present  5 entries
+              recordings/trace/2026-12-17T100000-0a0b0c.jsonl: 5 entries
+  ui          present  5 entries
+              ui-updates.jsonl: 5 entries; 1 untimed line; 1 malformed line
+  log         present  2 entries
+              daemon.log: 2 entries; 1 untimed line; stamps carry no zone: read as UTC, 1 s resolution
+untimed sources, listed and never interleaved:
+  driver.log: driver stderr, no per-line time
+  driver.log.stdout.1: tmux pipe-pane stream, no per-line time
+  session_updates.jsonl: websocket frames with no receive time
+filter: every session, the whole run
+
+2026-12-17T10:00:00.000Z  log         -       startup scan: 0 transcripts
+2026-12-17T10:00:00.500Z  driver      -       step 1 send, slot 1
+2026-12-17T10:00:00.500Z  screen      -       panes/001-send.txt: > hi
+2026-12-17T10:00:00.800Z  transcript  sess-a  line 1: user
+2026-12-17T10:00:01.000Z  daemon      sess-a  transcript_new
+2026-12-17T10:00:01.010Z  daemon      sess-a  state_transition → working (new session created)
+2026-12-17T10:00:01.010Z  decision    sess-a  bypass:new-session → working (new session created)
+2026-12-17T10:00:01.020Z  ui          sess-a  session_created working, seq 1
+2026-12-17T10:00:02.000Z  daemon      sess-a  transcript_activity
+2026-12-17T10:00:02.004Z  decision    sess-a  activity/immediate skipped: no_substantive_activity
+2026-12-17T10:00:02.500Z  transcript  sess-a  line 3: assistant
+2026-12-17T10:00:03.000Z  driver      -       step 2 wait_turn, slot 1
+2026-12-17T10:00:03.000Z  screen      -       panes/002-wait_turn.txt: Hello! How can I help?
+2026-12-17T10:00:03.500Z  daemon      sess-b  transcript_new
+2026-12-17T10:00:03.510Z  daemon      sess-b  state_transition → ready (new session created)
+2026-12-17T10:00:03.510Z  decision    sess-b  bypass:new-session → ready (new session created)
+2026-12-17T10:00:03.520Z  ui          sess-b  session_created ready, seq 2
+2026-12-17T10:00:04.000Z  daemon      sess-a  transcript_activity
+2026-12-17T10:00:04.005Z  decision    sess-a  activity/terminal verdict ready [agent_done, transcript], dwell admitted → ready
+2026-12-17T10:00:04.006Z  daemon      sess-a  state_transition working → ready (agent done)
+2026-12-17T10:00:04.020Z  ui          sess-a  session_updated ready, seq 3
+2026-12-17T10:00:05.000Z  decision    sess-b  refresh-tick verdict ready [agent_done, transcript], dwell admitted → ready
+2026-12-17T10:00:05.000Z  ui          -       history_tick_v2
+2026-12-17T10:00:05.500Z  ui          -       non-JSON frame: keepalive
+2026-12-17T10:00:06.000Z  driver      -       step 3 sleep, pane_error: no pane target
+2026-12-17T10:00:06.000Z  log         -       shutdown requested

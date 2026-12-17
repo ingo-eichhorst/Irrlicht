@@ -1,0 +1,7 @@
+{"seq":1,"ts":"2026-12-17T10:00:01.000Z","kind":"transcript_new","session_id":"sess-a","adapter":"claude-code","transcript_path":"/fixture/sess-a.jsonl"}
+{"seq":2,"ts":"2026-12-17T10:00:01.010Z","kind":"state_transition","session_id":"sess-a","new_state":"working","reason":"new session created"}
+{"seq":3,"ts":"2026-12-17T10:00:02.000Z","kind":"transcript_activity","session_id":"sess-a","adapter":"claude-code","transcript_path":"/fixture/sess-a.jsonl","file_size":420}
+{"seq":4,"ts":"2026-12-17T10:00:03.500Z","kind":"transcript_new","session_id":"sess-b","adapter":"claude-code","transcript_path":"/fixture/sess-b.jsonl"}
+{"seq":5,"ts":"2026-12-17T10:00:03.510Z","kind":"state_transition","session_id":"sess-b","new_state":"ready","reason":"new session created"}
+{"seq":6,"ts":"2026-12-17T10:00:04.000Z","kind":"transcript_activity","session_id":"sess-a","adapter":"claude-code","transcript_path":"/fixture/sess-a.jsonl","file_size":900}
+{"seq":7,"ts":"2026-12-17T10:00:04.006Z","kind":"state_transition","session_id":"sess-a","prev_state":"working","new_state":"ready","reason":"agent done"}

@@ -56,6 +56,7 @@ const usage = `usage:
   of cell write --agent a --scenario s --file metadata.json [--folder f]
   of cell spec  --agent a --scenario s --file expected.jsonl [--folder f]
   of verify --agent a --scenario s [--folder f] [--json]
+  of timeline <bundle-dir> [--session id] [--from ts] [--to ts] [--json] [--log-tz zone]
   of record run --agent a --scenario s [--attach] [--dry-run]
   of record prereq-check --agent a
   of record verify --agent a --scenario s
@@ -85,6 +86,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCell(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr)
+	case "timeline":
+		return runTimeline(args[1:], stdout, stderr)
 	case "record":
 		return runRecord(args[1:], stdout, stderr)
 	case "hookcheck":

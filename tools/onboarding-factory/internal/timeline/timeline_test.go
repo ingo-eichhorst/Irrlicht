@@ -1,0 +1,231 @@
+package timeline
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// writeBundle lays out files (slash-separated path → content) under a temp
+// bundle dir.
+func writeBundle(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "bundle")
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func load(t *testing.T, dir string, f Filter) *Report {
+	t.Helper()
+	r, err := Load(dir, Options{LogZone: time.UTC, Filter: f})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return r
+}
+
+func laneOf(r *Report, lane Lane) LaneReport {
+	for _, l := range r.Lanes {
+		if l.Lane == lane {
+			return l
+		}
+	}
+	return LaneReport{}
+}
+
+// TestEqualTimestampsKeepTheFixedLaneOrder is a LOCK, green by construction:
+// one entry in every lane at the same millisecond, written so that no lane's
+// file order agrees with the lane order, must come out in Lanes order. Run it
+// with -count=20 to show the order does not vary between runs.
+func TestEqualTimestampsKeepTheFixedLaneOrder(t *testing.T) {
+	const ms = "1797501605000"
+	dir := writeBundle(t, map[string]string{
+		"ui-updates.jsonl":   `{"recv_ms":` + ms + `,"frame":{"type":"session_updated","session":{"session_id":"s","state":"ready"},"seq":9}}` + "\n",
+		"daemon.log":         "2026/12/17 10:00:05 a log line\n",
+		"driver-steps.jsonl": `{"ts_ms":` + ms + `,"n":1,"step":"send","slot":1,"pane":"panes/001-send.txt"}` + "\n",
+		"panes/001-send.txt": "> prompt\n",
+		"recordings/trace/r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","session_id":"s","pass":"bypass:force-ready",` +
+			`"prev_state":"working","state":"ready","reason":"forced"}` + "\n",
+		"recordings/r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","kind":"state_transition","session_id":"s",` +
+			`"prev_state":"working","new_state":"ready","reason":"forced"}` + "\n",
+		"replaydata/agents/a/scenarios/f/transcript.jsonl": `{"type":"assistant","timestamp":"2026-12-17T10:00:05.000Z"}` + "\n",
+	})
+	r := load(t, dir, Filter{})
+	var got []string
+	for _, e := range r.Entries {
+		got = append(got, string(e.Lane))
+	}
+	want := "driver screen transcript daemon decision ui log"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("lane order at one millisecond = %v, want %s", got, want)
+	}
+}
+
+// TestAMultiRunBundleReadsEachAdaptersStepsAndLeavesTheTranscriptSessionless:
+// #2223 puts a multi run's driver-steps.jsonl and panes/ under <adapter>/, and
+// stages one transcript per adapter, none of which is the manifest's session.
+func TestAMultiRunBundleReadsEachAdaptersStepsAndLeavesTheTranscriptSessionless(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"run-manifest.json":                                             `{"scenario":"5-1_x","cross_adapter":["claudecode","codex"],"verdict":"STAGED"}`,
+		"claudecode/driver-steps.jsonl":                                 `{"ts_ms":1797501600000,"n":1,"step":"send","slot":1,"pane":"panes/001-send.txt"}` + "\n",
+		"claudecode/panes/001-send.txt":                                 "claude screen\n",
+		"codex/driver-steps.jsonl":                                      `{"ts_ms":1797501600100,"n":1,"step":"send","slot":null,"pane":null,"pane_error":"no pane target"}` + "\n",
+		"codex/driver.log.stdout.1":                                     "pane bytes\n",
+		"replaydata/agents/claudecode/scenarios/5-1_x/transcript.jsonl": `{"type":"user","timestamp":"2026-12-17T10:00:00.200Z"}` + "\n",
+		"replaydata/agents/codex/scenarios/5-1_x/transcript.md":         "# a markdown transcript\n",
+	})
+	r := load(t, dir, Filter{})
+	if got := r.Run.describe(); got != "claudecode+codex 5-1_x, verdict STAGED" {
+		t.Errorf("run = %q", got)
+	}
+	var lines []string
+	for _, e := range r.Entries {
+		lines = append(lines, string(e.Lane)+"|"+e.Session+"|"+e.Summary)
+	}
+	want := []string{
+		"driver||claudecode: step 1 send, slot 1",
+		"screen||claudecode/panes/001-send.txt: claude screen",
+		"driver||codex: step 1 send, pane_error: no pane target",
+		"transcript||line 1: user",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Errorf("entries:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	tr := laneOf(r, LaneTranscript)
+	if len(tr.Sources) != 2 || tr.Sources[1].Note != "no per-line timestamps (.md)" {
+		t.Errorf("the markdown transcript is not named untimed: %+v", tr.Sources)
+	}
+	if len(r.UntimedSources) != 1 || r.UntimedSources[0].Path != "codex/driver.log.stdout.1" {
+		t.Errorf("untimed sources = %+v", r.UntimedSources)
+	}
+}
+
+// TestASourceWithNoTimedLineIsUntimedNotAbsent: a daemon.log whose lines carry
+// no stamp, and a transcript in a format with no per-line time, are listed as
+// untimed and contribute no entry.
+func TestASourceWithNoTimedLineIsUntimedNotAbsent(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"daemon.log": "starting\npanic: boom\n",
+		"replaydata/agents/aider/scenarios/f/transcript.md": "# chat\n",
+		"ui-updates.jsonl": `{"recv_ms":1797501600000,"frame":{"type":"session_created"}}` + "\n",
+	})
+	r := load(t, dir, Filter{})
+	for lane, want := range map[Lane]Status{LaneLog: StatusUntimed, LaneTranscript: StatusUntimed, LaneDecision: StatusAbsent, LaneUI: StatusPresent} {
+		if got := laneOf(r, lane).Status; got != want {
+			t.Errorf("%s: status %q, want %q", lane, got, want)
+		}
+	}
+	if s := laneOf(r, LaneLog).Sources[0]; s.Untimed != 2 || s.Entries != 0 {
+		t.Errorf("daemon.log source = %+v, want 2 untimed lines", s)
+	}
+}
+
+// TestAnUnreadableSourceIsReportedNotTreatedAsAbsent: a file or directory the
+// reader cannot open is named in the header with its error, and Unreadable
+// reports it; it never reads as "absent (file not in bundle)".
+func TestAnUnreadableSourceIsReportedNotTreatedAsAbsent(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 file; the check needs an unprivileged user")
+	}
+	dir := writeBundle(t, map[string]string{
+		"ui-updates.jsonl":   `{"recv_ms":1797501600000,"frame":{"type":"session_created"}}` + "\n",
+		"recordings/r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","kind":"transcript_new","session_id":"s"}` + "\n",
+		"daemon.log":         "2026/12/17 10:00:05 up\n",
+	})
+	for _, p := range []string{"ui-updates.jsonl", "recordings"} {
+		path := filepath.Join(dir, p)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	}
+	r := load(t, dir, Filter{})
+	if !r.Unreadable() {
+		t.Error("Unreadable() = false with two unreadable sources")
+	}
+	for _, lane := range []Lane{LaneUI, LaneDaemon} {
+		l := laneOf(r, lane)
+		if l.Status != StatusUnreadable || len(l.Sources) != 1 || !strings.Contains(l.Sources[0].Error, "permission denied") {
+			t.Errorf("%s: %+v, want unreadable with the permission error", lane, l)
+		}
+	}
+	var out bytes.Buffer
+	if err := Format(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "  ui          unreadable\n              ui-updates.jsonl: unreadable: ") {
+		t.Errorf("the header does not name the unreadable ui source:\n%s", out.String())
+	}
+}
+
+// TestALineLongerThanTheScannerDefaultIsRead: a websocket frame over 64 KiB
+// (bufio.Scanner's default token) is one entry, not a lane error.
+func TestALineLongerThanTheScannerDefaultIsRead(t *testing.T) {
+	big := strings.Repeat("x", 200*1024)
+	dir := writeBundle(t, map[string]string{
+		"ui-updates.jsonl": `{"recv_ms":1797501600000,"frame":{"type":"session_updated","session":{"session_id":"s","state":"working","pad":"` + big + `"}}}` + "\n",
+	})
+	r := load(t, dir, Filter{})
+	if l := laneOf(r, LaneUI); l.Status != StatusPresent || l.Entries != 1 {
+		t.Fatalf("ui lane = %+v, want 1 entry", l)
+	}
+}
+
+// TestLoadRefusesADirectoryWithNoLaneSource checks the sentinel the CLI keys
+// its "not a bundle" exit on.
+func TestLoadRefusesADirectoryWithNoLaneSource(t *testing.T) {
+	_, err := Load(writeBundle(t, map[string]string{"run-manifest.json": "{}"}), Options{LogZone: time.UTC})
+	if !errors.Is(err, ErrNoLaneSource) {
+		t.Fatalf("err = %v, want ErrNoLaneSource", err)
+	}
+}
+
+func TestOneLineKeepsASummaryOnItsLine(t *testing.T) {
+	if got := oneLine("a\tb\n\x1b[0mc  d"); got != "a b [0mc d" {
+		t.Errorf("oneLine = %q", got)
+	}
+	if got := []rune(oneLine(strings.Repeat("é", 500))); len(got) != maxSummary || got[maxSummary-1] != '…' {
+		t.Errorf("oneLine did not cap at %d runes: %d", maxSummary, len(got))
+	}
+}
+
+// TestASymlinkedDirectoryIsRead: a lane directory that is a symlink is read
+// through, not reported absent.
+func TestASymlinkedDirectoryIsRead(t *testing.T) {
+	real := writeBundle(t, map[string]string{
+		"r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","kind":"transcript_new","session_id":"s"}` + "\n",
+	})
+	dir := writeBundle(t, map[string]string{"daemon.log": "2026/12/17 10:00:05 up\n"})
+	if err := os.Symlink(real, filepath.Join(dir, "recordings")); err != nil {
+		t.Fatal(err)
+	}
+	if l := laneOf(load(t, dir, Filter{}), LaneDaemon); l.Status != StatusPresent || l.Entries != 1 {
+		t.Fatalf("daemon lane through a symlinked recordings/ = %+v, want 1 entry", l)
+	}
+}
+
+// TestAnEmptySourceIsPresentWithNoEntries: an empty daemon.log (irrlichd
+// wrote nothing to stdout or stderr) is present with no entries, not
+// "untimed", which would claim lines without a time.
+func TestAnEmptySourceIsPresentWithNoEntries(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"daemon.log":         "",
+		"recordings/r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","kind":"transcript_new","session_id":"s"}` + "\n",
+	})
+	l := laneOf(load(t, dir, Filter{}), LaneLog)
+	if l.Status != StatusPresent || l.Entries != 0 || len(l.Sources) != 1 || l.Sources[0].Note != "empty" {
+		t.Fatalf("log lane = %+v, want present, 0 entries, noted empty", l)
+	}
+}

@@ -1,0 +1,5 @@
+{"seq":2,"ts":"2026-12-17T10:00:01.010Z","session_id":"sess-a","pass":"bypass:new-session","state":"working","reason":"new session created"}
+{"seq":3,"ts":"2026-12-17T10:00:02.004Z","session_id":"sess-a","pass":"activity","debounce":"immediate","observed_at":"2026-12-17T10:00:02.001Z","skip":"no_substantive_activity","prev_state":"working","state":"working"}
+{"seq":5,"ts":"2026-12-17T10:00:03.510Z","session_id":"sess-b","pass":"bypass:new-session","state":"ready","reason":"new session created"}
+{"seq":6,"ts":"2026-12-17T10:00:04.005Z","session_id":"sess-a","pass":"activity","debounce":"terminal","event_types":["assistant"],"event_count":1,"prev_state":"working","verdict":{"state":"ready","rule":"agent_done","tier":"transcript","authoritative":false},"candidate":"ready","dwell":{"admitted":true},"state":"ready"}
+{"seq":7,"ts":"2026-12-17T10:00:05.000Z","session_id":"sess-b","pass":"refresh-tick","prev_state":"ready","verdict":{"state":"ready","rule":"agent_done","tier":"transcript","authoritative":false},"candidate":"ready","dwell":{"admitted":true},"state":"ready"}
