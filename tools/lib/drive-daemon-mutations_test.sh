@@ -35,8 +35,8 @@
 #      through the drain and the STAGED manifest has no ui_capture (the order
 #      pin over run-cell-multi.sh)
 #  11. stop_discovery_watch no longer looks up the id the driver reported → a
-#      headless codex or pi cell, whose agent picks its own id, reads
-#      not_seen
+#      headless codex cell, whose daemon id is the thread id its driver
+#      reports, reads not_seen (pi's daemon id differs: row 15)
 #  12. every proc- row is a placeholder again, transcript or not → an aider
 #      cell, whose session keeps its proc-<PID> id, is never discovered
 #  13. the capture re-serialises a frame that holds a raw CR or LF → a number
@@ -44,10 +44,40 @@
 #  14. daemon_capture_start no longer tells a node without WebSocket (the
 #      script's exit 3) from a capture that never opened → an old node reads
 #      as a timeout rather than a refusal that names it
+#  15. stop_discovery_watch no longer looks up the transcript path the driver
+#      reported → a headless pi cell (daemon id <ts>_<uuid>, reported id the
+#      bare uuid) reads not_seen
+#  16. a watch that never read a snapshot reads not_seen again → "could not
+#      look" and "was not listed" print the same
+#  17. run-cell.sh's write_error_manifest stops the observers AFTER its jq
+#      write → every ERROR manifest drops ui_capture and discovery (the stops'
+#      order inside the function; the anchor is derived from the file, below)
+#  18. the same move in run-cell-multi.sh's write_error_manifest
+#  19. the discovery watch ignores its owner shell going away → an orphaned
+#      watch polls the daemon for ever (the --attach path)
+#  20. daemon_capture_start no longer stops a capture still waiting at the
+#      timeout → it stays attached to a daemon that never upgraded
+#  21. the capture script loses its WebSocket guard → a node without one
+#      passes the preflight (run through a real node with
+#      --no-experimental-websocket, not a stub)
+#  22. the capture script exits 1, not 3, without a WebSocket → the start
+#      cannot tell an old node from a capture that failed
+#  23. run-cell.sh loses `ui_capture_preflight || exit 1` → an old node is
+#      found out after the daemon is spawned and the hooks installed
+#  24. run-cell.sh's write_error_manifest loses its stop_discovery_watch
+#  25. run-cell.sh's write_error_manifest loses its stop_ui_capture
+#  26. run-cell-multi.sh's write_error_manifest loses its stop_ui_capture
+#  27. the discovery scan drops the preferred-id clause → a headless
+#      claudecode cell, found live only by that id, is never found live
+#  28. the at-stop warning for a session matched after the run never fires
+#  29. IRRLICHT_ONBOARD_DISCOVERY_POLL_S goes unvalidated again → a bad value
+#      polls the daemon back to back
 #
-# As run on 2026-12-17, all fourteen went red and the whole file took 100 s
-# (`bash tools/lib/drive-daemon-mutations_test.sh`, timed with date +%s on the
-# Factory build host). Per-row times were not measured.
+# As run on 2026-12-17 on the Factory build host, all twenty-nine went red and
+# the whole file took 426 s under /bin/bash 3.2.57 and 375 s under Homebrew
+# bash 5.3.20 (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
+# timed with date +%s; for 5.3 a `bash` symlink to it first on PATH). Per-row
+# times were not measured.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -257,10 +287,155 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "daemon_capture_start not refusing a node without WebSocket" \
   "$DAEMON" \
-  '      if [[ $rc -eq 3 ]]; then' \
-  '      if false; then' \
+  '    if [[ $rc -eq 3 ]]; then' \
+  '    if false; then' \
   "$VISIBILITY_TEST" \
   "FAIL: capture start on an old node"
+
+# ── 15. the after-run lookup by transcript path is gone ──
+assert_bash_test_goes_red \
+  "stop_discovery_watch ignoring the reported transcript path" \
+  "$VISIBILITY" \
+  'select($transcript != "" and .transcript_path == $transcript)' \
+  'select($transcript != "" and .transcript_path == $transcript and false)' \
+  "$VISIBILITY_TEST" \
+  "FAIL: pi after-run — "
+
+# ── 16. a watch that never polled reads not_seen ──
+assert_bash_test_goes_red \
+  "an unpolled watch reading not_seen" \
+  "$VISIBILITY" \
+  '(if $s then "seen" elif $polls > 0 then "not_seen" else "unpolled" end)' \
+  '(if $s then "seen" else "not_seen" end)' \
+  "$VISIBILITY_TEST" \
+  "FAIL: unpolled — "
+
+# ── 17, 18. the stops move after the manifest write ──
+# A whole-function anchor typed by hand would be twenty lines of jq; this
+# derives it from the file as it stands instead: WEM_ANCHOR is the runner's
+# write_error_manifest from its first `  stop_` line through the
+# `    > "$MANIFEST"` write, WEM_MOVED the same text with the stop lines moved
+# after that write. A shape that is not found leaves WEM_ANCHOR without the
+# write, and the row fails loudly rather than mutating nothing.
+wem_move() {
+  local body
+  body="$(sed -n '/^write_error_manifest() {/,/^}/p' "$REPO_ROOT/$1" | sed -n '/^  stop_/,/^    > "\$MANIFEST"$/p')"
+  WEM_ANCHOR="$body"
+  WEM_MOVED="$(grep -v '^  stop_' <<<"$body")"$'\n'"$(grep '^  stop_' <<<"$body")"
+}
+for runner in run-cell.sh run-cell-multi.sh; do
+  wem_move "tools/onboarding-factory/scripts/$runner"
+  if [[ "$WEM_ANCHOR" != *'    > "$MANIFEST"' || "$(grep -c '^  stop_' <<<"$WEM_ANCHOR")" -lt 1 ]]; then
+    echo "FAIL: $runner's write_error_manifest stopping after the write — could not derive the anchor (stop lines"
+    echo "      through the manifest write) from $runner; the row did NOT run."
+    fails=$((fails + 1))
+    continue
+  fi
+  assert_bash_test_goes_red \
+    "$runner's write_error_manifest stopping the observers after the write" \
+    "tools/onboarding-factory/scripts/$runner" \
+    "$WEM_ANCHOR" \
+    "$WEM_MOVED" \
+    "$VISIBILITY_TEST" \
+    "FAIL: rig order ($runner write_error_manifest)"
+done
+
+# ── 19. the watch outlives its owner ──
+assert_bash_test_goes_red \
+  "the discovery watch ignoring its owner going away" \
+  "$VISIBILITY" \
+  '  while kill -0 "$owner" 2>/dev/null; do' \
+  '  while true; do' \
+  "$VISIBILITY_TEST" \
+  "FAIL: watch orphan — watch pid"
+
+# ── 20. a capture still waiting at the timeout is left running ──
+assert_bash_test_goes_red \
+  "daemon_capture_start leaving a timed-out capture attached" \
+  "$DAEMON" \
+  '      daemon_capture_stop "$DAEMON_CAPTURE_PID" || true' \
+  '      : daemon_capture_stop skipped' \
+  "$VISIBILITY_TEST" \
+  "FAIL: alive-timeout stop — capture pid"
+
+# ── 21. the capture script has no WebSocket guard ──
+assert_bash_test_goes_red \
+  "the capture script without its WebSocket guard" \
+  "$CAPTURE" \
+  'if (typeof WebSocket !== "function") {' \
+  'if (false) {' \
+  "$VISIBILITY_TEST" \
+  "FAIL: old node — a node without WebSocket was accepted"
+
+# ── 22. the capture script's exit-3 contract is broken ──
+assert_bash_test_goes_red \
+  "the capture script exiting 1 rather than 3 without a WebSocket" \
+  "$CAPTURE" \
+  '  process.exit(3);' \
+  '  process.exit(1);' \
+  "$VISIBILITY_TEST" \
+  "FAIL: capture start on an old node"
+
+# ── 23. run-cell.sh no longer preflights node ──
+assert_bash_test_goes_red \
+  "run-cell.sh without ui_capture_preflight" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  $'\nui_capture_preflight || exit 1\n' \
+  $'\n: ui_capture_preflight deleted\n' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell.sh) — "
+
+# ── 24, 25. run-cell.sh's write_error_manifest drops a stop ──
+assert_bash_test_goes_red \
+  "run-cell.sh's write_error_manifest without stop_discovery_watch" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  '  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"' \
+  '  : stop_discovery_watch deleted' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell.sh write_error_manifest)"
+assert_bash_test_goes_red \
+  "run-cell.sh's write_error_manifest without stop_ui_capture" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  $'"${TRANSCRIPT:-}"\n  stop_ui_capture\n' \
+  $'"${TRANSCRIPT:-}"\n  : stop_ui_capture deleted\n' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell.sh write_error_manifest)"
+
+# ── 26. run-cell-multi.sh's write_error_manifest drops its stop ──
+assert_bash_test_goes_red \
+  "run-cell-multi.sh's write_error_manifest without stop_ui_capture" \
+  "tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  '  stop_ui_capture   # #2225: graded into this manifest; a no-op unless running' \
+  '  : stop_ui_capture deleted' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell-multi.sh write_error_manifest)"
+
+# ── 27. the scan ignores the preferred id ──
+assert_bash_test_goes_red \
+  "the discovery scan without its preferred-id clause" \
+  "$VISIBILITY" \
+  'select(($id != "" and .session_id == $id) or under)' \
+  'select(under)' \
+  "$VISIBILITY_TEST" \
+  "FAIL: id match"
+
+# ── 28. the after-run warning never fires ──
+assert_bash_test_goes_red \
+  "the at-stop warning for an after-run match never firing" \
+  "$VISIBILITY" \
+  '  if (( ms > DISCOVERY_WARN_S * 1000 )); then' \
+  '  if false; then' \
+  "$VISIBILITY_TEST" \
+  "FAIL: after-run warning"
+
+# ── 29. the poll interval goes unvalidated ──
+assert_bash_test_goes_red \
+  "IRRLICHT_ONBOARD_DISCOVERY_POLL_S used unvalidated" \
+  "$VISIBILITY" \
+  '  if [[ ! "$poll" =~ $poll_re || ! "$poll" =~ [1-9] ]]; then' \
+  '  if false; then' \
+  "$VISIBILITY_TEST" \
+  "FAIL: poll interval abc"
 
 echo
 if [[ $fails -eq 0 ]]; then

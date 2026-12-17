@@ -131,17 +131,25 @@ wait_daemon_state() {
 
 # daemon_capture_preflight — whether this host's node can run the capture
 # (it needs a global WebSocket: Node 22 or later). The capture script answers
-# for itself, so the requirement is written down once. Says what is missing
-# and returns 1.
+# for itself, so the requirement is written down once: its exit 3 means no
+# WebSocket. Any other failure (a missing script, a node that cannot load it)
+# is said as that, with node's own error line. Says what is wrong and returns 1.
 daemon_capture_preflight() {
+  local rc=0 err line
   if ! command -v node >/dev/null 2>&1; then
     echo "capture: node is not on PATH — the websocket capture (#2225) needs Node 22 or later" >&2
     return 1
   fi
-  if ! node "$DAEMON_CAPTURE_MJS" --preflight >/dev/null 2>&1; then
-    echo "capture: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture (#2225) needs Node 22 or later" >&2
-    return 1
-  fi
+  err="$(node "$DAEMON_CAPTURE_MJS" --preflight 2>&1 >/dev/null)" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    3) echo "capture: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture (#2225) needs Node 22 or later" >&2 ;;
+    *)
+      line="$(grep -m1 -E '^[A-Za-z]*Error' <<<"$err" || head -n1 <<<"$err")"
+      echo "capture: $(node --version 2>/dev/null || echo 'this node') could not run $DAEMON_CAPTURE_MJS --preflight (rc=$rc)${line:+: $line}" >&2
+      ;;
+  esac
+  return 1
 }
 
 # daemon_capture_start <bind-address> <out-file> <ready-file> [ready-timeout-s] [log-file]
@@ -150,10 +158,12 @@ daemon_capture_preflight() {
 # websocket stream, then waits up to [ready-timeout-s] (default 10) for it to
 # open. Sets DAEMON_CAPTURE_PID, so call it directly, never inside $(…). The
 # capture stops itself once this shell is gone ($$ is passed as its owner).
-# node's stderr goes to [log-file] when one is given.
+# node's stderr goes to [log-file] when one is given; the script writes its
+# own line there when its websocket errors.
 #   0  open and alive
 #   1  refused: a bad address, no node on PATH, or a node with no WebSocket
-#   2  it did not open within the timeout (whatever was started is stopped)
+#   2  it did not open: still waiting at the timeout (it is stopped), or it
+#      exited before opening (its exit code is said, and [log-file] holds why)
 #   3  it opened and had already exited when checked
 daemon_capture_start() {
   local bind_addr="$1" out="$2" ready="$3" timeout_s="${4:-10}" log="${5:-}" url ws until rc=0
@@ -176,18 +186,19 @@ daemon_capture_start() {
     sleep 0.1
   done
   if [[ ! -s "$ready" ]]; then
-    if ! kill -0 "$DAEMON_CAPTURE_PID" 2>/dev/null; then
-      wait "$DAEMON_CAPTURE_PID" 2>/dev/null || rc=$?
-      DAEMON_CAPTURE_PID=""
-      if [[ $rc -eq 3 ]]; then
-        echo "daemon_capture_start: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture needs Node 22 or later" >&2
-        return 1
-      fi
-    else
+    if kill -0 "$DAEMON_CAPTURE_PID" 2>/dev/null; then
       daemon_capture_stop "$DAEMON_CAPTURE_PID" || true
       DAEMON_CAPTURE_PID=""
+      echo "daemon_capture_start: the websocket capture did not open within ${timeout_s}s ($ws)" >&2
+      return 2
     fi
-    echo "daemon_capture_start: the websocket capture did not open within ${timeout_s}s ($ws)" >&2
+    wait "$DAEMON_CAPTURE_PID" 2>/dev/null || rc=$?
+    DAEMON_CAPTURE_PID=""
+    if [[ $rc -eq 3 ]]; then
+      echo "daemon_capture_start: $(node --version 2>/dev/null || echo 'this node') has no global WebSocket — the websocket capture needs Node 22 or later" >&2
+      return 1
+    fi
+    echo "daemon_capture_start: the websocket capture exited (rc=$rc) before it opened ($ws)${log:+ — its log: $log}" >&2
     return 2
   fi
   if ! kill -0 "$DAEMON_CAPTURE_PID" 2>/dev/null; then

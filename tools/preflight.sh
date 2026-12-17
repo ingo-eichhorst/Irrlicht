@@ -631,8 +631,11 @@ if want tools; then
                       "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh ;;
   esac
   # The same arrangement, for the same reason, for #2225's fixture: its anchors
-  # live in the drive lib, the deepseek driver, the rig's visibility lib and
-  # promote-recording.sh, none of which the suite trigger above covers.
+  # live in the drive lib (daemon.sh and the capture script), the deepseek
+  # driver, the rig's visibility lib, both runners (run-cell.sh and
+  # run-cell-multi.sh, whose order the visibility test pins) and
+  # promote-recording.sh, none of which the suite trigger above covers; the
+  # fixture file itself triggers it too.
   case "${RESULTS[$shell_lib_idx]}" in
     PASS|FAIL)
       echo

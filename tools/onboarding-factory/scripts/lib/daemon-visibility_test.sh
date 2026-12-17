@@ -313,7 +313,9 @@ scan() {
   RC=$?
 }
 r() { printf '{"session_id":"%s","adapter":"a","cwd":"%s"}' "$1" "$2"; }
-has_line() { grep -qx -F -- "$(printf '%s\t%s\t%s' "$1" "$2" a)" <<<"$OUT"; }
+# has_line <kind> <session-id> — a scan line with those first two fields and
+# adapter "a" (the fourth field, the transcript path or "-", is not compared).
+has_line() { awk -F'\t' -v k="$1" -v s="$2" '$1 == k && $2 == s && $3 == "a" { f = 1 } END { exit !f }' <<<"$OUT"; }
 P=/runs/x/cwd
 scan cwdmatch "$P" "" "$(r other-1 /else/where),$(r proc-11 "$P"),$(r "${P##*/}x-1" "${P}x"),$(r real-sub "$P/sub")"
 if [[ $RC -eq 0 ]] && has_line session real-sub a && has_line presession proc-11 a &&
@@ -522,13 +524,16 @@ fi
 echo "== a watch that never read a snapshot is unpolled, not not_seen =="
 # A curl that never answers before the watch is stopped: no poll completed, so
 # whether the session was listed is unknown. The stub marks that it started and
-# then waits (to a 10 s bound) for its release, so no stub outlives the test.
+# then waits for its release, to a 2 s bound (the real request's --max-time),
+# and fails. bash 3.2 holds the watch's SIGTERM until that request returns
+# (measured: the stop took the stub's whole bound under 3.2.57, not under
+# 5.3.20), so one unanswered poll may be counted; none can be answered.
 BLOCK="$TMP/block"
 mkdir -p "$BLOCK/stubs"
 cat > "$BLOCK/stubs/curl" <<STUB
 #!/usr/bin/env bash
 touch "$BLOCK/started"
-for i in \$(seq 100); do [[ -e "$BLOCK/release" ]] && break; sleep 0.1; done
+for i in \$(seq 20); do [[ -e "$BLOCK/release" ]] && break; sleep 0.1; done
 exit 7
 STUB
 chmod +x "$BLOCK/stubs/curl"
@@ -539,7 +544,7 @@ PATH="$BLOCK/stubs:$PATH" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "
 poll_until 10 "the watch's first request" test -e "$BLOCK/started" || fail "unpolled: wait" "the watch never asked the daemon"
 stop_discovery_watch some-id "" >/dev/null 2>>"$ERR"
 touch "$BLOCK/release"
-if jq -e '.status == "unpolled" and .polls == 0 and .unreadable_polls == 0 and .discovery_ms == null' <<<"$DISCOVERY_JSON" >/dev/null &&
+if jq -e '.status == "unpolled" and .polls == 0 and .discovery_ms == null' <<<"$DISCOVERY_JSON" >/dev/null &&
    grep -q "never read a session snapshot" "$ERR" && ! grep -q "never listed this run's session" "$ERR"; then
   pass "no completed poll reads unpolled, and says it could not look"
 else
@@ -624,6 +629,7 @@ else
 fi
 # Any other failure of the preflight (here a capture script that is not there)
 # is said as what it is: only exit 3 means "no WebSocket".
+# shellcheck disable=SC2034 # read by daemon_capture_preflight, from the sourced daemon.sh
 if out="$(DAEMON_CAPTURE_MJS="$TMP/no-such-capture.mjs"; ui_capture_preflight 2>&1)"; then
   fail "preflight other failure" "a missing capture script was accepted"
 elif [[ "$out" != *"has no global WebSocket"* && "$out" == *"could not run $TMP/no-such-capture.mjs"* ]]; then

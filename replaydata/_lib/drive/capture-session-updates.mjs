@@ -79,9 +79,24 @@ function stamp(data) {
   }
 }
 
-ws.addEventListener("open", () => writeFileSync(ready, `open ${Date.now()}\n`));
+let opened = false;
+ws.addEventListener("open", () => {
+  opened = true;
+  writeFileSync(ready, `open ${Date.now()}\n`);
+});
 ws.addEventListener("message", (event) => appendFileSync(output, `${stamp(event.data)}\n`));
-ws.addEventListener("error", () => finish(1));
+// The runner points at this script's stderr (ui-capture.log) when the capture
+// fails, so the error says what it saw. node's WebSocket gives a refused
+// connection no reason (on v26.7.0 event.error is a TypeError with an empty
+// message), so the line says that rather than guess one.
+ws.addEventListener("error", (event) => {
+  const detail = event.error?.message || event.message || "";
+  console.error(
+    `capture-session-updates: websocket error ${opened ? "after" : "before"} the stream opened on ${url}` +
+      (detail ? `: ${detail}` : " (node gave no detail)"),
+  );
+  finish(1);
+});
 ws.addEventListener("close", () => finish(stopping ? 0 : 1));
 
 process.on("SIGTERM", stop);

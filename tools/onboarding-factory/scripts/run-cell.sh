@@ -753,7 +753,10 @@ fi
 # The claudecode, codex and pi driver.sh launch it in this script's own cwd
 # instead (a grep for STAGING/cwd finds none of the three), which never matches
 # the staging cwd: claudecode honours $UUID, and codex and pi assign their own
-# id, which stop_discovery_watch looks up after the run.
+# id. stop_discovery_watch looks up, after the run, both the id and the
+# transcript path the driver reported: codex's daemon id is its reported id,
+# pi's is not (the daemon names it <ts>_<uuid>, see the RECORDED_SID note
+# below), so pi is found by the path.
 start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"
 
 # BEGIN driver_pid_capture
@@ -911,7 +914,7 @@ write_error_manifest() {
   # A failure that lands here before the runner's own stops still gets both
   # #2225 observers stopped and graded into this manifest (both are no-ops
   # once stopped, or when never started).
-  stop_discovery_watch "${ACTUAL_UUID:-}"
+  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"
   stop_ui_capture
   jq -n \
     --arg adapter "$ADAPTER" \
@@ -996,7 +999,7 @@ recipe_runtime_assert_mock_used "$STAGING" "$CELL_JSON" "$MOCK_ADDR" || exit 5
 # left to time, and stopping the capture now keeps the frames that trailed the
 # driver's return while leaving no client attached through the daemon's
 # shutdown. Neither can fail the run.
-stop_discovery_watch "$ACTUAL_UUID"
+stop_discovery_watch "$ACTUAL_UUID" "$TRANSCRIPT"
 stop_ui_capture
 
 # Flush the daemon's recorder before we curate.
