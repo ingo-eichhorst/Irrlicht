@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"irrlicht/core/adapters/outbound/recorder"
 	"irrlicht/core/domain/lifecycle"
 )
 
@@ -21,7 +22,7 @@ func TestResolve(t *testing.T) {
 	recordings := filepath.Join(heldPass, "recordings")
 	want := Paths{
 		Recording: filepath.Join(recordings, fixtureStem),
-		Trace:     filepath.Join(recordings, traceDirName, fixtureStem),
+		Trace:     filepath.Join(recordings, recorder.TraceDirName, fixtureStem),
 	}
 	for _, arg := range []string{heldPass, recordings, want.Recording} {
 		got, err := Resolve(arg)
@@ -110,5 +111,39 @@ func TestExplainFailsLoudly(t *testing.T) {
 		if _, err := Explain(events, trace, session, at("2026-12-17T10:00:00Z")); !errors.Is(err, ErrNoSession) {
 			t.Errorf("Explain(%q): err = %v, want ErrNoSession", session, err)
 		}
+	}
+}
+
+// TestLoadSkipsAndCountsWhatDoesNotParse: a daemon killed mid-write leaves a
+// partial last line. It is counted, so the report can say lines are missing,
+// and the lines around it are still read.
+func TestLoadSkipsAndCountsWhatDoesNotParse(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "trace.jsonl")
+	body := `{"seq":1,"session_id":"s","pass":"activity"}` + "\n" +
+		"\n" +
+		`not json` + "\n" +
+		`{"seq":2,"session_id":"s","pass":"refresh-tick"}` + "\n" +
+		`{"seq":3,"session_id":"s","pa`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines, malformed, err := LoadTrace(p)
+	if err != nil || len(lines) != 2 || malformed != 2 || lines[1].Pass != "refresh-tick" {
+		t.Errorf("LoadTrace = %d lines, %d malformed, %v; want 2 lines and 2 malformed", len(lines), malformed, err)
+	}
+}
+
+// TestExplainTakesTheNewestTransitionBySeq: record() takes an event's seq
+// before the writer's lock, so two goroutines can write theirs out of order.
+// The last transition is the newest by seq, not the last one in the file.
+func TestExplainTakesTheNewestTransitionBySeq(t *testing.T) {
+	events := []lifecycle.Event{
+		{Seq: 5, Timestamp: at("2026-12-17T10:00:01Z"), Kind: lifecycle.KindStateTransition, SessionID: "s", NewState: "waiting"},
+		{Seq: 4, Timestamp: at("2026-12-17T10:00:01Z"), Kind: lifecycle.KindStateTransition, SessionID: "s", NewState: "working"},
+	}
+	trace := []lifecycle.PassTrace{{Seq: 5, Timestamp: at("2026-12-17T10:00:01Z"), SessionID: "s", Pass: "activity"}}
+	r, err := Explain(events, trace, "s", at("2026-12-17T10:00:02Z"))
+	if err != nil || r.LastTransition == nil || r.LastTransition.Seq != 5 {
+		t.Errorf("last transition = %+v, %v; want seq 5, the newest, though it is written first", r.LastTransition, err)
 	}
 }

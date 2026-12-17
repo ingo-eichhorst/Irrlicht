@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"irrlicht/tools/onboarding-factory/internal/explain"
-	"irrlicht/tools/onboarding-factory/internal/replay"
 )
 
 // runExplain answers "why was session S in state X at time T?" from one
@@ -38,29 +37,12 @@ func runExplain(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	// Absolute first: replay.LoadEvents refuses any path holding "..", as a
-	// missing file (see absRoot).
-	paths, err := explain.Resolve(absRoot(run))
+	// Absolute, so the report names the files it read wherever it was run.
+	report, err := explain.Run(absRoot(run), session, at)
 	if err != nil {
 		fmt.Fprintf(stderr, "of explain: %v\n", err)
 		return exitFail
 	}
-	events, err := replay.LoadEvents(paths.Recording)
-	if err != nil {
-		fmt.Fprintf(stderr, "of explain: %v\n", err)
-		return exitFail
-	}
-	trace, malformed, err := explain.LoadTrace(paths.Trace)
-	if err != nil {
-		fmt.Fprintf(stderr, "of explain: read %s: %v\n", paths.Trace, err)
-		return exitFail
-	}
-	report, err := explain.Explain(events, trace, session, at)
-	if err != nil {
-		fmt.Fprintf(stderr, "of explain: %v\n", err)
-		return exitFail
-	}
-	report.Paths, report.Malformed = paths, malformed
 
 	if *asJSON {
 		err = writeJSON(stdout, report)

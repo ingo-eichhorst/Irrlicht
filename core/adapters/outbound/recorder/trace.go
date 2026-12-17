@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"irrlicht/core/domain/lifecycle"
 )
@@ -27,17 +26,23 @@ type jsonlTracer struct {
 	*jsonlFile
 }
 
+// TracePath is where the decision trace of the recording at recordingPath
+// lives: <dir>/trace/<name>, where <dir>/<name> is the recording. Naming it
+// after the recording is what pairs the two, so a directory holding several
+// daemon runs still says which trace is whose. The daemon writes there
+// (NewJSONLTracer) and `of explain` reads there.
+func TracePath(recordingPath string) string {
+	return filepath.Join(filepath.Dir(recordingPath), TraceDirName, filepath.Base(recordingPath))
+}
+
 // NewJSONLTracer opens the decision trace that belongs to the recording at
-// recordingPath: <dir>/trace/<stem>.jsonl, where <dir>/<stem>.jsonl is the
-// recording. Naming it after the recording is what pairs the two, so a
-// directory holding several daemon runs still says which trace is whose.
+// recordingPath, at TracePath(recordingPath).
 func NewJSONLTracer(recordingPath string) (*jsonlTracer, error) {
-	dir := filepath.Join(filepath.Dir(recordingPath), TraceDirName)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	path := TracePath(recordingPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return nil, fmt.Errorf("create trace dir: %w", err)
 	}
-	stem := strings.TrimSuffix(filepath.Base(recordingPath), filepath.Ext(recordingPath))
-	jf, err := openJSONLFile(filepath.Join(dir, stem+".jsonl"))
+	jf, err := openJSONLFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("create trace file: %w", err)
 	}

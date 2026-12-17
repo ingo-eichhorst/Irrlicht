@@ -21,7 +21,7 @@ func Format(w io.Writer, r Report) error {
 	fmt.Fprintf(&b, "session %s at %s\n", r.SessionID, r.At.Format(time.RFC3339Nano))
 	fmt.Fprintf(&b, "  recording: %s\n  trace:     %s\n", r.Recording, r.Trace)
 	if r.Malformed > 0 {
-		fmt.Fprintf(&b, "  WARNING: %d trace line(s) could not be parsed and are not shown\n", r.Malformed)
+		fmt.Fprintf(&b, "  WARNING: %d line(s) of the recording or trace could not be parsed and are not shown\n", r.Malformed)
 	}
 
 	b.WriteString("\nlast transition at or before T:\n")
@@ -50,10 +50,7 @@ func Format(w io.Writer, r Report) error {
 }
 
 func formatTransition(ev lifecycle.Event, loc *time.Location) string {
-	s := fmt.Sprintf("seq %d  %s  %s → %s", ev.Seq, ev.Timestamp.In(loc).Format(clock), orNone(ev.PrevState), ev.NewState)
-	if ev.Reason != "" {
-		s += fmt.Sprintf("  %q", ev.Reason)
-	}
+	s := fmt.Sprintf("seq %d  %s  %s", ev.Seq, ev.Timestamp.In(loc).Format(clock), edge(ev.PrevState, ev.NewState, ev.Reason))
 	if in := ev.Inputs; in != nil && (in.DecidedByRule != "" || in.DecidedByTier != "") {
 		s += fmt.Sprintf("  [%s, %s]", in.DecidedByRule, in.DecidedByTier)
 	}
@@ -72,11 +69,7 @@ func FormatLine(l lifecycle.PassTrace, loc *time.Location) string {
 
 	switch {
 	case strings.HasPrefix(l.Pass, lifecycle.BypassPrefix):
-		s += fmt.Sprintf("%s → %s", orNone(l.PrevState), l.State)
-		if l.Reason != "" {
-			s += fmt.Sprintf("  %q", l.Reason)
-		}
-		return s
+		return s + edge(l.PrevState, l.State, l.Reason)
 	case l.Skip != "":
 		s += fmt.Sprintf("%s  skipped: %s", orNone(l.PrevState), l.Skip)
 	default:
@@ -140,6 +133,15 @@ func formatHops(l lifecycle.PassTrace, loc *time.Location) string {
 		parts = append(parts, fmt.Sprintf("%s +%s", h.name, h.at.Sub(*base).Round(time.Millisecond)))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// edge renders a state change: `prev → next  "reason"`.
+func edge(prev, next, reason string) string {
+	s := orNone(prev) + " → " + next
+	if reason != "" {
+		s += fmt.Sprintf("  %q", reason)
+	}
+	return s
 }
 
 func orNone(s string) string {

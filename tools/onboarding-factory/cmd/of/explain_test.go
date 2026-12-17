@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,6 +81,34 @@ func TestExplainJSON(t *testing.T) {
 	}
 	if got.FirstAfter == nil || got.FirstAfter.Pass != "refresh-tick" {
 		t.Errorf("first_after = %+v, want the refresh-tick pass", got.FirstAfter)
+	}
+}
+
+// TestExplainReadsARunWhoseDirectoryNameHasDots (#2222 review): a directory
+// may be named like a version range ("v0.7..rc2"). explain must read what it
+// just found there, rather than fail with "file does not exist" because a
+// loader refused any path containing "..".
+func TestExplainReadsARunWhoseDirectoryNameHasDots(t *testing.T) {
+	run := filepath.Join(t.TempDir(), "v0.7..rc2")
+	for _, rel := range []string{
+		filepath.Join("recordings", "2026-12-17T100000-0a0b0c.jsonl"),
+		filepath.Join("recordings", "trace", "2026-12-17T100000-0a0b0c.jsonl"),
+	} {
+		b, err := os.ReadFile(filepath.Join(heldPassRun, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(run, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, errOut := runOf("explain", run, "sess-explain-a", "2026-12-17T10:00:05Z")
+	if code != exitOK || !strings.Contains(out, "HELD 6.0s left") {
+		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
 	}
 }
 
