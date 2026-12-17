@@ -700,6 +700,14 @@ fi
 # UI stream went unrecorded is a run whose evidence has a hole in it. The
 # capture ends itself if this script dies first (lib/daemon-visibility.sh).
 start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1
+# The observers' teardown joins lib/run-bundle.sh's EXIT handler, which runs it
+# before it drains the daemon, on an exit that skips the stops below. A refusal
+# means that handler is not armed: stop the observers rather than leave them.
+run_bundle_add_teardown stop_visibility_on_exit || {
+  echo "runtime_gap: run-cell.sh's capture teardown could not join the EXIT handler" >&2
+  stop_visibility_on_exit
+  exit 5
+}
 
 # --- Drive the agent ----------------------------------------------------
 # Drivers are responsible for resolving the transcript path and writing

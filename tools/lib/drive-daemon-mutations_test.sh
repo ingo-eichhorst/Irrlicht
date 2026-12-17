@@ -80,12 +80,21 @@
 #      with "ran no assertion" rather than pass having checked nothing
 #  32. an unknown DAEMON_VISIBILITY_ONLY (an input, no source mutation) must
 #      be refused with exit 2
+#  33. run-cell.sh no longer registers stop_visibility_on_exit with the
+#      bundle's EXIT handler → a signalled run's bundle (the mock case) logs
+#      the websocket error of a capture left attached through the daemon drain
+#  34. run-cell-multi.sh no longer registers it → its order pin fails (no
+#      bundle case reaches that runner's capture)
+#  35. the teardown returns non-zero → the handler would count it against
+#      the run
+#  36. run-cell-bundle_test.sh under a node without WebSocket (an input, no
+#      source mutation) must refuse with exit 2 rather than run its cases
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
 # assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
-# 2026-12-17 on the Factory build host, all thirty-two went red (rows 1–31
-# under their mutation, check 32 under its input) and the whole file took 72 s under
-# /bin/bash 3.2.57 and 71 s under Homebrew bash 5.3.20
+# 2026-12-17 on the Factory build host, all thirty-six went red (rows 1–31
+# and 33–35 under their mutation, checks 32 and 36 under their input) and the
+# whole file took 86 s under /bin/bash 3.2.57 and 86 s under Homebrew bash 5.3.20
 # (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
 # timed with date +%s; for 5.3 a `bash` symlink to it first on PATH), against
 # 426 s and 375 s for twenty-nine rows when every row ran the whole test.
@@ -134,6 +143,7 @@ DSH_DRIVER="replaydata/agents/deepseek-harness/driver-interactive.sh"
 DAEMON_TEST="replaydata/_lib/drive/daemon_test.sh"
 VISIBILITY_TEST="tools/onboarding-factory/scripts/lib/daemon-visibility_test.sh"
 DSH_TEST="replaydata/agents/deepseek-harness/driver-interactive_test.sh"
+BUNDLE_TEST="tools/onboarding-factory/scripts/lib/run-cell-bundle_test.sh"
 
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
@@ -510,6 +520,61 @@ else
   echo "$unknown_out" | tail -n 5 | sed 's/^/      | /'
   fails=$((fails + 1))
 fi
+
+# ── 33. run-cell.sh no longer registers the observers' teardown ──
+# The bundle's EXIT handler then drains the daemon with the capture attached:
+# the signalled (mock) and dead-stdout (deadpipe) bundles log the error.
+assert_bash_test_goes_red \
+  "run-cell.sh not registering stop_visibility_on_exit" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  'run_bundle_add_teardown stop_visibility_on_exit || {' \
+  'true || {' \
+  "$BUNDLE_TEST" \
+  "FAIL: mock: the handler stopped the capture before the daemon"
+
+# ── 34. run-cell-multi.sh no longer registers it (no bundle case reaches its
+#        capture, so the order pin is what holds it) ──
+assert_bash_test_goes_red \
+  "run-cell-multi.sh not registering stop_visibility_on_exit" \
+  "tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  'run_bundle_add_teardown stop_visibility_on_exit || {' \
+  'true || {' \
+  "$VISIBILITY_TEST" \
+  "FAIL: rig order (run-cell-multi.sh) — " \
+  order
+
+# ── 35. the teardown's status reaches the handler ──
+assert_bash_test_goes_red \
+  "stop_visibility_on_exit returning non-zero" \
+  "$VISIBILITY" \
+  $'  stop_ui_capture\n  return 0\n}\n\nvisibility_manifest_json() {' \
+  $'  stop_ui_capture\n  return 1\n}\n\nvisibility_manifest_json() {' \
+  "$VISIBILITY_TEST" \
+  "FAIL: exit-stop running" \
+  exit-stop
+
+# ── 36. the bundle test refuses a node that cannot run the capture ──
+# No source mutation: the input the refusal exists for, a node with no global
+# WebSocket (this host's, run with --no-experimental-websocket). Without the
+# refusal the prespawn case read as a pass under it (review of e4cbe45f4).
+nows_dir="$(mktemp -d)"
+printf '#!/usr/bin/env bash\nexec "%s" --no-experimental-websocket "$@"\n' "$(command -v node)" > "$nows_dir/node"
+chmod +x "$nows_dir/node"
+if "$nows_dir/node" -e 'process.exit(typeof WebSocket === "undefined" ? 0 : 1)' 2>/dev/null; then
+  nows_out="$(cd "$REPO_ROOT" && env PATH="$nows_dir:$PATH" RUN_BUNDLE_E2E_ONLY=prespawn bash "$BUNDLE_TEST" 2>&1)"
+  nows_rc=$?
+  if [[ $nows_rc -eq 2 && "$nows_out" == *"cannot run the websocket capture"* ]]; then
+    echo "ok  run-cell-bundle_test.sh refusing a node without WebSocket"
+  else
+    echo "FAIL: run-cell-bundle_test.sh refusing a node without WebSocket — rc=$nows_rc (want 2)"
+    echo "$nows_out" | tail -n 5 | sed 's/^/      | /'
+    fails=$((fails + 1))
+  fi
+else
+  echo "FAIL: run-cell-bundle_test.sh refusing a node without WebSocket — $(command -v node) --no-experimental-websocket still has a WebSocket, so the check cannot run"
+  fails=$((fails + 1))
+fi
+rm -rf "$nows_dir"
 
 echo
 if [[ $fails -eq 0 ]]; then

@@ -27,7 +27,7 @@ fail() { echo "  FAIL: $1 — $2"; fails=$((fails + 1)); return 0; }
 # driver-stub_test.sh's DRIVER_STUB_ONLY is the precedent). Unset runs them
 # all. An unknown name is refused, and a section that ran no assertion fails:
 # a selection that ran nothing must not read as a pass.
-DV_SECTIONS="capture refusal hang preflight scan discovery headless note unpolled poll watch-orphan order compose promote"
+DV_SECTIONS="capture refusal hang preflight scan discovery headless note unpolled poll watch-orphan exit-stop order compose promote"
 ONLY="${DAEMON_VISIBILITY_ONLY:-}"
 if [[ -n "$ONLY" && " $DV_SECTIONS " != *" $ONLY "* ]]; then
   echo "daemon-visibility_test: unknown DAEMON_VISIBILITY_ONLY='$ONLY' (one of: $DV_SECTIONS)" >&2
@@ -672,6 +672,57 @@ if want_section watch-orphan; then
   fi
 fi
 
+if want_section exit-stop; then
+  echo "== an exit that skipped the runner's stops: the handler's teardown stops both =="
+  # stop_visibility_on_exit is what both runners register with
+  # run_bundle_add_teardown, so lib/run-bundle.sh's EXIT handler calls it
+  # before it drains the daemon. Both observers are running when it is called:
+  # the watch against the stub curl, the capture against a websocket endpoint
+  # of this section's own (an earlier section stops the shared one).
+  fake_daemon exit-stop "$(snapshot "$(row other-1 /somewhere/else)")"
+  ST="$TMP/staging-exit-stop"
+  mkdir -p "$ST"
+  : > "$ST/frames"
+  node "$TMP/ws-stub.mjs" "$ST/port" "$ST/frames" "$ST/path" &
+  es_server=$!
+  poll_until 10 "this section's websocket endpoint to listen" test -s "$ST/port" || true
+  PATH="$STUBS:$PATH" start_discovery_watch 127.0.0.1:9999 "$ST" "$ST/cwd" "" 2>/dev/null
+  [[ ! -s "$ST/port" ]] || start_ui_capture "127.0.0.1:$(cat "$ST/port")" "$ST" >/dev/null 2>&1
+  wpid="$DISCOVERY_WATCH_PID" cpid="$UI_CAPTURE_PID"
+  # The watch's own record, not the stub's call count: the watch writes its
+  # poll row only once the answer is read, and a stop in between reads
+  # "unpolled" (as run under bash 3.2.57).
+  if [[ -z "$wpid" || -z "$cpid" ]] ||
+     ! poll_until 10 "the watch's first recorded poll" grep -q $'^poll\t' "$ST/discovery.tsv"; then
+    fail "exit-stop" "nothing to stop (watch ${wpid:-<none>}, capture ${cpid:-<none>}, polls $(calls)) — nothing was observed"
+  else
+    rc=0
+    stop_visibility_on_exit >/dev/null 2>"$TMP/exit-stop.err" || rc=$?
+    if [[ $rc -eq 0 ]] && pid_gone "$wpid" 2>/dev/null && pid_gone "$cpid" 2>/dev/null &&
+       jq -e '.status == "stopped"' <<<"$UI_CAPTURE_JSON" >/dev/null 2>&1 &&
+       jq -e '.status == "not_seen" and .polls >= 1' <<<"$DISCOVERY_JSON" >/dev/null 2>&1; then
+      pass "the teardown stops a running watch and capture and grades both (rc 0)"
+    else
+      fail "exit-stop running" "rc=$rc ui=[$UI_CAPTURE_JSON] discovery=[$DISCOVERY_JSON] err=[$(head -c 300 "$TMP/exit-stop.err")]"
+    fi
+    # After the runner's own stops (here, the call above) it does nothing. A
+    # lock: both stops were already no-ops once run. Not in $(…), so a changed
+    # DISCOVERY_JSON or UI_CAPTURE_JSON would be seen here.
+    before="$DISCOVERY_JSON|$UI_CAPTURE_JSON"
+    rc=0
+    stop_visibility_on_exit >"$TMP/exit-stop-again.out" 2>&1 || rc=$?
+    out="$(cat "$TMP/exit-stop-again.out")"
+    if [[ $rc -eq 0 && -z "$out" && "$DISCOVERY_JSON|$UI_CAPTURE_JSON" == "$before" ]]; then
+      pass "after the runner's own stops the teardown does nothing, and says nothing"
+    else
+      fail "exit-stop again" "rc=$rc out=[$out]"
+    fi
+  fi
+  # Leave nothing running and no state behind for the sections that follow.
+  { stop_discovery_watch; stop_ui_capture; } >/dev/null 2>&1
+  { kill "$es_server"; wait "$es_server"; } 2>/dev/null
+fi
+
 if want_section headless; then
   echo "== a second stop changes nothing =="
   before="$DISCOVERY_JSON"
@@ -764,6 +815,7 @@ if want_section order; then
     'ui_capture_preflight || exit 1' \
     '  spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTER" || exit 1' \
     'start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1' \
+    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     'start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"' \
     '# BEGIN driver_pid_capture' \
     'ACTUAL_UUID="$(cat "$STAGING/session.uuid" 2>/dev/null || true)"' \
@@ -776,6 +828,7 @@ if want_section order; then
     'ui_capture_preflight || { write_error_manifest "ui_capture_unready"; exit 1; }' \
     'spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTERS_CSV" \' \
     'start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }' \
+    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     'stop_ui_capture' \
     'stop_record_daemon || TEARDOWN_RC=$?'
   # Each runner's write_error_manifest stops its observers BEFORE it grades them

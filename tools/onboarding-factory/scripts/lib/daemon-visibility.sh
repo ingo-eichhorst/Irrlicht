@@ -42,11 +42,20 @@
 #       spawns a daemon or touches any agent config (daemon_capture_preflight).
 #   visibility_manifest_json
 #       {discovery_ms, discovery, ui_capture} for run-manifest.json.
+#   stop_visibility_on_exit
+#       For run_bundle_add_teardown (lib/run-bundle.sh): both runners register
+#       it right after start_ui_capture, so the bundle's EXIT handler stops
+#       whatever is still running BEFORE it drains the daemon, on the exits
+#       that skip the runner's own stops (a signal, a dead stdout, a bare
+#       exit). Without it the capture stayed attached through the shutdown and
+#       logged a websocket error the run's own teardown caused (as run: the
+#       bundle test's mock and deadpipe cases). After the runner's own stops it
+#       does nothing.
 #
-# Neither background process touches the EXIT trap: start_recipe_mock refuses
-# an EXIT trap it does not recognise, and #2223 rewrites that composition. Each
-# ends itself instead, when the runner's shell ($$) is gone: the capture also
-# when the daemon closes the stream, the watch also when it finds the session.
+# Neither background process touches the EXIT trap, which lib/run-bundle.sh
+# owns. Each also ends itself when the runner's shell ($$) is gone: the
+# capture also when the daemon closes the stream, the watch also when it finds
+# the session.
 
 # shellcheck source=../../../../replaydata/_lib/drive/daemon.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../replaydata/_lib/drive" && pwd)/daemon.sh"
@@ -349,6 +358,18 @@ stop_discovery_watch() {
 # visibility_manifest_json — the run-manifest.json fragment. A part that was
 # never started, or is still running (an exit before the stop), is left out
 # rather than reported with a value nobody measured.
+# stop_visibility_on_exit — see the header. Each stop is a no-op once it has
+# run (stop_discovery_watch clears DISCOVERY_FILE, stop_ui_capture clears
+# UI_CAPTURE_PID), so after the runner's own stops this does nothing; the
+# exit-stop section of daemon-visibility_test.sh holds that. Returns 0 whatever
+# a stop says, since the handler counts a teardown's status against the run,
+# and each stop reports its own trouble.
+stop_visibility_on_exit() {
+  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"
+  stop_ui_capture
+  return 0
+}
+
 visibility_manifest_json() {
   jq -nc --argjson d "$DISCOVERY_JSON" --argjson u "$UI_CAPTURE_JSON" '
     (if ($d.status == "not_started" or $d.status == "running") then {}

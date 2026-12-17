@@ -48,9 +48,10 @@ jobs:
 
       # The recording rig's websocket capture (#2225) runs node's global
       # WebSocket client, which only Node 22 and later ship without a flag.
-      # daemon-visibility_test.sh (smoke test) and
-      # tools/lib/drive-daemon-mutations_test.sh (shared shell libs) drive the
-      # real capture script and fail loudly on a node without it. Pinned here,
+      # daemon-visibility_test.sh and run-cell-bundle_test.sh (smoke test),
+      # and tools/lib/drive-daemon-mutations_test.sh and
+      # run-bundle-mutations_test.sh (shared shell libs), drive the real
+      # capture script and fail loudly on a node without it. Pinned here,
       # as web-test.yml pins it, rather than left to whatever node the runner
       # image happens to carry.
       - name: Set up Node

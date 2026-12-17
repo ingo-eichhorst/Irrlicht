@@ -58,9 +58,17 @@ REAL_REPO="$(cd "$SCRIPTS_DIR/../../.." && pwd)"
 
 # Every one of these is load-bearing for the harness, so a missing one is a
 # refusal, never a skip that would read as a pass.
-for tool in jq git python3; do
+for tool in jq git python3 node; do
   command -v "$tool" >/dev/null || { echo "run-cell-bundle_test: $tool is required" >&2; exit 2; }
 done
+# Both runners refuse, before any spawn, a node that cannot run the websocket
+# capture (#2225). Under such a node every case would end at that refusal, and
+# one (prespawn) would still read as a pass, so refuse here instead, as
+# daemon-visibility_test.sh does.
+node "$REAL_REPO/replaydata/_lib/drive/capture-session-updates.mjs" --preflight >/dev/null 2>&1 || {
+  echo "run-cell-bundle_test: $(node --version 2>/dev/null) cannot run the websocket capture (it needs Node 22 or later) — every case would end at the runners' refusal" >&2
+  exit 2
+}
 # The subjects run under the `bash` on PATH, which is what a maintainer's Mac with
 # Homebrew first on PATH runs (5.x) — or /bin/bash 3.2. Say which, so a log
 # shows what it proves.
@@ -396,6 +404,20 @@ mf() { jq -r "$2" "$1/run-manifest.json" 2>/dev/null || echo "<no manifest>"; }
 # common_fields <label> <bundle> — the identity every bundle carries: run_id,
 # started_at, ended_at and bundle_dir (a case that pins the exit status asserts
 # exit_code itself).
+# capture_stopped_first <case> <bundle> — the EXIT handler stopped the websocket
+# capture before it drained the daemon (#2225). A capture still attached
+# through the shutdown sees the stream fail and logs a websocket error that the
+# run's own teardown caused; one stopped first logs none.
+capture_stopped_first() {
+  local log="$2/ui-capture.log"
+  if [[ ! -f "$log" ]]; then
+    fail "$1: the bundle holds ui-capture.log" "a file" "missing"
+    return 0
+  fi
+  assert_eq "$1: the handler stopped the capture before the daemon (its log has no websocket error)" "" \
+    "$(grep -h 'websocket error' "$log")"
+}
+
 common_fields() {
   local label="$1" b="$2"
   assert_match "$label: run_id is set" '^[0-9a-f-]{8,}$' "$(mf "$b" '.run_id // empty')"
@@ -514,6 +536,7 @@ if want prespawn; then
   if [[ -n "$b" ]]; then
     assert_eq "error names the missing verdict" "exited_without_verdict" "$(mf "$b" .error)"
     assert_eq "no daemon was stopped (none was armed)" "absent" "$([[ -e "$b/daemon.shutdown" ]] && echo present || echo absent)"
+    assert_match "failed_at names the spawn line" 'spawn_record_daemon .*\|\| exit 1' "$(mf "$b" '.failed_at.text // empty')"
     common_fields "prespawn" "$b"
   fi
   show_log_on_fail "$before" "$c"
@@ -543,7 +566,7 @@ if want mock; then
   before=$fails
   echo "== a mock-backed cell TERMed mid-drive: the handler stops the mock, then the daemon =="
   c="$TMP/mock"; mkdir -p "$c"
-  MOCK_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  MOCK_PORT="$(free_port)"
   RIG_ARGS=(claudecode basic-turn)
   run_rig "$c" run-cell.sh STUB_DRIVER_MODE=term
   echo "  (run-cell.sh exited $RIG_RC)"
@@ -572,6 +595,7 @@ if want mock; then
     assert_match "the daemon was stopped too, after the mock" '^sig(int|term)$' "$(cat "$b/daemon.shutdown" 2>/dev/null)"
     [[ -s "$b/mock.log" ]] && pass "bundle holds mock.log" || fail "bundle holds mock.log" "non-empty" "missing"
     assert_eq "bundle leaves out the mock binary" "absent" "$([[ -e "$b/mock-server" ]] && echo present || echo absent)"
+    capture_stopped_first "mock" "$b"
     common_fields "mock" "$b"
   fi
   show_log_on_fail "$before" "$c"
@@ -604,6 +628,7 @@ if want deadpipe; then
     assert_eq "it carries the fallback verdict" "ERROR exited_without_verdict" "$(mf "$b" '"\(.verdict) \(.error)"')"
     assert_eq "exit_code is the 141 the runner exited with" "141" "$(mf "$b" .exit_code)"
     assert_eq "daemon.shutdown was written before the copy" "sigint" "$(cat "$b/daemon.shutdown" 2>/dev/null)"
+    capture_stopped_first "deadpipe" "$b"
     common_fields "deadpipe" "$b"
   fi
   show_log_on_fail "$before" "$c"
