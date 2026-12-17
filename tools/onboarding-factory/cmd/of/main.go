@@ -60,6 +60,7 @@ const usage = `usage:
   of record prereq-check --agent a
   of record verify --agent a --scenario s
   of hookcheck --agent a --events events.jsonl
+  of explain [--json] <run> <session> <ts>
   of provider verify [--json] [--repo-root .]
   of provider status [--json] [--repo-root .]`
 
@@ -89,6 +90,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runRecord(args[1:], stdout, stderr)
 	case "hookcheck":
 		return runHookCheck(args[1:], stdout, stderr)
+	case "explain":
+		return runExplain(args[1:], stdout, stderr)
 	case "provider":
 		return runProvider(args[1:], stdout, stderr)
 	default:

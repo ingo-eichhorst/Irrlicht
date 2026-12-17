@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -189,5 +190,48 @@ func TestJSONLRecorder_CloseIsSafeWithRunningFlushLoop(t *testing.T) {
 		if err := rec.Close(); err != nil {
 			t.Errorf("Close #%d: %v", i, err)
 		}
+	}
+}
+
+// TestJSONLTracer_WritesBesideItsRecording pins where the decision trace
+// (#2222) goes: <recordings>/trace/<recording-stem>.jsonl, a subdirectory so
+// no reader of the recordings directory takes it for a recording, and the
+// recording's own stem so the pair is unambiguous. Lines round-trip.
+func TestJSONLTracer_WritesBesideItsRecording(t *testing.T) {
+	dir := t.TempDir()
+	rec, err := NewJSONLRecorder(dir)
+	if err != nil {
+		t.Fatalf("NewJSONLRecorder: %v", err)
+	}
+	defer rec.Close()
+	tr, err := NewJSONLTracer(rec.Path())
+	if err != nil {
+		t.Fatalf("NewJSONLTracer: %v", err)
+	}
+	if want := filepath.Join(dir, TraceDirName, filepath.Base(rec.Path())); tr.Path() != want {
+		t.Errorf("trace path = %s, want %s", tr.Path(), want)
+	}
+
+	want := lifecycle.PassTrace{Seq: 7, SessionID: "s", Pass: lifecycle.PassActivity, PrevState: "waiting", State: "waiting",
+		Dwell: &lifecycle.TraceDwell{Held: true, RemainingMS: 4000}}
+	tr.Trace(want)
+	if err := tr.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	raw, err := os.ReadFile(tr.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got lifecycle.PassTrace
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal %q: %v", raw, err)
+	}
+	if got.Seq != 7 || got.Pass != want.Pass || got.Dwell == nil || !got.Dwell.Held || got.Dwell.RemainingMS != 4000 {
+		t.Errorf("round-tripped %+v, want %+v", got, want)
+	}
+
+	top, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	if err != nil || len(top) != 1 || top[0] != rec.Path() {
+		t.Errorf("the recordings directory's top-level *.jsonl = %v, want only the recording %s", top, rec.Path())
 	}
 }

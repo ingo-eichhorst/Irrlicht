@@ -114,6 +114,15 @@ type SessionMetrics struct {
 	// by TestTailAndProcess_TranscriptPermissionResolvedThisPass.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
 
+	// PassEventTypes are the EventTypes of the events this pass applied
+	// (processParsedEvent), oldest first, keeping only the last
+	// MaxPassEventTypes; PassEventCount is how many there were in all. Skipped
+	// (Skip=true) lines are not events and are not listed. Per-pass transient,
+	// cleared at the start of every TailAndProcess. Read only by the --record
+	// decision trace (#2222); nothing classifies on it.
+	PassEventTypes []string `json:"-"`
+	PassEventCount int      `json:"-"`
+
 	// OpenSubagents is the number of in-process child agents currently
 	// running. The tailer leaves this at zero; adapters populate it from
 	// LastOpenToolNames or whatever adapter-specific signal they use.
@@ -678,6 +687,8 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 	t.metrics.SubagentCompletions = nil
 	t.metrics.AppliedTaskDeltas = nil
 	t.metrics.TranscriptPermissionResolvedThisPass = false
+	t.metrics.PassEventTypes = nil
+	t.metrics.PassEventCount = 0
 
 	// Where to resume, and whether the previous contents' accumulators survive
 	// this pass. See rotation_detect.go.
@@ -1133,6 +1144,24 @@ func (t *TranscriptTailer) processParsedEvent(parsed *ParsedEvent, sawUserBlocki
 		Timestamp: parsed.Timestamp,
 		EventType: parsed.EventType,
 	})
+	t.notePassEventType(parsed.EventType)
+}
+
+// MaxPassEventTypes bounds SessionMetrics.PassEventTypes, so the first pass
+// over a long transcript — every line of it is new — cannot write one
+// enormous trace line. The newest are kept: they are the ones the pass's
+// verdict reads.
+const MaxPassEventTypes = 64
+
+// notePassEventType appends one applied event's type to this pass's list,
+// dropping the oldest past MaxPassEventTypes.
+func (t *TranscriptTailer) notePassEventType(eventType string) {
+	t.metrics.PassEventCount++
+	types := append(t.metrics.PassEventTypes, eventType)
+	if len(types) > MaxPassEventTypes {
+		types = append(types[:0:0], types[len(types)-MaxPassEventTypes:]...)
+	}
+	t.metrics.PassEventTypes = types
 }
 
 // applyToolCallDeltas applies the parser's tool tracking deltas to

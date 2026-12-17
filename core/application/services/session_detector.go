@@ -224,6 +224,10 @@ type SessionDetector struct {
 	// recorder captures lifecycle events for offline replay (optional).
 	recorder    outbound.EventRecorder
 	recorderSeq int64
+	// tracer receives the per-pass decision trace (#2222). Wired with the
+	// recorder under --record only; nil otherwise, and a nil tracer builds
+	// and writes nothing.
+	tracer outbound.DecisionTracer
 
 	// signals holds the out-of-band state signals (hook-delivered today,
 	// OTel/process/screen in the later phases of #1129) between arrival on
@@ -495,7 +499,8 @@ func (d *SessionDetector) RunStaleSessionRefreshForTest() {
 // DELIBERATELY EXEMPT, because they are self-consistent wall-clock pairs that
 // no pipeline guard reads: the deletedSessions tombstone and its prune
 // threshold (session_detector_helpers.go / session_detector_lifecycle.go), and
-// historyTracker timestamps, which pair with record()'s own event stamping.
+// historyTracker timestamps, which pair with record()'s own event stamping, and
+// the decision trace's line stamp (writeTrace), which pairs with it too.
 // Naming them is the point — otherwise a reader cannot tell "deliberately wall
 // clock" from "missed in the sweep".
 func (d *SessionDetector) nowFn() time.Time {
@@ -534,6 +539,13 @@ func (d *SessionDetector) CleanupZombies() int {
 func (d *SessionDetector) SetRecorder(r outbound.EventRecorder) {
 	d.recorder = r
 	d.pidMgr.SetRecorder(r, &d.recorderSeq)
+}
+
+// SetDecisionTracer enables the per-pass decision trace (#2222). It is set
+// beside SetRecorder, under --record only; the trace's seq is read from the
+// recorder's counter, so it joins to the recording.
+func (d *SessionDetector) SetDecisionTracer(t outbound.DecisionTracer) {
+	d.tracer = t
 }
 
 // SetCostTracker wires an optional CostTracker; after each successful
@@ -771,8 +783,10 @@ func (d *SessionDetector) recordCost(state *session.SessionState) {
 }
 
 // record emits a lifecycle event if recording is enabled. It assigns a
-// monotonic sequence number and fills in the timestamp if missing.
-func (d *SessionDetector) record(ev lifecycle.Event) {
+// monotonic sequence number and fills in the timestamp if missing, and returns
+// that sequence number (0 when recording is off) so recordBypass can join its
+// trace line to exactly this event.
+func (d *SessionDetector) record(ev lifecycle.Event) int64 {
 	if ev.Kind == lifecycle.KindStateTransition && ev.NewState != "" && d.historyTracker != nil {
 		ts := ev.Timestamp
 		if ts.IsZero() {
@@ -781,13 +795,14 @@ func (d *SessionDetector) record(ev lifecycle.Event) {
 		d.historyTracker.OnTransition(ev.SessionID, ev.NewState, ts)
 	}
 	if d.recorder == nil {
-		return
+		return 0
 	}
 	ev.Seq = atomic.AddInt64(&d.recorderSeq, 1)
 	if ev.Timestamp.IsZero() {
 		ev.Timestamp = time.Now()
 	}
 	d.recorder.Record(ev)
+	return ev.Seq
 }
 
 // classifierInputs snapshots the transient SessionMetrics signals that drive
@@ -920,7 +935,7 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 		case ev := <-d.debouncedEvents:
 			// Coalesced events from debounce timers — process in the event
 			// loop goroutine so processActivity never runs concurrently.
-			d.processActivityWithoutIdentity(ev)
+			d.processActivityWithoutIdentity(ev, debouncedOrigin(ev))
 		case <-refreshTicker.C:
 			d.refreshStaleSessions()
 		case <-pruneTicker.C:

@@ -372,6 +372,14 @@ type SessionMetrics struct {
 	// persisted.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
 
+	// PassEventTypes and PassEventCount are the last tailer pass's
+	// tailer.SessionMetrics fields of the same names: the event types that
+	// pass applied (the newest tailer.MaxPassEventTypes of them) and how many
+	// it applied. Transient — per-pass, not persisted — and read only by the
+	// --record decision trace (#2222).
+	PassEventTypes []string `json:"-"`
+	PassEventCount int      `json:"-"`
+
 	// HookTurnDone is true when Claude Code's Stop hook fired for this session's
 	// current turn — an authoritative, per-adapter turn-done push delivered at
 	// true turn end (issue #1161). Transient and live-only: the detector's
@@ -917,6 +925,10 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// is listed for the reason TranscriptPermissionPending is: a field
 		// this allowlist omits never reaches the classify pass live (#2205).
 		TranscriptPermissionResolvedThisPass: newM.TranscriptPermissionResolvedThisPass,
+		// Per-pass, copied verbatim for the same reason; the --record decision
+		// trace (#2222) reads them off the merged metrics.
+		PassEventTypes: newM.PassEventTypes,
+		PassEventCount: newM.PassEventCount,
 
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the

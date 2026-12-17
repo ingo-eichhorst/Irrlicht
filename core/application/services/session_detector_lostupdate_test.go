@@ -118,7 +118,7 @@ func TestProcessActivity_NeverResurrectsAClearedProviderSnapshot(t *testing.T) {
 	repo.arm("z1")
 	passDone := make(chan struct{})
 	go func() {
-		d.processActivity(agent.Identity{}, agent.Event{SessionID: "z1"})
+		d.processActivity(agent.Identity{}, agent.Event{SessionID: "z1"}, passOrigin{})
 		close(passDone)
 	}()
 	waitClosed(t, repo.loaded, 5*time.Second, "the pass's load")
