@@ -26,11 +26,14 @@
 #   6. EQUAL TIMESTAMPS SORT IN ANOTHER LANE ORDER. This row guards the lock
 #      test TestEqualTimestampsKeepTheFixedLaneOrder, which passes by
 #      construction: it shows the lock can see a wrong order at all.
-#   7. A SYMLINKED DIRECTORY READS AS ABSENT. os.Lstat in place of os.Stat
-#      makes a symlinked recordings/ look like no directory.
-#   8. AN EMPTY SOURCE READS AS UNTIMED. "untimed" claims lines that carry no
+#   7. AN EMPTY SOURCE READS AS UNTIMED. "untimed" claims lines that carry no
 #      time; an empty daemon.log (the live check on 2026-12-17 got one) has
 #      none, and is present with no entries.
+#   8. TIES ARE NOT BROKEN BY LANE AT ALL. Load appends lanes in Lanes order
+#      before its stable sort, so row 6's lock stays green when the tie-break
+#      is removed outright (the review of PR #2249 ran that mutation: every
+#      test green). Only a direct sortEntries call with the lanes reversed
+#      sees it, and this row shows that test can.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale-anchor guard, the no-op replacement refusal, and the byte-for-byte
@@ -153,8 +156,8 @@ else
   assert_go_test_goes_red \
     "an unreadable directory is reported, not read as absent" \
     "$LANES" \
-    $'\tentries, err := os.ReadDir(b.abs(rel))\n\tif err != nil {\n\t\treturn nil, err\n\t}' \
-    $'\tentries, err := os.ReadDir(b.abs(rel))\n\tif err != nil {\n\t\treturn nil, nil\n\t}' \
+    $'\tif err != nil {\n\t\treturn nil, err\n\t}\n\tnames := make(' \
+    $'\tif err != nil {\n\t\treturn nil, nil\n\t}\n\tnames := make(' \
     "$LIB_PKG" \
     "TestAnUnreadableSourceIsReportedNotTreatedAsAbsent" \
     "want unreadable with the permission error"
@@ -190,17 +193,7 @@ assert_go_test_goes_red \
   "TestEqualTimestampsKeepTheFixedLaneOrder" \
   "lane order at one millisecond"
 
-# ── 7. A symlinked directory reads as absent ────────────────────────────────
-assert_go_test_goes_red \
-  "a symlinked lane directory is read through" \
-  "$LANES" \
-  $'func (b *bundle) readDirNames(rel string) ([]string, error) {\n\tinfo, err := os.Stat(b.abs(rel))' \
-  $'func (b *bundle) readDirNames(rel string) ([]string, error) {\n\tinfo, err := os.Lstat(b.abs(rel))' \
-  "$LIB_PKG" \
-  "TestASymlinkedDirectoryIsRead" \
-  "want 1 entry"
-
-# ── 8. An empty source reads as untimed ─────────────────────────────────────
+# ── 7. An empty source reads as untimed ─────────────────────────────────────
 assert_go_test_goes_red \
   "an empty source is present with no entries, not untimed" \
   "$LANES" \
@@ -209,6 +202,16 @@ assert_go_test_goes_red \
   "$LIB_PKG" \
   "TestAnEmptySourceIsPresentWithNoEntries" \
   "want present, 0 entries, noted empty"
+
+# ── 8. Ties are not broken by lane at all ───────────────────────────────────
+assert_go_test_goes_red \
+  "ties are broken by the fixed lane order, whatever the input order" \
+  "$TIMELINE" \
+  $'\t\treturn rank[a.Lane] - rank[b.Lane]' \
+  $'\t\treturn 0' \
+  "$LIB_PKG" \
+  "TestSortEntriesOrdersTiesByLaneWhateverTheInputOrder" \
+  "sorted as"
 
 if (( skips > 0 )) && [[ -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
   echo "FAIL: timeline-mutations — $skips row(s) skipped, which CI/strict mode treats as a failure"

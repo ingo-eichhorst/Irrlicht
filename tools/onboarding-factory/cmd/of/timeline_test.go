@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io/fs"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +18,7 @@ const timelineFixture = "../../internal/timeline/testdata/bundle"
 // stamps read the same on every host.
 func ofTimeline(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	var out, errOut bytes.Buffer
-	code = run(append([]string{"timeline", "--log-tz", "UTC"}, args...), &out, &errOut)
-	return code, out.String(), errOut.String()
+	return runOf(append([]string{"timeline", "--log-tz", "UTC"}, args...)...)
 }
 
 // copyTimelineFixture copies the fixture bundle into a temp dir, so a test can
@@ -28,25 +26,7 @@ func ofTimeline(t *testing.T, args ...string) (code int, stdout, stderr string) 
 func copyTimelineFixture(t *testing.T) string {
 	t.Helper()
 	dst := filepath.Join(t.TempDir(), "bundle")
-	err := filepath.WalkDir(timelineFixture, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(timelineFixture, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0o644)
-	})
-	if err != nil {
+	if err := os.CopyFS(dst, os.DirFS(timelineFixture)); err != nil {
 		t.Fatalf("copy fixture: %v", err)
 	}
 	return dst
@@ -205,5 +185,29 @@ func TestTimelineJSONCarriesEveryLaneAndTheSortedEntries(t *testing.T) {
 		if got.Entries[i].TS < got.Entries[i-1].TS {
 			t.Errorf("entry %d (%d) sorts before entry %d (%d)", i, got.Entries[i].TS, i-1, got.Entries[i-1].TS)
 		}
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// TestTimelineAWriteErrorIsNotAUsageError (review finding 7): a view that
+// could not be written exits 1, not 2, which means the command was mistyped.
+func TestTimelineAWriteErrorIsNotAUsageError(t *testing.T) {
+	var errOut bytes.Buffer
+	code := run([]string{"timeline", "--log-tz", "UTC", timelineFixture}, failingWriter{}, &errOut)
+	if code != exitFail {
+		t.Errorf("exit %d, want %d; stderr %q", code, exitFail, errOut.String())
+	}
+}
+
+// TestTimelineRefusesAnInvertedWindow (review finding 8): --from later than
+// --to can match nothing, so it is refused rather than printed as an empty
+// view that reads as "nothing happened".
+func TestTimelineRefusesAnInvertedWindow(t *testing.T) {
+	code, _, stderr := ofTimeline(t, timelineFixture, "--from", "1797501606000", "--to", "1797501600000")
+	if code != exitUsage || !strings.Contains(stderr, "--from 2026-12-17T10:00:06.000Z is later than --to 2026-12-17T10:00:00.000Z") {
+		t.Errorf("exit %d, stderr %q; want a usage refusal naming both bounds", code, stderr)
 	}
 }

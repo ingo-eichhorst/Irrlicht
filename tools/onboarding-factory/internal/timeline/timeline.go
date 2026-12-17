@@ -7,18 +7,22 @@
 //
 //	driver      driver-steps.jsonl (and <adapter>/driver-steps.jsonl in a multi run)
 //	screen      panes/<n>-<step>.txt, timed by the driver step that names it
-//	transcript  the staged transcript, replaydata/agents/*/scenarios/*/transcript.*
+//	transcript  the staged transcript (replaydata/agents/*/scenarios/*/, under one
+//	            of replay.TranscriptNames) and its subagents/*.jsonl
 //	daemon      recordings/*.jsonl, the daemon's lifecycle events
 //	decision    recordings/trace/*.jsonl, #2222's per-pass decision trace
 //	ui          ui-updates.jsonl, #2225's stamped websocket capture
 //	log         daemon.log, the daemon's stdout and stderr
 //
-// Nothing is left out silently. Every lane is reported as present, absent,
-// untimed or unreadable, with each file it read and how many of its lines
-// carried no time or did not parse. An entry's time is always its own
-// source's stamp: a line with none is counted, never given a neighbour's time,
-// and a source with no per-line time at all (a tmux pipe-pane stream, the
-// driver's stderr) is listed by name and never interleaved.
+// Nothing a lane reads is left out silently. Every lane is reported as
+// present, absent, untimed or unreadable, with each file it read and how many
+// of its lines carried no time or did not parse. An entry's time is always its
+// own source's stamp: a line with none is counted, never given a neighbour's
+// time, and the known sources with no per-line time at all (a tmux pipe-pane
+// stream, the driver's stderr) are listed by name and never interleaved. A
+// bundle file that is neither a lane's source nor one of those known untimed
+// files (the staged events.jsonl, which repeats recordings/, among them) is
+// not listed.
 package timeline
 
 import (
@@ -29,6 +33,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -81,10 +86,13 @@ type Source struct {
 	Entries   int    `json:"entries"`
 	Untimed   int    `json:"untimed"`
 	Malformed int    `json:"malformed"`
-	// UntimedFiles names the pane snapshots no driver step names (screen only).
+	// UntimedFiles names the pane snapshots no timed driver step names (screen only).
 	UntimedFiles []string `json:"untimed_files,omitempty"`
 	Note         string   `json:"note,omitempty"`
 	Error        string   `json:"error,omitempty"`
+	// wholeFileUntimed marks a source whose format has no per-line time at
+	// all (aider's .md transcript): the lane is untimed, not empty.
+	wholeFileUntimed bool
 }
 
 // LaneReport is one lane's line in the header.
@@ -161,6 +169,18 @@ func (r *Report) Unreadable() bool {
 // ErrNoLaneSource is returned for a directory in which every lane is absent.
 var ErrNoLaneSource = errors.New("no lane source")
 
+// ErrInvertedWindow is returned for a Filter whose From is later than its To:
+// it can match nothing, and an empty view would read as "nothing happened".
+var ErrInvertedWindow = errors.New("the window starts after it ends")
+
+// Validate refuses a window that can match nothing.
+func (f Filter) Validate() error {
+	if f.From != nil && f.To != nil && *f.From > *f.To {
+		return fmt.Errorf("%w: from %s, to %s", ErrInvertedWindow, FormatMS(*f.From), FormatMS(*f.To))
+	}
+	return nil
+}
+
 // Load reads the bundle at dir and returns its merged, sorted, filtered view.
 func Load(dir string, opts Options) (*Report, error) {
 	info, err := os.Stat(dir)
@@ -170,11 +190,15 @@ func Load(dir string, opts Options) (*Report, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
+	if err := opts.Filter.Validate(); err != nil {
+		return nil, err
+	}
 	zone := opts.LogZone
 	if zone == nil {
 		zone = time.Local
 	}
 	b := &bundle{root: dir, logZone: zone}
+	b.steps = sync.OnceValues(b.readStepFiles)
 	b.readManifest()
 
 	r := &Report{Bundle: filepath.Base(dir), Run: b.run, Filter: opts.Filter}
@@ -275,6 +299,9 @@ func resolveSession(entries []Entry, want string) (string, error) {
 // no session at all: driver steps, screens, log lines and session-less frames
 // are the context the question asks about.
 func filterEntries(entries []Entry, f Filter) []Entry {
+	if f.Session == "" && f.From == nil && f.To == nil {
+		return entries
+	}
 	out := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		if f.Session != "" && e.Session != "" && e.Session != f.Session {

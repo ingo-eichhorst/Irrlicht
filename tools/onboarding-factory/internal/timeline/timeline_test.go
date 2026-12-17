@@ -46,9 +46,11 @@ func laneOf(r *Report, lane Lane) LaneReport {
 }
 
 // TestEqualTimestampsKeepTheFixedLaneOrder is a LOCK, green by construction:
-// one entry in every lane at the same millisecond, written so that no lane's
-// file order agrees with the lane order, must come out in Lanes order. Run it
-// with -count=20 to show the order does not vary between runs.
+// one entry in every lane at the same millisecond must come out of Load in
+// Lanes order. Run it with -count=20 to show the order does not vary between
+// runs. Load appends the lanes in Lanes order before a stable sort, so this
+// test sees a wrong tie-break (mutation row 6) but not a missing one; the
+// direct sortEntries test below covers that (row 8).
 func TestEqualTimestampsKeepTheFixedLaneOrder(t *testing.T) {
 	const ms = "1797501605000"
 	dir := writeBundle(t, map[string]string{
@@ -227,5 +229,159 @@ func TestAnEmptySourceIsPresentWithNoEntries(t *testing.T) {
 	l := laneOf(load(t, dir, Filter{}), LaneLog)
 	if l.Status != StatusPresent || l.Entries != 0 || len(l.Sources) != 1 || l.Sources[0].Note != "empty" {
 		t.Fatalf("log lane = %+v, want present, 0 entries, noted empty", l)
+	}
+}
+
+// TestAKiroMetadataSidecarIsNotReadAsASecondTranscript (review finding 1):
+// curate stages kiro-cli's <base>.json metadata as transcript.json beside the
+// transcript (tools/curate-lifecycle-fixture.sh). It is not a transcript: it
+// is listed as an untimed source, and the real transcript keeps the run's
+// session.
+func TestAKiroMetadataSidecarIsNotReadAsASecondTranscript(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"run-manifest.json": `{"adapter":"kiro-cli","scenario":"1-1_x","session_uuid":"kiro-sess","verdict":"STAGED"}`,
+		"session.uuids":     "kiro-sess\n",
+		"replaydata/agents/kiro-cli/scenarios/1-1_x/transcript.jsonl": `{"type":"user","timestamp":"2026-12-17T10:00:00.200Z"}` + "\n",
+		"replaydata/agents/kiro-cli/scenarios/1-1_x/transcript.json":  `{"model":"m"}` + "\n",
+	})
+	r := load(t, dir, Filter{})
+	tr := laneOf(r, LaneTranscript)
+	if len(tr.Sources) != 1 || !strings.HasSuffix(tr.Sources[0].Path, "transcript.jsonl") {
+		t.Errorf("transcript sources = %+v, want transcript.jsonl alone", tr.Sources)
+	}
+	if len(r.Entries) != 1 || r.Entries[0].Session != "kiro-sess" {
+		t.Errorf("entries = %+v, want one line credited to kiro-sess", r.Entries)
+	}
+	if !hasUntimed(r, "replaydata/agents/kiro-cli/scenarios/1-1_x/transcript.json") {
+		t.Errorf("the sidecar is not listed as an untimed source: %+v", r.UntimedSources)
+	}
+}
+
+func hasUntimed(r *Report, path string) bool {
+	for _, u := range r.UntimedSources {
+		if u.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// TestASourceWhoseEveryLineIsMalformedIsUnreadable (review finding 2): a
+// source none of whose lines parses is not a healthy lane with no entries.
+func TestASourceWhoseEveryLineIsMalformedIsUnreadable(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"ui-updates.jsonl": `{"recv_ms":17975016` + "\n" + `{"recv_ms":1797501600000,"frame":[1,2]}` + "\n",
+		"daemon.log":       "2026/12/17 10:00:05 up\n",
+	})
+	r := load(t, dir, Filter{})
+	l := laneOf(r, LaneUI)
+	if l.Status != StatusUnreadable || len(l.Sources) != 1 || !strings.Contains(l.Sources[0].Error, "none of its 2 lines parses") {
+		t.Errorf("ui lane = %+v, want unreadable: none of its 2 lines parses", l)
+	}
+	if !r.Unreadable() {
+		t.Error("Unreadable() = false for a source no line of which parses")
+	}
+}
+
+// TestAnUnreadableSubdirectoryKeepsTheReadableDriverSteps (review finding 3):
+// a top-level directory the reader cannot open is reported, and the readable
+// driver-steps.jsonl beside it is still read.
+func TestAnUnreadableSubdirectoryKeepsTheReadableDriverSteps(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 directory; the check needs an unprivileged user")
+	}
+	dir := writeBundle(t, map[string]string{
+		"driver-steps.jsonl": `{"ts_ms":1797501600000,"n":1,"step":"send","slot":1,"pane":"panes/001-send.txt"}` + "\n",
+		"panes/001-send.txt": "> hi\n",
+		"driverx/x.txt":      "x\n",
+	})
+	locked := filepath.Join(dir, "driverx")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	r := load(t, dir, Filter{})
+	for _, lane := range []Lane{LaneDriver, LaneScreen} {
+		if l := laneOf(r, lane); l.Status != StatusPresent || l.Entries != 1 {
+			t.Errorf("%s lane = %+v, want the readable step's 1 entry", lane, l)
+		}
+	}
+	if !r.Unreadable() {
+		t.Error("Unreadable() = false with an unreadable directory in the bundle")
+	}
+}
+
+// TestSortEntriesOrdersTiesByLaneWhateverTheInputOrder guards the tie-break
+// itself (review finding 4): entries handed over in reverse lane order at one
+// millisecond come out in Lanes order. Load happens to append lanes in that
+// order already, so only a direct call shows the tie-break is there.
+func TestSortEntriesOrdersTiesByLaneWhateverTheInputOrder(t *testing.T) {
+	var entries []Entry
+	for i := len(Lanes) - 1; i >= 0; i-- {
+		entries = append(entries, Entry{TS: 1797501605000, Lane: Lanes[i]})
+	}
+	sortEntries(entries)
+	for i, e := range entries {
+		if e.Lane != Lanes[i] {
+			t.Fatalf("tie %d sorted as %s, want %s (whole order: %v)", i, e.Lane, Lanes[i], entries)
+		}
+	}
+}
+
+// TestStagedSubagentTranscriptsAreRead (review finding 5): curate copies
+// subagent transcripts into <scenario>/subagents/; their lines are transcript
+// entries too. Their session is not the run's, so they carry none, and the
+// main transcript keeps the run's session.
+func TestStagedSubagentTranscriptsAreRead(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"run-manifest.json": `{"adapter":"claudecode","scenario":"3-1_x","session_uuid":"parent","verdict":"STAGED"}`,
+		"replaydata/agents/claudecode/scenarios/3-1_x/transcript.jsonl":         `{"type":"user","timestamp":"2026-12-17T10:00:00.200Z"}` + "\n",
+		"replaydata/agents/claudecode/scenarios/3-1_x/subagents/agent-a1.jsonl": `{"type":"assistant","timestamp":"2026-12-17T10:00:01.000Z"}` + "\n",
+	})
+	r := load(t, dir, Filter{})
+	var got []string
+	for _, e := range r.Entries {
+		got = append(got, e.Session+"|"+e.Summary)
+	}
+	want := "parent|line 1: user\n|subagents/agent-a1.jsonl: line 1: assistant"
+	if strings.Join(got, "\n") != want {
+		t.Errorf("transcript entries:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
+	}
+}
+
+// TestAPaneNamedByAnUntimedStepIsNotCalledUnnamed (review finding 6): a
+// snapshot whose step has no time is untimed, but a step does name it.
+func TestAPaneNamedByAnUntimedStepIsNotCalledUnnamed(t *testing.T) {
+	dir := writeBundle(t, map[string]string{
+		"driver-steps.jsonl": `{"ts_ms":null,"n":1,"step":"send","slot":1,"pane":"panes/001-send.txt"}` + "\n",
+		"panes/001-send.txt": "> hi\n",
+	})
+	var out bytes.Buffer
+	if err := Format(&out, load(t, dir, Filter{})); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "(no driver step names it)") || !strings.Contains(out.String(), "1 untimed (no timed driver step names it): panes/001-send.txt") {
+		t.Errorf("the snapshot's untimed note is wrong:\n%s", out.String())
+	}
+}
+
+// TestAnUnreadableSessionListCreditsNoSession: a session.uuids that cannot be
+// read may list several sessions, so the staged transcript's lines are not
+// credited to the manifest's one session_uuid.
+func TestAnUnreadableSessionListCreditsNoSession(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 file; the check needs an unprivileged user")
+	}
+	dir := writeBundle(t, map[string]string{
+		"run-manifest.json": `{"adapter":"claudecode","scenario":"1-1_x","session_uuid":"one","verdict":"STAGED"}`,
+		"session.uuids":     "one\ntwo\n",
+		"replaydata/agents/claudecode/scenarios/1-1_x/transcript.jsonl": `{"type":"user","timestamp":"2026-12-17T10:00:00.200Z"}` + "\n",
+	})
+	if err := os.Chmod(filepath.Join(dir, "session.uuids"), 0); err != nil {
+		t.Fatal(err)
+	}
+	r := load(t, dir, Filter{})
+	if len(r.Entries) != 1 || r.Entries[0].Session != "" {
+		t.Errorf("entries = %+v, want one transcript line credited to no session", r.Entries)
 	}
 }

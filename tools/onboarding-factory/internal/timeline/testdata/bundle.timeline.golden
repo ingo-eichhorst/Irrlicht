@@ -3,7 +3,7 @@ lanes, in tie-break order:
   driver      present  3 entries
               driver-steps.jsonl: 3 entries
   screen      present  2 entries
-              panes/: 2 entries; 1 untimed (no driver step names it): panes/009-orphan.txt
+              panes/: 2 entries; 1 untimed (no timed driver step names it): panes/009-orphan.txt
   transcript  present  2 entries
               replaydata/agents/claudecode/scenarios/1-1_basic-turn/transcript.jsonl: 2 entries; 1 untimed line
   daemon      present  7 entries

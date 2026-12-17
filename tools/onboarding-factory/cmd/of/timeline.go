@@ -23,8 +23,8 @@ import (
 // local zone, which is right when the bundle was recorded on this host).
 //
 // Exit codes: 0 printed; 1 the bundle cannot answer (not a bundle, an unknown
-// session, or a source that could not be read, which the header names); 2
-// usage.
+// session, or a source that could not be read, which the header names) or the
+// view could not be written; 2 usage, including a --from later than --to.
 func runTimeline(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("of timeline")
 	session := fs.String("session", "", "keep one session's entries (an id or a unique prefix), plus entries with no session")
@@ -46,19 +46,26 @@ func runTimeline(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	filter := timeline.Filter{Session: *session}
-	for _, bound := range []struct {
-		name, value string
-		dst         **int64
-	}{{"--from", *from, &filter.From}, {"--to", *to, &filter.To}} {
-		if bound.value == "" {
-			continue
+	parseBound := func(name, value string) (*int64, bool) {
+		if value == "" {
+			return nil, true
 		}
-		ms, err := timeline.ParseStamp(bound.value)
+		ms, err := timeline.ParseStamp(value)
 		if err != nil {
-			fmt.Fprintf(stderr, "of timeline: %s: %v\n", bound.name, err)
-			return exitUsage
+			fmt.Fprintf(stderr, "of timeline: %s: %v\n", name, err)
+			return nil, false
 		}
-		*bound.dst = &ms
+		return &ms, true
+	}
+	var okFrom, okTo bool
+	filter.From, okFrom = parseBound("--from", *from)
+	filter.To, okTo = parseBound("--to", *to)
+	if !okFrom || !okTo {
+		return exitUsage
+	}
+	if filter.Validate() != nil {
+		fmt.Fprintf(stderr, "of timeline: --from %s is later than --to %s\n", timeline.FormatMS(*filter.From), timeline.FormatMS(*filter.To))
+		return exitUsage
 	}
 
 	report, err := timeline.Load(absRoot(positional[0]), timeline.Options{LogZone: zone, Filter: filter})
@@ -73,7 +80,7 @@ func runTimeline(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "of timeline: write: %v\n", err)
-		return exitUsage
+		return exitFail
 	}
 	if report.Unreadable() {
 		fmt.Fprintln(stderr, "of timeline: a source could not be read, so the view is incomplete; the header names it")

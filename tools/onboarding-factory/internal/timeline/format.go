@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // maxSummary caps an entry's summary, in runes, so one long transcript line or
@@ -67,8 +68,7 @@ func (ri RunInfo) describe() string {
 	if ri.Note != "" {
 		return ri.Note
 	}
-	who := joinNonEmpty(ri.Adapter, ri.Scenario)
-	who = strings.ReplaceAll(who, ", ", " ")
+	who := strings.TrimSpace(ri.Adapter + " " + ri.Scenario)
 	if who == "" {
 		who = "run-manifest.json names no adapter or scenario"
 	}
@@ -84,7 +84,7 @@ func (s Source) describe() string {
 	}
 	parts := []string{plural(s.Entries, "entry", "entries")}
 	if len(s.UntimedFiles) > 0 {
-		parts = append(parts, fmt.Sprintf("%d untimed (no driver step names it): %s", s.Untimed, listed(s.UntimedFiles)))
+		parts = append(parts, fmt.Sprintf("%d untimed (no timed driver step names it): %s", s.Untimed, listed(s.UntimedFiles)))
 	} else if s.Untimed > 0 {
 		parts = append(parts, plural(s.Untimed, "untimed line", "untimed lines"))
 	}
@@ -135,8 +135,8 @@ func oneLine(s string) string {
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}), " ")
-	if r := []rune(s); len(r) > maxSummary {
-		return string(r[:maxSummary-1]) + "…"
+	if utf8.RuneCountInString(s) > maxSummary {
+		return string([]rune(s)[:maxSummary-1]) + "…"
 	}
 	return s
 }
