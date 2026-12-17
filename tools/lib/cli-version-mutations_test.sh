@@ -59,12 +59,12 @@
 #
 #   Reasons that share a mutation (1–2, 4–5, 7–8) are judged against one run.
 #
-# preflight_trigger_check runs first, in every mode: tools/preflight.sh
-# --changed runs this fixture through a gate scoped by a regex, and a push
-# editing only a file a row below mutates would otherwise skip it, leaving a
-# stranded anchor to fail first in CI (the #1209 pattern). `--trigger-only`
-# runs just that check; row 21 uses it, under a mutation that leaves the tree
-# dirty.
+# preflight_trigger_check runs first, in every mode and on a dirty tree too
+# (it mutates nothing): tools/preflight.sh --changed runs this fixture through
+# a gate scoped by a regex, and a push editing only a file a row below mutates
+# would otherwise skip it, leaving a stranded anchor to fail first in CI (the
+# #1209 pattern). `--trigger-only` runs just that check; row 21 uses it, under
+# a mutation that leaves the tree dirty.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
@@ -115,10 +115,9 @@ preflight_trigger_check() {
   return $bad
 }
 
-if [[ "${1:-}" == "--trigger-only" ]]; then
-  preflight_trigger_check
-  exit $?
-fi
+preflight_trigger_check
+trigger_rc=$?
+[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
 
 for tool in git jq sqlite3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
@@ -133,12 +132,11 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     echo "  (failing rather than skipping: CI/strict mode)" >&2
     exit 1
   fi
-  echo "  (skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit 0
+  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit "$trigger_rc"
 fi
 
-fails=0
-preflight_trigger_check || fails=$((fails + 1))
+fails=$trigger_rc
 
 # judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
 # and restored; the inner test went red (its own marker says so); and it went
@@ -298,12 +296,9 @@ assert_go_red "of agent update reading adapters.json after its catalog write" "$
   "a refused update rewrote the catalog"
 
 # ── 21. the preflight trigger losing versions.go ──
-# Through mutate.sh directly: assert_sh_red runs a test file, and this runs
-# this file's own --trigger-only mode.
-out="$(cd "$REPO_ROOT" && "$MUTATE_SH" tools/preflight.sh \
+assert_sh_red "the preflight trigger losing versions.go" tools/preflight.sh \
   'cmd/of/(versions|versions_test|write)\.go$' 'cmd/of/(versions_test|write)\.go$' \
-  bash -c "bash tools/lib/$NAME""_test.sh --trigger-only 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
-judge "the preflight trigger losing versions.go" "$rc" "$out" "FAIL:" \
+  "tools/lib/$NAME""_test.sh --trigger-only" \
   "FAIL: preflight-trigger: the cli-version gate does NOT fire on $VERSIONS"
 
 if [[ $fails -gt 0 ]]; then
