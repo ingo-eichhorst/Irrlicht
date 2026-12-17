@@ -12,7 +12,7 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
-## [0.6.11] — 2026-12-16
+## [0.6.11] — 2026-12-17
 
 ### Kiro IDE joins the watched agents, Vibe 3.x is understood, and long sessions survive rolling transcripts
 
