@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -223,15 +225,14 @@ func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*s
 			}
 			row.Recordings = len(recs)
 		}
-		out.Cells++
 		if structural {
 			out.Structural++
-		} else {
-			out.Observed++
 		}
 		out.Recordings += row.Recordings
 		out.List = append(out.List, row)
 	}
+	out.Cells = len(out.List)
+	out.Observed = out.Cells - out.Structural
 	sort.Slice(out.List, func(i, j int) bool { return rank.less(out.List[i].Scenario, out.List[j].Scenario) })
 	return out, nil
 }
@@ -345,7 +346,7 @@ func printLedgerRunsText(w io.Writer, r ledgerRuns) {
 		fmt.Fprintf(w, "runs: %s\n", r.Missing)
 		return
 	}
-	fmt.Fprintf(w, "runs: %d, retries: %d (bundles under %s", intOr0(r.Total), intOr0(r.Retries), r.Root)
+	fmt.Fprintf(w, "runs: %d, retries: %d (bundles under %s", *r.Total, *r.Retries, r.Root)
 	if r.OldestStartedAt != "" {
 		fmt.Fprintf(w, "; oldest %s", r.OldestStartedAt)
 	}
@@ -383,21 +384,10 @@ func printLedgerHoldsText(w io.Writer, h ledgerHolds) {
 
 // outcomeList renders an outcome→count map in a stable order.
 func outcomeList(counts map[string]int) string {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(counts))
 	parts := make([]string, len(keys))
 	for i, k := range keys {
 		parts[i] = fmt.Sprintf("%s %d", k, counts[k])
 	}
 	return strings.Join(parts, ", ")
-}
-
-func intOr0(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
 }

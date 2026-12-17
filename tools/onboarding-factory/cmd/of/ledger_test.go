@@ -146,20 +146,10 @@ func datedRecording(t *testing.T, root, agent, folder, name, startedAt string) {
 func setHold(t *testing.T, root, agent, folder, hold string) {
 	t.Helper()
 	path := filepath.Join(root, "replaydata", "agents", agent, "scenarios", folder, "metadata.json")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var meta map[string]json.RawMessage
-	if err := json.Unmarshal(b, &meta); err != nil {
-		t.Fatal(err)
-	}
+	mustReadJSON(t, path, &meta)
 	meta["hold"] = json.RawMessage(hold)
-	out, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, path, string(out)+"\n")
+	writeJSONFixture(t, path, meta)
 }
 
 // bundle writes one run bundle's run-manifest.json: the fields run-cell.sh
@@ -167,16 +157,11 @@ func setHold(t *testing.T, root, agent, folder, hold string) {
 func bundle(t *testing.T, runs, sub, runID, folder, verdict, startedAt, endedAt string) {
 	t.Helper()
 	dir := filepath.Join(runs, sub)
-	m := map[string]any{
+	writeJSONFixture(t, filepath.Join(dir, "run-manifest.json"), map[string]any{
 		"run_id": runID, "adapter": "codex", "scenario": folder, "verdict": verdict,
 		"execution_profile": "cli-local", "started_at": startedAt, "ended_at": endedAt,
 		"exit_code": 0, "bundle_dir": dir,
-	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "run-manifest.json"), string(b)+"\n")
+	})
 }
 
 func ledgerJSON(t *testing.T, args ...string) ledgerOut {
@@ -460,14 +445,10 @@ func TestLedgerReadsMultiAdapterBundles(t *testing.T) {
 	root := ledgerRepo(t)
 	runs := t.TempDir()
 	multi := func(sub, runID string, adapters []string, startedAt, endedAt string) {
-		b, err := json.Marshal(map[string]any{
+		writeJSONFixture(t, filepath.Join(runs, "_multi", sub, "run-manifest.json"), map[string]any{
 			"run_id": runID, "scenario": "two", "verdict": "STAGED", "cross_adapter": adapters,
 			"started_at": startedAt, "ended_at": endedAt,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, filepath.Join(runs, "_multi", sub, "run-manifest.json"), string(b)+"\n")
 	}
 	// rB, 2-1_two's recording, started 08:00:10Z: inside m1.
 	multi("two-20261212T080000Z-111", "m1", []string{"claudecode", "codex"}, "2026-12-12T08:00:00Z", "2026-12-12T08:05:00Z")

@@ -7,6 +7,7 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -147,21 +148,14 @@ func ledgerRunsOf(root string, req ledgerRequest, cells map[string]*shard.ShardA
 		retries += row.Retries
 		out.Cells = append(out.Cells, row)
 	}
-	var oldest time.Time
-	for i := range runs {
-		r := &runs[i]
-		if r.Outcome == "" {
-			r.Outcome = r.Verdict
-		}
-		out.Outcomes[r.Outcome]++
-		if oldest.IsZero() || r.start.Before(oldest) {
-			oldest = r.start
-		}
-	}
-	if !oldest.IsZero() {
-		out.OldestStartedAt = oldest.UTC().Format(time.RFC3339)
-	}
+	// byCell's pointers are spent, so the runs can be reordered now.
 	sort.Slice(runs, func(i, j int) bool { return runs[i].start.Before(runs[j].start) })
+	for _, r := range runs {
+		out.Outcomes[r.Outcome]++
+	}
+	if len(runs) > 0 {
+		out.OldestStartedAt = runs[0].start.UTC().Format(time.RFC3339)
+	}
 	sort.Slice(out.Cells, func(i, j int) bool { return rank.less(out.Cells[i].Scenario, out.Cells[j].Scenario) })
 	sort.Slice(out.Unreadable, func(i, j int) bool { return out.Unreadable[i].Bundle < out.Unreadable[j].Bundle })
 	total := len(runs)
@@ -236,7 +230,7 @@ func readLedgerBundle(bundleDir string, multi bool, req ledgerRequest) (ledgerRu
 		// rather than dropped by all of them.
 		return ledgerRun{}, keepSkip, fmt.Errorf("multi-adapter run-manifest.json names no adapter in cross_adapter")
 	}
-	if multi && !containsString(m.CrossAdapter, req.Agent) {
+	if multi && !slices.Contains(m.CrossAdapter, req.Agent) {
 		return ledgerRun{}, keepSkip, nil
 	}
 	profile := matrix.ProfileCLILocal
@@ -248,7 +242,7 @@ func readLedgerBundle(bundleDir string, multi bool, req ledgerRequest) (ledgerRu
 	}
 	r := ledgerRun{
 		RunID: m.RunID, Scenario: m.Scenario, StartedAt: m.StartedAt, EndedAt: m.EndedAt,
-		Verdict: m.Verdict, Multi: multi, Bundle: bundleDir,
+		Verdict: m.Verdict, Outcome: m.Verdict, Multi: multi, Bundle: bundleDir,
 	}
 	if m.Scenario == "" {
 		return ledgerRun{}, keepSkip, fmt.Errorf("run-manifest.json has no scenario")
@@ -305,9 +299,6 @@ func joinCellRuns(req ledgerRequest, c *shard.ShardAgent, runs []*ledgerRun) (le
 				break
 			}
 		}
-		if r.Outcome == "" {
-			r.Outcome = r.Verdict
-		}
 		if since.IsZero() || r.start.After(since.Truncate(time.Second)) {
 			if afterSince > 0 {
 				r.Retry = true
@@ -330,15 +321,7 @@ func datedRecordings(cellDir string, profile matrix.ExecutionProfile) (recs []co
 		return nil, 0, err
 	}
 	for _, rec := range all {
-		var m struct {
-			RecordingStartedAt string `json:"recording_started_at"`
-		}
-		b, readErr := os.ReadFile(filepath.Join(rec.Dir, "manifest.json")) // #nosec G304 -- a committed recording under the operator's repo root
-		if readErr != nil || json.Unmarshal(b, &m) != nil {
-			undated++
-			continue
-		}
-		at, parseErr := time.Parse(time.RFC3339Nano, m.RecordingStartedAt)
+		at, parseErr := time.Parse(time.RFC3339Nano, rec.Manifest.RecordingStartedAt)
 		if parseErr != nil {
 			undated++
 			continue
@@ -346,13 +329,4 @@ func datedRecordings(cellDir string, profile matrix.ExecutionProfile) (recs []co
 		recs = append(recs, committedRecording{name: rec.Name, at: at})
 	}
 	return recs, undated, nil
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

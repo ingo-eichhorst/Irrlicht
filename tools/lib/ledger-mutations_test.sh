@@ -184,8 +184,8 @@ assert_goes_red \
 assert_goes_red \
   "a multi-adapter run that does not name the agent counted" \
   "$RUNS" \
-  '	if multi && !containsString(m.CrossAdapter, req.Agent) {' \
-  '	if false && multi && !containsString(m.CrossAdapter, req.Agent) {' \
+  '	if multi && !slices.Contains(m.CrossAdapter, req.Agent) {' \
+  '	if false && multi && !slices.Contains(m.CrossAdapter, req.Agent) {' \
   "want the one multi run that names codex" \
   go test "$OF" -run '^TestLedgerReadsMultiAdapterBundles$' -count=1 -v
 
