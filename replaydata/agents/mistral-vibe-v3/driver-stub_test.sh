@@ -274,6 +274,14 @@ if want_section e2e; then
   check "session.uuid is the unified/<id> folder" "$SID" "$(cat "$ST/session.uuid" 2>/dev/null)"
   check "transcript.path is the merged journal" "$ST/vibe3-journal/$SID/transcript.jsonl" "$(cat "$ST/transcript.path" 2>/dev/null)"
   check "the stub laid all four segments" "done" "$(cat "$TMP/vibe.laid" 2>/dev/null)"
+  # #2223: one timestamped line and one pane snapshot per step, through the
+  # driver's real dispatcher (replaydata/_lib/drive/steps.sh).
+  check "driver-steps.jsonl names every step, in order" "send,send,send,wait_turn,sleep" \
+    "$(jq -r .step "$ST/driver-steps.jsonl" 2>/dev/null | paste -sd, -)"
+  check "every step line carries a 13-digit ts_ms, never decreasing" "ok" \
+    "$(jq -r .ts_ms "$ST/driver-steps.jsonl" 2>/dev/null | awk 'BEGIN{r="ok"; n=0} !/^[0-9]{13}$/ || $1 < last {r="bad: " $0} {last=$1; n++} END{print (n == 5 ? r : "lines=" n)}')"
+  check "every step's pane was captured to panes/<n>-<step>.txt" "panes/001-send.txt panes/002-send.txt panes/003-send.txt panes/004-wait_turn.txt panes/005-sleep.txt" \
+    "$(jq -r .pane "$ST/driver-steps.jsonl" 2>/dev/null | while read -r p; do [[ -f "$ST/$p" ]] && printf '%s ' "$p"; done | sed 's/ $//')"
   live="$(find "$VH/logs/session/unified/$SID/journal" -name '*.jsonl' | wc -l | tr -d ' ')"
   check "the live journal kept only two segments (the shape the archive exists for)" "2" "$live"
   cat "${segments[@]}" > "$TMP/want.jsonl"

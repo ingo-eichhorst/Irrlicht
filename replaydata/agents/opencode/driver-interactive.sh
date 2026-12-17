@@ -83,6 +83,9 @@ SCRIPT_JSON="$5"
 
 mkdir -p "$STAGING"
 DRIVER_LOG="$STAGING/driver.log"
+# One line + one pane snapshot per step (#2223).
+# shellcheck source=../../_lib/drive/steps.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../_lib/drive" && pwd)/steps.sh"
 
 # recipe-lint contract (#508 #4): the step types this driver genuinely ELICITS
 # and whether slash needs a dedicated step type. recipe-lint reads these
@@ -630,6 +633,7 @@ run_live() {
     for (( i = 0; i < step_count; i++ )); do
       step=$(jq -c ".[$i]" <<<"$SCRIPT_JSON")
       type=$(jq -r '.type' <<<"$step")
+      drive_step_mark "$type" "$session"
       case "$type" in
         live)
           # No-op marker: its mere presence in script[] forces this recipe onto
@@ -921,6 +925,7 @@ for (( i = 0; i < STEP_COUNT; i++ )); do
     fi
   fi
 
+  drive_step_mark "$TYPE" ""
   case "$TYPE" in
     send)
       TEXT=$(jq -r '.text' <<<"$STEP")

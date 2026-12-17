@@ -199,6 +199,18 @@ into a STAGING dir (`.build/refresh/<agent>/<folder>-<ts>/`). It does NOT touch
 `replaydata/` — promotion is the next step. (`--dry-run` prints the resolved plan
 without driving — useful to confirm wiring.)
 
+Whatever the outcome, the run also leaves a **run bundle** outside the worktree
+(#2223): on every exit after staging exists, run-cell.sh and run-cell-multi.sh copy
+staging to `${IRRLICHT_ONBOARD_RUNS_DIR:-~/.local/state/irrlicht-onboard/runs}/<agent>/<folder>-<ts>/`
+(multi: `_multi/<scenario>-<ts>-<pid>/`), mode 700. The copy leaves out the agent
+homes, `managed-file-backup/` and `mock-server`, and lists them in `bundle_excluded`.
+A run that died without a verdict gets `verdict: ERROR`,
+`error: exited_without_verdict` and the line it exited on (`failed_at`).
+`driver-steps.jsonl` and `panes/` record each driver step with its time and
+the pane as it stood. Bundles older than `IRRLICHT_ONBOARD_RUNS_KEEP_DAYS`
+(default 30) are pruned at the next run. A bundle is evidence for debugging,
+never a promotion source: promote from staging as below.
+
 **Before promoting, check the run actually FINISHED — on every outcome,
 including `ok`.** `driver.exit-reason` is the driver's claim about itself, not
 evidence about the recording. Of three broken copilot runs, **two reported `ok`

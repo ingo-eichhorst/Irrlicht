@@ -73,6 +73,10 @@ echo ""
 echo "== unit tests (replaydata/_lib/drive/turn-count_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/turn-count_test.sh" || rc=1
 
+echo ""
+echo "== unit tests (replaydata/_lib/drive/steps_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/steps_test.sh" || rc=1
+
 # Adapter-local driver libs. codex's boot gates are the only ones with a corpus
 # today (#1388) — the strings its interactive driver must recognize before codex
 # will accept a prompt. They earn a suite because the failure mode of a string
