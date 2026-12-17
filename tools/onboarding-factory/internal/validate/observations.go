@@ -139,20 +139,31 @@ func ValidateObservationsForProfile(scenarioDir string, profile matrix.Execution
 		return rep, nil
 	}
 
-	spec := loadObservationSpec(scenarioDir)
-	applyHardAssertions(rep, spec, cur)
-
 	// Soft-diff the full vector vs the prior recording.
-	tol := defaultTolerancePct
-	if spec != nil && spec.TolerancePct > 0 {
-		tol = spec.TolerancePct
-	}
+	var prior *replaySummary
 	if len(recordings) > 1 {
-		if prior, ok := readGoldenSummary(recordings[1].Dir); ok {
-			applySoftDiff(rep, prior, cur, tol)
+		if p, ok := readGoldenSummary(recordings[1].Dir); ok {
+			prior = &p
 		}
 	}
-	return rep, nil
+	return gradeObservations(loadObservationSpec(scenarioDir), cur, prior), nil
+}
+
+// gradeObservations is the metric verify shared by the committed-recording
+// path above and the staged-run path (ValidateStagedObservations): hard
+// assertions from spec against cur, then a soft diff of the full vector against
+// prior when there is one. spec may be nil (no hard assertions).
+func gradeObservations(spec *ObservationSpec, cur replaySummary, prior *replaySummary) *ObservationReport {
+	rep := &ObservationReport{Pass: true}
+	applyHardAssertions(rep, spec, cur)
+	if prior != nil {
+		tol := defaultTolerancePct
+		if spec != nil && spec.TolerancePct > 0 {
+			tol = spec.TolerancePct
+		}
+		applySoftDiff(rep, *prior, cur, tol)
+	}
+	return rep
 }
 
 // applyHardAssertions checks the spec's observations block (exact model /
