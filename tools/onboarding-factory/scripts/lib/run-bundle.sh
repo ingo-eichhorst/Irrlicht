@@ -284,9 +284,12 @@ run_bundle_arm() {
   # failed_at's line source (FAILED_AT, header). A DEBUG trap the runner set is
   # left alone; top-level endings then get no line. This function carries the
   # trace attribute (declare -ft, below it) for exactly this check: without it
-  # bash shows a function no DEBUG trap at all, so `trap -p DEBUG` read empty
-  # and the runner's trap was replaced (review of the rework, reproduced on
-  # 3.2.57 and 5.3.20). A trap set here outlives the function either way.
+  # bash shows a function no DEBUG trap at all, so `trap -p DEBUG` read empty,
+  # no warning printed and debug was picked anyway. 5.3.20 then replaced the
+  # runner's trap with the recorder; 3.2.57 put the runner's back when the
+  # function returned, so no recorder ran (review of the rework, reproduced on
+  # both). With the attribute, the recorder set here when there was no trap
+  # outlives the function on both (run-bundle_test.sh's probe section).
   RUN_BUNDLE_LINE_MODE="$(_run_bundle_probe_line_mode)"
   if [[ "$RUN_BUNDLE_LINE_MODE" == debug ]]; then
     if [[ -z "$(trap -p DEBUG)" ]]; then

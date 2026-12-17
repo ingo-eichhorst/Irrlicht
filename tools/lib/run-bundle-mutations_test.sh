@@ -264,7 +264,7 @@ assert_red "bash_lineno trusts a line that does not hold the command" "$LIB" \
   '    if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then' \
   '    if [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then' \
   "FAIL: lineno, top-level exit, a line that does not hold it (5.3's 1) -> unknown" "$LOCATE"
-assert_red "a DEBUG trap the runner set is replaced (no trace attribute)" "$LIB" \
+assert_red "arm without its trace attribute never sees a runner's DEBUG trap" "$LIB" \
   'declare -ft run_bundle_arm' ':' \
   "FAIL: …arm says failed_at will name no line" "RUN_BUNDLE_TEST_ONLY=probe bash $LIB_TEST"
 assert_red "debug_trap trusts a record of another command" "$LIB" \
