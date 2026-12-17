@@ -51,6 +51,7 @@ func Markdown(rep *Report) string {
 	if len(rep.Actions) > 0 {
 		writeActions(&b, rep)
 	}
+	writeLeftovers(&b, rep.Leftover)
 	if rep.Smoke != nil {
 		writeSmoke(&b, rep.Smoke)
 	}
@@ -65,13 +66,24 @@ func Markdown(rep *Report) string {
 
 func writeActions(b *strings.Builder, rep *Report) {
 	b.WriteString("\n## Actions\n")
-	if rep.AgentExitedMS != nil {
-		fmt.Fprintf(b, "\nThe agent's process exited %d ms into the %s action.\n", *rep.AgentExitedMS, rep.AgentExitedDuring)
-	} else {
+	switch {
+	case rep.AgentExitedMS != nil:
+		status := ""
+		if rep.AgentExitStatus != nil {
+			status = fmt.Sprintf(", with status %d", *rep.AgentExitStatus)
+		}
+		fmt.Fprintf(b, "\nThe agent's process exited %d ms into the %s action%s.\n", *rep.AgentExitedMS, rep.AgentExitedDuring, status)
+	case rep.Error != "":
+		b.WriteString("\nThe probe stopped early, on the error above, before the agent's process was seen to exit.\n")
+	default:
 		b.WriteString("\nThe agent's process was still alive when the probe ended it.\n")
 	}
 	for _, a := range rep.Actions {
 		fmt.Fprintf(b, "\n### %s\n\n", a.Name)
+		if a.Skipped != "" {
+			fmt.Fprintf(b, "Not sent (%s): %s.\n", a.Sent, a.Skipped)
+			continue
+		}
 		fmt.Fprintf(b, "Sent: %s. Window %d ms, %d polls, max poll gap %d ms. Agent alive at end: %v.\n",
 			a.Sent, a.WindowMS, a.Polls, a.MaxPollGapMS, a.AgentAliveAtEnd)
 		for _, e := range a.Errors {
@@ -99,11 +111,19 @@ func writeActions(b *strings.Builder, rep *Report) {
 			fmt.Fprintf(b, "\nPane at the end of the window:\n\n```text\n%s\n```\n", a.PaneTail)
 		}
 	}
-	if len(rep.Leftover) > 0 {
-		b.WriteString("\n### Still running after the tmux session ended\n\n")
-		for _, p := range rep.Leftover {
-			fmt.Fprintf(b, "- %d `%s`\n", p.PID, mdCell(command(p)))
+}
+
+func writeLeftovers(b *strings.Builder, left []Leftover) {
+	if len(left) == 0 {
+		return
+	}
+	b.WriteString("\n## Still running after the tmux session ended\n\n")
+	for _, l := range left {
+		outcome := "killed"
+		if !l.Killed {
+			outcome = "NOT killed: " + l.NotKilled
 		}
+		fmt.Fprintf(b, "- %d `%s` — %s\n", l.PID, mdCell(command(l.Process)), outcome)
 	}
 }
 

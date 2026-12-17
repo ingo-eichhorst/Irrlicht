@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,11 +19,16 @@ const Schema = "of-probe/v1"
 
 // psEvery is how many file polls pass between two process-table samples. A
 // sample is two ps calls over the whole table — 38ms on the Factory host,
-// timed with `time (ps -A -o pid=,ppid=,pgid=,comm=; ps -A -ww -o pid=,args=)`
-// — against the 100ms poll a fresh HOME's walk fits into many times over, so
+// timed with `time (LC_ALL=C ps -A -o pid=,ppid=,pgid=,lstart=,comm=; ps -A
+// -ww -o pid=,args=)` — against the 100ms poll a fresh HOME's walk fits into many times over, so
 // it runs at a fifth of the poll rate. Every action also takes one on its
 // first poll and one at its end.
 const psEvery = 5
+
+// settleAfterSend is how long an action is still watched after its last key
+// when sending its keys took longer than its window, so that what the last
+// key causes lands in its own action rather than the next one.
+const settleAfterSend = time.Second
 
 // Config is one phase-A probe: the agent, how to drive it, and how long to
 // watch each action.
@@ -71,12 +77,15 @@ type Report struct {
 	AgentPID int    `json:"agent_pid,omitempty"`
 	// AgentExitedMS is when the agent's pane process was first seen gone, in
 	// ms from the start of the action named by AgentExitedDuring. Null when
-	// it was alive when the probe ended it.
-	AgentExitedMS     *int64    `json:"agent_exited_ms"`
-	AgentExitedDuring string    `json:"agent_exited_during,omitempty"`
-	Actions           []Action  `json:"actions"`
-	Leftover          []Process `json:"leftover_processes,omitempty"`
-	Smoke             *Smoke    `json:"smoke,omitempty"`
+	// it was alive when the probe ended it, or when the probe stopped early
+	// (Error) before it exited. AgentExitStatus is its exit status, as tmux
+	// reported it.
+	AgentExitedMS     *int64     `json:"agent_exited_ms"`
+	AgentExitedDuring string     `json:"agent_exited_during,omitempty"`
+	AgentExitStatus   *int       `json:"agent_exit_status,omitempty"`
+	Actions           []Action   `json:"actions"`
+	Leftover          []Leftover `json:"leftover_processes,omitempty"`
+	Smoke             *Smoke     `json:"smoke,omitempty"`
 	// Base is the isolated directory the probe ran in; removed afterwards
 	// unless --keep.
 	Base string `json:"base,omitempty"`
@@ -97,8 +106,10 @@ type Keys struct {
 type Action struct {
 	Name      string `json:"name"`
 	StartedAt string `json:"started_at"`
-	// Sent is what the probe did at the action's start.
-	Sent string `json:"sent"`
+	// Sent is what the probe did at the action's start, or would have done:
+	// Skipped says why it did not, because the agent had already exited.
+	Sent    string `json:"sent"`
+	Skipped string `json:"skipped,omitempty"`
 	// WindowMS is how long the action was watched: --window, or longer when
 	// sending its keys took longer than that.
 	WindowMS     int64     `json:"window_ms"`
@@ -122,6 +133,7 @@ var BlindSpots = []string{
 	"Latency is bracketed by the polls, not measured: earliest_ms and latency_ms are the last poll that missed a change and the end of the poll that saw it; max_poll_gap_ms is the achieved poll spacing.",
 	"Processes are sampled every few polls and at each action's end, so a process that starts and exits between two samples is missed.",
 	"A directory is reported only when it appears or disappears; its own mtime changes with every entry in it and is not listed.",
+	"Once the agent's process has exited, the remaining actions are neither sent nor watched: what a leftover process writes after that is missed, though the process itself is listed under leftovers.",
 }
 
 type prober struct {
@@ -136,13 +148,14 @@ type prober struct {
 	exited  *int64
 	during  string
 	relArgs func(string) string
+	sys     system
 }
 
 // Run executes the phase-A script — start, prompt, approve, interrupt, exit —
 // and returns its report. A non-nil error means the report carries an Error
 // and the probe did not observe what it set out to.
-func Run(ctx context.Context, cfg Config) (*Report, error) {
-	rep := &Report{
+func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
+	rep = &Report{
 		Schema: Schema, Agent: cfg.Agent, Argv: cfg.Argv, ArgvSource: cfg.ArgvSource,
 		StartedAt: now(), PollIntervalMS: ms(cfg.Poll), BlindSpots: BlindSpots, Actions: []Action{},
 		Keys: &Keys{
@@ -171,30 +184,50 @@ func Run(ctx context.Context, cfg Config) (*Report, error) {
 			return fail(fmt.Errorf("create %s: %w", d, err))
 		}
 	}
-	env := scrubbedEnv(home, tmp, cfg.PassEnv)
+	conf := filepath.Join(base, "tmux.conf")
+	if err := os.WriteFile(conf, []byte(tmuxConf), 0o600); err != nil {
+		return fail(fmt.Errorf("write %s: %w", conf, err))
+	}
+	ps := pathutil.MustResolve("ps")
 	p := &prober{
 		cfg:     cfg,
-		ps:      pathutil.MustResolve("ps"),
+		ps:      ps,
 		roots:   []Root{{"home", home}, {"cwd", cwd}, {"tmp", tmp}},
-		sess:    session{bin: cfg.Tmux, socket: filepath.Join(base, "tmux.sock"), env: env},
+		sess:    session{bin: cfg.Tmux, socket: filepath.Join(base, "tmux.sock"), env: scrubbedEnv(home, tmp, cfg.PassEnv)},
 		relArgs: relativizer(base, home, cwd, tmp),
+		sys:     liveSystem(ps),
 	}
+	// Teardown runs on every path from here on, a failed or interrupted probe
+	// included: an agent that left a daemon behind leaves it whether or not
+	// the probe got to its last action. It runs before the base is removed.
+	defer func() {
+		if terr := p.teardown(rep); terr != nil {
+			if err == nil {
+				err, rep.Error = terr, terr.Error()
+			} else {
+				rep.Error += "; " + terr.Error()
+			}
+		}
+		rep.EndedAt = now()
+	}()
 	rep.Roots = []string{"home = the isolated HOME", "cwd = the agent's working directory", "tmp = the agent's TMPDIR"}
 	if p.prev, err = takeSnapshot(p.roots); err != nil {
 		return fail(err)
 	}
-	defer p.sess.kill()
 
 	// start
 	t0 := time.Now()
 	p.logf("start: %s", strings.Join(cfg.Argv, " "))
-	if err := p.sess.start(cwd, pathutil.MustResolve("env"), env, cfg.Argv); err != nil {
+	if err := p.sess.start(cwd, conf, cfg.Argv); err != nil {
 		return fail(fmt.Errorf("the agent's pane did not start: %w", err))
 	}
-	pid, why := p.sess.panePID(cfg.StartTimeout)
-	if pid == 0 {
-		return fail(fmt.Errorf("tmux reported no pane pid within %s, so the agent's pane never started or exited at once (%s); nothing was observed", cfg.StartTimeout, why))
+	pid, dead, why := p.sess.panePID(cfg.StartTimeout)
+	if pid == 0 && !dead {
+		return fail(fmt.Errorf("tmux reported no pane pid within %s, so the agent's pane never started (%s); nothing was observed", cfg.StartTimeout, why))
 	}
+	// A pane already dead has no pid: the agent exited before it could be
+	// read. The start action still records what it wrote and printed, and a
+	// root of 0 tracks no processes.
 	p.agent, rep.AgentPID = pid, pid
 	p.track = newTracker(pid)
 	steps := []struct {
@@ -222,6 +255,13 @@ func Run(ctx context.Context, cfg Config) (*Report, error) {
 		}},
 	}
 	for i, st := range steps {
+		if p.exited != nil {
+			rep.Actions = append(rep.Actions, Action{
+				Name: st.name, Sent: st.sent, Writes: []Write{},
+				Skipped: fmt.Sprintf("the agent had exited, %d ms into the %s action", *p.exited, p.during),
+			})
+			continue
+		}
 		if i > 0 {
 			t0 = time.Now()
 			p.logf("%s: %s", st.name, st.sent)
@@ -237,14 +277,29 @@ func Run(ctx context.Context, cfg Config) (*Report, error) {
 		}
 		rep.Actions = append(rep.Actions, a)
 	}
-	rep.AgentExitedMS, rep.AgentExitedDuring = p.exited, p.during
-
-	// Teardown: end the session, then list what outlived it before removing
-	// that too. An agent that leaves a daemon behind shows up here.
-	p.sess.kill()
-	rep.Leftover = p.leftovers()
-	rep.EndedAt = now()
 	return rep, nil
+}
+
+// teardown ends the session and records how the agent ended, then lists what
+// outlived the session and kills it. It returns an error when it could not
+// tell what was left, or refused to kill it.
+func (p *prober) teardown(rep *Report) error {
+	rep.AgentExitedMS, rep.AgentExitedDuring = p.exited, p.during
+	if p.exited != nil {
+		rep.AgentExitStatus = p.sess.deadStatus()
+	}
+	p.sess.kill()
+	if p.track == nil {
+		return nil
+	}
+	left, err := reap(p.track, p.sys, p.relArgs)
+	rep.Leftover = left
+	for _, l := range left {
+		if !l.Killed {
+			p.logf("teardown: left pid %d `%s` running: %s", l.PID, command(l.Process), l.NotKilled)
+		}
+	}
+	return err
 }
 
 func (p *prober) typeAndSubmit(text string) []string {
@@ -296,6 +351,9 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 			select {
 			case a.Errors = <-sent:
 				sendDone = true
+				if settle := time.Now().Add(settleAfterSend); until.Before(settle) && time.Now().After(until) {
+					until = settle
+				}
 			default:
 			}
 		}
@@ -315,8 +373,10 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 			}
 			procs.add(rows, time.Now())
 		}
+		// The wait never shortens below the poll cadence once the window has
+		// passed: the loop is then waiting on the send, not on the window.
 		wait := time.Until(p.prev.start.Add(p.cfg.Poll))
-		if rem := time.Until(until); rem < wait {
+		if rem := time.Until(until); rem > 0 && rem < wait {
 			wait = rem
 		}
 		sleepCtx(ctx, wait)
@@ -366,41 +426,97 @@ func (p *prober) sample() ([]psRow, error) {
 // one mistake teardown must not make.
 const maxLeftoverKills = 64
 
-// leftovers lists the agent's processes still alive after its tmux server was
-// killed, then ends them. It gives them up to a second to exit on their own
-// first. A pid is killed only if it is still the process the probe
-// tracked (stillOurs), is not pid 1 or below, the probe itself or its parent,
-// and the set is no larger than maxLeftoverKills.
-func (p *prober) leftovers() []Process {
-	if p.track == nil {
-		return nil
+// Leftover is a process of the agent's that outlived its tmux session, and
+// what teardown did about it.
+type Leftover struct {
+	Process
+	Killed    bool   `json:"killed"`
+	NotKilled string `json:"not_killed,omitempty"`
+}
+
+// system is what teardown does to the machine. It is a value so that the
+// teardown tests can hand reap a made-up process table and a kill that
+// records, and never signal a real process.
+type system struct {
+	table func() (map[int]psRow, error)
+	kill  func(pid int) error
+	alive func(pid int) bool
+	// grace is how long reap lets the leftovers exit on their own, and then
+	// lets a kill take, before it decides.
+	grace time.Duration
+}
+
+func liveSystem(ps string) system {
+	return system{
+		table: func() (map[int]psRow, error) { return readProcessTable(ps) },
+		kill:  func(pid int) error { return syscall.Kill(pid, syscall.SIGKILL) },
+		alive: pidAlive,
+		grace: time.Second,
 	}
+}
+
+// reap lists the agent's processes still alive after its tmux server was
+// killed, and kills them. A process is killed only when it is still the
+// process the tracker adopted (update returns no other), is not pid 1 or
+// below, the probe itself or its parent, and the set is no larger than
+// maxLeftoverKills. Each entry says whether it was killed and, if not, why.
+// An error means teardown could not read what was left, or refused to kill
+// it; the probe then exits non-zero.
+func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 	var rows []psRow
-	for deadline := time.Now().Add(time.Second); ; {
-		table, err := readProcessTable(p.ps)
+	for deadline := time.Now().Add(sys.grace); ; {
+		table, err := sys.table()
 		if err != nil {
-			return nil
+			return nil, fmt.Errorf("teardown could not read the process table, so what the agent left running is unknown: %w", err)
 		}
-		rows = p.track.update(table)
-		if len(rows) == 0 || time.Now().After(deadline) {
+		rows = t.update(table)
+		if len(rows) == 0 || !time.Now().Before(deadline) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	out := make([]Process, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, Process{PID: r.PID, PPID: r.PPID, PGID: r.PGID, Comm: p.relArgs(r.Comm), Args: p.relArgs(r.Args), AliveAtEnd: true})
+	out := make([]Leftover, len(rows))
+	for i, r := range rows {
+		out[i] = Leftover{Process: Process{PID: r.PID, PPID: r.PPID, PGID: r.PGID, Comm: rel(r.Comm), Args: rel(r.Args), AliveAtEnd: true}}
 	}
 	if len(rows) > maxLeftoverKills {
-		p.logf("teardown: %d processes outlived the session, more than the %d a probed agent plausibly leaves; killing none of them", len(rows), maxLeftoverKills)
-		return out
+		why := fmt.Sprintf("teardown killed none of the %d processes that outlived the session: more than the %d a probed agent plausibly leaves means the tracker adopted processes that are not the agent's", len(rows), maxLeftoverKills)
+		for i := range out {
+			out[i].NotKilled = why
+		}
+		return out, errors.New(why)
 	}
-	for _, r := range rows {
-		if killable(r.PID) && p.track.stillOurs(r) {
-			_ = syscall.Kill(r.PID, syscall.SIGKILL)
+	var sent []int
+	for i, r := range rows {
+		if !killable(r.PID) {
+			out[i].NotKilled = "pid 1 or below, the probe itself or its parent: never signalled"
+			continue
+		}
+		if err := sys.kill(r.PID); err != nil {
+			out[i].NotKilled = "SIGKILL failed: " + err.Error()
+			continue
+		}
+		sent = append(sent, i)
+	}
+	for deadline := time.Now().Add(sys.grace); ; time.Sleep(50 * time.Millisecond) {
+		pending := 0
+		for _, i := range sent {
+			if sys.alive(rows[i].PID) {
+				pending++
+			}
+		}
+		if pending == 0 || !time.Now().Before(deadline) {
+			break
 		}
 	}
-	return out
+	for _, i := range sent {
+		if sys.alive(rows[i].PID) {
+			out[i].NotKilled = "SIGKILL sent, but the pid still existed afterwards: a zombie its parent has not reaped, or a process the signal did not end"
+		} else {
+			out[i].Killed = true
+		}
+	}
+	return out, nil
 }
 
 // killable rules out the pids teardown must never signal whatever the

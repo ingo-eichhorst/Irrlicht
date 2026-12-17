@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -16,18 +19,25 @@ import (
 // reader of probe.json depends on, field name by field name.
 
 type probeReportT struct {
-	Schema         string          `json:"schema"`
-	Agent          string          `json:"agent"`
-	Argv           []string        `json:"argv"`
-	ArgvSource     string          `json:"argv_source"`
-	PollIntervalMS int             `json:"poll_interval_ms"`
-	Error          string          `json:"error"`
-	AgentPID       int             `json:"agent_pid"`
-	AgentExitedMS  *int64          `json:"agent_exited_ms"`
-	BlindSpots     []string        `json:"blind_spots"`
-	Actions        []probeActionT  `json:"actions"`
-	Smoke          *probeSmokeT    `json:"smoke"`
-	Leftover       []probeProcessT `json:"leftover_processes"`
+	Schema         string           `json:"schema"`
+	Agent          string           `json:"agent"`
+	Argv           []string         `json:"argv"`
+	ArgvSource     string           `json:"argv_source"`
+	PollIntervalMS int              `json:"poll_interval_ms"`
+	Error          string           `json:"error"`
+	AgentPID       int              `json:"agent_pid"`
+	AgentExitedMS  *int64           `json:"agent_exited_ms"`
+	BlindSpots     []string         `json:"blind_spots"`
+	Actions        []probeActionT   `json:"actions"`
+	Smoke          *probeSmokeT     `json:"smoke"`
+	Leftover       []probeLeftoverT `json:"leftover_processes"`
+}
+
+type probeLeftoverT struct {
+	PID       int    `json:"pid"`
+	Args      string `json:"args"`
+	Killed    bool   `json:"killed"`
+	NotKilled string `json:"not_killed"`
 }
 
 type probeActionT struct {
@@ -77,7 +87,7 @@ type probePrimitiveT struct {
 func probeStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, name := range []string{"tmux.sh", "fake-agent.sh", "fake-child.sh", "stub-driver.sh"} {
+	for _, name := range []string{"tmux.sh", "fake-agent.sh", "fake-child.sh", "fake-daemon.sh", "stub-driver.sh"} {
 		b, err := os.ReadFile(filepath.Join("testdata", "probe", name))
 		if err != nil {
 			t.Fatal(err)
@@ -131,12 +141,16 @@ func writeKeys(ws []probeWriteT) []writeKey {
 
 // TestProbeFakeAgent runs the whole probe script once against fake-agent.sh and
 // checks what the report says each action did. The agent writes b on start, a
-// 0.2 s after the prompt, and deletes b on exit; it forks a child on the
-// prompt. The report must list exactly those writes, each in its own action.
+// 0.2 s after the prompt, and deletes b on exit; it forks a child and starts a
+// daemon it never stops on the prompt. The report must list exactly those
+// writes, each in its own action, and teardown must kill the daemon.
 func TestProbeFakeAgent(t *testing.T) {
 	stub := probeStub(t)
 	out := filepath.Join(t.TempDir(), "probe-out")
+	t.Setenv("OFP_PROBE_PASS", "pass-marker-2226")
+	t.Setenv("OFP_PROBE_UNPASSED", "unpassed-marker-2226")
 	code, stdout, stderr := runOf("probe", "fakeagent",
+		"--pass-env", "OFP_PROBE_PASS",
 		"--argv", filepath.Join(stub, "fake-agent.sh"),
 		"--tmux", filepath.Join(stub, "tmux.sh"),
 		"--prompt", "PROBE-PROMPT",
@@ -243,6 +257,50 @@ func TestProbeFakeAgent(t *testing.T) {
 			return p.PPID == r.AgentPID && strings.Contains(p.Args, "fake-child.sh")
 		}) {
 			t.Fatalf("prompt processes %+v do not include the child the agent forked (ppid %d)", prompt.Processes, r.AgentPID)
+		}
+	})
+
+	t.Run("environment", func(t *testing.T) {
+		// A --pass-env value goes to the agent through the environment, never
+		// on a command line, where every user's `ps` can read it.
+		if strings.Contains(string(calls), "pass-marker-2226") {
+			t.Fatalf("a --pass-env value is on a tmux command line:\n%s", calls)
+		}
+		env, err := os.ReadFile(filepath.Join(stub, "state", "agent.env"))
+		if err != nil {
+			t.Fatalf("the fake agent never dumped its environment: %v", err)
+		}
+		if !strings.Contains(string(env), "OFP_PROBE_PASS=pass-marker-2226") {
+			t.Fatalf("the agent did not receive the --pass-env variable:\n%s", env)
+		}
+		if strings.Contains(string(env), "unpassed-marker-2226") {
+			t.Fatalf("a caller variable not named by --pass-env reached the agent:\n%s", env)
+		}
+	})
+
+	t.Run("leftovers", func(t *testing.T) {
+		b, err := os.ReadFile(filepath.Join(stub, "state", "daemon.pid"))
+		if err != nil {
+			t.Fatalf("the fake agent never started its daemon: %v", err)
+		}
+		daemon, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || daemon <= 1 {
+			t.Fatalf("daemon.pid holds %q", b)
+		}
+		if !slices.ContainsFunc(r.Leftover, func(l probeLeftoverT) bool { return l.PID == daemon && l.Killed }) {
+			t.Fatalf("leftover_processes = %+v; want the daemon (pid %d) listed as killed", r.Leftover, daemon)
+		}
+		for _, l := range r.Leftover {
+			if !l.Killed {
+				t.Errorf("leftover %d %q not killed: %s", l.PID, l.Args, l.NotKilled)
+			}
+		}
+		gone := false
+		for deadline := time.Now().Add(2 * time.Second); !gone && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			gone = errors.Is(syscall.Kill(daemon, 0), syscall.ESRCH)
+		}
+		if !gone {
+			t.Fatalf("the daemon (pid %d) is still running after the probe", daemon)
 		}
 	})
 

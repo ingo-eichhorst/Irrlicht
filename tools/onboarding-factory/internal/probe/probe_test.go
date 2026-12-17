@@ -110,13 +110,13 @@ func TestSplitFields(t *testing.T) {
 
 func TestTrackerFollowsDescendantsAndALeadersGroup(t *testing.T) {
 	table := map[int]psRow{
-		1:   {PID: 1, PPID: 0, PGID: 1, Args: "launchd"},
-		10:  {PID: 10, PPID: 9, PGID: 10, Args: "agent"},
-		11:  {PID: 11, PPID: 10, PGID: 10, Args: "child"},
-		12:  {PID: 12, PPID: 11, PGID: 10, Args: "grandchild"},
-		13:  {PID: 13, PPID: 1, PGID: 10, Args: "daemonised"},
-		20:  {PID: 20, PPID: 1, PGID: 20, Args: "unrelated"},
-		999: {PID: 999, PPID: 9, PGID: 9, Args: "the agent's parent"},
+		1:   {PID: 1, PPID: 0, PGID: 1, Start: "s1", Args: "launchd"},
+		10:  {PID: 10, PPID: 9, PGID: 10, Start: "s10", Args: "agent"},
+		11:  {PID: 11, PPID: 10, PGID: 10, Start: "s11", Args: "child"},
+		12:  {PID: 12, PPID: 11, PGID: 10, Start: "s12", Args: "grandchild"},
+		13:  {PID: 13, PPID: 1, PGID: 10, Start: "s13", Args: "daemonised"},
+		20:  {PID: 20, PPID: 1, PGID: 20, Start: "s20", Args: "unrelated"},
+		999: {PID: 999, PPID: 9, PGID: 9, Start: "s999", Args: "the agent's parent"},
 	}
 	var pids []int
 	for _, r := range newTracker(10).update(table) {
@@ -129,10 +129,10 @@ func TestTrackerFollowsDescendantsAndALeadersGroup(t *testing.T) {
 	// A pane process that does not lead its group shares it with whatever
 	// started it; only its descendants are its own.
 	notLeader := map[int]psRow{
-		10: {PID: 10, PPID: 1, PGID: 5, Args: "agent"},
-		11: {PID: 11, PPID: 10, PGID: 5, Args: "child"},
-		5:  {PID: 5, PPID: 1, PGID: 5, Args: "go test"},
-		6:  {PID: 6, PPID: 5, PGID: 5, Args: "sibling"},
+		10: {PID: 10, PPID: 1, PGID: 5, Start: "s10", Args: "agent"},
+		11: {PID: 11, PPID: 10, PGID: 5, Start: "s11", Args: "child"},
+		5:  {PID: 5, PPID: 1, PGID: 5, Start: "s5", Args: "go test"},
+		6:  {PID: 6, PPID: 5, PGID: 5, Start: "s6", Args: "sibling"},
 	}
 	pids = nil
 	for _, r := range newTracker(10).update(notLeader) {
@@ -146,19 +146,22 @@ func TestTrackerFollowsDescendantsAndALeadersGroup(t *testing.T) {
 func TestTrackerKeepsAnOrphanAndRefusesARecycledPID(t *testing.T) {
 	tr := newTracker(10)
 	tr.update(map[int]psRow{
-		10: {PID: 10, PPID: 1, PGID: 5, Args: "agent"},
-		11: {PID: 11, PPID: 10, PGID: 5, Args: "child"},
+		10: {PID: 10, PPID: 1, PGID: 5, Start: "s10", Args: "agent"},
+		11: {PID: 11, PPID: 10, PGID: 5, Start: "s11", Args: "child"},
 	})
 	// The agent exits; its child is reparented to pid 1 and stays a member.
-	rows := tr.update(map[int]psRow{11: {PID: 11, PPID: 1, PGID: 5, Args: "child"}})
+	rows := tr.update(map[int]psRow{11: {PID: 11, PPID: 1, PGID: 5, Start: "s11", Args: "child"}})
 	if len(rows) != 1 || rows[0].PID != 11 {
 		t.Fatalf("rows = %+v; want the orphaned child", rows)
 	}
 	if !tr.stillOurs(rows[0]) {
-		t.Fatal("the orphan has the command line it joined with; it is still ours")
+		t.Fatal("the orphan has the start time it joined with; it is still ours")
 	}
-	if tr.stillOurs(psRow{PID: 11, PPID: 1, PGID: 77, Args: "someone else"}) {
-		t.Fatal("a recycled pid with another command line and no relation to the tree is not ours")
+	if tr.stillOurs(psRow{PID: 11, PPID: 1, PGID: 77, Start: "s11-recycled", Args: "someone else"}) {
+		t.Fatal("a recycled pid with another start time is not ours")
+	}
+	if tr.stillOurs(psRow{PID: 11, PPID: 1, PGID: 5, Args: "child"}) {
+		t.Fatal("a row with no start time matched a member")
 	}
 }
 
@@ -245,9 +248,9 @@ func TestMarkdownNamesBlindSpotsAndErrors(t *testing.T) {
 
 func TestTrackerAdoptsNothingFromARootAtOrBelowInit(t *testing.T) {
 	table := map[int]psRow{
-		0:  {PID: 0, PPID: 0, PGID: 0, Args: "kernel_task"},
-		1:  {PID: 1, PPID: 0, PGID: 1, Args: "launchd"},
-		50: {PID: 50, PPID: 1, PGID: 50, Args: "everything else"},
+		0:  {PID: 0, PPID: 0, PGID: 0, Start: "s0", Args: "kernel_task"},
+		1:  {PID: 1, PPID: 0, PGID: 1, Start: "s1", Args: "launchd"},
+		50: {PID: 50, PPID: 1, PGID: 50, Start: "s50", Args: "everything else"},
 	}
 	for _, root := range []int{0, 1} {
 		if rows := newTracker(root).update(table); len(rows) != 0 {

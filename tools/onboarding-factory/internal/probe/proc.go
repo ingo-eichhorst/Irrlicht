@@ -3,6 +3,7 @@ package probe
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -11,9 +12,13 @@ import (
 	"time"
 )
 
-// psRow is one process from the process table.
+// psRow is one process from the process table. Start is ps's lstart, the
+// time the process started, read under LC_ALL=C (a fixed five-field form,
+// "Thu Dec 17 14:52:56 2026"). With the pid it identifies a process: exec
+// keeps both, and a pid the system hands to a new process gets a new one.
 type psRow struct {
 	PID, PPID, PGID int
+	Start           string
 	Comm, Args      string
 }
 
@@ -25,17 +30,18 @@ type psRow struct {
 // last column of its own call. A pid present in only one of the two answers
 // started or exited between them and keeps the fields it has. -A and -o are
 // POSIX. -ww lifts the args width limit on macOS's BSD ps; that it does the
-// same for procps ps is from its manual, not a run — no gating CI job runs
-// these tests on Linux.
+// same for procps ps, and that procps prints lstart in the same five fields
+// under LC_ALL=C, is from its manual, not a run — no gating CI job runs these
+// tests on Linux.
 func readProcessTable(ps string) (map[int]psRow, error) {
-	structure, err := runPS(ps, "-A", "-o", "pid=,ppid=,pgid=,comm=")
+	structure, err := runPS(ps, "-A", "-o", "pid=,ppid=,pgid=,lstart=,comm=")
 	if err != nil {
 		return nil, err
 	}
 	rows := map[int]psRow{}
 	for _, line := range strings.Split(structure, "\n") {
-		f, rest := splitFields(line, 3)
-		if len(f) < 3 {
+		f, rest := splitFields(line, 8)
+		if len(f) < 8 {
 			continue
 		}
 		pid, err1 := strconv.Atoi(f[0])
@@ -44,7 +50,7 @@ func readProcessTable(ps string) (map[int]psRow, error) {
 		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
-		rows[pid] = psRow{PID: pid, PPID: ppid, PGID: pgid, Comm: rest}
+		rows[pid] = psRow{PID: pid, PPID: ppid, PGID: pgid, Start: strings.Join(f[3:8], " "), Comm: rest}
 	}
 	if len(rows) == 0 {
 		return nil, errors.New("ps listed no processes; the process tree cannot be read")
@@ -72,6 +78,7 @@ func readProcessTable(ps string) (map[int]psRow, error) {
 
 func runPS(ps string, args ...string) (string, error) {
 	cmd := exec.Command(ps, args...) // #nosec G204 -- ps is resolved from the trusted system directories; the arguments are fixed.
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
@@ -112,47 +119,56 @@ func splitFields(line string, n int) ([]string, string) {
 // a member, stays one for the rest of the probe, so a child that outlives its
 // parent is still listed (the live bash probe listed its `sleep 20` after
 // bash exited, reparented to pid 1).
+//
+// A member is its pid and its start time, never the pid alone: a member that
+// exits leaves its pid behind, and the system can hand that pid to an
+// unrelated process. Such a process is not reported, adopts no children for
+// the tracker, and is never killed.
 type tracker struct {
 	root     int
 	rootPGID int
 	leader   bool
 	seenRoot bool
-	// members maps each member pid to its command line when it joined.
-	members map[int]string
+	members  map[int]member
 }
 
+// member is what a pid was when it joined the tracker.
+type member struct{ start, args string }
+
 func newTracker(root int) *tracker {
-	return &tracker{root: root, members: map[int]string{root: ""}}
+	return &tracker{root: root, members: map[int]member{root: {}}}
 }
 
 // update adds the new members it finds in table and returns every member
-// present in it, ordered by pid. A root of pid 1 or below tracks nothing:
-// `ps -A` lists pid 0 (kernel_task) on macOS, and launchd and every process
-// on the machine descend from it, so such a root would adopt them all — and
-// the probe's teardown kills its members.
+// present in it that is still the process that joined, ordered by pid. A root
+// of pid 1 or below tracks nothing: `ps -A` lists pid 0 (kernel_task) on
+// macOS, and launchd and every process on the machine descend from it, so
+// such a root would adopt them all — and the probe's teardown kills its
+// members.
 func (t *tracker) update(table map[int]psRow) []psRow {
 	if t.root <= 1 {
 		return nil
 	}
 	if r, ok := table[t.root]; ok && !t.seenRoot {
 		t.seenRoot, t.rootPGID, t.leader = true, r.PGID, r.PGID == r.PID
-		t.members[t.root] = r.Args
+		t.members[t.root] = member{r.Start, r.Args}
 	}
+	group := t.groupAlive(table)
 	for grew := true; grew; {
 		grew = false
 		for pid, r := range table {
 			if _, ok := t.members[pid]; ok {
 				continue
 			}
-			if t.related(r) {
-				t.members[pid] = r.Args
+			if t.related(r, table, group) {
+				t.members[pid] = member{r.Start, r.Args}
 				grew = true
 			}
 		}
 	}
 	var out []psRow
 	for pid := range t.members {
-		if r, ok := table[pid]; ok {
+		if r, ok := table[pid]; ok && t.stillOurs(r) {
 			out = append(out, r)
 		}
 	}
@@ -160,30 +176,45 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 	return out
 }
 
-// related reports whether r descends from a member or shares the leading pane
-// process's group.
-func (t *tracker) related(r psRow) bool {
+// related reports whether r is the child of a member that is itself still
+// the process that joined, or belongs to the leading pane process's group
+// while that group still holds a member.
+func (t *tracker) related(r psRow, table map[int]psRow, group bool) bool {
 	if r.PID <= 1 {
 		return false
 	}
 	if _, ok := t.members[r.PPID]; ok && r.PPID != r.PID {
-		return true
+		if parent, ok := table[r.PPID]; ok && t.stillOurs(parent) {
+			return true
+		}
 	}
-	return t.leader && r.PGID == t.rootPGID
+	return group && r.PGID == t.rootPGID
+}
+
+// groupAlive reports whether the pane process's group still holds a member.
+// A process group's id cannot be handed out again while the group has a
+// process in it (POSIX setpgid), so while it does, another process with that
+// pgid joined the agent's group rather than a new one.
+func (t *tracker) groupAlive(table map[int]psRow) bool {
+	if !t.leader {
+		return false
+	}
+	for pid := range t.members {
+		if r, ok := table[pid]; ok && r.PGID == t.rootPGID && t.stillOurs(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // stillOurs reports whether a member pid in a fresh table is still the process
-// the probe tracked, rather than a recycled pid: its command line is the one
-// it joined with, or it is still related to the tree. Only such a process is
-// ever killed.
+// the probe tracked: same pid, same start time. A row with no start time
+// matches nothing. It needs no pid floor of its own: update refuses a root of
+// 1 or below and related never adopts one, so no such pid is a member, and
+// teardown's killable refuses them again before any signal.
 func (t *tracker) stillOurs(r psRow) bool {
-	if r.PID <= 1 {
-		return false
-	}
-	if a, ok := t.members[r.PID]; ok && a != "" && a == r.Args {
-		return true
-	}
-	return t.related(r)
+	m, ok := t.members[r.PID]
+	return ok && m.start != "" && m.start == r.Start
 }
 
 // Process is one member of the agent's process tree during one action.

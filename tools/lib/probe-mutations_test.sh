@@ -2,9 +2,11 @@
 # probe-mutations_test.sh — committed mutation fixture for #2226: `of probe`.
 #
 # The probe's tests in tools/onboarding-factory/cmd/of/probe_test.go were seen
-# red before the probe existed (the PR body carries that run). This fixture
-# shows they keep reaching what they protect. Each row removes one behaviour
-# and requires the named test to go red with the named message:
+# red before the probe existed, and the tests for the review's findings in
+# internal/probe/run_test.go before their fixes (the PR body carries both
+# runs). This fixture shows they keep reaching what they protect, and covers
+# the guards that had no "before" to run red against. Each row removes one
+# behaviour and requires the named test to go red with the named message:
 #
 #   1. the watcher ignores deletions → the exit action no longer lists the
 #      deleted ~/b (TestProbeFakeAgent/writes);
@@ -26,7 +28,18 @@
 #      lists on macOS, adopts launchd and everything under it, and teardown
 #      kills what the tracker holds (TestTrackerAdoptsNothingFromARootAtOrBelowInit);
 #   8. teardown's own pid floor removed → init, the probe and its parent read
-#      as killable (TestKillableRefusesInitAndTheProbe).
+#      as killable (TestKillableRefusesInitAndTheProbe);
+#   9. teardown's SIGKILL replaced by a no-op → the daemon the fake agent
+#      leaves is reported not killed and outlives the probe
+#      (TestProbeFakeAgent/leftovers);
+#  10. teardown's cap on how many processes it kills removed → it kills an
+#      oversized set (TestReapRefusesAnOversizedSet);
+#  11. the tracker reporting a member pid without checking it is still the
+#      process that joined → a reused pid is listed and killed as the agent's
+#      (TestReapKillsOnlyWhatIsStillTheAgents);
+#  12. the tracker adopting through a parent without checking the parent is
+#      still the process that joined → the child of a reused member pid is
+#      adopted (TestTrackerRefusesARecycledParentsChildren).
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
@@ -51,11 +64,12 @@ SMOKE="tools/onboarding-factory/internal/probe/smoke.go"
 PROC="tools/onboarding-factory/internal/probe/proc.go"
 PROBE="tools/onboarding-factory/internal/probe/probe.go"
 PROBE_TEST="tools/onboarding-factory/cmd/of/probe_test.go"
+REAP_TEST="tools/onboarding-factory/internal/probe/reap_test.go"
 STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 # Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
 # gate's own trigger matches it), plus the test file and a stub the rows are
 # judged through. A row with a new target adds it here.
-TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_TEST" "$STUBS")
+TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_TEST" "$REAP_TEST" "$STUBS")
 
 # preflight_trigger_check: the "of probe mutation fixture" gate in
 # tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
@@ -107,9 +121,10 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
   exit "$trigger_rc"
 fi
 
-# The unmutated tests must pass, or a red row proves nothing.
-baseline="$(cd "$REPO_ROOT" && go test ./tools/onboarding-factory/cmd/of/ -run '^TestProbe' -count=1 2>&1)"
-if [[ $? -ne 0 ]]; then
+# The unmutated tests must pass, or a red row proves nothing: both packages,
+# since rows 7, 8 and 10-12 are judged through internal/probe's own tests.
+if ! baseline="$(cd "$REPO_ROOT" && go test ./tools/onboarding-factory/cmd/of/ -run '^TestProbe' -count=1 2>&1 &&
+  go test ./tools/onboarding-factory/internal/probe/ -count=1 2>&1)"; then
   echo "FAIL: $NAME — the unmutated probe tests failed; mutation results would prove nothing" >&2
   echo "$baseline" | sed 's/^/      | /' >&2
   exit 1
@@ -209,8 +224,8 @@ assert_go_red "the action's keys sent before polling starts" "$PROBE" \
 
 # ── 5. a probe with no pane pid carries on ──
 assert_go_red "a probe whose pane never started carrying on" "$PROBE" \
-  $'\tif pid == 0 {\n\t\treturn fail(' \
-  $'\tif false {\n\t\treturn fail(' \
+  $'\tif pid == 0 && !dead {\n\t\treturn fail(' \
+  $'\tif _ = dead; false {\n\t\treturn fail(' \
   '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
   "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
   "exit=0; want 1"
@@ -237,6 +252,38 @@ assert_pkg_red "teardown's pid floor removed" "$PROBE" \
   '^TestKillableRefusesInitAndTheProbe$' \
   "--- FAIL: TestKillableRefusesInitAndTheProbe" \
   "killable(1) = true"
+
+# ── 9. teardown's SIGKILL replaced by a no-op ──
+assert_go_red "teardown's SIGKILL replaced by a no-op" "$PROBE" \
+  'kill:  func(pid int) error { return syscall.Kill(pid, syscall.SIGKILL) },' \
+  'kill:  func(pid int) error { _ = syscall.SIGKILL; return nil },' \
+  '^TestProbeFakeAgent$/^leftovers$' \
+  "--- FAIL: TestProbeFakeAgent/leftovers" \
+  "listed as killed"
+
+# ── 10. teardown's kill cap removed ──
+assert_pkg_red "teardown's kill cap removed" "$PROBE" \
+  'if len(rows) > maxLeftoverKills {' \
+  'if false && len(rows) > maxLeftoverKills {' \
+  '^TestReapRefusesAnOversizedSet$' \
+  "--- FAIL: TestReapRefusesAnOversizedSet" \
+  "reap returned no error after refusing to kill an oversized set"
+
+# ── 11. members reported without their identity checked ──
+assert_pkg_red "a member pid reported without checking it is still the process that joined" "$PROC" \
+  'if r, ok := table[pid]; ok && t.stillOurs(r) {' \
+  'if r, ok := table[pid]; ok {' \
+  '^TestReapKillsOnlyWhatIsStillTheAgents$' \
+  "--- FAIL: TestReapKillsOnlyWhatIsStillTheAgents" \
+  "want only the daemon, 101"
+
+# ── 12. adoption through a parent without its identity checked ──
+assert_pkg_red "adoption through a parent without checking it is still the process that joined" "$PROC" \
+  'if parent, ok := table[r.PPID]; ok && t.stillOurs(parent) {' \
+  'if _, ok := table[r.PPID]; ok {' \
+  '^TestTrackerRefusesARecycledParentsChildren$' \
+  "--- FAIL: TestTrackerRefusesARecycledParentsChildren" \
+  "update adopted pid 12, the child of a recycled member pid"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
