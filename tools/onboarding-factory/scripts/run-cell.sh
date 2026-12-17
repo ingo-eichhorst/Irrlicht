@@ -1176,9 +1176,15 @@ STAGED_TRANSCRIPT="$STAGING/replaydata/agents/$ADAPTER/scenarios/$FOLDER/transcr
 # transition mismatches. The report is still written and is the authoritative
 # artifact — extended-check is informational. Treat nonzero as "report OK,
 # warnings present"; only a missing report file counts as a real failure.
+# Pricing is pinned to the snapshot the replay goldens are generated under
+# (cmd/replay/testmain_test.go), so staged.json is priced the way the golden
+# promote writes will be, not from this host's ~/.local/share/irrlicht cache
+# (#2229; lib/replay-pricing-pin_test.sh). The variable is set on the replay
+# command only: the one writer of that file, FetchAndCacheLiteLLMData, runs in
+# irrlichd (grep, #2229), so it must never reach the rig's daemon.
 replay_one() {
   local transcript="$1" out="$2"
-  (cd "$REPO_ROOT" && "$REPLAY_BIN" --quiet --out "$out" "$transcript") || true
+  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$REPLAY_BIN" --quiet --out "$out" "$transcript") || true
   [[ -s "$out" ]] || { echo "replay failed (no report written) for $transcript" >&2; return 1; }
 }
 

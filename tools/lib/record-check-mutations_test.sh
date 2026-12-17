@@ -20,7 +20,13 @@
 #   6. ungradable outranks red
 #      → TestRecordCheckRedOutranksUngradable;
 #   7. a staged events.jsonl line the phase validator drops is not refused
-#      → TestRecordCheckUnreadableEventLineIsUngradable/event_with_no_ts.
+#      → TestRecordCheckUnreadableEventLineIsUngradable/event_with_no_ts;
+#   8. run-cell.sh's replay_one no longer pins the pricing cache, so the staged
+#      report check grades would price from the host's LiteLLM cache rather
+#      than the snapshot the goldens use
+#      → scripts/lib/replay-pricing-pin_test.sh, replay_one;
+#   9. the same for run-cell-multi.sh's replay line
+#      → scripts/lib/replay-pricing-pin_test.sh, multi replay.
 #
 # Parity cases 2-4 run `of record verify` on the same evidence, so they compare
 # check with verify itself rather than with a belief about it.
@@ -76,6 +82,42 @@ assert_go_test_goes_red() {
   fi
   if grep -qE '^# |build failed|cannot use|undefined:' <<<"$out"; then
     echo "FAIL: $label — the mutation broke the BUILD rather than the behaviour."
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  if ! grep -qF -- "$want" <<<"$out"; then
+    echo "FAIL: $label — the test failed, but not with the expected message: $want"
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  echo "ok  $label"
+}
+
+# assert_shell_test_goes_red is assert_go_test_goes_red for a plain-bash test
+# file: exit 0 is green, exit 2 is that file refusing to run (not red), and
+# any other exit must carry the test's own failure line.
+assert_shell_test_goes_red() {
+  local label="$1" file="$2" anchor="$3" replacement="$4" test="$5" want="$6"
+  local out rc
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$file" "$anchor" "$replacement" \
+    bash -c "bash '$test' 2>&1; echo SHELL_TEST_RC=\$?" 2>&1)"
+  rc=$?
+  if [[ $rc -ne 0 ]]; then
+    echo "FAIL: $label — mutate.sh refused (exit $rc); a STALE anchor needs updating, it does not mean the guard is fine."
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  if grep -q 'SHELL_TEST_RC=0' <<<"$out"; then
+    echo "FAIL: $label — the test stayed GREEN under the mutation."
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  if grep -q 'SHELL_TEST_RC=2' <<<"$out"; then
+    echo "FAIL: $label — the test REFUSED to run under the mutation rather than going red."
     echo "$out" | quote_output
     fails=$((fails + 1))
     return
@@ -148,6 +190,23 @@ assert_go_test_goes_red "an event line the phase validator drops is not refused"
   "$CHECK_PKG" \
   '^TestRecordCheckUnreadableEventLineIsUngradable$/^event_with_no_ts$' \
   'an unreadable event line: exit=0'
+
+PIN_TEST="tools/onboarding-factory/scripts/lib/replay-pricing-pin_test.sh"
+PIN_ENV='IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" '
+
+assert_shell_test_goes_red "run-cell.sh replay_one drops the pricing pin" \
+  "tools/onboarding-factory/scripts/run-cell.sh" \
+  "&& ${PIN_ENV}\"\$REPLAY_BIN\" --quiet --out \"\$out\"" \
+  '&& "$REPLAY_BIN" --quiet --out "$out"' \
+  "$PIN_TEST" \
+  'FAIL: replay_one, caller exports a host cache path'
+
+assert_shell_test_goes_red "run-cell-multi.sh's replay line drops the pricing pin" \
+  "tools/onboarding-factory/scripts/run-cell-multi.sh" \
+  "&& ${PIN_ENV}\"\$REPLAY_BIN\" --quiet --out \"\$STAGING" \
+  '&& "$REPLAY_BIN" --quiet --out "$STAGING' \
+  "$PIN_TEST" \
+  'FAIL: multi replay, caller exports a host cache path'
 
 [[ $fails -gt 0 ]] && exit 1
 echo "record-check-mutations: all mutations went red"

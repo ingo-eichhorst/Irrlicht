@@ -624,7 +624,9 @@ for idx in "${!ADAPTERS[@]}"; do
 
   ext="$(meta_transcript_ext "$a")"
   staged_t="$STAGING/replaydata/agents/$a/scenarios/$folder/transcript.$ext"
-  (cd "$REPO_ROOT" && "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
+  # Pricing pinned to the replay goldens' snapshot, on this command only; see
+  # run-cell.sh's replay_one (#2229; lib/replay-pricing-pin_test.sh).
+  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
   [[ -s "$STAGING/reports/$a.staged.json" ]] || { echo "replay failed for $a ($staged_t)" >&2; write_error_manifest "replay_failed" "$(jq -nc --arg a "$a" '{failed_adapter:$a}')"; exit 1; }
 done
 
