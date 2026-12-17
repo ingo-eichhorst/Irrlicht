@@ -18,7 +18,12 @@
 #                   with python3, overwrites that FAKE file (standing in for a
 #                   hook install, so "handed back" is observable), writes its
 #                   pid to $IRRLICHT_HOME/stub-daemon.pid and exits 0 on
-#                   SIGINT. Nothing touches a real agent config.
+#                   SIGINT. Nothing touches a real agent config. It also
+#                   serves IRRLICHT_BIND_ADDR (a free port per rig) for the
+#                   runners' every-run observers (#2225): GET /api/v1/sessions
+#                   lists no session, /api/v1/sessions/stream is a websocket
+#                   that opens and sends nothing, anything else is a 404. The
+#                   capture itself is the REAL script under the host's node.
 #   driver.sh     — a stub headless driver: it writes the staging contract and
 #                   a one-event recording that names its transcript.
 #   curate / replay — stubs; STUB_REPLAY_MODE=fail makes replay write no
@@ -77,6 +82,9 @@ assert_match() {   # <label> <regex> <value>
   return 0
 }
 want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]] && { ran=$((ran + 1)); return 0; }; return 1; }
+# free_port — a loopback port nothing holds right now. The stub daemon binds it
+# as the rig's daemon address, so no case reaches a daemon someone else runs.
+free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 
 # --- the fake repo -----------------------------------------------------------
 
@@ -127,6 +135,11 @@ make_repo() {
     cp "$f" "$r/tools/onboarding-factory/scripts/lib/"
   done
   cp "$REAL_REPO/replaydata/_lib/assert-staging-path.sh" "$r/replaydata/_lib/"
+  # daemon-visibility.sh (#2225) sources the drive lib's daemon.sh, which runs
+  # the websocket capture script: both real, against the stub daemon below.
+  mkdir -p "$r/replaydata/_lib/drive"
+  cp "$REAL_REPO/replaydata/_lib/drive/daemon.sh" \
+    "$REAL_REPO/replaydata/_lib/drive/capture-session-updates.mjs" "$r/replaydata/_lib/drive/"
   # tmux-teardown-check.sh sources tools/lib/await-gone.sh by relative path.
   mkdir -p "$r/tools/lib"
   cp "$REAL_REPO/tools/lib/await-gone.sh" "$r/tools/lib/"
@@ -176,17 +189,57 @@ case "${1:-}" in
     # nosock: alive, but never ready — the "armed and failing" window.
     [[ "${STUB_DAEMON_MODE:-ok}" == "nosock" ]] && exec sleep 60
     exec python3 -c '
-import os, signal, socket, sys, time
+import base64, hashlib, os, signal, socket, sys, threading, time
 os.makedirs(os.environ["IRRLICHT_HOME"], exist_ok=True)   # the real daemon creates its home
 open(os.path.join(os.environ["IRRLICHT_HOME"], "stub-daemon.pid"), "w").write(str(os.getpid()))
 # What a real daemon does to a managed file on start (a hook install), so a
 # case can tell a config that was handed back from one that never changed.
 open(os.path.join(os.environ["HOME"], ".claude", "settings.json"), "w").write("modified-by-stub-daemon\n")
+# The daemon address first: the rig reads the unix socket below as "ready",
+# so the address must already listen by then (#2225).
+host, _, port = os.environ["IRRLICHT_BIND_ADDR"].rpartition(":")
+http = socket.socket(); http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+http.bind((host, int(port))); http.listen(8)
 p = os.path.join(os.environ["IRRLICHT_HOME"], "irrlichd.sock")
 s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)
 def bye(*_):
     s.close(); os.unlink(p); sys.exit(0)
 signal.signal(signal.SIGINT, bye); signal.signal(signal.SIGTERM, bye)
+# The daemon address (#2225): no sessions, a websocket stream that opens and
+# sends nothing, and a 404 for anything else (so the permissions check skips).
+def serve(c):
+    try:
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = c.recv(4096)
+            if not chunk:
+                return
+            data += chunk
+        head = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+        path = head[0].split(" ")[1].split("?")[0]
+        hdr = dict((k.strip().lower(), v.strip()) for k, _, v in (h.partition(":") for h in head[1:]))
+        if path == "/api/v1/sessions/stream" and hdr.get("upgrade", "").lower() == "websocket":
+            key = hdr["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            acc = base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()
+            c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       "Sec-WebSocket-Accept: " + acc + "\r\n\r\n").encode())
+            while c.recv(4096):
+                pass
+        elif path == "/api/v1/sessions":
+            body = b"{\"groups\":[]}"
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                      + b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+        else:
+            c.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    except OSError:
+        pass
+    finally:
+        c.close()
+def accept_http():
+    while True:
+        c, _ = http.accept()
+        threading.Thread(target=serve, args=(c,), daemon=True).start()
+threading.Thread(target=accept_http, daemon=True).start()
 print("stub daemon listening on", p, flush=True)
 while True: time.sleep(0.05)
 ' ;;
@@ -288,7 +341,7 @@ run_rig() {
   printf 'baseline\n' > "$c/home/.claude/settings.json"
   ( cd "$c/repo" && env \
       HOME="$c/home" PATH="$STUB_BIN:$PATH" HERDR_SESSION=qa-none \
-      IRRLICHT_ONBOARD_HOME="$c/h" IRRLICHT_ONBOARD_BIND_ADDR=127.0.0.1:7851 \
+      IRRLICHT_ONBOARD_HOME="$c/h" IRRLICHT_ONBOARD_BIND_ADDR="127.0.0.1:$(free_port)" \
       IRRLICHT_ONBOARD_RUNS_DIR="$c/runs" \
       UNAPPLIED_GRANTS_WAIT_TICKS=1 UNAPPLIED_GRANTS_WAIT_TICK_S=0 \
       HOOK_INSTALL_WAIT_TICKS=1 HOOK_INSTALL_WAIT_TICK_S=0 \
@@ -312,7 +365,7 @@ run_rig_dead_stdout() {
   printf 'baseline\n' > "$c/home/.claude/settings.json"
   ( cd "$c/repo" && env \
       HOME="$c/home" PATH="$STUB_BIN:$PATH" HERDR_SESSION=qa-none \
-      IRRLICHT_ONBOARD_HOME="$c/h" IRRLICHT_ONBOARD_BIND_ADDR=127.0.0.1:7851 \
+      IRRLICHT_ONBOARD_HOME="$c/h" IRRLICHT_ONBOARD_BIND_ADDR="127.0.0.1:$(free_port)" \
       IRRLICHT_ONBOARD_RUNS_DIR="$c/runs" \
       UNAPPLIED_GRANTS_WAIT_TICKS=1 UNAPPLIED_GRANTS_WAIT_TICK_S=0 \
       HOOK_INSTALL_WAIT_TICKS=1 HOOK_INSTALL_WAIT_TICK_S=0 \
