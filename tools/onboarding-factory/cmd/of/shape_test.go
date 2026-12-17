@@ -13,12 +13,13 @@ import (
 
 // shapeJSON is the subset of `of shape --json` these tests read.
 type shapeJSON struct {
-	Agent       string   `json:"agent"`
-	Status      string   `json:"status"`
-	Reason      string   `json:"reason"`
-	RecordTypes shapeSet `json:"record_types"`
-	KeyPaths    shapeSet `json:"key_paths"`
-	ToolNames   shapeSet `json:"tool_names"`
+	Agent               string   `json:"agent"`
+	Status              string   `json:"status"`
+	Reason              string   `json:"reason"`
+	BaselineTranscripts int      `json:"baseline_transcripts"`
+	RecordTypes         shapeSet `json:"record_types"`
+	KeyPaths            shapeSet `json:"key_paths"`
+	ToolNames           shapeSet `json:"tool_names"`
 }
 
 type shapeSet struct {
@@ -113,15 +114,12 @@ func TestShape_AgentMissingFromTableIsUnsupported(t *testing.T) {
 // replaydata/agents/*/scenarios/*/recordings/*, found by a glob rather than a
 // typed list. Every recording of an agent in the table must read (no
 // unparsable line, at least one record), name its agent from its own path,
-// and exit 0. A recording without a JSONL transcript (aider's transcript.md,
-// kiro-cli's five transcript.json) must exit 2, never 0. It passes by
+// and exit 0. A recording without a JSONL transcript (aider's transcript.md)
+// must exit 2, never 0. It passes by
 // construction once the census reads every file, so it is a lock, not a
 // red-first test.
 func TestShape_EveryCommittedRecordingAgainstItselfIsUnchanged(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := absRoot(repoRootFromTest(t))
 	dirs, err := filepath.Glob(filepath.Join(root, "replaydata", "agents", "*", "scenarios", "*", "recordings", "*"))
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +213,7 @@ func TestShape_UsageErrors(t *testing.T) {
 		{"two transcripts", []string{"a", "b", "--corpus", "pi"}, "want exactly one transcript"},
 		{"neither baseline", []string{"a"}, "exactly one of --against"},
 		{"both baselines", []string{"a", "--against", "b", "--corpus", "pi"}, "exactly one of --against"},
-		{"agent contradicts corpus", []string{"a", "--corpus", "pi", "--agent", "codex"}, "contradicts"},
+		{"agent contradicts corpus", []string{"a", "--corpus", "pi", "--agent", "codex"}, `--agent names agent "codex" but --corpus names "pi"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -246,5 +244,94 @@ func TestShape_TextReportAndFlagOrder(t *testing.T) {
 	code, stdout, _ = runOf("shape", baseline, "--against", baseline, "--agent", "mistral-vibe")
 	if code != exitOK || !strings.Contains(stdout, "mistral-vibe: unchanged") {
 		t.Errorf("self-diff: exit=%d stdout=%q; want 0 and unchanged", code, stdout)
+	}
+}
+
+// vibeCorpusRepo lays out recordings under
+// <root>/replaydata/agents/mistral-vibe/scenarios/s/recordings/<name>/ and
+// returns root and each recording's directory.
+func vibeCorpusRepo(t *testing.T, recordings map[string]string) (string, map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	dirs := map[string]string{}
+	for name, content := range recordings {
+		dir := filepath.Join(root, "replaydata", "agents", "mistral-vibe", "scenarios", "s", "recordings", name)
+		write(t, filepath.Join(dir, "transcript.jsonl"), content)
+		dirs[name] = dir
+	}
+	return root, dirs
+}
+
+// vibeNewToolTranscript calls a tool the corpus never saw and lacks the
+// corpus's read_file.
+const vibeNewToolTranscript = `{"role": "user", "content": "go", "injected": false, "message_id": "m-1"}
+{"role": "assistant", "content": "", "injected": false, "message_id": "m-2", "tool_calls": [{"id": "c-1", "index": 0, "type": "function", "function": {"name": "brand_new", "arguments": "{}"}}]}
+{"role": "tool", "content": "ok", "injected": false, "name": "brand_new", "tool_call_id": "c-1"}
+`
+
+// TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions: a
+// transcript that already sits in the corpus (a just-promoted recording) is
+// compared with the OTHER recordings, never with a union containing itself,
+// which could not show an addition (review finding 1 on PR #2250). The verb
+// reports only additions against a corpus: the transcript lacks the corpus's
+// read_file, and that must not count (finding 3).
+func TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions(t *testing.T) {
+	root, dirs := vibeCorpusRepo(t, map[string]string{
+		"r0-old":      vibeReadFileTranscript,
+		"r1-old":      vibeReadFileTranscript,
+		"r2-promoted": vibeNewToolTranscript,
+	})
+	code, stdout, stderr := runOf("shape", dirs["r2-promoted"], "--corpus", "mistral-vibe", "--repo-root", root, "--json")
+	if code != exitFail {
+		t.Fatalf("exit=%d; want 1 (changed: brand_new is new to the corpus)\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+	r := decodeShapeReport(t, stdout)
+	if r.BaselineTranscripts != 2 {
+		t.Errorf("baseline_transcripts=%d; want 2, the corpus without the transcript itself", r.BaselineTranscripts)
+	}
+	if want := []string{"brand_new"}; !reflect.DeepEqual(r.ToolNames.Added, want) {
+		t.Errorf("tool names added=%q; want %q", r.ToolNames.Added, want)
+	}
+	if len(r.ToolNames.Removed) != 0 {
+		t.Errorf("tool names removed=%q; against a corpus only additions count", r.ToolNames.Removed)
+	}
+
+	// r1 has nothing r0 lacks, and lacks r2's brand_new: unchanged against a
+	// corpus, though against r2 alone it would count as removed.
+	code, stdout, stderr = runOf("shape", dirs["r1-old"], "--corpus", "mistral-vibe", "--repo-root", root)
+	if code != exitOK {
+		t.Errorf("a transcript lacking only part of the rest of the corpus: exit=%d; want 0\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+}
+
+// TestShape_PathsNamingDifferentAgentsAreRefused: two recordings of
+// different agents cannot be compared with one discriminator, so paths that
+// name different agents exit 2 rather than reading as format drift (review
+// finding 4 on PR #2250).
+func TestShape_PathsNamingDifferentAgentsAreRefused(t *testing.T) {
+	root := t.TempDir()
+	codex := filepath.Join(root, "replaydata", "agents", "codex", "scenarios", "s", "recordings", "r")
+	write(t, filepath.Join(codex, "transcript.jsonl"), `{"type":"session_meta","payload":{"id":"x"}}`+"\n")
+	claude := filepath.Join(root, "replaydata", "agents", "claudecode", "scenarios", "s", "recordings", "r")
+	write(t, filepath.Join(claude, "transcript.jsonl"), `{"type":"user","message":{"content":"hi"}}`+"\n")
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"--against names another agent", []string{codex, "--against", claude}},
+		{"--corpus names another agent", []string{codex, "--corpus", "claudecode", "--repo-root", root}},
+		{"--agent contradicts the paths", []string{codex, "--against", codex, "--agent", "claudecode"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, stdout, stderr := runOf(append([]string{"shape"}, c.args...)...)
+			if code != exitUsage {
+				t.Fatalf("exit=%d; want 2\nstdout=%s\nstderr=%s", code, stdout, stderr)
+			}
+			if !strings.Contains(stderr, "codex") || !strings.Contains(stderr, "claudecode") {
+				t.Errorf("stderr=%q; want it to name both agents", stderr)
+			}
+		})
 	}
 }

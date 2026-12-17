@@ -2,10 +2,11 @@ package shape
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,14 +29,7 @@ func take(t *testing.T, agent, content string) *Census {
 	return c
 }
 
-func sorted(s set) []string {
-	out := make([]string, 0, len(s))
-	for v := range s {
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
-}
+func sorted(s set) []string { return slices.Sorted(maps.Keys(s)) }
 
 // TestTake_KeyPathsCollapseArraysStopAtDepthAndAtDataPaths pins the key-path
 // grammar: array elements collapse into "[]", the walk stops below MaxDepth,
@@ -168,7 +162,7 @@ func TestTake_CannotLookIsAnError(t *testing.T) {
 // committed JSONL recording has no baseline, so a comparison would read
 // unchanged against nothing.
 func TestTakeCorpus_EmptyCorpusIsAnError(t *testing.T) {
-	_, err := TakeCorpus(t.TempDir(), "mistral-vibe")
+	_, err := TakeCorpus(t.TempDir(), "mistral-vibe", "")
 	var se *Error
 	if !errors.As(err, &se) || se.Status != StatusUnreadable || !strings.Contains(se.Reason, "no committed JSONL recording") {
 		t.Fatalf("err=%v; want unreadable: no committed JSONL recording", err)

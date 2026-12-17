@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"irrlicht/tools/onboarding-factory/internal/matrix"
 	"irrlicht/tools/onboarding-factory/internal/replay"
 )
 
@@ -76,25 +77,25 @@ func Compare(got, base *Census, mode Mode) Diff {
 }
 
 func compareSets(got, base set) Change {
-	var c Change
-	for v := range got {
-		if _, ok := base[v]; !ok {
-			c.Added = append(c.Added, v)
-		}
-	}
-	for v := range base {
-		if _, ok := got[v]; !ok {
-			c.Removed = append(c.Removed, v)
-		}
-	}
-	sort.Strings(c.Added)
-	sort.Strings(c.Removed)
-	return c
+	return Change{Added: missing(got, base), Removed: missing(base, got)}
 }
 
-// RecordingTranscript returns the JSONL transcript of one recording
-// directory. A recording with no transcript, or with only a non-JSONL one
-// (aider's transcript.md), is an *Error: the caller cannot look.
+// missing returns the members of a that b lacks, sorted.
+func missing(a, b set) []string {
+	var out []string
+	for v := range a {
+		if _, ok := b[v]; !ok {
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// RecordingTranscript returns the transcript of one recording directory, or
+// path itself when it names a file. A recording with no transcript is an
+// *Error: the caller cannot look. Whether the transcript is JSONL is Take's
+// check.
 func RecordingTranscript(dir string) (string, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -107,33 +108,35 @@ func RecordingTranscript(dir string) (string, error) {
 	if path == "" {
 		return "", unreadable("%s holds no transcript (looked for %v)", dir, replay.TranscriptNames)
 	}
-	if !IsJSONLTranscript(path) {
-		return "", unsupported("%s is not a JSONL transcript (.jsonl or .jsonl.zstd)", path)
-	}
 	return path, nil
 }
 
 // CorpusTranscripts lists the JSONL transcript of every committed recording
-// of agent: replaydata/agents/<agent>/scenarios/*/recordings/*. Recordings
-// whose transcript is not JSONL are skipped; they cannot be censused.
+// of agent: replaydata/agents/<agent>/scenarios/*/recordings/*, enumerated
+// per scenario by matrix.RecordingDirs. Recordings whose transcript is not
+// JSONL are skipped; they cannot be censused.
 func CorpusTranscripts(repoRoot, agent string) ([]string, error) {
-	dirs, err := filepath.Glob(filepath.Join(repoRoot, "replaydata", "agents", agent, "scenarios", "*", "recordings", "*"))
+	scenarios, err := filepath.Glob(filepath.Join(repoRoot, "replaydata", "agents", agent, "scenarios", "*"))
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, dir := range dirs {
-		if path := replay.TranscriptPath(dir); IsJSONLTranscript(path) {
-			out = append(out, path)
+	for _, scenario := range scenarios {
+		for _, dir := range matrix.RecordingDirs(scenario) {
+			if path := replay.TranscriptPath(dir); IsJSONLTranscript(path) {
+				out = append(out, path)
+			}
 		}
 	}
 	return out, nil
 }
 
 // TakeCorpus returns the union census of every committed JSONL recording of
-// agent. An agent with no such recording is an *Error: an empty corpus would
-// report every transcript as unchanged against nothing.
-func TakeCorpus(repoRoot, agent string) (*Census, error) {
+// agent, leaving out the file exclude (the transcript under test, when it
+// already sits in the corpus: a union containing it could never show it an
+// addition). An agent with no other such recording is an *Error: an empty
+// corpus would report every transcript as unchanged against nothing.
+func TakeCorpus(repoRoot, agent, exclude string) (*Census, error) {
 	if _, ok := Lookup(agent); !ok {
 		return nil, unsupported("agent %q is not in the shape discriminator table", agent)
 	}
@@ -141,17 +144,26 @@ func TakeCorpus(repoRoot, agent string) (*Census, error) {
 	if err != nil {
 		return nil, unreadable("%v", err)
 	}
-	if len(paths) == 0 {
-		return nil, unreadable("no committed JSONL recording of %q under %s",
-			agent, filepath.Join(repoRoot, "replaydata", "agents", agent, "scenarios"))
-	}
 	corpus := NewCensus()
 	for _, p := range paths {
+		if sameFile(p, exclude) {
+			continue
+		}
 		c, err := Take(p, agent)
 		if err != nil {
 			return nil, err
 		}
 		corpus.Merge(c)
 	}
+	if corpus.Transcripts == 0 {
+		return nil, unreadable("no committed JSONL recording of %q under %s, besides the transcript itself",
+			agent, filepath.Join(repoRoot, "replaydata", "agents", agent, "scenarios"))
+	}
 	return corpus, nil
+}
+
+func sameFile(a, b string) bool {
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
 }

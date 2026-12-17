@@ -1,9 +1,9 @@
 // Package shape takes the census of an agent's JSONL transcript format: the
 // record types it writes, the key paths each record type carries, and the
 // names of the tools it calls. Comparing two censuses tells a change in the
-// agent's transcript FORMAT from a change in its values. A Mistral Vibe
-// release renamed the tool read_file to read without a changelog line, and
-// every spec still passed (#2232).
+// agent's transcript FORMAT from a change in its values. Mistral Vibe renamed
+// its tool read_file to read in 2.14.0 and back in 2.19.0, the rename back
+// absent from the changelog, and every spec still passed (#2232).
 //
 // The package reads; it never decides a verdict. `of shape` maps the
 // comparison to an exit code and the nightly maps that to a colour.
@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"irrlicht/core/application/replayengine"
@@ -60,6 +61,12 @@ type set map[string]struct{}
 
 func (s set) add(v string) { s[v] = struct{}{} }
 
+func (s set) addAll(o set) {
+	for v := range o {
+		s.add(v)
+	}
+}
+
 // Census is the format of one transcript, or the union over several.
 type Census struct {
 	Transcripts int
@@ -79,18 +86,11 @@ func NewCensus() *Census {
 func (c *Census) Merge(o *Census) {
 	c.Transcripts += o.Transcripts
 	c.Records += o.Records
-	for rt := range o.RecordTypes {
-		c.RecordTypes.add(rt)
-	}
+	c.RecordTypes.addAll(o.RecordTypes)
 	for rt, paths := range o.KeyPaths {
-		dst := c.keyPaths(rt)
-		for p := range paths {
-			dst.add(p)
-		}
+		c.keyPaths(rt).addAll(paths)
 	}
-	for name := range o.ToolNames {
-		c.ToolNames.add(name)
-	}
+	c.ToolNames.addAll(o.ToolNames)
 }
 
 func (c *Census) keyPaths(recordType string) set {
@@ -122,10 +122,6 @@ func Take(path, agent string) (*Census, error) {
 	}
 	c := NewCensus()
 	c.Transcripts = 1
-	data := set{}
-	for _, p := range d.DataPaths {
-		data.add(p)
-	}
 	line := 0
 	err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
 		line++
@@ -139,7 +135,7 @@ func Take(path, agent string) (*Census, error) {
 		if rec == nil {
 			return fmt.Errorf("line %d is not a JSON object: null", line)
 		}
-		c.add(rec, d, data)
+		c.add(rec, d)
 		return nil
 	})
 	if err != nil {
@@ -151,30 +147,26 @@ func Take(path, agent string) (*Census, error) {
 	return c, nil
 }
 
-func (c *Census) add(rec map[string]any, d Discriminator, data set) {
+func (c *Census) add(rec map[string]any, d Discriminator) {
 	c.Records++
 	rt := recordType(rec, d.TypeKeys)
 	c.RecordTypes.add(rt)
-	walkObject(rec, "", 1, data, c.keyPaths(rt))
+	walkObject(rec, "", 1, d.DataPaths, c.keyPaths(rt))
 	for _, p := range d.ToolPaths {
 		collectStrings(rec, strings.Split(p, "."), c.ToolNames)
 	}
 }
 
+// recordType joins the values of keys present in rec. A TypeKeys entry has no
+// "[]" segment (TestCorpus_EveryTableEntryMatchesItsAgentsRecordings checks
+// the table), so each key yields at most one value and the join is stable.
 func recordType(rec map[string]any, keys []string) string {
 	var parts []string
 	for _, k := range keys {
-		var v any = rec
-		for _, seg := range strings.Split(k, ".") {
-			obj, ok := v.(map[string]any)
-			if !ok {
-				v = nil
-				break
-			}
-			v = obj[seg]
-		}
-		if s, ok := v.(string); ok && s != "" {
-			parts = append(parts, s)
+		vals := set{}
+		collectStrings(rec, strings.Split(k, "."), vals)
+		for v := range vals {
+			parts = append(parts, v)
 		}
 	}
 	if len(parts) == 0 {
@@ -186,14 +178,14 @@ func recordType(rec map[string]any, keys []string) string {
 // walkObject records the path of every key of obj, which sits at prefix and
 // at the given depth, and descends into its values, except below MaxDepth and
 // below a DataPaths key.
-func walkObject(obj map[string]any, prefix string, depth int, data set, out set) {
+func walkObject(obj map[string]any, prefix string, depth int, data []string, out set) {
 	for k, v := range obj {
 		p := k
 		if prefix != "" {
 			p = prefix + "." + k
 		}
 		out.add(p)
-		if _, isData := data[p]; !isData && depth < MaxDepth {
+		if depth < MaxDepth && !slices.Contains(data, p) {
 			walkValue(v, p, depth, data, out)
 		}
 	}
@@ -201,7 +193,7 @@ func walkObject(obj map[string]any, prefix string, depth int, data set, out set)
 
 // walkValue descends into v, the value at path p. Array elements are
 // collapsed: every element of p is visited as p+"[]".
-func walkValue(v any, p string, depth int, data set, out set) {
+func walkValue(v any, p string, depth int, data []string, out set) {
 	switch x := v.(type) {
 	case map[string]any:
 		walkObject(x, p, depth+1, data, out)

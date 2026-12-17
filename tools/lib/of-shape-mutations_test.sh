@@ -12,10 +12,19 @@
 #      an empty discriminator, instead of being refused as unsupported;
 #   3. a transcript with no records is censused, so nothing against nothing
 #      exits 0;
-#   4. --corpus counts what one transcript lacks, so every committed recording
-#      reads as changed against its own agent's corpus;
+#   4. --corpus counts what one transcript lacks, so a transcript missing a
+#      tool another recording calls reads as changed;
 #   5. claudecode's snapshot.trackedFileBackups stops being a data path, so
-#      /Users/... file paths are censused as key names.
+#      /Users/... file paths are censused as key names;
+#   6. the verb wires --corpus to the one-recording comparison, which also
+#      counts removals (review finding 3 on PR #2250);
+#   7. the corpus keeps the transcript under test, so a just-promoted
+#      recording can never show an addition (review finding 1);
+#   8. paths naming two different agents are compared with one
+#      discriminator instead of refused (review finding 4);
+#   9. a table path names a key the agent never writes, here codex's tool
+#      name spelled payload.tool_name, which empties the tool-name axis
+#      (review finding 2).
 #
 # tools/mutate.sh owns the mechanics (exact-once anchor, byte-for-byte
 # restore) and this file must not re-improvise them.
@@ -134,8 +143,8 @@ assert_go_test_goes_red \
   tools/onboarding-factory/internal/shape/diff.go \
   $'\tif mode == AgainstCorpus {\n' \
   $'\tif false && mode == AgainstCorpus { // mutation: removals count against the corpus\n' \
-  "$SHAPE_PKG" '^TestCorpus_EveryRecordingIsUnchangedAgainstItsAgentsCorpus$' \
-  "reads as changed against its own corpus"
+  "$CMD_PKG" '^TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions$' \
+  "against a corpus only additions count"
 
 # 5. A map keyed by file paths is censused key by key.
 assert_go_test_goes_red \
@@ -145,6 +154,42 @@ assert_go_test_goes_red \
   $'"toolUseResult" /* mutation: trackedFileBackups censused */}' \
   "$SHAPE_PKG" '^TestCorpus_KeysAreFormatNotData$' \
   "looks like data, not a key name"
+
+# 6. The verb asks for the one-recording comparison under --corpus.
+assert_go_test_goes_red \
+  "the verb wires --corpus to the one-recording comparison" \
+  tools/onboarding-factory/cmd/of/shape.go \
+  $'return c, shape.AgainstCorpus, err' \
+  $'return c, shape.AgainstRecording, err // mutation: removals count' \
+  "$CMD_PKG" '^TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions$' \
+  "against a corpus only additions count"
+
+# 7. The corpus keeps the transcript under test.
+assert_go_test_goes_red \
+  "the corpus includes the transcript under test" \
+  tools/onboarding-factory/internal/shape/diff.go \
+  $'\t\tif sameFile(p, exclude) {\n' \
+  $'\t\tif false && sameFile(p, exclude) { // mutation: self included\n' \
+  "$CMD_PKG" '^TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions$' \
+  "exit=0; want 1 (changed: brand_new is new to the corpus)"
+
+# 8. Sources naming different agents are no longer refused.
+assert_go_test_goes_red \
+  "paths naming two different agents are compared" \
+  tools/onboarding-factory/cmd/of/shape.go \
+  $'\t\tcase s.Agent != first.Agent:\n' \
+  $'\t\tcase false: // mutation: no agent-mismatch refusal\n' \
+  "$CMD_PKG" '^TestShape_PathsNamingDifferentAgentsAreRefused$' \
+  "exit=1; want 2"
+
+# 9. A table path that names nothing in the agent's recordings.
+assert_go_test_goes_red \
+  "a table path names a key the agent never writes" \
+  tools/onboarding-factory/internal/shape/table.go \
+  $'ToolPaths: []string{"payload.name"},' \
+  $'ToolPaths: []string{"payload.tool_name"}, // mutation: misspelled path' \
+  "$SHAPE_PKG" '^TestCorpus_EveryTableEntryMatchesItsAgentsRecordings$' \
+  'ToolPaths entry "payload.tool_name" yields no tool name'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -1,6 +1,7 @@
 package shape
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"irrlicht/core/application/replayengine"
 	"irrlicht/tools/onboarding-factory/internal/replay"
 )
 
@@ -143,35 +145,100 @@ func TestCorpus_KeysAreFormatNotData(t *testing.T) {
 	}
 }
 
-// TestCorpus_EveryRecordingIsUnchangedAgainstItsAgentsCorpus is a lock: every
-// committed recording compared with TakeCorpus for its agent reports no
-// change. It holds only if TakeCorpus reads every recording the walk finds,
-// the zstd-compressed deepseek-harness transcripts included.
-func TestCorpus_EveryRecordingIsUnchangedAgainstItsAgentsCorpus(t *testing.T) {
+// TestCorpus_TakeCorpusReadsEveryCommittedRecording is a lock: TakeCorpus
+// reads every recording the walk finds, and leaves out exactly one when it is
+// given that one's path, as `of shape --corpus` does for a transcript already
+// in the corpus. The exclusion runs over deepseek-harness alone, whose
+// transcripts are zstd-compressed; its semantics are pinned at the verb by
+// TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions.
+func TestCorpus_TakeCorpusReadsEveryCommittedRecording(t *testing.T) {
 	root := repoRoot(t)
-	checked := 0
 	byAgent := committedJSONL(t)
 	for _, agent := range Agents() {
-		paths := byAgent[agent]
-		corpus, err := TakeCorpus(root, agent)
+		all, err := TakeCorpus(root, agent, "")
 		if err != nil {
 			t.Fatalf("%s: %v", agent, err)
 		}
-		if corpus.Transcripts != len(paths) {
-			t.Errorf("%s: corpus read %d transcripts; the walk found %d", agent, corpus.Transcripts, len(paths))
-		}
-		for _, p := range paths {
-			c, err := Take(p, agent)
-			if err != nil {
-				t.Fatalf("%v", err)
-			}
-			if d := Compare(c, corpus, AgainstCorpus); d.Changed() {
-				t.Errorf("%s: %s reads as changed against its own corpus: %+v", agent, p, d)
-			}
-			checked++
+		if all.Transcripts != len(byAgent[agent]) {
+			t.Errorf("%s: corpus read %d transcripts; the walk found %d", agent, all.Transcripts, len(byAgent[agent]))
 		}
 	}
-	if checked == 0 {
-		t.Fatal("checked no recording")
+	const agent = "deepseek-harness"
+	paths := byAgent[agent]
+	if !strings.HasSuffix(paths[0], ".zstd") {
+		t.Fatalf("%s: %s is not zstd-compressed; pick another agent to cover the compressed read", agent, paths[0])
+	}
+	others, err := TakeCorpus(root, agent, paths[0])
+	if err != nil {
+		t.Fatalf("%s: %v", agent, err)
+	}
+	if others.Transcripts != len(paths)-1 {
+		t.Errorf("%s: excluding %s read %d transcripts; want %d", agent, paths[0], others.Transcripts, len(paths)-1)
+	}
+}
+
+// TestCorpus_EveryTableEntryMatchesItsAgentsRecordings is the guard on the
+// table's paths (review finding 2 on PR #2250). Every TypeKeys entry must
+// name a record type, every ToolPaths entry must reach a tool name, and every
+// DataPaths entry must be a key, in at least one committed recording of its
+// agent. A mistyped or stale path otherwise empties a whole axis of the census
+// in silence: codex's ToolPaths spelled "payload.tool_name" would let a codex
+// tool rename exit 0.
+func TestCorpus_EveryTableEntryMatchesItsAgentsRecordings(t *testing.T) {
+	byAgent := committedJSONL(t)
+	for _, agent := range Agents() {
+		d, _ := Lookup(agent)
+		for _, k := range d.TypeKeys {
+			if strings.Contains(k, "[]") {
+				t.Errorf("%s: TypeKeys entry %q crosses an array; a record has one type", agent, k)
+			}
+		}
+		typeHits := map[string]bool{}
+		toolHits := map[string]bool{}
+		c := NewCensus()
+		for _, path := range byAgent[agent] {
+			err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
+				var rec map[string]any
+				if json.Unmarshal(raw, &rec) != nil || rec == nil {
+					return nil
+				}
+				c.add(rec, d)
+				for _, k := range d.TypeKeys {
+					if recordType(rec, []string{k}) != Untyped {
+						typeHits[k] = true
+					}
+				}
+				for _, p := range d.ToolPaths {
+					names := set{}
+					collectStrings(rec, strings.Split(p, "."), names)
+					if len(names) > 0 {
+						toolHits[p] = true
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+		}
+		for _, k := range d.TypeKeys {
+			if !typeHits[k] {
+				t.Errorf("%s: TypeKeys entry %q yields no record type in any committed recording", agent, k)
+			}
+		}
+		for _, p := range d.ToolPaths {
+			if !toolHits[p] {
+				t.Errorf("%s: ToolPaths entry %q yields no tool name in any committed recording", agent, p)
+			}
+		}
+		keyPaths := set{}
+		for _, paths := range c.KeyPaths {
+			keyPaths.addAll(paths)
+		}
+		for _, p := range d.DataPaths {
+			if _, ok := keyPaths[p]; !ok {
+				t.Errorf("%s: DataPaths entry %q is not a key in any committed recording", agent, p)
+			}
+		}
 	}
 }

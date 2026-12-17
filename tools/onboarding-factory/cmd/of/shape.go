@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -12,9 +13,9 @@ import (
 
 // runShape diffs one transcript's FORMAT against a baseline (#2232): the
 // record types it writes, the key paths each record type carries, and the
-// names of the tools it calls. It exists for a change every spec misses: a
-// Mistral Vibe release renamed the tool read_file to read, and back two
-// releases later, without a changelog line.
+// names of the tools it calls. It exists for a change every spec misses:
+// Mistral Vibe renamed its tool read_file to read in 2.14.0 and back in
+// 2.19.0, and the rename back is absent from the changelog.
 //
 //	of shape <transcript> --against <recording-dir> [--agent a] [--json]
 //	of shape <transcript> --corpus <agent> [--json] [--repo-root .]
@@ -22,8 +23,10 @@ import (
 // --against compares with one recording, normally the last green recording
 // of the same cell; choosing it is the caller's job. Both new and removed
 // entries count. --corpus compares with every committed recording of the
-// agent, and only new entries count. <transcript> and <recording-dir> may each
-// be a recording directory or a transcript file.
+// agent except the transcript itself, and only new entries count.
+// <transcript> and <recording-dir> may each be a recording directory or a
+// transcript file. Every agent the flags name or the paths imply
+// (replaydata/agents/<agent>/) must be the same one.
 //
 // Exit codes: 0 no format change; 1 changed (the nightly's yellow input);
 // 2 cannot read — a usage error, an agent the discriminator table does not
@@ -53,19 +56,9 @@ func parseShapeRequest(args []string) (shapeRequest, error) {
 		asJSON   = fs.Bool("json", false, "emit JSON")
 		repoRoot = fs.String("repo-root", ".", "repository root (for --corpus)")
 	)
-	// The transcript is positional and may come before the flags, where the
-	// flag package stops parsing, so parse around each positional argument.
-	var positional []string
-	for rest := args; ; {
-		if err := fs.Parse(rest); err != nil {
-			return shapeRequest{}, flagParseError{cause: err}
-		}
-		rest = fs.Args()
-		if len(rest) == 0 {
-			break
-		}
-		positional = append(positional, rest[0])
-		rest = rest[1:]
+	positional, err := parseAroundPositionals(fs, args)
+	if err != nil {
+		return shapeRequest{}, err
 	}
 	if len(positional) != 1 {
 		return shapeRequest{}, fmt.Errorf("want exactly one transcript or recording directory, got %d", len(positional))
@@ -73,26 +66,61 @@ func parseShapeRequest(args []string) (shapeRequest, error) {
 	if (*against == "") == (*corpus == "") {
 		return shapeRequest{}, errors.New("pass exactly one of --against <recording-dir> or --corpus <agent>")
 	}
-	if *corpus != "" && *agent != "" && *agent != *corpus {
-		return shapeRequest{}, fmt.Errorf("--agent %q contradicts --corpus %q", *agent, *corpus)
-	}
 	req := shapeRequest{
-		Transcript: absRoot(positional[0]), Corpus: *corpus, Agent: *agent,
+		Transcript: absRoot(positional[0]), Corpus: *corpus,
 		RepoRoot: absRoot(*repoRoot), JSON: *asJSON,
 	}
 	if *against != "" {
 		req.Against = absRoot(*against)
 	}
-	if req.Agent == "" {
-		req.Agent = req.Corpus
+	req.Agent, err = resolveAgent([]namedAgent{
+		{"--agent", *agent},
+		{"--corpus", *corpus},
+		{"--against path", agentFromPath(req.Against)},
+		{"transcript path", agentFromPath(req.Transcript)},
+	})
+	return req, err
+}
+
+// parseAroundPositionals parses args with fs and returns the positional
+// arguments. The transcript may come before the flags, where the flag
+// package stops parsing, so parsing resumes after each positional argument.
+func parseAroundPositionals(fs *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for rest := args; ; {
+		if err := fs.Parse(rest); err != nil {
+			return nil, flagParseError{cause: err}
+		}
+		rest = fs.Args()
+		if len(rest) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, rest[0])
+		rest = rest[1:]
 	}
-	if req.Agent == "" {
-		req.Agent = agentFromPath(req.Against)
+}
+
+// namedAgent is one source of the agent: a flag, or a path under
+// replaydata/agents/<agent>/. An empty Agent names nothing.
+type namedAgent struct{ Source, Agent string }
+
+// resolveAgent returns the one agent its sources name, or "" when none
+// does. Sources that name different agents are refused: two agents' records
+// cannot be compared with one discriminator, and the difference would read as
+// format drift.
+func resolveAgent(sources []namedAgent) (string, error) {
+	var first namedAgent
+	for _, s := range sources {
+		switch {
+		case s.Agent == "":
+		case first.Agent == "":
+			first = s
+		case s.Agent != first.Agent:
+			return "", fmt.Errorf("%s names agent %q but %s names %q; one comparison covers one agent",
+				first.Source, first.Agent, s.Source, s.Agent)
+		}
 	}
-	if req.Agent == "" {
-		req.Agent = agentFromPath(req.Transcript)
-	}
-	return req, nil
+	return first.Agent, nil
 }
 
 // agentFromPath returns the <agent> of a path under replaydata/agents/<agent>/,
@@ -122,12 +150,15 @@ type shapeReport struct {
 const (
 	shapeUnchanged = "unchanged"
 	shapeChanged   = "changed"
+
+	shapeModeRecording = "recording"
+	shapeModeCorpus    = "corpus"
 )
 
 func (req shapeRequest) compare() shapeReport {
-	r := shapeReport{Agent: req.Agent, Mode: "recording", Baseline: req.Against}
+	r := shapeReport{Agent: req.Agent, Mode: shapeModeRecording, Baseline: req.Against}
 	if req.Corpus != "" {
-		r.Mode, r.Baseline = "corpus", req.Corpus
+		r.Mode, r.Baseline = shapeModeCorpus, req.Corpus
 	}
 	if req.Agent == "" {
 		return r.refused(&shape.Error{Status: shape.StatusUnsupported,
@@ -157,7 +188,7 @@ func (req shapeRequest) compare() shapeReport {
 
 func (req shapeRequest) baseline(r *shapeReport) (*shape.Census, shape.Mode, error) {
 	if req.Corpus != "" {
-		c, err := shape.TakeCorpus(req.RepoRoot, req.Corpus)
+		c, err := shape.TakeCorpus(req.RepoRoot, req.Corpus, r.Transcript)
 		return c, shape.AgainstCorpus, err
 	}
 	path, err := shape.RecordingTranscript(req.Against)
@@ -204,7 +235,7 @@ func emitShape(r shapeReport, asJSON bool, stdout, stderr io.Writer) int {
 
 func printShapeText(w io.Writer, r shapeReport) {
 	baseline := r.Baseline
-	if r.Mode == "corpus" {
+	if r.Mode == shapeModeCorpus {
 		baseline = fmt.Sprintf("the %s corpus (%d transcripts)", r.Baseline, r.BaselineTranscripts)
 	}
 	fmt.Fprintf(w, "%s: %s — %s against %s\n", r.Agent, r.Status, r.Transcript, baseline)

@@ -1,6 +1,9 @@
 package shape
 
-import "sort"
+import (
+	"maps"
+	"slices"
+)
 
 // Discriminator says, for one agent's JSONL transcript, which keys name a
 // record's type and where the names of the tools it calls live. The census
@@ -109,10 +112,5 @@ func Lookup(agent string) (Discriminator, bool) {
 
 // Agents lists the agents the table describes, sorted.
 func Agents() []string {
-	out := make([]string, 0, len(table))
-	for a := range table {
-		out = append(out, a)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(table))
 }
