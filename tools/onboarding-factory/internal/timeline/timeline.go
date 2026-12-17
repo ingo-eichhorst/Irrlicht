@@ -202,7 +202,7 @@ func Load(dir string, opts Options) (*Report, error) {
 	b.readManifest()
 
 	r := &Report{Bundle: filepath.Base(dir), Run: b.run, Filter: opts.Filter}
-	var all []Entry
+	all := []Entry{} // never nil: the JSON view's entries is [], not null
 	for _, lane := range Lanes {
 		rep, entries := b.readLane(lane)
 		r.Lanes = append(r.Lanes, rep)

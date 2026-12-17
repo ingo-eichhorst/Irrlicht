@@ -2,6 +2,7 @@ package timeline
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -394,5 +395,46 @@ func TestLoadRefusesAnInvertedWindow(t *testing.T) {
 		Options{LogZone: time.UTC, Filter: Filter{From: &from, To: &to}})
 	if !errors.Is(err, ErrInvertedWindow) {
 		t.Fatalf("err = %v, want ErrInvertedWindow", err)
+	}
+}
+
+// TestAViewWithNoTimedEntryHasAnEmptyEntryList (delta review finding 1): the
+// JSON view's entries is [] when no lane yielded a timed entry, never null,
+// with or without a filter.
+func TestAViewWithNoTimedEntryHasAnEmptyEntryList(t *testing.T) {
+	data, err := json.Marshal(load(t, writeBundle(t, map[string]string{
+		"replaydata/agents/aider/scenarios/s/transcript.md": "# chat\n",
+	}), Filter{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"entries":[]`)) {
+		t.Errorf("JSON view does not carry \"entries\":[]: %s", data)
+	}
+}
+
+// TestAnIncompleteTranscriptListingCreditsNoSession (delta review finding 2):
+// one transcript found beside a scenarios directory that could not be read is
+// not known to be the only one, so the run's session is not credited to it.
+func TestAnIncompleteTranscriptListingCreditsNoSession(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 directory; the check needs an unprivileged user")
+	}
+	dir := writeBundle(t, map[string]string{
+		"run-manifest.json": `{"adapter":"a","scenario":"s","session_uuid":"one","verdict":"STAGED"}`,
+		"replaydata/agents/a/scenarios/s/transcript.jsonl": `{"type":"user","timestamp":"2026-12-17T10:00:00.200Z"}` + "\n",
+		"replaydata/agents/b/scenarios/t/transcript.jsonl": `{"type":"user","timestamp":"2026-12-17T10:00:00.300Z"}` + "\n",
+	})
+	locked := filepath.Join(dir, "replaydata/agents/b/scenarios")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	r := load(t, dir, Filter{})
+	if len(r.Entries) != 1 || r.Entries[0].Session != "" {
+		t.Errorf("entries = %+v, want the readable transcript's line credited to no session", r.Entries)
+	}
+	if !r.Unreadable() {
+		t.Error("Unreadable() = false with an unreadable scenarios directory")
 	}
 }

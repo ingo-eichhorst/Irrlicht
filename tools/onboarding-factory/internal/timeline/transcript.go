@@ -43,8 +43,10 @@ func (b *bundle) readTranscripts() laneRead {
 	files, failed := b.find(patterns...)
 	subagents, subFailed := b.find(subagentPattern)
 	lr := laneRead{sources: append(failed, subFailed...)}
+	// One transcript found is only known to be the only one when every
+	// scenarios directory could be read.
 	session := ""
-	if len(files) == 1 && b.creditable {
+	if len(files) == 1 && len(failed) == 0 && b.creditable {
 		session = b.session
 	}
 	for _, rel := range files {
