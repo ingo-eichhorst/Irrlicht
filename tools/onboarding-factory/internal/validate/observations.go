@@ -55,19 +55,6 @@ type ObsDrift struct {
 	PctDelta float64 `json:"pct_delta,omitempty"`
 }
 
-// MarshalJSON leaves out a PctDelta that is not finite. addNumDrift records a
-// zero→nonzero flip as +Inf, which encoding/json refuses, and that refusal
-// dropped the whole report (TestRecordCheckZeroToNonzeroDriftStillPrintsJSON
-// was red on it). Prior and Current still show the flip.
-func (d ObsDrift) MarshalJSON() ([]byte, error) {
-	type plain ObsDrift
-	p := plain(d)
-	if math.IsInf(p.PctDelta, 0) || math.IsNaN(p.PctDelta) {
-		p.PctDelta = 0
-	}
-	return json.Marshal(p)
-}
-
 // ObservationReport is the result of comparing a recording's metric vector
 // against the spec (hard) and the prior recording (soft). Pass is false only
 // when a hard assertion fails; drifts never flip it.
@@ -230,25 +217,22 @@ func applySoftDiff(rep *ObservationReport, prior, cur replaySummary, tol float64
 }
 
 // addNumDrift records a drift when current deviates from prior by > tolPct. A
-// zero→nonzero (or nonzero→zero) flip is always a drift (infinite pct).
+// zero→nonzero flip is always a drift, and carries no PctDelta: the infinite
+// percentage only decides that it is one. Storing +Inf made encoding/json
+// refuse the whole report (TestRecordCheckZeroToNonzeroDriftStillPrintsJSON
+// was red on it); Prior and Current still show the flip.
 func addNumDrift(rep *ObservationReport, field string, prior, cur, tolPct float64) {
 	if prior == 0 && cur == 0 {
 		return
 	}
-	var pct float64
-	if prior == 0 {
-		pct = math.Inf(1)
-	} else {
-		pct = math.Abs(cur-prior) / math.Abs(prior) * 100
+	drift := ObsDrift{Field: field, Prior: fmt.Sprintf("%g", prior), Current: fmt.Sprintf("%g", cur)}
+	if prior != 0 {
+		drift.PctDelta = math.Abs(cur-prior) / math.Abs(prior) * 100
+		if drift.PctDelta <= tolPct {
+			return
+		}
 	}
-	if pct > tolPct {
-		rep.Drifts = append(rep.Drifts, ObsDrift{
-			Field:    field,
-			Prior:    fmt.Sprintf("%g", prior),
-			Current:  fmt.Sprintf("%g", cur),
-			PctDelta: pct,
-		})
-	}
+	rep.Drifts = append(rep.Drifts, drift)
 }
 
 // splitLines splits raw JSONL into per-line byte slices (trailing newline ok).

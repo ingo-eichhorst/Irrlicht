@@ -18,7 +18,9 @@
 #   5. the plain-name guard on the manifest's adapter and scenario is dropped
 #      → TestRecordCheckRunLevelRefusals/scenario_escapes_the_cell;
 #   6. ungradable outranks red
-#      → TestRecordCheckRedOutranksUngradable.
+#      → TestRecordCheckRedOutranksUngradable;
+#   7. a staged events.jsonl line the phase validator drops is not refused
+#      → TestRecordCheckUnreadableEventLineIsUngradable/event_with_no_ts.
 #
 # Parity cases 2-4 run `of record verify` on the same evidence, so they compare
 # check with verify itself rather than with a belief about it.
@@ -55,10 +57,10 @@ quote_output() { sed 's/^/      | /'; return 0; }
 fails=0
 
 assert_go_test_goes_red() {
-  local label="$1" anchor="$2" replacement="$3" run="$4" want="$5"
+  local label="$1" file="$2" anchor="$3" replacement="$4" pkg="$5" run="$6" want="$7"
   local out rc
-  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$CHECK_GO" "$anchor" "$replacement" \
-    bash -c "go test ./tools/onboarding-factory/cmd/of/ -run '$run' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$file" "$anchor" "$replacement" \
+    bash -c "go test $pkg -run '$run' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"
   rc=$?
   if [[ $rc -ne 0 ]]; then
     echo "FAIL: $label — mutate.sh refused (exit $rc); a STALE anchor needs updating, it does not mean the guard is fine."
@@ -88,42 +90,64 @@ assert_go_test_goes_red() {
 }
 
 CHECK_GO="tools/onboarding-factory/cmd/of/check.go"
+STAGED_GO="tools/onboarding-factory/internal/validate/staged.go"
+CHECK_PKG="./tools/onboarding-factory/cmd/of/"
 
 assert_go_test_goes_red "observations axis passes without grading" \
+  "$CHECK_GO" \
   'observationsAxis(obs, err)' \
   'checkAxis{Axis: "observations", Verdict: axisPass}' \
+  "$CHECK_PKG" \
   '^TestRecordCheckRedOnPerturbedObservation$' \
   'perturbed observation: exit=0'
 
 assert_go_test_goes_red "known_failing state no longer accepted" \
+  "$CHECK_GO" \
   $'\tcase report.Meta.KnownFailing:\n\t\taxis.Verdict = axisKnownFailing' \
   $'\tcase report.Meta.KnownFailing:\n\t\taxis.Verdict = axisFail' \
+  "$CHECK_PKG" \
   '^TestRecordCheckKnownFailingMatchesVerify$/^known_failing_cell_with_a_failing_phase$' \
   'axis state: of record check says "fail", of record verify says ok=true'
 
 assert_go_test_goes_red "a passing known_failing event assertion is not red" \
-  $'\tcase !report.ExpectedPass():\n\t\taxis.Verdict = axisFail' \
-  $'\tcase !report.ExpectedPass():\n\t\taxis.Verdict = axisPass' \
+  "$CHECK_GO" \
+  $'\tcase !accepted:\n\t\taxis.Verdict = axisFail' \
+  $'\tcase !accepted:\n\t\taxis.Verdict = axisPass' \
+  "$CHECK_PKG" \
   '^TestRecordCheckKnownFailingMatchesVerify$/^event_waiver_on_a_passing_assertion$' \
   'axis events: of record check says "pass", of record verify says ok=false'
 
 assert_go_test_goes_red "the transcript axis honours known_failing" \
+  "$CHECK_GO" \
   'recordAxis("transcript", "transcript", transcript, err, false)' \
   'recordAxis("transcript", "transcript", transcript, err, true)' \
+  "$CHECK_PKG" \
   '^TestRecordCheckKnownFailingMatchesVerify$/^transcript_waiver_on_a_failing_assertion$' \
   'axis transcript: of record check says "known_failing", of record verify says ok=false'
 
 assert_go_test_goes_red "the plain-name guard is dropped" \
+  "$CHECK_GO" \
   'if !isPlainName(field.value) {' \
   'if field.value == "" {' \
+  "$CHECK_PKG" \
   '^TestRecordCheckRunLevelRefusals$/^scenario_escapes_the_cell$' \
   'is not a plain directory name'
 
 assert_go_test_goes_red "ungradable outranks red" \
+  "$CHECK_GO" \
   $'\tcase len(result.axesWith(axisFail)) > 0:\n\t\tresult.Verdict = checkRed\n\tcase len(result.axesWith(axisUngradable)) > 0:\n\t\tresult.Verdict = checkUngradable' \
   $'\tcase len(result.axesWith(axisUngradable)) > 0:\n\t\tresult.Verdict = checkUngradable\n\tcase len(result.axesWith(axisFail)) > 0:\n\t\tresult.Verdict = checkRed' \
+  "$CHECK_PKG" \
   '^TestRecordCheckRedOutranksUngradable$' \
   'a red axis beside an ungradable one: exit=2'
+
+assert_go_test_goes_red "an event line the phase validator drops is not refused" \
+  "$STAGED_GO" \
+  'if report.skippedEventLines > 0 {' \
+  'if report.skippedEventLines < 0 {' \
+  "$CHECK_PKG" \
+  '^TestRecordCheckUnreadableEventLineIsUngradable$/^event_with_no_ts$' \
+  'an unreadable event line: exit=0'
 
 [[ $fails -gt 0 ]] && exit 1
 echo "record-check-mutations: all mutations went red"

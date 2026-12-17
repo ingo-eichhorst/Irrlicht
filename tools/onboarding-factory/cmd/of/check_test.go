@@ -54,10 +54,7 @@ func (f checkFixture) committedCell() string {
 // that silently found nothing to copy would grade an empty directory.
 func newCheckFixture(t *testing.T) checkFixture {
 	t.Helper()
-	source, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "replaydata", "agents", checkAgent, "scenarios", checkFolder))
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := filepath.Join(repoRootFromTest(t), "replaydata", "agents", checkAgent, "scenarios", checkFolder)
 	recording := filepath.Join(source, "recordings", checkRecording)
 	if _, err := os.Stat(recording); err != nil {
 		t.Fatalf("source recording for the check fixture is missing: %v", err)
@@ -72,7 +69,16 @@ func newCheckFixture(t *testing.T) checkFixture {
 	copyFile(t, filepath.Join(recording, "events.jsonl"), filepath.Join(f.stagedCell(), "events.jsonl"))
 	copyFile(t, filepath.Join(recording, "transcript.jsonl"), filepath.Join(f.stagedCell(), "transcript.jsonl"))
 	copyFile(t, filepath.Join(recording, "transcript.jsonl.replay.json.golden"), f.stagedReport())
-	f.writeRunManifest(t, map[string]any{
+	f.writeRunManifest(t, nil)
+	return f
+}
+
+// writeRunManifest writes the run manifest run-cell.sh writes for a staged
+// run of the fixture's cell, with overrides applied; a nil override value
+// removes the key.
+func (f checkFixture) writeRunManifest(t *testing.T, overrides map[string]any) {
+	t.Helper()
+	manifest := map[string]any{
 		"adapter":           checkAgent,
 		"scenario":          checkFolder,
 		"verdict":           "STAGED",
@@ -84,17 +90,15 @@ func newCheckFixture(t *testing.T) checkFixture {
 		"staged_fixture_events":     "/nonexistent/events.jsonl",
 		"staged_report":             "/nonexistent/reports/staged.json",
 		"committed_fixture_present": true,
-	})
-	return f
-}
-
-func (f checkFixture) writeRunManifest(t *testing.T, manifest map[string]any) {
-	t.Helper()
-	b, err := json.Marshal(manifest)
-	if err != nil {
-		t.Fatal(err)
 	}
-	write(t, filepath.Join(f.staging, "run-manifest.json"), string(b)+"\n")
+	for key, value := range overrides {
+		if value == nil {
+			delete(manifest, key)
+		} else {
+			manifest[key] = value
+		}
+	}
+	writeJSONFixture(t, filepath.Join(f.staging, "run-manifest.json"), manifest)
 }
 
 func copyFile(t *testing.T, from, to string) {
@@ -103,12 +107,7 @@ func copyFile(t *testing.T, from, to string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(to, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	write(t, to, string(b))
 }
 
 // perturb replaces old with replacement in path, and fails unless the bytes
@@ -167,38 +166,48 @@ func treeHash(t *testing.T, root string) string {
 }
 
 type checkOutput struct {
-	Verdict string `json:"verdict"`
-	Reason  string `json:"reason"`
-	Axes    []struct {
-		Axis    string `json:"axis"`
-		Verdict string `json:"verdict"`
-		Reason  string `json:"reason"`
-	} `json:"axes"`
+	Verdict string            `json:"verdict"`
+	Reason  string            `json:"reason"`
+	Axes    []checkOutputAxis `json:"axes"`
 	Changed []struct {
 		Field string `json:"field"`
 	} `json:"changed"`
 }
 
-func (o checkOutput) axis(t *testing.T, name string) string {
+type checkOutputAxis struct {
+	Axis    string `json:"axis"`
+	Verdict string `json:"verdict"`
+	Reason  string `json:"reason"`
+}
+
+func (o checkOutput) find(t *testing.T, name string) checkOutputAxis {
 	t.Helper()
 	for _, a := range o.Axes {
 		if a.Axis == name {
-			return a.Verdict
+			return a
 		}
 	}
 	t.Fatalf("no %q axis in the check output: %+v", name, o.Axes)
-	return ""
+	return checkOutputAxis{}
+}
+
+func (o checkOutput) axis(t *testing.T, name string) string {
+	t.Helper()
+	return o.find(t, name).Verdict
 }
 
 func (o checkOutput) axisReason(t *testing.T, name string) string {
 	t.Helper()
-	for _, a := range o.Axes {
-		if a.Axis == name {
-			return a.Reason
-		}
+	return o.find(t, name).Reason
+}
+
+// changedFields joins the fields of the run's `changed` notes.
+func (o checkOutput) changedFields() string {
+	var fields []string
+	for _, c := range o.Changed {
+		fields = append(fields, c.Field)
 	}
-	t.Fatalf("no %q axis in the check output: %+v", name, o.Axes)
-	return ""
+	return strings.Join(fields, ",")
 }
 
 func runCheckJSON(t *testing.T, f checkFixture) (int, checkOutput, string) {
@@ -225,14 +234,20 @@ func wantAxes(t *testing.T, got checkOutput, want map[string]string) {
 	}
 }
 
-func greenAxes() map[string]string {
-	return map[string]string{
+// greenAxes is every axis verdict of the unperturbed fixture, with the
+// overrides given as axis, verdict pairs.
+func greenAxes(overrides ...string) map[string]string {
+	axes := map[string]string{
 		"state":           "pass",
 		"observations":    "pass",
 		"transcript":      "pass",
 		"events":          "not_declared",
 		"session_updates": "not_declared",
 	}
+	for i := 0; i+1 < len(overrides); i += 2 {
+		axes[overrides[i]] = overrides[i+1]
+	}
+	return axes
 }
 
 // A staged run synthesised from a committed recording grades green on every
@@ -277,8 +292,7 @@ func TestRecordCheckRedOnPerturbedPhase(t *testing.T) {
 	if code != exitFail || got.Verdict != "red" {
 		t.Fatalf("exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
 	}
-	want := greenAxes()
-	want["state"] = "fail"
+	want := greenAxes("state", "fail")
 	wantAxes(t, got, want)
 
 	_, out, _ := runOf("record", "check", f.staging, "--repo-root", f.repoRoot)
@@ -299,8 +313,7 @@ func TestRecordCheckRedOnPerturbedObservation(t *testing.T) {
 	if code != exitFail || got.Verdict != "red" {
 		t.Fatalf("perturbed observation: exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
 	}
-	want := greenAxes()
-	want["observations"] = "fail"
+	want := greenAxes("observations", "fail")
 	wantAxes(t, got, want)
 }
 
@@ -314,8 +327,7 @@ func TestRecordCheckRedOnPerturbedTranscript(t *testing.T) {
 	if code != exitFail || got.Verdict != "red" {
 		t.Fatalf("exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
 	}
-	want := greenAxes()
-	want["transcript"] = "fail"
+	want := greenAxes("transcript", "fail")
 	wantAxes(t, got, want)
 }
 
@@ -330,11 +342,7 @@ func TestRecordCheckSoftDiffIsChangedNotRed(t *testing.T) {
 		t.Fatalf("a soft drift must stay green: exit=%d verdict=%q: %+v", code, got.Verdict, got)
 	}
 	wantAxes(t, got, greenAxes())
-	var fields []string
-	for _, c := range got.Changed {
-		fields = append(fields, c.Field)
-	}
-	if !strings.Contains(strings.Join(fields, ","), "input_tokens") {
+	if fields := got.changedFields(); !strings.Contains(fields, "input_tokens") {
 		t.Fatalf("changed notes = %v, want input_tokens", fields)
 	}
 }
@@ -349,8 +357,7 @@ func TestRecordCheckGradesEventAssertionsAgainstStagedEvents(t *testing.T) {
 		`"event_assertions":[{"name":"the pid is discovered twice","where":{"kind":"pid_discovered"},"min_count":2}],"transcript_assertions":`)
 
 	code, got, _ := runCheckJSON(t, f)
-	want := greenAxes()
-	want["events"] = "pass"
+	want := greenAxes("events", "pass")
 	if code != exitOK {
 		t.Fatalf("declared event assertion on unperturbed events: exit=%d, want 0: %+v", code, got)
 	}
@@ -375,7 +382,7 @@ func TestRecordCheckDeclaredButUnreadableAxisIsUngradable(t *testing.T) {
 		`"session_update_assertions":[{"name":"a frame arrives","where":{"type":"session_updated"},"min_count":1}],"transcript_assertions":`)
 
 	code, got, _ := runCheckJSON(t, f)
-	if code != 2 || got.Verdict != "ungradable" {
+	if code != exitUngradable || got.Verdict != "ungradable" {
 		t.Fatalf("exit=%d verdict=%q, want 2 and ungradable: %+v", code, got.Verdict, got)
 	}
 	if v := got.axis(t, "session_updates"); v != "ungradable" {
@@ -390,12 +397,10 @@ func TestRecordCheckDeclaredButUnreadableAxisIsUngradable(t *testing.T) {
 // observations axis: exit 2, never 0, and the reason names the file.
 func TestRecordCheckMissingStagedReportIsUngradable(t *testing.T) {
 	f := newCheckFixture(t)
-	if err := os.Remove(f.stagedReport()); err != nil {
-		t.Fatal(err)
-	}
+	rm(t, f.stagedReport())
 
 	code, got, _ := runCheckJSON(t, f)
-	if code != 2 || got.Verdict != "ungradable" {
+	if code != exitUngradable || got.Verdict != "ungradable" {
 		t.Fatalf("missing staged report: exit=%d verdict=%q, want 2 and ungradable: %+v", code, got.Verdict, got)
 	}
 	if v := got.axis(t, "observations"); v != "ungradable" {
@@ -418,7 +423,7 @@ func TestRecordCheckReportWithoutSummaryIsUngradable(t *testing.T) {
 	write(t, f.stagedReport(), `{"schema_version": 1, "transitions": []}`+"\n")
 
 	code, got, _ := runCheckJSON(t, f)
-	if code != 2 || got.axis(t, "observations") != "ungradable" {
+	if code != exitUngradable || got.axis(t, "observations") != "ungradable" {
 		t.Fatalf("summary-less report: exit=%d, want 2 with observations ungradable: %+v", code, got)
 	}
 	if r := got.axisReason(t, "observations"); !strings.Contains(r, "summary") {
@@ -435,40 +440,31 @@ func TestRecordCheckRunLevelRefusals(t *testing.T) {
 		wantReason string
 	}{
 		{"no run manifest", func(t *testing.T, f checkFixture) {
-			if err := os.Remove(filepath.Join(f.staging, "run-manifest.json")); err != nil {
-				t.Fatal(err)
-			}
+			rm(t, filepath.Join(f.staging, "run-manifest.json"))
 		}, "cannot read the run manifest"},
 		{"run manifest does not parse", func(t *testing.T, f checkFixture) {
 			write(t, filepath.Join(f.staging, "run-manifest.json"), "{not json\n")
 		}, "run-manifest.json does not parse"},
 		{"run did not stage", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder,
-				"verdict": "ERROR", "error": "driver_tmux_session_survived", "execution_profile": "cli-local"})
+			f.writeRunManifest(t, map[string]any{"verdict": "ERROR", "error": "driver_tmux_session_survived"})
 		}, `records verdict "ERROR"`},
 		{"no execution profile", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder, "verdict": "STAGED"})
+			f.writeRunManifest(t, map[string]any{"execution_profile": nil})
 		}, "records no execution_profile"},
 		{"unknown execution profile", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": checkFolder,
-				"verdict": "STAGED", "execution_profile": "cloud"})
+			f.writeRunManifest(t, map[string]any{"execution_profile": "cloud"})
 		}, `unknown execution profile "cloud"`},
 		{"scenario escapes the cell", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": checkAgent, "scenario": "../" + checkFolder,
-				"verdict": "STAGED", "execution_profile": "cli-local"})
+			f.writeRunManifest(t, map[string]any{"scenario": "../" + checkFolder})
 		}, `field scenario="../5-2_model-identification" is not a plain directory name`},
 		{"adapter escapes the agent", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": "../" + checkAgent, "scenario": checkFolder,
-				"verdict": "STAGED", "execution_profile": "cli-local"})
+			f.writeRunManifest(t, map[string]any{"adapter": "../" + checkAgent})
 		}, `field adapter="../opencode-v2" is not a plain directory name`},
 		{"cell not committed", func(t *testing.T, f checkFixture) {
-			f.writeRunManifest(t, map[string]any{"adapter": "no-such-agent", "scenario": checkFolder,
-				"verdict": "STAGED", "execution_profile": "cli-local"})
+			f.writeRunManifest(t, map[string]any{"adapter": "no-such-agent"})
 		}, "no committed cell"},
 		{"no committed spec", func(t *testing.T, f checkFixture) {
-			if err := os.Remove(filepath.Join(f.committedCell(), "expected.jsonl")); err != nil {
-				t.Fatal(err)
-			}
+			rm(t, filepath.Join(f.committedCell(), "expected.jsonl"))
 		}, "the committed cell has no spec"},
 		{"no staged fixture", func(t *testing.T, f checkFixture) {
 			if err := os.RemoveAll(f.stagedCell()); err != nil {
@@ -481,7 +477,7 @@ func TestRecordCheckRunLevelRefusals(t *testing.T) {
 			f := newCheckFixture(t)
 			tc.mutate(t, f)
 			code, got, _ := runCheckJSON(t, f)
-			if code != 2 || got.Verdict != "ungradable" {
+			if code != exitUngradable || got.Verdict != "ungradable" {
 				t.Fatalf("exit=%d verdict=%q, want 2 and ungradable: %+v", code, got.Verdict, got)
 			}
 			if !strings.Contains(got.Reason, tc.wantReason) {
@@ -570,30 +566,26 @@ func TestRecordCheckKnownFailingMatchesVerify(t *testing.T) {
 		f := newCheckFixture(t)
 		perturb(t, spec(f), `"notes":`, `"known_failing":true,"notes":`)
 		perturbBoth(t, f, "events.jsonl", `"new_state":"ready"`, `"new_state":"working"`)
-		want := greenAxes()
-		want["state"] = "known_failing"
+		want := greenAxes("state", "known_failing")
 		requireVerifyParity(t, f, exitOK, want)
 	})
 	t.Run("event waiver on a failing assertion", func(t *testing.T) {
 		f := newCheckFixture(t)
 		perturb(t, spec(f), `"transcript_assertions":`, eventWaiver(3))
-		want := greenAxes()
-		want["events"] = "known_failing"
+		want := greenAxes("events", "known_failing")
 		requireVerifyParity(t, f, exitOK, want)
 	})
 	t.Run("event waiver on a passing assertion", func(t *testing.T) {
 		f := newCheckFixture(t)
 		perturb(t, spec(f), `"transcript_assertions":`, eventWaiver(1))
-		want := greenAxes()
-		want["events"] = "fail"
+		want := greenAxes("events", "fail")
 		requireVerifyParity(t, f, exitFail, want)
 	})
 	t.Run("transcript waiver on a failing assertion", func(t *testing.T) {
 		f := newCheckFixture(t)
 		perturb(t, spec(f), `{"name":"the step ran on the launch model",`, `{"name":"the step ran on the launch model","known_failing":true,`)
 		perturbBoth(t, f, "transcript.jsonl", `"id":"kolibri-1-4bit-b"`, `"id":"some-other-model"`)
-		want := greenAxes()
-		want["transcript"] = "fail"
+		want := greenAxes("transcript", "fail")
 		requireVerifyParity(t, f, exitFail, want)
 	})
 	t.Run("transcript waiver on a passing assertion", func(t *testing.T) {
@@ -608,17 +600,13 @@ func TestRecordCheckKnownFailingMatchesVerify(t *testing.T) {
 func TestRecordCheckRedOutranksUngradable(t *testing.T) {
 	f := newCheckFixture(t)
 	perturb(t, filepath.Join(f.stagedCell(), "events.jsonl"), `"new_state":"ready"`, `"new_state":"working"`)
-	if err := os.Remove(f.stagedReport()); err != nil {
-		t.Fatal(err)
-	}
+	rm(t, f.stagedReport())
 
 	code, got, _ := runCheckJSON(t, f)
 	if code != exitFail || got.Verdict != "red" {
 		t.Fatalf("a red axis beside an ungradable one: exit=%d verdict=%q, want 1 and red: %+v", code, got.Verdict, got)
 	}
-	want := greenAxes()
-	want["state"] = "fail"
-	want["observations"] = "ungradable"
+	want := greenAxes("state", "fail", "observations", "ungradable")
 	wantAxes(t, got, want)
 }
 
@@ -630,7 +618,7 @@ func TestRecordCheckSpecDeclaringNothingIsUngradable(t *testing.T) {
 		`{"schema_version":1,"scenario_id":"model-identification","source":"test"}`+"\n")
 
 	code, got, _ := runCheckJSON(t, f)
-	if code != 2 || got.Verdict != "ungradable" {
+	if code != exitUngradable || got.Verdict != "ungradable" {
 		t.Fatalf("a spec that declares nothing: exit=%d verdict=%q, want 2 and ungradable: %+v", code, got.Verdict, got)
 	}
 	if !strings.Contains(got.Reason, "declares nothing to grade") {
@@ -638,24 +626,32 @@ func TestRecordCheckSpecDeclaringNothingIsUngradable(t *testing.T) {
 	}
 }
 
-// A staged events.jsonl line that does not parse would be skipped by the phase
-// validator, and an absence invariant could then hold on the line it dropped.
-// The state axis refuses it instead.
-func TestRecordCheckUnparsableEventLineIsUngradable(t *testing.T) {
-	f := newCheckFixture(t)
-	events := filepath.Join(f.stagedCell(), "events.jsonl")
-	b, err := os.ReadFile(events)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, events, string(b)+"this is not json {{{\n")
+// A staged events.jsonl line the phase validator cannot use would be skipped,
+// and an absence invariant could then hold on the line it dropped. The state
+// axis refuses it instead: both a line that does not decode and an event with
+// no ts, which loadEvents also drops.
+func TestRecordCheckUnreadableEventLineIsUngradable(t *testing.T) {
+	for name, line := range map[string]string{
+		"undecodable line": "this is not json {{{",
+		"event with no ts": `{"seq":999,"kind":"pid_discovered","session_id":"ses_x","pid":1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCheckFixture(t)
+			events := filepath.Join(f.stagedCell(), "events.jsonl")
+			b, err := os.ReadFile(events)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, events, string(b)+line+"\n")
 
-	code, got, _ := runCheckJSON(t, f)
-	if code != 2 || got.axis(t, "state") != "ungradable" {
-		t.Fatalf("an unparsable event line: exit=%d, want 2 with state ungradable: %+v", code, got)
-	}
-	if r := got.axisReason(t, "state"); !strings.Contains(r, "do not parse") {
-		t.Fatalf("reason=%q, want it to say the line does not parse", r)
+			code, got, _ := runCheckJSON(t, f)
+			if code != exitUngradable || got.axis(t, "state") != "ungradable" {
+				t.Fatalf("an unreadable event line: exit=%d, want 2 with state ungradable: %+v", code, got)
+			}
+			if r := got.axisReason(t, "state"); !strings.Contains(r, "could not be read as events") {
+				t.Fatalf("reason=%q, want it to say the line could not be read", r)
+			}
+		})
 	}
 }
 
@@ -671,11 +667,7 @@ func TestRecordCheckZeroToNonzeroDriftStillPrintsJSON(t *testing.T) {
 	if code != exitOK || got.Verdict != "green" {
 		t.Fatalf("a zero→nonzero drift must stay green: exit=%d verdict=%q: %+v", code, got.Verdict, got)
 	}
-	var fields []string
-	for _, c := range got.Changed {
-		fields = append(fields, c.Field)
-	}
-	if !strings.Contains(strings.Join(fields, ","), "cost_usd") {
+	if fields := got.changedFields(); !strings.Contains(fields, "cost_usd") {
 		t.Fatalf("changed notes = %v, want cost_usd", fields)
 	}
 }

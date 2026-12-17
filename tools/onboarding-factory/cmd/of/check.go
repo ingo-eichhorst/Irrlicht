@@ -134,6 +134,10 @@ type checkResult struct {
 	Changed []validate.ObsDrift `json:"changed,omitempty"`
 }
 
+// exitUngradable is check's exit code for a run it could not grade. It is the
+// same 2 as exitUsage: anything but a full grade is not a pass.
+const exitUngradable = exitUsage
+
 func (r checkResult) exitCode() int {
 	switch r.Verdict {
 	case checkGreen:
@@ -141,7 +145,7 @@ func (r checkResult) exitCode() int {
 	case checkRed:
 		return exitFail
 	default:
-		return exitUsage
+		return exitUngradable
 	}
 }
 
@@ -302,13 +306,8 @@ func observationsAxis(report *validate.ObservationReport, err error) checkAxis {
 	if err != nil {
 		return ungradableAxis("observations", err)
 	}
-	held := 0
-	for _, a := range report.Asserts {
-		if a.OK {
-			held++
-		}
-	}
-	axis := checkAxis{Axis: "observations", Report: report, Summary: heldSummary(held, len(report.Asserts))}
+	axis := checkAxis{Axis: "observations", Report: report,
+		Summary: heldSummary(report.Asserts, func(a validate.ObsAssert) bool { return a.OK })}
 	switch {
 	case len(report.Asserts) == 0:
 		axis.Verdict, axis.Reason = axisNotDeclared, "expected.jsonl declares no observation assertions"
@@ -334,19 +333,14 @@ func recordAxis(name, kind string, report *validate.RecordReport, err error, hon
 		return checkAxis{Axis: name, Verdict: axisNotDeclared,
 			Reason: fmt.Sprintf("expected.jsonl declares no %s assertions", kind)}
 	}
-	held := 0
-	for _, a := range report.Asserts {
-		if a.OK {
-			held++
-		}
+	axis := checkAxis{Axis: name, Report: report,
+		Summary: heldSummary(report.Asserts, func(a validate.RecordAssertResult) bool { return a.OK })}
+	accepted := report.Pass
+	if honorsWaivers {
+		accepted = report.ExpectedPass()
 	}
-	axis := checkAxis{Axis: name, Report: report, Summary: heldSummary(held, len(report.Asserts))}
 	switch {
-	case !honorsWaivers && report.Pass:
-		axis.Verdict = axisPass
-	case !honorsWaivers:
-		axis.Verdict = axisFail
-	case !report.ExpectedPass():
+	case !accepted:
 		axis.Verdict = axisFail
 	case report.Pass:
 		axis.Verdict = axisPass
@@ -356,8 +350,14 @@ func recordAxis(name, kind string, report *validate.RecordReport, err error, hon
 	return axis
 }
 
-func heldSummary(held, total int) string {
-	return fmt.Sprintf("%d/%d assertion(s) held", held, total)
+func heldSummary[A any](asserts []A, ok func(A) bool) string {
+	held := 0
+	for _, a := range asserts {
+		if ok(a) {
+			held++
+		}
+	}
+	return fmt.Sprintf("%d/%d assertion(s) held", held, len(asserts))
 }
 
 func printCheckText(stdout io.Writer, r checkResult) {
@@ -397,12 +397,8 @@ func printCheckAxis(stdout io.Writer, axis checkAxis) {
 			}
 		}
 	case *validate.ObservationReport:
-		for _, a := range report.Asserts {
-			fmt.Fprintf(stdout, "    %s %s: want %s got %s\n", map[bool]string{true: "✓", false: "✗"}[a.OK], a.Field, a.Expected, a.Actual)
-		}
+		printObservationAsserts(stdout, report.Asserts)
 	case *validate.RecordReport:
-		for _, a := range report.Asserts {
-			fmt.Fprintf(stdout, "    %s %s: want %s; got %s\n", assertionMark(a), a.Name, a.Expected, a.Actual)
-		}
+		printRecordAsserts(stdout, report.Asserts)
 	}
 }
