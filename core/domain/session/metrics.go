@@ -374,9 +374,10 @@ type SessionMetrics struct {
 
 	// PassEventTypes and PassEventCount are the last tailer pass's
 	// tailer.SessionMetrics fields of the same names: the event types that
-	// pass applied (the newest tailer.MaxPassEventTypes of them) and how many
-	// it applied. Transient — per-pass, not persisted — and read only by the
-	// --record decision trace (#2222).
+	// pass applied (the newest MaxPassEventTypes of them) and how many it
+	// applied. Transient — never persisted — and read only by the --record
+	// decision trace (#2222), which moves them off the metrics right after
+	// each read (the services package's SessionDetector.stashEventTypes).
 	PassEventTypes []string `json:"-"`
 	PassEventCount int      `json:"-"`
 
@@ -815,6 +816,12 @@ func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool 
 func (m *SessionMetrics) backgroundAgentsMayRun() bool {
 	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
 }
+
+// MaxPassEventTypes bounds PassEventTypes, in the tailer that fills it and on
+// the decision-trace line that collects it, so the first pass over a long
+// transcript — every line of it is new — cannot write one enormous trace
+// line. The newest are kept: they are the ones the pass's verdict reads.
+const MaxPassEventTypes = 64
 
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
 func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {

@@ -306,7 +306,9 @@ type EventRecorder interface {
 // lifecycle.PassTrace for every evaluation pass of every session, including the
 // passes that publish nothing, plus one for every state transition authored
 // outside the classify pass. It is wired only under --record, beside the
-// EventRecorder; a nil tracer costs nothing and writes nothing.
+// EventRecorder. Without one the detector builds no trace lines, though the
+// tailer still keeps each pass's newest event types (see its
+// notePassEventType).
 // Implementations must be safe for concurrent use.
 type DecisionTracer interface {
 	// Trace writes one line. Best-effort: it never blocks the pass on a
