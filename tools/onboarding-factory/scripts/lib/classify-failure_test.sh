@@ -322,7 +322,7 @@ echo "== and every arm here is a code some rig writes (no dead arms) =="
 assert_str "no arm without a writer" "" "$(dead_arms "$SCRIPT" "$RUN_CELL" "$RUN_CELL_MULTI" "$RUN_BUNDLE")"
 
 echo "== exited_without_verdict (#2223): the logs still refine it, and unknown names the line =="
-d="$(manifest_dir no-verdict '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":1185,"command":"exit 1","text":"replay_one \"$STAGED_TRANSCRIPT\" \"$STAGING/reports/staged.json\" || exit 1"}}')"
+d="$(manifest_dir no-verdict '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":1185,"command":"exit 1","text":"replay_one \"$STAGED_TRANSCRIPT\" \"$STAGING/reports/staged.json\" || exit 1","line_kind":"exit"}}')"
 got="$(bash "$SCRIPT" "$d")"
 assert_str "no signal in the logs -> unknown" "unknown" "$(jq -r .code <<<"$got")"
 assert_str "…whose evidence is the line that exited" 'run-cell.sh:1185: replay_one "$STAGED_TRANSCRIPT" "$STAGING/reports/staged.json" || exit 1' "$(jq -r .evidence <<<"$got")"
@@ -331,7 +331,18 @@ assert_code "a daemon panic in the log still wins -> daemon_crashed" "daemon_cra
 d="$(manifest_dir no-verdict-abort '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"spawn-record-daemon.sh","line":290,"command":"false","text":"spawn_record_daemon() {","line_kind":"enclosing"}}')"
 got="$(bash "$SCRIPT" "$d")"
 assert_str "a set -e abort's evidence names the command, not the enclosing line as the culprit" \
-  'spawn-record-daemon.sh: `false` ended the run (not an explicit exit: line 290 is only the enclosing statement)' "$(jq -r .evidence <<<"$got")"
+  'spawn-record-daemon.sh: `false` ended the run (line 290 is only the enclosing statement: spawn_record_daemon() {)' "$(jq -r .evidence <<<"$got")"
+# line_kind unknown (bash 5.3 before a source was found, a dead stdout): the
+# evidence cites no line — never the shebang a bad line number points at.
+d="$(manifest_dir no-verdict-unknown '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":null,"command":"exit 1","text":"","line_kind":"unknown"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "an unknown line is cited as unknown, with no line number" \
+  'run-cell.sh: `exit 1` ended the run (its line could not be determined)' "$(jq -r .evidence <<<"$got")"
+# A failed_at with no line_kind at all is not trusted with its line either.
+d="$(manifest_dir no-verdict-nokind '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":1,"command":"exit 1","text":"#!/usr/bin/env bash"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "a failed_at without line_kind cites no line" \
+  'run-cell.sh: `exit 1` ended the run (its line could not be determined)' "$(jq -r .evidence <<<"$got")"
 
 echo "== MUTATION — a new writer code with no arm goes RED =="
 MUT_NEW="$TMP/run-cell-with-an-unclassified-code.sh"

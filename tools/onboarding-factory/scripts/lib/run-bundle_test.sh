@@ -4,10 +4,17 @@
 # run-cell-bundle_test.sh proves the bundle lands through each real runner; this
 # file pins the lib's own contracts, each of which a whole-rig run could pass
 # by accident:
-#   - prune removes an expired bundle, and says so loudly when it cannot look;
+#   - prune removes an expired bundle and only that (exact bundle_dir, NUL-safe
+#     names, inside the root, through a symlinked root), and says so loudly
+#     when it cannot look;
 #   - the handler runs the registered teardowns (last first), then the daemon's,
 #     then copies, and a failing teardown never skips the copy;
-#   - a dead stdout pipe never reaches the manifest (section `pipe`);
+#   - a dead stdout pipe never reaches the manifest, ends the run at that write
+#     through the handler, and leaves children's SIGPIPE alone (section `pipe`);
+#   - a TERMed run exits 143 and exit_code says what the handler returned
+#     (section `signal`);
+#   - failed_at names a line only when it can check it (sections `handler`,
+#     `locate`, `probe`);
 #   - spawn-record-daemon.sh's disarm leaves the handler armed (the hand-over);
 #   - the copy leaves out exactly the agent homes, the config backup and the
 #     mock binary, and lists them;
@@ -21,6 +28,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$DIR/run-bundle.sh"
 SRD="$DIR/spawn-record-daemon.sh"
 command -v jq >/dev/null || { echo "run-bundle_test: jq is required" >&2; exit 2; }
+# The subjects run under the `bash` on PATH, which is what a maintainer's Mac with
+# Homebrew first on PATH runs (5.x) — or /bin/bash 3.2. Say which, so a log
+# shows what it proves.
+echo "run-bundle_test: subjects run under bash $(bash -c 'printf %s "$BASH_VERSION"') ($(command -v bash))"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -115,6 +126,64 @@ if want prune; then
   assert_contains "the failure is reported with find's own words" "could not look under $root (find exit 1: find: simulated failure)" "$out"
   assert_contains "and returns non-zero" "rc=1" "$out"
   assert_eq "the expired bundle is still there (nothing was guessed)" "present" "$(present "$root/z/old3")"
+
+  echo "== prune keeps a staging dir of the current shape (review of PR #2242, finding 4) =="
+  # finalize stamps bundle_dir into the STAGING manifest too, and a bundle's
+  # subpath mirrors its staging dir's name, so a staging dir copied under a root
+  # ends in the very <x>/<run> its bundle_dir names. Only a bundle_dir equal to
+  # the dir's own path is this lib's.
+  cur="$TMP/prune-cur"; mkdir -p "$cur/claudecode/c-1"
+  jq -nc '{verdict: "STAGED", bundle_dir: "/somewhere/runs/claudecode/c-1", staging: "/x/.build/refresh/claudecode/c-1"}' \
+    > "$cur/claudecode/c-1/run-manifest.json"
+  touch -t 202001010000 "$cur/claudecode/c-1"
+  # shellcheck source=run-bundle.sh
+  out="$( (source "$LIB"; run_bundle_prune "$cur"; echo "rc=$?") 2>&1)"
+  assert_eq "a current-shape staging copy is kept" "present" "$(present "$cur/claudecode/c-1")"
+
+  echo "== a name with a newline in it removes nothing else (finding 5) =="
+  # find's output used to be split on newlines: an expired dir named
+  # $'fresh\nzzz' read as the fresh sibling 'fresh', and $'x\nvictim' as
+  # ./victim relative to the CWD, outside the root.
+  nl="$TMP/prune-nl"; mkdir -p "$nl/a/fresh" "$nl/a/"$'fresh\nzzz' "$nl/a/"$'x\nvictim' "$TMP/prune-cwd/victim"
+  stamped "$nl/a/fresh"
+  jq -nc '{bundle_dir: "/anything/victim/victim"}' > "$TMP/prune-cwd/victim/run-manifest.json"
+  touch -t 202001010000 "$nl/a/"$'fresh\nzzz' "$nl/a/"$'x\nvictim'
+  # shellcheck source=run-bundle.sh
+  out="$( (cd "$TMP/prune-cwd" && source "$LIB" && run_bundle_prune "$nl"; echo "rc=$?") 2>&1)"
+  assert_contains "prune reports success" "rc=0" "$out"
+  assert_eq "the fresh sibling 'fresh' is kept" "present" "$(present "$nl/a/fresh")"
+  assert_eq "a dir in the CWD named by a newline's second line is kept" "present" "$(present "$TMP/prune-cwd/victim")"
+
+  echo "== prune removes nothing find hands back from outside the root (finding 5) =="
+  pf="$TMP/prune-pf"; mkdir -p "$pf/a" "$TMP/prune-out/a/run" "$TMP/outfind"
+  stamped "$TMP/prune-out/a/run"
+  touch -t 202001010000 "$TMP/prune-out/a/run"
+  # A find that names one candidate outside the root, NUL- or newline-terminated
+  # to match whichever way prune reads it.
+  printf '#!/bin/sh\ncase " $* " in *" -print0 "*) printf "%%s\\0" %q ;; *) printf "%%s\\n" %q ;; esac\n' \
+    "$TMP/prune-out/a/run" "$TMP/prune-out/a/run" > "$TMP/outfind/find"
+  chmod +x "$TMP/outfind/find"
+  # shellcheck source=run-bundle.sh
+  out="$( (source "$LIB"; PATH="$TMP/outfind:$PATH" run_bundle_prune "$pf"; echo "rc=$?") 2>&1)"
+  assert_eq "a candidate outside the root is kept" "present" "$(present "$TMP/prune-out/a/run")"
+
+  echo "== a symlinked root is descended, and its expired bundles go (finding 6) =="
+  # BSD find (-P) does not descend a root that is itself a symlink, so prune
+  # used to find nothing there and return 0. The bundle is stamped through the
+  # link, as run_bundle_arm stamps it when IRRLICHT_ONBOARD_RUNS_DIR names one.
+  real="$TMP/prune-real"; link="$TMP/prune-link"; mkdir -p "$real/a/old"; ln -s "$real" "$link"
+  stamped "$link/a/old"
+  touch -t 202001010000 "$real/a/old"
+  # shellcheck source=run-bundle.sh
+  out="$( (source "$LIB"; run_bundle_prune "$link"; echo "rc=$?") 2>&1)"
+  assert_contains "prune reports success" "rc=0" "$out"
+  assert_eq "the expired bundle under a symlinked root is GONE" "absent" "$(present "$real/a/old")"
+
+  echo "== a root given with a trailing slash still matches the stamped bundle_dir =="
+  ts="$TMP/prune-ts"; mkdir -p "$ts/a/old"; stamped "$ts/a/old"; touch -t 202001010000 "$ts/a/old"
+  # shellcheck source=run-bundle.sh
+  out="$( (source "$LIB"; run_bundle_prune "$ts/"; echo "rc=$?") 2>&1)"
+  assert_eq "a root given as root/ still prunes its expired bundle" "absent" "$(present "$ts/a/old")"
 fi
 
 # --- handler order ---------------------------------------------------------------
@@ -206,6 +275,19 @@ if want handler; then
   assert_eq "failed_at.command is the command" "false" "$(jq -r .failed_at.command "$b/run-manifest.json" 2>/dev/null)"
   assert_eq "failed_at.line_kind is enclosing" "enclosing" "$(jq -r .failed_at.line_kind "$b/run-manifest.json" 2>/dev/null)"
 
+  echo "== a set -e abort at the top level names the command's own line (finding 2) =="
+  # bash 5.3 reports BASH_LINENO[0] = 1 inside an EXIT trap, whatever ended the
+  # run, so failed_at named the line before the first command.
+  st="$TMP/h12-staging"; mkdir -p "$st"
+  run_script h12 "
+    run_bundle_arm '$st' 'ad/cell-12'
+    : a command before the one that fails
+    false"
+  b="$TMP/h12-runs/ad/cell-12"
+  assert_eq "status is the failing command's" "1" "$SCRIPT_RC"
+  assert_eq "failed_at.text is the command's own line" "false" "$(jq -r .failed_at.text "$b/run-manifest.json" 2>/dev/null)"
+  assert_eq "failed_at.command is the command" "false" "$(jq -r .failed_at.command "$b/run-manifest.json" 2>/dev/null)"
+
   echo "== the multi rig's fallback verdict reads each adapter's exit reason =="
   # run-cell-multi.sh's drivers write <staging>/<adapter>/driver.exit-reason and
   # its own manifest carries driver_exit_reasons; the fallback must match.
@@ -229,6 +311,44 @@ if want handler; then
   run_script h5 "run_bundle_arm '$st' 'ad/cell-5'; printf '{\"verdict\": \"STA' > '$st/run-manifest.json'; exit 1"
   assert_eq "it becomes ERROR" "exited_without_verdict" "$(jq -r .error "$TMP/h5-runs/ad/cell-5/run-manifest.json" 2>/dev/null)"
   assert_eq "the original is kept aside" "present" "$(present "$TMP/h5-runs/ad/cell-5/run-manifest.json.unparseable")"
+fi
+
+# --- a fatal signal ----------------------------------------------------------------
+if want signal; then
+  echo "== a run killed by TERM exits 143; exit_code is the status the handler returned (finding 3) =="
+  # bash re-raises the fatal signal once the EXIT handler returns, so the
+  # process's real status is 128+15, and the handler is handed \$? = 0 (3.2.57
+  # and 5.3.20 alike), so it cannot see the signal. exit_code is defined as what
+  # the handler hands back: 1 for a run with no verdict, 0 for one whose verdict
+  # was already written. These two rows pin that definition.
+  for v in none staged; do
+    st="$TMP/sig-$v-staging"; mkdir -p "$st"
+    {
+      printf 'set -euo pipefail\n'
+      printf 'source %q\n' "$SRD" "$LIB"
+      printf '%s\n' "run_bundle_arm '$st' 'ad/cell-sig'"
+      [[ "$v" == staged ]] && printf '%s\n' "echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
+      printf '%s\n' ": > '$TMP/sig-$v.ready'" 'sleep 5'
+    } > "$TMP/sig-$v.sh"
+    env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/sig-$v-runs" \
+      bash "$TMP/sig-$v.sh" > "$TMP/sig-$v.out" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 200); do [[ -e "$TMP/sig-$v.ready" ]] && break; sleep 0.05; done
+    if [[ ! -e "$TMP/sig-$v.ready" ]]; then
+      fail "$v: the run reached its sleep" "a ready marker within 10 s" "none"; kill "$pid" 2>/dev/null; wait "$pid"
+      continue
+    fi
+    kill -TERM "$pid"; wait "$pid"; rc=$?
+    m="$TMP/sig-$v-runs/ad/cell-sig/run-manifest.json"
+    assert_eq "$v: the process exits 143" "143" "$rc"
+    if [[ "$v" == none ]]; then
+      assert_eq "$v: exit_code is 1 (no verdict; the handler cannot see the signal)" "1" "$(jq -r .exit_code "$m" 2>/dev/null)"
+      assert_contains "$v: error_detail names a fatal signal" "fatal signal" "$(jq -r .error_detail "$m" 2>/dev/null)"
+    else
+      assert_eq "$v: exit_code is 0 (the verdict was written before the signal)" "0" "$(jq -r .exit_code "$m" 2>/dev/null)"
+      assert_eq "$v: the run's own verdict is kept" "STAGED" "$(jq -r .verdict "$m" 2>/dev/null)"
+    fi
+  done
 fi
 
 # --- a dead stdout pipe --------------------------------------------------------------
@@ -265,7 +385,82 @@ if want pipe; then
     # BASH_COMMAND is the unexpanded `echo "line $i …"`, the expanded text is
     # what a leak looks like.
     assert_eq "$disp: the evidence was copied" "present" "$(present "$b/exit-handler.log")"
+    if [[ "$disp" == DEFAULT ]]; then
+      # The PIPE trap run_bundle_arm sets: the run ends AT the dead write with a
+      # SIGPIPE death's status, through the handler, and says why.
+      assert_eq "$disp: exit_code is 141, the run's real status" "141" "$(jq -r .exit_code "$b/run-manifest.json" 2>/dev/null)"
+      assert_contains "$disp: error_detail says the stdout reader went away" "stdout reader went away" \
+        "$(jq -r .error_detail "$b/run-manifest.json" 2>/dev/null)"
+      assert_eq "$disp: failed_at names no line (the dead write's is not recoverable)" "unknown null" \
+        "$(jq -r '"\(.failed_at.line_kind) \(.failed_at.line)"' "$b/run-manifest.json" 2>/dev/null)"
+    fi
   done
+
+  echo "== after arm, children still get SIGPIPE at its default =="
+  # Why the PIPE trap is `exit 141` and not '': an ignored signal is inherited
+  # through exec, a caught one is reset (measured: perl saw IGNORE under '').
+  st="$TMP/h14-staging"; mkdir -p "$st"
+  run_script h14 "
+    run_bundle_arm '$st' 'ad/cell-14'
+    perl -e 'print \"child-sigpipe=\", (\$SIG{PIPE} || \"DEFAULT\"), \"\\n\"'
+    echo '{\"verdict\": \"STAGED\"}' > '$st/run-manifest.json'"
+  assert_contains "a child of the runner sees SIGPIPE at DEFAULT" "child-sigpipe=DEFAULT" "$(cat "$TMP/h14.out")"
+fi
+
+# --- failed_at's decision, input by input -------------------------------------------
+if want locate; then
+  echo "== _run_bundle_failed_at names a line only when it can check it =="
+  # A main script with known lines: the decision reads <file>'s line text.
+  fx="$TMP/locate-main.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'step_one "$A"   ||   exit 1' 'false' 'call_into_lib arg' > "$fx"
+  # shellcheck source=run-bundle.sh
+  loc() { (source "$LIB"; _run_bundle_failed_at "$@" | jq -r '"\(.line_kind) \(.line) \(.line_source) \(.text)"'); }
+  assert_eq "lineno, top-level exit, its line holds the command" 'exit 3 bash_lineno step_one "$A"   ||   exit 1' \
+    "$(loc lineno 2 'exit 1' 3 '' '' '' '' "$fx" 0)"
+  assert_eq "lineno, top-level exit, a line that does not hold it (5.3's 1) -> unknown" "unknown null bash_lineno " \
+    "$(loc lineno 2 'exit 1' 1 '' '' '' '' "$fx" 0)"
+  assert_eq "lineno, a top-level set -e abort -> that line, enclosing" "enclosing 4 bash_lineno false" \
+    "$(loc lineno 2 'false' 4 '' '' '' '' "$fx" 0)"
+  assert_eq "debug, the record's command is the exiting one -> exit" 'exit 3 debug_trap step_one "$A"   ||   exit 1' \
+    "$(loc debug 2 'exit 1' 1 3 'exit 1' '' '' "$fx" 0)"
+  assert_eq "debug, the record holds another command -> unknown" "unknown null debug_trap " \
+    "$(loc debug 2 'exit 1' 1 4 'false' '' '' "$fx" 0)"
+  assert_eq "debug, the record's line does not hold the command -> unknown" "unknown null debug_trap " \
+    "$(loc debug 2 'exit 1' 1 1 'exit 1' '' '' "$fx" 0)"
+  assert_eq "debug, whitespace is ignored (BASH_COMMAND reprints its own spacing)" 'enclosing 3 debug_trap step_one "$A"   ||   exit 1' \
+    "$(loc debug 2 'step_one "$A"' 1 3 'step_one "$A"' '' '' "$fx" 0)"
+  assert_eq "inside a function: the main script's call line, enclosing" "enclosing 5 call_stack call_into_lib arg" \
+    "$(loc debug 3 'exit 6' 1 '' '' 5 call_into_lib "$fx" 0)"
+  assert_eq "inside a function: a call line that does not name the function -> unknown" "unknown null call_stack " \
+    "$(loc lineno 3 'exit 6' 9 '' '' 4 call_into_lib "$fx" 0)"
+  assert_eq "a dead stdout -> unknown, whatever else says" "unknown null none " \
+    "$(loc lineno 2 'exit 1' 3 '' '' '' '' "$fx" 1)"
+  assert_eq "no line source for this bash -> unknown" "unknown null none " \
+    "$(loc none 2 'exit 1' 3 3 'exit 1' '' '' "$fx" 0)"
+fi
+
+# --- the line-source probe ------------------------------------------------------------
+if want probe; then
+  echo "== the probe picks a line source from what \$BASH really does =="
+  # A fake \$BASH answers the probe's two questions as a given version would.
+  fake() {   # <name> <lineno-answer> <debug-answer> — prints the path
+    printf '#!/usr/bin/env bash\ncase "$2" in lineno) printf "%%s\\n" %q ;; debug) printf "%%s\\n" %q ;; esac\n' "$2" "$3" > "$TMP/fakebash-$1"
+    chmod +x "$TMP/fakebash-$1"; printf '%s\n' "$TMP/fakebash-$1"
+  }
+  # shellcheck source=run-bundle.sh
+  probe() { (source "$LIB"; BASH="$1" _run_bundle_probe_line_mode); }
+  assert_eq "an EXIT trap that reports the exit's line -> lineno" "lineno" "$(probe "$(fake a at=5 'ps=0 1 0')")"
+  assert_eq "one that reports 1, with a DEBUG record that works -> debug" "debug" "$(probe "$(fake b at=1 $'ps=0 1 0\nat=5')")"
+  assert_eq "…but a DEBUG trap that resets PIPESTATUS (3.2) -> none" "none" "$(probe "$(fake c at=1 $'ps=0\nat=5')")"
+  assert_eq "…and a DEBUG record that misses the exit line -> none" "none" "$(probe "$(fake d at=1 $'ps=0 1 0\nat=1')")"
+  # The real bash under test. The two measured versions must pick their own.
+  real="$(probe "$(command -v bash)")"
+  echo "  (bash $(bash -c 'printf %s "$BASH_VERSION"') picks: $real)"
+  case "$(bash -c 'printf %s "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')" in
+    3.2) assert_eq "bash 3.2 picks lineno (measured on 3.2.57)" "lineno" "$real" ;;
+    5.3) assert_eq "bash 5.3 picks debug (measured on 5.3.20)" "debug" "$real" ;;
+    *) assert_contains "an unmeasured bash picks some source or none" "$real" "lineno debug none" ;;
+  esac
 fi
 
 # --- the hand-over seam in spawn-record-daemon.sh -----------------------------------

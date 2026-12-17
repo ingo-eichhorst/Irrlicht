@@ -173,8 +173,12 @@ if [[ -f "$DAEMON_LOG" ]] && grep -qE "^panic:|fatal error:" "$DAEMON_LOG" 2>/de
   emit "daemon_crashed" "irrlichd panicked or hit a fatal runtime error" "$(grep -m1 -E "^panic:|fatal error:" "$DAEMON_LOG")"
 fi
 
+# failed_at's line_kind (lib/run-bundle.sh's header) decides how much of it is
+# cited: an exact line, the statement the command ran in, or no line at all —
+# a failed_at without a line_kind is not trusted with one.
 emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually" \
   "$(jq -r '.failed_at | select(. != null) |
-      if (.line_kind // "exit") == "exit" then "\(.file):\(.line): \(.text)"
-      else "\(.file): `\(.command)` ended the run (not an explicit exit: line \(.line) is only the enclosing statement)" end' \
+      if .line_kind == "exit" then "\(.file):\(.line): \(.text)"
+      elif .line_kind == "enclosing" then "\(.file): `\(.command)` ended the run (line \(.line) is only the enclosing statement: \(.text))"
+      else "\(.file): `\(.command)` ended the run (its line could not be determined)" end' \
       "$MANIFEST" 2>/dev/null || true)"

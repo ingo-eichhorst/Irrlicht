@@ -215,9 +215,10 @@ fi
 #
 # One temp DIR keyed by filename, not an associative array: macOS ships bash 3.2,
 # where `declare -A` is a hard runtime error (and this script already says so at
-# its slot bookkeeping). Cleanup is explicit rather than an EXIT trap because
-# lib/run-bundle.sh arms the one EXIT trap once staging exists (#2223) and a
-# second `trap ... EXIT` would replace it.
+# its slot bookkeeping). Cleanup is explicit rather than an EXIT trap. None is
+# armed yet here; lib/run-bundle.sh's run_bundle_arm sets the one EXIT trap once
+# staging exists (#2223) and replaces whatever trap it finds, so a trap set here
+# would silently stop covering anything from then on.
 PRECHECK_TMPDIR="$(mktemp -d -t irr-precheck)"
 for a in "${ADAPTERS[@]}"; do
   if ! ATTACH=0 PRECHECK_JSON_OUT="$PRECHECK_TMPDIR/$a.json" "$SCRIPT_DIR/precheck.sh" "$a"; then

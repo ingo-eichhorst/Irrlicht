@@ -43,10 +43,29 @@
 # The teardown list (the /simplify pass):
 #  19. run_bundle_add_teardown accepting a teardown with no handler armed → a
 #      teardown nothing will run is registered silently.
+# The foreman's review of PR #2242, each fix mutated away:
+#  20-23. the arm-time PIPE trap: dropped (bash 5: the e2e daemon outlives a
+#      dead stdout and no bundle lands; the lib's pipe case loses its
+#      manifest; on any bash exit_code stops reading 141), or turned into an
+#      ignore (children inherit SIGPIPE ignored);
+#  24-29. failed_at names a line only when it can check it: each check in
+#      _run_bundle_failed_at and the probe's PIPESTATUS requirement;
+#  30-31. the probe picking each bash's source (bash 5: debug_trap; bash 3:
+#      bash_lineno) — without it h1's `exit 3` line is lost;
+#  32-36. prune: exact bundle_dir, NUL-separated names, inside the root,
+#      through a symlinked root, one spelling of the root.
+#
+# Some rows hold only under one bash: the 3.2 stale-buffer leak (15), and the
+# 5.3 behaviours the review found (20, 23, 30), and the 3.2 source (31). Those
+# rows pin `bash` to a located binary of that major version (assert_red_under)
+# and print SKIP — never ok — when the host has none. CI's macOS image has only
+# 3.2.57 (its runner-image readme lists no other bash), so the bash-5 rows skip
+# there; MUTATION_FIXTURES_STRICT=1 turns a skip into a failure.
 #
 # Each row runs only the section of its test that proves it (the tests'
 # *_ONLY selectors): the whole file took 15.3 s on the reference host
-# (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-17).
+# (`time bash tools/lib/run-bundle-mutations_test.sh`, 2026-12-17) before the
+# rows for PR #2242's review were added.
 
 set -uo pipefail
 
@@ -72,7 +91,40 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
 fi
 
 fails=0
+skipped=0
 quote_output() { sed 's/^/      | /'; return 0; }
+
+# find_bash <3|5> — a bash binary of that major version (5: 5 or later), from
+# the usual install paths and every bash on PATH; nothing (status 1) if none.
+find_bash() {
+  local want="$1" c v
+  while IFS= read -r c; do
+    [[ -n "$c" && -x "$c" ]] || continue
+    v="$("$c" -c 'printf %s "${BASH_VERSINFO[0]}"' 2>/dev/null)" || continue
+    if [[ "$want" == 3 && "$v" == 3 ]] || [[ "$want" == 5 && "$v" =~ ^[0-9]+$ && "$v" -ge 5 ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done < <(printf '%s\n' /bin/bash /usr/local/bin/bash /opt/homebrew/bin/bash; type -ap bash)
+  return 1
+}
+
+SHIM_ROOT="$(mktemp -d)"
+trap 'rm -rf "$SHIM_ROOT"' EXIT
+
+# assert_red_under <3|5> <label> <file> <anchor> <replacement> <want> <test-cmd>
+#   assert_red with every `bash` the test starts pinned to that major version,
+#   through a PATH shim. A host without one prints SKIP, never ok.
+assert_red_under() {
+  local n="$1" b; shift
+  if ! b="$(find_bash "$n")"; then
+    echo "SKIP $1 — no bash $n on this host (looked at /bin/bash, /usr/local/bin/bash, /opt/homebrew/bin/bash and PATH); this row proves its guard only under bash $n"
+    skipped=$((skipped + 1))
+    return 0
+  fi
+  mkdir -p "$SHIM_ROOT/$n" && ln -sf "$b" "$SHIM_ROOT/$n/bash"
+  assert_red "$1 [bash $n]" "$2" "$3" "$4" "$5" "env PATH=$(printf %q "$SHIM_ROOT/$n"):\"\$PATH\" $6"
+}
 
 # assert_red <label> <file> <anchor> <replacement> <want> <test-cmd>
 #   <test-cmd> is one shell string run from the repo root under the mutation.
@@ -162,14 +214,15 @@ assert_red "a teardown failing on a clean exit returns 0" "$LIB" \
 assert_red "status 0 with no verdict exits 0 again (F1)" "$LIB" \
   $'    elif ! _run_bundle_has_verdict; then\n      final=1\n' $'    elif false; then\n      final=1\n' \
   "FAIL: the runner exits 1" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
-assert_red "the handler keeps a dead stdout (F2)" "$LIB" \
+assert_red_under 3 "the handler keeps a dead stdout (F2)" "$LIB" \
   '    exec >>"$RUN_BUNDLE_STAGING/exit-handler.log"' '    :' \
   "FAIL: IGNORE: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
 assert_red "failed_at always claims an exact line (F3)" "$LIB" \
-  '    line_kind=enclosing' '    line_kind="exit"' \
+  'then line="$call_line"; kind=enclosing; fi' 'then line="$call_line"; kind=exit; fi' \
   "FAIL: failed_at.line_kind is enclosing" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
 assert_red "prune trusts the file name alone (F4)" "$LIB" \
-  '      "$d/run-manifest.json" >/dev/null 2>&1 || continue' '      "$d/run-manifest.json" >/dev/null 2>&1 || :' \
+  $'jq -e --arg d "$d" \'.bundle_dir == $d\' "$d/run-manifest.json" >/dev/null 2>&1 || continue' \
+  $'jq -e --arg d "$d" \'.bundle_dir == $d\' "$d/run-manifest.json" >/dev/null 2>&1 || :' \
   "FAIL: an expired staging copy (a run-manifest.json, no bundle_dir) is kept" "RUN_BUNDLE_TEST_ONLY=prune bash $LIB_TEST"
 assert_red "the mock's teardown never reaches the handler (F5)" "tools/onboarding-factory/scripts/run-cell.sh" \
   '  run_bundle_add_teardown stop_recipe_mock || {' '  true || {' \
@@ -179,6 +232,71 @@ assert_red "the mock's teardown never reaches the handler (F5)" "tools/onboardin
 assert_red "a teardown is registered with no handler armed" "$LIB" \
   $'  if [[ "$armed" != "trap -- \'run_bundle_on_exit\' EXIT" ]]; then' '  if false; then' \
   "FAIL: it is refused" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+
+# ── 20-23: the arm-time PIPE trap (review of PR #2242, finding 1) ──
+PIPE_TRAP=$'  trap \'RUN_BUNDLE_STDOUT_GONE=1; exit 141\' PIPE'
+assert_red_under 5 "a dead stdout kills the runner past its EXIT trap (e2e: daemon, config, bundle)" "$LIB" \
+  "$PIPE_TRAP" '  :' \
+  "FAIL: the daemon was stopped" "RUN_BUNDLE_E2E_ONLY=deadpipe bash $E2E_TEST"
+assert_red_under 5 "a dead stdout leaves no bundle manifest" "$LIB" \
+  "$PIPE_TRAP" '  :' \
+  "FAIL: DEFAULT: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
+assert_red "a dead stdout's exit_code is not the 141 the run had" "$LIB" \
+  "$PIPE_TRAP" '  :' \
+  "FAIL: DEFAULT: exit_code is 141, the run's real status" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
+assert_red "the PIPE trap is an ignore, which every child inherits" "$LIB" \
+  "$PIPE_TRAP" $'  trap \'\' PIPE' \
+  "FAIL: a child of the runner sees SIGPIPE at DEFAULT" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
+
+# ── 24-29: failed_at names a line only when it can check it (finding 2) ──
+LOCATE="RUN_BUNDLE_TEST_ONLY=locate bash $LIB_TEST"
+assert_red "a call-stack line is trusted without naming the function" "$LIB" \
+  '    if _run_bundle_line_has "$file" "$call_line" "$call_fn"; then' '    if [[ "$call_line" =~ ^[1-9][0-9]*$ ]]; then' \
+  "FAIL: inside a function: a call line that does not name the function -> unknown" "$LOCATE"
+assert_red "bash_lineno trusts an exit line that does not hold the exit" "$LIB" \
+  '      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind=exit; fi' \
+  '      if [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then line="$trap_line"; kind=exit; fi' \
+  "FAIL: lineno, top-level exit, a line that does not hold it (5.3's 1) -> unknown" "$LOCATE"
+assert_red "debug_trap trusts a record of another command" "$LIB" \
+  '    if [[ "$ring_cmd" == "$cmd" ]] && _run_bundle_line_has' '    if true && _run_bundle_line_has' \
+  "FAIL: debug, the record holds another command -> unknown" "$LOCATE"
+assert_red "debug_trap trusts a record line that does not hold the command" "$LIB" \
+  '&& _run_bundle_line_has "$file" "$ring_line" "$cmd"; then' '&& [[ "$ring_line" =~ ^[1-9][0-9]*$ ]]; then' \
+  "FAIL: debug, the record's line does not hold the command -> unknown" "$LOCATE"
+assert_red "a dead stdout still gets a line" "$LIB" \
+  '  if [[ "$gone" == 1 ]]; then' '  if false; then' \
+  "FAIL: a dead stdout -> unknown, whatever else says" "$LOCATE"
+assert_red "the probe takes a DEBUG record whose trap resets PIPESTATUS" "$LIB" \
+  '    if [[ "$out" == "ps=0 1 0 at=5 " ]]; then echo debug; else echo none; fi' \
+  '    if [[ "$out" == *"at=5 " ]]; then echo debug; else echo none; fi' \
+  "FAIL: …but a DEBUG trap that resets PIPESTATUS (3.2) -> none" "RUN_BUNDLE_TEST_ONLY=probe bash $LIB_TEST"
+
+# ── 30-31: each bash's own source (finding 2) ──
+assert_red_under 5 "the probe never picks the DEBUG record (bash 5 cites no line)" "$LIB" \
+  '    if [[ "$out" == "ps=0 1 0 at=5 " ]]; then echo debug; else echo none; fi' '    echo none' \
+  "FAIL: failed_at is the line that exited" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+assert_red_under 3 "the probe never picks BASH_LINENO (bash 3.2 cites no line)" "$LIB" \
+  '  if [[ "$out" == "at=5" ]]; then' '  if false; then' \
+  "FAIL: failed_at is the line that exited" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
+
+# ── 32-36: prune (findings 4-6) ──
+PRUNE="RUN_BUNDLE_TEST_ONLY=prune bash $LIB_TEST"
+assert_red "prune takes a bundle_dir that only ends in the dir's <x>/<run> (4)" "$LIB" \
+  $'\'.bundle_dir == $d\'' $'\'(.bundle_dir // "") | endswith("/" + ($d | split("/") | .[-2:] | join("/")))\'' \
+  "FAIL: a current-shape staging copy is kept" "$PRUNE"
+assert_red "prune splits find's names on newlines (5)" "$LIB" \
+  '-print0 >"$listf"' $'-print | tr \'\\n\' \'\\0\' >"$listf"' \
+  "FAIL: the fresh sibling 'fresh' is kept" "$PRUNE"
+assert_red "prune removes a candidate outside the root (5)" "$LIB" \
+  '    [[ "$d" == "$root/"* ]] || continue' '    :' \
+  "FAIL: a candidate outside the root is kept" "$PRUNE"
+assert_red "prune does not descend a symlinked root (6)" "$LIB" \
+  'find -H "$root"' 'find "$root"' \
+  "FAIL: the expired bundle under a symlinked root is GONE" "$PRUNE"
+assert_red "prune keeps the root's trailing slash" "$LIB" \
+  $'  while [[ "$root" == */ && "$root" != / ]]; do root="${root%/}"; done\n  [[ -d "$root" ]] || return 0' \
+  '  [[ -d "$root" ]] || return 0' \
+  "FAIL: a root given as root/ still prunes its expired bundle" "$PRUNE"
 
 # ── 11-12: the step marks ──
 assert_red "one driver's drive_step_mark removed" "replaydata/agents/pi/driver-interactive.sh" \
@@ -196,5 +314,13 @@ assert_red "classify-failure.sh's exited_without_verdict arm deleted" "$LIB_DIR/
 if [[ $fails -gt 0 ]]; then
   echo "run-bundle-mutations: $fails FAILED"
   exit 1
+fi
+if [[ $skipped -gt 0 ]]; then
+  if [[ -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
+    echo "run-bundle-mutations: $skipped row(s) SKIPPED for want of a bash version — failing (MUTATION_FIXTURES_STRICT)"
+    exit 1
+  fi
+  echo "run-bundle-mutations: ALL PASS, $skipped row(s) SKIPPED for want of a bash version (see the SKIP lines)"
+  exit 0
 fi
 echo "run-bundle-mutations: ALL PASS"

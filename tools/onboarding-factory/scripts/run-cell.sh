@@ -373,9 +373,10 @@ write_driver_env() {
 # PRECHECK_JSON_OUT captures the CLI version precheck detects, so
 # promote-recording.sh can stamp it instead of re-deriving it (#1333 / B3). It
 # has to be a temp path because $STAGING doesn't exist yet; it moves in below.
-# Cleanup is explicit rather than an EXIT trap: lib/run-bundle.sh arms the one
-# EXIT trap once staging exists (#2223), and a second `trap ... EXIT` would
-# replace it. precheck is the most
+# Cleanup is explicit rather than an EXIT trap. No EXIT trap is armed yet at
+# this point; lib/run-bundle.sh's run_bundle_arm sets the runner's one EXIT trap
+# once staging exists (#2223) and replaces whatever trap it finds, so a trap set
+# here would silently stop covering anything from then on. precheck is the most
 # likely thing on this path to fail (CLI missing, version floor, port busy), so
 # the failure branch is the one that matters.
 PRECHECK_JSON_TMP="$(mktemp -t irr-precheck.XXXXXX)"

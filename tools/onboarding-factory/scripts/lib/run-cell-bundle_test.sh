@@ -15,8 +15,10 @@
 #                   precheck.json fields (cli_bin, cli_version, ver_field).
 #   irrlichd      — a stub at .build/refresh/bin/irrlichd. --print-managed-files
 #                   names a file in a FAKE $HOME, --record binds a unix socket
-#                   with python3 and exits 0 on SIGINT. Nothing is installed
-#                   into any agent config: the daemon is not real.
+#                   with python3, overwrites that FAKE file (standing in for a
+#                   hook install, so "handed back" is observable), writes its
+#                   pid to $IRRLICHT_HOME/stub-daemon.pid and exits 0 on
+#                   SIGINT. Nothing touches a real agent config.
 #   driver.sh     — a stub headless driver: it writes the staging contract and
 #                   a one-event recording that names its transcript.
 #   curate / replay — stubs; STUB_REPLAY_MODE=fail makes replay write no
@@ -38,6 +40,9 @@
 #   mock     — a cell with a .mock block, the runner TERMed mid-drive: the
 #              handler tears the mock down through run_bundle_add_teardown
 #              (start_recipe_mock's trap composition, review of #2223 F5)
+#   deadpipe — the runner's stdout reader goes away while the daemon is armed
+#              (`run-cell.sh … | head`); under bash 5.3 a default SIGPIPE
+#              killed the runner without its EXIT trap (review of PR #2242)
 # RUN_BUNDLE_E2E_ONLY=<case> runs one case (the mutation rows use it).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
@@ -51,6 +56,10 @@ REAL_REPO="$(cd "$SCRIPTS_DIR/../../.." && pwd)"
 for tool in jq git python3; do
   command -v "$tool" >/dev/null || { echo "run-cell-bundle_test: $tool is required" >&2; exit 2; }
 done
+# The subjects run under the `bash` on PATH, which is what a maintainer's Mac with
+# Homebrew first on PATH runs (5.x) — or /bin/bash 3.2. Say which, so a log
+# shows what it proves.
+echo "run-cell-bundle_test: subjects run under bash $(bash -c 'printf %s "$BASH_VERSION"') ($(command -v bash))"
 
 # Short on purpose: the stub daemon binds $IRRLICHT_ONBOARD_HOME/irrlichd.sock,
 # and macOS caps a unix socket path at 103 bytes.
@@ -169,6 +178,10 @@ case "${1:-}" in
     exec python3 -c '
 import os, signal, socket, sys, time
 os.makedirs(os.environ["IRRLICHT_HOME"], exist_ok=True)   # the real daemon creates its home
+open(os.path.join(os.environ["IRRLICHT_HOME"], "stub-daemon.pid"), "w").write(str(os.getpid()))
+# What a real daemon does to a managed file on start (a hook install), so a
+# case can tell a config that was handed back from one that never changed.
+open(os.path.join(os.environ["HOME"], ".claude", "settings.json"), "w").write("modified-by-stub-daemon\n")
 p = os.path.join(os.environ["IRRLICHT_HOME"], "irrlichd.sock")
 s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)
 def bye(*_):
@@ -188,12 +201,14 @@ EOF
 {"meta": {"min_versions": {}},
  "scenarios": [
   {"name": "basic-turn", "id": "1.1", "description": "d", "acceptance_criteria": "a", "process": "p"},
-  {"name": "pair-turn",  "id": "1.2", "description": "d", "acceptance_criteria": "a", "process": "p"}
+  {"name": "pair-turn",  "id": "1.2", "description": "d", "acceptance_criteria": "a", "process": "p"},
+  {"name": "script-turn", "id": "1.3", "description": "d", "acceptance_criteria": "a", "process": "p"}
  ]}
 EOF
   mkdir -p "$r/replaydata/agents/claudecode/scenarios/1-1_basic-turn" \
     "$r/replaydata/agents/claudecode/scenarios/1-2_pair-turn" \
-    "$r/replaydata/agents/codex/scenarios/1-2_pair-turn"
+    "$r/replaydata/agents/codex/scenarios/1-2_pair-turn" \
+    "$r/replaydata/agents/claudecode/scenarios/1-3_script-turn"
   if [[ -n "${MOCK_PORT:-}" ]]; then
     jq -nc --argjson port "$MOCK_PORT" '{scenario_id: "basic-turn", details: {recipe: {applicable: true,
       prompt: "say hi", timeout_seconds: 30,
@@ -207,6 +222,11 @@ EOF
     > "$r/replaydata/agents/claudecode/scenarios/1-2_pair-turn/metadata.json"
   printf '%s\n' '{"scenario_id": "pair-turn", "details": {"recipe": {"applicable": true, "script": [{"type": "send", "text": "hi"}], "timeout_seconds": 30}}}' \
     > "$r/replaydata/agents/codex/scenarios/1-2_pair-turn/metadata.json"
+  # An interactive cell for run-cell.sh alone: its driver-interactive.sh runs no
+  # tmux, so the runner prints its "tmux teardown:" line right after the driver,
+  # with the daemon still armed — the write the deadpipe case aims at.
+  printf '%s\n' '{"scenario_id": "script-turn", "details": {"recipe": {"applicable": true, "script": [{"type": "send", "text": "hi"}], "timeout_seconds": 30}}}' \
+    > "$r/replaydata/agents/claudecode/scenarios/1-3_script-turn/metadata.json"
 
   cat > "$r/replaydata/agents/claudecode/driver.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -237,6 +257,16 @@ type=send
 case "$type" in
   send) : ;;
 esac
+# deadpipe: note what the run looks like with the daemon up, tell the reader to
+# go, and return only once it has, so the runner's next write is into a dead
+# pipe. Bounded: a reader that never leaves is reported, not waited on.
+if [[ "${STUB_DRIVER_MODE:-}" == deadpipe ]]; then
+  dpid="$(cat "$IRRLICHT_ONBOARD_HOME/stub-daemon.pid" 2>/dev/null)"
+  printf 'daemon=%s config=%s\n' "$([[ -n "$dpid" ]] && kill -0 "$dpid" 2>/dev/null && echo alive || echo dead)" \
+    "$(cat "$HOME/.claude/settings.json" 2>/dev/null)" > "$STUB_DRIVER_SAW"
+  : > "$STUB_DRIVER_STARTED"
+  for _ in $(seq 1 400); do [[ -e "$STUB_DRIVER_GONE" ]] && break; sleep 0.05; done
+fi
 echo ok > "$STAGING/driver.exit-reason"
 EOF
   done
@@ -267,6 +297,40 @@ run_rig() {
       "$@" bash "tools/onboarding-factory/scripts/$runner" "${RIG_ARGS[@]}" ) \
     > "$c/out.log" 2>&1
   RIG_RC=$?
+}
+
+# run_rig_dead_stdout <case-dir> <runner> <env…> — run_rig, with the runner's
+# stdout piped into a reader that closes it once the stub driver has started
+# (the driver then waits for the reader's "gone" marker before it returns).
+# SIGPIPE is set to its DEFAULT disposition, as in a terminal: a harness that
+# inherited IGNORE would hide the defect. stdout's lines up to the close land in
+# out.log, stderr in err.log.
+run_rig_dead_stdout() {
+  local c="$1" runner="$2"; shift 2
+  make_repo "$c/repo"
+  mkdir -p "$c/home/.claude" "$c/runs"
+  printf 'baseline\n' > "$c/home/.claude/settings.json"
+  ( cd "$c/repo" && env \
+      HOME="$c/home" PATH="$STUB_BIN:$PATH" HERDR_SESSION=qa-none \
+      IRRLICHT_ONBOARD_HOME="$c/h" IRRLICHT_ONBOARD_BIND_ADDR=127.0.0.1:7851 \
+      IRRLICHT_ONBOARD_RUNS_DIR="$c/runs" \
+      UNAPPLIED_GRANTS_WAIT_TICKS=1 UNAPPLIED_GRANTS_WAIT_TICK_S=0 \
+      HOOK_INSTALL_WAIT_TICKS=1 HOOK_INSTALL_WAIT_TICK_S=0 \
+      RECORD_DAEMON_POLL_TICK_S=0.05 RECORD_DAEMON_SOCK_TICKS=40 \
+      RECORD_DAEMON_INT_TICKS=20 RECORD_DAEMON_TERM_TICKS=20 \
+      STUB_DRIVER_STARTED="$c/driver.started" STUB_DRIVER_GONE="$c/reader.gone" STUB_DRIVER_SAW="$c/driver.saw" \
+      "$@" perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' \
+      bash "tools/onboarding-factory/scripts/$runner" "${RIG_ARGS[@]}" ) 2> "$c/err.log" |
+    {
+      deadline=$((SECONDS + 60))
+      while [[ ! -e "$c/driver.started" ]] && (( SECONDS < deadline )); do
+        if IFS= read -r -t 1 line; then printf '%s\n' "$line" >> "$c/out.log"; else sleep 0.05; fi
+      done
+      exec <&-
+      : > "$c/reader.gone"
+    }
+  RIG_RC=${PIPESTATUS[0]}
+  cat "$c/err.log" >> "$c/out.log" 2>/dev/null
 }
 
 # the_bundle <case-dir> — the one bundle directory under the case's runs root.
@@ -311,6 +375,10 @@ if want replay; then
     assert_eq "verdict is ERROR" "ERROR" "$(mf "$b" .verdict)"
     assert_eq "error names the missing verdict" "exited_without_verdict" "$(mf "$b" .error)"
     assert_match "failed_at names the replay line" 'replay_one .*\|\| exit 1' "$(mf "$b" '.failed_at.text // empty')"
+    # Not line 1 dressed up as exact: bash 5.3 reports BASH_LINENO[0] = 1 in an
+    # EXIT trap, and failed_at used to cite the shebang (review of PR #2242).
+    assert_eq "failed_at says the line is the exit's own" "exit" "$(mf "$b" '.failed_at.line_kind // empty')"
+    echo "  (failed_at.line_source: $(mf "$b" '.failed_at.line_source // empty'))"
     assert_eq "failed_at names run-cell.sh" "run-cell.sh" "$(mf "$b" '.failed_at.file // empty')"
     assert_eq "exit_code is the runner's" "1" "$(mf "$b" .exit_code)"
     common_fields "replay" "$b"
@@ -432,6 +500,9 @@ if want mock; then
   assert_eq "no runtime_gap from the trap composition" "" "$(grep -o 'unexpected EXIT trap.*' "$c/out.log")"
   assert_eq "the runner does not exit 0 (or 5, the composition's refusal)" "nonzero-not-5" \
     "$( (( RIG_RC != 0 && RIG_RC != 5 )) && echo nonzero-not-5 || echo "rc=$RIG_RC")"
+  # bash re-raises TERM after the EXIT handler, so the process exits 128+15
+  # whatever the handler returns (review of PR #2242, finding 3).
+  assert_eq "the TERMed runner really exits 143" "143" "$RIG_RC"
   if [[ -n "$mock_pid" ]]; then
     if kill -0 "$mock_pid" 2>/dev/null; then
       fail "the handler stopped the mock" "pid $mock_pid gone" "still running"; kill "$mock_pid" 2>/dev/null
@@ -443,12 +514,44 @@ if want mock; then
   [[ -n "$b" ]] && pass "a bundle exists" || fail "a bundle exists" "a dir" "none"
   if [[ -n "$b" ]]; then
     assert_eq "error names the missing verdict" "exited_without_verdict" "$(mf "$b" .error)"
-    assert_eq "exit_code is non-zero" "1" "$(mf "$b" .exit_code)"
+    assert_eq "exit_code is the handler's status for a verdict-less run (1), not the 143 bash re-raises" "1" "$(mf "$b" .exit_code)"
     assert_match "error_detail names a signal as a cause" 'fatal signal' "$(mf "$b" '.error_detail // empty')"
     assert_match "the daemon was stopped too, after the mock" '^sig(int|term)$' "$(cat "$b/daemon.shutdown" 2>/dev/null)"
     [[ -s "$b/mock.log" ]] && pass "bundle holds mock.log" || fail "bundle holds mock.log" "non-empty" "missing"
     assert_eq "bundle leaves out the mock binary" "absent" "$([[ -e "$b/mock-server" ]] && echo present || echo absent)"
     common_fields "mock" "$b"
+  fi
+  show_log_on_fail "$before" "$c"
+fi
+
+# --- deadpipe: the stdout reader goes away while the daemon is armed ------------
+if want deadpipe; then
+  before=$fails
+  echo "== run-cell.sh … | a reader that leaves: daemon stopped, config handed back, bundle written =="
+  c="$TMP/deadpipe"; mkdir -p "$c"
+  RIG_ARGS=(claudecode script-turn)
+  run_rig_dead_stdout "$c" run-cell.sh STUB_DRIVER_MODE=deadpipe
+  echo "  (run-cell.sh exited $RIG_RC)"
+  # Preconditions: without them a green below would prove nothing.
+  assert_eq "the driver saw the daemon up and the config modified, before the reader left" \
+    "daemon=alive config=modified-by-stub-daemon" "$(cat "$c/driver.saw" 2>/dev/null)"
+  assert_eq "the reader left while the driver ran" "gone" "$([[ -e "$c/reader.gone" ]] && echo gone || echo never)"
+  assert_eq "the runner ended at a write into the dead pipe (141)" "141" "$RIG_RC"
+  dpid="$(cat "$c/h/stub-daemon.pid" 2>/dev/null)"
+  state=unknown
+  if [[ -n "$dpid" ]]; then
+    for _ in $(seq 1 100); do kill -0 "$dpid" 2>/dev/null || { state=dead; break; }; sleep 0.05; done
+    [[ "$state" == dead ]] || { state=ALIVE; kill "$dpid" 2>/dev/null; }   # never leave the stub behind
+  fi
+  assert_eq "the daemon was stopped (polled 5 s)" "dead" "$state"
+  assert_eq "the user's agent config was handed back" "baseline" "$(cat "$c/home/.claude/settings.json")"
+  b="$(the_bundle "$c")"
+  [[ -n "$b" ]] && pass "a bundle exists" || fail "a bundle exists" "a dir" "none"
+  if [[ -n "$b" ]]; then
+    assert_eq "it carries the fallback verdict" "ERROR exited_without_verdict" "$(mf "$b" '"\(.verdict) \(.error)"')"
+    assert_eq "exit_code is the 141 the runner exited with" "141" "$(mf "$b" .exit_code)"
+    assert_eq "daemon.shutdown was written before the copy" "sigint" "$(cat "$b/daemon.shutdown" 2>/dev/null)"
+    common_fields "deadpipe" "$b"
   fi
   show_log_on_fail "$before" "$c"
 fi
