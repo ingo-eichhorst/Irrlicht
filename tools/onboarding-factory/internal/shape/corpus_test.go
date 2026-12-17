@@ -188,57 +188,71 @@ func TestCorpus_EveryTableEntryMatchesItsAgentsRecordings(t *testing.T) {
 	byAgent := committedJSONL(t)
 	for _, agent := range Agents() {
 		d, _ := Lookup(agent)
+		hits := scanTableHits(t, d, byAgent[agent])
 		for _, k := range d.TypeKeys {
 			if strings.Contains(k, "[]") {
 				t.Errorf("%s: TypeKeys entry %q crosses an array; a record has one type", agent, k)
 			}
-		}
-		typeHits := map[string]bool{}
-		toolHits := map[string]bool{}
-		c := NewCensus()
-		for _, path := range byAgent[agent] {
-			err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
-				var rec map[string]any
-				if json.Unmarshal(raw, &rec) != nil || rec == nil {
-					return nil
-				}
-				c.add(rec, d)
-				for _, k := range d.TypeKeys {
-					if recordType(rec, []string{k}) != Untyped {
-						typeHits[k] = true
-					}
-				}
-				for _, p := range d.ToolPaths {
-					names := set{}
-					collectStrings(rec, strings.Split(p, "."), names)
-					if len(names) > 0 {
-						toolHits[p] = true
-					}
-				}
-				return nil
-			})
-			if err != nil {
-				t.Fatalf("%s: %v", path, err)
-			}
-		}
-		for _, k := range d.TypeKeys {
-			if !typeHits[k] {
+			if !hits.types[k] {
 				t.Errorf("%s: TypeKeys entry %q yields no record type in any committed recording", agent, k)
 			}
 		}
 		for _, p := range d.ToolPaths {
-			if !toolHits[p] {
+			if !hits.tools[p] {
 				t.Errorf("%s: ToolPaths entry %q yields no tool name in any committed recording", agent, p)
 			}
 		}
-		keyPaths := set{}
-		for _, paths := range c.KeyPaths {
-			keyPaths.addAll(paths)
-		}
 		for _, p := range d.DataPaths {
-			if _, ok := keyPaths[p]; !ok {
+			if _, ok := hits.keyPaths[p]; !ok {
 				t.Errorf("%s: DataPaths entry %q is not a key in any committed recording", agent, p)
 			}
+		}
+	}
+}
+
+// tableHits records which of one discriminator's entries matched anything:
+// a TypeKeys entry that named a record type, a ToolPaths entry that reached a
+// tool name, and every key path the census saw (for DataPaths).
+type tableHits struct {
+	types, tools map[string]bool
+	keyPaths     set
+}
+
+// scanTableHits reads each transcript once, censusing it and marking hits.
+func scanTableHits(t *testing.T, d Discriminator, paths []string) tableHits {
+	t.Helper()
+	h := tableHits{types: map[string]bool{}, tools: map[string]bool{}, keyPaths: set{}}
+	c := NewCensus()
+	for _, path := range paths {
+		err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
+			var rec map[string]any
+			if json.Unmarshal(raw, &rec) == nil && rec != nil {
+				c.add(rec, d)
+				h.mark(rec, d)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	for _, paths := range c.KeyPaths {
+		h.keyPaths.addAll(paths)
+	}
+	return h
+}
+
+func (h tableHits) mark(rec map[string]any, d Discriminator) {
+	for _, k := range d.TypeKeys {
+		if recordType(rec, []string{k}) != Untyped {
+			h.types[k] = true
+		}
+	}
+	for _, p := range d.ToolPaths {
+		names := set{}
+		collectStrings(rec, strings.Split(p, "."), names)
+		if len(names) > 0 {
+			h.tools[p] = true
 		}
 	}
 }
