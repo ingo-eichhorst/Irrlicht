@@ -287,7 +287,21 @@ third run.
 **`driver_teardown_unverifiable` is not evidence the run was clean** — it means
 the check could not look at all (no `tmux` binary, an unreadable session list).
 Return `status: infra_fail` and fix the host rather than promoting the staging
-dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too.
+dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too, and so is
+`ui_capture_unready`: `run-cell-multi.sh` could not record the daemon's
+websocket stream, so it refused before any driver ran (#2225). `run-cell.sh`
+refuses the same two ways, but exits 1 with no manifest, as it does when its
+daemon never comes up. A node with no global `WebSocket` is refused before any
+daemon is spawned: stderr names the node version (or, when the capture script
+itself would not run, its exit code and node's error line), and no log is
+written. A capture that would not open is refused after the spawn: stderr says
+whether it timed out or exited (with its exit code) before opening. When it
+exited, `ui-capture.log` in the staging dir holds why — the script's own
+`websocket error before the stream opened on <url>` line (node gives a refused
+connection no reason, and the line says so) or node's own error. When it timed
+out, the connection neither opened nor failed in time (a listener that accepts
+and never answers the upgrade does this); the capture was stopped while still
+waiting, and its log has no error line of its own.
 
 **`driver_pid_unrecorded` means the driver never started (#1828)** — the pid
 wrapper died before it could exec the driver, and an unwritable `$STAGING` is

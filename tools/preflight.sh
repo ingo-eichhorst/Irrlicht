@@ -630,6 +630,23 @@ if want tools; then
       run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
                       "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh ;;
   esac
+  # The same arrangement, for the same reason, for #2225's fixture: its anchors
+  # live in the drive lib (daemon.sh and the capture script), the deepseek
+  # driver, the rig's visibility lib, both runners (run-cell.sh and
+  # run-cell-multi.sh, whose order the visibility test pins) and
+  # promote-recording.sh, none of which the suite trigger above covers; the
+  # fixture file itself triggers it too.
+  case "${RESULTS[$shell_lib_idx]}" in
+    PASS|FAIL)
+      echo
+      echo "$SEPARATOR"
+      echo "  drive-daemon mutation fixture  — SKIP (run inside tools/lib shell-lib tests)"
+      echo "$SEPARATOR"
+      NAMES+=("drive-daemon mutation fixture"); RESULTS+=("SKIP") ;;
+    *)
+      run_gate_scoped '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
+                      "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh ;;
+  esac
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #

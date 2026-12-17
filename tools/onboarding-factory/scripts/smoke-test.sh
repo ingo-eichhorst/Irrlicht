@@ -87,6 +87,11 @@ echo "== unit tests (replaydata/agents/deepseek-harness/child-turn_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/child-turn_test.sh" || rc=1
 echo "== unit tests (replaydata/agents/deepseek-harness/parent-ready_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/parent-ready_test.sh" || rc=1
+# The shared daemon view parent-ready.sh is now a thin call into (#2225):
+# wait_daemon_state's distinct failures. The runners' side of it (the capture,
+# the discovery scan and watch) is daemon-visibility_test.sh, run above.
+echo "== unit tests (replaydata/_lib/drive/daemon_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/daemon_test.sh" || rc=1
 # The mistral-vibe-v3 column (#2190): its journal archive's parts called
 # directly, then the driver run end to end against a stub vibe and a stub tmux
 # (the archive over rolling segments, the turn count, the staging contract, the
