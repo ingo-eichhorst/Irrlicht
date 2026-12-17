@@ -75,11 +75,17 @@
 #  30. the scan writes an empty adapter as nothing → a tab-split read moves
 #      the transcript path into the adapter field, and a session listed with
 #      no adapter is never found by its path
+#  31. DV_SECTIONS names a section with no block (not a rule removed: the
+#      drift the selector's guard is for) → selected alone, the run must fail
+#      with "ran no assertion" rather than pass having checked nothing
+#  32. an unknown DAEMON_VISIBILITY_ONLY (an input, no source mutation) must
+#      be refused with exit 2
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
 # assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
-# 2026-12-17 on the Factory build host, all thirty went red and the whole file
-# took 71 s under /bin/bash 3.2.57 and 69 s under Homebrew bash 5.3.20
+# 2026-12-17 on the Factory build host, all thirty-two went red (rows 1–31
+# under their mutation, check 32 under its input) and the whole file took 72 s under
+# /bin/bash 3.2.57 and 71 s under Homebrew bash 5.3.20
 # (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
 # timed with date +%s; for 5.3 a `bash` symlink to it first on PATH), against
 # 426 s and 375 s for twenty-nine rows when every row ran the whole test.
@@ -480,6 +486,30 @@ assert_bash_test_goes_red \
   "$VISIBILITY_TEST" \
   "FAIL: no-adapter after-run" \
   headless
+
+# ── 31. the section list names a section that has no block ──
+# Not a rule removed: the drift the selector's no-assertion guard exists for.
+# Selected alone, the name runs nothing, and the guard must fail the run.
+assert_bash_test_goes_red \
+  "DAEMON_VISIBILITY_ONLY naming a section with no block" \
+  "$VISIBILITY_TEST" \
+  'DV_SECTIONS="capture refusal hang ' \
+  'DV_SECTIONS="ghost capture refusal hang ' \
+  "$VISIBILITY_TEST" \
+  "FAIL: section ghost — ran no assertion" \
+  ghost
+
+# ── 32. the selector refuses a name it does not know ──
+# No source mutation either: the input the refusal exists for, run as is.
+unknown_out="$(cd "$REPO_ROOT" && env DAEMON_VISIBILITY_ONLY=no-such-section bash "$VISIBILITY_TEST" 2>&1)"
+unknown_rc=$?
+if [[ $unknown_rc -eq 2 && "$unknown_out" == *"unknown DAEMON_VISIBILITY_ONLY='no-such-section'"* ]]; then
+  echo "ok  DAEMON_VISIBILITY_ONLY refusing a name it does not know"
+else
+  echo "FAIL: DAEMON_VISIBILITY_ONLY refusing a name it does not know — rc=$unknown_rc (want 2)"
+  echo "$unknown_out" | tail -n 5 | sed 's/^/      | /'
+  fails=$((fails + 1))
+fi
 
 echo
 if [[ $fails -eq 0 ]]; then

@@ -159,7 +159,8 @@ daemon_capture_preflight() {
 # open. Sets DAEMON_CAPTURE_PID, so call it directly, never inside $(…). The
 # capture stops itself once this shell is gone ($$ is passed as its owner).
 # node's stderr goes to [log-file] when one is given; the script writes its
-# own line there when its websocket errors.
+# own line there when its websocket errors, except while it is being stopped
+# (an error our own stop causes, as at the timeout below, is not logged).
 #   0  open and alive
 #   1  refused: a bad address, no node on PATH, or a node with no WebSocket
 #   2  it did not open: still waiting at the timeout (it is stopped), or it

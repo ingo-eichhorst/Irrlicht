@@ -542,9 +542,10 @@ if want_section headless; then
   # the daemon backfills sessions it found before their adapter was known): the
   # scan writes "-" in that column, because a tab-split read merges an empty
   # field into the next and would read the path as the adapter.
-  # printf, not a literal: bash 3.2.57 brace-expands a {…,…} literal passed
-  # inside "$(snapshot "…")" (as run: the row lost its braces and split at the
-  # comma, so every poll read a malformed snapshot; 5.3.20 keeps it whole).
+  # printf, not a literal: as a command argument, "$(snapshot "{…,…}")" is
+  # brace-expanded by bash 3.2.57 into one snapshot call per comma-separated
+  # member, braces gone, so the stub served JSON jq could not read (as run in
+  # a probe; 5.3.20 keeps one word, and an assignment expands under neither).
   noadapter_row() { printf '{"session_id":"%s","state":"working","cwd":"/repo/root","transcript_path":"%s"}' "$PI_SID" "$PI_TRANSCRIPT"; }
   fake_daemon no-adapter "$(snapshot "$(noadapter_row)")"
   discover no-adapter 10 3 headless pref-ignored "$PI_UUID" "$PI_TRANSCRIPT"
@@ -688,8 +689,8 @@ fi
 if want_section preflight; then
   echo "== the node preflight =="
   if ui_capture_preflight 2>/dev/null; then pass "this node has a global WebSocket"; else fail "preflight" "refused the node this suite runs on"; fi
-  # $TMP/nows/node, from the refusal section, runs the real script without a
-  # WebSocket: its guard exits 3 for the --preflight ask.
+  # $TMP/nows/node (setup, above) runs the real script without a WebSocket:
+  # its guard exits 3 for the --preflight ask.
   if out="$(PATH="$TMP/nows:$PATH" ui_capture_preflight 2>&1)"; then
     fail "old node" "a node without WebSocket was accepted"
   elif [[ -n "$NOWS_VERSION" && "$out" == *"$NOWS_VERSION has no global WebSocket"* ]]; then
