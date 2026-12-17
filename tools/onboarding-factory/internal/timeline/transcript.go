@@ -20,6 +20,11 @@ const (
 	subagentPattern = scenarioDir + "subagents/*.jsonl"
 )
 
+// transcriptLookedFor is what an absent transcript lane names as looked for.
+func transcriptLookedFor() string {
+	return scenarioDir + "{" + strings.Join(replay.TranscriptNames, ",") + "}"
+}
+
 // readTranscripts reads the staged transcripts. JSONL transcripts (plain or
 // zstd) are timed line by line with replay's own extractor; a line it finds no
 // time in is counted as untimed, never back-filled from its neighbours the

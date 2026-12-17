@@ -385,3 +385,14 @@ func TestAnUnreadableSessionListCreditsNoSession(t *testing.T) {
 		t.Errorf("entries = %+v, want one transcript line credited to no session", r.Entries)
 	}
 }
+
+// TestLoadRefusesAnInvertedWindow: the window check lives in the package, so a
+// caller other than the CLI (which refuses it first) is refused too.
+func TestLoadRefusesAnInvertedWindow(t *testing.T) {
+	from, to := int64(1797501606000), int64(1797501600000)
+	_, err := Load(writeBundle(t, map[string]string{"daemon.log": "2026/12/17 10:00:05 up\n"}),
+		Options{LogZone: time.UTC, Filter: Filter{From: &from, To: &to}})
+	if !errors.Is(err, ErrInvertedWindow) {
+		t.Fatalf("err = %v, want ErrInvertedWindow", err)
+	}
+}

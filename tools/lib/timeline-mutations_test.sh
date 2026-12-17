@@ -34,6 +34,12 @@
 #      is removed outright (the review of PR #2249 ran that mutation: every
 #      test green). Only a direct sortEntries call with the lanes reversed
 #      sees it, and this row shows that test can.
+#   9. A LIBRARY CALLER GETS AN INVERTED WINDOW. The CLI refuses --from later
+#      than --to before Load runs, so only a direct Load call sees Load's own
+#      check; without it another caller gets an empty view.
+#  10. A FORMAT WITH NO PER-LINE TIME READS AS EMPTY. aider's .md transcript
+#      has no timed lines and no untimed ones; only the typed flag keeps its
+#      lane untimed rather than "present, 0 entries, empty".
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale-anchor guard, the no-op replacement refusal, and the byte-for-byte
@@ -212,6 +218,26 @@ assert_go_test_goes_red \
   "$LIB_PKG" \
   "TestSortEntriesOrdersTiesByLaneWhateverTheInputOrder" \
   "sorted as"
+
+# ── 9. A library caller gets an inverted window ────────────────────────────
+assert_go_test_goes_red \
+  "Load refuses an inverted window, not only the CLI" \
+  "$TIMELINE" \
+  $'\tif err := opts.Filter.Validate(); err != nil {' \
+  $'\tif err := opts.Filter.Validate(); err != nil && false {' \
+  "$LIB_PKG" \
+  "TestLoadRefusesAnInvertedWindow" \
+  "want ErrInvertedWindow"
+
+# ── 10. A format with no per-line time reads as empty ──────────────────────
+assert_go_test_goes_red \
+  "a transcript format with no per-line time is untimed, not empty" \
+  "tools/onboarding-factory/internal/timeline/transcript.go" \
+  $', wholeFileUntimed: true}' \
+  $'}' \
+  "$LIB_PKG" \
+  "TestASourceWithNoTimedLineIsUntimedNotAbsent" \
+  "transcript: status"
 
 if (( skips > 0 )) && [[ -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
   echo "FAIL: timeline-mutations — $skips row(s) skipped, which CI/strict mode treats as a failure"

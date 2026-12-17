@@ -48,7 +48,7 @@ func (b *bundle) readLane(lane Lane) (LaneReport, []Entry) {
 		looked = "panes/"
 		_, lr = b.steps()
 	case LaneTranscript:
-		looked = "replaydata/agents/*/scenarios/*/transcript.*"
+		looked = transcriptLookedFor()
 		lr = b.readTranscripts()
 	case LaneDaemon:
 		looked = "recordings/*.jsonl"
