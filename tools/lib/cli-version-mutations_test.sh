@@ -47,7 +47,24 @@
 #   17. `of agent update` writing into a null map → it panics instead of
 #       refusing.
 #
+#   Added by the foreman review of PR #2241:
+#   18. `of validate` reading "meta": null as an empty meta → it is no longer
+#       a finding;
+#   19. `of validate` reading an absent meta as malformed → a catalog with no
+#       meta is reported;
+#   20. `of agent update` reading adapters.json after its catalog write → a
+#       corrupt adapters.json refuses the update with the catalog rewritten;
+#   21. tools/preflight.sh's scoped gate for this fixture dropping versions.go
+#       → preflight_trigger_check names it.
+#
 #   Reasons that share a mutation (1–2, 4–5, 7–8) are judged against one run.
+#
+# preflight_trigger_check runs first, in every mode: tools/preflight.sh
+# --changed runs this fixture through a gate scoped by a regex, and a push
+# editing only a file a row below mutates would otherwise skip it, leaving a
+# stranded anchor to fail first in CI (the #1209 pattern). `--trigger-only`
+# runs just that check; row 21 uses it, under a mutation that leaves the tree
+# dirty.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
@@ -58,6 +75,50 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 NAME="cli-version-mutations"
+
+CLIVER="tools/onboarding-factory/scripts/lib/cli-version.sh"
+CLIVER_TEST="tools/onboarding-factory/scripts/lib/cli-version_test.sh"
+VERSIONS="tools/onboarding-factory/cmd/of/versions.go"
+VERSIONS_TEST="tools/onboarding-factory/cmd/of/versions_test.go"
+WRITE="tools/onboarding-factory/cmd/of/write.go"
+# Every file a row below mutates (row 21's tools/preflight.sh aside: the suite
+# gate's own trigger matches it), plus versions_test.go, whose subtest names
+# the Go rows are judged by. A row with a new target adds it here.
+TRIGGER_PROBES=("$CLIVER" "$CLIVER_TEST" "$VERSIONS" "$VERSIONS_TEST" "$WRITE")
+
+# preflight_trigger_check: the "cli-version mutation fixture" gate in
+# tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes. Reads
+# the regex off that gate's fixture_gate line, as test-mac-script_test.sh reads
+# the suite's, and refuses to judge when it cannot find exactly one.
+preflight_trigger_check() {
+  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
+  re="$(grep -a -B1 -F '"cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh' "$pf" \
+        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
+  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
+    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
+    echo "      cli-version mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
+    return 1
+  fi
+  for probe in "${TRIGGER_PROBES[@]}"; do
+    if ! grep -qE -- "$re" <<<"$probe"; then
+      echo "FAIL: preflight-trigger: the cli-version gate does NOT fire on $probe — a push editing"
+      echo "      only that file skips this fixture. Regex: $re"
+      bad=1
+    fi
+  done
+  # Vacuity guard: a regex matching everything would satisfy every probe above.
+  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
+    echo "FAIL: preflight-trigger: the cli-version gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
+    bad=1
+  fi
+  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
+  return $bad
+}
+
+if [[ "${1:-}" == "--trigger-only" ]]; then
+  preflight_trigger_check
+  exit $?
+fi
 
 for tool in git jq sqlite3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
@@ -77,6 +138,7 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
 fi
 
 fails=0
+preflight_trigger_check || fails=$((fails + 1))
 
 # judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
 # and restored; the inner test went red (its own marker says so); and it went
@@ -129,8 +191,6 @@ assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>...
   judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
 }
 
-CLIVER="tools/onboarding-factory/scripts/lib/cli-version.sh"
-CLIVER_TEST="tools/onboarding-factory/scripts/lib/cli-version_test.sh"
 CHECK='  if [[ ! "$ver" =~ $CLI_VERSION_RE ]]; then'
 NONEMPTY='  if [[ -z "$ver" ]]; then'
 
@@ -140,8 +200,6 @@ assert_sh_red "resolver accepting any non-empty token" "$CLIVER" \
   "FAIL: opencode 2.x banner: prints no version — expected [] got [opencode]" \
   "FAIL: copilot shim: prints no version — expected [] got [Copilot]"
 
-VERSIONS="tools/onboarding-factory/cmd/of/versions.go"
-WRITE="tools/onboarding-factory/cmd/of/write.go"
 REJECTS='^TestValidateRejectsMalformedVersionMeta$'
 REFUSES='^TestAgentUpdateRefusesBadVersionMeta$'
 
@@ -218,6 +276,35 @@ assert_go_red "of agent update writing into a null map" "$VERSIONS" \
   $'err != nil {\n\t\t\treturn fmt.Errorf("meta.%s is not an object keyed by agent (fix it' \
   '^TestAgentUpdateRefusesAnUnreadableMap$' \
   '--- FAIL: TestAgentUpdateRefusesAnUnreadableMap/"release_sources":_null' 'assignment to entry in nil map'
+
+# ── 18. "meta": null read as an empty meta ──
+NULL_AND_ABSENT='^TestValidateCatalogMetaNullAndAbsent$'
+assert_go_red "of validate reading a null meta as an empty one" "$VERSIONS" \
+  'json.Unmarshal(raw, &meta); err != nil || meta == nil {' 'json.Unmarshal(raw, &meta); err != nil {' \
+  "$NULL_AND_ABSENT" "--- FAIL: TestValidateCatalogMetaNullAndAbsent/null"
+
+# ── 19. an absent meta read as malformed ──
+assert_go_red "of validate reading an absent meta as malformed" "$VERSIONS" \
+  $'\tif len(raw) == 0 {\n\t\treturn\n\t}\n' $'\tif false {\n\t\treturn\n\t}\n' \
+  "$NULL_AND_ABSENT" "--- FAIL: TestValidateCatalogMetaNullAndAbsent/absent" "an absent meta is a finding"
+
+# ── 20. of agent update reading adapters.json after its catalog write ──
+CAP_LOAD=$'\tcapModel, err := loadAdapterModelForEdit(*repoRoot, capEdit)\n\tif err != nil {\n\t\tfmt.Fprintf(stderr, "of agent update: capability model: %v\\n", err)\n\t\treturn exitUsage\n\t}\n'
+CATALOG_WRITE=$'\tif err := writeVersionMeta(*repoRoot, *id, versionEdit); err != nil {\n\t\tfmt.Fprintf(stderr, "of agent update: %v\\n", err)\n\t\treturn exitFail\n\t}\n'
+assert_go_red "of agent update reading adapters.json after its catalog write" "$WRITE" \
+  "$CAP_LOAD$CATALOG_WRITE" "$CATALOG_WRITE$CAP_LOAD" \
+  '^TestAgentUpdateReadsTheCapabilityModelBeforeWriting$' \
+  "--- FAIL: TestAgentUpdateReadsTheCapabilityModelBeforeWriting/--verified-version_and_--maturity" \
+  "a refused update rewrote the catalog"
+
+# ── 21. the preflight trigger losing versions.go ──
+# Through mutate.sh directly: assert_sh_red runs a test file, and this runs
+# this file's own --trigger-only mode.
+out="$(cd "$REPO_ROOT" && "$MUTATE_SH" tools/preflight.sh \
+  'cmd/of/(versions|versions_test|write)\.go$' 'cmd/of/(versions_test|write)\.go$' \
+  bash -c "bash tools/lib/$NAME""_test.sh --trigger-only 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
+judge "the preflight trigger losing versions.go" "$rc" "$out" "FAIL:" \
+  "FAIL: preflight-trigger: the cli-version gate does NOT fire on $VERSIONS"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
