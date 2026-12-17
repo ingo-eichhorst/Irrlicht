@@ -283,6 +283,7 @@ run_bundle_arm() {
   RUN_BUNDLE_LINE_MODE="$(_run_bundle_probe_line_mode)"
   if [[ "$RUN_BUNDLE_LINE_MODE" == debug ]]; then
     if [[ -z "$(trap -p DEBUG)" ]]; then
+      # shellcheck disable=SC2064  # the variable IS the trap text, single-quoted where it is set
       trap "$RUN_BUNDLE_DEBUG_TRAP" DEBUG
     else
       echo "run-bundle: WARNING — a DEBUG trap is already set; failed_at will name no line for a top-level exit" >&2
@@ -485,7 +486,7 @@ _run_bundle_failed_at() {
   elif [[ "$mode" == lineno ]]; then
     src=bash_lineno
     if [[ "$cmd" =~ ^exit([[:space:]]|$) ]]; then
-      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind=exit; fi
+      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind="exit"; fi
     elif [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then
       line="$trap_line"; kind=enclosing   # 3.2: this command's line, or its enclosing statement's
     fi
@@ -493,7 +494,7 @@ _run_bundle_failed_at() {
     src=debug_trap
     if [[ "$ring_cmd" == "$cmd" ]] && _run_bundle_line_has "$file" "$ring_line" "$cmd"; then
       line="$ring_line"; kind=enclosing
-      [[ "$cmd" =~ ^exit([[:space:]]|$) ]] && kind=exit
+      [[ "$cmd" =~ ^exit([[:space:]]|$) ]] && kind="exit"
     fi
   fi
   [[ -z "$line" ]] || text="$(sed -n "${line}p" "$file" 2>/dev/null | sed 's/^[[:space:]]*//')"

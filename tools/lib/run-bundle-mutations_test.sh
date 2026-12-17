@@ -218,7 +218,7 @@ assert_red_under 3 "the handler keeps a dead stdout (F2)" "$LIB" \
   '    exec >>"$RUN_BUNDLE_STAGING/exit-handler.log"' '    :' \
   "FAIL: IGNORE: the bundle manifest parses, with the fallback verdict" "RUN_BUNDLE_TEST_ONLY=pipe bash $LIB_TEST"
 assert_red "failed_at always claims an exact line (F3)" "$LIB" \
-  'then line="$call_line"; kind=enclosing; fi' 'then line="$call_line"; kind=exit; fi' \
+  'then line="$call_line"; kind=enclosing; fi' 'then line="$call_line"; kind="exit"; fi' \
   "FAIL: failed_at.line_kind is enclosing" "RUN_BUNDLE_TEST_ONLY=handler bash $LIB_TEST"
 assert_red "prune trusts the file name alone (F4)" "$LIB" \
   $'jq -e --arg d "$d" \'.bundle_dir == $d\' "$d/run-manifest.json" >/dev/null 2>&1 || continue' \
@@ -254,8 +254,8 @@ assert_red "a call-stack line is trusted without naming the function" "$LIB" \
   '    if _run_bundle_line_has "$file" "$call_line" "$call_fn"; then' '    if [[ "$call_line" =~ ^[1-9][0-9]*$ ]]; then' \
   "FAIL: inside a function: a call line that does not name the function -> unknown" "$LOCATE"
 assert_red "bash_lineno trusts an exit line that does not hold the exit" "$LIB" \
-  '      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind=exit; fi' \
-  '      if [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then line="$trap_line"; kind=exit; fi' \
+  '      if _run_bundle_line_has "$file" "$trap_line" "$cmd"; then line="$trap_line"; kind="exit"; fi' \
+  '      if [[ "$trap_line" =~ ^[1-9][0-9]*$ ]]; then line="$trap_line"; kind="exit"; fi' \
   "FAIL: lineno, top-level exit, a line that does not hold it (5.3's 1) -> unknown" "$LOCATE"
 assert_red "debug_trap trusts a record of another command" "$LIB" \
   '    if [[ "$ring_cmd" == "$cmd" ]] && _run_bundle_line_has' '    if true && _run_bundle_line_has' \
