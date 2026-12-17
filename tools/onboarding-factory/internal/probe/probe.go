@@ -124,7 +124,9 @@ type Action struct {
 	AgentAliveAtEnd bool     `json:"agent_alive_at_end"`
 	PaneTail        string   `json:"pane_tail"`
 	Unreadable      []string `json:"unreadable,omitempty"`
-	Errors          []string `json:"errors,omitempty"`
+	// Errors are what sending the action's keys returned and, when the action
+	// ended early, the failure that ended it.
+	Errors []string `json:"errors,omitempty"`
 }
 
 // BlindSpots is what the unprivileged watcher cannot see, written into every

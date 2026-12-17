@@ -42,7 +42,20 @@
 #      adopted (TestTrackerRefusesARecycledParentsChildren);
 #  13. the check that precheck.sh's CLI_BIN table still parses removed → a
 #      table in another format reads as "this column has no arm"
-#      (TestProbeArgvFromPrecheck).
+#      (TestProbeArgvFromPrecheck);
+#  14. scrubbedEnv letting a --pass-env name the probe sets itself through →
+#      the caller's HOME reaches the agent beside the isolated one
+#      (TestScrubbedEnvKeepsItsOwnHome);
+#  15. teardown no longer reading an exit from tmux's dead pane → an agent
+#      that exits after the last poll is not recorded as exited
+#      (TestTeardownRecordsAnExitAfterTheLastPoll);
+#  16. an action that ends on a failure dropping what it saw before it → the
+#      write seen before a ps failure is lost
+#      (TestObserveKeepsWhatItSawWhenTheTableFails);
+#  17. of probe not handing the probe a log → no [probe] progress lines, and
+#      teardown's "left pid running" never prints (TestProbeFakeAgent/log).
+#
+# Rows 13-17 cover the /simplify pass's additions, which had no "before".
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
@@ -66,14 +79,16 @@ WATCH="tools/onboarding-factory/internal/probe/watch.go"
 SMOKE="tools/onboarding-factory/internal/probe/smoke.go"
 PROC="tools/onboarding-factory/internal/probe/proc.go"
 PROBE="tools/onboarding-factory/internal/probe/probe.go"
+TMUX_GO="tools/onboarding-factory/internal/probe/tmux.go"
 PROBE_CMD="tools/onboarding-factory/cmd/of/probe.go"
 PROBE_TEST="tools/onboarding-factory/cmd/of/probe_test.go"
 REAP_TEST="tools/onboarding-factory/internal/probe/reap_test.go"
+RUN_TEST="tools/onboarding-factory/internal/probe/run_test.go"
 STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 # Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
 # gate's own trigger matches it), plus the test file and a stub the rows are
 # judged through. A row with a new target adds it here.
-TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$STUBS")
+TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$STUBS")
 
 # preflight_trigger_check: the "of probe mutation fixture" gate in
 # tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
@@ -127,9 +142,9 @@ fi
 
 CMD_OF="./tools/onboarding-factory/cmd/of/"
 PKG="./tools/onboarding-factory/internal/probe/"
-# The internal/probe tests rows 7, 8 and 10-12 are judged through. A row judged
+# The internal/probe tests rows 7, 8, 10-12 and 14-16 are judged through. A row judged
 # through another internal/probe test adds it here, so the baseline runs it.
-PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren)$'
+PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails)$'
 
 # The unmutated tests must pass, or a red row proves nothing: the probe tests
 # of both packages that the rows below are judged through. internal/probe's
@@ -297,6 +312,38 @@ assert_go_red "a CLI_BIN table in another format read as a missing arm" "$CMD_OF
   '^TestProbeArgvFromPrecheck$' \
   "--- FAIL: TestProbeArgvFromPrecheck" \
   "moved table: err=fakeagent has no CLI_BIN arm"
+
+# ── 14. scrubbedEnv letting a reserved name through ──
+assert_go_red "scrubbedEnv letting a --pass-env name the probe sets itself through" "$PKG" "$TMUX_GO" \
+  'if slices.Contains(ReservedEnv, k) {' \
+  'if slices.Contains(ReservedEnv, k) && false {' \
+  '^TestScrubbedEnvKeepsItsOwnHome$' \
+  "--- FAIL: TestScrubbedEnvKeepsItsOwnHome" \
+  "want only the isolated one"
+
+# ── 15. teardown not reading an exit from the dead pane ──
+assert_go_red "teardown not reading an exit after the last poll from the dead pane" "$PKG" "$PROBE" \
+  'if p.exited == nil && p.lastName != "" {' \
+  'if false && p.exited == nil && p.lastName != "" {' \
+  '^TestTeardownRecordsAnExitAfterTheLastPoll$' \
+  "--- FAIL: TestTeardownRecordsAnExitAfterTheLastPoll" \
+  "exit after the last poll not recorded"
+
+# ── 16. a failed action dropping what it saw ──
+assert_go_red "an action that ends on a failure dropping the writes it saw" "$PKG" "$PROBE" \
+  'a.Writes = writes.writes()' \
+  'a.Writes = []Write{}' \
+  '^TestObserveKeepsWhatItSawWhenTheTableFails$' \
+  "--- FAIL: TestObserveKeepsWhatItSawWhenTheTableFails" \
+  "the write seen before the failure was dropped"
+
+# ── 17. of probe not handing the probe a log ──
+assert_go_red "of probe not handing the probe a log" "$CMD_OF" "$PROBE_CMD" \
+  'req.cfg.Log = stderr' \
+  '_ = stderr' \
+  '^TestProbeFakeAgent$/^log$' \
+  "--- FAIL: TestProbeFakeAgent/log" \
+  "stderr carries no [probe] progress lines"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

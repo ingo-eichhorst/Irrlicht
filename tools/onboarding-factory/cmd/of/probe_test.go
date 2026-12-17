@@ -273,6 +273,14 @@ func TestProbeFakeAgent(t *testing.T) {
 		}
 	})
 
+	t.Run("log", func(t *testing.T) {
+		// The probe narrates each action on stderr, teardown's "left pid
+		// running" line among them, only if of probe hands it a log.
+		if !strings.Contains(stderr, "[probe] prompt: typed") {
+			t.Fatalf("stderr carries no [probe] progress lines:\n%s", stderr)
+		}
+	})
+
 	t.Run("leftovers", func(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(stub, "state", "daemon.pid"))
 		if err != nil {

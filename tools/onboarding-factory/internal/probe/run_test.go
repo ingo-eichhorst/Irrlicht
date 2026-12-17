@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -242,5 +243,88 @@ func TestTrackerKeepsAMemberThatExecs(t *testing.T) {
 	execd := psRow{PID: 21, PPID: 1, PGID: 21, Start: "Thu Dec 17 10:00:02 2026", Comm: "sleep", Args: "sleep 349"}
 	if !tr.stillOurs(execd) {
 		t.Fatal("stillOurs = false for a member that exec'd: same pid, same start time")
+	}
+}
+
+// scrubbedEnv drops a passEnv name the probe sets itself, so the operator's
+// own HOME can never reach the agent beside the isolated one.
+func TestScrubbedEnvKeepsItsOwnHome(t *testing.T) {
+	t.Setenv("HOME", "/the/callers/home")
+	t.Setenv("OFP_ENV_PASSED", "yes")
+	env := scrubbedEnv("/iso/home", "/iso/tmp", append([]string{"OFP_ENV_PASSED"}, ReservedEnv...))
+	var homes []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "HOME=") {
+			homes = append(homes, kv)
+		}
+	}
+	if !slices.Equal(homes, []string{"HOME=/iso/home"}) {
+		t.Fatalf("HOME entries = %q; want only the isolated one (env %q)", homes, env)
+	}
+	if !slices.Contains(env, "OFP_ENV_PASSED=yes") {
+		t.Fatalf("a passed variable was dropped: %q", env)
+	}
+}
+
+// An agent that exits after the last poll of the last action is still
+// recorded as exited: tmux's dead pane says so at teardown.
+func TestTeardownRecordsAnExitAfterTheLastPoll(t *testing.T) {
+	stub := runStub(t)
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	writeState(t, stub, "pane.pid", strconv.Itoa(gone.Process.Pid)+"\n")
+	writeState(t, stub, "pane.status", "7\n")
+	writeState(t, stub, "remain", "")
+	p := &prober{
+		sess:      session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		lastStart: time.Now().Add(-50 * time.Millisecond), lastName: "exit",
+	}
+	rep := &Report{}
+	if err := p.teardown(rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.AgentExitedDuring != "exit" || rep.AgentExitedMS == nil || *rep.AgentExitedMS < 50 {
+		t.Fatalf("exit after the last poll not recorded: during=%q ms=%v", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	if rep.AgentExitStatus == nil || *rep.AgentExitStatus != 7 {
+		t.Fatalf("agent_exit_status = %v; want 7", rep.AgentExitStatus)
+	}
+}
+
+// An action that ends on a failure still carries what it saw before it, and
+// the failure, so it never reads as a measured silence.
+func TestObserveKeepsWhatItSawWhenTheTableFails(t *testing.T) {
+	stub := runStub(t)
+	root := t.TempDir()
+	p := &prober{
+		cfg:     Config{Poll: 50 * time.Millisecond},
+		roots:   []Root{{"home", root}},
+		sess:    session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		relArgs: func(s string) string { return s },
+		track:   newTracker(os.Getpid()),
+		sys: system{table: func() (map[int]psRow, error) {
+			return nil, errors.New("ps could not run")
+		}},
+	}
+	var err error
+	if p.prev, err = takeSnapshot(p.roots); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "seen-before-the-failure"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := Action{Name: "prompt"}
+	t0 := time.Now()
+	err = p.observe(context.Background(), &a, t0, t0.Add(300*time.Millisecond), func() []string { return nil })
+	if err == nil || !strings.Contains(err.Error(), "ps could not run") {
+		t.Fatalf("observe err = %v; want the table's failure", err)
+	}
+	if !slices.ContainsFunc(a.Writes, func(w Write) bool { return w.Path == "seen-before-the-failure" }) {
+		t.Fatalf("the write seen before the failure was dropped: writes=%+v", a.Writes)
+	}
+	if !slices.ContainsFunc(a.Errors, func(e string) bool { return strings.Contains(e, "ps could not run") }) {
+		t.Fatalf("the failure is not on the action: errors=%q", a.Errors)
 	}
 }
