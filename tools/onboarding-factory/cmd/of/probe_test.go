@@ -87,14 +87,9 @@ type probePrimitiveT struct {
 func probeStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, name := range []string{"tmux.sh", "fake-agent.sh", "fake-child.sh", "fake-daemon.sh", "stub-driver.sh"} {
-		b, err := os.ReadFile(filepath.Join("testdata", "probe", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil { // #nosec G306 -- a test stub that must be executable
-			t.Fatal(err)
-		}
+	// CopyFS keeps each script's execute bit.
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "probe"))); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o755); err != nil {
 		t.Fatal(err)
@@ -460,6 +455,12 @@ func TestProbeArgvFromPrecheck(t *testing.T) {
 	}
 	if _, _, err := probeArgv(root, "newagent", ""); err == nil || !strings.Contains(err.Error(), "pass --argv") {
 		t.Fatalf("unknown column: err=%v", err)
+	}
+	// A table this probe can no longer read says so, rather than telling the
+	// operator their column is missing.
+	write(t, filepath.Join(root, "tools", "onboarding-factory", "scripts", "precheck.sh"), "declare -A CLI_BIN=([fakeagent]=fake)\n")
+	if _, _, err := probeArgv(root, "fakeagent", ""); err == nil || !strings.Contains(err.Error(), "format may have changed") {
+		t.Fatalf("moved table: err=%v", err)
 	}
 }
 

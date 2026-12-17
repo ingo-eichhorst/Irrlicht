@@ -66,7 +66,7 @@ func TestReapKillsOnlyWhatIsStillTheAgents(t *testing.T) {
 		102: {PID: 102, PPID: 100, PGID: 100, Start: "s102", Args: "helper"},
 	})
 	self := os.Getpid()
-	tr.members[self] = member{start: "s-self", args: "the probe"}
+	tr.members[self] = "s-self"
 	m := &fakeMachine{table: map[int]psRow{
 		101:  {PID: 101, PPID: 1, PGID: 100, Start: "s101", Args: "daemon"},
 		102:  {PID: 102, PPID: 1, PGID: 102, Start: "s102-reused", Args: "someone else"},

@@ -29,7 +29,7 @@ printf '%s\n' "$*" >> "$state/calls.log"
 conf=
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -S|-L) shift 2 ;;
+    -S) shift 2 ;;
     -f) conf=$2; shift 2 ;;
     *) break ;;
   esac
@@ -56,7 +56,7 @@ case "$sub" in
     while [[ $# -gt 0 ]]; do
       case "$1" in
         -d) shift ;;
-        -s|-x|-y|-e) shift 2 ;;
+        -s|-x|-y) shift 2 ;;
         -c) cwd=$2; shift 2 ;;
         --) shift; break ;;
         *) break ;;

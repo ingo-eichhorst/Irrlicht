@@ -123,7 +123,7 @@ func writeLeftovers(b *strings.Builder, left []Leftover) {
 		if !l.Killed {
 			outcome = "NOT killed: " + l.NotKilled
 		}
-		fmt.Fprintf(b, "- %d `%s` — %s\n", l.PID, mdCell(command(l.Process)), outcome)
+		fmt.Fprintf(b, "- %d `%s` — %s\n", l.PID, mdCell(l.command()), outcome)
 	}
 }
 
@@ -157,7 +157,7 @@ func command(p Process) string {
 	return p.Comm
 }
 
+var mdCellReplacer = strings.NewReplacer("|", `\|`, "\n", " ", "`", "'")
+
 // mdCell keeps a value on one table row.
-func mdCell(s string) string {
-	return strings.NewReplacer("|", `\|`, "\n", " ", "`", "'").Replace(s)
-}
+func mdCell(s string) string { return mdCellReplacer.Replace(s) }

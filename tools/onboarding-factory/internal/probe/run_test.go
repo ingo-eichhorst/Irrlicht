@@ -21,15 +21,9 @@ import (
 func runStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	src := filepath.Join("..", "..", "cmd", "of", "testdata", "probe")
-	for _, name := range []string{"tmux.sh", "fake-agent.sh", "fake-child.sh", "fake-daemon.sh", "fake-exits.sh"} {
-		b, err := os.ReadFile(filepath.Join(src, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil { // #nosec G306 -- a test stub that must be executable
-			t.Fatal(err)
-		}
+	// CopyFS keeps each script's execute bit.
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "cmd", "of", "testdata", "probe"))); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(dir, "state"), 0o755); err != nil {
 		t.Fatal(err)
@@ -175,6 +169,9 @@ func TestRunDoesNotSpinWhileAKeyIsStillBeingSent(t *testing.T) {
 	stub := runStub(t)
 	writeState(t, stub, "react-to-interrupt", "")
 	cfg := stubConfig(stub, "fake-agent.sh")
+	// A prompt the fake agent ignores: no child, no daemon for teardown to
+	// wait out, since this test asserts nothing about either.
+	cfg.Prompt = "IGNORED-PROMPT"
 	cfg.InterruptDelay = 1500 * time.Millisecond
 	rep, err := Run(context.Background(), cfg)
 	if err != nil {

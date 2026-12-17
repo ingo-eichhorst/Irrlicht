@@ -1,13 +1,14 @@
 package probe
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"irrlicht/core/pkg/daemonaddr"
 )
 
 // session is the one tmux session a probe runs, on a tmux server of its own:
@@ -23,10 +24,6 @@ type session struct {
 
 const sessionName = "ofp"
 
-// tmuxCallTimeout bounds every tmux call, so a tmux that hangs fails that call
-// rather than holding the probe, and its teardown, with it.
-const tmuxCallTimeout = 10 * time.Second
-
 // tmuxConf is the server's whole configuration. remain-on-exit keeps a pane
 // whose process exited, with its text: without it the session, and the server,
 // go with the process, and an agent that prints why it cannot start and exits
@@ -37,16 +34,9 @@ const tmuxConf = "set -g remain-on-exit on\nset -g default-terminal screen-256co
 func (s session) run(args ...string) (string, error) {
 	timeout := s.timeout
 	if timeout <= 0 {
-		timeout = tmuxCallTimeout
+		timeout = callTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, s.bin, append([]string{"-S", s.socket}, args...)...) // #nosec G204 -- the operator names the tmux binary (--tmux); the arguments are the probe's own.
-	cmd.Env = s.env
-	// WaitDelay bounds the wait should a tmux, or a stub, leave our output
-	// pipe open after it exits.
-	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.CombinedOutput()
+	out, err := boundedOutput(timeout, s.env, true, s.bin, append([]string{"-S", s.socket}, args...)...)
 	if err != nil {
 		return string(out), fmt.Errorf("tmux %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
@@ -141,18 +131,16 @@ func (s session) paneTail(n int) string {
 		}
 		lines = append(lines, l)
 	}
-	for len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
+	return tail(strings.Join(lines, "\n"), n)
 }
 
 func (s session) kill() {
 	_, _ = s.run("kill-server")
 }
+
+// ReservedEnv names the variables the probe sets itself, for the agent in
+// scrubbedEnv or for the driver in RunSmoke. --pass-env refuses them.
+var ReservedEnv = []string{"HOME", "TMPDIR", "TERM", "HERDR_SESSION", "TMUX_TMPDIR", daemonaddr.EnvBindAddr}
 
 // scrubbedEnv is the environment the probe gives the agent, the tmux server
 // and the driver: the variables a CLI needs to find its tools and render, an
@@ -161,7 +149,9 @@ func (s session) kill() {
 // CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_* pointing at the real home, tokens)
 // would otherwise reach the probed agent and send it to the real
 // configuration. passEnv names caller variables to hand through on purpose,
-// such as an API key the operator chooses to give the probed agent.
+// such as an API key the operator chooses to give the probed agent; a name in
+// ReservedEnv is dropped, so passEnv can never point the agent back at the
+// caller's HOME.
 func scrubbedEnv(home, tmp string, passEnv []string) []string {
 	env := []string{
 		"HOME=" + home,
@@ -170,6 +160,9 @@ func scrubbedEnv(home, tmp string, passEnv []string) []string {
 		"HERDR_SESSION=qa-none",
 	}
 	for _, k := range append([]string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL"}, passEnv...) {
+		if slices.Contains(ReservedEnv, k) {
+			continue
+		}
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}

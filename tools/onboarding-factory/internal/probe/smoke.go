@@ -1,7 +1,6 @@
 package probe
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -17,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"irrlicht/core/pkg/daemonaddr"
 )
 
 // Primitives are the driver steps phase B smoke-tests, in report order: the
@@ -52,6 +53,9 @@ type Smoke struct {
 	Skipped    string      `json:"skipped,omitempty"`
 	Note       string      `json:"note,omitempty"`
 	Primitives []Primitive `json:"primitives,omitempty"`
+	// Base is the isolated directory phase B ran in; removed afterwards
+	// unless --keep.
+	Base string `json:"base,omitempty"`
 }
 
 // Primitive is one primitive's outcome.
@@ -95,33 +99,28 @@ func RunSmoke(ctx context.Context, cfg SmokeConfig) (*Smoke, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s declares no DRIVE_ELICITS, so nothing says which primitives it drives; the smoke test cannot run, which is a failure, not a pass", rel)
 	}
-	sm := &Smoke{Driver: rel, Elicits: elicits, Note: SmokeCaveat}
-	base, err := os.MkdirTemp("/tmp", "ofp-")
+	base, err := newBase("home", "tmp", "t")
 	if err != nil {
-		return nil, fmt.Errorf("create the isolated base: %w", err)
+		return nil, err
 	}
 	defer func() {
 		if !cfg.Keep {
 			_ = os.RemoveAll(base)
 		}
 	}()
+	sm := &Smoke{Driver: rel, Elicits: elicits, Note: SmokeCaveat, Base: base}
 	home, tmp, tmuxDir := filepath.Join(base, "home"), filepath.Join(base, "tmp"), filepath.Join(base, "t")
-	for _, d := range []string{home, tmp, tmuxDir} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			return nil, fmt.Errorf("create %s: %w", d, err)
-		}
-	}
 	// TMUX_TMPDIR gives the driver's own tmux calls a server of their own, in
 	// the base: tmux 3.8a put its default socket at $TMUX_TMPDIR/tmux-<uid>/default
 	// when run that way on the Factory host.
 	env := append(scrubbedEnv(home, tmp, cfg.PassEnv), "TMUX_TMPDIR="+tmuxDir,
 		// run-cell.sh always exports IRRLICHT_BIND_ADDR (`export
-		// IRRLICHT_BIND_ADDR="$ONBOARD_BIND"`), and a driver may read it under
-		// set -u. Port 9 (discard) had no listener on the Factory host (`nc -z
-		// 127.0.0.1 9` failed), so a hook beacon the agent fires reaches no
-		// daemon.
-		"IRRLICHT_BIND_ADDR=127.0.0.1:9")
-	driverTmux := session{bin: cfg.Tmux, socket: filepath.Join(tmuxDir, fmt.Sprintf("tmux-%d", os.Getuid()), "default"), env: env}
+		// IRRLICHT_BIND_ADDR="$ONBOARD_BIND"`), and drivers hand
+		// ${IRRLICHT_BIND_ADDR:-} to the agent's pane for its hook beacon
+		// (hermes, antigravity). Port 9 (discard) had no listener on the
+		// Factory host (`nc -z 127.0.0.1 9` failed), so a beacon the agent
+		// fires reaches no daemon.
+		daemonaddr.EnvBindAddr+"=127.0.0.1:9")
 	for _, name := range Primitives {
 		if !slices.Contains(elicits, name) {
 			sm.Primitives = append(sm.Primitives, Primitive{
@@ -134,7 +133,7 @@ func RunSmoke(ctx context.Context, cfg SmokeConfig) (*Smoke, error) {
 			fmt.Fprintf(cfg.Log, "[probe] smoke: %s\n", name)
 		}
 		run := runDriver(ctx, driver, cfg.RepoRoot, filepath.Join(base, name), env, name, cfg.Timeout)
-		driverTmux.kill()
+		killServers(cfg.Tmux, tmuxDir, env)
 		result, reason := ClassifyPrimitive(name, run)
 		sm.Primitives = append(sm.Primitives, Primitive{
 			Name: name, Result: result, Reason: reason, Ran: true,
@@ -315,8 +314,18 @@ func readTail(path string, max int64) string {
 	if st, err := f.Stat(); err == nil && st.Size() > max {
 		_, _ = f.Seek(-max, io.SeekEnd)
 	}
-	b, _ := io.ReadAll(bufio.NewReader(f))
+	b, _ := io.ReadAll(f)
 	return string(b)
+}
+
+// killServers ends every tmux server whose socket is under dir: the private
+// servers a driver started with TMUX_TMPDIR=dir, whatever socket names it
+// used.
+func killServers(bin, dir string, env []string) {
+	sockets, _ := filepath.Glob(filepath.Join(dir, "tmux-*", "*"))
+	for _, sock := range sockets {
+		session{bin: bin, socket: sock, env: env}.kill()
+	}
 }
 
 func tail(s string, n int) string {

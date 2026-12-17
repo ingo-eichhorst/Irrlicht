@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -34,7 +35,19 @@ type psRow struct {
 // under LC_ALL=C, is from its manual, not a run — no gating CI job runs these
 // tests on Linux.
 func readProcessTable(ps string) (map[int]psRow, error) {
+	// The two calls are independent until the join, so they run together: a
+	// sample then spends one ps call's time of the poll, not two.
+	type psOut struct {
+		out string
+		err error
+	}
+	argsCh := make(chan psOut, 1)
+	go func() {
+		out, err := runPS(ps, "-A", "-ww", "-o", "pid=,args=")
+		argsCh <- psOut{out, err}
+	}()
 	structure, err := runPS(ps, "-A", "-o", "pid=,ppid=,pgid=,lstart=,comm=")
+	args := <-argsCh
 	if err != nil {
 		return nil, err
 	}
@@ -55,11 +68,10 @@ func readProcessTable(ps string) (map[int]psRow, error) {
 	if len(rows) == 0 {
 		return nil, errors.New("ps listed no processes; the process tree cannot be read")
 	}
-	args, err := runPS(ps, "-A", "-ww", "-o", "pid=,args=")
-	if err != nil {
-		return nil, err
+	if args.err != nil {
+		return nil, args.err
 	}
-	for _, line := range strings.Split(args, "\n") {
+	for _, line := range strings.Split(args.out, "\n") {
 		f, rest := splitFields(line, 1)
 		if len(f) < 1 {
 			continue
@@ -77,14 +89,31 @@ func readProcessTable(ps string) (map[int]psRow, error) {
 }
 
 func runPS(ps string, args ...string) (string, error) {
-	cmd := exec.Command(ps, args...) // #nosec G204 -- ps is resolved from the trusted system directories; the arguments are fixed.
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.Output()
+	out, err := boundedOutput(callTimeout, append(os.Environ(), "LC_ALL=C"), false, ps, args...)
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %w", ps, strings.Join(args, " "), err)
 	}
 	return string(out), nil
+}
+
+// callTimeout bounds every tmux and ps call the probe makes, so one that hangs
+// fails that call rather than holding the probe, and its teardown, with it.
+const callTimeout = 10 * time.Second
+
+// boundedOutput runs bin with args in env and returns its stdout, or stdout
+// and stderr together when combined, giving up after timeout. WaitDelay bounds
+// the wait should the program, or a stub, leave the output pipe open after it
+// exits.
+func boundedOutput(timeout time.Duration, env []string, combined bool, bin string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- bin is ps from the trusted system directories or the tmux the operator names (--tmux); the arguments are the probe's own.
+	cmd.Env = env
+	cmd.WaitDelay = 5 * time.Second
+	if combined {
+		return cmd.CombinedOutput()
+	}
+	return cmd.Output()
 }
 
 // splitFields returns the first n whitespace-separated fields of line and the
@@ -127,17 +156,17 @@ func splitFields(line string, n int) ([]string, string) {
 type tracker struct {
 	root     int
 	rootPGID int
-	leader   bool
 	seenRoot bool
-	members  map[int]member
+	// members maps each member pid to its start time when it joined.
+	members map[int]string
 }
-
-// member is what a pid was when it joined the tracker.
-type member struct{ start, args string }
 
 func newTracker(root int) *tracker {
-	return &tracker{root: root, members: map[int]member{root: {}}}
+	return &tracker{root: root, members: map[int]string{root: ""}}
 }
+
+// leads reports whether the pane process, once seen, leads its own group.
+func (t *tracker) leads() bool { return t.seenRoot && t.rootPGID == t.root }
 
 // update adds the new members it finds in table and returns every member
 // present in it that is still the process that joined, ordered by pid. A root
@@ -150,8 +179,8 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 		return nil
 	}
 	if r, ok := table[t.root]; ok && !t.seenRoot {
-		t.seenRoot, t.rootPGID, t.leader = true, r.PGID, r.PGID == r.PID
-		t.members[t.root] = member{r.Start, r.Args}
+		t.seenRoot, t.rootPGID = true, r.PGID
+		t.members[t.root] = r.Start
 	}
 	group := t.groupAlive(table)
 	for grew := true; grew; {
@@ -161,7 +190,7 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 				continue
 			}
 			if t.related(r, table, group) {
-				t.members[pid] = member{r.Start, r.Args}
+				t.members[pid] = r.Start
 				grew = true
 			}
 		}
@@ -196,7 +225,7 @@ func (t *tracker) related(r psRow, table map[int]psRow, group bool) bool {
 // process in it (POSIX setpgid), so while it does, another process with that
 // pgid joined the agent's group rather than a new one.
 func (t *tracker) groupAlive(table map[int]psRow) bool {
-	if !t.leader {
+	if !t.leads() {
 		return false
 	}
 	for pid := range t.members {
@@ -213,8 +242,8 @@ func (t *tracker) groupAlive(table map[int]psRow) bool {
 // 1 or below and related never adopts one, so no such pid is a member, and
 // teardown's killable refuses them again before any signal.
 func (t *tracker) stillOurs(r psRow) bool {
-	m, ok := t.members[r.PID]
-	return ok && m.start != "" && m.start == r.Start
+	start, ok := t.members[r.PID]
+	return ok && start != "" && start == r.Start
 }
 
 // Process is one member of the agent's process tree during one action.

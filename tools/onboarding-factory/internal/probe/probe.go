@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,9 +26,10 @@ const Schema = "of-probe/v1"
 // first poll and one at its end.
 const psEvery = 5
 
-// settleAfterSend is how long an action is still watched after its last key
-// when sending its keys took longer than its window, so that what the last
-// key causes lands in its own action rather than the next one.
+// settleAfterSend is how long, at least, an action is still watched after its
+// last key, so that what the last key causes lands in its own action rather
+// than the next one. It lengthens the window only when the keys took nearly
+// all of it, or longer.
 const settleAfterSend = time.Second
 
 // Config is one phase-A probe: the agent, how to drive it, and how long to
@@ -137,18 +139,19 @@ var BlindSpots = []string{
 }
 
 type prober struct {
-	cfg     Config
-	ps      string
-	roots   []Root
-	sess    session
-	prev    snapshot
-	polls   int
-	track   *tracker
-	agent   int
-	exited  *int64
-	during  string
-	relArgs func(string) string
-	sys     system
+	cfg    Config
+	roots  []Root
+	sess   session
+	prev   snapshot
+	polls  int
+	track  *tracker
+	exited *int64
+	during string
+	// lastStart and lastName are the last action that ran.
+	lastStart time.Time
+	lastName  string
+	relArgs   func(string) string
+	sys       system
 }
 
 // Run executes the phase-A script — start, prompt, approve, interrupt, exit —
@@ -168,9 +171,9 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 		rep.EndedAt = now()
 		return rep, err
 	}
-	base, err := os.MkdirTemp("/tmp", "ofp-") // a short path: Unix socket paths are capped at 104 bytes on macOS
+	base, err := newBase("home", "work", "tmp")
 	if err != nil {
-		return fail(fmt.Errorf("create the isolated base: %w", err))
+		return fail(err)
 	}
 	rep.Base = base
 	defer func() {
@@ -179,23 +182,16 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 		}
 	}()
 	home, cwd, tmp := filepath.Join(base, "home"), filepath.Join(base, "work"), filepath.Join(base, "tmp")
-	for _, d := range []string{home, cwd, tmp} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			return fail(fmt.Errorf("create %s: %w", d, err))
-		}
-	}
 	conf := filepath.Join(base, "tmux.conf")
 	if err := os.WriteFile(conf, []byte(tmuxConf), 0o600); err != nil {
 		return fail(fmt.Errorf("write %s: %w", conf, err))
 	}
-	ps := pathutil.MustResolve("ps")
 	p := &prober{
 		cfg:     cfg,
-		ps:      ps,
 		roots:   []Root{{"home", home}, {"cwd", cwd}, {"tmp", tmp}},
 		sess:    session{bin: cfg.Tmux, socket: filepath.Join(base, "tmux.sock"), env: scrubbedEnv(home, tmp, cfg.PassEnv)},
 		relArgs: relativizer(base, home, cwd, tmp),
-		sys:     liveSystem(ps),
+		sys:     liveSystem(pathutil.MustResolve("ps")),
 	}
 	// Teardown runs on every path from here on, a failed or interrupted probe
 	// included: an agent that left a daemon behind leaves it whether or not
@@ -228,7 +224,7 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 	// A pane already dead has no pid: the agent exited before it could be
 	// read. The start action still records what it wrote and printed, and a
 	// root of 0 tracks no processes.
-	p.agent, rep.AgentPID = pid, pid
+	rep.AgentPID = pid
 	p.track = newTracker(pid)
 	steps := []struct {
 		name string
@@ -271,6 +267,7 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 		if i == 0 {
 			window = cfg.StartWindow
 		}
+		p.lastStart, p.lastName = t0, st.name
 		if err := p.observe(ctx, &a, t0, t0.Add(window), st.send); err != nil {
 			rep.Actions = append(rep.Actions, a)
 			return fail(err)
@@ -284,10 +281,17 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 // outlived the session and kills it. It returns an error when it could not
 // tell what was left, or refused to kill it.
 func (p *prober) teardown(rep *Report) error {
-	rep.AgentExitedMS, rep.AgentExitedDuring = p.exited, p.during
-	if p.exited != nil {
-		rep.AgentExitStatus = p.sess.deadStatus()
+	// tmux keeps the dead pane (remain-on-exit), so it is the authority on
+	// whether the agent exited: one that exited after the last poll is still
+	// recorded, as first seen gone now.
+	if status := p.sess.deadStatus(); status != nil {
+		rep.AgentExitStatus = status
+		if p.exited == nil && p.lastName != "" {
+			d := ms(time.Since(p.lastStart))
+			p.exited, p.during = &d, p.lastName
+		}
 	}
+	rep.AgentExitedMS, rep.AgentExitedDuring = p.exited, p.during
 	p.sess.kill()
 	if p.track == nil {
 		return nil
@@ -296,7 +300,7 @@ func (p *prober) teardown(rep *Report) error {
 	rep.Leftover = left
 	for _, l := range left {
 		if !l.Killed {
-			p.logf("teardown: left pid %d `%s` running: %s", l.PID, command(l.Process), l.NotKilled)
+			p.logf("teardown: left pid %d `%s` running: %s", l.PID, l.command(), l.NotKilled)
 		}
 	}
 	return err
@@ -321,8 +325,11 @@ func (p *prober) typeAndSubmit(text string) []string {
 // between text and submit key, the interrupt delay — and a write landing
 // during it would otherwise be bracketed by one poll gap that long. It samples
 // the process tree on the first poll, every psEvery polls and once more at the
-// end, and checks on every poll whether the agent is still alive.
-func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, send func() []string) error {
+// end, and checks on every poll whether the agent is still alive. Every return
+// fills in the action, a failed one included, and a failure is recorded on it:
+// writes seen before a snapshot or ps failure are kept, and the action never
+// reads as a measured silence.
+func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, send func() []string) (err error) {
 	writes := newWriteLog(t0)
 	procs := newProcessLog(t0, p.relArgs)
 	unreadable := map[string]bool{}
@@ -332,6 +339,16 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 	defer func() {
 		if !sendDone {
 			a.Errors = <-sent
+		}
+		a.WindowMS = ms(time.Since(t0))
+		a.Writes = writes.writes()
+		a.AgentAliveAtEnd = pidAlive(p.track.root)
+		a.PaneTail = p.sess.paneTail(40)
+		for u := range unreadable {
+			a.Unreadable = append(a.Unreadable, u)
+		}
+		if err != nil {
+			a.Errors = append(a.Errors, err.Error())
 		}
 	}()
 	for {
@@ -343,7 +360,7 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 		if g := ms(gap); g > a.MaxPollGapMS {
 			a.MaxPollGapMS = g
 		}
-		if !pidAlive(p.agent) && p.exited == nil {
+		if !pidAlive(p.track.root) && p.exited == nil {
 			d := ms(time.Since(t0))
 			p.exited, p.during = &d, a.Name
 		}
@@ -351,7 +368,7 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 			select {
 			case a.Errors = <-sent:
 				sendDone = true
-				if settle := time.Now().Add(settleAfterSend); until.Before(settle) && time.Now().After(until) {
+				if settle := time.Now().Add(settleAfterSend); settle.After(until) {
 					until = settle
 				}
 			default:
@@ -381,16 +398,6 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 		}
 		sleepCtx(ctx, wait)
 	}
-	a.WindowMS = ms(time.Since(t0))
-	a.Writes = writes.writes()
-	if a.Writes == nil {
-		a.Writes = []Write{}
-	}
-	a.AgentAliveAtEnd = pidAlive(p.agent)
-	a.PaneTail = p.sess.paneTail(40)
-	for u := range unreadable {
-		a.Unreadable = append(a.Unreadable, u)
-	}
 	if ctx.Err() != nil {
 		return fmt.Errorf("interrupted during %s: %w", a.Name, ctx.Err())
 	}
@@ -413,7 +420,7 @@ func (p *prober) poll(writes *writeLog, unreadable map[string]bool) (time.Durati
 }
 
 func (p *prober) sample() ([]psRow, error) {
-	table, err := readProcessTable(p.ps)
+	table, err := p.sys.table()
 	if err != nil {
 		return nil, fmt.Errorf("the process tree cannot be read: %w", err)
 	}
@@ -429,10 +436,16 @@ const maxLeftoverKills = 64
 // Leftover is a process of the agent's that outlived its tmux session, and
 // what teardown did about it.
 type Leftover struct {
-	Process
+	PID       int    `json:"pid"`
+	PPID      int    `json:"ppid"`
+	PGID      int    `json:"pgid"`
+	Comm      string `json:"comm"`
+	Args      string `json:"args"`
 	Killed    bool   `json:"killed"`
 	NotKilled string `json:"not_killed,omitempty"`
 }
+
+func (l Leftover) command() string { return command(Process{Comm: l.Comm, Args: l.Args}) }
 
 // system is what teardown does to the machine. It is a value so that the
 // teardown tests can hand reap a made-up process table and a kill that
@@ -477,7 +490,7 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 	}
 	out := make([]Leftover, len(rows))
 	for i, r := range rows {
-		out[i] = Leftover{Process: Process{PID: r.PID, PPID: r.PPID, PGID: r.PGID, Comm: rel(r.Comm), Args: rel(r.Args), AliveAtEnd: true}}
+		out[i] = Leftover{PID: r.PID, PPID: r.PPID, PGID: r.PGID, Comm: rel(r.Comm), Args: rel(r.Args)}
 	}
 	if len(rows) > maxLeftoverKills {
 		why := fmt.Sprintf("teardown killed none of the %d processes that outlived the session: more than the %d a probed agent plausibly leaves means the tracker adopted processes that are not the agent's", len(rows), maxLeftoverKills)
@@ -498,19 +511,12 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 		}
 		sent = append(sent, i)
 	}
-	for deadline := time.Now().Add(sys.grace); ; time.Sleep(50 * time.Millisecond) {
-		pending := 0
-		for _, i := range sent {
-			if sys.alive(rows[i].PID) {
-				pending++
-			}
-		}
-		if pending == 0 || !time.Now().Before(deadline) {
-			break
-		}
+	stillAlive := func(i int) bool { return sys.alive(rows[i].PID) }
+	for deadline := time.Now().Add(sys.grace); slices.ContainsFunc(sent, stillAlive) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
 	}
 	for _, i := range sent {
-		if sys.alive(rows[i].PID) {
+		if stillAlive(i) {
 			out[i].NotKilled = "SIGKILL sent, but the pid still existed afterwards: a zombie its parent has not reaped, or a process the signal did not end"
 		} else {
 			out[i].Killed = true
@@ -544,6 +550,23 @@ func keyLabel(keys string) string {
 		return "no key"
 	}
 	return keys
+}
+
+// newBase creates the isolated directory a probe phase runs in, with the named
+// subdirectories, under /tmp: a short path, because Unix socket paths are
+// capped at 104 bytes on macOS and both phases put a tmux socket in it.
+func newBase(subdirs ...string) (string, error) {
+	base, err := os.MkdirTemp("/tmp", "ofp-")
+	if err != nil {
+		return "", fmt.Errorf("create the isolated base: %w", err)
+	}
+	for _, d := range subdirs {
+		if err := os.Mkdir(filepath.Join(base, d), 0o700); err != nil {
+			_ = os.RemoveAll(base)
+			return "", fmt.Errorf("create %s: %w", d, err)
+		}
+	}
+	return base, nil
 }
 
 // relativizer rewrites the probe's own paths in a command line so the report

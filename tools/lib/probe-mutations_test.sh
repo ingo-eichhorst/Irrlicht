@@ -39,7 +39,10 @@
 #      (TestReapKillsOnlyWhatIsStillTheAgents);
 #  12. the tracker adopting through a parent without checking the parent is
 #      still the process that joined → the child of a reused member pid is
-#      adopted (TestTrackerRefusesARecycledParentsChildren).
+#      adopted (TestTrackerRefusesARecycledParentsChildren);
+#  13. the check that precheck.sh's CLI_BIN table still parses removed → a
+#      table in another format reads as "this column has no arm"
+#      (TestProbeArgvFromPrecheck).
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
@@ -63,13 +66,14 @@ WATCH="tools/onboarding-factory/internal/probe/watch.go"
 SMOKE="tools/onboarding-factory/internal/probe/smoke.go"
 PROC="tools/onboarding-factory/internal/probe/proc.go"
 PROBE="tools/onboarding-factory/internal/probe/probe.go"
+PROBE_CMD="tools/onboarding-factory/cmd/of/probe.go"
 PROBE_TEST="tools/onboarding-factory/cmd/of/probe_test.go"
 REAP_TEST="tools/onboarding-factory/internal/probe/reap_test.go"
 STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 # Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
 # gate's own trigger matches it), plus the test file and a stub the rows are
 # judged through. A row with a new target adds it here.
-TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_TEST" "$REAP_TEST" "$STUBS")
+TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$STUBS")
 
 # preflight_trigger_check: the "of probe mutation fixture" gate in
 # tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
@@ -121,10 +125,18 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
   exit "$trigger_rc"
 fi
 
-# The unmutated tests must pass, or a red row proves nothing: both packages,
-# since rows 7, 8 and 10-12 are judged through internal/probe's own tests.
-if ! baseline="$(cd "$REPO_ROOT" && go test ./tools/onboarding-factory/cmd/of/ -run '^TestProbe' -count=1 2>&1 &&
-  go test ./tools/onboarding-factory/internal/probe/ -count=1 2>&1)"; then
+CMD_OF="./tools/onboarding-factory/cmd/of/"
+PKG="./tools/onboarding-factory/internal/probe/"
+# The internal/probe tests rows 7, 8 and 10-12 are judged through. A row judged
+# through another internal/probe test adds it here, so the baseline runs it.
+PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren)$'
+
+# The unmutated tests must pass, or a red row proves nothing: the probe tests
+# of both packages that the rows below are judged through. internal/probe's
+# slower Run tests are not run here; no row judges through them, and the
+# module's own `go test` covers them.
+if ! baseline="$(cd "$REPO_ROOT" && go test "$CMD_OF" -run '^TestProbe' -count=1 2>&1 &&
+  go test "$PKG" -run "$PKG_JUDGED" -count=1 2>&1)"; then
   echo "FAIL: $NAME — the unmutated probe tests failed; mutation results would prove nothing" >&2
   echo "$baseline" | sed 's/^/      | /' >&2
   exit 1
@@ -169,18 +181,11 @@ judge() {
   return 0
 }
 
-assert_go_red() { # <label> <file> <anchor> <replacement> <run> <want>...
+assert_go_red() { # <label> <package> <file> <anchor> <replacement> <run> <want>...
   local out rc
-  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
-    bash -c "go test ./tools/onboarding-factory/cmd/of/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
-  judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
-}
-
-assert_pkg_red() { # <label> <file> <anchor> <replacement> <run> <want>... (internal/probe's own tests)
-  local out rc
-  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
-    bash -c "go test ./tools/onboarding-factory/internal/probe/ -run '$5' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
-  judge "$1" "$rc" "$out" "--- FAIL" "${@:6}"
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$3" "$4" "$5" \
+    bash -c "go test '$2' -run '$6' -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"; rc=$?
+  judge "$1" "$rc" "$out" "--- FAIL" "${@:7}"
 }
 
 assert_sh_red() { # <label> <file> <anchor> <replacement> <command> <want>...
@@ -191,7 +196,7 @@ assert_sh_red() { # <label> <file> <anchor> <replacement> <command> <want>...
 }
 
 # ── 1. the watcher ignores deletions ──
-assert_go_red "the watcher ignoring deletions" "$WATCH" \
+assert_go_red "the watcher ignoring deletions" "$CMD_OF" "$WATCH" \
   'out = append(out, change{key: k, kind: KindDeleted, typ: e.typ, size: e.size})' \
   '_ = e' \
   '^TestProbeFakeAgent$/^writes$' \
@@ -199,7 +204,7 @@ assert_go_red "the watcher ignoring deletions" "$WATCH" \
   "action exit: writes = []"
 
 # ── 2. the primitive runner reports works on a non-zero driver exit ──
-assert_go_red "the primitive runner reporting works on a non-zero exit" "$SMOKE" \
+assert_go_red "the primitive runner reporting works on a non-zero exit" "$CMD_OF" "$SMOKE" \
   'case run.ExitCode == 0 && run.ReasonFound && run.Reason == "ok":' \
   'case run.ReasonFound && run.Reason == "ok":' \
   '^TestProbeSmokeClassifiesEachPrimitive$' \
@@ -207,7 +212,7 @@ assert_go_red "the primitive runner reporting works on a non-zero exit" "$SMOKE"
   "exit_clean: result=works"
 
 # ── 3. the tracker stops following descendants ──
-assert_go_red "the process tracker not following descendants" "$PROC" \
+assert_go_red "the process tracker not following descendants" "$CMD_OF" "$PROC" \
   'if _, ok := t.members[r.PPID]; ok && r.PPID != r.PID {' \
   'if _, ok := t.members[r.PPID]; ok && false {' \
   '^TestProbeFakeAgent$/^process_tree$' \
@@ -215,7 +220,7 @@ assert_go_red "the process tracker not following descendants" "$PROC" \
   "do not include the child the agent forked"
 
 # ── 4. the keys sent before polling starts ──
-assert_go_red "the action's keys sent before polling starts" "$PROBE" \
+assert_go_red "the action's keys sent before polling starts" "$CMD_OF" "$PROBE" \
   'go func() { sent <- send() }()' \
   'sent <- send()' \
   '^TestProbeFakeAgent$/^latency$' \
@@ -223,7 +228,7 @@ assert_go_red "the action's keys sent before polling starts" "$PROBE" \
   "the polls stopped while the keys were sent"
 
 # ── 5. a probe with no pane pid carries on ──
-assert_go_red "a probe whose pane never started carrying on" "$PROBE" \
+assert_go_red "a probe whose pane never started carrying on" "$CMD_OF" "$PROBE" \
   $'\tif pid == 0 && !dead {\n\t\treturn fail(' \
   $'\tif _ = dead; false {\n\t\treturn fail(' \
   '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
@@ -238,7 +243,7 @@ assert_sh_red "the preflight trigger losing internal/probe/" tools/preflight.sh 
   "FAIL: preflight-trigger: the of probe gate does NOT fire on $WATCH"
 
 # ── 7. the tracker accepting a root at or below init ──
-assert_pkg_red "the tracker accepting a root at or below init" "$PROC" \
+assert_go_red "the tracker accepting a root at or below init" "$PKG" "$PROC" \
   $'\tif t.root <= 1 {\n\t\treturn nil\n\t}' \
   $'\tif false {\n\t\treturn nil\n\t}' \
   '^TestTrackerAdoptsNothingFromARootAtOrBelowInit$' \
@@ -246,7 +251,7 @@ assert_pkg_red "the tracker accepting a root at or below init" "$PROC" \
   "a root at or below init must track nothing"
 
 # ── 8. teardown's pid floor removed ──
-assert_pkg_red "teardown's pid floor removed" "$PROBE" \
+assert_go_red "teardown's pid floor removed" "$PKG" "$PROBE" \
   'return pid > 1 && pid != os.Getpid() && pid != os.Getppid()' \
   'return pid != os.Getpid() && pid != os.Getppid()' \
   '^TestKillableRefusesInitAndTheProbe$' \
@@ -254,7 +259,7 @@ assert_pkg_red "teardown's pid floor removed" "$PROBE" \
   "killable(1) = true"
 
 # ── 9. teardown's SIGKILL replaced by a no-op ──
-assert_go_red "teardown's SIGKILL replaced by a no-op" "$PROBE" \
+assert_go_red "teardown's SIGKILL replaced by a no-op" "$CMD_OF" "$PROBE" \
   'kill:  func(pid int) error { return syscall.Kill(pid, syscall.SIGKILL) },' \
   'kill:  func(pid int) error { _ = syscall.SIGKILL; return nil },' \
   '^TestProbeFakeAgent$/^leftovers$' \
@@ -262,7 +267,7 @@ assert_go_red "teardown's SIGKILL replaced by a no-op" "$PROBE" \
   "listed as killed"
 
 # ── 10. teardown's kill cap removed ──
-assert_pkg_red "teardown's kill cap removed" "$PROBE" \
+assert_go_red "teardown's kill cap removed" "$PKG" "$PROBE" \
   'if len(rows) > maxLeftoverKills {' \
   'if false && len(rows) > maxLeftoverKills {' \
   '^TestReapRefusesAnOversizedSet$' \
@@ -270,7 +275,7 @@ assert_pkg_red "teardown's kill cap removed" "$PROBE" \
   "reap returned no error after refusing to kill an oversized set"
 
 # ── 11. members reported without their identity checked ──
-assert_pkg_red "a member pid reported without checking it is still the process that joined" "$PROC" \
+assert_go_red "a member pid reported without checking it is still the process that joined" "$PKG" "$PROC" \
   'if r, ok := table[pid]; ok && t.stillOurs(r) {' \
   'if r, ok := table[pid]; ok {' \
   '^TestReapKillsOnlyWhatIsStillTheAgents$' \
@@ -278,12 +283,20 @@ assert_pkg_red "a member pid reported without checking it is still the process t
   "want only the daemon, 101"
 
 # ── 12. adoption through a parent without its identity checked ──
-assert_pkg_red "adoption through a parent without checking it is still the process that joined" "$PROC" \
+assert_go_red "adoption through a parent without checking it is still the process that joined" "$PKG" "$PROC" \
   'if parent, ok := table[r.PPID]; ok && t.stillOurs(parent) {' \
   'if _, ok := table[r.PPID]; ok {' \
   '^TestTrackerRefusesARecycledParentsChildren$' \
   "--- FAIL: TestTrackerRefusesARecycledParentsChildren" \
   "update adopted pid 12, the child of a recycled member pid"
+
+# ── 13. a CLI_BIN table this probe cannot read taken for a missing arm ──
+assert_go_red "a CLI_BIN table in another format read as a missing arm" "$CMD_OF" "$PROBE_CMD" \
+  'if !cliBinArm.Match(src) {' \
+  'if false && !cliBinArm.Match(src) {' \
+  '^TestProbeArgvFromPrecheck$' \
+  "--- FAIL: TestProbeArgvFromPrecheck" \
+  "moved table: err=fakeagent has no CLI_BIN arm"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

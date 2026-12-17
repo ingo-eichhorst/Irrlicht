@@ -157,9 +157,7 @@ func diffSnapshots(prev, cur snapshot) []change {
 		switch {
 		case !ok:
 			out = append(out, change{key: k, kind: KindCreated, typ: e.typ, size: e.size})
-		case e.typ != old.typ:
-			out = append(out, change{key: k, kind: KindModified, typ: e.typ, size: e.size})
-		case e.typ != typeDir && (e.size != old.size || e.mtime != old.mtime):
+		case e.typ != old.typ || (e.typ != typeDir && (e.size != old.size || e.mtime != old.mtime)):
 			out = append(out, change{key: k, kind: KindModified, typ: e.typ, size: e.size})
 		}
 	}
@@ -230,8 +228,10 @@ func (w *writeLog) add(changes []change, prev, cur snapshot) {
 	}
 }
 
+// writes is the action's writes, ordered by when each was seen; empty, not
+// nil, when there were none, so probe.json says [] rather than null.
 func (w *writeLog) writes() []Write {
-	out := append([]Write(nil), w.out...)
+	out := append([]Write{}, w.out...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].LatencyMS < out[j].LatencyMS })
 	return out
 }

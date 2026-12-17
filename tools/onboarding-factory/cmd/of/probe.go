@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -24,12 +25,6 @@ import (
 // agent's driver. The create-agent skill reads the report and never runs the
 // agent itself. The output is local evidence, like a run bundle, and never
 // committed.
-
-var agentSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-
-// probeOwnEnv are the variables the probe sets itself; --pass-env cannot
-// override them.
-var probeOwnEnv = map[string]bool{"HOME": true, "TMPDIR": true, "TERM": true, "TMUX_TMPDIR": true, "HERDR_SESSION": true, "IRRLICHT_BIND_ADDR": true}
 
 type probeRequest struct {
 	agent, repoRoot, out string
@@ -57,9 +52,10 @@ func runProbe(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 
+	req.cfg.Log = stderr
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	rep := &probe.Report{Schema: probe.Schema, Agent: req.agent, Actions: []probe.Action{}}
+	rep := &probe.Report{Schema: probe.Schema, Agent: req.agent, StartedAt: probeNow(), Actions: []probe.Action{}}
 	failed := false
 	if !req.smokeOnly {
 		var runErr error
@@ -88,6 +84,7 @@ func runProbe(args []string, stdout, stderr io.Writer) int {
 			failed = true
 		}
 	}
+	rep.EndedAt = probeNow()
 	if err := probe.WriteFiles(out, rep); err != nil {
 		fmt.Fprintf(stderr, "of probe: write the report: %v\n", err)
 		return exitFail
@@ -127,7 +124,7 @@ func parseProbeRequest(args []string) (probeRequest, error) {
 	fs.Var(&passEnv, "pass-env", "a variable of yours to hand to the agent and driver, by name (repeatable)")
 	fs.BoolVar(&req.cfg.Keep, "keep", false, "keep the isolated /tmp/ofp-* directories")
 	fs.StringVar(&req.out, "out", "", "report directory (default: the run-bundle root's _probe/<agent>-<ts>-<pid>)")
-	fs.StringVar(&req.repoRoot, "repo-root", ".", "repository root")
+	fs.StringVar(&req.repoRoot, repoRootFlagName, ".", repoRootFlagUsage)
 	if err := fs.Parse(args); err != nil {
 		return req, flagParseError{cause: err}
 	}
@@ -150,7 +147,7 @@ func parseProbeRequest(args []string) (probeRequest, error) {
 		return req, errors.New("--poll, --window, --start-window and --start-timeout must be positive, --smoke-timeout at least 1s")
 	}
 	for _, k := range passEnv {
-		if probeOwnEnv[k] {
+		if slices.Contains(probe.ReservedEnv, k) {
 			return req, fmt.Errorf("--pass-env %s: the probe sets that variable itself", k)
 		}
 	}
@@ -177,6 +174,12 @@ func probeArgv(repoRoot, agent, argvFlag string) ([]string, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("no --argv, and precheck.sh cannot be read for %s's CLI_BIN: %v", agent, err)
 	}
+	// An arm that parses at all proves the table's format is still the one
+	// read here; without one, "no arm for this agent" would read the same as
+	// "the table moved", and the next new column would blame itself.
+	if !cliBinArm.Match(src) {
+		return nil, "", fmt.Errorf("no --argv, and precheck.sh has no CLI_BIN arm this probe can read: its table format may have changed")
+	}
 	re := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(agent) + `\)\s*CLI_BIN="([^"]*)"`)
 	m := re.FindSubmatch(src)
 	switch {
@@ -187,6 +190,12 @@ func probeArgv(repoRoot, agent, argvFlag string) ([]string, string, error) {
 	}
 	return []string{string(m[1])}, "precheck.sh CLI_BIN", nil
 }
+
+var agentSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+var cliBinArm = regexp.MustCompile(`(?m)^\s*[a-z0-9][a-z0-9-]*\)\s*CLI_BIN="[^"]*"`)
+
+func probeNow() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 // probeOutDir creates the report directory: --out, or a fresh directory under
 // the run-bundle root #2223's run-bundle.sh writes to. A probe is not a
