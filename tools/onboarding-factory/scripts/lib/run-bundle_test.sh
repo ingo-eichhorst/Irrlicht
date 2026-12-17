@@ -423,8 +423,11 @@ if want locate; then
     "$(loc lineno 2 'false' 4 '' '' '' '' "$fx" 0)"
   assert_eq "debug, the record's command is the exiting one -> exit" 'exit 3 debug_trap step_one "$A"   ||   exit 1' \
     "$(loc debug 2 'exit 1' 1 3 'exit 1' '' '' "$fx" 0)"
+  # The record is of `step_one`, whose line also holds `exit 1`: the line may
+  # even be right, but a record of another command means the DEBUG events did
+  # not fall the way the probe measured, so nothing about it is trusted.
   assert_eq "debug, the record holds another command -> unknown" "unknown null debug_trap " \
-    "$(loc debug 2 'exit 1' 1 4 'false' '' '' "$fx" 0)"
+    "$(loc debug 2 'exit 1' 1 3 'step_one "$A"' '' '' "$fx" 0)"
   assert_eq "debug, the record's line does not hold the command -> unknown" "unknown null debug_trap " \
     "$(loc debug 2 'exit 1' 1 1 'exit 1' '' '' "$fx" 0)"
   assert_eq "debug, whitespace is ignored (BASH_COMMAND reprints its own spacing)" 'enclosing 3 debug_trap step_one "$A"   ||   exit 1' \
