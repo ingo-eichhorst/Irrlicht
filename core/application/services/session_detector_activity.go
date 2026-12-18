@@ -825,7 +825,7 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	d.backfillAdapterFromIdentity(id, state, ev)
 	d.followRolledTranscript(state, ev)
 	ev = d.retargetToCurrentSegment(state, ev)
-	d.applyPendingPID(state, ev)
+	pendingApplied := d.applyPendingPID(state, ev)
 
 	// Retry PID discovery if not yet known.
 	if state.PID == 0 {
@@ -835,6 +835,16 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// Refresh CWD/branch/project and metrics from transcript (see unwrittenSegment).
 	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
 		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
+	}
+
+	// A PID bound by applyPendingPID never reached assignPIDLocked's
+	// captureRoute: in the race it exists for, assignPIDLocked loads the
+	// session after this pass saved the PID and returns early on
+	// state.PID == pid (#2010). Captured here, after the CWD refresh above,
+	// because a Claude Code route read with no working directory answers
+	// unreadable, and captureRoute keeps that answer for good.
+	if pendingApplied {
+		d.pidMgr.captureRoute(state, state.PID)
 	}
 
 	transcriptGrew := d.observeTranscriptGrowth(state, ev)
@@ -956,10 +966,13 @@ func (d *SessionDetector) backfillAdapterFromIdentity(id agent.Identity, state *
 // goroutine. This must happen before ClassifyState so that the PID and state
 // transition are saved atomically, avoiding the race where
 // HandlePIDAssigned's separate Save would overwrite a state change.
-func (d *SessionDetector) applyPendingPID(state *session.SessionState, ev agent.Event) {
+//
+// It reports whether a pending PID was consumed, so the caller can capture
+// the route once the working directory is refreshed.
+func (d *SessionDetector) applyPendingPID(state *session.SessionState, ev agent.Event) bool {
 	pid, ok := d.pidMgr.ConsumePendingPID(ev.SessionID)
 	if !ok {
-		return
+		return false
 	}
 	if state.PID != pid {
 		state.PID = pid
@@ -973,6 +986,7 @@ func (d *SessionDetector) applyPendingPID(state *session.SessionState, ev agent.
 	// the just-captured TTY (#744).
 	d.pidMgr.captureLauncher(state, pid)
 	d.pidMgr.captureBackground(state, pid)
+	return true
 }
 
 // observeTranscriptGrowth reports whether this pass observed new transcript
