@@ -383,6 +383,19 @@ daemon capture in the staging dir is what the daemon actually saw:
 jq -c 'select(.type)' <staging>/recordings/*.jsonl | less   # raw daemon capture
 ```
 
+To line the raw capture up against everything else the run left, merge the run
+bundle (or the staging dir) into one time-sorted view (#2224):
+
+```bash
+of timeline <bundle-dir> [--session <id>] [--from <ts>] [--to <ts>]
+```
+
+It interleaves the driver's steps, the pane snapshots, the staged transcript,
+the daemon's events, the decision trace, the websocket updates and
+`daemon.log`. Its header names any lane the bundle lacks, and the sources that
+carry no per-line time (`driver.log`, the `pipe-pane` streams); those are
+listed, never interleaved.
+
 Twice in one run the daemon recorded a cell perfectly and **curation** dropped
 half of it — `1-5_session-reset` lost the pre-reset session because a reset
 reuses its slot and the retired transcript never reached `session.uuids`, and
