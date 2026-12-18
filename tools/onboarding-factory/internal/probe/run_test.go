@@ -1,0 +1,330 @@
+package probe
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// These tests drive Run itself through the stub tmux and fake agents that
+// cmd/of's tests use (cmd/of/testdata/probe). The stub models what real tmux
+// did when measured: a pane whose process exits takes the session with it
+// unless remain-on-exit is on.
+
+func runStub(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	// CopyFS keeps each script's execute bit.
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "cmd", "of", "testdata", "probe"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "state"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// stubConfig's start window is generous for the reason cmd/of's
+// TestProbeFakeAgent gives: under a loaded `go test ./...` the stub's chain of
+// forks took 1.7s to reach the fake agent's first line, and an agent that has
+// not run yet when the start window closes is sent keys it should never see.
+func stubConfig(stub, agent string) Config {
+	return Config{
+		Agent: "fake", Argv: []string{filepath.Join(stub, agent)}, Tmux: filepath.Join(stub, "tmux.sh"),
+		Prompt: "PROBE-PROMPT", InterruptPrompt: "INTERRUPT-PROMPT",
+		SubmitKey: "Enter", ApproveKey: "y", InterruptKey: "C-c", ExitText: "/exit",
+		StartWindow: 4 * time.Second, Window: 300 * time.Millisecond, InterruptDelay: 10 * time.Millisecond,
+		StartTimeout: 3 * time.Second, Poll: 100 * time.Millisecond,
+	}
+}
+
+func writeState(t *testing.T, stub, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(stub, "state", name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func daemonPID(t *testing.T, stub string) int {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(stub, "state", "daemon.pid"))
+	if err != nil {
+		t.Fatalf("the fake agent never started its daemon: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("daemon.pid holds %q", b)
+	}
+	return pid
+}
+
+// waitGone polls until pid no longer exists, up to two seconds.
+func waitGone(pid int) bool {
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return true
+		}
+	}
+	return false
+}
+
+func actionNamed(t *testing.T, rep *Report, name string) Action {
+	t.Helper()
+	for _, a := range rep.Actions {
+		if a.Name == name {
+			return a
+		}
+	}
+	t.Fatalf("report has no %q action; actions: %+v", name, rep.Actions)
+	return Action{}
+}
+
+// TestRunKeepsThePaneOfAnAgentThatExitsAtStart: a CLI with no login or API key
+// prints why and exits. That text is the finding, so it must reach the report,
+// along with the exit status, and the keys of the later actions must not be
+// typed into a pane that is gone.
+func TestRunKeepsThePaneOfAnAgentThatExitsAtStart(t *testing.T) {
+	stub := runStub(t)
+	rep, err := Run(context.Background(), stubConfig(stub, "fake-exits.sh"))
+	if err != nil {
+		t.Fatalf("Run: %v; an agent that exits on its own is an observation, not a probe failure", err)
+	}
+	start := actionNamed(t, rep, "start")
+	if !strings.Contains(start.PaneTail, "fatal: no API key configured") {
+		t.Fatalf("start pane_tail = %q; the agent's last words are lost", start.PaneTail)
+	}
+	if rep.AgentExitedDuring != "start" || rep.AgentExitedMS == nil {
+		t.Fatalf("agent exited during %q at %v; want during start", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	if rep.AgentExitStatus == nil || *rep.AgentExitStatus != 3 {
+		t.Fatalf("agent_exit_status = %v; the fake agent exits 3", rep.AgentExitStatus)
+	}
+	if len(rep.Actions) != 5 {
+		t.Fatalf("actions = %d; want all five listed", len(rep.Actions))
+	}
+	for _, a := range rep.Actions[1:] {
+		if a.Skipped == "" || a.Polls != 0 {
+			t.Errorf("action %s: skipped=%q polls=%d; an action after the agent exited must say it was not sent", a.Name, a.Skipped, a.Polls)
+		}
+	}
+	if keys, _ := os.ReadFile(filepath.Join(stub, "state", "keys")); len(keys) != 0 {
+		t.Fatalf("keys were typed into a dead pane: %q", keys)
+	}
+}
+
+// TestRunTearsDownAfterAnInterrupt: Ctrl-C is how an operator stops a probe of
+// a hung agent, so an interrupted probe must still find and kill what the
+// agent left running, and must not claim an agent that had exited was alive.
+func TestRunTearsDownAfterAnInterrupt(t *testing.T) {
+	stub := runStub(t)
+	writeState(t, stub, "spawn-daemon", "")
+	writeState(t, stub, "exit-after", "1.2")
+	cfg := stubConfig(stub, "fake-exits.sh")
+	cfg.StartWindow = 30 * time.Second
+	// Interrupt once the agent has exited and the probe has had two polls to
+	// see it — polled for, not slept on, so a loaded host cannot reorder the
+	// two. The stub writes pane.status when the agent's process ends.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(stub, "state", "pane.status")); err == nil {
+				time.Sleep(3 * cfg.Poll)
+				break
+			}
+		}
+		cancel()
+	}()
+	rep, err := Run(ctx, cfg)
+	if err == nil || !strings.Contains(rep.Error, "interrupted") {
+		t.Fatalf("Run err=%v report error=%q; want an interrupted probe", err, rep.Error)
+	}
+	if rep.AgentExitedMS == nil || rep.AgentExitedDuring != "start" {
+		t.Errorf("agent_exited_ms=%v during=%q; the agent exited 1.2s into start, before the interrupt", rep.AgentExitedMS, rep.AgentExitedDuring)
+	}
+	if md := Markdown(rep); strings.Contains(md, "still alive when the probe ended it") {
+		t.Errorf("probe.md says the agent was still alive, but it had exited:\n%s", md)
+	}
+	daemon := daemonPID(t, stub)
+	if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == daemon && l.Killed }) {
+		t.Errorf("leftover_processes = %+v; want the daemon (pid %d) listed as killed", rep.Leftover, daemon)
+	}
+	if !waitGone(daemon) {
+		t.Errorf("the daemon (pid %d) is still running after an interrupted probe", daemon)
+	}
+}
+
+// TestRunDoesNotSpinWhileAKeyIsStillBeingSent: when an action's keys take
+// longer to send than its window (here a 1.5s interrupt delay against a 300ms
+// window), the polls must keep their cadence, and the effect of the last key
+// must still land in its own action rather than the next one.
+func TestRunDoesNotSpinWhileAKeyIsStillBeingSent(t *testing.T) {
+	stub := runStub(t)
+	writeState(t, stub, "react-to-interrupt", "")
+	cfg := stubConfig(stub, "fake-agent.sh")
+	// A prompt the fake agent ignores: no child, no daemon for teardown to
+	// wait out, since this test asserts nothing about either.
+	cfg.Prompt = "IGNORED-PROMPT"
+	cfg.InterruptDelay = 1500 * time.Millisecond
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	intr := actionNamed(t, rep, "interrupt")
+	if limit := intr.WindowMS/ms(cfg.Poll) + 5; int64(intr.Polls) > limit {
+		t.Errorf("interrupt: %d polls in %dms; at one poll per %s that is at most %d — the loop ran without sleeping", intr.Polls, intr.WindowMS, cfg.Poll, limit)
+	}
+	has := func(a Action) bool {
+		return slices.ContainsFunc(a.Writes, func(w Write) bool { return w.Root == "home" && w.Path == "interrupted" })
+	}
+	if !has(intr) {
+		t.Errorf("interrupt writes = %+v; the agent's answer to C-c belongs to the interrupt action", intr.Writes)
+	}
+	if exit := actionNamed(t, rep, "exit"); has(exit) {
+		t.Errorf("exit writes = %+v; the answer to the interrupt's C-c was counted in the next action", exit.Writes)
+	}
+}
+
+// TestSessionCallsGiveUpOnAHungTmux: a tmux call that never returns must not
+// hold the probe, or its teardown, with it.
+func TestSessionCallsGiveUpOnAHungTmux(t *testing.T) {
+	hung := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(hung, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil { // #nosec G306 -- a test stub that must be executable
+		t.Fatal(err)
+	}
+	s := session{bin: hung, socket: filepath.Join(t.TempDir(), "sock"), timeout: 300 * time.Millisecond}
+	start := time.Now()
+	_, err := s.run("display-message", "-p", "x")
+	if took := time.Since(start); err == nil || took > 5*time.Second {
+		t.Fatalf("a hung tmux call returned err=%v after %s; want an error within its 300ms timeout", err, took.Round(time.Millisecond))
+	}
+}
+
+// TestTrackerRefusesARecycledParentsChildren: a member that exits leaves its
+// pid in the tracker. If the system hands that pid to an unrelated process,
+// neither that process nor its children are the agent's.
+func TestTrackerRefusesARecycledParentsChildren(t *testing.T) {
+	tr := newTracker(10)
+	tr.update(map[int]psRow{
+		10: {PID: 10, PPID: 5, PGID: 10, Start: "Thu Dec 17 10:00:00 2026", Comm: "agent", Args: "agent"},
+		11: {PID: 11, PPID: 10, PGID: 10, Start: "Thu Dec 17 10:00:01 2026", Comm: "git", Args: "git status"},
+	})
+	later := map[int]psRow{
+		11: {PID: 11, PPID: 1, PGID: 11, Start: "Thu Dec 17 10:40:00 2026", Comm: "unrelated", Args: "unrelated"},
+		12: {PID: 12, PPID: 11, PGID: 12, Start: "Thu Dec 17 10:40:01 2026", Comm: "unrelated-child", Args: "unrelated-child"},
+	}
+	got := tr.update(later)
+	if slices.ContainsFunc(got, func(r psRow) bool { return r.PID == 12 }) {
+		t.Errorf("update adopted pid 12, the child of a recycled member pid: %+v", got)
+	}
+	for _, pid := range []int{11, 12} {
+		if tr.stillOurs(later[pid]) {
+			t.Errorf("stillOurs(%d) = true; it started after the probe's member of that pid", pid)
+		}
+	}
+}
+
+// TestTrackerKeepsAMemberThatExecs: a member that execs another program keeps
+// its pid and its start time; it is still the agent's process.
+func TestTrackerKeepsAMemberThatExecs(t *testing.T) {
+	tr := newTracker(20)
+	tr.update(map[int]psRow{
+		20: {PID: 20, PPID: 5, PGID: 20, Start: "Thu Dec 17 10:00:00 2026", Comm: "bash", Args: "bash -i"},
+		21: {PID: 21, PPID: 20, PGID: 21, Start: "Thu Dec 17 10:00:02 2026", Comm: "sh", Args: "sh -c sleep 1; exec sleep 349"},
+	})
+	execd := psRow{PID: 21, PPID: 1, PGID: 21, Start: "Thu Dec 17 10:00:02 2026", Comm: "sleep", Args: "sleep 349"}
+	if !tr.stillOurs(execd) {
+		t.Fatal("stillOurs = false for a member that exec'd: same pid, same start time")
+	}
+}
+
+// scrubbedEnv drops a passEnv name the probe sets itself, so the operator's
+// own HOME can never reach the agent beside the isolated one.
+func TestScrubbedEnvKeepsItsOwnHome(t *testing.T) {
+	t.Setenv("HOME", "/the/callers/home")
+	t.Setenv("OFP_ENV_PASSED", "yes")
+	env := scrubbedEnv("/iso/home", "/iso/tmp", append([]string{"OFP_ENV_PASSED"}, ReservedEnv...))
+	var homes []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "HOME=") {
+			homes = append(homes, kv)
+		}
+	}
+	if !slices.Equal(homes, []string{"HOME=/iso/home"}) {
+		t.Fatalf("HOME entries = %q; want only the isolated one (env %q)", homes, env)
+	}
+	if !slices.Contains(env, "OFP_ENV_PASSED=yes") {
+		t.Fatalf("a passed variable was dropped: %q", env)
+	}
+}
+
+// An agent that exits after the last poll of the last action is still
+// recorded as exited: tmux's dead pane says so at teardown.
+func TestTeardownRecordsAnExitAfterTheLastPoll(t *testing.T) {
+	stub := runStub(t)
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	writeState(t, stub, "pane.pid", strconv.Itoa(gone.Process.Pid)+"\n")
+	writeState(t, stub, "pane.status", "7\n")
+	writeState(t, stub, "remain", "")
+	p := &prober{
+		sess:      session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		lastStart: time.Now().Add(-50 * time.Millisecond), lastName: "exit",
+	}
+	rep := &Report{}
+	if err := p.teardown(rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.AgentExitedDuring != "exit" || rep.AgentExitedMS == nil || *rep.AgentExitedMS < 50 {
+		t.Fatalf("exit after the last poll not recorded: during=%q ms=%v", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	if rep.AgentExitStatus == nil || *rep.AgentExitStatus != 7 {
+		t.Fatalf("agent_exit_status = %v; want 7", rep.AgentExitStatus)
+	}
+}
+
+// An action that ends on a failure still carries what it saw before it, and
+// the failure, so it never reads as a measured silence.
+func TestObserveKeepsWhatItSawWhenTheTableFails(t *testing.T) {
+	stub := runStub(t)
+	root := t.TempDir()
+	p := &prober{
+		cfg:     Config{Poll: 50 * time.Millisecond},
+		roots:   []Root{{"home", root}},
+		sess:    session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		relArgs: func(s string) string { return s },
+		track:   newTracker(os.Getpid()),
+		sys: system{table: func() (map[int]psRow, error) {
+			return nil, errors.New("ps could not run")
+		}},
+	}
+	var err error
+	if p.prev, err = takeSnapshot(p.roots); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "seen-before-the-failure"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := Action{Name: "prompt"}
+	t0 := time.Now()
+	err = p.observe(context.Background(), &a, t0, t0.Add(300*time.Millisecond), func() []string { return nil })
+	if err == nil || !strings.Contains(err.Error(), "ps could not run") {
+		t.Fatalf("observe err = %v; want the table's failure", err)
+	}
+	if !slices.ContainsFunc(a.Writes, func(w Write) bool { return w.Path == "seen-before-the-failure" }) {
+		t.Fatalf("the write seen before the failure was dropped: writes=%+v", a.Writes)
+	}
+	if !slices.ContainsFunc(a.Errors, func(e string) bool { return strings.Contains(e, "ps could not run") }) {
+		t.Fatalf("the failure is not on the action: errors=%q", a.Errors)
+	}
+}
