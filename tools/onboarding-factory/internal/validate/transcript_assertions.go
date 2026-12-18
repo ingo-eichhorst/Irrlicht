@@ -85,26 +85,43 @@ func ValidateTranscriptForProfile(scenarioDir string, profile matrix.ExecutionPr
 	if err != nil || meta == nil || len(meta.TranscriptAssertions) == 0 {
 		return nil, err
 	}
-	records, err := transcriptRecordsForProfile(scenarioDir, profile)
+	path, err := newestTranscriptPath(scenarioDir, profile)
 	if err != nil {
 		return nil, err
 	}
-	return evaluateRecordAssertions("transcript", meta.TranscriptAssertions, records)
+	return gradeRecordFile("transcript", meta.TranscriptAssertions, path)
 }
 
-func transcriptRecordsForProfile(scenarioDir string, profile matrix.ExecutionProfile) ([]map[string]any, error) {
+func newestTranscriptPath(scenarioDir string, profile matrix.ExecutionProfile) (string, error) {
 	recordings, err := matrix.RecordingsForProfile(scenarioDir, profile)
+	if err != nil {
+		return "", err
+	}
+	if len(recordings) == 0 {
+		return "", fmt.Errorf("transcript assertions configured but no %s recording exists", profile)
+	}
+	path := internalreplay.TranscriptPath(recordings[0].Dir)
+	if !isJSONLTranscript(path) {
+		return "", fmt.Errorf("transcript assertions configured but newest recording has no JSONL transcript")
+	}
+	return path, nil
+}
+
+// isJSONLTranscript reports whether path names a transcript the record
+// assertions can read: present, and not the markdown form.
+func isJSONLTranscript(path string) bool {
+	return path != "" && !strings.HasSuffix(path, ".md")
+}
+
+// gradeRecordFile reads the JSONL records at path and evaluates assertions
+// against them. The committed-recording validators in this file and the
+// staged-run validators in staged.go both grade through it.
+func gradeRecordFile(kind string, assertions []RecordAssertion, path string) (*RecordReport, error) {
+	records, err := readJSONLRecords(path, kind)
 	if err != nil {
 		return nil, err
 	}
-	if len(recordings) == 0 {
-		return nil, fmt.Errorf("transcript assertions configured but no %s recording exists", profile)
-	}
-	path := internalreplay.TranscriptPath(recordings[0].Dir)
-	if path == "" || strings.HasSuffix(path, ".md") {
-		return nil, fmt.Errorf("transcript assertions configured but newest recording has no JSONL transcript")
-	}
-	return readJSONLRecords(path, "transcript")
+	return evaluateRecordAssertions(kind, assertions, records)
 }
 
 // ValidateEventsForProfile checks the newest recording's events against the
@@ -121,12 +138,7 @@ func ValidateEventsForProfile(scenarioDir string, profile matrix.ExecutionProfil
 	if !ok {
 		return nil, fmt.Errorf("event assertions configured but no %s recording exists", profile)
 	}
-	path := filepath.Join(recording.Dir, "events.jsonl")
-	records, err := readJSONLRecords(path, "event")
-	if err != nil {
-		return nil, err
-	}
-	return evaluateRecordAssertions("event", meta.EventAssertions, records)
+	return gradeRecordFile("event", meta.EventAssertions, filepath.Join(recording.Dir, "events.jsonl"))
 }
 
 // ValidateSessionUpdatesForProfile checks the newest recording's captured API
@@ -143,11 +155,7 @@ func ValidateSessionUpdatesForProfile(scenarioDir string, profile matrix.Executi
 	if !ok {
 		return nil, fmt.Errorf("session-update assertions configured but no %s recording exists", profile)
 	}
-	records, err := readJSONLRecords(filepath.Join(recording.Dir, "session_updates.jsonl"), "session-update")
-	if err != nil {
-		return nil, err
-	}
-	return evaluateRecordAssertions("session-update", meta.SessionUpdateAssertions, records)
+	return gradeRecordFile("session-update", meta.SessionUpdateAssertions, filepath.Join(recording.Dir, "session_updates.jsonl"))
 }
 
 func loadExpectedMeta(scenarioDir string) (*ExpectedMeta, error) {
