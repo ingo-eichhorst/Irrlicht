@@ -47,6 +47,7 @@ const usage = `usage:
   of status   [--agent a] [--scenario s] [--profile cli-local|desktop-local] [--runs] [--summary] [--verdicts] [--json] [--repo-root .]
   of validate [--json] [--repo-root .]
   of coverage [--hooks] [--json] [--repo-root .]
+  of ledger   <agent> [--json] [--profile cli-local|desktop-local] [--runs-dir d] [--repo-root .]
   of scenario add|update --name n [--id i] [--description d] [--process-file f] [--acceptance-file f]
   of scenario show --name n [--json]
   of scenario recipes --name n [--json] [--repo-root .]
@@ -77,6 +78,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runValidate(args[1:], stdout, stderr)
 	case "coverage":
 		return runCoverage(args[1:], stdout, stderr)
+	case "ledger":
+		return runLedger(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
 	case "agent":

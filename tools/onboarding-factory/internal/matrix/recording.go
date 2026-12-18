@@ -68,6 +68,9 @@ type RecordingManifest struct {
 	DaemonVersion     string           `json:"daemon_version,omitempty"`
 	AgentCLIVersion   string           `json:"agent_cli_version,omitempty"`
 	DesktopAppVersion string           `json:"desktop_app_version,omitempty"`
+	// RecordingStartedAt is promote-recording.sh's RFC 3339 time of the
+	// recording's first event; `of ledger` joins it to run bundles (#2227).
+	RecordingStartedAt string `json:"recording_started_at,omitempty"`
 }
 
 // Recording identifies the selected recording and its manifest.
@@ -85,11 +88,12 @@ func LoadRecordingManifest(path string) (RecordingManifest, error) {
 		return RecordingManifest{}, err
 	}
 	var raw struct {
-		ExecutionProfile  json.RawMessage `json:"execution_profile"`
-		Entrypoint        string          `json:"entrypoint"`
-		DaemonVersion     string          `json:"daemon_version"`
-		AgentCLIVersion   string          `json:"agent_cli_version"`
-		DesktopAppVersion string          `json:"desktop_app_version"`
+		ExecutionProfile   json.RawMessage `json:"execution_profile"`
+		Entrypoint         string          `json:"entrypoint"`
+		DaemonVersion      string          `json:"daemon_version"`
+		AgentCLIVersion    string          `json:"agent_cli_version"`
+		DesktopAppVersion  string          `json:"desktop_app_version"`
+		RecordingStartedAt string          `json:"recording_started_at"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return RecordingManifest{}, fmt.Errorf("invalid JSON: %w", err)
@@ -106,11 +110,12 @@ func LoadRecordingManifest(path string) (RecordingManifest, error) {
 		}
 	}
 	return RecordingManifest{
-		ExecutionProfile:  profile,
-		Entrypoint:        raw.Entrypoint,
-		DaemonVersion:     raw.DaemonVersion,
-		AgentCLIVersion:   raw.AgentCLIVersion,
-		DesktopAppVersion: raw.DesktopAppVersion,
+		ExecutionProfile:   profile,
+		Entrypoint:         raw.Entrypoint,
+		DaemonVersion:      raw.DaemonVersion,
+		AgentCLIVersion:    raw.AgentCLIVersion,
+		DesktopAppVersion:  raw.DesktopAppVersion,
+		RecordingStartedAt: raw.RecordingStartedAt,
 	}, nil
 }
 

@@ -344,6 +344,15 @@ Hard spec-phase failures split on the cell's own `known_failing` flag
   cell `known_failing: true` with a cited cause and re-promote as-is; no
   trim/promote/restore detour needed any more.
 
+**Holding a cell back** (staged, not promoted, until its behaviour is
+understood) is data, not PR prose (#2227). Add a top-level `hold` to the cell's
+`metadata.json` and write it with `of cell write`:
+`{"reason": "<why>", "explained": false, "pr": <N>}`. `reason` and `explained`
+are required, `pr` is optional, and nothing else is accepted: keys match
+exactly, once each, so `"Reason"` or a repeated key is refused. `of validate`
+and `of cell write` both enforce this. Remove the hold when the cell is promoted. `of ledger <agent>`
+groups held cells by reason and counts the ones not explained.
+
 **Editing `expected.jsonl` splits into two cases — one required, one forbidden.**
 Decide which you are in *before* you touch the file:
 
