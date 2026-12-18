@@ -150,6 +150,12 @@ row 'UNSTABLE, no advisory red'       153 skip   trusted    '["not-clean:MERGEAB
 row 'advisory red, swift-test red'    154 skip   trusted    '["ci-failed:other"]'
 row 'advisory red, BEHIND'            155 skip   trusted    '["not-clean:MERGEABLE/BEHIND"]'
 row 'red look-alike of an advisory'   156 skip   trusted    '["ci-failed:other"]'
+# Rows added after the pre-merge review of #2203. gh reads at most 100 checks
+# per PR, so a list of 100 may be cut and excuses nothing; 99 is whole.
+row 'advisory red, 100 checks'        157 skip   trusted    '["not-clean:MERGEABLE/UNSTABLE"]'
+row 'advisory red, CONFLICTING'       158 skip   trusted    '["not-clean:CONFLICTING/UNSTABLE"]'
+row 'advisory red, advisory pending'  159 skip   trusted    '["ci-pending:other"]'
+row 'advisory red, 99 checks'         160 review trusted    '[]'
 
 # #131 carries one file per path rule, and several rules share a reason code
 # (three agent-config patterns, two agent-instructions ones), so pin the exact

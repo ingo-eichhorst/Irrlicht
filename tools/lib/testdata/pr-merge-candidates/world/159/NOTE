@@ -1,0 +1,3 @@
+#151 with ars-gate IN_PROGRESS: CodeScene red explains UNSTABLE, but a
+pending advisory check still waits -> skip ci-pending:other. Synthetic in
+that one check.
