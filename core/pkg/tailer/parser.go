@@ -242,6 +242,14 @@ type ParsedEvent struct {
 	// See issue #2184.
 	BackgroundAgentLaunches []string
 
+	// BackgroundAgentsKilled is true on Claude Code's system/agents_killed
+	// line: Claude Code has just stopped every running background agent. The
+	// line names no agent, and the stopped agents never get a completion line
+	// that names them, so the tailer closes every open launch, clears the
+	// launched-this-turn mark and sets the pending count to 0 on it. See
+	// applyBackgroundAgentDeltas and issue #2184.
+	BackgroundAgentsKilled bool
+
 	// BashOutputPolls are BashOutput tool_use calls in this event, pairing the
 	// poll's tool_use id with the background id it targets. See issue #445.
 	BashOutputPolls []BashOutputPoll
@@ -889,8 +897,8 @@ type ReplayStoreStager interface {
 // assistant message without measuring its hedge language, so an old ledger
 // resumed at LastOffset would score an in-flight session from its NEXT message
 // only — the re-scan derives the score from the whole transcript instead);
-// 9 — #2184 (OpenBackgroundAgents and BackgroundAgentLaunchedThisTurn
-// persisted; a pre-#2184 parser consumed every
+// 9 — #2184 (OpenBackgroundAgents, BackgroundAgentLaunchedThisTurn and
+// TurnEndCountSeen persisted; a pre-#2184 parser consumed every
 // background Agent launch line without registering it, so an old ledger
 // resumed at LastOffset would never re-read the launch of an agent already in
 // flight at upgrade time, and that agent's child would stay exposed to the
@@ -974,6 +982,13 @@ type LedgerState struct {
 	// arrived since the last turn end, for the same restart reason. Added in
 	// schema 9 with OpenBackgroundAgents. See issue #2184.
 	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
+	// TurnEndCountSeen persists that this transcript has shown a turn end
+	// carrying the pending count, after which only such a turn end clears the
+	// mark. A restart resumes at LastOffset and never re-reads that
+	// turn_duration, so without it the first stop_hook_summary after a restart
+	// would clear the mark again. Added in schema 9 with the two fields above.
+	// See issue #2184.
+	TurnEndCountSeen bool `json:"turn_end_count_seen,omitempty"`
 	// PendingBashPolls persists in-flight BashOutput polls (poll tool_use id →
 	// background id) so a restart between a poll's tool_use and its terminated
 	// tool_result can still attribute the termination and clear the process.
