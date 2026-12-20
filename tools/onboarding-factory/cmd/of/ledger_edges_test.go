@@ -215,6 +215,94 @@ func TestLedgerNamesAnUnreadableCell(t *testing.T) {
 	})
 }
 
+// TestLedgerUnreadableLineClaimsOnlyWhatHolds (the #2251 r2 review's finding
+// 2): the UNREADABLE line says the cell is kept out of the settled count only
+// when its scenario can be told, and says `of validate` rejects it only when
+// `of validate` does.
+func TestLedgerUnreadableLineClaimsOnlyWhatHolds(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T) (root, folder string)
+		// keptOut: the cell's scenario can be told, so the ledger keeps the
+		// cell out of the settled count.
+		keptOut bool
+		// standIn is the scenario the capability model settles in the
+		// cell's place when keptOut is false.
+		standIn string
+	}{
+		{"a scenario the file tells", func(t *testing.T) (string, string) {
+			root := ledgerRepo(t)
+			write(t, cellMetadataPath(root, "codex", "4-1_four"), `{"scenario_id": "four", "details": 5}`)
+			return root, "4-1_four"
+		}, true, ""},
+		{"a scenario nothing tells, on a pair the model declares dead", func(t *testing.T) (string, string) {
+			// The reviewer's repro: a folder name that is no catalog row's,
+			// and JSON too broken for scenario_id to decode.
+			root := maturityRepo(t)
+			from := filepath.Dir(cellMetadataPath(root, "codex", "foreground-subagent"))
+			to := filepath.Join(filepath.Dir(from), "9-9_fg-variant")
+			if err := os.Rename(from, to); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(to, "metadata.json"), `{"scenario_id": "foreground-subagent", "details": {`)
+			return root, "9-9_fg-variant"
+		}, false, "foreground-subagent"},
+		{"a metadata.json that cannot be read", func(t *testing.T) (string, string) {
+			root := ledgerRepo(t)
+			path := cellMetadataPath(root, "codex", "4-1_four")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0o755); err != nil { // reading it gives EISDIR
+				t.Fatal(err)
+			}
+			return root, "4-1_four"
+		}, true, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, folder := tc.setup(t)
+			t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", filepath.Join(t.TempDir(), "none"))
+			code, out, errOut := runOf("ledger", "codex", "--repo-root", root)
+			if code != exitOK {
+				t.Fatalf("of ledger exit=%d stderr=%q", code, errOut)
+			}
+			var line string
+			for _, l := range strings.Split(out, "\n") {
+				if strings.Contains(l, "UNREADABLE cell "+folder+":") {
+					line = l
+				}
+			}
+			if line == "" {
+				t.Fatalf("no UNREADABLE line names %s:\n%s", folder, out)
+			}
+
+			if got := strings.Contains(line, "counted neither as settled"); got != tc.keptOut {
+				t.Errorf("line says kept out of settled = %v; want %v:\n%s", got, tc.keptOut, line)
+			}
+			if !tc.keptOut {
+				if !strings.Contains(line, "may still count as settled") {
+					t.Errorf("line does not say the cell may still count as settled:\n%s", line)
+				}
+				got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
+				found := false
+				for _, c := range got.Settled.List {
+					found = found || c.Scenario == tc.standIn
+				}
+				if !found {
+					t.Errorf("settled lists no %s; the line's claim that the model's stand-in counts is not what the fixture shows", tc.standIn)
+				}
+			}
+
+			vcode, _, verr := runOf("validate", "--repo-root", root)
+			rejects := vcode == exitFail && strings.Contains(verr, folder+"/metadata.json")
+			if strings.Contains(line, "`of validate` rejects it") && !rejects {
+				t.Errorf("line says `of validate` rejects it, but of validate exit=%d names no %s/metadata.json:\n%s\nstderr: %s", vcode, folder, line, verr)
+			}
+		})
+	}
+}
+
 // TestLedgerOneRecordingPromotesOneRun (the review's finding 7): rA started
 // inside both g1 and e1. It promotes one run, the latest-starting one, so
 // promoted never exceeds the cell's committed recordings.
