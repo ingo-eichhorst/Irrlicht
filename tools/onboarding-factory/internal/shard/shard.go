@@ -10,6 +10,8 @@ package shard
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -222,24 +224,65 @@ func LoadAgentCell(repoRoot, adapter, folder string) (*ShardAgent, bool) {
 // LoadAdapterCells scans one adapter's scenarios/ tree once and returns its
 // cells keyed by ScenarioID (coverage_id). Every metadata.json carries a
 // scenario_id, so folder names (now id-prefixed) don't need to be guessed.
-// Empty map on any error; never returns an error.
+// Empty map on any error; never returns an error. A metadata.json that cannot
+// be read or decoded is skipped: ReadAdapterCells reports it.
 func LoadAdapterCells(repoRoot, adapter string) map[string]*ShardAgent {
-	out := map[string]*ShardAgent{}
+	cells, _ := ReadAdapterCells(repoRoot, adapter)
+	return cells.Cells
+}
+
+// AdapterCells is one adapter's cells as LoadAdapterCells returns them, with
+// what that loader leaves out: each cell's metadata.json bytes, and the
+// folders whose metadata.json exists but cannot be read or decoded.
+type AdapterCells struct {
+	Cells map[string]*ShardAgent
+	// Raw holds each cell's metadata.json as read, keyed like Cells.
+	Raw        map[string][]byte
+	Unreadable []UnreadableCell // in folder order
+}
+
+// UnreadableCell is a cell folder whose metadata.json exists but cannot be
+// read or decoded as a ShardAgent.
+type UnreadableCell struct {
+	Folder string
+	// ScenarioID is the file's scenario_id when the file is JSON whose
+	// scenario_id still decodes, as when another field has the wrong type.
+	ScenarioID string
+	Err        error
+}
+
+// ReadAdapterCells is LoadAdapterCells for a caller that must not lose a cell
+// in silence (`of ledger`, #2227). It returns the error that stops it from
+// listing the adapter's scenarios/ directory, a missing one included.
+func ReadAdapterCells(repoRoot, adapter string) (AdapterCells, error) {
+	out := AdapterCells{Cells: map[string]*ShardAgent{}, Raw: map[string][]byte{}}
 	scenDir := filepath.Join(repoRoot, "replaydata", "agents", sanitizePathComponent(adapter), "scenarios")
 	entries, err := os.ReadDir(scenDir)
 	if err != nil {
-		return out
+		return out, err
 	}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(scenDir, e.Name(), metadataFileName))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // no metadata.json, no cell; `of validate` flags one with recordings
+		}
 		if err != nil {
+			out.Unreadable = append(out.Unreadable, UnreadableCell{Folder: e.Name(), Err: err})
 			continue
 		}
 		var cell ShardAgent
-		if json.Unmarshal(b, &cell) != nil {
+		if err := json.Unmarshal(b, &cell); err != nil {
+			bad := UnreadableCell{Folder: e.Name(), Err: err}
+			var id struct {
+				ScenarioID string `json:"scenario_id"`
+			}
+			if json.Unmarshal(b, &id) == nil {
+				bad.ScenarioID = id.ScenarioID
+			}
+			out.Unreadable = append(out.Unreadable, bad)
 			continue
 		}
 		cell.Folder = e.Name()
@@ -247,9 +290,10 @@ func LoadAdapterCells(repoRoot, adapter string) map[string]*ShardAgent {
 		if key == "" {
 			key = e.Name() // defensive: a cell without scenario_id keys on its folder
 		}
-		out[key] = &cell
+		out.Cells[key] = &cell
+		out.Raw[key] = b
 	}
-	return out
+	return out, nil
 }
 
 // LoadAllCells loads every onboarded adapter's cell for the given scenario

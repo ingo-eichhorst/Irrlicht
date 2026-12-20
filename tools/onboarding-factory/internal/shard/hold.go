@@ -84,6 +84,63 @@ func ParseHold(raw json.RawMessage) (*Hold, []string) {
 	return h, nil
 }
 
+// holdKey is the top-level key of a cell's metadata.json that carries its hold.
+const holdKey = "hold"
+
+// ParseCellHold finds the hold in a cell's whole metadata.json and checks it
+// with ParseHold. It is what `of validate`, `of cell write` and `of ledger`
+// read a hold with.
+//
+// The top-level key matches exactly and once, like the keys inside a hold. A
+// decode into ShardAgent would match "Hold" or "HOLD" as the hold and keep
+// the last of two, while jq and Python see no hold under another case and the
+// first of two. The readers of one committed file would then disagree on
+// whether a cell is held and whether it is explained (the #2251 delta
+// review's finding 1, reproduced in TestValidateTopLevelHoldKey).
+func ParseCellHold(metadata []byte) (*Hold, []string) {
+	raw, violations := cellHoldValue(metadata)
+	if len(violations) > 0 {
+		return nil, violations
+	}
+	return ParseHold(raw)
+}
+
+// cellHoldValue returns the raw value of a metadata.json's "hold" key, and a
+// violation for each top-level key that is "hold" in another case or repeats
+// it. No other top-level key is checked here.
+func cellHoldValue(metadata []byte) (json.RawMessage, []string) {
+	dec := json.NewDecoder(bytes.NewReader(metadata))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, []string{"metadata.json is not a JSON object, so its hold cannot be read"}
+	}
+	var (
+		raw        json.RawMessage
+		violations []string
+	)
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, []string{fmt.Sprintf("metadata.json does not parse, so its hold cannot be read: %v", err)}
+		}
+		key, _ := tok.(string) // inside an object the decoder yields only string keys
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, []string{fmt.Sprintf("metadata.json does not parse, so its hold cannot be read: %v", err)}
+		}
+		switch {
+		case key == holdKey && raw != nil:
+			violations = append(violations, fmt.Sprintf("duplicate top-level key %q: a cell carries one hold", holdKey))
+		case key == holdKey:
+			raw = value
+		// strings.EqualFold is the rule encoding/json matches a field with:
+		// its foldName says it is identical to bytes.EqualFold (fold.go).
+		case strings.EqualFold(key, holdKey):
+			violations = append(violations, fmt.Sprintf("top-level key %q is not %q: the key matches exactly, and jq and Python do not read it as the hold", key, holdKey))
+		}
+	}
+	return raw, violations
+}
+
 // walkHoldKeys hands each key of one JSON object, with its raw value, to
 // visit, matching keys exactly and refusing a key that appears twice.
 func walkHoldKeys(body []byte, visit func(key string, value json.RawMessage) error) error {

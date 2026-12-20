@@ -696,8 +696,10 @@ func runCellWrite(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "of cell write: --file is not valid metadata.json: %v\n", err)
 		return exitFail
 	}
-	// A hold is written only when it is one `of validate` would accept.
-	if _, violations := shard.ParseHold(cell.Hold); len(violations) > 0 {
+	// A hold is written only when it is one `of validate` would accept. It is
+	// read from the bytes: the decode above matches "hold" in any case and
+	// keeps the last of two, so one hold of two would be written in silence.
+	if _, violations := shard.ParseCellHold(b); len(violations) > 0 {
 		for _, msg := range violations {
 			fmt.Fprintf(stderr, "of cell write: %s\n", msg)
 		}

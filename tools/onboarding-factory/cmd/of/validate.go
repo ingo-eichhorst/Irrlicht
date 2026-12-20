@@ -312,7 +312,7 @@ func validateCell(loc cellLoc, names map[string]bool, add func(path, msg string)
 		add(rel+metadataJSONSuffix, msg)
 	}
 	validateCellVocabulary(cell, rel, add)
-	validateCellHold(cell, rel, add)
+	validateCellHold(mb, rel, add)
 	// recorded uses the same disk signal validateCellRecording checks
 	// completeness against (validate.RecordingDirs): "at least one
 	// recordings/<name> dir exists". validateCellRecording below calls
@@ -425,9 +425,11 @@ func validateCellVocabulary(cell shard.ShardAgent, rel string, add func(path, ms
 }
 
 // validateCellHold checks a cell's hold record (#2227) against its schema:
-// shard.ParseHold, the same check `of cell write` runs before it writes one.
-func validateCellHold(cell shard.ShardAgent, rel string, add func(path, msg string)) {
-	_, violations := shard.ParseHold(cell.Hold)
+// shard.ParseCellHold over the file's own bytes, the same check `of cell
+// write` runs before it writes one. It reads the bytes rather than the
+// decoded cell because the decode matches the "hold" key in any case.
+func validateCellHold(metadata []byte, rel string, add func(path, msg string)) {
+	_, violations := shard.ParseCellHold(metadata)
 	for _, msg := range violations {
 		add(rel+metadataJSONSuffix, msg)
 	}

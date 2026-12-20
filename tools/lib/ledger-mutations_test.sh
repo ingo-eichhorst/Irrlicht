@@ -34,11 +34,24 @@
 #  15. holds not grouped by reason           → each held cell is its own group;
 #  16. a duplicate hold key accepted         → the last value silently wins;
 #  17. a multi manifest naming no adapter dropped → a broken _multi bundle
-#      shrinks every agent's counts in silence.
+#      shrinks every agent's counts in silence;
+#  18. hold keys matched in any case         → {"REASON": ...} is accepted;
+#  19. the top-level "hold" key matched in any case → "Hold" passes
+#      `of validate` while jq and Python see no hold;
+#  20. a repeated top-level "hold" accepted  → the last one silently wins;
+#  21. one recording promotes every run it is inside → promoted exceeds the
+#      cell's committed recordings when runs overlap;
+#  22. an unreadable cell kept in "settled"  → the capability model's stand-in
+#      for it counts as settled;
+#  23. a bundle with no manifest read as broken → a run in progress is listed
+#      as UNREADABLE.
 #
 # Mutations 11–15 guard tests that pass on the code they protect (they were
 # added after the #2251 review); 16 and 17 guard red-first tests, whose base
-# failures the PR body cites.
+# failures the PR body cites. 18 guards a red-first test of c86092de1 (the
+# review of the 41bb7e502..5fb201242 delta re-ran it against 41bb7e502's
+# hold.go). 19–23 guard tests that were seen red at 0579936a7, before the
+# fixes for that review; the PR body quotes those failures.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -139,7 +152,7 @@ HOLD="tools/onboarding-factory/internal/shard/hold.go"
 assert_goes_red \
   "of validate skipping the hold check" \
   "$VALIDATE" \
-  '	validateCellHold(cell, rel, add)' \
+  '	validateCellHold(mb, rel, add)' \
   '	// hold check skipped' \
   "want 1 for a hold with no reason" \
   go test "$OF" -run '^TestValidateRejectsHoldWithoutReason$' -count=1 -v
@@ -175,8 +188,8 @@ assert_goes_red \
 assert_goes_red \
   "an unreadable bundle dropped from the report" \
   "$RUNS" \
-  '				out.Unreadable = append(out.Unreadable, ledgerUnreadable{Bundle: bundleDir, Error: err.Error()})' \
-  '				_ = bundleDir' \
+  $'\t\t\tcase err != nil:\n\t\t\t\tout.Unreadable = append(out.Unreadable, ledgerUnreadable{Bundle: bundleDir, Error: err.Error()})' \
+  $'\t\t\tcase err != nil:\n\t\t\t\t_ = bundleDir' \
   "want the three broken bundles" \
   go test "$OF" -run '^TestLedgerNamesWhatItCannotCount$' -count=1 -v
 
@@ -211,8 +224,8 @@ assert_goes_red \
 assert_goes_red \
   "of cell write writing a hold with no reason" \
   "$WRITE" \
-  '	if _, violations := shard.ParseHold(cell.Hold); len(violations) > 0 {' \
-  '	if _, violations := shard.ParseHold(cell.Hold); false && len(violations) > 0 {' \
+  '	if _, violations := shard.ParseCellHold(b); len(violations) > 0 {' \
+  '	if _, violations := shard.ParseCellHold(b); false && len(violations) > 0 {' \
   "want 1 naming the missing reason" \
   go test "$OF" -run '^TestCellWriteKeepsAndChecksTheHold$' -count=1 -v
 
@@ -238,7 +251,7 @@ assert_goes_red \
 assert_goes_red \
   "a recording with no readable recording_started_at not counted" \
   "$RUNS" \
-  $'\t\tif parseErr != nil {\n\t\t\tundated++' \
+  $'\t\tif parseErr != nil {\n\t\t\tundated = append(undated, rec.Name)' \
   $'\t\tif parseErr != nil {\n\t\t\t_ = parseErr' \
   "want 2-1_two: 1, 3-1_three: 0" \
   go test "$OF" -run '^TestLedgerJoinEdges$' -count=1 -v
@@ -247,8 +260,8 @@ assert_goes_red \
 assert_goes_red \
   "a recording in a run's last second not joined" \
   "$RUNS" \
-  '			at := rec.at.Truncate(time.Second)' \
-  '			at := rec.at' \
+  '		at := rec.at.Truncate(time.Second)' \
+  '		at := rec.at' \
   'run e1 outcome = "STAGED"; want promoted' \
   go test "$OF" -run '^TestLedgerJoinEdges$' -count=1 -v
 
@@ -287,6 +300,60 @@ assert_goes_red \
   '	if false && multi && len(m.CrossAdapter) == 0 {' \
   "want the two multi bundles that name no adapter" \
   go test "$OF" -run '^TestLedgerReadsMultiAdapterBundles$' -count=1 -v
+
+# ── 18. hold keys matched in any case ──
+assert_goes_red \
+  "a hold key in another case accepted" \
+  "$HOLD" \
+  '		switch key {' \
+  '		switch strings.ToLower(key) {' \
+  "of validate exit=0; want 1" \
+  go test "$OF" -run '^TestValidateHoldSchema$/^a_key_in_another_case$' -count=1 -v
+
+# ── 19. the top-level "hold" key matched in any case ──
+assert_goes_red \
+  "a top-level Hold accepted" \
+  "$HOLD" \
+  '		case strings.EqualFold(key, holdKey):' \
+  '		case false && strings.EqualFold(key, holdKey):' \
+  "of validate exit=0; want 1" \
+  go test "$OF" -run '^TestValidateTopLevelHoldKey$/^another_case$' -count=1 -v
+
+# ── 20. a repeated top-level "hold" accepted ──
+assert_goes_red \
+  "a repeated top-level hold accepted" \
+  "$HOLD" \
+  '		case key == holdKey && raw != nil:' \
+  '		case false && key == holdKey && raw != nil:' \
+  "of validate exit=0; want 1" \
+  go test "$OF" -run '^TestValidateTopLevelHoldKey$/^a_repeated_hold$' -count=1 -v
+
+# ── 21. one recording promotes every run it is inside ──
+assert_goes_red \
+  "one recording promoting every run it started inside" \
+  "$RUNS" \
+  '				from = r // runs are in start order, so the last match started latest' \
+  '				r.Outcome, r.Recording = outcomePromoted, rec.name' \
+  "promoted = 2; want 1" \
+  go test "$OF" -run '^TestLedgerOneRecordingPromotesOneRun$' -count=1 -v
+
+# ── 22. an unreadable cell kept in "settled" ──
+assert_goes_red \
+  "an unreadable cell counted as settled by the model" \
+  "$LEDGER" \
+  '		if unread[cs.CoverageID] {' \
+  '		if false && unread[cs.CoverageID] {' \
+  "want 5 (6 less the unreadable cell)" \
+  go test "$OF" -run '^TestLedgerNamesAnUnreadableCell$' -count=1 -v
+
+# ── 23. a bundle with no manifest read as broken ──
+assert_goes_red \
+  "a run in progress listed as an unreadable bundle" \
+  "$RUNS" \
+  '	if errors.Is(err, iofs.ErrNotExist) {' \
+  '	if false && errors.Is(err, iofs.ErrNotExist) {' \
+  "want none: a run in progress is not a broken bundle" \
+  go test "$OF" -run '^TestLedgerReportsARunInProgress$' -count=1 -v
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -41,11 +43,24 @@ type ledgerRequest struct {
 }
 
 type ledgerView struct {
-	Agent            string        `json:"agent"`
-	ExecutionProfile string        `json:"execution_profile"`
-	Settled          ledgerSettled `json:"settled"`
-	Runs             ledgerRuns    `json:"runs"`
-	Holds            ledgerHolds   `json:"holds"`
+	Agent            string `json:"agent"`
+	ExecutionProfile string `json:"execution_profile"`
+	// UnreadableCells are the agent's cell folders whose metadata.json exists
+	// but does not decode. Neither their settled state nor their hold can be
+	// read, so they count in neither, and are named here instead.
+	UnreadableCells []ledgerUnreadableCell `json:"unreadable_cells,omitempty"`
+	Settled         ledgerSettled          `json:"settled"`
+	Runs            ledgerRuns             `json:"runs"`
+	Holds           ledgerHolds            `json:"holds"`
+}
+
+type ledgerUnreadableCell struct {
+	Folder string `json:"folder"`
+	// Scenario is the coverage id the folder belongs to, when the file's own
+	// scenario_id still decodes or the folder has a catalog row's canonical
+	// name; empty when neither tells.
+	Scenario string `json:"scenario,omitempty"`
+	Error    string `json:"error"`
 }
 
 type ledgerSettled struct {
@@ -69,11 +84,14 @@ type ledgerSettledCell struct {
 }
 
 type ledgerHolds struct {
-	Held         int                 `json:"held"`
-	NotExplained int                 `json:"not_explained"`
-	ByReason     []ledgerHoldGroup   `json:"by_reason"`
-	List         []ledgerHeldCell    `json:"list"`
-	Invalid      []ledgerInvalidHold `json:"invalid,omitempty"`
+	Held         int `json:"held"`
+	NotExplained int `json:"not_explained"`
+	// Unreadable counts the cells whose hold cannot be known because their
+	// metadata.json does not decode (the view's unreadable_cells).
+	Unreadable int                 `json:"unreadable,omitempty"`
+	ByReason   []ledgerHoldGroup   `json:"by_reason"`
+	List       []ledgerHeldCell    `json:"list"`
+	Invalid    []ledgerInvalidHold `json:"invalid,omitempty"`
 }
 
 type ledgerHoldGroup struct {
@@ -183,16 +201,22 @@ func ledgerRunsRoot(flagValue string) (string, error) {
 }
 
 func buildLedger(m *matrix.Matrix, req ledgerRequest) (ledgerView, error) {
-	cells := shard.LoadAdapterCells(req.RepoRoot, req.Agent)
-	rank := loadCatalogRank(req.RepoRoot)
+	read, err := shard.ReadAdapterCells(req.RepoRoot, req.Agent)
+	if err != nil && !errors.Is(err, iofs.ErrNotExist) {
+		return ledgerView{}, fmt.Errorf("cannot read %s's cells: %v", req.Agent, err)
+	}
+	cells := read.Cells
+	shards := shard.LoadAll(req.RepoRoot)
+	rank := catalogRankOf(shards)
 	view := ledgerView{Agent: req.Agent, ExecutionProfile: string(req.Profile)}
+	view.UnreadableCells = unreadableCellsOf(read.Unreadable, shards)
 
-	settled, err := ledgerSettledCells(m, req, cells, rank)
+	settled, err := ledgerSettledCells(m, req, cells, view.UnreadableCells, rank)
 	if err != nil {
 		return ledgerView{}, err
 	}
 	view.Settled = settled
-	view.Holds = ledgerHoldsOf(m, req.Agent, cells, rank)
+	view.Holds = ledgerHoldsOf(m, req.Agent, read, rank)
 
 	root, err := ledgerRunsRoot(req.RunsDir)
 	if err != nil {
@@ -206,12 +230,46 @@ func buildLedger(m *matrix.Matrix, req ledgerRequest) (ledgerView, error) {
 	return view, nil
 }
 
+// unreadableCellsOf names the cells shard.ReadAdapterCells could not decode,
+// each with the scenario it belongs to when that can still be told.
+func unreadableCellsOf(bad []shard.UnreadableCell, shards []shard.Shard) []ledgerUnreadableCell {
+	var out []ledgerUnreadableCell
+	for _, u := range bad {
+		row := ledgerUnreadableCell{Folder: u.Folder, Scenario: u.ScenarioID, Error: u.Err.Error()}
+		for _, sh := range shards {
+			if row.Scenario != "" {
+				break
+			}
+			if u.Folder == sh.Name || u.Folder == strings.ReplaceAll(sh.ID, ".", "-")+"_"+sh.Name {
+				row.Scenario = sh.Name
+			}
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 // ledgerSettledCells lists every settled cell — matrix.SettledState, the
 // predicate `of status --summary`'s core column uses — with its committed
 // recordings for the selected profile.
-func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*shard.ShardAgent, rank catalogRank) (ledgerSettled, error) {
+//
+// A cell whose metadata.json does not decode is left out. The matrix loader
+// skips such a file, and for a pair the capability model declares dead it then
+// synthesizes the cell in its place, which would count it as settled by the
+// model (TestLedgerNamesAnUnreadableCell). `of status` keeps that reading;
+// the ledger names the cell instead.
+func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*shard.ShardAgent, unreadable []ledgerUnreadableCell, rank catalogRank) (ledgerSettled, error) {
 	out := ledgerSettled{List: []ledgerSettledCell{}}
+	unread := map[string]bool{}
+	for _, u := range unreadable {
+		if u.Scenario != "" {
+			unread[u.Scenario] = true
+		}
+	}
 	for _, cs := range m.ApplicableCells(req.Agent) {
+		if unread[cs.CoverageID] {
+			continue
+		}
 		settled, structural := m.SettledState(req.Agent, cs.CoverageID, cs.DisplayState)
 		if !settled {
 			continue
@@ -243,9 +301,9 @@ func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*s
 // with `printf '%s\n' 2-2_b 2-1_a 2-13_c 2-12_d | LC_ALL=C sort`).
 type catalogRank map[string]int
 
-func loadCatalogRank(repoRoot string) catalogRank {
+func catalogRankOf(shards []shard.Shard) catalogRank {
 	rank := catalogRank{}
-	for i, s := range shard.LoadAll(repoRoot) {
+	for i, s := range shards {
 		rank[s.Name] = i
 	}
 	return rank
@@ -276,15 +334,18 @@ func (r catalogRank) sortedCells(cells map[string]*shard.ShardAgent) []string {
 	return ids
 }
 
-func ledgerHoldsOf(m *matrix.Matrix, agent string, cells map[string]*shard.ShardAgent, rank catalogRank) ledgerHolds {
-	out := ledgerHolds{ByReason: []ledgerHoldGroup{}, List: []ledgerHeldCell{}}
+// ledgerHoldsOf reads each cell's hold from its metadata.json bytes with
+// shard.ParseCellHold, the check `of validate` runs, so the ledger counts as
+// held exactly the cells validate would accept and names the rest.
+func ledgerHoldsOf(m *matrix.Matrix, agent string, read shard.AdapterCells, rank catalogRank) ledgerHolds {
+	out := ledgerHolds{ByReason: []ledgerHoldGroup{}, List: []ledgerHeldCell{}, Unreadable: len(read.Unreadable)}
 	groups := map[string]*ledgerHoldGroup{}
-	for _, cid := range rank.sortedCells(cells) {
-		c := cells[cid]
-		if len(c.Hold) == 0 {
-			continue
+	for _, cid := range rank.sortedCells(read.Cells) {
+		c := read.Cells[cid]
+		h, violations := shard.ParseCellHold(read.Raw[cid])
+		if h == nil && len(violations) == 0 {
+			continue // no hold
 		}
-		h, violations := shard.ParseHold(c.Hold)
 		if len(violations) > 0 {
 			out.Invalid = append(out.Invalid, ledgerInvalidHold{Folder: c.Folder, Error: strings.Join(violations, "; ")})
 			continue
@@ -328,6 +389,9 @@ func printLedgerText(w io.Writer, v ledgerView) {
 		}
 		fmt.Fprintf(w, "  %-44s %-16s %d\n", name, c.State, c.Recordings)
 	}
+	for _, u := range v.UnreadableCells {
+		fmt.Fprintf(w, "  UNREADABLE cell %s: %s (counted neither as settled nor as held; `of validate` rejects it)\n", u.Folder, u.Error)
+	}
 	fmt.Fprintln(w)
 	printLedgerRunsText(w, v.Runs)
 	fmt.Fprintln(w)
@@ -336,7 +400,8 @@ func printLedgerText(w io.Writer, v ledgerView) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "note: settled = observed, or the dead state the capability model derives (the")
 	fmt.Fprintln(w, "predicate behind `of status --summary`'s core column). A run is promoted when a")
-	fmt.Fprintln(w, "committed recording of its cell started inside it. A retry is any run of a cell")
+	fmt.Fprintln(w, "committed recording of its cell started inside it; a recording inside several")
+	fmt.Fprintln(w, "runs promotes only the one that started latest. A retry is any run of a cell")
 	fmt.Fprintln(w, "after the first since that cell's newest committed recording. Bundles older than")
 	fmt.Fprintln(w, "IRRLICHT_ONBOARD_RUNS_KEEP_DAYS (default 30) are pruned, so runs are a window.")
 }
@@ -357,7 +422,13 @@ func printLedgerRunsText(w io.Writer, r ledgerRuns) {
 	for _, c := range r.Cells {
 		fmt.Fprintf(w, "  %-44s runs %d, retries %d: %s\n", c.Folder, c.Runs, c.Retries, outcomeList(c.Outcomes))
 		if c.UndatedRecordings > 0 {
-			fmt.Fprintf(w, "    %d committed recording(s) carry no readable recording_started_at, so they join no run\n", c.UndatedRecordings)
+			fmt.Fprintf(w, "    %s\n", undatedNote(c))
+		}
+	}
+	if len(r.InProgress) > 0 {
+		fmt.Fprintf(w, "  %d run(s) in progress, not counted (no stamped run-manifest.json yet; a run killed before it finished reads the same):\n", len(r.InProgress))
+		for _, p := range r.InProgress {
+			fmt.Fprintf(w, "    IN PROGRESS %s\n", inProgressNote(p))
 		}
 	}
 	if r.Unmatched > 0 {
@@ -371,8 +442,35 @@ func printLedgerRunsText(w io.Writer, r ledgerRuns) {
 	}
 }
 
+// inProgressNote renders what a run in progress tells for the text view.
+func inProgressNote(p ledgerInProgress) string {
+	cell := p.Folder
+	if cell == "" {
+		cell = p.Scenario
+	}
+	parts := []string{}
+	if cell != "" {
+		parts = append(parts, cell)
+	}
+	if p.Multi && p.Verdict == "" {
+		parts = append(parts, "a multi-adapter run that names no adapter yet")
+	}
+	if p.StagedAt != "" {
+		parts = append(parts, "staged "+p.StagedAt)
+	}
+	if p.Verdict != "" {
+		parts = append(parts, "verdict "+p.Verdict+" written, not yet stamped")
+	}
+	parts = append(parts, "bundle "+p.Bundle)
+	return strings.Join(parts, ", ")
+}
+
 func printLedgerHoldsText(w io.Writer, h ledgerHolds) {
-	fmt.Fprintf(w, "held cells: %d, not explained: %d\n", h.Held, h.NotExplained)
+	fmt.Fprintf(w, "held cells: %d, not explained: %d", h.Held, h.NotExplained)
+	if h.Unreadable > 0 {
+		fmt.Fprintf(w, " (%s unreadable: any hold there is not counted)", plural(h.Unreadable, "cell"))
+	}
+	fmt.Fprintln(w)
 	for _, g := range h.ByReason {
 		fmt.Fprintf(w, "  %s — %s, %d not explained: %s\n",
 			g.Reason, plural(len(g.Cells), "cell"), g.NotExplained, strings.Join(g.Cells, ", "))
