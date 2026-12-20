@@ -18,8 +18,9 @@ import (
 // cmd/of's tests use (cmd/of/testdata/probe). The stub models what real tmux
 // did when measured: a pane whose process exits takes the session with it
 // unless remain-on-exit is on, the pane's process leads its own process
-// group, new-session -P prints its pid, and a signal death leaves the exit
-// status empty and names the signal. TestRunAgainstARealTmux and
+// group, new-session -P prints its pid, a signal death leaves the exit
+// status empty and names the signal, and an exit with status 130 is an exit,
+// not a signal death. TestRunAgainstARealTmux and
 // TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft check the same against
 // the real tmux.
 
@@ -121,6 +122,42 @@ func TestRunKeepsThePaneOfAnAgentThatExitsAtStart(t *testing.T) {
 	}
 	if keys, _ := os.ReadFile(filepath.Join(stub, "state", "keys")); len(keys) != 0 {
 		t.Fatalf("keys were typed into a dead pane: %q", keys)
+	}
+}
+
+// TestRunTellsAnExit130FromAnInterruptDeath: many CLIs exit 130 on Ctrl-C.
+// tmux 3.8a reports that as #{pane_dead_status} 130 with #{pane_dead_signal}
+// empty (the review of 54a9d72a4 measured `/bin/sh -c 'exit 130'` reading
+// `1:[]:[130]:[]`), and names the signal instead for a process SIGINT killed,
+// although a shell's wait returns 130 for both. The report keeps them apart,
+// and so must the stub that stands in for tmux here.
+func TestRunTellsAnExit130FromAnInterruptDeath(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, content string
+		status              int // -1: none
+		signal              string
+	}{
+		{"exits 130", "exit-status", "130\n", 130, ""},
+		{"killed by SIGINT", "exit-signal", "INT\n", -1, "int"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := runStub(t)
+			writeState(t, stub, tc.file, tc.content)
+			rep, err := Run(context.Background(), stubConfig(stub, "fake-exits.sh"))
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if rep.AgentExitedDuring != "start" {
+				t.Fatalf("agent exited during %q; want start", rep.AgentExitedDuring)
+			}
+			status := -1
+			if rep.AgentExitStatus != nil {
+				status = *rep.AgentExitStatus
+			}
+			if status != tc.status || rep.AgentExitSignal != tc.signal {
+				t.Errorf("agent_exit_status=%d agent_exit_signal=%q; want status %d and signal %q (-1: none)", status, rep.AgentExitSignal, tc.status, tc.signal)
+			}
+		})
 	}
 }
 

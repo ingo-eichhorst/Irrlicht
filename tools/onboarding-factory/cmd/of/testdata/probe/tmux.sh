@@ -11,7 +11,8 @@
 #   state/pane.pid     the pid of the "pane" process new-session started
 #   state/pane.status  that process's exit status, once it has exited: empty
 #                      when a signal ended it (written last: it marks the exit)
-#   state/pane.signal  the signal that ended it, in lower case ("kill")
+#   state/pane.signal  the signal that ended it, in lower case ("kill"),
+#                      written before pane.status
 #   state/pane.out     that process's stdout and stderr (capture-pane prints it)
 #   state/remain       present when new-session's -f config set remain-on-exit
 #   state/no-pane      when present, display-message fails as a tmux with no
@@ -29,9 +30,15 @@
 # pane a signal ended, #{pane_dead_status} is empty and #{pane_dead_signal}
 # names the signal: a pane that ran `kill -KILL $$` read
 # `dead=1 pid=[] status=[] signal=[kill]` and "Pane is dead (signal kill, ...)".
-# `new-session -P -F '#{pane_pid}'` prints the pane's pid, and the pane's
-# process leads a process group of its own: in that same run it listed itself
-# with pgid equal to its pid. set -m gives the stub's pane process the same.
+# A pane process that exits 130 itself is no signal death: real tmux read
+# `/bin/sh -c 'exit 130'` as `dead=1 pid=[] status=[130] signal=[]` (the review
+# of 54a9d72a4). bash's wait returns 128 + N both for an exit with status
+# 128 + N and for a death by signal N, so the stub cannot tell the two apart
+# with it; a perl monitor reads waitpid's status instead (perl is the stub's
+# one dependency beyond bash, as in scripts/lib's tests). `new-session -P -F
+# '#{pane_pid}'` prints the pane's pid, and the pane's process leads a process
+# group of its own: in that same run it listed itself with pgid equal to its
+# pid. The monitor's setpgrp gives the stub's pane process the same.
 here=$(cd "$(dirname "$0")" && pwd)
 state=$here/state
 mkdir -p "$state"
@@ -54,6 +61,50 @@ pane_dead() {
   pid=$(cat "$state/pane.pid" 2>/dev/null)
   [[ -n $pid ]] && ! kill -0 "$pid" 2>/dev/null
 }
+
+# pane_monitor runs the pane's process and records it in state/: pane.pid,
+# then, once waitpid returns, pane.signal (lower case, from perl's signal
+# table) for a signal death and pane.status last, empty for a signal death.
+# Each file is written whole, then renamed into place. The child resets
+# SIGINT and SIGQUIT to their defaults: started as a background job of this
+# non-interactive script, it would otherwise inherit both ignored, and SIGINT
+# would not end it as it ends a real pane's process (a fake agent that sent
+# itself SIGINT under the bash-only monitor survived it).
+IFS= read -r -d '' pane_monitor <<'PERL'
+use strict;
+use warnings;
+use POSIX ();
+my ($state, @argv) = @ARGV;
+sub put {
+    my ($name, $text) = @_;
+    open(my $fh, '>', "$state/$name.tmp") or die "stub tmux: $name: $!\n";
+    print $fh $text;
+    close($fh) or die "stub tmux: $name: $!\n";
+    rename("$state/$name.tmp", "$state/$name") or die "stub tmux: $name: $!\n";
+}
+my $pid = fork();
+defined $pid or die "stub tmux: fork: $!\n";
+if ($pid == 0) {
+    setpgrp(0, 0);
+    $SIG{INT} = $SIG{QUIT} = 'DEFAULT';
+    { exec { $argv[0] } @argv; }
+    print STDERR "stub tmux: exec $argv[0]: $!\n";
+    POSIX::_exit(127);
+}
+# From both sides, as a job-control shell does; this one fails harmlessly
+# once the child has exec'd.
+setpgrp($pid, $pid);
+put('pane.pid', "$pid\n");
+waitpid($pid, 0) == $pid or die "stub tmux: waitpid: $!\n";
+my $sig = $? & 127;
+if ($sig) {
+    my @names = split ' ', $Config::Config{sig_name};
+    put('pane.signal', lc($names[$sig]) . "\n");
+    put('pane.status', '');
+} else {
+    put('pane.status', ($? >> 8) . "\n");
+}
+PERL
 
 # A dead pane without remain-on-exit took the whole server with it.
 if [[ $sub != new-session ]] && pane_dead && [[ ! -f $state/remain ]]; then
@@ -82,21 +133,13 @@ case "$sub" in
       : > "$state/remain"
     fi
     # The pane runs with this stub's own environment, as a real pane inherits
-    # the server's, in a process group of its own (set -m). A monitor subshell
-    # records how it ended: wait reports a signal death as 128 + the signal.
-    (
-      set -m
-      (cd "$cwd" && exec "$@") > "$state/pane.out" 2>&1 < /dev/null &
-      echo $! > "$state/pane.pid.tmp" && mv "$state/pane.pid.tmp" "$state/pane.pid"
-      wait $!
-      rc=$?
-      if [[ $rc -gt 128 ]]; then
-        kill -l $((rc - 128)) | tr '[:upper:]' '[:lower:]' > "$state/pane.signal"
-        : > "$state/pane.status"
-      else
-        echo $rc > "$state/pane.status"
-      fi
-    ) > /dev/null 2>&1 < /dev/null &
+    # the server's. The perl monitor (pane_monitor, below) forks it into a
+    # process group of its own and records how it ended.
+    command -v perl > /dev/null 2>&1 || {
+      echo "stub tmux: perl not found; the pane's monitor needs it" >&2
+      exit 1
+    }
+    (cd "$cwd" && exec perl -MConfig -e "$pane_monitor" "$state" "$@") > "$state/pane.out" 2>&1 < /dev/null &
     if [[ -f $state/exit-first ]]; then
       n=0
       while [[ ! -e $state/pane.status && $n -lt 500 ]]; do sleep 0.01; n=$((n + 1)); done
