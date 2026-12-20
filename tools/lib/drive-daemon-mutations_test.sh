@@ -526,8 +526,9 @@ fi
 
 # ── 33. run-cell.sh no longer registers the observers' teardown ──
 # The bundle's EXIT handler then drains the daemon with the capture attached:
-# the signalled (mock) and dead-stdout (deadpipe) bundles log the error.
-assert_bash_test_goes_red \
+# the signalled (mock) and dead-stdout (deadpipe) bundles log the error. Only
+# the mock case runs (the env prefix reaches the test through the helper).
+RUN_BUNDLE_E2E_ONLY=mock assert_bash_test_goes_red \
   "run-cell.sh not registering stop_visibility_on_exit" \
   "tools/onboarding-factory/scripts/run-cell.sh" \
   'run_bundle_add_teardown stop_visibility_on_exit || {' \
@@ -537,7 +538,7 @@ assert_bash_test_goes_red \
 
 # ── 34. run-cell-multi.sh no longer registers it ──
 # The bundle test's multiterm case TERMs that runner with its capture attached.
-assert_bash_test_goes_red \
+RUN_BUNDLE_E2E_ONLY=multiterm assert_bash_test_goes_red \
   "run-cell-multi.sh not registering stop_visibility_on_exit" \
   "tools/onboarding-factory/scripts/run-cell-multi.sh" \
   'run_bundle_add_teardown stop_visibility_on_exit || {' \

@@ -320,9 +320,6 @@ type=send
 case "$type" in
   send) : ;;
 esac
-# deadpipe: note what the run looks like with the daemon up, tell the reader to
-# go, and return only once it has, so the runner's next write is into a dead
-# pipe. Bounded: a reader that never leaves is reported, not waited on.
 # term: the operator kills run-cell-multi.sh while its drivers run (it starts
 # each driver with `&`, so this driver's parent is the runner). One adapter's
 # driver sends it.
@@ -330,6 +327,9 @@ if [[ "${STUB_DRIVER_MODE:-}" == term && "$STAGING" == */claudecode ]]; then
   kill -TERM "$PPID"
   exit 0
 fi
+# deadpipe: note what the run looks like with the daemon up, tell the reader to
+# go, and return only once it has, so the runner's next write is into a dead
+# pipe. Bounded: a reader that never leaves is reported, not waited on.
 if [[ "${STUB_DRIVER_MODE:-}" == deadpipe ]]; then
   dpid="$(cat "$IRRLICHT_ONBOARD_HOME/stub-daemon.pid" 2>/dev/null)"
   printf 'daemon=%s config=%s\n' "$([[ -n "$dpid" ]] && kill -0 "$dpid" 2>/dev/null && echo alive || echo dead)" \
