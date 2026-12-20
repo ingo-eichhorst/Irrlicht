@@ -126,14 +126,14 @@ type ledgerRun struct {
 	start, end time.Time
 }
 
-// runManifest is the part of a bundle's run-manifest.json the ledger reads.
+// ledgerRunManifest is the part of a bundle's run-manifest.json the ledger reads.
 // run-cell.sh writes scenario as the cell's folder. run-cell-multi.sh names
 // its adapters in cross_adapter, and writes scenario as the coverage id on a
 // STAGED run but as the operator's argument (a coverage id or a recording
 // folder) on its envelope and ERROR manifests (#2242 at 4182c5811, lines
 // 258, 283 and 664). cellKeys resolves either spelling for this agent's own
 // folders; a partner's variant folder name would land in unmatched.
-type runManifest struct {
+type ledgerRunManifest struct {
 	RunID            string   `json:"run_id"`
 	Scenario         string   `json:"scenario"`
 	Verdict          string   `json:"verdict"`
@@ -319,7 +319,7 @@ func readLedgerBundle(bundleDir string, multi bool, req ledgerRequest) (ledgerRu
 	if err != nil {
 		return ledgerRun{}, keepSkip, fmt.Errorf("no readable run-manifest.json: %v", err)
 	}
-	var m runManifest
+	var m ledgerRunManifest
 	if err := json.Unmarshal(b, &m); err != nil {
 		return ledgerRun{}, keepSkip, fmt.Errorf("run-manifest.json does not parse: %v", err)
 	}
