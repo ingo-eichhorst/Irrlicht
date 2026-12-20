@@ -42,6 +42,11 @@
 #  15. the table guard's scan skips a line it cannot parse again, as at
 #      2dae38129 (finding 4).
 #
+# Row 16 comes from the third review of PR #2250 (nit 3):
+#
+#  16. the corpus walk skips a recording directory whose link leads nowhere
+#      instead of refusing it by name.
+#
 # tools/mutate.sh owns the mechanics (exact-once anchor, byte-for-byte
 # restore) and this file must not re-improvise them.
 
@@ -224,7 +229,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "an agent whose only recording is the transcript is compared with nothing" \
   "$DIFF_GO" \
-  $'\tif corpus.Transcripts == 0 {\n\t\treturn nil, 0, unreadable("every JSONL recording of %q under %s (%d) has the content of the transcript under test, so nothing is left to compare it with",\n\t\t\tagent, scenarios, excluded)\n\t}\n' \
+  $'\tif corpus.Transcripts == 0 {\n\t\treturn nil, excluded, unreadable("every JSONL recording of %q under %s (%d) has the content of the transcript under test, so nothing is left to compare it with",\n\t\t\tagent, scenarios, excluded)\n\t}\n' \
   $'\t// mutation: no post-loop refusal; only the pre-loop len(paths) == 0 check is left\n' \
   "$CMD_PKG" '^TestShape_CannotLookExitsTwo$' \
   "exit=1; want 2"
@@ -264,6 +269,15 @@ assert_go_test_goes_red \
   $'\t\t\trec, _ := parseRecord(raw, line) // mutation: an unparsable line is skipped\n' \
   "$SHAPE_PKG" '^TestCorpus_TableScanFailsOnAnUnparsableLine$' \
   "scanTableHits returned err=<nil>"
+
+# 16. A recording directory whose link leads nowhere is skipped.
+assert_go_test_goes_red \
+  "a recording directory whose link leads nowhere is skipped" \
+  "$DIFF_GO" \
+  $'\t\tinfo, err := os.Stat(dir)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif !info.IsDir() {\n' \
+  $'\t\tinfo, err := os.Stat(dir)\n\t\tif err != nil {\n\t\t\tcontinue // mutation: a dangling recording link is skipped\n\t\t}\n\t\tif !info.IsDir() {\n' \
+  "$CMD_PKG" '^TestShape_CorpusFollowsASymlinkedRecordingDir$' \
+  "a recording symlink that leads nowhere: exit=0"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

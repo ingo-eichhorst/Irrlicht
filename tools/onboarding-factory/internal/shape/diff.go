@@ -114,10 +114,17 @@ func RecordingTranscript(dir string) (string, error) {
 // in the working tree under repoRoot, committed or not:
 // replaydata/agents/<agent>/scenarios/*/recordings/*. A recording directory
 // that is a symlink is followed, and one whose link leads nowhere is an error
-// naming it: a recording is never dropped from the corpus without a word.
-// Recordings whose transcript is not JSONL are skipped; they cannot be
-// censused, and Take refuses them by name when one is the transcript under
-// test.
+// naming it. These entries are skipped, and nothing in the report names them:
+//
+//   - an entry that is not a directory;
+//   - a directory where none of replay.TranscriptNames stats, because it
+//     holds none of them or each one it holds is a link that leads nowhere;
+//   - a directory whose path contains "..", which replay.TranscriptPath
+//     refuses;
+//   - a directory whose transcript (the first of replay.TranscriptNames that
+//     stats) is not JSONL. It cannot be censused, and Take refuses it by name
+//     when it is the transcript under test. A transcript.jsonl link that
+//     leads nowhere beside a transcript.md ends up here too.
 func CorpusTranscripts(repoRoot, agent string) ([]string, error) {
 	dirs, err := filepath.Glob(filepath.Join(repoRoot, "replaydata", "agents", agent, "scenarios", "*", "recordings", "*"))
 	if err != nil {
@@ -146,7 +153,8 @@ func CorpusTranscripts(repoRoot, agent string) ([]string, error) {
 // the transcript could never show it an addition. An empty exclude leaves
 // nothing out. Nothing to compare with is an *Error, whose reason tells a
 // corpus with no recording at all (a wrong repoRoot, most often) from one
-// whose every recording was left out.
+// whose every recording was left out. That second refusal still returns how
+// many were left out, the same number its reason states.
 func TakeCorpus(repoRoot, agent, exclude string) (*Census, int, error) {
 	d, ok := Lookup(agent)
 	if !ok {
@@ -183,7 +191,7 @@ func TakeCorpus(repoRoot, agent, exclude string) (*Census, int, error) {
 		corpus.Merge(c)
 	}
 	if corpus.Transcripts == 0 {
-		return nil, 0, unreadable("every JSONL recording of %q under %s (%d) has the content of the transcript under test, so nothing is left to compare it with",
+		return nil, excluded, unreadable("every JSONL recording of %q under %s (%d) has the content of the transcript under test, so nothing is left to compare it with",
 			agent, scenarios, excluded)
 	}
 	return corpus, excluded, nil

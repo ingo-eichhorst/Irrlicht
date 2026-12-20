@@ -54,7 +54,7 @@ func parseShapeRequest(args []string) (shapeRequest, error) {
 	fs := newFlagSet("of shape")
 	var (
 		against  = fs.String("against", "", "recording directory (or transcript) to compare with")
-		corpus   = fs.String("corpus", "", "agent whose committed recordings are the baseline")
+		corpus   = fs.String("corpus", "", "agent whose recordings in the working tree under --repo-root, committed or not, are the baseline")
 		agent    = fs.String("agent", "", "agent slug; derived from replaydata/agents/<agent>/ when omitted")
 		asJSON   = fs.Bool("json", false, "emit JSON")
 		repoRoot = fs.String("repo-root", ".", "repository root (for --corpus)")

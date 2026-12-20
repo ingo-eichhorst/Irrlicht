@@ -414,6 +414,30 @@ func TestShape_CorpusExcludesCopiesOfTheTranscriptByContent(t *testing.T) {
 	}
 }
 
+// TestShape_AllExcludedRefusalReportsTheExcludedCount: when every recording
+// has the transcript's content, the refusal's --json report counts what it
+// left out, and that count agrees with the one in the reason (third review of
+// PR #2250, nit 1: 3ebdf66f8 returned 0 with that refusal). Two copies make
+// the count 2, which a hardcoded 1 cannot satisfy.
+func TestShape_AllExcludedRefusalReportsTheExcludedCount(t *testing.T) {
+	root, _ := vibeCorpusRepo(t, map[string]string{
+		"r0-copy": vibeReadFileTranscript,
+		"r1-copy": vibeReadFileTranscript,
+	})
+	staged := filepath.Join(root, "staged", "transcript.jsonl")
+	write(t, staged, vibeReadFileTranscript)
+
+	code, stdout, stderr := runOf("shape", staged, "--corpus", "mistral-vibe", "--agent", "mistral-vibe", "--repo-root", root, "--json")
+	if code != exitUsage {
+		t.Fatalf("exit=%d; want 2 (nothing left to compare with)\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+	r := decodeShapeReport(t, stdout)
+	if r.ExcludedAsSelf != 2 || !strings.Contains(r.Reason, "(2) has the content of the transcript under test") {
+		t.Errorf("excluded_as_transcript=%d reason=%q; want 2, agreeing with a reason that counts (2)",
+			r.ExcludedAsSelf, r.Reason)
+	}
+}
+
 // TestShape_CorpusFollowsASymlinkedRecordingDir: a recording directory that is
 // a symlink is part of the corpus, as it was at f79d824d5, and one that leads
 // nowhere is refused by name rather than dropped (review finding 6 on PR

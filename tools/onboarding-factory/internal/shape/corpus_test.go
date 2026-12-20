@@ -150,11 +150,12 @@ func TestCorpus_KeysAreFormatNotData(t *testing.T) {
 // reads every recording the walk finds, and leaves out exactly one when it is
 // given that one's path, as `of shape --corpus` does for a transcript already
 // in the corpus. The exclusion runs over deepseek-harness alone, whose
-// transcripts are zstd-compressed and have no byte-identical twin (the
-// excluded == 1 check below fails if one appears; pi has two, the "-2" copies
-// in 1-5_session-reset and 2-10_mid-turn-message-queued, which `of shape
-// --corpus` leaves out together with the original); its semantics are pinned
-// at the verb by
+// transcripts are zstd-compressed, and for paths[0] only: the excluded == 1
+// check below fails if another recording with paths[0]'s content appears, and
+// says nothing about a twin of any other deepseek-harness transcript. (pi has
+// such twins, the "-2" copies in 1-5_session-reset and
+// 2-10_mid-turn-message-queued, which `of shape --corpus` leaves out together
+// with the original.) Its semantics are pinned at the verb by
 // TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions and
 // TestShape_CorpusExcludesCopiesOfTheTranscriptByContent.
 func TestCorpus_TakeCorpusReadsEveryCommittedRecording(t *testing.T) {
