@@ -66,7 +66,8 @@ const usage = `usage:
   of explain [--json] <run> <session> <ts>
   of provider verify [--json] [--repo-root .]
   of provider status [--json] [--repo-root .]
-  of shape <transcript> (--against <recording-dir> [--agent a] | --corpus <agent> [--repo-root .]) [--json]`
+  of shape <transcript> (--against <recording-dir> [--agent a] | --corpus <agent> [--repo-root .]) [--json]
+  of probe <agent> [--argv "<cmd>"] [--submit-key Enter] [--approve-key y] [--interrupt-key C-c] [--exit "/exit"] [--skip-smoke|--smoke-only] [--out dir]`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -104,6 +105,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runProvider(args[1:], stdout, stderr)
 	case "shape":
 		return runShape(args[1:], stdout, stderr)
+	case "probe":
+		return runProbe(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return exitUsage
