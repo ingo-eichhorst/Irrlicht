@@ -45,13 +45,20 @@
 #      for it counts as settled;
 #  23. a bundle with no manifest read as broken → a run in progress is listed
 #      as UNREADABLE.
+#  24. the UNREADABLE line claims "not settled" whatever the scenario → a
+#      cell the model's stand-in still counts is said not to count;
+#  25. the UNREADABLE line claims `of validate` rejects any such cell → a
+#      metadata.json that cannot be read is said to fail validation, and
+#      does not.
 #
 # Mutations 11–15 guard tests that pass on the code they protect (they were
 # added after the #2251 review); 16 and 17 guard red-first tests, whose base
 # failures the PR body cites. 18 guards a red-first test of c86092de1 (the
 # review of the 41bb7e502..5fb201242 delta re-ran it against 41bb7e502's
 # hold.go). 19–23 guard tests that were seen red at 0579936a7, before the
-# fixes for that review; the PR body quotes those failures.
+# fixes for that review; the PR body quotes those failures. 24 and 25 guard
+# TestLedgerUnreadableLineClaimsOnlyWhatHolds, seen red at a908f26bd (the
+# #2251 r2 review's finding 2).
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -354,6 +361,24 @@ assert_goes_red \
   '	if false && errors.Is(err, iofs.ErrNotExist) {' \
   "want none: a run in progress is not a broken bundle" \
   go test "$OF" -run '^TestLedgerReportsARunInProgress$' -count=1 -v
+
+# ── 24. "not settled" claimed for a cell whose scenario cannot be told ──
+assert_goes_red \
+  "an UNREADABLE line claiming not settled when its scenario cannot be told" \
+  "$LEDGER" \
+  '	if u.Scenario == "" {' \
+  '	if false && u.Scenario == "" {' \
+  "line says kept out of settled = true; want false" \
+  go test "$OF" -run '^TestLedgerUnreadableLineClaimsOnlyWhatHolds$' -count=1 -v
+
+# ── 25. "`of validate` rejects it" claimed for a file that cannot be read ──
+assert_goes_red \
+  "an UNREADABLE line claiming validate rejects a file it cannot read" \
+  "$LEDGER" \
+  '	if u.decodeErr {' \
+  '	if true || u.decodeErr {' \
+  "line says \`of validate\` rejects it, but of validate exit=0" \
+  go test "$OF" -run '^TestLedgerUnreadableLineClaimsOnlyWhatHolds$' -count=1 -v
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

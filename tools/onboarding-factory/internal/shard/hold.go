@@ -92,11 +92,15 @@ const holdKey = "hold"
 // read a hold with.
 //
 // The top-level key matches exactly and once, like the keys inside a hold. A
-// decode into ShardAgent would match "Hold" or "HOLD" as the hold and keep
-// the last of two, while jq and Python see no hold under another case and the
-// first of two. The readers of one committed file would then disagree on
-// whether a cell is held and whether it is explained (the #2251 delta
-// review's finding 1, reproduced in TestValidateTopLevelHoldKey).
+// decode into ShardAgent would match "Hold" or "HOLD" as the hold, while jq
+// and Python see no hold under another case, so the readers of one committed
+// file would disagree on whether a cell is held and whether it is explained
+// (the #2251 delta review's finding 1, reproduced in
+// TestValidateTopLevelHoldKey). A repeated "hold" does not split them: Go, jq
+// and Python all keep the last of two. On {"hold":{"reason":"A"},
+// "hold":{"reason":"B"}}, `jq -c .hold` (jq-1.7.1-apple) and python3 3.9.6's
+// json.load(...)["hold"] both give reason B, as does encoding/json. It is
+// refused because one of the two holds would be dropped in silence.
 func ParseCellHold(metadata []byte) (*Hold, []string) {
 	raw, violations := cellHoldValue(metadata)
 	if len(violations) > 0 {

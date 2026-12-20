@@ -248,7 +248,10 @@ type UnreadableCell struct {
 	// ScenarioID is the file's scenario_id when the file is JSON whose
 	// scenario_id still decodes, as when another field has the wrong type.
 	ScenarioID string
-	Err        error
+	// ReadOK is true when the file was read and Err is the error decoding
+	// it, false when Err is the error reading it.
+	ReadOK bool
+	Err    error
 }
 
 // ReadAdapterCells is LoadAdapterCells for a caller that must not lose a cell
@@ -275,7 +278,7 @@ func ReadAdapterCells(repoRoot, adapter string) (AdapterCells, error) {
 		}
 		var cell ShardAgent
 		if err := json.Unmarshal(b, &cell); err != nil {
-			bad := UnreadableCell{Folder: e.Name(), Err: err}
+			bad := UnreadableCell{Folder: e.Name(), ReadOK: true, Err: err}
 			var id struct {
 				ScenarioID string `json:"scenario_id"`
 			}

@@ -82,8 +82,12 @@ var bundleNameRE = regexp.MustCompile(`^(.+)-([0-9]{8}T[0-9]{6})Z?(?:-[0-9]+)?$`
 // manifest in one jq call. A manifest with any of them was stamped.
 var stampFields = []string{"run_id", "started_at", "ended_at", "bundle_dir"}
 
-// ledgerUnreadable is a bundle the ledger could not count: no run manifest,
-// one that does not parse, or one missing a field the ledger needs. It is
+// ledgerUnreadable is a bundle the ledger could not count: a run manifest
+// that exists but cannot be read, one that does not parse, or one missing or
+// misstating a field the ledger needs (readLedgerBundle's errors); a symlink
+// that leads to no readable directory (bundleEntry's); or a directory of
+// bundles that cannot be listed (readLedgerBundles). A bundle with no run
+// manifest yet is a run in progress (ledgerInProgress), not this. It is
 // listed rather than dropped, so a broken bundle cannot shrink the counts in
 // silence.
 type ledgerUnreadable struct {
@@ -342,8 +346,12 @@ func readLedgerBundle(bundleDir string, multi bool, req ledgerRequest) (ledgerRu
 		RunID: m.RunID, Scenario: m.Scenario, StartedAt: m.StartedAt, EndedAt: m.EndedAt,
 		Verdict: m.Verdict, Outcome: m.Verdict, Multi: multi, Bundle: bundleDir,
 	}
-	// finalize copies the runner's manifest only once it holds a verdict
-	// (_run_bundle_has_verdict), so one with no verdict is not this case.
+	// An unstamped manifest is the runner's own, copied in before finalize
+	// lays the stamped copy over it. finalize keeps the runner's manifest when
+	// _run_bundle_has_verdict holds, and that checks only that the manifest is
+	// a non-empty JSON object, not that it has a verdict. So an unstamped
+	// manifest without a verdict is not told apart as in progress here: it
+	// reaches the checks below and is listed unreadable.
 	if !stamped(b) && m.Verdict != "" {
 		return r, keepInProgress, nil
 	}

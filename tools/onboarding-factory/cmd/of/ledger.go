@@ -46,8 +46,10 @@ type ledgerView struct {
 	Agent            string `json:"agent"`
 	ExecutionProfile string `json:"execution_profile"`
 	// UnreadableCells are the agent's cell folders whose metadata.json exists
-	// but does not decode. Neither their settled state nor their hold can be
-	// read, so they count in neither, and are named here instead.
+	// but cannot be read or decoded. Their hold cannot be read, so none counts
+	// as held. One whose scenario can be told is kept out of the settled count
+	// too; one with an empty scenario cannot be, so if the capability model
+	// declares its pair dead, the model's stand-in still counts as settled.
 	UnreadableCells []ledgerUnreadableCell `json:"unreadable_cells,omitempty"`
 	Settled         ledgerSettled          `json:"settled"`
 	Runs            ledgerRuns             `json:"runs"`
@@ -61,6 +63,9 @@ type ledgerUnreadableCell struct {
 	// name; empty when neither tells.
 	Scenario string `json:"scenario,omitempty"`
 	Error    string `json:"error"`
+	// decodeErr: the file was read and Error is the error decoding it, which
+	// validateCell meets too, decoding the same bytes into the same type.
+	decodeErr bool
 }
 
 type ledgerSettled struct {
@@ -87,7 +92,7 @@ type ledgerHolds struct {
 	Held         int `json:"held"`
 	NotExplained int `json:"not_explained"`
 	// Unreadable counts the cells whose hold cannot be known because their
-	// metadata.json does not decode (the view's unreadable_cells).
+	// metadata.json cannot be read or decoded (the view's unreadable_cells).
 	Unreadable int                 `json:"unreadable,omitempty"`
 	ByReason   []ledgerHoldGroup   `json:"by_reason"`
 	List       []ledgerHeldCell    `json:"list"`
@@ -235,7 +240,7 @@ func buildLedger(m *matrix.Matrix, req ledgerRequest) (ledgerView, error) {
 func unreadableCellsOf(bad []shard.UnreadableCell, shards []shard.Shard) []ledgerUnreadableCell {
 	var out []ledgerUnreadableCell
 	for _, u := range bad {
-		row := ledgerUnreadableCell{Folder: u.Folder, Scenario: u.ScenarioID, Error: u.Err.Error()}
+		row := ledgerUnreadableCell{Folder: u.Folder, Scenario: u.ScenarioID, Error: u.Err.Error(), decodeErr: u.ReadOK}
 		for _, sh := range shards {
 			if row.Scenario != "" {
 				break
@@ -253,11 +258,14 @@ func unreadableCellsOf(bad []shard.UnreadableCell, shards []shard.Shard) []ledge
 // predicate `of status --summary`'s core column uses — with its committed
 // recordings for the selected profile.
 //
-// A cell whose metadata.json does not decode is left out. The matrix loader
-// skips such a file, and for a pair the capability model declares dead it then
-// synthesizes the cell in its place, which would count it as settled by the
-// model (TestLedgerNamesAnUnreadableCell). `of status` keeps that reading;
-// the ledger names the cell instead.
+// A cell whose metadata.json cannot be read or decoded is left out when its
+// scenario can be told. The matrix loader skips such a file, and for a pair
+// the capability model declares dead it then synthesizes the cell in its
+// place, which would count it as settled by the model
+// (TestLedgerNamesAnUnreadableCell). `of status` keeps that reading; the
+// ledger names the cell instead. When the scenario cannot be told there is no
+// pair to leave out, so the stand-in still counts, and the UNREADABLE line
+// says so (TestLedgerUnreadableLineClaimsOnlyWhatHolds).
 func ledgerSettledCells(m *matrix.Matrix, req ledgerRequest, cells map[string]*shard.ShardAgent, unreadable []ledgerUnreadableCell, rank catalogRank) (ledgerSettled, error) {
 	out := ledgerSettled{List: []ledgerSettledCell{}}
 	unread := map[string]bool{}
@@ -390,7 +398,7 @@ func printLedgerText(w io.Writer, v ledgerView) {
 		fmt.Fprintf(w, "  %-44s %-16s %d\n", name, c.State, c.Recordings)
 	}
 	for _, u := range v.UnreadableCells {
-		fmt.Fprintf(w, "  UNREADABLE cell %s: %s (counted neither as settled nor as held; `of validate` rejects it)\n", u.Folder, u.Error)
+		fmt.Fprintf(w, "  UNREADABLE cell %s: %s (%s)\n", u.Folder, u.Error, unreadableCellNote(u))
 	}
 	fmt.Fprintln(w)
 	printLedgerRunsText(w, v.Runs)
@@ -404,6 +412,22 @@ func printLedgerText(w io.Writer, v ledgerView) {
 	fmt.Fprintln(w, "runs promotes only the one that started latest. A retry is any run of a cell")
 	fmt.Fprintln(w, "after the first since that cell's newest committed recording. Bundles older than")
 	fmt.Fprintln(w, "IRRLICHT_ONBOARD_RUNS_KEEP_DAYS (default 30) are pruned, so runs are a window.")
+}
+
+// unreadableCellNote says what the ledger did with an unreadable cell, and
+// claims only what holds for that cell: it is kept out of settled only when
+// its scenario can be told (ledgerSettledCells), and `of validate` rejects it
+// only when the file was read and does not decode. A file that cannot be read
+// is not one validateCell flags (TestLedgerUnreadableLineClaimsOnlyWhatHolds).
+func unreadableCellNote(u ledgerUnreadableCell) string {
+	note := "counted neither as settled nor as held"
+	if u.Scenario == "" {
+		note = "not counted as held; its scenario cannot be told, so it may still count as settled through the capability model's stand-in"
+	}
+	if u.decodeErr {
+		note += "; `of validate` rejects it"
+	}
+	return note
 }
 
 func printLedgerRunsText(w io.Writer, r ledgerRuns) {

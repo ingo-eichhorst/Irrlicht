@@ -32,9 +32,11 @@ func cellMetadataPath(root, agent, folder string) string {
 	return filepath.Join(root, "replaydata", "agents", agent, "scenarios", folder, "metadata.json")
 }
 
-// topLevelHoldCases are the top-level spellings of a hold that encoding/json
-// reads as the hold and jq or Python do not (the review's finding 1). Every
-// reader of a cell must refuse them alike.
+// topLevelHoldCases are the top-level spellings of a hold every reader of a
+// cell must refuse alike (the review's finding 1). encoding/json reads a key
+// in another case as the hold and jq or Python do not. A repeated "hold"
+// splits no reader (Go, jq and Python all keep the last; see ParseCellHold)
+// but would drop one of the two holds in silence.
 var topLevelHoldCases = []struct {
 	name, members, want string
 }{
@@ -167,8 +169,8 @@ func TestLedgerRecordingStartedAtShapes(t *testing.T) {
 }
 
 // TestLedgerNamesAnUnreadableCell (the review's finding 6): a cell whose
-// metadata.json cannot be decoded is named, not dropped, and is not counted
-// as settled.
+// metadata.json cannot be decoded is named, not dropped, and, its scenario
+// told, is not counted as settled.
 func TestLedgerNamesAnUnreadableCell(t *testing.T) {
 	t.Run("a held cell that no longer parses", func(t *testing.T) {
 		root := ledgerRepo(t)
