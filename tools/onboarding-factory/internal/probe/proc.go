@@ -163,13 +163,15 @@ func splitFields(line string, n int) ([]string, string) {
 // a pid while a group with that id has a process in it. So once a sample finds
 // the pane process gone, a process joins through the group while a member the
 // tracker holds is still in it (groupHeld: the group cannot have been handed
-// out again, which is 5f489352d's rule), or if it started no later than that
-// sample (startedInTime): it started while the group was the agent's. One that
-// started later into a group no member holds may belong to a new group under
-// the same id. Telling the two apart in the second
-// between the pane process's exit and the sample that found it gone would take
-// the system handing the same pid out again within that second; the tracker
-// does not try.
+// out again, which is 5f489352d's rule), or if it started no later than the
+// whole second that sample was taken in (startedInTime). That is as close to
+// "before the sample" as lstart can tell. One that started in a later second,
+// into a group no member holds, may belong to a new group under the same id,
+// and is refused even when it is the agent's (an uploader an exit hook
+// orphans two seconds after the agent was found gone). The tracker does not
+// try to catch a pid handed out again between the pane process's exit and the
+// end of the second of the sample that found it gone: a window of one process
+// sample interval plus under a second.
 type tracker struct {
 	root     int
 	rootPGID int
@@ -264,18 +266,21 @@ func (t *tracker) groupHeld(table map[int]psRow) bool {
 // its five fields joined by single spaces ("Thu Dec 3 14:52:56 2026").
 const lstartLayout = "Mon Jan 2 15:04:05 2006"
 
-// startedInTime reports whether r started no later than the sample that first
-// found the pane process gone; while the pane process lives it holds its
-// group's id, so every process in the group is the agent's. lstart counts
-// whole seconds, so the comparison allows one second in the agent's favour,
-// and a start time that does not parse is refused: a comparison that cannot
-// be made adopts nothing.
+// startedInTime reports whether r started no later than the whole second in
+// which the sample that first found the pane process gone was taken; while the
+// pane process lives it holds its group's id, so every process in the group
+// is the agent's. lstart truncates to the second (the review of 54a9d72a4
+// measured it on macOS: five spawns at about .70 past a second each read back
+// as that second), so a process that started before the sample always passes,
+// and so does one that started later in the sample's own second: under a
+// second late, never more. A start time that does not parse is refused: a
+// comparison that cannot be made adopts nothing.
 func (t *tracker) startedInTime(r psRow) bool {
 	if t.goneAt.IsZero() {
 		return true
 	}
 	start, err := time.ParseInLocation(lstartLayout, r.Start, time.Local)
-	return err == nil && !start.After(t.goneAt.Add(time.Second))
+	return err == nil && !start.After(t.goneAt)
 }
 
 // stillOurs reports whether a member pid in a fresh table is still the process

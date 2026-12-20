@@ -292,8 +292,8 @@ func lstart(t time.Time) string { return t.Format(lstartLayout) }
 // TestTrackerRefusesARecycledLeadersChildren: once the pane process is gone,
 // its pid, and with it its group's id, can be handed to a new process. What
 // that process's group holds is not the agent's: a process joins through the
-// group only if it started no later than the sample that found the pane
-// process gone, give or take lstart's second, and only if that can be told.
+// group only if it started no later than the second of the sample that found
+// the pane process gone (lstart's resolution), and only if that can be told.
 func TestTrackerRefusesARecycledLeadersChildren(t *testing.T) {
 	clock := time.Date(2026, 12, 17, 10, 0, 0, 500_000_000, time.Local)
 	tr := newTracker(10)
@@ -302,8 +302,11 @@ func TestTrackerRefusesARecycledLeadersChildren(t *testing.T) {
 	// The sample that finds the agent gone, at 10:00:00.5.
 	tr.update(map[int]psRow{})
 	later := map[int]psRow{
-		// Started within lstart's second after that sample: the agent's.
-		21: {PID: 21, PPID: 1, PGID: 10, Start: lstart(clock.Add(time.Second)), Args: "flusher"},
+		// Started before that sample, in its second: the agent's.
+		21: {PID: 21, PPID: 1, PGID: 10, Start: lstart(clock.Add(-300 * time.Millisecond)), Args: "flusher"},
+		// Started in the second after the sample's: lstart reads 10:00:01,
+		// later than the sample, so whose it is cannot be told.
+		24: {PID: 24, PPID: 1, PGID: 10, Start: lstart(clock.Add(time.Second)), Args: "a second late"},
 		// The pid handed out again 40 minutes on, leading a group of its own,
 		// and that group's child.
 		10: {PID: 10, PPID: 1, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated leader"},
@@ -316,7 +319,10 @@ func TestTrackerRefusesARecycledLeadersChildren(t *testing.T) {
 		pids = append(pids, r.PID)
 	}
 	if !slices.Contains(pids, 21) {
-		t.Errorf("members = %v; the flusher started within lstart's second of the sample and must be adopted", pids)
+		t.Errorf("members = %v; the flusher started before the sample and must be adopted", pids)
+	}
+	if slices.Contains(pids, 24) {
+		t.Errorf("members = %v; pid 24 started in the second after the sample's, into a group no member holds, and must not be adopted", pids)
 	}
 	for _, pid := range []int{10, 22} {
 		if slices.Contains(pids, pid) {
@@ -353,6 +359,60 @@ func TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup(t *testing.T) {
 	}
 	if !slices.Equal(pids, []int{11, 12}) {
 		t.Errorf("members = %v; want [11 12]: the uploader joined the group the hook still holds", pids)
+	}
+}
+
+// TestTrackerHoldsTheGroupOnlyThroughAMemberInIt: a member still alive vouches
+// for the agent's group only while it is in that group. A helper the agent
+// started in a group of its own says nothing about the pane process's pid,
+// which, with the group's id, can be handed out again once that group is
+// empty. A recycled leader's child in the new group is not the agent's.
+func TestTrackerHoldsTheGroupOnlyThroughAMemberInIt(t *testing.T) {
+	clock := time.Date(2026, 12, 17, 10, 0, 0, 500_000_000, time.Local)
+	tr := newTracker(10)
+	tr.now = func() time.Time { return clock }
+	helper := psRow{PID: 11, PPID: 10, PGID: 11, Start: lstart(clock.Add(-time.Minute)), Args: "helper in a group of its own"}
+	tr.update(map[int]psRow{
+		10: {PID: 10, PPID: 9, PGID: 10, Start: lstart(clock.Add(-2 * time.Minute)), Args: "agent"},
+		11: helper,
+	})
+	// The sample that finds the agent gone; the helper, reparented, lives on.
+	helper.PPID = 1
+	tr.update(map[int]psRow{11: helper})
+	// 40 minutes on, pid 10 leads a new group 10, with a child in it.
+	var pids []int
+	for _, r := range tr.update(map[int]psRow{
+		11: helper,
+		10: {PID: 10, PPID: 1, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated leader"},
+		22: {PID: 22, PPID: 10, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated child"},
+	}) {
+		pids = append(pids, r.PID)
+	}
+	if !slices.Equal(pids, []int{11}) {
+		t.Errorf("members = %v; want [11]: the helper, in group 11, cannot vouch for group 10, which a recycled leader now holds", pids)
+	}
+}
+
+// TestTrackerTakesNoRootOnceItWasFoundGone: an agent that exits before the
+// first sample leaves the tracker without its start time. Once a sample has
+// found it gone, a process later listed under its pid is one the system handed
+// that pid to. Taken for the root, it would be listed and killed, and its
+// children adopted through the parent rule.
+func TestTrackerTakesNoRootOnceItWasFoundGone(t *testing.T) {
+	clock := time.Date(2026, 12, 17, 10, 0, 0, 500_000_000, time.Local)
+	tr := newTracker(10)
+	tr.now = func() time.Time { return clock }
+	// The first sample: the agent has already exited.
+	tr.update(map[int]psRow{})
+	var pids []int
+	for _, r := range tr.update(map[int]psRow{
+		10: {PID: 10, PPID: 1, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated process"},
+		22: {PID: 22, PPID: 10, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "its child"},
+	}) {
+		pids = append(pids, r.PID)
+	}
+	if len(pids) != 0 {
+		t.Errorf("members = %v; want none: pid 10 was handed out again after a sample found the agent, which no sample saw, gone", pids)
 	}
 }
 

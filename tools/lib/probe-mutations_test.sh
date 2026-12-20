@@ -63,8 +63,9 @@
 #      recycled leader pid are adopted (TestTrackerRefusesARecycledLeadersChildren);
 #  20. a start time that does not parse taken as in time → it is adopted
 #      (TestTrackerRefusesARecycledLeadersChildren);
-#  21. the bound's one-second allowance for lstart removed → a process the
-#      agent started within that second is refused
+#  21. the bound loosened by a second (the allowance it had until the polish
+#      pass, which lstart's truncation never needed) → a process that started
+#      in the second after the sample's is adopted
 #      (TestTrackerRefusesARecycledLeadersChildren);
 #  22. the group rule left on for a pane process seen in a group it does not
 #      lead → a group carrying its pid is adopted
@@ -90,11 +91,19 @@
 #      dropped (TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup);
 #  31. that arm counting a member pid without checking it is still the
 #      process that joined → a recycled leader pid holds the group, and its
-#      children are adopted (TestTrackerRefusesARecycledLeadersChildren).
+#      children are adopted (TestTrackerRefusesARecycledLeadersChildren);
+#  32. that arm counting a member in a group other than the agent's → a
+#      helper in a group of its own vouches for the agent's group after its id
+#      was handed out again, and the new leader's child is adopted
+#      (TestTrackerHoldsTheGroupOnlyThroughAMemberInIt);
+#  33. the first sight of the root taken after a sample found it gone → a
+#      process later handed a never-sampled root's pid becomes the root, and
+#      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone).
 #
 # Rows 13-17 cover the /simplify pass's additions, which had no "before".
 # Rows 18-29 cover the guards the review of 5f489352d added, rows 30-31 the
-# one the review of 54a9d72a4 restored; the defects it
+# one the review of 54a9d72a4 restored, rows 32-33 the two guards no test
+# reached until the polish pass after it; the defects it
 # found have red-first tests of their own (the PR body carries those runs).
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
@@ -183,10 +192,10 @@ fi
 
 CMD_OF="./tools/onboarding-factory/cmd/of/"
 PKG="./tools/onboarding-factory/internal/probe/"
-# The internal/probe tests rows 7, 8, 10-12, 14-16, 18-22, 24-26 and 28-31
+# The internal/probe tests rows 7, 8, 10-12, 14-16, 18-22, 24-26 and 28-33
 # are judged through. A row judged through another internal/probe test adds it
 # here, so the baseline runs it.
-PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce|TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup)$'
+PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce|TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup|TestTrackerHoldsTheGroupOnlyThroughAMemberInIt|TestTrackerTakesNoRootOnceItWasFoundGone)$'
 
 # The unmutated tests must pass, or a red row proves nothing: the probe tests
 # of both packages that the rows below are judged through. internal/probe's
@@ -397,7 +406,7 @@ assert_go_red "the group rule reverted to 5f489352d's member-only form" "$PKG" "
 
 # ── 19. the group rule's start-time bound removed ──
 assert_go_red "the group rule's start-time bound removed" "$PKG" "$PROC" \
-  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
+  'return err == nil && !start.After(t.goneAt)' \
   'return err == nil && !start.IsZero()' \
   '^TestTrackerRefusesARecycledLeadersChildren$' \
   "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
@@ -405,19 +414,19 @@ assert_go_red "the group rule's start-time bound removed" "$PKG" "$PROC" \
 
 # ── 20. an unparsable start time taken as in time ──
 assert_go_red "a start time that does not parse taken as in time" "$PKG" "$PROC" \
-  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
-  'return err != nil || !start.After(t.goneAt.Add(time.Second))' \
+  'return err == nil && !start.After(t.goneAt)' \
+  'return err != nil || !start.After(t.goneAt)' \
   '^TestTrackerRefusesARecycledLeadersChildren$' \
   "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
   "pid 23's start time does not parse"
 
-# ── 21. the bound's one-second allowance removed ──
-assert_go_red "the start-time bound's one-second allowance removed" "$PKG" "$PROC" \
-  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
+# ── 21. the bound loosened by a second ──
+assert_go_red "the start-time bound loosened by a second" "$PKG" "$PROC" \
   'return err == nil && !start.After(t.goneAt)' \
+  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
   '^TestTrackerRefusesARecycledLeadersChildren$' \
   "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
-  "the flusher started within lstart's second of the sample"
+  "pid 24 started in the second after the sample's"
 
 # ── 22. the group rule left on for a pane process that does not lead ──
 assert_go_red "the group rule left on for a pane process seen not leading its group" "$PKG" "$PROC" \
@@ -498,6 +507,22 @@ assert_go_red "a member pid counted as holding the group without its identity ch
   '^TestTrackerRefusesARecycledLeadersChildren$' \
   "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
   "pid 22 started 40 minutes after the agent was gone"
+
+# ── 32. a member in another group counted as holding the agent's ──
+assert_go_red "a member in a group of its own counted as holding the agent's group" "$PKG" "$PROC" \
+  'if r, ok := table[pid]; ok && r.PGID == t.root && t.stillOurs(r) {' \
+  'if r, ok := table[pid]; ok && t.stillOurs(r) {' \
+  '^TestTrackerHoldsTheGroupOnlyThroughAMemberInIt$' \
+  "--- FAIL: TestTrackerHoldsTheGroupOnlyThroughAMemberInIt" \
+  "members = [11 22]; want [11]"
+
+# ── 33. the root's first sight taken after it was found gone ──
+assert_go_red "a never-sampled root's pid taken for the root after it was found gone" "$PKG" "$PROC" \
+  'if ok && !t.seenRoot && t.goneAt.IsZero() {' \
+  'if ok && !t.seenRoot {' \
+  '^TestTrackerTakesNoRootOnceItWasFoundGone$' \
+  "--- FAIL: TestTrackerTakesNoRootOnceItWasFoundGone" \
+  "members = [10 22]; want none"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
