@@ -222,9 +222,11 @@ func TestRunAgainstARealTmux(t *testing.T) {
 // tmux what the stub only models: the pane's process leads its own process
 // group, so a helper the agent leaves in that group is listed and killed
 // whether or not a sample saw the agent alive, and an agent a signal killed
-// is recorded as such. Each agent ignores SIGHUP before it starts its helper,
-// as a daemonising CLI does, so the helper outlives the pane's hangup. It
-// skips only when no tmux is on PATH.
+// is recorded as such. Only the "before the first look" case makes sure no
+// sample saw it: in the review of 54a9d72a4 the first sample saw the agent in
+// 6 of 6 runs of the "at once" case. Each agent ignores SIGHUP before it
+// starts its helper, as a daemonising CLI does, so the helper outlives the
+// pane's hangup. It skips only when no tmux is on PATH.
 func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
@@ -235,15 +237,22 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	atOnce := "#!/bin/sh\ntrap '' HUP\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"
 	for _, tc := range []struct {
 		name, script string
+		// late runs tmux through lateTmux: new-session returns only once the
+		// pane is dead, so the probe's first look finds no pid.
+		late bool
 	}{
 		// Exits at once. Whether the probe's first process sample still sees
 		// it alive is a race (on the Factory host it did, 61 ms in); the group
 		// rule must find the helper either way.
-		{"daemon, then exit at once", "#!/bin/sh\ntrap '' HUP\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
+		{"daemon, then exit at once", atOnce, false},
+		// The same agent, dead before the probe's first look: the probe takes
+		// its pid from new-session's output, and no sample ever sees it.
+		{"daemon, then exit before the first look", atOnce, true},
 		// Lives long enough to be sampled, then orphans the helper as it exits.
-		{"daemon, then exit later", "#!/bin/sh\ntrap '' HUP\nsleep 1\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
+		{"daemon, then exit later", "#!/bin/sh\ntrap '' HUP\nsleep 1\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -251,7 +260,14 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 			killOnCleanup(t, pidFile)
 			t.Setenv("OFP_DAEMON", daemon)
 			t.Setenv("OFP_DAEMON_PID", pidFile)
-			rep := runRealTmux(t, tmux, dir, tc.script, "OFP_DAEMON", "OFP_DAEMON_PID")
+			bin, printedFile := tmux, ""
+			if tc.late {
+				bin, printedFile = lateTmux(t, tmux, dir)
+			}
+			rep := runRealTmux(t, bin, dir, tc.script, "OFP_DAEMON", "OFP_DAEMON_PID")
+			if tc.late {
+				assertNeverSampled(t, rep, printedFile)
+			}
 			b, err := os.ReadFile(pidFile)
 			if err != nil {
 				t.Fatalf("the agent never started its helper: %v", err)
@@ -268,6 +284,15 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 			}
 		})
 	}
+	// A CLI that exits 130 on Ctrl-C exited: tmux records the status and no
+	// signal, which TestRunTellsAnExit130FromAnInterruptDeath has the stub
+	// model.
+	t.Run("exits 130", func(t *testing.T) {
+		rep := runRealTmux(t, tmux, t.TempDir(), "#!/bin/sh\necho 'interrupted'\nexit 130\n")
+		if rep.AgentExitStatus == nil || *rep.AgentExitStatus != 130 || rep.AgentExitSignal != "" {
+			t.Errorf("agent_exit_status=%v agent_exit_signal=%q; want status 130 and no signal", rep.AgentExitStatus, rep.AgentExitSignal)
+		}
+	})
 	t.Run("killed by a signal", func(t *testing.T) {
 		rep := runRealTmux(t, tmux, t.TempDir(), "#!/bin/sh\necho 'about to die'\nkill -KILL $$\n")
 		if rep.AgentExitedDuring != "start" || rep.AgentExitedMS == nil {
@@ -286,6 +311,63 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 			t.Errorf("agent_exit_signal = %q; want the signal tmux named (kill on macOS)", rep.AgentExitSignal)
 		}
 	})
+}
+
+// lateTmux writes a wrapper for the real tmux whose new-session returns only
+// once the pane reads dead, as for an agent that exits before the probe's
+// first look at it, and copies what new-session printed to the returned file.
+// It waits for #{pane_dead} on the probe's own socket (session.run passes
+// -S <socket> first), and fails by name if that never comes.
+func lateTmux(t *testing.T, tmux, dir string) (shim, printed string) {
+	t.Helper()
+	shim, printed = filepath.Join(dir, "late-tmux.sh"), filepath.Join(dir, "printed")
+	script := `#!/bin/sh
+real='` + tmux + `'
+case " $* " in
+*" new-session "*) ;;
+*) exec "$real" "$@" ;;
+esac
+[ "$1" = -S ] || { echo "late tmux: want -S <socket> first, got $1" >&2; exit 1; }
+out=$("$real" "$@") || exit $?
+n=0
+until [ "$("$real" -S "$2" display-message -p -t ofp '#{pane_dead}')" = 1 ]; do
+  n=$((n + 1))
+  if [ "$n" -ge 200 ]; then
+    echo "late tmux: the pane was still alive 4s after new-session" >&2
+    exit 1
+  fi
+  sleep 0.02
+done
+printf '%s\n' "$out" > '` + printed + `'
+printf '%s\n' "$out"
+`
+	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil { // #nosec G306 -- a test wrapper that must be executable
+		t.Fatal(err)
+	}
+	return shim, printed
+}
+
+// assertNeverSampled checks that a probe run through lateTmux reached the
+// dead-pane path: the agent's pid is the one new-session printed, and no
+// process sample listed it, so the probe never read it from #{pane_pid}.
+func assertNeverSampled(t *testing.T, rep *Report, printedFile string) {
+	t.Helper()
+	b, err := os.ReadFile(printedFile)
+	if err != nil {
+		t.Fatalf("the late tmux never recorded what new-session printed: %v", err)
+	}
+	printed, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || printed <= 1 {
+		t.Fatalf("new-session printed %q; want the pane's pid", b)
+	}
+	if rep.AgentPID != printed {
+		t.Errorf("agent_pid = %d; want %d, the pid new-session printed for a pane already dead", rep.AgentPID, printed)
+	}
+	for _, a := range rep.Actions {
+		if slices.ContainsFunc(a.Processes, func(p Process) bool { return p.PID == printed }) {
+			t.Fatalf("action %s listed the agent (pid %d): a sample saw it alive, so this case did not reach the dead-pane path", a.Name, printed)
+		}
+	}
 }
 
 // runRealTmux runs the probe against the real tmux with an agent made of
