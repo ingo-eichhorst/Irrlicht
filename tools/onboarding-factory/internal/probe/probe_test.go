@@ -246,6 +246,23 @@ func TestMarkdownNamesBlindSpotsAndErrors(t *testing.T) {
 	}
 }
 
+// TestMarkdownSaysStoppedEarlyOnlyWhenItDid: an error after all five actions
+// ran (phase B's, or teardown's) is reported as that error; it did not stop
+// the probe early, and the five actions it watched stand.
+func TestMarkdownSaysStoppedEarlyOnlyWhenItDid(t *testing.T) {
+	rep := &Report{Agent: "x", Error: "the driver declares no DRIVE_ELICITS"}
+	for _, name := range []string{"start", "prompt", "approve", "interrupt", "exit"} {
+		rep.Actions = append(rep.Actions, Action{Name: name, AgentAliveAtEnd: true})
+	}
+	md := Markdown(rep)
+	if strings.Contains(md, "stopped early") {
+		t.Errorf("probe.md says the probe stopped early, but all five actions ran:\n%s", md)
+	}
+	if !strings.Contains(md, "still alive when the probe ended it") {
+		t.Errorf("probe.md does not say the agent was alive when the probe ended it:\n%s", md)
+	}
+}
+
 func TestTrackerAdoptsNothingFromARootAtOrBelowInit(t *testing.T) {
 	table := map[int]psRow{
 		0:  {PID: 0, PPID: 0, PGID: 0, Start: "s0", Args: "kernel_task"},

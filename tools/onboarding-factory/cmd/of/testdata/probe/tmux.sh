@@ -9,7 +9,9 @@
 #   state/keys         every key or literal string send-keys delivered, one per
 #                      line, in order; fake-agent.sh reads it as its keyboard
 #   state/pane.pid     the pid of the "pane" process new-session started
-#   state/pane.status  that process's exit status, once it has exited
+#   state/pane.status  that process's exit status, once it has exited: empty
+#                      when a signal ended it (written last: it marks the exit)
+#   state/pane.signal  the signal that ended it, in lower case ("kill")
 #   state/pane.out     that process's stdout and stderr (capture-pane prints it)
 #   state/remain       present when new-session's -f config set remain-on-exit
 #   state/no-pane      when present, display-message fails as a tmux with no
@@ -20,7 +22,13 @@
 # every later call fails with "no server running", unless the server started
 # with remain-on-exit on, in which case the dead pane stays: its #{pane_pid} is
 # empty, #{pane_dead} is 1, #{pane_dead_status} is the exit status, and
-# capture-pane still prints its text followed by a "Pane is dead" line.
+# capture-pane still prints its text followed by a "Pane is dead" line. For a
+# pane a signal ended, #{pane_dead_status} is empty and #{pane_dead_signal}
+# names the signal: a pane that ran `kill -KILL $$` read
+# `dead=1 pid=[] status=[] signal=[kill]` and "Pane is dead (signal kill, ...)".
+# `new-session -P -F '#{pane_pid}'` prints the pane's pid, and the pane's
+# process leads a process group of its own: in that same run it listed itself
+# with pgid equal to its pid. set -m gives the stub's pane process the same.
 here=$(cd "$(dirname "$0")" && pwd)
 state=$here/state
 mkdir -p "$state"
@@ -53,9 +61,12 @@ fi
 case "$sub" in
   new-session)
     cwd=$PWD
+    print= pfmt=
     while [[ $# -gt 0 ]]; do
       case "$1" in
         -d) shift ;;
+        -P) print=1; shift ;;
+        -F) pfmt=$2; shift 2 ;;
         -s|-x|-y) shift 2 ;;
         -c) cwd=$2; shift 2 ;;
         --) shift; break ;;
@@ -63,18 +74,33 @@ case "$sub" in
       esac
     done
     : > "$state/keys"
-    rm -f "$state/pane.pid" "$state/pane.status" "$state/remain"
+    rm -f "$state/pane.pid" "$state/pane.status" "$state/pane.signal" "$state/remain"
     if [[ -n $conf ]] && grep -q '^set -g remain-on-exit on$' "$conf"; then
       : > "$state/remain"
     fi
     # The pane runs with this stub's own environment, as a real pane inherits
-    # the server's. A monitor subshell records the exit status.
+    # the server's, in a process group of its own (set -m). A monitor subshell
+    # records how it ended: wait reports a signal death as 128 + the signal.
     (
+      set -m
       (cd "$cwd" && exec "$@") > "$state/pane.out" 2>&1 < /dev/null &
       echo $! > "$state/pane.pid.tmp" && mv "$state/pane.pid.tmp" "$state/pane.pid"
       wait $!
-      echo $? > "$state/pane.status"
+      rc=$?
+      if [[ $rc -gt 128 ]]; then
+        kill -l $((rc - 128)) | tr '[:upper:]' '[:lower:]' > "$state/pane.signal"
+        : > "$state/pane.status"
+      else
+        echo $rc > "$state/pane.status"
+      fi
     ) > /dev/null 2>&1 < /dev/null &
+    if [[ -n $print ]]; then
+      n=0
+      while [[ ! -s $state/pane.pid && $n -lt 500 ]]; do sleep 0.01; n=$((n + 1)); done
+      pid=$(cat "$state/pane.pid" 2>/dev/null)
+      [[ -n $pid ]] || { echo "stub tmux: the pane reported no pid within 5s" >&2; exit 1; }
+      printf '%s\n' "${pfmt//'#{pane_pid}'/$pid}"
+    fi
     ;;
   display-message)
     if [[ -f $state/no-pane ]]; then
@@ -83,13 +109,15 @@ case "$sub" in
     fi
     fmt=${!#}
     pid=$(cat "$state/pane.pid" 2>/dev/null)
-    dead=0 status=
+    dead=0 status= signal=
     if pane_dead; then
       dead=1 pid=
       status=$(cat "$state/pane.status" 2>/dev/null)
+      signal=$(cat "$state/pane.signal" 2>/dev/null)
     fi
     fmt=${fmt//'#{pane_pid}'/$pid}
     fmt=${fmt//'#{pane_dead_status}'/$status}
+    fmt=${fmt//'#{pane_dead_signal}'/$signal}
     fmt=${fmt//'#{pane_dead}'/$dead}
     printf '%s\n' "$fmt"
     ;;
@@ -106,7 +134,9 @@ case "$sub" in
     ;;
   capture-pane)
     cat "$state/pane.out" 2>/dev/null
-    if pane_dead; then
+    if pane_dead && [[ -s $state/pane.signal ]]; then
+      printf '\nPane is dead (signal %s)\n' "$(cat "$state/pane.signal")"
+    elif pane_dead; then
       printf '\nPane is dead (status %s)\n' "$(cat "$state/pane.status" 2>/dev/null)"
     fi
     ;;

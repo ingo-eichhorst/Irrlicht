@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,4 +215,97 @@ func TestRunAgainstARealTmux(t *testing.T) {
 	if !strings.Contains(string(env), "HOME=/tmp/ofp-") && !strings.Contains(string(env), "HOME=/private/tmp/ofp-") {
 		t.Errorf("the agent's HOME is not the isolated one:\n%s", env)
 	}
+}
+
+// TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft checks against the real
+// tmux what the stub only models: the pane's process leads its own process
+// group, so a helper the agent leaves in that group is listed and killed
+// whether or not a sample saw the agent alive, and an agent a signal killed
+// is recorded as such. Each agent ignores SIGHUP before it starts its helper,
+// as a daemonising CLI does, so the helper outlives the pane's hangup. It
+// skips only when no tmux is on PATH.
+func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skipf("no tmux on PATH (%v); the stub-driven Run tests model it", err)
+	}
+	daemonSrc := filepath.Join("..", "..", "cmd", "of", "testdata", "probe", "fake-daemon.sh")
+	daemon, err := filepath.Abs(daemonSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, script string
+	}{
+		// Exits before the probe's first process sample can see it.
+		{"daemon, then exit at once", "#!/bin/sh\ntrap '' HUP\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
+		// Lives long enough to be sampled, then orphans the helper as it exits.
+		{"daemon, then exit later", "#!/bin/sh\ntrap '' HUP\nsleep 1\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "daemon.pid")
+			killOnCleanup(t, pidFile)
+			t.Setenv("OFP_DAEMON", daemon)
+			t.Setenv("OFP_DAEMON_PID", pidFile)
+			rep := runRealTmux(t, tmux, dir, tc.script, "OFP_DAEMON", "OFP_DAEMON_PID")
+			b, err := os.ReadFile(pidFile)
+			if err != nil {
+				t.Fatalf("the agent never started its helper: %v", err)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil || pid <= 1 {
+				t.Fatalf("daemon.pid holds %q", b)
+			}
+			if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == pid && l.Killed }) {
+				t.Errorf("leftover_processes = %+v; want the helper (pid %d) listed as killed", rep.Leftover, pid)
+			}
+			if !waitGone(pid) {
+				t.Errorf("the helper (pid %d) is still running after the probe", pid)
+			}
+		})
+	}
+	t.Run("killed by a signal", func(t *testing.T) {
+		rep := runRealTmux(t, tmux, t.TempDir(), "#!/bin/sh\necho 'about to die'\nkill -KILL $$\n")
+		if rep.AgentExitedDuring != "start" || rep.AgentExitedMS == nil {
+			t.Errorf("agent exited during %q at %v; want during start", rep.AgentExitedDuring, rep.AgentExitedMS)
+		}
+		if rep.AgentExitStatus != nil {
+			t.Errorf("agent_exit_status = %d; a signal death has no exit status", *rep.AgentExitStatus)
+		}
+		if md := Markdown(rep); !strings.Contains(md, "killed by signal") {
+			t.Errorf("probe.md does not say a signal killed the agent:\n%s", md)
+		}
+	})
+}
+
+// runRealTmux runs the probe against the real tmux with an agent made of
+// script, handing it the named variables.
+func runRealTmux(t *testing.T, tmux, dir, script string, passEnv ...string) *Report {
+	t.Helper()
+	agent := filepath.Join(dir, "agent.sh")
+	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil { // #nosec G306 -- a test agent that must be executable
+		t.Fatal(err)
+	}
+	cfg := Config{
+		Agent: "real-tmux", Argv: []string{agent}, Tmux: tmux, PassEnv: passEnv,
+		Prompt: "x", SubmitKey: "Enter", ApproveKey: "y", InterruptKey: "C-c", ExitText: "/exit",
+		// TestRunAgainstARealTmux's long start window, for its reason: keys
+		// sent before the agent ran would reach it, and C-c would kill it.
+		StartWindow: 4 * time.Second, Window: 200 * time.Millisecond, InterruptDelay: 10 * time.Millisecond,
+		StartTimeout: 3 * time.Second, Poll: 100 * time.Millisecond,
+	}
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("agent_pid %d exited during %q; leftovers %+v", rep.AgentPID, rep.AgentExitedDuring, rep.Leftover)
+			for _, a := range rep.Actions {
+				t.Logf("action %s skipped=%q processes=%+v pane:\n%s", a.Name, a.Skipped, a.Processes, a.PaneTail)
+			}
+		}
+	})
+	return rep
 }

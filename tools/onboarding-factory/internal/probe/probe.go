@@ -308,14 +308,17 @@ func (p *prober) teardown(rep *Report) error {
 	return err
 }
 
+// submitPause is the pause between a typed line and its submit key. The
+// drivers pause 0.3s there; codex's Ink-based input has dropped an Enter sent
+// right behind the text (claudecode's step_send says so). A variable so that a
+// test can widen the window it interrupts.
+var submitPause = 300 * time.Millisecond
+
 func (p *prober) typeAndSubmit(text string) []string {
 	var out []string
 	if text != "" {
 		out = append(out, errs(p.sess.sendLiteral(text))...)
-		// The drivers pause 0.3s between the text and the submit key; codex's
-		// Ink-based input has dropped an Enter sent right behind the text
-		// (claudecode's step_send says so).
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(submitPause)
 	}
 	return append(out, errs(p.sess.sendKeys(p.cfg.SubmitKey))...)
 }

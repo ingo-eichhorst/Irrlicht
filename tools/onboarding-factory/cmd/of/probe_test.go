@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -27,6 +29,7 @@ type probeReportT struct {
 	Error          string           `json:"error"`
 	AgentPID       int              `json:"agent_pid"`
 	AgentExitedMS  *int64           `json:"agent_exited_ms"`
+	Base           string           `json:"base"`
 	BlindSpots     []string         `json:"blind_spots"`
 	Actions        []probeActionT   `json:"actions"`
 	Smoke          *probeSmokeT     `json:"smoke"`
@@ -473,16 +476,114 @@ func TestProbeArgvFromPrecheck(t *testing.T) {
 }
 
 func TestProbeUsageErrors(t *testing.T) {
-	for name, args := range map[string][]string{
-		"no agent":       {"probe"},
-		"not a slug":     {"probe", "Bad/Agent"},
-		"both phases":    {"probe", "x", "--skip-smoke", "--smoke-only"},
-		"extra arg":      {"probe", "x", "y"},
-		"own env":        {"probe", "x", "--pass-env", "HOME"},
-		"unknown column": {"probe", "newagent", "--repo-root", t.TempDir(), "--skip-smoke"},
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no agent":    {args: []string{"probe"}},
+		"not a slug":  {args: []string{"probe", "Bad/Agent"}},
+		"both phases": {args: []string{"probe", "x", "--skip-smoke", "--smoke-only"}},
+		"extra arg":   {args: []string{"probe", "x", "y"}},
+		// Everything else this call needs is given, so only the refusal of a
+		// name the probe sets itself can stop it; were that refusal gone, the
+		// probe would fail on the missing tmux, with exit 1, launching nothing.
+		"own env": {args: []string{"probe", "x", "--pass-env", "HOME", "--argv", "/bin/true", "--skip-smoke",
+			"--tmux", filepath.Join(t.TempDir(), "no-tmux"), "--out", t.TempDir()},
+			want: "--pass-env HOME: the probe sets that variable itself"},
+		"unknown column": {args: []string{"probe", "newagent", "--repo-root", t.TempDir(), "--skip-smoke"}},
 	} {
-		if code, _, stderr := runOf(args...); code != exitUsage {
+		code, _, stderr := runOf(tc.args...)
+		if code != exitUsage {
 			t.Errorf("%s: exit=%d; want %d (%s)", name, code, exitUsage, stderr)
 		}
+		if !strings.Contains(stderr, tc.want) {
+			t.Errorf("%s: stderr = %q; want it to say %q", name, stderr, tc.want)
+		}
+	}
+}
+
+// TestProbeHangupHelper is `of probe` run as a child process by
+// TestProbeTearsDownOnAHangup, which signals it. It does nothing otherwise.
+func TestProbeHangupHelper(t *testing.T) {
+	args := os.Getenv("OF_PROBE_HELPER_ARGS")
+	if args == "" {
+		t.Skip("runs only as TestProbeTearsDownOnAHangup's child")
+	}
+	os.Exit(run(strings.Split(args, "\x1f"), os.Stdout, os.Stderr))
+}
+
+// TestProbeTearsDownOnAHangup: a closed terminal or a dropped SSH session sends
+// the probe SIGHUP. It must end the probe as an interrupt does: teardown kills
+// what the agent left, the report is written, and the isolated base is
+// removed. The probe runs as a child process, so the signal cannot reach this
+// test binary.
+func TestProbeTearsDownOnAHangup(t *testing.T) {
+	stub := probeStub(t)
+	state := filepath.Join(stub, "state")
+	out := filepath.Join(t.TempDir(), "probe-out")
+	args := []string{"probe", "fakeagent",
+		"--argv", filepath.Join(stub, "fake-agent.sh"),
+		"--tmux", filepath.Join(stub, "tmux.sh"),
+		"--prompt", "PROBE-PROMPT",
+		"--start-window", "4s",
+		// Long enough that the hangup lands inside the prompt action.
+		"--window", "30s",
+		"--skip-smoke",
+		"--out", out}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestProbeHangupHelper$") // #nosec G204 -- this test binary, re-run as the probe's process
+	cmd.Env = append(os.Environ(), "OF_PROBE_HELPER_ARGS="+strings.Join(args, "\x1f"))
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stderr, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Should the probe die of the signal, nothing of its own cleans up: kill
+	// its agent and daemon, and remove the base named in the stub's call log.
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		for _, name := range []string{"pane.pid", "daemon.pid"} {
+			if b, err := os.ReadFile(filepath.Join(state, name)); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		}
+		if calls, err := os.ReadFile(filepath.Join(state, "calls.log")); err == nil {
+			if f := strings.Fields(string(calls)); len(f) > 1 && f[0] == "-S" && strings.HasPrefix(f[1], "/tmp/ofp-") {
+				_ = os.RemoveAll(filepath.Dir(f[1]))
+			}
+		}
+	})
+	daemonFile := filepath.Join(state, "daemon.pid")
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(daemonFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the fake agent never started its daemon within 30s\n%s", stderr.String())
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != exitFail {
+		t.Fatalf("of probe after SIGHUP: %v; want exit %d, a probe that tore down and reported\n%s", err, exitFail, stderr.String())
+	}
+	r := readProbeReport(t, out)
+	if !strings.Contains(r.Error, "interrupted") {
+		t.Errorf("report error = %q; want an interrupted probe", r.Error)
+	}
+	b, err := os.ReadFile(daemonFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	daemon, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if !slices.ContainsFunc(r.Leftover, func(l probeLeftoverT) bool { return l.PID == daemon && l.Killed }) {
+		t.Errorf("leftover_processes = %+v; want the daemon (pid %d) listed as killed", r.Leftover, daemon)
+	}
+	if _, err := os.Stat(r.Base); r.Base == "" || !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the isolated base %q is still there (stat: %v)", r.Base, err)
 	}
 }

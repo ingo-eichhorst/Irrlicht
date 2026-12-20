@@ -129,15 +129,15 @@ func TestRunTearsDownAfterAnInterrupt(t *testing.T) {
 	writeState(t, stub, "exit-after", "1.2")
 	cfg := stubConfig(stub, "fake-exits.sh")
 	cfg.StartWindow = 30 * time.Second
-	// Interrupt once the agent has exited and the probe has had two polls to
-	// see it — polled for, not slept on, so a loaded host cannot reorder the
-	// two. The stub writes pane.status when the agent's process ends.
+	// Interrupt once the agent has exited: the stub writes pane.status when
+	// the agent's process ends, and the test polls for it rather than sleeping.
+	// Whether a poll saw the exit before the interrupt does not matter to the
+	// assertions: teardown reads it from tmux's dead pane either way.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 			if _, err := os.Stat(filepath.Join(stub, "state", "pane.status")); err == nil {
-				time.Sleep(3 * cfg.Poll)
 				break
 			}
 		}
@@ -159,6 +159,127 @@ func TestRunTearsDownAfterAnInterrupt(t *testing.T) {
 	}
 	if !waitGone(daemon) {
 		t.Errorf("the daemon (pid %d) is still running after an interrupted probe", daemon)
+	}
+}
+
+// killOnCleanup SIGKILLs the pid in state/<name>, if the fake agent wrote
+// one, when the test ends: a test that fails before teardown kills it must not
+// leave its daemon running.
+func killOnCleanup(t *testing.T, path string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(path); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+}
+
+// TestRunListsADaemonLeftByAnAgentThatExitsAtOnce: an agent that starts a
+// background helper and exits before the probe's first process sample (a CLI
+// that gives up at start) must not leave the probe reporting no leftovers
+// while the helper runs. The stub's pane, like a real one, leads its own
+// process group, and the helper stays in it.
+func TestRunListsADaemonLeftByAnAgentThatExitsAtOnce(t *testing.T) {
+	stub := runStub(t)
+	writeState(t, stub, "spawn-daemon", "")
+	killOnCleanup(t, filepath.Join(stub, "state", "daemon.pid"))
+	rep, err := Run(context.Background(), stubConfig(stub, "fake-exits.sh"))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	daemon := daemonPID(t, stub)
+	if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == daemon && l.Killed }) {
+		t.Errorf("leftover_processes = %+v; want the daemon (pid %d) the agent left, listed as killed", rep.Leftover, daemon)
+	}
+	if !waitGone(daemon) {
+		t.Errorf("the daemon (pid %d) is still running after the probe", daemon)
+	}
+}
+
+// TestRunSendsNothingAfterAnInterrupt: Ctrl-C in the pause between a typed line
+// and its submit key must stop the submit. A key sent after the interrupt
+// reaches an agent the operator has just told the probe to stop, and what it
+// starts lands after the probe's last process sample.
+func TestRunSendsNothingAfterAnInterrupt(t *testing.T) {
+	stub := runStub(t)
+	cfg := stubConfig(stub, "fake-agent.sh")
+	// A prompt the fake agent ignores, so it starts nothing whose cleanup
+	// would depend on when the interrupt lands.
+	cfg.Prompt = "IGNORED-PROMPT"
+	// A wide pause, so the interrupt lands inside it on a loaded host too.
+	defer func(d time.Duration) { submitPause = d }(submitPause)
+	submitPause = 3 * time.Second
+	keys := filepath.Join(stub, "state", "keys")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if b, _ := os.ReadFile(keys); strings.Contains(string(b), "IGNORED-PROMPT\n") {
+				break
+			}
+		}
+		cancel()
+	}()
+	rep, err := Run(ctx, cfg)
+	if err == nil || !strings.Contains(rep.Error, "interrupted during prompt") {
+		t.Fatalf("Run err=%v report error=%q; want a probe interrupted during the prompt", err, rep.Error)
+	}
+	if got, _ := os.ReadFile(keys); string(got) != "IGNORED-PROMPT\n" {
+		t.Errorf("keys the agent received: %q; want only the prompt text, and no submit key after the interrupt", got)
+	}
+	if md := Markdown(rep); !strings.Contains(md, "stopped early") {
+		t.Errorf("probe.md does not say the probe stopped early:\n%s", md)
+	}
+}
+
+// TestTrackerAdoptsTheGroupAfterTheRootDies: a process the agent starts in its
+// own process group and orphans as it exits (a flusher, an uploader, a
+// server) belongs to the agent although no sample saw its parent, and so does
+// one left by an agent that exited before any sample saw it at all.
+func TestTrackerAdoptsTheGroupAfterTheRootDies(t *testing.T) {
+	tr := newTracker(10)
+	tr.update(map[int]psRow{10: {PID: 10, PPID: 9, PGID: 10, Start: "Thu Dec 17 10:00:00 2026", Args: "agent"}})
+	got := tr.update(map[int]psRow{13: {PID: 13, PPID: 1, PGID: 10, Start: "Thu Dec 17 10:00:05 2026", Args: "flusher"}})
+	if len(got) != 1 || got[0].PID != 13 {
+		t.Errorf("rows after the root died: %+v; want the flusher left in the agent's group", got)
+	}
+
+	never := newTracker(20)
+	got = never.update(map[int]psRow{23: {PID: 23, PPID: 1, PGID: 20, Start: "Thu Dec 17 10:00:05 2026", Args: "daemon"}})
+	if len(got) != 1 || got[0].PID != 23 {
+		t.Errorf("rows of a root no sample saw: %+v; want the daemon left in the group its pid names", got)
+	}
+}
+
+// TestTeardownRecordsASignalDeathAfterTheLastPoll: an agent a signal killed
+// after the last poll is recorded as exited, and how: tmux leaves the status
+// of such a pane empty and names the signal instead.
+func TestTeardownRecordsASignalDeathAfterTheLastPoll(t *testing.T) {
+	stub := runStub(t)
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	writeState(t, stub, "pane.pid", strconv.Itoa(gone.Process.Pid)+"\n")
+	writeState(t, stub, "pane.signal", "kill\n")
+	writeState(t, stub, "pane.status", "")
+	writeState(t, stub, "remain", "")
+	p := &prober{
+		sess:      session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		lastStart: time.Now().Add(-50 * time.Millisecond), lastName: "exit",
+	}
+	rep := &Report{Actions: []Action{{Name: "exit"}}}
+	if err := p.teardown(rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.AgentExitedDuring != "exit" || rep.AgentExitedMS == nil {
+		t.Errorf("a signal death after the last poll is not recorded: during=%q ms=%v", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	md := Markdown(rep)
+	if !strings.Contains(md, "killed by signal kill") || strings.Contains(md, "still alive") {
+		t.Errorf("probe.md does not say the agent was killed by signal kill:\n%s", md)
 	}
 }
 
