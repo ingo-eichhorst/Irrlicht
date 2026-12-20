@@ -46,6 +46,19 @@ jobs:
         with:
           go-version: 'stable'
 
+      # The recording rig's websocket capture (#2225) runs node's global
+      # WebSocket client, which only Node 22 and later ship without a flag.
+      # daemon-visibility_test.sh and run-cell-bundle_test.sh (smoke test),
+      # and tools/lib/drive-daemon-mutations_test.sh and
+      # run-bundle-mutations_test.sh (shared shell libs), drive the real
+      # capture script and fail loudly on a node without it. Pinned here,
+      # as web-test.yml pins it, rather than left to whatever node the runner
+      # image happens to carry.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
       # Formatting gate (#629): plain gofmt over every Go tree so drift can't
       # re-accumulate. Runs before the test steps so unformatted code fails
       # fast and cheap. Prints the offending files in the failure message.
