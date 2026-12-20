@@ -666,6 +666,25 @@ if want multiterm; then
   show_log_on_fail "$before" "$c"
 fi
 
+# Every case's record daemon is gone by now: the runner stopped it, or its EXIT
+# handler did. One still running was left behind by the run; each one found
+# here is reported and then stopped, so no run of this test, mutated or not,
+# leaves one behind. As run under 3.2.57 and 5.3.20 with run-bundle-mutations'
+# row 1 applied (the EXIT handler never armed), the replay and multiterm cases
+# each left one while the runners registered their observers' teardown after
+# spawn_record_daemon (28168b518): the refusal exited 5 with the daemon up.
+# drive-daemon-mutations' rows 40 and 41 hold that.
+for pidf in "$TMP"/*/h/stub-daemon.pid; do
+  [[ -f "$pidf" ]] || continue
+  case_name="${pidf#"$TMP/"}"
+  case_name="${case_name%%/*}"
+  dpid="$(cat "$pidf" 2>/dev/null)"
+  if [[ -n "$dpid" ]] && kill -0 "$dpid" 2>/dev/null; then
+    fail "$case_name: the run left no record daemon running" "pid $dpid gone" "still running"
+    kill "$dpid" 2>/dev/null
+  fi
+done
+
 echo ""
 if [[ "$ran" -eq 0 ]]; then
   echo "run-cell-bundle_test: RUN_BUNDLE_E2E_ONLY='$ONLY' matched no case — refusing to report a pass" >&2

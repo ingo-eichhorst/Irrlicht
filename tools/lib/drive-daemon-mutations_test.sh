@@ -91,6 +91,13 @@
 #      source mutation) must refuse with exit 2 rather than run its cases
 #  37. the teardown no longer sends its stderr to stdout → its warnings reach
 #      the caller's stderr, a dead pipe under `… 2>&1 | head`
+#  38. run-cell.sh registers stop_visibility_on_exit after the spawn again (the
+#      order 28168b518 shipped) → the order section names the moved call
+#  39. the same move in run-cell-multi.sh
+#  40. that move with the EXIT trap cleared before the registration → the
+#      refused registration exits 5 with the record daemon still running, and
+#      run-cell-bundle_test.sh's sweep (the replay case) names it
+#  41. the same in run-cell-multi.sh (the multiterm case)
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
 # assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
@@ -589,6 +596,73 @@ assert_bash_test_goes_red \
   "$VISIBILITY_TEST" \
   "FAIL: exit-stop stderr" \
   exit-stop
+
+# ── 38, 39. the registration moves back after the spawn ──
+# Each runner registers stop_visibility_on_exit right after run_bundle_arm.
+# Moved back to where 28168b518 had it, right after start_ui_capture (so after
+# spawn_record_daemon), the order section goes red. REG_ANCHOR is derived from
+# the file as it stands, as in rows 17 and 18: the runner from the registration
+# line through its start_ui_capture line. REG_MOVED is the same text with the
+# registration block (through its closing `}`) moved after start_ui_capture.
+reg_move() {
+  local span
+  span="$(sed -n '/^run_bundle_add_teardown stop_visibility_on_exit || {$/,/^start_ui_capture /p' "$REPO_ROOT/$1")"
+  REG_ANCHOR="$span"
+  REG_BLOCK="$(sed -n '/^run_bundle_add_teardown stop_visibility_on_exit || {$/,/^}$/p' <<<"$span")"
+  REG_REST="$(sed '/^run_bundle_add_teardown stop_visibility_on_exit || {$/,/^}$/d' <<<"$span")"
+  REG_MOVED="$REG_REST"$'\n'"$REG_BLOCK"
+}
+# reg_derived <runner> — 0 when reg_move found the shape the rows need: a
+# registration block ending in `}`, then the spawn, then start_ui_capture.
+reg_derived() {
+  local nl=$'\n'
+  [[ "${REG_BLOCK%%"$nl"*}" == 'run_bundle_add_teardown stop_visibility_on_exit || {' &&
+     "$REG_BLOCK" == *"$nl}" && "$REG_ANCHOR" == *spawn_record_daemon* &&
+     "${REG_ANCHOR##*"$nl"}" == 'start_ui_capture '* ]]
+}
+for runner in run-cell.sh run-cell-multi.sh; do
+  reg_move "tools/onboarding-factory/scripts/$runner"
+  if ! reg_derived; then
+    echo "FAIL: $runner registering stop_visibility_on_exit after the spawn — could not derive the anchor"
+    echo "      (registration block, spawn_record_daemon, start_ui_capture) from $runner; the row did NOT run."
+    fails=$((fails + 1))
+    continue
+  fi
+  assert_bash_test_goes_red \
+    "$runner registering stop_visibility_on_exit after the spawn" \
+    "tools/onboarding-factory/scripts/$runner" \
+    "$REG_ANCHOR" \
+    "$REG_MOVED" \
+    "$VISIBILITY_TEST" \
+    "FAIL: rig order ($runner)" \
+    order
+done
+
+# ── 40, 41. what that order costs when the registration is refused ──
+# The same move, with the EXIT trap cleared just before the registration: the
+# handler not armed, which is the only way the registration is refused
+# (run-bundle-mutations' row 1 un-arms it in lib/run-bundle.sh instead; one
+# mutation here has to carry both). Refused after the spawn, the runner exits
+# 5 with the record daemon still running, and run-cell-bundle_test.sh's sweep
+# names it. Unmoved, the same refusal comes before the spawn and the sweep
+# stays quiet (as run on both bashes, with run-bundle-mutations' row 1 applied).
+for row in "run-cell.sh replay" "run-cell-multi.sh multiterm"; do
+  runner="${row%% *}" e2e_case="${row#* }"
+  reg_move "tools/onboarding-factory/scripts/$runner"
+  if ! reg_derived; then
+    echo "FAIL: $runner leaving the daemon running after a refused registration — could not derive the anchor"
+    echo "      from $runner; the row did NOT run."
+    fails=$((fails + 1))
+    continue
+  fi
+  RUN_BUNDLE_E2E_ONLY="$e2e_case" assert_bash_test_goes_red \
+    "$runner leaving the record daemon running after a refused registration" \
+    "tools/onboarding-factory/scripts/$runner" \
+    "$REG_ANCHOR" \
+    "$REG_REST"$'\n'"trap - EXIT"$'\n'"$REG_BLOCK" \
+    "$BUNDLE_TEST" \
+    "FAIL: $e2e_case: the run left no record daemon running"
+done
 
 echo
 if [[ $fails -eq 0 ]]; then

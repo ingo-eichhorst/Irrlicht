@@ -825,11 +825,13 @@ assert_order() {
 }
 if want_section order; then
   echo "== the runners call the lib in the order this composition replays =="
+  # The observers' teardown joins the bundle's EXIT handler before the daemon
+  # is spawned: a refused registration then exits with nothing left running.
   assert_order run-cell.sh "$ROOT/tools/onboarding-factory/scripts/run-cell.sh" \
+    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     'ui_capture_preflight || exit 1' \
     '  spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTER" || exit 1' \
     'start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1' \
-    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     'start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"' \
     '# BEGIN driver_pid_capture' \
     'ACTUAL_UUID="$(cat "$STAGING/session.uuid" 2>/dev/null || true)"' \
@@ -838,11 +840,11 @@ if want_section order; then
     'stop_ui_capture' \
     "# Flush the daemon's recorder before we curate."
   assert_order run-cell-multi.sh "$ROOT/tools/onboarding-factory/scripts/run-cell-multi.sh" \
+    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     '  stop_ui_capture' \
     'ui_capture_preflight || { write_error_manifest "ui_capture_unready"; exit 1; }' \
     'spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTERS_CSV" \' \
     'start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }' \
-    'run_bundle_add_teardown stop_visibility_on_exit || {' \
     'stop_ui_capture' \
     'stop_record_daemon || TEARDOWN_RC=$?'
   # Each runner's write_error_manifest stops its observers BEFORE it grades them

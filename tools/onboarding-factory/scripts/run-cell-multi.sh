@@ -265,6 +265,13 @@ run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
 for a in "${ADAPTERS[@]}"; do
   run_bundle_track_cli "$a" "$STAGING/$a/precheck.json"
 done
+# As in run-cell.sh: the observers' teardown (#2225) joins the EXIT handler
+# before the daemon or the capture starts, so a refusal (the handler is not
+# armed, so nothing would drain the daemon either) exits with nothing running.
+run_bundle_add_teardown stop_visibility_on_exit || {
+  echo "runtime_gap: run-cell-multi.sh's capture teardown could not join the EXIT handler" >&2
+  exit 5
+}
 GIT_HEAD_START="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 MANIFEST="$STAGING/run-manifest.json"
@@ -357,15 +364,10 @@ spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPT
   || { write_error_manifest "daemon_socket_missing"; exit 1; }
 
 # What the UI receives (#2225), from before the drivers start until just before
-# the daemon is drained. Refused here, before any driver spends anything.
+# the daemon is drained. Refused here, before any driver spends anything. The
+# EXIT handler stops it before it drains the daemon, on an exit that skips the
+# stop below (registered right after run_bundle_arm).
 start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }
-# As in run-cell.sh: the EXIT handler stops the capture before it drains the
-# daemon, on an exit that skips the stop below.
-run_bundle_add_teardown stop_visibility_on_exit || {
-  echo "runtime_gap: run-cell-multi.sh's capture teardown could not join the EXIT handler" >&2
-  stop_visibility_on_exit
-  exit 5
-}
 
 # --- Launch every adapter's interactive driver CONCURRENTLY -------------
 # All share $SHARED_CWD (the same workspace). Each gets its own staging

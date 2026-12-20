@@ -44,7 +44,9 @@
 #       {discovery_ms, discovery, ui_capture} for run-manifest.json.
 #   stop_visibility_on_exit
 #       For run_bundle_add_teardown (lib/run-bundle.sh): both runners register
-#       it right after start_ui_capture, so the bundle's EXIT handler stops
+#       it right after run_bundle_arm, before the daemon is spawned, so a
+#       refused registration exits with nothing running (pinned by the order
+#       section of daemon-visibility_test.sh), and the bundle's EXIT handler stops
 #       whatever is still running BEFORE it drains the daemon, on the exits
 #       that skip the runner's own stops (a signal, a dead stdout, a bare
 #       exit). Without it the capture stayed attached through the shutdown and

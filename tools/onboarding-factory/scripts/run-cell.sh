@@ -431,6 +431,18 @@ run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
   "$(jq -nc --arg adapter "$ADAPTER" --arg scenario "$FOLDER" --arg execution_profile "$EXECUTION_PROFILE" \
       '{adapter: $adapter, scenario: $scenario, execution_profile: $execution_profile}')" || exit 1
 run_bundle_track_cli "$ADAPTER" "$STAGING/precheck.json"
+# The observers' teardown (#2225) joins the EXIT handler now, before the daemon
+# or either observer starts: the handler runs it before it drains the daemon,
+# on an exit that skips the stops below, and it does nothing for an observer
+# that never started. A refusal means the handler is not armed, so nothing
+# would drain the daemon either: refused here, the run exits with nothing yet
+# running. Registered after the spawn, it exited 5 with the record daemon left
+# running (run-cell-bundle_test.sh's sweep, the replay case with the handler
+# never armed).
+run_bundle_add_teardown stop_visibility_on_exit || {
+  echo "runtime_gap: run-cell.sh's capture teardown could not join the EXIT handler" >&2
+  exit 5
+}
 
 # Repo provenance (#1333 / B7). Serialized recording assumes exclusive use of
 # the worktree; nothing enforced it, so a concurrent session's commits could
@@ -698,16 +710,10 @@ fi
 # On every run, from here until just before the daemon is stopped. Refused
 # here, before the driver has spent anything, when it cannot open: a run whose
 # UI stream went unrecorded is a run whose evidence has a hole in it. The
-# capture ends itself if this script dies first (lib/daemon-visibility.sh).
+# capture ends itself if this script dies first (lib/daemon-visibility.sh). Its
+# teardown already sits in the EXIT handler (registered right after
+# run_bundle_arm).
 start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1
-# The observers' teardown joins lib/run-bundle.sh's EXIT handler, which runs it
-# before it drains the daemon, on an exit that skips the stops below. A refusal
-# means that handler is not armed: stop the observers rather than leave them.
-run_bundle_add_teardown stop_visibility_on_exit || {
-  echo "runtime_gap: run-cell.sh's capture teardown could not join the EXIT handler" >&2
-  stop_visibility_on_exit
-  exit 5
-}
 
 # --- Drive the agent ----------------------------------------------------
 # Drivers are responsible for resolving the transcript path and writing
