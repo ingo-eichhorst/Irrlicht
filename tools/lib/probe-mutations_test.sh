@@ -56,9 +56,9 @@
 #      (TestObserveKeepsWhatItSawWhenTheTableFails);
 #  17. of probe not handing the probe a log → no [probe] progress lines, and
 #      teardown's "left pid running" never prints (TestProbeFakeAgent/log);
-#  18. the group rule held only while the pane process lives (5f489352d held
-#      it only while a member lived) → what the agent leaves in its group as
-#      it exits is dropped (TestTrackerAdoptsTheGroupAfterTheRootDies);
+#  18. the group rule reverted to 5f489352d's member-only form (a process
+#      joins the group only while a member holds it) → what the agent leaves
+#      in its group as it exits is dropped (TestTrackerAdoptsTheGroupAfterTheRootDies);
 #  19. the group rule's start-time bound removed → the children of a
 #      recycled leader pid are adopted (TestTrackerRefusesARecycledLeadersChildren);
 #  20. a start time that does not parse taken as in time → it is adopted
@@ -84,10 +84,17 @@
 #      the last poll goes unrecorded (TestTeardownRecordsASignalDeathAfterTheLastPoll);
 #  29. a dead pane's pid no longer taken from new-session's output → the
 #      agent has no pid, and teardown reports what it left as unknown
-#      (TestRunListsADaemonLeftByAnAgentThatExitsAtOnce).
+#      (TestRunListsADaemonLeftByAnAgentThatExitsAtOnce);
+#  30. the group rule's member-holds-the-group arm removed → a process an
+#      exit hook orphans into the group long after the agent exited is
+#      dropped (TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup);
+#  31. that arm counting a member pid without checking it is still the
+#      process that joined → a recycled leader pid holds the group, and its
+#      children are adopted (TestTrackerRefusesARecycledLeadersChildren).
 #
 # Rows 13-17 cover the /simplify pass's additions, which had no "before".
-# Rows 18-29 cover the guards the review of 5f489352d added; the defects it
+# Rows 18-29 cover the guards the review of 5f489352d added, rows 30-31 the
+# one the review of 54a9d72a4 restored; the defects it
 # found have red-first tests of their own (the PR body carries those runs).
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
@@ -176,10 +183,10 @@ fi
 
 CMD_OF="./tools/onboarding-factory/cmd/of/"
 PKG="./tools/onboarding-factory/internal/probe/"
-# The internal/probe tests rows 7, 8, 10-12, 14-16, 18-22, 24-26, 28 and 29 are
-# judged through. A row judged through another internal/probe test adds it
+# The internal/probe tests rows 7, 8, 10-12, 14-16, 18-22, 24-26 and 28-31
+# are judged through. A row judged through another internal/probe test adds it
 # here, so the baseline runs it.
-PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce)$'
+PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce|TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup)$'
 
 # The unmutated tests must pass, or a red row proves nothing: the probe tests
 # of both packages that the rows below are judged through. internal/probe's
@@ -380,10 +387,10 @@ assert_go_red "of probe not handing the probe a log" "$CMD_OF" "$PROBE_CMD" \
   "--- FAIL: TestProbeFakeAgent/log" \
   "stderr carries no [probe] progress lines"
 
-# ── 18. the group rule held only while the pane process lives ──
-assert_go_red "the group rule held only while the pane process lives" "$PKG" "$PROC" \
-  'return t.leads() && r.PGID == t.root && t.startedInTime(r)' \
-  'return t.leads() && r.PGID == t.root && t.goneAt.IsZero()' \
+# ── 18. the group rule reverted to member-only ──
+assert_go_red "the group rule reverted to 5f489352d's member-only form" "$PKG" "$PROC" \
+  'return t.leads() && r.PGID == t.root && (held || t.startedInTime(r))' \
+  'return t.leads() && r.PGID == t.root && held' \
   '^TestTrackerAdoptsTheGroupAfterTheRootDies$' \
   "--- FAIL: TestTrackerAdoptsTheGroupAfterTheRootDies" \
   "rows after the root died: []"
@@ -475,6 +482,22 @@ assert_go_red "a dead pane's pid not taken from new-session's output" "$PKG" "$P
   '^TestRunListsADaemonLeftByAnAgentThatExitsAtOnce$' \
   "--- FAIL: TestRunListsADaemonLeftByAnAgentThatExitsAtOnce" \
   "exited before tmux reported its pid"
+
+# ── 30. the member-holds-the-group arm removed ──
+assert_go_red "the group rule's member-holds-the-group arm removed" "$PKG" "$PROC" \
+  'return t.leads() && r.PGID == t.root && (held || t.startedInTime(r))' \
+  'return t.leads() && r.PGID == t.root && t.startedInTime(r)' \
+  '^TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup$' \
+  "--- FAIL: TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup" \
+  "members = [11]; want [11 12]"
+
+# ── 31. a group holder counted without its identity checked ──
+assert_go_red "a member pid counted as holding the group without its identity checked" "$PKG" "$PROC" \
+  'if r, ok := table[pid]; ok && r.PGID == t.root && t.stillOurs(r) {' \
+  'if r, ok := table[pid]; ok && r.PGID == t.root {' \
+  '^TestTrackerRefusesARecycledLeadersChildren$' \
+  "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
+  "pid 22 started 40 minutes after the agent was gone"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

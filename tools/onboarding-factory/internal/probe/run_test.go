@@ -328,6 +328,34 @@ func TestTrackerRefusesARecycledLeadersChildren(t *testing.T) {
 	}
 }
 
+// TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup: after the pane
+// process is gone, a process the tracker holds can still be in its group (an
+// exit hook). While one is, the group cannot have been handed out again, so a
+// process orphaned into it later, however late, is the agent's.
+func TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup(t *testing.T) {
+	clock := time.Date(2026, 12, 17, 10, 0, 0, 500_000_000, time.Local)
+	tr := newTracker(10)
+	tr.now = func() time.Time { return clock }
+	hook := psRow{PID: 11, PPID: 10, PGID: 10, Start: lstart(clock.Add(-time.Minute)), Args: "exit-hook"}
+	tr.update(map[int]psRow{
+		10: {PID: 10, PPID: 9, PGID: 10, Start: lstart(clock.Add(-2 * time.Minute)), Args: "agent"},
+		11: hook,
+	})
+	// The agent exits; the hook, reparented, stays in its group.
+	hook.PPID = 1
+	tr.update(map[int]psRow{11: hook})
+	// Long after: the hook orphans an uploader into the group through a shell
+	// that exits before any sample sees it.
+	late := psRow{PID: 12, PPID: 1, PGID: 10, Start: lstart(clock.Add(5 * time.Second)), Args: "uploader"}
+	var pids []int
+	for _, r := range tr.update(map[int]psRow{11: hook, 12: late}) {
+		pids = append(pids, r.PID)
+	}
+	if !slices.Equal(pids, []int{11, 12}) {
+		t.Errorf("members = %v; want [11 12]: the uploader joined the group the hook still holds", pids)
+	}
+}
+
 // TestObserveTakesItsLastSampleAfterAnInterruptedSend: a key already on its
 // way when the probe is interrupted still lands, so the action's last process
 // sample waits for the send and sees what it started.

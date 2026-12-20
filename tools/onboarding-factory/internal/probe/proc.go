@@ -159,12 +159,14 @@ func splitFields(line string, n int) ([]string, string) {
 // killed.
 //
 // The group's id is the pane process's pid, and that pid too can be handed
-// out again once the process and its group are gone. So once a sample finds
-// the pane process gone, a process joins through the group only if it started
-// no later than that sample (startedInTime). POSIX forbids reissuing a pid
-// while a group with that id has a process in it, so a process that started
-// while the group was the agent's is the agent's; one that started later may
-// belong to a new group under the same id. Telling the two apart in the second
+// out again once the process and its group are gone. POSIX forbids reissuing
+// a pid while a group with that id has a process in it. So once a sample finds
+// the pane process gone, a process joins through the group while a member the
+// tracker holds is still in it (groupHeld: the group cannot have been handed
+// out again, which is 5f489352d's rule), or if it started no later than that
+// sample (startedInTime): it started while the group was the agent's. One that
+// started later into a group no member holds may belong to a new group under
+// the same id. Telling the two apart in the second
 // between the pane process's exit and the sample that found it gone would take
 // the system handing the same pid out again within that second; the tracker
 // does not try.
@@ -206,13 +208,14 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 	if t.goneAt.IsZero() && (!ok || !t.stillOurs(r)) {
 		t.goneAt = t.now()
 	}
+	held := t.groupHeld(table)
 	for grew := true; grew; {
 		grew = false
 		for pid, r := range table {
 			if _, ok := t.members[pid]; ok {
 				continue
 			}
-			if t.related(r, table) {
+			if t.related(r, table, held) {
 				t.members[pid] = r.Start
 				grew = true
 			}
@@ -230,8 +233,9 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 
 // related reports whether r is the child of a member that is itself still
 // the process that joined, or a process in the group the pane process leads
-// that started while that group was the agent's.
-func (t *tracker) related(r psRow, table map[int]psRow) bool {
+// while a member holds that group (held) or that started while the group was
+// the agent's.
+func (t *tracker) related(r psRow, table map[int]psRow, held bool) bool {
 	if r.PID <= 1 {
 		return false
 	}
@@ -240,7 +244,20 @@ func (t *tracker) related(r psRow, table map[int]psRow) bool {
 			return true
 		}
 	}
-	return t.leads() && r.PGID == t.root && t.startedInTime(r)
+	return t.leads() && r.PGID == t.root && (held || t.startedInTime(r))
+}
+
+// groupHeld reports whether a process that was a member before this sample is
+// in table, is still the process that joined, and is in the group the pane
+// process leads: while one is, that group's id cannot have been handed out
+// again.
+func (t *tracker) groupHeld(table map[int]psRow) bool {
+	for pid := range t.members {
+		if r, ok := table[pid]; ok && r.PGID == t.root && t.stillOurs(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // lstartLayout is ps's lstart under LC_ALL=C as readProcessTable keeps it:
