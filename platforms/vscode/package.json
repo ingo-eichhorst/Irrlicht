@@ -132,7 +132,7 @@
     "@types/node": "26.6.11",
     "@types/vscode": "1.90.0",
     "@types/ws": "8.18.2",
-    "@vscode/test-electron": "3.1.0",
+    "@vscode/test-electron": "4.0.0",
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
     "ovsx": "1.4.0",
