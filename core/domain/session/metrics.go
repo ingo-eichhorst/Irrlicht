@@ -372,6 +372,18 @@ type SessionMetrics struct {
 	// persisted.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
 
+	// PassEventTypes and PassEventCount are the last tailer pass's
+	// tailer.SessionMetrics fields of the same names: the event types that
+	// pass applied (the newest MaxPassEventTypes of them) and how many it
+	// applied. Transient — never persisted — and read only by the --record
+	// decision trace (#2222), which moves them off the metrics after each
+	// read a classify pass decides from (the services package's
+	// SessionDetector.stashEventTypes). Two reads decide no pass and are left
+	// here, listed on no trace line, until the next Load drops them: a new
+	// session's first read and the startup re-evaluation's.
+	PassEventTypes []string `json:"-"`
+	PassEventCount int      `json:"-"`
+
 	// HookTurnDone is true when Claude Code's Stop hook fired for this session's
 	// current turn — an authoritative, per-adapter turn-done push delivered at
 	// true turn end (issue #1161). Transient and live-only: the detector's
@@ -808,6 +820,12 @@ func (m *SessionMetrics) backgroundAgentsMayRun() bool {
 	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
 }
 
+// MaxPassEventTypes bounds PassEventTypes, in the tailer that fills it and on
+// the decision-trace line that collects it, so the first pass over a long
+// transcript — every line of it is new — cannot write one enormous trace
+// line. The newest are kept: they are the ones the pass's verdict reads.
+const MaxPassEventTypes = 64
+
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
 func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 	if newM == nil {
@@ -917,6 +935,10 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// is listed for the reason TranscriptPermissionPending is: a field
 		// this allowlist omits never reaches the classify pass live (#2205).
 		TranscriptPermissionResolvedThisPass: newM.TranscriptPermissionResolvedThisPass,
+		// Per-pass, copied verbatim for the same reason; the --record decision
+		// trace (#2222) reads them off the merged metrics.
+		PassEventTypes: newM.PassEventTypes,
+		PassEventCount: newM.PassEventCount,
 
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the

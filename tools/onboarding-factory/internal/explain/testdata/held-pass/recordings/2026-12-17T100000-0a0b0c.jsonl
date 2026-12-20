@@ -1,0 +1,8 @@
+{"seq":1,"ts":"2026-12-17T10:00:00.000Z","kind":"transcript_new","session_id":"sess-explain-a","adapter":"claude-code","transcript_path":"/fixture/sess-explain-a.jsonl"}
+{"seq":2,"ts":"2026-12-17T10:00:00.010Z","kind":"state_transition","session_id":"sess-explain-a","new_state":"working","reason":"new session created"}
+{"seq":3,"ts":"2026-12-17T10:00:01.000Z","kind":"transcript_activity","session_id":"sess-explain-a","adapter":"claude-code","transcript_path":"/fixture/sess-explain-a.jsonl","file_size":900}
+{"seq":4,"ts":"2026-12-17T10:00:01.005Z","kind":"state_transition","session_id":"sess-explain-a","prev_state":"working","new_state":"waiting","reason":"waiting for user: AskUserQuestion","inputs":{"has_open_tool_call":true,"last_open_tool_names":["AskUserQuestion"],"last_event_type":"tool_use","decided_by_tier":"transcript","decided_by_rule":"user_blocking_tool"}}
+{"seq":5,"ts":"2026-12-17T10:00:02.000Z","kind":"transcript_new","session_id":"sess-other-b","adapter":"claude-code","transcript_path":"/fixture/sess-other-b.jsonl"}
+{"seq":6,"ts":"2026-12-17T10:00:03.000Z","kind":"transcript_activity","session_id":"sess-explain-a","adapter":"claude-code","transcript_path":"/fixture/sess-explain-a.jsonl","file_size":1400}
+{"seq":7,"ts":"2026-12-17T10:00:10.000Z","kind":"transcript_activity","session_id":"sess-explain-a","adapter":"claude-code","transcript_path":"/fixture/sess-explain-a.jsonl","file_size":1900}
+{"seq":8,"ts":"2026-12-17T10:00:10.004Z","kind":"state_transition","session_id":"sess-explain-a","prev_state":"waiting","new_state":"working","reason":"transcript activity","inputs":{"last_event_type":"assistant","decided_by_tier":"transcript","decided_by_rule":"transcript_activity"}}

@@ -128,7 +128,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "switchSegment drops the old segment's tailer without reading its tail" \
   "$SEGMENTS" \
-  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
+  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t\td.stashEventTypes(state) // the old segment\'s tail, for the next pass line (#2222)\n\t}' \
   $'\t_ = os.Stat' \
   'TestSessionDetector_SegmentRotation_OldSegmentTailIsRead$' \
   'want "ready"'

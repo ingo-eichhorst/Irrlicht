@@ -144,7 +144,7 @@ func (d *SessionDetector) promoteChildToReady(s *session.SessionState, parentID 
 	s.State = session.StateReady
 	s.UpdatedAt = now
 	s.WaitingStartTime = nil
-	d.record(lifecycle.Event{
+	d.recordBypass("subagent-ready", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: s.SessionID,
 		PrevState: prev,
@@ -302,7 +302,7 @@ func (d *SessionDetector) holdParentWorkingForNewChild(parentID string) {
 		if err != nil || parent == nil || parent.State != session.StateReady {
 			return
 		}
-		d.record(lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: session.StateWorking, Reason: "new child discovered while ready — holding working"})
+		d.recordBypass("parent-hold-new-child", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: session.StateWorking, Reason: "new child discovered while ready — holding working"})
 		parent.State = session.StateWorking
 		parent.UpdatedAt = d.nowFn().Unix()
 		d.forgetHookTurnEnd(parentID)
@@ -409,7 +409,7 @@ func (d *SessionDetector) transitionParentAfterChildrenDone(parent *session.Sess
 		d.log.LogInfo(logComponentSessionDetector, parentID,
 			fmt.Sprintf("children done, parent re-evaluated: %s", reason))
 	}
-	d.record(lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: newState, Reason: reason})
+	d.recordBypass("parent-reeval", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: newState, Reason: reason})
 	parent.State = newState
 	parent.UpdatedAt = now
 	// ClassifyState here reads no hook overlay, so whatever it decided is not

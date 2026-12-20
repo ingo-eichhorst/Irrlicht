@@ -192,6 +192,8 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		SessionError:                      convertSessionError(m.SessionError),
 
 		TranscriptPermissionResolvedThisPass: m.TranscriptPermissionResolvedThisPass,
+		PassEventTypes:                       copyStrings(m.PassEventTypes),
+		PassEventCount:                       m.PassEventCount,
 	}
 	// Execution confidence (#737): derived here so live and replay agree.
 	session.ApplyExecutionConfidence(result, m.ExecutionConfidence)

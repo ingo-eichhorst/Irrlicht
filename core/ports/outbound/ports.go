@@ -302,6 +302,21 @@ type EventRecorder interface {
 	Close() error
 }
 
+// DecisionTracer receives the per-pass decision trace (issue #2222): one
+// lifecycle.PassTrace for every evaluation pass of every session, including the
+// passes that publish nothing, plus one for every state transition authored
+// outside the classify pass. It is wired only under --record, beside the
+// EventRecorder. Without one the detector builds no trace lines, though the
+// tailer still keeps each pass's newest event types (see its
+// notePassEventType).
+// Implementations must be safe for concurrent use.
+type DecisionTracer interface {
+	// Trace writes one line. Best-effort: it never blocks the pass on a
+	// failed write.
+	Trace(line lifecycle.PassTrace)
+	Close() error
+}
+
 // TokenTypeKeys are the four token-kind keys used when grouping the tokens
 // metric by token_type (one stacked band each) and as the vocabulary of the
 // token_type cross-filter. Order is the natural input→output→cache reading.

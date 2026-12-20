@@ -69,6 +69,11 @@ source "$SCRIPT_DIR/lib/spawn-record-daemon.sh"
 # sid_in_recording, reconcile_slot_csv) — shared + unit-tested in lib/.
 # shellcheck source=lib/reconcile.sh
 source "$SCRIPT_DIR/lib/reconcile.sh"
+# The websocket stream a UI received, captured on every run into
+# ui-updates.jsonl (#2225) — the same lib run-cell.sh uses. This rig takes the
+# capture only; the slow-discovery warning is run-cell.sh's.
+# shellcheck source=lib/daemon-visibility.sh
+source "$SCRIPT_DIR/lib/daemon-visibility.sh"
 # Recipe ↔ driver lint (#476) — same backstop run-cell.sh applies, so the
 # cross-adapter path also refuses a missing driver step BEFORE recording.
 # shellcheck source=lib/recipe-lint.sh
@@ -260,6 +265,13 @@ run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
 for a in "${ADAPTERS[@]}"; do
   run_bundle_track_cli "$a" "$STAGING/$a/precheck.json"
 done
+# As in run-cell.sh: the observers' teardown (#2225) joins the EXIT handler
+# before the daemon or the capture starts, so a refusal (the handler is not
+# armed, so nothing would drain the daemon either) exits with nothing running.
+run_bundle_add_teardown stop_visibility_on_exit || {
+  echo "runtime_gap: run-cell-multi.sh's capture teardown could not join the EXIT handler" >&2
+  exit 5
+}
 GIT_HEAD_START="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
 MANIFEST="$STAGING/run-manifest.json"
@@ -272,6 +284,7 @@ DAEMON_SHUTDOWN="unknown"
 # each adapter driver's exit-reason (from its per-adapter staging subdir).
 write_error_manifest() {
   local error_code="$1" a r
+  stop_ui_capture   # #2225: graded into this manifest; a no-op unless running
   local extras_json="${2:-}"
   [[ -n "$extras_json" ]] || extras_json="{}"
   local reasons="{}"
@@ -287,9 +300,10 @@ write_error_manifest() {
     --arg daemon_shutdown "$DAEMON_SHUTDOWN" \
     --argjson driver_exit_reasons "$reasons" \
     --argjson extras "$extras_json" \
+    --argjson visibility "$(visibility_manifest_json)" \
     '{scenario: $scenario, verdict: "ERROR", cross_adapter: $adapters,
       error: $error, staging: $staging, daemon_shutdown: $daemon_shutdown,
-      driver_exit_reasons: $driver_exit_reasons} + $extras' \
+      driver_exit_reasons: $driver_exit_reasons} + $visibility + $extras' \
     > "$MANIFEST"
 }
 
@@ -345,8 +359,15 @@ if multi_wipes_state_stores "${ADAPTERS[@]}"; then
   # shellcheck disable=SC2034  # read by the sourced spawn-record-daemon.sh (spawn_record_daemon)
   RECORD_DAEMON_WIPE_STATE_STORES=1
 fi
+ui_capture_preflight || { write_error_manifest "ui_capture_unready"; exit 1; }
 spawn_record_daemon "$DAEMON" "$STAGING" "$ONBOARD_BIND" "$ONBOARD_HOME" "$ADAPTERS_CSV" \
   || { write_error_manifest "daemon_socket_missing"; exit 1; }
+
+# What the UI receives (#2225), from before the drivers start until just before
+# the daemon is drained. Refused here, before any driver spends anything. The
+# EXIT handler stops it before it drains the daemon, on an exit that skips the
+# stop below (registered right after run_bundle_arm).
+start_ui_capture "$ONBOARD_BIND" "$STAGING" || { write_error_manifest "ui_capture_unready"; exit 1; }
 
 # --- Launch every adapter's interactive driver CONCURRENTLY -------------
 # All share $SHARED_CWD (the same workspace). Each gets its own staging
@@ -525,6 +546,10 @@ for i in "${!DRV_PIDS[@]}"; do
   record_driver_teardown "${DRV_ADAPTERS[$i]}" "${DRV_PIDS[$i]}" "${DRV_TIMEOUTS[$i]}" "${DRV_DRIVERS[$i]}"
 done
 
+# Every driver has returned; stop the capture before the drain, so no client is
+# attached through the daemon's shutdown (#2225). It cannot fail the run.
+stop_ui_capture
+
 # --- Drain the daemon ---------------------------------------------------
 # Capture, never a bare call — see run-cell.sh's teardown for why: a bare
 # call under `set -e` aborts before write_error_manifest, so the run that
@@ -644,7 +669,9 @@ for idx in "${!ADAPTERS[@]}"; do
 
   ext="$(meta_transcript_ext "$a")"
   staged_t="$STAGING/replaydata/agents/$a/scenarios/$folder/transcript.$ext"
-  (cd "$REPO_ROOT" && "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
+  # Pricing pinned to the replay goldens' snapshot, on this command only; see
+  # run-cell.sh's replay_one (#2229; lib/replay-pricing-pin_test.sh).
+  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
   [[ -s "$STAGING/reports/$a.staged.json" ]] || { echo "replay failed for $a ($staged_t)" >&2; write_error_manifest "replay_failed" "$(jq -nc --arg a "$a" '{failed_adapter:$a}')"; exit 1; }
 done
 
@@ -670,6 +697,7 @@ jq -n \
   --argjson completeness "$COMPLETENESS" \
   --arg git_head_start "$GIT_HEAD_START" \
   --arg git_head_end "$GIT_HEAD_END" \
+  --argjson visibility "$(visibility_manifest_json)" \
   '{scenario: $scenario,
     verdict: "STAGED",
     cross_adapter: $adapters,
@@ -679,7 +707,7 @@ jq -n \
     completeness: $completeness,
     git_head_start: $git_head_start,
     git_head_end: $git_head_end,
-    daemon_shutdown: $daemon_shutdown}' \
+    daemon_shutdown: $daemon_shutdown} + $visibility' \
   > "$MANIFEST"
 
 echo "manifest: $MANIFEST"

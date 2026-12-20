@@ -12,6 +12,46 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
+## [0.6.11] — 2026-12-17
+
+### Kiro IDE joins the watched agents, Vibe 3.x is understood, and long sessions survive rolling transcripts
+
+### Also in this release
+
+**Added**
+- Observe Kiro IDE sessions in Kiro's V3 session store, which Kiro IDE 1.x and kiro-cli 3.x now share (#2194)
+- Discover and parse Mistral Vibe 3.x unified sessions, and accept the session-folder `transcript_path` in the Vibe hook receiver (#2193, #2195)
+- Follow one session across rolling transcript segments instead of losing it when the file rolls (#2191)
+- Map Mistral Vibe hooks to `report-state` in the vm-pool example (#2170)
+- Publish the VS Code extension to the Marketplace and Open VSX as part of the release (#2213)
+- Price DeepSeek V4.1 Flash sessions correctly: added 2 new aliases synced from codeburn (`deepseek-v4.1-flash`, `deepseek/deepseek-v4.1-flash`)
+
+**Fixed**
+- Kiro IDE now reports `waiting` while it asks you to approve a tool call (#513, #2198)
+- A session leaves `waiting` on the pass that reads the answer to its prompt, instead of one sweep later (#2205, #2206)
+- Negated, quoted and list-item text no longer counts as a "waiting" cue (#2211, #2215)
+- Running background subagents are no longer reaped as finished (#2184, #2214)
+- The vm-pool example reads Apple container's run state from `.status.state` (#2183)
+
+**Security / Dependencies**
+- Bump `golang.org/x/net` to v0.64.0 for GO-2026-7051 and GO-2026-7052 (#2216)
+- Routine dependency bumps: Sparkle, `modernc.org/sqlite`, `klauspost/compress`, `ws`, `@types/node` and npm minor/patch groups (#2212, #2207, #2185, #2177, #2218, #2208, #2186, #2179, #2178)
+
+**Docs / Tooling**
+- `pr-merge` merges a PR whose only red checks are advisory, and exits 0 only when a PR needs the LLM review (#2203, #2209)
+- `preflight` skips the Swift test half on a Mac without XCTest but keeps the build (#2202)
+- Replay: a `mistral-vibe-v3` column with a Vibe 3.x driver, the 2-1 recording, nine Vibe 3.1.5 recordings, the slash step, and sidecar replay across rolling segments (#2190, #2197, #2200, #2201, #2204)
+- Onboarding factory: every onboarding run leaves a durable run bundle, `resolve_cli_version` refuses values that are not versions and releases take sources and verified versions through `of`, and the Swift mutation fixtures skip themselves on a Mac without XCTest (#2228, #2241, #2242, #2243)
+
+### Technical appendix
+
+- `kiroide` adapter reads Kiro's V3 store at `~/.kiro/sessions/<hash>/sess_*`; a lease with clientName `kiro-ide` identifies the IDE, and an approval wait is a `pending_interaction` row (#2194, #2198).
+- The session pipeline follows a session across rolling transcript segments, and replay reconstructs sessions from rolling segments through the sidecar (#2191, #2200).
+- Vibe 3.x discovery and parsing live in the vibe adapter; the hook receiver accepts the session-folder form of `transcript_path` (#2193, #2195).
+- The exit lag from the #1366 dwell is fixed by #2206 (#2205); the waiting-cue veto is in the session package (#2215).
+- Background-subagent reaping is fixed in the daemon (#2214). `core/pkg/capacity/aliases.go` gains two DeepSeek entries whose canonical `deepseek-flash` is present in LiteLLM's table (checked against the local capacity cache).
+- Every other entry above is a dependency bump or tooling change with no runtime effect on session monitoring.
+
 ## [0.6.10] — 2026-11-24
 
 ### Irrlicht in three new places: a VS Code extension, a panel inside Claude Code, and a Herdr.app mod
@@ -2281,7 +2321,8 @@ Four distinct bugs caused long-running Claude Code sessions to bounce between
 - First bundled macOS installer `Irrlicht-0.2.0-mac-installer.pkg` containing
   the daemon, menu bar app, and auto-start LaunchAgent.
 
-[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.10...HEAD
+[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.11...HEAD
+[0.6.11]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.11
 [0.6.10]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.10
 [0.6.9]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.9
 [0.6.8]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.8
