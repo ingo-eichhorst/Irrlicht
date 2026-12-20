@@ -158,13 +158,13 @@ func TestTake_CannotLookIsAnError(t *testing.T) {
 	}
 }
 
-// TestTakeCorpus_EmptyCorpusIsAnError: an agent in the table with no
-// committed JSONL recording has no baseline, so a comparison would read
+// TestTakeCorpus_EmptyCorpusIsAnError: an agent in the table with no JSONL
+// recording under the root has no baseline, so a comparison would read
 // unchanged against nothing.
 func TestTakeCorpus_EmptyCorpusIsAnError(t *testing.T) {
-	_, err := TakeCorpus(t.TempDir(), "mistral-vibe", "")
+	_, _, err := TakeCorpus(t.TempDir(), "mistral-vibe", "")
 	var se *Error
-	if !errors.As(err, &se) || se.Status != StatusUnreadable || !strings.Contains(se.Reason, "no committed JSONL recording") {
-		t.Fatalf("err=%v; want unreadable: no committed JSONL recording", err)
+	if !errors.As(err, &se) || se.Status != StatusUnreadable || !strings.Contains(se.Reason, "no JSONL recording") {
+		t.Fatalf("err=%v; want unreadable: no JSONL recording", err)
 	}
 }

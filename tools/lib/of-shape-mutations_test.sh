@@ -22,9 +22,25 @@
 #      recording can never show an addition (review finding 1);
 #   8. paths naming two different agents are compared with one
 #      discriminator instead of refused (review finding 4);
-#   9. a table path names a key the agent never writes, here codex's tool
-#      name spelled payload.tool_name, which empties the tool-name axis
+#   9. a ToolPaths entry names a key the agent never writes, here codex's
+#      tool name spelled payload.tool_name, which empties the tool-name axis
 #      (review finding 2).
+#
+# Rows 10-15 come from the second review of PR #2250 (findings numbered as
+# in that review):
+#
+#  10. the corpus leaves out only the same FILE as the transcript (os.SameFile,
+#      as at 2dae38129), so a cp or zstd copy of it stays in the union and the
+#      transcript can never show an addition (finding 1);
+#  11. the post-loop refusal is deleted, leaving only the pre-loop
+#      len(paths) == 0 check of f79d824d5, so a transcript that is its
+#      agent's only recording is compared with 0 transcripts and exits 1
+#      (finding 2);
+#  12-14. the three arms of the table guard row 9 does not reach: a TypeKeys
+#      entry crossing an array ("[]"), a TypeKeys entry that yields no record
+#      type, and a DataPaths entry that is not a key (finding 3);
+#  15. the table guard's scan skips a line it cannot parse again, as at
+#      2dae38129 (finding 4).
 #
 # tools/mutate.sh owns the mechanics (exact-once anchor, byte-for-byte
 # restore) and this file must not re-improvise them.
@@ -132,7 +148,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a transcript with no records is censused" \
   "$CENSUS" \
-  $'\tif c.Records == 0 {\n\t\treturn nil, unreadable("%s holds no records", path)\n\t}\n' \
+  $'\tif c.Records == 0 {\n\t\treturn nil, digest{}, unreadable("%s holds no records", path)\n\t}\n' \
   $'\t// mutation: no empty-transcript refusal\n' \
   "$CMD_PKG" '^TestShape_CannotLookExitsTwo$' \
   "exit=0; want 2"
@@ -168,8 +184,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "the corpus includes the transcript under test" \
   tools/onboarding-factory/internal/shape/diff.go \
-  $'\t\tif sameFile(p, exclude) {\n' \
-  $'\t\tif false && sameFile(p, exclude) { // mutation: self included\n' \
+  $'\t\tif exclude != "" && sum == self {\n' \
+  $'\t\tif false && exclude != "" && sum == self { // mutation: self included\n' \
   "$CMD_PKG" '^TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions$' \
   "exit=0; want 1 (changed: brand_new is new to the corpus)"
 
@@ -182,14 +198,72 @@ assert_go_test_goes_red \
   "$CMD_PKG" '^TestShape_PathsNamingDifferentAgentsAreRefused$' \
   "exit=1; want 2"
 
-# 9. A table path that names nothing in the agent's recordings.
+# 9. A ToolPaths entry that names nothing in the agent's recordings.
 assert_go_test_goes_red \
-  "a table path names a key the agent never writes" \
+  "a ToolPaths entry names a key the agent never writes" \
   tools/onboarding-factory/internal/shape/table.go \
   $'ToolPaths: []string{"payload.name"},' \
   $'ToolPaths: []string{"payload.tool_name"}, // mutation: misspelled path' \
   "$SHAPE_PKG" '^TestCorpus_EveryTableEntryMatchesItsAgentsRecordings$' \
   'ToolPaths entry "payload.tool_name" yields no tool name'
+
+DIFF_GO=tools/onboarding-factory/internal/shape/diff.go
+TABLE_GO=tools/onboarding-factory/internal/shape/table.go
+TABLE_TEST=^TestCorpus_EveryTableEntryMatchesItsAgentsRecordings$
+
+# 10. The corpus leaves out the same file only, not a copy of its content.
+assert_go_test_goes_red \
+  "the corpus leaves out the transcript's file but not a copy of it" \
+  "$DIFF_GO" \
+  $'\t\tif exclude != "" && sum == self {\n' \
+  $'\t\tpi, errP := os.Stat(p)\n\t\txi, errX := os.Stat(exclude)\n\t\t_, _ = self, sum\n\t\tif errP == nil && errX == nil && os.SameFile(pi, xi) { // mutation: SameFile-only exclusion\n' \
+  "$CMD_PKG" '^TestShape_CorpusExcludesCopiesOfTheTranscriptByContent$' \
+  "exit=0; want 1 (changed: brand_new is new to the corpus once both copies are left out)"
+
+# 11. Only the pre-loop empty-corpus check is left.
+assert_go_test_goes_red \
+  "an agent whose only recording is the transcript is compared with nothing" \
+  "$DIFF_GO" \
+  $'\tif corpus.Transcripts == 0 {\n\t\treturn nil, 0, unreadable("every JSONL recording of %q under %s (%d) has the content of the transcript under test, so nothing is left to compare it with",\n\t\t\tagent, scenarios, excluded)\n\t}\n' \
+  $'\t// mutation: no post-loop refusal; only the pre-loop len(paths) == 0 check is left\n' \
+  "$CMD_PKG" '^TestShape_CannotLookExitsTwo$' \
+  "exit=1; want 2"
+
+# 12. A TypeKeys entry that crosses an array.
+assert_go_test_goes_red \
+  "a TypeKeys entry crosses an array" \
+  "$TABLE_GO" \
+  $'TypeKeys:  []string{"type", "subtype", "attachment.type"},' \
+  $'TypeKeys:  []string{"type", "subtype", "attachment.type", "message.content[].type"}, // mutation: crosses an array' \
+  "$SHAPE_PKG" "$TABLE_TEST" \
+  'TypeKeys entry "message.content[].type" crosses an array'
+
+# 13. A TypeKeys entry that names no record type.
+assert_go_test_goes_red \
+  "a TypeKeys entry yields no record type" \
+  "$TABLE_GO" \
+  $'TypeKeys:  []string{"kind"},' \
+  $'TypeKeys:  []string{"record_kind"}, // mutation: a key kiro-cli never writes' \
+  "$SHAPE_PKG" "$TABLE_TEST" \
+  'TypeKeys entry "record_kind" yields no record type'
+
+# 14. A DataPaths entry that is not a key.
+assert_go_test_goes_red \
+  "a DataPaths entry is not a key" \
+  "$TABLE_GO" \
+  $'DataPaths: []string{"state.input", "state.metadata"},' \
+  $'DataPaths: []string{"state.input", "state.metadataz"}, // mutation: a key opencode never writes' \
+  "$SHAPE_PKG" "$TABLE_TEST" \
+  'DataPaths entry "state.metadataz" is not a key'
+
+# 15. The table guard's scan skips an unparsable line.
+assert_go_test_goes_red \
+  "the table guard's scan skips a line it cannot parse" \
+  tools/onboarding-factory/internal/shape/corpus_test.go \
+  $'\t\t\trec, err := parseRecord(raw, line)\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n' \
+  $'\t\t\trec, _ := parseRecord(raw, line) // mutation: an unparsable line is skipped\n' \
+  "$SHAPE_PKG" '^TestCorpus_TableScanFailsOnAnUnparsableLine$' \
+  "scanTableHits returned err=<nil>"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

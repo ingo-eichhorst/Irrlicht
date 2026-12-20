@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 
 	internalreplay "irrlicht/tools/onboarding-factory/internal/replay"
 	"irrlicht/tools/onboarding-factory/internal/shape"
@@ -17,6 +20,7 @@ type shapeJSON struct {
 	Status              string   `json:"status"`
 	Reason              string   `json:"reason"`
 	BaselineTranscripts int      `json:"baseline_transcripts"`
+	ExcludedAsSelf      int      `json:"excluded_as_transcript"`
 	RecordTypes         shapeSet `json:"record_types"`
 	KeyPaths            shapeSet `json:"key_paths"`
 	ToolNames           shapeSet `json:"tool_names"`
@@ -49,10 +53,10 @@ const vibeReadFileTranscript = `{"role": "user", "content": "Read README.md, the
 
 // TestShape_ToolRenameIsAFormatChange is the ticket's motivating case
 // (#2232): Mistral Vibe renamed its tool read_file to read in 2.14.0 and back
-// in 2.19.0, and the changelog never said so. Two transcripts identical except
-// for that rename must report exactly one removed and one added tool name, no
-// record-type or key-path change, and exit 1, which the nightly reads as
-// yellow.
+// in 2.19.0, and the rename back is absent from the changelog. Two transcripts
+// identical except for that rename must report exactly one removed and one
+// added tool name, no record-type or key-path change, and exit 1, which the
+// nightly reads as yellow.
 func TestShape_ToolRenameIsAFormatChange(t *testing.T) {
 	root := t.TempDir()
 	baseline := filepath.Join(root, "baseline")
@@ -115,9 +119,11 @@ func TestShape_AgentMissingFromTableIsUnsupported(t *testing.T) {
 // typed list. Every recording of an agent in the table must read (no
 // unparsable line, at least one record), name its agent from its own path,
 // and exit 0. A recording without a JSONL transcript (aider's transcript.md)
-// must exit 2, never 0. It passes by
-// construction once the census reads every file, so it is a lock, not a
-// red-first test.
+// must exit 2, never 0, and say that the transcript is not JSONL: that is what
+// is wrong with it, whether or not the agent has a table row (review finding 5
+// on PR #2250). The exit codes pass by construction once the census reads
+// every file, so they are a lock; the reason went red at 2dae38129, which
+// named the table instead.
 func TestShape_EveryCommittedRecordingAgainstItselfIsUnchanged(t *testing.T) {
 	root := absRoot(repoRootFromTest(t))
 	dirs, err := filepath.Glob(filepath.Join(root, "replaydata", "agents", "*", "scenarios", "*", "recordings", "*"))
@@ -140,6 +146,9 @@ func TestShape_EveryCommittedRecordingAgainstItselfIsUnchanged(t *testing.T) {
 		default:
 			if code != exitUsage {
 				t.Errorf("%s (agent %q, JSONL=%v): exit=%d; want 2, it cannot be censused", dir, agent, jsonl, code)
+			}
+			if !jsonl && !strings.Contains(stderr, "is not a JSONL transcript") {
+				t.Errorf("%s (agent %q): stderr=%q; want it to say the transcript is not JSONL", dir, agent, stderr)
 			}
 			refused++
 		}
@@ -167,24 +176,36 @@ func TestShape_CannotLookExitsTwo(t *testing.T) {
 	write(t, filepath.Join(broken, "transcript.jsonl"), vibeReadFileTranscript+`{"role": "assistant", "content": `+"\n")
 	noTranscript := filepath.Join(root, "no-transcript")
 	write(t, filepath.Join(noTranscript, "events.jsonl"), "{}\n")
+	onlyRoot, onlyDirs := vibeCorpusRepo(t, map[string]string{"only": vibeReadFileTranscript})
 
 	cases := []struct {
 		name   string
 		args   []string
 		reason string
+		absent string // when set, stderr must not contain it
 	}{
-		{"agent not derivable from the paths", []string{good, "--against", good}, "pass --agent"},
-		{"non-JSONL transcript", []string{aider, "--against", good, "--agent", "mistral-vibe"}, "is not a JSONL transcript"},
-		{"non-JSONL baseline", []string{good, "--against", aider, "--agent", "mistral-vibe"}, "is not a JSONL transcript"},
-		{"transcript with no records", []string{empty, "--against", good, "--agent", "mistral-vibe"}, "holds no records"},
-		{"baseline with no records", []string{good, "--against", empty, "--agent", "mistral-vibe"}, "holds no records"},
+		{"agent not derivable from the paths", []string{good, "--against", good}, "pass --agent", ""},
+		{"non-JSONL transcript", []string{aider, "--against", good, "--agent", "mistral-vibe"}, "is not a JSONL transcript", ""},
+		// Review finding 5: the format is what is wrong with aider's
+		// transcript.md, so the reason says so before it says aider has no
+		// table row.
+		{"non-JSONL transcript of an agent not in the table", []string{aider, "--against", aider, "--agent", "aider"}, "is not a JSONL transcript", ""},
+		{"non-JSONL baseline", []string{good, "--against", aider, "--agent", "mistral-vibe"}, "is not a JSONL transcript", ""},
+		{"transcript with no records", []string{empty, "--against", good, "--agent", "mistral-vibe"}, "holds no records", ""},
+		{"baseline with no records", []string{good, "--against", empty, "--agent", "mistral-vibe"}, "holds no records", ""},
 		// The case that would otherwise exit 0: nothing against nothing.
-		{"both sides with no records", []string{empty, "--against", empty, "--agent", "mistral-vibe"}, "holds no records"},
-		{"unparsable line", []string{broken, "--against", good, "--agent", "mistral-vibe"}, "line 5 is not a JSON object"},
-		{"recording dir without a transcript", []string{good, "--against", noTranscript, "--agent", "mistral-vibe"}, "holds no transcript"},
-		{"missing baseline", []string{good, "--against", filepath.Join(root, "gone"), "--agent", "mistral-vibe"}, "gone"},
-		{"empty corpus", []string{good, "--corpus", "mistral-vibe", "--repo-root", root}, "no committed JSONL recording"},
-		{"corpus of an agent not in the table", []string{good, "--corpus", "aider", "--repo-root", root}, `"aider" is not in the shape discriminator table`},
+		{"both sides with no records", []string{empty, "--against", empty, "--agent", "mistral-vibe"}, "holds no records", ""},
+		{"unparsable line", []string{broken, "--against", good, "--agent", "mistral-vibe"}, "line 5 is not a JSON object", ""},
+		{"recording dir without a transcript", []string{good, "--against", noTranscript, "--agent", "mistral-vibe"}, "holds no transcript", ""},
+		{"missing baseline", []string{good, "--against", filepath.Join(root, "gone"), "--agent", "mistral-vibe"}, "gone", ""},
+		// Review finding 8: a corpus with no recording at all is most often a
+		// wrong --repo-root, and the reason names that, not the transcript.
+		{"empty corpus", []string{good, "--corpus", "mistral-vibe", "--repo-root", root}, "is not the repository root (--repo-root)", "the transcript"},
+		// Review finding 2: every recording left out as the transcript itself
+		// leaves nothing to compare with, which is a refusal, not a report of
+		// every record type as new against 0 transcripts.
+		{"the transcript is the corpus's only recording", []string{onlyDirs["only"], "--corpus", "mistral-vibe", "--repo-root", onlyRoot}, "has the content of the transcript under test", ""},
+		{"corpus of an agent not in the table", []string{good, "--corpus", "aider", "--repo-root", root}, `"aider" is not in the shape discriminator table`, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -194,6 +215,9 @@ func TestShape_CannotLookExitsTwo(t *testing.T) {
 			}
 			if !strings.Contains(stderr, c.reason) {
 				t.Errorf("stderr=%q; want it to name %q", stderr, c.reason)
+			}
+			if c.absent != "" && strings.Contains(stderr, c.absent) {
+				t.Errorf("stderr=%q; want it not to name %q", stderr, c.absent)
 			}
 			if stdout != "" {
 				t.Errorf("a refusal printed a text report: %q", stdout)
@@ -276,9 +300,11 @@ const vibeNewToolTranscript = `{"role": "user", "content": "go", "injected": fal
 // reports only additions against a corpus: the transcript lacks the corpus's
 // read_file, and that must not count (finding 3).
 func TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions(t *testing.T) {
+	// r1 differs from r0 in a value only: a byte-identical r1 would be left
+	// out with r0 as a copy of it.
 	root, dirs := vibeCorpusRepo(t, map[string]string{
 		"r0-old":      vibeReadFileTranscript,
-		"r1-old":      vibeReadFileTranscript,
+		"r1-old":      strings.ReplaceAll(vibeReadFileTranscript, "README.md", "NOTES.md"),
 		"r2-promoted": vibeNewToolTranscript,
 	})
 	code, stdout, stderr := runOf("shape", dirs["r2-promoted"], "--corpus", "mistral-vibe", "--repo-root", root, "--json")
@@ -286,8 +312,9 @@ func TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions(t *testin
 		t.Fatalf("exit=%d; want 1 (changed: brand_new is new to the corpus)\nstdout=%s\nstderr=%s", code, stdout, stderr)
 	}
 	r := decodeShapeReport(t, stdout)
-	if r.BaselineTranscripts != 2 {
-		t.Errorf("baseline_transcripts=%d; want 2, the corpus without the transcript itself", r.BaselineTranscripts)
+	if r.BaselineTranscripts != 2 || r.ExcludedAsSelf != 1 {
+		t.Errorf("baseline_transcripts=%d excluded_as_transcript=%d; want 2 and 1, the corpus without the transcript itself",
+			r.BaselineTranscripts, r.ExcludedAsSelf)
 	}
 	if want := []string{"brand_new"}; !reflect.DeepEqual(r.ToolNames.Added, want) {
 		t.Errorf("tool names added=%q; want %q", r.ToolNames.Added, want)
@@ -296,8 +323,8 @@ func TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions(t *testin
 		t.Errorf("tool names removed=%q; against a corpus only additions count", r.ToolNames.Removed)
 	}
 
-	// r1 has nothing r0 lacks, and lacks r2's brand_new: unchanged against a
-	// corpus, though against r2 alone it would count as removed.
+	// r1 has no format r0 lacks, and lacks r2's brand_new: unchanged against
+	// a corpus, though against r2 alone it would count as removed.
 	code, stdout, stderr = runOf("shape", dirs["r1-old"], "--corpus", "mistral-vibe", "--repo-root", root)
 	if code != exitOK {
 		t.Errorf("a transcript lacking only part of the rest of the corpus: exit=%d; want 0\nstdout=%s\nstderr=%s", code, stdout, stderr)
@@ -333,5 +360,92 @@ func TestShape_PathsNamingDifferentAgentsAreRefused(t *testing.T) {
 				t.Errorf("stderr=%q; want it to name both agents", stderr)
 			}
 		})
+	}
+}
+
+// writeZstd writes content to path, Zstandard-compressed, as the committed
+// transcript.jsonl.zstd recordings are.
+func writeZstd(t *testing.T, path, content string) {
+	t.Helper()
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer encoder.Close()
+	write(t, path, string(encoder.EncodeAll([]byte(content), nil)))
+}
+
+// TestShape_CorpusExcludesCopiesOfTheTranscriptByContent: the transcript under
+// test is left out of the corpus wherever its CONTENT sits there, not only
+// where the corpus holds the same file. promote-recording.sh copies a staged
+// transcript into recordings/ with cp, which makes a second inode, and a
+// recording may be stored zstd-compressed; a union holding either copy can
+// never show the transcript an addition (review finding 1 on PR #2250, which
+// reproduced it with these two copies). The report says how many entries were
+// left out, so an exclusion is never silent.
+func TestShape_CorpusExcludesCopiesOfTheTranscriptByContent(t *testing.T) {
+	root, _ := vibeCorpusRepo(t, map[string]string{
+		"r0-old":  vibeReadFileTranscript,
+		"r1-old":  vibeReadFileTranscript,
+		"r2-copy": vibeNewToolTranscript,
+	})
+	recordings := filepath.Join(root, "replaydata", "agents", "mistral-vibe", "scenarios", "s", "recordings")
+	writeZstd(t, filepath.Join(recordings, "r3-zstd", "transcript.jsonl.zstd"), vibeNewToolTranscript)
+	staged := filepath.Join(root, "staged", "transcript.jsonl")
+	write(t, staged, vibeNewToolTranscript)
+
+	code, stdout, stderr := runOf("shape", staged, "--corpus", "mistral-vibe", "--agent", "mistral-vibe", "--repo-root", root, "--json")
+	if code != exitFail {
+		t.Fatalf("exit=%d; want 1 (changed: brand_new is new to the corpus once both copies are left out)\nstdout=%s\nstderr=%s",
+			code, stdout, stderr)
+	}
+	r := decodeShapeReport(t, stdout)
+	if r.BaselineTranscripts != 2 || r.ExcludedAsSelf != 2 {
+		t.Errorf("baseline_transcripts=%d excluded_as_transcript=%d; want 2 and 2 (the plain copy and the zstd copy left out)",
+			r.BaselineTranscripts, r.ExcludedAsSelf)
+	}
+	if want := []string{"brand_new"}; !reflect.DeepEqual(r.ToolNames.Added, want) {
+		t.Errorf("tool names added=%q; want %q", r.ToolNames.Added, want)
+	}
+
+	_, stdout, _ = runOf("shape", staged, "--corpus", "mistral-vibe", "--agent", "mistral-vibe", "--repo-root", root)
+	if want := "(2 transcripts; 2 excluded as the transcript itself)"; !strings.Contains(stdout, want) {
+		t.Errorf("text report lacks %q:\n%s", want, stdout)
+	}
+}
+
+// TestShape_CorpusFollowsASymlinkedRecordingDir: a recording directory that is
+// a symlink is part of the corpus, as it was at f79d824d5, and one that leads
+// nowhere is refused by name rather than dropped (review finding 6 on PR
+// #2250: 2dae38129 enumerated with matrix.RecordingDirs, whose DirEntry.IsDir
+// is false for a symlink, so the linked recording vanished with no message).
+// The linked recording is the only one calling brand_new, so the transcript
+// reads unchanged only when the link is followed.
+func TestShape_CorpusFollowsASymlinkedRecordingDir(t *testing.T) {
+	root, _ := vibeCorpusRepo(t, map[string]string{"r0-old": vibeReadFileTranscript})
+	recordings := filepath.Join(root, "replaydata", "agents", "mistral-vibe", "scenarios", "s", "recordings")
+	elsewhere := filepath.Join(root, "elsewhere", "r1")
+	write(t, filepath.Join(elsewhere, "transcript.jsonl"), vibeNewToolTranscript)
+	if err := os.Symlink(elsewhere, filepath.Join(recordings, "r1-linked")); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(root, "fresh", "transcript.jsonl")
+	write(t, fresh, strings.ReplaceAll(vibeReadFileTranscript, `"read_file"`, `"brand_new"`))
+
+	code, stdout, stderr := runOf("shape", fresh, "--corpus", "mistral-vibe", "--agent", "mistral-vibe", "--repo-root", root, "--json")
+	if code != exitOK {
+		t.Fatalf("exit=%d; want 0 (brand_new is in the linked recording)\nstdout=%s\nstderr=%s", code, stdout, stderr)
+	}
+	if r := decodeShapeReport(t, stdout); r.BaselineTranscripts != 2 {
+		t.Errorf("baseline_transcripts=%d; want 2, the linked recording included", r.BaselineTranscripts)
+	}
+
+	if err := os.Symlink(filepath.Join(root, "gone"), filepath.Join(recordings, "r2-dangling")); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = runOf("shape", fresh, "--corpus", "mistral-vibe", "--agent", "mistral-vibe", "--repo-root", root)
+	if code != exitUsage || !strings.Contains(stderr, "r2-dangling") {
+		t.Errorf("a recording symlink that leads nowhere: exit=%d stderr=%q; want 2 and the link named\nstdout=%s",
+			code, stderr, stdout)
 	}
 }

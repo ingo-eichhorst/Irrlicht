@@ -11,6 +11,7 @@ package shape
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -109,42 +110,71 @@ func IsJSONLTranscript(path string) bool {
 }
 
 // Take reads the JSONL transcript at path and returns its census, read with
-// agent's discriminator. It returns an *Error when the agent is not in the
-// table, the file is not JSONL, a line is not a JSON object, or the
-// transcript has no records at all.
+// agent's discriminator. It returns an *Error when the file is not JSONL, the
+// agent is not in the table, a line is not a JSON object, or the transcript
+// has no records at all. The format is checked first: a transcript.md cannot
+// be read whatever the table says, and the reason should say so.
 func Take(path, agent string) (*Census, error) {
+	if !IsJSONLTranscript(path) {
+		return nil, unsupported("%s is not a JSONL transcript (.jsonl or .jsonl.zstd)", path)
+	}
 	d, ok := Lookup(agent)
 	if !ok {
 		return nil, unsupported("agent %q is not in the shape discriminator table", agent)
 	}
-	if !IsJSONLTranscript(path) {
-		return nil, unsupported("%s is not a JSONL transcript (.jsonl or .jsonl.zstd)", path)
-	}
+	c, _, err := takeWithDigest(path, d)
+	return c, err
+}
+
+// digest identifies a transcript by its content: the SHA-256 of its lines,
+// read decompressed, each followed by a newline. A copy of a file and a zstd
+// copy of it have the same digest; so do two files that differ only in a
+// trailing newline or CRLF line ends, whose censuses are the same too.
+type digest [sha256.Size]byte
+
+// takeWithDigest is Take for a path already known to be JSONL and a
+// discriminator already looked up. It returns the transcript's digest with
+// its census, computed in the same read.
+func takeWithDigest(path string, d Discriminator) (*Census, digest, error) {
 	c := NewCensus()
 	c.Transcripts = 1
+	h := sha256.New()
 	line := 0
 	err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
 		line++
-		if len(bytes.TrimSpace(raw)) == 0 {
-			return nil
+		h.Write(raw)
+		h.Write([]byte{'\n'})
+		rec, err := parseRecord(raw, line)
+		if rec != nil {
+			c.add(rec, d)
 		}
-		var rec map[string]any
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			return fmt.Errorf("line %d is not a JSON object: %v", line, err)
-		}
-		if rec == nil {
-			return fmt.Errorf("line %d is not a JSON object: null", line)
-		}
-		c.add(rec, d)
-		return nil
+		return err
 	})
 	if err != nil {
-		return nil, unreadable("%s: %v", path, err)
+		return nil, digest{}, unreadable("%s: %v", path, err)
 	}
 	if c.Records == 0 {
-		return nil, unreadable("%s holds no records", path)
+		return nil, digest{}, unreadable("%s holds no records", path)
 	}
-	return c, nil
+	var sum digest
+	copy(sum[:], h.Sum(nil))
+	return c, sum, nil
+}
+
+// parseRecord reads one transcript line, the line-th. A blank line is no
+// record and no error; any other line must be a JSON object.
+func parseRecord(raw []byte, line int) (map[string]any, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, nil
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, fmt.Errorf("line %d is not a JSON object: %v", line, err)
+	}
+	if rec == nil {
+		return nil, fmt.Errorf("line %d is not a JSON object: null", line)
+	}
+	return rec, nil
 }
 
 func (c *Census) add(rec map[string]any, d Discriminator) {

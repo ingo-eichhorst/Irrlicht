@@ -22,8 +22,11 @@ import (
 //
 // --against compares with one recording, normally the last green recording
 // of the same cell; choosing it is the caller's job. Both new and removed
-// entries count. --corpus compares with every committed recording of the
-// agent except the transcript itself, and only new entries count.
+// entries count. --corpus compares with every recording of the agent in the
+// working tree under --repo-root, committed or not, and only new entries
+// count. It leaves out every recording whose content equals the transcript's
+// (the file itself, or a plain or zstd copy of it, as promote-recording.sh
+// makes), and the report says how many it left out.
 // <transcript> and <recording-dir> may each be a recording directory or a
 // transcript file. Every agent the flags name or the paths imply
 // (replaydata/agents/<agent>/) must be the same one.
@@ -142,8 +145,11 @@ type shapeReport struct {
 	Mode                string `json:"mode"`
 	Baseline            string `json:"baseline"`
 	BaselineTranscripts int    `json:"baseline_transcripts"`
-	Status              string `json:"status"`
-	Reason              string `json:"reason,omitempty"`
+	// ExcludedAsTranscript counts the corpus recordings left out because
+	// their content equals the transcript's. It is 0 against one recording.
+	ExcludedAsTranscript int    `json:"excluded_as_transcript"`
+	Status               string `json:"status"`
+	Reason               string `json:"reason,omitempty"`
 	shape.Diff
 }
 
@@ -188,7 +194,8 @@ func (req shapeRequest) compare() shapeReport {
 
 func (req shapeRequest) baseline(r *shapeReport) (*shape.Census, shape.Mode, error) {
 	if req.Corpus != "" {
-		c, err := shape.TakeCorpus(req.RepoRoot, req.Corpus, r.Transcript)
+		c, excluded, err := shape.TakeCorpus(req.RepoRoot, req.Corpus, r.Transcript)
+		r.ExcludedAsTranscript = excluded
 		return c, shape.AgainstCorpus, err
 	}
 	path, err := shape.RecordingTranscript(req.Against)
@@ -236,7 +243,8 @@ func emitShape(r shapeReport, asJSON bool, stdout, stderr io.Writer) int {
 func printShapeText(w io.Writer, r shapeReport) {
 	baseline := r.Baseline
 	if r.Mode == shapeModeCorpus {
-		baseline = fmt.Sprintf("the %s corpus (%d transcripts)", r.Baseline, r.BaselineTranscripts)
+		baseline = fmt.Sprintf("the %s corpus (%d transcripts; %d excluded as the transcript itself)",
+			r.Baseline, r.BaselineTranscripts, r.ExcludedAsTranscript)
 	}
 	fmt.Fprintf(w, "%s: %s — %s against %s\n", r.Agent, r.Status, r.Transcript, baseline)
 	for _, row := range []struct {

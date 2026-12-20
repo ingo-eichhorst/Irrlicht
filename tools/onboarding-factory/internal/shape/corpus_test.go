@@ -1,7 +1,8 @@
 package shape
 
 import (
-	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -149,18 +150,24 @@ func TestCorpus_KeysAreFormatNotData(t *testing.T) {
 // reads every recording the walk finds, and leaves out exactly one when it is
 // given that one's path, as `of shape --corpus` does for a transcript already
 // in the corpus. The exclusion runs over deepseek-harness alone, whose
-// transcripts are zstd-compressed; its semantics are pinned at the verb by
-// TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions.
+// transcripts are zstd-compressed and have no byte-identical twin (the
+// excluded == 1 check below fails if one appears; pi has two, the "-2" copies
+// in 1-5_session-reset and 2-10_mid-turn-message-queued, which `of shape
+// --corpus` leaves out together with the original); its semantics are pinned
+// at the verb by
+// TestShape_CorpusExcludesTheTranscriptItselfAndCountsOnlyAdditions and
+// TestShape_CorpusExcludesCopiesOfTheTranscriptByContent.
 func TestCorpus_TakeCorpusReadsEveryCommittedRecording(t *testing.T) {
 	root := repoRoot(t)
 	byAgent := committedJSONL(t)
 	for _, agent := range Agents() {
-		all, err := TakeCorpus(root, agent, "")
+		all, excluded, err := TakeCorpus(root, agent, "")
 		if err != nil {
 			t.Fatalf("%s: %v", agent, err)
 		}
-		if all.Transcripts != len(byAgent[agent]) {
-			t.Errorf("%s: corpus read %d transcripts; the walk found %d", agent, all.Transcripts, len(byAgent[agent]))
+		if all.Transcripts != len(byAgent[agent]) || excluded != 0 {
+			t.Errorf("%s: corpus read %d transcripts and left out %d; the walk found %d, and nothing was to be left out",
+				agent, all.Transcripts, excluded, len(byAgent[agent]))
 		}
 	}
 	const agent = "deepseek-harness"
@@ -168,12 +175,13 @@ func TestCorpus_TakeCorpusReadsEveryCommittedRecording(t *testing.T) {
 	if !strings.HasSuffix(paths[0], ".zstd") {
 		t.Fatalf("%s: %s is not zstd-compressed; pick another agent to cover the compressed read", agent, paths[0])
 	}
-	others, err := TakeCorpus(root, agent, paths[0])
+	others, excluded, err := TakeCorpus(root, agent, paths[0])
 	if err != nil {
 		t.Fatalf("%s: %v", agent, err)
 	}
-	if others.Transcripts != len(paths)-1 {
-		t.Errorf("%s: excluding %s read %d transcripts; want %d", agent, paths[0], others.Transcripts, len(paths)-1)
+	if others.Transcripts != len(paths)-1 || excluded != 1 {
+		t.Errorf("%s: excluding %s read %d transcripts and left out %d; want %d and 1",
+			agent, paths[0], others.Transcripts, excluded, len(paths)-1)
 	}
 }
 
@@ -188,7 +196,10 @@ func TestCorpus_EveryTableEntryMatchesItsAgentsRecordings(t *testing.T) {
 	byAgent := committedJSONL(t)
 	for _, agent := range Agents() {
 		d, _ := Lookup(agent)
-		hits := scanTableHits(t, d, byAgent[agent])
+		hits, err := scanTableHits(d, byAgent[agent])
+		if err != nil {
+			t.Fatalf("%s: %v", agent, err)
+		}
 		for _, k := range d.TypeKeys {
 			if strings.Contains(k, "[]") {
 				t.Errorf("%s: TypeKeys entry %q crosses an array; a record has one type", agent, k)
@@ -219,27 +230,52 @@ type tableHits struct {
 }
 
 // scanTableHits reads each transcript once, censusing it and marking hits.
-func scanTableHits(t *testing.T, d Discriminator, paths []string) tableHits {
-	t.Helper()
+// A line it cannot parse is an error, as in Take: a guard that cannot read a
+// line must check more, never less, and a skipped line would hide the very
+// record a table entry was meant to match (review finding 4 on PR #2250).
+func scanTableHits(d Discriminator, paths []string) (tableHits, error) {
 	h := tableHits{types: map[string]bool{}, tools: map[string]bool{}, keyPaths: set{}}
 	c := NewCensus()
 	for _, path := range paths {
+		line := 0
 		err := replayengine.ScanTranscriptLines(path, func(raw []byte) error {
-			var rec map[string]any
-			if json.Unmarshal(raw, &rec) == nil && rec != nil {
+			line++
+			rec, err := parseRecord(raw, line)
+			if err != nil {
+				return err
+			}
+			if rec != nil {
 				c.add(rec, d)
 				h.mark(rec, d)
 			}
 			return nil
 		})
 		if err != nil {
-			t.Fatalf("%s: %v", path, err)
+			return h, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	for _, paths := range c.KeyPaths {
 		h.keyPaths.addAll(paths)
 	}
-	return h
+	return h, nil
+}
+
+// TestCorpus_TableScanFailsOnAnUnparsableLine: the table guard's scan stops
+// at a line that is not a JSON object rather than skipping it, and still
+// skips a blank line as Take does. It is the guard on scanTableHits itself;
+// tools/lib/of-shape-mutations_test.sh restores the skip and requires this
+// test to go red.
+func TestCorpus_TableScanFailsOnAnUnparsableLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	content := `{"type":"session_meta","payload":{"id":"x"}}` + "\n\n" + "not json at all\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := Lookup("codex")
+	hits, err := scanTableHits(d, []string{path})
+	if err == nil || !strings.Contains(err.Error(), "line 3 is not a JSON object") {
+		t.Fatalf("scanTableHits returned err=%v hits=%+v; want line 3 is not a JSON object", err, hits)
+	}
 }
 
 func (h tableHits) mark(rec map[string]any, d Discriminator) {

@@ -325,10 +325,12 @@ of shape <transcript> (--against <recording-dir> | --corpus <agent>) [--json]  t
 
 `of shape` compares a transcript's format, meaning its record types, its key
 paths per record type and the tool names it calls, with one recording or with
-every committed recording of the agent. It exits `0` for no change, `1` for a
-change and `2` when it cannot read. A change is not a failure: it means the
-agent's format moved even if every spec still passes. With `--corpus`, only
-new entries count. The per-agent discriminator table lives in
+every recording of the agent. It exits `0` for no change, `1` for a change
+and `2` when it cannot read. A change is not a failure: it means the agent's
+format moved even if every spec still passes. With `--corpus`, only new
+entries count, and every recording whose content equals the transcript's (the
+file itself, or a plain or zstd copy of it) is left out of the corpus; the
+report says how many. The per-agent discriminator table lives in
 `tools/onboarding-factory/internal/shape/table.go`. An agent that has no row
 there is reported unsupported.
 
