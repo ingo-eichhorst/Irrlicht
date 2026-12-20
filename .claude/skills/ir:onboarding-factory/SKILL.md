@@ -320,6 +320,7 @@ of record prereq-check --agent a
 of record run    --agent a --scenario s [--attach] [--dry-run]
 of record verify --agent a --scenario s
 of record check  <staging-dir> [--json]                               grade a staged run, write nothing
+of timeline <bundle-dir> [--session id] [--from ts] [--to ts] [--json]  one run's evidence, time-sorted
 of provider verify [--json]                                           provider manifest schema + fixture replay
 of provider status [--json]                                           claimed vs earned capability, per axis
 of shape <transcript> (--against <recording-dir> | --corpus <agent>) [--json]  transcript format diff

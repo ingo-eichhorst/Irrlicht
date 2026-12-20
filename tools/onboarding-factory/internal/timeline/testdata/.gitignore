@@ -1,0 +1,4 @@
+# The fixture bundle carries daemon.log and driver.log: the timeline reads
+# both. The root .gitignore's *.log would otherwise leave them out of the
+# commit, and the golden test would pass here and fail on a clean checkout.
+!bundle/*.log
