@@ -235,3 +235,35 @@ func TestStateDwell_ConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestStateDwell_DecideReportsTheTimeLeft pins what the --record decision
+// trace (#2222) reads off a held pass: Held with the dwell's remaining time,
+// counting down on the injected clock, and neither field once the change is
+// published or there is nothing to publish. Admit's bool cannot tell a held
+// pass from a no-op one, which is the whole reason Decide exists.
+func TestStateDwell_DecideReportsTheTimeLeft(t *testing.T) {
+	d := NewStateDwell()
+
+	first := d.Decide("s", StateWaiting, StateWorking, dwellT0)
+	if first.Admitted || !first.Held || first.Remaining != waitingExitDwell {
+		t.Fatalf("first sighting = %+v, want held with the full %v left", first, waitingExitDwell)
+	}
+	mid := d.Decide("s", StateWaiting, StateWorking, dwellT0.Add(2*time.Second))
+	if mid.Admitted || !mid.Held || mid.Remaining != waitingExitDwell-2*time.Second {
+		t.Errorf("two seconds in = %+v, want held with %v left", mid, waitingExitDwell-2*time.Second)
+	}
+	done := d.Decide("s", StateWaiting, StateWorking, dwellT0.Add(waitingExitDwell))
+	if !done.Admitted || done.Held || done.Remaining != 0 {
+		t.Errorf("after the dwell = %+v, want admitted and nothing left", done)
+	}
+	if none := d.Decide("s", StateWaiting, StateWaiting, dwellT0); none != (DwellDecision{}) {
+		t.Errorf("no change proposed = %+v, want the zero decision", none)
+	}
+	if entering := d.Decide("s", StateWorking, StateWaiting, dwellT0); !entering.Admitted || entering.Held {
+		t.Errorf("an undebounced edge = %+v, want admitted at once", entering)
+	}
+	var nilDwell *StateDwell
+	if got := nilDwell.Decide("s", StateWaiting, StateWorking, dwellT0); !got.Admitted || got.Held {
+		t.Errorf("a nil dwell = %+v, want admitted at once", got)
+	}
+}

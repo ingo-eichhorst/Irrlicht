@@ -194,7 +194,7 @@ func (d *SessionDetector) onRemovedLocked(state *session.SessionState, ev agent.
 	// done, so the yield sweep can later correlate reverts back to it (#373).
 	d.enricher.CaptureYieldOnReady(state)
 
-	d.record(lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, PrevState: prevState, NewState: session.StateReady, Reason: "transcript removed"})
+	d.recordBypass("transcript-removed", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, PrevState: prevState, NewState: session.StateReady, Reason: "transcript removed"})
 
 	if err := d.repo.Save(state); err != nil {
 		d.log.LogError(logComponentSessionDetector, ev.SessionID,
@@ -600,6 +600,12 @@ func (d *SessionDetector) seedReevaluateOne(state *session.SessionState) {
 			d.log.LogInfo(logComponentSessionDetectorSeed, state.SessionID,
 				fmt.Sprintf("re-evaluated %s on startup", reason))
 		}
+		// Records no lifecycle event (it never has, and adding one would
+		// change events.jsonl), so the trace line is all there is (#2222).
+		d.traceBypass("seed-reeval", lifecycle.Event{
+			Seq: d.recordedSeq(), SessionID: state.SessionID,
+			PrevState: state.State, NewState: newState, Reason: reason,
+		})
 		state.State = newState
 	}
 	_ = d.repo.Save(state)
