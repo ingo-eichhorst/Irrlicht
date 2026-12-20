@@ -166,9 +166,11 @@ func splitFields(line string, n int) ([]string, string) {
 // out again, which is 5f489352d's rule), or if it started no later than the
 // whole second that sample was taken in (startedInTime). That is as close to
 // "before the sample" as lstart can tell. One that started in a later second,
-// into a group no member holds, may belong to a new group under the same id,
-// and is refused even when it is the agent's (an uploader an exit hook
-// orphans two seconds after the agent was found gone). The tracker does not
+// and that a sample first lists when no member holds the group, may belong to
+// a new group under the same id, and is refused even when it is the agent's
+// (an uploader an exit hook starts as it exits, two seconds after the agent
+// was found gone, and that no sample lists before the hook is gone; the
+// review of 6ceef1607 ran this case: listed []). The tracker does not
 // try to catch a pid handed out again between the pane process's exit and the
 // end of the second of the sample that found it gone: a window of one process
 // sample interval plus under a second.
