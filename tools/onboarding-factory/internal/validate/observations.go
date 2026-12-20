@@ -139,20 +139,31 @@ func ValidateObservationsForProfile(scenarioDir string, profile matrix.Execution
 		return rep, nil
 	}
 
-	spec := loadObservationSpec(scenarioDir)
-	applyHardAssertions(rep, spec, cur)
-
 	// Soft-diff the full vector vs the prior recording.
-	tol := defaultTolerancePct
-	if spec != nil && spec.TolerancePct > 0 {
-		tol = spec.TolerancePct
-	}
+	var prior *replaySummary
 	if len(recordings) > 1 {
-		if prior, ok := readGoldenSummary(recordings[1].Dir); ok {
-			applySoftDiff(rep, prior, cur, tol)
+		if p, ok := readGoldenSummary(recordings[1].Dir); ok {
+			prior = &p
 		}
 	}
-	return rep, nil
+	return gradeObservations(loadObservationSpec(scenarioDir), cur, prior), nil
+}
+
+// gradeObservations is the metric verify shared by the committed-recording
+// path above and the staged-run path (ValidateStagedObservations): hard
+// assertions from spec against cur, then a soft diff of the full vector against
+// prior when there is one. spec may be nil (no hard assertions).
+func gradeObservations(spec *ObservationSpec, cur replaySummary, prior *replaySummary) *ObservationReport {
+	rep := &ObservationReport{Pass: true}
+	applyHardAssertions(rep, spec, cur)
+	if prior != nil {
+		tol := defaultTolerancePct
+		if spec != nil && spec.TolerancePct > 0 {
+			tol = spec.TolerancePct
+		}
+		applySoftDiff(rep, *prior, cur, tol)
+	}
+	return rep
 }
 
 // applyHardAssertions checks the spec's observations block (exact model /
@@ -206,25 +217,22 @@ func applySoftDiff(rep *ObservationReport, prior, cur replaySummary, tol float64
 }
 
 // addNumDrift records a drift when current deviates from prior by > tolPct. A
-// zero→nonzero (or nonzero→zero) flip is always a drift (infinite pct).
+// zero→nonzero flip is always a drift, and carries no PctDelta: the infinite
+// percentage only decides that it is one. Storing +Inf made encoding/json
+// refuse the whole report (TestRecordCheckZeroToNonzeroDriftStillPrintsJSON
+// was red on it); Prior and Current still show the flip.
 func addNumDrift(rep *ObservationReport, field string, prior, cur, tolPct float64) {
 	if prior == 0 && cur == 0 {
 		return
 	}
-	var pct float64
-	if prior == 0 {
-		pct = math.Inf(1)
-	} else {
-		pct = math.Abs(cur-prior) / math.Abs(prior) * 100
+	drift := ObsDrift{Field: field, Prior: fmt.Sprintf("%g", prior), Current: fmt.Sprintf("%g", cur)}
+	if prior != 0 {
+		drift.PctDelta = math.Abs(cur-prior) / math.Abs(prior) * 100
+		if drift.PctDelta <= tolPct {
+			return
+		}
 	}
-	if pct > tolPct {
-		rep.Drifts = append(rep.Drifts, ObsDrift{
-			Field:    field,
-			Prior:    fmt.Sprintf("%g", prior),
-			Current:  fmt.Sprintf("%g", cur),
-			PctDelta: pct,
-		})
-	}
+	rep.Drifts = append(rep.Drifts, drift)
 }
 
 // splitLines splits raw JSONL into per-line byte slices (trailing newline ok).

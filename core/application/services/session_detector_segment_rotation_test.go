@@ -64,6 +64,13 @@ type segmentFixture struct {
 	tw   *mockAgentWatcher
 	repo *mockRepo
 	rec  *mockRecorder
+	// tracer, when set before start, is wired as the decision tracer (#2222).
+	tracer outbound.DecisionTracer
+	// noDeletedCooldown, when set before start, lets a deleted session's ID
+	// come back at once instead of after the deletion cooldown.
+	noDeletedCooldown bool
+	// det is the detector start runs.
+	det *services.SessionDetector
 }
 
 func newSegmentFixture(t *testing.T, id string) *segmentFixture {
@@ -127,6 +134,13 @@ func (f *segmentFixture) start(metrics outbound.MetricsCollector, resolvers map[
 		CurrentTranscripts: resolvers,
 	})
 	det.SetRecorder(f.rec)
+	if f.tracer != nil {
+		det.SetDecisionTracer(f.tracer)
+	}
+	if f.noDeletedCooldown {
+		det.SetDeletedCooldown(0)
+	}
+	f.det = det
 	runDetector(f.t, det)
 }
 

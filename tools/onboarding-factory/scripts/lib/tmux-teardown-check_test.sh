@@ -408,6 +408,9 @@ run_gate() {
     echo '#!/usr/bin/env bash'
     echo 'set -euo pipefail'
     printf 'source %s\n' "$DIR/tmux-teardown-check.sh"
+    # write_error_manifest, inside the span, folds in the #2225 manifest
+    # fragment; nothing here starts an observer, so the fragment is {}.
+    printf 'source %s\n' "$DIR/daemon-visibility.sh"
     echo 'AWAIT_GONE_POLL_SECONDS=0.02'
     printf 'STAGING=%s\n' "$staging"
     printf 'DRIVER=%s\n' "$dir/driver.sh"

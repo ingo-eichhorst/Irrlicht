@@ -464,6 +464,11 @@ row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a corpus tha
 row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (refuses an empty corpus)' 2 \
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-empty"' \
     'shell_lib_suite_run "$TW_TMP/suite-empty" >/dev/null 2>&1'
+# A corpus whose only non-pass SKIPPED ITSELF (the status plus a reason in its
+# note): still 0, and the self-skip arm must not abort the caller on its way.
+row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a corpus with a self-skip)' 0 \
+    '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-self"; printf "exit 0\n" >"$TW_TMP/suite-self/a_test.sh"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/suite-self/b_test.sh"' \
+    'shell_lib_suite_run "$TW_TMP/suite-self" >/dev/null'
 
 # The same throwaway-corpus rule applies to exec, which is what the loop above
 # now runs every file through. Statuses stay distinctive: 0 for a file that
@@ -474,6 +479,11 @@ row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file tha
 row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (refuses a repeat)' 2 \
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-dup"; printf "exit 0\n" >"$TW_TMP/exec-dup/a_test.sh"; shell_lib_suite_exec "$TW_TMP/exec-dup/a_test.sh" >/dev/null' \
     'shell_lib_suite_exec "$TW_TMP/exec-dup/a_test.sh" >/dev/null 2>&1'
+# The self-skip status is returned as-is (77, distinctive), with the note read
+# and removed before the return — an abort there would leave the note behind.
+row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file that skips itself)' 77 \
+    '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-self"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/exec-self/a_test.sh"' \
+    'shell_lib_suite_exec "$TW_TMP/exec-self/a_test.sh" >/dev/null'
 
 # Driven against the committed fixture corpus rather than against a real
 # workflow: these rows grade what the functions do to their CALLER under -e,
@@ -548,6 +558,14 @@ row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (this host)' 0 \
 row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (xcrun fails: the CLT-only path)' 0 \
     '. tools/lib/swift-suite.sh; mkdir -p "$TW_TMP/xct/bin" "$TW_TMP/xct/dev"; printf "#!/bin/sh\necho %s\n" "$TW_TMP/xct/dev" >"$TW_TMP/xct/bin/xcode-select"; printf "#!/bin/sh\nexit 1\n" >"$TW_TMP/xct/bin/xcrun"; chmod +x "$TW_TMP/xct/bin/xcode-select" "$TW_TMP/xct/bin/xcrun"; PATH="$TW_TMP/xct/bin:$PATH"' \
     'test "$(swift_xctest_probe)" = absent'
+# Returns 0 wherever the probe does not POSITIVELY answer `absent`; there it
+# EXITS the caller (77, or 1 under CI/strict), a process exit the leak
+# obligation's after-dump cannot follow. So only the returning path is driven
+# here, with xcode-select stubbed to name no directory (`unknown`); the exit
+# paths are graded in swift-fixture-xctest-skip_test.sh.
+row 'swift-mutation-assert.sh::swift_mutation_skip_without_xctest' 'swift_mutation_skip_without_xctest (probe unknown: the fixture runs)' 0 \
+    '. tools/lib/swift-mutation-assert.sh; mkdir -p "$TW_TMP/smx/bin"; printf "#!/bin/sh\necho %s\n" "$TW_TMP/smx/no-such-dir" >"$TW_TMP/smx/bin/xcode-select"; chmod +x "$TW_TMP/smx/bin/xcode-select"; PATH="$TW_TMP/smx/bin:$PATH"' \
+    'swift_mutation_skip_without_xctest tripwire-fixture'
 row 'swift-suite.sh::_swift_suite_descendants' '_swift_suite_descendants' 0 \
     '. tools/lib/swift-suite.sh' \
     '_swift_suite_descendants $$ >/dev/null'

@@ -18,7 +18,7 @@
 #   working_tree_dirty, transcript_missing, timeout, daemon_crashed,
 #   desktop_evidence_invalid, managed_file_restore_failed,
 #   driver_session_leaked, driver_teardown_unverifiable,
-#   driver_pid_unrecorded, replay_failed, unknown
+#   driver_pid_unrecorded, replay_failed, ui_capture_unready, unknown
 #
 # THE MANIFEST ARMS ARE KEPT IN SYNC MECHANICALLY (#1825). Every arm label in
 # the `case "$err_code"` block below is a string some OTHER script types into a
@@ -81,6 +81,7 @@ if [[ -f "$MANIFEST" ]]; then
     desktop_evidence_invalid)             emit "desktop_evidence_invalid" "Desktop evidence failed its identity contract" "$err_code" ;;
     managed_file_restore_failed)          emit "managed_file_restore_failed" "Teardown refused to restore the agent config; a recovery snapshot was kept" "$err_code" ;;
     daemon_socket_missing)                emit "daemon_not_ready"   "Recording daemon never opened its socket" "$err_code" ;;
+    ui_capture_unready)                   emit "ui_capture_unready" "The websocket capture of the recording daemon never opened; no driver ran" "$err_code" ;;
     replay_failed)                        emit "replay_failed"      "Replay produced no report for a staged fixture" "$(jq -r '.failed_adapter // empty' "$MANIFEST" 2>/dev/null || echo "")" ;;
     # #1828: driver.pid never being written is a THIRD thing, and deliberately
     # NOT folded into either teardown verdict below. It fires before
@@ -109,6 +110,13 @@ if [[ -f "$MANIFEST" ]]; then
     driver_tmux_teardown_unreadable) emit "driver_teardown_unverifiable" \
       "The tmux-teardown check could not be made, so whether the driver leaked is UNKNOWN — not a pass" \
       "$(jq -r '.tmux_teardown_detail // empty' "$MANIFEST" 2>/dev/null || echo "")" ;;
+    # Deliberately no emit, for the same reason as driver_failed below:
+    # lib/run-bundle.sh writes exited_without_verdict when a run left staging
+    # without writing a verdict of its own (#2223) — the replay failure, a
+    # failed spawn, a set -e abort, a signal. That code says only that the rig
+    # did not get to classify the run, so the log heuristics below can still
+    # refine it, and the final `unknown` carries the line that exited.
+    exited_without_verdict) ;;
     # Deliberately no emit: run-cell-multi.sh writes driver_failed when a driver
     # exited non-zero or resolved no session, which is the least informative
     # thing known about the failure. The driver-log and daemon-log heuristics
@@ -166,4 +174,12 @@ if [[ -f "$DAEMON_LOG" ]] && grep -qE "^panic:|fatal error:" "$DAEMON_LOG" 2>/de
   emit "daemon_crashed" "irrlichd panicked or hit a fatal runtime error" "$(grep -m1 -E "^panic:|fatal error:" "$DAEMON_LOG")"
 fi
 
-emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually"
+# failed_at's line_kind (lib/run-bundle.sh's header) decides how much of it is
+# cited: an exact line, the statement the command ran in, or no line at all —
+# a failed_at without a line_kind is not trusted with one.
+emit "unknown" "Run failed for an unrecognized reason; inspect $STAGING manually" \
+  "$(jq -r '.failed_at | select(. != null) |
+      if .line_kind == "exit" then "\(.file):\(.line): \(.text)"
+      elif .line_kind == "enclosing" then "\(.file): `\(.command)` ended the run (line \(.line) is only the enclosing statement: \(.text))"
+      else "\(.file): `\(.command)` ended the run (its line could not be determined)" end' \
+      "$MANIFEST" 2>/dev/null || true)"

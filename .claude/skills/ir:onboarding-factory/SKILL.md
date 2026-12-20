@@ -318,10 +318,23 @@ of verify --agent a --scenario s [--json]
 of record prereq-check --agent a
 of record run    --agent a --scenario s [--attach] [--dry-run]
 of record verify --agent a --scenario s
+of record check  <staging-dir> [--json]                               grade a staged run, write nothing
 of timeline <bundle-dir> [--session id] [--from ts] [--to ts] [--json]  one run's evidence, time-sorted
 of provider verify [--json]                                           provider manifest schema + fixture replay
 of provider status [--json]                                           claimed vs earned capability, per axis
+of shape <transcript> (--against <recording-dir> | --corpus <agent>) [--json]  transcript format diff
 ```
+
+`of shape` compares a transcript's format, meaning its record types, its key
+paths per record type and the tool names it calls, with one recording or with
+every recording of the agent. It exits `0` for no change, `1` for a change
+and `2` when it cannot read. A change is not a failure: it means the agent's
+format moved even if every spec still passes. With `--corpus`, only new
+entries count, and every recording whose content equals the transcript's (the
+file itself, or a plain or zstd copy of it) is left out of the corpus; the
+report says how many. The per-agent discriminator table lives in
+`tools/onboarding-factory/internal/shape/table.go`. An agent that has no row
+there is reported unsupported.
 
 The `provider` verbs read `replaydata/providers/`, the billing-product
 catalog — a different tree from the agent x scenario matrix, with its own

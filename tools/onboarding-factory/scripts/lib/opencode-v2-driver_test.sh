@@ -325,6 +325,11 @@ run_driver ok 30 '[{"type":"send","text":"Reply with exactly the word: ok"},{"ty
 assert_eq "exit reason ok" "ok" "$RUN_REASON"
 assert_eq "exit 0" "0" "$RUN_RC"
 assert_eq "session.uuid is the service's id" "ses_stub1" "$(cat "$RUN_STAGING/session.uuid" 2>/dev/null)"
+# #2223: an HTTP-driven column still logs every step, with no pane to snapshot.
+assert_eq "driver-steps.jsonl names every step" "send wait_turn sleep" "$(jq -r .step "$RUN_STAGING/driver-steps.jsonl" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "…each with pane null and the reason" "no pane target,no pane target,no pane target" \
+  "$(jq -r 'select(.pane == null) | .pane_error' "$RUN_STAGING/driver-steps.jsonl" 2>/dev/null | paste -sd, -)"
+assert_eq "…and no panes/ dir" "absent" "$([[ -e "$RUN_STAGING/panes" ]] && echo present || echo absent)"
 assert_eq "the session's location was booted (GET /api/command for it)" "1" "$(grep -c . "$STUB_OUT/booted" 2>/dev/null)"
 T="$(cat "$RUN_STAGING/transcript.path" 2>/dev/null)"
 assert_eq "the export has one line per session_message row" "3" "$(grep -c . "$T" 2>/dev/null)"

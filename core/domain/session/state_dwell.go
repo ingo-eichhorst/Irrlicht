@@ -167,8 +167,9 @@ func NewStateDwell() *StateDwell {
 	return &StateDwell{pending: make(map[string]pendingExit)}
 }
 
-// Admit decides whether a classified state change may be published now, and is
-// the only method that advances a dwell. It must be called on EVERY classify
+// Admit decides whether a classified state change may be published now. It and
+// Decide, of which it is a projection, are the only methods that advance a
+// dwell; the detector calls Decide. Either must be called on EVERY classify
 // pass, including the passes where the classifier re-decides the state the
 // session already has — that is how a reversal is observed. Calling it only
 // when current != candidate would leave a reversed proposal on the books and
@@ -180,8 +181,30 @@ func NewStateDwell() *StateDwell {
 // False means either that there is nothing to publish (candidate == current)
 // or that the change is still serving its dwell.
 func (d *StateDwell) Admit(sessionID, current, candidate string, now time.Time) bool {
+	return d.Decide(sessionID, current, candidate, now).Admitted
+}
+
+// DwellDecision is what one Admit pass decided, in full: whether the change is
+// published, and when it is not, whether that is because there is nothing to
+// publish or because the change is serving its dwell. Remaining is how much of
+// the dwell is left after this pass, and is non-zero only when Held.
+//
+// It exists for the --record decision trace (#2222), which must show a held
+// pass — `admitted=false` with time left on the clock — rather than only the
+// edge that is eventually published. Admit's bool cannot tell "held" from
+// "nothing to do".
+type DwellDecision struct {
+	Admitted  bool
+	Held      bool
+	Remaining time.Duration
+}
+
+// Decide is Admit with the whole decision returned, and it is the one that
+// does the work: Admit is a projection of it. The same rule applies — call it
+// on every classify pass, including the ones where nothing changes.
+func (d *StateDwell) Decide(sessionID, current, candidate string, now time.Time) DwellDecision {
 	if d == nil {
-		return candidate != current
+		return DwellDecision{Admitted: candidate != current}
 	}
 
 	d.mu.Lock()
@@ -192,13 +215,13 @@ func (d *StateDwell) Admit(sessionID, current, candidate string, now time.Time) 
 	// change the classifier no longer wants.
 	if candidate == current {
 		delete(d.pending, sessionID)
-		return false
+		return DwellDecision{}
 	}
 
 	grace := graceFor(current, candidate)
 	if grace == 0 {
 		delete(d.pending, sessionID)
-		return true
+		return DwellDecision{Admitted: true}
 	}
 
 	p, ok := d.pending[sessionID]
@@ -207,13 +230,13 @@ func (d *StateDwell) Admit(sessionID, current, candidate string, now time.Time) 
 		// clock restarts rather than carrying over, which errs toward staying
 		// in waiting — the cheap side of graceFor's asymmetry.
 		d.pending[sessionID] = pendingExit{from: current, to: candidate, since: now}
-		return false
+		return DwellDecision{Held: true, Remaining: grace}
 	}
-	if now.Sub(p.since) < grace {
-		return false
+	if elapsed := now.Sub(p.since); elapsed < grace {
+		return DwellDecision{Held: true, Remaining: grace - elapsed}
 	}
 	delete(d.pending, sessionID)
-	return true
+	return DwellDecision{Admitted: true}
 }
 
 // Pending reports whether a session has a decided-but-unpublished change

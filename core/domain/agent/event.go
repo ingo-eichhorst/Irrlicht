@@ -1,6 +1,8 @@
 // Package agent defines domain types for coding agent transcript file events.
 package agent
 
+import "time"
+
 // EventType classifies transcript file-system events.
 type EventType string
 
@@ -27,4 +29,9 @@ type Event struct {
 	ParentSessionID string // Parent session ID for subagent sessions (empty for top-level)
 	Terminal        bool   // true when this activity event ends the agent's turn (fast-path debounce)
 	Synthetic       bool   // true when injected by a hook handler rather than a real transcript write (issue #905)
+	// ObservedAt is when the transcript watcher emitted the event: the first
+	// hop of the --record decision trace (issue #2222). Zero on events no
+	// watcher observed — hook-synthetic, refresh and nudge events — and on
+	// watchers that do not stamp it; only the trace reads it.
+	ObservedAt time.Time
 }

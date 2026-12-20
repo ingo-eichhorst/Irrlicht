@@ -228,6 +228,10 @@ overall=0
 # Set by the swift group when it skips the test half for want of XCTest; read
 # by the closing note after the summary table.
 SWIFT_TEST_SKIPPED_NO_XCTEST=0
+# The tools/lib files that SKIPPED THEMSELVES in the tools gate, one
+# `<basename><TAB><reason>` line each (tools/lib/shell-lib-suite.sh's self-skip
+# status). Set by the tools group; read by the closing note.
+SHELL_LIB_SELF_SKIPS=""
 SEPARATOR="=============================================================="
 
 # The group whose gates are currently being run, so a TIMEOUT can name the
@@ -440,6 +444,30 @@ shell_lib_tests() {
   return $?
 }
 
+# fixture_gate <extended-regex> <name> <cmd...> — one tools/lib mutation
+# fixture, scoped to the files it mutates rather than run through the whole
+# suite (#2190). The suite runs every fixture too, so when the suite gate ran
+# (PASS or FAIL — always, without --changed) this gate stands aside: the
+# fixture runs once either way. A suite TIMEOUT or NOT RUN under --budget is
+# not a run, so this gate is then left to the budget too. Read from the suite
+# gate's own recorded result (shell_lib_idx, its row) rather than by repeating
+# its trigger: tools/lib/test-mac-script_test.sh reads that trigger off its
+# run_gate_scoped line.
+fixture_gate() {
+  local re="$1" name="$2"
+  shift 2
+  case "${RESULTS[$shell_lib_idx]}" in
+    PASS|FAIL)
+      echo
+      echo "$SEPARATOR"
+      echo "  $name  — SKIP (run inside tools/lib shell-lib tests)"
+      echo "$SEPARATOR"
+      NAMES+=("$name"); RESULTS+=("SKIP") ;;
+    *)
+      run_gate_scoped "$re" "$name" "$@" ;;
+  esac
+}
+
 # ===========================================================================
 #  PHASE 1 — the cheap, deterministic gates. Sub-second to ~16s each.
 # ===========================================================================
@@ -604,32 +632,64 @@ if want tools; then
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow list after it, still matches.
   shell_lib_idx=${#RESULTS[@]}
+  # A file that skips itself (a Swift mutation fixture on a Mac with no XCTest)
+  # leaves the suite's status at 0, so the gate below reads PASS for what it
+  # GRADED. Which files it could not grade comes back through this file: under
+  # --budget the gate runs in a background subshell, and no variable set there
+  # reaches this shell. Fatal if it cannot be created — those files would then
+  # read as part of the PASS.
+  SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
+    echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
+    exit 2
+  }
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
+  # Its own SKIP row, appended AFTER the suite's (shell_lib_idx above still
+  # names the suite row), so the table never shows a PASS for files nobody
+  # graded — the same split the swift group makes for its test half. Only a
+  # gate that ran can have written here; a scope SKIP leaves the file empty.
+  SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
+  rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
+  unset SHELL_LIB_SUITE_SKIP_LOG
+  if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
+    self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
+    echo
+    echo "$SEPARATOR"
+    echo "  tools/lib fixtures that skipped themselves  — SKIP ($self_skip_count: they could not run here)"
+    echo "$SEPARATOR"
+    while IFS=$'\t' read -r self_skip_file self_skip_reason; do
+      echo "  $self_skip_file — $self_skip_reason"
+    done <<<"$SHELL_LIB_SELF_SKIPS"
+    NAMES+=("tools/lib fixtures that skipped themselves"); RESULTS+=("SKIP")
+  fi
 
-  # One fixture, scoped to what it mutates (#2190). vibe3-column-mutations_test.sh's
-  # anchors live in replaydata/agents/mistral-vibe-v3/ and its rules are asserted
-  # by turn-count_test.sh, so a commit editing only one of those is exactly the
-  # one that can strand an anchor or break a guarded rule — but widening the
-  # suite trigger above for it would run all of tools/lib for one fixture. The
-  # suite runs this file too, so when the suite gate ran (PASS or FAIL —
-  # always, without --changed) this gate stands aside: the fixture runs once
-  # either way. A suite TIMEOUT or NOT RUN under --budget is not a run, so this
-  # gate is then left to the budget too. Read from the suite gate's own
-  # recorded result (shell_lib_idx, its row) rather than by repeating its
-  # trigger: tools/lib/test-mac-script_test.sh reads that trigger off the
-  # run_gate_scoped line above.
-  case "${RESULTS[$shell_lib_idx]}" in
-    PASS|FAIL)
-      echo
-      echo "$SEPARATOR"
-      echo "  mistral-vibe-v3 mutation fixture  — SKIP (run inside tools/lib shell-lib tests)"
-      echo "$SEPARATOR"
-      NAMES+=("mistral-vibe-v3 mutation fixture"); RESULTS+=("SKIP") ;;
-    *)
-      run_gate_scoped '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
-                      "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh ;;
-  esac
+  # Fixtures scoped to what they mutate (see fixture_gate). Widening the suite
+  # trigger above for one would run all of tools/lib for one fixture.
+  #
+  # vibe3-column-mutations_test.sh (#2190): its anchors live in
+  # replaydata/agents/mistral-vibe-v3/ and its rules are asserted by
+  # turn-count_test.sh, so a commit editing only one of those is exactly the
+  # one that can strand an anchor or break a guarded rule.
+  fixture_gate '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
+               "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
+  # cli-version-mutations_test.sh (#2228): it mutates cmd/of's versions.go and
+  # write.go and the rig's cli-version.sh and cli-version_test.sh, and judges
+  # its rows by versions_test.go's subtest names; the suite trigger matches
+  # none of them. The fixture reads this regex off the line below and fails
+  # when a file in its TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/cmd/of/(versions|versions_test|write)\.go$|^tools/onboarding-factory/scripts/lib/cli-version(_test)?\.sh$' \
+               "cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh
+  # drive-daemon-mutations_test.sh (#2225): its anchors live in the drive lib
+  # (daemon.sh and the capture script), the deepseek driver, the rig's
+  # visibility lib, both runners (run-cell.sh and run-cell-multi.sh, whose
+  # order the visibility test pins) and promote-recording.sh. Its rows also
+  # run run-cell-bundle_test.sh, whose teardown rows observe lib/run-bundle.sh's
+  # EXIT handler, so both are listed. The suite trigger above matches none of
+  # these but promote-recording.sh (`^tools/[^/]*\.sh$`), listed anyway so the
+  # regex names every file the fixture mutates. The other libraries the tests
+  # source are not listed. The fixture file itself triggers it too.
+  fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|lib/run-bundle\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
+               "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
@@ -1021,6 +1081,20 @@ if [[ "$SWIFT_TEST_SKIPPED_NO_XCTEST" == 1 ]]; then
   echo "  macOS Swift test was SKIPPED for want of XCTest, not because this diff"
   echo "  cannot break it. Wait for the PR's macos-swift.yml check before calling"
   echo "  the Swift side green."
+fi
+
+# The tools-gate counterpart of the note above: a file that skipped itself was
+# not graded here, which is not the same as "this diff cannot break it". Each
+# line carries the file's own reason — for a Swift mutation fixture, no XCTest
+# on this host and the CI step that grades it instead.
+if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
+  echo
+  echo "  $(grep -c . <<<"$SHELL_LIB_SELF_SKIPS") tools/lib fixture(s) SKIPPED THEMSELVES, not because this diff cannot"
+  echo "  break them — they could not run here:"
+  while IFS=$'\t' read -r self_skip_file self_skip_reason; do
+    echo "    - $self_skip_file: $self_skip_reason"
+  done <<<"$SHELL_LIB_SELF_SKIPS"
+  echo "  Wait for the PR's test.yml check before calling them green."
 fi
 
 exit "$overall"

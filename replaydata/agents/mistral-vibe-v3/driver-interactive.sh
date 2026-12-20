@@ -161,6 +161,8 @@ source "$_DRIVE_LIB/contracts.sh"
 source "$_DRIVE_LIB/dialogs.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 N_SLOTS=0; ACTIVE=0
 SES_SESSION=()
@@ -547,6 +549,7 @@ while IFS= read -r step; do
       EXIT_REASON="$EXIT_DRIVER_FAULT"; break
     fi
   fi
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)            send_text "$(jq -r '.text' <<<"$step")" ;;
     slash)           slash_cmd "$(jq -r '.text' <<<"$step")" ;;

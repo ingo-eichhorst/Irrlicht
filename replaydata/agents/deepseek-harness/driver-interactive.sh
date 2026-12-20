@@ -28,6 +28,8 @@ source "$_DRIVE_LIB/slots.sh"
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=/dev/null
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=/dev/null
+source "$_DRIVE_LIB/steps.sh"
 
 # The factory reads this value directly from the source. List only primitives
 # that the dispatch loop below implements.
@@ -135,26 +137,18 @@ stop_fork_web() {
   return 0
 }
 
+# The capture's start and stop are the shared drive lib's (#2225), sourced
+# through parent-ready.sh. Returns 1 when the capture had already exited or
+# had to be killed, so the step that called it can say the capture died.
 stop_session_updates_process() {
-  local pid="${UPDATES_CAPTURE_PID:-}" i
+  local pid="${UPDATES_CAPTURE_PID:-}" rc=0
   [[ -n "$pid" ]] || return 0
-  if ! kill -0 "$pid" 2>/dev/null; then
-    wait "$pid" 2>/dev/null || true
-    UPDATES_CAPTURE_PID=""
-    return 1
-  fi
-  kill -TERM "$pid" 2>/dev/null || return 1
-  for (( i = 0; i < 40; i++ )); do
-    kill -0 "$pid" 2>/dev/null || break
-    sleep 0.1
-  done
-  if kill -0 "$pid" 2>/dev/null; then
-    echo "[driver] session-update capture process $pid survived shutdown" >&2
-    return 1
-  fi
-  wait "$pid" 2>/dev/null || true
+  daemon_capture_stop "$pid" || rc=$?
   UPDATES_CAPTURE_PID=""
-  return 0
+  if [[ "$rc" -eq 2 ]]; then
+    echo "[driver] session-update capture process $pid survived SIGTERM and was killed" >&2
+  fi
+  [[ "$rc" -eq 0 ]]
 }
 
 # BEGIN cleanup
@@ -345,23 +339,29 @@ step_await_child_turn_end() {
   echo "[driver] native child completed turn: $child_transcript" >&2
 }
 
+# No default address (#2225): the rig exports IRRLICHT_BIND_ADDR for its own
+# daemon, and a driver run without it is refused rather than pointed at
+# whatever holds 7837. Each line of the raw file is
+# {"recv_ms":<ms>,"frame":<frame>}; step_stop_session_updates unwraps .frame.
 step_capture_session_updates() {
-  local bind="${IRRLICHT_BIND_ADDR:-127.0.0.1:7837}"
-  local raw="$STAGING/session_updates.raw.jsonl" ready="$STAGING/session_updates.ready"
-  rm -f "$raw" "$ready"
-  node "$(dirname "$0")/capture-session-updates.mjs" "ws://$bind/api/v1/sessions/stream" "$raw" "$ready" &
-  UPDATES_CAPTURE_PID=$!
-  local until=$(( $(date +%s) + ${CAPTURE_READY_TIMEOUT_S:-10} ))
-  while [[ ! -s "$ready" && $(date +%s) -lt $until ]]; do sleep 0.1; done
-  [[ -s "$ready" ]] || { echo "[driver] session-update capture did not open" >&2; EXIT_REASON="capture_unready"; return 1; }
-  kill -0 "$UPDATES_CAPTURE_PID" 2>/dev/null || { echo "[driver] session-update capture closed after opening" >&2; EXIT_REASON="capture_dead"; return 1; }
+  local rc=0
+  daemon_capture_start "${IRRLICHT_BIND_ADDR:-}" "$STAGING/session_updates.raw.jsonl" \
+    "$STAGING/session_updates.ready" "${CAPTURE_READY_TIMEOUT_S:-10}" || rc=$?
+  UPDATES_CAPTURE_PID="${DAEMON_CAPTURE_PID:-}"
+  case "$rc" in
+    0) return 0 ;;
+    1) echo "[driver] session-update capture refused: no usable daemon address, or no node" >&2; EXIT_REASON="capture_no_daemon" ;;
+    2) echo "[driver] session-update capture did not open" >&2; EXIT_REASON="capture_unready" ;;
+    *) echo "[driver] session-update capture closed after opening" >&2; EXIT_REASON="capture_dead" ;;
+  esac
+  return 1
 }
 
 step_stop_session_updates() { # [require-completed-tasks]
   local require_completed="${1:-false}" raw="$STAGING/session_updates.raw.jsonl" jq_status
-  local predicate='select(.type == "session_updated" and .session.session_id == $id and .session.state == "ready")'
+  local predicate='.frame | select(.type == "session_updated" and .session.session_id == $id and .session.state == "ready")'
   if [[ "$require_completed" == "true" ]]; then
-    predicate='select(.type == "session_updated" and .session.session_id == $id and .session.state == "ready" and (.session.metrics.tasks | length == 3) and ([.session.metrics.tasks[].status] | all(. == "completed")))'
+    predicate='.frame | select(.type == "session_updated" and .session.session_id == $id and .session.state == "ready" and (.session.metrics.tasks | length == 3) and ([.session.metrics.tasks[].status] | all(. == "completed")))'
   fi
   while (( $(remaining_seconds) > 0 )); do
     if jq -e --arg id "$UUID" "$predicate" "$raw" >/dev/null; then
@@ -391,7 +391,9 @@ step_stop_session_updates() { # [require-completed-tasks]
   fi
   stop_session_updates_process || { echo "[driver] session-update capture is not running or did not stop" >&2; EXIT_REASON="capture_dead"; return 1; }
   resolve_transcript || return 1
-  if jq -c --arg id "$UUID" 'select(.type == "session_updated" and .session.session_id == $id)' "$raw" > "$STAGING/session_updates.jsonl.tmp"; then
+  # .frame, not the whole line: the staged session_updates.jsonl keeps the
+  # bare-frame shape every committed recording of it has.
+  if jq -c --arg id "$UUID" '.frame | select(.type == "session_updated" and .session.session_id == $id)' "$raw" > "$STAGING/session_updates.jsonl.tmp"; then
     :
   else
     rm -f "$STAGING/session_updates.jsonl.tmp"
@@ -619,6 +621,7 @@ while IFS= read -r step; do
       break
     fi
   fi
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)          step_send "$(jq -r '.text' <<<"$step")" ;;
     slash)         step_slash "$(jq -r '.text' <<<"$step")" ;;

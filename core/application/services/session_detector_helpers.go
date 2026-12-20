@@ -104,6 +104,10 @@ func (d *SessionDetector) forgetSessionScopedState(sessionID string) {
 	// otherwise skip its first force.
 	d.forgetHookTurnEnd(sessionID)
 
+	// Event types read but not yet listed on a trace line (#2222): a recycled
+	// session ID would list the old session's on its first line.
+	d.drainEventTypes(sessionID)
+
 	d.idleMu.Lock()
 	delete(d.idleProjectRetryAttempts, sessionID)
 	d.idleMu.Unlock()

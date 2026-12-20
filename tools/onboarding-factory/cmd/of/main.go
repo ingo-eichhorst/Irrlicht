@@ -52,7 +52,7 @@ const usage = `usage:
   of scenario recipes --name n [--json] [--repo-root .]
   of agent add    --id i --name n --provider p [--min-version v] [--transcript-extension ext] [--prereq p]...
   of agent update --id i [--name n] [--provider p] [--min-version v] [--transcript-extension ext] [--prereq p]... [--add-prereq p]...
-                  [--maturity m] [--capability trait=state]... [--pin-traced trait]...
+                  [--maturity m] [--capability trait=state]... [--pin-traced trait]... [--release-source kind:id[@major]|none] [--verified-version v]
   of cell write --agent a --scenario s --file metadata.json [--folder f]
   of cell spec  --agent a --scenario s --file expected.jsonl [--folder f]
   of verify --agent a --scenario s [--folder f] [--json]
@@ -60,9 +60,12 @@ const usage = `usage:
   of record run --agent a --scenario s [--attach] [--dry-run]
   of record prereq-check --agent a
   of record verify --agent a --scenario s
+  of record check <staging-dir> [--json] [--repo-root .]
   of hookcheck --agent a --events events.jsonl
+  of explain [--json] <run> <session> <ts>
   of provider verify [--json] [--repo-root .]
-  of provider status [--json] [--repo-root .]`
+  of provider status [--json] [--repo-root .]
+  of shape <transcript> (--against <recording-dir> [--agent a] | --corpus <agent> [--repo-root .]) [--json]`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -92,8 +95,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runRecord(args[1:], stdout, stderr)
 	case "hookcheck":
 		return runHookCheck(args[1:], stdout, stderr)
+	case "explain":
+		return runExplain(args[1:], stdout, stderr)
 	case "provider":
 		return runProvider(args[1:], stdout, stderr)
+	case "shape":
+		return runShape(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return exitUsage

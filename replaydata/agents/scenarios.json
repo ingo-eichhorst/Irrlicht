@@ -25,6 +25,75 @@
       "opencode-v2": "2.0.0",
       "pi": "0.70.0"
     },
+    "release_sources": {
+      "aider": {
+        "kind": "pypi",
+        "id": "aider-chat"
+      },
+      "antigravity": {
+        "kind": "none"
+      },
+      "claudecode": {
+        "kind": "github",
+        "id": "anthropics/claude-code"
+      },
+      "codex": {
+        "kind": "github",
+        "id": "openai/codex"
+      },
+      "copilot": {
+        "kind": "github",
+        "id": "github/copilot-cli"
+      },
+      "deepseek-harness": {
+        "kind": "npm",
+        "id": "@deepseek-ai/dsh"
+      },
+      "gemini-cli": {
+        "kind": "github",
+        "id": "google-gemini/gemini-cli"
+      },
+      "hermes": {
+        "kind": "github",
+        "id": "NousResearch/hermes-agent"
+      },
+      "junie": {
+        "kind": "none"
+      },
+      "kiro-cli": {
+        "kind": "none"
+      },
+      "kiro-ide": {
+        "kind": "none"
+      },
+      "mistral-vibe": {
+        "kind": "pypi",
+        "id": "mistral-vibe",
+        "major": "2.x"
+      },
+      "mistral-vibe-v3": {
+        "kind": "pypi",
+        "id": "mistral-vibe",
+        "major": "3.x"
+      },
+      "muse": {
+        "kind": "none"
+      },
+      "opencode": {
+        "kind": "npm",
+        "id": "opencode-ai",
+        "major": "1.x"
+      },
+      "opencode-v2": {
+        "kind": "npm",
+        "id": "@opencode/cli",
+        "major": "2.x"
+      },
+      "pi": {
+        "kind": "npm",
+        "id": "@earendil-works/pi-coding-agent"
+      }
+    },
     "transcript_extensions": {
       "aider": "md",
       "claudecode": "jsonl",
@@ -33,6 +102,19 @@
       "opencode": "jsonl",
       "opencode-v2": "jsonl",
       "pi": "jsonl"
+    },
+    "verified_versions": {
+      "aider": "0.86.2",
+      "claudecode": "2.1.260",
+      "codex": "0.147.0",
+      "deepseek-harness": "0.1.5-rc.2",
+      "kiro-cli": "2.6.0",
+      "mistral-vibe": "2.19.1",
+      "mistral-vibe-v3": "3.1.5",
+      "muse": "1.2.1",
+      "opencode": "1.14.50",
+      "opencode-v2": "2.1.4",
+      "pi": "0.83.0"
     }
   },
   "scenarios": [

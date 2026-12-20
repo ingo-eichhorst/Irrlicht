@@ -199,6 +199,18 @@ into a STAGING dir (`.build/refresh/<agent>/<folder>-<ts>/`). It does NOT touch
 `replaydata/` — promotion is the next step. (`--dry-run` prints the resolved plan
 without driving — useful to confirm wiring.)
 
+Whatever the outcome, the run also leaves a **run bundle** outside the worktree
+(#2223): on every exit after staging exists, run-cell.sh and run-cell-multi.sh copy
+staging to `${IRRLICHT_ONBOARD_RUNS_DIR:-~/.local/state/irrlicht-onboard/runs}/<agent>/<folder>-<ts>/`
+(multi: `_multi/<scenario>-<ts>-<pid>/`), mode 700. The copy leaves out the agent
+homes, `managed-file-backup/` and `mock-server`, and lists them in `bundle_excluded`.
+A run that died without a verdict gets `verdict: ERROR`,
+`error: exited_without_verdict` and the line it exited on (`failed_at`).
+`driver-steps.jsonl` and `panes/` record each driver step with its time and
+the pane as it stood. Bundles older than `IRRLICHT_ONBOARD_RUNS_KEEP_DAYS`
+(default 30) are pruned at the next run. A bundle is evidence for debugging,
+never a promotion source: promote from staging as below.
+
 **Before promoting, check the run actually FINISHED — on every outcome,
 including `ok`.** `driver.exit-reason` is the driver's claim about itself, not
 evidence about the recording. Of three broken copilot runs, **two reported `ok`
@@ -246,6 +258,13 @@ each retry costs real credits — turn accounting is the single most defect-pron
 seam in the driver (four separate defects in one run; see
 `replaydata/_lib/drive/turn-count_test.sh` for the shapes).
 
+To grade the staged capture without writing anything (a nightly re-drive must
+never promote), run `of record check <staging-dir> [--json]`. It grades the
+staged events, `reports/staged.json` and the staged transcript against the
+committed `expected.jsonl` on the same axes as `of record verify`, and exits
+0 green, 1 red (failing axes named) or 2 could not grade. Exit 2 is never a
+pass.
+
 Then promote the staged capture into the cell's `recordings/<name>/`:
 
 ```bash
@@ -287,7 +306,21 @@ third run.
 **`driver_teardown_unverifiable` is not evidence the run was clean** — it means
 the check could not look at all (no `tmux` binary, an unreadable session list).
 Return `status: infra_fail` and fix the host rather than promoting the staging
-dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too.
+dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too, and so is
+`ui_capture_unready`: `run-cell-multi.sh` could not record the daemon's
+websocket stream, so it refused before any driver ran (#2225). `run-cell.sh`
+refuses the same two ways, but exits 1 with no manifest, as it does when its
+daemon never comes up. A node with no global `WebSocket` is refused before any
+daemon is spawned: stderr names the node version (or, when the capture script
+itself would not run, its exit code and node's error line), and no log is
+written. A capture that would not open is refused after the spawn: stderr says
+whether it timed out or exited (with its exit code) before opening. When it
+exited, `ui-capture.log` in the staging dir holds why — the script's own
+`websocket error before the stream opened on <url>` line (node gives a refused
+connection no reason, and the line says so) or node's own error. When it timed
+out, the connection neither opened nor failed in time (a listener that accepts
+and never answers the upgrade does this); the capture was stopped while still
+waiting, and its log has no error line of its own.
 
 **`driver_pid_unrecorded` means the driver never started (#1828)** — the pid
 wrapper died before it could exec the driver, and an unwritable `$STAGING` is
