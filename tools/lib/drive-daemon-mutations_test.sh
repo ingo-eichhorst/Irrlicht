@@ -100,15 +100,18 @@
 #  41. the same in run-cell-multi.sh (the multiterm case)
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
-# assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row). As run on
-# 2026-12-17 on the Factory build host, all thirty-seven went red (rows 1–31,
-# 33–35 and 37 under their mutation, checks 32 and 36 under their input) and
-# the whole file took 104 s under /bin/bash 3.2.57 and 108 s under Homebrew
-# bash 5.3.20
+# assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row), and each
+# run-cell-bundle_test.sh row only the case that can print its line
+# (RUN_BUNDLE_E2E_ONLY). As run on 2026-12-20 on the Factory build host (load
+# average about 3.5), all forty-one went red (rows 1–31, 33–35 and 37–41 under
+# their mutation, checks 32 and 36 under their input) and the whole file took
+# 82 s under /bin/bash 3.2.57 and 82 s under Homebrew bash 5.3.20
 # (`MUTATION_FIXTURES_STRICT=1 bash tools/lib/drive-daemon-mutations_test.sh`,
-# timed with date +%s; for 5.3 a `bash` symlink to it first on PATH), against
-# 426 s and 375 s for twenty-nine rows when every row ran the whole test.
-# Per-row times were not measured.
+# timed with date +%s; for 5.3 a `bash` symlink to it first on PATH). Earlier
+# figures, same command: thirty-seven rows took 104 s and 108 s on 2026-12-17,
+# when rows 33 and 34 still ran all eight bundle cases, and twenty-nine rows
+# took 426 s and 375 s when every row ran the whole test. Per-row times were
+# not measured.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
