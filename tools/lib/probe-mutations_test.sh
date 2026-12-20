@@ -20,8 +20,10 @@
 #      the prompt action's polls stop for the 300ms text-to-submit pause
 #      (TestProbeFakeAgent/latency). This is the defect the first manual run
 #      showed: a -52..320ms bracket on the prompt's write;
-#   5. a probe whose pane never reported a pid carries on → it exits 0 having
-#      observed nothing (TestProbeFailsLoudlyWhenThePaneNeverStarts);
+#   5. a probe whose pane never reported a pid carries on → its error no
+#      longer says the pane never started (TestProbeFailsLoudlyWhenThePaneNeverStarts).
+#      It still exits 1: since row 29's change, teardown refuses a probe that
+#      has no pid for its agent, so the old "exit=0; want 1" no longer shows;
 #   6. tools/preflight.sh's scoped gate for this fixture dropping
 #      internal/probe/ → preflight_trigger_check names it;
 #   7. the tracker accepting a root at or below init → pid 0, which `ps -A`
@@ -281,7 +283,7 @@ assert_go_red "a probe whose pane never started carrying on" "$CMD_OF" "$PROBE" 
   $'\tif _ = dead; false {\n\t\treturn fail(' \
   '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
   "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
-  "exit=0; want 1"
+  "stderr does not say the pane never started"
 
 # ── 6. the preflight trigger losing internal/probe/ ──
 assert_sh_red "the preflight trigger losing internal/probe/" tools/preflight.sh \
