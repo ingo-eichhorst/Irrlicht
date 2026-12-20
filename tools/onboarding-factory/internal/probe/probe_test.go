@@ -127,12 +127,14 @@ func TestTrackerFollowsDescendantsAndALeadersGroup(t *testing.T) {
 	}
 
 	// A pane process that does not lead its group shares it with whatever
-	// started it; only its descendants are its own.
+	// started it; only its descendants are its own. The group rule stays off
+	// for it, so not even a group carrying its pid (14) is adopted.
 	notLeader := map[int]psRow{
 		10: {PID: 10, PPID: 1, PGID: 5, Start: "s10", Args: "agent"},
 		11: {PID: 11, PPID: 10, PGID: 5, Start: "s11", Args: "child"},
 		5:  {PID: 5, PPID: 1, PGID: 5, Start: "s5", Args: "go test"},
 		6:  {PID: 6, PPID: 5, PGID: 5, Start: "s6", Args: "sibling"},
+		14: {PID: 14, PPID: 1, PGID: 10, Start: "s14", Args: "in a group named by the pane's pid"},
 	}
 	pids = nil
 	for _, r := range newTracker(10).update(notLeader) {

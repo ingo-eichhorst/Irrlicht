@@ -16,6 +16,9 @@
 #   state/remain       present when new-session's -f config set remain-on-exit
 #   state/no-pane      when present, display-message fails as a tmux with no
 #                      such session would
+#   state/exit-first   when present, new-session returns only once the pane's
+#                      process has exited, as for an agent that exits before
+#                      the probe's first look at it
 #
 # It models what real tmux 3.8a did when measured on the Factory host: when
 # the pane's process exits, the session (and with it the server) is gone and
@@ -94,6 +97,10 @@ case "$sub" in
         echo $rc > "$state/pane.status"
       fi
     ) > /dev/null 2>&1 < /dev/null &
+    if [[ -f $state/exit-first ]]; then
+      n=0
+      while [[ ! -e $state/pane.status && $n -lt 500 ]]; do sleep 0.01; n=$((n + 1)); done
+    fi
     if [[ -n $print ]]; then
       n=0
       while [[ ! -s $state/pane.pid && $n -lt 500 ]]; do sleep 0.01; n=$((n + 1)); done

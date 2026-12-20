@@ -181,13 +181,16 @@ func killOnCleanup(t *testing.T, path string) {
 }
 
 // TestRunListsADaemonLeftByAnAgentThatExitsAtOnce: an agent that starts a
-// background helper and exits before the probe's first process sample (a CLI
+// background helper and exits before the probe's first look at it (a CLI
 // that gives up at start) must not leave the probe reporting no leftovers
 // while the helper runs. The stub's pane, like a real one, leads its own
-// process group, and the helper stays in it.
+// process group, and the helper stays in it; exit-first makes the pane dead
+// before the probe asks tmux for its pid, so the pid new-session printed is
+// the only one there is.
 func TestRunListsADaemonLeftByAnAgentThatExitsAtOnce(t *testing.T) {
 	stub := runStub(t)
 	writeState(t, stub, "spawn-daemon", "")
+	writeState(t, stub, "exit-first", "")
 	killOnCleanup(t, filepath.Join(stub, "state", "daemon.pid"))
 	rep, err := Run(context.Background(), stubConfig(stub, "fake-exits.sh"))
 	if err != nil {
@@ -196,6 +199,9 @@ func TestRunListsADaemonLeftByAnAgentThatExitsAtOnce(t *testing.T) {
 	daemon := daemonPID(t, stub)
 	if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == daemon && l.Killed }) {
 		t.Errorf("leftover_processes = %+v; want the daemon (pid %d) the agent left, listed as killed", rep.Leftover, daemon)
+	}
+	if rep.AgentPID <= 1 {
+		t.Errorf("agent_pid = %d; new-session printed the dead pane's pid", rep.AgentPID)
 	}
 	if !waitGone(daemon) {
 		t.Errorf("the daemon (pid %d) is still running after the probe", daemon)
@@ -238,6 +244,26 @@ func TestRunSendsNothingAfterAnInterrupt(t *testing.T) {
 	}
 	if md := Markdown(rep); !strings.Contains(md, "stopped early") {
 		t.Errorf("probe.md does not say the probe stopped early:\n%s", md)
+	}
+}
+
+// TestNothingIsSentOnceInterrupted: no line is typed and no key pressed once
+// the probe has been interrupted, whichever send the interrupt precedes.
+func TestNothingIsSentOnceInterrupted(t *testing.T) {
+	stub := runStub(t)
+	p := &prober{
+		cfg:  Config{SubmitKey: "Enter"},
+		sess: session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.typeAndSubmit(ctx, "LATE-LINE")
+	p.press(ctx, "C-c")
+	if keys, _ := os.ReadFile(filepath.Join(stub, "state", "keys")); len(keys) != 0 {
+		t.Fatalf("keys sent after the interrupt: %q", keys)
+	}
+	if calls, _ := os.ReadFile(filepath.Join(stub, "state", "calls.log")); strings.Contains(string(calls), "send-keys") {
+		t.Fatalf("tmux was asked to send keys after the interrupt:\n%s", calls)
 	}
 }
 

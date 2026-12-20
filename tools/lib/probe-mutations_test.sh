@@ -53,9 +53,40 @@
 #      write seen before a ps failure is lost
 #      (TestObserveKeepsWhatItSawWhenTheTableFails);
 #  17. of probe not handing the probe a log → no [probe] progress lines, and
-#      teardown's "left pid running" never prints (TestProbeFakeAgent/log).
+#      teardown's "left pid running" never prints (TestProbeFakeAgent/log);
+#  18. the group rule held only while the pane process lives (5f489352d held
+#      it only while a member lived) → what the agent leaves in its group as
+#      it exits is dropped (TestTrackerAdoptsTheGroupAfterTheRootDies);
+#  19. the group rule's start-time bound removed → the children of a
+#      recycled leader pid are adopted (TestTrackerRefusesARecycledLeadersChildren);
+#  20. a start time that does not parse taken as in time → it is adopted
+#      (TestTrackerRefusesARecycledLeadersChildren);
+#  21. the bound's one-second allowance for lstart removed → a process the
+#      agent started within that second is refused
+#      (TestTrackerRefusesARecycledLeadersChildren);
+#  22. the group rule left on for a pane process seen in a group it does not
+#      lead → a group carrying its pid is adopted
+#      (TestTrackerFollowsDescendantsAndALeadersGroup);
+#  23. of probe's own refusal of a --pass-env name the probe sets removed →
+#      the operator gets no usage error (TestProbeUsageErrors);
+#  24. an interrupted action's last sample no longer waiting for the key in
+#      flight → what that key started is not sampled
+#      (TestObserveTakesItsLastSampleAfterAnInterruptedSend);
+#  25. press sending after an interrupt → a key reaches the agent
+#      (TestNothingIsSentOnceInterrupted);
+#  26. typeAndSubmit typing after an interrupt → a line reaches the agent
+#      (TestNothingIsSentOnceInterrupted);
+#  27. SIGHUP caught although it is ignored → nohup no longer protects the
+#      probe (TestProbeSignalsLeaveAnIgnoredHangupIgnored);
+#  28. a dead pane with no exit status read as alive → a signal death after
+#      the last poll goes unrecorded (TestTeardownRecordsASignalDeathAfterTheLastPoll);
+#  29. a dead pane's pid no longer taken from new-session's output → the
+#      agent has no pid, and teardown reports what it left as unknown
+#      (TestRunListsADaemonLeftByAnAgentThatExitsAtOnce).
 #
 # Rows 13-17 cover the /simplify pass's additions, which had no "before".
+# Rows 18-29 cover the guards the review of 5f489352d added; the defects it
+# found have red-first tests of their own (the PR body carries those runs).
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
@@ -88,7 +119,8 @@ STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 # Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
 # gate's own trigger matches it), plus the test file and a stub the rows are
 # judged through. A row with a new target adds it here.
-TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$STUBS")
+PKG_TEST="tools/onboarding-factory/internal/probe/probe_test.go"
+TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$PKG_TEST" "$STUBS")
 
 # preflight_trigger_check: the "of probe mutation fixture" gate in
 # tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
@@ -142,9 +174,10 @@ fi
 
 CMD_OF="./tools/onboarding-factory/cmd/of/"
 PKG="./tools/onboarding-factory/internal/probe/"
-# The internal/probe tests rows 7, 8, 10-12 and 14-16 are judged through. A row judged
-# through another internal/probe test adds it here, so the baseline runs it.
-PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails)$'
+# The internal/probe tests rows 7, 8, 10-12, 14-16, 18-22, 24-26, 28 and 29 are
+# judged through. A row judged through another internal/probe test adds it
+# here, so the baseline runs it.
+PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce)$'
 
 # The unmutated tests must pass, or a red row proves nothing: the probe tests
 # of both packages that the rows below are judged through. internal/probe's
@@ -344,6 +377,102 @@ assert_go_red "of probe not handing the probe a log" "$CMD_OF" "$PROBE_CMD" \
   '^TestProbeFakeAgent$/^log$' \
   "--- FAIL: TestProbeFakeAgent/log" \
   "stderr carries no [probe] progress lines"
+
+# ── 18. the group rule held only while the pane process lives ──
+assert_go_red "the group rule held only while the pane process lives" "$PKG" "$PROC" \
+  'return t.leads() && r.PGID == t.root && t.startedInTime(r)' \
+  'return t.leads() && r.PGID == t.root && t.goneAt.IsZero()' \
+  '^TestTrackerAdoptsTheGroupAfterTheRootDies$' \
+  "--- FAIL: TestTrackerAdoptsTheGroupAfterTheRootDies" \
+  "rows after the root died: []"
+
+# ── 19. the group rule's start-time bound removed ──
+assert_go_red "the group rule's start-time bound removed" "$PKG" "$PROC" \
+  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
+  'return err == nil && !start.IsZero()' \
+  '^TestTrackerRefusesARecycledLeadersChildren$' \
+  "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
+  "pid 22 started 40 minutes after the agent was gone"
+
+# ── 20. an unparsable start time taken as in time ──
+assert_go_red "a start time that does not parse taken as in time" "$PKG" "$PROC" \
+  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
+  'return err != nil || !start.After(t.goneAt.Add(time.Second))' \
+  '^TestTrackerRefusesARecycledLeadersChildren$' \
+  "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
+  "pid 23's start time does not parse"
+
+# ── 21. the bound's one-second allowance removed ──
+assert_go_red "the start-time bound's one-second allowance removed" "$PKG" "$PROC" \
+  'return err == nil && !start.After(t.goneAt.Add(time.Second))' \
+  'return err == nil && !start.After(t.goneAt)' \
+  '^TestTrackerRefusesARecycledLeadersChildren$' \
+  "--- FAIL: TestTrackerRefusesARecycledLeadersChildren" \
+  "the flusher started within lstart's second of the sample"
+
+# ── 22. the group rule left on for a pane process that does not lead ──
+assert_go_red "the group rule left on for a pane process seen not leading its group" "$PKG" "$PROC" \
+  'func (t *tracker) leads() bool { return !t.seenRoot || t.rootPGID == t.root }' \
+  'func (t *tracker) leads() bool { return t.rootPGID >= 0 }' \
+  '^TestTrackerFollowsDescendantsAndALeadersGroup$' \
+  "--- FAIL: TestTrackerFollowsDescendantsAndALeadersGroup" \
+  "members = [10 11 14]; want [10 11]"
+
+# ── 23. of probe's own reserved --pass-env refusal removed ──
+assert_go_red "of probe's refusal of a --pass-env name the probe sets removed" "$CMD_OF" "$PROBE_CMD" \
+  'if slices.Contains(probe.ReservedEnv, k) {' \
+  'if false && slices.Contains(probe.ReservedEnv, k) {' \
+  '^TestProbeUsageErrors$' \
+  "--- FAIL: TestProbeUsageErrors" \
+  "own env: exit=1; want 2"
+
+# ── 24. an interrupted action's last sample not waiting for its send ──
+assert_go_red "an interrupted action's last sample not waiting for the key in flight" "$PKG" "$PROBE" \
+  'a.Errors, sendDone = <-sent, true' \
+  '_ = sendDone' \
+  '^TestObserveTakesItsLastSampleAfterAnInterruptedSend$' \
+  "--- FAIL: TestObserveTakesItsLastSampleAfterAnInterruptedSend" \
+  "the last sample was taken before the send"
+
+# ── 25. press sending after an interrupt ──
+assert_go_red "press sending a key after an interrupt" "$PKG" "$PROBE" \
+  $'\tif ctx.Err() != nil {\n\t\treturn nil\n\t}\n\treturn errs(p.sess.sendKeys(keys))' \
+  $'\tif false && ctx.Err() != nil {\n\t\treturn nil\n\t}\n\treturn errs(p.sess.sendKeys(keys))' \
+  '^TestNothingIsSentOnceInterrupted$' \
+  "--- FAIL: TestNothingIsSentOnceInterrupted" \
+  "keys sent after the interrupt"
+
+# ── 26. typeAndSubmit typing after an interrupt ──
+assert_go_red "typeAndSubmit typing a line after an interrupt" "$PKG" "$PROBE" \
+  $'\t\tif ctx.Err() != nil {\n\t\t\treturn nil\n\t\t}\n\t\tout = append(out, errs(p.sess.sendLiteral(text))...)' \
+  $'\t\tif false && ctx.Err() != nil {\n\t\t\treturn nil\n\t\t}\n\t\tout = append(out, errs(p.sess.sendLiteral(text))...)' \
+  '^TestNothingIsSentOnceInterrupted$' \
+  "--- FAIL: TestNothingIsSentOnceInterrupted" \
+  "keys sent after the interrupt"
+
+# ── 27. SIGHUP caught although it is ignored ──
+assert_go_red "SIGHUP caught although the probe started with it ignored" "$CMD_OF" "$PROBE_CMD" \
+  'if !ignored(syscall.SIGHUP) {' \
+  'if _ = ignored; true {' \
+  '^TestProbeSignalsLeaveAnIgnoredHangupIgnored$' \
+  "--- FAIL: TestProbeSignalsLeaveAnIgnoredHangupIgnored" \
+  "catching it would undo nohup"
+
+# ── 28. a dead pane with no exit status read as alive ──
+assert_go_red "a dead pane with no exit status read as alive" "$PKG" "$TMUX_GO" \
+  'if f[0] != "1" {' \
+  'if f[0] != "1" || len(f) < 2 || f[1] == "" {' \
+  '^TestTeardownRecordsASignalDeathAfterTheLastPoll$' \
+  "--- FAIL: TestTeardownRecordsASignalDeathAfterTheLastPoll" \
+  "a signal death after the last poll is not recorded"
+
+# ── 29. a dead pane's pid not taken from new-session ──
+assert_go_red "a dead pane's pid not taken from new-session's output" "$PKG" "$PROBE" \
+  $'\tif dead {\n\t\tpid = printed\n\t}' \
+  $'\tif dead {\n\t\t_ = printed\n\t}' \
+  '^TestRunListsADaemonLeftByAnAgentThatExitsAtOnce$' \
+  "--- FAIL: TestRunListsADaemonLeftByAnAgentThatExitsAtOnce" \
+  "exited before tmux reported its pid"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
