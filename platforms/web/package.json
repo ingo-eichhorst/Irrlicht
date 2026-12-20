@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "vitest": "^5.1.2",
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.3.0"
   }
 }
