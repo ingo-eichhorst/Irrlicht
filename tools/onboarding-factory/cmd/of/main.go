@@ -59,6 +59,7 @@ const usage = `usage:
   of record run --agent a --scenario s [--attach] [--dry-run]
   of record prereq-check --agent a
   of record verify --agent a --scenario s
+  of record check <staging-dir> [--json] [--repo-root .]
   of hookcheck --agent a --events events.jsonl
   of explain [--json] <run> <session> <ts>
   of provider verify [--json] [--repo-root .]

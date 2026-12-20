@@ -184,13 +184,7 @@ func printObservationReport(stdout io.Writer, observations *validate.Observation
 			verdict = "FAIL"
 		}
 		fmt.Fprintf(stdout, "  observations: %s — %d assert(s), %d drift(s)\n", verdict, len(observations.Asserts), len(observations.Drifts))
-		for _, a := range observations.Asserts {
-			mark := "✓"
-			if !a.OK {
-				mark = "✗"
-			}
-			fmt.Fprintf(stdout, "    %s %s: want %s got %s\n", mark, a.Field, a.Expected, a.Actual)
-		}
+		printObservationAsserts(stdout, observations.Asserts)
 		for _, d := range observations.Drifts {
 			fmt.Fprintf(stdout, "    ~ %s: %s → %s (drift vs prior)\n", d.Field, d.Prior, d.Current)
 		}
@@ -205,7 +199,23 @@ func printOptionalRecordReport(stdout io.Writer, label string, report *validate.
 
 func printRecordReport(stdout io.Writer, label string, report *validate.RecordReport, accepted bool) {
 	fmt.Fprintf(stdout, "  %-12s %s — %d assert(s)\n", label+":", recordVerdict(report, accepted), len(report.Asserts))
-	for _, assertion := range report.Asserts {
+	printRecordAsserts(stdout, report.Asserts)
+}
+
+// printObservationAsserts and printRecordAsserts print one line per assertion;
+// `of verify` and `of record check` share them.
+func printObservationAsserts(stdout io.Writer, asserts []validate.ObsAssert) {
+	for _, a := range asserts {
+		mark := "✓"
+		if !a.OK {
+			mark = "✗"
+		}
+		fmt.Fprintf(stdout, "    %s %s: want %s got %s\n", mark, a.Field, a.Expected, a.Actual)
+	}
+}
+
+func printRecordAsserts(stdout io.Writer, asserts []validate.RecordAssertResult) {
+	for _, assertion := range asserts {
 		fmt.Fprintf(stdout, "    %s %s: want %s; got %s\n", assertionMark(assertion), assertion.Name, assertion.Expected, assertion.Actual)
 	}
 }
