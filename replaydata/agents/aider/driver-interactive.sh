@@ -195,6 +195,9 @@ sleep 1  # extra grace for the input prompt to settle
 # this driver (#1333 / B4). See replaydata/_lib/drive/turn-count_test.sh.
 # shellcheck source=turn-count.sh
 source "$(dirname "${BASH_SOURCE[0]}")/turn-count.sh"
+# One line + one pane snapshot per step (#2223).
+# shellcheck source=../../_lib/drive/steps.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../_lib/drive" && pwd)/steps.sh"
 
 step_send() {
   local text="$1"
@@ -233,6 +236,7 @@ STEP_OK=true
 while read -r step; do
   if ! $STEP_OK; then break; fi
   type=$(jq -r '.type' <<<"$step")
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send|slash)
       step_send "$(jq -r '.text' <<<"$step")"

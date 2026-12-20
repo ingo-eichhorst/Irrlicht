@@ -51,6 +51,17 @@ func loadCapabilityFile(repoRoot string) (*capabilityFile, error) {
 	return &f, nil
 }
 
+// loadAdapterModelForEdit reads adapters.json for a --maturity, --capability or
+// --pin-traced edit (edit true), and returns nil when there is none to apply.
+// runAgentUpdate calls it before its first write, so an adapters.json it cannot
+// parse refuses the update while the catalog is still untouched (#2228 review).
+func loadAdapterModelForEdit(repoRoot string, edit bool) (*capabilityFile, error) {
+	if !edit {
+		return nil, nil
+	}
+	return loadCapabilityFile(repoRoot)
+}
+
 // ensureAdapterModel gives an adapter an entry if it has none, at the maturity
 // floor that claims nothing. Idempotent: an adapter that already has an entry
 // is left exactly as it is, so re-running `of agent add`-adjacent flows can
@@ -83,9 +94,11 @@ func ensureAdapterModel(repoRoot, id string) error {
 // question deliberately left open. `of validate` requires the pin in exactly
 // that case (#2004); --capability's traced-deletes behavior is unchanged for
 // every other one.
-func setAdapterModel(repoRoot, id, maturity string, caps map[string]string, pinTraced []string) error {
-	f, err := loadCapabilityFile(repoRoot)
-	if err != nil {
+//
+// f is adapters.json as loadAdapterModelForEdit read it, before runAgentUpdate's
+// first write; setAdapterModel edits it and writes it back.
+func setAdapterModel(repoRoot string, f *capabilityFile, id, maturity string, caps map[string]string, pinTraced []string) error {
+	if err := checkAdapterModelEdit(maturity, caps, pinTraced); err != nil {
 		return err
 	}
 	entry, ok := f.Adapters[id]
@@ -93,18 +106,9 @@ func setAdapterModel(repoRoot, id, maturity string, caps map[string]string, pinT
 		entry = matrix.AdapterModel{Maturity: matrix.MaturityPlanned}
 	}
 	if maturity != "" {
-		if !matrix.IsValidMaturity(maturity) {
-			return fmt.Errorf("maturity %q is not one of: %s", maturity, strings.Join(matrix.Maturities, ", "))
-		}
 		entry.Maturity = maturity
 	}
 	for trait, state := range caps {
-		if err := requireKnownTrait(trait); err != nil {
-			return err
-		}
-		if !matrix.IsValidCapabilityState(state) {
-			return fmt.Errorf("capability state %q is not one of: %s", state, strings.Join(matrix.CapabilityStates, ", "))
-		}
 		if state == matrix.CapabilityTraced || state == "" {
 			delete(entry.Capabilities, trait)
 			continue
@@ -115,9 +119,6 @@ func setAdapterModel(repoRoot, id, maturity string, caps map[string]string, pinT
 		entry.Capabilities[trait] = state
 	}
 	for _, trait := range pinTraced {
-		if err := requireKnownTrait(trait); err != nil {
-			return err
-		}
 		if entry.Capabilities == nil {
 			entry.Capabilities = map[string]string{}
 		}
@@ -130,9 +131,43 @@ func setAdapterModel(repoRoot, id, maturity string, caps map[string]string, pinT
 	return writeJSONFileAtomic(matrix.CapabilityFile(repoRoot), f)
 }
 
+// checkAdapterModelEdit returns why a --maturity/--capability/--pin-traced edit
+// is invalid, or nil. runAgentUpdate calls it before its first write, so a bad
+// value refuses the whole update instead of landing after the catalog has
+// already been rewritten (#2228 review); setAdapterModel calls it too, so the
+// two cannot disagree.
+func checkAdapterModelEdit(maturity string, caps map[string]string, pinTraced []string) error {
+	if maturity != "" && !matrix.IsValidMaturity(maturity) {
+		return fmt.Errorf("maturity %q is not one of: %s", maturity, strings.Join(matrix.Maturities, ", "))
+	}
+	for trait, state := range caps {
+		if err := checkCapability(trait, state); err != nil {
+			return err
+		}
+	}
+	for _, trait := range pinTraced {
+		if err := requireKnownTrait(trait); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkCapability rejects one --capability trait=state pair.
+func checkCapability(trait, state string) error {
+	if err := requireKnownTrait(trait); err != nil {
+		return err
+	}
+	if !matrix.IsValidCapabilityState(state) {
+		return fmt.Errorf("capability state %q is not one of: %s", state, strings.Join(matrix.CapabilityStates, ", "))
+	}
+	return nil
+}
+
 // requireKnownTrait rejects a trait id outside the closed set, shared by
-// setAdapterModel's --capability and --pin-traced loops so the two verbs
-// cannot drift into refusing different sets of invented trait names.
+// checkCapability (--capability) and checkAdapterModelEdit's --pin-traced loop
+// so the two flags cannot drift into refusing different sets of invented trait
+// names.
 func requireKnownTrait(trait string) error {
 	if _, known := matrix.TraitByID(trait); !known {
 		return fmt.Errorf("%q is not a known trait (see internal/matrix/capability.go)", trait)

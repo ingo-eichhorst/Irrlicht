@@ -352,7 +352,7 @@ exit "$rc"
 MUT
   mut_out=$("${STEP_ARGV[@]}" "$TMP/run-mut.sh" 2>&1); mut_st=$?
   want_status "a loop that skips a file without counting it" 2 "$mut_st" "$mut_out"
-  want_contains "...is refused by the census" "the census does not add up: 2 ran + 0 skipped != 3 found" "$mut_out"
+  want_contains "...is refused by the census" "the census does not add up: 2 ran + 0 skipped + 0 self-skipped != 3 found" "$mut_out"
 fi
 # ...and the unmutated library over the same corpus must NOT refuse, or the
 # case above would be satisfied by a guard that fires unconditionally.

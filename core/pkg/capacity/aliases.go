@@ -278,6 +278,11 @@ var modelAliases = map[string]string{
 	"mimo-v2.5":        "xiaomi/mimo-v2.5",
 	"kat-coder-pro-v1": "kwaipilot/kat-coder-pro",
 
+	// DeepSeek Flash — codeburn's moving "deepseek-flash" canonical follows the
+	// next Flash model; it is in LiteLLM's table (checked in the capacity cache).
+	"deepseek-v4.1-flash":          "deepseek-flash",
+	"deepseek/deepseek-v4.1-flash": "deepseek-flash",
+
 	// Mistral Vibe (irrlicht's own adapter, not sourced from codeburn) reports
 	// its sidecar's dot-versioned model name as-is (e.g. "mistral-medium-3.5"
 	// from meta.json's config.active_model). LiteLLM's canonical key for the
