@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -237,7 +238,9 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 	for _, tc := range []struct {
 		name, script string
 	}{
-		// Exits before the probe's first process sample can see it.
+		// Exits at once. Whether the probe's first process sample still sees
+		// it alive is a race (on the Factory host it did, 61 ms in); the group
+		// rule must find the helper either way.
 		{"daemon, then exit at once", "#!/bin/sh\ntrap '' HUP\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
 		// Lives long enough to be sampled, then orphans the helper as it exits.
 		{"daemon, then exit later", "#!/bin/sh\ntrap '' HUP\nsleep 1\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"},
@@ -275,6 +278,12 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 		}
 		if md := Markdown(rep); !strings.Contains(md, "killed by signal") {
 			t.Errorf("probe.md does not say a signal killed the agent:\n%s", md)
+		}
+		// tmux 3.8a on macOS named it "kill" (measured). A tmux built where
+		// the system has no signal names may print a number instead; only the
+		// measured platform pins the spelling.
+		if rep.AgentExitSignal == "" || (runtime.GOOS == "darwin" && rep.AgentExitSignal != "kill") {
+			t.Errorf("agent_exit_signal = %q; want the signal tmux named (kill on macOS)", rep.AgentExitSignal)
 		}
 	})
 }

@@ -77,14 +77,19 @@ type Report struct {
 	// command then exits non-zero.
 	Error    string `json:"error,omitempty"`
 	AgentPID int    `json:"agent_pid,omitempty"`
+	// StoppedDuring names the action phase A stopped in, on Error, before
+	// its script ended.
+	StoppedDuring string `json:"stopped_during,omitempty"`
 	// AgentExitedMS is when the agent's pane process was first seen gone, in
 	// ms from the start of the action named by AgentExitedDuring. Null when
-	// it was alive when the probe ended it, or when the probe stopped early
-	// (Error) before it exited. AgentExitStatus is its exit status, as tmux
-	// reported it.
+	// it was alive when the probe ended it, or when phase A stopped early
+	// (StoppedDuring) before it exited. AgentExitStatus is its exit status
+	// and AgentExitSignal the signal that ended it, as tmux reported them: a
+	// process a signal ended has no exit status.
 	AgentExitedMS     *int64     `json:"agent_exited_ms"`
 	AgentExitedDuring string     `json:"agent_exited_during,omitempty"`
 	AgentExitStatus   *int       `json:"agent_exit_status,omitempty"`
+	AgentExitSignal   string     `json:"agent_exit_signal,omitempty"`
 	Actions           []Action   `json:"actions"`
 	Leftover          []Leftover `json:"leftover_processes,omitempty"`
 	Smoke             *Smoke     `json:"smoke,omitempty"`
@@ -137,7 +142,8 @@ var BlindSpots = []string{
 	"Latency is bracketed by the polls, not measured: earliest_ms and latency_ms are the last poll that missed a change and the end of the poll that saw it; max_poll_gap_ms is the achieved poll spacing.",
 	"Processes are sampled every few polls and at each action's end, so a process that starts and exits between two samples is missed.",
 	"A directory is reported only when it appears or disappears; its own mtime changes with every entry in it and is not listed.",
-	"Once the agent's process has exited, the remaining actions are neither sent nor watched: what a leftover process writes after that is missed, though the process itself is listed under leftovers.",
+	"Once the agent's process has exited, the remaining actions are neither sent nor watched, so what a leftover process writes after that is missed.",
+	"A process the agent leaves running is listed and killed when a process sample saw it as the agent's descendant, or when it stays in the process group the agent's pane process leads. One the agent starts in a process group or session of its own and orphans between two process samples (every fifth poll: 500 ms at the default --poll) is neither listed nor killed.",
 }
 
 type prober struct {
@@ -216,16 +222,22 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 	// start
 	t0 := time.Now()
 	p.logf("start: %s", strings.Join(cfg.Argv, " "))
-	if err := p.sess.start(cwd, conf, cfg.Argv); err != nil {
+	printed, err := p.sess.start(cwd, conf, cfg.Argv)
+	if err != nil {
 		return fail(fmt.Errorf("the agent's pane did not start: %w", err))
 	}
 	pid, dead, why := p.sess.panePID(cfg.StartTimeout)
 	if pid == 0 && !dead {
 		return fail(fmt.Errorf("tmux reported no pane pid within %s, so the agent's pane never started (%s); nothing was observed", cfg.StartTimeout, why))
 	}
-	// A pane already dead has no pid: the agent exited before it could be
-	// read. The start action still records what it wrote and printed, and a
-	// root of 0 tracks no processes.
+	// A pane already dead has no #{pane_pid}: the agent exited before it
+	// could be read there. new-session printed it as it made the pane, so the
+	// tracker still has a root, and what the agent left in its group is
+	// still found. Without that pid the root is 0, which tracks nothing, and
+	// teardown says what is then unknown.
+	if dead {
+		pid = printed
+	}
 	rep.AgentPID = pid
 	p.track = newTracker(pid)
 	steps := []struct {
@@ -235,21 +247,21 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 	}{
 		{"start", "launched " + strings.Join(cfg.Argv, " "), func() []string { return nil }},
 		{"prompt", fmt.Sprintf("typed %q, then %s", cfg.Prompt, keyLabel(cfg.SubmitKey)), func() []string {
-			return p.typeAndSubmit(cfg.Prompt)
+			return p.typeAndSubmit(ctx, cfg.Prompt)
 		}},
-		{"approve", "pressed " + keyLabel(cfg.ApproveKey), func() []string { return errs(p.sess.sendKeys(cfg.ApproveKey)) }},
+		{"approve", "pressed " + keyLabel(cfg.ApproveKey), func() []string { return p.press(ctx, cfg.ApproveKey) }},
 		{"interrupt", fmt.Sprintf("typed %q, then %s; %s later pressed %s", cfg.InterruptPrompt, keyLabel(cfg.SubmitKey), cfg.InterruptDelay, keyLabel(cfg.InterruptKey)), func() []string {
-			e := p.typeAndSubmit(cfg.InterruptPrompt)
+			e := p.typeAndSubmit(ctx, cfg.InterruptPrompt)
 			if !sleepCtx(ctx, cfg.InterruptDelay) {
 				return e
 			}
-			return append(e, errs(p.sess.sendKeys(cfg.InterruptKey))...)
+			return append(e, p.press(ctx, cfg.InterruptKey)...)
 		}},
 		{"exit", exitLabel(cfg), func() []string {
 			if cfg.ExitKey != "" {
-				return errs(p.sess.sendKeys(cfg.ExitKey))
+				return p.press(ctx, cfg.ExitKey)
 			}
-			return p.typeAndSubmit(cfg.ExitText)
+			return p.typeAndSubmit(ctx, cfg.ExitText)
 		}},
 	}
 	for i, st := range steps {
@@ -272,6 +284,7 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 		p.lastStart, p.lastName = t0, st.name
 		if err := p.observe(ctx, &a, t0, t0.Add(window), st.send); err != nil {
 			rep.Actions = append(rep.Actions, a)
+			rep.StoppedDuring = st.name
 			return fail(err)
 		}
 		rep.Actions = append(rep.Actions, a)
@@ -286,8 +299,8 @@ func (p *prober) teardown(rep *Report) error {
 	// tmux keeps the dead pane (remain-on-exit), so it is the authority on
 	// whether the agent exited: one that exited after the last poll is still
 	// recorded, as first seen gone now.
-	if status := p.sess.deadStatus(); status != nil {
-		rep.AgentExitStatus = status
+	if end := p.sess.deadStatus(); end.dead {
+		rep.AgentExitStatus, rep.AgentExitSignal = end.status, end.signal
 		if p.exited == nil && p.lastName != "" {
 			d := ms(time.Since(p.lastStart))
 			p.exited, p.during = &d, p.lastName
@@ -297,6 +310,9 @@ func (p *prober) teardown(rep *Report) error {
 	p.sess.kill()
 	if p.track == nil {
 		return nil
+	}
+	if p.track.root <= 1 {
+		return errors.New("the agent's process exited before tmux reported its pid, and new-session printed none: what it left running cannot be found")
 	}
 	left, err := reap(p.track, p.sys, p.relArgs)
 	rep.Leftover = left
@@ -314,13 +330,29 @@ func (p *prober) teardown(rep *Report) error {
 // test can widen the window it interrupts.
 var submitPause = 300 * time.Millisecond
 
-func (p *prober) typeAndSubmit(text string) []string {
+// typeAndSubmit types text, pauses, and presses the submit key. Nothing is
+// sent once ctx is done: an interrupt in the pause stops the submit, so no key
+// reaches an agent the operator has just stopped the probe for.
+func (p *prober) typeAndSubmit(ctx context.Context, text string) []string {
 	var out []string
 	if text != "" {
+		if ctx.Err() != nil {
+			return nil
+		}
 		out = append(out, errs(p.sess.sendLiteral(text))...)
-		time.Sleep(submitPause)
+		if !sleepCtx(ctx, submitPause) {
+			return out
+		}
 	}
-	return append(out, errs(p.sess.sendKeys(p.cfg.SubmitKey))...)
+	return append(out, p.press(ctx, p.cfg.SubmitKey)...)
+}
+
+// press sends keys unless ctx is done.
+func (p *prober) press(ctx context.Context, keys string) []string {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return errs(p.sess.sendKeys(keys))
 }
 
 // observe runs the action's send on its own goroutine and polls the roots
@@ -381,6 +413,12 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 		}
 		last := (sendDone && !time.Now().Before(until)) || ctx.Err() != nil
 		if last {
+			if !sendDone {
+				// An interrupted action's send stops at its next pause, but a
+				// key it is already sending still lands: the last sample waits
+				// for it, so it sees what that key started.
+				a.Errors, sendDone = <-sent, true
+			}
 			rows, err := p.sample()
 			if err != nil {
 				return err

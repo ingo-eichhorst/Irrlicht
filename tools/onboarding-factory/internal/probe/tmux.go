@@ -51,10 +51,23 @@ func (s session) run(args ...string) (string, error) {
 // server with s.env. tmux adds its own to every pane: measured with tmux 3.8a,
 // `env | sort` in such a pane also listed TMUX, TMUX_PANE, TERM_PROGRAM,
 // TERM_PROGRAM_VERSION and COLORTERM.
-func (s session) start(cwd, conf string, argv []string) error {
-	args := []string{"-f", conf, "new-session", "-d", "-s", sessionName, "-x", "200", "-y", "50", "-c", cwd, "--"}
-	_, err := s.run(append(args, argv...)...)
-	return err
+//
+// It returns the pane's pid as new-session prints it (-P -F '#{pane_pid}'),
+// or 0 when it printed none. tmux prints it for a pane whose process has
+// already exited too, whose #{pane_pid} then reads empty: measured with tmux
+// 3.8a, `new-session -d -P -F '#{pane_pid}' -- /usr/bin/true` printed the pid
+// (the review of 5f489352d), and a pane that ran ps on itself listed itself
+// under the pid printed.
+func (s session) start(cwd, conf string, argv []string) (int, error) {
+	args := []string{"-f", conf, "new-session", "-d", "-P", "-F", "#{pane_pid}", "-s", sessionName, "-x", "200", "-y", "50", "-c", cwd, "--"}
+	out, err := s.run(append(args, argv...)...)
+	if err != nil {
+		return 0, err
+	}
+	if pid, perr := strconv.Atoi(strings.TrimSpace(out)); perr == nil && pid > 1 {
+		return pid, nil
+	}
+	return 0, nil
 }
 
 // panePID polls tmux for the pane's process until it reports one, reports the
@@ -83,19 +96,38 @@ func (s session) panePID(timeout time.Duration) (pid int, dead bool, why string)
 	}
 }
 
-// deadStatus is the exit status of the pane's process once it has exited, or
-// nil when the pane is alive or tmux does not say.
-func (s session) deadStatus() *int {
-	out, err := s.run("display-message", "-p", "-t", sessionName, "#{pane_dead}:#{pane_dead_status}")
+// paneEnd is how the pane's process ended, as tmux reports it.
+type paneEnd struct {
+	dead   bool
+	status *int
+	signal string
+}
+
+// deadStatus reports whether the pane's process has exited and how. A pane
+// tmux reports dead has exited whatever its other two fields hold: tmux 3.8a
+// leaves #{pane_dead_status} empty for a process a signal ended and names the
+// signal in #{pane_dead_signal} (measured: a pane that ran `kill -KILL $$`
+// read `dead=1 status=[] signal=[kill]`). A failed call reads as a live pane,
+// so an exit after the last poll then goes unrecorded.
+func (s session) deadStatus() paneEnd {
+	out, err := s.run("display-message", "-p", "-t", sessionName, "#{pane_dead}:#{pane_dead_status}:#{pane_dead_signal}")
 	if err != nil {
-		return nil
+		return paneEnd{}
 	}
-	flag, st, _ := strings.Cut(strings.TrimSpace(out), ":")
-	n, perr := strconv.Atoi(st)
-	if flag != "1" || perr != nil {
-		return nil
+	f := strings.SplitN(strings.TrimSpace(out), ":", 3)
+	if f[0] != "1" {
+		return paneEnd{}
 	}
-	return &n
+	end := paneEnd{dead: true}
+	if len(f) > 1 {
+		if n, perr := strconv.Atoi(f[1]); perr == nil {
+			end.status = &n
+		}
+	}
+	if len(f) > 2 {
+		end.signal = f[2]
+	}
+	return end
 }
 
 func (s session) sendLiteral(text string) error {

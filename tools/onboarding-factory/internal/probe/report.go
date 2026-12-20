@@ -68,14 +68,19 @@ func writeActions(b *strings.Builder, rep *Report) {
 	b.WriteString("\n## Actions\n")
 	switch {
 	case rep.AgentExitedMS != nil:
-		status := ""
-		if rep.AgentExitStatus != nil {
-			status = fmt.Sprintf(", with status %d", *rep.AgentExitStatus)
+		how := ""
+		switch {
+		case rep.AgentExitStatus != nil:
+			how = fmt.Sprintf(", with status %d", *rep.AgentExitStatus)
+		case rep.AgentExitSignal != "":
+			how = ", killed by signal " + rep.AgentExitSignal
 		}
-		fmt.Fprintf(b, "\nThe agent's process exited %d ms into the %s action%s.\n", *rep.AgentExitedMS, rep.AgentExitedDuring, status)
-	case rep.Error != "":
-		b.WriteString("\nThe probe stopped early, on the error above, before the agent's process was seen to exit.\n")
+		fmt.Fprintf(b, "\nThe agent's process exited %d ms into the %s action%s.\n", *rep.AgentExitedMS, rep.AgentExitedDuring, how)
+	case rep.StoppedDuring != "":
+		fmt.Fprintf(b, "\nThe probe stopped early, during the %s action, on the error above, before the agent's process was seen to exit.\n", rep.StoppedDuring)
 	default:
+		// Every action ran: an error is phase B's or teardown's, and the
+		// ERROR line above names it.
 		b.WriteString("\nThe agent's process was still alive when the probe ended it.\n")
 	}
 	for _, a := range rep.Actions {

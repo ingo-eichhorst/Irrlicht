@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -502,6 +503,23 @@ func TestProbeUsageErrors(t *testing.T) {
 	}
 }
 
+// TestProbeSignalsLeaveAnIgnoredHangupIgnored: a probe started under nohup
+// must not be ended by a hangup, so SIGHUP is caught only when it is not
+// already ignored. The test hands probeSignals its answer rather than ignore
+// SIGHUP in this process: with go1.27.1, signal.Reset after signal.Ignore left
+// SIGHUP ignored (runtime sigdisable reinstalls no handler), and
+// TestProbeTearsDownOnAHangup's child then inherited the ignore.
+func TestProbeSignalsLeaveAnIgnoredHangupIgnored(t *testing.T) {
+	never := func(os.Signal) bool { return false }
+	if !slices.Contains(probeSignals(never), os.Signal(syscall.SIGHUP)) {
+		t.Errorf("probeSignals = %v; a closed terminal's SIGHUP must end the probe as an interrupt does", probeSignals(never))
+	}
+	nohup := func(s os.Signal) bool { return s == syscall.SIGHUP }
+	if slices.Contains(probeSignals(nohup), os.Signal(syscall.SIGHUP)) {
+		t.Errorf("probeSignals = %v with SIGHUP ignored; catching it would undo nohup", probeSignals(nohup))
+	}
+}
+
 // TestProbeHangupHelper is `of probe` run as a child process by
 // TestProbeTearsDownOnAHangup, which signals it. It does nothing otherwise.
 func TestProbeHangupHelper(t *testing.T) {
@@ -518,6 +536,9 @@ func TestProbeHangupHelper(t *testing.T) {
 // removed. The probe runs as a child process, so the signal cannot reach this
 // test binary.
 func TestProbeTearsDownOnAHangup(t *testing.T) {
+	if signal.Ignored(syscall.SIGHUP) {
+		t.Skip("this test process started with SIGHUP ignored (nohup); its child inherits that, and the probe rightly leaves it ignored")
+	}
 	stub := probeStub(t)
 	state := filepath.Join(stub, "state")
 	out := filepath.Join(t.TempDir(), "probe-out")
@@ -526,8 +547,9 @@ func TestProbeTearsDownOnAHangup(t *testing.T) {
 		"--tmux", filepath.Join(stub, "tmux.sh"),
 		"--prompt", "PROBE-PROMPT",
 		"--start-window", "4s",
-		// Long enough that the hangup lands inside the prompt action.
-		"--window", "30s",
+		// Long enough that the hangup lands inside the prompt action, which
+		// starts the daemon this test waits for 0.2s in.
+		"--window", "8s",
 		"--skip-smoke",
 		"--out", out}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestProbeHangupHelper$") // #nosec G204 -- this test binary, re-run as the probe's process

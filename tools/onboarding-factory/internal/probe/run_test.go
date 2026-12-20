@@ -17,7 +17,11 @@ import (
 // These tests drive Run itself through the stub tmux and fake agents that
 // cmd/of's tests use (cmd/of/testdata/probe). The stub models what real tmux
 // did when measured: a pane whose process exits takes the session with it
-// unless remain-on-exit is on.
+// unless remain-on-exit is on, the pane's process leads its own process
+// group, new-session -P prints its pid, and a signal death leaves the exit
+// status empty and names the signal. TestRunAgainstARealTmux and
+// TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft check the same against
+// the real tmux.
 
 func runStub(t *testing.T) string {
 	t.Helper()
@@ -229,6 +233,9 @@ func TestRunSendsNothingAfterAnInterrupt(t *testing.T) {
 	if got, _ := os.ReadFile(keys); string(got) != "IGNORED-PROMPT\n" {
 		t.Errorf("keys the agent received: %q; want only the prompt text, and no submit key after the interrupt", got)
 	}
+	if rep.StoppedDuring != "prompt" {
+		t.Errorf("stopped_during = %q; want prompt", rep.StoppedDuring)
+	}
 	if md := Markdown(rep); !strings.Contains(md, "stopped early") {
 		t.Errorf("probe.md does not say the probe stopped early:\n%s", md)
 	}
@@ -250,6 +257,98 @@ func TestTrackerAdoptsTheGroupAfterTheRootDies(t *testing.T) {
 	got = never.update(map[int]psRow{23: {PID: 23, PPID: 1, PGID: 20, Start: "Thu Dec 17 10:00:05 2026", Args: "daemon"}})
 	if len(got) != 1 || got[0].PID != 23 {
 		t.Errorf("rows of a root no sample saw: %+v; want the daemon left in the group its pid names", got)
+	}
+}
+
+// lstart formats t as readProcessTable keeps ps's lstart.
+func lstart(t time.Time) string { return t.Format(lstartLayout) }
+
+// TestTrackerRefusesARecycledLeadersChildren: once the pane process is gone,
+// its pid, and with it its group's id, can be handed to a new process. What
+// that process's group holds is not the agent's: a process joins through the
+// group only if it started no later than the sample that found the pane
+// process gone, give or take lstart's second, and only if that can be told.
+func TestTrackerRefusesARecycledLeadersChildren(t *testing.T) {
+	clock := time.Date(2026, 12, 17, 10, 0, 0, 500_000_000, time.Local)
+	tr := newTracker(10)
+	tr.now = func() time.Time { return clock }
+	tr.update(map[int]psRow{10: {PID: 10, PPID: 9, PGID: 10, Start: lstart(clock.Add(-time.Minute)), Args: "agent"}})
+	// The sample that finds the agent gone, at 10:00:00.5.
+	tr.update(map[int]psRow{})
+	later := map[int]psRow{
+		// Started within lstart's second after that sample: the agent's.
+		21: {PID: 21, PPID: 1, PGID: 10, Start: lstart(clock.Add(time.Second)), Args: "flusher"},
+		// The pid handed out again 40 minutes on, leading a group of its own,
+		// and that group's child.
+		10: {PID: 10, PPID: 1, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated leader"},
+		22: {PID: 22, PPID: 1, PGID: 10, Start: lstart(clock.Add(40 * time.Minute)), Args: "unrelated child"},
+		// A start time that does not parse: nothing can be told.
+		23: {PID: 23, PPID: 1, PGID: 10, Start: "not a time", Args: "unreadable"},
+	}
+	var pids []int
+	for _, r := range tr.update(later) {
+		pids = append(pids, r.PID)
+	}
+	if !slices.Contains(pids, 21) {
+		t.Errorf("members = %v; the flusher started within lstart's second of the sample and must be adopted", pids)
+	}
+	for _, pid := range []int{10, 22} {
+		if slices.Contains(pids, pid) {
+			t.Errorf("members = %v; pid %d started 40 minutes after the agent was gone, in a group that reuses its pid", pids, pid)
+		}
+	}
+	if slices.Contains(pids, 23) {
+		t.Errorf("members = %v; pid 23's start time does not parse, and must not be adopted", pids)
+	}
+}
+
+// TestObserveTakesItsLastSampleAfterAnInterruptedSend: a key already on its
+// way when the probe is interrupted still lands, so the action's last process
+// sample waits for the send and sees what it started.
+func TestObserveTakesItsLastSampleAfterAnInterruptedSend(t *testing.T) {
+	stub := runStub(t)
+	root := t.TempDir()
+	p := &prober{
+		cfg:     Config{Poll: 50 * time.Millisecond},
+		roots:   []Root{{"home", root}},
+		sess:    session{bin: filepath.Join(stub, "tmux.sh"), socket: filepath.Join(stub, "sock"), env: os.Environ()},
+		relArgs: func(s string) string { return s },
+		// The test process stands in for the agent: what it starts is its child.
+		track: newTracker(os.Getpid()),
+		sys:   liveSystem("/bin/ps"),
+	}
+	var err error
+	if p.prev, err = takeSnapshot(p.roots); err != nil {
+		t.Fatal(err)
+	}
+	var started *exec.Cmd
+	t.Cleanup(func() {
+		if started != nil {
+			_ = started.Process.Kill()
+			_ = started.Wait()
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a := Action{Name: "exit"}
+	t0 := time.Now()
+	err = p.observe(ctx, &a, t0, t0.Add(time.Second), func() []string {
+		// A send still in flight when the probe was interrupted.
+		time.Sleep(300 * time.Millisecond)
+		started = exec.Command("sleep", "30")
+		if err := started.Start(); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "interrupted") {
+		t.Fatalf("observe err = %v; want an interrupted action", err)
+	}
+	if started == nil || started.Process == nil {
+		t.Fatalf("the send never started its process: errors=%q", a.Errors)
+	}
+	if !slices.ContainsFunc(a.Processes, func(pr Process) bool { return pr.PID == started.Process.Pid }) {
+		t.Fatalf("processes = %+v; the last sample was taken before the send that started pid %d returned", a.Processes, started.Process.Pid)
 	}
 }
 
@@ -276,6 +375,9 @@ func TestTeardownRecordsASignalDeathAfterTheLastPoll(t *testing.T) {
 	}
 	if rep.AgentExitedDuring != "exit" || rep.AgentExitedMS == nil {
 		t.Errorf("a signal death after the last poll is not recorded: during=%q ms=%v", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	if rep.AgentExitSignal != "kill" || rep.AgentExitStatus != nil {
+		t.Errorf("agent_exit_signal=%q agent_exit_status=%v; want the signal and no status", rep.AgentExitSignal, rep.AgentExitStatus)
 	}
 	md := Markdown(rep)
 	if !strings.Contains(md, "killed by signal kill") || strings.Contains(md, "still alive") {

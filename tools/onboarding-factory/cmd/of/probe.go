@@ -53,7 +53,7 @@ func runProbe(args []string, stdout, stderr io.Writer) int {
 	}
 
 	req.cfg.Log = stderr
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), probeSignals(signal.Ignored)...)
 	defer stop()
 	rep := &probe.Report{Schema: probe.Schema, Agent: req.agent, StartedAt: probeNow(), Actions: []probe.Action{}}
 	failed := false
@@ -95,6 +95,21 @@ func runProbe(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	return exitOK
+}
+
+// probeSignals are the signals that end a probe as Ctrl-C does, so teardown
+// runs and the report is written: SIGHUP among them, which a closed terminal
+// or a dropped SSH session sends. A probe started with SIGHUP ignored (nohup)
+// keeps it ignored: os/signal's documentation says Notify would otherwise
+// install a handler and the signal would no longer be ignored. ignored is
+// signal.Ignored; a test passes its own rather than change how this process
+// handles SIGHUP.
+func probeSignals(ignored func(os.Signal) bool) []os.Signal {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return sigs
 }
 
 func parseProbeRequest(args []string) (probeRequest, error) {

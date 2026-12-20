@@ -137,36 +137,56 @@ func splitFields(line string, n int) ([]string, string) {
 }
 
 // tracker decides which processes belong to the probed agent: the pane's
-// process, everything descended from it, and, when the pane process leads its
-// own process group, every member of that group. The group rule is meant to
-// keep a child that daemonised itself (reparented to pid 1) in view. Under a
-// real tmux the pane process leads its group: a live probe of claude 2.1.351
-// listed it with pgid equal to its pid. The rule is applied only to a leader
-// because a pane process that is not one shares its group with whatever
-// started it: under the tests' stub tmux, a manual run listed the fake agent
-// with ppid 1 and the pgid of the `go run` that started the stub. A pid, once
-// a member, stays one for the rest of the probe, so a child that outlives its
-// parent is still listed (the live bash probe listed its `sleep 20` after
-// bash exited, reparented to pid 1).
+// process, everything descended from it, and every process in the process
+// group the pane's process leads. The group rule keeps in view what the agent
+// starts and orphans as it exits (reparented to pid 1) without a session of
+// its own: a flusher, an uploader, a server. Under a real tmux the pane's
+// process leads its group: a live probe of claude 2.1.351 listed it with pgid
+// equal to its pid, and so did a pane that ran ps on itself under tmux 3.8a.
+// A pane process that a sample showed in a group it does not lead shares that
+// group with whatever started it, so the rule is off for it. One that no
+// sample saw at all, because it exited first, is taken to lead the group its
+// pid names: only it can have made a group with that id (setpgid and setsid
+// make a group whose id is the leader's pid, by their POSIX definitions, read
+// not run), so where no such group exists the rule adopts nothing.
 //
-// A member is its pid and its start time, never the pid alone: a member that
-// exits leaves its pid behind, and the system can hand that pid to an
-// unrelated process. Such a process is not reported, adopts no children for
-// the tracker, and is never killed.
+// A pid, once a member, stays one for the rest of the probe, so a child that
+// outlives its parent is still listed (the live bash probe listed its
+// `sleep 20` after bash exited, reparented to pid 1). A member is its pid and
+// its start time, never the pid alone: a member that exits leaves its pid
+// behind, and the system can hand that pid to an unrelated process. Such a
+// process is not reported, adopts no children for the tracker, and is never
+// killed.
+//
+// The group's id is the pane process's pid, and that pid too can be handed
+// out again once the process and its group are gone. So once a sample finds
+// the pane process gone, a process joins through the group only if it started
+// no later than that sample (startedInTime). POSIX forbids reissuing a pid
+// while a group with that id has a process in it, so a process that started
+// while the group was the agent's is the agent's; one that started later may
+// belong to a new group under the same id. Telling the two apart in the second
+// between the pane process's exit and the sample that found it gone would take
+// the system handing the same pid out again within that second; the tracker
+// does not try.
 type tracker struct {
 	root     int
 	rootPGID int
 	seenRoot bool
+	// goneAt is when the first sample that did not hold the pane process was
+	// taken; zero while it lives.
+	goneAt time.Time
+	now    func() time.Time
 	// members maps each member pid to its start time when it joined.
 	members map[int]string
 }
 
 func newTracker(root int) *tracker {
-	return &tracker{root: root, members: map[int]string{root: ""}}
+	return &tracker{root: root, members: map[int]string{root: ""}, now: time.Now}
 }
 
-// leads reports whether the pane process, once seen, leads its own group.
-func (t *tracker) leads() bool { return t.seenRoot && t.rootPGID == t.root }
+// leads reports whether the pane process leads its own group: a sample saw it
+// do so, or none saw it at all.
+func (t *tracker) leads() bool { return !t.seenRoot || t.rootPGID == t.root }
 
 // update adds the new members it finds in table and returns every member
 // present in it that is still the process that joined, ordered by pid. A root
@@ -178,18 +198,21 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 	if t.root <= 1 {
 		return nil
 	}
-	if r, ok := table[t.root]; ok && !t.seenRoot {
+	r, ok := table[t.root]
+	if ok && !t.seenRoot && t.goneAt.IsZero() {
 		t.seenRoot, t.rootPGID = true, r.PGID
 		t.members[t.root] = r.Start
 	}
-	group := t.groupAlive(table)
+	if t.goneAt.IsZero() && (!ok || !t.stillOurs(r)) {
+		t.goneAt = t.now()
+	}
 	for grew := true; grew; {
 		grew = false
 		for pid, r := range table {
 			if _, ok := t.members[pid]; ok {
 				continue
 			}
-			if t.related(r, table, group) {
+			if t.related(r, table) {
 				t.members[pid] = r.Start
 				grew = true
 			}
@@ -206,9 +229,9 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 }
 
 // related reports whether r is the child of a member that is itself still
-// the process that joined, or belongs to the leading pane process's group
-// while that group still holds a member.
-func (t *tracker) related(r psRow, table map[int]psRow, group bool) bool {
+// the process that joined, or a process in the group the pane process leads
+// that started while that group was the agent's.
+func (t *tracker) related(r psRow, table map[int]psRow) bool {
 	if r.PID <= 1 {
 		return false
 	}
@@ -217,23 +240,25 @@ func (t *tracker) related(r psRow, table map[int]psRow, group bool) bool {
 			return true
 		}
 	}
-	return group && r.PGID == t.rootPGID
+	return t.leads() && r.PGID == t.root && t.startedInTime(r)
 }
 
-// groupAlive reports whether the pane process's group still holds a member.
-// A process group's id cannot be handed out again while the group has a
-// process in it (POSIX setpgid), so while it does, another process with that
-// pgid joined the agent's group rather than a new one.
-func (t *tracker) groupAlive(table map[int]psRow) bool {
-	if !t.leads() {
-		return false
+// lstartLayout is ps's lstart under LC_ALL=C as readProcessTable keeps it:
+// its five fields joined by single spaces ("Thu Dec 3 14:52:56 2026").
+const lstartLayout = "Mon Jan 2 15:04:05 2006"
+
+// startedInTime reports whether r started no later than the sample that first
+// found the pane process gone; while the pane process lives it holds its
+// group's id, so every process in the group is the agent's. lstart counts
+// whole seconds, so the comparison allows one second in the agent's favour,
+// and a start time that does not parse is refused: a comparison that cannot
+// be made adopts nothing.
+func (t *tracker) startedInTime(r psRow) bool {
+	if t.goneAt.IsZero() {
+		return true
 	}
-	for pid := range t.members {
-		if r, ok := table[pid]; ok && r.PGID == t.rootPGID && t.stillOurs(r) {
-			return true
-		}
-	}
-	return false
+	start, err := time.ParseInLocation(lstartLayout, r.Start, time.Local)
+	return err == nil && !start.After(t.goneAt.Add(time.Second))
 }
 
 // stillOurs reports whether a member pid in a fresh table is still the process
