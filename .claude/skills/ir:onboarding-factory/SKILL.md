@@ -308,6 +308,7 @@ or the built `of` binary). The verbs the skill drives:
 of status   [--agent a] [--scenario s] [--runs] [--summary] [--json]  coverage / run-log
 of validate [--json]                                                  schema + referential integrity
 of coverage [--hooks] [--json]                                        derived rollup, or hook coverage
+of ledger   <agent> [--json] [--runs-dir d]                           settled cells' recordings, runs + retries, holds
 of scenario add|update --name n [--id i] [--description d]
                        [--process-file f] [--acceptance-file f]
 of agent add --id i --name n --provider p [--min-version v] [--prereq p]...

@@ -440,15 +440,22 @@ func (m *Matrix) CoreStanding(adapter string) []CoreStatus {
 		if c, ok := m.cells[adapter][name]; ok {
 			st.State = c.DisplayState
 		}
-		if derived, ok := m.Capabilities().StructuralState(adapter, name); ok {
-			st.Structural = true
-			st.Settled = st.State == derived
-		} else {
-			st.Settled = st.State == StateObserved
-		}
+		st.Settled, st.Structural = m.SettledState(adapter, name, st.State)
 		out = append(out, st)
 	}
 	return out
+}
+
+// SettledState says whether one (adapter, scenario) cell whose display state
+// is state counts as settled, and whether the capability model is what
+// settled it: observed, or the dead state the model derives for the pair.
+// CoreStanding applies it to the core twelve; `of ledger` (#2227) applies it
+// to every cell, so the two cannot mean different things by "settled".
+func (m *Matrix) SettledState(adapter, scenario, state string) (settled, structural bool) {
+	if derived, ok := m.Capabilities().StructuralState(adapter, scenario); ok {
+		return state == derived, true
+	}
+	return state == StateObserved, false
 }
 
 // EarnedMaturity is the highest tier whose floor the adapter's core standing
