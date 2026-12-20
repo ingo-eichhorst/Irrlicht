@@ -14,7 +14,12 @@ import (
 type ledgerOut struct {
 	Agent            string `json:"agent"`
 	ExecutionProfile string `json:"execution_profile"`
-	Settled          struct {
+	UnreadableCells  []struct {
+		Folder   string `json:"folder"`
+		Scenario string `json:"scenario"`
+		Error    string `json:"error"`
+	} `json:"unreadable_cells"`
+	Settled struct {
 		Cells      int `json:"cells"`
 		Recordings int `json:"recordings"`
 		List       []struct {
@@ -26,12 +31,21 @@ type ledgerOut struct {
 		} `json:"list"`
 	} `json:"settled"`
 	Runs struct {
-		Root       string         `json:"root"`
-		Missing    string         `json:"missing"`
-		Total      *int           `json:"total"`
-		Retries    *int           `json:"retries"`
-		Outcomes   map[string]int `json:"outcomes"`
-		Unmatched  int            `json:"unmatched"`
+		Root         string         `json:"root"`
+		Missing      string         `json:"missing"`
+		Total        *int           `json:"total"`
+		Retries      *int           `json:"retries"`
+		Outcomes     map[string]int `json:"outcomes"`
+		Unmatched    int            `json:"unmatched"`
+		OtherProfile int            `json:"other_profile"`
+		InProgress   []struct {
+			Bundle   string `json:"bundle"`
+			Scenario string `json:"scenario"`
+			Folder   string `json:"folder"`
+			StagedAt string `json:"staged_at"`
+			Verdict  string `json:"verdict"`
+			Multi    bool   `json:"multi"`
+		} `json:"in_progress"`
 		Unreadable []struct {
 			Bundle string `json:"bundle"`
 			Error  string `json:"error"`
@@ -43,12 +57,14 @@ type ledgerOut struct {
 			Retries           int            `json:"retries"`
 			Outcomes          map[string]int `json:"outcomes"`
 			UndatedRecordings int            `json:"undated_recordings"`
+			UndatedNames      []string       `json:"undated_recording_names"`
 		} `json:"cells"`
 		List []struct {
-			RunID    string `json:"run_id"`
-			Scenario string `json:"scenario"`
-			Outcome  string `json:"outcome"`
-			Retry    bool   `json:"retry"`
+			RunID     string `json:"run_id"`
+			Scenario  string `json:"scenario"`
+			Outcome   string `json:"outcome"`
+			Recording string `json:"recording"`
+			Retry     bool   `json:"retry"`
 		} `json:"list"`
 	} `json:"runs"`
 	Holds struct {
@@ -483,7 +499,12 @@ func TestLedgerReadsMultiAdapterBundles(t *testing.T) {
 func TestLedgerNamesWhatItCannotCount(t *testing.T) {
 	root := ledgerRepo(t)
 	runs := ledgerBundles(t)
-	write(t, filepath.Join(runs, "codex", "2-1_two-20261213T000000Z", "driver.log"), "no manifest here\n")
+	// A run-manifest.json that cannot be read: here a directory by that name.
+	// A bundle with no manifest at all is a run still in progress, which
+	// TestLedgerReportsARunInProgress covers.
+	if err := os.MkdirAll(filepath.Join(runs, "codex", "2-1_two-20261213T000000Z", "run-manifest.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	write(t, filepath.Join(runs, "codex", "2-1_two-20261213T010000Z", "run-manifest.json"), "{not json\n")
 	write(t, filepath.Join(runs, "codex", "2-1_two-20261213T020000Z", "run-manifest.json"),
 		`{"run_id": "x", "scenario": "2-1_two", "verdict": "ERROR", "ended_at": "2026-12-13T02:01:00Z"}`+"\n")
