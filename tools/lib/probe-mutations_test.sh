@@ -100,10 +100,12 @@
 #      process later handed a never-sampled root's pid becomes the root, and
 #      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone);
 #  34. probeStub's cleanup giving up on its first look instead of waiting for
-#      the stub's pane monitor (its deadline set to its start) → it reports
-#      that the monitor has not written pane.status while record-churn holds
-#      it, and t.TempDir's RemoveAll then fails on state/ with "directory not
-#      empty", #2260's CI failure (TestProbeFailsLoudlyWhenThePaneNeverStarts);
+#      the stub's pane monitor (its deadline set to its start) → that look,
+#      taken before the cleanup lets record-churn's monitor go, finds
+#      pane.status unwritten and reports it; no clock decides the red. The
+#      monitor, never let go, goes on writing, and t.TempDir's RemoveAll fails
+#      on state/ with "directory not empty", #2260's CI failure
+#      (TestProbeFailsLoudlyWhenThePaneNeverStarts);
 #  35. teardown no longer ending the tmux session → a probe that gave up
 #      leaves the agent's pane running, which probeStub's cleanup would end
 #      unseen; the test's own check of the last tmux call goes red

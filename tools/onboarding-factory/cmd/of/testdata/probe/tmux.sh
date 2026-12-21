@@ -20,18 +20,21 @@
 #   state/exit-first   when present, new-session returns only once the pane's
 #                      process has exited, as for an agent that exits before
 #                      the probe's first look at it
-#   state/record-churn when it holds a number of seconds, the pane's monitor
-#                      spends that long, once the pane's process has died and
-#                      before it reaps it, creating files in state/
-#                      (pane.churn.<n>, each removed 64 files later, the last
-#                      64 when it stops): a writer still busy there after the
-#                      probe returned. A file appearing between RemoveAll's
-#                      listing of state/ and its rmdir fails t.TempDir's
-#                      cleanup with "directory not empty", as the monitor's
-#                      own two writes can by chance (#2260's CI failures);
-#                      the churn makes that collision a matter of course.
-#                      The pane's pid stays held, a zombie, while it runs, and
-#                      pane.status is still the monitor's last write
+#   state/record-churn when it holds a number of seconds, the pane's monitor,
+#                      once the pane's process has died and before it reaps
+#                      it, creates files in state/ for as long as this file
+#                      exists, up to that many seconds: a writer still busy
+#                      there after the probe returned. It lays down 512
+#                      (pane.churn.<n>) at once, then one about every
+#                      millisecond, each time removing the oldest, and removes
+#                      the rest when it stops. A file appearing between
+#                      RemoveAll's listing of state/ and its rmdir fails
+#                      t.TempDir's cleanup with "directory not empty", as the
+#                      monitor's own two writes can by chance (#2260's CI
+#                      failures); the churn makes that collision a matter of
+#                      course. The pane's pid stays held, a zombie, while it
+#                      runs, so display-message reads the pane as alive until
+#                      it stops; pane.status is still the monitor's last write
 #
 # It models what real tmux 3.8a did when measured on the Factory host: when
 # the pane's process exits, the session (and with it the server) is gone and
@@ -103,19 +106,24 @@ if (open(my $knob, '<', "$state/record-churn")) {
     close($knob);
     $SIG{CHLD} = sub { $died = 1 } if $churn > 0;
 }
+# The 512 are there so that RemoveAll's single pass over state/ (go1.27.1's
+# removeAllFrom reads up to 1024 names at a time) outlasts the gap between two
+# later files, and one of them lands inside it.
 sub churn {
     require Time::HiRes;
     select(undef, undef, undef, 0.01) until $died;
     my $end = Time::HiRes::time() + $churn;
     my $n = 0;
-    while (Time::HiRes::time() < $end) {
+    while (-e "$state/record-churn" && Time::HiRes::time() < $end) {
         $n++;
         # state/ gone means RemoveAll got past it: nothing is left to race.
         open(my $fh, '>', "$state/pane.churn.$n") or last;
         close($fh);
-        unlink("$state/pane.churn." . ($n - 64)) if $n > 64;
+        next if $n < 512;
+        unlink("$state/pane.churn." . ($n - 511));
+        select(undef, undef, undef, 0.001);
     }
-    unlink("$state/pane.churn.$_") for ($n > 64 ? $n - 63 : 1) .. $n;
+    unlink("$state/pane.churn.$_") for ($n > 511 ? $n - 510 : 1) .. $n;
 }
 my $pid = fork();
 defined $pid or die "stub tmux: fork: $!\n";

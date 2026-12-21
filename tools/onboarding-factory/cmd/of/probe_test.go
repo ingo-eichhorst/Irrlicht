@@ -110,8 +110,8 @@ func probeStub(t *testing.T) string {
 	return dir
 }
 
-// probeStubSettle bounds settleProbeStub's wait. It is far past the 0.5s
-// TestProbeFailsLoudlyWhenThePaneNeverStarts holds the monitor for, with room
+// probeStubSettle bounds settleProbeStub's wait. The monitor records a pane's
+// end once the pane is gone and no record-churn holds it; the bound is there
 // for a loaded runner.
 const probeStubSettle = 10 * time.Second
 
@@ -119,14 +119,17 @@ const probeStubSettle = 10 * time.Second
 // longer write into dir: the pane's monitor has made its last write,
 // pane.status, and the process group the pane led is empty. A pane whose end
 // is not yet recorded gets SIGKILL, sent to its group, first, so a pane the
-// probe left running is ended rather than waited for. fake-child.sh, which
-// fake-agent.sh starts in a group of its own, is not waited for; it writes
-// nothing. The error names what was still running at the deadline.
+// probe left running is ended rather than waited for. A monitor that
+// state/record-churn holds is let go after the first look. fake-child.sh,
+// which fake-agent.sh starts in a group of its own, is not waited for; it
+// writes nothing. The error names what was still running at the deadline.
 //
 // A file that appears in state/ between RemoveAll's listing of it and its
-// rmdir fails t.TempDir's cleanup with "directory not empty": #2260's CI
-// failure, which the monitor's writes after the probe's kill-server cause
-// whenever they land in that span.
+// rmdir fails t.TempDir's cleanup with "directory not empty", #2260's CI
+// failure. The likely writers are the monitor's two writes after the probe's
+// kill-server, or fake-agent.sh's first line, `env > state/agent.env`, in a
+// child the stub's SIGTERM to the pane does not reach; waiting for
+// pane.status and the group covers both.
 func settleProbeStub(dir string) error {
 	state := filepath.Join(dir, "state")
 	// A pane exists once new-session has run. pane.pid alone would miss one
@@ -137,7 +140,7 @@ func settleProbeStub(dir string) error {
 	}
 	start := time.Now()
 	deadline := start.Add(probeStubSettle)
-	killed := false
+	killed, released := false, false
 	for {
 		pid := 0
 		if b, err := os.ReadFile(filepath.Join(state, "pane.pid")); err == nil {
@@ -172,6 +175,13 @@ func settleProbeStub(dir string) error {
 			}
 			return fmt.Errorf("the stub tmux's pane had not settled %s after the test ended: %s; t.TempDir's RemoveAll would race what is still running (#2260)",
 				time.Since(start).Round(time.Millisecond), strings.Join(left, "; "))
+		}
+		// Let a monitor record-churn holds go, only now: the look above then
+		// found it still at work, so a cleanup that stopped waiting would
+		// report it rather than pass by luck (probe-mutations row 34).
+		if !released {
+			_ = os.Remove(filepath.Join(state, "record-churn"))
+			released = true
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -411,13 +421,16 @@ func TestProbeFailsLoudlyWhenThePaneNeverStarts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stub, "state", "no-pane"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The pane's monitor goes on writing into state/ for 0.5s after the
-	// probe's kill-server ends the pane. In CI this test failed with
-	// "directory not empty" in 3 of the 9 go-test runs of 2026-12-21 that
-	// reached it (#2260), most likely its monitor's own two writes landing
-	// inside t.TempDir's RemoveAll; with the churn it failed 10 runs in 10
-	// before probeStub's cleanup waited the monitor out.
-	if err := os.WriteFile(filepath.Join(stub, "state", "record-churn"), []byte("0.5\n"), 0o644); err != nil {
+	// The pane's monitor goes on writing into state/ after the probe's
+	// kill-server ends the pane, until probeStub's cleanup lets it go (5s at
+	// most). This test failed in CI with "directory not empty" (#2260's
+	// comments count the runs), most likely its monitor's own two writes
+	// landing inside t.TempDir's RemoveAll. The churn makes that collision
+	// happen on every run: with the cleanup's registration removed, `go test
+	// ./tools/onboarding-factory/cmd/of/ -run
+	// 'TestProbeFailsLoudlyWhenThePaneNeverStarts$' -race -count=10` failed
+	// 10 runs in 10 with it (the PR for #2260 carries that run).
+	if err := os.WriteFile(filepath.Join(stub, "state", "record-churn"), []byte("5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "probe-out")
