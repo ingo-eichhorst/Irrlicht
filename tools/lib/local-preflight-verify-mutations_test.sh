@@ -15,6 +15,10 @@
 #     the `attest:` ledger id, the whole-tree key, no per-file CACHED, and a
 #     covered suite's self-skips reaching the attestation.
 #
+# The decision jobs and the merge tooling have their own file,
+# tools/lib/macos-skip-decision-mutations_test.sh: together the rows would
+# not fit one 600 s call on the Factory host.
+#
 # Every row drives the real tools/mutate.sh through tools/lib/mutation-assert.sh,
 # which owns the stale-anchor guard and the byte-for-byte restore.
 set -uo pipefail

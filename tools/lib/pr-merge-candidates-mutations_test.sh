@@ -405,8 +405,8 @@ assert_mutation_is_red 'not asking gh for labels is caught' "$S" \
 
 # The hygiene check itself: put the PR title where the author login goes.
 assert_mutation_is_red 'printing a PR title is caught by the hygiene check' "$S" \
-  '  { number, head_sha: .headRefOid, author: (.author.login // "" | safe),' \
-  '  { number, head_sha: .headRefOid, author: .title,' \
+  '  | { number, head_sha: .headRefOid, author: (.author.login // "" | safe),' \
+  '  | { number, head_sha: .headRefOid, author: .title,' \
   'output hygiene'
 
 # Every skill directory here is `ir:<name>`. Without `:` in the safe set the

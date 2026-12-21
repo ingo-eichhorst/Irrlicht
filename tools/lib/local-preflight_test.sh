@@ -336,8 +336,8 @@ for s in "Checkout code" "Set up Go" "Set up Node"; do
 done
 want_checks=$(grep -vxE "$SETUP_STEPS" <<<"$steps" | sed 's#^#test.yml/go-test/#')
 jobs=$(awk '/^jobs:$/ { j = 1; next } j && /^[^ #]/ { j = 0 } j && /^  [a-z][a-z0-9-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' .github/workflows/macos-swift.yml | tr '\n' ' ')
-[[ "$jobs" == "swift-build swift-test swift-snapshot-evidence " ]] &&
-  pass "macos-swift.yml's jobs are swift-build, swift-test and the dispatch-only swift-snapshot-evidence" ||
+[[ "$jobs" == "decide swift-build swift-test swift-snapshot-evidence " ]] &&
+  pass "macos-swift.yml's jobs are the Linux decide job (#2264, no row), swift-build, swift-test and the dispatch-only swift-snapshot-evidence" ||
   fail "macos-swift.yml's jobs changed ($jobs): give a new pull_request job a row for every host"
 want_checks=$(printf '%s\nmacos-swift.yml/swift-build\nmacos-swift.yml/swift-test\n' "$want_checks")
 [[ $(grep -c . <<<"$want_checks") -ge 10 ]] || fail "read only $(grep -c . <<<"$want_checks") CI checks — the parser is stale"
