@@ -84,6 +84,10 @@
 #                                        runs, then security-scan.sh --changed
 #                                        picks which Go modules / web trees to
 #                                        scan (issue #1213).
+#   tools/preflight.sh --no-cache      # run every gate even when its exact
+#                                        inputs already passed (see "the pass
+#                                        ledger" below); passes are still
+#                                        recorded
 #   tools/preflight.sh --budget 540    # bound the WHOLE run to 540s of wall
 #                                        clock. Each gate gets whatever is
 #                                        left; one that outlives it is killed
@@ -103,6 +107,15 @@
 # then disables every gate including the sub-second ones nobody ran. A budget
 # the run enforces itself turns that silence into a named refusal.
 #
+# The pass ledger (#2238): a gate whose exact inputs already passed is not run
+# again. It reports CACHED <hash> (passed <timestamp>), a fourth status beside
+# SKIP, NOT RUN and TIMEOUT, and counts as a pass. The key is the gate, its
+# scope, its strictness, a hash of the files it reads (tools/lib/gate-inputs.sh
+# declares them) and the toolchain versions it uses; the ledger is
+# .build/preflight-ledger.tsv, local to the worktree. PREFLIGHT_LEDGER=<path>
+# moves it, PREFLIGHT_LEDGER=off disables it (nothing read, nothing written).
+# docs/ci-gates.md, "The pass ledger", has the rules.
+#
 # PLATFORMS overrides the Linux gate's docker --platform (default: linux/amd64,
 # matching linux.yml's ubuntu-latest runner — QEMU-emulated on Apple Silicon,
 # which is slow but is what CI actually runs; only override for other checks).
@@ -120,12 +133,14 @@ RUN_LINUX=0
 ONLY=""
 CHANGED=0
 BUDGET=0
+NO_CACHE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --linux) RUN_LINUX=1; shift ;;
     --only)  ONLY="${2:-}"; shift 2 ;;
     --changed) CHANGED=1; shift ;;
     --budget) BUDGET="${2:-}"; shift 2 ;;
+    --no-cache) NO_CACHE=1; shift ;;
     # Print the whole leading comment block — including the Usage section,
     # which the previous fixed line range had already drifted past.
     -h|--help) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 0 ;;
@@ -171,6 +186,25 @@ fi
   echo "cannot load $SCRIPT_DIR/lib/shell-lib-suite.sh — refusing to run the shell-lib gate blind" >&2
   exit 2
 }
+
+# ---- the pass ledger (#2238) ---------------------------------------------
+# NOT fatal, unlike the two libraries above, and on purpose: without them a
+# gate could read as passed when it never ran, but without these every gate
+# simply runs, which is what a run did before the ledger existed. Loud all the
+# same, so a cache that silently stopped working is not mistaken for inputs
+# that keep changing.
+GATE_LEDGER_STATE=unloaded
+# shellcheck source=lib/gate-ledger.sh
+if . "$SCRIPT_DIR/lib/gate-ledger.sh" && . "$SCRIPT_DIR/lib/gate-inputs.sh"; then
+  gate_ledger_open "$ROOT_DIR" "${PREFLIGHT_LEDGER-}"
+  trap 'gate_ledger_close' EXIT
+else
+  GATE_LEDGER_STATE=unloaded
+  echo "cache: cannot load $SCRIPT_DIR/lib/gate-ledger.sh or gate-inputs.sh — every gate runs and nothing is recorded." >&2
+fi
+if [[ "$NO_CACHE" == 1 && "$GATE_LEDGER_STATE" == on ]]; then
+  echo "cache: --no-cache — every gate runs; a pass is still recorded."
+fi
 
 budget_open "$BUDGET" || exit 2
 if budget_is_bounded; then
@@ -239,8 +273,113 @@ SEPARATOR="=============================================================="
 # block below; the advice is useless without it.
 CURRENT_GROUP=""
 
+# ---- the pass ledger: key, lookup, record (#2238) --------------------------
+# gate_cache_key <name> <cmd...> — compute the gate's ledger key into GK_*.
+# 1 when the gate always runs, is not declared, or its inputs cannot be hashed
+# (gate-ledger.sh said why). A scope SKIP never gets here: run_gate_scoped
+# decides SKIP before run_gate is called, with no ledger lookup.
+GK_ID="" GK_SCOPE="" GK_STRICT="" GK_INPUT="" GK_TC="" GK_SUITE=0
+gate_cache_key() {
+  local name="$1" rc=0 tree
+  shift
+  GK_ID="" GK_SUITE=0
+  [[ "$GATE_LEDGER_STATE" == on ]] || return 1
+  gate_inputs "$name" || rc=$?
+  if [[ "$rc" -eq 2 && $# -eq 2 && "$1" == bash && "$2" == tools/lib/*_test.sh ]]; then
+    # A gate that runs exactly one tools/lib file (the fixture gates) is keyed
+    # as the suite runner keys that file, so both read and write one record,
+    # and like every tools/lib record it is written only from a strict run.
+    gate_ledger_suite_key "$2" || return 1
+    GK_ID=$_GATE_LEDGER_SK_ID GK_SCOPE=full GK_STRICT=strict
+    GK_INPUT=$_GATE_LEDGER_SK_INPUT GK_TC=$_GATE_LEDGER_SK_TC GK_SUITE=1
+    return 0
+  fi
+  [[ "$rc" -eq 0 ]] || return 1
+  tree=$(gate_ledger_snapshot) || return 1
+  GK_INPUT=$(gate_cache_input "$tree") || return 1
+  # shellcheck disable=SC2086  # a list of toolchain names
+  gate_ledger_toolchain $GATE_INPUT_TOOLS || return 1
+  GK_TC=$GATE_LEDGER_TOOLCHAIN
+  GK_SCOPE=full
+  # The two core gates narrow themselves to the changed packages when
+  # core_run_scoped says so. Their scope is then a digest of the very list
+  # they test (changed_core_packages), so a scoped pass never answers an
+  # unscoped lookup, nor one for other packages.
+  if [[ "$GATE_INPUT_SCOPE" == core-packages ]] && core_run_scoped; then
+    GK_SCOPE="changed:$(changed_core_packages | git hash-object --stdin)" || return 1
+  fi
+  # A gate that runs shell test suites (GATE_INPUT_STRICT) is keyed and
+  # recorded like a tools/lib file: strict only.
+  GK_STRICT=any
+  if [[ "$GATE_INPUT_STRICT" == 1 ]]; then GK_STRICT=strict; fi
+  GK_ID=$name
+  return 0
+}
+
+# gate_cache_input <tree> — the declared paths' digest, plus the local
+# origin/main ref for a gate that compares against it.
+gate_cache_input() {
+  local h o
+  # shellcheck disable=SC2086  # one path per line, none with whitespace
+  h=$(IFS=$'\n'; gate_ledger_input_hash "$1" $GATE_INPUT_PATHS) || return 1
+  if [[ "$GATE_INPUT_ORIGIN" == 1 ]]; then
+    if ! o=$(git rev-parse --verify -q 'origin/main^{commit}'); then
+      _gate_ledger_loud "no local origin/main to key this gate on — not cached."
+      return 1
+    fi
+    h=$(printf '%s\norigin/main %s\n' "$h" "$o" | git hash-object --stdin) || return 1
+  fi
+  printf '%s\n' "$h"
+}
+
+# gate_cache_lookup — print the passed-at of a record matching GK_*. A full
+# record also answers a scoped lookup: the unscoped run covered more.
+gate_cache_lookup() {
+  gate_ledger_lookup "$GK_ID" "$GK_SCOPE" "$GK_STRICT" "$GK_INPUT" "$GK_TC" && return 0
+  [[ "$GK_SCOPE" != full ]] || return 1
+  gate_ledger_lookup "$GK_ID" full "$GK_STRICT" "$GK_INPUT" "$GK_TC"
+}
+
+# gate_cache_record — after a PASS: record GK_* when the inputs are still what
+# they were before the gate ran. A gate that rewrites what it reads, an edit
+# made meanwhile, or ars-gate.sh fetching a newer origin/main changes them,
+# and then nothing is recorded.
+gate_cache_record() {
+  local tree post
+  if [[ "$GK_SUITE" == 1 ]]; then
+    gate_ledger_suite_record || echo "  (not recorded in the pass ledger)"
+    return 0
+  fi
+  if [[ "$GK_STRICT" == strict ]] && ! _gate_ledger_strict; then
+    echo "  (not recorded in the pass ledger: not a strict run, and this gate runs mutation suites that exit 0 without running in one)"
+    return 0
+  fi
+  if tree=$(gate_ledger_snapshot) && post=$(gate_cache_input "$tree") && [[ "$post" == "$GK_INPUT" ]]; then
+    gate_ledger_record "$GK_ID" "$GK_SCOPE" "$GK_STRICT" "$GK_INPUT" "$GK_TC" ||
+      echo "  (not recorded in the pass ledger)"
+  else
+    echo "  (not recorded in the pass ledger: its inputs changed while it ran)"
+  fi
+  return 0
+}
+
 run_gate() {
   local name="$1"; shift
+  # The ledger is asked BEFORE the budget (#2238): a CACHED gate costs a hash,
+  # not a run, so it is a finished answer even when nothing is left to run
+  # with. Only a gate that has to run can be NOT RUN.
+  local keyed=0 when
+  if gate_cache_key "$name" "$@"; then
+    keyed=1
+    if [[ "$NO_CACHE" != 1 ]] && when=$(gate_cache_lookup); then
+      echo
+      echo "$SEPARATOR"
+      echo "  $name  — CACHED ${GK_INPUT:0:12} (passed $when)"
+      echo "$SEPARATOR"
+      NAMES+=("$name"); RESULTS+=("CACHED")
+      return 0
+    fi
+  fi
   # Checked BEFORE the banner: a gate with nothing left is one that did not
   # run, which is a different claim from one that ran and was killed, and the
   # reader has to be able to tell them apart. Both refuse the push.
@@ -279,6 +418,7 @@ run_gate() {
     overall=1
   elif [[ "$rc" -eq 0 ]]; then
     NAMES+=("$name"); RESULTS+=("PASS")
+    if [[ "$keyed" == 1 ]]; then gate_cache_record; fi
   else
     NAMES+=("$name"); RESULTS+=("FAIL")
     overall=1
@@ -381,11 +521,19 @@ changed_core_packages() {
   return 0   # callers read stdout; the pkgs list is never empty (arch root)
 }
 
+# core_run_scoped — true when the two core gates narrow themselves to the
+# changed packages: a --changed run whose diff leaves core/go.mod and go.sum
+# alone. A go.mod/go.sum change can alter any package's build, so that falls
+# back to the full run. One predicate for both commands and for their pass
+# ledger key (#2238), so a scoped run can never be recorded as a full one.
+core_run_scoped() {
+  [[ "$CHANGED" == 1 ]] && ! changed_matches '^core/go\.(mod|sum)$'
+}
+
 # core_module_tests — full module under -race in full mode; in --changed mode,
-# only the changed packages (plus the arch-test root). A go.mod/go.sum change
-# can alter any package's build, so that falls back to the full run.
+# only the changed packages (plus the arch-test root), per core_run_scoped.
 core_module_tests() {
-  if [[ "$CHANGED" != 1 ]] || changed_matches '^core/go\.(mod|sum)$'; then
+  if ! core_run_scoped; then
     go test ./core/... -race -count=1
     return
   fi
@@ -405,7 +553,7 @@ core_module_tests() {
 # would let one mask the other's failure), so they stay two call sites that
 # happen to share this one piece of scoping logic.
 go_vet_core() {
-  if [[ "$CHANGED" != 1 ]] || changed_matches '^core/go\.(mod|sum)$'; then
+  if ! core_run_scoped; then
     go vet ./core/...
     return
   fi
@@ -632,6 +780,18 @@ if want tools; then
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow list after it, still matches.
   shell_lib_idx=${#RESULTS[@]}
+  # The pass ledger, file by file (#2238): the runner keys each file
+  # (gate_ledger_suite_key), prints CACHED for one whose exact inputs passed a
+  # strict run before, and records a file that passes a strict run. A shell
+  # variable, never exported: a test file that drives a runner of its own must
+  # not inherit it.
+  # shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
+  SHELL_LIB_SUITE_CACHE=""
+  if [[ "$GATE_LEDGER_STATE" == on ]]; then
+    SHELL_LIB_SUITE_CACHE=on
+    # shellcheck disable=SC2034  # as above
+    [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+  fi
   # A file that skips itself (a Swift mutation fixture on a Mac with no XCTest)
   # leaves the suite's status at 0, so the gate below reads PASS for what it
   # GRADED. Which files it could not grade comes back through this file: under
@@ -1059,6 +1219,19 @@ fi
 for i in "${!NAMES[@]}"; do
   printf "  %-58s %s\n" "${NAMES[$i]}" "${RESULTS[$i]}"
 done
+
+# The cached gates, once (#2238): CACHED is a pass, but it is a pass from an
+# earlier run, so the summary says how many of its rows did not run now.
+cached_count=0
+for i in "${!NAMES[@]}"; do
+  [[ "${RESULTS[$i]}" == CACHED ]] && cached_count=$((cached_count + 1))
+done
+if [[ $cached_count -gt 0 ]]; then
+  echo
+  echo "  $cached_count gate(s) CACHED: their exact inputs already passed (the pass ledger,"
+  echo "  ${GATE_LEDGER_FILE#"$GATE_LEDGER_ROOT"/}), so they were not run again. That counts as a pass;"
+  echo "  tools/preflight.sh --no-cache runs them anyway."
+fi
 
 # Name the unfinished gates once more, after the table (#1570). The table is
 # the first thing scrolled past; the sentence that decides whether to push is

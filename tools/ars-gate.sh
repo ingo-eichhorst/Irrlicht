@@ -23,7 +23,9 @@ ARS_VERSION="v0.0.9" # keep in sync with .github/workflows/ars.yml
 # straight after the install below (#2099). Append it rather than prepend, so an
 # `ars` already on PATH keeps precedence. Only consult `go` once ars is
 # missing, so a machine with ars on PATH and no Go toolchain still runs.
-# tools/security-scan.sh resolves govulncheck and gosec the same way.
+# tools/security-scan.sh resolves govulncheck and gosec the same way, and
+# tools/lib/gate-ledger.sh's _gate_ledger_ars_version resolves ars the same
+# way for the pass ledger's key (#2238): change the two together.
 # tools/lib/ars-gate_test.sh drives each of these branches.
 if ! command -v ars >/dev/null 2>&1; then
   GO_BIN_DIR=$(go env GOBIN)

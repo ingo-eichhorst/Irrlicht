@@ -272,6 +272,36 @@ shell_lib_suite_exec() {
   return "$st"
 }
 
+# ---------------------------------------------------------------------------
+# The per-file pass ledger (#2238)
+#
+# Off unless the caller sets SHELL_LIB_SUITE_CACHE (tools/preflight.sh does,
+# as a plain shell variable; test.yml and smoke-test.sh do not, so CI runs
+# every file). `on`: a file whose exact inputs passed a strict run before is
+# not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
+# `record` (--no-cache): every file runs. In both, a file that exits 0 in a
+# strict run is recorded, as soon as it finishes, so a run killed by a budget
+# keeps what it already passed. A file that FAILED, skipped itself (77) or was
+# refused is never recorded. The key and the input set are
+# tools/lib/gate-ledger.sh's gate_ledger_suite_key, which the caller must have
+# sourced and opened; without it every file runs and the census says so.
+#
+# CACHED files get their own census column, shown only when non-zero, and
+# the census still has to add up.
+
+# _shell_lib_suite_cache_lookup <file> — 0 when <file> is CACHED (the line to
+# print is in GATE_LEDGER_SUITE_HIT). Keys the file either way, so a pass can
+# be recorded after it runs.
+_shell_lib_suite_cache_lookup() {
+  case "${SHELL_LIB_SUITE_CACHE:-}" in
+    on) gate_ledger_suite_lookup "$1" ;;
+    record)
+      gate_ledger_suite_key "$1" || :
+      return 1 ;;
+    *) return 1 ;;
+  esac
+}
+
 # shell_lib_suite_run <dir> [skip-basename ...]
 shell_lib_suite_run() {
   local dir="${1:-}"
@@ -332,7 +362,16 @@ shell_lib_suite_run() {
   done
 
   local rc=0 ran=0 skipped=0 failed=0 failed_names="" skipped_names="" is_skip
-  local self_skipped=0 self_skipped_names="" exec_rc is_self_skip
+  local self_skipped=0 self_skipped_names="" exec_rc is_self_skip cached=0
+  if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
+    if ! command -v gate_ledger_suite_key >/dev/null 2>&1; then
+      printf 'shell-lib-suite: SHELL_LIB_SUITE_CACHE is set but tools/lib/gate-ledger.sh is not loaded — every file runs and nothing is recorded.\n' >&2
+      SHELL_LIB_SUITE_CACHE=""
+    elif ! _gate_ledger_strict; then
+      printf 'shell-lib-suite: not a strict run, so no pass is recorded (a lax mutation suite on a dirty tree\n'
+      printf 'shell-lib-suite: exits 0 without running). MUTATION_FIXTURES_STRICT=1 on a committed tree records them.\n'
+    fi
+  fi
   for f in "${files[@]}"; do
     base="${f##*/}"
     is_skip=0
@@ -345,6 +384,11 @@ shell_lib_suite_run() {
       printf '== %s == SKIPPED by name\n' "$f"
       continue
     fi
+    if _shell_lib_suite_cache_lookup "$f"; then
+      cached=$((cached + 1))
+      printf '== %s == %s\n' "$f" "$GATE_LEDGER_SUITE_HIT"
+      continue
+    fi
     printf '== %s ==\n' "$f"
     # `if shell_lib_suite_exec …` and not a bare call, for the same errexit
     # reason the old `if bash "$f"` comment gave. Going through
@@ -353,7 +397,11 @@ shell_lib_suite_run() {
     # same process, a refusal instead of a silent second pass (#1828).
     is_self_skip=0
     if shell_lib_suite_exec "$f"; then
-      :
+      # Exit 0 only: a failure, a self-skip and a refusal all land in the else
+      # arm and are never recorded.
+      if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
+        gate_ledger_suite_record || :
+      fi
     else
       # In an `else` arm `$?` is still the condition's status: the file's own.
       exec_rc=$?
@@ -410,6 +458,9 @@ shell_lib_suite_run() {
   if [ "$self_skipped" -gt 0 ]; then
     self_col=", self-skipped $self_skipped (${self_skipped_names# })"
   fi
+  if [ "$cached" -gt 0 ]; then
+    self_col="$self_col, cached $cached"
+  fi
   printf 'shell-lib-suite: %s — found %d, skipped %d (%s), ran %d, failed %d%s\n' \
     "$dir" "$found" "$skipped" "${skipped_names:-none}" "$ran" "$failed" "$self_col"
   if [ -n "$failed_names" ]; then
@@ -426,9 +477,13 @@ shell_lib_suite_run() {
   # and grades what it returns. What it DOES catch is the next edit to the loop
   # above: a `continue`, a `break` or an early `return` that skips a file
   # without counting it, which is exactly the shape of the defect being fixed.
-  if [ $((ran + skipped + self_skipped)) -ne "$found" ]; then
-    printf 'shell-lib-suite: refusing — the census does not add up: %d ran + %d skipped + %d self-skipped != %d found. The loop did not reach every file it discovered.\n' \
-      "$ran" "$skipped" "$self_skipped" "$found" >&2
+  if [ $((ran + skipped + self_skipped + cached)) -ne "$found" ]; then
+    # The cached term only when there is one, so a run with no ledger prints
+    # the refusal exactly as before (shell-lib-suite_test.sh pins it).
+    local cached_term=""
+    if [ "$cached" -gt 0 ]; then cached_term=" + $cached cached"; fi
+    printf 'shell-lib-suite: refusing — the census does not add up: %d ran + %d skipped + %d self-skipped%s != %d found. The loop did not reach every file it discovered.\n' \
+      "$ran" "$skipped" "$self_skipped" "$cached_term" "$found" >&2
     return 2
   fi
   return "$rc"

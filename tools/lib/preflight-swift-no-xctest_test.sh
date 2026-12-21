@@ -72,7 +72,10 @@ run_preflight() {
   local out="$1" calls="$2"; shift 2
   : > "$calls"
   (
-    export PATH="$BIN:$PATH" STUB_SWIFT_LOG="$calls" STUB_DEV="" STUB_PLAT="" STUB_BUILD_RC=0
+    # PREFLIGHT_LEDGER=off (#2238): the call log must show the build ran, so a
+    # pass CACHED from an earlier run must not answer instead, and a stub
+    # toolchain's pass must not land in the worktree's ledger.
+    export PATH="$BIN:$PATH" STUB_SWIFT_LOG="$calls" STUB_DEV="" STUB_PLAT="" STUB_BUILD_RC=0 PREFLIGHT_LEDGER=off
     for kv in "$@"; do export "${kv?}"; done
     tools/preflight.sh --only swift > "$out" 2>&1
     echo $?
