@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -23,16 +24,25 @@ type fakeMachine struct {
 	killed   []int
 	// stubborn pids survive their SIGKILL.
 	stubborn map[int]bool
+	// exited pids are gone by the time of their SIGKILL, which finds no such
+	// process.
+	exited map[int]bool
 }
 
 func (m *fakeMachine) system() system {
 	return system{
 		table: func() (map[int]psRow, error) { return m.table, m.tableErr },
 		kill: func(pid int) error {
+			if m.exited[pid] {
+				return syscall.ESRCH
+			}
 			m.killed = append(m.killed, pid)
 			return nil
 		},
 		alive: func(pid int) bool {
+			if m.exited[pid] {
+				return false
+			}
 			if m.stubborn[pid] {
 				return true
 			}
@@ -154,6 +164,39 @@ func TestReapNamesAKillThatDidNotTake(t *testing.T) {
 	}
 	if l, ok := leftoverByPID(left, 101); !ok || l.Killed || !strings.Contains(l.NotKilled, "still existed") {
 		t.Fatalf("leftover = %+v (listed %v); want it marked not killed, still running", l, ok)
+	}
+}
+
+// TestReapLeavesOutALeftoverThatExitsBeforeItsKill: a process can exit
+// between reap's last sample and its SIGKILL, which then finds no such
+// process. That is a process gone on its own, as those the samples saw go
+// are, and not one teardown failed to kill. TestProbeFakeAgent/leftovers
+// failed in CI on just that, `leftover 50105 "(sleep)" not killed: SIGKILL
+// failed: no such process` (#2260), and on this host under load with the fake
+// daemon's `sleep 1`.
+func TestReapLeavesOutALeftoverThatExitsBeforeItsKill(t *testing.T) {
+	tr := newTracker(100)
+	tr.update(map[int]psRow{
+		100: {PID: 100, PPID: 5, PGID: 100, Start: "s100", Args: "agent"},
+		101: {PID: 101, PPID: 100, PGID: 100, Start: "s101", Args: "daemon"},
+		102: {PID: 102, PPID: 101, PGID: 100, Start: "s102", Args: "sleep 1"},
+	})
+	m := &fakeMachine{
+		table: map[int]psRow{
+			101: {PID: 101, PPID: 1, PGID: 100, Start: "s101", Args: "daemon"},
+			102: {PID: 102, PPID: 101, PGID: 100, Start: "s102", Args: "sleep 1"},
+		},
+		exited: map[int]bool{102: true},
+	}
+	left, err := reap(tr, m.system(), same)
+	if err != nil {
+		t.Fatalf("reap: %v", err)
+	}
+	if l, ok := leftoverByPID(left, 101); !ok || !l.Killed {
+		t.Errorf("daemon leftover = %+v (listed %v); want it listed as killed", l, ok)
+	}
+	if l, ok := leftoverByPID(left, 102); ok {
+		t.Errorf("pid 102 exited before its SIGKILL, yet is listed as %+v; want it left out, as a process the samples saw exit is", l)
 	}
 }
 
