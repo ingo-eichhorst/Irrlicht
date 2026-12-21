@@ -857,6 +857,13 @@ if want tools; then
   # from it.
   fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
                "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
+  # agent-install-mutations_test.sh (#2230): it mutates the rig's
+  # lib/agent-install.sh and is judged by tools/lib/agent-install_test.sh; the
+  # suite trigger matches the test but not the library or its CLI. The fixture
+  # reads this regex off the line below and fails when a file in its
+  # TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/scripts/(lib/)?agent-install\.sh$|^tools/lib/agent-install_test\.sh$' \
+               "agent-install mutation fixture" bash tools/lib/agent-install-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
