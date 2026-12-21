@@ -1,0 +1,143 @@
+[
+  {"name": "every cell green is a green night",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "green", "want_cells": {"codex/basic-turn": "green"}},
+
+  {"name": "a changed transcript format turns a green cell yellow",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 1, "shape_reason": "+ tool name read"}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cells": {"codex/basic-turn": "yellow"},
+   "want_cell_reasons": {"codex/basic-turn": "transcript format changed: + tool name read"}},
+
+  {"name": "a format diff that could not run is yellow and says why",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 2, "shape_reason": "no baseline"}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cells": {"codex/basic-turn": "yellow"},
+   "want_cell_reasons": {"codex/basic-turn": "format diff could not run: no baseline"}},
+
+  {"name": "a format diff that never ran is yellow",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cells": {"codex/basic-turn": "yellow"},
+   "want_cell_reasons": {"codex/basic-turn": "format diff did not run"}},
+
+  {"name": "a broken spec axis is red and names the axis",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["state", "events"]},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["state"]}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_cell_reasons": {"codex/basic-turn": "the spec broke on axis state, events; retry: the spec broke on axis state"}},
+
+  {"name": "an ungradable run is red, never green",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 2, "check_reason": "no committed spec"},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 2, "check_reason": "no committed spec"}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_cell_reasons": {"codex/basic-turn": "ungradable: no committed spec; retry: ungradable: no committed spec"}},
+
+  {"name": "a staged run whose check never ran is red",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED"},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 0, "manifest_verdict": "STAGED"}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"}},
+
+  {"name": "an ERROR manifest is red with its error and classified code",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 1, "manifest_verdict": "ERROR", "error": "daemon_not_ready", "failure_code": "daemon_crashed"},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 1, "manifest_verdict": "ERROR", "error": "daemon_not_ready", "failure_code": "daemon_crashed"}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_cell_reasons": {"codex/basic-turn": "run ended in ERROR: daemon_not_ready (classified daemon_crashed); retry: run ended in ERROR: daemon_not_ready (classified daemon_crashed)"}},
+
+  {"name": "a pre-staging exit is NOT RUN carrying the reason, and is not retried",
+   "selected": ["basic-turn", "session-start"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 3, "stderr": "driver lacks step type send_keys"},
+     {"cell": "session-start", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "green",
+   "want_cells": {"codex/basic-turn": "not_run", "codex/session-start": "green"},
+   "want_cell_reasons": {"codex/basic-turn": "driver lacks step type send_keys"}},
+
+  {"name": "an exit with no manifest and no pre-staging code is red",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 75},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 75}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_cell_reasons": {"codex/basic-turn": "run-cell exited 75 and left no run manifest; retry: run-cell exited 75 and left no run manifest"}},
+
+  {"name": "red then green on the retry is a flaky green",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["state"]},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cells": {"codex/basic-turn": "green"}, "want_flaky": ["codex/basic-turn"]},
+
+  {"name": "red twice stays red and is unattributed",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["state"], "bundle": "runs/a1"},
+     {"cell": "basic-turn", "attempt": 2, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["events"], "bundle": "runs/a2"}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_attribution": {"codex/basic-turn": "unattributed"}, "want_bundle": {"codex/basic-turn": "runs/a2"}},
+
+  {"name": "a red cell without a recorded retry is red",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 1, "check_axes": ["state"]}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "red"},
+   "want_cell_reasons": {"codex/basic-turn": "the spec broke on axis state; no retry was recorded"}},
+
+  {"name": "a selected cell with no attempt is red",
+   "selected": ["basic-turn", "session-start"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red",
+   "want_cells": {"codex/basic-turn": "green", "codex/session-start": "red"},
+   "want_cell_reasons": {"codex/session-start": "selected but no attempt was recorded"}},
+
+  {"name": "an attempt for a cell nobody selected is red",
+   "selected": ["basic-turn"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0},
+     {"cell": "session-end", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/session-end": "red"}},
+
+  {"name": "zero cells ran is a red night",
+   "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 2, "stderr": "cell is not applicable"}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "not_run"},
+   "want_reasons": ["zero cells ran"]},
+
+  {"name": "a night that selected nothing is a red night",
+   "selected": [], "attempts": [],
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["zero cells ran"]},
+
+  {"name": "a missing complete marker is a red night",
+   "incomplete": true, "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_cells": {"codex/basic-turn": "green"},
+   "want_reasons": ["the complete marker is missing"]},
+
+  {"name": "a moved ref is a red night",
+   "ref_end": "ffffffffffffffffffffffffffffffffffffffff", "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["the ref moved during the night"]},
+
+  {"name": "an end ref that was never recorded is a red night",
+   "ref_end": "-", "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["the end-of-night ref was not recorded"]},
+
+  {"name": "a changed replaydata is a red night",
+   "replaydata_changed": true, "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["replaydata/ changed during the night"]},
+
+  {"name": "a replaydata check that was never recorded is a red night",
+   "replaydata_changed": "-", "selected": ["basic-turn"],
+   "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["the end-of-night replaydata/ check was not recorded"]}
+]

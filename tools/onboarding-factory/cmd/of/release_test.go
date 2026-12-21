@@ -1,0 +1,161 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// releaseRepo is validRepo with release_sources for the columns in sources.
+func releaseRepo(t *testing.T, sources map[string]any) string {
+	t.Helper()
+	root := validRepo(t)
+	path := filepath.Join(root, "replaydata", "agents", "scenarios.json")
+	var catalog map[string]any
+	mustReadJSON(t, path, &catalog)
+	min := map[string]string{}
+	for a := range sources {
+		min[a] = "1.0.0"
+	}
+	meta, _ := json.Marshal(map[string]any{"min_versions": min, "release_sources": sources})
+	catalog["meta"] = json.RawMessage(meta)
+	writeJSONFixture(t, path, catalog)
+	return root
+}
+
+// registry serves the three registries' JSON shapes from one fake. Each path
+// answers with its canned body; anything else is a 404.
+func registry(t *testing.T, bodies map[string]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := bodies[r.URL.EscapedPath()]
+		switch {
+		case !ok:
+			http.NotFound(w, r)
+		case body == "500":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func releaseLatest(t *testing.T, root, agent string) (string, string, int) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := run([]string{"release", "latest", agent, "--repo-root", root}, &out, &errb)
+	return strings.TrimSpace(out.String()), errb.String(), code
+}
+
+const (
+	npmDoc  = `{"versions": {"1.9.0": {}, "2.0.0": {}, "2.1.4": {}, "2.2.0-rc.1": {}, "2.10.0": {}, "2.11.0-rc.1": {}, "3.0.0": {}, "0.0.0-dev-20260101": {}}}`
+	pypiDoc = `{"releases": {"2.19.1": [{"yanked": false}], "2.20.0": [{"yanked": true}], "2.21.0rc1": [{"yanked": false}],
+		"3.1.5": [{"yanked": false}], "3.2.0": [], "2.19.0": [{"yanked": true}, {"yanked": false}]}}`
+	ghDoc = `[{"tag_name": "rust-v0.180.0-alpha.2", "prerelease": true}, {"tag_name": "rust-v0.179.0"},
+		{"tag_name": "rust-v0.181.0", "draft": true}, {"tag_name": "v0.178.0"}, {"tag_name": "0.0.0-dev-1"}, {"tag_name": "nightly"}]`
+)
+
+// TestReleaseLatest is the detect step: per source kind, the major filter and
+// the prerelease exclusion, and the two exit codes that are not a version.
+func TestReleaseLatest(t *testing.T) {
+	srv := registry(t, map[string]string{
+		"/@opencode%2Fcli":             npmDoc,
+		"/pypi/mistral-vibe/json":      pypiDoc,
+		"/repos/openai/codex/releases": ghDoc,
+		"/broken":                      "500",
+		"/@opencode%2Fnotjson":         "not json",
+		"/@opencode%2Fprereleaseonly":  `{"versions": {"1.0.0-rc.1": {}}}`,
+	})
+	t.Setenv(envNPMRegistry, srv.URL)
+	t.Setenv(envPyPIURL, srv.URL)
+	t.Setenv(envGitHubAPI, srv.URL)
+	root := releaseRepo(t, map[string]any{
+		"npm2":       map[string]any{"kind": "npm", "id": "@opencode/cli", "major": "2.x"},
+		"npmany":     map[string]any{"kind": "npm", "id": "@opencode/cli"},
+		"vibe2":      map[string]any{"kind": "pypi", "id": "mistral-vibe", "major": "2.x"},
+		"vibe3":      map[string]any{"kind": "pypi", "id": "mistral-vibe", "major": "3.x"},
+		"codex":      map[string]any{"kind": "github", "id": "openai/codex"},
+		"none":       map[string]any{"kind": "none"},
+		"broken":     map[string]any{"kind": "npm", "id": "broken"},
+		"notjson":    map[string]any{"kind": "npm", "id": "@opencode/notjson"},
+		"prerelonly": map[string]any{"kind": "npm", "id": "@opencode/prereleaseonly"},
+		"nomajor":    map[string]any{"kind": "npm", "id": "@opencode/cli", "major": "9.x"},
+	})
+	for _, tc := range []struct {
+		name, agent string
+		wantCode    int
+		wantOut     string
+		wantErr     string
+	}{
+		{"npm: the highest stable, numerically (2.10.0 beats 2.2.0-rc.1 and 2.1.4)", "npm2", exitOK, "2.10.0", ""},
+		{"npm: with no major the highest of all", "npmany", exitOK, "3.0.0", ""},
+		{"pypi: yanked and release-candidate versions are skipped", "vibe2", exitOK, "2.19.1", ""},
+		{"pypi: the 3.x column", "vibe3", exitOK, "3.1.5", ""},
+		{"github: prereleases, drafts and non-version tags are skipped, rust- prefix read", "codex", exitOK, "0.179.0", ""},
+		{"kind none exits 3", "none", exitNoSource, "", "release source kind is none"},
+		{"a registry error exits 2, not 'nothing newer'", "broken", exitUsage, "", "answered 500"},
+		{"a body that is not JSON exits 2", "notjson", exitUsage, "", "not the expected JSON"},
+		{"a source with only prereleases exits 2", "prerelonly", exitUsage, "", "lists no stable release"},
+		{"a major with no release exits 2", "nomajor", exitUsage, "", "lists no stable release in 9.x"},
+		{"an agent with no release source exits 2", "stranger", exitUsage, "", "has no meta.release_sources entry"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, errText, code := releaseLatest(t, root, tc.agent)
+			if code != tc.wantCode || out != tc.wantOut || !strings.Contains(errText, tc.wantErr) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want exit %d, stdout %q, stderr containing %q", code, out, errText, tc.wantCode, tc.wantOut, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestReleaseLatestRegistryErrors: a 500 and a refused connection are both
+// exit 2. They are the lookups that must never read as "up to date".
+func TestReleaseLatestRegistryErrors(t *testing.T) {
+	root := releaseRepo(t, map[string]any{"broken": map[string]any{"kind": "npm", "id": "broken"}})
+	srv := registry(t, map[string]string{"/broken": "500"})
+	t.Setenv(envNPMRegistry, srv.URL)
+	if _, errText, code := releaseLatest(t, root, "broken"); code != exitUsage || !strings.Contains(errText, "500") {
+		t.Fatalf("a 500 gave exit %d, stderr %q; want exit 2 naming the status", code, errText)
+	}
+	srv.Close()
+	if _, errText, code := releaseLatest(t, root, "broken"); code != exitUsage || !strings.Contains(errText, "lookup failed") {
+		t.Fatalf("a refused connection gave exit %d, stderr %q; want exit 2", code, errText)
+	}
+}
+
+func TestReleaseLatestJSONAndUsage(t *testing.T) {
+	srv := registry(t, map[string]string{"/pypi/mistral-vibe/json": pypiDoc})
+	t.Setenv(envPyPIURL, srv.URL)
+	root := releaseRepo(t, map[string]any{"vibe3": map[string]any{"kind": "pypi", "id": "mistral-vibe", "major": "3.x"}})
+	var out, errb bytes.Buffer
+	if code := run([]string{"release", "latest", "vibe3", "--json", "--repo-root", root}, &out, &errb); code != exitOK {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	var res releaseLatestResult
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || res.Latest != "3.1.5" || res.Kind != "pypi" || res.Major != "3.x" {
+		t.Fatalf("json %s (%v)", out.String(), err)
+	}
+	for _, args := range [][]string{{"release"}, {"release", "oldest", "x"}, {"release", "latest"}, {"release", "latest", "a", "b"}} {
+		if code := run(args, &out, &errb); code != exitUsage {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{{"2.10.0", "2.9.9", 1}, {"1.0", "1.0.0", 0}, {"0.1.5", "0.1.10", -1}, {"3.0.0", "2.99.99", 1}} {
+		if got := compareVersions(tc.a, tc.b); got != tc.want {
+			t.Errorf("compareVersions(%s, %s) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
