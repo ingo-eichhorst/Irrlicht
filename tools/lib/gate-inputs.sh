@@ -148,17 +148,19 @@ gate_inputs() {
     "core module tests")
       # Go tests read outside their packages: GATE_LEDGER_GO_TEST_READS, the
       # one hand-kept list (gate-ledger.sh), which the suite derivation uses
-      # too.
+      # too. node: core/cmd/irrlichd/ui_release_tree_test.go runs it.
       # shellcheck disable=SC2086  # one path per word, none with whitespace
       _gate_input_go core $GATE_LEDGER_GO_TEST_READS
+      GATE_INPUT_TOOLS="go node"
       GATE_INPUT_SCOPE=core-packages ;;
     "go vet (onboarding-factory)")
       _gate_input_go tools/onboarding-factory core ;;
     "onboarding-factory tests")
       # The whole tree: internal/matrix/vocabulary_test.go walks every source
       # and doc file in the repository (docs/, AGENTS.md, .claude/, site/ ...).
+      # tmux: internal/probe/reap_test.go skips itself without it.
       _gate_input_set .
-      GATE_INPUT_TOOLS="go shell" ;;
+      GATE_INPUT_TOOLS="go shell tmux" ;;
     "elfdans-drive builds")
       _gate_input_go tools/elfdans-drive core ;;
     "seed-autonomy-spans tests")

@@ -32,10 +32,12 @@
 #              itself under --changed (preflight decides which). Preflight's
 #              gate_cache_lookup lets a full record answer a --changed lookup
 #              too; a changed record never answers a full lookup.
-#   strict     `strict` for anything that runs a tools/lib file (recorded only
-#              when CI or MUTATION_FIXTURES_STRICT is set, because a lax
-#              mutation suite on a dirty tree exits 0 without running), and
-#              `any` for every other gate.
+#   strict     `strict` for a tools/lib file, and for a gate gate-inputs.sh
+#              marks GATE_INPUT_STRICT (today the recording-rig smoke test,
+#              which runs mutation suites); `any` for every other gate. A
+#              strict key is recorded only when CI or MUTATION_FIXTURES_STRICT
+#              is set, because a lax mutation suite on a dirty tree exits 0
+#              without running.
 #   input      gate_ledger_input_hash over the declared paths: their on-disk
 #              content, tracked or untracked-but-not-ignored.
 #   toolchain  gate_ledger_toolchain over the tools the gate depends on.
@@ -325,6 +327,9 @@ _gate_ledger_tool_version() {
       printf 'swift %s; developer dir %s; xcodebuild %s' "$(_gate_ledger_version_of swift --version)" \
         "$(_gate_ledger_version_of xcode-select -p)" "$(_gate_ledger_version_of xcodebuild -version)" ;;
     jq) _gate_ledger_version_of jq --version ;;
+    # A test that skips itself without tmux passes either way; `absent`
+    # keys that pass apart from one that ran.
+    tmux) _gate_ledger_version_of tmux -V ;;
     ars) _gate_ledger_ars_version ;;
     posix)
       # posix-lint.sh: `dash -n`, shellcheck and checkbashisms. dash has no
@@ -343,7 +348,9 @@ _gate_ledger_tool_version() {
 }
 
 # gate_ledger_toolchain <tool...> — set GATE_LEDGER_TOOLCHAIN to one digest
-# over the named tools' versions (go node swift jq shell). Each version is
+# over the named tools' versions (_gate_ledger_tool_version's names: go node
+# swift jq tmux ars posix shell). A tool that is not installed contributes
+# `absent`, so installing it changes the digest. Each version is
 # asked once per process. Sets a variable rather than printing, so the memo
 # survives: a `$(...)` call would discard it with its subshell.
 gate_ledger_toolchain() {
@@ -506,23 +513,48 @@ gate_ledger_record() {
 
 # _gate_ledger_package_reads <package-dir> — files a package's tests read
 # from outside it, hand-listed from a grep of its test sources for `..` and
-# repo-root joins (2026-12-21). gate-ledger_test.sh checks every repo-path
-# literal in those test sources against these lists, which catches a new
-# `join(ROOT, 'a', 'b')` or `appendingPathComponent("a/b")` but not a path
-# assembled some other way.
+# repo-root joins (2026-12-21). gate-ledger_test.sh's literal_reads checks
+# these lists against what the tests name: path literals, literals joined
+# onto a directory the same source names (a bare file name passed to a
+# helper that joins a repo directory), and the paths `npm test` reaches
+# through shell (its script, and every shell file that names, `source`d ones
+# included). Its comment lists the shapes it cannot see. Two entries below
+# are there only because that check cannot tell them from a read, and a
+# wider set costs a re-run, never a false CACHED: `.env.example`, a fixture
+# string in release-files.test.js's .dockerignore matcher table, and
+# tools/mutate.sh, which frame-src-mutation.sh names after the `return` its
+# sourced half stops at.
 _gate_ledger_package_reads() {
   case "$1" in
     platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_observer.go core/domain/notify/engine.go \
-      core/domain/session/session.go core/domain/session/metrics.go \
+      core/domain/session/session.go core/domain/session/metrics.go core/domain/session/session_error.go \
       platforms/macos/Irrlicht/Theme/Tokens.swift platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift \
-      tools/build-release.sh examples/relay/Dockerfile .dockerignore site/install.sh ;;
+      tools/build-release.sh examples/relay/Dockerfile .dockerignore site/install.sh .env.example ;;
     platforms/claude-code) printf '%s\n' platforms/web ;;
     platforms/herdr) printf '%s\n' platforms/claude-code/lib tools/irrlicht-design-system/colors_and_type.css core/domain/session/session.go ;;
-    platforms/vscode) printf '%s\n' core/domain/session/session.go platforms/web/irrlicht.css ;;
+    platforms/vscode) printf '%s\n' core/domain/session/session.go platforms/web/irrlicht.css \
+      tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
       .github/workflows/macos-swift.yml ;;
   esac
   return 0
+}
+
+# _gate_ledger_root — print the repository root: GATE_LEDGER_ROOT when
+# gate_ledger_open set one, else git's top level for the current directory
+# (`gate_ledger_open ... off` leaves it empty). 1 when neither exists, said
+# on stderr. The one resolver gate_ledger_suite_inputs and
+# gate_ledger_workspace_modfiles share, so the two cannot disagree.
+_gate_ledger_root() {
+  local root=${GATE_LEDGER_ROOT:-}
+  if [ -z "$root" ]; then
+    if ! root=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$root" ] ||
+      ! root=$(cd "$root" 2>/dev/null && pwd -P); then
+      _gate_ledger_loud "not inside a git work tree, and no repository root was given"
+      return 1
+    fi
+  fi
+  printf '%s\n' "$root"
 }
 
 # gate_ledger_workspace_modfiles — go.work, go.work.sum and the go.mod/go.sum
@@ -533,15 +565,38 @@ _gate_ledger_package_reads() {
 # tools/security-scan.sh reads it since #1291), so a quoted or raw-string
 # `use` path cannot drop out, and a new module joins without an edit here.
 # GOTOOLCHAIN=local: computing a key never downloads a toolchain. Exit 2
-# (loud) when go.work exists but yields no module.
+# (loud) whenever it cannot vouch for the list rather than print a shorter
+# one: no repository root (_gate_ledger_root), go.work unreadable or naming
+# no module, a Use entry whose DiskPath is missing, empty or not a string,
+# and a `use` path that is absolute or leaves the repository. gate-ledger_test.sh
+# has a case for each.
 gate_ledger_workspace_modfiles() {
-  local root=${GATE_LEDGER_ROOT:-.} json mods m f
+  local root json mods m f
+  root=$(_gate_ledger_root) || return 2
   [ -e "$root/go.work" ] || return 0
+  # jq fails (exit 5) on a Use entry without a non-empty string DiskPath:
+  # `.DiskPath` alone prints `null` for a missing one, which then names no
+  # go.mod and drops out silently.
   if ! json=$(cd "$root" && GOTOOLCHAIN=local go work edit -json go.work 2>/dev/null) ||
-    ! mods=$(printf '%s\n' "$json" | jq -r '.Use[]?.DiskPath' 2>/dev/null) || [ -z "$mods" ]; then
-    _gate_ledger_loud "cannot read the modules of $root/go.work (go work edit -json | jq)."
+    ! mods=$(printf '%s\n' "$json" | jq -r '[.Use[]?] | if length == 0 then error("no use")
+        else .[] | .DiskPath | if type == "string" and length > 0 then . else error("bad DiskPath") end end' 2>/dev/null) ||
+    [ -z "$mods" ]; then
+    _gate_ledger_loud "cannot read the modules of $root/go.work (go work edit -json | jq): no module, or a use entry without a disk path."
     return 2
   fi
+  while IFS= read -r m; do
+    case "$m" in
+      /*)
+        _gate_ledger_loud "$root/go.work uses $m, an absolute path; only a module inside the repository can be keyed."
+        return 2 ;;
+    esac
+    # Lexically, as Go joins it to go.work's directory: `..` past the root
+    # leaves the repository.
+    if ! printf '%s\n' "$m" | awk -F/ '{ d = 0; for (i = 1; i <= NF; i++) { if ($i == "..") d--; else if ($i != "" && $i != ".") d++; if (d < 0) exit 1 } }'; then
+      _gate_ledger_loud "$root/go.work uses $m, which leaves the repository; only a module inside it can be keyed."
+      return 2
+    fi
+  done <<<"$mods"
   for f in go.work go.work.sum; do
     if [ -e "$root/$f" ]; then printf '%s\n' "$f"; fi
   done
@@ -561,13 +616,8 @@ gate_ledger_workspace_modfiles() {
 gate_ledger_suite_inputs() {
   # The lists below are split on whitespace; a caller's IFS must not change that.
   local IFS=$' \t\n'
-  local suite="${1:-}" root=${GATE_LEDGER_ROOT:-}
-  if [ -z "$root" ]; then
-    root=$(git rev-parse --show-toplevel 2>/dev/null) && root=$(cd "$root" && pwd -P) || {
-      _gate_ledger_loud "not inside a git work tree"
-      return 3
-    }
-  fi
+  local suite="${1:-}" root
+  root=$(_gate_ledger_root) || return 3
   case "$suite" in
     "$root"/*) suite=${suite#"$root"/} ;;
     /*)

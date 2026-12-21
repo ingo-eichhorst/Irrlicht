@@ -520,6 +520,15 @@ row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modf
 row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles (an unreadable go.work)' 2 \
     "$GL_WORK"'; chmod 000 "$TW_TMP/gl/go.work"' \
     'gate_ledger_workspace_modfiles 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles (a use path leaving the repository)' 2 \
+    "$GL_WORK"'; printf "go 1.26\nuse ./m\nuse ../elsewhere\n" >"$TW_TMP/gl/go.work"' \
+    'gate_ledger_workspace_modfiles 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_root' '_gate_ledger_root (a root given)' 0 \
+    "$GL_OPEN" \
+    '_gate_ledger_root >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_root' '_gate_ledger_root (no root, outside git)' 1 \
+    "$GL_SETUP"'; mkdir -p "$TW_TMP/gl-nogit"; cd "$TW_TMP/gl-nogit"; export GIT_CEILING_DIRECTORIES="$TW_TMP"' \
+    '_gate_ledger_root 2>/dev/null'
 row 'gate-ledger.sh::_gate_ledger_ars_version' '_gate_ledger_ars_version' 0 \
     "$GL_SETUP" \
     '_gate_ledger_ars_version >/dev/null'

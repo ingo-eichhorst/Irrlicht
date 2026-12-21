@@ -108,6 +108,38 @@ PATH="$TMP/arsbin:$PATH" gate_ledger_toolchain ars || fail "ars toolchain digest
   && pass "a rebuilt ars binary with the same --version changes the toolchain digest" \
   || fail "a different ars binary kept the same toolchain digest"
 unset _GATE_LEDGER_TC_ars _GATE_LEDGER_TC_DIGEST
+# A tool a gate's tests run, or skip themselves without, is in that gate's
+# toolchain: core/cmd/irrlichd/ui_release_tree_test.go runs node, and
+# tools/onboarding-factory/internal/probe/reap_test.go skips without tmux. An
+# absent tool digests as `absent`, so installing it changes the key, and so
+# does an upgrade. PATH holds only git and the stub, so neither depends on
+# what this host has installed.
+mkdir -p "$TMP/tcbin"
+ln -s "$(command -v git)" "$TMP/tcbin/git"
+gate_tc() { # <gate> — that gate's toolchain digest, under PATH=$TMP/tcbin
+  local t
+  for t in go node swift jq ars posix shell tmux; do unset "_GATE_LEDGER_TC_$t"; done
+  unset _GATE_LEDGER_TC_DIGEST _GATE_LEDGER_TC_ARGS
+  gate_inputs "$1" || return 1
+  # shellcheck disable=SC2086  # a list of toolchain names
+  PATH="$TMP/tcbin" gate_ledger_toolchain $GATE_INPUT_TOOLS
+}
+for gt in "core module tests|node" "onboarding-factory tests|tmux"; do
+  g=${gt%|*} tool=${gt#*|}
+  rm -f "$TMP/tcbin/$tool"
+  gate_tc "$g" 2>/dev/null; d1=$GATE_LEDGER_TOOLCHAIN
+  printf '#!/bin/sh\necho "%s 1.0"\n' "$tool" >"$TMP/tcbin/$tool"
+  chmod +x "$TMP/tcbin/$tool"
+  gate_tc "$g" 2>/dev/null; d2=$GATE_LEDGER_TOOLCHAIN
+  printf '#!/bin/sh\necho "%s 2.0"\n' "$tool" >"$TMP/tcbin/$tool"
+  gate_tc "$g" 2>/dev/null; d3=$GATE_LEDGER_TOOLCHAIN
+  [[ -n "$d1" && "$d1" != "$d2" && "$d2" != "$d3" ]] \
+    && pass "$g: installing $tool, then upgrading it, changes the toolchain key" \
+    || fail "$g: the toolchain key ignores $tool (absent '$d1', 1.0 '$d2', 2.0 '$d3'; tools: $GATE_INPUT_TOOLS)"
+done
+rm -f "$TMP/tcbin/node" "$TMP/tcbin/tmux"
+for t in go node swift jq ars posix shell tmux; do unset "_GATE_LEDGER_TC_$t"; done
+unset _GATE_LEDGER_TC_DIGEST _GATE_LEDGER_TC_ARGS
 L=$GATE_LEDGER_FILE
 when=$(gate_ledger_lookup "gate X" full any "$h1" "$tc"); st=$?
 [[ "$st" == 1 && ! -e "$L" ]] && pass "no ledger yet: a miss" || fail "lookup with no ledger answered $st"
@@ -187,6 +219,50 @@ out=$(gate_ledger_workspace_modfiles 2>&1); st=$?
 [[ "$st" == 0 ]] && grep -qxF m/go.mod <<<"$out" && grep -qxF n/go.mod <<<"$out" \
   && pass "every go.work module's go.mod is listed, a quoted use path included" \
   || { fail "a go.work module's go.mod is missing (exit $st)"; echo "$out" | indent; }
+# It is loud (exit 2) whenever it cannot vouch for the module list, never
+# shorter: a Use entry without a usable DiskPath (a stub go prints the JSON),
+# a `use` path that is absolute or leaves the repository, and a root it
+# cannot find. Each of these returned 0 with modules missing before review
+# round 2.
+mkdir -p "$TMP/gostub" "$TMP/outside" "$TMP/nogit"
+printf '#!/bin/sh\nprintf "%%s\\n" "$GOSTUB_JSON"\n' >"$TMP/gostub/go"
+chmod +x "$TMP/gostub/go"
+printf 'module o\n' >"$TMP/outside/go.mod"
+bad=""
+for js in '{"Use":[{"Path":"./m"}]}' '{"Use":[{"DiskPath":"./m"},{"DiskPath":null}]}' '{"Use":[{"DiskPath":7}]}' '{"Use":[{"DiskPath":""}]}'; do
+  out=$(export PATH="$TMP/gostub:$PATH" GOSTUB_JSON="$js"; gate_ledger_workspace_modfiles 2>&1); st=$?
+  [[ "$st" == 2 ]] && has "gate-ledger:" "$out" || bad="$bad [$js: exit $st]"
+done
+[[ -z "$bad" ]] && pass "a go.work Use entry without a usable DiskPath is loud (exit 2)" \
+  || fail "a go.work Use entry without a usable DiskPath was not loud:$bad"
+bad=""
+for use in "$TMP/outside" ../outside ./m/../../outside; do
+  printf 'go 1.26\nuse ./m\nuse %s\n' "$use" >"$R/go.work"
+  out=$(gate_ledger_workspace_modfiles 2>&1); st=$?
+  # Go cleans the path (`//` in a TMPDIR), so the message is matched, not $use.
+  [[ "$st" == 2 ]] && has "go.work uses" "$out" || bad="$bad [use $use: exit $st]"
+done
+[[ -z "$bad" ]] && pass "an absolute go.work use path, or one leaving the repository, is loud (exit 2)" \
+  || fail "a go.work use path outside the repository was not loud:$bad"
+printf 'go 1.26\nuse ./m\nuse .\n' >"$R/go.work"
+printf 'module root\n' >"$R/go.mod"
+out=$(gate_ledger_workspace_modfiles 2>&1); st=$?
+[[ "$st" == 0 ]] && grep -qxF go.mod <<<"$out" && grep -qxF m/go.mod <<<"$out" \
+  && pass "use . still lists the root module" || { fail "use . broke the module list (exit $st)"; echo "$out" | indent; }
+rm -f "$R/go.mod"
+printf 'go 1.26\nuse ./m\n' >"$R/go.work"
+# An empty GATE_LEDGER_ROOT (gate_ledger_open ... off sets one) resolves the
+# root from git, as gate_ledger_suite_inputs does, never from the directory
+# it happens to run in.
+out=$(cd "$R/a" && GATE_LEDGER_ROOT="" gate_ledger_workspace_modfiles 2>&1); st=$?
+[[ "$st" == 0 ]] && grep -qxF go.work <<<"$out" && grep -qxF m/go.mod <<<"$out" \
+  && pass "an empty root, from a subdirectory: the root comes from git" \
+  || { fail "an empty root in a subdirectory lost the module list (exit $st)"; echo "$out" | indent; }
+printf 'go 1.26\nuse ./m\n' >"$TMP/nogit/go.work"
+out=$(export GIT_CEILING_DIRECTORIES="$TMP"; cd "$TMP/nogit" && GATE_LEDGER_ROOT="" gate_ledger_workspace_modfiles 2>&1); st=$?
+[[ "$st" == 2 ]] && has "gate-ledger:" "$out" \
+  && pass "an empty root outside a git work tree is loud (exit 2)" \
+  || { fail "an empty root outside a git work tree answered $st"; echo "$out" | indent; }
 rm -rf "$R/go.work" "$R/m" "$R/n"
 gate_ledger_close
 
@@ -288,27 +364,226 @@ modfiles=$(go list -m -f '{{.Dir}}' 2>/dev/null | while IFS= read -r d; do
   d=$(cd "$d" && pwd -P); printf '%s/go.mod\n' "${d#"$(pwd -P)"/}"; done)
 [[ $(grep -c . <<<"$modfiles") -ge 2 ]] || fail "go list -m found fewer than two workspace modules — the comparison cannot run"
 
-# literal_reads <dir> — repo files outside <dir> that its test sources name.
-# A file a test names, resolved against the repository root and the test's
-# own directory; `join(ROOT, 'a', 'b')` is read as `a/b`. A path assembled
-# any other way is invisible here, which is why this is a floor, not proof.
+printf '%s\n' "$TRACKED" >"$TMP/tracked.txt"
+# only_tracked — the lines on stdin that name a tracked file.
+only_tracked() { awk 'NR == FNR { t[$0] = 1; next } ($0 in t)' "$TMP/tracked.txt" -; }
+
+# The second shape below, as one awk program over a tree's test sources (the
+# tracked-file list first). Per source: every quoted literal is a piece, and
+# so is every run of literals separated by commas alone, joined with `/`
+# (`'..', '..', 'core'` is `../../core`), across line breaks. A run that
+# resolves to a tracked directory or to the repository root, against the
+# source's directory, the root (when it has a `/`) or a directory found so
+# far, is a base; so is the directory a Swift
+# `URL(fileURLWithPath: #filePath)` reaches through N
+# `.deletingLastPathComponent()` calls. Every piece is then resolved against
+# every base, and a tracked file outside GL_TREE is a read. Comment lines and
+# trailing `// ...` comments are skipped, as is a template literal's
+# interpolated part (only the text after its last `}` is kept).
+cat >"$TMP/literal-reads.awk" <<'AWK'
+function norm(p,   n, i, parts, out, k, s, r) {
+  n = split(p, parts, "/"); k = 0
+  for (i = 1; i <= n; i++) {
+    s = parts[i]
+    if (s == "" || s == ".") continue
+    if (s == "..") { if (k == 0) return "!"; k--; continue }
+    out[++k] = s
+  }
+  if (k == 0) return "."
+  r = out[1]
+  for (i = 2; i <= k; i++) r = r "/" out[i]
+  return r
+}
+function under(b, p) { return (b == ".") ? p : b "/" p }
+function addpiece(p) {
+  if (p !~ /^[A-Za-z0-9_.@+\/-]+$/ || p ~ /^\//) return
+  if (!(p in ispiece)) { ispiece[p] = 1; pieces[++np] = p }
+}
+function endrun() {
+  if (rn > 0) { addpiece(run); isrun[run] = 1 }
+  run = ""; rn = 0
+}
+function lit(s,   rest) {
+  if (s ~ /\$\{/) {
+    endrun(); rest = s; sub(/^.*\}/, "", rest); sub(/^\/+/, "", rest); addpiece(rest); return
+  }
+  addpiece(s)
+  if (rn == 0) run = s; else run = run "/" s
+  rn++
+}
+function addbase(b) {
+  if (b == "!" || (b != "." && !(b in isdir)) || (b in isbase) || nb >= 64) return 0
+  isbase[b] = 1; bases[++nb] = b
+  return 1
+}
+function emit(c) {
+  if ((c in tracked) && c != tree && index(c, tree "/") != 1) print c
+}
+function flush(   fdir, t, chain, k, i, j, b, p, round, grew) {
+  endrun()
+  fdir = cur
+  if (fdir ~ /\//) sub(/\/[^\/]*$/, "", fdir); else fdir = "."
+  t = text
+  while (match(t, /#filePath\)([[:space:]]*\.deletingLastPathComponent\(\))+/)) {
+    chain = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+    k = gsub(/deletingLastPathComponent/, "", chain)
+    b = fdir
+    for (i = 1; i < k; i++) b = b "/.."
+    addbase(norm(b))
+  }
+  for (round = 1; round <= 4; round++) {
+    grew = 0
+    for (i = 1; i <= np; i++) {
+      p = pieces[i]
+      if (!(p in isrun)) continue
+      grew += addbase(norm(under(fdir, p)))
+      if (p ~ /\//) grew += addbase(norm(p))
+      for (j = 1; j <= nb; j++) grew += addbase(norm(under(bases[j], p)))
+    }
+    if (!grew) break
+  }
+  for (i = 1; i <= np; i++) {
+    p = pieces[i]
+    emit(norm(under(fdir, p)))
+    if (p ~ /\//) emit(norm(p))
+    for (j = 1; j <= nb; j++) emit(norm(under(bases[j], p)))
+  }
+  delete ispiece; delete isrun; delete pieces; delete isbase; delete bases
+  np = 0; nb = 0; text = ""; run = ""; rn = 0; carry = 0
+}
+BEGIN { tree = ENVIRON["GL_TREE"] }
+NR == FNR { tracked[$0] = 1; p = $0; while (sub(/\/[^\/]*$/, "", p)) isdir[p] = 1; next }
+FNR == 1 { if (cur != "") flush(); cur = FILENAME }
+/^[[:space:]]*(\/\/|\*|\/\*)/ { next }
+{
+  line = $0
+  sub(/[[:space:]]\/\/[[:space:]].*$/, "", line)
+  text = text " " line
+  first = 1
+  while (match(line, /'[^']*'|"[^"]*"|`[^`]*`/)) {
+    gap = substr(line, 1, RSTART - 1)
+    if (first) { if (!(carry && gap ~ /^[[:space:]]*$/)) endrun() }
+    else if (gap !~ /^[[:space:]]*,[[:space:]]*$/) endrun()
+    lit(substr(line, RSTART + 1, RLENGTH - 2))
+    line = substr(line, RSTART + RLENGTH)
+    first = 0
+  }
+  carry = (!first && line ~ /^[[:space:]]*,[[:space:]]*$/)
+  if (!carry) endrun()
+}
+END { if (cur != "") flush() }
+AWK
+
+# script_reads <tree> — tracked files outside <tree> that its `npm test`
+# reaches through shell: the paths in the test script itself (with pretest,
+# posttest and every `npm run X` they name, with X's own pre and post), and
+# the paths in every shell file those name, followed through each shell file
+# (`source`/`.` included) up to GATE_LEDGER_SUITE_SCAN_LIMIT files. Exit 2,
+# said why, when package.json cannot be read or the walk overflows.
+script_reads() {
+  local tree="$1" pj="$1/package.json" queue=(pretest test posttest) seen=" " cmds="" n cmd x
+  [[ -f "$pj" ]] || return 0
+  while [[ ${#queue[@]} -gt 0 ]]; do
+    n=${queue[0]}
+    queue=("${queue[@]:1}")
+    [[ "$seen" == *" $n "* ]] && continue
+    seen="$seen$n "
+    cmd=$(jq -r --arg n "$n" '.scripts[$n] // empty' "$pj") || { echo "cannot read $pj" >&2; return 2; }
+    [[ -n "$cmd" ]] || continue
+    cmds="$cmds$cmd"$'\n'
+    for x in $(grep -oE 'npm (run|run-script) [A-Za-z0-9:_.-]+' <<<"$cmd" | awk '{ print $3 }'); do
+      queue+=("pre$x" "$x" "post$x")
+    done
+    if grep -qE '(^|[^A-Za-z-])npm (test|t)([^A-Za-z-]|$)' <<<"$cmd"; then queue+=(pretest test posttest); fi
+  done
+  local found f c first k=0 scanned=$'\n' files=()
+  found=$(printf '%s\n' "$cmds" | GL_FDIR="$tree" awk -f "$DIR/gate-ledger-tokens.awk" |
+    awk -F '\t' '$1 == "P" { print $2 }' | only_tracked)
+  while :; do
+    while IFS= read -r c; do
+      [[ -n "$c" ]] || continue
+      [[ "$c" == "$tree"/* ]] || printf '%s\n' "$c"
+      case "$c" in
+        *.sh | *.bash) ;;
+        *.*) continue ;;
+        *)
+          first=""
+          IFS= read -r first <"$c" 2>/dev/null || true
+          [[ "$first" == '#!'*sh* ]] || continue ;;
+      esac
+      [[ "$scanned" == *$'\n'"$c"$'\n'* ]] || { scanned="$scanned$c"$'\n'; files+=("$c"); }
+    done <<<"$found"
+    [[ ${#files[@]} -gt 0 ]] || break
+    f=${files[0]}
+    files=("${files[@]:1}")
+    k=$((k + 1))
+    if [[ "$k" -gt "$GATE_LEDGER_SUITE_SCAN_LIMIT" ]]; then
+      echo "$tree's npm test reaches more than $GATE_LEDGER_SUITE_SCAN_LIMIT shell files" >&2
+      return 2
+    fi
+    found=$(GL_FDIR="${f%/*}" awk -f "$DIR/gate-ledger-tokens.awk" "$f" | awk -F '\t' '$1 == "P" { print $2 }' | only_tracked)
+  done
+  return 0
+}
+
+# literal_reads <dir> — repo files outside <dir> that its tests read, as far
+# as literals show. Exit 2 when an extraction could not run. Three shapes:
+#   1. a path literal in a test source, resolved against the repository root
+#      and the test's own directory; `join(ROOT, 'a', 'b')` is read as `a/b`;
+#   2. a literal joined onto a directory the same source names: a bare file
+#      name passed to a helper that joins a repo directory (`goSrc('x.go')`
+#      over `join(…, '..', '..', 'core', 'domain', 'session', ...parts)`),
+#      a path joined onto a directory constant (`join(GO_DIR, 'cmd', 'x.go')`),
+#      a name joined onto the root (`join(REPO_ROOT, '.dockerignore')`), or
+#      onto a Swift `#filePath` + `.deletingLastPathComponent()` chain
+#      (the awk program above);
+#   3. what `npm test` reaches through shell (script_reads).
+# Known gaps — a read in any of these shapes is invisible here, so this is a
+# floor, not proof: a name or directory held in a variable that no literal in
+# the same source names (a parameter, a computed string, a helper defined in
+# one file and called with a bare name from another); a directory listed or
+# walked from outside the tree (only files count); a test source that is not
+# `*.test|spec.(js|mjs|cjs|ts)`, `test/*` or `Tests/*.swift`; and a shell file
+# reached other than by a literal path.
 literal_reads() {
-  local dir="$1" f p
-  git ls-files -- "$dir" | grep -E '\.(test|spec)\.(js|mjs|cjs|ts)$|/tests?/[^/]+\.(js|mjs|cjs|ts|swift)$|/Tests/.*\.swift$' |
-    grep -v node_modules | while IFS= read -r f; do
+  local dir="$1" srcs a b c
+  srcs=$(git ls-files -- "$dir" | grep -E '\.(test|spec)\.(js|mjs|cjs|ts)$|/tests?/[^/]+\.(js|mjs|cjs|ts|swift)$|/Tests/.*\.swift$' |
+    grep -v node_modules) || srcs=""
+  a=$(while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
     # Comment lines and trailing `// ...` comments out first: a path a
     # comment mentions is not a read.
     sed -E '/^[[:space:]]*(\/\/|\*|\/\*)/d; s/[[:space:]]\/\/[[:space:]].*$//' "$f" |
       sed -E "s/'[[:space:]]*,[[:space:]]*'/\//g; s/\"[[:space:]]*,[[:space:]]*\"/\//g" |
       GL_FDIR="${f%/*}" awk -f "$DIR/gate-ledger-tokens.awk" | awk -F '\t' '$1 == "P" { print $2 }' |
-      while IFS= read -r p; do
-        # A bare file name ("README.md — irrlicht", a window title) is not a
-        # repo path; only a resolved path with a directory part counts.
-        [[ -f "$p" && "$p" == */* && "$p" != "$dir"/* ]] || continue
-        git ls-files --error-unmatch -- "$p" >/dev/null 2>&1 && printf '%s\n' "$p"
-      done
-  done | sort -u
+      # A bare file name ("README.md — irrlicht", a window title) is not a
+      # repo path here; only a resolved path with a directory part counts.
+      awk -v d="$dir/" 'index($0, "/") > 0 && index($0, d) != 1'
+  done <<<"$srcs" | only_tracked) || return 2
+  b=""
+  if [[ -n "$srcs" ]]; then
+    # shellcheck disable=SC2086  # one path per line, none with whitespace
+    b=$(GL_TREE="$dir" awk -f "$TMP/literal-reads.awk" "$TMP/tracked.txt" $srcs) || return 2
+  fi
+  c=$(script_reads "$dir") || return 2
+  printf '%s\n%s\n%s\n' "$a" "$b" "$c" | awk 'NF' | LC_ALL=C sort -u
 }
+
+# What makes the strictness tripwire call a gate script strict: it drives
+# shell test suites, or it names the strictness pair. `CI` counts in every
+# spelling a script can branch on ($CI, "$CI", ${CI}, ${CI-}, ${CI:-},
+# [[ $CI ]]) and never as the start of a longer name ($CIRCLE, CI_FOO).
+STRICT_NAMES_RE='shell_lib_suite_run|-mutations_test|MUTATION_FIXTURES_STRICT|[$][{]?CI([^A-Za-z0-9_]|$)'
+bad=""
+for s in '$CI' '"$CI"' '${CI}' '${CI-}' '${CI:-}' '[[ $CI ]]' 'if [ -n "$CI" ]; then' 'x=$CI' \
+         'shell_lib_suite_run tools/lib' 'bash tools/lib/x-mutations_test.sh' 'MUTATION_FIXTURES_STRICT=1'; do
+  grep -qE -- "$STRICT_NAMES_RE" <<<"$s" || bad="$bad [missed: $s]"
+done
+for s in '$CIRCLE' 'CI_FOO=1' '${CI_FOO}' '$CI_BAR' 'echo CI' 'CIRCLE_CI=1'; do
+  if grep -qE -- "$STRICT_NAMES_RE" <<<"$s"; then bad="$bad [matched: $s]"; fi
+done
+[[ -z "$bad" ]] && pass "the strictness tripwire's regex matches every spelling of \$CI and no longer name" \
+  || fail "the strictness tripwire's regex is wrong:$bad"
 
 # declared_checks <name> <cmd> — the checks on a gate that has a row, after
 # gate_inputs answered it. Appends to the tallies reported below.
@@ -324,7 +599,7 @@ declared_checks() {
   script=$c1
   [[ "$c1" == bash ]] && script=${c2:-}
   if [[ -n "$script" && -f "$script" ]] && [[ "$GATE_INPUT_STRICT" != 1 ]] &&
-    grep -qE 'shell_lib_suite_run|-mutations_test|MUTATION_FIXTURES_STRICT|[$][{]?CI[:}]' "$script"; then
+    grep -qE -- "$STRICT_NAMES_RE" "$script"; then
     unstrict="$unstrict [$name: $script]"
   fi
   # Every Go gate covers every workspace module's go.mod.
@@ -349,21 +624,35 @@ declared_checks() {
       done
     done
   fi
-  # A package gate (GATE_INPUT_TREE): every repo path its test sources name
-  # from outside the tree is inside the set.
+  # A package gate (GATE_INPUT_TREE): every repo file its tests read from
+  # outside the tree (literal_reads) is inside the set. Two gates share the
+  # platforms/macos tree, so trees and (tree, file) reads are counted once.
   if [[ -n "$GATE_INPUT_TREE" ]]; then
-    littrees=$((littrees + 1))
-    reads=$(literal_reads "$GATE_INPUT_TREE")
+    if [[ "$littree_list" != *$'\n'"$GATE_INPUT_TREE"$'\n'* ]]; then
+      littree_list="$littree_list$GATE_INPUT_TREE"$'\n'
+      littrees=$((littrees + 1))
+    fi
+    local cache="$TMP/reads.${GATE_INPUT_TREE//\//_}"
+    if [[ -f "$cache" ]]; then
+      reads=$(cat "$cache")
+    elif reads=$(literal_reads "$GATE_INPUT_TREE"); then
+      printf '%s\n' "$reads" >"$cache"
+    else
+      litbroken="$litbroken [$name]"
+    fi
     while IFS= read -r p; do
       [[ -n "$p" ]] || continue
-      litseen=$((litseen + 1))
+      if [[ "$litread_list" != *$'\n'"$GATE_INPUT_TREE:$p"$'\n'* ]]; then
+        litread_list="$litread_list$GATE_INPUT_TREE:$p"$'\n'
+        litseen=$((litseen + 1))
+      fi
       covered "$p" "$GATE_INPUT_PATHS" || litmiss="$litmiss [$name: $p]"
     done <<<"$reads"
   fi
 }
 
 undeclared="" outrun="" compared=0 badtc="" unstrict="" nomod="" wholebad="" wholeseen=0
-litmiss="" litseen=0 littrees=0
+litmiss="" litseen=0 littrees=0 litbroken="" littree_list=$'\n' litread_list=$'\n'
 while IFS=$'\t' read -r name re cmd; do
   [[ -n "$name" ]] || continue
   [[ "$re" == '"$SWIFT_GATE_RE"' ]] && re=$swift_re
@@ -396,9 +685,10 @@ done <<<"$GATES"
 [[ -z "$undeclared" ]] && pass "every gate has a row in gate-inputs.sh, a reason to always run, or is one tools/lib file" \
   || fail "gates with no input set and no reason to always run:$undeclared"
 # A floor, so a parser that stops reading triggers cannot pass by comparing
-# nothing: 24 cached gates carry a trigger regex at #2238 (the count this
-# check printed then).
-[[ "$compared" -ge 18 ]] && pass "compared the trigger of $compared cached gates against their sets" \
+# nothing: 28, the figure `bash tools/lib/gate-ledger_test.sh | grep
+# 'compared the trigger'` printed at #2238. A gate added or removed moves it;
+# set it to the new printed figure.
+[[ "$compared" -ge 28 ]] && pass "compared the trigger of $compared cached gates against their sets" \
   || fail "compared only $compared triggers against input sets — the parser is stale"
 [[ -z "$outrun" ]] && pass "no gate's --changed trigger matches a tracked file its input set leaves out" \
   || fail "a trigger matches files the input set leaves out:$outrun"
@@ -409,14 +699,18 @@ done <<<"$GATES"
 [[ "$wholeseen" -ge 1 && -z "$wholebad" ]] \
   && pass "every go test gate over a whole-repo-walking package declares the whole tree ($wholeseen)" \
   || fail "a go test gate over a whole-repo-walking package declares less than the whole tree (seen $wholeseen):$wholebad"
-# Floors, so an extraction that silently finds nothing cannot pass: 7 package
-# gates (five web, two Swift) and 24 reads at #2238 (the counts this check
-# printed then).
-[[ "$littrees" -ge 7 && "$litseen" -ge 18 ]] \
-  && pass "read $litseen repo-path literals out of the test sources of $littrees package gates" \
-  || fail "found only $litseen repo-path literals in $littrees package gates' test sources — the extraction is stale"
-[[ -z "$litmiss" ]] && pass "every file those tests name from outside their tree is in the gate's set" \
-  || fail "test sources name files their gate's set leaves out:$litmiss"
+[[ -z "$litbroken" ]] && pass "the read extraction ran for every package gate" \
+  || fail "the read extraction could not run for:$litbroken"
+# Floors, so an extraction that loses reads cannot pass: 6 package trees
+# (five web, and platforms/macos for both Swift gates) and 27 distinct
+# (tree, file) reads, the figures `bash tools/lib/gate-ledger_test.sh | grep
+# 'distinct reads'` printed at #2238. A test that stops reading a file moves
+# them; set them to the new printed figures.
+[[ "$littrees" -ge 6 && "$litseen" -ge 27 ]] \
+  && pass "read $litseen distinct reads from outside their tree out of the tests of $littrees package trees" \
+  || fail "found only $litseen distinct reads in $littrees package trees' tests — the extraction is stale"
+[[ -z "$litmiss" ]] && pass "every file those tests read from outside their tree is in the gate's set" \
+  || fail "tests read files their gate's set leaves out:$litmiss"
 
 # ===========================================================================
 echo "== 4. end to end: a sandboxed preflight with every gate stubbed =="
