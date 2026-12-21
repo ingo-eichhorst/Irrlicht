@@ -206,20 +206,23 @@ agent_install() {
     echo "agent-install: installing $agent $version failed ($AI_KIND $AI_PKG)" >&2
     return 2
   fi
-  got="$(agent_prefix_version "$work")" || got=""
+  # Move first, verify where the prefix is served: a package whose install
+  # wrote an absolute path (a postinstall-downloaded binary) works under the
+  # temp dir and breaks at the final one.
+  if [[ "$work" != "$prefix" ]] && ! mv "$work" "$prefix"; then
+    rm -rf "$tmp"
+    echo "agent-install: could not move $work to $prefix" >&2
+    return 2
+  fi
+  got="$(agent_prefix_version "$prefix")" || got=""
   if [[ "$got" != "$version" ]]; then
     rm -rf "$tmp" "$prefix"
     echo "agent-install: requested $agent $version but its binary reports [${got:-nothing}]" >&2
     return 2
   fi
-  if ! : > "$work/.complete"; then
-    rm -rf "$tmp" "$prefix"
-    echo "agent-install: cannot write $work/.complete" >&2
-    return 2
-  fi
-  if [[ "$work" != "$prefix" ]] && ! mv "$work" "$prefix"; then
-    rm -rf "$tmp"
-    echo "agent-install: could not move $work to $prefix" >&2
+  if ! : > "$prefix/.complete"; then
+    rm -rf "$prefix"
+    echo "agent-install: cannot write $prefix/.complete" >&2
     return 2
   fi
   printf '%s\n' "$bindir"

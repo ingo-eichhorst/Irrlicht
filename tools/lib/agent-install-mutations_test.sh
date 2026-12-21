@@ -11,7 +11,8 @@
 #   5. `-g` added to the npm argv → the global-install guard names it;
 #   6. opencode-v2 read by running its binary → the 2.x binary executes;
 #   7. the install-failure cleanup dropped → a failed uv install leaves its prefix;
-#   8. the preflight trigger losing the library.
+#   8. mv replaced by cp → the binary is verified while its temp dir still exists;
+#   9. the preflight trigger losing the library.
 #
 # Each row was run against the library on the commit that added this file; the
 # PR body carries the output. preflight_trigger_check (every mode, mutates
@@ -137,7 +138,13 @@ assert_red "install-failure cleanup dropped" "$LIB" \
   $'    : \n    echo "agent-install: installing' \
   "FAIL: uv: nothing behind a failed install"
 
-# ── 8. the preflight trigger losing the library ──
+# ── 8. the prefix copied instead of moved: the temp dir survives, so a binary
+#      that only works under it is never caught at its served path ──
+assert_red "copy instead of move before verifying" "$LIB" \
+  '! mv "$work" "$prefix"; then' '! cp -Rp "$work" "$prefix"; then' \
+  "FAIL: a binary that only works under the temp path exits 2"
+
+# ── 9. the preflight trigger losing the library ──
 out="$(cd "$REPO_ROOT" && "$MUTATE_SH" tools/preflight.sh 'scripts/(lib/)?agent-install\.sh$' 'scripts/agent-install\.sh$' \
   bash -c "bash tools/lib/$NAME""_test.sh --trigger-only 2>&1; true" 2>&1)"; rc=$?
 if [[ $rc -eq 0 ]] && grep -qF "the agent-install gate does NOT fire on $LIB" <<<"$out"; then

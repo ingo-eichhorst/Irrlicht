@@ -45,7 +45,12 @@ while [ $# -gt 0 ]; do
 done
 name="${pkg%@*}"
 mkdir -p "$prefix/node_modules/.bin" "$prefix/node_modules/$name"
-printf '#!/bin/sh\necho "exec $STUB_BIN" >> "%s"\necho "%s"\n' "$STUB_EXECLOG" "$STUB_LINE" > "$prefix/node_modules/.bin/$STUB_BIN"
+if [ "${STUB_ABS:-}" = 1 ]; then
+  # a postinstall-style binary that embeds its own install dir: dead once moved
+  printf '#!/bin/sh\n[ -d "%s/node_modules" ] || exit 1\necho "%s"\n' "$prefix" "$STUB_LINE" > "$prefix/node_modules/.bin/$STUB_BIN"
+else
+  printf '#!/bin/sh\necho "exec $STUB_BIN" >> "%s"\necho "%s"\n' "$STUB_EXECLOG" "$STUB_LINE" > "$prefix/node_modules/.bin/$STUB_BIN"
+fi
 chmod +x "$prefix/node_modules/.bin/$STUB_BIN"
 printf '{\n  "name": "%s",\n  "version": "%s"\n}\n' "$name" "${STUB_PKGVER:-0}" > "$prefix/node_modules/$name/package.json"
 STUB
@@ -104,6 +109,13 @@ if grep -q "pi" "$TMP/err" && grep -q "0.83.0" "$TMP/err" && grep -q "0.99.0" "$
 else
   fail "the message" "got [$(cat "$TMP/err")]"
 fi
+
+echo "== npm: the binary is verified where it is served, not where it was built =="
+fresh 13
+run "$R" pi 0.83.0 STUB_BIN=pi STUB_LINE=0.83.0 STUB_ABS=1; rc=$?
+[[ -s "$LOG" ]] && pass "the npm stub ran" || fail "the npm stub ran" "its log is empty"
+assert_eq "a binary that only works under the temp path exits 2" 2 "$rc"
+assert_eq "no prefix and no .tmp.* behind" "" "$(find "$R" -mindepth 2 | head -n1)"
 
 echo "== a failing installer exits 2 and leaves nothing =="
 fresh 3
