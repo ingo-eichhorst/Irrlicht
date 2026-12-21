@@ -133,6 +133,8 @@ func TestMuseAccountAPI_FailedReadIsStickyUntilRegrant(t *testing.T) {
 // Issue #2062 review: a failure that raised no dialog — Muse not logged in
 // yet when the permission was granted — is read again on the next resolve,
 // so a later `muse login` is picked up without a revoke and re-grant.
+// tools/lib/muse-account-sweep-mutations_test.sh makes the daemon's predicate
+// keep every failure.
 func TestMuseAccountAPI_FailureWithoutADialogIsRetried(t *testing.T) {
 	creds := &countingCredentials{err: errors.New("museaccountapi: reading auth.json: no such file")}
 	api := newMuseAccountAPI(e2eLog{}, services.NewAccountPoller(), creds)
@@ -140,11 +142,33 @@ func TestMuseAccountAPI_FailureWithoutADialogIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForReads(t, creds, 1)
+
+	// Issue #2261: the counter moves inside the inner read, before the cache
+	// has dropped Start's failure, and a resolve landing before that drop is
+	// served Start's read instead of reading: it joins the read while it runs,
+	// or gets its failure straight away once it is done. Returning from a
+	// resolve settles nothing either, as a joining resolve returns when the
+	// read is done, still ahead of the drop. A resolve that ran the read
+	// itself has dropped it before returning (GrantCredentialCache.Resolve), so
+	// the wait below lasts until the counter moves during one of the test's own
+	// resolves. As run with a 20ms delay between the read's end and the drop,
+	// waitForReads alone and one settling resolve both read 1 time in 20 of 20.
+	start := time.Now()
+	if !pollUntil(t, 5*time.Second, 5*time.Millisecond, func() bool {
+		before := creds.count()
+		_, _ = api.resolver.Resolve(context.Background())
+		return creds.count() > before
+	}) {
+		t.Fatalf("after %v no resolve read the credential again (%d reads): a failure with no dialog was kept",
+			time.Since(start).Round(time.Millisecond), creds.count())
+	}
+
+	base := creds.count()
 	for i := 0; i < 3; i++ {
 		_, _ = api.resolver.Resolve(context.Background())
 	}
-	if n := creds.count(); n != 4 {
-		t.Fatalf("credential read %d times, want 4: a failure with no dialog was kept", n)
+	if n := creds.count(); n != base+3 {
+		t.Fatalf("credential read %d times for three resolves after %d, want %d: a failure with no dialog was kept", n, base, base+3)
 	}
 }
 
