@@ -22,6 +22,8 @@ permissions:
 
 jobs:
   go-test:
+    # DO NOT MERGE — #2264 skip probe: how "Protect Main" treats a job-level-skipped required check.
+    if: false
     # macOS gate — the platform developers build and run on, and where the
     # macOS-only paths (kqueue exit-watch, pgrep/lsof discovery, the menu-bar
     # app) actually execute. The Linux build+test gate lives in linux.yml
