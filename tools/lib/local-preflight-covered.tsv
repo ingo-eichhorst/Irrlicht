@@ -1,0 +1,52 @@
+# local-preflight covered-gate list (#2239). A stored contract: read by
+# tools/lib/local-preflight.sh, and by #2240's verifier from the base ref.
+# docs/ci-gates.md, "The local-preflight attestation", is the spec, and the
+# PR that adds a row carries the probe behind it.
+#
+# Every byte counts: the first 12 hex digits of this file's sha256 go into
+# each status as `covered=<hash>`, so editing a comment changes the hash too.
+#
+# Records, tab-separated, `#` lines and blank lines ignored:
+#   format  v1
+#   host    <host-id>  <gh-login>       the one login that posts for the host
+#   gate    <host-id>  <ci-check>  <preflight-group>  <preflight-gate>  covered|excluded  <reason>
+#
+# <ci-check> is <workflow>/<job>[/<step>] as GitHub runs it on pull_request.
+# A row is `covered` only when that host's probe showed a green local run is
+# equivalent to a green CI run on the same SHA (gate list, counts, and the
+# toolchain each command uses) and the gate fits one 600 s call. Every other
+# row, unprobed ones included, is `excluded`, and CI keeps running it.
+format	v1
+
+host	factory	not-ingo
+host	maintainer-mac	ingo-eichhorst
+
+# The Factory build host: macOS 26.6.1 arm64, Command Line Tools only (no
+# Xcode, so no XCTest). Probed 2026-12-21 against CI on 83e1c2b9b.
+gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	same script on /bin/bash 3.2.57 both sides; 25 files, 0 errors both sides; runs every time (under 1 s)
+gate	factory	test.yml/go-test/gofmt check	go	gofmt	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (gofmt -l lists nothing on either side)
+gate	factory	test.yml/go-test/Test core module	go	core module tests	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe; also node v26.7.0 here against CI's pinned 24, and core/cmd/irrlichd/ui_release_tree_test.go runs node
+gate	factory	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (the 29 packages and 21 ok lines match)
+gate	factory	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (1 package ok on both sides)
+gate	factory	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (1 package ok on both sides)
+gate	factory	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	no XCTest on this host: desktop-helper/test.sh fails with no such module 'XCTest'
+gate	factory	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (of validate: OK on both sides)
+gate	factory	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe; also node v26.7.0 here against CI's pinned 24, and the rig's websocket capture (replaydata/_lib/drive/capture-session-updates.mjs) runs node
+gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	carries the mutation corpus (about 81 min on CI for #2257), so it does not fit one 600 s call, and CI skips posix-lint_test.sh and bash-lint_test.sh; joins after #2237
+gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	excluded	CI runs swift build --build-tests (211 steps, 94 IrrlichtTests files); preflight's gate builds the app alone (66 steps), and --build-tests fails here: no such module 'XCTest'
+gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	no XCTest on this host, so swift test cannot run
+
+# The maintainer's Mac. Nothing is covered until the maintainer runs the
+# probe there (the triage's maintainer gate).
+gate	maintainer-mac	test.yml/go-test/Lint skill files	skills	skill-file lint	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/gofmt check	go	gofmt	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test core module	go	core module tests	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	carries the mutation corpus (about 81 min on CI for #2257), so it does not fit one 600 s call; joins after #2237
+gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	excluded	not probed on this host
+gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	not probed on this host
