@@ -7,7 +7,7 @@
 # The sandbox's covered-gate list gives host `sbhost` two covered gates in two
 # groups (`skill-file lint`, run every time; `static-site lint`, which the
 # ledger can answer CACHED) and one excluded gate beside them, and host
-# `toolhost` one tools-group mutation fixture. What it pins:
+# `toolhost` two of the tools group's four mutation fixtures. What it pins:
 #
 #   1. a chunk (`--attest --only <group>`) runs only covered gates, strict,
 #      posts nothing, and records its passes in the ledger;
@@ -17,12 +17,15 @@
 #   3. refusals before any gate runs: --changed, a dirty tree, a malformed
 #      list, `gh api user` failing, an unmapped login, a host that covers
 #      nothing, a group the host does not cover, --post without --attest;
-#   4. refusals after: a gate that dirties the tree, a gate that fails, a file
-#      that skips itself inside a covered gate, an unpushed HEAD;
+#   4. refusals after: a gate that dirties the tree, a gate that moves HEAD, a
+#      gate that fails, a file that skips itself inside a covered gate, an
+#      unpushed HEAD;
 #   5. a gate a file skipped itself inside is not recorded as a pass, so the
 #      next run runs it again rather than answering CACHED;
-#   6. the tools group, entered for a covered fixture, neither crashes nor
-#      drops the self-skip log the gates after it report through;
+#   6. the tools group, entered for covered fixtures, neither crashes, nor
+#      drops the self-skip log the gates after it report through, nor gives an
+#      uncovered fixture a row, nor reads a covered fixture's row as the
+#      suite's;
 #   7. no attest temp file outlives a run, even one that exits early;
 #   8. the swift group's own SKIP rows (no XCTest, not macOS) appear only for
 #      a gate the host covers (uname, xcode-select, xcrun and swift stubbed).
@@ -68,17 +71,20 @@ printf '%s\n' \
   'gate	idle	c/lint	skills	skill-file lint	excluded	not probed' \
   'host	toolhost	tool-login' \
   'gate	toolhost	c/cli	tools	cli-version mutation fixture	covered	probed' \
+  'gate	toolhost	c/dd	tools	drive-daemon mutation fixture	covered	probed' \
   'host	swifthost	swift-login' \
   'gate	swifthost	c/swift	swift	macOS Swift build	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
 
 # stub <path> <label> — a gate command: logs `<label> strict=<value>`, then
-# honours STUB_RC, STUB_TOUCH (creates that file: dirties the tree) and
-# STUB_SELF_SKIP (appends a self-skip line where the shell-lib runner would).
+# honours STUB_RC, STUB_TOUCH (creates that file: dirties the tree),
+# STUB_COMMIT (makes an empty commit: moves HEAD) and STUB_SELF_SKIP (appends a
+# self-skip line where the shell-lib runner would).
 stub() {
   cat >"$1" <<STUB
 #!/usr/bin/env bash
 echo "$2 strict=\${MUTATION_FIXTURES_STRICT:-unset}" >>"\$STUB_CALLS"
 if [[ -n "\${STUB_TOUCH:-}" ]]; then echo touched >"\$STUB_TOUCH"; fi
+if [[ -n "\${STUB_COMMIT:-}" ]]; then git commit -q --allow-empty -m moved; fi
 if [[ -n "\${STUB_SELF_SKIP:-}" && -n "\${SHELL_LIB_SUITE_SKIP_LOG:-}" ]]; then
   printf 'x-mutations_test.sh\tcannot run here\n' >>"\$SHELL_LIB_SUITE_SKIP_LOG"
 fi
@@ -90,6 +96,7 @@ stub "$SB/tools/skill-lint.sh" skilllint
 stub "$SB/tools/site-lint.sh" sitelint
 stub "$SB/tools/lib/site-lint_test.sh" sitelinttest
 stub "$SB/tools/lib/cli-version-mutations_test.sh" clifix
+stub "$SB/tools/lib/drive-daemon-mutations_test.sh" ddfix
 printf '<html></html>\n' >"$SB/site/index.html"
 printf 'placeholder\n' >"$SB/platforms/macos/README"
 
@@ -262,6 +269,14 @@ else
   show
 fi
 rm -f "$SB/left-behind.txt"
+pf STUB_COMMIT=1 --attest --only skills
+if [[ "$ST" != 0 ]] && grep -qF "HEAD moved while the gates ran" <<<"$OUT"; then
+  pass "a gate that moves HEAD fails the chunk"
+else
+  fail "a gate that moved HEAD: exit $ST"
+  show
+fi
+git -C "$SB" reset -q --hard HEAD~1
 pf STUB_RC=1 --attest --post
 [[ "$ST" != 0 && "$NPOSTS" == 0 ]] && grep -qF "skill-file lint (group skills): FAIL" <<<"$OUT" &&
   pass "a failing covered gate: nothing posted, and the FAIL is named" || { fail "a failing covered gate: exit $ST, $NPOSTS post(s)"; show; }
@@ -302,9 +317,14 @@ else
   show
 fi
 pf STUB_LOGIN=tool-login --attest --only tools
-[[ "$ST" == 0 && "$(row "cli-version mutation fixture")" == PASS ]] &&
-  pass "a covered fixture gate runs, with the shell-lib suite it defers to not covered" ||
-  { fail "toolhost --attest --only tools: exit $ST, row '$(row "cli-version mutation fixture")'"; show; }
+rows=$(summary_rows | sort | tr '\n' '|')
+if [[ "$ST" == 0 && "$(row "cli-version mutation fixture")" == PASS && "$(row "drive-daemon mutation fixture")" == PASS &&
+  "$rows" == "cli-version mutation fixture|drive-daemon mutation fixture|" ]]; then
+  pass "both covered fixtures run and PASS, and the summary holds them and nothing else"
+else
+  fail "toolhost --attest --only tools: exit $ST, summary rows '$rows'"
+  show
+fi
 
 echo "== 7. no attest temp file outlives a run =="
 pf --attest --budget bogus

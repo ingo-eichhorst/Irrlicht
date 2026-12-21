@@ -8,8 +8,12 @@
 # place only by being seen to fail when what it protects is broken. Each row
 # breaks one check and requires its lock test to go red with the named
 # message: a status gets posted, a gate runs, or a refusal names the wrong
-# thing, when it must not. There is a row for every poster refusal, every
-# list-parser rule and every piece of preflight.sh's attest wiring.
+# thing, when it must not. There is a row for every list-parser rule, and for
+# every poster refusal and attest-wiring check that a precondition can trip.
+# The arms that answer a failing tool (git status or git rev-parse, shasum,
+# mktemp) have no row: driving them needs fault injection this file does not
+# do. Neither does the poster's "no valid description" arm, which only a host
+# id of about 100 characters reaches; the description check itself has a row.
 #
 # Every row drives the real tools/mutate.sh through tools/lib/mutation-assert.sh,
 # which owns the stale-anchor guard and the byte-for-byte restore.
@@ -185,6 +189,13 @@ assert_mutation_is_red \
   "a missing self-skip log: expected a refusal"
 
 assert_mutation_is_red \
+  "catches the description grammar no longer checked" \
+  "$POSTER" \
+  "  if ! printf '%s\\n' \"\$d\" | grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" || [ \"\${#d}\" -gt \"\$LOCAL_PREFLIGHT_DESC_MAX\" ]; then" \
+  '  if false; then' \
+  "a description over 140 characters was accepted"
+
+assert_mutation_is_red \
   "catches a failed POST reported as posted" \
   "$POSTER" \
   $'nothing is known to be posted."\n    return 1' \
@@ -336,11 +347,32 @@ assert_mutation_is_red \
   "a self-skip was recorded as a pass"
 
 assert_mutation_is_red \
-  "catches the tools group crashing on the suite row attest mode leaves out" \
+  "catches a covered fixture's row read as the suite's" \
   "$PREFLIGHT" \
-  '  case "${RESULTS[$shell_lib_idx]:-}" in' \
-  '  case "${RESULTS[$shell_lib_idx]}" in' \
+  '  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi' \
+  '  :' \
   "toolhost --attest --only tools: exit"
+
+assert_mutation_is_red \
+  "catches attest mode ignoring a gate that moved HEAD" \
+  "$PREFLIGHT" \
+  "  if [[ \"\$(git rev-parse --verify -q 'HEAD^{commit}')\" != \"\$ATTEST_HEAD\" ]]; then" \
+  '  if false; then' \
+  "a gate that moved HEAD"
+
+assert_mutation_is_red \
+  "catches --post no longer calling the poster" \
+  "$PREFLIGHT" \
+  '      if local_preflight_post "$ROOT_DIR" "$ATTEST_RESULTS" "$attest_scope" "$ATTEST_SELF_SKIPS" "$ATTEST_HEAD"; then' \
+  '      if true; then' \
+  "--attest --post: exit"
+
+assert_mutation_is_red \
+  "catches --post handing the poster an empty results table" \
+  "$PREFLIGHT" \
+  "        printf '%s\\t%s\\n' \"\${NAMES[\$i]}\" \"\${RESULTS[\$i]}\"" \
+  '        :' \
+  "--attest --post: exit"
 
 assert_mutation_is_red \
   "catches the tools group dropping the attest self-skip log" \

@@ -197,8 +197,8 @@ fi
 # since --changed is refused.
 ATTEST_HOST="" ATTEST_HEAD="" ATTEST_GATES="" ATTEST_GROUPS="" ATTEST_SELF_SKIPS="" ATTEST_RESULTS=""
 # attest_cleanup — remove attest mode's temp files. The ledger's EXIT trap runs
-# it, so a run that exits early once the ledger is open (a bad --budget, a
-# crash, a signal) leaves none behind.
+# it, so a run that exits early once the ledger is open leaves none behind
+# (preflight-attest_test.sh drives the exit a bad --budget makes).
 attest_cleanup() {
   if [[ -n "$ATTEST_SELF_SKIPS" ]]; then rm -f "$ATTEST_SELF_SKIPS"; fi
   if [[ -n "$ATTEST_RESULTS" ]]; then rm -f "$ATTEST_RESULTS"; fi
@@ -289,7 +289,8 @@ attest_covers() {
 # does not cover <gate>: it gets no row and no run, and the attestation does
 # not speak for it. run_gate asks this first, and so do the swift group's two
 # SKIP rows, which are appended outside run_gate. run_gate_scoped appends its
-# own SKIP only under --changed, which attest mode refuses.
+# own SKIP only under --changed, which attest mode refuses, and fixture_gate
+# its own only when the suite has a row, which attest mode never gives it.
 attest_skips() {
   [[ "$ATTEST" == 1 ]] && ! attest_covers "$ATTEST_GATES" "$1" || return 1
   echo "  ($1: not covered on host $ATTEST_HOST — not run, not attested)"
@@ -752,10 +753,13 @@ shell_lib_tests() {
 # its trigger: tools/lib/test-mac-script_test.sh reads that trigger off its
 # run_gate_scoped line.
 fixture_gate() {
-  local re="$1" name="$2"
+  local re="$1" name="$2" suite=""
   shift 2
-  # Empty when attest mode left the suite without a row (no host covers it).
-  case "${RESULTS[$shell_lib_idx]:-}" in
+  # Empty when the suite has no row: attest mode gave it none (no host covers
+  # it), so shell_lib_idx was cleared after the suite gate below. The fixture
+  # then reaches run_gate, which in attest mode runs it only if it is covered.
+  if [[ -n "$shell_lib_idx" ]]; then suite=${RESULTS[$shell_lib_idx]}; fi
+  case "$suite" in
     PASS|FAIL)
       echo
       echo "$SEPARATOR"
@@ -955,6 +959,9 @@ if want tools; then
   }
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
+  # Attest mode gives an uncovered suite no row, and the next row appended is
+  # then not the suite's: clear the index so fixture_gate reads no result.
+  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi
   # Its own SKIP row, appended AFTER the suite's (shell_lib_idx above still
   # names the suite row), so the table never shows a PASS for files nobody
   # graded — the same split the swift group makes for its test half. Only a

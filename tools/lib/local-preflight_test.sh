@@ -16,8 +16,9 @@
 #      and no host covering a gate that runs a shell-lib runner.
 #
 # Parts 1 and 2 test checks this change ADDS. tools/lib/local-preflight-mutations_test.sh
-# breaks each poster refusal and each parser rule in turn and requires this
-# file to go red. Part 3 is a lock on the stored contract; it passes by
+# breaks each parser rule, and each poster refusal a precondition can trip, in
+# turn and requires this file to go red (its header names the arms it leaves
+# out). Part 3 is a lock on the stored contract; it passes by
 # construction today.
 set -uo pipefail
 

@@ -1403,10 +1403,12 @@ names the first one that fails, and posts nothing:
 
 `tools/lib/local-preflight_test.sh` holds the poster to these, and
 `tools/lib/preflight-attest_test.sh` drives the real `preflight.sh` end to end
-in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks each
-poster refusal, each list-parser rule and each piece of the attest wiring in
-turn, and requires a red: 55 rows. On the Factory host it took 234 s under
-bash 3.2 and 236 s under bash 5.3 (2026-12-21, `$SECONDS` around
+in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks, in turn,
+every list-parser rule and every poster refusal or attest-wiring check that a
+precondition can trip, and requires a red: 59 rows. The arms that answer a
+failing tool (git, shasum, mktemp) have no row; its header lists them. On the
+Factory host it took 262 s under bash 3.2 and 277 s under bash 5.3
+(2026-12-21, `$SECONDS` around
 `MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
 
 **Carried gaps, not closed here.** #2240 must answer the first before CI skips
