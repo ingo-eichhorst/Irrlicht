@@ -882,5 +882,71 @@ _real_absent=$(_swift_suite_domain_state io.irrlicht.no.such.domain.1688 | head 
   && pass "the real defaults(1) answers an empty dict for a domain that does not exist (→ ABSENT)" \
   || fail "a nonexistent domain read as '$_real_absent', not ABSENT"
 
+# ---- swift_xctest_probe -----------------------------------------------------
+# Stubbed xcode-select/xcrun first, so every branch is graded on every host.
+# The expensive direction is a false `absent`: it would skip the gate on the
+# reference host, so each case that is NOT the CLT-only shape must not say it.
+_probe_root=$(mktemp -d -t swift-suite-xctest-probe) || fail "mktemp failed for the probe rig"
+mkdir -p "$_probe_root/bin" \
+         "$_probe_root/clt" \
+         "$_probe_root/clt-with/Library/Developer/Frameworks/XCTest.framework" \
+         "$_probe_root/xcode/Platforms/MacOSX.platform/Developer/Library/Frameworks/XCTest.framework" \
+         "$_probe_root/xcode-odd/Platforms/MacOSX.platform/Developer/Library/Frameworks"
+# The CLT shape as measured on the Factory host: Testing.framework, no XCTest.
+mkdir -p "$_probe_root/clt/Library/Developer/Frameworks/Testing.framework"
+cat > "$_probe_root/bin/xcode-select" <<'STUB'
+#!/usr/bin/env bash
+[[ "${PROBE_DEV_RC:-0}" == 0 ]] || exit "$PROBE_DEV_RC"
+echo "$PROBE_DEV"
+STUB
+cat > "$_probe_root/bin/xcrun" <<'STUB'
+#!/usr/bin/env bash
+if [[ -n "${PROBE_PLAT:-}" ]]; then echo "$PROBE_PLAT"; exit 0; fi
+echo "xcrun: error: unable to lookup item 'PlatformPath' from command line tools installation" >&2
+exit 1
+STUB
+chmod +x "$_probe_root/bin/xcode-select" "$_probe_root/bin/xcrun"
+
+# _probe_case <want> <label> [VAR=value ...] — runs the probe in a subshell with
+# the stubs first on PATH and the given variables exported.
+_probe_case() {
+  local want="$1" label="$2"; shift 2
+  local got
+  got=$(export PATH="$_probe_root/bin:$PATH" PROBE_DEV="" PROBE_DEV_RC=0 PROBE_PLAT=""
+        for kv in "$@"; do export "${kv?}"; done
+        swift_xctest_probe)
+  [[ "$got" == "$want" ]] \
+    && pass "xctest probe: $label → $want" \
+    || fail "xctest probe: $label answered '$got', expected '$want'"
+}
+_probe_case absent    "Command Line Tools only, xcrun has no platform path (the Factory host)" \
+  "PROBE_DEV=$_probe_root/clt"
+_probe_case available "Command Line Tools that carry XCTest.framework themselves" \
+  "PROBE_DEV=$_probe_root/clt-with"
+_probe_case available "Xcode: xcrun resolves a platform path with XCTest.framework under it" \
+  "PROBE_DEV=$_probe_root/xcode" \
+  "PROBE_PLAT=$_probe_root/xcode/Platforms/MacOSX.platform"
+_probe_case unknown   "a platform path with no XCTest under it is an unknown layout, not an absence" \
+  "PROBE_DEV=$_probe_root/xcode-odd" \
+  "PROBE_PLAT=$_probe_root/xcode-odd/Platforms/MacOSX.platform"
+_probe_case unknown   "xcode-select fails" "PROBE_DEV_RC=2"
+_probe_case unknown   "xcode-select names a directory that does not exist" \
+  "PROBE_DEV=$_probe_root/no-such-dir"
+rm -rf "$_probe_root"
+
+# The live half: the one claim the stubs cannot make for us is that the REAL
+# Xcode layout is the one the probe looks for. Wherever the real xcrun resolves
+# a platform path — any Mac with Xcode, a GitHub macOS runner included — the
+# probe must answer `available`. On a CLT-only host it cannot be graded and
+# says so rather than passing silently.
+if _live_plat=$(xcrun --sdk macosx --show-sdk-platform-path 2>/dev/null) && [[ -n "$_live_plat" ]]; then
+  _live=$(swift_xctest_probe)
+  [[ "$_live" == available ]] \
+    && pass "xctest probe, live: xcrun resolves $_live_plat and the probe answers available" \
+    || fail "xctest probe, live: xcrun resolves $_live_plat but the probe answered '$_live' — the gate would skip on a host that has XCTest"
+else
+  echo "  note — xctest probe, live: this host's xcrun resolves no platform path (CLT only), so the Xcode half is graded only in CI; the probe here answers '$(swift_xctest_probe)'"
+fi
+
 if [[ "$rc" -eq 0 ]]; then echo "swift-suite_test: ALL PASS"; else echo "swift-suite_test: FAILURES" >&2; fi
 exit "$rc"

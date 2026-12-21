@@ -114,6 +114,16 @@ type SessionMetrics struct {
 	// by TestTailAndProcess_TranscriptPermissionResolvedThisPass.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
 
+	// PassEventTypes are the EventTypes of the events this pass applied
+	// (processParsedEvent), oldest first, keeping only the last
+	// session.MaxPassEventTypes once the pass ends; PassEventCount is how many there
+	// were in all. Skipped
+	// (Skip=true) lines are not events and are not listed. Per-pass transient,
+	// cleared at the start of every TailAndProcess. Read only by the --record
+	// decision trace (#2222); nothing classifies on it.
+	PassEventTypes []string `json:"-"`
+	PassEventCount int      `json:"-"`
+
 	// OpenSubagents is the number of in-process child agents currently
 	// running. The tailer leaves this at zero; adapters populate it from
 	// LastOpenToolNames or whatever adapter-specific signal they use.
@@ -346,6 +356,20 @@ type SessionMetrics struct {
 	// does need to tell "this event carried no field" from "carried zero"
 	// to decide whether to touch the sticky value at all).
 	PendingBackgroundAgentCount int `json:"pending_background_agent_count,omitempty"`
+
+	// OpenBackgroundAgentIDs lists, sorted, the agent ids of background Agent
+	// launches whose task-notification has not arrived yet (issue #2184). The
+	// daemon reads it beside PendingBackgroundAgentCount to tell a background
+	// agent that is quiet on a long model call from a finished foreground
+	// subagent. Nil when none are open; never set by adapters other than
+	// claudecode.
+	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
+
+	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
+	// arrived after the transcript's last turn end (a turn_done event), so
+	// PendingBackgroundAgentCount, which Claude Code reports only at turn end,
+	// does not count it yet (issue #2184).
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 }
 
 // TranscriptTailer monitors transcript files and computes metrics.
@@ -574,6 +598,14 @@ type TranscriptTailer struct {
 	// id it targets, so a later tool_result reporting a terminated status can
 	// be attributed to the right background process. See issue #445.
 	pendingBashPolls map[string]string
+	// openBackgroundAgents is the set of background Agent launches (agent id)
+	// whose completion has not been seen yet. A BackgroundAgentLaunches entry
+	// inserts; a SubagentCompletion or a TerminatedBackgroundTaskIDs entry with
+	// the same id removes. Published as OpenBackgroundAgentIDs. See issue #2184.
+	openBackgroundAgents map[string]struct{}
+	// backgroundAgentLaunchedThisTurn: a launch arrived since the last
+	// turn_done event. Published as BackgroundAgentLaunchedThisTurn.
+	backgroundAgentLaunchedThisTurn bool
 
 	// lastLineSeenAt is the wall-clock time at which the parser last consumed
 	// a transcript line. Used by idleFlusher-implementing parsers (aider) to
@@ -628,6 +660,7 @@ func NewTranscriptTailer(path string, parser TranscriptParser, adapter string) *
 		openBackgroundProcs:     make(map[string]string),
 		openBackgroundDeadlines: make(map[string]time.Time),
 		pendingBashPolls:        make(map[string]string),
+		openBackgroundAgents:    make(map[string]struct{}),
 		pendingTaskCreates:      make(map[string]string),
 		cumByModel:              make(map[string]*UsageBreakdown),
 		metrics: &SessionMetrics{
@@ -666,6 +699,8 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 	t.metrics.SubagentCompletions = nil
 	t.metrics.AppliedTaskDeltas = nil
 	t.metrics.TranscriptPermissionResolvedThisPass = false
+	t.metrics.PassEventTypes = nil
+	t.metrics.PassEventCount = 0
 
 	// Where to resume, and whether the previous contents' accumulators survive
 	// this pass. See rotation_detect.go.
@@ -703,6 +738,7 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 
 	// Compute current metrics.
 	t.computeMetrics()
+	t.trimPassEventTypes()
 	t.metrics.SawUserBlockingToolClosedThisPass = scan.sawUserBlockingClosed
 	t.metrics.SawMidPassTurnBoundary = scan.sawMidPassTurnBoundary
 	t.metrics.UserTurns = t.userTurns
@@ -1015,6 +1051,7 @@ func (t *TranscriptTailer) FlushIdle() (*SessionMetrics, bool) {
 	sawUserBlockingClosed := false
 	t.processParsedEvent(ev, &sawUserBlockingClosed)
 	t.computeMetrics()
+	t.trimPassEventTypes()
 	if sawUserBlockingClosed {
 		t.metrics.SawUserBlockingToolClosedThisPass = true
 	}
@@ -1121,6 +1158,30 @@ func (t *TranscriptTailer) processParsedEvent(parsed *ParsedEvent, sawUserBlocki
 		Timestamp: parsed.Timestamp,
 		EventType: parsed.EventType,
 	})
+	t.notePassEventType(parsed.EventType)
+}
+
+// notePassEventType appends one applied event's type to this pass's list. It
+// runs on every pass, traced or not, so it costs amortised O(1) per event:
+// the list grows to twice session.MaxPassEventTypes and is then compacted in place to
+// the newest session.MaxPassEventTypes, never copied per event. trimPassEventTypes
+// cuts it to the bound when the pass hands its metrics out.
+func (t *TranscriptTailer) notePassEventType(eventType string) {
+	t.metrics.PassEventCount++
+	types := append(t.metrics.PassEventTypes, eventType)
+	if len(types) >= 2*session.MaxPassEventTypes {
+		types = types[:copy(types, types[len(types)-session.MaxPassEventTypes:])]
+	}
+	t.metrics.PassEventTypes = types
+}
+
+// trimPassEventTypes leaves the newest session.MaxPassEventTypes event types, in a
+// slice of their own: the metrics are handed out, and MergeMetrics copies the
+// slice into the session verbatim.
+func (t *TranscriptTailer) trimPassEventTypes() {
+	if over := len(t.metrics.PassEventTypes) - session.MaxPassEventTypes; over > 0 {
+		t.metrics.PassEventTypes = append([]string(nil), t.metrics.PassEventTypes[over:]...)
+	}
 }
 
 // applyToolCallDeltas applies the parser's tool tracking deltas to

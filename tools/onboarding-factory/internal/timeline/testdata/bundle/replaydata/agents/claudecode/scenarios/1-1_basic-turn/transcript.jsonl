@@ -1,0 +1,3 @@
+{"type":"user","timestamp":"2026-12-17T10:00:00.800Z","sessionId":"sess-a","message":{"role":"user","content":"hi"}}
+{"type":"summary","summary":"a metadata line with no timestamp"}
+{"type":"assistant","timestamp":"2026-12-17T10:00:02.500Z","sessionId":"sess-a","message":{"role":"assistant","content":"Hello! How can I help?"}}

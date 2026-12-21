@@ -1,0 +1,2 @@
+advisory CodeScene red AND swift-test red: a check on neither list is still
+not excused -> skip ci-failed:other. Synthetic; UNSTABLE as GitHub reports it.

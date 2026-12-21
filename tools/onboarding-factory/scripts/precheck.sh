@@ -168,6 +168,9 @@ if [[ "${EXECUTION_PROFILE:-cli-local}" == "desktop-local" ]]; then
   # manifest as a verified agent_cli_version. Empty falls through that chain to
   # "unknown", which is what "could not look" must read as.
   CLI_VER=""
+  # And no version arm: precheck.json pairs cli_bin with ver_field, and
+  # lib/run-bundle.sh re-reads the version at exit from that pair (#2223).
+  VER_FIELD=""
 else
   # lib/cli-version.sh resolves the arm, shared with promote-recording.sh: it
   # merges stderr (`pi --version` writes there), strips a trailing period
@@ -227,9 +230,10 @@ if [[ -n "${PRECHECK_JSON_OUT:-}" ]]; then
     --arg adapter "$ADAPTER" \
     --arg cli_bin "$CLI_BIN" \
     --arg cli_version "${CLI_VER:-}" \
+    --arg ver_field "${VER_FIELD:-}" \
     --arg min_version "${MIN_VERSION:-}" \
     --arg daemon_version "$VERSION_STR" \
-    '{adapter: $adapter, cli_bin: $cli_bin, cli_version: $cli_version,
+    '{adapter: $adapter, cli_bin: $cli_bin, cli_version: $cli_version, ver_field: $ver_field,
       min_version: $min_version, daemon_version: $daemon_version}' \
     > "$PRECHECK_JSON_OUT" 2>/dev/null || true
 fi

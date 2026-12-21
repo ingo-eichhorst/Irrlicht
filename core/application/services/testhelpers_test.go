@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -44,6 +45,11 @@ type mockRepo struct {
 	states         map[string]*session.SessionState
 	lastSavedState map[string]string // sessionID → State at last Save; race-free snapshot for polling
 	saves          int
+	// viaJSON makes Load decode a JSON copy, as filesystem.SessionRepository
+	// does, so a `json:"-"` field does not survive a Save/Load the way it does
+	// in the struct copy below. Off by default; #2222's rotation trace test
+	// turns it on, because what it checks crosses a Save.
+	viaJSON bool
 }
 
 func newMockRepo() *mockRepo {
@@ -70,6 +76,17 @@ func (r *mockRepo) Load(sessionID string) (*session.SessionState, error) {
 	s, ok := r.states[sessionID]
 	if !ok {
 		return nil, errors.New("not found")
+	}
+	if r.viaJSON {
+		b, err := json.Marshal(s)
+		if err != nil {
+			return nil, err
+		}
+		var cp session.SessionState
+		if err := json.Unmarshal(b, &cp); err != nil {
+			return nil, err
+		}
+		return &cp, nil
 	}
 	return deepCopySessionState(s), nil
 }

@@ -87,17 +87,25 @@ rc=$?
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | at least one PR is actionable | continue |
-| 1 | nothing is actionable | report the per-PR table, stop |
+| 0 | at least one PR needs this skill's review (`needs_agent`): a `review` PR, or a `hold` with `external-author` | continue |
+| 1 | no PR needs a review; `hold` PRs may still be listed | skip step 2, do step 3 for the `hold` PRs only, report, stop |
 | 2 | REFUSAL: the script could not look | report its `REFUSE:` line, change nothing, stop |
 
 Each PR carries a `decision`. The skill turns it into a verdict:
 
 | `decision` | Means | Verdict |
 |---|---|---|
-| `skip` | draft, CI not green, not `CLEAN`, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
+| `skip` | draft, a check not green (other than a red advisory check), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
 | `hold` | a deterministic rule needs a human (external author, sensitive path, dependabot major, `needs-human` label, incomplete file list, a failed read of its files, tree or commits) | `needs-human` |
 | `review` | a trusted or dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
+
+Mergeable means `MERGEABLE` and `CLEAN`, or `MERGEABLE` and `UNSTABLE` with
+an advisory check red. The advisory checks are `ars-gate` and
+`CodeScene Code Health Review (main)`. A red advisory check never skips a PR.
+A red or pending check of any other name does, and so does `UNSTABLE` with no
+advisory check red. AGENTS.md states the rule ("Merging with an advisory
+check red"). The classifier's `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS`
+are its only source, so never merge a PR on your own reading of its checks.
 
 The review can turn `merge` into `needs-human`. Nothing turns `hold` or
 `skip` into `merge`. `reasons` and `sensitive_hits` are stable codes and
@@ -234,6 +242,12 @@ releases it: by merging it by hand, or by removing the label after the
 author pushes a new head. Removing the label alone does nothing, because the
 marker still skips the PR at the head it was decided on.
 
+A hold no run has written yet has no label to cap it. The Factory gate starts
+no agent while every actionable PR is a hold without `external-author`
+(exit 1): a sensitive path, a dependabot major, a failed read. Such a hold is
+written by the next run that starts for another PR. A push that clears its
+reason before then makes the PR an ordinary `review` PR.
+
 ## 4 · Report
 
 End with one row per open PR. Factory records this text as the run result.
@@ -267,8 +281,8 @@ These steps live outside the repository and only the owner can take them.
   ```bash
   tools/pr-merge-candidates.sh >/dev/null
   case $? in
-    0) factory task run <task-id> ;;   # something to act on
-    1) exit 0 ;;                       # nothing actionable: no agent starts
+    0) factory task run <task-id> ;;   # a PR needs the LLM review
+    1) exit 0 ;;                       # nothing needs it: no agent starts
     *) exit 1 ;;                       # could not look: fail the gate visibly
   esac
   ```

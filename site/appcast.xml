@@ -5,6 +5,19 @@
         <link>https://irrlicht.io/appcast.xml</link>
         <description>Auto-update feed for the Irrlicht macOS app.</description>
         <language>en</language>
+        <item>
+            <title>Version 0.6.11</title>
+            <pubDate>Wed, 16 Dec 2026 22:07:21 +0000</pubDate>
+            <sparkle:version>0.6.11</sparkle:version>
+            <sparkle:shortVersionString>0.6.11</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink>https://irrlicht.io/docs/changelog.html#v0-6-11</sparkle:releaseNotesLink>
+            <enclosure
+                url="https://github.com/ingo-eichhorst/Irrlicht/releases/download/v0.6.11/Irrlicht-0.6.11.dmg"
+                sparkle:edSignature="NEETN9cfztmgDGVMOsucYA71TWGPv00GLGenypLFVP06UsNJxhKVr2sftuthhk3EX18oH5E4OECCCFrvh3x2Bw=="
+                length="55565582"
+                type="application/octet-stream" />
+        </item>
     <item>
         <title>Version 0.6.10</title>
         <pubDate>Tue, 24 Nov 2026 08:23:30 +0000</pubDate>

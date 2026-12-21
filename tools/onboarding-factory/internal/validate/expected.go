@@ -42,6 +42,7 @@ package validate
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -247,6 +248,10 @@ type ExpectedReport struct {
 	Definitions    []ExpectedPhase  `json:"definitions"`
 	Phases         []ExpectedResult `json:"phases"`
 	Summary        string           `json:"summary"`
+
+	// skippedEventLines is how many events.jsonl lines loadEvents could not
+	// use. Unexported, so reports and goldens do not change.
+	skippedEventLines int
 }
 
 // recordedEvent is the subset of fields we care about from
@@ -474,7 +479,7 @@ func ValidatePhasesForProfile(
 	if _, err := os.Stat(eventsPath); err != nil {
 		return nil, nil
 	}
-	events, err := loadEvents(eventsPath)
+	events, skipped, err := loadEvents(eventsPath)
 	if err != nil {
 		return nil, fmt.Errorf("load events.jsonl: %w", err)
 	}
@@ -505,6 +510,8 @@ func ValidatePhasesForProfile(
 		Definitions:    phases,
 		Phases:         results,
 		Summary:        summarize(results),
+
+		skippedEventLines: skipped,
 	}, nil
 }
 
@@ -687,26 +694,30 @@ func parseExpectedPhaseLine(line string, lineNum int) (ExpectedPhase, error) {
 	return p, nil
 }
 
-func loadEvents(path string) ([]recordedEvent, error) {
+// loadEvents reads events.jsonl, skipping blank lines and lines it cannot use
+// (undecodable, or no ts). skipped counts the latter: `of record verify`
+// ignores it, and the staged state axis refuses a run where it is nonzero.
+func loadEvents(path string) (out []recordedEvent, skipped int, err error) {
 	f, err := openTaintGuarded(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	var out []recordedEvent
 	for scanner.Scan() {
-		var e recordedEvent
-		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
-			continue // skip lines we can't parse — events.jsonl may carry richer fields
+		line := scanner.Bytes()
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
 		}
-		if e.Ts.IsZero() {
+		var e recordedEvent
+		if err := json.Unmarshal(line, &e); err != nil || e.Ts.IsZero() {
+			skipped++
 			continue
 		}
 		out = append(out, e)
 	}
-	return out, scanner.Err()
+	return out, skipped, scanner.Err()
 }
 
 // matchPhase runs one phase's validation against the event stream.

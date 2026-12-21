@@ -122,6 +122,16 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Code health (advisory): CodeScene posts a "CodeScene Code Health Review"
   check on every PR automatically. For concrete file:line findings, run
   `/ir:sonarqube-report`.
+- Merging with an advisory check red (owner decision 2026-12-01): a PR whose
+  only red checks are the two advisory ones above, `ars-gate` and
+  `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR
+  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`, and `UNSTABLE` is mergeable
+  when every check the "Protect Main" ruleset requires (`go-test` and
+  `build-test`) is green and every check on neither list is green too. A
+  pending check, advisory or not, still waits. The two lists live once, as
+  `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS` in
+  `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
+  becomes advisory by being added there and here, never ad hoc.
 - Every `contracttesting` obligation — permission gating, hook endpoints,
   hook disclosure, hook path confinement, hook version floors, unrecognized
   hook events, hook entry presence, hook receipts, managed user files, plus
@@ -149,7 +159,12 @@ Before marking a ticket done, run the full suite — every layer must pass:
   swift build && swift test --skip LauncherTestHarness --skip
   LauncherHarnessTests`, also run by `tools/preflight.sh --only swift` and
   CI's `macos-swift.yml`. Seven image-snapshot suites are gated on the
-  reference host only, permanently, and never in CI. Full write-up (why,
+  reference host only, permanently, and never in CI. **On a Mac with only
+  the Command Line Tools (no Xcode, e.g. the Factory build host) there is no
+  XCTest, so do not run `swift test` there**: `--only swift` still runs
+  `swift build`, records the test half as `SKIP` naming `macos-swift.yml`,
+  and the PR's `macos-swift.yml` check is where the suite is judged — say so
+  in the PR. Full write-up (why,
   and the pinned-scale/locale/timezone/`@AppStorage`/now environment seams
   that make the rest host-independent):
   [docs/swift-testing.md](docs/swift-testing.md).
@@ -209,7 +224,7 @@ tools/preflight.sh --only go      # just the test.yml-equivalent gates
 tools/preflight.sh --only arch    # just the ARS architecture gate
 tools/preflight.sh --only skills  # just the .claude/skills/**/*.md linter
 tools/preflight.sh --only bash    # just the shellcheck lint over bash scripts
-tools/preflight.sh --only swift   # just the macOS Swift build + test suite
+tools/preflight.sh --only swift   # just the macOS Swift build + test suite (no XCTest: test half SKIPs)
 tools/preflight.sh --budget 540   # bound the whole run; see docs/ci-gates.md
 ```
 

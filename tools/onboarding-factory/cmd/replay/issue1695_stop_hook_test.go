@@ -166,8 +166,32 @@ var stopHookCensus = map[string]stopRecording{
 	"kiro-cli/scenarios/2-2_auto-executed-tool-call/recordings/2026-08-22-03-52-01_irrlichd-0.5.10+1f26512/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
+	"mistral-vibe-v3/scenarios/1-1_session-start/recordings/2026-12-01-21-14-11_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/1-3_long-idle-live-session/recordings/2026-12-01-22-11-40_irrlichd-0.6.10+d423ad5/transcript.jsonl": {
+		Stops: 2, Reproduced: 2,
+	},
+	"mistral-vibe-v3/scenarios/2-13_turn-end-terminal-text/recordings/2026-12-01-21-14-40_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-16_oversized-transcript-line/recordings/2026-12-01-21-19-30_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
 	"mistral-vibe-v3/scenarios/2-1_basic-turn/recordings/2026-11-30-22-43-10_irrlichd-0.6.10+4030afc/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-21_streaming-partial-writes/recordings/2026-12-01-21-16-31_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-2_auto-executed-tool-call/recordings/2026-12-01-21-18-34_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-4_self-correction-iteration/recordings/2026-12-01-21-20-43_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/5-1_token-accounting/recordings/2026-12-01-21-08-29_irrlichd-0.6.10+75b6f7e/transcript.jsonl": {
+		Stops: 3, Reproduced: 3,
 	},
 	"mistral-vibe/scenarios/2-1_basic-turn/recordings/2026-08-22-03-50-34_irrlichd-0.5.10+763e5ca/transcript.jsonl": {
 		Stops: 1, Reproduced: 0,

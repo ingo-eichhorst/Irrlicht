@@ -48,6 +48,14 @@ set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
+# Sourced for swift_mutation_skip_without_xctest only: this file keeps its own
+# copy of assert_swift_test_goes_red (below), which shadows the shared one.
+# shellcheck source=tools/lib/swift-mutation-assert.sh
+. "$DIR/swift-mutation-assert.sh"
+# First, before any check that needs a toolchain: on a Mac with no XCTest this
+# fixture SKIPS ITSELF by name (exit 77) rather than reporting every mutation
+# as a build break. See tools/lib/swift-mutation-assert.sh.
+swift_mutation_skip_without_xctest keychain-test-isolation-swift-mutations
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: keychain-test-isolation-swift-mutations — $1 not found" >&2; exit 1; }; }
 need swift
@@ -62,7 +70,7 @@ fi
 # post-restore emptiness check could prove nothing then.
 #
 # A DIRTY TREE MUST NOT SILENTLY PASS: this suite's runner (shell-lib-suite.sh)
-# judges a script by its EXIT STATUS and has no self-skip protocol, so an
+# judges a script by its EXIT STATUS and reads exit 0 as a pass, so an
 # `exit 0` here would make "the guard was verified" and "the guard could not
 # be checked at all" produce byte-identical results at the gate. So it is a
 # HARD FAILURE wherever the answer is load-bearing (CI, and any caller that

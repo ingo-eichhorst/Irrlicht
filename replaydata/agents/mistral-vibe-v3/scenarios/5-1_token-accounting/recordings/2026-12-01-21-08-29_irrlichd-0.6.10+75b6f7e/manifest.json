@@ -1,0 +1,10 @@
+{
+  "promoted_at": "2026-12-01T20:10:42Z",
+  "daemon_version": "0.6.10+75b6f7e",
+  "agent_cli_version": "3.1.5",
+  "recipe_hash": "392a2459351342b5a210cb8d29232da04f43767c9b0a2e36b503938ef7f0326c",
+  "expected_pass_rate": "11/11 phases passed",
+  "recording_started_at": "2026-12-01T21:08:29.893487+01:00",
+  "git_head_start": "75b6f7e76",
+  "git_head_end": "75b6f7e76"
+}

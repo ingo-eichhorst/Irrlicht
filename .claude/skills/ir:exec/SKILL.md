@@ -164,7 +164,11 @@ tools/preflight.sh --only security
 tools/preflight.sh --only swift
 ```
 
-Run `--only swift` only for `platforms/macos/` changes. Keep `--only linux`
+Run `--only swift` only for `platforms/macos/` changes. On a host without
+XCTest (Command Line Tools only, no Xcode — the Factory build host) it builds
+and records the test half as `SKIP`: do not run `swift test` by hand there.
+Wait for the PR's `macos-swift.yml` check instead, and say in the PR that the
+Swift suite was judged in CI only. Keep `--only linux`
 opt-in unless the change is Linux-specific. Perform the manual or UI checks
 named by triage. A broad readiness signal is not proof that the target behavior
 ran; poll the target condition to a deadline.

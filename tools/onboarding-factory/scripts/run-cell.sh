@@ -29,6 +29,11 @@
 #   driver.log, driver.exit-reason, daemon.log
 #   settings.json          — scenario's settings blob, written here for driver
 #   run-manifest.json      — summary for the summarizer step
+#
+# Every exit from staging on also copies that directory to a durable run bundle
+# outside the worktree, $IRRLICHT_ONBOARD_RUNS_DIR (default
+# ~/.local/state/irrlicht-onboard/runs)/<adapter>/<scenario>-<ts>/, with a
+# verdict even when the run wrote none (#2223, lib/run-bundle.sh).
 
 set -euo pipefail
 
@@ -82,6 +87,12 @@ source "$SCRIPT_DIR/lib/unapplied-grants-check.sh"
 # refusal rather than a warning.
 # shellcheck source=lib/recipe-runtime.sh
 source "$SCRIPT_DIR/lib/recipe-runtime.sh"
+# The daemon as the run sees it (#2225): the websocket stream a UI received,
+# captured on every run into ui-updates.jsonl (never promoted), and how long
+# the daemon took to list the session (discovery.tsv, discovery_ms in
+# run-manifest.json).
+# shellcheck source=lib/daemon-visibility.sh
+source "$SCRIPT_DIR/lib/daemon-visibility.sh"
 
 # "Did the driver's tmux sessions actually go away?" — the post-run counterpart
 # to the completeness check, for the same reason (#1825): driver.exit-reason is
@@ -89,6 +100,12 @@ source "$SCRIPT_DIR/lib/recipe-runtime.sh"
 # left a live agent + tmux session behind while reporting `ok`.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+
+# The durable run bundle and the EXIT handler that writes it on every exit from
+# staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
+# run_bundle_arm runs, whichever lib was sourced first — see both headers.
+# shellcheck source=lib/run-bundle.sh
+source "$SCRIPT_DIR/lib/run-bundle.sh"
 
 RECORDER="off"
 ATTACH=0
@@ -314,24 +331,14 @@ start_recipe_mock() {
   MOCK_PID=$!
   echo "mock: pid $MOCK_PID on $MOCK_ADDR (${mock_args[*]})"
 
-  # Compose, don't replace. lib/spawn-record-daemon.sh owns the EXIT trap and
-  # its header says callers never write `trap` themselves — but the mock needs
-  # a teardown too, and on the --attach path nothing arms a trap at all. So
-  # read back what IS armed and assert it is the one thing this composition
-  # knows how to preserve; a different value means the lib changed and this
-  # block is stale, which is a stop, not something to guess through.
-  local armed
-  armed="$(trap -p EXIT)"
-  case "$armed" in
-    "") trap stop_recipe_mock EXIT ;;
-    "trap -- 'stop_record_daemon' EXIT")
-      trap 'stop_recipe_mock; stop_record_daemon' EXIT ;;
-    *)
-      echo "runtime_gap: unexpected EXIT trap [$armed] — run-cell.sh's mock teardown does not know how to compose with it" >&2
-      kill "$MOCK_PID" 2>/dev/null || true
-      exit 5
-      ;;
-  esac
+  # The mock's teardown joins lib/run-bundle.sh's EXIT handler, which owns the
+  # trap from staging on and runs it before the daemon's. A refusal means that
+  # handler is not armed, so nothing would stop the mock: a stop, not a guess.
+  run_bundle_add_teardown stop_recipe_mock || {
+    echo "runtime_gap: run-cell.sh's mock teardown could not join the EXIT handler" >&2
+    kill "$MOCK_PID" 2>/dev/null || true
+    exit 5
+  }
 
   recipe_runtime_wait_listening 127.0.0.1 "$port" 15 || {
     echo "runtime_gap: the cell's mock never came up; its log follows" >&2
@@ -372,8 +379,10 @@ write_driver_env() {
 # PRECHECK_JSON_OUT captures the CLI version precheck detects, so
 # promote-recording.sh can stamp it instead of re-deriving it (#1333 / B3). It
 # has to be a temp path because $STAGING doesn't exist yet; it moves in below.
-# Cleanup is explicit rather than an EXIT trap: spawn_record_daemon arms its own
-# below, and a second `trap ... EXIT` here would replace it. precheck is the most
+# Cleanup is explicit rather than an EXIT trap. No EXIT trap is armed yet at
+# this point; lib/run-bundle.sh's run_bundle_arm sets the runner's one EXIT trap
+# once staging exists (#2223) and replaces whatever trap it finds, so a trap set
+# here would silently stop covering anything from then on. precheck is the most
 # likely thing on this path to fail (CLI missing, version floor, port busy), so
 # the failure branch is the one that matters.
 PRECHECK_JSON_TMP="$(mktemp -t irr-precheck.XXXXXX)"
@@ -416,6 +425,24 @@ if [[ -s "$PRECHECK_JSON_TMP" ]]; then
   mv "$PRECHECK_JSON_TMP" "$STAGING/precheck.json"
 fi
 rm -f "$PRECHECK_JSON_TMP"
+
+# From here on every exit leaves a durable run bundle with a verdict (#2223).
+run_bundle_arm "$STAGING" "${STAGING#"$REPO_ROOT/.build/refresh/"}" \
+  "$(jq -nc --arg adapter "$ADAPTER" --arg scenario "$FOLDER" --arg execution_profile "$EXECUTION_PROFILE" \
+      '{adapter: $adapter, scenario: $scenario, execution_profile: $execution_profile}')" || exit 1
+run_bundle_track_cli "$ADAPTER" "$STAGING/precheck.json"
+# The observers' teardown (#2225) joins the EXIT handler now, before the daemon
+# or either observer starts: the handler runs it before it drains the daemon,
+# on an exit that skips the stops below, and it does nothing for an observer
+# that never started. A refusal means the handler is not armed, so nothing
+# would drain the daemon either: refused here, the run exits with nothing yet
+# running. Registered after the spawn, it exited 5 with the record daemon left
+# running (run-cell-bundle_test.sh's sweep, the replay case with the handler
+# never armed).
+run_bundle_add_teardown stop_visibility_on_exit || {
+  echo "runtime_gap: run-cell.sh's capture teardown could not join the EXIT handler" >&2
+  exit 5
+}
 
 # Repo provenance (#1333 / B7). Serialized recording assumes exclusive use of
 # the worktree; nothing enforced it, so a concurrent session's commits could
@@ -530,6 +557,11 @@ export IRRLICHT_BIND_ADDR="$ONBOARD_BIND"
 # is how the daemon and the driver end up on different stores.
 agent_home_isolate "$ADAPTER" "$STAGING/$ADAPTER-home" || exit 1
 
+# The every-run websocket capture (#2225) needs node with a global WebSocket.
+# Checked here, before a daemon is spawned or any agent config is touched,
+# rather than found out after the hook install.
+ui_capture_preflight || exit 1
+
 if [[ "$ATTACH" == "1" ]]; then
   ATTACHED_RECORDINGS_DIR="${IRRLICHT_RECORDINGS_DIR:-$HOME/.local/share/irrlicht/recordings}"
   if [[ ! -d "$ATTACHED_RECORDINGS_DIR" ]]; then
@@ -592,10 +624,11 @@ if [[ "$ATTACH" == "1" ]]; then
   fi
   echo "attach: using running daemon's recordings at $ATTACHED_RECORDINGS_DIR"
 else
-  # The lib snapshots the shared agent config, spawns the daemon, arms
-  # stop_record_daemon as the EXIT trap, and waits for its socket. A non-zero
-  # return means the socket never appeared (it has already said so on stderr);
-  # the trap still drains the daemon and restores the config on the way out.
+  # The lib snapshots the shared agent config, spawns the daemon, marks its
+  # teardown armed for lib/run-bundle.sh's EXIT handler (which owns the trap
+  # since #2223), and waits for its socket. A non-zero return means the socket
+  # never appeared (it has already said so on stderr); the handler still drains
+  # the daemon and restores the config on the way out.
   # $ADAPTER narrows grant-all's auto-grant to this run's own adapter, so a
   # cell recording e.g. mistral-vibe no longer auto-grants — and never Applies
   # — every OTHER adapter's hook installer too (claudecode chief among them:
@@ -673,6 +706,15 @@ if [[ "$ATTACH" != "1" ]]; then
   fi
 fi
 
+# --- What the UI receives (#2225) ---------------------------------------
+# On every run, from here until just before the daemon is stopped. Refused
+# here, before the driver has spent anything, when it cannot open: a run whose
+# UI stream went unrecorded is a run whose evidence has a hole in it. The
+# capture ends itself if this script dies first (lib/daemon-visibility.sh). Its
+# teardown already sits in the EXIT handler (registered right after
+# run_bundle_arm).
+start_ui_capture "$ONBOARD_BIND" "$STAGING" || exit 1
+
 # --- Drive the agent ----------------------------------------------------
 # Drivers are responsible for resolving the transcript path and writing
 # session.uuid + transcript.path back to staging. UUID arg $2 is a
@@ -728,6 +770,18 @@ if ! : >"$DRIVE_TEARDOWN_TIMINGS" 2>/dev/null; then
   echo "WARNING: could not create $DRIVE_TEARDOWN_TIMINGS — this run contributes" \
        "no teardown timing (#1828). The recording itself is unaffected." >&2
 fi
+
+# Discovery (#2225): timed from here, the last line before the driver starts.
+# The driver writes session.uuid only in its epilogue, so live the watch knows
+# the session by the cwd the agent is launched in, or by the preferred $UUID.
+# The claudecode, codex and pi driver.sh launch it in this script's own cwd
+# instead (a grep for STAGING/cwd finds none of the three), which never matches
+# the staging cwd: claudecode honours $UUID, and codex and pi assign their own
+# id. stop_discovery_watch looks up, after the run, both the id and the
+# transcript path the driver reported: codex's daemon id is its reported id,
+# pi's is not (the daemon names it <ts>_<uuid>, see the RECORDED_SID note
+# below), so pi is found by the path.
+start_discovery_watch "$ONBOARD_BIND" "$STAGING" "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$UUID"
 
 # BEGIN driver_pid_capture
 DRIVER_PID_FILE="$STAGING/driver.pid"
@@ -881,6 +935,11 @@ daemon_shutdown_state() {
 write_error_manifest() {
   local error_code="$1"
   local extras_json="$2"
+  # A failure that lands here before the runner's own stops still gets both
+  # #2225 observers stopped and graded into this manifest (both are no-ops
+  # once stopped, or when never started).
+  stop_discovery_watch "${ACTUAL_UUID:-}" "${TRANSCRIPT:-}"
+  stop_ui_capture
   jq -n \
     --arg adapter "$ADAPTER" \
     --arg scenario "$FOLDER" \
@@ -891,6 +950,7 @@ write_error_manifest() {
     --arg staging "$STAGING" \
     --arg execution_profile "${EXECUTION_PROFILE:-cli-local}" \
     --argjson extras "$extras_json" \
+    --argjson visibility "$(visibility_manifest_json)" \
     '{adapter: $adapter,
       scenario: $scenario,
       session_uuid: $session_uuid,
@@ -899,7 +959,7 @@ write_error_manifest() {
       driver_exit_reason: $driver_exit_reason,
       daemon_shutdown: $daemon_shutdown,
       staging: $staging,
-      execution_profile: $execution_profile} + $extras' \
+      execution_profile: $execution_profile} + $visibility + $extras' \
     > "$MANIFEST"
 }
 
@@ -958,6 +1018,13 @@ stop_recipe_mock
 recipe_runtime_assert_env_receipt "$STAGING" "$(basename "$DRIVER")" || exit 5
 recipe_runtime_assert_mock_used "$STAGING" "$CELL_JSON" "$MOCK_ADDR" || exit 5
 # END driver_teardown_gate
+
+# Stop both #2225 observers before the daemon goes down: the watch has nothing
+# left to time, and stopping the capture now keeps the frames that trailed the
+# driver's return while leaving no client attached through the daemon's
+# shutdown. Neither can fail the run.
+stop_discovery_watch "$ACTUAL_UUID" "$TRANSCRIPT"
+stop_ui_capture
 
 # Flush the daemon's recorder before we curate.
 #  - isolated: SIGINT and wait for graceful shutdown (flushes on Close).
@@ -1176,9 +1243,15 @@ STAGED_TRANSCRIPT="$STAGING/replaydata/agents/$ADAPTER/scenarios/$FOLDER/transcr
 # transition mismatches. The report is still written and is the authoritative
 # artifact — extended-check is informational. Treat nonzero as "report OK,
 # warnings present"; only a missing report file counts as a real failure.
+# Pricing is pinned to the snapshot the replay goldens are generated under
+# (cmd/replay/testmain_test.go), so staged.json is priced the way the golden
+# promote writes will be, not from this host's ~/.local/share/irrlicht cache
+# (#2229; lib/replay-pricing-pin_test.sh). The variable is set on the replay
+# command only: the one writer of that file, FetchAndCacheLiteLLMData, runs in
+# irrlichd (grep, #2229), so it must never reach the rig's daemon.
 replay_one() {
   local transcript="$1" out="$2"
-  (cd "$REPO_ROOT" && "$REPLAY_BIN" --quiet --out "$out" "$transcript") || true
+  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$REPLAY_BIN" --quiet --out "$out" "$transcript") || true
   [[ -s "$out" ]] || { echo "replay failed (no report written) for $transcript" >&2; return 1; }
 }
 
@@ -1238,6 +1311,7 @@ jq -n \
   --arg execution_profile "$EXECUTION_PROFILE" \
   --arg desktop_versions "$STAGING/desktop.versions.json" \
   --arg execution_results "$STAGING/execution-results.json" \
+  --argjson visibility "$(visibility_manifest_json)" \
   '{adapter: $adapter,
     teardown_timings: $teardown_timings,
     scenario: $scenario,
@@ -1261,7 +1335,8 @@ jq -n \
     + (if $execution_profile == "desktop-local" then {
         desktop_versions: $desktop_versions,
         execution_results: $execution_results
-      } else {} end)' \
+      } else {} end)
+    + $visibility' \
   > "$MANIFEST"
 
 echo "staged: $STAGED_TRANSCRIPT"

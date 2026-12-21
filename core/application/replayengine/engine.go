@@ -351,7 +351,7 @@ func loadEvents(path string) ([]rawEvent, error) {
 		line := append([]byte(nil), lineBytes...)
 		line = append(line, '\n')
 
-		out = append(out, rawEvent{Index: idx, Bytes: line, Time: parseEventTimestamp(lineBytes)})
+		out = append(out, rawEvent{Index: idx, Bytes: line, Time: ParseEventTimestamp(lineBytes)})
 		idx++
 		return nil
 	})
@@ -399,12 +399,16 @@ func scanTranscriptReader(input io.Reader, visit func([]byte) error) error {
 	return scanner.Err()
 }
 
-// parseEventTimestamp extracts one transcript line's explicit timestamp from
+// ParseEventTimestamp extracts one transcript line's explicit timestamp from
 // its known field shapes. Returns the zero time when the line is unparsable
 // JSON or carries none of the known fields — do NOT fall back to
 // tailer.ParseTimestamp/time.Now() here, since that would pollute the sorted
 // virtual timeline with wall-clock values for metadata lines.
-func parseEventTimestamp(lineBytes []byte) time.Time {
+//
+// Exported for `of timeline` (#2224), which places staged transcript lines on
+// a run's wall clock with the same field shapes replay uses, and counts a
+// zero result as an untimed line rather than back-filling it.
+func ParseEventTimestamp(lineBytes []byte) time.Time {
 	var raw map[string]any
 	if err := json.Unmarshal(lineBytes, &raw); err != nil {
 		return time.Time{}

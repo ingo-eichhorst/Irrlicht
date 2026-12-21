@@ -183,6 +183,39 @@ recipe_semantic_gaps() {
   return "$rc"
 }
 
+# recipe_lint_step_mark_gaps <driver-file>
+#   → the rule that every driver marks each step before it runs it (#2223): the
+#     nearest code line above EVERY `case "$type" in` dispatcher (comments and
+#     blank lines skipped) must be a `drive_step_mark "$type" …` call, so each
+#     step leaves its timestamped line and pane snapshot
+#     (replaydata/_lib/drive/steps.sh) after any slot switch the step asked for.
+#     Placement, not mere presence, is what is checked: a call elsewhere in the
+#     file, a commented-out call or the `source …/steps.sh` line does not count.
+#     Returns 0 when every dispatcher is marked; 1, printing `line:<n>` per
+#     unmarked dispatcher; 2, printing the reason, when it could not look (an
+#     unreadable file, or no dispatcher at all — a driver-interactive.sh with no
+#     dispatcher is not one this rule understands, and silence would pass it).
+#     recipe-lint_test.sh applies it to every committed driver and the template.
+recipe_lint_step_mark_gaps() {
+  local file="$1" out
+  [[ -r "$file" ]] || { echo "unreadable:$file"; return 2; }
+  out="$(awk '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    /case[[:space:]]+"\$[Tt][Yy][Pp][Ee]"[[:space:]]+in/ {
+      n++
+      if (prev !~ /^[[:space:]]*drive_step_mark[[:space:]]+"\$[Tt][Yy][Pp][Ee]"/) print "line:" NR
+    }
+    { prev = $0 }
+    END { if (n == 0) print "no-dispatcher" }' "$file")"
+  if [[ "$out" == "no-dispatcher" ]]; then
+    echo "no-dispatcher:$file"
+    return 2
+  fi
+  [[ -z "$out" ]] && return 0
+  printf '%s\n' "$out"
+  return 1
+}
+
 # CLI: recipe-lint.sh <scenario> <agent> [driver-file]
 #   exit 0 — recipe stays inside the driver's grammar AND every step is elicited
 #   exit 3 — driver_gap: a step type the driver lacks (grammar gap)

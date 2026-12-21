@@ -17,6 +17,7 @@ import (
 //	of record run         --agent a --scenario s [--attach] [--dry-run]
 //	of record prereq-check --agent a
 //	of record verify      --agent a --scenario s [--json]   (alias of `of verify`)
+//	of record check       <staging-dir> [--json]           (grade a staged run, write nothing)
 //
 // `run` is a THIN WRAPPER (per the roadmap): it resolves the agent's driver
 // (now living in replaydata/agents/<agent>/) + the orchestration script, prints
@@ -25,7 +26,7 @@ import (
 // the test suite; --dry-run resolves + prints the plan without executing.
 func runRecord(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: of record run|prereq-check|verify ...")
+		fmt.Fprintln(stderr, "usage: of record run|prereq-check|verify|check ...")
 		return exitUsage
 	}
 	switch args[0] {
@@ -35,8 +36,10 @@ func runRecord(args []string, stdout, stderr io.Writer) int {
 		return runRecordPrereq(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr) // same engine as `of verify`
+	case "check":
+		return runRecordCheck(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintln(stderr, "of record: verb must be run, prereq-check, or verify")
+		fmt.Fprintln(stderr, "of record: verb must be run, prereq-check, verify, or check")
 		return exitUsage
 	}
 }

@@ -1,0 +1,3 @@
+{"ts_ms":1797501600500,"n":1,"step":"send","slot":1,"pane":"panes/001-send.txt"}
+{"ts_ms":1797501603000,"n":2,"step":"wait_turn","slot":1,"pane":"panes/002-wait_turn.txt"}
+{"ts_ms":1797501606000,"n":3,"step":"sleep","slot":null,"pane":null,"pane_error":"no pane target"}

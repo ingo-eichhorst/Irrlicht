@@ -190,6 +190,7 @@ func validateCatalog(repoRoot string, add func(path, msg string)) map[string]boo
 		add(catalogRelPath, fmt.Sprintf("catalog is not valid JSON: %v", err))
 		return names
 	}
+	validateCatalogMeta(doc.Meta, add)
 	if len(doc.Scenarios) == 0 {
 		add(catalogRelPath, "catalog has no scenarios")
 	}
@@ -311,6 +312,7 @@ func validateCell(loc cellLoc, names map[string]bool, add func(path, msg string)
 		add(rel+metadataJSONSuffix, msg)
 	}
 	validateCellVocabulary(cell, rel, add)
+	validateCellHold(mb, rel, add)
 	// recorded uses the same disk signal validateCellRecording checks
 	// completeness against (validate.RecordingDirs): "at least one
 	// recordings/<name> dir exists". validateCellRecording below calls
@@ -420,6 +422,17 @@ func validateCellVocabulary(cell shard.ShardAgent, rel string, add func(path, ms
 		add(path, fmt.Sprintf("details.assessment is not a well-formed assessment object: %v", err))
 	}
 	checkTier("details.assessment", a.AgentSupports, a.DaemonCapability, a.DriverCapability)
+}
+
+// validateCellHold checks a cell's hold record (#2227) against its schema:
+// shard.ParseCellHold over the file's own bytes, the same check `of cell
+// write` runs before it writes one. It reads the bytes rather than the
+// decoded cell because the decode matches the "hold" key in any case.
+func validateCellHold(metadata []byte, rel string, add func(path, msg string)) {
+	_, violations := shard.ParseCellHold(metadata)
+	for _, msg := range violations {
+		add(rel+metadataJSONSuffix, msg)
+	}
 }
 
 // validateCellFK checks that scenarioID is set and resolves to a catalog

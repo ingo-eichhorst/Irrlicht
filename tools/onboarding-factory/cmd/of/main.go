@@ -47,21 +47,27 @@ const usage = `usage:
   of status   [--agent a] [--scenario s] [--profile cli-local|desktop-local] [--runs] [--summary] [--verdicts] [--json] [--repo-root .]
   of validate [--json] [--repo-root .]
   of coverage [--hooks] [--json] [--repo-root .]
+  of ledger   <agent> [--json] [--profile cli-local|desktop-local] [--runs-dir d] [--repo-root .]
   of scenario add|update --name n [--id i] [--description d] [--process-file f] [--acceptance-file f]
   of scenario show --name n [--json]
   of scenario recipes --name n [--json] [--repo-root .]
   of agent add    --id i --name n --provider p [--min-version v] [--transcript-extension ext] [--prereq p]...
   of agent update --id i [--name n] [--provider p] [--min-version v] [--transcript-extension ext] [--prereq p]... [--add-prereq p]...
-                  [--maturity m] [--capability trait=state]... [--pin-traced trait]...
+                  [--maturity m] [--capability trait=state]... [--pin-traced trait]... [--release-source kind:id[@major]|none] [--verified-version v]
   of cell write --agent a --scenario s --file metadata.json [--folder f]
   of cell spec  --agent a --scenario s --file expected.jsonl [--folder f]
   of verify --agent a --scenario s [--folder f] [--json]
+  of timeline <bundle-dir> [--session id] [--from ts] [--to ts] [--json] [--log-tz zone]
   of record run --agent a --scenario s [--attach] [--dry-run]
   of record prereq-check --agent a
   of record verify --agent a --scenario s
+  of record check <staging-dir> [--json] [--repo-root .]
   of hookcheck --agent a --events events.jsonl
+  of explain [--json] <run> <session> <ts>
   of provider verify [--json] [--repo-root .]
-  of provider status [--json] [--repo-root .]`
+  of provider status [--json] [--repo-root .]
+  of shape <transcript> (--against <recording-dir> [--agent a] | --corpus <agent> [--repo-root .]) [--json]
+  of probe <agent> [--argv "<cmd>"] [--submit-key Enter] [--approve-key y] [--interrupt-key C-c] [--exit "/exit"] [--skip-smoke|--smoke-only] [--out dir]`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -77,6 +83,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runValidate(args[1:], stdout, stderr)
 	case "coverage":
 		return runCoverage(args[1:], stdout, stderr)
+	case "ledger":
+		return runLedger(args[1:], stdout, stderr)
 	case "scenario":
 		return runScenario(args[1:], stdout, stderr)
 	case "agent":
@@ -85,12 +93,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCell(args[1:], stdout, stderr)
 	case "verify":
 		return runVerify(args[1:], stdout, stderr)
+	case "timeline":
+		return runTimeline(args[1:], stdout, stderr)
 	case "record":
 		return runRecord(args[1:], stdout, stderr)
 	case "hookcheck":
 		return runHookCheck(args[1:], stdout, stderr)
+	case "explain":
+		return runExplain(args[1:], stdout, stderr)
 	case "provider":
 		return runProvider(args[1:], stdout, stderr)
+	case "shape":
+		return runShape(args[1:], stdout, stderr)
+	case "probe":
+		return runProbe(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return exitUsage

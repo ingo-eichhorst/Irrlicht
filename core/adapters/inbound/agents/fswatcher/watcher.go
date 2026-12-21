@@ -334,6 +334,9 @@ func (w *Watcher) eventFor(typ agent.EventType, sessionID, projectDir, path stri
 		TranscriptPath:  path,
 		Size:            size,
 		ParentSessionID: w.parentIDFor(path),
+		// Stamped here because eventFor is evaluated as broadcast's argument,
+		// so this is the emit instant (#2222's first hop).
+		ObservedAt: time.Now(),
 	}
 }
 

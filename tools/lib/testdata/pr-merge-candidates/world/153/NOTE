@@ -1,0 +1,2 @@
+UNSTABLE with no advisory check red: every check is green, so nothing on the
+advisory list explains the state -> skip not-clean. Synthetic.
