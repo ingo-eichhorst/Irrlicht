@@ -377,8 +377,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the tools group dropping the attest self-skip log" \
   "$PREFLIGHT" \
-  '  if [[ "$ATTEST" == 1 ]]; then export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"; fi' \
-  '  :' \
+  $'  if [[ "$ATTEST" != 1 ]]; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
+  $'  if true; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   "toolhost, a self-skipping fixture"
 
 assert_mutation_is_red \
