@@ -166,6 +166,18 @@ run "$R" aider 0.86.1 STUB_BIN=aider STUB_LINE="aider 0.1.0"; rc=$?
 assert_eq "uv: a wrong version exits 2" 2 "$rc"
 assert_eq "uv: nothing behind" "" "$(find "$R" -mindepth 2 | head -n1)"
 
+echo "== uv: failing installer, reuse, refusal =="
+fresh 12
+run "$R" aider 0.86.1 STUB_BIN=aider STUB_LINE="aider 0.86.1" STUB_FAIL=1; rc=$?
+assert_eq "uv: a failing installer exits 2" 2 "$rc"
+[[ -s "$LOG" ]] && pass "the uv stub ran" || fail "the uv stub ran" "its log is empty"
+assert_eq "uv: nothing behind a failed install" "" "$(find "$R" -mindepth 2 | head -n1)"
+run "$R" aider 0.86.1 STUB_BIN=aider STUB_LINE="aider 0.86.1"; : > "$LOG"
+run "$R" aider 0.86.1 STUB_BIN=aider STUB_LINE="aider 0.86.1"; assert_eq "uv: reuse exits 0" 0 "$?"
+assert_eq "uv: reuse calls no installer" "" "$(cat "$LOG")"
+printf '#!/bin/sh\necho "aider 9.9.9"\n' > "$R/aider/0.86.1/bin/aider"
+run "$R" aider 0.86.1 STUB_BIN=aider STUB_LINE="aider 0.86.1"; assert_eq "uv: a mismatched prefix is refused" 2 "$?"
+
 echo "== opencode-v2: the 2.x binary is never executed =="
 fresh 10
 run "$R" opencode-v2 2.6.6 STUB_BIN=opencode2 STUB_LINE="opencode v9.9.9" STUB_PKGVER=2.6.6; rc=$?
@@ -179,6 +191,8 @@ run "$R" pi --global STUB_BIN=pi; assert_eq "an option as a version: exit 1" 1 "
 run "$R" '../x' 1.0.0; assert_eq "a path as an agent: exit 1" 1 "$?"
 run "$R" nonesuch 1.0.0; assert_eq "an unknown agent: exit 1" 1 "$?"
 bash "$CLI" pi 0.83.0 --root relative/dir >/dev/null 2>&1; assert_eq "a relative root: exit 1" 1 "$?"
+bash "$CLI" --env pi '../../x' --root "$R" >/dev/null 2>&1; assert_eq "--env refuses a path as a version" 1 "$?"
+bash "$CLI" --env nonesuch 1.0.0 --root "$R" >/dev/null 2>&1; assert_eq "--env refuses an unknown agent" 1 "$?"
 assert_eq "none of them ran an installer" "" "$(cat "$LOG")"
 
 echo "== self-update lines: every agent prints something =="

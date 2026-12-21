@@ -9,7 +9,9 @@
 #   3. the reuse test dropped → a correct existing prefix is refused/reinstalled;
 #   4. the complete-marker test dropped → a mismatched prefix is overwritten;
 #   5. `-g` added to the npm argv → the global-install guard names it;
-#   6. opencode-v2 read by running its binary → the 2.x binary executes.
+#   6. opencode-v2 read by running its binary → the 2.x binary executes;
+#   7. the install-failure cleanup dropped → a failed uv install leaves its prefix;
+#   8. the preflight trigger losing the library.
 #
 # Each row was run against the library on the commit that added this file; the
 # PR body carries the output. preflight_trigger_check (every mode, mutates
@@ -129,7 +131,13 @@ assert_red "opencode-v2 binary executed" "$LIB" \
   'AI_BIN=opencode2; AI_FIELD="@pkg"' 'AI_BIN=opencode2; AI_FIELD=2' \
   "FAIL: no opencode2 binary ran"
 
-# ── 7. the preflight trigger losing the library ──
+# ── 7. the install-failure cleanup dropped ──
+assert_red "install-failure cleanup dropped" "$LIB" \
+  $'    rm -rf "$tmp" "$prefix"\n    echo "agent-install: installing' \
+  $'    : \n    echo "agent-install: installing' \
+  "FAIL: uv: nothing behind a failed install"
+
+# ── 8. the preflight trigger losing the library ──
 out="$(cd "$REPO_ROOT" && "$MUTATE_SH" tools/preflight.sh 'scripts/(lib/)?agent-install\.sh$' 'scripts/agent-install\.sh$' \
   bash -c "bash tools/lib/$NAME""_test.sh --trigger-only 2>&1; true" 2>&1)"; rc=$?
 if [[ $rc -eq 0 ]] && grep -qF "the agent-install gate does NOT fire on $LIB" <<<"$out"; then

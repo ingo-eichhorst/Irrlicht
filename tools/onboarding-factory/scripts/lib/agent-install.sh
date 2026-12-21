@@ -8,7 +8,8 @@
 #
 # Prefix:  <root>/<agent>/<version>/   (root: $IRRLICHT_AGENT_PREFIX_ROOT, else
 #          $HOME/.local/share/irrlicht-onboard/agents). A prefix is a removable
-#          directory; nothing outside it is written.
+#          directory. No global install is touched; the package caches (~/.npm, uv's
+#          cache) are shared and are written outside it.
 # Exit:    0 installed or reused (the bin dir is the only stdout line)
 #          1 usage / unknown agent
 #          2 the install failed, or what it installed is not the requested
@@ -51,6 +52,8 @@ agent_install_recipe() {
     # sandbox environment it migrates the operator's real opencode.db in place
     # (cli-version.sh's header), so the installed version is read from the
     # package's own package.json instead ("@pkg"). precheck's arm is "@store".
+    # NOTE: @opencode/cli's bins are opencode AND opencode2, so this prefix's bin
+    # dir shadows a bare `opencode` too; put it on PATH only for the v2 cell.
     opencode-v2)      AI_KIND=npm; AI_PKG="@opencode/cli";                   AI_BIN=opencode2; AI_FIELD="@pkg" ;;
     claudecode)       AI_KIND=npm; AI_PKG="@anthropic-ai/claude-code";       AI_BIN=claude;   AI_FIELD=1 ;;
     gemini-cli)       AI_KIND=npm; AI_PKG="@google/gemini-cli";              AI_BIN=gemini;   AI_FIELD=1 ;;
@@ -76,12 +79,14 @@ agent_selfupdate_env() {
     pi)          echo "PI_SKIP_VERSION_CHECK=1" ;;        # in pi 1.10.0's dist/bundle/cli.js; `pi update` is explicit only
     mistral-vibe|mistral-vibe-v3)
                  echo "VIBE_ENABLE_UPDATE_CHECKS=0" ;;    # the rig's vibe drivers already set it
-    codex)       echo "none known: relies on config.toml check_for_update_on_startup=false (a config key in the codex 0.179.0 binary, not an env var) and codex/driver-interactive.sh answering Skip to the update menu" ;;
-    gemini-cli)  echo "none known: relies on the settings key general.enableAutoUpdate=false (the package's own enableAutoUpdate setting; no env var found in @google/gemini-cli's tarball)" ;;
-    aider)       echo "none known: relies on aider's --check-update option (not verified on this host: aider --help printed no update option); a uv-installed aider is only replaced by an explicit re-install" ;;
-    copilot)     echo "none known: no update env var found in the @github/copilot 1.0.129 tarball; relies on the prefix install being replaced only by an explicit npm install" ;;
+    # The five lines below state what was found, not what the rig applies: nothing
+    # in the rig sets any of these keys (grep, 2026-12-21).
+    codex)       echo "none known: no env var; the binary has a config.toml key check_for_update_on_startup (strings, codex 0.179.0) that the rig does not set; replaydata/agents/codex/boot-gates.sh handles the update menu" ;;
+    gemini-cli)  echo "none known: no env var found in the @google/gemini-cli tarball; it has a settings key enableAutoUpdate that the rig does not set (unverified)" ;;
+    aider)       echo "none known: not established (unverified; aider --help printed no update option on this host)" ;;
+    copilot)     echo "none known: no update env var found in the @github/copilot 1.0.129 tarball (unverified beyond that)" ;;
     deepseek-harness|hermes)
-                 echo "none known: not established (package not inspected for a switch); relies on the prefix install being replaced only by an explicit install" ;;
+                 echo "none known: not established (package not inspected for a switch)" ;;
     kiro-cli|kiro-ide|muse|antigravity|junie)
                  echo "none known: installed-only agent, this lib never installs it" ;;
     *) return 1 ;;
@@ -104,6 +109,7 @@ agent_bin_dir() {
 # needs besides PATH: UV_TOOL_DIR for a uv prefix, then the self-update lines.
 agent_runtime_env() {
   local root prefix
+  agent_install_validate "$1" "$2" "${3:-$(agent_prefix_root)}" || return 1
   agent_install_recipe "$1" || { echo "agent-install: unknown agent [$1]" >&2; return 1; }
   root="${3:-$(agent_prefix_root)}"
   prefix="$root/$1/$2"
@@ -146,19 +152,26 @@ agent_install_run() {
   return $rc
 }
 
-# agent_install <agent> <version> [<root>] — see the header.
+# agent_install_validate <agent> <version> <root> refuses anything that could
+# build a path outside the root or reach the installer as an option.
+agent_install_validate() {
+  if [[ ! "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+    echo "agent-install: [$1] is not an agent name" >&2; return 1
+  fi
+  if [[ ! "$2" =~ $CLI_VERSION_RE ]]; then
+    echo "agent-install: [$2] is not a version" >&2; return 1
+  fi
+  if [[ "$3" != /* ]]; then
+    echo "agent-install: the prefix root must be absolute, got [$3]" >&2; return 1
+  fi
+}
+
+# agent_install <agent> <version> [<root>] — see the header. Single writer per
+# agent and version: two concurrent installs of the same pair race (not locked).
 agent_install() {
   local agent="$1" version="$2" root="${3:-$(agent_prefix_root)}"
   local prefix tmp got bindir
-  if [[ ! "$agent" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-    echo "agent-install: [$agent] is not an agent name" >&2; return 1
-  fi
-  if [[ ! "$version" =~ $CLI_VERSION_RE ]]; then
-    echo "agent-install: [$version] is not a version" >&2; return 1
-  fi
-  if [[ "$root" != /* ]]; then
-    echo "agent-install: the prefix root must be absolute, got [$root]" >&2; return 1
-  fi
+  agent_install_validate "$agent" "$version" "$root" || return 1
   if ! agent_install_recipe "$agent"; then
     echo "agent-install: unknown agent [$agent]" >&2; return 1
   fi
@@ -181,6 +194,7 @@ agent_install() {
   fi
 
   mkdir -p "$root/$agent" || { echo "agent-install: cannot create $root/$agent" >&2; return 2; }
+  rm -rf "$prefix".tmp.*   # left by an interrupted earlier install
   tmp="$prefix.tmp.$$"
   # npm installs into the temporary dir and moves; uv cannot be moved (see the
   # header), so it installs in place and is removed on any failure.
@@ -198,7 +212,11 @@ agent_install() {
     echo "agent-install: requested $agent $version but its binary reports [${got:-nothing}]" >&2
     return 2
   fi
-  : > "$work/.complete"
+  if ! : > "$work/.complete"; then
+    rm -rf "$tmp" "$prefix"
+    echo "agent-install: cannot write $work/.complete" >&2
+    return 2
+  fi
   if [[ "$work" != "$prefix" ]] && ! mv "$work" "$prefix"; then
     rm -rf "$tmp"
     echo "agent-install: could not move $work to $prefix" >&2
