@@ -136,23 +136,49 @@ func TestMuseAccountAPI_FailedReadIsStickyUntilRegrant(t *testing.T) {
 // tools/lib/muse-account-sweep-mutations_test.sh makes the daemon's predicate
 // keep every failure.
 func TestMuseAccountAPI_FailureWithoutADialogIsRetried(t *testing.T) {
-	creds := &countingCredentials{err: errors.New("museaccountapi: reading auth.json: no such file")}
+	assertFailureWithoutADialogIsRetried(t, errors.New("museaccountapi: reading auth.json: no such file"))
+}
+
+// Issue #2261: the same, with the cache held between the end of Start's read
+// and the drop of its failure (slowMatchError), the half of the window the CI
+// failure "credential read 1 times, want 4" came from.
+// tools/lib/muse-account-sweep-mutations_test.sh puts back the wait #2261
+// replaced, and the single settling resolve its triage proposed, and requires
+// this test to go red under each.
+func TestMuseAccountAPI_FailureWithoutADialogIsRetriedPastASlowDrop(t *testing.T) {
+	assertFailureWithoutADialogIsRetried(t, slowMatchError{})
+}
+
+func assertFailureWithoutADialogIsRetried(t *testing.T, failure error) {
+	t.Helper()
+	creds := &countingCredentials{err: failure}
 	api := newMuseAccountAPI(e2eLog{}, services.NewAccountPoller(), creds)
 	if err := api.Start(); err != nil {
 		t.Fatal(err)
 	}
 	waitForReads(t, creds, 1)
+	settleOnOwnRead(t, api, creds)
 
-	// Issue #2261: the counter moves inside the inner read, before the cache
-	// has dropped Start's failure, and a resolve landing before that drop is
-	// served Start's read instead of reading: it joins the read while it runs,
-	// or gets its failure straight away once it is done. Returning from a
-	// resolve settles nothing either, as a joining resolve returns when the
-	// read is done, still ahead of the drop. A resolve that ran the read
-	// itself has dropped it before returning (GrantCredentialCache.Resolve), so
-	// the wait below lasts until the counter moves during one of the test's own
-	// resolves. As run with a 20ms delay between the read's end and the drop,
-	// waitForReads alone and one settling resolve both read 1 time in 20 of 20.
+	base := creds.count()
+	for i := 0; i < 3; i++ {
+		_, _ = api.resolver.Resolve(context.Background())
+	}
+	if n := creds.count(); n != base+3 {
+		t.Fatalf("credential read %d times for three resolves after %d, want %d: a failure with no dialog was kept", n, base, base+3)
+	}
+}
+
+// settleOnOwnRead waits until Start's read is over in the cache too, not only
+// in the counter (issue #2261). The counter moves inside the inner read,
+// before the cache has dropped Start's failure, and a resolve landing before
+// that drop is served Start's read instead of reading: it joins the read while
+// it runs, or gets its failure straight away once it is done. Returning from a
+// resolve settles nothing either, as a joining resolve returns when the read
+// is done, still ahead of the drop. A resolve that ran the read itself has
+// dropped it before returning (GrantCredentialCache.Resolve), so this resolves
+// until the counter moves during one of its own resolves.
+func settleOnOwnRead(t *testing.T, api museAccountAPI, creds *countingCredentials) {
+	t.Helper()
 	start := time.Now()
 	if !pollUntil(t, 5*time.Second, 5*time.Millisecond, func() bool {
 		before := creds.count()
@@ -162,14 +188,20 @@ func TestMuseAccountAPI_FailureWithoutADialogIsRetried(t *testing.T) {
 		t.Fatalf("after %v no resolve read the credential again (%d reads): a failure with no dialog was kept",
 			time.Since(start).Round(time.Millisecond), creds.count())
 	}
+}
 
-	base := creds.count()
-	for i := 0; i < 3; i++ {
-		_, _ = api.resolver.Resolve(context.Background())
-	}
-	if n := creds.count(); n != base+3 {
-		t.Fatalf("credential read %d times for three resolves after %d, want %d: a failure with no dialog was kept", n, base, base+3)
-	}
+// slowMatchError is a failure that raised no dialog and is slow to tell so.
+// The daemon's keep-failure predicate matches it with errors.Is, which calls
+// Is, and GrantCredentialCache.Resolve runs that predicate after the read's
+// close(r.done) and before drop(r). The sleep only holds that window open:
+// nothing in the test waits on it.
+type slowMatchError struct{}
+
+func (slowMatchError) Error() string { return "museaccountapi: reading auth.json: no such file" }
+
+func (slowMatchError) Is(error) bool {
+	time.Sleep(50 * time.Millisecond)
+	return false
 }
 
 // Issue #2062: a revoke (Stop) drops the cached credential by itself, without
