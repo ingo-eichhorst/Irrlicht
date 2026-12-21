@@ -20,6 +20,18 @@
 #   state/exit-first   when present, new-session returns only once the pane's
 #                      process has exited, as for an agent that exits before
 #                      the probe's first look at it
+#   state/record-churn when it holds a number of seconds, the pane's monitor
+#                      spends that long, once the pane's process has died and
+#                      before it reaps it, creating files in state/
+#                      (pane.churn.<n>, each removed 64 files later, the last
+#                      64 when it stops): a writer still busy there after the
+#                      probe returned. A file appearing between RemoveAll's
+#                      listing of state/ and its rmdir fails t.TempDir's
+#                      cleanup with "directory not empty", as the monitor's
+#                      own two writes can by chance (#2260's CI failures);
+#                      the churn makes that collision a matter of course.
+#                      The pane's pid stays held, a zombie, while it runs, and
+#                      pane.status is still the monitor's last write
 #
 # It models what real tmux 3.8a did when measured on the Factory host: when
 # the pane's process exits, the session (and with it the server) is gone and
@@ -82,6 +94,29 @@ sub put {
     close($fh) or die "stub tmux: $name: $!\n";
     rename("$state/$name.tmp", "$state/$name") or die "stub tmux: $name: $!\n";
 }
+# state/record-churn (see the header): the SIGCHLD handler only notes the
+# death, so the pane stays unreaped while churn runs. It goes in before the
+# fork, so a pane that dies at once is noted too.
+my ($churn, $died) = (0, 0);
+if (open(my $knob, '<', "$state/record-churn")) {
+    $churn = 0 + (<$knob> // 0);
+    close($knob);
+    $SIG{CHLD} = sub { $died = 1 } if $churn > 0;
+}
+sub churn {
+    require Time::HiRes;
+    select(undef, undef, undef, 0.01) until $died;
+    my $end = Time::HiRes::time() + $churn;
+    my $n = 0;
+    while (Time::HiRes::time() < $end) {
+        $n++;
+        # state/ gone means RemoveAll got past it: nothing is left to race.
+        open(my $fh, '>', "$state/pane.churn.$n") or last;
+        close($fh);
+        unlink("$state/pane.churn." . ($n - 64)) if $n > 64;
+    }
+    unlink("$state/pane.churn.$_") for ($n > 64 ? $n - 63 : 1) .. $n;
+}
 my $pid = fork();
 defined $pid or die "stub tmux: fork: $!\n";
 if ($pid == 0) {
@@ -95,6 +130,7 @@ if ($pid == 0) {
 # once the child has exec'd.
 setpgrp($pid, $pid);
 put('pane.pid', "$pid\n");
+churn() if $churn > 0;
 waitpid($pid, 0) == $pid or die "stub tmux: waitpid: $!\n";
 my $sig = $? & 127;
 if ($sig) {
