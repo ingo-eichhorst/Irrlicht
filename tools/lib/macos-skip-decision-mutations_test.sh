@@ -10,8 +10,8 @@
 #
 #   the decision jobs and the macOS jobs' `if:`  (lock: macos-skip-decision_test.sh)
 #     `needs: decide`, the result check, the `!cancelled()` form, the
-#     `covered` comparison, the base-ref checkout, and the no-verifier
-#     fallback;
+#     `covered` comparison, decide running on push, the base-ref checkout,
+#     and the no-verifier fallback;
 #   tools/pr-merge-candidates.sh  (lock: pr-merge-candidates_test.sh)
 #     a trusted PR's skipped macOS job verified before it counts, only a
 #     `covered` verdict counting, and every other tier left alone.
@@ -90,6 +90,13 @@ assert_mutation_is_red \
   "          ref: \${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}" \
   "          ref: \${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.before }}" \
   "decide checks out"
+
+assert_mutation_is_red \
+  "catches decide no longer running on a push to main" \
+  "$SWIFT_YML" \
+  "    if: github.event_name == 'pull_request' || github.event_name == 'push'" \
+  "    if: github.event_name == 'pull_request'" \
+  "decide's if: is"
 
 assert_mutation_is_red \
   "catches a base ref with no verifier read as covered" \

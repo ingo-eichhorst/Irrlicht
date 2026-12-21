@@ -127,7 +127,7 @@
 # docs/ci-gates.md, "The pass ledger", has the rules.
 #
 # The attestation (#2239): `--attest --post` posts the `local-preflight`
-# commit status that #2240's CI step reads. The host is the one the `gh` login
+# commit status that CI's decide jobs read (#2264). The host is the one the `gh` login
 # maps to in tools/lib/local-preflight-covered.tsv, and only the gates that
 # host's rows cover run. The post names the first failed precondition and
 # posts nothing: a clean tree, HEAD pushed, a strict unscoped run with a mapped
@@ -224,7 +224,7 @@ if [[ "$ATTEST" == 1 ]]; then
   }
   local_preflight_list_check "$ROOT_DIR/$LOCAL_PREFLIGHT_LIST" || exit 2
   # The host comes from the gh login, never from a flag or the hostname: the
-  # login is what #2240 checks a status's creator against.
+  # login is what the verifier (#2264) checks a status's creator against.
   if ! attest_login=$(gh api user --jq .login 2>/dev/null) || [[ -z "$attest_login" ]]; then
     echo "attest: \`gh api user\` did not answer, so this host is unknown — refusing to attest" >&2
     exit 2

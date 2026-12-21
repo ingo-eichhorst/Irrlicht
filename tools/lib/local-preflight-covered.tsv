@@ -1,5 +1,6 @@
 # local-preflight covered-gate list (#2239). A stored contract: read by
-# tools/lib/local-preflight.sh, and by #2240's verifier from the base ref.
+# tools/lib/local-preflight.sh, and by tools/lib/local-preflight-verify.sh
+# (#2264) from the base ref.
 # docs/ci-gates.md, "The local-preflight attestation", is the spec, and the
 # PR that adds a row carries the probe behind it.
 #

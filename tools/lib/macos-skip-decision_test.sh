@@ -8,13 +8,16 @@
 #      job-level semantics for every way `decide` can end, skips only for
 #      result success with output `covered`. A failed `decide` runs it, a
 #      cancelled workflow runs nothing, a skipped `decide` runs it;
-#   2. `decide` runs on a Linux runner, maps one output per job, and checks
-#      out the base ref (never the PR head) for its verifier;
+#   2. `decide` runs on a Linux runner for pull_request and push only, maps
+#      one output per job, and checks out the base ref (never the PR head)
+#      for its verifier;
 #   3. its `run:` block, extracted with tools/lib/workflow-step.sh and run
 #      under the shell GitHub would use, in a sandbox standing in for the base
 #      checkout: with no verifier on the base it writes `not-covered` for
 #      every job and says why; with the real verifier, a stubbed `gh` and a
-#      valid status, `covered`; for an untrusted author, `not-covered`.
+#      valid status, `covered`; for an untrusted author, `not-covered`; on a
+#      push, `covered` when the landed tree is the merged PR head's, and
+#      `not-covered` when it is not.
 #
 # The `if:` evaluator models exactly the forms these jobs use: `!cancelled()`,
 # the status functions, `needs.decide.result`, `needs.decide.outputs.<key>`,
@@ -128,6 +131,13 @@ done <<<"$MACOS_JOBS"
 
 echo "== 2. decide: Linux, one output per job, the base ref's verifier =="
 for wf in .github/workflows/test.yml .github/workflows/macos-swift.yml; do
+  # GitHub's job `if:` for the events these workflows declare: only
+  # pull_request and push may run the decision; any other run skips it and
+  # every macOS job runs.
+  dif=$(job_key "$wf" decide if)
+  [[ "$dif" == "github.event_name == 'pull_request' || github.event_name == 'push'" ]] &&
+    pass "$wf decide runs for pull_request and push" ||
+    fail "$wf decide's if: is '$dif', not pull_request or push"
   ro=$(job_key "$wf" decide runs-on)
   [[ "$ro" == ubuntu-* ]] && pass "$wf decide runs on $ro" || fail "$wf decide runs on '$ro', not a Linux runner"
   ref=$(awk '/^  decide:$/ { d = 1; next } d && /^  [a-z][a-z0-9_-]*:$/ { exit } d && /^          ref: / { sub(/^          ref: /, ""); print; exit }' "$wf")
@@ -153,15 +163,17 @@ cat >"$TMP/bin/gh" <<'STUB'
 printf '%s\n' "$*" >>"$GHLOG"
 case "${1:-} ${2:-}" in
   "api repos/owner/repo/commits/"*"/statuses"*) cat "$STATUSES"; exit 0 ;;
+  "api repos/owner/repo/commits/"*"/pulls") cat "$PULLS"; exit 0 ;;
+  "api repos/owner/repo/git/commits/"*) printf '{"tree":{"sha":"%s"}}\n' "$(sed -n "s|^${2##*/} ||p" "$TREES")"; exit 0 ;;
 esac
 echo "stub gh: unexpected call: $*" >&2
 exit 9
 STUB
 chmod +x "$TMP/bin/gh"
 
-# run_block <workflow> <jobs> <base-dir> <author> — run the extracted body as
-# GitHub would, from <base-dir>. Leaves OUT (stdout+stderr), ST, GOT (the
-# GITHUB_OUTPUT file).
+# run_block <workflow> <jobs> <base-dir> <author> [event] [sha] — run the
+# extracted body as GitHub would, from <base-dir>. Leaves OUT (stdout+stderr),
+# ST, GOT (the GITHUB_OUTPUT file).
 run_block() {
   local wf="$1" body="$TMP/body.sh" argv=()
   if ! workflow_step_body "$wf" "$STEP" >"$body"; then
@@ -173,8 +185,9 @@ run_block() {
   : >"$TMP/ghout"
   : >"$TMP/gh.log"
   OUT=$(cd "$3" && env PATH="$TMP/bin:$PATH" GHLOG="$TMP/gh.log" STATUSES="$TMP/statuses.json" \
-    GITHUB_OUTPUT="$TMP/ghout" GH_TOKEN=x EVENT=pull_request REPO=owner/repo BASE_SHA=basesha \
-    SHA="$SHA" AUTHOR="$4" HEAD_REPO=owner/repo JOBS="$2" "${argv[@]}" "$body" 2>&1)
+    PULLS="$TMP/pulls.json" TREES="$TMP/trees" \
+    GITHUB_OUTPUT="$TMP/ghout" GH_TOKEN=x EVENT="${5:-pull_request}" REPO=owner/repo BASE_SHA=basesha \
+    SHA="${6:-$SHA}" AUTHOR="$4" HEAD_REPO=owner/repo JOBS="$2" "${argv[@]}" "$body" 2>&1)
   ST=$?
   GOT=$(cat "$TMP/ghout")
 }
@@ -213,6 +226,27 @@ for wfjobs in ".github/workflows/test.yml|go-test|go_test=not-covered|go_test=co
     pass "$wf: an untrusted author: every job not-covered"
   else
     fail "$wf: an untrusted author: exit $ST, output '$GOT'; stdout: $OUT"
+  fi
+
+  # A push to main: the merge commit's PR is $SHA's, and the status is on
+  # $SHA. The run block passes empty AUTHOR and HEAD_REPO, as GitHub does.
+  MERGE=fedcba9876543210fedcba9876543210fedcba98
+  jq -n --arg m "$MERGE" --arg h "$SHA" \
+    '[{merged_at: "2026-12-21T11:00:00Z", merge_commit_sha: $m, user: {login: "not-ingo"}, head: {sha: $h, repo: {full_name: "owner/repo"}}}]' \
+    >"$TMP/pulls.json"
+  printf '%s tree-a\n%s tree-a\n' "$MERGE" "$SHA" >"$TMP/trees"
+  run_block "$wf" "$jobs" "$TMP/base" "" push "$MERGE"
+  if [[ "$ST" == 0 && "$GOT" == "$want_cov" ]]; then
+    pass "$wf: a push whose tree is the attested PR head's: every job covered"
+  else
+    fail "$wf: a push, same tree: exit $ST, output '$GOT'; stdout: $OUT"
+  fi
+  printf '%s tree-b\n%s tree-a\n' "$MERGE" "$SHA" >"$TMP/trees"
+  run_block "$wf" "$jobs" "$TMP/base" "" push "$MERGE"
+  if [[ "$ST" == 0 && "$GOT" == "$want_none" ]]; then
+    pass "$wf: a push whose tree is not the attested one: every job not-covered"
+  else
+    fail "$wf: a push, another tree: exit $ST, output '$GOT'; stdout: $OUT"
   fi
 done
 

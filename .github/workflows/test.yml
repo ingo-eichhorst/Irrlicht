@@ -39,10 +39,12 @@ jobs:
   # (tools/preflight.sh --attest --post) covers go-test. A covered job is
   # skipped and never asks for a macOS runner; any other answer, a failure of
   # this job included, runs it. The verifier, its list and its contract come
-  # from the BASE ref's checkout, so a PR cannot loosen its own check.
+  # from the BASE ref's checkout, so a PR cannot loosen its own check. On a
+  # push to main the base is the previous tip, and the status is the merged
+  # PR's, counted only when the landed tree equals the attested one.
   # docs/ci-gates.md, "CI skips a covered macOS job (#2264)", is the spec.
   decide:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -62,7 +64,9 @@ jobs:
       # Writes `<job>=covered` or `<job>=not-covered` once per job, and a
       # notice naming who covered it, or why not, and the elapsed time. It
       # polls for the status (posted seconds after the push) to a 300 s
-      # deadline. A base ref with no verifier covers nothing.
+      # deadline; a push to main does not wait. A base ref with no verifier
+      # covers nothing. On a push AUTHOR and HEAD_REPO are empty, and the
+      # verifier reads both from the merged PR.
       - name: Decide which macOS jobs a local-preflight status covers
         id: verify
         env:

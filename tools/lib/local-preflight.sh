@@ -11,13 +11,15 @@
 #   local_preflight_description <host> <hash> <n>  # the status description
 #   local_preflight_post <root> <results> <scope> <self-skips> <start-head>
 #
-# docs/ci-gates.md, "The local-preflight attestation", is the spec. #2240's
-# verifier reads this file and the list from the base ref.
+# docs/ci-gates.md, "The local-preflight attestation", is the spec. The
+# verifier, tools/lib/local-preflight-verify.sh (#2264), reads this file and
+# the list from the base ref.
 #
 # Shell options: requires nothing of the caller's and changes none. Every
 # function returns a status; none exits.
 
-# The contract. A change to any of these is a change to what #2240 verifies.
+# The contract. A change to any of these is a change to what the verifier
+# (#2264) checks.
 LOCAL_PREFLIGHT_CONTEXT="local-preflight"
 LOCAL_PREFLIGHT_FORMAT="v1"
 # Repo-relative. One file for every host: see its header for the record kinds.

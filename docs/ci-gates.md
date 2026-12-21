@@ -1302,16 +1302,15 @@ the next run is then keyed on the new SHA.
 
 `tools/preflight.sh --attest --post` posts a GitHub commit status,
 `local-preflight`, on the pushed HEAD once every gate this host covers has
-passed. It is part of #2236: #2240 will let CI accept the status in place of
-re-running those gates on macOS. Until then nothing reads it, and it unblocks
-nothing.
+passed. It is part of #2236. CI reads it since #2264: see "CI skips a covered
+macOS job (#2264)" below.
 
 **Trust model** (the maintainer's decision, epic #2236). Any process that can
 run `gh` as an attesting login can post the status without running anything.
 It guards against a forgetful agent, not a forging one.
 
 **The contract.** It is defined in `tools/lib/local-preflight.sh` and in this
-section, and nowhere else. #2240 reads both from the base ref.
+section, and nowhere else. The verifier (#2264) reads both from the base ref.
 
 | item | value |
 |---|---|
@@ -1328,45 +1327,35 @@ versioned TSV (`format v1`). Its header documents the record kinds:
 
 - `host <host-id> <gh-login>`: the one login that posts for a host. The
   Factory build host is `factory` (`not-ingo`), and the maintainer's Mac is
-  `maintainer-mac` (`ingo-eichhorst`). #2240 can then check a status's creator
+  `maintainer-mac` (`ingo-eichhorst`). The verifier checks a status's creator
   against the host it names.
 - `gate <host-id> <ci-check> <group> <preflight-gate> covered|excluded <reason>`:
   one row per CI check per host. The CI checks are every step of
   `test.yml`'s `go-test` job except its three setup steps, plus
   `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
 
-**The join rule.** A row is `covered` only when that host's probe showed that a
-green local run is equivalent to a green CI run on the same SHA, and the gate
-fits one 600 s call. The probe compares the gate list, the counts (package `ok`
-lines for `go test`, which CI runs without `-v`) and the toolchain each command
-actually uses. Any difference excludes the row. So does an unprobed row: every
-`maintainer-mac` row stays excluded until the maintainer probes that Mac. The
-probe behind each `factory` row is in #2239's PR body. The exclusions on the
-Factory host, in short:
+**The join rule.** A row is `covered` only when the gate runs on that host,
+fits one 600 s call, and a strict attest run there ran it. The local run is
+authoritative (the maintainer's reading (a) on #2264): a toolchain that
+differs from CI's (Go, Node, the runner image) no longer excludes a row. A
+row stays excluded when the host cannot run its gate, or until the host has
+been probed: every `maintainer-mac` row stays excluded until the maintainer
+probes that Mac. The exclusions on the Factory host:
 
 - XCTest is missing (Command Line Tools only), which rules out `swift-test`,
   the Claude Desktop helper, and `swift-build`: CI runs
   `swift build --build-tests` (94 test files), which fails here.
-- Go is go1.27.1 here, and CI's `setup-go` `stable` resolved go1.27.5 on the
-  probed SHA. That excludes every Go row: gofmt, core module tests, the
-  onboarding-factory, seed-autonomy-spans and autonomy-backfill tests,
-  `of validate` and the smoke test. Their package lists and counts matched.
-- Node is v26 here, and CI pins 24. That would still exclude core module tests
-  and the smoke test, which both run node.
 - The shell-lib suite carries the mutation corpus (about 81 min on CI), so it
-  does not fit one call. It is excluded on every host until #2237.
+  does not fit one call. It stays excluded until #2237.
 
-So today the Factory host covers `skill-file lint` alone.
+CI skips a job only when one host covers every row of it, so today no job is
+skipped on either host.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 
 - a row for every host and every CI check;
 - every row's gate is a gate `preflight.sh` runs in that group;
-- every covered gate has a `gate-inputs.sh` row or is one that runs every time;
-- no host covers a gate that runs a shell-lib runner (the shell-lib suite and
-  the smoke test, derived from `preflight.sh`): a ledger record carries no
-  trace of a file that skipped itself inside such a gate (see the carried gaps
-  below).
+- every covered gate has a `gate-inputs.sh` row or is one that runs every time.
 
 **Running it** (`ir:exec` does this before it opens a PR):
 
@@ -1376,6 +1365,9 @@ tools/preflight.sh --attest --only <group>    # once per covered group; each pas
 git push -u origin <branch>
 tools/preflight.sh --attest --post            # every covered gate again, then the post
 ```
+
+Post straight after the push: CI's `decide` job waits at most 300 s for the
+status (below).
 
 In the post run, a covered gate with a `gate-inputs.sh` row answers CACHED
 from the chunk's pass. An always-run gate (`skill-file lint`, `gofmt`) runs
@@ -1411,22 +1403,87 @@ Factory host it took 262 s under bash 3.2 and 277 s under bash 5.3
 (2026-12-21, `$SECONDS` around
 `MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
 
-**Carried gaps, not closed here.** #2240 must answer the first before CI skips
-anything on an attestation:
+**What #2264 changed in attest mode.** It closes the three gaps #2239
+carried:
 
-- CACHED counts as a pass, so the attestation inherits #2238's hand-listed
-  input sets (above). A gate that reads an undeclared file can be CACHED on a
-  tree it never ran on. Either derive the sets from what a gate actually reads,
-  or skip only gates keyed on the whole tree.
-- Equivalence is a point-in-time probe. CI's `setup-go` resolves `stable` on
-  every run, and the runner image changes, while the list does not. Nothing
-  re-checks a covered row when either side's toolchain moves; re-probe then.
-- Attest mode sees a self-skip only in a gate it runs. It records nothing for
-  a gate a file skipped itself inside, but a record written by any other
-  strict run does not say whether that happened, and the next attest run reads
-  it CACHED. Only the shell-lib suite and the smoke test (`smoke-test.sh`) run
-  a shell-lib runner, and the lock in `local-preflight_test.sh` lets no host
-  cover either until the ledger keeps self-skips.
+- An attest pass is recorded under its own ledger id (`attest:<gate>`) and
+  keyed on the whole tree (`gate_ledger_snapshot`), never on #2238's
+  hand-listed input sets. In attest mode CACHED therefore means a strict
+  attest run passed on this exact tree; a commit anywhere re-runs the gate.
+  A record any other run wrote never answers an attest run.
+- The equivalence probe is gone: under reading (a) the local run is the
+  authority. What remains is the risk the maintainer accepted with it: a
+  failure only CI's toolchain or runner image would show is not caught for
+  a skipped job, on the PR or on `main`.
+- In attest mode the shell-lib suite runs every file (it never answers a
+  file from a per-file record) and keeps its self-skip log, so a file that
+  skipped itself makes the gate read SKIP and the post refuse.
+
+`tools/lib/preflight-attest_test.sh` sections 9 and 10 drive all three, and
+`tools/lib/local-preflight-verify-mutations_test.sh` breaks each of them.
+
+### CI skips a covered macOS job (#2264)
+
+`test.yml` and `macos-swift.yml` each start with a `decide` job on
+`ubuntu-latest`, for `pull_request` and `push` only. It runs
+`tools/lib/local-preflight-verify.sh decide` from a checkout of the base ref:
+a PR's base commit, or the previous tip of `main` on a push. So a change
+cannot loosen the check that judges it, and a base ref without the verifier
+covers nothing. For each macOS job (`go-test`, `swift-build`, `swift-test`) it
+writes `covered` or `not-covered`, with a notice naming who covered the job,
+or why not, and how long it waited.
+
+`go-test`, `swift-build` and `swift-test` need `decide` and carry
+
+```yaml
+if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.<job> != 'covered') }}
+```
+
+A job is skipped only when `decide` succeeded and said `covered`. A failed,
+timed-out or skipped `decide` runs it. Without a status function GitHub adds
+an implicit `success()`, under which a failed `decide` would skip the job, and
+GitHub counts a skipped required check as passed. The throwaway PR #2267
+measured that: `go-test` SKIPPED with `isRequired` true, and the merge state
+`UNSTABLE` (from other checks still pending), never `BLOCKED`.
+
+**What covers a job** (`judge`, in this order; the first that fails makes
+every job `not-covered`):
+
+1. the base ref's list passes `local_preflight_list_check`;
+2. the PR's author is the login of a `host` record, so the list is the
+   allowlist;
+3. the head branch is in this repository (a fork never skips);
+4. the newest `local-preflight` status on the head (by `created_at`, then id)
+   is `success`, its description matches `LOCAL_PREFLIGHT_DESC_RE`, its
+   creator is the login of the host it names, and its `covered=` hash is the
+   base list's;
+5. on a push: the pushed commit's tree is the merged PR head's tree, so `main`
+   skips only the tree that was attested, whatever the merge method (the
+   maintainer's reading (b));
+6. every row the host has for the job is `covered`. A job with an excluded
+   row, or no row, runs.
+
+**Waiting.** On a PR, `decide` polls the statuses every 10 s for up to 300 s,
+because the status is posted after the push. It does not wait when the answer
+is already final (an untrusted author, a fork, an invalid status), when no
+host covers the job in full, or on a push (the status is already on the PR
+head). A status that arrives late costs only the runner it would have saved:
+the job runs.
+
+**The merge tooling.** `tools/pr-merge-candidates.sh` counts a trusted PR's
+skipped `go-test`, `swift-build` or `swift-test` only when its own checkout's
+verifier confirms the status on the head. Otherwise it skips the PR with
+`ci-skipped-unverified:<job>`. Every other tier keeps
+`ci-required-not-success:<check>` for a skipped required check.
+
+**Tests.** `tools/lib/local-preflight-verify_test.sh` drives the verifier with
+a stubbed `gh`. `tools/lib/macos-skip-decision_test.sh` evaluates each macOS
+job's `if:` for every way `decide` can end, checks the base-ref checkout, and
+runs the extracted `run:` block for a PR and a push.
+`tools/lib/pr-merge-candidates_test.sh` rows 157 to 161 hold the merge rule.
+`tools/lib/local-preflight-verify-mutations_test.sh` and
+`tools/lib/macos-skip-decision-mutations_test.sh` break each check and
+require a red.
 
 ### Several runs at once — what the budget does under fleet load (#2022)
 

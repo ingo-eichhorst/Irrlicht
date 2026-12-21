@@ -95,7 +95,7 @@ Each PR carries a `decision`. The skill turns it into a verdict:
 
 | `decision` | Means | Verdict |
 |---|---|---|
-| `skip` | draft, a check not green (other than a red advisory check), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
+| `skip` | draft, a check not green (other than a red advisory check), a macOS job CI skipped without a verified `local-preflight` status (`ci-skipped-unverified:<job>`, #2264), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
 | `hold` | a deterministic rule needs a human (external author, sensitive path, dependabot major, `needs-human` label, incomplete file list, a failed read of its files, tree or commits) | `needs-human` |
 | `review` | a trusted or dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
 
