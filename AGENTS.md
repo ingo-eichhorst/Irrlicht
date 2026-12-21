@@ -125,10 +125,12 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Merging with an advisory check red (owner decision 2026-12-01): a PR whose
   only red checks are the two advisory ones above, `ars-gate` and
   `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR
-  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`, and `UNSTABLE` is mergeable
-  when every check the "Protect Main" ruleset requires (`go-test` and
-  `build-test`) is green and every check on neither list is green too. A
-  pending check, advisory or not, still waits. The two lists live once, as
+  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`. `UNSTABLE` is mergeable only
+  while at least one advisory check is red, every check the "Protect Main"
+  ruleset requires (`go-test` and `build-test`) is green, every check on
+  neither list is green too, and the PR has fewer than 100 checks (gh reads at
+  most 100, so a longer list may hide a red one). A pending check, advisory or
+  not, still waits. The two lists live once, as
   `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS` in
   `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
   becomes advisory by being added there and here, never ad hoc.

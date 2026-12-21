@@ -100,10 +100,12 @@ Each PR carries a `decision`. The skill turns it into a verdict:
 | `review` | a trusted or dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
 
 Mergeable means `MERGEABLE` and `CLEAN`, or `MERGEABLE` and `UNSTABLE` with
-an advisory check red. The advisory checks are `ars-gate` and
-`CodeScene Code Health Review (main)`. A red advisory check never skips a PR.
-A red or pending check of any other name does, and so does `UNSTABLE` with no
-advisory check red. AGENTS.md states the rule ("Merging with an advisory
+an advisory check red and fewer than 100 checks (gh reads at most 100, so a
+longer list may hide another red one). The advisory checks are `ars-gate` and
+`CodeScene Code Health Review (main)`. A red advisory check is never `ci-failed`.
+A red or pending check of any other name skips the PR, a pending advisory
+check does too, and so does `UNSTABLE` with no advisory check red or with 100
+or more checks. AGENTS.md states the rule ("Merging with an advisory
 check red"). The classifier's `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS`
 are its only source, so never merge a PR on your own reading of its checks.
 
