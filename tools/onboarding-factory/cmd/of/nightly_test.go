@@ -22,6 +22,7 @@ type nightlyCase struct {
 	Incomplete        bool              `json:"incomplete"`
 	RefEnd            string            `json:"ref_end"`
 	ReplaydataChanged any               `json:"replaydata_changed"`
+	ExtraAgentCells   []string          `json:"extra_agent_cells"`
 	WantExit          int               `json:"want_exit"`
 	WantVerdict       string            `json:"want_verdict"`
 	WantCells         map[string]string `json:"want_cells"`
@@ -61,6 +62,10 @@ func writeNight(t *testing.T, c nightlyCase) string {
 		meta["replaydata_changed"] = v
 	case string:
 		delete(meta, "replaydata_changed")
+	}
+	if len(c.ExtraAgentCells) > 0 {
+		meta["agents"] = append(meta["agents"].([]map[string]any), map[string]any{
+			"agent": "other", "installed": "1.0.0", "status": "ready", "cells": c.ExtraAgentCells})
 	}
 	writeFileJSON(t, filepath.Join(dir, nightMetaFile), meta)
 	var lines bytes.Buffer

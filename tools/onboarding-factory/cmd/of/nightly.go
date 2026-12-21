@@ -115,10 +115,13 @@ type cellAttempt struct {
 	Bundle          string   `json:"bundle"`
 }
 
-// preStagingRCs are run-cell.sh's exits before anything is staged: bad
-// arguments (1, 2), a step type the driver lacks (3), a runtime block it cannot
-// honour (5). They leave no run bundle, and with no manifest they are NOT RUN.
-var preStagingRCs = []int{1, 2, 3, 5}
+// preStagingRCs are run-cell.sh's refusals before anything is staged: 1 (bad
+// arguments, a failed precheck, an unknown cell), 2 (a not-applicable or
+// cross-adapter cell), 3 (a step type the driver lacks), 4 (a semantic gap) and
+// 5 (a runtime block it cannot honour). They leave no run manifest, and with no
+// manifest they are NOT RUN. Read from run-cell.sh's exit calls; any other
+// code with no manifest (75, a timeout's 124) is red.
+var preStagingRCs = []int{1, 2, 3, 4, 5}
 
 type attemptVerdict struct {
 	Outcome string
@@ -267,7 +270,7 @@ type nightDir struct {
 // night. The dir's `complete` marker is only looked for, not read.
 func readNightDir(dir string) (nightDir, error) {
 	var nd nightDir
-	b, err := os.ReadFile(filepath.Join(dir, nightMetaFile))
+	b, err := os.ReadFile(filepath.Join(dir, nightMetaFile)) // #nosec G703 -- the operator-named night dir
 	if err != nil {
 		return nd, fmt.Errorf("cannot read %s: %w", nightMetaFile, err)
 	}
@@ -277,7 +280,7 @@ func readNightDir(dir string) (nightDir, error) {
 	if nd.meta.Ref == "" {
 		return nd, fmt.Errorf("%s records no ref", nightMetaFile)
 	}
-	f, err := os.Open(filepath.Join(dir, nightCellsFile))
+	f, err := os.Open(filepath.Join(dir, nightCellsFile)) // #nosec G703 -- the operator-named night dir
 	if err != nil {
 		return nd, fmt.Errorf("cannot read %s: %w", nightCellsFile, err)
 	}
@@ -301,7 +304,7 @@ func readNightDir(dir string) (nightDir, error) {
 	if err := sc.Err(); err != nil {
 		return nd, fmt.Errorf("cannot read %s: %w", nightCellsFile, err)
 	}
-	_, err = os.Stat(filepath.Join(dir, nightCompleteFn))
+	_, err = os.Stat(filepath.Join(dir, nightCompleteFn)) // #nosec G703 -- the operator-named night dir
 	nd.complete = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nd, fmt.Errorf("cannot look for the %s marker: %w", nightCompleteFn, err)
@@ -363,6 +366,27 @@ func judgeNight(nd nightDir) nightReport {
 	return rep
 }
 
+// agentsWithoutARun lists the ready agents that had cells selected and ran none
+// of them: every cell NOT RUN. The night is at least yellow for one.
+func agentsWithoutARun(nd nightDir, cells []cellVerdict) []string {
+	var out []string
+	for _, ag := range nd.meta.Agents {
+		if ag.Status == agentStatusNotRun || len(ag.Cells) == 0 {
+			continue
+		}
+		ran := false
+		for _, c := range cells {
+			if c.Agent == ag.Agent && c.Verdict != verdictNotRun {
+				ran = true
+			}
+		}
+		if !ran {
+			out = append(out, ag.Agent)
+		}
+	}
+	return out
+}
+
 func (ar *agentReport) count(verdict string) {
 	switch verdict {
 	case verdictGreen:
@@ -395,6 +419,9 @@ func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 			yellow = yellow || c.Flaky
 			ran++
 		}
+	}
+	if len(agentsWithoutARun(nd, cells)) > 0 {
+		yellow = true
 	}
 	if ran == 0 {
 		reasons = append(reasons, "zero cells ran: a night that checked nothing is not green")
@@ -465,7 +492,7 @@ func runNightlyReport(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	for name, body := range map[string][]byte{nightReportMD: []byte(md), nightReportJSON: append(js, '\n')} {
-		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil { // #nosec G306 -- a report meant to be read
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil { // #nosec G306 G703 -- a report meant to be read, in the operator-named night dir
 			fmt.Fprintf(stderr, "of nightly report: cannot write %s: %v\n", name, err)
 			return exitUsage
 		}
@@ -621,6 +648,9 @@ func selectNightlyCells(repoRoot, agent, spec string) ([]string, error) {
 	var out []string
 	for _, n := range strings.Split(spec, ",") {
 		n = strings.TrimSpace(n)
+		if slices.Contains(out, n) {
+			continue // a repeated name is one cell: two runs would share one run-bundle root
+		}
 		if !slices.Contains(observed, n) {
 			return nil, fmt.Errorf("%q is not an observed cli-local cell of %s", n, agent)
 		}

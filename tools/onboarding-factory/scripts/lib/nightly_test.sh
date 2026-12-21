@@ -25,7 +25,6 @@ set -uo pipefail   # NOT -e: assertions capture non-zero return codes
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NIGHTLY="$DIR/../nightly.sh"
 REPO="$(cd "$DIR/../../../.." && pwd)"
-TAB="$(printf '\t')"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/nightly-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -219,6 +218,32 @@ assert_eq "called once" "1" "$(calls codex basic-turn)"
 assert_eq "rc recorded" "3" "$(jq -r '.run_rc' "$NIGHT/cells.jsonl")"
 report_rc
 assert_contains "the cell is NOT RUN with the reason" "NOT RUN | driver lacks step type send_keys" "$(cat "$CASE/report.out")"
+
+echo "== a failure that leaves the host dirty is not retried =="
+new_case dirtyhost
+printf '%s\n' 'error' > "$CTL/rc.basic-turn.1"
+printf '#!/bin/sh\nexit 0\n' > "$CASE/classify.sh"
+printf '#!/bin/sh\necho "{\\"code\\":\\"driver_session_leaked\\"}"\n' > "$CASE/classify.sh"
+NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" night --agents codex
+assert_eq "not retried" "1" "$(calls codex basic-turn)"
+
+echo "== duplicate --cells and --agents run once =="
+new_case dupes
+night --agents codex,codex
+assert_eq "one run for a duplicated agent" "1" "$(calls codex basic-turn)"
+
+echo "== a relative --night-dir is resolved against the caller's cwd =="
+new_case relnight
+( cd "$CASE" && CTL="$CTL" REAL_OF="$REAL_OF" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="$STUBS/of" NIGHTLY_RUN_CELL="$STUBS/run-cell.sh" \
+  NIGHTLY_AGENT_PREFLIGHT_LIB="$STUBS/preflight.sh" PATH="$STUBS/bin:$PATH" bash "$NIGHTLY" --agents codex --night-dir rel-night >/dev/null 2>&1 )
+[[ -f "$CASE/rel-night/complete" ]] && pass "night dir created under the caller's cwd" || fail "relative night dir" "$CASE/rel-night/complete" "absent"
+[[ ! -e "$NREPO/rel-night" ]] && pass "and not inside the checkout" || fail "relative night dir" "absent from the repo" "present"
+
+echo "== home paths are redacted from recorded reasons =="
+new_case redact
+printf 'prestage:3:boom at %s/secret/path\n' "$HOME" > "$CTL/rc.basic-turn.1"
+night --agents codex
+assert_contains "the reason shows ~" "boom at ~/secret/path" "$(jq -r '.stderr' "$NIGHT/cells.jsonl")"
 
 echo "== --shared-host makes claudecode NOT RUN =="
 new_case shared

@@ -139,5 +139,20 @@
   {"name": "a replaydata check that was never recorded is a red night",
    "replaydata_changed": "-", "selected": ["basic-turn"],
    "attempts": [{"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
-   "want_exit": 1, "want_verdict": "red", "want_reasons": ["the end-of-night replaydata/ check was not recorded"]}
+   "want_exit": 1, "want_verdict": "red", "want_reasons": ["the end-of-night replaydata/ check was not recorded"]},
+
+  {"name": "a semantic-gap refusal (rc 4) is NOT RUN, not red",
+   "selected": ["basic-turn", "session-start"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 4, "stderr": "semantic gap"},
+     {"cell": "session-start", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "green", "want_cells": {"codex/basic-turn": "not_run"}},
+
+  {"name": "a ready agent none of whose cells ran makes the night yellow",
+   "selected": ["basic-turn"],
+   "extra_agent_cells": ["session-start"],
+   "attempts": [
+     {"cell": "basic-turn", "attempt": 1, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": 0},
+     {"agent": "other", "cell": "session-start", "attempt": 1, "run_rc": 1, "stderr": "below pinned minimum"}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cells": {"other/session-start": "not_run"}}
 ]

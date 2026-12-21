@@ -264,12 +264,12 @@ assert_go_red "kind none exits 0" "$RELEASE_GO" \
 
 # ── 16. a red first attempt not retried ──
 assert_sh_red "a red first attempt not retried" "$NIGHTLY_SH" \
-  $'    if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'    if false; then' \
+  $'      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'      *) if false; then' \
   "$NIGHTLY_SH_TEST" "FAIL: run-cell called exactly twice — expected [2] got [1]"
 
 # ── 17. a not-run first attempt retried too ──
 assert_sh_red "a not-run first attempt retried" "$NIGHTLY_SH" \
-  $'    if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'    if [[ "$ATTEMPT_OUTCOME" != "green" ]]; then' \
+  $'      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'      *) if [[ "$ATTEMPT_OUTCOME" != "green" ]]; then' \
   "$NIGHTLY_SH_TEST" "FAIL: called once — expected [1] got [2]"
 
 # ── 18. --shared-host no longer skips claudecode ──

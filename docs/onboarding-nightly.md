@@ -38,7 +38,9 @@ preflight lib, a judge answer it could not parse.
 ## What a night does
 
 1. **Freeze the ref.** It records `git rev-parse HEAD` and refuses to start on a
-   dirty `replaydata/agents/`. `run-cell.sh` builds `irrlichd` per cell from that
+   dirty `replaydata/agents/` (only that tree is checked at the start; the end
+   check covers all of `replaydata/`, and a dirty file under `core/` or `tools/`
+   is not detected). `run-cell.sh` builds `irrlichd` per cell from that
    same checkout. At the end it records HEAD and whether
    `git status --porcelain -- replaydata` is empty again. Preparing the checkout
    is the caller's job.
@@ -47,7 +49,7 @@ preflight lib, a judge answer it could not parse.
    `of release latest <agent>` (npm, PyPI or GitHub, from `meta.release_sources`;
    it honours `major: <N>.x` and excludes prereleases). A lookup that fails is
    exit 2 and shows as `unknown (reason)` in the report; it is never "up to date".
-   An agent with source kind `none` has no latest.
+   An agent with source kind `none` has no latest (shown as `-`).
 3. **Preflight**, per agent. Any failure is NOT RUN with its reason:
    the CLI is on PATH and its version parses; a driver exists;
    `--shared-host` and claudecode; then `agent_preflight <agent>` from #2234,
@@ -79,6 +81,11 @@ Every other session on the same host would then send its hooks to the recording
 daemon for the length of the run. So `--shared-host` makes claudecode NOT RUN
 (`shared config host`). Run claudecode on a host nothing else uses.
 
+Only claudecode is skipped. `righome.Unisolatable` also names antigravity,
+gemini-cli and opencode 1.x, whose config cannot leave the real home either;
+`--shared-host` does not skip them, so on a shared host decline them in
+`agent_preflight`.
+
 ## The night dir
 
 | file | holds |
@@ -100,12 +107,12 @@ A cell attempt is:
 
 | verdict | when |
 |---|---|
-| NOT RUN | run-cell exited 1, 2, 3 or 5 and left no run manifest: it refused before staging. The reason is its stderr (precheck's, recipe-lint's, the runtime block's). Not retried |
+| NOT RUN | run-cell exited 1, 2, 3, 4 or 5 and left no run manifest: it refused before staging. The reason is its stderr (precheck's, recipe-lint's, the runtime block's). Not retried |
 | red | the run manifest says `ERROR` (its `error` code and the classified code are named); or no manifest and any other exit code; or `of record check` exits 1 (the broken axes are named); or it exits 2 or never ran: `ungradable`, which is never green |
 | yellow | the spec held, but `of shape` exits 1 (the transcript format changed: record types, key paths or tool names) or 2 or never ran (the diff could not look) |
 | green | the spec held and the format is unchanged |
 
-A red first attempt is retried once. Green on the retry is green with
+A red first attempt is retried once, except after `managed_file_restore_failed`, `driver_session_leaked`, `driver_teardown_unverifiable` or `working_tree_dirty`, which leave the host dirty. Green on the retry is green with
 `flaky: true`; red again stays red, attributed `unattributed` (N2 adds the
 control run that attributes a failure to the new version). A selected cell with
 no recorded attempt is red.
@@ -118,7 +125,7 @@ not make the night red by itself; a night where nothing ran does.
 
 The report lists each agent (installed, verified and latest versions, cell
 counts, the NOT RUN reason), every cell with its verdict and reason, and each
-red cell's evidence bundle, relative to the night dir. A report can carry the
+red cell's evidence bundle, relative to the night dir. A ready agent none of whose cells ran makes the night yellow. A report can carry the
 agent's own stderr; read it before sharing it.
 
 ## Not in this phase
@@ -128,3 +135,10 @@ start-and-end version assertion, the Factory schedule and the dead-man alert,
 push notification, LLM annotation, the pull request on green through
 `of agent update --verified-version`, and anything that writes under
 `replaydata/`.
+
+## Known limits
+
+No time bound covers the version probe, `agent_preflight`, `of record check` or
+`of shape`, nor the night as a whole (only each `run-cell.sh` attempt is bounded,
+`NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
+releases. `--shared-host` skips only claudecode (above).

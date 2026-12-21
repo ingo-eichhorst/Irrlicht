@@ -54,6 +54,11 @@
 # NIGHTLY_RUN_CELL, NIGHTLY_AGENT_PREFLIGHT_LIB, NIGHTLY_CELL_TIMEOUT (seconds
 # per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE.
 #
+# Only claudecode is skipped under --shared-host. righome.Unisolatable also names
+# antigravity, gemini-cli and opencode 1.x, whose config cannot leave the real
+# home either; this script does not skip them (the preflight lib may decline
+# them), and docs/onboarding-nightly.md says so.
+#
 # Bash 3.2 compatible (no associative arrays).
 
 set -uo pipefail
@@ -82,9 +87,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for tool in git jq; do
+for tool in git jq lsof; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
 done
+
+# A relative night dir is resolved here, before the cd into the checkout below:
+# afterwards it would land inside the repo.
+abs_path() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
+[[ -z "$NIGHT_DIR_ARG" ]] || NIGHT_DIR_ARG="$(abs_path "$NIGHT_DIR_ARG")"
+[[ -z "${IRRLICHT_ONBOARD_NIGHTS_DIR:-}" ]] || IRRLICHT_ONBOARD_NIGHTS_DIR="$(abs_path "$IRRLICHT_ONBOARD_NIGHTS_DIR")"
 
 REPO_ROOT="${NIGHTLY_REPO_ROOT:-$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)}"
 [[ -n "$REPO_ROOT" && -d "$REPO_ROOT" ]] || die "not in a git repository"
@@ -155,8 +166,10 @@ write_night_json() {
 }
 
 redact_home() {
-  local s="$1"
-  printf '%s' "${s//"$HOME"/\~}"
+  local s="$1" tilde='~'
+  # Not when HOME is empty or "/": replacing it would shred every path.
+  case "${HOME:-}" in "" | /) printf '%s' "$s"; return 0 ;; esac
+  printf '%s' "${s//"$HOME"/$tilde}"
 }
 
 # first_line <text>: the first non-empty line, home paths redacted.
@@ -219,7 +232,7 @@ preflight_agent() {
 
 # --- agent list ----------------------------------------------------------------
 if [[ -n "$AGENTS_ARG" ]]; then
-  AGENT_LIST="$(printf '%s\n' "$AGENTS_ARG" | tr ',' '\n')"
+  AGENT_LIST="$(printf '%s\n' "$AGENTS_ARG" | tr ',' '\n' | awk 'NF && !seen[$0]++')"
 else
   AGENT_LIST="$("$OF" status --json --repo-root "$REPO_ROOT" | jq -r '.agents[]')" || die "\`of status\` could not list the agents"
   [[ -n "$AGENT_LIST" ]] || die "\`of status\` listed no agents"
@@ -241,7 +254,7 @@ for agent in $AGENT_LIST; do
   lat_out="$("$OF" release latest "$agent" --repo-root "$REPO_ROOT" 2>"$NIGHT_DIR/logs/latest-$agent.err")"; lat_rc=$?
   case "$lat_rc" in
     0) latest="$lat_out" ;;
-    3) latest_error="no machine-readable release source" ;;
+    3) ;;  # kind none: no release source on purpose; latest stays empty and the report shows "-"
     *) latest_error="$(first_line "$(cat "$NIGHT_DIR/logs/latest-$agent.err")")"
        [[ -n "$latest_error" ]] || latest_error="of release latest exited $lat_rc" ;;
   esac
@@ -361,6 +374,7 @@ run_attempt() {
   local graded
   graded="$("$OF" nightly grade <<<"$line")" || die "\`of nightly grade\` could not read the attempt $tag it was handed: the driver and the judge disagree"
   ATTEMPT_OUTCOME="${graded%%$'\t'*}"
+  ATTEMPT_FCODE="$fcode"
   echo "nightly: $agent/$cell attempt $n: $ATTEMPT_OUTCOME"
 }
 
@@ -396,9 +410,14 @@ for agent in $AGENT_LIST; do
     echo "nightly: warning: \`of status\` failed for $agent; its format diffs will not run" >&2
   for cell in $(jq -r '.cells[]' <<<"$entry"); do
     run_attempt "$agent" "$cell" 1
-    if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then
+    # A failure that leaves the host dirty is not retried: a second live cell
+    # would start on a config that was not restored or beside a leaked session.
+    case "$ATTEMPT_FCODE" in
+      managed_file_restore_failed | driver_session_leaked | driver_teardown_unverifiable | working_tree_dirty) ;;
+      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then
       run_attempt "$agent" "$cell" 2
-    fi
+    fi ;;
+    esac
   done
 done
 
