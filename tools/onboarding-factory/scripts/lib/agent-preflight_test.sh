@@ -171,7 +171,7 @@ rm "$H/.hermes/.env"
 expect_not_run "hermes: provider named but no credentials" hermes "neither .env nor auth.json" STUB_DOCKER_RC=0
 printf 'model:\n  default: x\n' > "$H/.hermes/config.yaml"
 echo 'KEY=1' > "$H/.hermes/.env"
-expect_not_run "hermes: no provider" hermes "no model.provider" STUB_DOCKER_RC=0
+expect_not_run "hermes: no provider" hermes "no provider: line" STUB_DOCKER_RC=0
 
 echo "== deepseek-harness =="
 reset_home
@@ -258,6 +258,32 @@ took=$SECONDS
 if [[ -e "$TMP/docker-started" ]]; then pass "the hung stub really started (the subject ran)"; else fail "the hung stub started" "no marker — the probe never ran docker"; fi
 if [[ "$RC" == 0 && "$OUT" == "not_run${TAB}"*"not answering"* ]]; then pass "hung docker → not_run"; else fail "hung docker → not_run" "rc=$RC out=[$OUT]"; fi
 if [[ "$took" -le 6 ]]; then pass "cut off within its bound (took ${took}s for a 1s bound, stub sleeps 30s)"; else fail "cut off within its bound" "took ${took}s"; fi
+
+echo "== robustness (review of #2270) =="
+reset_home; mkdir -p "$H/.codex"
+echo '{"OPENAI_API_KEY":null,"tokens":null}' > "$H/.codex/auth.json"
+expect_not_run "codex: a hollow auth.json (all null) is not a login" codex "not a non-empty"
+OUT="$(env -i HOME="$H" PATH="$STUBS:$PATH" "$BASH" -c 'set -e; source "$1"; agent_preflight gemini-cli; echo after-$?' _ "$LIB" 2>&1)"
+assert_eq "a set -e caller survives a NOT RUN arm and sees rc 0" "not_run${TAB}GEMINI_API_KEY is unset (the driver refuses to run without it)
+after-0" "$OUT"
+ap deepseek-harness AGENT_PREFLIGHT_LMSTUDIO_URL=$'http://x\ty\nz'
+assert_eq "a control character in an override cannot break the one-line contract" "1" "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+assert_eq "…and leaves exactly one TAB" "1" "$(printf '%s' "$OUT" | tr -cd '\t' | wc -c | tr -d ' ')"
+cat > "$STUBS/security" <<STUB
+#!/bin/sh
+echo "security \$*" >> "$LOG"
+[ -n "\$STUB_SECURITY_HANG" ] && sleep 30
+exit \${STUB_SECURITY_RC:-44}
+STUB
+SECONDS=0
+ap claudecode STUB_SECURITY_HANG=1 AGENT_PREFLIGHT_TIMEOUT=1
+assert_has "a hung keychain probe comes out not_run" "$OUT" "did not answer within"
+[[ "$SECONDS" -le 6 ]] && pass "…within its bound" || fail "keychain probe bound" "took ${SECONDS}s"
+ap copilot STUB_SECURITY_RC=51
+assert_eq "copilot: an erroring keychain probe is 'could not decide'" "2" "$RC"
+JQLESS="$TMP/nojq"; mkdir -p "$JQLESS"; ln -sf "$(command -v tr)" "$JQLESS/tr"
+OUT="$(env -i HOME="$H" PATH="$JQLESS" "$BASH" -c 'source "$1"; agent_preflight codex' _ "$LIB" 2>/dev/null)"; RC=$?
+assert_eq "no jq: codex could not decide (rc 2)" "2" "$RC"
 
 echo "== no probe ever asks the keychain for a secret =="
 if grep -qE 'security .*-(w|g)( |$)' "$LOG"; then fail "no -w/-g across the run" "$(grep -E 'security' "$LOG")"; else pass "no -w/-g across the run"; fi

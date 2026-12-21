@@ -13,6 +13,7 @@
 #   4. the muse arm deciding ok → the bare-host sweep names muse;
 #   5. the keychain probe asking for the secret (-w) → "attributes only" fails;
 #   6. the probe bound removed → a hung docker is not cut off within its bound;
+#   8. errexit not suspended around the arm → a set -e caller dies on NOT RUN;
 #   7. a column in the list with no matching scenarios.json column → the
 #      coverage tripwire names the difference.
 #
@@ -158,6 +159,12 @@ assert_sh_red "column list drifting from meta.min_versions" "$LIBSH" \
   'junie kiro-ide"' \
   'junie kiro-ide ghost"' \
   "FAIL: AGENT_PREFLIGHT_COLUMNS == meta.min_versions keys"
+
+# 8. errexit suspension.
+assert_sh_red "errexit left on around the arm" "$LIBSH" \
+  $'  case $- in *e*) had_e=1; set +e ;; esac' \
+  $'  case $- in *e*) had_e=1 ;; esac' \
+  "FAIL: a set -e caller survives a NOT RUN arm"
 
 echo
 if [[ "$fails" -gt 0 ]]; then echo "$NAME: $fails FAILED"; exit 1; fi

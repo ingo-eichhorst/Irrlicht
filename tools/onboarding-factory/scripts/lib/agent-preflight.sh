@@ -96,10 +96,11 @@ _ap_have_jq() {
   return 1
 }
 
-# _ap_json_nonempty <file>: parses as JSON and is not null/{}/[]/"" (jq prints
+# _ap_json_nonempty <file>: parses as JSON and holds at least one non-null,
+# non-empty, non-false scalar, so {} and {"k":null} are not a login (jq prints
 # nothing, only the exit status is read).
 _ap_json_nonempty() {
-  [ -r "$1" ] && jq -e 'length > 0' "$1" >/dev/null 2>&1
+  [ -r "$1" ] && jq -e '[.. | scalars | select(. != null and . != "" and . != false)] | length > 0' "$1" >/dev/null 2>&1
 }
 
 # _ap_keychain_item <service>: 0 present, 1 absent, 2 errored/cut off. By
@@ -190,7 +191,7 @@ _ap_arm_hermes() {
   rm -f "$tmp"
   if [ "$rc" -ne 0 ]; then _AP_REASON="docker is not answering (docker info exit $rc): hermes' terminal and file tools vanish"; return 1; fi
   if ! grep -Eq '^[[:space:]]*provider:[[:space:]]*[^[:space:]]' "$home/config.yaml" 2>/dev/null; then
-    _AP_REASON="no model.provider in \$HERMES_HOME/config.yaml (~/.hermes)"; return 1
+    _AP_REASON="no provider: line in \$HERMES_HOME/config.yaml (~/.hermes)"; return 1
   fi
   if [ ! -s "$home/.env" ] && [ ! -s "$home/auth.json" ]; then
     _AP_REASON="a provider is named but \$HERMES_HOME holds neither .env nor auth.json"; return 1
@@ -327,8 +328,8 @@ _ap_arm_kiro_ide() {
   return 1
 }
 
-# agent_preflight <agent> — see the contract in the header.
-agent_preflight() {
+# _ap_dispatch <agent> — the body of agent_preflight (below).
+_ap_dispatch() {
   local agent="${1:-}" known c fn rc
   known=0
   for c in $AGENT_PREFLIGHT_COLUMNS; do [ "$c" = "$agent" ] && known=1; done
@@ -346,7 +347,20 @@ agent_preflight() {
   rc=$?
   case "$rc" in
     0) printf 'ok\n'; return 0 ;;
-    1) printf 'not_run\t%s\n' "${_AP_REASON:-no reason recorded}"; return 0 ;;
+    1) _AP_REASON="${_AP_REASON//[$'\t\n\r']/ }"   # one line, one TAB, whatever an override put in a reason
+       printf 'not_run\t%s\n' "${_AP_REASON:-no reason recorded}"; return 0 ;;
     *) echo "agent_preflight: $agent: could not decide: ${_AP_REASON:-the probe errored}" >&2; return 2 ;;
   esac
+}
+
+# agent_preflight <agent> — see the contract in the header. A caller running
+# under `set -e` must not die on an arm's "NOT RUN" status, so errexit is
+# suspended for the call and restored; the caller still sees 0 or 2.
+agent_preflight() {
+  local had_e=0 rc
+  case $- in *e*) had_e=1; set +e ;; esac
+  _ap_dispatch "$@"
+  rc=$?
+  if [ "$had_e" -eq 1 ]; then set -e; fi
+  return "$rc"
 }
