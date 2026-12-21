@@ -16,7 +16,7 @@
 #      not just the word CACHED.
 #
 # A check this change ADDS, so its red is proven by committed mutations:
-# tools/lib/gate-ledger-mutations_test.sh.
+# tools/lib/gate-ledger-{record,keys,sets,reads}-mutations_test.sh.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
