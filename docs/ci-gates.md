@@ -1057,9 +1057,9 @@ always run.
 |---|---|
 | id | the gate's name as the summary table prints it, or a tools/lib file's repo-relative path |
 | scope | `full`, or `changed:<digest>` for the two core gates that narrow themselves under `--changed` (`go vet (core)` and `core module tests`). The digest is over the sorted directories of the changed core `.go` files, the list `changed_core_packages` scopes to. A changed `core/go.mod` or `go.sum` makes the run unscoped, so the scope is `full`. A `full` record also answers a `--changed` lookup, because the unscoped run covered more. A `changed:` record never answers an unscoped one. |
-| strict | `strict` for any tools/lib file, `any` for every other gate |
+| strict | `strict` for any tools/lib file and for a gate `gate-inputs.sh` marks strict (`GATE_INPUT_STRICT`; today the recording-rig smoke test, whose `smoke-test.sh` runs mutation suites through `shell_lib_suite_run`), `any` for every other gate |
 | input | a digest of the declared paths' `git ls-tree` entries in a snapshot of the work tree. The snapshot includes tracked files with their uncommitted content and untracked files that are not ignored; deleted files are absent. The ARS gate's input also covers the local `origin/main` SHA. |
-| toolchain | a digest of the version output of the tools the gate uses: `go version`; `node --version` and `npm --version`; `swift --version`, `xcode-select -p` and `xcodebuild -version`; `jq --version`; for `shell`, the versions of bash, jq, python3, shellcheck and git; for `posix`, the path of `dash` and the versions of shellcheck and checkbashisms |
+| toolchain | a digest of the version output of the tools the gate uses: `go version`; `node --version` and `npm --version`; `swift --version`, `xcode-select -p` and `xcodebuild -version`; `jq --version`; for `shell`, the versions of bash, jq, python3, shellcheck and git; for `posix`, the path of `dash` and the versions of shellcheck and checkbashisms; for `ars`, the path, content hash and `--version` of the `ars` binary `ars-gate.sh` would run (on PATH, else in GOBIN), or `absent` |
 
 The key does **not** cover:
 
@@ -1079,9 +1079,10 @@ hash taken before the run, nothing is recorded and the run says so. That
 happens when the gate rewrote what it reads, when an edit landed while it ran,
 or when `ars-gate.sh` fetched a newer `origin/main`.
 
-A tools/lib file is recorded only from a strict run, meaning `CI` or
-`MUTATION_FIXTURES_STRICT` is set. A lax mutation suite on a dirty tree exits
-0 without running, and that exit must not become a record. A lax run may still
+A tools/lib file, and a gate marked strict, is recorded only from a strict
+run, meaning `CI` or `MUTATION_FIXTURES_STRICT` is set. A lax mutation suite
+on a dirty tree exits 0 without running, and that exit must not become a
+record; a lax pass of a strict gate prints why it was not recorded. A lax run may still
 use a strict record. `MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only
 tools` on a committed tree is how to fill the ledger.
 
@@ -1120,11 +1121,20 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
   `shell-lib-suite.sh`), and every repo path literal the suite names. The
   derivation follows the shell and workflow files those literals name, up to
   40 scripts. For Go patterns it takes `go list -test -deps` (in-repo
-  directories, their `go.mod`/`go.sum`, `go.work` and the Go-test reads below).
+  directories and their modules), every workspace module's `go.mod`/`go.sum`
+  with `go.work`, and the Go-test reads below (`GATE_LEDGER_GO_TEST_READS`).
   For a web or Swift package it takes the whole package root, plus the files
-  its tests import from outside it.
+  its tests read from outside it (`_gate_ledger_package_reads`).
+- **This derivation is a heuristic over shell and workflow literals.** A read
+  that a Go, JS or Swift test assembles from path pieces is dropped, not
+  widened, unless one of those hand-kept lists names it. What bounds the cost
+  of a miss is that CI runs every suite on every push and never reads a
+  ledger.
 - **A suite whose scan reaches a whole-repository command** (`git ls-files`,
-  `git grep`, `find "$ROOT"`), or that exceeds 40 scripts, has no bounded set.
+  `git grep`, `find "$ROOT"`), that exceeds 40 scripts, or that tests a Go
+  package whose own tests walk the whole repository
+  (`GATE_LEDGER_GO_WHOLE_TREE_TESTS`: `tools/onboarding-factory/internal/matrix`),
+  has no bounded set.
   `gate_ledger_suite_inputs` exits 3 for it, and so does any file that is not a
   mutation suite.
 - **Every file with no bounded set** is keyed on the whole tree. Any change
@@ -1144,7 +1154,7 @@ bounded set and 9 do not:
 - `drive-daemon-mutations_test.sh` exceeds the 40-script limit.
 
 The command for these counts (it prints the count for exit 0 and for exit 3,
-and runs in about 18 s):
+and ran in 24 s on the Factory host on 2026-12-21):
 
 ```bash
 . tools/lib/gate-ledger.sh; GATE_LEDGER_ROOT=$PWD
@@ -1154,9 +1164,12 @@ done | sort | uniq -c
 ```
 
 **The input sets**, from `tools/lib/gate-inputs.sh`. Every declared set also
-includes the runner: `tools/preflight.sh`, `gate-inputs.sh`, `gate-ledger.sh`,
-`gate-budget.sh` and `changed-files.sh`. Shared Go-workspace files are
-`go.work` and `go.work.sum`.
+includes the runner: `tools/preflight.sh`, `gate-inputs.sh`, `gate-ledger.sh`
+and its two awk programs, `gate-budget.sh` and `changed-files.sh`. The
+Go-workspace files are `go.work`, `go.work.sum` and the `go.mod`/`go.sum` of
+every module `go.work` uses, read with Go's own parser (`go work edit -json`,
+in `gate_ledger_workspace_modfiles`): in workspace mode a version bump in any
+module's `go.mod` changes what every other module builds against.
 
 | gate | declared paths | toolchain |
 |---|---|---|
@@ -1168,58 +1181,77 @@ includes the runner: `tools/preflight.sh`, `gate-inputs.sh`, `gate-ledger.sh`,
 | security scan | always run: a live vulnerability database | — |
 | linux parity | always run: a Docker image built from the network | — |
 | state-vocabulary lint | `.` (its corpus is every tracked file) | shell |
-| ARS architecture gate | `core`, `tools/ars-gate.sh`, plus the local `origin/main` SHA | go, jq |
+| ARS architecture gate | `core`, `tools/ars-gate.sh`, Go-workspace files, plus the local `origin/main` SHA | go, jq, ars |
 | go vet (core) | `core`, Go-workspace files | go |
-| core module tests | `core`, `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, Go-workspace files | go |
+| core module tests | `core`, Go-workspace files, and `GATE_LEDGER_GO_TEST_READS`: `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, `tools/replay-fixtures.sh` | go |
 | go vet (onboarding-factory) | `tools/onboarding-factory`, `core`, Go-workspace files | go |
-| onboarding-factory tests | `tools/onboarding-factory`, `core`, `replaydata`, `platforms/web`, Go-workspace files | go, shell |
+| onboarding-factory tests | `.`: `internal/matrix/vocabulary_test.go` walks every source and doc file in the repository | go, shell |
 | elfdans-drive / seed-autonomy-spans / autonomy-backfill | that tool's directory, `core`, Go-workspace files | go |
 | Claude Desktop helper tests | `tools/onboarding-factory/desktop-helper` | swift, shell |
 | replaydata validate | `replaydata`, `tools/onboarding-factory`, `core`, Go-workspace files | go |
-| recording-rig smoke test | `core`, `replaydata`, `tools`, `platforms`, Go-workspace files, `version.json` | go, shell |
+| recording-rig smoke test | `core`, `replaydata`, `tools`, `platforms`, Go-workspace files, `version.json`; strict (it runs mutation suites) | go, shell |
 | replay fixtures | `replaydata`, `tools/onboarding-factory`, `tools/replay-fixtures.sh`, `core`, Go-workspace files | go, shell |
-| web: \<tree\> | the tree, `package-lock.json` included, plus the files its tests import from outside it (the same lists as the web gates' trigger regexes) | node |
-| macOS Swift build, build + test | `platforms/macos`, `tools/lib/swift-suite.sh`, `swift-suite_test.sh`, `.github/workflows/macos-swift.yml` | swift |
+| web: \<tree\> | the tree, `package-lock.json` included, plus the files its tests read from outside it (`_gate_ledger_package_reads`, hand-listed; below) | node |
+| macOS Swift build, build + test | `platforms/macos`, `core/domain/session/metrics.go`, `core/cmd/irrlichd/testdata/push/session_updated.golden.json`, `.github/workflows/macos-swift.yml`, `tools/lib/swift-suite.sh`, `swift-suite_test.sh` | swift |
 
-**The probe behind the rows.** The always-run rows were timed on the Factory
-host on 2026-12-21 with `$SECONDS` around each command: `--only skills` 0 s,
-`gofmt -l core/ tools/` 0 s, `--only posix` 2 s, `--only bash` 22 s,
-`--only site` 6 s. The last three are keyed for that reason. The `core module tests` row is wider than
-`core/` because Go tests read files outside it:
+**The probe behind the rows.** The sets are hand-listed from greps of what
+each gate's tests read. Nothing proves they cover every read, and a read
+added to a test later is not caught unless one of the checks below sees it.
+A row too narrow is the dangerous direction: it reports CACHED over a change
+the gate would have caught. CI never reads a ledger, so a miss costs a local
+shortcut, not a merge gate.
 
-- `replaydata/`: several `_test.go` files;
+The always-run rows were timed on the Factory host on 2026-12-21 with
+`$SECONDS` around each command: `--only skills` 0 s, `gofmt -l core/ tools/`
+0 s, `--only posix` 2 s, `--only bash` 22 s, `--only site` 6 s. The last
+three are keyed for that reason.
+
+The Go rows are wider than their own trees because Go tests read outside them:
+
+- `replaydata/`: several `_test.go` files, and the `cmd/replay` walks;
 - `platforms/web/`: `core/cmd/irrlichd/ui_release_tree_test.go` and that
-  package's `main_test`;
+  package's `main_test`, and the onboarding-factory viewer's `playback_test`;
 - `platforms/herdr/irrlicht-usage`: `core/cmd/irrlicht-ls/herdrplugin_test.go`;
 - `tools/build-release.sh`: `ui_release_tree_test.go`;
-- `go.work`: tests that `go run` from the repository root.
+- `tools/replay-fixtures.sh`: `tools/onboarding-factory/cmd/replay/issue1517_pairing_test.go`;
+- the whole repository: `tools/onboarding-factory/internal/matrix/vocabulary_test.go`,
+  which is why that gate's row is `.`.
 
-The onboarding-factory tests read `replaydata/` and `platforms/web/` (the
-viewer's `playback_test`).
-
-Two searches support leaving the prose out:
-
-- No Go test opens a path under `docs/`, `site/` or `.github/`, or opens
-  `AGENTS.md` or `version.json`. The first command below finds one line, and
-  that line writes `docs/testing-philosophy.md` into a temporary fixture root
-  (`tools/onboarding-factory/cmd/of/desktop_results_test.go`) rather than
-  reading the repository's own copy.
-- No Go, JS or Swift code branches on `CI`. The second command finds nothing,
-  which is why only tools/lib records depend on strictness.
-
-The commands:
+The directory walks were found with the first command below. Apart from
+`vocabulary_test.go`, each walks its own package, `replaydata/`, `core/` (from
+`autonomy-backfill`, whose row has `core`) or a temp or fixture root its
+caller passes in. The web and Swift reads were found by grepping each tree's
+tests for `..` and repo-root joins. No Go, JS or Swift code branches on `CI`:
+the second command finds nothing. Shell code does. The recording-rig smoke
+test runs mutation suites through `shell_lib_suite_run`, so it is strict.
 
 ```bash
-git grep -nE '(ReadFile|Open|Stat|Join|Dir)\([^)]*"(\.\./)*(docs|site|\.github)(/|")|(ReadFile|Open|Stat|Join)\([^)]*"(AGENTS\.md|version\.json)"' -- '*_test.go'
+git grep -nE 'filepath\.Walk(Dir)?\(|fs\.WalkDir\(' -- '*_test.go'
 git grep -nE 'Getenv\("CI"\)|process\.env\.CI|environment\["CI"\]' -- core tools platforms
 ```
 
-A row too narrow is the dangerous direction: it reports CACHED over a change
-the gate would have caught. `gate-ledger_test.sh` fails on any tracked file
-that a gate's own `--changed` trigger regex matches but its declared set
-leaves out. Its mutation fixtures (`gate-ledger-mutations_test.sh`) drop one
-path from the ARS row, drop the `-deps` edge, and break each recording rule,
-and the lock test goes red each time.
+What `gate-ledger_test.sh` checks mechanically, each a floor rather than a
+proof:
+
+- every tracked file a gate's own `--changed` trigger regex matches is inside
+  its declared set;
+- every Go gate covers every workspace module's `go.mod`, compared against
+  `go list -m`;
+- a `go test` gate over a package in `GATE_LEDGER_GO_WHOLE_TREE_TESTS`
+  declares `.`;
+- a gate whose command script names `shell_lib_suite_run`, a
+  `-mutations_test` file, `MUTATION_FIXTURES_STRICT` or `CI` is strict. Only
+  the gate's own script is read, not what it runs;
+- for every package gate (a row built by `_gate_input_package`, which sets
+  `GATE_INPUT_TREE`: the five web gates and the two Swift gates), every repo
+  path literal with a directory part in its test sources (comments skipped,
+  `join('a', 'b')` read as `a/b`) is inside that gate's set. That was 24
+  reads at #2238. A path built any other way is invisible to this check.
+
+Its mutation fixtures (`gate-ledger-mutations_test.sh`, 19 rows) break one of
+these rules or one recording rule each, and the lock test goes red each time.
+The two core gates and their key share one predicate, `core_run_scoped`, so a
+scoped run cannot be recorded as a full one.
 
 **ARS and `origin/main`.** The ARS key reads the local `origin/main` ref, so
 it is only as fresh as your last fetch. `ars-gate.sh` fetches itself. If that

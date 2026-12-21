@@ -301,14 +301,17 @@ gate_cache_key() {
   gate_ledger_toolchain $GATE_INPUT_TOOLS || return 1
   GK_TC=$GATE_LEDGER_TOOLCHAIN
   GK_SCOPE=full
-  # The two core gates narrow themselves to the changed packages under
-  # --changed unless go.mod/go.sum changed. Their scope is then a digest of
-  # the very list they test (changed_core_packages), so a scoped pass never
-  # answers an unscoped lookup, nor one for other packages.
-  if [[ "$GATE_INPUT_SCOPE" == core-packages && "$CHANGED" == 1 ]] && ! changed_matches '^core/go\.(mod|sum)$'; then
+  # The two core gates narrow themselves to the changed packages when
+  # core_run_scoped says so. Their scope is then a digest of the very list
+  # they test (changed_core_packages), so a scoped pass never answers an
+  # unscoped lookup, nor one for other packages.
+  if [[ "$GATE_INPUT_SCOPE" == core-packages ]] && core_run_scoped; then
     GK_SCOPE="changed:$(changed_core_packages | git hash-object --stdin)" || return 1
   fi
+  # A gate that runs shell test suites (GATE_INPUT_STRICT) is keyed and
+  # recorded like a tools/lib file: strict only.
   GK_STRICT=any
+  if [[ "$GATE_INPUT_STRICT" == 1 ]]; then GK_STRICT=strict; fi
   GK_ID=$name
   return 0
 }
@@ -321,7 +324,7 @@ gate_cache_input() {
   h=$(IFS=$'\n'; gate_ledger_input_hash "$1" $GATE_INPUT_PATHS) || return 1
   if [[ "$GATE_INPUT_ORIGIN" == 1 ]]; then
     if ! o=$(git rev-parse --verify -q 'origin/main^{commit}'); then
-      echo "gate-ledger: no local origin/main to key this gate on — not cached." >&2
+      _gate_ledger_loud "no local origin/main to key this gate on — not cached."
       return 1
     fi
     h=$(printf '%s\norigin/main %s\n' "$h" "$o" | git hash-object --stdin) || return 1
@@ -345,6 +348,10 @@ gate_cache_record() {
   local tree post
   if [[ "$GK_SUITE" == 1 ]]; then
     gate_ledger_suite_record || echo "  (not recorded in the pass ledger)"
+    return 0
+  fi
+  if [[ "$GK_STRICT" == strict ]] && ! _gate_ledger_strict; then
+    echo "  (not recorded in the pass ledger: not a strict run, and this gate runs mutation suites that exit 0 without running in one)"
     return 0
   fi
   if tree=$(gate_ledger_snapshot) && post=$(gate_cache_input "$tree") && [[ "$post" == "$GK_INPUT" ]]; then
@@ -514,11 +521,19 @@ changed_core_packages() {
   return 0   # callers read stdout; the pkgs list is never empty (arch root)
 }
 
+# core_run_scoped — true when the two core gates narrow themselves to the
+# changed packages: a --changed run whose diff leaves core/go.mod and go.sum
+# alone. A go.mod/go.sum change can alter any package's build, so that falls
+# back to the full run. One predicate for both commands and for their pass
+# ledger key (#2238), so a scoped run can never be recorded as a full one.
+core_run_scoped() {
+  [[ "$CHANGED" == 1 ]] && ! changed_matches '^core/go\.(mod|sum)$'
+}
+
 # core_module_tests — full module under -race in full mode; in --changed mode,
-# only the changed packages (plus the arch-test root). A go.mod/go.sum change
-# can alter any package's build, so that falls back to the full run.
+# only the changed packages (plus the arch-test root), per core_run_scoped.
 core_module_tests() {
-  if [[ "$CHANGED" != 1 ]] || changed_matches '^core/go\.(mod|sum)$'; then
+  if ! core_run_scoped; then
     go test ./core/... -race -count=1
     return
   fi
@@ -538,7 +553,7 @@ core_module_tests() {
 # would let one mask the other's failure), so they stay two call sites that
 # happen to share this one piece of scoping logic.
 go_vet_core() {
-  if [[ "$CHANGED" != 1 ]] || changed_matches '^core/go\.(mod|sum)$'; then
+  if ! core_run_scoped; then
     go vet ./core/...
     return
   fi
@@ -1206,14 +1221,14 @@ for i in "${!NAMES[@]}"; do
 done
 
 # The cached gates, once (#2238): CACHED is a pass, but it is a pass from an
-# earlier run, and the reader should know which gates did not run now.
-cached_gates=()
+# earlier run, so the summary says how many of its rows did not run now.
+cached_count=0
 for i in "${!NAMES[@]}"; do
-  [[ "${RESULTS[$i]}" == CACHED ]] && cached_gates+=("${NAMES[$i]}")
+  [[ "${RESULTS[$i]}" == CACHED ]] && cached_count=$((cached_count + 1))
 done
-if [[ ${#cached_gates[@]} -gt 0 ]]; then
+if [[ $cached_count -gt 0 ]]; then
   echo
-  echo "  ${#cached_gates[@]} gate(s) CACHED: their exact inputs already passed (the pass ledger,"
+  echo "  $cached_count gate(s) CACHED: their exact inputs already passed (the pass ledger,"
   echo "  ${GATE_LEDGER_FILE#"$GATE_LEDGER_ROOT"/}), so they were not run again. That counts as a pass;"
   echo "  tools/preflight.sh --no-cache runs them anyway."
 fi

@@ -504,6 +504,25 @@ row 'gate-inputs.sh::_gate_input_set' '_gate_input_set' 0 \
 row 'gate-inputs.sh::_gate_input_web' '_gate_input_web' 0 \
     "$GL_SETUP" \
     '_gate_input_web platforms/herdr'
+row 'gate-inputs.sh::_gate_input_package' '_gate_input_package' 0 \
+    "$GL_SETUP" \
+    '_gate_input_package platforms/macos tools/lib/swift-suite.sh'
+GL_WORK="$GL_OPEN"'; printf "go 1.26\nuse (\n\t./m // a module\n)\nuse ./n\n" >"$TW_TMP/gl/go.work"; mkdir -p "$TW_TMP/gl/m" "$TW_TMP/gl/n"; : >"$TW_TMP/gl/m/go.mod"; : >"$TW_TMP/gl/n/go.mod"'
+row 'gate-inputs.sh::_gate_input_go' '_gate_input_go' 0 \
+    "$GL_WORK" \
+    '_gate_input_go core'
+row 'gate-inputs.sh::_gate_input_go' '_gate_input_go (an unreadable go.work widens to the whole tree)' 0 \
+    "$GL_WORK"'; chmod 000 "$TW_TMP/gl/go.work"' \
+    '_gate_input_go core 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles' 0 \
+    "$GL_WORK" \
+    'gate_ledger_workspace_modfiles >/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles (an unreadable go.work)' 2 \
+    "$GL_WORK"'; chmod 000 "$TW_TMP/gl/go.work"' \
+    'gate_ledger_workspace_modfiles 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_ars_version' '_gate_ledger_ars_version' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_ars_version >/dev/null'
 row 'gate-ledger.sh::_gate_ledger_loud' '_gate_ledger_loud' 0 \
     "$GL_SETUP" \
     '_gate_ledger_loud "driven by the tripwire" 2>/dev/null'
@@ -537,9 +556,6 @@ row 'gate-ledger.sh::gate_ledger_toolchain' 'gate_ledger_toolchain' 0 \
 row 'gate-ledger.sh::gate_ledger_toolchain' 'gate_ledger_toolchain (refuses an unknown name)' 2 \
     "$GL_SETUP" \
     'gate_ledger_toolchain jq nosuchtool 2>/dev/null'
-row 'gate-ledger.sh::_gate_ledger_fields_ok' '_gate_ledger_fields_ok' 0 \
-    "$GL_SETUP" \
-    '_gate_ledger_fields_ok "a gate" full any "$GL_H" "$GL_H"'
 row 'gate-ledger.sh::gate_ledger_record' 'gate_ledger_record' 0 \
     "$GL_OPEN" \
     'gate_ledger_record "a gate" full any "$GL_H" "$GL_H"'

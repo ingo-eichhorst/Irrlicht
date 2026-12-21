@@ -21,6 +21,14 @@
 #  10. a gate's row deleted from gate-inputs.sh — the completeness tripwire;
 #  11. a web tree's set narrowed below its own trigger (the Claude Code panel
 #      without platforms/web) — the trigger-versus-set tripwire.
+#  12–19. review round 1: the rig smoke test (which runs mutation suites)
+#      keyed as any strictness, or its pass recorded from a lax run; a
+#      one-file fixture gate's lax pass recorded as strict; a Go set without
+#      the other workspace modules' go.mod; a web set without a file its tests
+#      name from outside the tree; the onboarding-factory tests (whose
+#      internal/matrix walks the whole repo) keyed on less than the whole
+#      tree, and a mutation suite over that package kept bounded; an ars
+#      digest that follows only `ars --version`.
 #
 # Every row drives the real tools/mutate.sh through tools/lib/mutation-assert.sh,
 # which owns the stale-anchor guard and the byte-for-byte restore.
@@ -62,8 +70,8 @@ fails=0
 assert_mutation_is_red \
   "catches an input set that leaves out a path the gate reads" \
   "tools/lib/gate-inputs.sh" \
-  '      _gate_input_set core tools/ars-gate.sh' \
-  '      _gate_input_set tools/ars-gate.sh' \
+  '      _gate_input_go core tools/ars-gate.sh' \
+  '      _gate_input_go tools/ars-gate.sh' \
   "editing a declared input left the gate CACHED"
 
 assert_mutation_is_red \
@@ -135,6 +143,63 @@ assert_mutation_is_red \
   "    platforms/claude-code) printf '%s\\n' platforms/web ;;" \
   "    platforms/claude-code) : ;;" \
   "a trigger matches files the input set leaves out: [web: Claude Code panel: platforms/web/"
+
+# Review round 1 (#2238): each fix below has its own row.
+assert_mutation_is_red \
+  "catches a gate that runs mutation suites keyed as any strictness" \
+  "tools/lib/gate-inputs.sh" \
+  '      GATE_INPUT_STRICT=1 ;;' \
+  '      ;;' \
+  "a lax smoke-test pass was recorded"
+
+assert_mutation_is_red \
+  "catches a strict gate's pass recorded from a lax run" \
+  "tools/preflight.sh" \
+  '  if [[ "$GK_STRICT" == strict ]] && ! _gate_ledger_strict; then' \
+  '  if false; then' \
+  "a lax smoke-test pass was recorded"
+
+assert_mutation_is_red \
+  "catches a one-file gate's lax pass recorded as strict" \
+  "tools/preflight.sh" \
+  '    gate_ledger_suite_record || echo "  (not recorded in the pass ledger)"' \
+  '    gate_ledger_record "$GK_ID" full strict "$GK_INPUT" "$GK_TC" || echo "  (not recorded in the pass ledger)"' \
+  "a lax pass of a one-file tools/lib gate was recorded"
+
+assert_mutation_is_red \
+  "catches a Go set without the other workspace modules' go.mod" \
+  "tools/lib/gate-ledger.sh" \
+  $'      if [ -e "$root/$m/$f" ]; then printf \'%s\\n\' "$m/$f"; fi' \
+  '      :' \
+  "Go gates that leave out a workspace module's go.mod"
+
+assert_mutation_is_red \
+  "catches a web set without a file its tests name from outside the tree" \
+  "tools/lib/gate-ledger.sh" \
+  'platforms/macos/Irrlicht/Theme/Tokens.swift platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift' \
+  'platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift' \
+  "[web: platforms/web: platforms/macos/Irrlicht/Theme/Tokens.swift]"
+
+assert_mutation_is_red \
+  "catches a gate over a whole-repo-walking package keyed on less" \
+  "tools/lib/gate-inputs.sh" \
+  $'      _gate_input_set .\n      GATE_INPUT_TOOLS="go shell" ;;' \
+  $'      _gate_input_go tools/onboarding-factory core replaydata platforms/web\n      GATE_INPUT_TOOLS="go shell" ;;' \
+  "declares less than the whole tree"
+
+assert_mutation_is_red \
+  "catches a suite over a whole-repo-walking package kept bounded" \
+  "tools/lib/gate-ledger.sh" \
+  $'        echo "gate-ledger: $suite tests $h, whose tests walk the whole repository; keyed on the whole tree" >&2\n        return 3 ;;' \
+  '        : ;;' \
+  "a suite testing internal/matrix kept a bounded set"
+
+assert_mutation_is_red \
+  "catches an ars digest that follows only --version" \
+  "tools/lib/gate-ledger.sh" \
+  $'"$(git hash-object "$a" 2>/dev/null || echo unreadable)"' \
+  '"same"' \
+  "a different ars binary kept the same toolchain digest"
 
 if [[ $fails -gt 0 ]]; then
   echo "gate-ledger-mutations: $fails FAILED"

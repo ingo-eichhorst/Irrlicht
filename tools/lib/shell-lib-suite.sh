@@ -367,7 +367,7 @@ shell_lib_suite_run() {
     if ! command -v gate_ledger_suite_key >/dev/null 2>&1; then
       printf 'shell-lib-suite: SHELL_LIB_SUITE_CACHE is set but tools/lib/gate-ledger.sh is not loaded — every file runs and nothing is recorded.\n' >&2
       SHELL_LIB_SUITE_CACHE=""
-    elif [ -z "${CI:-}" ] && [ -z "${MUTATION_FIXTURES_STRICT:-}" ]; then
+    elif ! _gate_ledger_strict; then
       printf 'shell-lib-suite: not a strict run, so no pass is recorded (a lax mutation suite on a dirty tree\n'
       printf 'shell-lib-suite: exits 0 without running). MUTATION_FIXTURES_STRICT=1 on a committed tree records them.\n'
     fi

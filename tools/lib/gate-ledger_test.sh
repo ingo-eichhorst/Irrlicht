@@ -93,6 +93,21 @@ out=$(gate_ledger_input_hash "$t" a no/such/path 2>&1); st=$?
 
 gate_ledger_toolchain go || fail "toolchain digest failed"
 tc=$GATE_LEDGER_TOOLCHAIN
+# ars: a `go install` from a checkout prints `ars version dev` whatever it
+# was built from, so the digest follows the binary, not its --version.
+mkdir -p "$TMP/arsbin"
+printf '#!/bin/sh\necho "ars version dev"\n' >"$TMP/arsbin/ars"
+chmod +x "$TMP/arsbin/ars"
+unset _GATE_LEDGER_TC_ars _GATE_LEDGER_TC_DIGEST
+PATH="$TMP/arsbin:$PATH" gate_ledger_toolchain ars || fail "ars toolchain digest failed"
+a1=$GATE_LEDGER_TOOLCHAIN
+printf '#!/bin/sh\necho "ars version dev"\n# rebuilt\n' >"$TMP/arsbin/ars"
+unset _GATE_LEDGER_TC_ars _GATE_LEDGER_TC_DIGEST
+PATH="$TMP/arsbin:$PATH" gate_ledger_toolchain ars || fail "ars toolchain digest failed"
+[[ -n "$a1" && "$a1" != "$GATE_LEDGER_TOOLCHAIN" ]] \
+  && pass "a rebuilt ars binary with the same --version changes the toolchain digest" \
+  || fail "a different ars binary kept the same toolchain digest"
+unset _GATE_LEDGER_TC_ars _GATE_LEDGER_TC_DIGEST
 L=$GATE_LEDGER_FILE
 when=$(gate_ledger_lookup "gate X" full any "$h1" "$tc"); st=$?
 [[ "$st" == 1 && ! -e "$L" ]] && pass "no ledger yet: a miss" || fail "lookup with no ledger answered $st"
@@ -150,7 +165,29 @@ out=$(gate_ledger_suite_inputs tools/lib/z-mutations_test.sh 2>&1); st=$?
 [[ "$st" == 0 ]] && grep -qxF a/x.txt <<<"$out" && ! grep -q '^\.build' <<<"$out" \
   && pass "a Go pattern naming an ignored directory is dropped, not fatal to the set" \
   || { fail "a suite naming ./.build/ lost its bounded set (exit $st)"; echo "$out" | indent; }
+# A suite testing a package whose tests walk the whole repository
+# (GATE_LEDGER_GO_WHOLE_TREE_TESTS) is keyed on the whole tree.
+mkdir -p "$R/tools/onboarding-factory/internal/matrix"
+printf 'package matrix\n' >"$R/tools/onboarding-factory/internal/matrix/m.go"
+printf 'go test ./tools/onboarding-factory/internal/matrix/ -run X\n' >"$R/tools/lib/w-mutations_test.sh"
+out=$(gate_ledger_suite_inputs tools/lib/w-mutations_test.sh 2>&1); st=$?
+# Exit 3 from the guard itself, not from `go list` failing afterwards (this
+# repo has no Go module, so go list would fail too).
+[[ "$st" == 3 ]] && has "walk the whole repository" "$out" && ! has "go list failed" "$out" \
+  && pass "a suite testing a whole-repo-walking package is unbounded" \
+  || { fail "a suite testing internal/matrix kept a bounded set (exit $st)"; echo "$out" | indent; }
 rm -rf "$R/tools"
+# go.work is read by Go's own parser: a quoted `use` path names a module as
+# much as a bare one does, and its go.mod must not drop out of the Go keys.
+printf 'go 1.26\nuse "./m"\nuse (\n\t./n // a module\n)\n' >"$R/go.work"
+mkdir -p "$R/m" "$R/n"
+printf 'module m\n' >"$R/m/go.mod"
+printf 'module n\n' >"$R/n/go.mod"
+out=$(gate_ledger_workspace_modfiles 2>&1); st=$?
+[[ "$st" == 0 ]] && grep -qxF m/go.mod <<<"$out" && grep -qxF n/go.mod <<<"$out" \
+  && pass "every go.work module's go.mod is listed, a quoted use path included" \
+  || { fail "a go.work module's go.mod is missing (exit $st)"; echo "$out" | indent; }
+rm -rf "$R/go.work" "$R/m" "$R/n"
 gate_ledger_close
 
 gate_ledger_open "$R" off
@@ -165,7 +202,6 @@ out=$(gate_ledger_open "$TMP" "" 2>&1); st=$?
 # ===========================================================================
 echo "== 2. the per-suite input derivation, on this repository =="
 gate_ledger_open "$REPO_ROOT" off
-GATE_LEDGER_ROOT=$(cd "$REPO_ROOT" && pwd -P)
 set_of() { gate_ledger_suite_inputs "tools/lib/$1" 2>/dev/null; }
 in_set() { grep -qxF -- "$2" <<<"$1"; }
 S=$(set_of quotainherit-account-equality-mutations_test.sh); st=$?
@@ -200,8 +236,6 @@ done
 pass "each derived set hashes as it stands, nested paths included"
 gate_ledger_close
 gate_ledger_open "$REPO_ROOT" off
-# shellcheck disable=SC2034  # read by the sourced gate-ledger.sh
-GATE_LEDGER_ROOT=$(cd "$REPO_ROOT" && pwd -P)
 out=$(gate_ledger_suite_inputs tools/lib/gate-budget_test.sh 2>&1); st=$?
 [[ "$st" == 3 ]] && pass "a non-mutation file: exit 3 (keyed on the whole tree)" || fail "a non-mutation file answered $st"
 out=$(gate_ledger_suite_inputs tools/lib/preflight-swift-no-xctest-mutations_test.sh 2>&1); st=$?
@@ -248,7 +282,88 @@ covered() { # <path> <declared-set> — the path is inside one declared path
   done <<<"$2"
   return 1
 }
-undeclared="" outrun="" compared=0 badtc=""
+# The Go workspace's modules, from `go list -m`, not from gate-ledger.sh's own
+# reading of go.work.
+modfiles=$(go list -m -f '{{.Dir}}' 2>/dev/null | while IFS= read -r d; do
+  d=$(cd "$d" && pwd -P); printf '%s/go.mod\n' "${d#"$(pwd -P)"/}"; done)
+[[ $(grep -c . <<<"$modfiles") -ge 2 ]] || fail "go list -m found fewer than two workspace modules — the comparison cannot run"
+
+# literal_reads <dir> — repo files outside <dir> that its test sources name.
+# A file a test names, resolved against the repository root and the test's
+# own directory; `join(ROOT, 'a', 'b')` is read as `a/b`. A path assembled
+# any other way is invisible here, which is why this is a floor, not proof.
+literal_reads() {
+  local dir="$1" f p
+  git ls-files -- "$dir" | grep -E '\.(test|spec)\.(js|mjs|cjs|ts)$|/tests?/[^/]+\.(js|mjs|cjs|ts|swift)$|/Tests/.*\.swift$' |
+    grep -v node_modules | while IFS= read -r f; do
+    # Comment lines and trailing `// ...` comments out first: a path a
+    # comment mentions is not a read.
+    sed -E '/^[[:space:]]*(\/\/|\*|\/\*)/d; s/[[:space:]]\/\/[[:space:]].*$//' "$f" |
+      sed -E "s/'[[:space:]]*,[[:space:]]*'/\//g; s/\"[[:space:]]*,[[:space:]]*\"/\//g" |
+      GL_FDIR="${f%/*}" awk -f "$DIR/gate-ledger-tokens.awk" | awk -F '\t' '$1 == "P" { print $2 }' |
+      while IFS= read -r p; do
+        # A bare file name ("README.md — irrlicht", a window title) is not a
+        # repo path; only a resolved path with a directory part counts.
+        [[ -f "$p" && "$p" == */* && "$p" != "$dir"/* ]] || continue
+        git ls-files --error-unmatch -- "$p" >/dev/null 2>&1 && printf '%s\n' "$p"
+      done
+  done | sort -u
+}
+
+# declared_checks <name> <cmd> — the checks on a gate that has a row, after
+# gate_inputs answered it. Appends to the tallies reported below.
+declared_checks() {
+  local name="$1" cmd="$2" c1 c2 script m tok d w reads p
+  # shellcheck disable=SC2086  # a list of toolchain names
+  gate_ledger_toolchain $GATE_INPUT_TOOLS 2>/dev/null || badtc="$badtc [$name: $GATE_INPUT_TOOLS]"
+  # Strictness: a gate whose own script drives shell test suites, or branches
+  # on the strictness pair, must be keyed strict, or a lax run on a dirty tree
+  # records a mutation suite that exited 0 without running. Reads the gate's
+  # command script only, not what that script runs.
+  read -r c1 c2 _ <<<"$cmd"
+  script=$c1
+  [[ "$c1" == bash ]] && script=${c2:-}
+  if [[ -n "$script" && -f "$script" ]] && [[ "$GATE_INPUT_STRICT" != 1 ]] &&
+    grep -qE 'shell_lib_suite_run|-mutations_test|MUTATION_FIXTURES_STRICT|[$][{]?CI[:}]' "$script"; then
+    unstrict="$unstrict [$name: $script]"
+  fi
+  # Every Go gate covers every workspace module's go.mod.
+  case " $GATE_INPUT_TOOLS " in *" go "*)
+    while IFS= read -r m; do
+      [[ -n "$m" ]] || continue
+      covered "$m" "$GATE_INPUT_PATHS" || nomod="$nomod [$name: $m]"
+    done <<<"$modfiles" ;;
+  esac
+  # A `go test` gate over a package whose tests walk the whole repository
+  # (GATE_LEDGER_GO_WHOLE_TREE_TESTS) declares the whole tree.
+  if [[ "$cmd" == "go test "* ]]; then
+    for tok in $cmd; do
+      case "$tok" in ./*) ;; *) continue ;; esac
+      d=${tok#./}
+      d=${d%/...}
+      for w in $GATE_LEDGER_GO_WHOLE_TREE_TESTS; do
+        case "$w" in "$d" | "$d"/*)
+          wholeseen=$((wholeseen + 1))
+          grep -qx '\.' <<<"$GATE_INPUT_PATHS" || wholebad="$wholebad [$name tests $w]" ;;
+        esac
+      done
+    done
+  fi
+  # A package gate (GATE_INPUT_TREE): every repo path its test sources name
+  # from outside the tree is inside the set.
+  if [[ -n "$GATE_INPUT_TREE" ]]; then
+    littrees=$((littrees + 1))
+    reads=$(literal_reads "$GATE_INPUT_TREE")
+    while IFS= read -r p; do
+      [[ -n "$p" ]] || continue
+      litseen=$((litseen + 1))
+      covered "$p" "$GATE_INPUT_PATHS" || litmiss="$litmiss [$name: $p]"
+    done <<<"$reads"
+  fi
+}
+
+undeclared="" outrun="" compared=0 badtc="" unstrict="" nomod="" wholebad="" wholeseen=0
+litmiss="" litseen=0 littrees=0
 while IFS=$'\t' read -r name re cmd; do
   [[ -n "$name" ]] || continue
   [[ "$re" == '"$SWIFT_GATE_RE"' ]] && re=$swift_re
@@ -258,8 +373,7 @@ while IFS=$'\t' read -r name re cmd; do
   case "$rc" in
     0)
       set_paths=$GATE_INPUT_PATHS
-      # shellcheck disable=SC2086  # a list of toolchain names
-      gate_ledger_toolchain $GATE_INPUT_TOOLS 2>/dev/null || badtc="$badtc [$name: $GATE_INPUT_TOOLS]" ;;
+      declared_checks "$name" "$cmd" ;;
     1) continue ;;
     *)
       read -r c1 c2 c3 <<<"$cmd"
@@ -288,6 +402,21 @@ done <<<"$GATES"
   || fail "compared only $compared triggers against input sets — the parser is stale"
 [[ -z "$outrun" ]] && pass "no gate's --changed trigger matches a tracked file its input set leaves out" \
   || fail "a trigger matches files the input set leaves out:$outrun"
+[[ -z "$unstrict" ]] && pass "every gate whose script drives shell test suites is keyed strict" \
+  || fail "gates that run shell test suites but are not strict:$unstrict"
+[[ -z "$nomod" ]] && pass "every Go gate covers every workspace module's go.mod" \
+  || fail "Go gates that leave out a workspace module's go.mod:$nomod"
+[[ "$wholeseen" -ge 1 && -z "$wholebad" ]] \
+  && pass "every go test gate over a whole-repo-walking package declares the whole tree ($wholeseen)" \
+  || fail "a go test gate over a whole-repo-walking package declares less than the whole tree (seen $wholeseen):$wholebad"
+# Floors, so an extraction that silently finds nothing cannot pass: 7 package
+# gates (five web, two Swift) and 24 reads at #2238 (the counts this check
+# printed then).
+[[ "$littrees" -ge 7 && "$litseen" -ge 18 ]] \
+  && pass "read $litseen repo-path literals out of the test sources of $littrees package gates" \
+  || fail "found only $litseen repo-path literals in $littrees package gates' test sources — the extraction is stale"
+[[ -z "$litmiss" ]] && pass "every file those tests name from outside their tree is in the gate's set" \
+  || fail "test sources name files their gate's set leaves out:$litmiss"
 
 # ===========================================================================
 echo "== 4. end to end: a sandboxed preflight with every gate stubbed =="
@@ -318,11 +447,14 @@ stub "$SB/tools/state-vocabulary-lint.sh" svl
 stub "$SB/tools/replay-fixtures.sh" replay
 stub "$SB/tools/onboarding-factory/desktop-helper/test.sh" desktop
 stub "$SB/tools/onboarding-factory/scripts/smoke-test.sh" smoke
+stub "$SB/tools/site-lint.sh" sitelint
+mkdir -p "$SB/site" && printf '<html></html>\n' >"$SB/site/index.html"
 cat >"$BIN/go" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
   version) echo "go version stub"; exit 0 ;;
-  list) exit 0 ;;
+  list | env) exit 0 ;;
+  work) printf '{"Use":[{"DiskPath":"./core"}]}\n'; exit 0 ;;
 esac
 echo "go $*" >>"$STUB_CALLS"
 if [[ -n "${STUB_SLEEP:-}" ]]; then sleep "$STUB_SLEEP"; fi
@@ -344,6 +476,11 @@ cat >"$SB/tools/lib/b-mutations_test.sh" <<'T'
 # a mutation suite: on a dirty tree it exits 0 unless CI or MUTATION_FIXTURES_STRICT is set
 echo "file b" >>"$STUB_CALLS"; exit 0
 T
+# The static-site lint tests gate runs exactly one tools/lib file, so it is
+# keyed as the suite runner keys that file (the GK_SUITE path).
+cat >"$SB/tools/lib/site-lint_test.sh" <<'T'
+echo "file site-lint-test" >>"$STUB_CALLS"; exit 0
+T
 cat >"$SB/tools/lib/c-mutations_test.sh" <<'T'
 echo "file c" >>"$STUB_CALLS"; echo "cannot run here" >"$SHELL_LIB_SUITE_SKIP_NOTE"; exit 77
 T
@@ -354,15 +491,19 @@ printf '.build/\n' >"$SB/.gitignore"
 # pf <out-var-suffix> <args...> — run the sandboxed preflight, lax, with the
 # stubs first on PATH; leaves its output in OUT and status in ST, and the call
 # log it produced in RAN.
+# pf [NAME=VALUE...] <preflight args> — run the sandboxed preflight. Leading
+# NAME=VALUE words go into its environment after `env -u`, which otherwise
+# strips the strictness pair from whatever environment this test runs in.
 pf() {
+  local e=()
+  while [[ "${1-}" =~ ^[A-Z_][A-Z0-9_]*= ]]; do e+=("$1"); shift; done
   : >"$CALLS"
   OUT=$(cd "$SB" && env -u CI -u MUTATION_FIXTURES_STRICT -u PREFLIGHT_LEDGER PATH="$BIN:$PATH" \
           STUB_CALLS="$CALLS" HERDR_SESSION=qa-none BUDGET_TERM_GRACE_SECONDS=1 \
-          ${PF_ENV[@]+"${PF_ENV[@]}"} bash tools/preflight.sh "$@" 2>&1)
+          ${e[@]+"${e[@]}"} bash tools/preflight.sh "$@" 2>&1)
   ST=$?
   RAN=$(cat "$CALLS")
 }
-PF_ENV=()
 row() { # <gate name> — the result column of that gate's summary row
   awk -v name="$1" '
     /^  summary$/ { insum = 1; next }
@@ -409,9 +550,7 @@ pf --only arch
 
 echo "-- 4d. PREFLIGHT_LEDGER=off: nothing read, nothing written --"
 mv "$LEDGER" "$TMP/sb-ledger"
-PF_ENV=(PREFLIGHT_LEDGER=off)
-pf --only arch; pf --only arch
-PF_ENV=()
+pf PREFLIGHT_LEDGER=off --only arch; pf PREFLIGHT_LEDGER=off --only arch
 [[ "$(row "ARS architecture gate")" == PASS && ! -e "$LEDGER" ]] && has "ars " "$RAN" \
   && pass "off: the gate runs every time and no ledger appears" || fail "off still cached or wrote a ledger"
 mv "$TMP/sb-ledger" "$LEDGER"
@@ -441,13 +580,13 @@ cp "$TMP/sb-ledger" "$LEDGER"
 
 echo "-- 4g. a FAIL and a TIMEOUT are never recorded --"
 printf 'package core // fail case\n' >"$SB/core/x.go"
-PF_ENV=(STUB_RC=1); pf --only arch; PF_ENV=()
+pf STUB_RC=1 --only arch
 [[ "$(row "ARS architecture gate")" == FAIL ]] || fail "precondition: the stub should FAIL"
 pf --only arch
 [[ "$(row "ARS architecture gate")" == PASS ]] && has "ars " "$RAN" \
   && pass "after a FAIL the gate runs again" || fail "a FAIL was recorded as a pass"
 printf 'package core // timeout case\n' >"$SB/core/x.go"
-PF_ENV=(STUB_SLEEP=6); pf --only arch --budget 2; PF_ENV=()
+pf STUB_SLEEP=6 --only arch --budget 2
 [[ "$(row "ARS architecture gate")" == TIMEOUT ]] || { fail "precondition: the stub should TIMEOUT"; echo "$OUT" | tail -8 | indent; }
 pf --only arch
 [[ "$(row "ARS architecture gate")" == PASS ]] && has "ars " "$RAN" \
@@ -458,7 +597,7 @@ echo "-- 4h. a gate whose inputs change while it runs is not recorded --"
 # afterwards restores the inputs the gate STARTED from, so a pass recorded
 # under that starting key would now read CACHED for a tree it never saw whole.
 printf 'package core // touch case\n' >"$SB/core/x.go"
-PF_ENV=(STUB_TOUCH="$SB/core/x.go"); pf --only arch; PF_ENV=()
+pf STUB_TOUCH="$SB/core/x.go" --only arch
 [[ "$(row "ARS architecture gate")" == PASS ]] || { fail "precondition: the touching stub should PASS"; echo "$OUT" | tail -8 | indent; }
 has "inputs changed while it ran" "$OUT" && pass "the run says the pass was not recorded, and why" \
   || fail "no 'inputs changed while it ran' line"
@@ -481,8 +620,8 @@ pf --only go --changed
   && pass "the unscoped pass answers the next --changed run" || fail "an unscoped pass did not answer a --changed run"
 
 echo "-- 4j. lock: every declared gate in the go group is CACHED on an unchanged tree --"
-pf --only go
-pf --only go
+# Strict, because the rig smoke test is a strict gate (4m).
+pf MUTATION_FIXTURES_STRICT=1 --only go; pf MUTATION_FIXTURES_STRICT=1 --only go
 bad=""
 while IFS= read -r g; do
   [[ -n "$g" ]] || continue
@@ -497,7 +636,7 @@ echo "-- 4k. the ledger is asked before the budget: CACHED needs no time, a gate
 # declares core; the Desktop helper declares only its own directory. The first
 # core gate outlives the budget, so the run is out of time before the rest.
 printf 'package core // budget case\n' >"$SB/core/x.go"
-PF_ENV=(STUB_SLEEP=6); pf --only go --budget 2; PF_ENV=()
+pf STUB_SLEEP=6 --only go --budget 2
 [[ "$(row "go vet (core)")" == TIMEOUT && "$(row "core module tests")" == "NOT RUN" ]] \
   || { fail "precondition: go vet (core) should TIMEOUT and core module tests be NOT RUN"; echo "$OUT" | tail -20 | indent; }
 [[ "$(row "Claude Desktop helper tests")" == CACHED ]] && ! has "desktop" "$RAN" \
@@ -512,13 +651,14 @@ pf --only tools
 [[ "$(grep -c '^file [ab]' <<<"$RAN")" == 2 ]] && ! has "CACHED" "$(grep '^== tools/lib' <<<"$OUT")" \
   && pass "lax: a and b run on the second run too — nothing was recorded" \
   || { fail "a lax run recorded a tools/lib pass"; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
-PF_ENV=(MUTATION_FIXTURES_STRICT=1); pf --only tools; pf --only tools; PF_ENV=()
+pf MUTATION_FIXTURES_STRICT=1 --only tools; pf MUTATION_FIXTURES_STRICT=1 --only tools
 [[ "$ST" == 0 ]] && ! grep -q '^file [ab]' <<<"$RAN" && grep -q '^file c' <<<"$RAN" \
   && pass "strict: a and b CACHED on the second run, c (skips itself) ran again" \
   || { fail "strict: a/b were not cached or c was (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
 grep -qE '^== tools/lib/b-mutations_test.sh == CACHED [0-9a-f]{12} \(passed ' <<<"$OUT" \
   && pass "the file line reads CACHED <hash> (passed <timestamp>)" || fail "no CACHED line for b-mutations_test.sh"
-has "cached 2" "$OUT" && pass "the census counts the cached files" || fail "the census has no cached column"
+# a, b and site-lint_test.sh; c skips itself.
+has "cached 3" "$OUT" && pass "the census counts the cached files" || fail "the census has no cached column"
 [[ "$(row "tools/lib shell-lib tests")" == PASS && "$(row "tools/lib fixtures that skipped themselves")" == SKIP ]] \
   && pass "the suite row is PASS and the self-skip row still prints" \
   || { fail "suite row '$(row "tools/lib shell-lib tests")', self-skip row '$(row "tools/lib fixtures that skipped themselves")'"; }
@@ -526,6 +666,32 @@ grep -q 'c-mutations_test.sh' "$LEDGER" && fail "a self-skip was recorded in the
   || pass "the self-skipping file has no record"
 pf --only tools
 ! grep -q '^file [ab]' <<<"$RAN" && pass "a lax run may use strict records" || fail "a lax run ignored strict records"
+
+echo "-- 4m. a gate that drives shell test suites is recorded only from a strict run --"
+# version.json is declared by the rig smoke test alone.
+printf '{"v": 2}\n' >"$SB/version.json"
+pf --only go; pf --only go
+[[ "$(row "recording-rig smoke test")" == PASS ]] && has "smoke " "$RAN" && has "not a strict run" "$OUT" \
+  && pass "lax: the smoke test runs again, and the run says why it was not recorded" \
+  || { fail "a lax smoke-test pass was recorded"; echo "$OUT" | tail -12 | indent; }
+pf MUTATION_FIXTURES_STRICT=1 --only go
+pf --only go
+[[ "$(row "recording-rig smoke test")" == CACHED ]] && ! has "smoke " "$RAN" \
+  && pass "strict: recorded, and a lax run may use the record" || fail "a strict smoke-test pass was not recorded"
+
+echo "-- 4n. a gate that is one tools/lib file shares that file's strict-only record --"
+printf '<html>edited</html>\n' >"$SB/site/index.html"
+pf --only site; pf --only site
+[[ "$(row "static-site lint")" == CACHED ]] || fail "precondition: the plain site lint should be CACHED on the second lax run"
+[[ "$(row "static-site lint tests")" == PASS ]] && has "file site-lint-test" "$RAN" \
+  && pass "lax: the one-file gate runs again — it was not recorded" \
+  || { fail "a lax pass of a one-file tools/lib gate was recorded"; echo "$OUT" | tail -12 | indent; }
+pf MUTATION_FIXTURES_STRICT=1 --only site
+pf --only site
+[[ "$(row "static-site lint tests")" == CACHED ]] && ! has "file site-lint-test" "$RAN" \
+  && pass "strict: recorded under the file's own id, and a lax run uses it" || fail "a strict one-file gate pass was not recorded"
+grep -q $'^tools/lib/site-lint_test.sh\tfull\tstrict\t' "$LEDGER" \
+  && pass "the record is the file's (id tools/lib/site-lint_test.sh, strict)" || fail "the one-file gate's record is not the file's"
 
 echo
 if [[ "$fails" -eq 0 ]]; then

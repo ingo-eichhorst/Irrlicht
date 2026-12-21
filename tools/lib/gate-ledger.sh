@@ -97,11 +97,21 @@ _GATE_LEDGER_COLUMNS=$'# id\tscope\tstrict\tinput\ttoolchain\tpassed-at'
 GATE_LEDGER_SUITE_HARNESS="tools/mutate.sh tools/lib/mutation-assert.sh tools/lib/swift-mutation-assert.sh tools/lib/shell-lib-suite.sh"
 
 # What a Go test run reads beyond the packages `go list -test -deps` names.
-# go list sees imports, not file reads, so these come from the #2238 §6 probe
-# (docs/ci-gates.md, "The input sets"): core and onboarding-factory tests open
-# replaydata/, platforms/web/ and platforms/herdr/irrlicht-usage, and
-# core/cmd/irrlichd/ui_release_tree_test.go reads tools/build-release.sh.
-GATE_LEDGER_GO_TEST_READS="go.work go.work.sum replaydata platforms/web platforms/herdr tools/build-release.sh"
+# go list sees imports, not file reads, so these are hand-listed from a grep
+# of the tests' file reads (docs/ci-gates.md, "The probe behind the rows"):
+# core and onboarding-factory tests open replaydata/, platforms/web/ and
+# platforms/herdr/irrlicht-usage, core/cmd/irrlichd/ui_release_tree_test.go
+# reads tools/build-release.sh, and onboarding-factory's cmd/replay reads
+# tools/replay-fixtures.sh. A read added later is not caught by anything.
+# The workspace's go.work and every module's go.mod/go.sum are added from
+# gate_ledger_workspace_modfiles, not listed here.
+GATE_LEDGER_GO_TEST_READS="replaydata platforms/web platforms/herdr tools/build-release.sh tools/replay-fixtures.sh"
+
+# Go packages whose own tests walk the whole repository
+# (tools/onboarding-factory/internal/matrix/vocabulary_test.go reads every
+# source and doc file outside testdata): a suite that tests one is keyed on
+# the whole tree.
+GATE_LEDGER_GO_WHOLE_TREE_TESTS="tools/onboarding-factory/internal/matrix"
 
 # How many shell files one suite's closure may scan before it is called
 # unbounded and keyed on the whole tree instead.
@@ -128,6 +138,7 @@ _gate_ledger_strict() {
 gate_ledger_open() {
   local root="${1:-}" setting="${2:-}" dir
   GATE_LEDGER_STATE=broken
+  GATE_LEDGER_ROOT=""
   GATE_LEDGER_FILE=""
   _GATE_LEDGER_INDEX=""
   if [ "$setting" = off ]; then
@@ -279,6 +290,31 @@ _gate_ledger_version_of() {
   printf '%s' "$out"
 }
 
+# _gate_ledger_ars_version — the ars binary tools/ars-gate.sh would run: the
+# one on PATH, else the one in GOBIN (or the first GOPATH's bin). ars-gate.sh
+# installs ARS_VERSION only when neither exists, so the binary is the version,
+# not the pin.
+_gate_ledger_ars_version() {
+  local a="" d=""
+  if ! a=$(command -v ars 2>/dev/null); then
+    a=""
+    d=$(go env GOBIN 2>/dev/null) || d=""
+    if [ -z "$d" ]; then
+      d=$(go env GOPATH 2>/dev/null) || d=""
+      d="${d%%:*}/bin"
+    fi
+    if [ -x "$d/ars" ]; then a="$d/ars"; fi
+  fi
+  if [ -z "$a" ]; then
+    printf 'ars absent'
+    return 0
+  fi
+  # The content hash as well as the version: a `go install` from a checkout
+  # reports `ars version dev` whatever it was built from (measured on the
+  # Factory host, 2026-12-21).
+  printf 'ars %s; blob %s; %s' "$a" "$(git hash-object "$a" 2>/dev/null || echo unreadable)" "$(_gate_ledger_version_of "$a" --version)"
+}
+
 _gate_ledger_tool_version() {
   case "$1" in
     go) _gate_ledger_version_of go version ;;
@@ -289,6 +325,7 @@ _gate_ledger_tool_version() {
       printf 'swift %s; developer dir %s; xcodebuild %s' "$(_gate_ledger_version_of swift --version)" \
         "$(_gate_ledger_version_of xcode-select -p)" "$(_gate_ledger_version_of xcodebuild -version)" ;;
     jq) _gate_ledger_version_of jq --version ;;
+    ars) _gate_ledger_ars_version ;;
     posix)
       # posix-lint.sh: `dash -n`, shellcheck and checkbashisms. dash has no
       # version flag, so its resolved path stands in for one.
@@ -312,6 +349,12 @@ _gate_ledger_tool_version() {
 gate_ledger_toolchain() {
   local IFS=$' \t\n'
   local t v text=""
+  # The last list's digest is reused while the list repeats: the suite runner
+  # asks for `shell go node swift` once per tools/lib file.
+  if [ -n "${_GATE_LEDGER_TC_DIGEST-}" ] && [ "$*" = "${_GATE_LEDGER_TC_ARGS-}" ]; then
+    GATE_LEDGER_TOOLCHAIN=$_GATE_LEDGER_TC_DIGEST
+    return 0
+  fi
   GATE_LEDGER_TOOLCHAIN=""
   for t in "$@"; do
     # The memo is named after $t, so $t must be a plain word before it
@@ -332,6 +375,8 @@ gate_ledger_toolchain() {
   done
   GATE_LEDGER_TOOLCHAIN=$(printf 'gate-ledger toolchain v1\n%s' "$text" | git hash-object --stdin) || return 2
   [ -n "$GATE_LEDGER_TOOLCHAIN" ] || return 2
+  _GATE_LEDGER_TC_ARGS="$*"
+  _GATE_LEDGER_TC_DIGEST=$GATE_LEDGER_TOOLCHAIN
 }
 
 # _gate_ledger_scan <lookup|keep> <file> — validate the whole ledger and, for
@@ -342,17 +387,6 @@ gate_ledger_toolchain() {
 _gate_ledger_scan() {
   GL_MODE="$1" GL_HEADER="$_GATE_LEDGER_HEADER" GL_COLUMNS="$_GATE_LEDGER_COLUMNS" \
     awk -F '\t' -f "$_GATE_LEDGER_LIB/gate-ledger-scan.awk" "$2"
-}
-
-# _gate_ledger_fields_ok <id> <scope> <strict> <input> <toolchain> — the
-# record a caller asked for is one the scan above would accept.
-_gate_ledger_fields_ok() {
-  case "$1" in '' | *$'\t'* | *$'\n'*) return 1 ;; esac
-  case "$2" in full) ;; changed:*[!0-9a-f]* | changed:) return 1 ;; changed:*) ;; *) return 1 ;; esac
-  case "$3" in strict | any) ;; *) return 1 ;; esac
-  case "$4" in '' | *[!0-9a-f]*) return 1 ;; esac
-  case "$5" in '' | *[!0-9a-f]*) return 1 ;; esac
-  return 0
 }
 
 # gate_ledger_lookup <id> <scope> <strict> <input> <toolchain> — print the
@@ -390,10 +424,6 @@ gate_ledger_lookup() {
 gate_ledger_record() {
   [ "$GATE_LEDGER_STATE" = on ] || return 2
   local f=$GATE_LEDGER_FILE dir kept="" tmp now rc
-  if ! _gate_ledger_fields_ok "$@"; then
-    _gate_ledger_loud "refusing to record a malformed key for '${1:-}' — not recorded."
-    return 2
-  fi
   dir=${f%/*}
   if [ -e "$f" ]; then
     if [ ! -r "$f" ]; then
@@ -416,7 +446,20 @@ gate_ledger_record() {
     printf '%s\n%s\n' "$_GATE_LEDGER_HEADER" "$_GATE_LEDGER_COLUMNS" &&
       if [ -n "$kept" ]; then printf '%s\n' "$kept"; fi &&
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$now"
-  } >"$tmp" || ! mv -f "$tmp" "$f"; then
+  } >"$tmp"; then
+    rm -f "$tmp"
+    _gate_ledger_loud "cannot write the ledger $f — this pass is NOT recorded."
+    return 2
+  fi
+  # The file about to replace the ledger must pass the same scan every reader
+  # applies, so a key that would write a malformed line (a tab in the id, a
+  # digest that is not hex) is refused here rather than poisoning the ledger.
+  if ! _gate_ledger_scan keep "$tmp" >/dev/null; then
+    rm -f "$tmp"
+    _gate_ledger_loud "refusing to record a malformed key for '${1:-}' — not recorded."
+    return 2
+  fi
+  if ! mv -f "$tmp" "$f"; then
     rm -f "$tmp"
     _gate_ledger_loud "cannot write the ledger $f — this pass is NOT recorded."
     return 2
@@ -453,21 +496,65 @@ gate_ledger_record() {
 # _GATE_LEDGER_UNBOUNDED_RE), a closure wider than the limit, or a failing
 # `go list` makes the suite unbounded.
 #
-# This is a heuristic over literals, and a path a suite builds at run time
-# from pieces is invisible to it. It is safe to be wrong in one direction
-# only, so everything it cannot place is widened, never dropped — and CI still
-# runs every suite on every push, so a wrong CACHED here costs a local
+# This is a heuristic over shell and workflow literals. A read that a Go, JS
+# or Swift test builds from path pieces is invisible to it and is DROPPED,
+# not widened, unless a hand-kept list above names it
+# (GATE_LEDGER_GO_TEST_READS, GATE_LEDGER_GO_WHOLE_TREE_TESTS,
+# _gate_ledger_package_reads). What bounds the damage is that CI runs every
+# suite on every push, never from a ledger: a wrong CACHED costs a local
 # shortcut, not a merge gate.
 
-# _gate_ledger_package_reads <package-dir> — files a package's tests import
-# from outside it. The same lists as preflight's web trigger regexes.
+# _gate_ledger_package_reads <package-dir> — files a package's tests read
+# from outside it, hand-listed from a grep of its test sources for `..` and
+# repo-root joins (2026-12-21). gate-ledger_test.sh checks every repo-path
+# literal in those test sources against these lists, which catches a new
+# `join(ROOT, 'a', 'b')` or `appendingPathComponent("a/b")` but not a path
+# assembled some other way.
 _gate_ledger_package_reads() {
   case "$1" in
-    platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_observer.go core/domain/notify/engine.go ;;
+    platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_observer.go core/domain/notify/engine.go \
+      core/domain/session/session.go core/domain/session/metrics.go \
+      platforms/macos/Irrlicht/Theme/Tokens.swift platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift \
+      tools/build-release.sh examples/relay/Dockerfile .dockerignore site/install.sh ;;
     platforms/claude-code) printf '%s\n' platforms/web ;;
     platforms/herdr) printf '%s\n' platforms/claude-code/lib tools/irrlicht-design-system/colors_and_type.css core/domain/session/session.go ;;
     platforms/vscode) printf '%s\n' core/domain/session/session.go platforms/web/irrlicht.css ;;
+    platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
+      .github/workflows/macos-swift.yml ;;
   esac
+  return 0
+}
+
+# gate_ledger_workspace_modfiles — go.work, go.work.sum and the go.mod/go.sum
+# of every module go.work uses, one per line, those that exist. In workspace
+# mode the build list is chosen over all of them, so a version bump in any
+# module's go.mod changes what every other module builds against. The module
+# list is Go's own parse of go.work (`go work edit -json`, as
+# tools/security-scan.sh reads it since #1291), so a quoted or raw-string
+# `use` path cannot drop out, and a new module joins without an edit here.
+# GOTOOLCHAIN=local: computing a key never downloads a toolchain. Exit 2
+# (loud) when go.work exists but yields no module.
+gate_ledger_workspace_modfiles() {
+  local root=${GATE_LEDGER_ROOT:-.} json mods m f
+  [ -e "$root/go.work" ] || return 0
+  if ! json=$(cd "$root" && GOTOOLCHAIN=local go work edit -json go.work 2>/dev/null) ||
+    ! mods=$(printf '%s\n' "$json" | jq -r '.Use[]?.DiskPath' 2>/dev/null) || [ -z "$mods" ]; then
+    _gate_ledger_loud "cannot read the modules of $root/go.work (go work edit -json | jq)."
+    return 2
+  fi
+  for f in go.work go.work.sum; do
+    if [ -e "$root/$f" ]; then printf '%s\n' "$f"; fi
+  done
+  while IFS= read -r m; do
+    m=${m#./}
+    m=${m%/}
+    [ -n "$m" ] && [ "$m" != . ] || continue
+    for f in go.mod go.sum; do
+      if [ -e "$root/$m/$f" ]; then printf '%s\n' "$m/$f"; fi
+    done
+  done <<<"$mods"
+  if [ -e "$root/go.mod" ]; then printf '%s\n' go.mod; fi
+  if [ -e "$root/go.sum" ]; then printf '%s\n' go.sum; fi
   return 0
 }
 
@@ -477,25 +564,25 @@ gate_ledger_suite_inputs() {
   local suite="${1:-}" root=${GATE_LEDGER_ROOT:-}
   if [ -z "$root" ]; then
     root=$(git rev-parse --show-toplevel 2>/dev/null) && root=$(cd "$root" && pwd -P) || {
-      echo "gate-ledger: not inside a git work tree" >&2
+      _gate_ledger_loud "not inside a git work tree"
       return 3
     }
   fi
   case "$suite" in
     "$root"/*) suite=${suite#"$root"/} ;;
     /*)
-      echo "gate-ledger: $suite is outside $root" >&2
+      _gate_ledger_loud "$suite is outside $root"
       return 3 ;;
   esac
   suite=${suite#./}
   if [ ! -f "$root/$suite" ]; then
-    echo "gate-ledger: no such suite: $suite" >&2
+    _gate_ledger_loud "no such suite: $suite"
     return 3
   fi
   case "${suite##*/}" in
     *-mutations_test.sh) ;;
     *)
-      echo "gate-ledger: $suite is not a *-mutations_test.sh suite; it is keyed on the whole tree" >&2
+      _gate_ledger_loud "$suite is not a *-mutations_test.sh suite; it is keyed on the whole tree"
       return 3 ;;
   esac
 
@@ -512,7 +599,7 @@ gate_ledger_suite_inputs() {
     scanned="$scanned$f"$'\n'
     n=$((n + 1))
     if [ "$n" -gt "$GATE_LEDGER_SUITE_SCAN_LIMIT" ]; then
-      echo "gate-ledger: $suite reaches more than $GATE_LEDGER_SUITE_SCAN_LIMIT scripts; keyed on the whole tree" >&2
+      _gate_ledger_loud "$suite reaches more than $GATE_LEDGER_SUITE_SCAN_LIMIT scripts; keyed on the whole tree"
       return 3
     fi
     # A scan that cannot run narrows nothing: it keys the suite on the whole
@@ -520,11 +607,11 @@ gate_ledger_suite_inputs() {
     urc=0
     GL_RE="$_GATE_LEDGER_UNBOUNDED_RE" awk '!/^[[:space:]]*#/ && $0 ~ ENVIRON["GL_RE"] { found = 1; exit } END { exit !found }' "$root/$f" || urc=$?
     if [ "$urc" -eq 0 ]; then
-      echo "gate-ledger: $f (reached from $suite) searches the whole repository; keyed on the whole tree" >&2
+      _gate_ledger_loud "$f (reached from $suite) searches the whole repository; keyed on the whole tree"
       return 3
     fi
     if [ "$urc" -ne 1 ] || ! toks=$(GL_FDIR="${f%/*}" awk -f "$_GATE_LEDGER_LIB/gate-ledger-tokens.awk" "$root/$f"); then
-      echo "gate-ledger: cannot scan $f (reached from $suite); keyed on the whole tree" >&2
+      _gate_ledger_loud "cannot scan $f (reached from $suite); keyed on the whole tree"
       return 3
     fi
     while IFS=$'\t' read -r kind p rec; do
@@ -553,27 +640,36 @@ gate_ledger_suite_inputs() {
   # A Go pattern counts only if git can see a .go file there (a direct child,
   # or any below for `/...`): the same tracked-or-untracked-not-ignored rule
   # the paths get below. A token naming an ignored directory (`.build`) would
-  # otherwise fail `go list` and key the whole suite on the whole tree.
+  # otherwise fail `go list` and key the whole suite on the whole tree. A
+  # pattern over a package in GATE_LEDGER_GO_WHOLE_TREE_TESTS unbounds the
+  # suite.
   local gp gd gfiles visible_pats=()
   for gp in ${go_pats[@]+"${go_pats[@]}"}; do
     gd=${gp#./}
     gd=${gd%/...}
     if ! gfiles=$(git -C "$root" --literal-pathspecs ls-files -co --exclude-standard -- "$gd" 2>/dev/null); then
-      echo "gate-ledger: cannot list the files git sees under $gd; keyed on the whole tree" >&2
+      _gate_ledger_loud "cannot list the files git sees under $gd; keyed on the whole tree"
       return 3
     fi
     case "$gp" in
       */...) gfiles=$(printf '%s\n' "$gfiles" | awk '/\.go$/') ;;
       *) gfiles=$(printf '%s\n' "$gfiles" | GL_D="$gd/" awk 'index($0, ENVIRON["GL_D"]) == 1 && substr($0, length(ENVIRON["GL_D"]) + 1) ~ /^[^\/]+\.go$/') ;;
     esac
-    if [ -n "$gfiles" ]; then visible_pats+=("$gp"); fi
+    if [ -z "$gfiles" ]; then continue; fi
+    for h in $GATE_LEDGER_GO_WHOLE_TREE_TESTS; do
+      case "$h" in "$gd" | "$gd"/*)
+        echo "gate-ledger: $suite tests $h, whose tests walk the whole repository; keyed on the whole tree" >&2
+        return 3 ;;
+      esac
+    done
+    visible_pats+=("$gp")
   done
   go_pats=(${visible_pats[@]+"${visible_pats[@]}"})
 
   if [ ${#go_pats[@]} -gt 0 ]; then
     local golist dir mod
     if ! golist=$(cd "$root" && go list -test -deps -f '{{if not .Standard}}{{.Dir}}{{"\t"}}{{with .Module}}{{.Dir}}{{end}}{{end}}' "${go_pats[@]}" 2>/dev/null); then
-      echo "gate-ledger: go list failed for $suite's packages; keyed on the whole tree" >&2
+      _gate_ledger_loud "go list failed for $suite's packages; keyed on the whole tree"
       return 3
     fi
     while IFS=$'\t' read -r dir mod; do
@@ -588,6 +684,11 @@ gate_ledger_suite_inputs() {
     for h in $GATE_LEDGER_GO_TEST_READS; do
       if [ -e "$root/$h" ]; then set="$set$h"$'\n'; fi
     done
+    if ! h=$(gate_ledger_workspace_modfiles); then
+      _gate_ledger_loud "cannot read go.work's modules; $suite keyed on the whole tree"
+      return 3
+    fi
+    set="$set$h"$'\n'
   fi
 
   # Package roots: walk up from every member; a package.json or Package.swift
@@ -626,7 +727,7 @@ gate_ledger_suite_inputs() {
       }
       END { for (p in keep) print p }' | LC_ALL=C sort)
   if [ -z "$out" ]; then
-    echo "gate-ledger: derived nothing for $suite" >&2
+    _gate_ledger_loud "derived nothing for $suite"
     return 3
   fi
   printf '%s\n' "$out"
