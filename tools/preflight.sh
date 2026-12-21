@@ -108,6 +108,27 @@
 #                                        0 (the default) is unbounded, which is
 #                                        what a manual run gets: the full run
 #                                        is byte-for-byte what it was.
+#                                        The tools/lib suite is the exception
+#                                        to "killed": under a budget it starts
+#                                        no file it has no time left for and
+#                                        reports INCOMPLETE (below).
+#
+# INCOMPLETE (exit 3): under --budget, the `tools/lib shell-lib tests` gate
+# starts a file only while what is left of the budget, less the time the
+# tools group needs after it, still holds SHELL_LIB_SUITE_FILE_BOUND seconds
+# (default 300; tools/lib/shell-lib-suite.sh, "The time limit"). The files it
+# could not start are DEFERRED and the gate reads INCOMPLETE: not a pass, and
+# not a TIMEOUT either, because nothing was killed. Run the same command
+# again. In a strict run (MUTATION_FIXTURES_STRICT=1 or --attest, on a
+# committed tree) every file it passed is in the pass ledger, comes back
+# CACHED, and the next call starts at the first deferred file:
+#
+#   MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only tools --budget 560
+#
+# repeated while the suite prints DEFERRED files runs the whole suite in
+# foreground calls under 600s each. Exit 3 means INCOMPLETE was the only
+# thing short of a pass; any FAIL, TIMEOUT or NOT RUN makes it 1. A failed
+# file is never recorded, so it runs (and fails) again on every call.
 #
 # --budget exists because the pre-push hook's failure mode was the one thing
 # AGENTS.md rules out (#1570): on a one-file core/ diff the run measured 621s
@@ -396,6 +417,11 @@ changed_matches() {
 NAMES=()
 RESULTS=()
 overall=0
+# Set when a gate reads INCOMPLETE; turns an otherwise clean exit into 3.
+incomplete=0
+# The status that reads INCOMPLETE rather than FAIL, set only around the one
+# gate that can return it (the tools/lib suite). Empty for every other gate.
+GATE_INCOMPLETE_RC=""
 # Set by the swift group when it skips the test half for want of XCTest; read
 # by the closing note after the summary table.
 SWIFT_TEST_SKIPPED_NO_XCTEST=0
@@ -579,6 +605,15 @@ run_gate() {
     echo "  Run it unbounded:  tools/preflight.sh $RERUN_HINT ${CURRENT_GROUP:-<group>}"
     NAMES+=("$name"); RESULTS+=("TIMEOUT")
     overall=1
+  elif [[ -n "$GATE_INCOMPLETE_RC" && "$rc" -eq "$GATE_INCOMPLETE_RC" ]]; then
+    # Only for the gate that set GATE_INCOMPLETE_RC (the tools/lib suite): any
+    # other gate's own exit 3 is a FAIL, as it always was.
+    echo
+    echo "  $name — INCOMPLETE: it stopped starting files when what was left of"
+    echo "  the budget could no longer hold one (the DEFERRED lines above). Nothing"
+    echo "  was killed, and it is NOT a pass. Run the same command again."
+    NAMES+=("$name"); RESULTS+=("INCOMPLETE")
+    incomplete=1
   elif [[ "$rc" -eq 0 && "$ATTEST" == 1 &&
           ( "$skip_mark" == unreadable || "$(attest_skip_mark)" != "$skip_mark" ) ]]; then
     # Attest mode: a file skipped itself inside this gate (or the log cannot
@@ -759,7 +794,22 @@ web_tree() {
 # static bashism linter (linux.yml runs that file). A developer machine is
 # expected to have one — the `posix` gate above refuses rather than skipping
 # without it — so nothing is skipped here.
+# Under --budget the suite gets a time limit (tools/lib/shell-lib-suite.sh,
+# "The time limit"): what is left of the budget when it starts, less
+# TOOLS_SUITE_RESERVE for the gates the tools group runs after it (the
+# state-vocabulary lint is 15-21 s of wall clock on the Factory host, see its
+# comment below). It then stops starting files in time and returns
+# SHELL_LIB_SUITE_INCOMPLETE_STATUS, which run_gate reports as INCOMPLETE,
+# instead of being killed mid-file and reported TIMEOUT. Unbounded, it gets
+# no limit and runs every file, as before. A local, so a test file the suite
+# runs never inherits it (shell_lib_suite_exec empties it as well).
+TOOLS_SUITE_RESERVE=60
 shell_lib_tests() {
+  local SHELL_LIB_SUITE_LIMIT=""
+  if budget_is_bounded; then
+    SHELL_LIB_SUITE_LIMIT=$(( $(budget_remaining) - TOOLS_SUITE_RESERVE ))
+    if (( SHELL_LIB_SUITE_LIMIT < 0 )); then SHELL_LIB_SUITE_LIMIT=0; fi
+  fi
   shell_lib_suite_run tools/lib
   return $?
 }
@@ -780,11 +830,21 @@ fixture_gate() {
   # it), so shell_lib_idx was cleared after the suite gate below. The fixture
   # then reaches run_gate, which in attest mode runs it only if it is covered.
   if [[ -n "$shell_lib_idx" ]]; then suite=${RESULTS[$shell_lib_idx]}; fi
+  # INCOMPLETE is a run too: the fixture is one of the suite's files, so it
+  # either ran (or was CACHED) inside it or is DEFERRED to the suite's next
+  # call. Running it here would spend the time the suite left for the gates
+  # after it. The suite's own INCOMPLETE row keeps the run from passing.
   case "$suite" in
     PASS|FAIL)
       echo
       echo "$SEPARATOR"
       echo "  $name  — SKIP (run inside tools/lib shell-lib tests)"
+      echo "$SEPARATOR"
+      NAMES+=("$name"); RESULTS+=("SKIP") ;;
+    INCOMPLETE)
+      echo
+      echo "$SEPARATOR"
+      echo "  $name  — SKIP (left to tools/lib shell-lib tests, which is INCOMPLETE)"
       echo "$SEPARATOR"
       NAMES+=("$name"); RESULTS+=("SKIP") ;;
     *)
@@ -990,8 +1050,10 @@ if want tools; then
       exit 2
     }
   fi
+  GATE_INCOMPLETE_RC=$SHELL_LIB_SUITE_INCOMPLETE_STATUS
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
+  GATE_INCOMPLETE_RC=""
   # Attest mode gives an uncovered suite no row, and the next row appended is
   # then not the suite's: clear the index so fixture_gate reads no result.
   if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi
@@ -1465,6 +1527,18 @@ if [[ ${#unfinished[@]} -gt 0 ]]; then
   echo "  larger budget:  PREPUSH_BUDGET=1800 git push"
 fi
 
+# INCOMPLETE, once more after the table, with the one thing to do about it.
+# Not in the list above: nothing was killed, and a bigger budget is not the
+# advice — the same command again is.
+for i in "${!NAMES[@]}"; do
+  [[ "${RESULTS[$i]}" == INCOMPLETE ]] || continue
+  echo
+  echo "  ${NAMES[$i]} is INCOMPLETE: it left files unstarted (DEFERRED above)."
+  echo "  It is NOT a pass. Run the same command again until it is not; in a strict"
+  echo "  run (MUTATION_FIXTURES_STRICT=1 or --attest, on a committed tree) each call"
+  echo "  starts where the last one stopped, because what passed comes back CACHED."
+done
+
 # Unlike a scope SKIP, the no-XCTest one is not "this diff cannot break it": the
 # diff CAN break the suite, this host just cannot run it. That is not a reason
 # to refuse the push (the maintainer's call, see the swift group), but it is a
@@ -1535,4 +1609,7 @@ if [[ "$ATTEST" == 1 ]]; then
   attest_cleanup
 fi
 
+# 3 only when INCOMPLETE was the one thing short of a pass: a FAIL, TIMEOUT,
+# NOT RUN or failed attest check (each sets overall) keeps it 1.
+if [[ "$overall" == 0 && "$incomplete" == 1 ]]; then exit 3; fi
 exit "$overall"

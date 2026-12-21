@@ -249,6 +249,16 @@ carries the same recipe). The same shape recurs for any subagent driving an inte
 process, not just preflight — one Bash call per step, every wait a bounded
 polling loop, `timeout N` on anything that can hang.
 
+The `tools` group alone outruns one call on the Factory host (its tools/lib
+suite is more than 30 minutes there), so it is resumable: on a committed tree,
+repeat `MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only tools --budget 560`
+while the suite prints `DEFERRED` files. Under `--budget` it starts no file the
+budget cannot hold and reads `INCOMPLETE`, exit 3 (not a pass, not a
+`TIMEOUT`); what passed is recorded, comes back `CACHED`, and the next call
+starts where this one stopped. Strict mode fails the five Swift mutation
+fixtures on this host (no XCTest; CI grades them). Details: docs/ci-gates.md,
+"A resumable tools/lib run".
+
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook
 via a copy of `tools/git-hooks/shim`, which resolves the **pushing** working
@@ -257,7 +267,11 @@ scoped to the packages and web trees the push's diff touches. Skip once with
 `git push --no-verify`; run `tools/preflight.sh` manually (no `--changed`)
 for the unscoped full gate. Read a push's exit status directly, never
 through a pipe (`git push … | tail` reports `tail`'s status) — assert
-`git status -sb` shows a tracking branch afterward instead.
+`git status -sb` shows a tracking branch afterward instead. A push touching
+tools/lib runs the whole tools/lib suite in the hook: on the Factory host, run
+the resumable `--only tools` calls above to the end first, so the hook finds
+every file `CACHED`; where the hook still reports `INCOMPLETE` or `TIMEOUT`,
+push to a new branch with `--no-verify` after those calls and say so in the PR.
 
 **The budget is the part not to remove** (#1570): scoping alone did not make
 the hook reliably fit an automated caller's 600s command budget. `--budget

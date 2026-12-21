@@ -469,6 +469,12 @@ row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (refuses an e
 row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a corpus with a self-skip)' 0 \
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-self"; printf "exit 0\n" >"$TW_TMP/suite-self/a_test.sh"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/suite-self/b_test.sh"' \
     'shell_lib_suite_run "$TW_TMP/suite-self" >/dev/null'
+# A time limit with no time left (the resumable run): every file deferred,
+# INCOMPLETE (3, distinctive), and the deferral arm and the closing lines must
+# not abort the caller on their way.
+row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a time limit leaves files unstarted)' 3 \
+    '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-limit"; printf "exit 0\n" >"$TW_TMP/suite-limit/a_test.sh"; SHELL_LIB_SUITE_LIMIT=0' \
+    'shell_lib_suite_run "$TW_TMP/suite-limit" >/dev/null'
 
 # The same throwaway-corpus rule applies to exec, which is what the loop above
 # now runs every file through. Statuses stay distinctive: 0 for a file that

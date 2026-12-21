@@ -102,6 +102,13 @@
 #      by shell-lib-errexit_test.sh, whose recipes need a status a bare
 #      errexit abort (always 1) cannot forge.
 #
+#   3  INCOMPLETE: no file failed, but the time limit (below) left files that
+#      were never started. Not a pass. Run the same command again: with the
+#      pass ledger on and a strict run, every file this call passed comes
+#      back CACHED and the next call starts where this one stopped. Only a
+#      caller that set SHELL_LIB_SUITE_LIMIT can get it; a failure outranks it
+#      (1), so "one red, some unstarted" still reads as a failure.
+#
 #   A file that SKIPPED ITSELF (below) is neither: it is not counted as ran or
 #   as failed, the census names it, and on its own it leaves the status at 0.
 #
@@ -132,6 +139,39 @@
 # A failure to append is a FAILURE of that file rather than a silent omission,
 # for the same reason.
 SHELL_LIB_SUITE_SKIP_STATUS=77
+
+# ---------------------------------------------------------------------------
+# The time limit: a resumable run
+#
+# Off unless the caller sets SHELL_LIB_SUITE_LIMIT, a whole number of seconds
+# this call may take, counted from the moment shell_lib_suite_run starts.
+# tools/preflight.sh sets it from what is left of --budget; test.yml and
+# smoke-test.sh do not, so CI runs every file. With a limit, a file that has to
+# RUN (not one that is skipped by name or CACHED) is started only while at
+# least SHELL_LIB_SUITE_FILE_BOUND seconds (default 300) are left. The first
+# file that does not fit, and every file after it, is DEFERRED: printed, not
+# keyed, not run, counted in the census, and the run returns 3 instead of 0.
+#
+# Why a bound per file and not "stop at the limit": the alternative is to be
+# killed in the middle of a file by the caller's budget, which is the TIMEOUT
+# this exists to replace. On the Factory host on 2026-12-21 the suite was 147
+# files, one half of it took 1811 s, and single mutation suites took 4 to 4.5
+# minutes, so a 300 s bound holds each of them (docs/ci-gates.md, "A resumable
+# tools/lib run"). A deferred file is the finished answer "not started, start
+# here next"; a killed one is no answer.
+#
+# Why it resumes: every file that passes a strict run is recorded in the pass
+# ledger as soon as it finishes (above), so the next call with the same inputs
+# reports it CACHED and reaches the first deferred file at once. Without the
+# ledger, or in a lax run, nothing is recorded and the next call starts over;
+# the closing lines say so instead of promising a resume.
+#
+# Both variables are EMPTIED for the files this runner executes (see
+# shell_lib_suite_exec), for the same reason SHELL_LIB_SUITE_SKIP_LOG is: a
+# test file that drives a runner of its own must not inherit the caller's
+# limit.
+SHELL_LIB_SUITE_INCOMPLETE_STATUS=3
+SHELL_LIB_SUITE_DEFAULT_FILE_BOUND=300
 
 # The glob is a variable so the census message can name it, not so callers can
 # change it — nothing passes one, and `*_test.sh` is the convention every
@@ -264,7 +304,12 @@ shell_lib_suite_exec() {
   # run_suite does too — and a child test file might drive the runner over a
   # scratch corpus of its own and append its deliberate self-skips to the
   # caller's ledger.
+  # The time limit's two variables are emptied the same way (see "The time
+  # limit" above): a child's own runner is unbounded unless it sets one. They
+  # sit on a line of their own so the SKIP_LOG/SKIP_NOTE line below stays
+  # what swift-fixture-xctest-skip-mutations_test.sh's row 8 anchors on.
   st=0
+  SHELL_LIB_SUITE_LIMIT="" SHELL_LIB_SUITE_FILE_BOUND="" \
   SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" bash "$file" || st=$?
   if [ "$st" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ] && [ -s "$note" ]; then
     SHELL_LIB_SUITE_EXEC_SKIP_REASON=$(sed -n '1p' "$note")
@@ -362,6 +407,25 @@ shell_lib_suite_run() {
     skiplist="$skiplist$skip"$'\n'
   done
 
+  # The time limit, validated before anything runs, like the skip list: a
+  # limit that silently is not one lets the caller's budget kill a file
+  # mid-run, the outcome it was set to prevent.
+  local limit="${SHELL_LIB_SUITE_LIMIT:-}" bound="${SHELL_LIB_SUITE_FILE_BOUND:-$SHELL_LIB_SUITE_DEFAULT_FILE_BOUND}"
+  local started=$SECONDS deferring=0 deferred=0 first_deferred="" left
+  # A leading zero is refused too: bash arithmetic reads `08` as a bad octal
+  # number and `010` as 8.
+  case "$limit" in
+    '' | 0) ;;
+    *[!0-9]* | 0*)
+      printf 'shell-lib-suite: refusing — SHELL_LIB_SUITE_LIMIT must be a whole number of seconds, got %s.\n' "$limit" >&2
+      return 2 ;;
+  esac
+  case "$bound" in
+    '' | *[!0-9]* | 0*)
+      printf 'shell-lib-suite: refusing — SHELL_LIB_SUITE_FILE_BOUND must be a whole number of seconds above 0, got %s.\n' "$bound" >&2
+      return 2 ;;
+  esac
+
   local rc=0 ran=0 skipped=0 failed=0 failed_names="" skipped_names="" is_skip
   local self_skipped=0 self_skipped_names="" exec_rc is_self_skip cached=0
   if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
@@ -385,10 +449,31 @@ shell_lib_suite_run() {
       printf '== %s == SKIPPED by name\n' "$f"
       continue
     fi
+    # Once one file is deferred, every later one is too, without a ledger
+    # lookup: a lookup costs a snapshot and a hash (about 0.4 s a file on the
+    # Factory host), which is time the limit says is gone, and a later call
+    # reaches these files anyway.
+    if [ "$deferring" -eq 1 ]; then
+      deferred=$((deferred + 1))
+      printf '== %s == DEFERRED\n' "$f"
+      continue
+    fi
     if _shell_lib_suite_cache_lookup "$f"; then
       cached=$((cached + 1))
       printf '== %s == %s\n' "$f" "$GATE_LEDGER_SUITE_HIT"
       continue
+    fi
+    if [ -n "$limit" ]; then
+      left=$((limit - (SECONDS - started)))
+      if [ "$left" -lt "$bound" ]; then
+        if [ "$left" -lt 0 ]; then left=0; fi
+        deferring=1
+        deferred=$((deferred + 1))
+        first_deferred=$base
+        printf '== %s == DEFERRED: %ds left of the %ds limit, under the %ds a file is allowed\n' \
+          "$f" "$left" "$limit" "$bound"
+        continue
+      fi
     fi
     printf '== %s ==\n' "$f"
     # `if shell_lib_suite_exec …` and not a bare call, for the same errexit
@@ -462,6 +547,9 @@ shell_lib_suite_run() {
   if [ "$cached" -gt 0 ]; then
     self_col="$self_col, cached $cached"
   fi
+  if [ "$deferred" -gt 0 ]; then
+    self_col="$self_col, deferred $deferred (from $first_deferred)"
+  fi
   printf 'shell-lib-suite: %s — found %d, skipped %d (%s), ran %d, failed %d%s\n' \
     "$dir" "$found" "$skipped" "${skipped_names:-none}" "$ran" "$failed" "$self_col"
   if [ -n "$failed_names" ]; then
@@ -471,6 +559,23 @@ shell_lib_suite_run() {
     printf 'shell-lib-suite: %d file(s) SKIPPED THEMSELVES and were not graded on this host:%s\n' \
       "$self_skipped" "$self_skipped_names"
   fi
+  # What to do about the deferred files, and whether doing it will resume.
+  # Whether this call recorded its passes is the test the loop applied: a
+  # cache setting that survived the load check above, an open ledger, and a
+  # strict run.
+  if [ "$deferred" -gt 0 ]; then
+    printf 'shell-lib-suite: INCOMPLETE — %d file(s) not started, from %s on: less than the %ds a file is allowed was left of the %ds limit. Not a pass.\n' \
+      "$deferred" "$first_deferred" "$bound" "$limit"
+    if [ $((ran + self_skipped)) -eq 0 ]; then
+      printf 'shell-lib-suite: this call started no file at all, so running it again stops at %s again. Give it more time, or lower SHELL_LIB_SUITE_FILE_BOUND.\n' \
+        "$first_deferred"
+    elif [ -n "${SHELL_LIB_SUITE_CACHE:-}" ] && [ "${GATE_LEDGER_STATE:-}" = on ] && _gate_ledger_strict; then
+      printf 'shell-lib-suite: run the same command again: what this call passed comes back CACHED, and the next call starts at %s.\n' \
+        "$first_deferred"
+    else
+      printf 'shell-lib-suite: nothing this call passed was recorded (no pass ledger, or not a strict run), so running it again starts over. MUTATION_FIXTURES_STRICT=1 on a committed tree records the passes.\n'
+    fi
+  fi
 
   # ...and the census has to add up. This cannot catch an abort — an aborted
   # run never reaches this line at all, and that case is held instead by
@@ -478,14 +583,20 @@ shell_lib_suite_run() {
   # and grades what it returns. What it DOES catch is the next edit to the loop
   # above: a `continue`, a `break` or an early `return` that skips a file
   # without counting it, which is exactly the shape of the defect being fixed.
-  if [ $((ran + skipped + self_skipped + cached)) -ne "$found" ]; then
-    # The cached term only when there is one, so a run with no ledger prints
-    # the refusal exactly as before (shell-lib-suite_test.sh pins it).
+  if [ $((ran + skipped + self_skipped + cached + deferred)) -ne "$found" ]; then
+    # The cached and deferred terms only when there is one, so a run with no
+    # ledger and no limit prints the refusal exactly as before
+    # (shell-lib-suite_test.sh pins it).
     local cached_term=""
     if [ "$cached" -gt 0 ]; then cached_term=" + $cached cached"; fi
+    if [ "$deferred" -gt 0 ]; then cached_term="$cached_term + $deferred deferred"; fi
     printf 'shell-lib-suite: refusing — the census does not add up: %d ran + %d skipped + %d self-skipped%s != %d found. The loop did not reach every file it discovered.\n' \
       "$ran" "$skipped" "$self_skipped" "$cached_term" "$found" >&2
     return 2
+  fi
+  # A failure outranks INCOMPLETE: "one red, some unstarted" is a red run.
+  if [ "$rc" -eq 0 ] && [ "$deferred" -gt 0 ]; then
+    return "$SHELL_LIB_SUITE_INCOMPLETE_STATUS"
   fi
   return "$rc"
 }

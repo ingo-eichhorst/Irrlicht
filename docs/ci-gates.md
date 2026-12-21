@@ -970,7 +970,10 @@ given whatever is left, a gate that outlives it is **killed and reported
 `TIMEOUT` by name**, every gate behind it is reported **`NOT RUN`**, and both
 exit non-zero. Neither is a `SKIP` — `SKIP` means "this diff cannot break it",
 which is a finished answer; these two are the absence of one, and the closing
-block lists them again after the summary. `PREPUSH_BUDGET` overrides the hook's
+block lists them again after the summary. The tools/lib suite is the one
+exception: under a budget it stops starting files in time and reads
+`INCOMPLETE` instead of being killed (see "A resumable tools/lib run" below).
+`PREPUSH_BUDGET` overrides the hook's
 540s (`0` = unbounded, exactly the old behaviour); an unflagged
 `tools/preflight.sh` is unbounded and unchanged. The bounded runner is
 `tools/lib/gate-budget.sh` — pure bash 3.2, because `timeout(1)` is not on a
@@ -1297,6 +1300,82 @@ scoped run cannot be recorded as a full one.
 it is only as fresh as your last fetch. `ars-gate.sh` fetches itself. If that
 fetch moves the ref, the post-run hash differs and the pass is not recorded;
 the next run is then keyed on the new SHA.
+
+### A resumable tools/lib run (INCOMPLETE)
+
+The `tools` group's `tools/lib shell-lib tests` gate runs every
+`tools/lib/*_test.sh`. On the Factory host that is more than one foreground
+call can hold: on 2026-12-21 the suite was 147 files, one half of it took
+1811 s, and single mutation suites took 4 to 4.5 minutes. Before this, `--only
+tools --budget 560` was killed mid-file and read `TIMEOUT` on every call, and
+agents hand-rolled batches of files instead.
+
+Under `--budget` the gate now bounds itself instead of being killed.
+`tools/preflight.sh` hands the suite a time limit: what is left of the budget
+when the suite starts, less 60 s (`TOOLS_SUITE_RESERVE`) for the gates the
+`tools` group runs after it. The runner (`tools/lib/shell-lib-suite.sh`, "The
+time limit") then:
+
+- starts a file that has to run only while at least
+  `SHELL_LIB_SUITE_FILE_BOUND` seconds are left (default 300, which holds the
+  longest single suite measured above). A file skipped by name or `CACHED` is
+  not "started" and needs no time;
+- marks the first file that does not fit, and every file after it,
+  `== <file> == DEFERRED`, without a ledger lookup;
+- adds `deferred N (from <file>)` to the census, which must still add up;
+- returns 3. Preflight reports the gate `INCOMPLETE`: **not a pass**, and not a
+  `TIMEOUT` either, because nothing was killed. A FAIL in the same call
+  outranks it: the suite returns 1 and the gate reads FAIL.
+
+Preflight exits 3 when `INCOMPLETE` is the only thing short of a pass. Any
+FAIL, TIMEOUT, NOT RUN or failed attest check makes it 1. A fixture gate whose
+file is in the suite reads `SKIP (left to tools/lib shell-lib tests, which is
+INCOMPLETE)`, as it reads SKIP after a suite PASS or FAIL. Only the suite gate
+can be `INCOMPLETE`: any other gate that exits 3 is a FAIL, as before.
+
+**Resuming.** Run the same command again. Every file that passes a strict run
+is recorded in the pass ledger as soon as it finishes, so the next call reports
+it `CACHED` and reaches the first `DEFERRED` file at once:
+
+```bash
+MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only tools --budget 560   # repeat while it prints DEFERRED
+```
+
+Exit 3 means `INCOMPLETE` was the only shortfall. A failed file is never
+recorded, so every later call runs it again and exits 1; keep going while the
+suite still prints `DEFERRED` files, and the call that defers nothing lists
+every failure. On a Mac with no XCTest (the Factory host) a strict run always
+fails the five Swift mutation fixtures: `swift_mutation_skip_without_xctest`
+refuses to skip under `CI` or `MUTATION_FIXTURES_STRICT`, and CI grades them. A
+lax run, such as the pre-push hook's, lets them skip themselves.
+
+This resumes only when all of the following hold. The runner's closing lines
+say which one failed instead of promising a resume:
+
+- the run is strict (`MUTATION_FIXTURES_STRICT=1`, `CI`, or `--attest`), since
+  a lax run records nothing (see "What is recorded" above);
+- the ledger is on (not `PREFLIGHT_LEDGER=off`, not unreadable);
+- nothing changed between calls. A tools/lib file without a bounded input set
+  is keyed on the whole tree, so any edit, even an untracked file, re-runs it.
+  Commit first, then start the calls;
+- the call started at least one file. A budget under the bound plus the
+  reserve (about 360 s) starts none, and the runner says so: run it again with
+  a larger budget, not the same one.
+
+**What it does not change.** No gate checks anything different, and nothing new
+counts as a pass. Unbounded (no `--budget`, or `--budget 0`) the suite gets no
+limit and runs every file, as before. test.yml and smoke-test.sh set no limit,
+so CI runs every file. The variables are emptied for the files the runner
+executes, so a test file that drives a runner of its own is unbounded unless it
+sets one. `tools/lib/shell-lib-suite-limit_test.sh` holds the runner, the
+resume through the ledger and the preflight wiring;
+`tools/lib/shell-lib-suite-limit-mutations_test.sh` proves it red.
+
+**The pre-push hook.** The hook runs `--changed --budget 540`, and a push
+touching tools/lib triggers the whole suite. After the strict calls above have
+finished on the committed tree being pushed, the hook finds every file
+`CACHED`. If they have not, the hook now reads `INCOMPLETE` where it read
+`TIMEOUT`, and still refuses the push.
 
 ### The local-preflight attestation (#2239)
 

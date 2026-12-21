@@ -175,6 +175,30 @@ opt-in unless the change is Linux-specific. Perform the manual or UI checks
 named by triage. A broad readiness signal is not proof that the target behavior
 ran; poll the target condition to a deadline.
 
+The `tools` group does not fit one call on the Factory host: its tools/lib
+suite is about 150 files and more than 30 minutes there. Commit first, then run
+it strictly with a budget, and repeat the same command while the suite prints
+`DEFERRED` files:
+
+```bash
+MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --changed --only tools --budget 560
+```
+
+Under `--budget` the suite starts a file only while what is left still holds
+one (300 s, `SHELL_LIB_SUITE_FILE_BOUND`). It marks the rest `DEFERRED` and
+prints `INCOMPLETE`; with no failure the gate reads `INCOMPLETE` and exits 3.
+Neither is a pass, and nothing was killed. Each call records what passed in
+the pass ledger, so the next call reports those files `CACHED` and starts at
+the first `DEFERRED` one. A failed file is never recorded, so every call runs
+it again, and the call that defers nothing lists every failure. On the Factory
+host that list always holds the five Swift mutation fixtures, because strict
+mode refuses their no-XCTest skip; CI grades them. Fix any other failure before
+the next call. A call that says it started no file needs a larger budget.
+Without `MUTATION_FIXTURES_STRICT=1` (or `--attest`) nothing is recorded and
+every call starts over. Any edit, even an untracked file, re-runs every tools/lib
+file that is not a bounded mutation suite, so finish editing before the first
+call.
+
 Do not decide by hand which gates the diff can break — `--changed` already
 decides it, and records `SKIP (no changed files match)` for a gate whose
 trigger the diff misses. It composes with `--only`:
@@ -284,6 +308,13 @@ foreground. The pre-push hook re-runs the same gates against its own 540s
 budget, so leaving it on costs a second full run and can report `TIMEOUT` on
 work that already passed. `--no-verify` is correct ONLY after that chunked run;
 without one, let the hook run.
+
+A push that touches tools/lib triggers the whole tools/lib suite in the hook.
+On the Factory host, leave it on only after section 4's strict `--only tools`
+calls have finished on the same committed tree: the hook then finds every file
+`CACHED`. If the hook still reports the suite `INCOMPLETE` or `TIMEOUT`, or
+another gate outruns its budget, push to a new branch with `--no-verify` after
+those chunked calls and say so in the PR body.
 
 Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a

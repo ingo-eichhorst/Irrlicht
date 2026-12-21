@@ -192,10 +192,14 @@ summary_row() {
     }' <<<"$1"
 }
 
+# SHELL_LIB_SUITE_FILE_BOUND=5: under --budget the suite starts a file only
+# while its per-file bound still fits (shell-lib-suite.sh, "The time limit"),
+# and the default 300 s does not fit in 120 s. These files take milliseconds;
+# shell-lib-suite-limit_test.sh tests the limit itself.
 for budget in 0 120; do
   label="--budget $budget"
   [[ "$budget" == 0 ]] && label="unbounded"
-  OUT=$(env -u CI -u MUTATION_FIXTURES_STRICT PATH="$BIN:$PATH" HERDR_SESSION=qa-none \
+  OUT=$(env -u CI -u MUTATION_FIXTURES_STRICT PATH="$BIN:$PATH" HERDR_SESSION=qa-none SHELL_LIB_SUITE_FILE_BOUND=5 \
           bash "$SB/tools/preflight.sh" --only tools --budget "$budget" 2>&1); ST=$?
   if [[ "$ST" == 0 ]]; then
     pass "$label: exit 0 — a self-skip does not refuse the run"
