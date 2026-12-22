@@ -379,6 +379,13 @@ An absent check is not a passing check. Rebase and repeat the relevant checks
 when the PR is conflicting or an expected check did not run on the current
 head.
 
+**On a Factory task, do not wait for the checks.** That is a run whose prompt
+gives a task id and the `task report` commands. Read the checks once after the
+last push: fix one this diff already broke, and name the rest as pending, never
+as passed. Then clear the markers below and report done with the head SHA and
+the reviewer's hand-back attached, as `ir:fleet`'s "Brief a Factory task" shows.
+Whoever dispatched the task reads CI at that SHA.
+
 When review, simplification, and checks are complete, clear both WIP markers:
 
 ```bash

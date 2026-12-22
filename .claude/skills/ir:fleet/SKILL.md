@@ -279,6 +279,73 @@ the post includes these steps, run in the Factory worktree after the push:
 If step 1 lists a commit, or `<old>` is dirty or in use, skip the post and say
 so in the result. Never work around the poster's check.
 
+**Name other PRs by number, never by state.** A PR that was open when the brief
+was written can be merged when the run starts, and a task can sit pending for
+hours. So the brief gives the numbers and has the builder look first:
+
+```bash
+gh pr view <N> --json state,mergedAt,files
+```
+
+- `OPEN`: keep out of the paragraphs its diff changes.
+- `MERGED`: start from an `origin/main` that contains it. None of its
+  paragraphs is off limits.
+- `CLOSED`: ignore it.
+
+**A rework or polish brief caps the review at one round**, because a delegated
+reviewer costs about 200-275k tokens. In that round the builder fixes these,
+whatever severity the reviewer gave them:
+
+- a finding marked important;
+- a finding that shows an item of the brief is still unmet;
+- a finding that a comment, a doc or a printed line is untrue.
+
+Fix the last two in text only where that is enough. No fix starts a second
+review. The report names each fixing commit and what covers it (a test, a gate
+run, or "text only"), and lists every other finding as unfixed.
+
+**A brief ends at the push, not at green CI.** A run that polls CI spends its
+timeout and its budget on waiting; the rework of #2247 timed out that way. End
+every brief, `ir:exec` ones included, with this:
+
+```text
+Do not wait for CI. Once the push is confirmed with tools/lib/ref-exists.sh,
+and `local-preflight` is posted if this brief asks for it, report done with:
+the PR link, the head SHA, each gate that ran and its result, each review
+finding (fixed in <commit>, or unfixed), and anything not run with its reason.
+Attach the reviewer's own hand-back file to that report:
+  mkdir -p <worktree>/.build
+  cp <hand-back> <worktree>/.build/<N>-handback.txt
+  the done command from the task prompt, plus
+  --artifact <worktree>/.build/<N>-handback.txt
+```
+
+Factory copies the file when it accepts the report, so the copy outlives the
+worktree and the scratchpad. It refuses a path outside the directory the task
+runs in, which is why a scratchpad file is copied first, and `.build/` keeps the
+tree clean because git ignores it. Only a done report takes `--artifact`; a
+blocked or failed one gives the path in its message. Leave the attach lines out
+of a brief that asks for no review.
+
+**Then check CI yourself.** Run the second command as a background Bash call,
+which spends no tokens while it waits:
+
+```bash
+gh pr view <PR> --json headRefOid --jq .headRefOid   # the reported SHA
+gh pr checks <PR> --required --watch --interval 300
+```
+
+Exit 0 means every required check passed. "No required checks reported" means
+CI has not registered the push yet, so ask again. For anything else, read the
+log before you act:
+
+- The run was cancelled, or a check fails on `origin/main` too: that says
+  nothing about the PR. `gh run rerun <run-id>` once its cause is gone, and
+  leave the task closed.
+- The PR's own diff breaks the check: add the check, the run link and the
+  failing line to the task's instructions, then `factory task reopen <task-id>`
+  and `factory task run <task-id>`.
+
 ## Watch a running agent
 
 Each divergence the wave-1 run produced, with the check that catches it:
@@ -306,6 +373,16 @@ tools/lib/pr-exists.sh "feat/<N>-<slug>"
 gh pr view <PR> --json isDraft,mergeable,mergeStateStatus,headRefOid
 gh pr checks <PR>
 ```
+
+A Factory run's hand-back is the file it attached. This prints where the copy
+is, relative to the directory that holds Factory's `.factory/`:
+
+```bash
+factory run provenance <run-id> --json | jq -r '.records[].artifact.storage_path'
+```
+
+When the brief asked for a review and nothing is attached, the review is
+`UNPROVEN`. Do not dig it out of the builder's transcript.
 
 `fleet-review-evidence.sh` exits 0 only when the hand-back states the effort
 it ran at and carries either real findings or the explicit words "no

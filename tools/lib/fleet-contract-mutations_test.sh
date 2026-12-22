@@ -5,7 +5,7 @@
 # WHY THIS FILE EXISTS. fleet-contract_test.sh is a check the #2022 change
 # ADDS: it has no "before the fix" to run red, so per AGENTS.md and
 # docs/testing-philosophy.md it earns its place only by being seen to fail
-# when the thing it protects is broken. Nine breakages, proven separately
+# when the thing it protects is broken. Each breakage is proven separately,
 # because a single combined mutation could pass while one of them was
 # actually unguarded.
 #
@@ -129,6 +129,52 @@ assert_mutation_is_red \
   $'3. `git checkout -B <branch>`' \
   $'3. Stay detached.' \
   'ir:fleet no longer says how a detached rework gets onto its branch'
+
+# ── 10. A builder waits for CI again ────────────────────────────────────────
+assert_mutation_is_red \
+  'guard catches a Factory task brief that waits for CI' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'Do not wait for CI. Once the push' \
+  $'Wait for the required checks. Once the push' \
+  'ir:fleet no longer ends a Factory task brief at the push'
+
+assert_mutation_is_red \
+  'guard catches ir:exec making a Factory run wait for CI' \
+  '.claude/skills/ir:exec/SKILL.md' \
+  $'**On a Factory task, do not wait for the checks.**' \
+  $'**On a Factory task, wait for the checks too.**' \
+  'exec section 6 makes a Factory run wait for CI before it reports'
+
+# ── 11. The hand-back stays behind in the builder's scratchpad ──────────────
+assert_mutation_is_red \
+  'guard catches the hand-back no longer being attached' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'  --artifact <worktree>/.build/<N>-handback.txt' \
+  $'  the path of the hand-back' \
+  'ir:fleet no longer has the reviewer hand-back attached to the done report'
+
+# ── 12. The review cap loses its limit, or its exception ────────────────────
+assert_mutation_is_red \
+  'guard catches the one-round review cap being dropped' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'**A rework or polish brief caps the review at one round**' \
+  $'**A rework or polish brief reviews until nothing is found**' \
+  'ir:fleet no longer caps the review of a rework brief at one round'
+
+assert_mutation_is_red \
+  'guard catches an unmet brief item being left as a nit' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'- a finding that shows an item of the brief is still unmet;\n' \
+  $'' \
+  'ir:fleet no longer has a finding fixed when it shows a brief item is unmet'
+
+# ── 13. A brief states another PR's state as a fact ─────────────────────────
+assert_mutation_is_red \
+  'guard catches the PR-state lookup being dropped' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'gh pr view <N> --json state,mergedAt,files' \
+  $'# the brief says which PRs are open' \
+  'ir:fleet no longer has a builder read the state of the PRs its brief names'
 
 if [[ $fails -gt 0 ]]; then
   echo "fleet-contract-mutations: $fails FAILED"

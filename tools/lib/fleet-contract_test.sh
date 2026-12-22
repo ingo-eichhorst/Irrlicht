@@ -99,6 +99,11 @@ check review "$review_joined" 'tools/lib/pr-exists.sh feat/<N>-<slug>' \
 check review "$review_joined" 'Do not end a turn' \
   'exec section 6 no longer forbids ending a turn between the push and a PR'
 
+# A builder that polls CI holds its session open for the length of a CI run;
+# the #2247 rework timed out doing so.
+check review "$review_joined" 'On a Factory task, do not wait for the checks.' \
+  'exec section 6 makes a Factory run wait for CI before it reports'
+
 # A substring ref check must not come back. `ls-remote | grep` is legitimate
 # in exactly one place — exec section 2's work-in-progress search, where the
 # branch slug is not yet known, so a pattern is the only option and the
@@ -141,6 +146,22 @@ check fleet "$fleet_body" '**A brief names exactly one worktree to work in.**' \
 # local-preflight.sh refuses a detached HEAD, which is how a rework runs.
 check fleet "$fleet_body" 'git checkout -B <branch>' \
   'ir:fleet no longer says how a detached rework gets onto its branch to post local-preflight'
+
+# A brief said two PRs were open; one had merged before the run started.
+check fleet "$fleet_body" 'gh pr view <N> --json state,mergedAt,files' \
+  'ir:fleet no longer has a builder read the state of the PRs its brief names'
+# Under "fix only what the review marks important", a nit that showed a brief
+# item unmet left the builder to pick between the cap and the item (#2253).
+check fleet "$fleet_body" '**A rework or polish brief caps the review at one round**' \
+  'ir:fleet no longer caps the review of a rework brief at one round'
+check fleet "$fleet_body" '- a finding that shows an item of the brief is still unmet;' \
+  'ir:fleet no longer has a finding fixed when it shows a brief item is unmet'
+check fleet "$fleet_body" 'Do not wait for CI.' \
+  'ir:fleet no longer ends a Factory task brief at the push'
+# Hand-backs that lived only in a builder's transcript or scratchpad had to be
+# extracted by hand before fleet-review-evidence.sh could read them.
+check fleet "$fleet_body" '--artifact <worktree>/.build/<N>-handback.txt' \
+  'ir:fleet no longer has the reviewer hand-back attached to the done report'
 
 # ── ir:fleet — the refusals ─────────────────────────────────────────────────
 check fleet "$fleet_body" 'Explicit issue numbers only' \
