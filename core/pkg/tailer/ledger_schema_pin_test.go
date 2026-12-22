@@ -42,6 +42,7 @@ provider_cost_seen:bool
 resume_fingerprint:uint64
 schema_version:int
 session_error:*tailer.SessionError
+session_title:*tailer.SessionTitle
 task_seq:int
 tasks:[]tailer.Task`
 

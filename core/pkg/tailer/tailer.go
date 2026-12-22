@@ -340,6 +340,12 @@ type SessionMetrics struct {
 	// user message, like TaskQuestion.
 	AwaySummary *AwaySummary `json:"away_summary,omitempty"`
 
+	// SessionTitle is the agent's own name for the session (issue #2210),
+	// republished every pass from the tailer's sticky title. Empty when the
+	// transcript carries no title record; renderers then fall back to the
+	// git branch.
+	SessionTitle string `json:"session_title,omitempty"`
+
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count
 	// of still-running background subagents (issue #1036), read from the
 	// turn_duration system event's pendingBackgroundAgentCount field. Zero
@@ -543,6 +549,11 @@ type TranscriptTailer struct {
 	// (issue #979). Sporadic and lower-priority than lastTaskQuestion — the
 	// last one seen persists across passes; cleared on a real user message.
 	lastAwaySummary *AwaySummary
+
+	// sessionTitle holds the agent's own name for the session (issue #2210).
+	// Sticky across passes and NOT cleared on a user message: it names the
+	// session, not the current turn. See applySessionTitle for precedence.
+	sessionTitle *SessionTitle
 
 	// lastPendingBackgroundAgentCount holds Claude Code's own last-reported
 	// count of still-running background subagents, from the turn_duration

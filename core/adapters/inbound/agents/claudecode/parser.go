@@ -132,8 +132,8 @@ func resolveEventType(raw map[string]interface{}) string {
 }
 
 // handleEarlyReturn processes event types that never reach the message-content
-// pipeline (system/turn_done, user meta/interrupts, permission-mode). Returns
-// true when the caller should return ev immediately.
+// pipeline (system/turn_done, user meta/interrupts, permission-mode, session
+// titles). Returns true when the caller should return ev immediately.
 func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.ParsedEvent) bool {
 	switch eventType {
 	case "system":
@@ -147,11 +147,36 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 		}
 		ev.Skip = true
 		return true
+	case "custom-title":
+		readSessionTitle(raw, "customTitle", true, ev)
+		return true
+	case "ai-title":
+		readSessionTitle(raw, "aiTitle", false, ev)
+		return true
 	case "attachment":
 		handleAttachmentEvent(raw, ev)
 		return true
 	}
 	return false
+}
+
+// readSessionTitle reads a session-title record (issue #2210) onto ev:
+//
+//	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — a title set for the session
+//	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's generated title
+//
+// A custom-title is not only a /rename. The CLI writes one for /rename (seen
+// on 2.1.348 for #2210), and Claude Desktop writes one on its own: 21 of the
+// 24 committed recordings carrying one are Desktop sessions with no /rename
+// (`rg -l '"type":"custom-title"' replaydata/agents/claudecode`, then each
+// file's "entrypoint"). Neither record carries a timestamp, so the tailer
+// decides by file order. The event is always skipped: a title is never turn
+// activity.
+func readSessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {
+	ev.Skip = true
+	if text, _ := raw[key].(string); text != "" {
+		ev.SessionTitle = &tailer.SessionTitle{Text: text, Custom: custom}
+	}
 }
 
 // handleAttachmentEvent extracts task_reminder snapshots into ev.TaskSnapshot
