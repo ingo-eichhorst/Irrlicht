@@ -39,11 +39,16 @@
 #      run answers no file CACHED from a per-file record a non-attest strict
 #      run made, and a file that skips itself inside the suite makes the
 #      suite SKIP and the run fail;
-#  11. (#2237) host `muthost` covers the mutation-suite gate: the same two
-#      rules hold for it, and an attested run runs every suite or none. A
-#      suite this host cannot run (XCTest) makes the gate SKIP with nothing
-#      started and nothing posted, and under --budget the gate is NOT RUN
-#      even when other runs left a record for every suite.
+#      In both this and 11, a pass an attest run recorded on this exact tree
+#      does answer CACHED;
+#  11. (#2237) host `muthost` covers the mutation-suite gate: the same rules
+#      hold for it. `--attest --chunk k/n` runs and records a slice and posts
+#      nothing; the posting run posts only once every suite has an attested
+#      pass on this tree, and then starts none. A suite that failed, skipped
+#      itself or changed the tree is not recorded. Under --budget a gate with
+#      a suite missing is NOT RUN, whatever other runs recorded. A suite this
+#      host cannot run (XCTest) makes the gate SKIP with nothing started and
+#      nothing posted.
 #
 # The poster's own preconditions are graded in local-preflight_test.sh. This
 # file tests checks the change ADDS, so its red is proven by committed
@@ -457,6 +462,18 @@ else
   fail "an attest run answered a file CACHED from a per-file record (or the suite did not PASS): exit $ST, row '$(row "tools/lib shell-lib tests")', calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
+pf STUB_LOGIN=suite-login --attest --only tools
+if [[ "$ST" == 0 && "$(row "tools/lib shell-lib tests")" == PASS ]] && ! grep -q "^sitelinttest" <<<"$RAN" &&
+  grep -qE '^== tools/lib/site-lint_test\.sh == CACHED .*\(attested ' <<<"$OUT"; then
+  pass "a second attest run on the same tree answers the file from the first one's own record"
+else
+  fail "10: a second attest run did not answer from the first one's record: calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+pf STUB_LOGIN=suite-login --attest --no-cache --only tools
+grep -qx "sitelinttest strict=1" <<<"$RAN" && pass "--no-cache: the attest run runs every file again" ||
+  { fail "--attest --no-cache answered a file from a record"; show; }
+commit_push ten.txt one
 pf STUB_LOGIN=suite-login STUB_SKIP77=1 --attest --only tools
 if [[ "$ST" != 0 && "$(row "tools/lib shell-lib tests")" == SKIP ]] && grep -qF "SKIPPED ITSELF: cannot run on this host" <<<"$OUT"; then
   pass "a file that skips itself inside the covered suite: the suite reads SKIP and the run fails"
@@ -467,33 +484,71 @@ fi
 
 echo "== 11. the mutation-suite gate, covered (#2237) =="
 MUT="tools/lib mutation suites"
-# Section 10's non-attest runs left a per-file record for both suites, and the
-# tree has not moved since.
-pf STUB_LOGIN=mut-login --attest --only tools
-if [[ "$ST" == 0 && "$(row "$MUT")" == PASS && "$(summary_rows | tr '\n' '|')" == "$MUT|" ]] &&
-  grep -qx "clifix strict=1" <<<"$RAN" && grep -qx "ddfix strict=1" <<<"$RAN" &&
-  ! grep -qE '^== tools/lib/.* == CACHED ' <<<"$OUT"; then
-  pass "an attest run runs every mutation suite, strict, whatever other runs recorded"
-else
-  fail "the covered mutation-suite gate: exit $ST, row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
-  show
-fi
+ATT="attest:tools/lib"
+# has_record <id> — the ledger holds a record under exactly this id.
+has_record() { cut -f1 "$LEDGER" 2>/dev/null | grep -qxF -- "$1"; }
+# A per-file record for both suites on this tree, from a non-attest run.
+rm -f "$LEDGER"
+pf MUTATION_FIXTURES_STRICT=1 --only tools
+has_record tools/lib/cli-version-mutations_test.sh && has_record tools/lib/drive-daemon-mutations_test.sh ||
+  { fail "11: the non-attest run left no per-file records to test against"; show; }
 pf STUB_LOGIN=mut-login --attest --only tools --budget 300
 if [[ "$ST" != 0 && "$(row "$MUT")" == "NOT RUN" && -z "$RAN" ]] &&
-  grep -qF "without --budget, in one call:  tools/preflight.sh --attest --only tools" <<<"$OUT" &&
-  grep -qF "The posting run runs every suite again" <<<"$OUT" && ! grep -qF -- "--chunk" <<<"$OUT"; then
-  pass "--budget: NOT RUN with no suite started, and the advice is the unbounded attest call, not --chunk"
+  grep -qx "    tools/preflight.sh --attest --chunk 1/1" <<<"$OUT" && ! grep -qF "git push" <<<"$OUT"; then
+  pass "--budget, suites only other runs recorded: NOT RUN, none started, and the --attest --chunk calls are printed"
 else
   fail "suites recorded by other runs, under --budget: exit $ST, row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
+pf STUB_LOGIN=mut-login --attest --chunk 1/2
+if [[ "$ST" == 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == PASS && "$RAN" == "clifix strict=1" ]] &&
+  has_record "$ATT/cli-version-mutations_test.sh"; then
+  pass "--attest --chunk 1/2 runs its slice, strict, records it for the attestation and posts nothing"
+else
+  fail "--attest --chunk 1/2: exit $ST, $NPOSTS post(s), row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+has_record "attest:$MUT" && fail "a slice left a record for the whole mutation-suite gate" ||
+  pass "a slice leaves no record for the whole gate"
+pf STUB_LOGIN=mut-login --attest --post --budget 300
+if [[ "$ST" != 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == "NOT RUN" && -z "$RAN" ]] &&
+  grep -qx "    drive-daemon-mutations_test.sh" <<<"$OUT" && ! grep -qx "    cli-version-mutations_test.sh" <<<"$OUT"; then
+  pass "one slice of two: the posting run refuses, posts nothing and names the suite that is missing"
+else
+  fail "one slice of two attested: exit $ST, $NPOSTS post(s), row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+pf STUB_LOGIN=mut-login STUB_RC=1 --attest --chunk 2/2
+[[ "$ST" != 0 && "$(row "$MUT")" == FAIL ]] && ! has_record "$ATT/drive-daemon-mutations_test.sh" &&
+  pass "a suite that fails in a slice is not recorded" || { fail "a failing slice: exit $ST, row '$(row "$MUT")'"; show; }
+pf STUB_LOGIN=mut-login STUB_SKIP77=1 --attest --chunk 2/2
+[[ "$ST" != 0 && "$(row "$MUT")" == SKIP ]] && ! has_record "$ATT/drive-daemon-mutations_test.sh" &&
+  pass "a suite that skips itself in a slice is not recorded" || { fail "a self-skip in a slice was recorded, or passed: exit $ST, row '$(row "$MUT")'"; show; }
+pf STUB_LOGIN=mut-login STUB_TOUCH=left-behind.txt --attest --chunk 2/2
+[[ "$ST" != 0 ]] && ! has_record "$ATT/drive-daemon-mutations_test.sh" &&
+  pass "a suite that changes the tree while it runs is not recorded" || { fail "a suite that changed the tree was recorded for the attestation (exit $ST)"; show; }
+rm -f "$SB/left-behind.txt"
+pf STUB_LOGIN=mut-login --attest --chunk 2/2
+pf STUB_LOGIN=mut-login --attest --post --budget 300
+if [[ "$ST" == 0 && "$NPOSTS" == 1 && "$(row "$MUT")" == PASS && -z "$RAN" ]] && grep -qF "host=muthost" <<<"$POSTS"; then
+  pass "both slices attested: the posting run starts no suite, inside a budget, and posts"
+else
+  fail "both slices attested, then --attest --post: exit $ST, $NPOSTS post(s), row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+commit_push eleven-a.txt one
+pf STUB_LOGIN=mut-login --attest --post --budget 300
+[[ "$ST" != 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == "NOT RUN" && -z "$RAN" ]] &&
+  pass "slices attested on another tree count for nothing" ||
+  { fail "slices attested on another tree answered for this one: exit $ST, $NPOSTS post(s), row '$(row "$MUT")'"; show; }
 pf STUB_LOGIN=mut-login --attest --post
-if [[ "$ST" == 0 && "$NPOSTS" == 1 ]] && grep -qx "clifix strict=1" <<<"$RAN" && grep -qF "host=muthost" <<<"$POSTS"; then
-  pass "--attest --post: every suite ran in the posting run, and it posted"
+if [[ "$ST" == 0 && "$NPOSTS" == 1 ]] && grep -qx "clifix strict=1" <<<"$RAN" && grep -qx "ddfix strict=1" <<<"$RAN"; then
+  pass "--attest --post with no slices and no budget: every suite ran in the posting run, and it posted"
 else
   fail "muthost --attest --post: exit $ST, $NPOSTS post(s), calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
+commit_push eleven-b.txt one
 pf STUB_LOGIN=mut-login STUB_SKIP77=1 --attest --post
 if [[ "$ST" != 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == SKIP ]] && grep -qF "SKIPPED ITSELF: cannot run on this host" <<<"$OUT"; then
   pass "a mutation suite that skips itself: the gate reads SKIP and nothing is posted"
@@ -516,6 +571,9 @@ else
   fail "an XCTest suite this host cannot run: exit $ST, row '$(row "$MUT")', $NPOSTS post(s), calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
+pf "PATH=$SWBIN:$BIN:$PATH" STUB_DEV="$TMP/clt" STUB_LOGIN=mut-login --attest --chunk 1/3
+[[ "$(row "$MUT")" == SKIP && -z "$RAN" ]] && pass "...and a slice starts nothing there either" ||
+  { fail "a slice on a host that cannot run every suite: row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"; show; }
 
 if [[ "$rc" -eq 0 ]]; then echo "preflight-attest_test: ALL PASS"; else echo "preflight-attest_test: FAILURES" >&2; fi
 exit "$rc"

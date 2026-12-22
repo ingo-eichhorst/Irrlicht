@@ -106,6 +106,12 @@
 #                                        the pushed HEAD if every covered gate
 #                                        is PASS or CACHED (see "attestation"
 #                                        below)
+#   tools/preflight.sh --attest --chunk 2/5
+#                                      # a slice of every mutation suite, for an
+#                                        attestation: each suite it passes is
+#                                        recorded for this exact tree, and the
+#                                        --attest --post run answers it CACHED.
+#                                        Refused with --post.
 #   tools/preflight.sh --changed --chunk 2/5
 #                                      # only the tools/lib mutation suites,
 #                                        and of the ones this diff selects only
@@ -240,9 +246,10 @@ if [[ "$CHUNK_GIVEN" == 1 ]]; then
     exit 2
   fi
   # Checked here, before the attest block asks gh for a login: the refusal
-  # does not depend on one.
-  if [[ "$ATTEST" == 1 ]]; then
-    echo "--chunk runs a slice of one gate, and an attestation speaks for whole gates: it cannot be combined with --attest" >&2
+  # does not depend on one. --attest alone is fine: the slice records each
+  # suite it passes, and the posting run needs a record for every one.
+  if [[ "$POST" == 1 ]]; then
+    echo "--chunk runs a slice of one gate, and a posted attestation speaks for whole gates: it cannot be combined with --post" >&2
     exit 2
   fi
   ONLY=tools
@@ -899,6 +906,7 @@ mutation_gate_row() {
 mutation_suites_plan() {
   local suites=() s sel="" all_why="" verdict suite why gone e_suite e_re e_name hit grc
   local runnable=() run_why=() exempt=() probe="" i j kept=() uncached=() n k prefix
+  local lookup=gate_ledger_suite_lookup
   while IFS= read -r s; do
     [[ -n "$s" ]] && suites+=("$s")
   done < <(for s in tools/lib/$MUTATION_SCOPE_PATTERN; do [[ -e "$s" ]] && printf '%s\n' "$s"; done | LC_ALL=C sort)
@@ -966,9 +974,10 @@ mutation_suites_plan() {
     runnable+=("$suite"); run_why+=("$why")
   done <<<"$sel"
 
-  # An attested run speaks for every suite (#2264): --changed and --chunk are
-  # refused, so what is left to skip one is a missing XCTest. Then the gate is
-  # SKIP and starts none: its run could end only in a post that refuses.
+  # An attestation speaks for every suite (#2264): --changed is refused, and
+  # the slices are dealt below, so what is left to skip one here is a missing
+  # XCTest. Then the gate is SKIP and starts none, in a slice too: no run
+  # could end in anything but a post that refuses.
   if [[ "$ATTEST" == 1 && -n "$MUTATION_SKIP_TABLE" ]]; then
     while IFS=$'\t' read -r suite why; do
       [[ -n "$suite" ]] && echo "  == tools/lib/$suite == SKIPPED: $why"
@@ -1014,19 +1023,13 @@ mutation_suites_plan() {
 
   # Under a budget, none starts that the ledger cannot answer: a suite takes
   # seconds to ten minutes, and one killed mid-row has broken a tracked file.
-  # An attest run reads no per-file record (#2264), so the ledger answers none
-  # of its suites; it cannot be split into chunks either.
-  if budget_is_bounded && [[ "$ATTEST" == 1 ]]; then
-    mutation_gate_row "NOT RUN" "an attested run runs all ${#kept[@]} suites, and a budget would kill one mid-row"
-    echo "  Run it unbounded, in one call:  tools/preflight.sh $RERUN_HINT tools"
-    overall=1
-    return 1
-  fi
+  # An attest run asks for the records attest runs made (#2264), not those.
+  [[ "$ATTEST" == 1 ]] && lookup=gate_ledger_suite_attest_lookup
   if budget_is_bounded; then
     for i in "${kept[@]}"; do
       s=${runnable[$i]}
       case " ${exempt[*]-} " in *" $s "*) continue ;; esac
-      if [[ "$NO_CACHE" == 1 ]] || ! gate_ledger_suite_lookup "$s" 2>/dev/null; then
+      if [[ "$NO_CACHE" == 1 ]] || ! "$lookup" "$s" 2>/dev/null; then
         uncached+=("${s##*/}")
       fi
     done
@@ -1034,6 +1037,7 @@ mutation_suites_plan() {
       n=$(( (${#uncached[@]} + MUTATION_SUITES_PER_CHUNK - 1) / MUTATION_SUITES_PER_CHUNK ))
       prefix="tools/preflight.sh"
       if [[ "$CHANGED" == 1 ]]; then prefix="$prefix --changed"; fi
+      if [[ "$ATTEST" == 1 ]]; then prefix="$prefix --attest"; fi
       MUTATION_CHUNK_CMDS=""
       for (( k = 1; k <= n; k++ )); do
         MUTATION_CHUNK_CMDS="${MUTATION_CHUNK_CMDS}$prefix --chunk $k/$n"$'\n'
@@ -1261,12 +1265,17 @@ if want tools; then
     SHELL_LIB_SUITE_CACHE=on
     # shellcheck disable=SC2034  # as above
     [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
-    # Attest mode (#2264) never answers CACHED from a per-file record: any
-    # strict run writes those, keyed on the file's own closure rather than
-    # the whole tree. Every file runs, in both tools gates; its pass is still
-    # recorded.
-    # shellcheck disable=SC2034  # as above
-    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+    # Attest mode (#2264) never answers CACHED from those per-file records:
+    # any strict run writes them, keyed on the file's own closure rather than
+    # the whole tree. It answers only from a pass an attest run recorded on
+    # this exact tree, in both tools gates. That is what lets --chunk slices
+    # add up to the posting run, and lets that run post inside the 300 s CI's
+    # `decide` job waits.
+    if [[ "$ATTEST" == 1 ]]; then
+      SHELL_LIB_SUITE_CACHE=attest
+      # shellcheck disable=SC2034  # as above
+      [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=attest-record
+    fi
   fi
 fi
 if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
@@ -1563,11 +1572,13 @@ swift_build() {
     return 1
   fi
 
-  ( cd platforms/macos && swift build --force-resolved-versions )
+  ( cd platforms/macos && swift build ${1+"$@"} --force-resolved-versions )
 }
 
 swift_suite() {
-  swift_build || return 1
+  # The tests too, with the command CI's swift-build job runs: this gate is
+  # what a covered swift-build row stands for (local-preflight-covered.tsv).
+  swift_build --build-tests || return 1
 
   # The suite runs through tools/lib/swift-suite.sh rather than being invoked
   # directly, because this gate's exit code was not a sufficient signal and the
@@ -1850,12 +1861,14 @@ if [[ -n "$MUTATION_CHUNK_CMDS" ]]; then
   echo "  --budget it starts no suite without a passing record. Run, each as its own"
   echo "  foreground call, then push again:"
   sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
-  echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
+  if [[ "$ATTEST" != 1 ]]; then
+    echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
+  fi
 elif [[ -n "$mutation_unfinished" && "$ATTEST" == 1 ]]; then
   echo
-  echo "  tools/lib mutation suites was $mutation_unfinished: an attested run starts it only"
-  echo "  without --budget, in one call:  tools/preflight.sh $RERUN_HINT tools"
-  echo "  The posting run runs every suite again: this gate is never CACHED."
+  echo "  tools/lib mutation suites was $mutation_unfinished: the budget ran out before it"
+  echo "  knew which suites have an attested pass. To get the calls for the rest:"
+  echo "    tools/preflight.sh $RERUN_HINT tools --budget 540"
 elif [[ -n "$mutation_unfinished" ]]; then
   echo
   echo "  tools/lib mutation suites was $mutation_unfinished: the budget ran out before it"

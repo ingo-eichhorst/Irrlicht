@@ -675,9 +675,9 @@ if section refuse "--chunk values and combinations preflight refuses"; then
   # deadline; one that loops (a `shift 2` on a missing value) is killed at
   # it and reads 124. The refusal must be the LAST line: a message printed
   # without its exit falls through, and the sandbox then exits 2 for some
-  # later reason (with --attest: it has no local-preflight.sh to load).
+  # later reason (with --attest --post: it has no local-preflight.sh to load).
   for args in "--chunk 0/2" "--chunk 3/2" "--chunk a/b" "--chunk 1/0" "--chunk" "--chunk 1/2 --only go" \
-              "--chunk 1/2 --linux" "--chunk 1/2 --budget 30" "--chunk 1/2 --attest"; do
+              "--chunk 1/2 --linux" "--chunk 1/2 --budget 30" "--chunk 1/2 --attest --post"; do
     # shellcheck disable=SC2086  # the args are the words above
     PF_DEADLINE_TENTHS=300 pf $args
     [[ "$ST" == 2 && "$(tail -n 1 <<<"$OUT")" == --chunk* ]] && [[ -z "$RAN" ]] \

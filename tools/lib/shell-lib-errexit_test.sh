@@ -657,6 +657,21 @@ row 'gate-ledger.sh::gate_ledger_suite_record' 'gate_ledger_suite_record (refuse
 row 'gate-ledger.sh::gate_ledger_suite_lookup' 'gate_ledger_suite_lookup (a hit)' 0 \
     "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record' \
     'gate_ledger_suite_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_key' 'gate_ledger_suite_attest_key' 0 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_record' 'gate_ledger_suite_attest_record (a strict pass)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"' \
+    'gate_ledger_suite_attest_record'
+row 'gate-ledger.sh::gate_ledger_suite_attest_record' 'gate_ledger_suite_attest_record (refuses with no key)' 2 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_attest_record'
+row 'gate-ledger.sh::gate_ledger_suite_attest_lookup' 'gate_ledger_suite_attest_lookup (a hit)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_attest_record' \
+    'gate_ledger_suite_attest_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_lookup' 'gate_ledger_suite_attest_lookup (an ordinary record only: a miss)' 1 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record' \
+    'gate_ledger_suite_attest_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
 row 'shell-lib-suite.sh::_shell_lib_suite_cache_lookup' '_shell_lib_suite_cache_lookup (a hit)' 0 \
     "$GL_OPEN"'; . tools/lib/shell-lib-suite.sh; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record; SHELL_LIB_SUITE_CACHE=on' \
     '_shell_lib_suite_cache_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'

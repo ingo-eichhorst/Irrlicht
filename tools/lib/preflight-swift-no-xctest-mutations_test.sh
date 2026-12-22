@@ -74,6 +74,13 @@ assert_mutation_is_red \
   'run_gate "macOS Swift build" true' \
   "a broken build must refuse the run"
 
+assert_mutation_is_red \
+  "catches a build half that leaves the tests out on an Xcode host" \
+  "tools/preflight.sh" \
+  '  swift_build --build-tests || return 1' \
+  '  swift_build || return 1' \
+  "it is not CI's swift-build"
+
 if [[ $fails -gt 0 ]]; then
   echo "preflight-swift-no-xctest-mutations: $fails FAILED"
   exit 1
