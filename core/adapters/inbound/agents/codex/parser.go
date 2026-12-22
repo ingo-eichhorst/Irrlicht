@@ -131,10 +131,16 @@ func (p *Parser) applyCumulativeContribution(cumBreakdown *tailer.UsageBreakdown
 	if cumBreakdown == nil {
 		return
 	}
+	// Split the growth of the whole prompt (net input plus cached) rather than
+	// diffing each bucket. A cursor persisted before cached_input_tokens was
+	// read (#2233) holds the whole prompt in Input and 0 in CacheRead; bucket
+	// diffs against it would drop new input and count old cached tokens again.
+	prompt := max(0, cumBreakdown.Input+cumBreakdown.CacheRead-p.cursor.Input-p.cursor.CacheRead)
+	cached := min(prompt, max(0, cumBreakdown.CacheRead-p.cursor.CacheRead))
 	delta := tailer.UsageBreakdown{
-		Input:     max(0, cumBreakdown.Input-p.cursor.Input),
+		Input:     prompt - cached,
 		Output:    max(0, cumBreakdown.Output-p.cursor.Output),
-		CacheRead: max(0, cumBreakdown.CacheRead-p.cursor.CacheRead),
+		CacheRead: cached,
 	}
 	if delta.Input > 0 || delta.Output > 0 || delta.CacheRead > 0 {
 		ev.Contribution = &tailer.PerTurnContribution{
@@ -695,7 +701,7 @@ func extractCodexRateLimitWindow(raw interface{}, sampledAt time.Time) *tailer.R
 }
 
 // extractOpenAIUsageBreakdown parses an OpenAI-style usage map into a UsageBreakdown,
-// including nested input_tokens_details.cached_tokens for accurate cache-hit pricing.
+// including the cached share of the input for accurate cache-hit pricing.
 func extractOpenAIUsageBreakdown(usage map[string]interface{}) *tailer.UsageBreakdown {
 	bd := &tailer.UsageBreakdown{}
 	hasData := false
@@ -709,10 +715,11 @@ func extractOpenAIUsageBreakdown(usage map[string]interface{}) *tailer.UsageBrea
 		hasData = true
 	}
 
-	// OpenAI Responses API: cached tokens are nested inside input_tokens_details.
-	// Prefer that over flat cache_read_input_tokens (which OpenAI doesn't use).
-	if details, ok := usage["input_tokens_details"].(map[string]interface{}); ok {
-		applyCodexCachedTokens(bd, details)
+	// Codex rollouts write a flat cached_input_tokens beside input_tokens. The
+	// raw OpenAI Responses API nests the same count in input_tokens_details.
+	applyCodexCachedTokens(bd, usage["cached_input_tokens"])
+	if details, ok := usage["input_tokens_details"].(map[string]interface{}); ok && bd.CacheRead == 0 {
+		applyCodexCachedTokens(bd, details["cached_tokens"])
 	}
 	// Fallback for older Codex format.
 	if bd.CacheRead == 0 {
@@ -729,12 +736,12 @@ func extractOpenAIUsageBreakdown(usage map[string]interface{}) *tailer.UsageBrea
 	return bd
 }
 
-// applyCodexCachedTokens sets bd.CacheRead from details.cached_tokens and
+// applyCodexCachedTokens sets bd.CacheRead from a cached-token count and
 // deducts it from bd.Input to avoid double-counting (cached tokens are
 // already included in input_tokens by OpenAI). Split out of
 // extractOpenAIUsageBreakdown (go:S3776).
-func applyCodexCachedTokens(bd *tailer.UsageBreakdown, details map[string]interface{}) {
-	v, ok := details["cached_tokens"].(float64)
+func applyCodexCachedTokens(bd *tailer.UsageBreakdown, count interface{}) {
+	v, ok := count.(float64)
 	if !ok || v <= 0 {
 		return
 	}

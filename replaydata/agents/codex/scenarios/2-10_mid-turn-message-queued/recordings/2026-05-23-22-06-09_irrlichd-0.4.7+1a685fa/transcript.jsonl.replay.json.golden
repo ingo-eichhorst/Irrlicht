@@ -21,9 +21,10 @@
     "flicker_count": 0,
     "flickers_by_category": {},
     "flickers_by_reason": {},
-    "estimated_cost_usd": 3.36599,
-    "cum_input_tokens": 664822,
+    "estimated_cost_usd": 0.629414,
+    "cum_input_tokens": 56694,
     "cum_output_tokens": 1396,
+    "cum_cache_read_tokens": 608128,
     "model_name": "gpt-5.5",
     "execution_confidence": 100
   },
