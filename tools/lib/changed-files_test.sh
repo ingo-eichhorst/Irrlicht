@@ -179,6 +179,27 @@ assert_eq "a tree whose ONLY change is an untracked file is not an empty set" \
 assert_scope "…and that file puts its Go module in scope" \
   in go_module_touched core "$uo"
 
+echo "== a non-ASCII name is listed as it is, not quoted =="
+# git's default core.quotePath prints pkg/sub/é.go as "pkg/sub/\303\251.go",
+# quotes included, which no `^pkg/` trigger, module predicate or mutation-suite
+# subject matches. One file per source: committed, staged, unstaged, untracked.
+ACCENT="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$UNTRACKED_ONLY" "$ACCENT"' EXIT
+(
+  cd "$ACCENT" || exit 1
+  git init -q . && git config user.email t@t && git config user.name t
+  mkdir -p pkg/sub && echo base >pkg/sub/ü.go
+  git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
+  echo new >pkg/sub/é.go && git add -A && git commit -qm work
+  echo new >pkg/sub/ö.go && git add -A
+  echo more >>pkg/sub/ü.go
+  echo new >pkg/sub/ä.go
+) >/dev/null 2>&1
+ac=$( cd "$ACCENT" && . "$DIR/changed-files.sh" && changed_files_vs_origin_main )
+assert_eq "committed, staged, unstaged and untracked non-ASCII names" \
+  "$(printf 'pkg/sub/é.go\npkg/sub/ö.go\npkg/sub/ü.go\npkg/sub/ä.go' | LC_ALL=C sort)" "$ac"
+assert_scope "…and they put their Go module in scope" in go_module_touched pkg "$ac"
+
 echo "== the changed set is repo-root-relative from any cwd =="
 # `git ls-files --others` alone lists only what is under the CALLER's cwd and
 # prints it cwd-relative, while the three `git diff` lines are root-relative
@@ -195,7 +216,7 @@ echo "== changed_files_vs_origin_main: no resolvable baseline must abort, not re
 # empty set scopes every gate to a skip. Returning 0 there would mean a fresh
 # or shallow clone gets a fully green pre-push run that checked nothing.
 NOREMOTE="$(mktemp -d)"
-trap 'rm -rf "$TMP" "$UNTRACKED_ONLY" "$NOREMOTE"' EXIT
+trap 'rm -rf "$TMP" "$UNTRACKED_ONLY" "$ACCENT" "$NOREMOTE"' EXIT
 (
   cd "$NOREMOTE" || exit 1
   git init -q . && git config user.email t@t && git config user.name t
@@ -214,7 +235,7 @@ echo "== callers hard-fail rather than skip everything when this lib is missing 
 # sibling lib/ reproduces exactly that.
 REPO_ROOT_FOR_TEST="$(cd "$DIR/../.." && pwd)"
 NOLIB="$(mktemp -d)"
-trap 'rm -rf "$TMP" "$UNTRACKED_ONLY" "$NOREMOTE" "$NOLIB"' EXIT
+trap 'rm -rf "$TMP" "$UNTRACKED_ONLY" "$ACCENT" "$NOREMOTE" "$NOLIB"' EXIT
 for script in security-scan.sh preflight.sh; do
   # --local on security-scan.sh keeps a regression off the network: without the
   # guard it would fall through to the gh alert gates instead of exiting here.

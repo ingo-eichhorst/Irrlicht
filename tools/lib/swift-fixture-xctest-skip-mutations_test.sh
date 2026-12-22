@@ -140,8 +140,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "8. a nested runner writing its caller's ledger is caught" \
   "tools/lib/shell-lib-suite.sh" \
-  'SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" bash "$file" || st=$?' \
-  'SHELL_LIB_SUITE_SKIP_NOTE="$note" bash "$file" || st=$?' \
+  '  SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" ' \
+  '  SHELL_LIB_SUITE_SKIP_NOTE="$note" ' \
   "a nested runner's self-skip leaked into the caller's ledger"
 
 assert_mutation_is_red \

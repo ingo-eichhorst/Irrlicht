@@ -11,11 +11,12 @@
 #   2. the list parser refuses each malformed shape it knows.
 #   3. the real tools/lib/local-preflight-covered.tsv: valid; the host map the
 #      maintainer decided (2026-12-20); a row for every host and every CI
-#      step or job it describes, and one for the mutation suites (#2237); each
-#      row's gate run by preflight.sh in its group; and each covered gate
-#      declared in gate-inputs.sh or run every time. #2239's lock that no host covers a gate running a shell-lib
-#      runner was lifted by #2264, together with the two rules that make it
-#      safe; tools/lib/preflight-attest_test.sh drives both.
+#      step or job it describes, and no other; each row's gate run by
+#      preflight.sh in its group; and each covered gate declared in
+#      gate-inputs.sh or run every time. #2239's lock that no host covers a
+#      gate running a shell-lib runner was lifted by #2264, together with the
+#      two rules that make it safe; tools/lib/preflight-attest_test.sh drives
+#      both.
 #
 # Parts 1 and 2 test checks this change ADDS. tools/lib/local-preflight-mutations_test.sh
 # breaks each parser rule, and each poster refusal a precondition can trip, in
@@ -340,18 +341,11 @@ jobs=$(awk '/^jobs:$/ { j = 1; next } j && /^[^ #]/ { j = 0 } j && /^  [a-z][a-z
   pass "macos-swift.yml's jobs are the Linux decide job (#2264, no row), swift-build, swift-test and the dispatch-only swift-snapshot-evidence" ||
   fail "macos-swift.yml's jobs changed ($jobs): give a new pull_request job a row for every host"
 want_checks=$(printf '%s\nmacos-swift.yml/swift-build\nmacos-swift.yml/swift-test\n' "$want_checks")
-# The mutation suites (#2237) have a row of their own under the step they
-# belong to: a preflight gate apart runs them, and a same-repo PR's CI skips
-# them. The verifier never judges go-test covered without it
-# (local-preflight-verify_test.sh).
-SHELL_LIB_STEP="test.yml/go-test/Test the shared shell libs"
-grep -qxF "$SHELL_LIB_STEP" <<<"$want_checks" || fail "test.yml has no step '${SHELL_LIB_STEP##*/}' — the mutation suites' row names a step that is gone"
-want_checks=$(printf '%s\n%s/mutation suites\n' "$want_checks" "$SHELL_LIB_STEP")
 [[ $(grep -c . <<<"$want_checks") -ge 10 ]] || fail "read only $(grep -c . <<<"$want_checks") CI checks — the parser is stale"
 while IFS= read -r h; do
   have=$(awk -F '\t' -v h="$h" '$1 == "gate" && $2 == h { print $3 }' "$LIST" | sort)
   if [[ "$have" == "$(sort <<<"$want_checks")" ]]; then
-    pass "host $h has exactly one row per CI check, and one for the mutation suites ($(grep -c . <<<"$have"))"
+    pass "host $h has exactly one row per CI check and no other ($(grep -c . <<<"$have"))"
   else
     fail "host $h's rows do not match the CI checks:"
     diff <(sort <<<"$want_checks") <(printf '%s\n' "$have") | sed 's/^< /  missing: /; s/^> /  extra:   /' >&2

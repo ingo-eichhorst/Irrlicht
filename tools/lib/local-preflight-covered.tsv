@@ -13,13 +13,8 @@
 #   gate    <host-id>  <ci-check>  <preflight-group>  <preflight-gate>  covered|excluded  <reason>
 #
 # <ci-check> is <workflow>/<job>[/<step>] as GitHub runs it on pull_request.
-# "Test the shared shell libs" has two rows, because two preflight gates run
-# its files: the step's own, and `<step>/mutation suites` for the suites a
-# same-repo PR's CI skips (#2237). tools/lib/local-preflight-verify.sh never
-# judges go-test covered without a covered row for the second.
 # A row is `covered` when that host can run the gate, the gate fits one 600 s
-# call (or runs in --attest --chunk slices that do), and a strict attest run
-# there has run it. The local run is
+# call, and a strict attest run there has run it. The local run is
 # authoritative (#2264, reading (a)): a Go or node version that differs from
 # CI's does not exclude a row. Every other row, unprobed ones included, is
 # `excluded`, and CI keeps running it. tools/lib/local-preflight-verify.sh
@@ -43,7 +38,6 @@ gate	factory	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helpe
 gate	factory	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	covered	of validate: OK on both sides; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
 gate	factory	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	covered	scripts/lib found 31 and ran 31 on both sides (162 s here); a self-skip inside it makes an attest run SKIP and refuse (#2264); local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b, and node v26.7.0 here against CI's pinned 24
 gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	covered	its 60 files took 337 s here on 2026-12-22, strict and with no ledger, and none skipped itself; the posting run answers them from the attested pass
-gate	factory	test.yml/go-test/Test the shared shell libs/mutation suites	tools	tools/lib mutation suites	covered	all 95 suites passed here on 2026-12-22, the 5 XCTest ones with Xcode 27.3; --attest --chunk runs them in slices; go-test is never covered without this row, because a same-repo PR's CI skips these suites
 gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build + test	covered	the gate runs swift build --build-tests, the command CI's job runs, before the suite; passed here on 2026-12-22 with Xcode 27.3
 gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	890 tests, 0 failures here on 2026-12-22 with Xcode 27.3, including the 58 image-suite tests CI skips
 
@@ -59,6 +53,5 @@ gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Deskto
 gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	not probed on this host
 gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	not probed on this host
 gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test the shared shell libs/mutation suites	tools	tools/lib mutation suites	excluded	not probed on this host; go-test is never covered without this row
 gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	excluded	not probed on this host
 gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	not probed on this host

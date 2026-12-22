@@ -41,16 +41,6 @@
 #    23. the complete marker is never written;
 #    24. replaydata/ changing during the night is never recorded.
 #
-#   25. tools/preflight.sh's fixture_gate line for this fixture dropping a file a row
-#       mutates → preflight_trigger_check names it.
-#
-# preflight_trigger_check runs first, in every mode and on a dirty tree too (it
-# mutates nothing): tools/preflight.sh --changed selects this fixture by a
-# regex (its fixture_gate line, a selection edge of the mutation-suite gate
-# since #2237), and a push editing only a file a row mutates would otherwise
-# skip it, leaving a stranded anchor to fail first in CI (#1209).
-# `--trigger-only` runs just that check; row 25 uses it.
-#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -62,49 +52,9 @@ MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 NAME="nightly-mutations"
 
 NIGHTLY_GO="tools/onboarding-factory/cmd/of/nightly.go"
-NIGHTLY_GO_TEST="tools/onboarding-factory/cmd/of/nightly_test.go"
-NIGHTLY_CASES="tools/onboarding-factory/cmd/of/testdata/nightly/cases.json"
 RELEASE_GO="tools/onboarding-factory/cmd/of/release.go"
-RELEASE_GO_TEST="tools/onboarding-factory/cmd/of/release_test.go"
 NIGHTLY_SH="tools/onboarding-factory/scripts/nightly.sh"
 NIGHTLY_SH_TEST="tools/onboarding-factory/scripts/lib/nightly_test.sh"
-# Every file a row below mutates (row 25's tools/preflight.sh aside: the suite
-# gate's own trigger matches it), plus the test files whose names the rows are
-# judged by. A row with a new target adds it here.
-TRIGGER_PROBES=("$NIGHTLY_GO" "$NIGHTLY_GO_TEST" "$NIGHTLY_CASES" "$RELEASE_GO" "$RELEASE_GO_TEST" "$NIGHTLY_SH" "$NIGHTLY_SH_TEST")
-
-# preflight_trigger_check: the "nightly mutation fixture" fixture_gate line in
-# tools/preflight.sh (a selection edge since #2237) fires on every
-# TRIGGER_PROBES file and still scopes.
-preflight_trigger_check() {
-  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
-  re="$(grep -a -B1 -F '"nightly mutation fixture" bash tools/lib/nightly-mutations_test.sh' "$pf" \
-        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
-  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
-    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
-    echo "      nightly mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
-    return 1
-  fi
-  for probe in "${TRIGGER_PROBES[@]}"; do
-    if ! grep -qE -- "$re" <<<"$probe"; then
-      echo "FAIL: preflight-trigger: the nightly gate does NOT fire on $probe — a push editing"
-      echo "      only that file skips this fixture. Regex: $re"
-      bad=1
-    fi
-  done
-  # Vacuity guard: a regex matching everything would satisfy every probe above.
-  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
-    echo "FAIL: preflight-trigger: the nightly gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
-  return $bad
-}
-
-preflight_trigger_check
-trigger_rc=$?
-[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
-
 for tool in git jq go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
 done
@@ -118,11 +68,11 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     echo "  (failing rather than skipping: CI/strict mode)" >&2
     exit 1
   fi
-  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit "$trigger_rc"
+  echo "  (skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit 0
 fi
 
-fails=$trigger_rc
+fails=0
 
 # The driver rows reuse one unmutated `of`: they mutate nightly.sh, not Go.
 OF_BIN="$(mktemp "${TMPDIR:-/tmp}/nightly-mut-of.XXXXXX")" || { echo "FAIL: $NAME — cannot create a temp file" >&2; exit 1; }
@@ -346,12 +296,6 @@ assert_sh_red "the complete marker never written" "$NIGHTLY_SH" \
 assert_sh_red "replaydata changing never recorded" "$NIGHTLY_SH" \
   $'[[ -n "$rd_status" ]] && RD_CHANGED=true' $'[[ -n "$rd_status" ]] && RD_CHANGED=false' \
   "$NIGHTLY_SH_TEST" "FAIL: replaydata_changed recorded — expected [true] got [false]"
-
-# ── 25. the preflight trigger losing a probed file ──
-assert_sh_red "the preflight trigger losing release.go" tools/preflight.sh \
-  'cmd/of/(nightly|release)(_test)?\.go' 'cmd/of/(nightly)(_test)?\.go' \
-  "tools/lib/$NAME""_test.sh --trigger-only" \
-  "FAIL: preflight-trigger: the nightly gate does NOT fire on $RELEASE_GO"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -114,12 +114,12 @@ jobs:
     # it now compiles and tests on Linux too). coverage.yml runs on ubuntu but
     # silently swallows failures, so it is not a gate.
     runs-on: macos-latest
-    # A push to main runs every mutation suite. On 82a86ae3e (run 51035661500,
-    # 2026-12-22) that took 119.6 minutes against a cap of 120, so the cap is
-    # 180. It is meant to turn a hang into a red check within three hours
-    # rather than at GitHub's 6-hour default. A same-repo PR skips most of the
-    # suites (#2237): #2274's own two finished runs took 21 and 22 minutes.
-    timeout-minutes: 180
+    # Without the mutation suites (#2237) this job should take under 22
+    # minutes: it took 19 on #2268 (2026-12-22) and 22 on #2274, upper bounds,
+    # because both runs still included the XCTest mutation suites. The cap is
+    # meant to turn a hang into a red check within an hour rather than at
+    # GitHub's 6-hour default.
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -139,10 +139,9 @@ jobs:
 
       # The recording rig's websocket capture (#2225) runs node's global
       # WebSocket client, which only Node 22 and later ship without a flag.
-      # daemon-visibility_test.sh and run-cell-bundle_test.sh (smoke test),
-      # and tools/lib/drive-daemon-mutations_test.sh and
-      # run-bundle-mutations_test.sh (shared shell libs), drive the real
-      # capture script and fail loudly on a node without it. Pinned here,
+      # daemon-visibility_test.sh and run-cell-bundle_test.sh (smoke test)
+      # drive the real capture script and fail loudly on a node without it.
+      # Pinned here,
       # as web-test.yml pins it, rather than left to whatever node the runner
       # image happens to carry.
       - name: Set up Node
@@ -252,26 +251,15 @@ jobs:
       # status under the `-e` above (`|| true` would not — it hands back
       # `true`'s status, silently reporting every failing run as 0).
       #
-      # mutation_scope_ci (#2237) is what keeps this step short on a PR: on a
-      # pull_request from a branch of this repository, opened by a person, it
-      # puts the `*-mutations_test.sh` files (73 of the step's 76.5 min on main
-      # 83e1c2b9b, run 50857991754) in the runner's skip table, and the census
-      # names each one with the reason. They are meant to run on the author's
-      # machine instead, scoped to the diff (tools/preflight.sh --changed, which
-      # the pre-push hook runs); nothing here checks that they did. The
-      # exception is a suite that skips itself without XCTest: it still runs
-      # here, since a PR made on a host with no XCTest has nowhere else to run
-      # it. This step on a push to main runs
-      # all of them (`decide` skips go-test there only for a tree whose
-      # attested local run ran them all, #2264), and so do dependabot, any other bot, a fork, and any run
-      # whose event payload cannot be read. It reads only what the runner
-      # provides (GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
-      # GITHUB_REPOSITORY), so this step passes nothing in.
+      # The `*-mutations_test.sh` files are not part of this run, for any event
+      # or author (#2237): they took 73 of the step's 76.5 min on main
+      # 83e1c2b9b (run 50857991754), and mutation-suites.yml runs them nightly.
+      # The census says how many were excluded.
       - name: Test the shared shell libs
         run: |
           rc=0
           . tools/lib/shell-lib-suite.sh
           . tools/lib/mutation-scope.sh
-          mutation_scope_ci tools/lib || rc=$?
+          SHELL_LIB_SUITE_EXCLUDE=$MUTATION_SCOPE_PATTERN
           shell_lib_suite_run tools/lib posix-lint_test.sh bash-lint_test.sh || rc=$?
           exit "$rc"

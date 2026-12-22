@@ -19,7 +19,7 @@
 # Each was run with these exact anchors through tools/mutate.sh before this
 # file was written, and went red with the messages asserted below.
 #
-# Runs on macos-latest only (test.yml's tools/lib/*_test.sh loop) — `swift` is
+# Runs on macos-latest only (.github/workflows/mutation-suites.yml, nightly) — `swift` is
 # not installed on the Linux job. The assert lives in swift-mutation-assert.sh.
 
 set -uo pipefail
