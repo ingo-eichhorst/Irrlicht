@@ -93,7 +93,7 @@ An agent is "NEW" only if both:
 
 The canonical source of truth is `core/adapters/inbound/agents/` (registered in `all.go`'s `All()`) + `core/adapters/inbound/orchestrators/`. As of this writing:
 
-- `live`: Claude Code (`anthropics/claude-code`), OpenAI Codex (`openai/codex`), Pi (`earendil-works/pi`, renamed from `badlogic/pi-mono` in v0.74), Aider (`Aider-AI/aider`), OpenCode (`anomalyco/opencode`), Kiro (adapter targets Kiro CLI specifically, `AdapterName "kiro-cli"`; product repo `kirodotdev/Kiro`), Gemini CLI (`google-gemini/gemini-cli`), Antigravity (closed-source, no public repo), Mistral Vibe (`mistralai/mistral-vibe`), GitHub Copilot CLI (`github/copilot-cli`, `AdapterName "copilot"`), Hermes Agent (`NousResearch/hermes-agent`, `core/adapters/inbound/agents/hermes`), Junie (JetBrains, `https://www.jetbrains.com/junie/`, `AdapterName "junie"`), Muse (Meta's `muse` CLI, no public repo known in-repo, `AdapterName "muse"`), DeepSeek Harness (npm `@deepseek-ai/dsh`, no public repo known in-repo, `AdapterName "dsh"`), Gas Town (`gastownhall/gastown`).
+- `live`: Claude Code (`anthropics/claude-code`), OpenAI Codex (`openai/codex`), Pi (`earendil-works/pi`, renamed from `badlogic/pi-mono` in v0.74), Aider (`Aider-AI/aider`), OpenCode (`anomalyco/opencode`), Kiro (two adapters: Kiro CLI, `AdapterName "kiro-cli"`, and Kiro IDE, `AdapterName "kiro-ide"`; product repo `kirodotdev/Kiro`), Gemini CLI (`google-gemini/gemini-cli`), Antigravity (closed-source, no public repo), Mistral Vibe (`mistralai/mistral-vibe`), GitHub Copilot CLI (`github/copilot-cli`, `AdapterName "copilot"`), Hermes Agent (`NousResearch/hermes-agent`, `core/adapters/inbound/agents/hermes`), Junie (JetBrains, `https://www.jetbrains.com/junie/`, `AdapterName "junie"`), Muse (Meta's `muse` CLI, no public repo known in-repo, `AdapterName "muse"`), DeepSeek Harness (npm `@deepseek-ai/dsh`, no public repo known in-repo, `AdapterName "dsh"`), Gas Town (`gastownhall/gastown`).
 - `planned`: Cursor, Claude Squad, Qwen Code, Crush, Continue, Goose, Kilo Code, Paperclip, Ruflo, Multiclaude, SWE-agent.
 - Everything else: `none`.
 
@@ -179,11 +179,10 @@ Write the updated data. Sort agents by category (agent first), then by stars des
 Run the HTML generator:
 
 ```bash
-python3 .claude/skills/ir:agent-landscape/assets/generate.py   # if checked in
-# else: use the generator documented below
+python3 .claude/skills/ir:agent-landscape/assets/generate.py
 ```
 
-If the generator script is not checked in, the latest reference implementation lives in the commit that last touched `site/landscape/`. Use it as-is rather than re-writing it from scratch.
+Use the checked-in script as-is rather than re-writing it from scratch.
 
 The generator must:
 - Rank GitHub agents by `log10(stars + 1)` when no ≥30-day snapshot exists (no fake trend bonus).

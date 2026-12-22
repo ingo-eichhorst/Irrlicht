@@ -114,11 +114,10 @@ jobs:
     # it now compiles and tests on Linux too). coverage.yml runs on ubuntu but
     # silently swallows failures, so it is not a gate.
     runs-on: macos-latest
-    # A run took about 90 minutes while it held the mutation suites (measured
-    # in #2264's body, 2026-12-21); they took 73 of them (below). The cap is
-    # meant to turn a hang into a red check within two hours rather than at
-    # GitHub's 6-hour default.
-    timeout-minutes: 120
+    # Without the mutation suites (#2237) this job took 19 minutes on #2268
+    # (2026-12-22) and 22 on #2274. The cap is meant to turn a hang into a red
+    # check within an hour rather than at GitHub's 6-hour default.
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

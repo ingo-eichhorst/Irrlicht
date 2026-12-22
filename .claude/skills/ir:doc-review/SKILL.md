@@ -96,8 +96,8 @@ reuses it verbatim for whatever remains unresolved):
   verify that against actual call sites/behavior (grep for where the constant/function is really
   used) before repeating the comment as fact — comments go stale faster than code, and a drafted
   fix that just echoes a stale comment is itself a new validity defect.
-- **Verification** — the concrete re-check (e.g. "the path resolves", "the grid lists all 7
-  adapters", "the count matches `All()`").
+- **Verification** — the concrete re-check (e.g. "the path resolves", "the grid lists
+  every adapter `All()` returns", "the count matches `All()`").
 
 ### 6b. Apply every determinable fix directly
 Skip this step entirely if `--report-only` was passed — every finding then stays unresolved and
