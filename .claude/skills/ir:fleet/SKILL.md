@@ -285,66 +285,87 @@ hours. So the brief gives the numbers and has the builder look first:
 
 ```bash
 gh pr view <N> --json state,mergedAt,files
+gh pr diff <N>    # when it is OPEN: which paragraphs it changes
 ```
 
 - `OPEN`: keep out of the paragraphs its diff changes.
-- `MERGED`: start from an `origin/main` that contains it. None of its
-  paragraphs is off limits.
+- `MERGED`: none of its paragraphs is off limits. New work starts from an
+  `origin/main` that contains it; a rework merges that `origin/main` in.
 - `CLOSED`: ignore it.
 
-**A rework or polish brief caps the review at one round**, because a delegated
-reviewer costs about 200-275k tokens. In that round the builder fixes these,
-whatever severity the reviewer gave them:
+**A rework or polish brief caps the review at one round.** A delegated reviewer
+costs well over 100k tokens. The cap still leaves no brief item unmet, because
+the brief carries this text:
 
-- a finding marked important;
-- a finding that shows an item of the brief is still unmet;
-- a finding that a comment, a doc or a printed line is untrue.
-
-Fix the last two in text only where that is enough. No fix starts a second
-review. The report names each fixing commit and what covers it (a test, a gate
-run, or "text only"), and lists every other finding as unfixed.
+```text
+Run one review of the new commits with ir:code-review at effort <tier>. The
+reviewer marks each finding important or nit, gives each a plain
+`category: <value>` line with one of ir:code-review's five values, and ends with
+`review: effort=<tier> findings=<N>`. Save its raw final text as
+<N>-handback.txt and run tools/lib/fleet-review-evidence.sh on that file.
+Fix every finding marked important. Whatever its severity, also fix a finding
+that shows an item of this brief is still unmet, or that a comment, a doc or a
+printed line is untrue; change text only where that is enough.
+No fix starts a second review. List every other finding as unfixed.
+```
 
 **A brief ends at the push, not at green CI.** A run that polls CI spends its
 timeout and its budget on waiting; the rework of #2247 timed out that way. End
-every brief, `ir:exec` ones included, with this:
+every brief, `ir:exec` ones included, with this. Leave its last paragraph out
+when the brief asks for no review:
 
 ```text
-Do not wait for CI. Once the push is confirmed with tools/lib/ref-exists.sh,
-and `local-preflight` is posted if this brief asks for it, report done with:
-the PR link, the head SHA, each gate that ran and its result, each review
-finding (fixed in <commit>, or unfixed), and anything not run with its reason.
-Attach the reviewer's own hand-back file to that report:
-  mkdir -p <worktree>/.build
-  cp <hand-back> <worktree>/.build/<N>-handback.txt
+Do not wait for CI. After the push, `git ls-remote origin refs/heads/<branch>`
+must print the SHA that `git rev-parse HEAD` prints. Post `local-preflight` if
+this brief asks for it. Then report done with: the PR link, the head SHA, each
+gate that ran and its result, each review finding (fixed in <commit>, covered by
+<test, gate run or "text only">; or unfixed), each check still pending, and
+anything not run with its reason.
+
+Attach the reviewer's own hand-back file. <run-dir> is the directory this run
+started in, whichever worktree the work is in:
+  mkdir -p <run-dir>/.build
+  cp <N>-handback.txt <run-dir>/.build/
   the done command from the task prompt, plus
-  --artifact <worktree>/.build/<N>-handback.txt
+  --artifact .build/<N>-handback.txt
 ```
 
-Factory copies the file when it accepts the report, so the copy outlives the
-worktree and the scratchpad. It refuses a path outside the directory the task
-runs in, which is why a scratchpad file is copied first, and `.build/` keeps the
-tree clean because git ignores it. Only a done report takes `--artifact`; a
-blocked or failed one gives the path in its message. Leave the attach lines out
-of a brief that asks for no review.
+`tools/lib/ref-exists.sh` cannot confirm a rework's push: the branch was there
+before it. Factory copies the attached file when it accepts the report, so the
+copy outlives the worktree and the scratchpad. It refuses a path outside
+`<run-dir>`, and git ignores `.build/`, so the tree stays clean. Only a done
+report takes `--artifact`; a blocked or failed one gives the path in its
+message.
 
-**Then check CI yourself.** Run the second command as a background Bash call,
-which spends no tokens while it waits:
+**Then check CI yourself.** Run the wait as a background Bash call, which spends
+no tokens until it ends:
 
 ```bash
-gh pr view <PR> --json headRefOid --jq .headRefOid   # the reported SHA
-gh pr checks <PR> --required --watch --interval 300
+gh pr view <PR> --json headRefOid --jq .headRefOid
+gh pr checks <PR> --watch --interval 300 > /dev/null; gh pr checks <PR>
 ```
 
-Exit 0 means every required check passed. "No required checks reported" means
-CI has not registered the push yet, so ask again. For anything else, read the
-log before you act:
+If the first line is not the reported SHA, that push is not the PR's head, and
+its checks say nothing about this run. "No checks reported" means CI has not
+registered the push yet, so ask again. Read every row, not only the required
+ones: `swift-test` is not required, and the Factory host cannot run it. A row
+that is missing or `skipping` has not passed unless `docs/ci-gates.md` says why
+it may be skipped. A red advisory check (AGENTS.md, "Merging with an advisory
+check red") reopens nothing. Read the log of any other red row before you act:
 
-- The run was cancelled, or a check fails on `origin/main` too: that says
-  nothing about the PR. `gh run rerun <run-id>` once its cause is gone, and
-  leave the task closed.
-- The PR's own diff breaks the check: add the check, the run link and the
-  failing line to the task's instructions, then `factory task reopen <task-id>`
-  and `factory task run <task-id>`.
+- Cancelled, or a flake: `gh run rerun <run-id>`, and leave the task closed.
+- Red on `origin/main` too: leave the task closed. A rerun would test the old
+  merge commit again, so once `main` is fixed, run `gh pr update-branch <PR>`
+  and check CI at the new head.
+- Broken by the PR's own diff: reopen the task.
+
+**Reopen with a new start.** The old brief starts from a tree without the PR's
+commits, or has `ir:exec` stop because a PR for the ticket exists. Rewrite it
+first: `factory task edit <task-id> --instructions "<text>"` replaces the whole
+text. Add the check, the run link and the failing line. Take start and push from
+the "Rework, everything pushed" row; a task created with `--no-worktree` instead
+names its existing worktree and asks to continue it. Then run
+`factory task reopen <task-id>` and `factory task run <task-id>`.
 
 ## Watch a running agent
 

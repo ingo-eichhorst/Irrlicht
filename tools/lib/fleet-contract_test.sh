@@ -104,6 +104,9 @@ check review "$review_joined" 'Do not end a turn' \
 check review "$review_joined" 'On a Factory task, do not wait for the checks.' \
   'exec section 6 makes a Factory run wait for CI before it reports'
 
+check proof "$proof_joined" 'wait for that check except on a Factory task' \
+  'exec section 4 makes a Factory run wait for the Swift check in CI'
+
 # A substring ref check must not come back. `ls-remote | grep` is legitimate
 # in exactly one place — exec section 2's work-in-progress search, where the
 # branch slug is not yet known, so a pattern is the only option and the
@@ -121,6 +124,7 @@ for file in "$FLEET" "$EXEC"; do
 done
 
 fleet_body=$(cat "$FLEET")
+fleet_joined=$(tr '\n' ' ' < "$FLEET")
 
 # ── ir:fleet — the three answers it must never collapse ─────────────────────
 check fleet "$fleet_body" 'UNDECLARED' \
@@ -152,16 +156,25 @@ check fleet "$fleet_body" 'gh pr view <N> --json state,mergedAt,files' \
   'ir:fleet no longer has a builder read the state of the PRs its brief names'
 # Under "fix only what the review marks important", a nit that showed a brief
 # item unmet left the builder to pick between the cap and the item (#2253).
-check fleet "$fleet_body" '**A rework or polish brief caps the review at one round**' \
+check fleet "$fleet_body" '**A rework or polish brief caps the review at one round.**' \
   'ir:fleet no longer caps the review of a rework brief at one round'
-check fleet "$fleet_body" '- a finding that shows an item of the brief is still unmet;' \
+check fleet "$fleet_body" 'No fix starts a second review.' \
+  'ir:fleet lets a fix in a rework start a second review'
+check fleet "$fleet_joined" 'Whatever its severity, also fix a finding that shows an item of this brief is still unmet' \
   'ir:fleet no longer has a finding fixed when it shows a brief item is unmet'
 check fleet "$fleet_body" 'Do not wait for CI.' \
   'ir:fleet no longer ends a Factory task brief at the push'
+# ref-exists.sh passes on a rework whose push was rejected: the branch is old.
+check fleet "$fleet_joined" 'must print the SHA that `git rev-parse HEAD` prints' \
+  'ir:fleet no longer confirms a rework push by comparing the SHA'
+check fleet "$fleet_body" 'report done with: the PR link, the head SHA' \
+  'ir:fleet no longer asks a builder to report the head SHA it pushed'
 # Hand-backs that lived only in a builder's transcript or scratchpad had to be
 # extracted by hand before fleet-review-evidence.sh could read them.
-check fleet "$fleet_body" '--artifact <worktree>/.build/<N>-handback.txt' \
+check fleet "$fleet_body" '--artifact .build/<N>-handback.txt' \
   'ir:fleet no longer has the reviewer hand-back attached to the done report'
+check fleet "$fleet_body" 'gh run rerun <run-id>`, and leave the task closed' \
+  'ir:fleet no longer keeps a task closed when CI was cancelled or flaked'
 
 # ── ir:fleet — the refusals ─────────────────────────────────────────────────
 check fleet "$fleet_body" 'Explicit issue numbers only' \
