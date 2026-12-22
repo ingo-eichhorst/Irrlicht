@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -91,6 +92,14 @@ type probePrimitiveT struct {
 func probeStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	// Registered after t.TempDir's own cleanup (go1.27.1's makeTempDir adds
+	// the RemoveAll when it first creates the test's temp parent), so it runs
+	// before that RemoveAll: t.Cleanup runs the last one registered first.
+	t.Cleanup(func() {
+		if err := settleProbeStub(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	// CopyFS keeps each script's execute bit.
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "probe"))); err != nil {
 		t.Fatal(err)
@@ -99,6 +108,83 @@ func probeStub(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// probeStubSettle bounds settleProbeStub's wait. The monitor records a pane's
+// end once the pane is gone and no record-churn holds it; the bound is there
+// for a loaded runner.
+const probeStubSettle = 10 * time.Second
+
+// settleProbeStub waits until the pane the stub tmux in dir started can no
+// longer write into dir: the pane's monitor has made its last write,
+// pane.status, and the process group the pane led is empty. A pane whose end
+// is not yet recorded gets SIGKILL, sent to its group, first, so a pane the
+// probe left running is ended rather than waited for. A monitor that
+// state/record-churn holds is let go after the first look. fake-child.sh,
+// which fake-agent.sh starts in a group of its own, is not waited for; it
+// writes nothing. The error names what was still running at the deadline.
+//
+// A file that appears in state/ between RemoveAll's listing of it and its
+// rmdir fails t.TempDir's cleanup with "directory not empty", #2260's CI
+// failure. The likely writers are the monitor's two writes after the probe's
+// kill-server, or fake-agent.sh's first line, `env > state/agent.env`, in a
+// child the stub's SIGTERM to the pane does not reach; waiting for
+// pane.status and the group covers both.
+func settleProbeStub(dir string) error {
+	state := filepath.Join(dir, "state")
+	// A pane exists once new-session has run. pane.pid alone would miss one
+	// whose monitor has not written that file yet: the stub starts the
+	// monitor in the background, and the monitor writes it after the fork.
+	if calls, err := os.ReadFile(filepath.Join(state, "calls.log")); err != nil || !strings.Contains(string(calls), "new-session") {
+		return nil
+	}
+	start := time.Now()
+	deadline := start.Add(probeStubSettle)
+	killed, released := false, false
+	for {
+		pid := 0
+		if b, err := os.ReadFile(filepath.Join(state, "pane.pid")); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		_, err := os.Stat(filepath.Join(state, "pane.status"))
+		recorded := err == nil
+		// The monitor reaps the pane and only then writes pane.signal (for a
+		// signal death) and pane.status (tmux.sh's pane_monitor), so while
+		// pane.status is absent the pid, and the group it leads, are still
+		// the pane's, bar the moment between the reap and those writes.
+		// pid > 1 keeps the negation away from kill(-1), which signals every
+		// process this user owns.
+		if pid > 1 && !recorded && !killed {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			killed = true
+		}
+		emptied := pid > 1 && errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH)
+		if recorded && emptied {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			var left []string
+			switch {
+			case pid <= 1:
+				left = append(left, "the stub never wrote a pid to state/pane.pid")
+			case !recorded:
+				left = append(left, fmt.Sprintf("the monitor of pane %d has not written state/pane.status, its last write", pid))
+			}
+			if pid > 1 && !emptied {
+				left = append(left, fmt.Sprintf("process group %d still has members", pid))
+			}
+			return fmt.Errorf("the stub tmux's pane had not settled %s after the test ended: %s; t.TempDir's RemoveAll would race what is still running (#2260)",
+				time.Since(start).Round(time.Millisecond), strings.Join(left, "; "))
+		}
+		// Let a monitor record-churn holds go, only now: the look above then
+		// found it still at work, so a cleanup that stopped waiting would
+		// report it rather than pass by luck (probe-mutations row 34).
+		if !released {
+			_ = os.Remove(filepath.Join(state, "record-churn"))
+			released = true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func readProbeReport(t *testing.T, out string) probeReportT {
@@ -335,6 +421,18 @@ func TestProbeFailsLoudlyWhenThePaneNeverStarts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stub, "state", "no-pane"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The pane's monitor goes on writing into state/ after the probe's
+	// kill-server ends the pane, until probeStub's cleanup lets it go (5s at
+	// most). This test failed in CI with "directory not empty" (#2260's
+	// comments count the runs), most likely its monitor's own two writes
+	// landing inside t.TempDir's RemoveAll. The churn makes that collision
+	// happen on every run: with the cleanup's registration removed, `go test
+	// ./tools/onboarding-factory/cmd/of/ -run
+	// 'TestProbeFailsLoudlyWhenThePaneNeverStarts$' -race -count=10` failed
+	// 10 runs in 10 with it (the PR for #2260 carries that run).
+	if err := os.WriteFile(filepath.Join(stub, "state", "record-churn"), []byte("5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out := filepath.Join(t.TempDir(), "probe-out")
 	code, _, stderr := runOf("probe", "fakeagent",
 		"--argv", filepath.Join(stub, "fake-agent.sh"),
@@ -355,6 +453,15 @@ func TestProbeFailsLoudlyWhenThePaneNeverStarts(t *testing.T) {
 	}
 	if r := readProbeReport(t, out); r.Error == "" || len(r.Actions) != 0 {
 		t.Fatalf("report error=%q actions=%d; want an error and no actions", r.Error, len(r.Actions))
+	}
+	// A probe that gives up still ends the session it started; with a real
+	// tmux the agent would otherwise keep running. probeStub's cleanup ends a
+	// pane left running, so without this check a probe that stopped doing so
+	// would pass here.
+	calls, _ := os.ReadFile(filepath.Join(stub, "state", "calls.log"))
+	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
+	if last := lines[len(lines)-1]; !strings.HasSuffix(last, " kill-server") {
+		t.Fatalf("the probe gave up without ending its tmux session: its last tmux call was %q\ncalls.log:\n%s", last, calls)
 	}
 }
 

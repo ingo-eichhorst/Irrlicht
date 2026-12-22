@@ -381,8 +381,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the tools group dropping the attest self-skip log" \
   "$PREFLIGHT" \
-  '  if [[ "$ATTEST" == 1 ]]; then export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"; fi' \
-  '  :' \
+  $'  if [[ "$ATTEST" != 1 ]]; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
+  $'  if true; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   "toolhost, a self-skipping gate after the shell-lib suite"
 
 assert_mutation_is_red \
@@ -406,16 +406,16 @@ assert_mutation_is_red \
   '  else' \
   "not macOS: exit"
 
-# ---- the runner-gate lock, on preflight.sh (lock: local-preflight_test.sh) ---
+# ---- the real covered-gate list (lock: local-preflight_test.sh's part 3) -----
 # shellcheck disable=SC2034  # as above
 LOCK_TEST="tools/lib/local-preflight_test.sh"
 
 assert_mutation_is_red \
-  "catches the mutation-suite gate falling out of the runner-gate lock (#2237)" \
-  "$PREFLIGHT" \
-  '      run_gate "tools/lib mutation suites" mutation_suites_run' \
-  '      run_gate "tools/lib mutation suites" mutation_suites_go' \
-  "the gates running a shell-lib runner read"
+  "catches a host losing its mutation-suites row (#2237)" \
+  "tools/lib/local-preflight-covered.tsv" \
+  $'gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
+  $'#gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
+  "host factory's rows do not match the CI checks"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-mutations: $fails FAILED"

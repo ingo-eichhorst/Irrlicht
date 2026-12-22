@@ -47,12 +47,17 @@ describe('sessionSections', () => {
   test('the row figures', () => {
     const [here, child, other] = sections[0].rows;
     expect(here).toMatchObject({
-      state: 'working', branch: 'main', tokens: '177K', context: '17.7%', model: 'opus-5.5', adapterTag: '', isHere: true,
+      state: 'working', label: 'main', tokens: '177K', context: '17.7%', model: 'opus-5.5', adapterTag: '', isHere: true,
     });
     // metrics.model_name beats model; a dated snapshot suffix is dropped.
     expect(child).toMatchObject({ tokens: '4.2K', context: '2.1%', model: 'haiku-4.5', adapterTag: '', isHere: false });
     // No model_name: the top-level model is used.
     expect(other).toMatchObject({ state: 'waiting', model: 'sonnet-4.5', isHere: false });
+  });
+
+  // #2210: a session the agent titled is named by its title, not its branch.
+  test('a titled session is labelled with its title', () => {
+    expect(sections[1].rows[0]).toMatchObject({ id: 'sess-pi-0004', label: 'Map the lighthouse beams' });
   });
 
   test('an empty adapter is Claude Code (untagged); other adapters are tagged', () => {
@@ -86,6 +91,7 @@ describe('sessionDetail', () => {
     expect(other.detail).toEqual({
       state: 'waiting', elapsed: '1h2m', cost: '<$0.01',
       textKind: 'question', text: 'Apply the migration to the staging database?',
+      branch: 'feature/a-very-long-branch-name-that-will-not-fit',
     });
   });
 
@@ -93,6 +99,7 @@ describe('sessionDetail', () => {
     expect(here.detail).toEqual({
       state: 'working', elapsed: '10m5s', cost: '$1.23',
       textKind: 'last reply', text: 'Refactored the loader into two passes.',
+      branch: 'main',
     });
   });
 
@@ -103,7 +110,9 @@ describe('sessionDetail', () => {
   });
 
   test('nothing reported, nothing invented', () => {
-    expect(sessionDetail({ state: 'ready' })).toEqual({ state: 'ready', elapsed: '', cost: '', textKind: '', text: '' });
+    expect(sessionDetail({ state: 'ready' })).toEqual({
+      state: 'ready', elapsed: '', cost: '', textKind: '', text: '', branch: '',
+    });
   });
 });
 

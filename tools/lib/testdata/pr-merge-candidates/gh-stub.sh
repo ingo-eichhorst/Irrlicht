@@ -12,6 +12,8 @@
 #     repos/{owner}/{repo}/pulls/N/commits?…    → <world>/N/commits.json
 #     repos/{owner}/{repo}/git/trees/SHA?…      → <world>/N/tree.json, where N
 #                                                 is the PR whose headRefOid is SHA
+#     repos/{owner}/{repo}/commits/SHA/statuses?… → <world>/N/statuses.json, the
+#                                                 same N (#2264)
 #
 # Anything else exits 64 — including any write form — so a script that grows a
 # call this stub does not know fails loudly instead of reading an empty answer.
@@ -129,6 +131,12 @@ case "$path" in
     n=$(jq -r --arg s "$sha" '.[] | select(.headRefOid == $s) | .number' "$world/pr-list.json")
     [ -n "$n" ] || http_error 404 "Not Found (no PR in the stub world has head $sha)"
     serve "$world/$n/tree.json" "$paginate" ;;
+  'repos/{owner}/{repo}/commits/'*/statuses)
+    sha=${path#repos/\{owner\}/\{repo\}/commits/}
+    sha=${sha%/statuses}
+    n=$(jq -r --arg s "$sha" '.[] | select(.headRefOid == $s) | .number' "$world/pr-list.json")
+    [ -n "$n" ] || http_error 404 "Not Found (no PR in the stub world has head $sha)"
+    serve "$world/$n/statuses.json" "$paginate" ;;
 esac
 
 echo "gh-stub: unexpected endpoint '$endpoint'" >&2

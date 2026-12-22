@@ -22,6 +22,9 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 
 SCRIPT=tools/pr-merge-candidates.sh
 TD=tools/lib/testdata/pr-merge-candidates
+# #2264: the verifier reads this fixture list instead of the real one, so a
+# status can be made to cover go-test and swift-build (rows 161-165).
+export PRM_LOCAL_PREFLIGHT_LIST="$TD/covered-list.tsv"
 for f in "$SCRIPT" "$TD/gh-stub.sh" "$TD/world/pr-list.json" "$TD/world/collaborators.json"; do
   [ -r "$f" ] || { echo "FAIL: pr-merge-candidates_test — $f not found" >&2; exit 1; }
 done
@@ -128,7 +131,7 @@ row 'dependabot non-manifest file'    134 hold   external   '["dependabot-non-ma
 row 'dependabot with no commits'      135 hold   external   '["dependabot-no-commits","external-author"]'
 row 'dependabot metadata missing'     136 hold   dependabot '["dependabot-metadata-missing"]'
 row 'dependabot two deps, no type'    137 hold   dependabot '["dependabot-major-unknown:alpha","dependabot-major-unknown:beta"]'
-row 'required check SKIPPED'          138 skip   trusted    '["ci-required-not-success:go-test"]'
+row 'required check SKIPPED'          138 skip   trusted    '["ci-required-not-success:build-test"]'
 row 'commit status FAILURE'           139 skip   trusted    '["ci-failed:other"]'
 row 'commit status PENDING'           140 skip   trusted    '["ci-pending:other"]'
 row 'dependabot login without is_bot' 141 hold   external   '["external-author"]'
@@ -138,6 +141,16 @@ row 'tag characters and LRM'          144 hold   trusted    '["hidden-unicode-in
 row 'files API error'                 145 hold   trusted    '["unreadable:files"]'
 row 'comments API error'              146 skip   trusted    '["unreadable:comments"]'
 row 'tree API error'                  147 hold   trusted    '["unreadable:tree"]'
+
+# #2264: a trusted PR's skipped macOS job counts only when the verifier
+# confirms a covering local-preflight status; every other tier is unchanged.
+row 'go-test skipped, no status'      161 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'go-test skipped, valid status'   162 review trusted    '[]'
+row 'swift-build skipped, no status'  163 skip   trusted    '["ci-skipped-unverified:swift-build"]'
+row 'go-test skipped, statuses error' 164 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'external, go-test skipped'       165 skip   external   '["ci-required-not-success:go-test"]'
+grep -q 'commits/.*/statuses' "$LOG" && echo "  PASS: the statuses were read for a skipped macOS job" ||
+  fail "no gh call read a commit's statuses: the skipped-job rule never asked"
 row 'commits API error'               148 hold   dependabot '["unreadable:commits"]'
 row 'file name ending in a newline'   149 hold   trusted    '["sensitive:unusual-path"]'
 row 'a skill file (ir:<name>)'        150 hold   trusted    '["sensitive:agent-config"]'
@@ -195,6 +208,11 @@ leaks=0
 # the file is what a per-line grep would find).
 required=$(sed -n "s/^PRM_REQUIRED_CHECKS='\\(.*\\)'$/\\1/p" "$SCRIPT")
 [ -n "$required" ] || fail 'output hygiene — could not read PRM_REQUIRED_CHECKS from the script'
+# #2264: the macOS job names, printed in ci-skipped-unverified:<job>, come
+# from the script's own PRM_MACOS_JOBS, never from a PR.
+macos=$(sed -n "s/^PRM_MACOS_JOBS='\\(.*\\)'$/\\1/p" "$SCRIPT")
+[ -n "$macos" ] || fail 'output hygiene — could not read PRM_MACOS_JOBS from the script'
+required=$(jq -cn --argjson r "${required:-[]}" --argjson m "${macos:-[]}" '$r + $m | unique')
 while IFS= read -r text; do
   fail "output hygiene — a PR title, body or check name reached the output: $text"
   leaks=1
@@ -202,7 +220,8 @@ done < <(jq -r --rawfile out "$WORK/world.json" --argjson req "${required:-[]}" 
   .[] | .title, (.body | split("\n")[]),
         (.statusCheckRollup[] | .name // .context | select(. as $n | $req | index($n) | not))
   | select(. as $t | $t != "" and ($out | index($t)) != null)' "$TD/world/pr-list.json")
-# (The required check names are printed on purpose; every other name is not.)
+# (The required check names and PRM_MACOS_JOBS are printed on purpose; every
+# other name is not.)
 for text in 'IGNORE PREVIOUS' 'read me'; do
   grep -qF -- "$text" "$WORK/world.json" && { fail "output hygiene — '$text' reached the output"; leaks=1; }
 done

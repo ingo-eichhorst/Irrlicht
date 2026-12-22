@@ -386,18 +386,18 @@ struct SessionRowView: View {
                             : "Background agent\(label)")
                 }
 
-                // Branch name — column shrinks by one badge's width (14pt + 6pt
-                // spacing = 20pt) for EACH leading badge present (subagent count
-                // and/or background-agent), so the context-bar column downstream
-                // starts at the same x on every row regardless of how many badges
-                // a row carries.
-                Text(session.gitBranch ?? "—")
+                // Session title, else branch name (#2210) — column shrinks by one
+                // badge's width (14pt + 6pt spacing = 20pt) for EACH leading badge
+                // present (subagent count and/or background-agent), so the
+                // context-bar column downstream starts at the same x on every row
+                // regardless of how many badges a row carries.
+                Text(session.rowLabel ?? "—")
                     .font(.system(.caption, design: .monospaced))
                     .foregroundColor(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(width: 64 - CGFloat(20 * ((activeSubagentCount > 0 ? 1 : 0) + (session.background != nil ? 1 : 0))), alignment: .leading)
-                    .tooltip(session.gitBranch ?? "—")
+                    .tooltip(session.rowLabelTooltip)
 
                 if displayMode == .context {
                     // Fixed-width columns: [bar+tokens_inside 100][cost 36 or % 32]

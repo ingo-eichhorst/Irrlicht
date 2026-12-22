@@ -115,6 +115,21 @@ assert_mutation_is_red \
   $'Try not to end a turn — not for a\nquestion' \
   'exec section 6 no longer forbids ending a turn between the push and a PR'
 
+# ── 9. A Factory task brief points at a second worktree again ───────────────
+assert_mutation_is_red \
+  'guard catches the one-worktree brief rule being softened' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'**A brief names exactly one worktree to work in.**' \
+  $'A brief may name a second worktree to work in.' \
+  'ir:fleet no longer limits a Factory task brief to one worktree'
+
+assert_mutation_is_red \
+  'guard catches the rework post losing its branch checkout' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'3. `git checkout -B <branch>`' \
+  $'3. Stay detached.' \
+  'ir:fleet no longer says how a detached rework gets onto its branch'
+
 if [[ $fails -gt 0 ]]; then
   echo "fleet-contract-mutations: $fails FAILED"
   exit 1

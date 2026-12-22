@@ -845,7 +845,17 @@ row 'swift-suite.sh::_swift_suite_witness_domain_verdict' '_swift_suite_witness_
 # ACTIVE on this host, so an entry that stops naming a real function fails
 # rather than quietly doing nothing. tw_exempt_reason returns non-zero when the
 # function is drivable here, in which case its recipe runs normally.
-TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red'
+TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red
+ local-preflight-verify.sh::lpv_check_of
+ local-preflight-verify.sh::lpv_required_gate
+ local-preflight-verify.sh::lpv_safe
+ local-preflight-verify.sh::lpv_usage
+ local-preflight-verify.sh::lpv_host_rows
+ local-preflight-verify.sh::lpv_coverable
+ local-preflight-verify.sh::lpv_all
+ local-preflight-verify.sh::lpv_judge
+ local-preflight-verify.sh::lpv_get
+ local-preflight-verify.sh::lpv_decide'
 tw_exempt_reason() {
   case "$1" in
     'swift-suite.sh::swift_suite_run')
@@ -855,6 +865,10 @@ tw_exempt_reason() {
       ;;
     'mutation-assert.sh::assert_mutation_is_red')
       echo "drives tools/mutate.sh against a REAL tracked file and requires a clean git worktree as mutate.sh's own precondition (exit 4 otherwise) — the fixture-dependency category this file's own header names as exempt-worthy (#1823), not something safe to blind-call from a generic per-function walk. Its two callers (preflight-groups-skill-mutations_test.sh, simplify-angle-guard-mutations_test.sh) already exercise it directly and run under CI; both run under 'set -uo pipefail', never '-e', so the errexit contract this tripwire checks is not live for it in production use either."
+      return 0
+      ;;
+    'local-preflight-verify.sh::'*)
+      echo "executed, never sourced (#2264): sourcing it runs the dispatcher at its end, which exits. It runs as its own process under 'set -uo pipefail', never in a caller's shell, so a caller's -e cannot reach these functions; tools/lib/local-preflight-verify_test.sh drives every one of them through its judge and decide modes."
       return 0
       ;;
     'swift-mutation-assert.sh::assert_swift_test_goes_red')

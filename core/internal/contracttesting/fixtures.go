@@ -90,6 +90,7 @@ func BuildFullSessionState() *session.SessionState {
 			CumCacheCreationTokens: 500,
 			LastAssistantText:      "Working on it.",
 			PermissionMode:         "default",
+			SessionTitle:           "Fix the flaky test",
 			Tasks: []session.Task{
 				{ID: "task-1", Subject: "first task", ActiveForm: "Doing first task", Status: "in_progress"},
 				{ID: "task-2", Subject: "second task", Status: "pending"},

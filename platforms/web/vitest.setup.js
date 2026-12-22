@@ -63,17 +63,18 @@ HTMLCanvasElement.prototype.getContext = () => ({
   fillRect: () => {},
 });
 
-// jsdom has no matchMedia — provide a stub
-if (!window.matchMedia) {
-  window.matchMedia = (query) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-  });
-}
+// Pin matchMedia to a stub that matches no query, so the suite does not depend
+// on the jsdom version. jsdom 31.0.1 has no window.matchMedia; jsdom 31.3.0
+// ships one that answers (prefers-color-scheme: light) as true, which turns
+// resolvedTheme()'s no-preference fallback from dark to light.
+window.matchMedia = (query) => ({
+  matches: false,
+  media: query,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  addListener: () => {},
+  removeListener: () => {},
+});
 
 // Stub WebSocket — supports ws.onopen/onmessage/onerror/onclose assignments
 // (irrlicht.js uses property assignment, not addEventListener). Tests can

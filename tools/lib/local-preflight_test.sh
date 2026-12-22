@@ -11,9 +11,11 @@
 #   2. the list parser refuses each malformed shape it knows.
 #   3. the real tools/lib/local-preflight-covered.tsv: valid; the host map the
 #      maintainer decided (2026-12-20); a row for every host and every CI
-#      step or job it describes; each row's gate run by preflight.sh in its
-#      group; each covered gate declared in gate-inputs.sh or run every time;
-#      and no host covering a gate that runs a shell-lib runner.
+#      step or job it describes, and one for the mutation suites (#2237); each
+#      row's gate run by preflight.sh in its group; and each covered gate
+#      declared in gate-inputs.sh or run every time. #2239's lock that no host covers a gate running a shell-lib
+#      runner was lifted by #2264, together with the two rules that make it
+#      safe; tools/lib/preflight-attest_test.sh drives both.
 #
 # Parts 1 and 2 test checks this change ADDS. tools/lib/local-preflight-mutations_test.sh
 # breaks each parser rule, and each poster refusal a precondition can trip, in
@@ -327,21 +329,29 @@ hosts=$(awk -F '\t' '$1 == "host" { print $2 }' "$LIST")
 # The CI checks the list must describe: every step of test.yml's go-test job
 # but its three setup steps, and macos-swift.yml's two pull_request jobs.
 SETUP_STEPS="Checkout code|Set up Go|Set up Node"
-steps=$(sed -n 's/^      - name: //p' .github/workflows/test.yml)
+steps=$(awk '/^  go-test:$/ { j = 1; next } j && /^  [a-z][a-z0-9_-]*:$/ { j = 0 } j' .github/workflows/test.yml |
+  sed -n 's/^      - name: //p')
 for s in "Checkout code" "Set up Go" "Set up Node"; do
   grep -qxF "$s" <<<"$steps" || fail "test.yml has no step '$s' — the setup-step exclusion is stale"
 done
 want_checks=$(grep -vxE "$SETUP_STEPS" <<<"$steps" | sed 's#^#test.yml/go-test/#')
 jobs=$(awk '/^jobs:$/ { j = 1; next } j && /^[^ #]/ { j = 0 } j && /^  [a-z][a-z0-9-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' .github/workflows/macos-swift.yml | tr '\n' ' ')
-[[ "$jobs" == "swift-build swift-test swift-snapshot-evidence " ]] &&
-  pass "macos-swift.yml's jobs are swift-build, swift-test and the dispatch-only swift-snapshot-evidence" ||
+[[ "$jobs" == "decide swift-build swift-test swift-snapshot-evidence " ]] &&
+  pass "macos-swift.yml's jobs are the Linux decide job (#2264, no row), swift-build, swift-test and the dispatch-only swift-snapshot-evidence" ||
   fail "macos-swift.yml's jobs changed ($jobs): give a new pull_request job a row for every host"
 want_checks=$(printf '%s\nmacos-swift.yml/swift-build\nmacos-swift.yml/swift-test\n' "$want_checks")
+# The mutation suites (#2237) have a row of their own under the step they
+# belong to: a preflight gate apart runs them, and a same-repo PR's CI skips
+# them. The verifier never judges go-test covered without it
+# (local-preflight-verify_test.sh).
+SHELL_LIB_STEP="test.yml/go-test/Test the shared shell libs"
+grep -qxF "$SHELL_LIB_STEP" <<<"$want_checks" || fail "test.yml has no step '${SHELL_LIB_STEP##*/}' — the mutation suites' row names a step that is gone"
+want_checks=$(printf '%s\n%s/mutation suites\n' "$want_checks" "$SHELL_LIB_STEP")
 [[ $(grep -c . <<<"$want_checks") -ge 10 ]] || fail "read only $(grep -c . <<<"$want_checks") CI checks — the parser is stale"
 while IFS= read -r h; do
   have=$(awk -F '\t' -v h="$h" '$1 == "gate" && $2 == h { print $3 }' "$LIST" | sort)
   if [[ "$have" == "$(sort <<<"$want_checks")" ]]; then
-    pass "host $h has exactly one row per CI check ($(grep -c . <<<"$have"))"
+    pass "host $h has exactly one row per CI check, and one for the mutation suites ($(grep -c . <<<"$have"))"
   else
     fail "host $h's rows do not match the CI checks:"
     diff <(sort <<<"$want_checks") <(printf '%s\n' "$have") | sed 's/^< /  missing: /; s/^> /  extra:   /' >&2
@@ -379,30 +389,6 @@ while IFS=$'\t' read -r h check group gate; do
     *) fail "covered $h / $gate: gate-inputs.sh has no row for it (answer $st), so it can never be CACHED" ;;
   esac
 done < <(awk -F '\t' '$1 == "gate" && $6 == "covered" { print $2 "\t" $3 "\t" $4 "\t" $5 }' "$LIST")
-
-# A gate that runs a shell-lib runner can pass with files that skipped
-# themselves inside it. An attest run sees that and records nothing, but a
-# record from any other strict run carries no trace of it (#2238's ledger keeps
-# none), and the next attest run would read it CACHED. So no host may cover
-# such a gate until the ledger keeps self-skips. Derived from preflight.sh: the
-# gates whose command is the tools/lib suite, the mutation suites (#2237) or
-# the recording-rig smoke test, the three shell_lib_suite_run callers
-# preflight.sh runs (git grep shell_lib_suite_run lists them); the exact-set
-# check fails loudly if the derivation stops finding them or a fourth appears.
-runner_gates=$(sed -nE 's/^[[:space:]]*(run_gate[[:space:]]+)?"([^"]+)"[[:space:]]+(shell_lib_tests|mutation_suites_run|bash tools\/onboarding-factory\/scripts\/smoke-test\.sh)([[:space:]].*)?$/\2/p' \
-  tools/preflight.sh | sort | tr '\n' '|')
-if [[ "$runner_gates" == "recording-rig smoke test|tools/lib mutation suites|tools/lib shell-lib tests|" ]]; then
-  pass "preflight.sh runs a shell-lib runner in exactly: $runner_gates"
-else
-  fail "the gates running a shell-lib runner read '$runner_gates', not the three this lock was written for: update it"
-fi
-for g in "tools/lib shell-lib tests" "tools/lib mutation suites" "recording-rig smoke test"; do
-  if awk -F '\t' -v g="$g" '$1 == "gate" && $5 == g && $6 == "covered"' "$LIST" | grep -q .; then
-    fail "a host covers '$g', which runs a shell-lib runner whose self-skips a CACHED record cannot carry"
-  else
-    pass "no host covers '$g'"
-  fi
-done
 
 if [[ "$rc" -eq 0 ]]; then echo "local-preflight_test: ALL PASS"; else echo "local-preflight_test: FAILURES" >&2; fi
 exit "$rc"

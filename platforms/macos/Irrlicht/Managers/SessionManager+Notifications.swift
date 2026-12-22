@@ -135,12 +135,13 @@ extension SessionManager {
         }
 
         let label = session.projectName ?? session.shortId
-        let branch = session.gitBranch.map { " (\($0))" } ?? ""
+        // Named the way its row is: the session title, else the branch (#2210).
+        let rowLabel = session.rowLabel.map { " (\($0))" } ?? ""
 
         sendNotification(
             identifier: "irrlicht-state-\(session.id)",
             title: title,
-            body: "\(label)\(branch)",
+            body: "\(label)\(rowLabel)",
             sessionID: session.id,
             event: event
         )

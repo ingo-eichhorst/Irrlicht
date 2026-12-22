@@ -98,13 +98,26 @@
 #      (TestTrackerHoldsTheGroupOnlyThroughAMemberInIt);
 #  33. the first sight of the root taken after a sample found it gone → a
 #      process later handed a never-sampled root's pid becomes the root, and
-#      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone).
+#      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone);
+#  34. probeStub's cleanup giving up on its first look instead of waiting for
+#      the stub's pane monitor (its deadline set to its start) → that look,
+#      taken before the cleanup lets record-churn's monitor go, finds
+#      pane.status unwritten and reports it; no clock decides the red. The
+#      monitor, never let go, goes on writing, and t.TempDir's RemoveAll fails
+#      on state/ with "directory not empty", #2260's CI failure
+#      (TestProbeFailsLoudlyWhenThePaneNeverStarts);
+#  35. teardown no longer ending the tmux session → a probe that gave up
+#      leaves the agent's pane running, which probeStub's cleanup would end
+#      unseen; the test's own check of the last tmux call goes red
+#      (TestProbeFailsLoudlyWhenThePaneNeverStarts).
 #
 # Rows 13-17 cover the /simplify pass's additions, which had no "before".
 # Rows 18-29 cover the guards the review of 5f489352d added, rows 30-31 the
 # one the review of 54a9d72a4 restored, rows 32-33 the two guards no test
 # reached until the polish pass after it; the defects it
 # found have red-first tests of their own (the PR body carries those runs).
+# Rows 34-35 cover #2260's test cleanup and the check that keeps its kill
+# from hiding a probe that leaks the pane.
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
@@ -524,6 +537,22 @@ assert_go_red "a never-sampled root's pid taken for the root after it was found 
   '^TestTrackerTakesNoRootOnceItWasFoundGone$' \
   "--- FAIL: TestTrackerTakesNoRootOnceItWasFoundGone" \
   "members = [10 22]; want none"
+
+# ── 34. probeStub's cleanup not waiting for the pane's monitor ──
+assert_go_red "probeStub's cleanup not waiting for the stub's pane monitor" "$CMD_OF" "$PROBE_TEST" \
+  'deadline := start.Add(probeStubSettle)' \
+  'deadline := start' \
+  '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
+  "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
+  "has not written state/pane.status, its last write"
+
+# ── 35. teardown not ending the tmux session ──
+assert_go_red "teardown not ending the tmux session of a probe that gave up" "$CMD_OF" "$PROBE" \
+  'p.sess.kill()' \
+  '_ = p.sess' \
+  '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
+  "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
+  "the probe gave up without ending its tmux session"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -109,7 +109,79 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # #2264: decide, on a Linux runner, whether a `local-preflight` status
+  # (tools/preflight.sh --attest --post) covers swift-build and swift-test. A covered job is
+  # skipped and never asks for a macOS runner; any other answer, a failure of
+  # this job included, runs it. The verifier, its list and its contract come
+  # from the BASE ref's checkout, so a PR cannot loosen those. This workflow
+  # file is the PR's own, so a PR that edits it can skip anything; ir:pr-merge
+  # holds every `.github/` change for a human (pr-merge-candidates.sh's
+  # `github` path rule), and GitHub's ruleset counts a skipped job as passed
+  # whatever skipped it. On a push to main the base is the previous tip, and the status is the merged
+  # PR's, counted only when the landed tree equals the attested one.
+  # docs/ci-gates.md, "CI skips a covered macOS job (#2264)", is the spec.
+  decide:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: read
+    outputs:
+      swift_build: ${{ steps.verify.outputs.swift_build }}
+      swift_test: ${{ steps.verify.outputs.swift_test }}
+    steps:
+      - name: Check out the base ref's verifier
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          persist-credentials: false
+          sparse-checkout: tools/lib
+
+      # Writes `<job>=covered` or `<job>=not-covered` once per job, and a
+      # notice naming who covered it, or why not, and the elapsed time. It
+      # polls for the status (posted seconds after the push) to a 300 s
+      # deadline; a push to main does not wait. A base ref with no verifier
+      # covers nothing. On a push AUTHOR and HEAD_REPO are empty, and the
+      # verifier reads both from the merged PR.
+      - name: Decide which macOS jobs a local-preflight status covers
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          JOBS: swift-build swift-test
+        run: |
+          v=tools/lib/local-preflight-verify.sh
+          if [ ! -f "$v" ]; then
+            for j in $JOBS; do
+              echo "::notice title=local-preflight: $j runs::$j is not covered: the base ref $BASE_SHA has no $v, so no local-preflight status can be judged; $j runs on GitHub."
+              echo "$(printf '%s' "$j" | tr - _)=not-covered" >>"$GITHUB_OUTPUT"
+            done
+            exit 0
+          fi
+          bash "$v" decide --event "$EVENT" --repo "$REPO" --sha "$SHA" \
+            --author "$AUTHOR" --head-repo "$HEAD_REPO" \
+            --list tools/lib/local-preflight-covered.tsv --jobs "$JOBS" \
+            --deadline 300 --interval 10 --output "$GITHUB_OUTPUT"
+
   swift-build:
+    needs: decide
+    # In a run nobody cancelled, skipped only when `decide` succeeded AND said
+    # `covered` (#2264; GitHub compares the strings case-insensitively, and the
+    # verifier writes only `covered` or `not-covered`). A run cancelled while
+    # `decide` is still going presumably marks this job skipped, not
+    # cancelled (unmeasured; docs/ci-gates.md). `!cancelled()`, never the implicit
+    # `success()`: under that a failed `decide` would skip this job, and
+    # GitHub counts a skipped required check as passed (measured on the
+    # throwaway PR #2267: go-test SKIPPED, isRequired true, merge state
+    # UNSTABLE rather than BLOCKED).
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.swift_build != 'covered') }}
     runs-on: macos-latest
     # The build is ~45s measured. The cap exists so that a hang is a fast,
     # legible red rather than a job sitting `in_progress` against GitHub's
@@ -148,6 +220,17 @@ jobs:
         run: swift build --build-tests --force-resolved-versions
 
   swift-test:
+    needs: decide
+    # In a run nobody cancelled, skipped only when `decide` succeeded AND said
+    # `covered` (#2264; GitHub compares the strings case-insensitively, and the
+    # verifier writes only `covered` or `not-covered`). A run cancelled while
+    # `decide` is still going presumably marks this job skipped, not
+    # cancelled (unmeasured; docs/ci-gates.md). `!cancelled()`, never the implicit
+    # `success()`: under that a failed `decide` would skip this job, and
+    # GitHub counts a skipped required check as passed (measured on the
+    # throwaway PR #2267: go-test SKIPPED, isRequired true, merge state
+    # UNSTABLE rather than BLOCKED).
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.swift_test != 'covered') }}
     runs-on: macos-latest
     # The outer net only. `SWIFT_SUITE_TIMEOUT` (240s) fires first and prints a
     # diagnosis naming the test the run stopped in; this cap is what catches a

@@ -27,7 +27,9 @@
 # A `pull_request` from a branch of this repository, opened by a person, skips
 # the mutation suites: its author runs them locally before the PR
 # (tools/preflight.sh --changed, scoped by mutation_scope_select below), and
-# every push to main runs all of them. Dependabot, any other bot and a fork get
+# go-test on every push to main runs all of them; main skips go-test only for a
+# tree whose attested local run ran them all (#2264,
+# tools/lib/local-preflight-verify.sh). Dependabot, any other bot and a fork get
 # no local run, so they run every suite, and so does every event that is not a
 # pull_request (maintainer decision of 2026-12-17, in #2237).
 #

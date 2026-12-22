@@ -133,6 +133,15 @@ check fleet "$fleet_body" 'never reported as clean' \
 check fleet "$fleet_body" 'git rev-parse --path-format=absolute --git-common-dir' \
   'ir:fleet computes the repo root without --path-format=absolute, so it is relative from the main checkout'
 
+# ── ir:fleet — a Factory task brief names one worktree ──────────────────────
+# Three briefs by 2026-12-20 sent a builder to a second worktree beside its own
+# Factory worktree, so every command needed a cd and gates read the wrong tree.
+check fleet "$fleet_body" '**A brief names exactly one worktree to work in.**' \
+  'ir:fleet no longer limits a Factory task brief to one worktree'
+# local-preflight.sh refuses a detached HEAD, which is how a rework runs.
+check fleet "$fleet_body" 'git checkout -B <branch>' \
+  'ir:fleet no longer says how a detached rework gets onto its branch to post local-preflight'
+
 # ── ir:fleet — the refusals ─────────────────────────────────────────────────
 check fleet "$fleet_body" 'Explicit issue numbers only' \
   'ir:fleet no longer refuses a label or milestone expansion'

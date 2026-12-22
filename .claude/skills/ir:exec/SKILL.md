@@ -168,7 +168,9 @@ Run `--only swift` only for `platforms/macos/` changes. On a host without
 XCTest (Command Line Tools only, no Xcode — the Factory build host) it builds
 and records the test half as `SKIP`: do not run `swift test` by hand there.
 Wait for the PR's `macos-swift.yml` check instead, and say in the PR that the
-Swift suite was judged in CI only. Keep `--only linux`
+Swift suite was judged in CI only. (CI skips a macOS job only for a
+`local-preflight` status that covers it, and no Factory host row covers the
+Swift jobs: `docs/ci-gates.md`, "CI skips a covered macOS job (#2264)".) Keep `--only linux`
 opt-in unless the change is Linux-specific. Perform the manual or UI checks
 named by triage. A broad readiness signal is not proof that the target behavior
 ran; poll the target condition to a deadline.
@@ -267,10 +269,13 @@ tools/preflight.sh --attest --budget 540
 Any gate it reports `TIMEOUT` or `NOT RUN` names its group. Run that group with
 `tools/preflight.sh --attest --only <group>`, one foreground call per group. A
 login that maps to no host, or a host that covers no gate, makes it refuse. Say
-so in the PR body and go on: nothing reads the status yet (#2240).
+so in the PR body and go on: with no status, CI runs every macOS job.
 
-Open a draft PR with both WIP markers. Post the status between the push check
-and the PR:
+CI reads the status (#2264). On a trusted PR it skips `go-test`, `swift-build`
+or `swift-test` when the status covers every gate of that job, and its
+`decide` job waits at most 300 s after the push for the status to appear. So
+post right after each push, never later. Open a draft PR with both WIP
+markers. Post the status between the push check and the PR:
 
 ```bash
 git push -u origin feat/<N>-<slug>
@@ -295,9 +300,11 @@ pattern search, because there the slug is not yet known.
 row that the attest run passed answers `CACHED`; an always-run gate
 (`skill-file lint`, `gofmt`) runs again. It then posts the `local-preflight` status on
 the pushed head, or names the first precondition that failed and posts nothing.
-Put its last line in the PR body. A status belongs to one commit, so after the
-last push of review or cleanup fixes, attest and post again before
-`gh pr ready`.
+Put its last line in the PR body. A status belongs to one commit. So run
+`--attest` before every later push (review or cleanup fixes) and
+`--attest --post` straight after it, before `gh pr ready`. A status that
+arrives after the 300 s only costs the macOS runner it would have saved: the
+job runs.
 
 A pushed branch is not the finish line; a PR is. Do not end a turn — not for a
 question, not for a correction, not for a hand-back — between `git push` and a
