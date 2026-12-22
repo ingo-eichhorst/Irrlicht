@@ -1103,7 +1103,7 @@ fi
 # --- Daemon-recorded session-id mapping ---------------------------------
 # The daemon's session_id often differs from the agent's native UUID:
 #   - aider: daemon synthesizes proc-<pid>; agent has no native id
-#   - codex: daemon strips ".jsonl" from "rollout-<ts>-<uuid>.jsonl"
+#   - codex: the thread UUID, which the driver reports too (codex/session-id.sh)
 #   - pi:    daemon strips ".jsonl" from "<ts>_<uuid>.jsonl"
 #   - claudecode: filename IS the UUID, so daemon and driver agree
 # Drivers write the agent's preferred UUID to session.uuid for fixture-
