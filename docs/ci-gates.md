@@ -1432,8 +1432,11 @@ a PR's base commit, or the previous tip of `main` on a push. So a change
 cannot loosen the verifier, its list or its contract, and a base ref without
 the verifier covers nothing. The workflow file itself is the PR's own: a PR
 that edits `test.yml` or `macos-swift.yml` can skip any job (as it could
-before #2264), which is why ir:pr-merge holds every `.github/` change for a
-human (`pr-merge-candidates.sh`'s `github` path rule). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
+before #2264). ir:pr-merge answers that twice: `pr-merge-candidates.sh`
+refuses a skipped macOS job its own checkout's verifier does not confirm, and
+reports every `.github/` change to the review, which vetoes one that weakens a
+check. The script itself does not hold a PR for touching `.github/` (owner
+decision 2026-12-22). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
 writes `covered` or `not-covered`, with a notice naming who covered the job,
 or why not, and how long it waited.
 

@@ -1,1 +1,2 @@
-sensitive path: a trusted PR that edits a workflow -> hold sensitive:github.
+sensitive path: a trusted PR that edits a workflow -> review, with the github location hit
+reported (owner decision 2026-12-22: a location never holds).
