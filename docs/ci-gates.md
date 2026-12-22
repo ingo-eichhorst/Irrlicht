@@ -1353,26 +1353,21 @@ authoritative (the maintainer's reading (a) on #2264): a toolchain that
 differs from CI's (Go, Node, the runner image) no longer excludes a row. A
 row stays excluded when the host cannot run its gate, or until the host has
 been probed: every `maintainer-mac` row stays excluded until the maintainer
-probes that Mac. The exclusions on the Factory host:
+probes that Mac.
 
-- XCTest is missing (Command Line Tools only), which rules out `swift-test`,
-  the Claude Desktop helper, and `swift-build`: CI runs
-  `swift build --build-tests` (94 test files), which fails here. On a host with
-  XCTest, preflight's `macOS Swift build + test` gate builds with that flag
-  before it runs the suite, so one gate stands for both Swift jobs.
-- The shell-lib suite, `tools/lib shell-lib tests`, fits one call: its 60
-  files took 337 s on 2026-12-22, strict and with no ledger, and none skipped
-  itself. It stays excluded because no strict attest run has run it there yet.
-  Covering it alone would skip nothing, because `go-test` also needs the
-  Claude Desktop helper's row.
+**The Factory host covers every row since 2026-12-22**, when the maintainer
+installed Xcode 27.3 there. Until then it had no XCTest, which excluded both
+Swift jobs and the Claude Desktop helper. Preflight's `macOS Swift build + test`
+gate runs `swift build --build-tests`, CI's `swift-build` command, before the
+suite, so one gate stands for both Swift jobs.
 
 **The mutation suites have no row.** `go-test` does not run them (they run
 nightly, #2237), so a status covers `go-test` without speaking for them. An
 attested run skips their gate: `--attest` refuses `--changed` and `--chunk`,
 the two flags that start a suite.
 
-CI skips a job only when one host covers every row of it, so today no job is
-skipped on either host.
+CI skips a job only when one host covers every row of it: all three macOS jobs
+for a status the Factory host posted, none for the maintainer's Mac.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 

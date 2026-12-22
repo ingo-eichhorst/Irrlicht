@@ -379,8 +379,7 @@ from `gh api`, the token is missing the `security_events` scope:
 > tools/build-release.sh
 > ```
 >
-> **On the factory build host** (`ssh factory`: Command Line Tools only, no
-> Xcode), the credentials live in a dedicated keychain and a key file, and
+> **On the factory build host** (`ssh factory`), the credentials live in a dedicated keychain and a key file, and
 > `~/.config/irrlicht-release/SETUP.md` there records the setup. Every
 > variable the release needs is in `~/.config/irrlicht-release/release.env`,
 > which holds names and paths and no secret. Load it, then run the script with

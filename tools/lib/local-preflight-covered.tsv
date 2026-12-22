@@ -24,8 +24,9 @@ format	v1
 host	factory	not-ingo
 host	maintainer-mac	ingo-eichhorst
 
-# The Factory build host: macOS 26.6.1 arm64, Command Line Tools only (no
-# Xcode, so no XCTest). Probed 2026-12-21 against CI on 83e1c2b9b (#2239);
+# The Factory build host: macOS 26.6.1 arm64, Xcode 27.3 since 2026-12-22
+# (Command Line Tools only before that, so no XCTest). Probed 2026-12-21
+# against CI on 83e1c2b9b (#2239), the XCTest rows on 2026-12-22;
 # the Go and node differences found then no longer exclude a row (#2264).
 gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	same script on /bin/bash 3.2.57 both sides; 25 files, 0 errors both sides; runs every time (under 1 s)
 gate	factory	test.yml/go-test/gofmt check	go	gofmt	covered	runs every time; gofmt -l lists nothing on either side; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
@@ -33,12 +34,12 @@ gate	factory	test.yml/go-test/Test core module	go	core module tests	covered	same
 gate	factory	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	covered	the 29 packages and 21 ok lines match; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
 gate	factory	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	covered	1 package ok on both sides; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
 gate	factory	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	covered	1 package ok on both sides; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
-gate	factory	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	no XCTest on this host: desktop-helper/test.sh fails with no such module 'XCTest'
+gate	factory	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	covered	42 tests, 0 failures here on 2026-12-22 with Xcode 27.3
 gate	factory	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	covered	of validate: OK on both sides; local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b
 gate	factory	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	covered	scripts/lib found 31 and ran 31 on both sides (162 s here); a self-skip inside it makes an attest run SKIP and refuse (#2264); local run is authoritative (#2264 reading (a)): go1.27.1 here, CI resolved go1.27.5 on 83e1c2b9b, and node v26.7.0 here against CI's pinned 24
-gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	holds no mutation suite since #2237 and fits one call: its 60 files took 337 s here, strict and with no ledger, and none skipped itself (2026-12-22); no strict attest run has run it here yet, and covering it skips nothing while the Claude Desktop helper row is excluded
-gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	excluded	CI runs swift build --build-tests (211 steps, 94 IrrlichtTests files); preflight's gate builds the app alone (66 steps), and --build-tests fails here: no such module 'XCTest'
-gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	no XCTest on this host, so swift test cannot run
+gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	covered	its 60 files took 337 s here on 2026-12-22, strict and with no ledger, and none skipped itself; the posting run answers them from the attested pass
+gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build + test	covered	the gate runs swift build --build-tests, the command CI's job runs, before the suite; passed here on 2026-12-22 with Xcode 27.3
+gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	890 tests, 0 failures here on 2026-12-22 with Xcode 27.3, including the 58 image-suite tests CI skips
 
 # The maintainer's Mac. Nothing is covered until the maintainer runs the
 # probe there (the triage's maintainer gate).

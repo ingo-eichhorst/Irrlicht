@@ -173,7 +173,9 @@ awk -F '\t' -v OFS='\t' '$2 == "factory" && $5 == "tools/lib shell-lib tests" { 
 judge_list "$TMP/real-excluded.tsv"
 expect "the real list, one go-test row excluded" go-test not-covered "does not cover test.yml/go-test/Test the shared shell libs"
 judge_list "$REAL"
-expect "the real list as it stands" go-test not-covered "does not cover test.yml/go-test/Test Claude Desktop helper"
+for job in go-test swift-build swift-test; do
+  expect "the real list as it stands" "$job" covered
+done
 
 statuses "$TMP/st.json" \
   "$(status failure not-ingo "$GOOD_DESC" 2026-12-21T11:00:00Z 9)" \
