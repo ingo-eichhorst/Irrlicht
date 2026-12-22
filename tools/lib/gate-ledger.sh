@@ -856,3 +856,62 @@ gate_ledger_suite_record() {
   fi
   gate_ledger_record "$_GATE_LEDGER_SK_ID" full strict "$_GATE_LEDGER_SK_INPUT" "$_GATE_LEDGER_SK_TC"
 }
+
+# The attest run's per-file records: id `attest:<repo-relative path>`, and the
+# whole tree as the input. Only an attest run (tools/preflight.sh --attest)
+# reads or writes them, so one can only mean that this file passed in an
+# attest run on this exact tree: a record from any other run, or one keyed on
+# a derived input set, never answers an attestation.
+_GATE_LEDGER_SA_FILE=""
+_GATE_LEDGER_SA_ID=""
+_GATE_LEDGER_SA_TREE=""
+_GATE_LEDGER_SA_TC=""
+
+# gate_ledger_suite_attest_key <file> — compute and keep the attest key of one
+# tools/lib file. 1 when it cannot.
+gate_ledger_suite_attest_key() {
+  local file="${1:-}" dir
+  _GATE_LEDGER_SA_ID=""
+  [ "$GATE_LEDGER_STATE" = on ] || return 1
+  dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || return 1
+  case "$dir/" in
+    "$GATE_LEDGER_ROOT"/*) ;;
+    *) return 1 ;;
+  esac
+  gate_ledger_toolchain shell go node swift || return 1
+  _GATE_LEDGER_SA_TC=$GATE_LEDGER_TOOLCHAIN
+  _GATE_LEDGER_SA_TREE=$(gate_ledger_snapshot) || return 1
+  _GATE_LEDGER_SA_FILE=$file
+  _GATE_LEDGER_SA_ID="attest:${dir#"$GATE_LEDGER_ROOT"/}/${file##*/}"
+  return 0
+}
+
+# gate_ledger_suite_attest_lookup <file> — 0 when an attest run passed the file
+# on this exact tree, with GATE_LEDGER_SUITE_HIT set as
+# gate_ledger_suite_lookup sets it.
+gate_ledger_suite_attest_lookup() {
+  local when
+  # shellcheck disable=SC2034  # this IS the function's output, read by shell-lib-suite.sh
+  GATE_LEDGER_SUITE_HIT=""
+  gate_ledger_suite_attest_key "$1" || return 1
+  when=$(gate_ledger_lookup "$_GATE_LEDGER_SA_ID" full strict "$_GATE_LEDGER_SA_TREE" "$_GATE_LEDGER_SA_TC") || return 1
+  # shellcheck disable=SC2034  # the function's output (above)
+  GATE_LEDGER_SUITE_HIT="CACHED ${_GATE_LEDGER_SA_TREE:0:12} (attested $when)"
+  return 0
+}
+
+# gate_ledger_suite_attest_record — after the file last keyed by
+# gate_ledger_suite_attest_key exited 0: record it when this run is strict and
+# the tree is what it was before the file ran. 0 recorded or nothing to
+# record; 2 not recorded, said why.
+gate_ledger_suite_attest_record() {
+  local before=$_GATE_LEDGER_SA_TREE
+  [ -n "$_GATE_LEDGER_SA_ID" ] || return 2
+  _gate_ledger_strict || return 0
+  gate_ledger_suite_attest_key "$_GATE_LEDGER_SA_FILE" || return 2
+  if [ "$_GATE_LEDGER_SA_TREE" != "$before" ]; then
+    _gate_ledger_loud "$_GATE_LEDGER_SA_ID passed, but the tree changed while it ran — not recorded."
+    return 2
+  fi
+  gate_ledger_record "$_GATE_LEDGER_SA_ID" full strict "$_GATE_LEDGER_SA_TREE" "$_GATE_LEDGER_SA_TC"
+}

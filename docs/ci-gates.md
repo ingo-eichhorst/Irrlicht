@@ -1353,7 +1353,8 @@ versioned TSV (`format v1`). Its header documents the record kinds:
   setup steps, plus `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
 
 **The join rule.** A row is `covered` only when the gate runs on that host,
-fits one 600 s call, and a strict attest run there ran it. The local run is
+fits one 600 s call (or runs in attested slices that each do, below), and a
+strict attest run there ran it. The local run is
 authoritative (the maintainer's reading (a) on #2264): a toolchain that
 differs from CI's (Go, Node, the runner image) no longer excludes a row. A
 row stays excluded when the host cannot run its gate, or until the host has
@@ -1362,11 +1363,13 @@ probes that Mac. The exclusions on the Factory host:
 
 - XCTest is missing (Command Line Tools only), which rules out `swift-test`,
   the Claude Desktop helper, and `swift-build`: CI runs
-  `swift build --build-tests` (94 test files), which fails here.
-- The mutation suites, `tools/lib mutation suites` (#2237), do not fit one
-  call: the 85 that ran here on 2026-12-22, before main's four new ones, took
-  3,498 s, and an attest run takes no `--chunk`. Five more need XCTest, so an
-  attest run would report the gate SKIP.
+  `swift build --build-tests` (94 test files), which fails here. On a host with
+  XCTest, preflight's `macOS Swift build + test` gate builds with that flag
+  before it runs the suite, so one gate stands for both Swift jobs.
+- The mutation suites, `tools/lib mutation suites` (#2237): five need XCTest,
+  so an attest run reports the gate SKIP. Time does not exclude them: the 85
+  that ran here on 2026-12-22 took 3,498 s, but `--attest --chunk k/n` runs
+  them in slices (below).
 - The shell-lib suite, `tools/lib shell-lib tests`, no longer carries them and
   fits one call: its 60 files took 337 s on 2026-12-22, strict and with no
   ledger, and none skipped itself. It stays excluded because no strict attest
@@ -1383,13 +1386,34 @@ whose mutation-suites row is `excluded` or missing. A `covered` row there
 means a posting run passed that gate, and an attested pass of it is always the
 full set:
 
-- `--attest` refuses `--changed` and `--chunk`, so nothing narrows it;
+- `--attest` refuses `--changed`, and `--post` refuses `--chunk`, so nothing
+  narrows the posting run;
 - a suite this host cannot run (XCTest) makes the gate SKIP before any suite
   starts, and a suite that skips itself makes it SKIP afterwards. The post
   refuses both;
-- it reads no per-file record, whichever run wrote it;
-- under `--budget` it is NOT RUN, with no suite started. It runs only in one
-  unbounded call, and the posting run runs it again: the gate is never CACHED.
+- it answers a suite CACHED only from a pass an attest run recorded on this
+  exact tree (ledger id `attest:tools/lib/<file>`), never from another run's
+  per-file record;
+- under `--budget`, a suite with no such pass makes the gate NOT RUN, with none
+  started and the `--attest --chunk k/n` calls printed.
+
+**Attested slices.** `tools/preflight.sh --attest --chunk k/n` runs one slice,
+strict, on a clean tree, and records each suite it passes for this exact tree.
+It posts nothing and leaves no record for the gate as a whole. The posting run
+starts only the suites that have no record, and under `--budget` none. A suite
+that failed, skipped itself or changed the tree is not recorded, and a commit
+that changes the tree voids every slice. `tools/lib shell-lib tests` uses the
+same records, so the posting run does not repeat its 337 s: CI's `decide` job
+waits only 300 s for the status.
+
+Slices can run at the same time, each in its own worktree at the same commit
+(mutation suites edit their worktree in place), with `PREFLIGHT_LEDGER` set to
+one absolute path for all of them and for the posting run. Measured once, on
+the Factory host on 2026-12-22 with `--changed --chunk k/20`, not `--attest`:
+90 of 95 suites (the other five need XCTest) took 1780 s across five worktrees.
+The ledger has no lock, so two passes recorded at the same instant
+can drop one. The posting run then finds no record for that suite, so the cost
+is a re-run, never a false pass.
 
 CI skips a job only when one host covers every row of it, so today no job is
 skipped on either host.
@@ -1460,8 +1484,9 @@ carried:
   failure only CI's toolchain or runner image would show is not caught for
   a skipped job, on the PR or on `main`.
 - In attest mode the shell-lib suite and the mutation suites' gate (#2237)
-  run every file (they never answer a file from a per-file record) and report
-  self-skips to the attestation's log, so a file that skipped itself makes its
+  answer a file only from a pass an attest run recorded on this exact tree,
+  never from another run's per-file record, and report self-skips to the
+  attestation's log, so a file that skipped itself makes its
   gate read SKIP and the post refuse.
 
 `tools/lib/preflight-attest_test.sh` section 9 drives the first, and sections
@@ -1589,10 +1614,11 @@ push` runs them inside the hook instead.
 **`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
 only every n-th, starting at the k-th, in name order. `1/n` to `n/n` together
 run each selected suite exactly once. Each is one foreground call. It implies
-`--only tools`, and is refused with `--budget`, `--linux`, `--attest` or another
-`--only` group: an attestation speaks for whole gates. A strict chunk run records its
-passes, so the hook's next lookup finds them; an attest run never reads those
-records.
+`--only tools`, and is refused with `--budget`, `--linux`, `--post` or another
+`--only` group. A strict chunk run records its passes, so the hook's next lookup
+finds them; an attest run never reads those records. With `--attest`, the slice
+is dealt from every suite and recorded for the attestation ("Attested slices",
+above).
 
 The printed calls number one per `MUTATION_SUITES_PER_CHUNK` (5) suites with
 no record, rounded up. Every selected suite is dealt to a chunk, so each chunk

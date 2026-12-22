@@ -180,9 +180,9 @@ red refuse "36. --chunk under --budget accepted is caught" "$PF" \
 red refuse "37. --chunk with another --only group accepted is caught" "$PF" \
   $'  if [[ -n "$ONLY" && "$ONLY" != tools ]]; then\n    echo "--chunk' $'  if false; then\n    echo "--chunk' \
   "tools/preflight.sh --chunk 1/2 --only go answered"
-red refuse "38. --chunk with --attest accepted is caught" "$PF" \
-  $'it cannot be combined with --attest" >&2\n    exit 2' $'it cannot be combined with --attest" >&2\n    :' \
-  "tools/preflight.sh --chunk 1/2 --attest answered"
+red refuse "38. --chunk with --post accepted is caught" "$PF" \
+  $'it cannot be combined with --post" >&2\n    exit 2' $'it cannot be combined with --post" >&2\n    :' \
+  "tools/preflight.sh --chunk 1/2 --attest --post answered"
 red preflight "39. a strict environment not making the plan strict is caught" "$PF" \
   '|| -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then' ' ]]; then' \
   "strict from the environment"

@@ -130,6 +130,9 @@ code=$(run_preflight "$out" "$calls" "STUB_DEV=$ROOT_TMP/xcode" \
   || { fail "no 'macOS Swift build + test' row on a host with XCTest"; sed 's/^/      | /' "$out"; }
 [[ -z "$(summary_row "$out" "macOS Swift test")" ]] \
   && pass "no no-XCTest SKIP row" || fail "the no-XCTest SKIP row appeared on a host with XCTest"
+grep -q '^build --build-tests' "$calls" \
+  && pass "the build half builds the tests too, as CI's swift-build job does" \
+  || fail "the build half does not pass --build-tests, so it is not CI's swift-build: $(tr '\n' ';' <"$calls")"
 grep -q '^test' "$calls" \
   && pass "swift test was invoked" || fail "swift test was never invoked on a host with XCTest"
 # The stubbed `swift test` exits 97, so this run is a FAIL by construction; what
