@@ -246,8 +246,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "21. preflight running the tools gate without a ledger is caught" \
   "tools/preflight.sh" \
-  $'refusing to run a tools gate whose skips would read as passes" >&2\n    exit 2' \
-  $'refusing to run a tools gate whose skips would read as passes" >&2\n    :' \
+  $'refusing to run a tools gate whose skips would read as passes" >&2\n      exit 2' \
+  $'refusing to run a tools gate whose skips would read as passes" >&2\n      :' \
   "preflight ran the tools gate without a self-skip ledger"
 
 if [[ $fails -gt 0 ]]; then

@@ -1,0 +1,7 @@
+# A fixture list for pr-merge-candidates_test.sh (#2264): host factory covers
+# go-test's one row and swift-build, not swift-test.
+format	v1
+host	factory	not-ingo
+gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	fixture
+gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	covered	fixture
+gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	fixture

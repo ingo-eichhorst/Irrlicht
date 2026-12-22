@@ -127,7 +127,7 @@
 # docs/ci-gates.md, "The pass ledger", has the rules.
 #
 # The attestation (#2239): `--attest --post` posts the `local-preflight`
-# commit status that #2240's CI step reads. The host is the one the `gh` login
+# commit status that CI's decide jobs read (#2264). The host is the one the `gh` login
 # maps to in tools/lib/local-preflight-covered.tsv, and only the gates that
 # host's rows cover run. The post names the first failed precondition and
 # posts nothing: a clean tree, HEAD pushed, a strict unscoped run with a mapped
@@ -224,7 +224,7 @@ if [[ "$ATTEST" == 1 ]]; then
   }
   local_preflight_list_check "$ROOT_DIR/$LOCAL_PREFLIGHT_LIST" || exit 2
   # The host comes from the gh login, never from a flag or the hostname: the
-  # login is what #2240 checks a status's creator against.
+  # login is what the verifier (#2264) checks a status's creator against.
   if ! attest_login=$(gh api user --jq .login 2>/dev/null) || [[ -z "$attest_login" ]]; then
     echo "attest: \`gh api user\` did not answer, so this host is unknown — refusing to attest" >&2
     exit 2
@@ -261,12 +261,11 @@ if [[ "$ATTEST" == 1 ]]; then
   # Strict: a mutation suite on a dirty tree exits 0 without running unless
   # this is set, and a strict-keyed gate is recorded only then.
   export MUTATION_FIXTURES_STRICT=1
-  # A gate that runs a shell-lib runner (smoke-test.sh does) appends each file
-  # that skipped itself here (shell-lib-suite.sh); run_gate then reports that
-  # gate SKIP and records nothing, and the attestation refuses unless the log
-  # stays empty. The tools group points this variable at its own suite's log
-  # and puts it back afterwards, so its suite's self-skips never reach this
-  # one: no host may cover that gate (the lock in local-preflight_test.sh).
+  # A gate that runs a shell-lib runner (smoke-test.sh, and the tools group's
+  # suite) appends each file that skipped itself here (shell-lib-suite.sh);
+  # run_gate then reports that gate SKIP and records nothing, and the
+  # attestation refuses unless the log stays empty. The tools group leaves
+  # this variable alone in attest mode (#2264), so its suite reports here too.
   ATTEST_SELF_SKIPS=$(mktemp "${TMPDIR:-/tmp}/preflight-attest-self-skips.XXXXXX") || {
     echo "attest: cannot create the self-skip log — refusing to attest a run whose skips would read as passes" >&2
     exit 2
@@ -430,7 +429,8 @@ gate_cache_key() {
     gate_ledger_suite_key "$2" || return 1
     GK_ID=$_GATE_LEDGER_SK_ID GK_SCOPE=full GK_STRICT=strict
     GK_INPUT=$_GATE_LEDGER_SK_INPUT GK_TC=$_GATE_LEDGER_SK_TC GK_SUITE=1
-    return 0
+    attest_rekey "$name"
+    return
   fi
   [[ "$rc" -eq 0 ]] || return 1
   tree=$(gate_ledger_snapshot) || return 1
@@ -451,15 +451,36 @@ gate_cache_key() {
   GK_STRICT=any
   if [[ "$GATE_INPUT_STRICT" == 1 ]]; then GK_STRICT=strict; fi
   GK_ID=$name
-  return 0
+  attest_rekey "$name"
 }
 
-# gate_cache_input <tree> — the declared paths' digest, plus the local
-# origin/main ref for a gate that compares against it.
+# attest_rekey <name> — in attest mode (#2264), key the gate for the
+# attestation alone: id `attest:<name>`, which only an attest run looks up
+# or writes, and the whole tree as its input instead of the paths
+# gate-inputs.sh lists. So a posting run answers CACHED only from a pass an
+# attest run recorded on this exact tree, never from a record another strict
+# run made (which carries no trace of a self-skip) or one keyed on a
+# hand-listed set (which misses an undeclared read). Outside attest mode it
+# changes nothing.
+attest_rekey() {
+  [[ "$ATTEST" == 1 ]] || return 0
+  local tree
+  tree=$(gate_ledger_snapshot) || return 1
+  GK_INPUT=$(gate_cache_input "$tree") || return 1
+  GK_ID="attest:$1" GK_SCOPE=full GK_STRICT=strict GK_SUITE=0
+}
+
+# gate_cache_input <tree> — the declared paths' digest (in attest mode the
+# tree itself), plus the local origin/main ref for a gate that compares
+# against it.
 gate_cache_input() {
   local h o
-  # shellcheck disable=SC2086  # one path per line, none with whitespace
-  h=$(IFS=$'\n'; gate_ledger_input_hash "$1" $GATE_INPUT_PATHS) || return 1
+  if [[ "$ATTEST" == 1 ]]; then
+    h=$1   # the whole tree (attest_rekey)
+  else
+    # shellcheck disable=SC2086  # one path per line, none with whitespace
+    h=$(IFS=$'\n'; gate_ledger_input_hash "$1" $GATE_INPUT_PATHS) || return 1
+  fi
   if [[ "$GATE_INPUT_ORIGIN" == 1 ]]; then
     if ! o=$(git rev-parse --verify -q 'origin/main^{commit}'); then
       _gate_ledger_loud "no local origin/main to key this gate on — not cached."
@@ -946,6 +967,11 @@ if want tools; then
     SHELL_LIB_SUITE_CACHE=on
     # shellcheck disable=SC2034  # as above
     [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+    # Attest mode (#2264) never answers CACHED from a per-file record: any
+    # strict run writes those, keyed on the file's own closure rather than
+    # the whole tree. Every file runs; its pass is still recorded.
+    # shellcheck disable=SC2034  # as above
+    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
   fi
   # A file that skips itself (a Swift mutation fixture on a Mac with no XCTest)
   # leaves the suite's status at 0, so the gate below reads PASS for what it
@@ -953,10 +979,17 @@ if want tools; then
   # --budget the gate runs in a background subshell, and no variable set there
   # reaches this shell. Fatal if it cannot be created — those files would then
   # read as part of the PASS.
-  SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
-    echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
-    exit 2
-  }
+  #
+  # Attest mode (#2264) keeps the attest log here instead, which it exported
+  # for every gate: a fixture that skips itself inside the suite then makes
+  # run_gate report the suite SKIP and record nothing, and the post refuse. A
+  # suite with a self-skipped fixture is uncovered.
+  if [[ "$ATTEST" != 1 ]]; then
+    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
+      echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
+      exit 2
+    }
+  fi
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
   # Attest mode gives an uncovered suite no row, and the next row appended is
@@ -966,12 +999,14 @@ if want tools; then
   # names the suite row), so the table never shows a PASS for files nobody
   # graded — the same split the swift group makes for its test half. Only a
   # gate that ran can have written here; a scope SKIP leaves the file empty.
-  SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
-  rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
-  unset SHELL_LIB_SUITE_SKIP_LOG
-  # Attest mode exported its own log for every gate; put it back for the
-  # fixtures below and every group after this one.
-  if [[ "$ATTEST" == 1 ]]; then export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"; fi
+  # In attest mode run_gate has already reported the suite SKIP, and the
+  # attest log keeps the lines for the post's refusal.
+  SHELL_LIB_SELF_SKIPS=""
+  if [[ "$ATTEST" != 1 ]]; then
+    SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
+    rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
+    unset SHELL_LIB_SUITE_SKIP_LOG
+  fi
   if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
     self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
     echo
