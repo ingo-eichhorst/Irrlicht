@@ -92,11 +92,13 @@ type ExpectedMeta struct {
 }
 
 // ObservationSpec is the optional metric-assertion block of an expected.jsonl
-// meta line. Categorical fields (model) assert exact equality; numeric fields
-// assert nonzero. The full vector is additionally soft-diffed against the prior
+// meta line. Model asserts exact equality; ModelNonempty asserts only that a real
+// name was reported, for a cell whose model depends on the account it runs under
+// (#440). Numeric fields assert nonzero. The full vector is additionally soft-diffed against the prior
 // recording within TolerancePct — see ValidateObservations.
 type ObservationSpec struct {
 	Model         string  `json:"model,omitempty"`          // exact-match assertion (categorical)
+	ModelNonempty bool    `json:"model_nonempty,omitempty"` // any real model name: not empty, not "unknown"
 	CostNonzero   bool    `json:"cost_nonzero,omitempty"`   // estimated_cost_usd > 0
 	TokensNonzero bool    `json:"tokens_nonzero,omitempty"` // cum_input+output > 0
 	TolerancePct  float64 `json:"tolerance_pct,omitempty"`  // soft-diff band vs prior (default 50)

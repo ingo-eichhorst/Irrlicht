@@ -176,6 +176,9 @@ func applyHardAssertions(rep *ObservationReport, spec *ObservationSpec, cur repl
 	if spec.Model != "" {
 		assertMetric(rep, "model", spec.Model, cur.ModelName, cur.ModelName == spec.Model)
 	}
+	if spec.ModelNonempty {
+		assertMetric(rep, "model", "any real model name", cur.ModelName, cur.ModelName != "" && cur.ModelName != "unknown")
+	}
 	if spec.CostNonzero {
 		assertMetric(rep, "cost_usd", ">0", fmt.Sprintf("%g", cur.EstimatedCostUSD), cur.EstimatedCostUSD > 0)
 	}
