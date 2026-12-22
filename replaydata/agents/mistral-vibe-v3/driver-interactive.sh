@@ -200,8 +200,8 @@ SES_PRE_DIRS=()
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
 # and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
 # the TUI with no turn expected, for the slashes the 2026-12-01 probe typed
-# (PROBED_SLASHES, slash_cmd) — any other slash, or a slash in a recipe that
-# launches vibe bare, is refused before launch (refuse_unstaged_slashes).
+# (PROBED_SLASHES, slash_cmd) — any other slash, or a probed one typed where it
+# would not run, is refused before launch (refuse_unstaged_slashes).
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
 DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
@@ -489,14 +489,28 @@ step_interrupt() {
 #
 # refuse_unstaged_slashes — before launch, end the run with EXIT_NOT_PORTED on
 # a recipe with a slash this column cannot drive, so it spends no model turn
-# (opencode-v2 refuses a service signal the same way). It reads the slash's
-# first word, so a "/clear <prompt>" is /clear:
-#   - a slash not in PROBED_SLASHES, the ones seen to stay in the session
-#     without a turn. /clear and /new chain a second session, which this
-#     driver binds no slot for and tools/curate-lifecycle-fixture.sh refuses a
-#     segment layout for (#2199); the rest are unprobed on 3.x, and an allowed
-#     slash that ran a turn or switched the session would leave wait_turn
-#     counting the wrong turns.
+# (opencode-v2 refuses a service signal the same way). "Source" below is the
+# published mistral_vibe-3.1.5.tar.gz (PyPI, sha256 b25ac479…), its paths under
+# vibe/cli-rust/src, read 2026-12-22 and never run; those behaviours were not
+# observed in a pane.
+#   - a text that does not start with "/", the test recipe-lint makes of a send
+#     (recipe_send_slash_texts). Vibe does not trim it into a slash: typed
+#     behind whitespace, a "/" is message text, and " /help" is a prompt to the
+#     model (source: input_modes.rs submitted_value, classify_submitted).
+#   - a slash whose first word is not in PROBED_SLASHES, the ones seen to stay
+#     in the session without a turn, so a "/clear <prompt>" is /clear. /clear
+#     and /new chain a second session, which this driver binds no slot for and
+#     tools/curate-lifecycle-fixture.sh refuses a segment layout for (#2199);
+#     the rest are unprobed on 3.x, and an allowed slash that ran a turn or
+#     switched the session would leave wait_turn counting the wrong turns.
+#   - an argument to a slash not in ARGUMENT_SLASHES. Of the four, only
+#     /compact is declared with one (source: commands/commands.rs COMMANDS);
+#     /model opens the same picker whatever follows it (commands/dispatch.rs
+#     run_command), so "/model <name>" reads as a model switch and is none.
+#   - a slash with no wait_turn since the last send. The turn may still be
+#     running, and then /compact and /model are rejected (source:
+#     commands/submission.rs command_hint). /help and /status do run mid-turn,
+#     but the probe typed them only after a turn, so the rule is one for all.
 #   - any slash when FIRST_PROMPT is empty: vibe then starts bare, and the
 #     slash would be typed into that TUI — the launch that keeps restart and
 #     start_session out of DRIVE_ELICITS.
@@ -505,31 +519,135 @@ step_interrupt() {
 # read in one plain assignment so that, under set -e, a script jq cannot parse
 # aborts the driver rather than reading as a recipe with no slashes.
 PROBED_SLASHES="/help /status /compact /model"
+ARGUMENT_SLASHES="/compact"
+refuse_slash() { # <reason>
+  echo "[driver] REFUSED: $1" >&2
+  EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+}
 refuse_unstaged_slashes() {
-  local cmds cmd
-  # The first word of each slash step's text, "-" when it has none.
-  cmds="$(jq -r '.[] | select(.type == "slash") | [(.text // "") | scan("\\S+")][0] // "-"' <<<"$SCRIPT_JSON")"
-  [[ -n "$cmds" ]] || return 0
+  local rows cmd args turn text
+  # One row per slash step: the text's first word ("-" when it has none),
+  # whether more words follow, whether a send is still unwaited-for, the text.
+  rows="$(jq -r 'foreach .[] as $s ("idle";
+      if $s.type == "send" then "sent" elif $s.type == "wait_turn" then "idle" else . end;
+      . as $turn | $s | select(.type == "slash") | (.text // "") as $t
+        | [([$t | scan("\\S+")][0] // "-"), ([$t | scan("\\S+")] | if length > 1 then "args" else "bare" end), $turn, "<" + $t + ">"]
+        | @tsv)' <<<"$SCRIPT_JSON")"
+  [[ -n "$rows" ]] || return 0
   if [[ -z "$FIRST_PROMPT" ]]; then
-    echo "[driver] REFUSED: slash '${cmds%%$'\n'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no 3.x pane was seen through that launch; put a send first" >&2
-    EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+    refuse_slash "slash '${rows%%$'\t'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no 3.x pane was seen through that launch; put a send first"
   fi
-  while IFS= read -r cmd; do
-    if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
-      echo "[driver] REFUSED: slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)" >&2
-      EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
+  while IFS=$'\t' read -r cmd args turn text; do
+    # The brackets keep read from trimming the text's own leading whitespace.
+    text="${text#<}"; text="${text%>}"
+    if [[ "$text" != /* ]]; then
+      refuse_slash "slash text '$text' does not start with '/' — Vibe 3.1.5 sends it to the model as a prompt"
     fi
-  done <<<"$cmds"
+    if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
+      refuse_slash "slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)"
+    fi
+    if [[ "$args" == args && " $ARGUMENT_SLASHES " != *" $cmd "* ]]; then
+      refuse_slash "slash '$cmd' takes no argument in Vibe 3.1.5, which ignores one: '$text'"
+    fi
+    if [[ "$turn" == sent ]]; then
+      refuse_slash "slash '$cmd' has no wait_turn since the last send — a turn may still be running when it is typed; put a wait_turn before it"
+    fi
+  done <<<"$rows"
   return 0
+}
+
+# --- /compact's landing ---------------------------------------------------------
+# A /compact that Vibe did not run leaves nothing behind but the pane, so the
+# driver waits for the session's journal to record the compaction, and fails
+# the run when it does not.
+#
+# What is waited for: a projection_delta op whose .entry is
+#   {type: "checkpoint", kind: "compaction", id: "checkpoint-compaction-<uuid>",
+#    generationStatus: "completed", message, details}
+# with message "Context compacted", or "Context compaction failed" plus
+# details.error.code. Where that comes from:
+#   - the 2026-12-01 probe saw /compact journal compact, checkpoint and
+#     llm_call records (see the slash section). Its journal is not committed,
+#     nor is any other 3.x journal with a compaction, so the FIELDS were not
+#     checked against a real one: they are unverified until one is recorded.
+#   - the fields are read in the published 3.1.5 source (the wheel, sha256
+#     18101049…, mistralai_vibe_local_harness/vibe/, read 2026-12-22, never
+#     run): _projection.py _running_compaction_entry (generationStatus
+#     "in_progress") and _terminal_compaction_entry, which _storage.py
+#     compute_projection_delta journals as append_entry and replace_entry ops.
+#     The record and op envelope around them is the one the committed captures
+#     carry for messages and tool effects.
+#
+# compaction_entries <file>… — the terminal compactions in those journal files,
+# one "<id> <message> [(<error code>)]" per line. An automatic one is listed
+# too; it runs inside a turn (source: protocol.py RustLLMCallAction
+# validate_purpose), and a slash is typed only after one, so it is in
+# journaled_compactions by then. A line cut mid-copy is skipped, as in
+# turn_count; a segment unlinked since the caller's glob is one cat leaves out.
+compaction_entries() {
+  cat "$@" 2>/dev/null \
+    | jq -rR 'fromjson? | select(.type == "projection_delta") | .payload.delta[]?.entry? | objects
+        | select(.type == "checkpoint" and .kind == "compaction" and .generationStatus == "completed")
+        | "\(.id) \(.message)" + (if .details.error then " (\(.details.error.code))" else "" end)' || true
+}
+
+# journaled_compactions — the ids of every such compaction so far, one per
+# line: what wait_compact must not take for the landing. By id, not by place in
+# the journal, because a delta that rewrites a changed suffix appends old
+# entries again (compute_projection_delta). It reads the archived segments and
+# the live ones: the merged transcript is as old as the last wait, and the
+# archive can be a tick behind.
+journaled_compactions() {
+  compaction_entries "$JOURNAL_ARCHIVE/$UUID/segments"/*.jsonl "$UNIFIED_ROOT/$UUID/journal"/*.jsonl | cut -d' ' -f1
+}
+
+# wait_compact <ids> — poll the merged journal until it holds a compaction not
+# in <ids>. One that failed, or none by the cell's deadline, is a driver fault:
+# how long a compaction takes is the model's to decide (about 25 s in the
+# probe, by #2204's review), so no shorter bound is guessed.
+#
+# The settle after it: Vibe journals the record before it answers its TUI, and
+# the TUI drops prompts queued until that answer (source: commands/compact.rs
+# apply_manual_compacted). 1 s is a margin, not a measurement; a send dropped
+# all the same fails its wait_turn as a timeout.
+wait_compact() {
+  local before="$1" id message
+  while [[ $(date +%s) -lt $DEADLINE ]]; do
+    journal_merge "$UUID"
+    while read -r id message; do
+      [[ -n "$id" && $'\n'"$before"$'\n' != *$'\n'"$id"$'\n'* ]] || continue
+      if [[ "$message" == "Context compacted" ]]; then
+        echo "[driver] slash[s$ACTIVE]: /compact landed ($id)" >&2
+        sleep 1
+        return 0
+      fi
+      echo "[driver] slash[s$ACTIVE]: /compact failed: $message ($id)" >&2
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
+      return 1
+    done < <(compaction_entries "$TRANSCRIPT")
+    sleep 1
+  done
+  echo "[driver] slash[s$ACTIVE]: /compact never landed — session $UUID journaled no new compaction by the deadline; the pane after the slash is in $DRIVER_LOG.stdout.$ACTIVE" >&2
+  EXIT_REASON="$EXIT_DRIVER_FAULT"
+  return 1
 }
 
 # slash_cmd — type a slash the refusal let through, with the probe's 0.5 s
 # before Enter (a send's 0.3 s was not tried for a slash). No turn is
-# expected, so EXPECTED_TURNS is left alone.
+# expected, so EXPECTED_TURNS is left alone. /compact is waited for. The other
+# three journal nothing (the probe), so whether they landed is NOT verified,
+# and the log says so: a recipe that needs it must show it another way.
 slash_cmd() { # <text>
-  local text="$1"
+  local text="$1" before
+  if [[ "${text%%[[:space:]]*}" != /compact ]]; then
+    type_enter "$text" 0.5
+    echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified, Vibe journals nothing for it" >&2
+    return 0
+  fi
+  before="$(journaled_compactions)"
   type_enter "$text" 0.5
-  echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2
+  echo "[driver] slash[s$ACTIVE]: $text (no turn expected); waiting for the journal to record the compaction" >&2
+  wait_compact "$before"
 }
 
 # --- Step dispatch: every standard arm present; unported ones fail loudly -----
@@ -552,7 +670,7 @@ while IFS= read -r step; do
   drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)            send_text "$(jq -r '.text' <<<"$step")" ;;
-    slash)           slash_cmd "$(jq -r '.text' <<<"$step")" ;;
+    slash)           slash_cmd "$(jq -r '.text' <<<"$step")" || break ;;
     wait_turn)       wait_turn || break ;;
     sleep)           sleep "$(jq -r '.seconds // 1' <<<"$step")" ;;
     interrupt)       step_interrupt ;;

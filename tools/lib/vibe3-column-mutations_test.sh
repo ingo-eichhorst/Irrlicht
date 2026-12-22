@@ -59,6 +59,24 @@
 #      after one is no longer refused as typed into a bare launch
 #  29. the script read swallows jq's failure (`|| true`) → a script jq cannot
 #      parse reads as one with no slashes and launches
+#  30. /compact is typed but not waited for → a compaction Vibe never journals
+#      passes as ok (driver-stub_test.sh, slash-landing section)
+#  31. no compaction is remembered from before the slash → the first
+#      /compact's record, listed again after the second, is taken for its
+#      landing
+#  32. the remembered ones are read from the merged transcript, which is as old
+#      as the last wait → a compaction journaled between that wait and the
+#      slash is taken for its landing
+#  33. a terminal compaction counts whatever its message says → one Vibe
+#      records as failed passes as landed
+#  34. a compaction still in progress counts as terminal → a good /compact is
+#      failed on its start entry
+#  35. a slash text that does not start with "/" is not refused → " /help" is
+#      typed, which Vibe sends to the model as a prompt
+#  36. an argument Vibe would ignore is not refused → "/model <name>" is typed
+#  37. a slash with no wait_turn since the last send is not refused
+#  38. a later send does not count as unwaited-for (only the first step's
+#      does) → a slash behind it is typed mid-turn
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
@@ -127,7 +145,7 @@ ARCHIVE_TEST="$V3/journal-archive_test.sh"
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
 # [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals, gap,
-# twostores, slash-lint, slash-typed or slash-refuse):
+# twostores, slash-lint, slash-typed, slash-landing or slash-refuse):
 # the stub test runs only the section the mutation targets.
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
@@ -375,8 +393,8 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "a slash raising EXPECTED_TURNS" \
   "$DRIVER" \
-  '  echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2' \
-  '  EXPECTED_TURNS=$((EXPECTED_TURNS + 1)); echo "[driver] slash[s$ACTIVE]: $text (no turn expected)" >&2' \
+  '    echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified' \
+  '    EXPECTED_TURNS=$((EXPECTED_TURNS + 1)); echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified' \
   "$STUB_TEST" \
   "FAIL: slash: the turn count is unaffected" \
   slash-typed
@@ -395,8 +413,8 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "the staging check reading the slash's whole text" \
   "$DRIVER" \
-  '[(.text // "") | scan("\\S+")][0] // "-"' \
-  '(.text // "-")' \
+  '([$t | scan("\\S+")][0] // "-")' \
+  '$t' \
   "$STUB_TEST" \
   "FAIL: slash: driver exits 0" \
   slash-typed
@@ -425,7 +443,7 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "the slash arm reverting to a not_implemented stub" \
   "$DRIVER" \
-  "    slash)           slash_cmd \"\$(jq -r '.text' <<<\"\$step\")\" ;;" \
+  "    slash)           slash_cmd \"\$(jq -r '.text' <<<\"\$step\")\" || break ;;" \
   '    slash)           not_implemented slash || break ;;' \
   "$STUB_TEST" \
   "FAIL: slash: recipe-lint reads slash as a dispatched arm, not a stub" \
@@ -455,10 +473,102 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "the script read swallowing jq's failure" \
   "$DRIVER" \
-  '[0] // "-"'"'"' <<<"$SCRIPT_JSON")"' \
-  '[0] // "-"'"'"' <<<"$SCRIPT_JSON")" || true' \
+  '| @tsv)'"'"' <<<"$SCRIPT_JSON")"' \
+  '| @tsv)'"'"' <<<"$SCRIPT_JSON")" || true' \
   "$STUB_TEST" \
   "FAIL: slash: a script jq cannot parse aborts before launch" \
+  slash-refuse
+
+# ── 30. /compact is not waited for ──
+assert_bash_test_goes_red \
+  "the poll for /compact's landing removed" \
+  "$DRIVER" \
+  '  wait_compact "$before"' \
+  '  :' \
+  "$STUB_TEST" \
+  "FAIL: slash: a /compact Vibe never journals fails the run" \
+  slash-landing
+
+# ── 31. no compaction is remembered from before the slash ──
+assert_bash_test_goes_red \
+  "the poll satisfied by an earlier /compact's record" \
+  "$DRIVER" \
+  '  before="$(journaled_compactions)"' \
+  '  before=""' \
+  "$STUB_TEST" \
+  "FAIL: slash: an earlier /compact's record, re-listed after the slash, is not the second's landing" \
+  slash-landing
+
+# ── 32. the remembered ones are as old as the last wait ──
+assert_bash_test_goes_red \
+  "the poll satisfied by a record journaled between the last wait and the slash" \
+  "$DRIVER" \
+  '  compaction_entries "$JOURNAL_ARCHIVE/$UUID/segments"/*.jsonl "$UNIFIED_ROOT/$UUID/journal"/*.jsonl | cut' \
+  '  compaction_entries "$TRANSCRIPT" | cut' \
+  "$STUB_TEST" \
+  "FAIL: slash: a compaction journaled before the slash, after the last wait_turn, is not its landing" \
+  slash-landing
+
+# ── 33. a failed compaction reads as landed ──
+assert_bash_test_goes_red \
+  "a compaction Vibe records as failed read as landed" \
+  "$DRIVER" \
+  '      if [[ "$message" == "Context compacted" ]]; then' \
+  '      if true; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: a compaction Vibe records as failed fails the run, by its error code" \
+  slash-landing
+
+# ── 34. a compaction in progress reads as terminal ──
+assert_bash_test_goes_red \
+  "a compaction still in progress read as terminal" \
+  "$DRIVER" \
+  ' and .kind == "compaction" and .generationStatus == "completed")' \
+  ' and .kind == "compaction")' \
+  "$STUB_TEST" \
+  "FAIL: slash: driver exits 0" \
+  slash-typed
+
+# ── 35. a text that does not start with / is typed ──
+assert_bash_test_goes_red \
+  "the leading-slash refusal never firing" \
+  "$DRIVER" \
+  '    if [[ "$text" != /* ]]; then' \
+  '    if false; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: a text that does not start with / is refused before launch" \
+  slash-refuse
+
+# ── 36. an ignored argument is typed ──
+assert_bash_test_goes_red \
+  "the ignored-argument refusal never firing" \
+  "$DRIVER" \
+  '    if [[ "$args" == args && ' \
+  '    if [[ "$args" == never && ' \
+  "$STUB_TEST" \
+  "FAIL: slash: an argument Vibe would ignore is refused before launch" \
+  slash-refuse
+
+# ── 37. a slash is typed mid-turn ──
+assert_bash_test_goes_red \
+  "the no-wait_turn refusal never firing" \
+  "$DRIVER" \
+  '    if [[ "$turn" == sent ]]; then' \
+  '    if false; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: a slash right after the launch send is refused before launch" \
+  slash-refuse
+
+# ── 38. only the first send counts as unwaited-for ──
+# As run: the first wait_turn ends the watch for good, so the launch-send case
+# still refuses and only the later send's goes red.
+assert_bash_test_goes_red \
+  "a later send not counting as unwaited-for" \
+  "$DRIVER" \
+  'if $s.type == "send" then "sent" elif $s.type == "wait_turn" then "idle"' \
+  'if . == "done" then . elif $s.type == "send" then "sent" elif $s.type == "wait_turn" then "done"' \
+  "$STUB_TEST" \
+  "FAIL: slash: a slash after a later unwaited send is refused before launch" \
   slash-refuse
 
 echo ""
