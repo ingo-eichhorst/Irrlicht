@@ -20,6 +20,18 @@ on:
 permissions:
   contents: read
 
+# A superseded PR push should give its macOS runner back (#2264): before this,
+# #2263's superseded head kept its go-test runner while its new head's go-test
+# was cancelled for want of one (triage of #2264, 2026-12-21). Only
+# pull_request runs cancel. A push to main is grouped by its own SHA, so main
+# runs neither wait for nor cancel each other. GitHub's concurrency docs
+# ("Control the concurrency of workflows and jobs") say a group holds at most
+# one pending run and cancels the older pending one, so a per-ref group on
+# main would drop a commit's run whenever three landed within one run's length.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   go-test:
     # macOS gate — the platform developers build and run on, and where the
@@ -29,6 +41,10 @@ jobs:
     # it now compiles and tests on Linux too). coverage.yml runs on ubuntu but
     # silently swallows failures, so it is not a gate.
     runs-on: macos-latest
+    # A run takes about 90 minutes (measured in #2264's body, 2026-12-21). The
+    # cap is meant to turn a hang into a red check within two hours rather
+    # than at GitHub's 6-hour default.
+    timeout-minutes: 120
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
