@@ -1440,9 +1440,10 @@ names the first one that fails, and posts nothing:
 `tools/lib/preflight-attest_test.sh` drives the real `preflight.sh` end to end
 in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks, in turn,
 every list-parser rule and every poster refusal or attest-wiring check that a
-precondition can trip, and requires a red: 59 rows. The arms that answer a
-failing tool (git, shasum, mktemp) have no row; its header lists them. On the
-Factory host it took 262 s under bash 3.2 and 277 s under bash 5.3
+precondition can trip, and drops the real list's mutation-suites row. It
+requires a red each time: 60 rows. The arms that answer a failing tool (git,
+shasum, mktemp) have no row; its header lists them. On the Factory host its
+59 rows at #2264's head took 262 s under bash 3.2 and 277 s under bash 5.3
 (2026-12-21, `$SECONDS` around
 `MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
 

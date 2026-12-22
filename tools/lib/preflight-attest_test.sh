@@ -480,7 +480,8 @@ else
 fi
 pf STUB_LOGIN=mut-login --attest --only tools --budget 300
 if [[ "$ST" != 0 && "$(row "$MUT")" == "NOT RUN" && -z "$RAN" ]] &&
-  grep -qF "without --budget, in one call:  tools/preflight.sh --attest --only tools" <<<"$OUT" && ! grep -qF -- "--chunk" <<<"$OUT"; then
+  grep -qF "without --budget, in one call:  tools/preflight.sh --attest --only tools" <<<"$OUT" &&
+  grep -qF "The posting run runs every suite again" <<<"$OUT" && ! grep -qF -- "--chunk" <<<"$OUT"; then
   pass "--budget: NOT RUN with no suite started, and the advice is the unbounded attest call, not --chunk"
 else
   fail "suites recorded by other runs, under --budget: exit $ST, row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"

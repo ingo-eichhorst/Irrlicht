@@ -67,7 +67,7 @@ mutation_scope_ci_decide() {
   fi
   event=${GITHUB_EVENT_NAME:-}
   if [ "$event" != pull_request ]; then
-    MUTATION_SCOPE_CI_REASON="the event is '${event:-unset}', not a pull_request; a push to main always runs every suite"
+    MUTATION_SCOPE_CI_REASON="the event is '${event:-unset}', not a pull_request; only a same-repo PR skips the mutation suites"
     return 0
   fi
   if [ -z "${GITHUB_EVENT_PATH:-}" ] || [ ! -r "$GITHUB_EVENT_PATH" ]; then
@@ -118,7 +118,7 @@ mutation_scope_ci_decide() {
     return 0
   fi
   MUTATION_SCOPE_CI_VERDICT=skip
-  MUTATION_SCOPE_CI_REASON="a same-repo PR by $login: mutation suites run locally before the PR (tools/preflight.sh --changed) and on every push to main (#2237)"
+  MUTATION_SCOPE_CI_REASON="a same-repo PR by $login: mutation suites run locally before the PR (tools/preflight.sh --changed), and in go-test on main unless an attested run already ran them on the same tree (#2237, #2264)"
   return 0
 }
 

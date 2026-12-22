@@ -497,7 +497,7 @@ gate_cache_key() {
   gate_inputs "$name" || rc=$?
   if [[ "$rc" -eq 2 && $# -eq 2 && "$1" == bash && "$2" == tools/lib/*_test.sh ]]; then
     # A gate that runs exactly one tools/lib file (static-site lint tests; the
-    # four fixture gates did until #2237 folded them into the mutation-suite
+    # fixture gates did until #2237 folded them into the mutation-suite
     # gate) is keyed as the suite runner keys that file, so both read and write
     # one record, and like every tools/lib record it is written only from a
     # strict run.
@@ -1855,6 +1855,7 @@ elif [[ -n "$mutation_unfinished" && "$ATTEST" == 1 ]]; then
   echo
   echo "  tools/lib mutation suites was $mutation_unfinished: an attested run starts it only"
   echo "  without --budget, in one call:  tools/preflight.sh $RERUN_HINT tools"
+  echo "  The posting run runs every suite again: this gate is never CACHED."
 elif [[ -n "$mutation_unfinished" ]]; then
   echo
   echo "  tools/lib mutation suites was $mutation_unfinished: the budget ran out before it"

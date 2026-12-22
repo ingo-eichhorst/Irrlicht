@@ -346,7 +346,7 @@ assert_mutation_is_red \
   '  elif [[ "$rc" -eq 0 && "$ATTEST" == never &&' \
   "a self-skip was recorded as a pass"
 
-# #2237 folded the four fixture gates into the mutation-suite gate, so no gate
+# #2237 folded the fixture gates into the mutation-suite gate, so no gate
 # reads another's row by index any more; what can go wrong in its place is the
 # uncovered mutation-suite gate planning, and appending a row, before
 # run_gate's own attest check.
