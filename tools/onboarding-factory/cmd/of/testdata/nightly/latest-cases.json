@@ -1,0 +1,130 @@
+[
+  {"name": "a green cell on the requested version is green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "green", "want_cell": "green"},
+
+  {"name": "a run that started on another version is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_start": "0.179.0"}, {"check_exit": 0, "shape_exit": 0, "version_start": "0.179.0"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_reason": "version mismatch: requested 0.180.0, the run started on 0.179.0 and ended on 0.180.0",
+   "want_attribution_reason": "no control run: attempt 1 is no evidence about 0.180.0 (version mismatch"},
+
+  {"name": "a run that ended on another version is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_end": "0.181.0"}, {"check_exit": 0, "shape_exit": 0, "version_end": "0.181.0"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_reason": "ended on 0.181.0"},
+
+  {"name": "an unknown version is never green and is named unreadable",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_end": "unknown"}, {"check_exit": 0, "shape_exit": 0, "version_end": "unknown"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_reason": "version unreadable: requested 0.180.0, the run recorded 0.180.0 at the start and unknown at the end"},
+
+  {"name": "a version the manifest does not carry is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_start": ""}, {"check_exit": 0, "shape_exit": 0, "version_start": ""}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "version unreadable: requested 0.180.0, the run recorded nothing at the start"},
+
+  {"name": "a run the driver asked for another version than the night's is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_requested": "0.179.0", "version_start": "0.179.0", "version_end": "0.179.0"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "the run was asked for 0.179.0, not 0.180.0"},
+
+  {"name": "a run the driver asked for no version is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_requested": ""}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "the run was asked for no version, not 0.180.0"},
+
+  {"name": "an off-version attempt that is green on the retry is a flaky green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "version_end": "0.181.0"}, {"check_exit": 0, "shape_exit": 0}],
+   "want_exit": 0, "want_verdict": "yellow", "want_cell": "green"},
+
+  {"name": "red on the new version and green on the control is drift",
+   "attempts": [{"check_exit": 1, "check_axes": ["state"]}, {"check_exit": 1, "check_axes": ["state"], "bundle": "runs/a2"}],
+   "controls": [{"check_exit": 0, "shape_exit": 0, "bundle": "runs/ctl"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "drift",
+   "want_reason": "the spec broke on axis state; retry: the spec broke on axis state",
+   "want_attribution_reason": "red on 0.180.0, and the spec held on the control 0.147.0",
+   "want_control": {"version": "0.147.0", "verdict": "green", "bundle": "runs/ctl"}},
+
+  {"name": "a control whose format differs still held the spec, so it is drift",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"check_exit": 0, "shape_exit": 1}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "drift",
+   "want_control": {"version": "0.147.0", "verdict": "yellow"}},
+
+  {"name": "a run that ended in ERROR twice is controlled like any red",
+   "attempts": [{"manifest_verdict": "ERROR", "error": "transcript_missing"}, {"manifest_verdict": "ERROR", "error": "transcript_missing"}],
+   "controls": [{"check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "drift"},
+
+  {"name": "red on both versions is not attributable to the version",
+   "attempts": [{"check_exit": 1, "check_axes": ["state"]}, {"check_exit": 1, "check_axes": ["state"]}],
+   "controls": [{"check_exit": 1, "check_axes": ["events"], "bundle": "runs/ctl"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "not_attributable",
+   "want_attribution_reason": "red on 0.180.0 and also red on the control 0.147.0 (the spec broke on axis events): a flake, a server-side change or the daemon",
+   "want_control": {"version": "0.147.0", "verdict": "red", "bundle": "runs/ctl"}},
+
+  {"name": "a control on another version is no evidence",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"check_exit": 0, "shape_exit": 0, "version_start": "0.180.0", "version_end": "0.180.0"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control is no evidence about 0.147.0 (version mismatch: requested 0.147.0"},
+
+  {"name": "a control stopped at the time limit is no evidence",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"run_rc": 124, "manifest_verdict": "ERROR", "error": "aborted"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control on 0.147.0 was stopped at the time limit"},
+
+  {"name": "a control that could not be prepared leaves the red unattributed with the reason",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"manifest_verdict": "", "not_run": "installing codex 0.147.0 failed (exit 2): boom"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control on 0.147.0 did not run: installing codex 0.147.0 failed (exit 2): boom"},
+
+  {"name": "a control refused before staging leaves the red unattributed with the reason",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"manifest_verdict": "", "run_rc": 1, "stderr": "codex 0.147.0 is below pinned minimum"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control on 0.147.0 did not run: codex 0.147.0 is below pinned minimum"},
+
+  {"name": "a control a halt prevented leaves the red unattributed with the reason",
+   "attempts": [{"check_exit": 1}, {"manifest_verdict": "ERROR", "error": "driver_session_leaked"}],
+   "controls": [{"manifest_verdict": "", "halted": "halted after codex/basic-turn: driver_session_leaked"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control on 0.147.0 did not run: halted after codex/basic-turn: driver_session_leaked"},
+
+  {"name": "a control that was due and never recorded is said so",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "a control run on 0.147.0 was due and 0 were recorded"},
+
+  {"name": "two controls for one cell attribute nothing",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"check_exit": 0, "shape_exit": 0}, {"check_exit": 1}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "a control run on 0.147.0 was due and 2 were recorded"},
+
+  {"name": "an agent with no verified version has no control",
+   "verified": "-",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "no control run: the agent has no verified version"},
+
+  {"name": "a version already verified has no control",
+   "verified": "0.180.0",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "no control run: the version under test, 0.180.0, is itself the newest verified version"},
+
+  {"name": "a red that was not retried has no control",
+   "attempts": [{"run_rc": 124, "manifest_verdict": "ERROR", "error": "aborted"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "no control run: the cell was not retried"},
+
+  {"name": "a retry that never ran has no control",
+   "attempts": [{"check_exit": 1}, {"manifest_verdict": "", "run_rc": 1, "stderr": "port in use"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "no control run: attempt 2 was not_run, not red"},
+
+  {"name": "a control line alone does not stand in for an attempt",
+   "attempts": [], "controls": [{"check_exit": 0, "shape_exit": 0}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "selected but no attempt was recorded"}
+]

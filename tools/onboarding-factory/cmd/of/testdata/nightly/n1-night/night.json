@@ -1,0 +1,4 @@
+{"schema":1,"night":"20261222T004405Z","host":"factory","started_at":"2026-12-22T00:44:05Z","ended_at":"2026-12-22T00:52:00Z","ref":"0123456789abcdef0123456789abcdef01234567","ref_end":"0123456789abcdef0123456789abcdef01234567","shared_host":true,"replaydata_changed":false,"agents":[
+{"agent":"claudecode","installed":"2.1.353","verified":"2.1.260","latest":"2.1.354","latest_error":"","status":"not_run","reason":"shared config host: a live cell writes the real home","cells":[]},
+{"agent":"codex","installed":"0.179.0","verified":"0.147.0","latest":"0.179.0","latest_error":"","status":"ready","reason":"","cells":["basic-turn","session-start","session-end"]},
+{"agent":"pi","installed":"1.10.0","verified":"0.83.0","latest":"","latest_error":"registry refused","status":"ready","reason":"","cells":["basic-turn"]}]}

@@ -1,11 +1,11 @@
 # Nightly agent re-verification
 
-The nightly re-drives the committed onboarding cells against the agent versions
-**installed on the host**, grades each run against its committed spec, diffs the
-transcript format, and writes one report. This page describes phase N1 of #2231:
-over the installed versions, run by hand. Installing a newer version and
-attributing a failure to it (N2), and the schedule, the alert and the
-pull request on green (N3), are not built yet.
+The nightly re-drives the committed onboarding cells, grades each run against its
+committed spec, diffs the transcript format, and writes one report. It tests the
+agent versions installed on the host (the default), or each agent's latest
+release, installed for the night into its own prefix (`--versions latest`). It is
+run by hand. The schedule, the alert and the pull request on green (phase N3 of
+#2231) are not built yet.
 
 Agent preflight (which agents can run on this host at all, and why not) is
 #2234's `scripts/lib/agent-preflight.sh`; its unattended-auth page is
@@ -16,6 +16,8 @@ Agent preflight (which agents can run on this host at all, and why not) is
 ```bash
 tools/onboarding-factory/scripts/nightly.sh --dry-run            # census only, writes nothing
 tools/onboarding-factory/scripts/nightly.sh --agents codex --cells basic-turn
+tools/onboarding-factory/scripts/nightly.sh --versions latest --dry-run   # which versions, installs nothing
+tools/onboarding-factory/scripts/nightly.sh --versions latest --agents codex --cells basic-turn
 go run ./tools/onboarding-factory/cmd/of nightly report <night-dir>
 ```
 
@@ -27,6 +29,7 @@ verdict. Flags:
 | `--agents a,b` | default: every agent column `of status` lists |
 | `--cells core\|all\|<names>` | default `core`: the core-twelve cells observed for the agent in the cli-local profile (`of nightly select`); `all`: every observed cell; or a comma-separated list of scenario names, each of which must be observed |
 | `--shared-host` | every `righome.Unisolatable` column (antigravity, claudecode, gemini-cli, opencode 1.x) is NOT RUN (below). Pass it on any host whose agent config files other sessions share, which is the Factory host |
+| `--versions installed\|latest` | default `installed`: test what is on PATH, install nothing, run no control. `latest`: see [Testing the latest release](#testing-the-latest-release) |
 | `--dry-run` | stop after detection, preflight and selection, print the census, write nothing |
 | `--night-dir d` | default `${IRRLICHT_ONBOARD_NIGHTS_DIR:-$HOME/.local/state/irrlicht-onboard/nights}/<UTC timestamp>`, the sibling of the run bundles' `runs/` |
 
@@ -68,6 +71,85 @@ preflight lib, a judge answer it could not parse.
    recording>`.
 6. **Retry** a red attempt once.
 
+7. **Control**, with `--versions latest` only: a cell that is still red is run once
+   on the agent's verified version (below).
+
+### Testing the latest release
+
+With `--versions latest` the version under test is what `of release latest`
+prints. `agent-install.sh` installs it into its own prefix, and the prefix's bin
+dir goes first on PATH, with every `KEY=VALUE` line of `agent-install.sh --env`
+(the self-update switches, `UV_TOOL_DIR`), for that agent's preflight and cells
+only. No global install is touched.
+
+An agent is NOT RUN, with the reason named, when its latest version cannot be
+looked up, when it has no install recipe, or when the install fails. The night
+never falls back to the installed version. An agent that is missing from the host
+can still be tested. The checks that need no install (a driver, `--shared-host`,
+the cell selection) come first, so an agent they refuse is never installed.
+
+**opencode-v2 is always NOT RUN in this mode.** Its driver talks to a 2.x service
+that is already running, so a prefix cannot change which version the cell tests.
+The rule is precheck.sh's `@store` version arm, not the agent's name.
+
+**The night has a tmux server of its own.** The drivers start the agent with
+`tmux new-session`. On a server that already runs, a new pane gets the caller's
+PATH but none of its other variables (measured on tmux 3.8a), so the self-update
+switches would be lost. The night points `TMUX_TMPDIR` at a `/tmp/irr-tmux.*`
+directory, so each cell starts a fresh server that inherits its environment. To
+watch a running cell, use `TMUX_TMPDIR=<that directory> tmux attach`. The
+directory is removed at exit unless a session is still alive in it; the night
+then prints the command that lists it. The agent therefore also inherits every
+variable of the shell the night was started from, which a pane on an older server
+would not. Start a `latest` night from a plain shell, not from inside another
+agent's session.
+
+**Every run must prove its version.** The run manifest carries the version read at
+the start and at the end (`agent_cli_version_start`, `agent_cli_version_end`).
+Unless both equal the requested one, the attempt is red with `version mismatch:
+...` or `version unreadable: ...`, whatever its spec check said.
+
+### The control run
+
+A cell that is red on both attempts is run once more on the agent's entry in
+`meta.verified_versions`, installed the same way when it is first needed. The
+result attributes the red. It never changes it: the cell and the night stay red.
+
+| control | attribution |
+|---|---|
+| the spec held (green or yellow) | `drift`: attributed to the agent version, naming both versions |
+| red, which includes a run that ended in ERROR | `not_attributable`: a flake, a server-side change or the daemon |
+| not possible, or no evidence about its version | `unattributed`, with the reason |
+
+The last row covers: no verified version; the version under test is itself the
+verified one; no recipe; a failed install; a preflight that is not ready; a
+refusal before staging; a control that did not prove its own version; a control
+stopped at the time limit.
+
+Which red cells get a control:
+
+- **A run that ended in ERROR does.** A changed TUI or a moved transcript shows up
+  as ERROR, and that is drift the control can show.
+- **An attempt off the requested version does not.** It says nothing about that
+  version, so there is nothing to attribute.
+- **A cell whose retry did not run does not** (a halt, or a refusal before
+  staging). Its red is not confirmed.
+
+`drift` rests on one control run against two red runs. A cell that is flaky on
+both versions can still land there, so read the control's bundle before acting on
+it.
+
+### Cost and disk
+
+Each run is a paid model turn. A green cell costs one run. With `--versions
+latest` a red cell costs up to three: two attempts and the control. A flaky cell
+costs two and no control.
+
+The prefixes accumulate in `${IRRLICHT_AGENT_PREFIX_ROOT:-$HOME/.local/share/irrlicht-onboard/agents}/<agent>/<version>/`,
+one per version ever tested or used as a control. **Nothing deletes them.** Remove
+a version's directory by hand when it is no longer needed; the next night that
+wants it installs it again.
+
 ### Coexist mode
 
 The production `irrlichd` may be running on the host, and `precheck.sh` refuses
@@ -98,13 +180,17 @@ is not retried. Every selected cell left undriven gets a `halted` line in
 `cells.jsonl` and is NOT RUN with `halted after <agent>/<cell>: <code or timeout>`.
 The night is red, and the `complete` marker is still written.
 
+Control runs are covered both ways. After a halt, a control that was due is not
+run and is recorded as `halted`. A control that ends in one of those failures, or
+in a timeout, halts the night like any other run.
+
 ## The night dir
 
 | file | holds |
 |---|---|
-| `night.json` | schema, host, ref and end ref, whether `replaydata/` changed, and per agent: installed, verified and latest versions, status (`ready` or `not_run`), the reason, the selected cells |
-| `cells.jsonl` | one line per attempt: the raw facts (`run_rc`, the manifest's verdict and error, `classify-failure.sh`'s code, `of record check`'s exit, red axes and reason, `of shape`'s exit and reason, the bundle path relative to the night dir). No verdict is stored |
-| `runs/`, `logs/` | the run bundles (run-bundle.sh) and the driver's own logs |
+| `night.json` | schema (2; N1 wrote 1, which is still read), `versions` (the mode), host, ref and end ref, whether `replaydata/` changed, and per agent: installed, verified and latest versions, `tested` (the version under test, empty in the default mode), status (`ready` or `not_run`), the reason, the selected cells |
+| `cells.jsonl` | one line per attempt: the raw facts (`run_rc`, the manifest's verdict and error, `classify-failure.sh`'s code, `of record check`'s exit, red axes and reason, `of shape`'s exit and reason, the bundle path relative to the night dir, the version requested and the ones read at the start and the end). A control run is a line with `role: "control"`; one that never started carries `not_run` or `halted` instead of run facts. No verdict is stored |
+| `runs/`, `logs/` | the run bundles (run-bundle.sh; a control's is under `runs/<agent>-<cell>-control/`) and the driver's own logs, with each prefix's environment in `logs/env-<agent>-<version>` |
 | `complete` | an empty marker, written last |
 | `report.md`, `report.json` | written by `of nightly report` |
 
@@ -113,7 +199,8 @@ The night is red, and the `complete` marker is still written.
 `of nightly report <night-dir> [--json]` writes `report.md` and `report.json`
 into the night dir, prints the markdown (or the JSON), and exits 0 for green or
 yellow, 1 for red, 2 when the night dir cannot be read (a missing or unparsable
-file, an unknown field, a line without an agent, cell and attempt).
+file, an unknown field, a line without an agent, cell and attempt, a schema newer
+than the judge, a `latest` night that names no version under test).
 
 A cell attempt is:
 
@@ -125,8 +212,8 @@ A cell attempt is:
 | green | the spec held and the format is unchanged |
 
 A red first attempt is retried once, except after a halt (above). Green on the retry is green with
-`flaky: true`; red again stays red, attributed `unattributed` (N2 adds the
-control run that attributes a failure to the new version). A selected cell with
+`flaky: true`; red again stays red. In the default mode it is attributed
+`unattributed`; with `--versions latest` the control run attributes it (above). A selected cell with
 no recorded attempt is red.
 
 The **night** is red when any cell is red, when zero cells ran, when the
@@ -137,20 +224,29 @@ not make the night red by itself; a night where nothing ran does.
 
 The report lists each agent (installed, verified and latest versions, cell
 counts, the NOT RUN reason), every cell with its verdict and reason, and each
-red cell's evidence bundle, relative to the night dir. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
+red cell's evidence bundle, relative to the night dir. A `latest` night also shows
+the version under test and the control version per agent, and each red cell's
+attribution with the control's verdict and bundle. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
 agent's own stderr; read it before sharing it.
 
 ## Not in this phase
 
-Installing a new version (#2230), the control run on the previous version, the
-start-and-end version assertion, the Factory schedule and the dead-man alert,
-push notification, LLM annotation, the pull request on green through
-`of agent update --verified-version`, and anything that writes under
-`replaydata/`.
+The Factory schedule and the dead-man alert, push notification, LLM annotation,
+the pull request on green through `of agent update --verified-version`, and
+anything that writes under `replaydata/`.
 
 ## Known limits
 
-No time bound covers the version probe, `agent_preflight`, `of record check` or
-`of shape`, nor the night as a whole (only each `run-cell.sh` attempt is bounded,
-`NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
+No time bound covers an install, the version probe, `agent_preflight`, `of record
+check` or `of shape`, nor the night as a whole (only each `run-cell.sh` attempt is
+bounded, `NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
 releases.
+
+The manifest's versions are read by run-cell from its PATH, not from inside the
+agent's pane. That the pane resolves the same binary rests on tmux handing it the
+caller's PATH; no live latest-mode night has confirmed it yet.
+
+An agent that updates itself inside its prefix turns every later cell of that
+agent red with a version mismatch, at two runs per cell. codex, gemini-cli, aider,
+copilot, deepseek-harness and hermes have no known switch against that
+(`agent-install.sh --env`).

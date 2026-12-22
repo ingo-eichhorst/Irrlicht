@@ -17,11 +17,13 @@ import (
 	"irrlicht/tools/onboarding-factory/internal/righome"
 )
 
-// runNightly dispatches the nightly verbs (#2231, phase N1):
+// runNightly dispatches the nightly verbs (#2231, phases N1 and N2):
 //
 //	of nightly report <night-dir> [--json]
 //	of nightly select --agent a [--cells core|all|<name,name>] [--repo-root .]
 //	of nightly grade                       (one cells.jsonl line on stdin)
+//	of nightly control --tested v --verified v [--version-only]
+//	                                       (one cell's attempt lines on stdin)
 //	of nightly unisolatable                (the columns --shared-host must not drive)
 //
 // scripts/nightly.sh DRIVES a night and only records facts into a night dir;
@@ -42,9 +44,11 @@ func runNightly(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runNightlyUnisolatable(stdout)
 		case "grade":
 			return runNightlyGrade(stdin, stdout, stderr)
+		case "control":
+			return runNightlyControl(args[1:], stdin, stdout, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "usage: of nightly report <night-dir> [--json] | of nightly select --agent a [--cells core|all|<names>] [--repo-root .] | of nightly grade | of nightly unisolatable")
+	fmt.Fprintln(stderr, "usage: of nightly report <night-dir> [--json] | of nightly select --agent a [--cells core|all|<names>] [--repo-root .] | of nightly grade | of nightly control --tested v --verified v [--version-only] | of nightly unisolatable")
 	return exitUsage
 }
 
@@ -72,15 +76,18 @@ const agentStatusNotRun = "not_run"
 // nightMeta is night.json: what the night ran against and what each agent's
 // detection and preflight said.
 type nightMeta struct {
-	Schema     int          `json:"schema"`
-	Night      string       `json:"night"`
-	Host       string       `json:"host"`
-	StartedAt  string       `json:"started_at"`
-	EndedAt    string       `json:"ended_at"`
-	Ref        string       `json:"ref"`
-	RefEnd     string       `json:"ref_end"`
-	SharedHost bool         `json:"shared_host"`
-	Agents     []nightAgent `json:"agents"`
+	Schema     int    `json:"schema"`
+	Night      string `json:"night"`
+	Host       string `json:"host"`
+	StartedAt  string `json:"started_at"`
+	EndedAt    string `json:"ended_at"`
+	Ref        string `json:"ref"`
+	RefEnd     string `json:"ref_end"`
+	SharedHost bool   `json:"shared_host"`
+	// Versions is which versions the night tested: "installed" (or absent, an
+	// N1 night) or "latest".
+	Versions string       `json:"versions"`
+	Agents   []nightAgent `json:"agents"`
 	// ReplaydataChanged is whether replaydata/ differed from the ref at the
 	// end of the night. A pointer: nil means the driver never recorded it,
 	// which is not the same answer as "no change".
@@ -98,6 +105,9 @@ type nightAgent struct {
 	Status      string   `json:"status"`
 	Reason      string   `json:"reason"`
 	Cells       []string `json:"cells"`
+	// Tested is the version under test of a latest-versions night; empty when
+	// the night tests whatever is installed.
+	Tested string `json:"tested,omitempty"`
 }
 
 // cellAttempt is one line of cells.jsonl: the raw facts of one run-cell
@@ -123,6 +133,18 @@ type cellAttempt struct {
 	// leaked session, a timeout); it carries the reason. Such a line has no
 	// run facts.
 	Halted string `json:"halted"`
+	// Role is empty for an attempt on the version under test and "control" for
+	// the cell's control run on the verified version.
+	Role string `json:"role"`
+	// NotRun is set on a control line whose run was never started (no recipe, a
+	// failed install, a preflight that was not ready); it carries the reason.
+	NotRun string `json:"not_run"`
+	// VersionRequested is the version the driver put on PATH, empty on an
+	// installed-versions night. VersionStart and VersionEnd are the run
+	// manifest's agent_cli_version_start and _end.
+	VersionRequested string `json:"version_requested"`
+	VersionStart     string `json:"version_start"`
+	VersionEnd       string `json:"version_end"`
 }
 
 // preStagingRCs are run-cell.sh's refusals before anything is staged: 1 (bad
@@ -145,10 +167,19 @@ func intOf(p *int) string {
 	return fmt.Sprint(*p)
 }
 
-// gradeAttempt turns one attempt's facts into its verdict.
+// gradeAttempt turns one attempt's facts into its verdict, holding it to the
+// version it was asked for.
 func gradeAttempt(a cellAttempt) attemptVerdict {
+	return gradeAttemptAs(a, a.VersionRequested)
+}
+
+// gradeFacts grades an attempt without looking at its version.
+func gradeFacts(a cellAttempt) attemptVerdict {
 	if a.Halted != "" {
 		return attemptVerdict{verdictNotRun, a.Halted}
+	}
+	if a.NotRun != "" {
+		return attemptVerdict{verdictNotRun, a.NotRun}
 	}
 	switch a.ManifestVerdict {
 	case "":
@@ -216,22 +247,26 @@ type cellVerdict struct {
 	Attempts    int    `json:"attempts"`
 	Halted      bool   `json:"halted,omitempty"`
 	Bundle      string `json:"bundle,omitempty"`
+	// The rest is set on a latest-versions night only (attributeCell).
+	Tested            string          `json:"tested,omitempty"`
+	AttributionReason string          `json:"attribution_reason,omitempty"`
+	Control           *controlVerdict `json:"control,omitempty"`
 }
-
-// attribution of a red cell. N1 has no control run (N2 adds one), so every red
-// cell is unattributed.
-const attributionUnattributed = "unattributed"
 
 // gradeCell decides a cell from its attempts, in order. A red first attempt is
 // retried once by the driver: green on the retry is a flaky green, red again
-// stays red. A cell that is not red the first time is final.
-func gradeCell(agent, cell string, attempts []cellAttempt) cellVerdict {
+// stays red. A cell that is not red the first time is final. tested is the version
+// under test, empty on an installed-versions night.
+func gradeCell(agent, cell, tested string, attempts []cellAttempt) cellVerdict {
+	grade := func(a cellAttempt) attemptVerdict {
+		return gradeAttemptAs(a, firstNonEmpty(tested, a.VersionRequested))
+	}
 	cv := cellVerdict{Agent: agent, Cell: cell, Attempts: len(attempts)}
 	if len(attempts) == 0 {
 		cv.Verdict, cv.Reason = verdictRed, "selected but no attempt was recorded"
 		return cv
 	}
-	first := gradeAttempt(attempts[0])
+	first := grade(attempts[0])
 	cv.Verdict, cv.Reason, cv.Bundle = first.Outcome, first.Reason, attempts[0].Bundle
 	cv.Halted = attempts[0].Halted != ""
 	if first.Outcome != verdictRed {
@@ -242,7 +277,7 @@ func gradeCell(agent, cell string, attempts []cellAttempt) cellVerdict {
 		cv.Attribution = attributionUnattributed
 		return cv
 	}
-	second := gradeAttempt(attempts[1])
+	second := grade(attempts[1])
 	cv.Bundle = attempts[1].Bundle
 	if second.Outcome == verdictGreen || second.Outcome == verdictYellow {
 		cv.Verdict, cv.Flaky = second.Outcome, true
@@ -266,6 +301,8 @@ type nightReport struct {
 	Reasons []string      `json:"reasons,omitempty"`
 	Agents  []agentReport `json:"agents"`
 	Cells   []cellVerdict `json:"cells"`
+	// Versions is "latest" on a latest-versions night, absent otherwise.
+	Versions string `json:"versions,omitempty"`
 }
 
 type agentReport struct {
@@ -295,6 +332,9 @@ func readNightDir(dir string) (nightDir, error) {
 	if nd.meta.Ref == "" {
 		return nd, fmt.Errorf("%s records no ref", nightMetaFile)
 	}
+	if err := checkNightVersions(nd.meta); err != nil {
+		return nd, err
+	}
 	f, err := os.Open(filepath.Join(dir, nightCellsFile)) // #nosec G703 -- the operator-named night dir
 	if err != nil {
 		return nd, fmt.Errorf("cannot read %s: %w", nightCellsFile, err)
@@ -313,6 +353,9 @@ func readNightDir(dir string) (nightDir, error) {
 		}
 		if a.Agent == "" || a.Cell == "" || a.Attempt < 1 {
 			return nd, fmt.Errorf("%s line %d names no agent, cell or attempt number", nightCellsFile, n)
+		}
+		if a.Role != "" && a.Role != roleControl {
+			return nd, fmt.Errorf("%s line %d has the unknown role %q", nightCellsFile, n, a.Role)
 		}
 		nd.attempts = append(nd.attempts, a)
 	}
@@ -342,10 +385,27 @@ func decodeStrict(b []byte, v any) error {
 // judgeNight decides every verdict of a night.
 func judgeNight(nd nightDir) nightReport {
 	rep := nightReport{Night: nd.meta.Night, Host: nd.meta.Host, Ref: nd.meta.Ref}
-	byCell := map[[2]string][]cellAttempt{}
+	if nd.meta.Versions == versionsLatest {
+		rep.Versions = versionsLatest
+	}
+	byCell, controls := map[[2]string][]cellAttempt{}, map[[2]string][]cellAttempt{}
 	for _, a := range nd.attempts {
 		k := [2]string{a.Agent, a.Cell}
+		if a.Role == roleControl {
+			controls[k] = append(controls[k], a)
+			if _, ok := byCell[k]; !ok {
+				byCell[k] = nil // a cell with only a control line is still graded
+			}
+			continue
+		}
 		byCell[k] = append(byCell[k], a)
+	}
+	judge := func(ag nightAgent, k [2]string) cellVerdict {
+		cv := gradeCell(k[0], k[1], ag.Tested, byCell[k])
+		if nd.meta.Versions == versionsLatest {
+			attributeCell(&cv, ag, byCell[k], controls[k])
+		}
+		return cv
 	}
 	for k := range byCell {
 		slices.SortStableFunc(byCell[k], func(x, y cellAttempt) int { return x.Attempt - y.Attempt })
@@ -356,7 +416,7 @@ func judgeNight(nd nightDir) nightReport {
 		for _, cell := range ag.Cells {
 			k := [2]string{ag.Agent, cell}
 			seen[k] = true
-			cv := gradeCell(ag.Agent, cell, byCell[k])
+			cv := judge(ag, k)
 			ar.count(cv.Verdict)
 			rep.Cells = append(rep.Cells, cv)
 		}
@@ -372,7 +432,7 @@ func judgeNight(nd nightDir) nightReport {
 	}
 	slices.SortFunc(keys, func(x, y [2]string) int { return strings.Compare(x[0]+"/"+x[1], y[0]+"/"+y[1]) })
 	for _, k := range keys {
-		cv := gradeCell(k[0], k[1], byCell[k])
+		cv := judge(nightAgent{}, k)
 		cv.Reason = "attempt recorded for a cell night.json did not select; " + cv.Reason
 		cv.Verdict = verdictRed
 		rep.Cells = append(rep.Cells, cv)
@@ -405,7 +465,7 @@ func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 	for _, c := range cells {
 		switch c.Verdict {
 		case verdictRed:
-			reasons = append(reasons, fmt.Sprintf("%s/%s is red", c.Agent, c.Cell))
+			reasons = append(reasons, redCellReason(c))
 			ran++
 		case verdictNotRun:
 			// A cell the night selected and could not run: a refusal before
@@ -440,6 +500,15 @@ func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 		return verdictYellow, nil
 	}
 	return verdictGreen, nil
+}
+
+// redCellReason names a red cell and, on a latest-versions night, its attribution.
+func redCellReason(c cellVerdict) string {
+	r := fmt.Sprintf("%s/%s is red", c.Agent, c.Cell)
+	if c.AttributionReason != "" {
+		r += " on " + firstNonEmpty(c.Tested, "an unrecorded version") + " (" + c.Attribution + ")"
+	}
+	return r
 }
 
 // driftReasons: the night is one frozen ref, and replaydata/ is never edited by
@@ -522,10 +591,7 @@ func renderNightMarkdown(rep nightReport) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("## Agents\n\n| agent | installed | verified | latest | cells | status |\n|---|---|---|---|---|---|\n")
-	for _, a := range rep.Agents {
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", a.Agent, orDash(a.Installed), orDash(a.Verified), latestText(a.nightAgent), cellCounts(a), agentStatus(a))
-	}
+	writeAgentsTable(&b, rep)
 	b.WriteString("\n## Cells\n\n| agent | cell | verdict | detail |\n|---|---|---|---|\n")
 	for _, c := range rep.Cells {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", c.Agent, c.Cell, cellVerdictText(c), cellDetail(c))
@@ -538,9 +604,44 @@ func renderNightMarkdown(rep nightReport) string {
 				fmt.Fprintf(&b, ". Evidence bundle: `%s` (under the night dir)", c.Bundle)
 			}
 			b.WriteString("\n")
+			writeAttribution(&b, c)
 		}
 	}
 	return b.String()
+}
+
+// writeAgentsTable renders the agents. A latest-versions night has two more
+// columns: the version under test and the version a control run would use.
+func writeAgentsTable(b *strings.Builder, rep nightReport) {
+	latest := rep.Versions == versionsLatest
+	b.WriteString("## Agents\n\n")
+	if latest {
+		b.WriteString("| agent | under test | control | installed | verified | latest | cells | status |\n|---|---|---|---|---|---|---|---|\n")
+	} else {
+		b.WriteString("| agent | installed | verified | latest | cells | status |\n|---|---|---|---|---|---|\n")
+	}
+	for _, a := range rep.Agents {
+		versions := ""
+		if latest {
+			versions = fmt.Sprintf(" %s | %s |", orDash(a.Tested), orDash(controlVersion(a.Tested, a.Verified).Version))
+		}
+		fmt.Fprintf(b, "| %s |%s %s | %s | %s | %s | %s |\n", a.Agent, versions, orDash(a.Installed), orDash(a.Verified), latestText(a.nightAgent), cellCounts(a), agentStatus(a))
+	}
+}
+
+// writeAttribution renders a red cell's attribution and its control run. An
+// installed-versions night has neither.
+func writeAttribution(b *strings.Builder, c cellVerdict) {
+	if c.AttributionReason != "" {
+		fmt.Fprintf(b, "  - Attribution: %s\n", oneLine(c.AttributionReason))
+	}
+	if c.Control != nil {
+		fmt.Fprintf(b, "  - Control on %s: %s", c.Control.Version, strings.ToUpper(strings.ReplaceAll(c.Control.Verdict, "_", " ")))
+		if c.Control.Bundle != "" {
+			fmt.Fprintf(b, ". Control bundle: `%s` (under the night dir)", c.Control.Bundle)
+		}
+		b.WriteString("\n")
+	}
 }
 
 func redCells(cells []cellVerdict) []cellVerdict {
