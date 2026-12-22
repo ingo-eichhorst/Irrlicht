@@ -11,13 +11,10 @@
 #   5. `-g` added to the npm argv → the global-install guard names it;
 #   6. opencode-v2 read by running its binary → the 2.x binary executes;
 #   7. the install-failure cleanup dropped → a failed uv install leaves its prefix;
-#   8. mv replaced by cp → the binary is verified while its temp dir still exists;
-#   9. the preflight trigger losing the library.
+#   8. mv replaced by cp → the binary is verified while its temp dir still exists.
 #
 # Each row was run against the library on the commit that added this file; the
-# PR body carries the output. preflight_trigger_check (every mode, mutates
-# nothing) requires tools/preflight.sh's fixture_gate to fire on every file a
-# row mutates, so a push editing only the library cannot skip this fixture.
+# PR body carries the output.
 
 set -uo pipefail
 
@@ -27,34 +24,6 @@ MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 NAME="agent-install-mutations"
 LIB="tools/onboarding-factory/scripts/lib/agent-install.sh"
 UNIT="tools/lib/agent-install_test.sh"
-TRIGGER_PROBES=("$LIB" "tools/onboarding-factory/scripts/agent-install.sh" "$UNIT")
-
-preflight_trigger_check() {
-  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
-  re="$(grep -a -B1 -F '"agent-install mutation fixture" bash tools/lib/agent-install-mutations_test.sh' "$pf" \
-        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
-  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
-    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
-    echo "      agent-install mutation fixture in $pf"
-    return 1
-  fi
-  for probe in "${TRIGGER_PROBES[@]}"; do
-    if ! grep -qE -- "$re" <<<"$probe"; then
-      echo "FAIL: preflight-trigger: the agent-install gate does NOT fire on $probe. Regex: $re"
-      bad=1
-    fi
-  done
-  if grep -qE -- "$re" <<<"tools/onboarding-factory/scripts/precheck.sh"; then
-    echo "FAIL: preflight-trigger: the agent-install gate fires on precheck.sh too — it has stopped scoping. Regex: $re"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
-  return $bad
-}
-
-preflight_trigger_check
-trigger_rc=$?
-[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
 
 [[ -x "$MUTATE_SH" ]] || { echo "FAIL: $NAME — $MUTATE_SH is missing or not executable" >&2; exit 1; }
 
@@ -66,10 +35,10 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     exit 1
   fi
   echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit "$trigger_rc"
+  exit 0
 fi
 
-fails=$trigger_rc
+fails=0
 
 # assert_red <label> <file> <anchor> <replacement> <want>...
 assert_red() {
@@ -143,15 +112,6 @@ assert_red "install-failure cleanup dropped" "$LIB" \
 assert_red "copy instead of move before verifying" "$LIB" \
   '! mv "$work" "$prefix"; then' '! cp -Rp "$work" "$prefix"; then' \
   "FAIL: a binary that only works under the temp path exits 2"
-
-# ── 9. the preflight trigger losing the library ──
-out="$(cd "$REPO_ROOT" && "$MUTATE_SH" tools/preflight.sh 'scripts/(lib/)?agent-install\.sh$' 'scripts/agent-install\.sh$' \
-  bash -c "bash tools/lib/$NAME""_test.sh --trigger-only 2>&1; true" 2>&1)"; rc=$?
-if [[ $rc -eq 0 ]] && grep -qF "the agent-install gate does NOT fire on $LIB" <<<"$out"; then
-  echo "ok  the preflight trigger losing the library (1 reason(s))"
-else
-  echo "FAIL: the preflight trigger losing the library — rc=$rc"; echo "$out" | sed 's/^/      | /'; fails=$((fails + 1))
-fi
 
 if [[ $fails -gt 0 ]]; then echo "$NAME: $fails FAILED"; exit 1; fi
 echo "$NAME: ALL PASS"

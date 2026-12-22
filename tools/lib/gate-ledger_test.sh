@@ -330,7 +330,7 @@ GATES=$(awk '
   { line = $0 }
   /\\$/ { buf = buf substr(line, 1, length(line) - 1); next }
   { line = buf line; buf = "" }
-  line ~ /^[[:space:]]*(run_gate|run_gate_scoped|fixture_gate)[[:space:]]/ {
+  line ~ /^[[:space:]]*(run_gate|run_gate_scoped)[[:space:]]/ {
     sub(/^[[:space:]]*/, "", line)
     kw = line; sub(/[[:space:]].*/, "", kw); rest = substr(line, length(kw) + 1)
     re = ""
@@ -685,10 +685,11 @@ done <<<"$GATES"
 [[ -z "$undeclared" ]] && pass "every gate has a row in gate-inputs.sh, a reason to always run, or is one tools/lib file" \
   || fail "gates with no input set and no reason to always run:$undeclared"
 # A floor, so a parser that stops reading triggers cannot pass by comparing
-# nothing: 28, the figure `bash tools/lib/gate-ledger_test.sh | grep
-# 'compared the trigger'` printed at #2238. A gate added or removed moves it;
+# nothing: 24, the figure `bash tools/lib/gate-ledger_test.sh | grep
+# 'compared the trigger'` printed on 2026-12-22, when the mutation fixtures'
+# own triggers went. A gate added or removed moves it;
 # set it to the new printed figure.
-[[ "$compared" -ge 28 ]] && pass "compared the trigger of $compared cached gates against their sets" \
+[[ "$compared" -ge 24 ]] && pass "compared the trigger of $compared cached gates against their sets" \
   || fail "compared only $compared triggers against input sets — the parser is stale"
 [[ -z "$outrun" ]] && pass "no gate's --changed trigger matches a tracked file its input set leaves out" \
   || fail "a trigger matches files the input set leaves out:$outrun"
@@ -942,30 +943,33 @@ echo "-- 4l. tools/lib files: recorded only from a strict run, never a self-skip
 (cd "$SB" && git add -A && git commit -qm state) >/dev/null
 pf --only tools
 pf --only tools
-[[ "$(grep -c '^file [ab]' <<<"$RAN")" == 2 ]] && ! has "CACHED" "$(grep '^== tools/lib' <<<"$OUT")" \
-  && pass "lax: a and b run on the second run too — nothing was recorded" \
+[[ "$(grep -c '^file a' <<<"$RAN")" == 1 ]] && ! has "CACHED" "$(grep '^== tools/lib' <<<"$OUT")" \
+  && pass "lax: a runs on the second run too — nothing was recorded" \
   || { fail "a lax run recorded a tools/lib pass"; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
 pf MUTATION_FIXTURES_STRICT=1 --only tools; pf MUTATION_FIXTURES_STRICT=1 --only tools
-[[ "$ST" == 0 ]] && ! grep -q '^file [ab]' <<<"$RAN" && grep -q '^file c' <<<"$RAN" \
-  && pass "strict: a and b CACHED on the second run, c (skips itself) ran again" \
-  || { fail "strict: a/b were not cached or c was (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
+[[ "$ST" == 0 ]] && ! grep -q '^file' <<<"$RAN" && [[ "$(row "tools/lib shell-lib tests")" == PASS ]] \
+  && grep -q 'cached 2.*excluded 2 (\*-mutations_test\.sh)' <<<"$OUT" \
+  && pass "strict: a and site-lint_test.sh CACHED on the second run, and the census counts them beside the suites it leaves out" \
+  || { fail "strict: a was not cached (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
+# The mutation suites, which only --chunk or --changed starts: b passes, and c
+# skips itself.
+pf --chunk 1/1; pf --chunk 1/1
+[[ "$ST" == 0 ]] && ! grep -q '^file b' <<<"$RAN" && grep -q '^file c' <<<"$RAN" \
+  && pass "a mutation suite is CACHED on the second --chunk run, and one that skips itself ran again" \
+  || { fail "--chunk 1/1: b was not cached or c was (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
 grep -qE '^== tools/lib/b-mutations_test.sh == CACHED [0-9a-f]{12} \(passed ' <<<"$OUT" \
   && pass "the file line reads CACHED <hash> (passed <timestamp>)" || fail "no CACHED line for b-mutations_test.sh"
-# Two gates since #2237, each with its own census: a and site-lint_test.sh in
-# the tools/lib shell-lib tests gate, which leaves the two mutation suites to
-# the tools/lib mutation suites gate, where b is cached and c skips itself.
 census=$(grep '^shell-lib-suite: tools/lib — ' <<<"$OUT")
-grep -q 'cached 2.*excluded 2 (\*-mutations_test\.sh)' <<<"$census" \
-  && grep -q 'self-skipped 1 (c-mutations_test\.sh), cached 1' <<<"$census" \
-  && pass "each gate's census counts its cached files, and the first names the suites it leaves out" \
+grep -q 'self-skipped 1 (c-mutations_test\.sh), cached 1' <<<"$census" \
+  && pass "the census counts the cached suite and the self-skip" \
   || { fail "the census has no cached column"; echo "$census" | indent; }
-[[ "$(row "tools/lib shell-lib tests")" == PASS && "$(row "tools/lib fixtures that skipped themselves")" == SKIP ]] \
+[[ "$(row "tools/lib mutation suites")" == PASS && "$(row "tools/lib fixtures that skipped themselves")" == SKIP ]] \
   && pass "the suite row is PASS and the self-skip row still prints" \
-  || { fail "suite row '$(row "tools/lib shell-lib tests")', self-skip row '$(row "tools/lib fixtures that skipped themselves")'"; }
+  || { fail "suite row '$(row "tools/lib mutation suites")', self-skip row '$(row "tools/lib fixtures that skipped themselves")'"; }
 grep -q 'c-mutations_test.sh' "$LEDGER" && fail "a self-skip was recorded in the ledger" \
   || pass "the self-skipping file has no record"
 pf --only tools
-! grep -q '^file [ab]' <<<"$RAN" && pass "a lax run may use strict records" || fail "a lax run ignored strict records"
+! grep -q '^file a' <<<"$RAN" && pass "a lax run may use strict records" || fail "a lax run ignored strict records"
 
 echo "-- 4m. a gate that drives shell test suites is recorded only from a strict run --"
 # version.json is declared by the rig smoke test alone.

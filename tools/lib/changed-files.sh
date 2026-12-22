@@ -55,10 +55,14 @@ changed_files_vs_origin_main() {
   # order changes with the caller's locale is a trap for anyone who later
   # diffs, caches or golden-files it — and it already bit this repo once, as a
   # macOS-green / Linux-CI-red assertion in changed-files_test.sh.
+  #
+  # core.quotePath=false: git otherwise prints a non-ASCII path in quotes with
+  # octal escapes, which matches no `^dir/` trigger and no `dir/` prefix.
+  # (A name holding a quote, a backslash or a control character stays quoted.)
   {
-    git diff --name-only "$base" HEAD
-    git diff --name-only HEAD
-    git diff --name-only --cached
+    git -c core.quotePath=false diff --name-only "$base" HEAD
+    git -c core.quotePath=false diff --name-only HEAD
+    git -c core.quotePath=false diff --name-only --cached
     # --full-name and the `:/` pathspec are both load-bearing, and the naive
     # spelling would look right forever: a bare `git ls-files --others` lists
     # only what is under the CALLER'S cwd and prints it cwd-relative, while the
@@ -67,7 +71,7 @@ changed_files_vs_origin_main() {
     # and the pre-push hook call it — the two spellings agree exactly. Measured
     # from tools/ with an untracked core/new.go and tools/new.sh: the bare form
     # emits `new.sh` alone, this one emits both, root-relative.
-    git ls-files --others --exclude-standard --full-name -- :/
+    git -c core.quotePath=false ls-files --others --exclude-standard --full-name -- :/
   } 2>/dev/null | LC_ALL=C sort -u
 }
 

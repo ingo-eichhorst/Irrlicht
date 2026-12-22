@@ -50,18 +50,8 @@ echo "== unit tests (lib/*_test.sh) =="
 # this file's own options a bare non-zero return would be lost.
 # shellcheck source=../../lib/shell-lib-suite.sh
 source "$SCRIPT_DIR/../../lib/shell-lib-suite.sh"
-# mutation_scope_ci (#2237): on a same-repo PR in CI, the mutation suites here
-# (atomic-promote-mutations_test.sh) are skipped by name with the reason, as in
-# test.yml's "Test the shared shell libs" step; everywhere else, including
-# every local run, they run. The table is cleared afterwards so nothing below
-# inherits it.
-# shellcheck source=../../lib/mutation-scope.sh
-source "$SCRIPT_DIR/../../lib/mutation-scope.sh"
-mutation_scope_ci "$SCRIPT_DIR/lib" || rc=1
 rc2=0
 shell_lib_suite_run "$SCRIPT_DIR/lib" || rc2=$?
-# shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
-SHELL_LIB_SUITE_SKIP_TABLE=""
 [[ $rc2 -eq 0 ]] || rc=1
 
 # completeness-gate / catalog-drift / consistency gates were retired (#528):

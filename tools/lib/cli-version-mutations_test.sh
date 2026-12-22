@@ -54,18 +54,8 @@
 #       meta is reported;
 #   20. `of agent update` reading adapters.json after its catalog write → a
 #       corrupt adapters.json refuses the update with the catalog rewritten;
-#   21. tools/preflight.sh's scoped gate for this fixture dropping versions.go
-#       → preflight_trigger_check names it.
 #
 #   Reasons that share a mutation (1–2, 4–5, 7–8) are judged against one run.
-#
-# preflight_trigger_check runs first, in every mode and on a dirty tree too
-# (it mutates nothing): tools/preflight.sh --changed selects this fixture by a
-# regex (its fixture_gate line, a selection edge of the mutation-suite gate
-# since #2237), and a push editing only a file a row below mutates would
-# otherwise skip it, leaving a stranded anchor to fail first in CI (the
-# #1209 pattern). `--trigger-only` runs just that check; row 21 uses it, under
-# a mutation that leaves the tree dirty.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
@@ -80,47 +70,7 @@ NAME="cli-version-mutations"
 CLIVER="tools/onboarding-factory/scripts/lib/cli-version.sh"
 CLIVER_TEST="tools/onboarding-factory/scripts/lib/cli-version_test.sh"
 VERSIONS="tools/onboarding-factory/cmd/of/versions.go"
-VERSIONS_TEST="tools/onboarding-factory/cmd/of/versions_test.go"
 WRITE="tools/onboarding-factory/cmd/of/write.go"
-# Every file a row below mutates (row 21's tools/preflight.sh aside: the suite
-# gate's own trigger matches it), plus versions_test.go, whose subtest names
-# the Go rows are judged by. A row with a new target adds it here.
-TRIGGER_PROBES=("$CLIVER" "$CLIVER_TEST" "$VERSIONS" "$VERSIONS_TEST" "$WRITE")
-
-# preflight_trigger_check: the "cli-version mutation fixture" fixture_gate line
-# in tools/preflight.sh (a selection edge since #2237) fires on every
-# TRIGGER_PROBES file and still scopes. Reads the regex off that line, as
-# test-mac-script_test.sh reads the suite's, and refuses to judge when it
-# cannot find exactly one.
-preflight_trigger_check() {
-  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
-  re="$(grep -a -B1 -F '"cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh' "$pf" \
-        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
-  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
-    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
-    echo "      cli-version mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
-    return 1
-  fi
-  for probe in "${TRIGGER_PROBES[@]}"; do
-    if ! grep -qE -- "$re" <<<"$probe"; then
-      echo "FAIL: preflight-trigger: the cli-version gate does NOT fire on $probe — a push editing"
-      echo "      only that file skips this fixture. Regex: $re"
-      bad=1
-    fi
-  done
-  # Vacuity guard: a regex matching everything would satisfy every probe above.
-  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
-    echo "FAIL: preflight-trigger: the cli-version gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
-  return $bad
-}
-
-preflight_trigger_check
-trigger_rc=$?
-[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
-
 for tool in git jq sqlite3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
 done
@@ -134,11 +84,11 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     echo "  (failing rather than skipping: CI/strict mode)" >&2
     exit 1
   fi
-  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit "$trigger_rc"
+  echo "  (skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit 0
 fi
 
-fails=$trigger_rc
+fails=0
 
 # judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
 # and restored; the inner test went red (its own marker says so); and it went
@@ -296,12 +246,6 @@ assert_go_red "of agent update reading adapters.json after its catalog write" "$
   '^TestAgentUpdateReadsTheCapabilityModelBeforeWriting$' \
   "--- FAIL: TestAgentUpdateReadsTheCapabilityModelBeforeWriting/--verified-version_and_--maturity" \
   "a refused update rewrote the catalog"
-
-# ── 21. the preflight trigger losing versions.go ──
-assert_sh_red "the preflight trigger losing versions.go" tools/preflight.sh \
-  'cmd/of/(versions|versions_test|write)\.go$' 'cmd/of/(versions_test|write)\.go$' \
-  "tools/lib/$NAME""_test.sh --trigger-only" \
-  "FAIL: preflight-trigger: the cli-version gate does NOT fire on $VERSIONS"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

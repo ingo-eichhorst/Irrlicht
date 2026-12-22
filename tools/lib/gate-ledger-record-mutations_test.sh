@@ -15,7 +15,7 @@
 #   4. a pass recorded although its inputs changed while it ran;
 #   5. a self-skip (exit 77) recorded — a file that could not run reads CACHED;
 #   6. a TIMEOUT recorded — a killed gate reads CACHED;
-#   7. a strict gate's pass (the rig smoke test runs mutation suites)
+#   7. a strict gate's pass (the rig smoke test runs shell test files)
 #      recorded from a lax run;
 #   8. a one-file fixture gate's lax pass recorded as strict.
 #

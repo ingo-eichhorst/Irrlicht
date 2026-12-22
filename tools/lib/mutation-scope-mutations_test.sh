@@ -2,13 +2,14 @@
 # mutation-scope-mutations_test.sh — the committed mutation fixtures for
 # tools/lib/mutation-scope_test.sh (#2237).
 #
-# Everything that test pins was ADDED by #2237: who skips the mutation suites
-# in CI, the runner's skip table and exclusion, the diff-to-suite selection,
-# and preflight's mutation-suite gate with --chunk and its budget rule. None of
-# it has a "before the fix" to run red, so each rule is broken here in turn and
-# the lock test must fail for that rule's reason. A row names the lock test's
-# section it needs (MUTATION_SCOPE_TEST_ONLY), so a row costs that section's
-# run, not the whole file's.
+# Everything that test pins was ADDED (#2237, and the nightly run of
+# 2026-12-22): the runner's skip table and exclusion, the diff-to-suite
+# selection, the subjects table's tripwire, the nightly script, and preflight's
+# mutation-suite gate with --chunk and its budget rule. None of it has a
+# "before the fix" to run red, so each rule is broken here in turn and the lock
+# test must fail for that rule's reason. A row names the lock test's section it
+# needs (MUTATION_SCOPE_TEST_ONLY), so a row costs that section's run, not the
+# whole file's.
 #
 # Every row drives the real tools/mutate.sh through tools/lib/mutation-assert.sh,
 # which owns the stale-anchor guard and the byte-for-byte restore.
@@ -25,7 +26,6 @@ LOCK_TEST="tools/lib/mutation-scope_test.sh"
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: mutation-scope-mutations — $1 not found" >&2; exit 1; }; }
 need bash
 need git
-need jq
 
 if [[ ! -x "$MUTATE_SH" ]]; then
   echo "FAIL: mutation-scope-mutations — $MUTATE_SH is missing or not executable" >&2
@@ -57,150 +57,219 @@ red() {
 MS=tools/lib/mutation-scope.sh
 SLS=tools/lib/shell-lib-suite.sh
 PF=tools/preflight.sh
+NS=tools/nightly-mutation-suites.sh
+NWF=.github/workflows/mutation-suites.yml
 
-# ── who skips: mutation_scope_ci_decide ─────────────────────────────────────
-red ci "1. a run outside GitHub Actions deciding skip is caught" "$MS" \
-  '  if [ "${GITHUB_ACTIONS:-}" != true ]; then' '  if false; then' \
-  "not GitHub Actions: wanted run"
-red ci "2. a push deciding skip is caught" "$MS" \
-  '  if [ "$event" != pull_request ]; then' '  if false; then' \
-  "a push: wanted run"
-red ci "3. a verdict that starts as skip is caught" "$MS" \
-  $'  MUTATION_SCOPE_CI_VERDICT=run\n' $'  MUTATION_SCOPE_CI_VERDICT=skip\n' \
-  "no payload path: wanted run"
-red ci "4. a fork deciding skip is caught" "$MS" \
-  '  if [ "$head" != "$base" ]; then' '  if false; then' \
-  "a fork: wanted run"
-red ci "5. another repository's payload deciding skip is caught" "$MS" \
-  '  if [ "$base" != "${GITHUB_REPOSITORY:-}" ]; then' '  if false; then' \
-  "another repository's payload: wanted run"
-red ci "6. a [bot] login deciding skip is caught" "$MS" \
-  "    *'[bot]')" "    *'[no-bot]')" \
-  "a [bot] login typed User: wanted run"
-red ci "7. a non-User author deciding skip is caught" "$MS" \
-  '  if [ "$type" != User ]; then' '  if false; then' \
-  "a Bot-typed author: wanted run"
-red ci "8. a deleted fork read as a fork is caught" "$MS" \
-  '  if [ -z "$head" ] || [ -z "$base" ]; then' '  if false; then' \
-  "a deleted fork: wanted run"
-red ci "9. a missing jq read as a bad payload is caught" "$MS" \
-  '  if ! command -v jq >/dev/null 2>&1; then' '  if false; then' \
-  "no jq: wanted run"
-red ci "10. a PR with no author deciding skip is caught" "$MS" \
-  '  if [ -z "$login" ]; then' '  if false; then' \
-  "no author login: wanted run"
-
-# ── the skip table: mutation_scope_ci and the runner ───────────────────────
-red runner "11. an XCTest suite skipped on a PR is caught" "$MS" \
-  '    if mutation_scope_needs_xctest "$f"; then' '    if false; then' \
-  "same-repo PR: wrong files ran"
-red runner "12. a skip table that is never handed to the runner is caught" "$MS" \
-  '  SHELL_LIB_SUITE_SKIP_TABLE=$table' '  SHELL_LIB_SUITE_SKIP_TABLE=""' \
-  "same-repo PR: wrong files ran"
-red runner "13. a skipped file that runs anyway is caught" "$SLS" \
-  $'"$f" "$tbl_reason"\n        continue ;;' $'"$f" "$tbl_reason"\n        ;;' \
-  "same-repo PR: wrong files ran"
-red runner "14. a table naming no file in the corpus, accepted, is caught" "$SLS" \
-  '      if [ "$matched" -eq 0 ]; then' '      if false; then' \
+# ── the runner: skip table and exclusion ──────────────────────────────────────
+red runner "1. a skipped file that runs anyway is caught" "$SLS" \
+  $'"$f" "$tbl_reason"\n        continue ;;' \
+  $'"$f" "$tbl_reason"\n        ;;' \
+  "the skip table: wrong files ran"
+red runner "2. a table naming no file in the corpus, accepted, is caught" "$SLS" \
+  '      if [ "$matched" -eq 0 ]; then' \
+  '      if false; then' \
   "a table naming a file not in the corpus: exit"
-red runner "15. a table line with no reason, accepted, is caught" "$SLS" \
-  '      if [ "$tbl_name" = "$tbl_line" ] || [ -z "$tbl_name" ] || [ -z "$tbl_reason" ]; then' '      if false; then' \
+red runner "3. a table line with no reason, accepted, is caught" "$SLS" \
+  '      if [ "$tbl_name" = "$tbl_line" ] || [ -z "$tbl_name" ] || [ -z "$tbl_reason" ]; then' \
+  '      if false; then' \
   "a table line with no reason: exit"
-red runner "16. an exclusion that excludes nothing is caught" "$SLS" \
-  $'        $SHELL_LIB_SUITE_EXCLUDE)\n' $'        ./never-matches)\n' \
+red runner "4. an exclusion that excludes nothing is caught" "$SLS" \
+  $'        $SHELL_LIB_SUITE_EXCLUDE)\n' \
+  $'        ./never-matches)\n' \
   "SHELL_LIB_SUITE_EXCLUDE (exit"
 
-# ── the selection: mutation_scope_select and the gone paths ────────────────
-red select "17. a harness change that selects nothing extra is caught" "$MS" \
-  '    if grep -qxF -- "$h" <<<"$changed"; then' '    if false; then' \
-  "a harness change runs every suite"
-red select "18. a deletion that selects nothing extra is caught" "$MS" \
-  '    if [ -n "$first" ]; then' '    if false; then' \
-  "a deletion runs every suite"
-red select "19. an unbounded suite treated as an empty set is caught" "$MS" \
-  '    if [ "$rc" -ne 0 ] || [ -z "$inputs" ]; then' '    if false; then' \
-  "...and an unbounded suite runs whatever changed"
-red select "20. an input that changed, not selecting its suite, is caught" "$MS" \
-  '          if (c[i] == $0) {' '          if (0) {' \
-  "a changed input: its suite runs"
-red select "21. a directory entry matching a sibling by prefix is caught" "$MS" \
-  '          if (index(c[i], $0 "/") == 1) {' '          if (index(c[i], $0) == 1) {' \
-  "a sibling sharing a prefix does not"
-red select "22. a missing input-set function read as a failed derivation is caught" "$MS" \
-  '  if [ -z "$all" ] && ! command -v gate_ledger_suite_inputs >/dev/null 2>&1; then' '  if false; then' \
-  "no input-set function: every suite runs"
-red select "23. a missing harness list read as no harness change is caught" "$MS" \
-  '  if [ -z "${GATE_LEDGER_SUITE_HARNESS:-}" ]; then' '  if false; then' \
-  "no harness list: every suite runs"
-red gone "24. a rename's old side lost to rename detection is caught" "$MS" \
-  'git diff --no-renames --diff-filter=D' 'git diff --diff-filter=D' \
+# ── the selection: mutation_scope_select and the gone paths ───────────────────
+red select "5. a changed subject that does not select its suite is caught" "$MS" \
+  '        if (p[i] in changed) { hit = p[i]; continue }' \
+  '        if (0) { hit = p[i]; continue }' \
+  "a changed subject: its suite runs"
+red select "6. a changed suite that does not select itself is caught" "$MS" \
+  '      if (suite in changed) {' \
+  '      if (0) {' \
+  "the suite's own file selects it"
+red select "7. a directory subject that matches nothing under it is caught" "$MS" \
+  '            if (index(order[j], p[i]) == 1) {' \
+  '            if (0) {' \
+  "a file under a directory subject selects its suite"
+red select "8. a directory subject matching a sibling by prefix is caught" "$MS" \
+  '        if (p[i] ~ /\/$/)' \
+  '        if (sub(/\/$/, "", p[i]))' \
+  "a path that only shares a prefix does not"
+red select "9. a suite with no row skipped in silence is caught" "$MS" \
+  '      if (count == 0)' \
+  '      if (0)' \
+  "...a suite with no row runs, loudly"
+red select "10. a missing table that selects nothing is caught" "$MS" \
+  '  if ! rows=$(cat -- "$table" 2>/dev/null) || [ -z "$rows" ]; then' \
+  '  if rows=$(cat -- "$table" 2>/dev/null) && false; then' \
+  "no table: every suite runs"
+red gone "11. a rename's old side lost to rename detection is caught" "$MS" \
+  ' diff --no-renames --diff-filter=D' \
+  ' diff --diff-filter=D' \
   "gone paths (exit"
 
-# ── the two CI callers ─────────────────────────────────────────────────────
-red workflow "25. test.yml's step no longer deciding is caught" .github/workflows/test.yml \
-  '          mutation_scope_ci tools/lib || rc=$?' '          : mutation_scope_ci tools/lib || rc=$?' \
-  "same-repo PR: the step"
-red smoke "26. smoke-test.sh no longer deciding is caught" tools/onboarding-factory/scripts/smoke-test.sh \
-  'mutation_scope_ci "$SCRIPT_DIR/lib" || rc=1' ': mutation_scope_ci "$SCRIPT_DIR/lib" || rc=1' \
-  "same-repo PR: smoke-test.sh"
+# ── the tripwire: mutation_scope_table_check ──────────────────────────────────
+red subjects "12. a new suite with no row, accepted, is caught" "$MS" \
+  '    if [ "$n" -ne 1 ]; then' \
+  '    if [ "$n" -gt 1 ]; then' \
+  "a suite with no row is reported"
+red subjects "13. a second row for one suite, accepted, is caught" "$MS" \
+  '    if [ "$n" -ne 1 ]; then' \
+  '    if [ "$n" -lt 1 ]; then' \
+  "a suite with two rows is reported"
+red subjects "14. a row with no path, accepted, is caught" "$MS" \
+  '    if [ "$paths" = "$row" ] || [ -z "${paths// /}" ]; then' \
+  '    if false; then' \
+  "a row naming no path is reported"
+red subjects "15. a row for a suite that is gone, accepted, is caught" "$MS" \
+  '    if [ ! -e "tools/lib/$base" ]; then' \
+  '    if false; then' \
+  "a row for a suite that is gone is reported"
+red subjects "16. a stale subject path, accepted, is caught" "$MS" \
+  '        *) [ -f "$p" ] && continue ;;' \
+  '        *) continue ;;' \
+  "a subject that does not exist is reported"
+red subjects "17. a suite outside tools/lib, accepted, is caught" "$MS" \
+  '    if [ "$f" != "tools/lib/$base" ]; then' \
+  '    if false; then' \
+  "a suite outside tools/lib is reported"
+red subjects "18. a tree that lists no suite, passed, is caught" "$MS" \
+  '2>/dev/null) || [ -z "$suites" ]; then' \
+  '2>/dev/null) && false; then' \
+  "a tree with no suites answered"
+red subjects "19. a pattern that no longer finds the real suites is caught" "$MS" \
+  "MUTATION_SCOPE_PATTERN='*-mutations_test.sh'" \
+  "MUTATION_SCOPE_PATTERN='*-mutation_test.sh'" \
+  "tools/lib/mutation-subjects.tsv and the suites disagree"
 
-# ── preflight's mutation-suite gate ────────────────────────────────────────
-red preflight "27. the cheap tools gate running the mutation suites too is caught" "$PF" \
-  '  local SHELL_LIB_SUITE_EXCLUDE="$MUTATION_SCOPE_PATTERN"' '  local SHELL_LIB_SUITE_EXCLUDE=""' \
-  "full run: rows"
-red preflight "28. --changed running every suite is caught" "$PF" \
-  $'  if [[ "$CHANGED" != 1 ]]; then\n    all_why=' $'  if true; then\n    all_why=' \
+# ── what CI runs ──────────────────────────────────────────────────────────────
+red workflow "20. test.yml running the mutation suites again is caught" .github/workflows/test.yml \
+  '          SHELL_LIB_SUITE_EXCLUDE=$MUTATION_SCOPE_PATTERN' \
+  '          SHELL_LIB_SUITE_EXCLUDE=""' \
+  "event 'push': test.yml's step"
+red workflow "21. the nightly workflow losing its schedule is caught" "$NWF" \
+  $'  schedule:\n    - cron: \'23 2 * * *\'\n' \
+  '' \
+  "it no longer runs on a schedule"
+red workflow "22. the nightly workflow gaining a push trigger is caught" "$NWF" \
+  $'  workflow_dispatch:\n' \
+  $'  workflow_dispatch:\n  push:\n' \
+  "has a trigger besides schedule"
+red workflow "23. the nightly workflow gaining a write permission is caught" "$NWF" \
+  $'  contents: read\n' \
+  $'  contents: write\n' \
+  "permissions are not exactly"
+red workflow "24. the nightly workflow not running the suites is caught" "$NWF" \
+  '        run: /bin/bash tools/nightly-mutation-suites.sh' \
+  '        run: true' \
+  "it no longer calls the nightly script"
+
+# ── the nightly script ────────────────────────────────────────────────────────
+red nightly "25. a failing suite left green is caught" "$NS" \
+  'shell_lib_suite_run tools/lib || rc=$?' \
+  'shell_lib_suite_run tools/lib || :' \
+  "a failing suite (exit 0)"
+red nightly "26. a suite that skipped itself, left green, is caught" "$NS" \
+  '  problems="$problems$suite skipped itself' \
+  '  : "$problems$suite skipped itself' \
+  "a self-skip (exit 0)"
+red nightly "27. an undeclared subject left green is caught" "$NS" \
+  '      if (!ok) print' \
+  '      if (0) print' \
+  "an undeclared subject (exit 0)"
+red nightly "28. suites run lax at night is caught" "$NS" \
+  $' MUTATION_FIXTURES_STRICT=1\n' \
+  $'\n' \
+  "a green night (exit"
+red nightly "29. the ordinary tests run at night too is caught" "$NS" \
+  'SHELL_LIB_SUITE_GLOB=$MUTATION_SCOPE_PATTERN' \
+  'SHELL_LIB_SUITE_GLOB="*_test.sh"' \
+  "a green night (exit"
+red nightly "30. an empty subjects table read as nothing undeclared is caught" "$NS" \
+  '    FILENAME == table {' \
+  '    NR == FNR {' \
+  "an empty subjects table (exit 0)"
+red nightly "31. a runner that does not name the running suite is caught" "$SLS" \
+  ' SHELL_LIB_SUITE_FILE="$base" bash "$file"' \
+  ' bash "$file"' \
+  "a green night (exit"
+red nightly "48. a suite that mutated nothing, left green, is caught" "$NS" \
+  '  problems="$problems$base mutated nothing' \
+  '  : "$problems$base mutated nothing' \
+  "a suite that mutated nothing (exit 0)"
+red nightly "49. an exempt suite that mutates, left green, is caught" "$NS" \
+  '    problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did' \
+  '    : "$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did' \
+  "an exempt suite that mutates (exit 0)"
+red nightly "50. an exemption for a suite that is gone, left green, is caught" "$NS" \
+  'if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then' \
+  'if false; then' \
+  "an exemption for a missing suite (exit 0)"
+
+# ── preflight's mutation-suite gate ───────────────────────────────────────────
+red preflight "32. the cheap tools gate running the mutation suites too is caught" "$PF" \
+  '  local SHELL_LIB_SUITE_EXCLUDE="$MUTATION_SCOPE_PATTERN"' \
+  '  local SHELL_LIB_SUITE_EXCLUDE=""' \
+  "unscoped run: rows"
+red preflight "33. an unscoped run starting every suite is caught" "$PF" \
+  '  if [[ "$CHANGED" != 1 && "$CHUNK_GIVEN" != 1 ]]; then' \
+  '  if false; then' \
+  "unscoped run: rows"
+red preflight "34. --changed running every suite is caught" "$PF" \
+  $'  if [[ "$CHANGED" != 1 ]]; then\n    all_why=' \
+  $'  if true; then\n    all_why=' \
   "--changed selection"
-red preflight "29. a --budget run starting an uncached suite is caught" "$PF" \
-  $'  if budget_is_bounded; then\n    for i in "${kept[@]}"; do' $'  if false; then\n    for i in "${kept[@]}"; do' \
+red preflight "35. deleted paths not handed to the selection is caught" "$PF" \
+  $'"$CHANGED_FILES"$\'\\n\'"$gone" tools/lib' \
+  '"$CHANGED_FILES" tools/lib' \
+  "a deletion (exit"
+red preflight "36. unlistable deletions read as none is caught" "$PF" \
+  '  elif ! gone=$(mutation_scope_gone_paths); then' \
+  '  elif gone=$(mutation_scope_gone_paths) && false; then' \
+  "unlistable deletions (exit"
+red preflight "37. a --budget run starting an uncached suite is caught" "$PF" \
+  $'  if budget_is_bounded; then\n    for i in "${kept[@]}"; do' \
+  $'  if false; then\n    for i in "${kept[@]}"; do' \
   "budget with an uncached suite"
-red preflight "30. --changed suites run lax is caught" "$PF" \
-  '    local -x MUTATION_FIXTURES_STRICT=1' '    local MUTATION_FIXTURES_STRICT=1' \
-  "--changed did not make the suites strict"
-red preflight "31. chunks that overlap is caught" "$PF" \
-  '      if [[ "$j" -eq "$CHUNK_K" ]]; then' '      if true; then' \
+red preflight "38. suites run lax is caught" "$PF" \
+  '  local -x MUTATION_FIXTURES_STRICT=1' \
+  '  local MUTATION_FIXTURES_STRICT=1' \
+  "--chunk 1/1 (exit"
+red preflight "39. chunks that overlap is caught" "$PF" \
+  '      if [[ "$j" -eq "$CHUNK_K" ]]; then' \
+  '      if true; then' \
   "chunks 1/2 + 2/2 ran"
-red preflight "32. a fixture_gate trigger that selects nothing is caught" "$PF" \
-  '        if [[ "$grc" -eq 0 ]]; then' '        if false; then' \
-  "the fixture_gate edge"
-red preflight "33. a strict run failing the XCTest suite on a host with none is caught" "$PF" \
-  $'        if [[ "$MUTATION_STRICT" == 1 ]]; then\n          # A strict run' $'        if false; then\n          # A strict run' \
+red preflight "40. a strict run failing the XCTest suite on a host with none is caught" "$PF" \
+  $'      if [[ "$probe" == absent ]]; then\n        # This run' \
+  $'      if false; then\n        # This run' \
   "the XCTest suite under strict"
 
-# ── --chunk refusals ───────────────────────────────────────────────────────
-red refuse "34. --chunk with no value looping forever is caught" "$PF" \
+# ── --chunk refusals ──────────────────────────────────────────────────────────
+red refuse "41. --chunk with no value looping forever is caught" "$PF" \
   '--chunk) CHUNK_GIVEN=1; CHUNK="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;' '--chunk) CHUNK_GIVEN=1; CHUNK="${2:-}"; shift 2 ;;' \
   "tools/preflight.sh --chunk answered 124"
-red refuse "35. --chunk k/n with k > n accepted is caught" "$PF" \
+red refuse "42. --chunk k/n with k > n accepted is caught" "$PF" \
   '  if [[ "$CHUNK_K" -gt "$CHUNK_N" ]]; then' '  if false; then' \
   "tools/preflight.sh --chunk 3/2 answered"
-red refuse "36. --chunk under --budget accepted is caught" "$PF" \
+red refuse "43. --chunk under --budget accepted is caught" "$PF" \
   'if [[ "$CHUNK_GIVEN" == 1 ]] && budget_is_bounded; then' 'if false; then' \
   "tools/preflight.sh --chunk 1/2 --budget 30 answered"
-red refuse "37. --chunk with another --only group accepted is caught" "$PF" \
+red refuse "44. --chunk with another --only group accepted is caught" "$PF" \
   $'  if [[ -n "$ONLY" && "$ONLY" != tools ]]; then\n    echo "--chunk' $'  if false; then\n    echo "--chunk' \
   "tools/preflight.sh --chunk 1/2 --only go answered"
-red refuse "38. --chunk with --post accepted is caught" "$PF" \
-  $'it cannot be combined with --post" >&2\n    exit 2' $'it cannot be combined with --post" >&2\n    :' \
-  "tools/preflight.sh --chunk 1/2 --attest --post answered"
-red preflight "39. a strict environment not making the plan strict is caught" "$PF" \
-  '|| -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then' ' ]]; then' \
-  "strict from the environment"
-red budget "40. the plan run outside the budget is caught" "$PF" \
-  '  budget_run "$allowed" mutation_suites_plan_into "$state"' '  mutation_suites_plan_into "$state"' \
-  "a slow plan under --budget 15"
-red budget "41. a spent budget handed to budget_run as 0 (no bound) is caught" "$PF" \
-  '  if [[ "$allowed" -le 0 ]]; then' '  if false; then' \
-  "a spent budget"
-red budget "42. the plan's rows not handed back to preflight is caught" "$PF" \
-  $'      printf \'NAMES+=(%q); RESULTS+=(%q)\\n\' "${NAMES[$i]}" "${RESULTS[$i]}"' '      :' \
-  "no record under --budget 60"
-red budget "43. the mutation gate listed for a larger budget is caught" "$PF" \
-  '      if [[ "${NAMES[$i]}" == "tools/lib mutation suites" ]]; then' '      if false; then' \
+red refuse "45. --chunk with --attest accepted is caught" "$PF" \
+  $'it cannot be combined with --attest" >&2\n    exit 2' $'it cannot be combined with --attest" >&2\n    :' \
+  "tools/preflight.sh --chunk 1/2 --attest answered"
+
+# ── what a NOT RUN advises ────────────────────────────────────────────────────
+red budget "46. a spent budget starting a suite is caught" "$PF" \
+  ' || "$(budget_remaining)" -le 0 ]]' \
+  ' ]]' \
+  "a spent budget (exit"
+red budget "47. the mutation gate listed for a larger budget is caught" "$PF" \
+  '"tools/lib mutation suites" || -z "$MUTATION_CHUNK_CMDS" ]]; then' \
+  '"" ]]; then' \
   "the 'larger budget' list names the mutation-suite gate"
-red budget "44. no closing note for a plan the budget cut short is caught" "$PF" \
-  'elif [[ -n "$mutation_unfinished" ]]; then' 'elif false; then' \
-  "no note for the timed-out plan"
 
 if [[ $fails -gt 0 ]]; then
   echo "mutation-scope-mutations: $fails FAILED"

@@ -17,12 +17,8 @@
 #   7. a column in the list with no matching scenarios.json column → the
 #      coverage tripwire names the difference.
 #
-# preflight_trigger_check runs first, in every mode and on a dirty tree too:
-# tools/preflight.sh --changed selects this fixture by a regex (its
-# fixture_gate line, a selection edge of the mutation-suite gate since #2237),
-# and a push editing only a file a row mutates would otherwise skip it (the
-# #1209 pattern). tools/mutate.sh owns the mechanics: the stale/ambiguous
-# anchor guards and the byte-for-byte restore.
+# tools/mutate.sh owns the mechanics: the stale/ambiguous anchor guards and the
+# byte-for-byte restore.
 
 set -uo pipefail
 
@@ -33,36 +29,6 @@ NAME="agent-preflight-mutations"
 
 LIBSH="tools/onboarding-factory/scripts/lib/agent-preflight.sh"
 LIBTEST="tools/onboarding-factory/scripts/lib/agent-preflight_test.sh"
-TRIGGER_PROBES=("$LIBSH" "$LIBTEST")
-
-preflight_trigger_check() {
-  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
-  re="$(grep -a -B1 -F '"agent-preflight mutation fixture" bash tools/lib/agent-preflight-mutations_test.sh' "$pf" \
-        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
-  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
-    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
-    echo "      agent-preflight mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
-    return 1
-  fi
-  for probe in "${TRIGGER_PROBES[@]}"; do
-    if ! grep -qE -- "$re" <<<"$probe"; then
-      echo "FAIL: preflight-trigger: the agent-preflight gate does NOT fire on $probe — a push editing"
-      echo "      only that file skips this fixture. Regex: $re"
-      bad=1
-    fi
-  done
-  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
-    echo "FAIL: preflight-trigger: the agent-preflight gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
-  return $bad
-}
-
-preflight_trigger_check
-trigger_rc=$?
-[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
-
 [[ -x "$MUTATE_SH" ]] || { echo "FAIL: $NAME — $MUTATE_SH is missing or not executable" >&2; exit 1; }
 
 if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
@@ -73,11 +39,11 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     echo "  (failing rather than skipping: CI/strict mode)" >&2
     exit 1
   fi
-  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit "$trigger_rc"
+  echo "  (skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit 0
 fi
 
-fails=$trigger_rc
+fails=0
 
 judge() {
   local label="$1" rc="$2" out="$3" red="$4" want
