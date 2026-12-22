@@ -29,6 +29,22 @@ func TestObservationsModelMismatchFails(t *testing.T) {
 	}
 }
 
+func TestObservationsModelNonemptyAcceptsAnyRealModel(t *testing.T) {
+	for _, model := range []string{"gpt-5.5", "gpt-5.6-sol"} {
+		rep := validateObservationScenario(t, `{"model_name":"`+model+`"}`, `{"model_nonempty":true}`)
+		assertObservationPasses(t, rep, 1)
+	}
+}
+
+func TestObservationsModelNonemptyRejectsNoModel(t *testing.T) {
+	for _, summary := range []string{`{}`, `{"model_name":""}`, `{"model_name":"unknown"}`} {
+		rep := validateObservationScenario(t, summary, `{"model_nonempty":true}`)
+		if rep.Pass || len(rep.Asserts) != 1 || rep.Asserts[0].Field != "model" {
+			t.Fatalf("summary %s must fail model_nonempty: %+v", summary, rep)
+		}
+	}
+}
+
 func TestObservationsCostNonzeroFails(t *testing.T) {
 	rep := validateObservationScenario(t,
 		`{"estimated_cost_usd":0,"model_name":"m"}`,
