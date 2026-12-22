@@ -1155,6 +1155,10 @@ func buildTimeline(b sidecarBuckets) []timelineEntry {
 }
 
 // debounceState tracks the pending debounce window as the timeline advances.
+// It models the window of the daemons that made the committed recordings: every
+// event extends it. Since #2233 the live daemon extends it only while the session
+// is working (SessionDetector.onActivity), so on a recording made after that a
+// replayed ready→working or waiting→working can come later than the logged one.
 // Kept as a struct (not closures) so runDebouncedTimeline can stay under the
 // 80-line budget with named helpers.
 type debounceState struct {

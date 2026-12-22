@@ -96,6 +96,7 @@ type debounceEntry struct {
 	timer   *time.Timer
 	latest  agent.Event
 	pending bool // true when timer is running with a coalesced event
+	capped  bool // true when further events must not extend the window; see onActivity
 }
 
 // identifiedEvent is the merge-channel element produced by Run(): each

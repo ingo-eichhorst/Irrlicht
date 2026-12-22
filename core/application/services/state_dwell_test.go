@@ -400,6 +400,38 @@ func TestClassify_AnAnsweredPromptLeavesWaitingAtOnce(t *testing.T) {
 	}
 }
 
+// TestClassify_ANewUserMessageLeavesWaitingAtOnce: the user replied, so the
+// exit from waiting is not a guess the dwell should sit on (#2233). Without the
+// flag the same metrics serve the dwell.
+func TestClassify_ANewUserMessageLeavesWaitingAtOnce(t *testing.T) {
+	for _, began := range []bool{true, false} {
+		clock := holdT0
+		d, rec := dwellDetector(&clock)
+		state := dwellSession(session.StateWaiting, &session.SessionMetrics{LastEventType: "user_message", UserTurnBeganThisPass: began})
+		d.classifyAndTransition(state, agent.Event{SessionID: "s"})
+
+		if published := len(transitions(rec)) == 1 && state.State == session.StateWorking; published != began {
+			t.Errorf("UserTurnBeganThisPass=%v: published=%v, state %q", began, published, state.State)
+		}
+		if d.dwell.Pending("s") == began {
+			t.Errorf("UserTurnBeganThisPass=%v: dwell pending = %v", began, d.dwell.Pending("s"))
+		}
+	}
+}
+
+// TestClassify_ANewUserMessageStillYieldsToAHookHold: a message typed while a
+// permission prompt is still open does not take the session out of waiting.
+func TestClassify_ANewUserMessageStillYieldsToAHookHold(t *testing.T) {
+	clock := holdT0
+	d, rec := dwellDetector(&clock)
+	d.signals.Hold("s", session.SignalPermissionPrompt, session.SignalPayload{}, clock)
+	state := dwellSession(session.StateWaiting, &session.SessionMetrics{LastEventType: "user_message", UserTurnBeganThisPass: true})
+	d.classifyAndTransition(state, agent.Event{SessionID: "s"})
+	if state.State != session.StateWaiting || len(transitions(rec)) != 0 {
+		t.Errorf("state = %q, transitions %+v; want waiting and none", state.State, transitions(rec))
+	}
+}
+
 // TestClassify_AnAnsweredPromptStillYieldsToAHookHold is a LOCK on the THIRD
 // class's reach: it exempts an exit the classifier decided, and decides
 // nothing itself. With a permission-prompt hook hold still up the classifier

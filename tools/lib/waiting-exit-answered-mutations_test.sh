@@ -30,6 +30,11 @@
 #   7. the tailer not marking a user row that names the prompts it drains
 #      (junie's shape) → the choice the review of #2205 asked to pin flips
 #      silently.
+#   8. the new-user-message term dropped, and the pass not setting the flag →
+#      the user's reply waits out the dwell again (#2233).
+#   9. the debounce window (#2233): extended while the session is not working,
+#      not extended while it is, and kept after a no-op pass on a waiting
+#      session.
 #
 # go test runs with -failfast, so a mutant that reddens the Kiro IDE test stops
 # after its first subtest instead of waiting out the second one's deadline.
@@ -130,8 +135,8 @@ KIRO_RED='the interaction_resolved row read: state never reached "working"'
 TAILER_TEST='^TestTailAndProcess_TranscriptPermissionResolvedThisPass$'
 
 # ── 1. the detector's bypass dropped ──
-BYPASS_ANCHOR='return tier == session.TierHook || rebased || (m != nil && m.TranscriptPermissionResolvedThisPass)'
-BYPASS_MUTANT='return tier == session.TierHook || rebased || (m != nil && m.TranscriptPermissionResolvedThisPass && false)'
+BYPASS_ANCHOR='(m != nil && (m.TranscriptPermissionResolvedThisPass || m.UserTurnBeganThisPass))'
+BYPASS_MUTANT='(m != nil && (m.TranscriptPermissionResolvedThisPass && false || m.UserTurnBeganThisPass))'
 assert_go_test_goes_red \
   "isAuthoritativePass without the resolved-prompt term (Kiro IDE)" \
   "$ACTIVITY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
@@ -202,6 +207,44 @@ assert_go_test_goes_red \
   $'\tfor _, id := range parsed.PermissionResolvedIDs {\n\t\tif parsed.ClearToolNames {\n\t\t\tdelete(t.openPermissions, id)\n\t\t\tcontinue\n\t\t}\n\t\tt.resolvePermission(id)\n\t}' \
   "$TAILER_PKG" "$TAILER_TEST" \
   "a user row names the prompt it supersedes: "
+
+# ── 8. a new user message does not leave waiting at once (#2233) ──
+assert_go_test_goes_red \
+  "isAuthoritativePass without the new-user-message term" \
+  "$ACTIVITY" "$BYPASS_ANCHOR" \
+  '(m != nil && (m.TranscriptPermissionResolvedThisPass || m.UserTurnBeganThisPass && false))' \
+  "$SERVICES" '^TestClassify_ANewUserMessageLeavesWaitingAtOnce$' \
+  "UserTurnBeganThisPass=true: published=false"
+
+assert_go_test_goes_red \
+  "the pass not marking a new user message" \
+  "$ACTIVITY" \
+  'state.Metrics.UserTurnBeganThisPass = userTurns(state.Metrics) > turnsBefore' \
+  'state.Metrics.UserTurnBeganThisPass = userTurns(state.Metrics) > turnsBefore && false' \
+  "$SERVICES" '^TestDebounce_NoOpFirstRecordDoesNotDelayWorking$' \
+  "want working"
+
+# ── 9. the debounce window (#2233) ──
+CAP_ANCHOR='entry.capped = res.state != "" && res.state != session.StateWorking'
+assert_go_test_goes_red \
+  "a session that is not working extending its window" \
+  "$ACTIVITY" "$CAP_ANCHOR" 'entry.capped = false' \
+  "$SERVICES" '^TestDebounce_SteadyWritesDoNotPostponeThePass$' \
+  "of steady writes: state ="
+
+assert_go_test_goes_red \
+  "a working session not extending its window" \
+  "$ACTIVITY" "$CAP_ANCHOR" 'entry.capped = true' \
+  "$SERVICES" '^TestDebounce_WorkingSessionKeepsExtendingTheWindow$' \
+  "into steady writes: state ="
+
+assert_go_test_goes_red \
+  "a no-op pass on a waiting session keeping its window" \
+  "$ACTIVITY" \
+  'if res.noOp && res.state == session.StateWaiting &&' \
+  'if res.noOp && false && res.state == session.StateWaiting &&' \
+  "$SERVICES" '^TestDebounce_NoOpFirstRecordDoesNotDelayWorking$' \
+  "want working"
 
 if [[ $fails -gt 0 ]]; then
   echo "waiting-exit-answered-mutations: $fails FAILED"
