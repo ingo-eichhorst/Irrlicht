@@ -5,7 +5,7 @@
 # WHY THIS FILE EXISTS. fleet-contract_test.sh is a check the #2022 change
 # ADDS: it has no "before the fix" to run red, so per AGENTS.md and
 # docs/testing-philosophy.md it earns its place only by being seen to fail
-# when the thing it protects is broken. Nine breakages, proven separately
+# when the thing it protects is broken. Each breakage is proven separately,
 # because a single combined mutation could pass while one of them was
 # actually unguarded.
 #
@@ -129,6 +129,88 @@ assert_mutation_is_red \
   $'3. `git checkout -B <branch>`' \
   $'3. Stay detached.' \
   'ir:fleet no longer says how a detached rework gets onto its branch'
+
+# ── 10. A builder waits for CI again ────────────────────────────────────────
+assert_mutation_is_red \
+  'guard catches a Factory task brief that waits for CI' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'Do not wait for CI. After the push' \
+  $'Wait for the required checks. After the push' \
+  'ir:fleet no longer ends a Factory task brief at the push'
+
+assert_mutation_is_red \
+  'guard catches ir:exec making a Factory run wait for CI' \
+  '.claude/skills/ir:exec/SKILL.md' \
+  $'**On a Factory task, do not wait for the checks.**' \
+  $'**On a Factory task, wait for the checks too.**' \
+  'exec section 6 makes a Factory run wait for CI before it reports'
+
+assert_mutation_is_red \
+  'guard catches ir:exec making a Factory run wait for the Swift check' \
+  '.claude/skills/ir:exec/SKILL.md' \
+  $'and wait for that check except on a Factory task,' \
+  $'and wait for that check, also on a Factory task,' \
+  'exec section 4 makes a Factory run wait for the Swift check in CI'
+
+# ── 11. The done report no longer proves what it claims ─────────────────────
+assert_mutation_is_red \
+  'guard catches the hand-back no longer being attached' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'  --artifact .build/<N>-handback.txt' \
+  $'  the path of the hand-back' \
+  'ir:fleet no longer has the reviewer hand-back attached to the done report'
+
+assert_mutation_is_red \
+  'guard catches the head SHA being dropped from the report' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'report done with: the PR link, the head SHA, each' \
+  $'report done with: the PR link, each' \
+  'ir:fleet no longer asks a builder to report the head SHA it pushed'
+
+assert_mutation_is_red \
+  'guard catches a rework push confirmed by existence only' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'must print the SHA that `git rev-parse HEAD` prints.' \
+  $'must print a line.' \
+  'ir:fleet no longer confirms a rework push by comparing the SHA'
+
+# ── 12. The review cap loses its limit, or its exception ────────────────────
+assert_mutation_is_red \
+  'guard catches the one-round review cap being dropped' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'**A rework or polish brief caps the review at one round.**' \
+  $'**A rework or polish brief reviews until nothing is found.**' \
+  'ir:fleet no longer caps the review of a rework brief at one round'
+
+assert_mutation_is_red \
+  'guard catches a fix starting a second review' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'No fix starts a second review.' \
+  $'Every fix starts a second review.' \
+  'ir:fleet lets a fix in a rework start a second review'
+
+assert_mutation_is_red \
+  'guard catches an unmet brief item being left as a nit' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'Whatever its severity, also fix a finding' \
+  $'When it is marked important, fix a finding' \
+  'ir:fleet no longer has a finding fixed when it shows a brief item is unmet'
+
+# ── 13. A brief states another PR's state as a fact ─────────────────────────
+assert_mutation_is_red \
+  'guard catches the PR-state lookup being dropped' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'gh pr view <N> --json state,mergedAt,files' \
+  $'# the brief says which PRs are open' \
+  'ir:fleet no longer has a builder read the state of the PRs its brief names'
+
+# ── 14. A cancelled or flaky run reopens the task ───────────────────────────
+assert_mutation_is_red \
+  'guard catches a task reopened for a cancelled run' \
+  '.claude/skills/ir:fleet/SKILL.md' \
+  $'`gh run rerun <run-id>`, and leave the task closed.' \
+  $'reopen the task.' \
+  'ir:fleet no longer keeps a task closed when CI was cancelled or flaked'
 
 if [[ $fails -gt 0 ]]; then
   echo "fleet-contract-mutations: $fails FAILED"

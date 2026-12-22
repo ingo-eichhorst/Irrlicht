@@ -167,8 +167,9 @@ tools/preflight.sh --only swift
 Run `--only swift` only for `platforms/macos/` changes. On a host without
 XCTest (Command Line Tools only, no Xcode — the Factory build host) it builds
 and records the test half as `SKIP`: do not run `swift test` by hand there.
-Wait for the PR's `macos-swift.yml` check instead, and say in the PR that the
-Swift suite was judged in CI only. (CI skips a macOS job only for a
+The PR's `macos-swift.yml` check judges it instead. Say in the PR that the Swift
+suite was judged in CI only, and wait for that check except on a Factory task,
+which names it as pending (section 6). (CI skips a macOS job only for a
 `local-preflight` status that covers it, and no Factory host row covers the
 Swift jobs: `docs/ci-gates.md`, "CI skips a covered macOS job (#2264)".) Keep `--only linux`
 opt-in unless the change is Linux-specific. Perform the manual or UI checks
@@ -378,6 +379,13 @@ gh pr checks <PR>
 An absent check is not a passing check. Rebase and repeat the relevant checks
 when the PR is conflicting or an expected check did not run on the current
 head.
+
+**On a Factory task, do not wait for the checks.** That is a run whose prompt
+gives a task id and the `task report` commands. Read the checks once after the
+last push: fix one this diff already broke, and name the rest as pending, never
+as passed. Then clear the markers below and report done with the head SHA and
+the reviewer's hand-back attached, as `ir:fleet`'s "Brief a Factory task" shows.
+Whoever dispatched the task reads CI at that SHA.
 
 When review, simplification, and checks are complete, clear both WIP markers:
 
