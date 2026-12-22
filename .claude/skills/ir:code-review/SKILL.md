@@ -146,7 +146,7 @@ Rank **most-severe first**. Every finding carries:
 | `short_summary` | ≤60 chars — the claim alone, no rationale |
 | `summary` | one sentence stating the defect |
 | `failure_scenario` | concrete inputs/state → wrong output or crash |
-| `category` | `correctness` · `convention` · `test-coverage` · `efficiency` · `simplification` |
+| `category` | `correctness` · `convention` · `test-coverage` · `efficiency` · `simplification` — no other value; a comment-claim finding is `convention` |
 | `verdict` | `CONFIRMED` / `PLAUSIBLE` — omit at `low`, where no verify pass ran |
 
 **Always put the findings in your final text**, carrying the fields above.

@@ -7,12 +7,12 @@ remembered list. All commands run from the repo root (`git rev-parse --show-topl
 If a recipe stops matching because code moved, **fix the recipe here** and note the drift in the
 run summary. Do not hardcode the resulting set.
 
-The recipes below were verified against the tree at the time of writing; the counts in
-parentheses are illustrative, not assertions to trust blindly — recompute every run.
+The recipes below were verified against the tree at the time of writing. Any count or
+output shown beside one is illustrative — recompute every run.
 
 ---
 
-## 1. Agent adapters (14 at the time of writing — recompute, never trust this number)
+## 1. Agent adapters
 
 Authoritative: `core/adapters/inbound/agents/all.go`, function `All()`. The slice order is the
 canonical order.
@@ -20,7 +20,7 @@ canonical order.
 ```bash
 sed -n '/^func All()/,/^}/p' core/adapters/inbound/agents/all.go \
   | grep -oE '[a-z]+\.Agent\(\)' | sed 's/\.Agent()//' | sort
-# → aider antigravity claudecode codex copilot dsh geminicli hermes junie kirocli muse opencode pi vibe
+# → one adapter package per line (aider, antigravity, claudecode, …)
 ```
 
 Per-adapter `Capabilities`/`Permissions` follow the `agent.Agent` struct idiom in
@@ -108,9 +108,7 @@ common ones like `IRRLICHT_BIND_ADDR`, `NO_COLOR`).
 
 ## 4. Daemon HTTP routes
 
-Authoritative: `core/cmd/irrlichd/startup.go` (route registration moved out of `main.go` in
-#821, "break up irrlichd main() into named startup phases"), registered on a stdlib
-`http.ServeMux`.
+Authoritative: `core/cmd/irrlichd/startup.go`, registered on a stdlib `http.ServeMux`.
 
 ```bash
 grep -rhoE 'mux\.HandleFunc\("[A-Z]+ [^"]+"' core/cmd/irrlichd/*.go \
@@ -160,8 +158,8 @@ grep -oE 'Kind[A-Za-z]+\s+Kind\s+=\s+"[a-z_]+"' core/domain/lifecycle/event.go
 
 **Documented mention** = states/events described in `events.md`, `site/docs/state-machine.html`,
 `site/docs/light-system.html`. Any stated count, and any closed enumeration of the states, must
-equal the vocabulary above (axis V, V2). `site/docs/session-detection.html` was named here until
-#1804 and no longer belongs: its "three complementary methods" is about *detection*, not states.
+equal the vocabulary above (axis V, V2). `site/docs/session-detection.html` is not one of them: its
+"three complementary methods" is about *detection*, not states.
 
 ## 6. Relay wire protocol
 

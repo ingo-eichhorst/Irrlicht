@@ -118,10 +118,10 @@ fixtures when practical.
 
 When a guarded predicate gains a SECOND call site, re-check every committed
 mutation anchor that names it. `tools/mutate.sh` refuses a non-unique anchor —
-`tools/mutate.sh:300` exits 8 with "the anchor occurs N times ... not exactly
-once" — so an anchor that was unique when written fails the `tools` gate the
-moment the code it names appears twice. Grep each anchor before running the
-fixtures, not after CI reports it. Measured during #2013, where adding a second
+it exits 8 with "the anchor occurs N times ... not exactly once" — so an anchor
+that was unique when written fails the `tools` gate the moment the code it names
+appears twice. Grep each anchor before running the fixtures, not after CI
+reports it. Measured during #2013, where adding a second
 call site for one predicate made an existing anchor match twice.
 
 Write every comment that asserts a mechanism from what you ran or read. A
@@ -202,6 +202,8 @@ nothing when one runs alone:
   process name matches a sibling worktree running the same script. Put the
   marker inside the log, which the outer redirect does not do:
   `{ timeout <N> bash <cmd>; echo "EXIT=$?"; } > <own-log> 2>&1`.
+  A stock macOS has no `timeout(1)`, so there this logs `EXIT=127` and runs
+  nothing: drop `timeout <N>` and set the Bash call's own timeout instead.
 - Ask about an exact ref with `tools/lib/ref-exists.sh <remote> <branch>`
   wherever the branch name is known. A substring search over `git ls-remote`
   output answers a different question and reported a landed push that had not
@@ -342,10 +344,9 @@ placeholder means the reviewer never reported, which is a different fact from
 an empty findings list and must never be reported as a clean gate.
 
 **The review gets two attempts, and no more.** A reviewer can stall past its
-watchdog or die on an API error; #2013 hit both in one run, and the skill's
-unbounded "re-run the review" is how an agent ends up waiting out two 600s
-stalls in series. After the second failed attempt, stop delegating. Review the
-diff yourself at the selected effort, say plainly in the hand-back that no
+watchdog or die on an API error; #2013 hit both in one run, and each retry can
+cost another 600s stall. After the second failed attempt, stop delegating.
+Review the diff yourself at the selected effort, say plainly in the hand-back that no
 delegated review ran and that the findings are your own, and report the
 delegated-review gate as unproven. Do not spend a third attempt, and never
 author a hand-back file yourself to satisfy the checker — a `review:` line you
@@ -369,7 +370,8 @@ It exits 0 only when that line is present, and then either `findings=0` with
 the explicit words "no findings" or at least N findings each carrying a
 `category:` value. Prose alone cannot show that a review ran: a hand-back
 saying "I could not complete the pass" reads exactly like one that did. On any
-other result, treat the gate as unproven, say so, and re-run the review.
+other result, treat the gate as unproven, say so, and re-run the review if the
+two-attempt limit above leaves one.
 
 Use the simplify method from triage. For `/simplify`, pass
 `origin/main...HEAD`. For an inline pass, inspect the same four angles. Confirm
