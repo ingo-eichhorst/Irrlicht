@@ -850,13 +850,6 @@ if want tools; then
   # source are not listed. The fixture file itself triggers it too.
   fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|lib/run-bundle\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
                "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh
-  # probe-mutations_test.sh (#2226): it mutates internal/probe/ and judges its
-  # rows by cmd/of/probe_test.go, which drives the stubs in testdata/probe/;
-  # the suite trigger matches none of them. The fixture reads this regex off
-  # the line below and fails when a file in its TRIGGER_PROBES list is missing
-  # from it.
-  fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
-               "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
   # agent-install-mutations_test.sh (#2230): it mutates the rig's
   # lib/agent-install.sh and is judged by tools/lib/agent-install_test.sh; the
   # suite trigger matches the test but not the library or its CLI. The fixture
@@ -864,6 +857,13 @@ if want tools; then
   # TRIGGER_PROBES list is missing from it.
   fixture_gate '^tools/onboarding-factory/scripts/(lib/)?agent-install\.sh$|^tools/lib/agent-install_test\.sh$' \
                "agent-install mutation fixture" bash tools/lib/agent-install-mutations_test.sh
+  # probe-mutations_test.sh (#2226): it mutates internal/probe/ and judges its
+  # rows by cmd/of/probe_test.go, which drives the stubs in testdata/probe/;
+  # the suite trigger matches none of them. The fixture reads this regex off
+  # the line below and fails when a file in its TRIGGER_PROBES list is missing
+  # from it.
+  fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
+               "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
