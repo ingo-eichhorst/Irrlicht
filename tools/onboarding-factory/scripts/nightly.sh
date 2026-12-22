@@ -280,7 +280,7 @@ write_night_json "" null "" || die "cannot write night.json"
 if [[ "$DRY_RUN" == 1 ]]; then
   echo "nightly dry run: ref $(git -C "$REPO_ROOT" rev-parse --short HEAD), host $HOST, cells=$CELLS_ARG, shared-host=$SHARED_HOST"
   jq -r '.agents[] | [.agent, (.installed | if . == "" then "-" else . end), (.verified | if . == "" then "-" else . end),
-      (if .latest != "" then .latest else "unknown (" + .latest_error + ")" end),
+      (if .latest != "" then .latest elif .latest_error == "" then "-" else "unknown (" + .latest_error + ")" end),
       (if .status == "ready" then "READY: \(.cells | length) cell(s)" else "NOT RUN: " + .reason end)] | @tsv' \
     "$NIGHT_DIR/night.json" | { printf 'agent\tinstalled\tverified\tlatest\tstatus\n'; cat; } | column -t -s "$(printf '\t')"
   exit 0
