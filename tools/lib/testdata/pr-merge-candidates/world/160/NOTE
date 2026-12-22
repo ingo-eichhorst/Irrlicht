@@ -1,1 +1,3 @@
-#2264: copy of 104 with go-test SKIPPED and no statuses.json, so the statuses read fails like a 404 -> skip, ci-skipped-unverified:go-test.
+#157's boundary: #151 padded to 99 checks (filler-check-001..087), one
+below gh's 100-context page, so the list is known to be whole and CodeScene
+red excuses UNSTABLE -> review. Synthetic.

@@ -1,1 +1,8 @@
-#2264: copy of 104 (trusted, clean) with go-test SKIPPED and no local-preflight status on the head -> skip, ci-skipped-unverified:go-test.
+#151 with its rollup padded to exactly 100 checks by green fillers
+(filler-check-001..088): UNSTABLE, CodeScene red. gh pr list asks for
+statusCheckRollup with contexts(first:100) and exports no pageInfo (gh v2.97.0
+api/query_builder.go StatusCheckRollupGraphQLWithoutCountByState,
+api/export_pr.go ExportData), so 100 checks may be a cut list: a red check at
+101+ would be invisible -> skip not-clean, UNSTABLE not excused. Synthetic.
+Built with jq from #151's entry: .statusCheckRollup += 88 CheckRuns named
+"filler-check-NNN", status COMPLETED, conclusion SUCCESS.

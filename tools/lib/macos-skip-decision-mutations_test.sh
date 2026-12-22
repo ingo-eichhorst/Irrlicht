@@ -115,21 +115,21 @@ assert_mutation_is_red \
   "$PRM" \
   '  + [ $skipped[] | select(. as $j | $verified | any(. == $j) | not) | "ci-skipped-unverified:\(.)" ]' \
   '  + []' \
-  "#157 go-test skipped, no status"
+  "#161 go-test skipped, no status"
 
 assert_mutation_is_red \
   "catches a not-covered verdict read as verified" \
   "$PRM" \
   "  printf '%s\\n' \"\$out\" | awk -F '\\t' '\$2 == \"covered\" { print \$1 }' | jq -R . | jq -cs ." \
   "  printf '%s\\n' \"\$out\" | awk -F '\\t' '\$2 != \"\" { print \$1 }' | jq -R . | jq -cs ." \
-  "#157 go-test skipped, no status"
+  "#161 go-test skipped, no status"
 
 assert_mutation_is_red \
   "catches the skipped-job rule reaching an untrusted tier" \
   "$PRM" \
   'def trusted_skipped($collab): if login_tier($collab) == "trusted" then skipped_macos else [] end;' \
   'def trusted_skipped($collab): skipped_macos;' \
-  "#161 external, go-test skipped"
+  "#165 external, go-test skipped"
 
 if [[ $fails -gt 0 ]]; then
   echo "macos-skip-decision-mutations: $fails FAILED"

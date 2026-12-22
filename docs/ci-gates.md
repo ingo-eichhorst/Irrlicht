@@ -1494,7 +1494,7 @@ verifier confirms the status on the head. Otherwise it skips the PR with
 a stubbed `gh`. `tools/lib/macos-skip-decision_test.sh` evaluates each macOS
 job's `if:` for every way `decide` can end, checks the base-ref checkout, and
 runs the extracted `run:` block for a PR and a push.
-`tools/lib/pr-merge-candidates_test.sh` rows 157 to 161 hold the merge rule.
+`tools/lib/pr-merge-candidates_test.sh` rows 161 to 165 hold the merge rule.
 `tools/lib/local-preflight-verify-mutations_test.sh` and
 `tools/lib/macos-skip-decision-mutations_test.sh` break each check and
 require a red.

@@ -1,1 +1,1 @@
-#2264: copy of 107 (external author) with go-test SKIPPED and a valid status -> the old rule, unchanged: skip, ci-required-not-success:go-test.
+#2264: copy of 104 (trusted, clean) with go-test SKIPPED and no local-preflight status on the head -> skip, ci-skipped-unverified:go-test.

@@ -1,1 +1,3 @@
-#2264: copy of 104 with go-test SKIPPED and a valid local-preflight status (covered-list.tsv's hash, host factory, by not-ingo) -> review.
+#151 with mergeable CONFLICTING: UNSTABLE with an advisory check red is
+excused only when the PR is also MERGEABLE -> skip not-clean. Synthetic in
+that one field.

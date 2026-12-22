@@ -65,19 +65,51 @@ assert_mutation_is_red 'dropping the CLEAN requirement is caught' "$S" \
 
 # ── Advisory checks (owner decision 2026-12-01) ─────────────────────────────
 assert_mutation_is_red 'refusing UNSTABLE with only an advisory check red is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
   '  elif false then []' \
   '#151 UNSTABLE, CodeScene red'
 
 assert_mutation_is_red 'accepting UNSTABLE without an advisory check red is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and checks_whole($max_checks) then []' \
   '#153 UNSTABLE, no advisory red'
 
 assert_mutation_is_red 'letting an advisory failure excuse any merge state is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
-  '  elif .mergeable == "MERGEABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
   '#155 advisory red, BEHIND'
+
+assert_mutation_is_red 'excusing UNSTABLE on a mergeable other than MERGEABLE is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '#158 advisory red, CONFLICTING'
+
+# gh reads at most 100 checks per PR (PRM_MAX_CHECKS), so a list of 100 may
+# hide a red check past the cut and must excuse nothing.
+assert_mutation_is_red 'excusing UNSTABLE on a check list gh may have cut is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'treating exactly 100 checks as a whole list is caught' "$S" \
+  'def checks_whole($max_checks): ((.statusCheckRollup // []) | length) < $max_checks;' \
+  'def checks_whole($max_checks): ((.statusCheckRollup // []) | length) <= $max_checks;' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'raising the check cap past gh'"'"'s page is caught' "$S" \
+  'PRM_MAX_CHECKS=100' \
+  'PRM_MAX_CHECKS=101' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'lowering the check cap below gh'"'"'s page is caught' "$S" \
+  'PRM_MAX_CHECKS=100' \
+  'PRM_MAX_CHECKS=99' \
+  '#160 advisory red, 99 checks'
+
+assert_mutation_is_red 'letting a pending advisory check through is caught' "$S" \
+  '  + [ $checks[] | select(check_state == "pending") | "ci-pending:\(shown_check($required))" ]' \
+  '  + [ $checks[] | select(check_state == "pending" and (advisory($advisory) | not)) | "ci-pending:\(shown_check($required))" ]' \
+  '#159 advisory red, advisory pending'
 
 assert_mutation_is_red 'excusing every non-required failure is caught' "$S" \
   '  + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];' \

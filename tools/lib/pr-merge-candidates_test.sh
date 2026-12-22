@@ -23,7 +23,7 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 SCRIPT=tools/pr-merge-candidates.sh
 TD=tools/lib/testdata/pr-merge-candidates
 # #2264: the verifier reads this fixture list instead of the real one, so a
-# status can be made to cover go-test and swift-build (rows 157-161).
+# status can be made to cover go-test and swift-build (rows 161-165).
 export PRM_LOCAL_PREFLIGHT_LIST="$TD/covered-list.tsv"
 for f in "$SCRIPT" "$TD/gh-stub.sh" "$TD/world/pr-list.json" "$TD/world/collaborators.json"; do
   [ -r "$f" ] || { echo "FAIL: pr-merge-candidates_test — $f not found" >&2; exit 1; }
@@ -144,11 +144,11 @@ row 'tree API error'                  147 hold   trusted    '["unreadable:tree"]
 
 # #2264: a trusted PR's skipped macOS job counts only when the verifier
 # confirms a covering local-preflight status; every other tier is unchanged.
-row 'go-test skipped, no status'      157 skip   trusted    '["ci-skipped-unverified:go-test"]'
-row 'go-test skipped, valid status'   158 review trusted    '[]'
-row 'swift-build skipped, no status'  159 skip   trusted    '["ci-skipped-unverified:swift-build"]'
-row 'go-test skipped, statuses error' 160 skip   trusted    '["ci-skipped-unverified:go-test"]'
-row 'external, go-test skipped'       161 skip   external   '["ci-required-not-success:go-test"]'
+row 'go-test skipped, no status'      161 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'go-test skipped, valid status'   162 review trusted    '[]'
+row 'swift-build skipped, no status'  163 skip   trusted    '["ci-skipped-unverified:swift-build"]'
+row 'go-test skipped, statuses error' 164 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'external, go-test skipped'       165 skip   external   '["ci-required-not-success:go-test"]'
 grep -q 'commits/.*/statuses' "$LOG" && echo "  PASS: the statuses were read for a skipped macOS job" ||
   fail "no gh call read a commit's statuses: the skipped-job rule never asked"
 row 'commits API error'               148 hold   dependabot '["unreadable:commits"]'
@@ -163,6 +163,12 @@ row 'UNSTABLE, no advisory red'       153 skip   trusted    '["not-clean:MERGEAB
 row 'advisory red, swift-test red'    154 skip   trusted    '["ci-failed:other"]'
 row 'advisory red, BEHIND'            155 skip   trusted    '["not-clean:MERGEABLE/BEHIND"]'
 row 'red look-alike of an advisory'   156 skip   trusted    '["ci-failed:other"]'
+# Rows added after the pre-merge review of #2203. gh reads at most 100 checks
+# per PR, so a list of 100 may be cut and excuses nothing; 99 is whole.
+row 'advisory red, 100 checks'        157 skip   trusted    '["not-clean:MERGEABLE/UNSTABLE"]'
+row 'advisory red, CONFLICTING'       158 skip   trusted    '["not-clean:CONFLICTING/UNSTABLE"]'
+row 'advisory red, advisory pending'  159 skip   trusted    '["ci-pending:other"]'
+row 'advisory red, 99 checks'         160 review trusted    '[]'
 
 # #131 carries one file per path rule, and several rules share a reason code
 # (three agent-config patterns, two agent-instructions ones), so pin the exact
