@@ -1486,8 +1486,9 @@ the only place they run before the merge.
 estimate from the figures above:
 
 - the steps before the shell-lib step take about 10.8 min;
-- the step itself drops from 76.5 min to about 7.5 min (76.5 min, less the
-  4,372 s of mutation suites, plus the 242 s of XCTest suites it keeps);
+- the step itself drops from 76.5 min to about 7.7 min: 4,590 s, less the
+  4,372 s of mutation suites, plus the 242 s of XCTest suites it keeps, is
+  460 s;
 - the smoke test's one mutation suite (`atomic-promote-mutations_test.sh`)
   took 1.4 s.
 
@@ -1506,7 +1507,7 @@ the ones `mutation_scope_select` picks:
 1. **Every suite**, when the diff touches the mutation harness
    (`GATE_LEDGER_SUITE_HARNESS`) or deletes or renames away any path. An input
    that is gone is invisible to the input-set derivation.
-2. **Every suite with no bounded set** (13 at #2237's head, above), whatever
+2. **Every suite with no bounded set** (14 at #2237's head, above), whatever
    changed.
 3. **A suite whose input set holds a changed path**, or a directory above one.
 4. **A suite whose `fixture_gate` regex matches a changed path.** The four
