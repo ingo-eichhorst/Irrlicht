@@ -399,6 +399,19 @@ func newTestTailerForAdapter(path, adapter string) *TranscriptTailer {
 	return t
 }
 
+// rewriteTranscriptLines replaces path's content in place with lines, the way
+// an in-place transcript rewrite looks to a tailer that already consumed it.
+func rewriteTranscriptLines(t *testing.T, path string, lines []map[string]interface{}) {
+	t.Helper()
+	data, err := os.ReadFile(writeTranscriptLines(t, lines))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // writeTranscriptLines writes JSONL entries to a temp file and returns the path.
 func writeTranscriptLines(t *testing.T, lines []map[string]interface{}) string {
 	t.Helper()

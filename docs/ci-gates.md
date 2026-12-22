@@ -447,6 +447,19 @@ CI parity section (chunking, the budget, and what it makes visible).
   re-measured on every run, which doubles as the vacuity guard — if bash ever
   stopped aborting, the fix would be protecting nothing and would pass for the
   wrong reason.
+  A file that cannot run on the host at all has its own answer, distinct from
+  pass, fail and refusal: it exits `SHELL_LIB_SUITE_SKIP_STATUS` (77) after
+  writing one line of reason into `$SHELL_LIB_SUITE_SKIP_NOTE`, and the census
+  gains a `self-skipped N (names)` column (absent when N is 0, so the line is
+  otherwise unchanged). 77 without a reason is a FAILURE, because a status a
+  file can exit by accident is not evidence of a skip. When
+  `$SHELL_LIB_SUITE_SKIP_LOG` names a file, each self-skip is appended there;
+  that is how preflight's tools gate prints its own `SKIP` row and closing note
+  for them, since under `--budget` the gate runs in a background subshell. The
+  one user today is the no-XCTest skip of the Swift mutation fixtures
+  ([swift-testing.md](swift-testing.md)). Tests:
+  `tools/lib/shell-lib-self-skip_test.sh`, with mutations in
+  `tools/lib/swift-fixture-xctest-skip-mutations_test.sh`.
 - The ARS badge job: `tools/lib/ars-badge-push_test.sh` EXTRACTS each of
   three of `.github/workflows/ars.yml`'s four `run:` steps (`Run ARS scan`,
   `Extract ARS badge`, `Update Gist with ARS score`) out of the workflow
@@ -1007,6 +1020,717 @@ be committed to be pushed — and wrong for every manual `--changed` run.
 Two of the failure modes it won't catch: environment-specific timing flakes
 that only manifest on loaded Linux CI runners (not this machine), and true
 Linux-only bugs unless you pass `--linux`.
+
+### The pass ledger — a gate whose exact inputs already passed (#2238)
+
+A gate whose exact inputs already passed is not run again. It reports
+`CACHED <hash> (passed <timestamp>)`, the fourth status beside SKIP, NOT RUN
+and TIMEOUT, and **counts as a pass**: it does not fail the run, uses no budget
+time, and the summary ends with a tally of the gates it did not run.
+`tools/preflight.sh --no-cache` runs every gate anyway, and still records the
+passes. `PREFLIGHT_LEDGER=off` switches the ledger off: nothing is read and
+nothing is written. `PREFLIGHT_LEDGER=<path>` moves it.
+
+The ledger is `.build/preflight-ledger.tsv`. It is local to the worktree and
+never committed; deleting it resets it. The code is `tools/lib/gate-ledger.sh`
+and its two awk programs (`gate-ledger-scan.awk`, `gate-ledger-tokens.awk`).
+`tools/lib/gate-inputs.sh` declares what each gate reads.
+
+**When a gate reports CACHED.** All of the following must hold:
+
+- it has a row in `gate-inputs.sh`, or its command is exactly
+  `bash tools/lib/<file>_test.sh` (`static-site lint tests`; the fixture
+  gates were too, until #2237 folded them into the mutation-suite gate), which
+  is keyed as that tools/lib file is (below);
+- the ledger loaded and is on (not `off`, not unreadable, not malformed);
+- `--no-cache` was not given;
+- a record matches all five key fields exactly.
+
+The lookup happens before the budget check, so a cached gate is never NOT RUN.
+A scope SKIP is decided before the lookup and stays a SKIP. A gate that has no
+row and is not one tools/lib file always runs, and
+`tools/lib/gate-ledger_test.sh` fails until it gets a row or a reason to
+always run.
+
+**The key**, one tab-separated line per PASS:
+
+| field | what it is |
+|---|---|
+| id | the gate's name as the summary table prints it, or a tools/lib file's repo-relative path |
+| scope | `full`, or `changed:<digest>` for the two core gates that narrow themselves under `--changed` (`go vet (core)` and `core module tests`). The digest is over the sorted directories of the changed core `.go` files, the list `changed_core_packages` scopes to. A changed `core/go.mod` or `go.sum` makes the run unscoped, so the scope is `full`. A `full` record also answers a `--changed` lookup, because the unscoped run covered more. A `changed:` record never answers an unscoped one. |
+| strict | `strict` for any tools/lib file and for a gate `gate-inputs.sh` marks strict (`GATE_INPUT_STRICT`; today the recording-rig smoke test, whose `smoke-test.sh` runs mutation suites through `shell_lib_suite_run`), `any` for every other gate |
+| input | a digest of the declared paths' `git ls-tree` entries in a snapshot of the work tree. The snapshot includes tracked files with their uncommitted content and untracked files that are not ignored; deleted files are absent. The ARS gate's input also covers the local `origin/main` SHA. |
+| toolchain | a digest of the version output of the tools the gate uses: `go version`; `node --version` and `npm --version`; `swift --version`, `xcode-select -p` and `xcodebuild -version`; `jq --version`; for `shell`, the versions of bash, jq, python3, shellcheck and git; for `posix`, the path of `dash` and the versions of shellcheck and checkbashisms; for `ars`, the path, content hash and `--version` of the `ars` binary `ars-gate.sh` would run (on PATH, else in GOBIN), or `absent`; for `tmux`, `tmux -V`. A tool that is not installed digests as `absent`, so installing it changes the key |
+
+The key does **not** cover:
+
+- HEAD or history;
+- any environment variable other than `CI` and `MUTATION_FIXTURES_STRICT`;
+- ignored files, such as `node_modules/`, which `npm ci` rebuilds from the
+  keyed `package-lock.json`;
+- anything outside the repository, such as `$HOME` or the Go build cache;
+- anything fetched from the network.
+
+The gates whose verdict depends on the network always run for that reason.
+
+**What is recorded.** Only a PASS (exit 0, not timed out) is recorded. A FAIL,
+a TIMEOUT, a NOT RUN, a scope SKIP, a self-skip (exit 77) and a refusal never
+are. The input is hashed again after the gate passes. If it differs from the
+hash taken before the run, nothing is recorded and the run says so. That
+happens when the gate rewrote what it reads, when an edit landed while it ran,
+or when `ars-gate.sh` fetched a newer `origin/main`.
+
+A tools/lib file, and a gate marked strict, is recorded only from a strict
+run, meaning `CI` or `MUTATION_FIXTURES_STRICT` is set. A lax mutation suite
+on a dirty tree exits 0 without running, and that exit must not become a
+record; a lax pass of a strict gate prints why it was not recorded. A lax run may still
+use a strict record. `MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only
+tools` on a committed tree is how to fill the ledger.
+
+**Loud, never a hit.** Each of these is reported with one line naming the
+cause, and the gate runs:
+
+- a ledger that cannot be read;
+- a ledger with any malformed line (the whole file is distrusted, not just
+  that line);
+- a declared path with no entry in the tree;
+- a snapshot that fails;
+- a ledger library that fails to load (then every gate runs).
+
+A record is never written over an unreadable or malformed ledger. It is
+written to a temporary file and renamed into place, so a reader never sees a
+half-written ledger. Two runs in one worktree can still lose one of their
+records to the other: the last rename wins. That loses a record but never
+invents one.
+
+**Per-file caching inside the two `tools/lib` gates.** `tools/lib shell-lib
+tests` and `tools/lib mutation suites` themselves always run. A record for the
+whole gate would hide the files that skip themselves. `tools/lib/shell-lib-suite.sh` caches file by file instead,
+but only when the caller sets `SHELL_LIB_SUITE_CACHE`. Preflight sets it;
+test.yml and smoke-test.sh do not, so CI never answers a file from a ledger.
+On a same-repo PR it skips the mutation suites by name instead (see
+"Mutation suites" below).
+
+- A cached file prints `== <file> == CACHED <hash> (passed <timestamp>)`.
+- The census gains a `cached N` column, and the census must still add up.
+- The gate's row reads PASS even when every file was cached.
+
+A file is keyed by `gate_ledger_suite_key`, with toolchain
+`shell go node swift`:
+
+- **A `*-mutations_test.sh` suite** uses the input set that
+  `gate_ledger_suite_inputs` derives. That set is the suite, the mutation
+  harness (`tools/mutate.sh`, `mutation-assert.sh`, `swift-mutation-assert.sh`,
+  `shell-lib-suite.sh`), and every repo path literal the suite names. The
+  derivation follows the shell and workflow files those literals name, up to
+  40 scripts. For Go patterns it takes `go list -test -deps` (in-repo
+  directories and their modules), every workspace module's `go.mod`/`go.sum`
+  with `go.work`, and the Go-test reads below (`GATE_LEDGER_GO_TEST_READS`).
+  For a web or Swift package it takes the whole package root, plus the files
+  its tests read from outside it (`_gate_ledger_package_reads`).
+- **This derivation is a heuristic over shell and workflow literals.** A read
+  that a Go, JS or Swift test assembles from path pieces is dropped, not
+  widened, unless one of those hand-kept lists names it. CI never reads a
+  ledger, and `go-test` on a push to main runs every suite; main skips
+  `go-test` only for a tree whose attested run ran them all, from no per-file
+  record (#2264). Since #2237 a same-repo PR's CI does not run them, and
+  preflight selects the suites it runs from these same sets, so a miss can let
+  a break through such a PR; the next run on main catches it.
+- **A suite whose scan reaches a whole-repository command** (`git ls-files`,
+  `git grep`, `find "$ROOT"`), that exceeds 40 scripts, or that tests a Go
+  package whose own tests walk the whole repository
+  (`GATE_LEDGER_GO_WHOLE_TREE_TESTS`: `tools/onboarding-factory/internal/matrix`),
+  has no bounded set.
+  `gate_ledger_suite_inputs` exits 3 for it, and so does any file that is not a
+  mutation suite.
+- **Every file with no bounded set** is keyed on the whole tree. Any change
+  re-runs it, and an unchanged tree still caches it.
+
+#2237 reuses `gate_ledger_suite_inputs` to select suites (see "Mutation
+suites" below). Exit 0 prints the set; exit 3 means the suite has no bounded
+set.
+
+On this repository at the #2238 head, 77 of the 89 mutation suites derive a
+bounded set and 12 do not:
+
+- six reach `tools/lib/changed-files.sh` (`git ls-files`) through
+  `tools/preflight.sh`;
+- the four `gate-ledger-*-mutations_test.sh` files reach their own lock test,
+  which lists every tracked file;
+- one reaches `tools/state-vocabulary-lint.sh`;
+- `drive-daemon-mutations_test.sh` exceeds the 40-script limit.
+
+At #2237's head, rebased on #2263, it is 77 of 91 and 14. #2237's own
+`mutation-scope-mutations_test.sh` and #2263's
+`local-preflight-mutations_test.sh` reach `changed-files.sh` through
+`tools/preflight.sh`, like the six above. The same command took 42 s on the
+Factory host on 2026-12-22.
+
+With #2264, #2234 and #2231 merged it is 77 of 95 and 18: their four suites
+(`agent-preflight`, `nightly`, `local-preflight-verify`,
+`macos-skip-decision`) are all unbounded. The first three reach
+`changed-files.sh`, and the last reaches `tools/skill-lint.sh`.
+
+The command for these counts, in bash (it prints the count for exit 0 and for
+exit 3, and ran in 25 s on the Factory host on 2026-12-21):
+
+```bash
+. tools/lib/gate-ledger.sh; GATE_LEDGER_ROOT=$PWD
+for f in tools/lib/*-mutations_test.sh; do
+  gate_ledger_suite_inputs "$f" >/dev/null 2>&1; echo "$?"
+done | sort | uniq -c
+```
+
+**The input sets**, from `tools/lib/gate-inputs.sh`. Every declared set also
+includes the runner: `tools/preflight.sh`, `gate-inputs.sh`, `gate-ledger.sh`
+and its two awk programs, `gate-budget.sh` and `changed-files.sh`. The
+Go-workspace files are `go.work`, `go.work.sum` and the `go.mod`/`go.sum` of
+every module `go.work` uses, read with Go's own parser (`go work edit -json`,
+in `gate_ledger_workspace_modfiles`): in workspace mode a version bump in any
+module's `go.mod` changes what every other module builds against. That
+function exits 2 rather than print a shorter list: when no repository root can
+be found (an empty `GATE_LEDGER_ROOT` resolves from git, as
+`gate_ledger_suite_inputs` does), when `go.work` cannot be read or names no
+module, when a `use` entry has no non-empty disk path, and when a `use` path
+is absolute or leaves the repository. A Go row then widens to `.`, and a suite
+derivation to the whole tree.
+
+| gate | declared paths | toolchain |
+|---|---|---|
+| skill-file lint, gofmt | always run: under a second each, so a key would save nothing | — |
+| POSIX sh lint | `.` (its corpus is every `#!/bin/sh` script, found by walking the tree) | posix |
+| bash lint | `.` (its corpus is every bash script, found by walking the tree) | shell |
+| static-site lint | `site`, `tools/site-lint.sh`, `tools/lib/site-lint_test.sh` (its trigger names it) | shell |
+| tools/lib shell-lib tests | always run; cached per file (above) | — |
+| security scan | always run: a live vulnerability database | — |
+| linux parity | always run: a Docker image built from the network | — |
+| state-vocabulary lint | `.` (its corpus is every tracked file) | shell |
+| ARS architecture gate | `core`, `tools/ars-gate.sh`, Go-workspace files, plus the local `origin/main` SHA | go, jq, ars |
+| go vet (core) | `core`, Go-workspace files | go |
+| core module tests | `core`, Go-workspace files, and `GATE_LEDGER_GO_TEST_READS`: `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, `tools/replay-fixtures.sh` | go, node (`ui_release_tree_test.go` runs it) |
+| go vet (onboarding-factory) | `tools/onboarding-factory`, `core`, Go-workspace files | go |
+| onboarding-factory tests | `.`: `internal/matrix/vocabulary_test.go` walks every source and doc file in the repository | go, shell, tmux (`internal/probe/reap_test.go` skips itself without it) |
+| elfdans-drive / seed-autonomy-spans / autonomy-backfill | that tool's directory, `core`, Go-workspace files | go |
+| Claude Desktop helper tests | `tools/onboarding-factory/desktop-helper` | swift, shell |
+| replaydata validate | `replaydata`, `tools/onboarding-factory`, `core`, Go-workspace files | go |
+| recording-rig smoke test | `core`, `replaydata`, `tools`, `platforms`, Go-workspace files, `version.json`; strict (it runs mutation suites) | go, shell |
+| replay fixtures | `replaydata`, `tools/onboarding-factory`, `tools/replay-fixtures.sh`, `core`, Go-workspace files | go, shell |
+| web: \<tree\> | the tree, `package-lock.json` included, plus the files its tests read from outside it (`_gate_ledger_package_reads`, hand-listed; below) | node |
+| macOS Swift build, build + test | `platforms/macos`, `core/domain/session/metrics.go`, `core/cmd/irrlichd/testdata/push/session_updated.golden.json`, `.github/workflows/macos-swift.yml`, `tools/lib/swift-suite.sh`, `swift-suite_test.sh` | swift |
+
+**The probe behind the rows.** The sets are hand-listed from greps of what
+each gate's tests read. Nothing proves they cover every read, and a read
+added to a test later is not caught unless one of the checks below sees it.
+A row too narrow is the dangerous direction: it reports CACHED over a change
+the gate would have caught. CI never reads a ledger, so a miss costs a local
+shortcut, not a merge gate.
+
+The always-run rows were timed on the Factory host on 2026-12-21 with
+`$SECONDS` around each command: `--only skills` 0 s, `gofmt -l core/ tools/`
+0 s, `--only posix` 2 s, `--only bash` 22 s, `--only site` 6 s. The last
+three are keyed for that reason.
+
+The Go rows are wider than their own trees because Go tests read outside them:
+
+- `replaydata/`: several `_test.go` files, and the `cmd/replay` walks;
+- `platforms/web/`: `core/cmd/irrlichd/ui_release_tree_test.go` and that
+  package's `main_test`, and the onboarding-factory viewer's `playback_test`;
+- `platforms/herdr/irrlicht-usage`: `core/cmd/irrlicht-ls/herdrplugin_test.go`;
+- `tools/build-release.sh`: `ui_release_tree_test.go`;
+- `tools/replay-fixtures.sh`: `tools/onboarding-factory/cmd/replay/issue1517_pairing_test.go`;
+- the whole repository: `tools/onboarding-factory/internal/matrix/vocabulary_test.go`,
+  which is why that gate's row is `.`.
+
+The directory walks were found with the first command below. Apart from
+`vocabulary_test.go`, each walks its own package, `replaydata/`, `core/` (from
+`autonomy-backfill`, whose row has `core`) or a temp or fixture root its
+caller passes in. The web and Swift reads were found by grepping each tree's
+tests for `..` and repo-root joins. No Go, JS or Swift code branches on `CI`:
+the second command finds nothing. Shell code does. The recording-rig smoke
+test runs mutation suites through `shell_lib_suite_run`, so it is strict.
+
+```bash
+git grep -nE 'filepath\.Walk(Dir)?\(|fs\.WalkDir\(' -- '*_test.go'
+git grep -nE 'Getenv\("CI"\)|process\.env\.CI|environment\["CI"\]' -- core tools platforms
+```
+
+What `gate-ledger_test.sh` checks mechanically, each a floor rather than a
+proof:
+
+- every tracked file a gate's own `--changed` trigger regex matches is inside
+  its declared set;
+- every Go gate covers every workspace module's `go.mod`, compared against
+  `go list -m`;
+- a `go test` gate over a package in `GATE_LEDGER_GO_WHOLE_TREE_TESTS`
+  declares `.`;
+- a gate whose command script names `shell_lib_suite_run`, a
+  `-mutations_test` file, `MUTATION_FIXTURES_STRICT` or `CI` is strict. `CI`
+  counts in every spelling a script can branch on (`$CI`, `"$CI"`, `${CI}`,
+  `${CI-}`, `${CI:-}`, `[[ $CI ]]`) and never as the start of a longer name
+  (`$CIRCLE`, `CI_FOO`); a table test holds the regex to both lists. Only the
+  gate's own script is read, not what it runs;
+- for every package gate (a row built by `_gate_input_package`, which sets
+  `GATE_INPUT_TREE`: the five web gates and the two Swift gates), every repo
+  file its tests read from outside the tree is inside that gate's set. The
+  reads come from `literal_reads`, in three shapes:
+  - a path literal in a test source (comments skipped, `join('a', 'b')` read
+    as `a/b`), resolved against the root and the test's own directory;
+  - a literal joined onto a directory the same source names: a bare file name
+    passed to a helper that joins a repo directory (`goSrc('session_error.go')`
+    over `join(…, '..', '..', 'core', 'domain', 'session', ...parts)`), a path
+    joined onto a directory constant, a name joined onto the root
+    (`join(REPO_ROOT, '.dockerignore')`), or a name joined onto the directory a
+    Swift `#filePath` chain of `.deletingLastPathComponent()` reaches;
+  - what `npm test` reaches through shell: the paths in its script (with
+    `pretest`, `posttest` and every `npm run X` it names), and in every shell
+    file those name, `source`d ones included.
+
+  The check found two reads the sets had missed, `core/domain/session/session_error.go`
+  (`web: platforms/web`) and `tools/lib/checker-assert.sh` (`web: platforms/vscode`),
+  and now sees every hand-listed read. It cannot tell two entries from a read,
+  so they are declared too: `.env.example`, a fixture string in
+  `release-files.test.js`, and `tools/mutate.sh`, which `frame-src-mutation.sh`
+  names after the `return` its sourced half stops at. It does not see a name
+  or directory held in a variable that no literal in the same source names (a
+  parameter, a computed string, a helper defined in one file and called with a
+  bare name from another), a directory listed or walked from outside the
+  tree, a test source outside `*.test|spec.(js|mjs|cjs|ts)`, `test/*` and
+  `Tests/*.swift`, or a shell file reached other than by a literal path.
+
+The two counting checks have floors set to the figures they print, so an
+extraction that loses reads fails rather than passes:
+`bash tools/lib/gate-ledger_test.sh | grep -E 'compared the trigger|distinct reads'`
+printed 28 triggers, and 27 distinct (tree, file) reads over 6 package trees,
+at #2238. The two Swift gates share `platforms/macos`, so it is counted once.
+
+Its mutation fixtures, 28 rows over four files
+(`gate-ledger-{record,keys,sets,reads}-mutations_test.sh`, at most eight rows
+each, so each fits one `--only tools --budget 560` call on the Factory host),
+break one of these rules or one recording rule each, and the lock test goes
+red each time.
+The two core gates and their key share one predicate, `core_run_scoped`, so a
+scoped run cannot be recorded as a full one.
+
+**ARS and `origin/main`.** The ARS key reads the local `origin/main` ref, so
+it is only as fresh as your last fetch. `ars-gate.sh` fetches itself. If that
+fetch moves the ref, the post-run hash differs and the pass is not recorded;
+the next run is then keyed on the new SHA.
+
+### The local-preflight attestation (#2239)
+
+`tools/preflight.sh --attest --post` posts a GitHub commit status,
+`local-preflight`, on the pushed HEAD once every gate this host covers has
+passed. It is part of #2236. CI reads it since #2264: see "CI skips a covered
+macOS job (#2264)" below.
+
+**Trust model** (the maintainer's decision, epic #2236). Any process that can
+run `gh` as an attesting login can post the status without running anything.
+It guards against a forgetful agent, not a forging one.
+
+**The contract.** It is defined in `tools/lib/local-preflight.sh` and in this
+section, and nowhere else. The verifier (#2264) reads both from the base ref.
+
+| item | value |
+|---|---|
+| context | `local-preflight` (`LOCAL_PREFLIGHT_CONTEXT`) |
+| state | `success`, the only state ever posted. A failed precondition posts nothing. |
+| description | `v1 host=<host-id> covered=<hash12> gates=<n>`, at most 140 characters, matching `LOCAL_PREFLIGHT_DESC_RE` (`^v1 host=[a-z0-9][a-z0-9-]* covered=[0-9a-f]{12} gates=[1-9][0-9]*$`) |
+| `<host-id>` | the host the poster's `gh` login maps to in the list (below), never a flag or the hostname |
+| `<hash12>` | the first 12 hex digits of the sha256 of the list file's bytes, as read by the attesting run, which is the list at the attested commit. Any byte change, comments included, changes it. |
+| `<n>` | how many gates the host covers: every one of them was PASS or CACHED |
+| the call | `gh api -X POST repos/{owner}/{repo}/statuses/<HEAD> -f state=success -f context=local-preflight -f description=…`, run as the host's login |
+
+**The covered-gate list** is `tools/lib/local-preflight-covered.tsv`, a
+versioned TSV (`format v1`). Its header documents the record kinds:
+
+- `host <host-id> <gh-login>`: the one login that posts for a host. The
+  Factory build host is `factory` (`not-ingo`), and the maintainer's Mac is
+  `maintainer-mac` (`ingo-eichhorst`). The verifier checks a status's creator
+  against the host it names.
+- `gate <host-id> <ci-check> <group> <preflight-gate> covered|excluded <reason>`:
+  one row per CI check per host, and one more for the mutation suites (below).
+  The CI checks are every step of `test.yml`'s `go-test` job except its three
+  setup steps, plus `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
+
+**The join rule.** A row is `covered` only when the gate runs on that host,
+fits one 600 s call (or runs in attested slices that each do, below), and a
+strict attest run there ran it. The local run is
+authoritative (the maintainer's reading (a) on #2264): a toolchain that
+differs from CI's (Go, Node, the runner image) no longer excludes a row. A
+row stays excluded when the host cannot run its gate, or until the host has
+been probed: every `maintainer-mac` row stays excluded until the maintainer
+probes that Mac. The exclusions on the Factory host:
+
+- XCTest is missing (Command Line Tools only), which rules out `swift-test`,
+  the Claude Desktop helper, and `swift-build`: CI runs
+  `swift build --build-tests` (94 test files), which fails here. On a host with
+  XCTest, preflight's `macOS Swift build + test` gate builds with that flag
+  before it runs the suite, so one gate stands for both Swift jobs.
+- The mutation suites, `tools/lib mutation suites` (#2237): five need XCTest,
+  so an attest run reports the gate SKIP. Time does not exclude them: the 85
+  that ran here on 2026-12-22 took 3,498 s, but `--attest --chunk k/n` runs
+  them in slices (below).
+- The shell-lib suite, `tools/lib shell-lib tests`, no longer carries them and
+  fits one call: its 60 files took 337 s on 2026-12-22, strict and with no
+  ledger, and none skipped itself. It stays excluded because no strict attest
+  run has run it there yet. Covering it alone would skip nothing, because
+  `go-test` also needs the mutation suites' row.
+
+**`go-test` needs the mutation suites' row.** `test.yml`'s "Test the shared
+shell libs" step is two gates here, so it has two rows: its own, and
+`test.yml/go-test/Test the shared shell libs/mutation suites`. A same-repo
+PR's CI skips those suites (#2237). If a status could cover `go-test` without
+them, `main` could skip `go-test` on the attested tree and they would run
+nowhere on GitHub. So the verifier never judges `go-test` covered on a host
+whose mutation-suites row is `excluded` or missing. A `covered` row there
+means a posting run passed that gate, and an attested pass of it is always the
+full set:
+
+- `--attest` refuses `--changed`, and `--post` refuses `--chunk`, so nothing
+  narrows the posting run;
+- a suite this host cannot run (XCTest) makes the gate SKIP before any suite
+  starts, and a suite that skips itself makes it SKIP afterwards. The post
+  refuses both;
+- it answers a suite CACHED only from a pass an attest run recorded on this
+  exact tree (ledger id `attest:tools/lib/<file>`), never from another run's
+  per-file record;
+- under `--budget`, a suite with no such pass makes the gate NOT RUN, with none
+  started and the `--attest --chunk k/n` calls printed.
+
+**Attested slices.** `tools/preflight.sh --attest --chunk k/n` runs one slice,
+strict, on a clean tree, and records each suite it passes for this exact tree.
+It posts nothing and leaves no record for the gate as a whole. The posting run
+starts only the suites that have no record, and under `--budget` none. A suite
+that failed, skipped itself or changed the tree is not recorded, and a commit
+that changes the tree voids every slice. `tools/lib shell-lib tests` uses the
+same records, so the posting run does not repeat its 337 s: CI's `decide` job
+waits only 300 s for the status.
+
+Slices can run at the same time, each in its own worktree at the same commit
+(mutation suites edit their worktree in place), with `PREFLIGHT_LEDGER` set to
+one absolute path for all of them and for the posting run. Measured once, on
+the Factory host on 2026-12-22 with `--changed --chunk k/20`, not `--attest`:
+90 of 95 suites (the other five need XCTest) took 1780 s across five worktrees.
+The ledger has no lock, so two passes recorded at the same instant
+can drop one. The posting run then finds no record for that suite, so the cost
+is a re-run, never a false pass.
+
+CI skips a job only when one host covers every row of it, so today no job is
+skipped on either host.
+
+`tools/lib/local-preflight_test.sh` locks the list's shape:
+
+- a row for every host and every CI check, and one for the mutation suites;
+- every row's gate is a gate `preflight.sh` runs in that group;
+- every covered gate has a `gate-inputs.sh` row or is one that runs every time.
+
+**Running it** (`ir:exec` does this before it opens a PR):
+
+```bash
+git commit …                                  # attest refuses a dirty tree
+tools/preflight.sh --attest --only <group>    # once per covered group; each pass lands in the ledger
+git push -u origin <branch>
+tools/preflight.sh --attest --post            # every covered gate again, then the post
+```
+
+Post straight after the push: CI's `decide` job waits at most 300 s for the
+status (below).
+
+In the post run, a covered gate with a `gate-inputs.sh` row answers CACHED
+from the chunk's pass. An always-run gate (`skill-file lint`, `gofmt`) runs
+again.
+
+`--attest` reads the host from `gh api user`. It runs only the covered gates:
+a group with none is not entered, and a gate the host does not cover is named
+and not run. It sets `MUTATION_FIXTURES_STRICT=1`, and it refuses `--changed`,
+a dirty tree, an unmapped login, and an `--only` group the host does not
+cover. It composes with `--budget`. A gate that leaves the tree dirty, a moved
+HEAD, or a file that skipped itself inside a gate fails the run. A gate a file
+skipped itself inside reads SKIP and is not recorded, so the next run runs it
+again. `--post` validates the list, then checks these preconditions in order,
+names the first one that fails, and posts nothing:
+
+1. clean tree;
+2. HEAD is the commit the gates ran on, the branch's remote is a configured
+   remote (never `.`, a local upstream), and that remote has exactly that
+   commit at `refs/heads/<branch>` (an exact ref, never a pattern);
+3. strict (`MUTATION_FIXTURES_STRICT=1`) and unscoped, with a `gh` login the
+   list maps to a host;
+4. the host covers at least one gate, every covered gate is PASS or CACHED in
+   this invocation, and no file skipped itself inside one. SKIP, TIMEOUT,
+   NOT RUN, FAIL and a missing row each refuse.
+
+`tools/lib/local-preflight_test.sh` holds the poster to these, and
+`tools/lib/preflight-attest_test.sh` drives the real `preflight.sh` end to end
+in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks, in turn,
+every list-parser rule and every poster refusal or attest-wiring check that a
+precondition can trip, and drops the real list's mutation-suites row. It
+requires a red each time: 60 rows. The arms that answer a failing tool (git,
+shasum, mktemp) have no row; its header lists them. On the Factory host its
+59 rows at #2264's head took 262 s under bash 3.2 and 277 s under bash 5.3
+(2026-12-21, `$SECONDS` around
+`MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
+
+**What #2264 changed in attest mode.** It closes the three gaps #2239
+carried:
+
+- An attest pass is recorded under its own ledger id (`attest:<gate>`) and
+  keyed on the whole tree (`gate_ledger_snapshot`), never on #2238's
+  hand-listed input sets. In attest mode CACHED therefore means a strict
+  attest run passed on this exact tree; a commit anywhere re-runs the gate.
+  A record any other run wrote never answers an attest run.
+- The equivalence probe is gone: under reading (a) the local run is the
+  authority. What remains is the risk the maintainer accepted with it: a
+  failure only CI's toolchain or runner image would show is not caught for
+  a skipped job, on the PR or on `main`.
+- In attest mode the shell-lib suite and the mutation suites' gate (#2237)
+  answer a file only from a pass an attest run recorded on this exact tree,
+  never from another run's per-file record, and report self-skips to the
+  attestation's log, so a file that skipped itself makes its
+  gate read SKIP and the post refuse.
+
+`tools/lib/preflight-attest_test.sh` section 9 drives the first, and sections
+10 and 11 the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks
+each of those two. The second is a change to the list, which no test drives.
+
+### Mutation suites — where they run (#2237)
+
+The `tools/lib/*-mutations_test.sh` suites were most of go-test's time. On main
+83e1c2b9b (run 50857991754, job 156971968611) go-test took 87.5 min. Its
+"Test the shared shell libs" step took 76.5 min of that, and the 89 mutation
+suites took 4,372 s of the step, against 221 s for the other 55 files. These
+are the job log's per-file header timestamps, differenced. Same-repo PRs
+before #2237 took 58 min (#2249, run 50670889250), 66 min (#2253, run
+50671218743) and 92 min (#2257, run 50742389263).
+
+**CI skips them on a same-repo PR.** test.yml's step and the recording-rig
+smoke test call `mutation_scope_ci` (`tools/lib/mutation-scope.sh`) before the
+runner. It skips the suites only when every check below passes. It reads only
+`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY` and the payload at
+`GITHUB_EVENT_PATH` (through jq):
+
+- the event is a `pull_request`;
+- its head repository is its base repository, which is the run's repository;
+- its author is a `User` whose login does not end in `[bot]`.
+
+Then it fills the runner's skip table (`SHELL_LIB_SUITE_SKIP_TABLE`) with every
+mutation suite and the reason:
+
+- the runner prints `== <file> == SKIPPED: <reason>` for each;
+- the census counts them (`skipped with a reason N`);
+- a `::notice` annotation says how many.
+
+Everything else runs every suite and prints why: a push to main, any other
+event, a fork, a bot (dependabot included), a payload it cannot read, no jq.
+A push to main whose `go-test` #2264 skips runs nothing, but it is skipped only
+when the merged PR's attested run ran every suite on the same tree: see "The
+local-preflight attestation", on `go-test`'s mutation-suites row.
+The runner refuses a table it cannot honour: a line with no reason, a path, a
+name no file matches.
+
+**The exception: XCTest suites.** A suite that calls
+`swift_mutation_skip_without_xctest` still runs on a same-repo PR, found by
+that call, not by name. There were five at #2237 (execution-confidence-swift,
+keychain-test-isolation-swift, quotachiplayout,
+sessionlistview-resolvechipmode, workerlist-waiting-swift), 242 s together on
+the run above. The Factory host has no XCTest, so for a PR made there, CI is
+the only place they run before the merge.
+
+**The expected go-test time on a same-repo PR is about 18–19 min.** This is an
+estimate from the figures above:
+
+- the steps before the shell-lib step take about 10.8 min;
+- the step itself drops from 76.5 min to about 7.7 min: 4,590 s, less the
+  4,372 s of mutation suites, plus the 242 s of XCTest suites it keeps, is
+  460 s;
+- the smoke test's one mutation suite (`atomic-promote-mutations_test.sh`)
+  took 1.4 s.
+
+The PR's own go-test run is the measurement.
+
+**Locally, the `tools/lib mutation suites` gate.** Preflight's `tools` group
+has two gates:
+
+- `tools/lib shell-lib tests`, in phase 1: every `tools/lib/*_test.sh` but the
+  mutation suites (`SHELL_LIB_SUITE_EXCLUDE`);
+- `tools/lib mutation suites`: the last gate of phase 2.
+
+Without `--changed` the second gate runs every suite. With `--changed` it runs
+the ones `mutation_scope_select` picks:
+
+1. **Every suite**, when the diff touches the mutation harness
+   (`GATE_LEDGER_SUITE_HARNESS`) or deletes or renames away any path. An input
+   that is gone is invisible to the input-set derivation.
+2. **Every suite with no bounded set** (18 of 95, above), whatever changed.
+3. **A suite whose input set holds a changed path**, or a directory above one.
+4. **A suite whose `fixture_gate` regex matches a changed path.** The six
+   former fixture gates are now extra selection edges, not gates.
+
+The gate prints each selected suite with its reason. The runner names each
+skipped one with its own.
+
+Under `--changed` or `--chunk` the suites run with
+`MUTATION_FIXTURES_STRICT=1`, so on a dirty tree they fail instead of exiting
+0 unrun. They are strict too when `CI` or `MUTATION_FIXTURES_STRICT` is
+already set (`--attest` sets it), since `tools/mutate.sh` and the Swift helper
+read either as strict. A strict run would fail the XCTest suites on a host without XCTest,
+so there the gate skips them by name, with that reason. It lists them with the
+files that skipped themselves. Under `--attest` that makes the whole gate SKIP
+(see "The local-preflight attestation").
+
+How many the last three merges select, on #2237's tree before its rebase onto
+#2263 (90 suites; #2263 added `local-preflight-mutations_test.sh`), with the
+CI seconds the selected suites took on run 50857991754:
+
+| Merge | Selected | CI seconds | Why |
+|---|---|---|---|
+| #2257 (83e1c2b9b) | 90 of 90 | 4,372 | it changed `tools/lib/shell-lib-suite.sh`, the harness |
+| #2249 (7fc085ed9) | 68 of 90 | 3,985 | |
+| #2253 (e38d0894b) | 37 of 90 | 2,768 | |
+
+The 90th suite is #2237's own, which has no CI time yet. The selection command,
+in bash, ran in 61 s for all three on the Factory host on 2026-12-22:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+m=83e1c2b9b
+changed=$(git diff --name-only "$m^" "$m")
+gone=$(git diff --no-renames --diff-filter=D --name-only "$m^" "$m")
+mutation_scope_select "$changed" "$gone" tools/lib/*-mutations_test.sh | grep -c '^run'
+```
+
+**Under `--budget`, no suite the ledger cannot answer starts.** A suite takes
+seconds to ten minutes, and one killed mid-row leaves its mutation in a tracked
+file. If any selected suite has no passing record for its exact inputs, the
+gate reports NOT RUN, names the suites and prints the `--chunk` calls that run
+them. A larger budget does not change this.
+
+So the pre-push hook (`--changed --budget 540`) refuses a push until the
+selected suites have records. That always includes the 18 unbounded ones,
+which are keyed on the whole tree, so the records must come from the tree being
+pushed. Commit, run the printed chunk calls, then push. `PREPUSH_BUDGET=0 git
+push` runs them inside the hook instead.
+
+**`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
+only every n-th, starting at the k-th, in name order. `1/n` to `n/n` together
+run each selected suite exactly once. Each is one foreground call. It implies
+`--only tools`, and is refused with `--budget`, `--linux`, `--post` or another
+`--only` group. A strict chunk run records its passes, so the hook's next lookup
+finds them; an attest run never reads those records. With `--attest`, the slice
+is dealt from every suite and recorded for the attestation ("Attested slices",
+above).
+
+The printed calls number one per `MUTATION_SUITES_PER_CHUNK` (5) suites with
+no record, rounded up. Every selected suite is dealt to a chunk, so each chunk
+runs about five of those, and the ledger answers the rest.
+That figure was measured on the Factory host on 2026-12-22, by differencing
+the timestamps of the runner's `== <file> ==` lines over
+`tools/preflight.sh --changed --chunk k/10` runs:
+
+- the 85 suites that run there took 3,498 s in all;
+- the mean was 41 s and the median 20 s;
+- the slowest were `pr-merge-candidates` 332 s, `gate-ledger-reads` 288 s,
+  `gate-ledger-record` 276 s, `gate-ledger-keys` 212 s and `gate-ledger-sets`
+  208 s.
+
+Selecting costs time of its own when no rule selects every suite: it derives
+every input set. For a docs-only change on the Factory host on 2026-12-22 that
+took 27 s over 91 suites and 33 s over 95 (the 42 s count above was a
+heavier-loaded hour), in bash:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+time mutation_scope_select docs/ci-gates.md "" tools/lib/*-mutations_test.sh >/dev/null
+```
+
+Each `--chunk` call selects again before dealing. Five suites then average
+about 250 s a call. The chunk holding
+`pr-merge-candidates` comes to about 540 s, unless a second slow suite lands
+beside it.
+
+If a chunk outlives one call, split it. `k/n` is exactly `k/2n` plus
+`(k+n)/2n`, so one slice can be re-run in two halves without disturbing the
+rest.
+
+### CI skips a covered macOS job (#2264)
+
+`test.yml` and `macos-swift.yml` each start with a `decide` job on
+`ubuntu-latest`, for `pull_request` and `push` only. It runs
+`tools/lib/local-preflight-verify.sh decide` from a checkout of the base ref:
+a PR's base commit, or the previous tip of `main` on a push. So a change
+cannot loosen the verifier, its list or its contract, and a base ref without
+the verifier covers nothing. The workflow file itself is the PR's own: a PR
+that edits `test.yml` or `macos-swift.yml` can skip any job (as it could
+before #2264). ir:pr-merge answers that twice: `pr-merge-candidates.sh`
+refuses a skipped macOS job its own checkout's verifier does not confirm, and
+reports every `.github/` change to the review, which vetoes one that weakens a
+check. The script itself does not hold a PR for touching `.github/` (owner
+decision 2026-12-22). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
+writes `covered` or `not-covered`, with a notice naming who covered the job,
+or why not, and how long it waited.
+
+`go-test`, `swift-build` and `swift-test` need `decide` and carry
+
+```yaml
+if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.<job> != 'covered') }}
+```
+
+In a run nobody cancelled, a job is skipped only when `decide` succeeded and
+said `covered`. A failed, timed-out or skipped `decide` runs it. Without a status function GitHub adds
+an implicit `success()`, under which a failed `decide` would skip the job, and
+GitHub counts a skipped required check as passed. The throwaway PR #2267
+measured that: `go-test` SKIPPED with `isRequired` true, and the merge state
+`UNSTABLE` (from other checks still pending), never `BLOCKED`.
+
+A run cancelled while `decide` is still going presumably marks the macOS jobs
+skipped rather than cancelled, because `!cancelled()` is then false; before
+#2264 `go-test` had no `needs:` and read CANCELLED. Nobody has measured this
+(it takes one throwaway run cancelled during `decide`). Until then, re-run a
+cancelled run before merging its PR by hand: GitHub would count those
+skipped required checks as passed. `pr-merge-candidates.sh` still refuses a
+trusted PR's unverified skip, and any other tier's skipped `go-test`, but
+counts a non-trusted PR's skipped `swift-build` or `swift-test` as a pass.
+
+**What covers a job** (`judge`, in this order). The first of rules 1 to 5
+that fails makes every job `not-covered`; rule 6 then decides each job on
+its own, so one status can cover `go-test` and not `swift-test`:
+
+1. the base ref's list passes `local_preflight_list_check`;
+2. the PR's author is the login of a `host` record, so the list is the
+   allowlist;
+3. the head branch is in this repository (a fork never skips);
+4. the newest `local-preflight` status on the head (by `created_at`, then id)
+   is `success`, its description matches `LOCAL_PREFLIGHT_DESC_RE`, its
+   creator is the login of the host it names, and its `covered=` hash is the
+   base list's;
+5. on a push: the pushed commit's tree is the merged PR head's tree, so `main`
+   skips only the tree that was attested, whatever the merge method (the
+   maintainer's reading (b));
+6. every row the host has for the job is `covered`. A job with an excluded
+   row, or no row, runs, and so does `go-test` when the host has no row for
+   the mutation suites (above).
+
+**Waiting.** On a PR, `decide` polls the statuses every 10 s for up to 300 s,
+because the status is posted after the push. It does not wait when the answer
+is already final (an untrusted author, a fork, an invalid status), when no
+host covers the job in full, or on a push (the status is already on the PR
+head). A status that arrives late costs only the runner it would have saved:
+the job runs.
+
+**The merge tooling.** `tools/pr-merge-candidates.sh` counts a trusted PR's
+skipped `go-test`, `swift-build` or `swift-test` only when its own checkout's
+verifier confirms the status on the head. Otherwise it skips the PR with
+`ci-skipped-unverified:<job>`. Every other tier keeps
+`ci-required-not-success:<check>` for a skipped required check.
+
+**Tests.** `tools/lib/local-preflight-verify_test.sh` drives the verifier with
+a stubbed `gh`. `tools/lib/macos-skip-decision_test.sh` evaluates each macOS
+job's `if:` for every way `decide` can end, checks the base-ref checkout, and
+runs the extracted `run:` block for a PR and a push.
+`tools/lib/pr-merge-candidates_test.sh` rows 161 to 165 hold the merge rule.
+`tools/lib/local-preflight-verify-mutations_test.sh` and
+`tools/lib/macos-skip-decision-mutations_test.sh` break each check and
+require a red.
 
 ### Several runs at once — what the budget does under fleet load (#2022)
 

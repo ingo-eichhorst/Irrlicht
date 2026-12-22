@@ -3,8 +3,9 @@ name: ir:release
 description: >
   Build and publish an irrlicht release. Bumps version, builds Go daemon + Swift
   app, creates signed app bundle with icon, packages DMG (branded installer) + PKG,
-  updates docs/changelog/landing page, commits, tags, pushes, and creates GitHub
-  release with assets. Default: patch bump. Use "/ir:release minor" or "/ir:release major".
+  updates docs/changelog/landing page, commits, tags, pushes, creates GitHub
+  release with assets, and publishes the VS Code extension to the Marketplace
+  and Open VSX. Default: patch bump. Use "/ir:release minor" or "/ir:release major".
 ---
 
 # Irrlicht Release
@@ -21,9 +22,9 @@ The argument (if any) is the bump type: `patch` (default), `minor`, or `major`.
    - `minor`: 0.2.3 → 0.3.0
    - `major`: 0.2.3 → 1.0.0
 3. Set `$NEW_VERSION` for all subsequent steps.
-4. **Capture the release base SHA** — load-bearing for the race guard in
-   Step 7b. The Swift build + DMG packaging takes ~5 minutes; a maintainer
-   PR squash-merged during that window will silently end up on top of the
+4. **Capture the release base SHA** — the race guard in Step 7b-guard
+   compares against it. The Swift build + DMG packaging takes ~5 minutes; a
+   maintainer PR squash-merged during that window will silently end up on top of the
    release commit, included in the v$NEW_VERSION tree but absent from the
    release notes and built against stale artifacts. v0.4.5 shipped through
    exactly this race (PR #379 landed mid-build; required an amend PR + a
@@ -36,8 +37,8 @@ The argument (if any) is the bump type: `patch` (default), `minor`, or `major`.
    echo "release base: $BASE_SHA"
    ```
 
-   Keep `BASE_SHA` (or the file) accessible through Step 7b. Step 7b's
-   race-guard check fails the release if `origin/main` has moved past it.
+   Keep `BASE_SHA` (or the file) accessible through Step 7b-guard, which
+   fails the release if `origin/main` has moved past it.
 
 ## Step 1.5: Refresh Model Aliases (codeburn sync)
 
@@ -86,9 +87,9 @@ those frontends know the gap closed.
 1. Run `git log --oneline $(git describe --tags --abbrev=0)..HEAD --no-merges` to list every commit since the last release.
 2. List each commit as a one-liner. **Don't draft prose yet** — Step 2a uses the raw one-liner list to select Highlights.
 
-### 2a. Select Highlights (load-bearing — do this before drafting prose)
+### 2a. Select Highlights (before drafting prose)
 
-Past releases (v0.4.0 through v0.4.5) shipped as a flat single-bullet-per-change wall where a marquee user-visible feature and a paper-cut fix got identical weight. The new format opens with up to three **Highlights** carrying screenshots, then a flat **Also in this release** list, then a **Technical appendix** that preserves the dense per-change context. Full template: `.claude/skills/ir:release/release-notes-template.md`. Read it before continuing.
+Release notes open with up to three **Highlights** carrying screenshots, then a flat **Also in this release** list, then a **Technical appendix** that preserves the dense per-change context. The layers exist so that a marquee user-visible feature and a paper-cut fix don't get identical weight. Full template: `.claude/skills/ir:release/release-notes-template.md`. Read it before continuing.
 
 Walk every commit in the list from Step 2.1 and tag each one as `H` (Highlight candidate), `A` (Also), or `T` (appendix-only). A change is a Highlight candidate only if all three gates pass:
 
@@ -142,7 +143,7 @@ The Technical appendix is **kept**, not replaced — it's the third layer that l
 
 On the GitHub release body, wrap the appendix in `<details><summary>Technical detail</summary>` so it collapses by default. In `CHANGELOG.md` and `site/docs/changelog.html` it renders inline (those audiences are more technical and aren't scrolling past it).
 
-**Line-wrap rule (load-bearing — don't skip):** GitHub renders the release body with GFM "breaks": soft line breaks (single newlines) become `<br>`. A paragraph hand-wrapped at 80 columns therefore lands on the release page as a stack of short ragged lines (the v0.4.1 release shipped this bug). Write each paragraph and each appendix bullet as **one long line, no hard wraps**, and rely on the reader's browser to wrap it. Only insert a newline when you want a paragraph break or a new list item. This applies to the release notes drafted here, the PR body in Step 7b, and the `--notes` body in Step 8. It does **not** apply to `CHANGELOG.md`, which renders as standard CommonMark where soft breaks collapse to spaces.
+**Line-wrap rule:** GitHub renders the release body with GFM "breaks": soft line breaks (single newlines) become `<br>`. A paragraph hand-wrapped at 80 columns therefore lands on the release page as a stack of short ragged lines (the v0.4.1 release shipped this bug). Write each paragraph and each appendix bullet as **one long line, no hard wraps**, and rely on the reader's browser to wrap it. Only insert a newline when you want a paragraph break or a new list item. This applies to the release notes drafted here, the PR body in Step 7b, and the `--notes` body in Step 8. It does **not** apply to `CHANGELOG.md`, which renders as standard CommonMark where soft breaks collapse to spaces.
 
 ## Step 3: Update Version References
 
@@ -172,7 +173,7 @@ Before merging the release PR, verify for every Highlight in this release:
 - [ ] The image is referenced from the GitHub release body, `CHANGELOG.md`, and `site/docs/changelog.html`.
 - [ ] If the Highlight name implies a before/after comparison, the image is a side-by-side composite (single file, not two separate images).
 
-A Highlight without all four assets is not a Highlight — demote to Also in this release before shipping.
+A Highlight that misses any item above that applies to it is not a Highlight — demote to Also in this release before shipping.
 
 ### 4a-roadmap. Update the roadmap page (when items shipped)
 
@@ -334,7 +335,7 @@ All tests must pass before proceeding.
 ## Step 5.5: Security Scan Gate
 
 Run before Step 6's ~5 minute Swift+DMG build, same fail-fast principle as
-the Step 7b race-guard check and the Step 6 smoke test.
+the Step 7b-guard race check and the Step 6 smoke test.
 
 ```bash
 tools/security-scan.sh
@@ -350,9 +351,8 @@ This checks, across every module in `go.work` and every web tree:
   doesn't block
 - `gosec` — High-severity + High-confidence findings are blocking; lower
   severity/confidence findings are logged for visibility
-- `npm audit --audit-level=high` in `platforms/web`,
-  `tools/onboarding-factory/internal/viewer/web`, `platforms/claude-code` and
-  `platforms/herdr`
+- `npm audit --audit-level=high` in every web tree the script's `WEB_TREES`
+  array names
 
 **Abort the release on any non-zero exit.** The script names the failing
 tool, the specific finding (alert URL, OSV/CVE id, or gosec rule), and a
@@ -369,9 +369,8 @@ from `gh api`, the token is missing the `security_events` scope:
 ## Step 6: Build Artifacts
 
 > **⚠️ AUTHORITATIVE BUILD PATH — read before running the manual commands below.**
-> `tools/build-release.sh` is the maintained build pipeline and is what actually
-> shipped v0.4.5–v0.4.8. Prefer it over hand-running the per-command blocks in
-> this step, which have drifted. Run it with the signing env vars inline (they
+> `tools/build-release.sh` is the maintained build pipeline. Prefer it over
+> hand-running the per-command blocks in this step, which have drifted. Run it with the signing env vars inline (they
 > are unset in each fresh shell):
 >
 > ```bash
@@ -394,7 +393,12 @@ from `gh api`, the token is missing the `security_events` scope:
 > - **Variables it sets:** `DEVELOPER_ID`, `NOTARYTOOL_KEYCHAIN_PROFILE`,
 >   `NOTARYTOOL_KEYCHAIN` (the release keychain),
 >   `RELEASE_KEYCHAIN_PASSWORD_FILE`, `SPARKLE_ED_KEY_FILE`,
->   `IRRLICHT_SMOKE_PORT` and `IRRLICHT_CANARY_APP`.
+>   `IRRLICHT_SMOKE_PORT` and `IRRLICHT_CANARY_APP`. Step 8.6 also reads
+>   `VSCE_AZURE_TENANT_ID` and `VSCE_AZURE_CLIENT_ID` (the Entra app that
+>   publishes to the Marketplace), and `VSCE_AZURE_SECRET_ITEM` and
+>   `OVSX_PAT_ITEM`: the names of the release-keychain items that hold that
+>   app's client secret and the Open VSX token. Until the maintainer has added
+>   them, Step 8.6 fails with a line naming each missing one.
 > - **Nobody types a password.** A keychain is unlocked per login session, so
 >   an unlock in an `ssh -t factory` window never reaches an agent's session.
 >   Instead, the script unlocks the release keychain in its own session from
@@ -444,7 +448,8 @@ from `gh api`, the token is missing the `security_events` scope:
 > **Artifact paths: `.build/`, not `/tmp/`.** `build-release.sh` (the default)
 > writes the bundle, DMG, PKG, tarballs, and `checksums.sha256` under
 > `.build/`. The post-script hand-steps, Step 6.5 (cask sha), Step 8 (`gh
-> release create`), and Step 9 (canary download) all read from `.build/`. The
+> release create`), Step 8.6 (the `.vsix` and the staged vsce/ovsx), and
+> Step 9 (canary download) all read from `.build/`. The
 > per-command build sub-sections further down still show `/tmp/` paths — they
 > are a drifted manual fallback only; if you actually run them, relocate their
 > outputs to `.build/` (or just use the script).
@@ -490,10 +495,9 @@ and downloads `irrlichd-linux-<arch>.tar.gz`). Pure cross-compile from macOS,
 no cgo. **Required** — omitting them makes every Linux `curl … | sh` 404 on
 the asset.
 
-Each tarball carries the whole runtime web tree, not a named subset. The
-recipe below used to name three files; the dashboard's entry module statically
-imports ten siblings and the Elfdans PWA adds four more, so a three-file tarball
-serves a dashboard that 404s its own module graph. `WEB_FILES` in
+Each tarball carries the whole runtime web tree, not a named subset: the
+dashboard's entry module statically imports its siblings, so a tarball that
+misses one serves a dashboard that 404s its own module graph. `WEB_FILES` in
 `tools/build-release.sh` is the one list, and `platforms/web/release-files.test.js`
 fails when it falls behind — which is why the loop below reads it rather than
 repeating it.
@@ -623,8 +627,9 @@ rm -rf "$APP_STAGING"
 mkdir -p "$APP_STAGING/Contents/MacOS" "$APP_STAGING/Contents/Resources"
 ```
 
-All `$APP_STAGING` references below refer to this path. The final DMG,
-PKG, and ZIP land in `/tmp/` as before — only the *assembly* path moves.
+All `$APP_STAGING` references below refer to this path. The manual DMG and
+PKG commands further down write to `/tmp/`; every later step reads `.build/`,
+so relocate their outputs there (see "Artifact paths" at the top of Step 6).
 
 1. Copy Swift binary → `$APP_STAGING/Contents/MacOS/Irrlicht` (from path above).
 2. Copy universal daemon → `$APP_STAGING/Contents/MacOS/irrlichd`.
@@ -1116,7 +1121,7 @@ gh pr view --json mergeable,mergeStateStatus \
 
 **Load-bearing — do not skip.** If a maintainer squash-merged another
 PR into `main` while you were building artifacts (~5 min window for
-Swift + DMG), the squash-merge in Step 7b will silently land your
+Swift + DMG), the squash-merge in Step 7b-merge will silently land your
 release commit on top of that PR. The v$NEW_VERSION tag will then
 include code you never built artifacts for, never tested in this run,
 and never mentioned in the release notes. v0.4.5 shipped through this
@@ -1306,6 +1311,58 @@ fi
 If the tap repo doesn't exist yet (first release), the publish step exits 0
 without `--push`; the verification will report a mismatch you can ignore.
 
+## Step 8.6: Publish the VS Code extension to the Marketplace and Open VSX
+
+Publish the `.vsix` that Step 8 attached to the release, so both listings
+offer exactly the checksummed artifact. `tools/vscode-publish.sh` refuses
+unless release `v$NEW_VERSION` exists and the file's sha256 equals its
+`checksums.sha256` entry. Then it handles each registry on its own: it reads
+the listing, publishes only when the version is not there yet, and reads the
+listing back until it reports the version. The GitHub release already exists,
+so, as in Step 8.5, a failure prints a WARNING and the release continues.
+Shell variables do not survive between commands, so source `release.env`
+again in the same command. Run it as one foreground command with the
+600-second timeout: each registry's read-back polls for up to 180 s.
+
+```bash
+source ~/.config/irrlicht-release/release.env
+tools/vscode-publish.sh "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
+  || echo "WARNING: VS Code extension publish failed — the GitHub release is unaffected. The script's last line is the command to re-run."
+```
+
+How to read its output:
+
+- **`… is already published`**: that registry already lists the version, for
+  example on a retried release. Nothing was published there, and that is done.
+- **`ERROR: <registry>: not configured …` or `… no credential …`**: a
+  `release.env` name or a release-keychain item is missing (see Step 6). The
+  line names which one. Nothing was published to that registry.
+- **`ERROR: <registry>: could not read the listing …`**: the registry did not
+  answer in a shape the script recognises, so it published nothing there.
+  Re-run later.
+- **`… published, but the listing still does not report … after Ns`**: the
+  publish went through, but the listing lagged past the deadline. Marketplace
+  verification can take a while. Re-run later; once the listing shows the
+  version, the re-run reports it as already published.
+
+The script runs vsce and ovsx from `.build/vscode-staging/node_modules/.bin`,
+which Step 6's build installs from the lockfile. If `.build/` is gone, do not
+rebuild the `.vsix`: the script refuses any file whose hash differs from the
+release's. Download the release's own file instead and point the script at a
+lockfile install of the tools:
+
+```bash
+source ~/.config/irrlicht-release/release.env
+gh release download "v$NEW_VERSION" --pattern "irrlicht-vscode-$NEW_VERSION.vsix" --dir .build
+(cd platforms/vscode && npm ci --ignore-scripts)
+VSCODE_PUBLISH_TOOLS_DIR=platforms/vscode/node_modules/.bin \
+  tools/vscode-publish.sh "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix"
+```
+
+The registry accounts, the Entra app and the keychain items are set up once
+by the maintainer (#2174). Until then, this step prints the not-configured
+lines above on every release.
+
 ## Step 9: Verify — including a real end-to-end install canary
 
 1. Confirm release URL is returned.
@@ -1318,7 +1375,7 @@ without `--push`; the verification will report a mismatch you can ignore.
    - `Irrlicht-$NEW_VERSION.dmg`
    - `Irrlicht-$NEW_VERSION-mac-installer.pkg`
    - `Irrlicht-$NEW_VERSION.zip` *(required by the curl installer)*
-   - `irrlicht-vscode-$NEW_VERSION.vsix` *(the VS Code extension, sideloaded; built by `tools/build-release.sh` since #2169)*
+   - `irrlicht-vscode-$NEW_VERSION.vsix` *(the VS Code extension, built by `tools/build-release.sh` since #2169; the same file Step 8.6 publishes)*
    - `checksums.sha256`
 3. **Download an asset and confirm it matches the shipped checksum.**
    The pre-upload checksum file can drift from the actual uploaded bytes
@@ -1443,7 +1500,16 @@ without `--push`; the verification will report a mismatch you can ignore.
      && echo "OK irrlicht.io/install.sh in sync with main" \
      || echo "NOTE: irrlicht.io/install.sh hasn't caught up to main yet — wait for Pages rebuild"
    ```
-6. Print summary: version, number of commits included, asset sizes.
+6. **VS Code extension listings.** `--check` reuses Step 8.6's reads. It
+   reads no credential, publishes nothing, and exits 0 only when both
+   listings report `$NEW_VERSION`. Its output tells "does not report"
+   apart from "could not read the listing", just as Step 8.6's does. Neither
+   is fatal here; Step 8.6's re-run command is the fix for the first.
+   ```bash
+   tools/vscode-publish.sh --check "$NEW_VERSION" ".build/irrlicht-vscode-$NEW_VERSION.vsix" \
+     || echo "WARNING: the VS Code extension listings do not both report $NEW_VERSION (see the lines above and Step 8.6)"
+   ```
+7. Print summary: version, number of commits included, asset sizes.
 
 ## Step 10: Install script maintenance
 

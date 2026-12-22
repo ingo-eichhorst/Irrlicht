@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# replay-pricing-pin_test.sh — the recording rig's replay step prices from the
+# committed snapshot the replay goldens are generated under (#2229). Plain
+# bash, no framework. Run directly or via smoke-test.sh.
+#
+# WHY. `of record check` grades a staged run's cost from reports/staged.json,
+# which run-cell.sh's replay_one writes. `of verify` grades the committed
+# golden, which refresh-golden.sh writes through `go test` in
+# tools/onboarding-factory/cmd/replay, whose TestMain pins
+# IRRLICHT_MODEL_CAPACITY_CACHE to testdata/model-capacity-cache.json. Without
+# the pin the rig's replay priced from this host's
+# ~/.local/share/irrlicht/model-capacity-cache.json instead, so on the foreman's
+# review of PR #2246 claudecode/3-5_workflow-fanout graded `cost_usd` green in
+# check (0.255223) and red in verify (0), and with an empty HOME the same
+# replay gave no cost at all.
+#
+# HOW. Both runners are top-to-bottom scripts that spawn a daemon, so the
+# replay step is EXTRACTED from their source text and eval'd against a stub
+# replay binary that writes the IRRLICHT_MODEL_CAPACITY_CACHE it was given
+# into its --out file:
+#
+#   run-cell.sh        the replay_one function (`replay_one() {` to `}`);
+#   run-cell-multi.sh  the one line that runs $REPLAY_BIN.
+#
+# Each script must name $REPLAY_BIN (or ${REPLAY_BIN}) on exactly one line, and
+# that line must be the one extracted, so a renamed function or a second,
+# unpinned call refuses (exit 2) rather than grading nothing. REPO_ROOT is a temporary
+# directory whose name holds a space: the pin must resolve from REPO_ROOT,
+# absolute, and survive word splitting. The caller's environment carries a
+# decoy value in one pass and none in the other, so a step that inherited the
+# variable cannot pass either.
+#
+# The variable must also appear on no other non-comment line of either runner.
+# An export or a script-level assignment would reach the rig's irrlichd, whose
+# LiteLLM refresh (FetchAndCacheLiteLLMData) writes the file the variable
+# names: the committed snapshot itself.
+#
+# MUTATION FIXTURES: tools/lib/record-check-mutations_test.sh drops the
+# variable from each runner in turn and requires this file to go red.
+
+set -uo pipefail   # NOT -e: assertions capture non-zero return codes
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPTS_DIR="$(cd "$DIR/.." && pwd)"
+REAL_REPO_ROOT="$(cd "$SCRIPTS_DIR/../../.." && pwd)"
+RUN_CELL="$SCRIPTS_DIR/run-cell.sh"
+RUN_CELL_MULTI="$SCRIPTS_DIR/run-cell-multi.sh"
+SNAPSHOT_REL="tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json"
+TESTMAIN="$REAL_REPO_ROOT/tools/onboarding-factory/cmd/replay/testmain_test.go"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+fails=0
+pass() { echo "  PASS: $1"; return 0; }
+fail() {
+  echo "  FAIL: $1 — expected [$2] got [$3]"
+  fails=$((fails + 1))
+  return 0
+}
+assert_eq() {
+  if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "$2" "$3"; fi
+  return 0
+}
+refuse() {
+  echo "replay-pricing-pin_test: CANNOT RUN — $*" >&2
+  exit 2
+}
+
+# --- The snapshot itself ---------------------------------------------------
+echo "== the pinned snapshot is the one the replay goldens use =="
+if [[ -s "$REAL_REPO_ROOT/$SNAPSHOT_REL" ]]; then
+  pass "$SNAPSHOT_REL exists and is not empty"
+else
+  fail "$SNAPSHOT_REL exists and is not empty" "a non-empty file" "missing or empty"
+fi
+# testmain_test.go builds the path as filepath.Join("testdata",
+# "model-capacity-cache.json") relative to cmd/replay. If that ever moves, the
+# rig and the goldens price from different files again.
+if grep -qF '"testdata", "model-capacity-cache.json"' "$TESTMAIN"; then
+  pass "cmd/replay's TestMain pins testdata/model-capacity-cache.json"
+else
+  fail "cmd/replay's TestMain pins testdata/model-capacity-cache.json" \
+    'filepath.Join("testdata", "model-capacity-cache.json") in testmain_test.go' "not found"
+fi
+
+# --- A stub replay binary ---------------------------------------------------
+STUB="$TMP/replay"
+cat >"$STUB" <<'EOF'
+#!/bin/sh
+# Writes the IRRLICHT_MODEL_CAPACITY_CACHE it was run with to its --out file.
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$out" ] || { echo "stub replay: no --out" >&2; exit 3; }
+printf '%s\n' "${IRRLICHT_MODEL_CAPACITY_CACHE-<unset>}" >"$out"
+EOF
+chmod +x "$STUB"
+
+FAKE_ROOT="$TMP/repo root"
+mkdir -p "$FAKE_ROOT"
+WANT="$FAKE_ROOT/$SNAPSHOT_REL"
+DECOY="$TMP/host/.local/share/irrlicht/model-capacity-cache.json"
+
+# replay_lines <script> — every non-comment line that names $REPLAY_BIN or
+# ${REPLAY_BIN}. The assignment `REPLAY_BIN=...` has no `$`, so it is not one.
+replay_lines() { grep -E '[$][{]?REPLAY_BIN' "$1" | grep -v '^[[:space:]]*#'; }
+# pin_lines <script> — every non-comment line that names the variable.
+pin_lines() { grep -F 'IRRLICHT_MODEL_CAPACITY_CACHE' "$1" | grep -v '^[[:space:]]*#'; }
+
+# --- run-cell.sh: replay_one ------------------------------------------------
+n="$(replay_lines "$RUN_CELL" | grep -c .)"
+[[ "$n" == 1 ]] || refuse "run-cell.sh names \$REPLAY_BIN on $n lines, want exactly 1 (inside replay_one)"
+n="$(grep -c '^replay_one() {$' "$RUN_CELL")"
+[[ "$n" == 1 ]] || refuse "run-cell.sh defines 'replay_one() {' $n times, want 1"
+REPLAY_ONE="$(sed -n '/^replay_one() {$/,/^}$/p' "$RUN_CELL")"
+case "$REPLAY_ONE" in
+  *"$(replay_lines "$RUN_CELL")"*) ;;
+  *) refuse "run-cell.sh's \$REPLAY_BIN line is not inside the extracted replay_one" ;;
+esac
+
+# run_replay_one <decoy|unset> — prints what the stub saw, or a refusal note.
+run_replay_one() {
+  local mode="$1" out="$TMP/run-cell-$1.json"
+  rm -f "$out"
+  (
+    if [[ "$mode" == decoy ]]; then
+      export IRRLICHT_MODEL_CAPACITY_CACHE="$DECOY"
+    else
+      unset IRRLICHT_MODEL_CAPACITY_CACHE
+    fi
+    REPO_ROOT="$FAKE_ROOT" REPLAY_BIN="$STUB"
+    eval "$REPLAY_ONE"
+    replay_one "$TMP/transcript.jsonl" "$out"
+  ) >/dev/null 2>&1 || { echo "<replay_one returned non-zero>"; return 0; }
+  cat "$out"
+}
+
+echo "== run-cell.sh replay_one pins the pricing cache =="
+assert_eq "replay_one, caller exports a host cache path" "$WANT" "$(run_replay_one decoy)"
+assert_eq "replay_one, caller sets nothing" "$WANT" "$(run_replay_one unset)"
+
+# --- run-cell-multi.sh: its one replay line --------------------------------
+n="$(replay_lines "$RUN_CELL_MULTI" | grep -c .)"
+[[ "$n" == 1 ]] || refuse "run-cell-multi.sh names \$REPLAY_BIN on $n lines, want exactly 1"
+MULTI_LINE="$(replay_lines "$RUN_CELL_MULTI")"
+
+run_multi_line() {
+  local mode="$1" staging="$TMP/multi-$1"
+  rm -rf "$staging"
+  mkdir -p "$staging/reports"
+  (
+    if [[ "$mode" == decoy ]]; then
+      export IRRLICHT_MODEL_CAPACITY_CACHE="$DECOY"
+    else
+      unset IRRLICHT_MODEL_CAPACITY_CACHE
+    fi
+    # Read by the eval'd line below, which the linter cannot follow.
+    # shellcheck disable=SC2034
+    REPO_ROOT="$FAKE_ROOT" REPLAY_BIN="$STUB" STAGING="$staging" a="claudecode" staged_t="$TMP/transcript.jsonl"
+    eval "$MULTI_LINE"
+  ) >/dev/null 2>&1
+  if [[ -s "$staging/reports/claudecode.staged.json" ]]; then
+    cat "$staging/reports/claudecode.staged.json"
+  else
+    echo "<no report written>"
+  fi
+}
+
+echo "== run-cell-multi.sh's replay line pins the pricing cache =="
+assert_eq "multi replay, caller exports a host cache path" "$WANT" "$(run_multi_line decoy)"
+assert_eq "multi replay, caller sets nothing" "$WANT" "$(run_multi_line unset)"
+
+# --- Nowhere else -----------------------------------------------------------
+echo "== the variable is set on the replay command and nowhere else =="
+for script in "$RUN_CELL" "$RUN_CELL_MULTI"; do
+  assert_eq "$(basename "$script") names IRRLICHT_MODEL_CAPACITY_CACHE only on its replay line" \
+    "$(replay_lines "$script")" "$(pin_lines "$script")"
+done
+
+if [[ $fails -gt 0 ]]; then
+  echo "replay-pricing-pin_test: $fails failure(s)"
+  exit 1
+fi
+echo "replay-pricing-pin_test: all passed"

@@ -22,6 +22,9 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 
 SCRIPT=tools/pr-merge-candidates.sh
 TD=tools/lib/testdata/pr-merge-candidates
+# #2264: the verifier reads this fixture list instead of the real one, so a
+# status can be made to cover go-test and swift-build (rows 161-165).
+export PRM_LOCAL_PREFLIGHT_LIST="$TD/covered-list.tsv"
 for f in "$SCRIPT" "$TD/gh-stub.sh" "$TD/world/pr-list.json" "$TD/world/collaborators.json"; do
   [ -r "$f" ] || { echo "FAIL: pr-merge-candidates_test — $f not found" >&2; exit 1; }
 done
@@ -94,7 +97,7 @@ row 'trusted and clean'               104 review trusted    '[]'
 row 'dependabot minor'                105 review dependabot '[]'
 row 'dependabot major'                106 hold   dependabot '["dependabot-major:vitest"]'
 row 'external author'                 107 hold   external   '["external-author"]'
-row 'sensitive path'                  108 hold   trusted    '["sensitive:github"]'
+row 'sensitive path'                  108 review trusted    '[]'
 row 'handled at the same SHA'         109 skip   trusted    "[\"handled:$(head_of 109)\"]"
 row 're-pushed after a hold'          110 hold   trusted    '["needs-human-label"]'
 
@@ -115,20 +118,20 @@ row 'dependabot indirect, same major' 123 review dependabot '[]'
 row 'dependabot from/to major'        124 hold   dependabot '["dependabot-major:undici"]'
 row 'dependabot Go minor'             125 review dependabot '[]'
 row 'required check never reported'   126 skip   trusted    '["ci-missing:build-test"]'
-row 'tools/ path'                     127 hold   trusted    '["sensitive:tools"]'
+row 'tools/ path'                     127 review trusted    '[]'
 row 'dependabot with a merge commit'  128 hold   external   '["dependabot-foreign-commit","external-author"]'
 row 'truncated tree, missing blob'    129 hold   trusted    '["sensitive:not-in-tree","tree-truncated"]'
 row 'non-collaborator, head in repo'  130 hold   external   '["external-author"]'
 
 # Rows added after review of #2129: one per rule that had none.
-row 'every remaining path rule'       131 hold   trusted    '["sensitive:agent-config","sensitive:agent-instructions","sensitive:binary","sensitive:git-metadata","sensitive:install-path","sensitive:minified","sensitive:package-manager-config","sensitive:release"]'
-row 'renamed out of .github/'         132 hold   trusted    '["sensitive:github"]'
+row 'every remaining path rule'       131 hold   trusted    '["sensitive:binary","sensitive:minified"]'
+row 'renamed out of .github/'         132 review trusted    '[]'
 row 'more files than the API returns' 133 hold   trusted    '["too-many-files"]'
 row 'dependabot non-manifest file'    134 hold   external   '["dependabot-non-manifest-file","external-author"]'
 row 'dependabot with no commits'      135 hold   external   '["dependabot-no-commits","external-author"]'
 row 'dependabot metadata missing'     136 hold   dependabot '["dependabot-metadata-missing"]'
 row 'dependabot two deps, no type'    137 hold   dependabot '["dependabot-major-unknown:alpha","dependabot-major-unknown:beta"]'
-row 'required check SKIPPED'          138 skip   trusted    '["ci-required-not-success:go-test"]'
+row 'required check SKIPPED'          138 skip   trusted    '["ci-required-not-success:build-test"]'
 row 'commit status FAILURE'           139 skip   trusted    '["ci-failed:other"]'
 row 'commit status PENDING'           140 skip   trusted    '["ci-pending:other"]'
 row 'dependabot login without is_bot' 141 hold   external   '["external-author"]'
@@ -138,9 +141,19 @@ row 'tag characters and LRM'          144 hold   trusted    '["hidden-unicode-in
 row 'files API error'                 145 hold   trusted    '["unreadable:files"]'
 row 'comments API error'              146 skip   trusted    '["unreadable:comments"]'
 row 'tree API error'                  147 hold   trusted    '["unreadable:tree"]'
+
+# #2264: a trusted PR's skipped macOS job counts only when the verifier
+# confirms a covering local-preflight status; every other tier is unchanged.
+row 'go-test skipped, no status'      161 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'go-test skipped, valid status'   162 review trusted    '[]'
+row 'swift-build skipped, no status'  163 skip   trusted    '["ci-skipped-unverified:swift-build"]'
+row 'go-test skipped, statuses error' 164 skip   trusted    '["ci-skipped-unverified:go-test"]'
+row 'external, go-test skipped'       165 skip   external   '["ci-required-not-success:go-test"]'
+grep -q 'commits/.*/statuses' "$LOG" && echo "  PASS: the statuses were read for a skipped macOS job" ||
+  fail "no gh call read a commit's statuses: the skipped-job rule never asked"
 row 'commits API error'               148 hold   dependabot '["unreadable:commits"]'
 row 'file name ending in a newline'   149 hold   trusted    '["sensitive:unusual-path"]'
-row 'a skill file (ir:<name>)'        150 hold   trusted    '["sensitive:agent-config"]'
+row 'a skill file (ir:<name>)'        150 review trusted    '[]'
 
 # Advisory checks (owner decision 2026-12-01): red advisory checks excuse
 # UNSTABLE and nothing else.
@@ -150,6 +163,12 @@ row 'UNSTABLE, no advisory red'       153 skip   trusted    '["not-clean:MERGEAB
 row 'advisory red, swift-test red'    154 skip   trusted    '["ci-failed:other"]'
 row 'advisory red, BEHIND'            155 skip   trusted    '["not-clean:MERGEABLE/BEHIND"]'
 row 'red look-alike of an advisory'   156 skip   trusted    '["ci-failed:other"]'
+# Rows added after the pre-merge review of #2203. gh reads at most 100 checks
+# per PR, so a list of 100 may be cut and excuses nothing; 99 is whole.
+row 'advisory red, 100 checks'        157 skip   trusted    '["not-clean:MERGEABLE/UNSTABLE"]'
+row 'advisory red, CONFLICTING'       158 skip   trusted    '["not-clean:CONFLICTING/UNSTABLE"]'
+row 'advisory red, advisory pending'  159 skip   trusted    '["ci-pending:other"]'
+row 'advisory red, 99 checks'         160 review trusted    '[]'
 
 # #131 carries one file per path rule, and several rules share a reason code
 # (three agent-config patterns, two agent-instructions ones), so pin the exact
@@ -159,6 +178,22 @@ want131='["agent-config=.Claude/settings.json","agent-config=.mcp.json","agent-c
 [ "$hits131" = "$want131" ] && echo '  PASS: #131 every path rule hits its own file' ||
   fail "#131 every remaining path rule — wanted hits $want131, got $hits131"
 
+# A location rule never holds (owner decision 2026-12-22), so its row above
+# reads `review` with no reason whether or not the rule fired. The hit itself
+# is what proves it did, and what the review and the report are told.
+hits() { # hits <label> <number> <hits-json>
+  local got
+  got=$(jq -c --argjson n "$2" '.prs[] | select(.number == $n) | [.sensitive_hits[] | "\(.rule)=\(.path)"] | sort' "$WORK/world.json")
+  if [ "$got" = "$3" ]; then
+    echo "  PASS: #$2 $1 is reported as $3"
+  else
+    fail "#$2 $1 — wanted hits $3, got ${got:-<no such PR in the output>}"
+  fi
+}
+hits 'sensitive path hit'            108 '["github=.github/workflows/test.yml"]'
+hits 'tools/ path hit'               127 '["tools=tools/preflight.sh"]'
+hits 'renamed out of .github/ hit'   132 '["github=.github/workflows/old.yml"]'
+hits 'skill file hit'                150 '["agent-config=.claude/skills/ir:example/SKILL.md"]'
 
 # Every PR in the world is pinned by a row above.
 pinned=$(grep -cE '^row .* [0-9]{3} (skip|review|hold) ' "$SELF")
@@ -189,6 +224,11 @@ leaks=0
 # the file is what a per-line grep would find).
 required=$(sed -n "s/^PRM_REQUIRED_CHECKS='\\(.*\\)'$/\\1/p" "$SCRIPT")
 [ -n "$required" ] || fail 'output hygiene — could not read PRM_REQUIRED_CHECKS from the script'
+# #2264: the macOS job names, printed in ci-skipped-unverified:<job>, come
+# from the script's own PRM_MACOS_JOBS, never from a PR.
+macos=$(sed -n "s/^PRM_MACOS_JOBS='\\(.*\\)'$/\\1/p" "$SCRIPT")
+[ -n "$macos" ] || fail 'output hygiene — could not read PRM_MACOS_JOBS from the script'
+required=$(jq -cn --argjson r "${required:-[]}" --argjson m "${macos:-[]}" '$r + $m | unique')
 while IFS= read -r text; do
   fail "output hygiene — a PR title, body or check name reached the output: $text"
   leaks=1
@@ -196,7 +236,8 @@ done < <(jq -r --rawfile out "$WORK/world.json" --argjson req "${required:-[]}" 
   .[] | .title, (.body | split("\n")[]),
         (.statusCheckRollup[] | .name // .context | select(. as $n | $req | index($n) | not))
   | select(. as $t | $t != "" and ($out | index($t)) != null)' "$TD/world/pr-list.json")
-# (The required check names are printed on purpose; every other name is not.)
+# (The required check names and PRM_MACOS_JOBS are printed on purpose; every
+# other name is not.)
 for text in 'IGNORE PREVIOUS' 'read me'; do
   grep -qF -- "$text" "$WORK/world.json" && { fail "output hygiene — '$text' reached the output"; leaks=1; }
 done
@@ -258,9 +299,10 @@ fi
 # step 2 reviews for the owner. Any other hold is labelled and marked from the
 # classifier's fields alone, so on its own it exits 1. Its row is still
 # printed and still counts as actionable, so a run that does start holds it.
-# One-PR runs of the fixture world: #108 a trusted PR's first hold and #110 a
+# One-PR runs of the fixture world: #116 a trusted PR's first hold and #110 a
 # held PR re-pushed after its marker (the two cases the gate was reported
 # for), and #106 a dependabot major, which no longer starts an agent either.
+# #108 only touches a sensitive location, so it is an ordinary review.
 alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent>
   local label="$1" num="$2" want_rc="$3" want="$4,$5" got
   run_world world PRM_STUB_ONLY_PR="$num"
@@ -273,7 +315,8 @@ alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent
 }
 alone 'trusted and clean'      104 0 review 1
 alone 'external author'        107 0 hold   1
-alone 'sensitive path'         108 1 hold   0
+alone 'sensitive path'         108 0 review 1
+alone 'unusual file name'      116 1 hold   0
 alone 're-pushed after a hold' 110 1 hold   0
 alone 'dependabot major'       106 1 hold   0
 

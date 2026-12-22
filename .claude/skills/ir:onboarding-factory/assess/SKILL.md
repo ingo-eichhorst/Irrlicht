@@ -39,9 +39,9 @@ Three rules govern every verdict:
 1. **Honest verdicts, anchored to evidence.** `agent=yes` only when the
    docs/code state the behavior explicitly; `no` when something fundamental
    blocks it; `unknown` over a guess. Name the RIGHT owner on the daemon pillar:
-   `bug` (product — file an issue) vs `incapable` (architecture) vs the driver
-   pillar's `gap:<primitive>` (tooling) each route differently. Don't park
-   ambiguity in `bug` the way a catch-all `partial` once was a dumping ground.
+   `bug` (product — `record` returns an `issue:` payload) vs `incapable`
+   (architecture) vs the driver pillar's `gap:<primitive>` (tooling) each route
+   differently. Don't park ambiguity in `bug`.
 2. **Caveats over downgrades.** If the canonical spec is met but a narrow detail
    is gappy, keep `daemon=full` and put the gap in `caveats`. A caveat is NOT a
    `bug`: reserve `bug` for a spec-required observable the daemon mis-handles.
@@ -117,8 +117,8 @@ would prove this?" then "does this adapter's parser produce that event today?"
   [`../../../../tools/onboarding-factory/docs/KNOWN_SEAMS.md`](../../../../tools/onboarding-factory/docs/KNOWN_SEAMS.md) —
   a symptom that looks like state keyed to a presession id going stale/missing
   on reconciliation may be one more instance of an already-understood shape.
-- no trace at all (cloud session with no local file; behavior the 3-state model
-  can't represent) → `daemon=incapable`.
+- no trace at all (cloud session with no local file; behavior the
+  session-state model can't represent) → `daemon=incapable`.
 
 **Observation vs emission.** "The agent performs the behavior" (`agent`) and
 "the signal reaches the Source the daemon tails" (`daemon`) are DIFFERENT
@@ -153,8 +153,7 @@ or delay a sibling adapter's committed recipe carries that yours doesn't —
 either match it or write down in the recipe's `scope_note` why it doesn't
 apply. A daemon cooldown, a debounce window, a settle interval are properties
 of *irrlicht*, not of the agent under test, so a sibling's value is
-near-authoritative — scenarios are agent-agnostic by design (`requires:
-[capability]`, per the canonical-scenario-matrix convention), which is what
+near-authoritative — scenarios are agent-agnostic by design, which is what
 makes sibling recipes comparable at all. `muse/1-4_session-resume` (#1960)
 shipped without the sleep every sibling recipe already carried between
 `resume` and the post-resume `send`, and failed 6/8 phases because the whole

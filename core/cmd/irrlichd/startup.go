@@ -1201,8 +1201,9 @@ func publishAddrFile(addrPath, resolvedAddr string, logger outbound.Logger) {
 }
 
 // setupRecording enables lifecycle recording (opt-in via --record or
-// IRRLICHT_RECORD=1). Always returns a cleanup func — a no-op on init
-// failure — so the caller can unconditionally defer it.
+// IRRLICHT_RECORD=1), and with it the per-pass decision trace (#2222) at
+// <recordings>/trace/<recording-stem>.jsonl. Always returns a cleanup func — a
+// no-op on init failure — so the caller can unconditionally defer it.
 func setupRecording(detector *services.SessionDetector, sockPath string, logger outbound.Logger) func() {
 	recordingsDir := resolveRecordingsDir(sockPath)
 	rec, err := recorder.NewJSONLRecorder(recordingsDir)
@@ -1214,7 +1215,21 @@ func setupRecording(detector *services.SessionDetector, sockPath string, logger 
 	}
 	detector.SetRecorder(rec)
 	logger.LogInfo("startup", "", fmt.Sprintf("lifecycle recording enabled: %s", rec.Path()))
-	return func() { rec.Close() }
+
+	// The trace is a diagnostic beside the recording: failing to open it is
+	// logged and recording carries on without it. The tracer is handed over
+	// only once it exists — a nil *jsonlTracer in the interface is not nil.
+	tracer, err := recorder.NewJSONLTracer(rec.Path())
+	if err != nil {
+		logger.LogError("startup", "", fmt.Sprintf("failed to init decision trace: %v", err))
+		return func() { rec.Close() }
+	}
+	detector.SetDecisionTracer(tracer)
+	logger.LogInfo("startup", "", fmt.Sprintf("decision trace enabled: %s", tracer.Path()))
+	return func() {
+		rec.Close()
+		tracer.Close()
+	}
 }
 
 // sweepZombies runs the synchronous startup zombie sweep: before the

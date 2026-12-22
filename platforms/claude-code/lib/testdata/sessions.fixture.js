@@ -138,6 +138,7 @@ export const SESSIONS_PAYLOAD = {
             total_tokens: 40_000,
             model_name: 'gpt-5.4',
             context_utilization_percentage: 4,
+            session_title: 'Map the lighthouse beams',
           },
         },
       ],

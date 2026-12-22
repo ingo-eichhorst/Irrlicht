@@ -42,6 +42,10 @@ SCRIPT="$DIR/classify-failure.sh"
 SCRIPTS_DIR="$(cd "$DIR/.." && pwd)"
 RUN_CELL="$SCRIPTS_DIR/run-cell.sh"
 RUN_CELL_MULTI="$SCRIPTS_DIR/run-cell-multi.sh"
+# The third writer (#2223): lib/run-bundle.sh writes the verdict for a run that
+# ended without one. Its writer is named run_bundle_write_error_manifest so the
+# extractor below reads its code literal exactly like the rigs' own calls.
+RUN_BUNDLE="$DIR/run-bundle.sh"
 
 command -v jq >/dev/null || { echo "classify-failure_test: jq is required" >&2; exit 2; }
 
@@ -311,9 +315,34 @@ echo "== every code either rig writes has an arm here =="
 assert_str() { local label="$1" expected="$2" actual="$3"; [[ "$expected" == "$actual" ]] && pass "$label" || fail "$label" "$expected" "$actual"; return 0; }
 assert_str "run-cell.sh: nothing unclassified" "" "$(unmatched_codes "$SCRIPT" "$RUN_CELL")"
 assert_str "run-cell-multi.sh: nothing unclassified" "" "$(unmatched_codes "$SCRIPT" "$RUN_CELL_MULTI")"
+assert_str "run-bundle.sh: nothing unclassified" "" "$(unmatched_codes "$SCRIPT" "$RUN_BUNDLE")"
+assert_str "run-bundle.sh yields its one code" "exited_without_verdict" "$(writer_reasons "$RUN_BUNDLE")"
 
 echo "== and every arm here is a code some rig writes (no dead arms) =="
-assert_str "no arm without a writer" "" "$(dead_arms "$SCRIPT" "$RUN_CELL" "$RUN_CELL_MULTI")"
+assert_str "no arm without a writer" "" "$(dead_arms "$SCRIPT" "$RUN_CELL" "$RUN_CELL_MULTI" "$RUN_BUNDLE")"
+
+echo "== exited_without_verdict (#2223): the logs still refine it, and unknown names the line =="
+d="$(manifest_dir no-verdict '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":1185,"command":"exit 1","text":"replay_one \"$STAGED_TRANSCRIPT\" \"$STAGING/reports/staged.json\" || exit 1","line_kind":"exit"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "no signal in the logs -> unknown" "unknown" "$(jq -r .code <<<"$got")"
+assert_str "…whose evidence is the line that exited" 'run-cell.sh:1185: replay_one "$STAGED_TRANSCRIPT" "$STAGING/reports/staged.json" || exit 1' "$(jq -r .evidence <<<"$got")"
+printf 'panic: runtime error\n' > "$d/daemon.log"
+assert_code "a daemon panic in the log still wins -> daemon_crashed" "daemon_crashed" "$d"
+d="$(manifest_dir no-verdict-abort '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"spawn-record-daemon.sh","line":290,"command":"false","text":"spawn_record_daemon() {","line_kind":"enclosing"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "a set -e abort's evidence names the command, not the enclosing line as the culprit" \
+  'spawn-record-daemon.sh: `false` ended the run (line 290 is only the enclosing statement: spawn_record_daemon() {)' "$(jq -r .evidence <<<"$got")"
+# line_kind unknown (bash 5.3 before a source was found, a dead stdout): the
+# evidence cites no line — never the shebang a bad line number points at.
+d="$(manifest_dir no-verdict-unknown '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":null,"command":"exit 1","text":"","line_kind":"unknown"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "an unknown line is cited as unknown, with no line number" \
+  'run-cell.sh: `exit 1` ended the run (its line could not be determined)' "$(jq -r .evidence <<<"$got")"
+# A failed_at with no line_kind at all is not trusted with its line either.
+d="$(manifest_dir no-verdict-nokind '{"verdict":"ERROR","error":"exited_without_verdict","failed_at":{"file":"run-cell.sh","line":1,"command":"exit 1","text":"#!/usr/bin/env bash"}}')"
+got="$(bash "$SCRIPT" "$d")"
+assert_str "a failed_at without line_kind cites no line" \
+  'run-cell.sh: `exit 1` ended the run (its line could not be determined)' "$(jq -r .evidence <<<"$got")"
 
 echo "== MUTATION — a new writer code with no arm goes RED =="
 MUT_NEW="$TMP/run-cell-with-an-unclassified-code.sh"
@@ -334,7 +363,7 @@ assert_str "the mutant really differs from the original" "differs" \
 assert_code_with "  …and it misclassifies the real manifest as unknown" \
   "$MUT_OLD" "unknown" "$DRIFT_DIR"
 assert_str "  …the dead-arm direction names it" "transcript_or_recording_missing" \
-  "$(dead_arms "$MUT_OLD" "$RUN_CELL" "$RUN_CELL_MULTI")"
+  "$(dead_arms "$MUT_OLD" "$RUN_CELL" "$RUN_CELL_MULTI" "$RUN_BUNDLE")"
 assert_str "  …the unmatched-code direction names it too" "transcript_recording_or_uuid_missing" \
   "$(unmatched_codes "$MUT_OLD" "$RUN_CELL")"
 

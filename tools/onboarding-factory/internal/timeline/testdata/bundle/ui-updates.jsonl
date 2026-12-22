@@ -1,0 +1,7 @@
+{"recv_ms":1797501601020,"frame":{"type":"session_created","session":{"session_id":"sess-a","state":"working"},"seq":1}}
+{"recv_ms":1797501603520,"frame":{"type":"session_created","session":{"session_id":"sess-b","state":"ready"},"seq":2}}
+{"recv_ms":1797501604020,"frame":{"type":"session_updated","session":{"session_id":"sess-a","state":"ready"},"seq":3}}
+{"recv_ms":1797501605000,"frame":{"type":"history_tick_v2","granularity_sec":1,"buckets":{"sess-a":3,"sess-b":0}}}
+{"recv_ms":1797501605500,"frame_text":"keepalive"}
+{"frame":{"type":"session_updated","session":{"session_id":"sess-a","state":"ready"}}}
+{"recv_ms":17975016

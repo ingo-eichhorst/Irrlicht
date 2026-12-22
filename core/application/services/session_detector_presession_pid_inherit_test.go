@@ -138,10 +138,11 @@ func TestSessionDetector_InheritedPreSessionPIDExitEndsRealSession_Issue2042(t *
 
 	const real = "session_resumed_exit_2042"
 	f.arriveRealSession(real)
-	// Let the retire pass finish before the exit arrives: the pre-session row
-	// is deleted inside the same call that would hand its PID over.
-	if !pollUntil(time.Second, func() bool { s, _ := f.repo.Load(preID); return s == nil }) {
-		t.Fatalf("pre-session %s was never retired", preID)
+	// Wait for the handover, not for the pre-session row to disappear: the row
+	// is deleted first, and DiscoverPIDWithRetry binds the PID later, on another
+	// goroutine. An exit reported in between finds no session holding the PID.
+	if !pollUntil(time.Second, func() bool { return f.pidOf(real) == pid }) {
+		t.Fatalf("real session pid = %d, want the retired pre-session's live pid %d", f.pidOf(real), pid)
 	}
 
 	// The watcher's exit hint names the pre-session, as the real watcher's

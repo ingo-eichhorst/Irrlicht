@@ -11,14 +11,14 @@
 - Merge the open PRs that are safe with `/ir:pr-merge [--dry-run]`. It is the one
   skill that merges other contributors' PRs (`/ir:release` merges only its own
   release PR). `tools/pr-merge-candidates.sh` decides whether a PR may merge, and
-  the LLM review can only veto. External authors and sensitive paths always go
-  to a human.
+  the LLM review can only veto. It holds only suspicious PRs for a human:
+  external authors, and content nobody can review.
 - NEVER RUN: the Workflow tool (multi-agent orchestration) if not explicitly requested (too expensive)
 
 ## Process Rules
 
 Worktrees share the parent repo's `.git` dir, so **`git stash` is not isolated per worktree** — it's a single shared stack. Concurrent agents stashing in different worktrees can pop each other's WIP. Use a local commit as a checkpoint instead (`git commit -m wip`, amend/reset later).
-When encountering suboptimal processes or issues make improvment suggestions in you final answer to the user.
+When you encounter suboptimal processes or issues, make improvement suggestions in your final answer to the user.
 
 **Dismissals carry evidence.** Any claim whose function is *"you don't need to look
 here"* — *already fixed in #X*, *self-heals*, *likely benign*, *non-issue* — gets the
@@ -125,13 +125,21 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Merging with an advisory check red (owner decision 2026-12-01): a PR whose
   only red checks are the two advisory ones above, `ars-gate` and
   `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR
-  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`, and `UNSTABLE` is mergeable
-  when every check the "Protect Main" ruleset requires (`go-test` and
-  `build-test`) is green and every check on neither list is green too. A
-  pending check, advisory or not, still waits. The two lists live once, as
+  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`. `UNSTABLE` is mergeable only
+  while at least one advisory check is red, every check the "Protect Main"
+  ruleset requires (`go-test` and `build-test`) is green, every check on
+  neither list is green too, and the PR has fewer than 100 checks (gh reads at
+  most 100, so a longer list may hide a red one). A pending check, advisory or
+  not, still waits. The two lists live once, as
   `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS` in
   `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
   becomes advisory by being added there and here, never ad hoc.
+- CI skips `go-test`, `swift-build` or `swift-test` on a trusted PR whose
+  `local-preflight` status covers every gate of that job (#2264). GitHub's
+  ruleset counts any skipped job as passed, so `tools/pr-merge-candidates.sh`
+  counts such a skip only once `tools/lib/local-preflight-verify.sh` confirms
+  the status.
+  [docs/ci-gates.md](docs/ci-gates.md), "CI skips a covered macOS job".
 - Every `contracttesting` obligation — permission gating, hook endpoints,
   hook disclosure, hook path confinement, hook version floors, unrecognized
   hook events, hook entry presence, hook receipts, managed user files, plus
@@ -239,7 +247,8 @@ a subagent is not woken by its own background job, so the run stalls
 silently with the work committed but never pushed (`.claude/skills/ir:exec/SKILL.md`
 carries the same recipe). The same shape recurs for any subagent driving an interactive
 process, not just preflight — one Bash call per step, every wait a bounded
-polling loop, `timeout N` on anything that can hang.
+polling loop, `timeout N` on anything that can hang (a stock macOS has no
+`timeout(1)`: set the Bash call's own timeout there instead).
 
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook
@@ -280,7 +289,7 @@ Linux-only bugs unless you pass `--linux`.
   binds transitively: never put "open a follow-up issue" in a subagent brief
   unless that issue was requested, or it lands in the tracker without the
   maintainer ever seeing the instruction that created it.
-- Break down larger tasks into tasks using a task tool (e.g. todowrite in opencode or TaskCreate in claude code)
+- Track a larger task as smaller tasks in your harness's task tool, when it has one
 - An agent picking up an issue should self-assign before starting work
   (`gh issue edit <N> --add-assignee @me`), so others can see it's actively
   being worked — `ir:exec` does this after it validates the triage plan

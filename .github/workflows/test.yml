@@ -16,12 +16,97 @@ on:
     branches: [main]
 
 # Checkout is the only thing the default token is used for here — no job
-# writes back to the repo, comments on a PR, or publishes anything.
+# writes back to the repo, comments on a PR, or publishes anything. The
+# `decide` job also reads commit statuses and a commit's PRs (its own
+# `permissions:`).
 permissions:
   contents: read
 
+# A superseded PR push should give its macOS runner back (#2264): before this,
+# #2263's superseded head kept its go-test runner while its new head's go-test
+# was cancelled for want of one (triage of #2264, 2026-12-21). Only
+# pull_request runs cancel. A push to main is grouped by its own SHA, so main
+# runs neither wait for nor cancel each other. GitHub's concurrency docs
+# ("Control the concurrency of workflows and jobs") say a group holds at most
+# one pending run and cancels the older pending one, so a per-ref group on
+# main would drop a commit's run whenever three landed within one run's length.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # #2264: decide, on a Linux runner, whether a `local-preflight` status
+  # (tools/preflight.sh --attest --post) covers go-test. A covered job is
+  # skipped and never asks for a macOS runner; any other answer, a failure of
+  # this job included, runs it. The verifier, its list and its contract come
+  # from the BASE ref's checkout, so a PR cannot loosen those. This workflow
+  # file is the PR's own, so a PR that edits it can skip anything, and
+  # GitHub's ruleset counts a skipped job as passed whatever skipped it.
+  # ir:pr-merge refuses a skip its own verifier does not confirm, and its
+  # review vetoes a workflow edit that weakens a check. On a push to main the base is the previous tip, and the status is the merged
+  # PR's, counted only when the landed tree equals the attested one.
+  # docs/ci-gates.md, "CI skips a covered macOS job (#2264)", is the spec.
+  decide:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: read
+    outputs:
+      go_test: ${{ steps.verify.outputs.go_test }}
+    steps:
+      - name: Check out the base ref's verifier
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          persist-credentials: false
+          sparse-checkout: tools/lib
+
+      # Writes `<job>=covered` or `<job>=not-covered` once per job, and a
+      # notice naming who covered it, or why not, and the elapsed time. It
+      # polls for the status (posted seconds after the push) to a 300 s
+      # deadline; a push to main does not wait. A base ref with no verifier
+      # covers nothing. On a push AUTHOR and HEAD_REPO are empty, and the
+      # verifier reads both from the merged PR.
+      - name: Decide which macOS jobs a local-preflight status covers
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          JOBS: go-test
+        run: |
+          v=tools/lib/local-preflight-verify.sh
+          if [ ! -f "$v" ]; then
+            for j in $JOBS; do
+              echo "::notice title=local-preflight: $j runs::$j is not covered: the base ref $BASE_SHA has no $v, so no local-preflight status can be judged; $j runs on GitHub."
+              echo "$(printf '%s' "$j" | tr - _)=not-covered" >>"$GITHUB_OUTPUT"
+            done
+            exit 0
+          fi
+          bash "$v" decide --event "$EVENT" --repo "$REPO" --sha "$SHA" \
+            --author "$AUTHOR" --head-repo "$HEAD_REPO" \
+            --list tools/lib/local-preflight-covered.tsv --jobs "$JOBS" \
+            --deadline 300 --interval 10 --output "$GITHUB_OUTPUT"
+
   go-test:
+    needs: decide
+    # In a run nobody cancelled, skipped only when `decide` succeeded AND said
+    # `covered` (#2264; GitHub compares the strings case-insensitively, and the
+    # verifier writes only `covered` or `not-covered`). A run cancelled while
+    # `decide` is still going presumably marks this job skipped, not
+    # cancelled (unmeasured; docs/ci-gates.md). `!cancelled()`, never the implicit
+    # `success()`: under that a failed `decide` would skip this job, and
+    # GitHub counts a skipped required check as passed (measured on the
+    # throwaway PR #2267: go-test SKIPPED, isRequired true, merge state
+    # UNSTABLE rather than BLOCKED).
+    if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.go_test != 'covered') }}
     # macOS gate — the platform developers build and run on, and where the
     # macOS-only paths (kqueue exit-watch, pgrep/lsof discovery, the menu-bar
     # app) actually execute. The Linux build+test gate lives in linux.yml
@@ -29,6 +114,12 @@ jobs:
     # it now compiles and tests on Linux too). coverage.yml runs on ubuntu but
     # silently swallows failures, so it is not a gate.
     runs-on: macos-latest
+    # A push to main runs every mutation suite. On 82a86ae3e (run 51035661500,
+    # 2026-12-22) that took 119.6 minutes against a cap of 120, so the cap is
+    # 180. It is meant to turn a hang into a red check within three hours
+    # rather than at GitHub's 6-hour default. A same-repo PR skips most of the
+    # suites (#2237): #2274's own two finished runs took 21 and 22 minutes.
+    timeout-minutes: 180
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -45,6 +136,19 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: 'stable'
+
+      # The recording rig's websocket capture (#2225) runs node's global
+      # WebSocket client, which only Node 22 and later ship without a flag.
+      # daemon-visibility_test.sh and run-cell-bundle_test.sh (smoke test),
+      # and tools/lib/drive-daemon-mutations_test.sh and
+      # run-bundle-mutations_test.sh (shared shell libs), drive the real
+      # capture script and fail loudly on a node without it. Pinned here,
+      # as web-test.yml pins it, rather than left to whatever node the runner
+      # image happens to carry.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
 
       # Formatting gate (#629): plain gofmt over every Go tree so drift can't
       # re-accumulate. Runs before the test steps so unformatted code fails
@@ -147,9 +251,27 @@ jobs:
       # `|| rc=$?` rather than a bare call: it is the spelling that keeps the
       # status under the `-e` above (`|| true` would not — it hands back
       # `true`'s status, silently reporting every failing run as 0).
+      #
+      # mutation_scope_ci (#2237) is what keeps this step short on a PR: on a
+      # pull_request from a branch of this repository, opened by a person, it
+      # puts the `*-mutations_test.sh` files (73 of the step's 76.5 min on main
+      # 83e1c2b9b, run 50857991754) in the runner's skip table, and the census
+      # names each one with the reason. They are meant to run on the author's
+      # machine instead, scoped to the diff (tools/preflight.sh --changed, which
+      # the pre-push hook runs); nothing here checks that they did. The
+      # exception is a suite that skips itself without XCTest: it still runs
+      # here, since a PR made on a host with no XCTest has nowhere else to run
+      # it. This step on a push to main runs
+      # all of them (`decide` skips go-test there only for a tree whose
+      # attested local run ran them all, #2264), and so do dependabot, any other bot, a fork, and any run
+      # whose event payload cannot be read. It reads only what the runner
+      # provides (GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
+      # GITHUB_REPOSITORY), so this step passes nothing in.
       - name: Test the shared shell libs
         run: |
           rc=0
           . tools/lib/shell-lib-suite.sh
+          . tools/lib/mutation-scope.sh
+          mutation_scope_ci tools/lib || rc=$?
           shell_lib_suite_run tools/lib posix-lint_test.sh bash-lint_test.sh || rc=$?
           exit "$rc"

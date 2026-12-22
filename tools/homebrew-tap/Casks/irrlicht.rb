@@ -1,6 +1,6 @@
 cask "irrlicht" do
-  version "0.6.10"
-  sha256 "144989ca31cdc5b5dc6d6cf671b34da30124a5cc95952411b0e47c755d5bd0a6"
+  version "0.6.11"
+  sha256 "801197b16f08616012d984ac85ec1bfa425aa9f83318f1420509f4c71b9f0f7b"
 
   url "https://github.com/ingo-eichhorst/Irrlicht/releases/download/v#{version}/Irrlicht-#{version}.dmg"
   name "Irrlicht"

@@ -17,9 +17,35 @@ Read these reference files (relative to this skill's directory):
 
 ### 2. Fetch Latest Releases
 
+**The release-source table is the machine-readable list.** Matrix columns' sources are in
+`replaydata/agents/scenarios.json` `meta.release_sources` (#2228), as `{kind, id, major}`. On
+2026-12-16 every column had an entry, but `of validate` does not require one: a column with no
+entry has not been declared yet, which is a different fact from `none`.
+
+- `kind` is `npm`, `pypi`, `github`, `brew` or `none`.
+- `major` narrows a package that ships two columns. `mistral-vibe` and `mistral-vibe-v3` are one
+  PyPI package, read as `2.x` and `3.x`.
+- `none` marks an agent with no package or release feed to read. Where this skill has a note for
+  that agent below, the note says where to look instead; Kiro IDE has none yet.
+
+`meta.verified_versions` holds the version each column's cells were last verified against. A column
+with no key there has never been verified.
+
+```bash
+jq '.meta | {release_sources, verified_versions}' replaydata/agents/scenarios.json
+```
+
+The per-agent notes below keep what a table cannot: changelog URLs, caveats, and where to confirm at
+source. The ids they name are the evidence the table was transcribed from. When the two disagree, the
+table is what tools read, so correct whichever is wrong in the same change. Change the table with
+`of agent update --id <agent> --release-source kind:id[@major]`, never by hand. This sweep never
+writes `verified_versions`. That value is meant to change only after a column's cells have been
+re-verified on a newer version, through `of agent update --verified-version`. No recording step
+updates it on its own. Gas Town is not a matrix column, so it has no entry.
+
 Sources below were verified on 2026-07-15. Prefer the named URL over a search — several
-agents have moved repos or have release pages that lag reality, and the guesses this skill
-used to carry cost real time.
+agents have moved repos or have release pages that lag reality, and a wrong guess costs real
+time.
 
 **Changelogs are a starting point, not evidence.** The 2026-07-15 run's two highest-severity
 findings (vibe's in-place `messages.jsonl` rewrite, vibe's `read`→`read_file` rename) were
@@ -100,7 +126,7 @@ you verified against, since it may lag the newest release.
   #1717 shipped its hook channel the same day, and it passes every gate. Reversible if auth is
   restored (an `aistudio.google.com` key with `security.auth.selectedType: "gemini-api-key"` is a
   separate path from the retired Code Assist OAuth, and was not tried).
-- Until then, track it in sweeps like any other adapter. It carried an "unmaintained, skip by default" marking from 2026-07-15 until #1717 reversed it: the flag was about maintainer time, not viability, and #1717 shipped a hook-based state-detection pilot against it (`core/adapters/inbound/agents/geminicli/hooks.go`), which needs the same release watch every other hook-installing adapter gets.
+- Until then, track it in sweeps like any other adapter: it installs hooks (`core/adapters/inbound/agents/geminicli/hooks.go`, #1717), which need the same release watch every other hook-installing adapter gets.
 - Check: `https://github.com/google-gemini/gemini-cli/releases` — **authoritative; the repo has no root `CHANGELOG.md`** (404s on `main`)
 - Releases very frequently (nightlies + previews) — focus on stable, group the rest
 - Best evidence is a local clone + `git diff <old-tag>..<new-tag>` on `packages/core/src/config/storage.ts` and `packages/core/src/services/chatRecordingService.ts`

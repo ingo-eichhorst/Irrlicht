@@ -1,19 +1,16 @@
 ---
 name: "ir:sonarqube-report"
-description: "On-demand SonarQube Cloud (SonarCloud) code-quality report — fetches open issues for this repo's connected project, sorted worst-first, with concrete file:line locations, rule keys, fix guidance, source-to-sink taint traces for security findings, and a Security Hotspots check. Runs entirely locally via tools/sonarqube-report.sh (SONAR_TOKEN lives in a local .env, not a CI secret). Use when the user says '/ir:sonarqube-report', 'run a sonarqube report', 'sonar report', 'what needs fixing', 'show me the sonarqube issues', or wants concrete, actionable code-quality findings (as opposed to /ir:codescene-report's hotspot/trend view, which doesn't exist anymore)."
+description: "On-demand SonarQube Cloud (SonarCloud) code-quality report — fetches open issues for this repo's connected project, sorted worst-first, with concrete file:line locations, rule keys, fix guidance, source-to-sink taint traces for security findings, and a Security Hotspots check. Runs entirely locally via tools/sonarqube-report.sh (SONAR_TOKEN lives in a local .env, not a CI secret). Use when the user says '/ir:sonarqube-report', 'run a sonarqube report', 'sonar report', 'what needs fixing', 'show me the sonarqube issues', or wants concrete, actionable code-quality findings."
 ---
 
 # SonarQube Report (on demand)
 
 SonarQube Cloud's issue search gives concrete, actionable findings — rule
-key, file, line, message, and estimated fix effort — which is exactly
-what CodeScene's hotspot API doesn't expose (see the removed
-`ir:codescene-report` skill's history for why that mattered). This skill
-fetches those issues on demand and hands back a short, readable summary.
+key, file, line, message, and estimated fix effort. This skill fetches those
+issues on demand and hands back a short, readable summary.
 
-Unlike CodeScene, there's no GitHub Actions round-trip: `SONAR_TOKEN` lives
-in this repo's local `.env` (gitignored, never a CI secret), so
-`tools/sonarqube-report.sh` runs directly.
+`SONAR_TOKEN` lives in this repo's local `.env` (gitignored, never a CI
+secret), so `tools/sonarqube-report.sh` runs directly.
 
 ## Prerequisite
 
@@ -22,8 +19,8 @@ in this repo's local `.env` (gitignored, never a CI secret), so
 script fails fast with a clear message naming which one — report that
 directly rather than guessing values.
 
-Also: SonarQube Cloud has no equivalent of CodeScene's `run-analysis`
-trigger. Fresh data depends on a scanner (`sonar-scanner` / a CI action)
+Also: this skill cannot trigger a new analysis. Fresh data depends on a
+scanner (`sonar-scanner` / a CI action)
 having already run against this project — this skill only *reads*
 whatever the last scan uploaded. If no CI scan is wired up yet, say so
 rather than treating an empty/stale result as "no issues."

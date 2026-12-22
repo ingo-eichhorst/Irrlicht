@@ -72,7 +72,10 @@ run_preflight() {
   local out="$1" calls="$2"; shift 2
   : > "$calls"
   (
-    export PATH="$BIN:$PATH" STUB_SWIFT_LOG="$calls" STUB_DEV="" STUB_PLAT="" STUB_BUILD_RC=0
+    # PREFLIGHT_LEDGER=off (#2238): the call log must show the build ran, so a
+    # pass CACHED from an earlier run must not answer instead, and a stub
+    # toolchain's pass must not land in the worktree's ledger.
+    export PATH="$BIN:$PATH" STUB_SWIFT_LOG="$calls" STUB_DEV="" STUB_PLAT="" STUB_BUILD_RC=0 PREFLIGHT_LEDGER=off
     for kv in "$@"; do export "${kv?}"; done
     tools/preflight.sh --only swift > "$out" 2>&1
     echo $?
@@ -127,6 +130,9 @@ code=$(run_preflight "$out" "$calls" "STUB_DEV=$ROOT_TMP/xcode" \
   || { fail "no 'macOS Swift build + test' row on a host with XCTest"; sed 's/^/      | /' "$out"; }
 [[ -z "$(summary_row "$out" "macOS Swift test")" ]] \
   && pass "no no-XCTest SKIP row" || fail "the no-XCTest SKIP row appeared on a host with XCTest"
+grep -q '^build --build-tests' "$calls" \
+  && pass "the build half builds the tests too, as CI's swift-build job does" \
+  || fail "the build half does not pass --build-tests, so it is not CI's swift-build: $(tr '\n' ';' <"$calls")"
 grep -q '^test' "$calls" \
   && pass "swift test was invoked" || fail "swift test was never invoked on a host with XCTest"
 # The stubbed `swift test` exits 97, so this run is a FAIL by construction; what

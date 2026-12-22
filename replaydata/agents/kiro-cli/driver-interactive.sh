@@ -205,6 +205,8 @@ source "$_DRIVE_LIB/slots.sh"
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=../../_lib/drive/teardown.sh
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=../../_lib/drive/steps.sh
+source "$_DRIVE_LIB/steps.sh"
 
 # recipe-lint contract (#508 #4): the step types this driver genuinely ELICITS,
 # read directly by recipe-lint (no separate manifest). A stubbed `not_implemented`
@@ -880,6 +882,7 @@ while IFS= read -r step; do
     fi
   fi
 
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send)            send_text "$(jq -r '.text' <<<"$step")" ;;
     slash)           send_slash "$(jq -r '.text' <<<"$step")" ;;

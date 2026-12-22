@@ -124,6 +124,7 @@ func (d *SessionDetector) switchSegment(state *session.SessionState, next string
 		fmt.Sprintf("transcript continued in segment %s — following it", filepath.Base(next)))
 	if fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {
 		d.enricher.RefreshMetrics(state)
+		d.stashEventTypes(state) // the old segment's tail, for the next pass line (#2222)
 	}
 	d.enricher.PruneMetrics(state.TranscriptPath)
 	state.TranscriptPath = next

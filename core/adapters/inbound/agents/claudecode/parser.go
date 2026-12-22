@@ -132,8 +132,8 @@ func resolveEventType(raw map[string]interface{}) string {
 }
 
 // handleEarlyReturn processes event types that never reach the message-content
-// pipeline (system/turn_done, user meta/interrupts, permission-mode). Returns
-// true when the caller should return ev immediately.
+// pipeline (system/turn_done, user meta/interrupts, permission-mode, session
+// titles). Returns true when the caller should return ev immediately.
 func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.ParsedEvent) bool {
 	switch eventType {
 	case "system":
@@ -147,11 +147,36 @@ func handleEarlyReturn(eventType string, raw map[string]interface{}, ev *tailer.
 		}
 		ev.Skip = true
 		return true
+	case "custom-title":
+		readSessionTitle(raw, "customTitle", true, ev)
+		return true
+	case "ai-title":
+		readSessionTitle(raw, "aiTitle", false, ev)
+		return true
 	case "attachment":
 		handleAttachmentEvent(raw, ev)
 		return true
 	}
 	return false
+}
+
+// readSessionTitle reads a session-title record (issue #2210) onto ev:
+//
+//	{"type":"custom-title","customTitle":"…","sessionId":"…"}  — a title set for the session
+//	{"type":"ai-title","aiTitle":"…","sessionId":"…"}          — Claude Code's generated title
+//
+// A custom-title is not only a /rename. The CLI writes one for /rename (seen
+// on 2.1.348 for #2210), and Claude Desktop writes one on its own: 21 of the
+// 24 committed recordings carrying one are Desktop sessions with no /rename
+// (`rg -l '"type":"custom-title"' replaydata/agents/claudecode`, then each
+// file's "entrypoint"). Neither record carries a timestamp, so the tailer
+// decides by file order. The event is always skipped: a title is never turn
+// activity.
+func readSessionTitle(raw map[string]interface{}, key string, custom bool, ev *tailer.ParsedEvent) {
+	ev.Skip = true
+	if text, _ := raw[key].(string); text != "" {
+		ev.SessionTitle = &tailer.SessionTitle{Text: text, Custom: custom}
+	}
 }
 
 // handleAttachmentEvent extracts task_reminder snapshots into ev.TaskSnapshot
@@ -261,6 +286,12 @@ func handleSystemEvent(raw map[string]interface{}, ev *tailer.ParsedEvent) {
 		}
 	case "away_summary":
 		applyAwaySummary(raw, ev)
+	case "agents_killed":
+		// Still skipped below: it is not a turn boundary. Ctrl+C writes it
+		// only when no turn is running, and the ctrl+x ctrl+k chord's handler
+		// checks no turn state in Claude Code 2.1.283's source, so it can
+		// come mid-turn. See BackgroundAgentsKilled for what it does say.
+		ev.BackgroundAgentsKilled = true
 	case systemSubtypeAPIError:
 		// Still skipped below — an api_error is not a turn boundary and must
 		// not be promoted to one — but the failure it describes is read off it
@@ -554,6 +585,7 @@ func scanMessageContent(raw map[string]interface{}, ev *tailer.ParsedEvent) stri
 	bgTaskID := backgroundTaskIDOf(raw)
 	createdTaskID := createdTaskIDOf(raw)
 	monitor := monitorLaunchOf(raw)
+	recordAsyncAgentLaunch(raw, ev)
 	var askUserQuestion string
 	for _, item := range contentArr {
 		block, ok := item.(map[string]interface{})
@@ -854,6 +886,44 @@ func monitorLaunchOf(raw map[string]interface{}) monitorLaunch {
 	}
 	persistent, _ := tur["persistent"].(bool)
 	return monitorLaunch{ID: id, TimeoutMs: timeoutMs, Persistent: persistent}
+}
+
+// recordAsyncAgentLaunch appends the line's background Agent launch, if it has
+// one, to ev.BackgroundAgentLaunches (#2184). The structured toolUseResult
+// alone identifies it, so it is recorded once per line, not per result block.
+func recordAsyncAgentLaunch(raw map[string]interface{}, ev *tailer.ParsedEvent) {
+	if id := asyncAgentLaunchOf(raw); id != "" {
+		ev.BackgroundAgentLaunches = append(ev.BackgroundAgentLaunches, id)
+	}
+}
+
+// asyncAgentLaunchOf returns the structured `toolUseResult.agentId` of an Agent
+// tool_result that launched a background agent, or "" for anything else.
+//
+// The gate is `toolUseResult.status == "async_launched"`. A synchronous Agent
+// result carries an agentId too, with `status: "completed"`, and must not
+// register: that agent has already finished. agentId is also required,
+// because the Workflow tool writes `status: "async_launched"` with a taskId
+// and a runId but no agentId (replaydata claudecode 3-5_workflow-fanout).
+// Its runs are not Agent launches and have no agent-<id>.jsonl child to key on.
+//
+// Measured on the factory host on 2026-12-12 by a one-off scan (not
+// committed) of every toolUseResult carrying an agentId in
+// ~/.claude/projects/*/*.jsonl and */*/subagents/*.jsonl: 493 had status
+// "async_launched" and 9 had status "completed", the latter with the
+// synchronous result's totalDurationMs/usage keys. The `run_in_background:
+// true` tool_use input is not a usable signal: in #2184's triage scan, 205 of
+// the 317 launches that could be matched to their child had no such flag.
+func asyncAgentLaunchOf(raw map[string]interface{}) string {
+	tur, ok := raw["toolUseResult"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	if status, _ := tur["status"].(string); status != "async_launched" {
+		return ""
+	}
+	id, _ := tur["agentId"].(string)
+	return id
 }
 
 // createdTaskIDOf returns the structured `toolUseResult.task.id` from a Claude

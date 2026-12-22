@@ -216,6 +216,8 @@ source "$_DRIVE_LIB/slots.sh"
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=../../_lib/drive/teardown.sh
 source "$_DRIVE_LIB/teardown.sh"
+# shellcheck source=../../_lib/drive/steps.sh
+source "$_DRIVE_LIB/steps.sh"
 
 # Always honor the staging contract: write driver.exit-reason on ANY exit
 # (including a `set -e` abort mid-launch) and tear down EVERY tmux session this
@@ -865,6 +867,7 @@ while read -r step; do
     fi
   fi
 
+  drive_step_mark "$type" "$SESSION"
   case "$type" in
     send|slash)
       step_send "$(jq -r '.text' <<<"$step")"

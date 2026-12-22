@@ -207,6 +207,49 @@ assert_eq "CLI no-recipe-step (headless prompt) → exit 0" "0" "$?"
 bash "$DIR/recipe-lint.sh" no-such-cell fake "$TMP/drive-fake-interactive.sh" >/dev/null 2>&1
 assert_eq "CLI absent cell (no shard recipe) → exit 0 with note" "0" "$?"
 
+# --- every driver marks every step (#2223) ---------------------------------------
+echo "== every committed driver calls drive_step_mark right before each dispatcher =="
+REPO_ROOT="$(cd "$DIR/../../../.." && pwd)"
+drivers=()
+for f in "$REPO_ROOT"/replaydata/agents/*/driver-interactive.sh \
+         "$REPO_ROOT"/tools/onboarding-factory/scripts/templates/drive-interactive.sh.tmpl; do
+  [[ -f "$f" ]] && drivers+=("$f")
+done
+# A glob that matched nothing would leave this loop asserting over zero
+# drivers: refuse that rather than report a fleet that was never looked at.
+if (( ${#drivers[@]} >= 15 )); then
+  pass "the fleet was found (${#drivers[@]} files)"
+else
+  fail "the fleet was found" ">= 15 driver files under $REPO_ROOT/replaydata/agents" "${#drivers[@]}"
+fi
+for f in ${drivers[@]+"${drivers[@]}"}; do
+  out="$(recipe_lint_step_mark_gaps "$f")"; rc=$?
+  assert_eq "step marks: ${f#"$REPO_ROOT"/}" "0:" "$rc:$out"
+done
+
+echo "== the step-mark rule reads placement, not presence =="
+printf '%s\n' '#!/usr/bin/env bash' 'while read -r step; do' '  type=x' \
+  '  drive_step_mark "$type" "$SESSION"' '  # a comment between is fine' '' '  case "$type" in' '    send) ;;' '  esac' 'done' > "$TMP/marked.sh"
+out="$(recipe_lint_step_mark_gaps "$TMP/marked.sh")"; rc=$?
+assert_eq "marked dispatcher (comment + blank between) → 0" "0:" "$rc:$out"
+printf '%s\n' '#!/usr/bin/env bash' 'drive_step_mark "$type" "$SESSION"' 'while read -r step; do' '  type=x' \
+  '  case "$type" in' '    send) ;;' '  esac' 'done' > "$TMP/elsewhere.sh"
+out="$(recipe_lint_step_mark_gaps "$TMP/elsewhere.sh")"; rc=$?
+assert_eq "a call elsewhere in the file does not count → 1, naming the line" "1:line:5" "$rc:$out"
+printf '%s\n' '#!/usr/bin/env bash' 'while read -r step; do' '  # drive_step_mark "$type" "$SESSION"' \
+  '  case "$type" in' '    send) ;;' '  esac' 'done' > "$TMP/commented.sh"
+out="$(recipe_lint_step_mark_gaps "$TMP/commented.sh")"; rc=$?
+assert_eq "a commented-out call does not count → 1" "1:line:4" "$rc:$out"
+printf '%s\n' '#!/usr/bin/env bash' 'for s in 1 2; do' '  drive_step_mark "$type" "$SESSION"' '  case "$type" in' '    a) ;;' '  esac' 'done' \
+  'for s in 1 2; do' '  TYPE=x' '  case "$TYPE" in' '    a) ;;' '  esac' 'done' > "$TMP/twodisp.sh"
+out="$(recipe_lint_step_mark_gaps "$TMP/twodisp.sh")"; rc=$?
+assert_eq "every dispatcher is checked, \$TYPE included → 1 on the second" "1:line:10" "$rc:$out"
+printf '%s\n' '#!/usr/bin/env bash' 'echo no dispatcher here' > "$TMP/nodisp.sh"
+out="$(recipe_lint_step_mark_gaps "$TMP/nodisp.sh")"; rc=$?
+assert_eq "a file with no dispatcher cannot be judged → 2, not a pass" "2:no-dispatcher:$TMP/nodisp.sh" "$rc:$out"
+out="$(recipe_lint_step_mark_gaps "$TMP/does-not-exist.sh")"; rc=$?
+assert_eq "an unreadable file cannot be judged → 2, not a pass" "2:unreadable:$TMP/does-not-exist.sh" "$rc:$out"
+
 echo ""
 if [[ "$fails" -eq 0 ]]; then
   echo "recipe-lint_test: ALL PASS"

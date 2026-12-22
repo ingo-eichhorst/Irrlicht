@@ -10,7 +10,8 @@
 # core/application/services/session_detector_segment_rotation_test.go (or, for
 # the last, session_detector_segments_internal_test.go) must go red. §7 of the issue requires the first one committed; the rest are here
 # because each safeguard was added for a measured failure and nothing else
-# re-runs that measurement.
+# re-runs that measurement. Row 10 is the exception, a lock row (#2259): it
+# widens a race window, and its tests must stay green under it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -97,6 +98,52 @@ assert_go_test_goes_red() {
   echo "ok  $label"
 }
 
+# assert_go_test_stays_green is the inverse, for a lock row: the mutation
+# widens a timing window instead of removing a guard, and the named tests must
+# still PASS under it. Each one is required by name, so a -run selector that
+# matches nothing cannot read as a pass, and a mutation that breaks the build is
+# reported as that rather than as a red test.
+assert_go_test_stays_green() {
+  local label="$1" file="$2" anchor="$3" replacement="$4" run="$5"
+  shift 5
+  local out rc name
+
+  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$file" "$anchor" "$replacement" \
+    bash -c "go test $PKG -run '$run' -race -count=1 -v 2>&1; echo GO_TEST_RC=\$?" 2>&1)"
+  rc=$?
+
+  if [[ $rc -ne 0 ]]; then
+    echo "FAIL: $label — mutate.sh refused (exit $rc). A STALE or ambiguous anchor means the"
+    echo "      widened code moved and this fixture needs updating — it does NOT mean the"
+    echo "      tests are fine."
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  if ! grep -q 'GO_TEST_RC=0' <<<"$out"; then
+    if grep -qE '^# |build failed|cannot use|undefined:|declared and not used' <<<"$out"; then
+      echo "FAIL: $label — the mutation broke the BUILD, so no test ran under the widened"
+      echo "      window and this says nothing about the tests."
+    else
+      echo "FAIL: $label — the tests went RED under the widened window. A test that relies"
+      echo "      on Run's loop handling its event before it appends fails this way; the"
+      echo "      output below says which test failed and why."
+    fi
+    echo "$out" | quote_output
+    fails=$((fails + 1))
+    return
+  fi
+  for name in "$@"; do
+    if ! grep -qF -- "--- PASS: $name (" <<<"$out"; then
+      echo "FAIL: $label — $name reported no PASS, so it never ran under the mutation."
+      echo "$out" | quote_output
+      fails=$((fails + 1))
+      return
+    fi
+  done
+  echo "ok  $label"
+}
+
 # ── 1. the removal guard (§7's required fixture) ──
 assert_go_test_goes_red \
   "a Remove ignores the resolver and ends a rotating session" \
@@ -128,7 +175,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "switchSegment drops the old segment's tailer without reading its tail" \
   "$SEGMENTS" \
-  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
+  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t\td.stashEventTypes(state) // the old segment\'s tail, for the next pass line (#2222)\n\t}' \
   $'\t_ = os.Stat' \
   'TestSessionDetector_SegmentRotation_OldSegmentTailIsRead$' \
   'want "ready"'
@@ -177,6 +224,32 @@ assert_go_test_goes_red \
   $'\tstate, err := d.repo.Load(ev.SessionID)\n\tif err != nil || state == nil {\n\t\treturn\n\t}\n\td.pidMgr.WithSessionStateLock(func() {' \
   'TestOnSegmentRotated_NeverOverwritesAConcurrentFollow$' \
   'saved its older copy over it'
+
+# ── 10. the first-step tests hold when Run's loop starts late (#2259) ──
+# The one lock row here: its tests must stay GREEN. Run's startup re-evaluation
+# reads segment 1 and stores its usage before the event loop handles any event,
+# so a test that waited only for that usage could append the turn end while its
+# own activity event was still queued, and that event's pass then read the turn
+# end instead of switchSegment. With this row's mutation committed and the
+# tests still waiting on the stored usage, row 4 stayed green: #2259's CI
+# symptom. readFirstStep waits on a barrier instead. The mutation starts the
+# loop 200 ms late; with readFirstStep's barrier swapped back for that await on
+# the stored usage, both tests below went red under it.
+#
+# Only these two can go red here, so only their readFirstStep calls are locked.
+# TestSessionDetector_SegmentRotation_OldSegmentTailIsRead, the test row 4
+# runs, passes under this mutation with or without its readFirstStep call: the
+# early read only shows up there in combination with row 4's mutation, and
+# mutate.sh applies one mutation per run. Its call site has no deterministic
+# lock.
+assert_go_test_stays_green \
+  "Run's event loop starts 200 ms after the startup re-evaluation" \
+  "core/application/services/session_detector.go" \
+  $'\td.seedFromDisk()\n' \
+  $'\td.seedFromDisk()\n\ttime.Sleep(200 * time.Millisecond)\n' \
+  'TestDecisionTrace_ARotationListsTheOldSegmentsTail$|TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads$' \
+  TestDecisionTrace_ARotationListsTheOldSegmentsTail \
+  TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

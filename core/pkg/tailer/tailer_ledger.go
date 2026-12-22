@@ -57,6 +57,9 @@ func (t *TranscriptTailer) GetLedgerState() LedgerState {
 		maps.Copy(pp, t.pendingBashPolls)
 		s.PendingBashPolls = pp
 	}
+	s.OpenBackgroundAgents = t.openBackgroundAgentIDs()
+	s.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn
+	s.TurnEndCountSeen = t.turnEndCountSeen
 	// Estimate pointers are only ever reassigned (fresh allocations from
 	// ScanTaskEstimate), never mutated in place, so direct assignment is
 	// safe under the same marshal-while-locked guarantee as CumByModel.
@@ -70,6 +73,9 @@ func (t *TranscriptTailer) GetLedgerState() LedgerState {
 	// which is how the clearing rule says "recovered" — under the same
 	// reassigned-never-mutated argument as the estimate pointers above.
 	s.SessionError = t.sessionError
+	// The title with its kind (#2210), reassigned by applySessionTitle and
+	// never mutated in place, like the estimate pointers above.
+	s.SessionTitle = t.sessionTitle
 	// A fresh copy, never a pointer at the live accumulator the next pass
 	// mutates. Omitted until a message has been scored.
 	if t.executionConfidence.Messages > 0 {
@@ -146,6 +152,11 @@ func (t *TranscriptTailer) SetLedgerState(s LedgerState) {
 	restoreStringMap(&t.openBackgroundProcs, s.BackgroundProcs)
 	t.restoreBackgroundDeadlines(s.BackgroundDeadlines)
 	restoreStringMap(&t.pendingBashPolls, s.PendingBashPolls)
+	// Only the private set: surfaceSporadicMetrics publishes it every pass,
+	// above computeMetrics' empty-history early return (issue #2184).
+	t.addOpenBackgroundAgents(s.OpenBackgroundAgents)
+	t.backgroundAgentLaunchedThisTurn = s.BackgroundAgentLaunchedThisTurn
+	t.turnEndCountSeen = s.TurnEndCountSeen
 	t.lastTaskEstimate = s.LastTaskEstimate
 	t.firstTaskEstimate = s.FirstTaskEstimate
 	t.lastTaskSummary = s.LastTaskSummary
@@ -162,6 +173,10 @@ func (t *TranscriptTailer) SetLedgerState(s LedgerState) {
 	// early return; writing t.metrics.SessionError here as well would add a
 	// second writer to a slot surfaceSporadicMetrics already owns.
 	t.sessionError = s.SessionError
+	// Only the private field, for the same reason: surfaceSporadicMetrics
+	// republishes the title every pass. Restoring the kind is what keeps a
+	// custom title ahead of the next ai-title after a restart (#2210).
+	t.sessionTitle = s.SessionTitle
 	// Only the private field: surfaceSporadicMetrics republishes it onto
 	// t.metrics every pass, above computeMetrics' empty-history early return,
 	// exactly like lastPendingWaitingCue (issue #737).

@@ -1,7 +1,6 @@
 package tailer
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -162,19 +161,11 @@ func TestTailer_ExecutionConfidenceResetsOnRewrite(t *testing.T) {
 
 	// Rewrite in place to a single decisive message, padded so the file does
 	// not shrink below the consumed offset (the #1104 rewrite-detection path).
-	lines := []map[string]interface{}{
+	rewriteTranscriptLines(t, path, []map[string]interface{}{
 		{"type": "user", "timestamp": ts(0)},
 		{"type": "assistant", "timestamp": ts(1), "text": tailerDecisive},
 		{"type": "padding", "pad": strings.Repeat("x", 2000)},
-	}
-	rewritten := writeTranscriptLines(t, lines)
-	data, err := os.ReadFile(rewritten)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	})
 
 	m, err := tl.TailAndProcess()
 	if err != nil {

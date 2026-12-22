@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "source_transcript": "",
+  "generated_at": "0001-01-01T00:00:00Z",
+  "settings": {
+    "adapter": "mistral-vibe",
+    "debounce_window": 2000000000,
+    "flicker_max_duration": 10000000000
+  },
+  "summary": {
+    "total_events": 10,
+    "consumed_events": 10,
+    "total_transitions": 3,
+    "first_event_time": "2026-12-01T21:26:59.507385+01:00",
+    "last_event_time": "2026-12-01T21:27:03.013582+01:00",
+    "wall_clock_session_duration": 3506197000,
+    "state_durations": {
+      "working": 3506197000
+    },
+    "flicker_count": 0,
+    "flickers_by_category": {},
+    "flickers_by_reason": {},
+    "cum_input_tokens": 2856,
+    "cum_output_tokens": 30,
+    "cum_cache_read_tokens": 8064
+  },
+  "transitions": [
+    {
+      "index": 0,
+      "event_index": -1,
+      "virtual_time": "2026-12-01T21:26:59.507385+01:00",
+      "cause": "init",
+      "prev_state": "",
+      "new_state": "ready",
+      "reason": "initial state",
+      "last_event_type": "",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 1,
+      "event_index": 0,
+      "virtual_time": "2026-12-01T21:26:59.507385+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 2,
+      "event_index": 9,
+      "virtual_time": "2026-12-01T21:27:03.013582+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "waiting",
+      "reason": "transcript permission prompt open → waiting",
+      "last_event_type": "permission_requested",
+      "has_open_tool": true,
+      "open_tool_names": [
+        "file_system.bash"
+      ],
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "473a3b07-770e-f174-39c8-08126c13d20c",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-01T21:26:59.377906+01:00",
+      "last_seen": "2026-12-01T21:27:03.069138+01:00",
+      "duration_ms": 3691,
+      "event_count": 24,
+      "state_changes": 3,
+      "final_state": "waiting",
+      "pid": 75277,
+      "pid_discovery_lag_ms": 645,
+      "debounce_coalesced_events": 9,
+      "state_durations_ms": {
+        "ready": 128,
+        "waiting": 0,
+        "working": 3561
+      }
+    },
+    {
+      "session_id": "proc-75277",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-01T21:26:59.509505+01:00",
+      "last_seen": "2026-12-01T21:27:03.639749+01:00",
+      "duration_ms": 4130,
+      "event_count": 5,
+      "state_changes": 1,
+      "final_state": "ready",
+      "pid": 75277,
+      "pid_discovery_lag_ms": 50,
+      "debounce_coalesced_events": 0,
+      "state_durations_ms": {
+        "ready": 4080
+      }
+    }
+  ],
+  "extended_check": {
+    "sidecar_path": "",
+    "recorded_transition_count": 2,
+    "replayed_transition_count": 2,
+    "ordered_matches": 2,
+    "recorded_unique_kinds": [
+      "ready→working",
+      "working→waiting"
+    ],
+    "replayed_unique_kinds": [
+      "ready→working",
+      "working→waiting"
+    ]
+  }
+}

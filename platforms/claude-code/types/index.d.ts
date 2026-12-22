@@ -26,6 +26,7 @@ export type IrrlichtPanelDetail = {
   cost: string
   textKind: '' | 'question' | 'last reply'
   text: string
+  branch: string
 }
 
 /** One session row; `depth` is 1 for a child (subagent) of the row above. */
@@ -34,7 +35,8 @@ export type IrrlichtPanelRow = {
   depth: number
   state: string
   color: string
-  branch: string
+  /** The session's title when the agent reports one, else its git branch. */
+  label: string
   tokens: string
   context: string
   model: string

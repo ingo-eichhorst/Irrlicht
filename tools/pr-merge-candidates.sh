@@ -17,7 +17,8 @@
 # READ-ONLY BY CONSTRUCTION. Every gh call goes through gh_get, which refuses
 # anything but `gh pr list` and `gh api` GETs (no -X/--method, no -f/-F/
 # --field/--raw-field/--input, which would turn `gh api` into a POST). The
-# script never checks out, fetches or runs PR code, and never prints a PR's
+# script never checks out, fetches or runs PR code (the one script it runs,
+# tools/lib/local-preflight-verify.sh, is this checkout's own), and never prints a PR's
 # title, body or branch name: every string it emits is an enum, a SHA, a
 # number, or a path/name that passed the `safe` character filter below.
 # tools/lib/pr-merge-candidates_test.sh asserts all three against a stub gh
@@ -35,15 +36,20 @@
 #
 #   tier      trusted | dependabot | external
 #   decision  review  eligible for the LLM review, and may merge if it is clean
-#             hold    needs a human by a deterministic rule; never merged
-#             skip    nothing to do now (draft, a non-advisory check not
-#                     green, not mergeable, already decided at this head SHA)
+#             hold    suspicious by a deterministic rule; needs a human and is
+#                     never merged
+#             skip    nothing to do now (draft, a check not green other than
+#                     a red advisory one, not mergeable, already decided at
+#                     this head SHA)
 #
 # Mergeable means MERGEABLE and either CLEAN, or UNSTABLE while at least one
-# advisory check (PRM_ADVISORY_CHECKS) is red. GitHub reports UNSTABLE for a
-# PR whose required checks pass but some other check does not, so an advisory
-# check that fails can never leave a PR CLEAN. Every check on neither list
-# must still be green.
+# advisory check (PRM_ADVISORY_CHECKS) is red and gh returned fewer than
+# PRM_MAX_CHECKS checks, so the list is known to be whole. GitHub's GraphQL
+# MergeStateStatus defines CLEAN as "Mergeable and passing commit status" and
+# UNSTABLE as "Mergeable with non-passing commit status" (read 2026-12-12 with
+# gh api graphql -f query='{ __type(name:"MergeStateStatus"){ enumValues{ name
+# description } } }'), so a red advisory check can never leave a PR CLEAN.
+# Every check on neither list must still be green.
 #   actionable = the number of PRs whose decision is `review` or `hold`.
 #   needs_agent = the number of those the skill's LLM must read (its step 2):
 #              every `review` PR, and every `hold` whose reasons include
@@ -86,8 +92,20 @@ PRM_REQUIRED_CHECKS='["go-test","build-test"]'
 # still waits. Every check on NEITHER list must be green, SonarCloud, CodeQL,
 # the Swift and web tests included. A name on both lists is a refusal.
 PRM_ADVISORY_CHECKS='["ars-gate","CodeScene Code Health Review (main)"]'
+# The macOS jobs CI skips when a `local-preflight` status covers them
+# (#2264, docs/ci-gates.md). A trusted PR's skip of one counts only once
+# tools/lib/local-preflight-verify.sh confirms the status; these names are
+# printed in `ci-skipped-unverified:<job>`, and come from here, never from
+# the PR.
+PRM_MACOS_JOBS='["go-test","swift-build","swift-test"]'
 PRM_HOLD_LABEL='needs-human'
 PRM_LIST_LIMIT=500
+# gh pr list asks for statusCheckRollup as contexts(first:100) and exports the
+# nodes without pageInfo (gh v2.97.0, read 2026-12-12: api/query_builder.go
+# StatusCheckRollupGraphQLWithoutCountByState, api/export_pr.go ExportData), so
+# a PR showing 100 checks may have more that this script never sees. Such a
+# list excuses no UNSTABLE: a red check past the 100th would be invisible.
+PRM_MAX_CHECKS=100
 # GitHub's pulls/N/files API returns at most 3000 files.
 PRM_MAX_FILES=3000
 PRM_MAX_FILE_BYTES=1048576
@@ -210,22 +228,39 @@ def advisory($advisory): check_name as $n | $advisory | any(. == $n);
 def advisory_failed($advisory):
   any((.statusCheckRollup // [])[]; check_state == "failed" and advisory($advisory));
 
-def ci_reasons($required; $advisory):
+# The macOS jobs CI skips for a covering `local-preflight` status (#2264),
+# and the ones this PR'"'"'s checks show skipped. For a trusted PR such a skip
+# counts only when tools/lib/local-preflight-verify.sh confirmed the status
+# ($verified, filled in by the bash below); every other one is named
+# ci-skipped-unverified:<job>, so the PR is skipped and never merged without
+# macOS evidence. Every other tier keeps the rules above it.
+def macos_jobs: '"$PRM_MACOS_JOBS"';
+def skipped_macos:
+  [ (.statusCheckRollup // [])[]
+    | select(.__typename != "StatusContext" and .status == "COMPLETED" and .conclusion == "SKIPPED")
+    | check_name | select(. as $n | macos_jobs | any(. == $n)) ] | unique;
+
+def ci_reasons($required; $advisory; $skipped; $verified):
   (.statusCheckRollup // []) as $checks
   | [ $required[] as $r
       | ($checks | map(select(check_name == $r))) as $m
       | if ($m | length) == 0 then "ci-missing:\($r)"
+        elif ($skipped | any(. == $r)) then empty
         elif ($m | all(check_state != "pass")) then empty
         elif ($m | all(check_success)) then empty
         else "ci-required-not-success:\($r)" end ]
+  + [ $skipped[] | select(. as $j | $verified | any(. == $j) | not) | "ci-skipped-unverified:\(.)" ]
   + [ $checks[] | select(check_state == "pending") | "ci-pending:\(shown_check($required))" ]
   + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];
 
 # UNSTABLE is accepted only with an advisory check red to explain it; any
-# other non-green check already skips the PR through ci_reasons.
-def mergeable_reasons($advisory):
+# other non-green check already skips the PR through ci_reasons. That holds
+# only when ci_reasons saw every check, so a list gh may have cut at
+# $max_checks (row #157) excuses nothing.
+def checks_whole($max_checks): ((.statusCheckRollup // []) | length) < $max_checks;
+def mergeable_reasons($advisory; $max_checks):
   if .mergeable == "MERGEABLE" and .mergeStateStatus == "CLEAN" then []
-  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []
+  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []
   else ["not-clean:\(.mergeable // "null" | safe)/\(.mergeStateStatus // "null" | safe)"] end;
 
 # The tier by login alone. A dependabot CLAIM is confirmed or demoted in
@@ -236,11 +271,14 @@ def login_tier($collab):
     elif .author.is_bot != true and .isCrossRepository == false and ($collab | any(. == $u)) then "trusted"
     else "external" end;
 
-def cheap($required; $advisory; $collab):
-  { number, head_sha: .headRefOid, author: (.author.login // "" | safe),
-    tier: login_tier($collab),
-    reasons: ((if .isDraft == false then [] else ["draft"] end)
-              + mergeable_reasons($advisory) + (ci_reasons($required; $advisory) | unique)) };
+# $verified: the macOS jobs the verifier confirmed (#2264), [] when none.
+def trusted_skipped($collab): if login_tier($collab) == "trusted" then skipped_macos else [] end;
+def cheap($required; $advisory; $max_checks; $collab; $verified):
+  trusted_skipped($collab) as $skipped
+  | { number, head_sha: .headRefOid, author: (.author.login // "" | safe),
+      tier: login_tier($collab),
+      reasons: ((if .isDraft == false then [] else ["draft"] end)
+                + mergeable_reasons($advisory; $max_checks) + (ci_reasons($required; $advisory; $skipped; $verified) | unique)) };
 
 # The marker the skill writes. Only a push collaborator'"'"'s comment counts, so
 # an outsider cannot plant a "handled" marker on their own PR.
@@ -252,6 +290,14 @@ def latest_marker($collab):
   | sort_by(.updated_at) | last | del(.updated_at);
 
 # ── Sensitive paths ──
+# Two kinds of rule. A LOCATION rule (location_rules below) names a place in
+# the tree whose change deserves attention. It is printed in sensitive_hits
+# for the review and the report, and never holds a PR by itself: the owner
+# decided on 2026-12-22 that the gate holds only suspicious PRs, and editing
+# tools/ or a workflow is ordinary work here (that day it held 5 of the 5 PRs
+# it had newly decided). Every other rule is about CONTENT a reviewer cannot
+# read or that hides something, and it holds. An outsider'"'"'s PR is held by
+# `external-author` whatever it touches.
 # The issue'"'"'s list, widened (review of #2129) to agent config an agent loads
 # from anywhere in the tree: nested `.claude/`, other agents'"'"' directories,
 # `.mcp.json`, `CLAUDE.local.md`, and package-manager config (`.npmrc` can set
@@ -272,6 +318,9 @@ def path_rules: [
   {rule: "binary",             re: "\\.(exe|dll|so|dylib|a|o|bin|jar|war|class|pyc|wasm|node|zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|pkg|deb|rpm|whl|apk|ipa)$"},
   {rule: "minified",           re: "\\.min\\.(js|mjs|cjs|css)$"}
 ];
+
+def location_rules: ["github", "agent-config", "agent-instructions", "package-manager-config", "tools", "install-path", "release", "git-metadata"];
+def holding_hit: .rule as $r | location_rules | any(. == $r) | not;
 
 def path_hits($p):
   if ($p | safe) == "<unusual>" then [{rule: "unusual-path", path: "<unusual>"}]
@@ -402,7 +451,7 @@ def full($base; $hold_label; $commits; $files; $tree; $max_files; $max_bytes):
       # only a tree that says truncated == false is a complete one.
       + (if $tree.truncated != false then ["tree-truncated"] else [] end)
       + (if (($pr.title // "") + "\n" + ($pr.body // "")) | hidden_unicode then ["hidden-unicode-in-description"] else [] end)
-      + [ $hits[] | "sensitive:\(.rule)" ] | unique ) as $hold
+      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold
   | $base + {tier: $tier,
              decision: (if ($hold | length) > 0 then "hold" else "review" end),
              reasons: $hold,
@@ -448,6 +497,21 @@ if [ "$(jq length "$TMP/prs.json")" -ge "$PRM_LIST_LIMIT" ]; then
   exit 2
 fi
 
+# verified_jobs <statuses.json> <head-sha> <author> <jobs> — a JSON array of
+# the <jobs> tools/lib/local-preflight-verify.sh (this checkout's copy, never
+# the PR's) judges covered. The tier already required a branch of this
+# repository, so the head and base repository are passed as the same name.
+# PRM_LOCAL_PREFLIGHT_LIST overrides the list for tests.
+verified_jobs() {
+  local lib out
+  lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib
+  out=$(bash "$lib/local-preflight-verify.sh" judge \
+    --list "${PRM_LOCAL_PREFLIGHT_LIST:-$lib/local-preflight-covered.tsv}" \
+    --statuses "$1" --sha "$2" --author "$3" --head-repo this --base-repo this --jobs "$4" 2>/dev/null)
+  case $? in 0 | 3) ;; *) return 1 ;; esac
+  printf '%s\n' "$out" | awk -F '\t' '$2 == "covered" { print $1 }' | jq -R . | jq -cs .
+}
+
 # emit <jq args...> — append one result row built from this PR's base.json.
 emit() {
   jq -c "$@" "$TMP/base.json" >>"$TMP/results.jsonl"
@@ -473,9 +537,25 @@ unreadable() {
 for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   jq --argjson n "$num" '.[] | select(.number == $n)' "$TMP/prs.json" >"$TMP/pr.json"
 
+  # A trusted PR whose go-test, swift-build or swift-test CI skipped
+  # (#2264): the skip counts only when this checkout's verifier confirms a
+  # covering local-preflight status on the head. A read that fails confirms
+  # nothing.
+  echo '[]' >"$TMP/verified.json"
+  skipped=$(jq -r --slurpfile collab "$TMP/collab.json" "$JQ_LIB"' trusted_skipped($collab[0]) | join(" ")' "$TMP/pr.json") || exit 2
+  if [ -n "$skipped" ]; then
+    pr_head=$(jq -r '.headRefOid' "$TMP/pr.json")
+    if gh_get "$TMP/statuses.json" array "statuses of #$num" \
+      api "repos/{owner}/{repo}/commits/$pr_head/statuses?per_page=100"; then
+      verified_jobs "$TMP/statuses.json" "$pr_head" "$(jq -r '.author.login // ""' "$TMP/pr.json")" "$skipped" \
+        >"$TMP/verified.json" || echo '[]' >"$TMP/verified.json"
+    fi
+  fi
+
   jq -c --argjson required "$PRM_REQUIRED_CHECKS" --argjson advisory "$PRM_ADVISORY_CHECKS" \
-    --slurpfile collab "$TMP/collab.json" \
-    "$JQ_LIB"' cheap($required; $advisory; $collab[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
+    --argjson max_checks "$PRM_MAX_CHECKS" \
+    --slurpfile collab "$TMP/collab.json" --slurpfile verified "$TMP/verified.json" \
+    "$JQ_LIB"' cheap($required; $advisory; $max_checks; $collab[0]; $verified[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
 
   if [ "$(jq '.reasons | length' "$TMP/base.json")" -gt 0 ]; then
     emit '. + {decision: "skip", sensitive_hits: [], marker: null}'

@@ -160,6 +160,8 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		BackgroundProcessPIDs:             m.BackgroundProcessPIDs,
 		BackgroundProcessClockBound:       m.BackgroundProcessClockBound,
 		PendingBackgroundAgentCount:       m.PendingBackgroundAgentCount,
+		OpenBackgroundAgentIDs:            copyStrings(m.OpenBackgroundAgentIDs),
+		BackgroundAgentLaunchedThisTurn:   m.BackgroundAgentLaunchedThisTurn,
 		LastEventType:                     m.LastEventType,
 		LastOpenToolNames:                 copyStrings(m.LastOpenToolNames),
 		LastWasUserInterrupt:              m.LastWasUserInterrupt,
@@ -179,6 +181,7 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		PendingWaitingCue:                 m.PendingWaitingCue,
 		TranscriptPermissionPending:       m.TranscriptPermissionPending,
 		PermissionMode:                    m.PermissionMode,
+		SessionTitle:                      m.SessionTitle,
 		SawUserBlockingToolClosedThisPass: m.SawUserBlockingToolClosedThisPass,
 		NoSubstantiveActivity:             m.NoSubstantiveActivity,
 		SawManualCompactBoundary:          m.SawManualCompactBoundary,
@@ -190,6 +193,8 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		SessionError:                      convertSessionError(m.SessionError),
 
 		TranscriptPermissionResolvedThisPass: m.TranscriptPermissionResolvedThisPass,
+		PassEventTypes:                       copyStrings(m.PassEventTypes),
+		PassEventCount:                       m.PassEventCount,
 	}
 	// Execution confidence (#737): derived here so live and replay agree.
 	session.ApplyExecutionConfidence(result, m.ExecutionConfidence)

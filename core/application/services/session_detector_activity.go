@@ -452,7 +452,7 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 	if ShouldSynthesizeCatchUpTurn(liveSignal, state.Metrics) {
 		d.recordCatchUpTurn(ev.SessionID, state)
 	} else {
-		d.record(lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, NewState: state.State, Reason: "new session created"})
+		d.recordBypass("new-session", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, NewState: state.State, Reason: "new session created"})
 	}
 
 	d.broadcast(outbound.PushTypeCreated, state)
@@ -477,14 +477,14 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 func (d *SessionDetector) recordCatchUpTurn(sessionID string, state *session.SessionState) {
 	d.log.LogInfo(logComponentSessionDetector, sessionID, SyntheticCatchUpTurnDoneReason)
 	inputs := classifierInputs(state.Metrics)
-	d.record(lifecycle.Event{
+	d.recordBypass("new-session-catch-up", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: sessionID,
 		NewState:  session.StateWorking,
 		Reason:    SyntheticCatchUpTurnStartReason,
 		Inputs:    inputs,
 	})
-	d.record(lifecycle.Event{
+	d.recordBypass("new-session-catch-up", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: sessionID,
 		PrevState: session.StateWorking,
@@ -655,6 +655,9 @@ func (d *SessionDetector) isLiveStaleSession(adapter string, ev agent.Event) (st
 // debouncedEvents-channel boundary — see Run() for the rationale.
 func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 	sid := ev.SessionID
+	// The trace's onActivity hop (#2222); only an activity pass run from here
+	// carries it.
+	takenAt := d.nowFn()
 
 	d.debounceMu.Lock()
 	entry, exists := d.debounce[sid]
@@ -681,7 +684,7 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 		})
 		d.debounce[sid] = entry
 		d.debounceMu.Unlock()
-		d.processActivity(id, ev)
+		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceImmediate, activityAt: takenAt})
 		return
 	}
 
@@ -692,7 +695,7 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 		delete(d.debounce, sid)
 		d.debounceMu.Unlock()
 		d.record(lifecycle.Event{Kind: lifecycle.KindDebounceTerminal, SessionID: ev.SessionID})
-		d.processActivity(id, ev)
+		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceTerminal, activityAt: takenAt})
 		return
 	}
 
@@ -708,8 +711,8 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 // processActivityWithoutIdentity is the entry point for paths where no
 // watcher identity is available — debounce-coalesced events and synthetic
 // refresh events. See processActivity for what "no identity" implies.
-func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event) {
-	d.processActivity(agent.Identity{}, ev)
+func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event, o passOrigin) {
+	d.processActivity(agent.Identity{}, ev, o)
 }
 
 // processActivity handles a (possibly debounced) transcript activity
@@ -719,8 +722,9 @@ func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event) {
 // id is the watcher's Identity only when invoked directly from
 // handleTranscriptEvent / onActivity (the first event in a debounce
 // window). For the no-identity entry points, call
-// processActivityWithoutIdentity instead.
-func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event) {
+// processActivityWithoutIdentity instead. o says which entry point this pass
+// came from, for the decision trace only.
+func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o passOrigin) {
 	// Load an existing session and run its load-modify-save under ONE hold of
 	// the PIDManager's state lock. processActivity spawns a PID-discovery
 	// goroutine (state.PID == 0 branch) whose assignPIDLocked writes state.PID
@@ -744,7 +748,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event) {
 			return
 		}
 		found = true
-		d.processActivityLocked(id, state, ev)
+		d.processActivityLocked(id, state, ev, o)
 	})
 	if !found {
 		// If the session was explicitly deleted (process exit, /clear cleanup),
@@ -798,8 +802,10 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event) {
 				d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
 					"turn-done hook arrived after teardown — settling cached snapshot to ready")
 				d.pidMgr.WithSessionStateLock(func() {
-					d.processActivityLocked(id, revive, ev)
+					d.processActivityLocked(id, revive, ev, o)
 				})
+			} else {
+				d.traceSkippedEvent(o, ev, lifecycle.SkipSessionDeleted)
 			}
 			return
 		}
@@ -821,7 +827,12 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event) {
 //
 // id is the watcher's identity on the first event of a debounce window and
 // empty on the coalesced/refresh paths — see processActivity.
-func (d *SessionDetector) processActivityLocked(id agent.Identity, state *session.SessionState, ev agent.Event) {
+//
+// Every call leaves one decision-trace line when tracing is on (#2222):
+// begun here, before anything can move the state, and written once the pass
+// has decided, before finalizeActivityPass hands off to the parent.
+func (d *SessionDetector) processActivityLocked(id agent.Identity, state *session.SessionState, ev agent.Event, o passOrigin) {
+	pass := d.beginPassTrace(o, state, ev)
 	d.backfillAdapterFromIdentity(id, state, ev)
 	d.followRolledTranscript(state, ev)
 	ev = d.retargetToCurrentSegment(state, ev)
@@ -836,6 +847,7 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
 		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
 	}
+	d.stashEventTypes(state)
 
 	// A PID bound by applyPendingPID never reached assignPIDLocked's
 	// captureRoute: in the race it exists for, assignPIDLocked loads the
@@ -856,6 +868,9 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// the prior turn_done and flip a ready session back to working
 	// (issue #329).
 	skipClassification := state.Metrics != nil && state.Metrics.NoSubstantiveActivity
+	if skipClassification {
+		pass.skip(lifecycle.SkipNoSubstantiveActivity)
+	}
 
 	// Bounce a ready session back to working on fresh activity BEFORE the
 	// background-liveness probe below, which is gated on state==working
@@ -895,13 +910,14 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// broadcast) below even when classification is skipped, so the UI's
 	// "last activity" stays fresh — just don't re-run the state machine.
 	if !skipClassification {
-		d.classifyAndTransition(state, ev)
+		pass.classified(d.classifyAndTransition(state, ev))
 	}
 
 	// Refresh the unified sub-agent summary (in-process from the adapter
 	// plus file-based children from the repo). See ComputeSubagentSummary.
 	d.refreshSubagentSummary(state)
 
+	d.endPassTrace(pass, state)
 	d.finalizeActivityPass(state, ev, transcriptGrew)
 }
 
@@ -1059,7 +1075,10 @@ func (d *SessionDetector) recordTaskDeltas(id agent.Identity, ev agent.Event, st
 // this pass's metrics set NoSubstantiveActivity (see processActivityLocked's
 // skipClassification guard). A zero-line hook pass still reaches it, which is
 // why the verdict comes from ClassifyStateOnEvidence (#2034).
-func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev agent.Event) {
+//
+// It returns what it decided, for the decision trace (#2222); no decision
+// reads the result.
+func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev agent.Event) classifyOutcome {
 	// Ready→working (if applicable) already ran in processActivityLocked,
 	// before applyBackgroundLiveness — see that call site.
 
@@ -1149,7 +1168,9 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	rebased := state.State != stateBeforeSynthesis || len(expiries) > 0 || releasedHookHolds > 0
 	authoritative := isAuthoritativePass(verdict.Tier, rebased, state.Metrics)
 
-	if d.admitTransition(state, newState, authoritative, passStart) {
+	judgedFrom := state.State
+	dwell := d.admitTransition(state, newState, authoritative, passStart)
+	if dwell.Admitted {
 		applied := stateTransitionUpdate{NewState: newState, Reason: reason, Now: now}
 		switch {
 		case parentHeldWorking:
@@ -1174,6 +1195,7 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	if d.cacheBloat != nil {
 		d.cacheBloat.OnActivity(state)
 	}
+	return classifyOutcome{verdict: verdict, from: judgedFrom, candidate: newState, authoritative: authoritative, dwell: dwell, at: passStart}
 }
 
 // isAuthoritativePass reports whether this pass's verdict skips the #1366
@@ -1192,6 +1214,10 @@ func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.Sessi
 // rather than only on the passes that produce a change — session.StateDwell
 // learns that a proposal was reversed by being told the classifier now agrees
 // with the current state, and never learns it otherwise.
+//
+// It returns the dwell's whole decision rather than a bool, so the decision
+// trace (#2222) can tell a held pass from one with nothing to publish; the
+// caller publishes on Admitted.
 //
 // Three classes of change skip the dwell outright. All are cases where
 // delaying publication could only lose information, never smooth it.
@@ -1253,12 +1279,12 @@ func (d *SessionDetector) admitTransition(
 	newState string,
 	authoritative bool,
 	now time.Time,
-) bool {
+) session.DwellDecision {
 	if authoritative {
 		d.dwell.DropSession(state.SessionID)
-		return newState != state.State
+		return session.DwellDecision{Admitted: newState != state.State}
 	}
-	return d.dwell.Admit(state.SessionID, state.State, newState, now)
+	return d.dwell.Decide(state.SessionID, state.State, newState, now)
 }
 
 // forceReadyToWorkingIfActive bounces a ready session straight to working
@@ -1308,7 +1334,7 @@ func (d *SessionDetector) forceReadyToWorkingIfActive(state *session.SessionStat
 	}
 	d.forgetHookTurnEnd(state.SessionID)
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, ForceReadyToWorkingReason)
-	d.record(lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, PrevState: session.StateReady, NewState: session.StateWorking, Reason: ForceReadyToWorkingReason})
+	d.recordBypass("force-ready", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, PrevState: session.StateReady, NewState: session.StateWorking, Reason: ForceReadyToWorkingReason})
 	state.State = session.StateWorking
 }
 
@@ -1384,7 +1410,7 @@ func (d *SessionDetector) synthesizeCollapsedTurnBoundaryIfNeeded(state *session
 		return newState, reason
 	}
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, SyntheticTurnSettleReason)
-	d.record(lifecycle.Event{
+	d.recordBypass("synth-turn-boundary", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: ev.SessionID,
 		PrevState: session.StateWorking,
@@ -1392,7 +1418,7 @@ func (d *SessionDetector) synthesizeCollapsedTurnBoundaryIfNeeded(state *session
 		Reason:    SyntheticTurnSettleReason,
 		Inputs:    classifierInputs(state.Metrics),
 	})
-	d.record(lifecycle.Event{
+	d.recordBypass("synth-turn-boundary", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: ev.SessionID,
 		PrevState: session.StateReady,
@@ -1421,7 +1447,7 @@ func (d *SessionDetector) synthesizeCollapsedWaitingIfNeeded(state *session.Sess
 		return newState, reason
 	}
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, SyntheticWaitingReason)
-	d.record(lifecycle.Event{
+	d.recordBypass("synth-collapsed-waiting", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: ev.SessionID,
 		PrevState: session.StateWorking,
@@ -1924,7 +1950,7 @@ func (d *SessionDetector) reclassifyFromTranscript(state *session.SessionState, 
 		Type:           agent.EventActivity,
 		SessionID:      state.SessionID,
 		TranscriptPath: state.TranscriptPath,
-	})
+	}, passOrigin{kind: lifecycle.PassRefreshTick})
 }
 
 // checkHookLiveness drives the per-adapter hook-liveness watchdog and acts on

@@ -110,11 +110,15 @@ description: >
 **First, read the assessment's own diagnosis — the analysis is already paid
 for.** `of status --json` gives you only the gap's *name*
 (`driver=gap:<primitive>`); the reasoning lives in the assessment **body**,
-which routinely names the exact defect and the exact precedent to copy:
+which routinely names the exact defect and the exact precedent to copy. No `of`
+verb prints the body, so this one read is the exception to "every read goes
+through `of`"; every write still does. The cell's folder is not always
+`<id>_<scenario>`, so find it by its `scenario_id`:
 
 ```bash
-of status --agent <agent> --scenario <scenario> --json \
-  | jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]'
+CELL=$(grep -l '"scenario_id": "<scenario>"' \
+  replaydata/agents/<agent>/scenarios/*/metadata.json)
+jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]' "$CELL"
 ```
 
 Quote what it says about the gap in your work before porting anything. (Real
@@ -158,27 +162,26 @@ still says `driver_capability: gap:<primitive>` on BOTH tiers it stores —
 - `.details.assessment.driver_capability`
 - its mirrored `.metadata.driver_capability` copy
 
-— and nothing updates them for you. Edit both fields in the cell's
-`metadata.json` (`replaydata/agents/<agent>/scenarios/<folder>/metadata.json`)
-to `ready` (or whatever the driver's real capability turns out to be), then
-re-submit the SAME file through the sanctioned writer so it re-mirrors and
-atomically rewrites it rather than trusting your two hand-edits to agree:
+— and nothing updates them for you. Copy the cell's `metadata.json` out of
+`replaydata/`, set `.details.assessment.driver_capability` in the copy to
+`ready` (or whatever the driver's real capability turns out to be), and submit
+the copy. `of cell write` mirrors that value into the `.metadata` tier, so
+never edit the file in place:
 
 ```bash
+CELL=$(grep -l '"scenario_id": "<scenario>"' \
+  replaydata/agents/<agent>/scenarios/*/metadata.json)
+cp "$CELL" /tmp/<agent>-<scenario>.corrected-metadata.json
+# set .details.assessment.driver_capability in the copy, then:
 of cell write --agent <agent> --scenario <scenario> \
-  --file replaydata/agents/<agent>/scenarios/<folder>/metadata.json
+  --file /tmp/<agent>-<scenario>.corrected-metadata.json
 ```
 
-Skipping this is not cosmetic. #1968 found it happen for real: two batches in
-the same onboarding sweep each ported a primitive and recorded a passing
-cell; one also flipped the pillar, the other didn't — leaving `recorded:
-true` sitting next to a `gap:<primitive>` driver pillar on three cells, which
-silently under-counted `of status --summary` until someone noticed by hand.
-`of validate` now catches this the moment you forget it: a cell that is
-`recorded: true` while either tier's `driver_capability` still starts with
-`gap:` is a hard validation failure — `matrix.ValidateDriverRecordedConsistency`
-(#1968) — so a missed pillar update fails loudly at your next `of validate`
-run instead of shipping a silent under-count.
+Skipping this is not cosmetic: a recorded cell that still says
+`gap:<primitive>` is under-counted in `of status --summary`. `of validate`
+fails on a cell that is `recorded: true` while either tier's
+`driver_capability` still starts with `gap:`
+(`matrix.ValidateDriverRecordedConsistency`, #1968).
 
 ### 2. Record (live capture)
 
@@ -198,6 +201,18 @@ recipe in tmux and captures the daemon's `events.jsonl` + the agent's transcript
 into a STAGING dir (`.build/refresh/<agent>/<folder>-<ts>/`). It does NOT touch
 `replaydata/` — promotion is the next step. (`--dry-run` prints the resolved plan
 without driving — useful to confirm wiring.)
+
+Whatever the outcome, the run also leaves a **run bundle** outside the worktree
+(#2223): on every exit after staging exists, run-cell.sh and run-cell-multi.sh copy
+staging to `${IRRLICHT_ONBOARD_RUNS_DIR:-~/.local/state/irrlicht-onboard/runs}/<agent>/<folder>-<ts>/`
+(multi: `_multi/<scenario>-<ts>-<pid>/`), mode 700. The copy leaves out the agent
+homes, `managed-file-backup/` and `mock-server`, and lists them in `bundle_excluded`.
+A run that died without a verdict gets `verdict: ERROR`,
+`error: exited_without_verdict` and the line it exited on (`failed_at`).
+`driver-steps.jsonl` and `panes/` record each driver step with its time and
+the pane as it stood. Bundles older than `IRRLICHT_ONBOARD_RUNS_KEEP_DAYS`
+(default 30) are pruned at the next run. A bundle is evidence for debugging,
+never a promotion source: promote from staging as below.
 
 **Before promoting, check the run actually FINISHED — on every outcome,
 including `ok`.** `driver.exit-reason` is the driver's claim about itself, not
@@ -246,6 +261,13 @@ each retry costs real credits — turn accounting is the single most defect-pron
 seam in the driver (four separate defects in one run; see
 `replaydata/_lib/drive/turn-count_test.sh` for the shapes).
 
+To grade the staged capture without writing anything (a nightly re-drive must
+never promote), run `of record check <staging-dir> [--json]`. It grades the
+staged events, `reports/staged.json` and the staged transcript against the
+committed `expected.jsonl` on the same axes as `of record verify`, and exits
+0 green, 1 red (failing axes named) or 2 could not grade. Exit 2 is never a
+pass.
+
 Then promote the staged capture into the cell's `recordings/<name>/`:
 
 ```bash
@@ -287,7 +309,21 @@ third run.
 **`driver_teardown_unverifiable` is not evidence the run was clean** — it means
 the check could not look at all (no `tmux` binary, an unreadable session list).
 Return `status: infra_fail` and fix the host rather than promoting the staging
-dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too.
+dir. `daemon_not_ready` and `replay_failed` are `infra_fail` too, and so is
+`ui_capture_unready`: `run-cell-multi.sh` could not record the daemon's
+websocket stream, so it refused before any driver ran (#2225). `run-cell.sh`
+refuses the same two ways, but exits 1 with no manifest, as it does when its
+daemon never comes up. A node with no global `WebSocket` is refused before any
+daemon is spawned: stderr names the node version (or, when the capture script
+itself would not run, its exit code and node's error line), and no log is
+written. A capture that would not open is refused after the spawn: stderr says
+whether it timed out or exited (with its exit code) before opening. When it
+exited, `ui-capture.log` in the staging dir holds why — the script's own
+`websocket error before the stream opened on <url>` line (node gives a refused
+connection no reason, and the line says so) or node's own error. When it timed
+out, the connection neither opened nor failed in time (a listener that accepts
+and never answers the upgrade does this); the capture was stopped while still
+waiting, and its log has no error line of its own.
 
 **`driver_pid_unrecorded` means the driver never started (#1828)** — the pid
 wrapper died before it could exec the driver, and an unwritable `$STAGING` is
@@ -329,8 +365,19 @@ Hard spec-phase failures split on the cell's own `known_failing` flag
   `promote-recording.sh` exits 3 and writes NOTHING (#1333/B2 — no
   half-promoted directory to `rm -rf` before re-promoting). Either tighten the
   recipe, or — if the gap is real and durable, not a recipe bug — mark the
-  cell `known_failing: true` with a cited cause and re-promote as-is; no
-  trim/promote/restore detour needed any more.
+  cell `known_failing: true` with a cited cause and re-promote as-is.
+
+**Holding a cell back** (staged, not promoted, until its behaviour is
+understood) is data, not PR prose (#2227). Add a top-level `hold` to the cell's
+`metadata.json` and write it with `of cell write`:
+`{"reason": "<why>", "explained": false, "pr": <N>}`. `reason` and `explained`
+are required, `pr` is optional, and nothing else is accepted. Keys match
+exactly, once each, at both levels: `"Hold"`, `"HOLD"` or a second `"hold"`
+is refused, and so is `"Reason"` or a repeated key inside the hold. `of
+validate`, `of cell write` and `of ledger` read a hold the same way, so the
+ledger names a refused hold as invalid instead of counting it. Remove the hold
+when the cell is promoted. `of ledger <agent>` groups held cells by reason and
+counts the ones not explained.
 
 **Editing `expected.jsonl` splits into two cases — one required, one forbidden.**
 Decide which you are in *before* you touch the file:
@@ -370,6 +417,19 @@ daemon capture in the staging dir is what the daemon actually saw:
 ```bash
 jq -c 'select(.type)' <staging>/recordings/*.jsonl | less   # raw daemon capture
 ```
+
+To line the raw capture up against everything else the run left, merge the run
+bundle (or the staging dir) into one time-sorted view (#2224):
+
+```bash
+of timeline <bundle-dir> [--session <id>] [--from <ts>] [--to <ts>]
+```
+
+It interleaves the driver's steps, the pane snapshots, the staged transcript,
+the daemon's events, the decision trace, the websocket updates and
+`daemon.log`. Its header names any lane the bundle lacks, and the sources that
+carry no per-line time (`driver.log`, the `pipe-pane` streams); those are
+listed, never interleaved.
 
 Twice in one run the daemon recorded a cell perfectly and **curation** dropped
 half of it — `1-5_session-reset` lost the pre-reset session because a reset
@@ -425,13 +485,10 @@ tools/onboarding-factory/scripts/refresh-golden.sh <agent> <scenario>
 It's idempotent — a `--re-record` that reproduced byte-identical output reports
 "no golden change."
 
-It is also safe to run in a **loop** over several cells since #1333: it
-snapshots which goldens were already dirty before regenerating and only undoes
-what that invocation itself caused. It used to revert every out-of-scope golden
-unconditionally, so each iteration silently discarded the previous cell's work —
-which made commit-per-cell (Step 6) load-bearing for a reason the skill never
-gave. Commit-per-cell is still the rule, for the reason Step 6 actually states;
-it just isn't the only thing standing between a sweep and data loss any more.
+It is also safe to run in a **loop** over several cells: it snapshots which
+goldens were already dirty before regenerating and only undoes what that
+invocation itself caused (#1333). Commit-per-cell is still the rule, for the
+reason Step 6 states.
 
 ### 6. Commit the recording (mandatory before returning)
 
@@ -443,12 +500,13 @@ git rev-parse --short HEAD
 
 **Always commit before returning** — a dirty `replaydata/` tree makes the next
 cell's recording precheck refuse. `of validate` should pass after the commit; it
-now also gates recording completeness — the newest recording must carry
+also gates recording completeness — the newest recording must carry
 `events.jsonl`, `manifest.json`, a transcript, and (for a jsonl transcript) its
 `transcript.jsonl.replay.json.golden`.
 
-> End commit messages with the trailer
-> `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+> End commit messages with a `Co-Authored-By:` trailer that names the model you
+> are running as. Use the trailer your harness gives you; never copy a model
+> name from this file or from an older commit.
 
 ## Return contract
 

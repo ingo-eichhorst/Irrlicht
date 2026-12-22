@@ -40,7 +40,7 @@ fi
 # post-restore emptiness check could prove nothing then.
 #
 # A DIRTY TREE MUST NOT SILENTLY PASS: this suite's runner (shell-lib-suite.sh)
-# judges a script by its EXIT STATUS and has no self-skip protocol, so an
+# judges a script by its EXIT STATUS and reads exit 0 as a pass, so an
 # `exit 0` here would make "the guard was verified" and "the guard could not
 # be checked at all" produce byte-identical results at the gate. So it is a
 # HARD FAILURE wherever the answer is load-bearing (CI, and any caller that
@@ -166,7 +166,7 @@ assert_go_test_goes_red \
   'TestMuseAccountSweep_UnchangedReadingIsNotRewritten' \
   "after a tick with an unchanged reading"
 
-# ── 6-17. Issue #2062: the credential is read once per grant ───────────────
+# ── 6-20. Issue #2062: the credential is read once per grant ───────────────
 # Each read on Muse's Keychain route raises a macOS dialog, so these guard
 # GrantCredentialCache (core/application/services/grantcredential.go), the
 # poller's credential feedback, the ErrKeychainRead marking, and the wiring
@@ -298,6 +298,48 @@ assert_go_test_goes_red \
   "./core/application/services/" \
   'TestMuseAccountSweep_AcceptedFetchRearmsTheReRead' \
   "want 3 (read, re-read, re-read after the second rotation)"
+
+# 18. The daemon's predicate keeps every failure, so a `muse login` after the
+#     grant is never picked up. Row 7 breaks the cache's own keeps(); this
+#     breaks the predicate museAccountAPIEffects hands it, which only the
+#     daemon-level test reaches. The `|| err != nil` keeps `errors` imported,
+#     as plain `return true` breaks the build instead. As run (issue #2261),
+#     the test goes red at its settle wait's 5s deadline: Start's failure is
+#     kept, so no resolve of the test's own ever reads again.
+assert_go_test_goes_red \
+  "museAccountAPIEffects keeping a failure that raised no dialog" \
+  "core/cmd/irrlichd/museaccountapi_effects.go" \
+  'return errors.Is(err, museaccountapi.ErrKeychainRead)' \
+  'return errors.Is(err, museaccountapi.ErrKeychainRead) || err != nil' \
+  "./core/cmd/irrlichd/" \
+  'TestMuseAccountAPI_FailureWithoutADialogIsRetried$' \
+  "no resolve read the credential again"
+
+# 19-20. Issue #2261: the no-dialog test counted reads while Start's own read
+#     could still serve a resolve. These put back the two waits that let it,
+#     and require the slow-drop variant, which holds the cache between the
+#     end of Start's read and the drop of its failure, to go red under each.
+# 19. The wait before #2261: waitForReads alone, so a resolve is served
+#     Start's failure before the cache has dropped it.
+assert_go_test_goes_red \
+  "the no-dialog retry test counting before Start's read is dropped" \
+  "core/cmd/irrlichd/museaccountapi_effects_test.go" \
+  $'\tsettleOnOwnRead(t, api, creds)\n' \
+  $'\t// mutation: no settle, the wait before #2261\n' \
+  "./core/cmd/irrlichd/" \
+  'TestMuseAccountAPI_FailureWithoutADialogIsRetriedPastASlowDrop$' \
+  "for three resolves after 1, want 4"
+
+# 20. #2261's triage design: one settling resolve. A joining resolve returns
+#     at the read's close(r.done), still ahead of the drop.
+assert_go_test_goes_red \
+  "the no-dialog retry test settling with one resolve" \
+  "core/cmd/irrlichd/museaccountapi_effects_test.go" \
+  $'\tsettleOnOwnRead(t, api, creds)\n' \
+  $'\t_, _ = api.resolver.Resolve(context.Background())\n' \
+  "./core/cmd/irrlichd/" \
+  'TestMuseAccountAPI_FailureWithoutADialogIsRetriedPastASlowDrop$' \
+  "for three resolves after 1, want 4"
 
 if [[ $fails -gt 0 ]]; then
   echo "muse-account-sweep-mutations: $fails FAILED"

@@ -22,6 +22,13 @@ const flushInterval = 5 * time.Second
 // single file. It is safe for concurrent use. One file per daemon run
 // captures all sessions (parent + children naturally interleaved).
 type jsonlRecorder struct {
+	*jsonlFile
+}
+
+// jsonlFile is one buffered, periodically flushed JSONL file: the machinery
+// the lifecycle recorder and the decision tracer (trace.go) share. It is safe
+// for concurrent use.
+type jsonlFile struct {
 	mu     sync.Mutex
 	f      *os.File
 	w      *bufio.Writer
@@ -50,24 +57,34 @@ func NewJSONLRecorder(dir string) (*jsonlRecorder, error) {
 
 	// O_EXCL refuses to open if the file already exists — catches the
 	// astronomically-unlikely case where the random suffix collides.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	jf, err := openJSONLFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("create recording file: %w", err)
+	}
+	return &jsonlRecorder{jf}, nil
+}
+
+// openJSONLFile creates path exclusively (O_EXCL: an existing file is an
+// error, never appended to or truncated) and starts its flush loop.
+func openJSONLFile(path string) (*jsonlFile, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return nil, err
 	}
 
 	w := bufio.NewWriterSize(f, 64*1024)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 
-	r := &jsonlRecorder{f: f, w: w, enc: enc, done: make(chan struct{})}
-	go r.periodicFlush()
-	return r, nil
+	jf := &jsonlFile{f: f, w: w, enc: enc, done: make(chan struct{})}
+	go jf.periodicFlush()
+	return jf, nil
 }
 
 // periodicFlush flushes buffered data to disk every flushInterval so that
 // an ungraceful shutdown (SIGKILL, crash) loses at most a few seconds of
 // events rather than up to 64KB of buffered data.
-func (r *jsonlRecorder) periodicFlush() {
+func (r *jsonlFile) periodicFlush() {
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
 	for {
@@ -89,23 +106,27 @@ func (r *jsonlRecorder) periodicFlush() {
 	}
 }
 
-// Path returns the absolute path of the recording file.
-func (r *jsonlRecorder) Path() string {
+// Path returns the path of the file, as it was opened.
+func (r *jsonlFile) Path() string {
 	return r.f.Name()
 }
 
 // Record writes a single lifecycle event as a JSON line. It is safe for
 // concurrent use.
 func (r *jsonlRecorder) Record(ev lifecycle.Event) {
+	r.write(ev)
+}
+
+// write encodes v as one JSON line. Best-effort: a write error drops the line
+// rather than crashing the daemon.
+func (r *jsonlFile) write(v any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	// Best-effort: drop events on write error (don't crash the daemon).
-	_ = r.enc.Encode(ev)
+	_ = r.enc.Encode(v)
 }
 
 // Close stops periodic flushing, flushes remaining data, and closes the file.
-func (r *jsonlRecorder) Close() error {
+func (r *jsonlFile) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

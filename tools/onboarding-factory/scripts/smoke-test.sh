@@ -50,8 +50,18 @@ echo "== unit tests (lib/*_test.sh) =="
 # this file's own options a bare non-zero return would be lost.
 # shellcheck source=../../lib/shell-lib-suite.sh
 source "$SCRIPT_DIR/../../lib/shell-lib-suite.sh"
+# mutation_scope_ci (#2237): on a same-repo PR in CI, the mutation suites here
+# (atomic-promote-mutations_test.sh) are skipped by name with the reason, as in
+# test.yml's "Test the shared shell libs" step; everywhere else, including
+# every local run, they run. The table is cleared afterwards so nothing below
+# inherits it.
+# shellcheck source=../../lib/mutation-scope.sh
+source "$SCRIPT_DIR/../../lib/mutation-scope.sh"
+mutation_scope_ci "$SCRIPT_DIR/lib" || rc=1
 rc2=0
 shell_lib_suite_run "$SCRIPT_DIR/lib" || rc2=$?
+# shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
+SHELL_LIB_SUITE_SKIP_TABLE=""
 [[ $rc2 -eq 0 ]] || rc=1
 
 # completeness-gate / catalog-drift / consistency gates were retired (#528):
@@ -73,6 +83,10 @@ echo ""
 echo "== unit tests (replaydata/_lib/drive/turn-count_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/turn-count_test.sh" || rc=1
 
+echo ""
+echo "== unit tests (replaydata/_lib/drive/steps_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/steps_test.sh" || rc=1
+
 # Adapter-local driver libs. codex's boot gates are the only ones with a corpus
 # today (#1388) — the strings its interactive driver must recognize before codex
 # will accept a prompt. They earn a suite because the failure mode of a string
@@ -87,6 +101,11 @@ echo "== unit tests (replaydata/agents/deepseek-harness/child-turn_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/child-turn_test.sh" || rc=1
 echo "== unit tests (replaydata/agents/deepseek-harness/parent-ready_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/deepseek-harness/parent-ready_test.sh" || rc=1
+# The shared daemon view parent-ready.sh is now a thin call into (#2225):
+# wait_daemon_state's distinct failures. The runners' side of it (the capture,
+# the discovery scan and watch) is daemon-visibility_test.sh, run above.
+echo "== unit tests (replaydata/_lib/drive/daemon_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/daemon_test.sh" || rc=1
 # The mistral-vibe-v3 column (#2190): its journal archive's parts called
 # directly, then the driver run end to end against a stub vibe and a stub tmux
 # (the archive over rolling segments, the turn count, the staging contract, the

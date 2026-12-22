@@ -613,6 +613,10 @@ PY
 mutated=$?
 assert_eq "the probe's mutation applied" "0" "$mutated"
 
+# The pass ledger off (#2238): a gate CACHED from an earlier run in this
+# worktree would answer before the budget and never read NOT RUN, and a probe
+# run must not write records into the worktree's ledger.
+export PREFLIGHT_LEDGER=off
 if [[ "$mutated" -eq 0 ]]; then
   start=$SECONDS
   out=$(bash "$probe" --only go --budget 3 2>&1)

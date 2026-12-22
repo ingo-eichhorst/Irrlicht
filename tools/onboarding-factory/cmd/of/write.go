@@ -339,7 +339,8 @@ func (p *prereqFlag) Set(v string) error { *p = append(*p, v); return nil }
 
 const agentUsage = `usage: of agent add    --id i --name n --provider p [--min-version v] [--transcript-extension ext] [--prereq p]...
        of agent update --id i [--name n] [--provider p] [--min-version v] [--transcript-extension ext] [--prereq p]... [--add-prereq p]...
-                       [--maturity planned|alpha|beta|stable] [--capability trait=absent|untraced|traced]... [--pin-traced trait]...`
+                       [--maturity planned|alpha|beta|stable] [--capability trait=absent|untraced|traced]... [--pin-traced trait]...
+                       [--release-source kind:id[@major]|none] [--verified-version v]`
 
 func runAgent(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -423,8 +424,9 @@ func runAgentAdd(args []string, stdout, stderr io.Writer) int {
 // Only explicitly-passed fields are written, so an update naming just
 // --add-prereq cannot silently reset a name or provider. --prereq REPLACES the
 // whole list; --add-prereq APPENDS (skipping exact duplicates, so re-running a
-// promotion is idempotent). scenarios.json is touched only when --min-version
-// or --transcript-extension is passed, for the same reason.
+// promotion is idempotent). scenarios.json is touched only when --min-version,
+// --transcript-extension, --release-source or --verified-version is passed, for
+// the same reason.
 func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("of agent update")
 	var prereqs, addPrereqs, pinTraced prereqFlag
@@ -440,6 +442,8 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		minVer        = fs.String("min-version", "", "minimum supported agent version (rewrites the column registration)")
 		transcriptExt = fs.String("transcript-extension", "", "native transcript extension (for example jsonl.zstd)")
 		maturity      = fs.String("maturity", "", "claimed maturity: planned|alpha|beta|stable (#1369)")
+		releaseSource = fs.String("release-source", "", "where the newest release is read: kind:id[@major] or none (kinds: "+releaseKinds()+"; #2228)")
+		verifiedVer   = fs.String("verified-version", "", "the version the column's cells were last verified against (#2228)")
 		repoRoot      = fs.String(repoRootFlagName, ".", repoRootFlagUsage)
 	)
 	fs.Var(&prereqs, "prereq", "replace the recording prerequisites with these (repeatable)")
@@ -466,8 +470,23 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	if !agentUpdateHasMutation(fs, addPrereqs, caps, pinTraced) {
 		fmt.Fprintf(stderr, "of agent update: %s — nothing to do; pass at least one of "+
 			"--name, --provider, --prereq, --add-prereq, --min-version, --transcript-extension, --maturity, "+
-			"--capability, --pin-traced\n", *id)
+			"--capability, --pin-traced, --release-source, --verified-version\n", *id)
 		return exitUsage
+	}
+	// Every value this verb checks is checked, and every file it edits is read
+	// and parsed, before its first write below (adapters.json just above that
+	// write): it can write three files, and a refused update must leave all
+	// three as they were. A write that fails part-way is the one exception: the
+	// files are written one after another, not as one transaction.
+	if err := checkAdapterModelEdit(*maturity, caps, pinTraced); err != nil {
+		fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
+		return exitUsage
+	}
+	versionEdit, err := parseVersionMetaFlags(*repoRoot, *id,
+		passedString(fs, "release-source", releaseSource), passedString(fs, "verified-version", verifiedVer))
+	if err != nil {
+		fmt.Fprintf(stderr, "of agent update: %v\n", err)
+		return exitFail
 	}
 	// TWO FILES, TWO REGISTRIES — and this verb writes to both (#1803).
 	//
@@ -511,13 +530,26 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 			am.Prerequisites = append(am.Prerequisites, p)
 		}
 	}
+	// adapters.json is read here, before the catalog writes, not where it is
+	// written: one it cannot parse used to surface only after scenarios.json
+	// had been rewritten (#2228 review).
+	capEdit := flagPassed(fs, "maturity") || len(caps) > 0 || len(pinTraced) > 0
+	capModel, err := loadAdapterModelForEdit(*repoRoot, capEdit)
+	if err != nil {
+		fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
+		return exitUsage
+	}
+	if err := writeVersionMeta(*repoRoot, *id, versionEdit); err != nil {
+		fmt.Fprintf(stderr, "of agent update: %v\n", err)
+		return exitFail
+	}
 	if flagPassed(fs, "min-version") || flagPassed(fs, "transcript-extension") {
 		if rc := registerAgentColumn(*repoRoot, *id, *minVer, *transcriptExt, stderr); rc != exitOK {
 			return rc
 		}
 	}
-	if flagPassed(fs, "maturity") || len(caps) > 0 || len(pinTraced) > 0 {
-		if err := setAdapterModel(*repoRoot, *id, *maturity, caps, pinTraced); err != nil {
+	if capEdit {
+		if err := setAdapterModel(*repoRoot, capModel, *id, *maturity, caps, pinTraced); err != nil {
 			fmt.Fprintf(stderr, "of agent update: capability model: %v\n", err)
 			return exitUsage
 		}
@@ -535,7 +567,7 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "of agent update: %s ok (provider=%s, prereqs=%d)\n", *id, am.Provider, len(am.Prerequisites))
 		return exitOK
 	}
-	fmt.Fprintf(stdout, "of agent update: %s ok (capability model only; no agent metadata.json)\n", *id)
+	fmt.Fprintf(stdout, "of agent update: %s ok (no agent metadata.json)\n", *id)
 	return exitOK
 }
 
@@ -662,6 +694,15 @@ func runCellWrite(args []string, stdout, stderr io.Writer) int {
 	var cell shard.ShardAgent
 	if err := json.Unmarshal(b, &cell); err != nil {
 		fmt.Fprintf(stderr, "of cell write: --file is not valid metadata.json: %v\n", err)
+		return exitFail
+	}
+	// A hold is written only when it is one `of validate` would accept. It is
+	// read from the bytes: the decode above matches "hold" in any case and
+	// keeps the last of two, so one hold of two would be written in silence.
+	if _, violations := shard.ParseCellHold(b); len(violations) > 0 {
+		for _, msg := range violations {
+			fmt.Fprintf(stderr, "of cell write: %s\n", msg)
+		}
 		return exitFail
 	}
 	// Force the FK so the cell always links back to its catalog row.
@@ -841,7 +882,8 @@ func marshalNoEscape(v any) ([]byte, error) {
 // — and flagPassed would report true for a `--capability` that failed to
 // parse into an entry.
 func agentUpdateHasMutation(fs *flag.FlagSet, addPrereqs prereqFlag, caps capabilityFlag, pinTraced prereqFlag) bool {
-	for _, name := range []string{"name", "provider", "prereq", "min-version", "transcript-extension", "maturity"} {
+	for _, name := range []string{"name", "provider", "prereq", "min-version", "transcript-extension", "maturity",
+		"release-source", "verified-version"} {
 		if flagPassed(fs, name) {
 			return true
 		}
@@ -870,7 +912,7 @@ func loadAgentMetaForUpdate(repoRoot, id string, descriptive bool, stderr io.Wri
 			return am, false, exitFail
 		}
 		if !agentColumnRegistered(repoRoot, id) {
-			fmt.Fprintf(stderr, "of agent update: %q is not an onboarded column (see replaydata/agents/scenarios.json meta.min_versions; use `of agent add` for a new one)\n", id)
+			fmt.Fprintf(stderr, "of agent update: %v\n", notAColumnError(id))
 			return am, false, exitFail
 		}
 		return am, false, exitOK

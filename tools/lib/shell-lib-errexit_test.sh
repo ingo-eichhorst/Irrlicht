@@ -464,6 +464,11 @@ row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a corpus tha
 row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (refuses an empty corpus)' 2 \
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-empty"' \
     'shell_lib_suite_run "$TW_TMP/suite-empty" >/dev/null 2>&1'
+# A corpus whose only non-pass SKIPPED ITSELF (the status plus a reason in its
+# note): still 0, and the self-skip arm must not abort the caller on its way.
+row 'shell-lib-suite.sh::shell_lib_suite_run' 'shell_lib_suite_run (a corpus with a self-skip)' 0 \
+    '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/suite-self"; printf "exit 0\n" >"$TW_TMP/suite-self/a_test.sh"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/suite-self/b_test.sh"' \
+    'shell_lib_suite_run "$TW_TMP/suite-self" >/dev/null'
 
 # The same throwaway-corpus rule applies to exec, which is what the loop above
 # now runs every file through. Statuses stay distinctive: 0 for a file that
@@ -474,6 +479,235 @@ row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file tha
 row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (refuses a repeat)' 2 \
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-dup"; printf "exit 0\n" >"$TW_TMP/exec-dup/a_test.sh"; shell_lib_suite_exec "$TW_TMP/exec-dup/a_test.sh" >/dev/null' \
     'shell_lib_suite_exec "$TW_TMP/exec-dup/a_test.sh" >/dev/null 2>&1'
+# The self-skip status is returned as-is (77, distinctive), with the note read
+# and removed before the return — an abort there would leave the note behind.
+row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file that skips itself)' 77 \
+    '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-self"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/exec-self/a_test.sh"' \
+    'shell_lib_suite_exec "$TW_TMP/exec-self/a_test.sh" >/dev/null'
+
+# The local-preflight poster and its list (#2239). Every status driven is
+# distinctive: 0 for an answer or a post, 2 for a refused list or description.
+# A mapped login's 1 and every poster refusal (all 1) cannot be told apart
+# from an errexit abort, so they are graded by local-preflight_test.sh, which
+# is not under `-e`. The poster's row drives the one path that posts, against
+# a scratch repo with a pushed branch and a stubbed gh that only echoes.
+LP_DIR="$TW_TMP/lp"
+mkdir -p "$LP_DIR/bin" "$LP_DIR/w/tools/lib"
+(
+  cd "$LP_DIR" &&
+  printf 'format\tv1\nhost\th\tlp-login\ngate\th\tc\tgo\tg\tcovered\tr\n' >list.tsv &&
+  printf '#!/bin/sh\nif [ "$2" = user ]; then echo lp-login; else echo posted; fi\n' >bin/gh &&
+  chmod +x bin/gh &&
+  printf 'g\tPASS\n' >results && : >skips &&
+  git init -q --bare r.git &&
+  cd w && git init -q . &&
+  git config user.email tripwire@example.invalid && git config user.name tripwire &&
+  git config commit.gpgsign false &&
+  cp ../list.tsv tools/lib/local-preflight-covered.tsv &&
+  git add -A && git commit -qm lp && git checkout -q -b feat/x &&
+  git remote add origin "$LP_DIR/r.git" && git push -q -u origin feat/x
+) >/dev/null 2>&1 || { echo "FAIL: shell-lib-errexit_test — could not build the local-preflight scratch repo" >&2; exit 1; }
+row 'local-preflight.sh::_local_preflight_loud' '_local_preflight_loud' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_loud x 2>/dev/null'
+row 'local-preflight.sh::_local_preflight_refuse' '_local_preflight_refuse' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_refuse x 2>/dev/null'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (a valid list)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_list_check "$TW_TMP/lp/list.tsv"'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (refuses a malformed list)' 2 \
+    '. tools/lib/local-preflight.sh; printf "not\ta list\n" >"$TW_TMP/lp/bad.tsv"' \
+    'local_preflight_list_check "$TW_TMP/lp/bad.tsv" 2>/dev/null'
+row 'local-preflight.sh::local_preflight_host_for_login' 'local_preflight_host_for_login (a mapped login)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_host_for_login "$TW_TMP/lp/list.tsv" lp-login >/dev/null'
+row 'local-preflight.sh::local_preflight_covered' 'local_preflight_covered' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_covered "$TW_TMP/lp/list.tsv" h >/dev/null'
+row 'local-preflight.sh::local_preflight_hash' 'local_preflight_hash' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_hash "$TW_TMP/lp/list.tsv" >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 1 >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description (refuses a count of 0)' 2 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 0 2>/dev/null'
+row 'local-preflight.sh::local_preflight_post' 'local_preflight_post (a green run posts)' 0 \
+    '. tools/lib/local-preflight.sh; export PATH="$TW_TMP/lp/bin:$PATH" MUTATION_FIXTURES_STRICT=1; LP_HEAD=$(git -C "$TW_TMP/lp/w" rev-parse HEAD)' \
+    'local_preflight_post "$TW_TMP/lp/w" "$TW_TMP/lp/results" full "$TW_TMP/lp/skips" "$LP_HEAD" >/dev/null 2>&1'
+
+# The pass ledger (#2238). Driven against a copy of the scratch repo, never
+# this clone: a snapshot writes blobs and a record writes a ledger file, and
+# neither belongs in the tree under test. Every status chosen is distinctive
+# (0, 2, 3); the misses that answer 1 are graded by gate-ledger_test.sh, which
+# is not under `-e`.
+GL_SETUP='. tools/lib/gate-ledger.sh; . tools/lib/gate-inputs.sh; rm -rf "$TW_TMP/gl"; cp -R "$TW_REPO" "$TW_TMP/gl"; mkdir -p "$TW_TMP/gl/tools/lib"; printf "cat a.txt\n" >"$TW_TMP/gl/tools/lib/x-mutations_test.sh"; GL_H=0123456789abcdef0123456789abcdef01234567'
+GL_OPEN="$GL_SETUP"'; gate_ledger_open "$TW_TMP/gl" "$TW_TMP/gl-ledger.tsv"; rm -f "$TW_TMP/gl-ledger.tsv"'
+row 'gate-inputs.sh::gate_inputs' 'gate_inputs (a declared gate)' 0 \
+    "$GL_SETUP" \
+    'gate_inputs "go vet (core)"'
+row 'gate-inputs.sh::gate_inputs' 'gate_inputs (a gate with no row)' 2 \
+    "$GL_SETUP" \
+    'gate_inputs "no such gate"'
+row 'gate-inputs.sh::_gate_input_set' '_gate_input_set' 0 \
+    "$GL_SETUP" \
+    '_gate_input_set core go.work'
+row 'gate-inputs.sh::_gate_input_web' '_gate_input_web' 0 \
+    "$GL_SETUP" \
+    '_gate_input_web platforms/herdr'
+row 'gate-inputs.sh::_gate_input_package' '_gate_input_package' 0 \
+    "$GL_SETUP" \
+    '_gate_input_package platforms/macos tools/lib/swift-suite.sh'
+GL_WORK="$GL_OPEN"'; printf "go 1.26\nuse (\n\t./m // a module\n)\nuse ./n\n" >"$TW_TMP/gl/go.work"; mkdir -p "$TW_TMP/gl/m" "$TW_TMP/gl/n"; : >"$TW_TMP/gl/m/go.mod"; : >"$TW_TMP/gl/n/go.mod"'
+row 'gate-inputs.sh::_gate_input_go' '_gate_input_go' 0 \
+    "$GL_WORK" \
+    '_gate_input_go core'
+row 'gate-inputs.sh::_gate_input_go' '_gate_input_go (an unreadable go.work widens to the whole tree)' 0 \
+    "$GL_WORK"'; chmod 000 "$TW_TMP/gl/go.work"' \
+    '_gate_input_go core 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles' 0 \
+    "$GL_WORK" \
+    'gate_ledger_workspace_modfiles >/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles (an unreadable go.work)' 2 \
+    "$GL_WORK"'; chmod 000 "$TW_TMP/gl/go.work"' \
+    'gate_ledger_workspace_modfiles 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_workspace_modfiles' 'gate_ledger_workspace_modfiles (a use path leaving the repository)' 2 \
+    "$GL_WORK"'; printf "go 1.26\nuse ./m\nuse ../elsewhere\n" >"$TW_TMP/gl/go.work"' \
+    'gate_ledger_workspace_modfiles 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_root' '_gate_ledger_root (a root given)' 0 \
+    "$GL_OPEN" \
+    '_gate_ledger_root >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_root' '_gate_ledger_root (no root, outside git)' 1 \
+    "$GL_SETUP"'; mkdir -p "$TW_TMP/gl-nogit"; cd "$TW_TMP/gl-nogit"; export GIT_CEILING_DIRECTORIES="$TW_TMP"' \
+    '_gate_ledger_root 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_ars_version' '_gate_ledger_ars_version' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_ars_version >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_loud' '_gate_ledger_loud' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_loud "driven by the tripwire" 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_strict' '_gate_ledger_strict (a strict run)' 0 \
+    "$GL_SETUP"'; export MUTATION_FIXTURES_STRICT=1' \
+    '_gate_ledger_strict'
+row 'gate-ledger.sh::gate_ledger_open' 'gate_ledger_open' 0 \
+    "$GL_SETUP" \
+    'gate_ledger_open "$TW_TMP/gl" "$TW_TMP/gl-ledger.tsv"'
+row 'gate-ledger.sh::gate_ledger_open' 'gate_ledger_open (refuses a directory outside git)' 2 \
+    "$GL_SETUP"'; mkdir -p "$TW_TMP/gl-nogit"' \
+    'gate_ledger_open "$TW_TMP/gl-nogit" "" 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_close' 'gate_ledger_close' 0 \
+    "$GL_OPEN"'; gate_ledger_snapshot >/dev/null' \
+    'gate_ledger_close'
+row 'gate-ledger.sh::gate_ledger_snapshot' 'gate_ledger_snapshot' 0 \
+    "$GL_OPEN" \
+    'gate_ledger_snapshot >/dev/null'
+row 'gate-ledger.sh::gate_ledger_input_hash' 'gate_ledger_input_hash' 0 \
+    "$GL_OPEN"'; GL_T=$(gate_ledger_snapshot)' \
+    'gate_ledger_input_hash "$GL_T" a.txt tools >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_version_of' '_gate_ledger_version_of (a tool that fails)' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_version_of git --no-such-flag >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_tool_version' '_gate_ledger_tool_version' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_tool_version jq >/dev/null'
+row 'gate-ledger.sh::gate_ledger_toolchain' 'gate_ledger_toolchain' 0 \
+    "$GL_SETUP" \
+    'gate_ledger_toolchain jq posix'
+row 'gate-ledger.sh::gate_ledger_toolchain' 'gate_ledger_toolchain (refuses an unknown name)' 2 \
+    "$GL_SETUP" \
+    'gate_ledger_toolchain jq nosuchtool 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_record' 'gate_ledger_record' 0 \
+    "$GL_OPEN" \
+    'gate_ledger_record "a gate" full any "$GL_H" "$GL_H"'
+row 'gate-ledger.sh::gate_ledger_record' 'gate_ledger_record (refuses a malformed ledger)' 2 \
+    "$GL_OPEN"'; printf "torn\n" >"$TW_TMP/gl-ledger.tsv"' \
+    'gate_ledger_record "a gate" full any "$GL_H" "$GL_H" 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_lookup' 'gate_ledger_lookup (a hit)' 0 \
+    "$GL_OPEN"'; gate_ledger_record "a gate" full any "$GL_H" "$GL_H"' \
+    'gate_ledger_lookup "a gate" full any "$GL_H" "$GL_H" >/dev/null'
+row 'gate-ledger.sh::gate_ledger_lookup' 'gate_ledger_lookup (a malformed ledger)' 2 \
+    "$GL_OPEN"'; printf "torn\n" >"$TW_TMP/gl-ledger.tsv"' \
+    'gate_ledger_lookup "a gate" full any "$GL_H" "$GL_H" 2>/dev/null'
+row 'gate-ledger.sh::_gate_ledger_scan' '_gate_ledger_scan (keep)' 0 \
+    "$GL_OPEN"'; gate_ledger_record "a gate" full any "$GL_H" "$GL_H"' \
+    '_gate_ledger_scan keep "$TW_TMP/gl-ledger.tsv" >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_scan' '_gate_ledger_scan (a malformed ledger)' 3 \
+    "$GL_OPEN"'; printf "torn\n" >"$TW_TMP/gl-ledger.tsv"' \
+    '_gate_ledger_scan lookup "$TW_TMP/gl-ledger.tsv" >/dev/null'
+row 'gate-ledger.sh::_gate_ledger_package_reads' '_gate_ledger_package_reads' 0 \
+    "$GL_SETUP" \
+    '_gate_ledger_package_reads platforms/web >/dev/null'
+row 'gate-ledger.sh::gate_ledger_suite_inputs' 'gate_ledger_suite_inputs (a bounded suite)' 0 \
+    "$GL_SETUP"'; GATE_LEDGER_ROOT=$(cd "$TW_TMP/gl" && pwd -P)' \
+    'gate_ledger_suite_inputs tools/lib/x-mutations_test.sh >/dev/null'
+row 'gate-ledger.sh::gate_ledger_suite_inputs' 'gate_ledger_suite_inputs (not a mutation suite)' 3 \
+    "$GL_SETUP"'; GATE_LEDGER_ROOT=$(cd "$TW_TMP/gl" && pwd -P)' \
+    'gate_ledger_suite_inputs a.txt 2>/dev/null'
+row 'gate-ledger.sh::gate_ledger_suite_key' 'gate_ledger_suite_key' 0 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_record' 'gate_ledger_suite_record (a strict pass)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"' \
+    'gate_ledger_suite_record'
+row 'gate-ledger.sh::gate_ledger_suite_record' 'gate_ledger_suite_record (refuses with no key)' 2 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_record'
+row 'gate-ledger.sh::gate_ledger_suite_lookup' 'gate_ledger_suite_lookup (a hit)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record' \
+    'gate_ledger_suite_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_key' 'gate_ledger_suite_attest_key' 0 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_record' 'gate_ledger_suite_attest_record (a strict pass)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"' \
+    'gate_ledger_suite_attest_record'
+row 'gate-ledger.sh::gate_ledger_suite_attest_record' 'gate_ledger_suite_attest_record (refuses with no key)' 2 \
+    "$GL_OPEN" \
+    'gate_ledger_suite_attest_record'
+row 'gate-ledger.sh::gate_ledger_suite_attest_lookup' 'gate_ledger_suite_attest_lookup (a hit)' 0 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_attest_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_attest_record' \
+    'gate_ledger_suite_attest_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'gate-ledger.sh::gate_ledger_suite_attest_lookup' 'gate_ledger_suite_attest_lookup (an ordinary record only: a miss)' 1 \
+    "$GL_OPEN"'; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record' \
+    'gate_ledger_suite_attest_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+row 'shell-lib-suite.sh::_shell_lib_suite_cache_lookup' '_shell_lib_suite_cache_lookup (a hit)' 0 \
+    "$GL_OPEN"'; . tools/lib/shell-lib-suite.sh; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record; SHELL_LIB_SUITE_CACHE=on' \
+    '_shell_lib_suite_cache_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+
+# Which mutation suites run (#2237). The CI decision is driven down its two
+# answers — a same-repo PR's payload skips, a push runs — and the gone-path
+# listing in the scratch repo, which has an origin/main to diff against.
+# Every row answers 0 or 2: the arms that print "run" are still a 0.
+MS_SETUP='. tools/lib/mutation-scope.sh; printf "{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"o/r\"}},\"base\":{\"repo\":{\"full_name\":\"o/r\"}},\"user\":{\"login\":\"dev\",\"type\":\"User\"}}}\n" >"$TW_TMP/ms-event.json"; mkdir -p "$TW_TMP/ms-lib"; printf "exit 0\n" >"$TW_TMP/ms-lib/a-mutations_test.sh"; printf "swift_mutation_skip_without_xctest x\n" >"$TW_TMP/ms-lib/s-mutations_test.sh"'
+row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (a same-repo PR: skip)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
+    'mutation_scope_ci_decide'
+row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (an unreadable payload: run)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$TW_TMP/ms-no-such.json"' \
+    'mutation_scope_ci_decide'
+row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a same-repo PR: a skip table)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
+    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a push: no table)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push' \
+    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_needs_xctest' 'mutation_scope_needs_xctest (a Swift suite)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_needs_xctest "$TW_TMP/ms-lib/s-mutations_test.sh"'
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (no ledger loaded: every suite runs)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_select "x" "" "$TW_TMP/ms-lib/a-mutations_test.sh" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (refuses no suites)' 2 \
+    "$MS_SETUP" \
+    'mutation_scope_select "x" "" 2>/dev/null'
+row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths' 0 \
+    "$MS_SETUP"'; cd "$TW_REPO"' \
+    'mutation_scope_gone_paths >/dev/null'
+row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths (no merge base)' 2 \
+    "$MS_SETUP"'; cd "$TW_TMP"' \
+    'mutation_scope_gone_paths >/dev/null'
 
 # Driven against the committed fixture corpus rather than against a real
 # workflow: these rows grade what the functions do to their CALLER under -e,
@@ -548,6 +782,14 @@ row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (this host)' 0 \
 row 'swift-suite.sh::swift_xctest_probe' 'swift_xctest_probe (xcrun fails: the CLT-only path)' 0 \
     '. tools/lib/swift-suite.sh; mkdir -p "$TW_TMP/xct/bin" "$TW_TMP/xct/dev"; printf "#!/bin/sh\necho %s\n" "$TW_TMP/xct/dev" >"$TW_TMP/xct/bin/xcode-select"; printf "#!/bin/sh\nexit 1\n" >"$TW_TMP/xct/bin/xcrun"; chmod +x "$TW_TMP/xct/bin/xcode-select" "$TW_TMP/xct/bin/xcrun"; PATH="$TW_TMP/xct/bin:$PATH"' \
     'test "$(swift_xctest_probe)" = absent'
+# Returns 0 wherever the probe does not POSITIVELY answer `absent`; there it
+# EXITS the caller (77, or 1 under CI/strict), a process exit the leak
+# obligation's after-dump cannot follow. So only the returning path is driven
+# here, with xcode-select stubbed to name no directory (`unknown`); the exit
+# paths are graded in swift-fixture-xctest-skip_test.sh.
+row 'swift-mutation-assert.sh::swift_mutation_skip_without_xctest' 'swift_mutation_skip_without_xctest (probe unknown: the fixture runs)' 0 \
+    '. tools/lib/swift-mutation-assert.sh; mkdir -p "$TW_TMP/smx/bin"; printf "#!/bin/sh\necho %s\n" "$TW_TMP/smx/no-such-dir" >"$TW_TMP/smx/bin/xcode-select"; chmod +x "$TW_TMP/smx/bin/xcode-select"; PATH="$TW_TMP/smx/bin:$PATH"' \
+    'swift_mutation_skip_without_xctest tripwire-fixture'
 row 'swift-suite.sh::_swift_suite_descendants' '_swift_suite_descendants' 0 \
     '. tools/lib/swift-suite.sh' \
     '_swift_suite_descendants $$ >/dev/null'
@@ -618,7 +860,17 @@ row 'swift-suite.sh::_swift_suite_witness_domain_verdict' '_swift_suite_witness_
 # ACTIVE on this host, so an entry that stops naming a real function fails
 # rather than quietly doing nothing. tw_exempt_reason returns non-zero when the
 # function is drivable here, in which case its recipe runs normally.
-TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red'
+TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red
+ local-preflight-verify.sh::lpv_check_of
+ local-preflight-verify.sh::lpv_required_gate
+ local-preflight-verify.sh::lpv_safe
+ local-preflight-verify.sh::lpv_usage
+ local-preflight-verify.sh::lpv_host_rows
+ local-preflight-verify.sh::lpv_coverable
+ local-preflight-verify.sh::lpv_all
+ local-preflight-verify.sh::lpv_judge
+ local-preflight-verify.sh::lpv_get
+ local-preflight-verify.sh::lpv_decide'
 tw_exempt_reason() {
   case "$1" in
     'swift-suite.sh::swift_suite_run')
@@ -628,6 +880,10 @@ tw_exempt_reason() {
       ;;
     'mutation-assert.sh::assert_mutation_is_red')
       echo "drives tools/mutate.sh against a REAL tracked file and requires a clean git worktree as mutate.sh's own precondition (exit 4 otherwise) — the fixture-dependency category this file's own header names as exempt-worthy (#1823), not something safe to blind-call from a generic per-function walk. Its two callers (preflight-groups-skill-mutations_test.sh, simplify-angle-guard-mutations_test.sh) already exercise it directly and run under CI; both run under 'set -uo pipefail', never '-e', so the errexit contract this tripwire checks is not live for it in production use either."
+      return 0
+      ;;
+    'local-preflight-verify.sh::'*)
+      echo "executed, never sourced (#2264): sourcing it runs the dispatcher at its end, which exits. It runs as its own process under 'set -uo pipefail', never in a caller's shell, so a caller's -e cannot reach these functions; tools/lib/local-preflight-verify_test.sh drives every one of them through its judge and decide modes."
       return 0
       ;;
     'swift-mutation-assert.sh::assert_swift_test_goes_red')

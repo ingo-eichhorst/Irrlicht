@@ -7,7 +7,11 @@
 // before.
 package session
 
-import "strings"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+)
 
 // SessionMetrics holds computed performance metrics from transcript analysis.
 type SessionMetrics struct {
@@ -60,6 +64,32 @@ type SessionMetrics struct {
 	// file-based check remains the source of truth this signal is only ORed
 	// against, never a replacement for it.
 	PendingBackgroundAgentCount int `json:"pending_background_agent_count,omitempty"`
+
+	// OpenBackgroundAgentIDs lists, sorted, the agent ids of the background
+	// Agent launches this session made whose task-notification has not arrived
+	// yet (issue #2184). A child whose transcript is agent-<id>.jsonl for one of
+	// these ids is treated as a background agent still running, however long
+	// its transcript has been quiet, while the parent can still have one
+	// running: see AwaitsBackgroundAgent.
+	//
+	// It carries a real JSON tag on purpose. The production repository hands
+	// out JSON round-tripped copies (filesystem.SessionRepository.Load reads
+	// the session file; cachedSessionRepository.ListAll copies through
+	// json.Marshal), and the liveness sweep and reevaluateParent find the
+	// parent that way. A `json:"-"` field would read empty there and the
+	// exemption would never fire, while the services tests' mockRepo, which
+	// copies structs, would keep it and stay green.
+	// TestSessionMetrics_OpenBackgroundAgentIDsSurviveJSON pins the tag.
+	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
+
+	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
+	// arrived that no PendingBackgroundAgentCount has covered yet: Claude Code
+	// reports the count only at turn end (issue #2184). The tailer clears it at
+	// a turn end that carries a count, at any turn end before the transcript
+	// has shown one, and on agents_killed; it is not bounded by the launching
+	// turn (see backgroundAgentsMayRun). A real JSON tag for the reason
+	// OpenBackgroundAgentIDs carries one.
+	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 
 	// BackgroundProcessCount is the number of agent-spawned background
 	// processes the transcript shows as still open — for Claude Code, a
@@ -321,6 +351,12 @@ type SessionMetrics struct {
 	// this field, and the only comparison anywhere is `== ""` (see below).
 	PermissionMode string `json:"permission_mode,omitempty"`
 
+	// SessionTitle is the agent's own name for the session (issue #2210; the
+	// tailer's applySessionTitle has the precedence). Renderers label the
+	// session row with it and fall back to the git branch when it is empty.
+	// Display only; ClassifyState never reads it.
+	SessionTitle string `json:"session_title,omitempty"`
+
 	// PermissionPending is true when a PermissionRequest hook has fired and no
 	// corresponding PostToolUse/PostToolUseFailure has cleared it. Transient —
 	// set by the hook receiver in processActivity, not derived from transcript.
@@ -343,6 +379,18 @@ type SessionMetrics struct {
 	// such a pass without the #1366 dwell (#2205). Transient — per-pass, not
 	// persisted.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
+
+	// PassEventTypes and PassEventCount are the last tailer pass's
+	// tailer.SessionMetrics fields of the same names: the event types that
+	// pass applied (the newest MaxPassEventTypes of them) and how many it
+	// applied. Transient — never persisted — and read only by the --record
+	// decision trace (#2222), which moves them off the metrics after each
+	// read a classify pass decides from (the services package's
+	// SessionDetector.stashEventTypes). Two reads decide no pass and are left
+	// here, listed on no trace line, until the next Load drops them: a new
+	// session's first read and the startup re-evaluation's.
+	PassEventTypes []string `json:"-"`
+	PassEventCount int      `json:"-"`
 
 	// HookTurnDone is true when Claude Code's Stop hook fired for this session's
 	// current turn — an authoritative, per-adapter turn-done push delivered at
@@ -721,6 +769,86 @@ func (m *SessionMetrics) IsAgentDone() bool {
 	return false
 }
 
+// AwaitsBackgroundAgent reports whether the child whose transcript is at
+// childTranscriptPath is a background agent this session launched and still
+// waits on (issue #2184): the transcript is Claude Code's agent-<id>.jsonl,
+// <id> is in OpenBackgroundAgentIDs, and backgroundAgentsMayRun holds.
+//
+// Such a child is treated as running however long its transcript has been
+// quiet. A long model call writes nothing until the response lands, so #2184's
+// background agents went 184–288s without a write, past both the 90s orphan
+// promotion and the 2-minute stale reap that this predicate exempts them from.
+// The exemption ends when the parent's completion line closes the open entry,
+// when Claude Code's agents_killed line closes every entry, when
+// backgroundAgentsMayRun stops holding, or when the parent's process exits and
+// takes its children with it. Closing the entry
+// does not end the child by itself. A task-notification user line also
+// promotes it (applySubagentCompletions). A queued_command attachment only
+// closes the entry, after which the ordinary orphan promotion and stale reap
+// end it as they did before #2184. The attachment is the common shape: it
+// closed 247 of 335 launches in a one-off scan of the factory host's
+// transcripts on 2026-12-12 (not committed).
+//
+// Both the open set and backgroundAgentsMayRun are required. The open set
+// alone could hold a child whose completion the parser never saw; the second
+// condition alone would exempt every foreground subagent of a parent that also
+// has a background one running. Nil-safe: a session with no metrics awaits
+// nothing.
+func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool {
+	if m == nil || !m.backgroundAgentsMayRun() {
+		return false
+	}
+	id, ok := strings.CutPrefix(filepath.Base(childTranscriptPath), "agent-")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, ".jsonl")
+	return ok && slices.Contains(m.OpenBackgroundAgentIDs, id)
+}
+
+// backgroundAgentsMayRun reports whether this session can still have a
+// background agent running: Claude Code counts agents pending, or a launch
+// arrived that no count has covered yet (#2184).
+//
+// The second term exists because Claude Code reports the count only at a turn
+// boundary: applyPendingBackgroundAgentCount reads it off turn_duration. Until
+// then the count is the previous turn's value, 0 for a first launch. In #2184's
+// own session the agents were launched at 19:44:15–19:44:59Z and first counted
+// at 19:48:26Z, longer than the 2-minute stale reap. The gap also outlasts the
+// turn itself: the parent reads as done on its final reply and on its Stop
+// hook, both before turn_duration (at most 0.441s later across 433 turn ends
+// with agents pending, in a one-off scan of the factory host on 2026-12-12, not
+// committed), and the orphan promotion runs on exactly such a pass. So the term
+// is read off the transcript's lines, never off the parent's turn state.
+//
+// The mark is NOT bounded by the launching turn. The tailer clears it at a
+// turn end that carries a count, at any turn end before the transcript has
+// shown one (Claude Desktop never writes one), and on agents_killed, which
+// Claude Code writes after stopping every background agent
+// (applyBackgroundAgentDeltas). An interrupt writes no turn end, and in Claude
+// Code 2.1.283's source Esc or Ctrl+C during a turn leave the agents running,
+// so the mark rightly stays.
+// Claude Desktop writes its turn end late or not at all (PR #2214's acceptance
+// review counted 94 end_turn replies followed by the end of the file). While
+// the mark is set and the count is 0, an exempt child holds the parent working
+// through HasWorkInFlight, so a launch whose agent ended with neither a
+// completion line nor agents_killed holds both until a turn end clears the
+// mark or the parent's process exits. On the factory host on 2026-12-12 (a
+// one-off scan, not committed), each of the 15 async launches in the 5 Desktop
+// transcripts was followed by a stop_hook_summary, and 6 of 339 launches in
+// all had no turn end after them. Once the mark clears, only the count keeps
+// the exemption, and a count above zero already holds the parent working in
+// hasActiveChildren.
+func (m *SessionMetrics) backgroundAgentsMayRun() bool {
+	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
+}
+
+// MaxPassEventTypes bounds PassEventTypes, in the tailer that fills it and on
+// the decision-trace line that collects it, so the first pass over a long
+// transcript — every line of it is new — cannot write one enormous trace
+// line. The newest are kept: they are the ones the pass's verdict reads.
+const MaxPassEventTypes = 64
+
 // MergeMetrics merges new metrics with old, preserving old values when new are zero/empty.
 func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 	if newM == nil {
@@ -761,6 +889,11 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// "none pending" verdict — so it's copied verbatim, like
 		// BackgroundProcessCount, with no zero-carry-forward here.
 		PendingBackgroundAgentCount: newM.PendingBackgroundAgentCount,
+		// Sticky in the tailer like the count above, and an empty set is a
+		// real "none open" verdict, so it is copied verbatim too (#2184).
+		OpenBackgroundAgentIDs: newM.OpenBackgroundAgentIDs,
+		// Recomputed by the tailer every pass, and false is a real verdict.
+		BackgroundAgentLaunchedThisTurn: newM.BackgroundAgentLaunchedThisTurn,
 		// Background-process fields are recomputed from the transcript every
 		// pass (count + output paths + PIDs) — copy the new values verbatim.
 		// HasLiveBackgroundProcess is set by the detector's probe *after* this
@@ -792,6 +925,7 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// all green while live behaviour was broken (#1256).
 		TranscriptPermissionPending: newM.TranscriptPermissionPending,
 		PermissionMode:              newM.PermissionMode,
+		SessionTitle:                newM.SessionTitle, // verbatim, empty included: the tailer owns the title's clearing rule (#2210)
 		SubagentCompletions:         newM.SubagentCompletions,
 		AppliedTaskDeltas:           newM.AppliedTaskDeltas,
 		CumInputTokens:              newM.CumInputTokens,
@@ -825,6 +959,10 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// is listed for the reason TranscriptPermissionPending is: a field
 		// this allowlist omits never reaches the classify pass live (#2205).
 		TranscriptPermissionResolvedThisPass: newM.TranscriptPermissionResolvedThisPass,
+		// Per-pass, copied verbatim for the same reason; the --record decision
+		// trace (#2222) reads them off the merged metrics.
+		PassEventTypes: newM.PassEventTypes,
+		PassEventCount: newM.PassEventCount,
 
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the

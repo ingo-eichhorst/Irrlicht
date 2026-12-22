@@ -146,6 +146,10 @@ func (t *TranscriptTailer) resetAccumulatorsForRotation() {
 	// Re-reading from byte 0 counts every surviving user turn again, so the
 	// count restarts rather than adding them on top (#2109).
 	t.userTurns = 0
+	// The title is read from the file's records, so the re-read from byte 0
+	// re-derives it; a kept custom title would outrank whatever the rewritten
+	// file says (TestSessionTitle_ResetsOnRewrite, #2210).
+	t.sessionTitle = nil
 	t.tasks = nil
 	t.taskSeq = 0
 	t.pendingTaskCreates = make(map[string]string)
@@ -172,6 +176,13 @@ func (t *TranscriptTailer) resetAccumulatorsForRotation() {
 	t.openBackgroundProcs = make(map[string]string)
 	t.openBackgroundDeadlines = make(map[string]time.Time)
 	t.pendingBashPolls = make(map[string]string)
+	// The open background-agent launches were read from the prior file too.
+	t.openBackgroundAgents = make(map[string]struct{})
+	t.backgroundAgentLaunchedThisTurn = false
+	// Whether the file reports counts is re-learned from the new contents.
+	// Until its first turn_duration any turn end clears the mark again, the
+	// bounded side to err on.
+	t.turnEndCountSeen = false
 	// Drop the pre-rotation idle anchor so the post-scan idleFlusher
 	// hook doesn't synthesize a phantom turn_done against stale time.
 	t.lastLineSeenAt = time.Time{}
