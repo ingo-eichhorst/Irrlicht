@@ -1,26 +1,39 @@
 #!/usr/bin/env bash
-# nightly_test.sh — drives scripts/nightly.sh (#2231, phase N1) end to end under
-# stubs, and grades the night it records with the REAL `of nightly grade|report`.
+# nightly_test.sh — drives scripts/nightly.sh (#2231, phases N1 and N2) end to
+# end under stubs, and grades the night it records with the REAL
+# `of nightly grade|control|report`.
 #
 # What is stubbed, and what is not. Stubbed: run-cell.sh (NIGHTLY_RUN_CELL: a
 # live cell costs a paid model turn), the agent preflight lib from #2234
 # (NIGHTLY_AGENT_PREFLIGHT_LIB; this phase codes against its fixed contract),
-# the agent CLIs on PATH, and the `of` verbs that read a staged run or the
+# the agent CLIs on PATH, agent-install.sh (NIGHTLY_AGENT_INSTALL: a real install
+# downloads a package), and the `of` verbs that read a staged run or the
 # network (`record check`, `shape`, `release latest`, `nightly select`,
 # `status`). Not stubbed: nightly.sh itself, precheck.sh's version table,
-# lib/cli-version.sh, and `of nightly grade|report`, built from this checkout,
-# so a retry decision and a verdict here are the shipped judge's.
+# lib/cli-version.sh, and `of nightly grade|control|report`, built from this
+# checkout, so a retry decision, a control decision and a verdict here are the
+# shipped judge's.
+#
+# The install stub writes a fake CLI that prints the version it was asked for,
+# and the run-cell stub stamps the version it resolves from its own PATH, so a
+# version asserted below travelled the real path: prefix, PATH, run.
 #
 # Cases: preflight not_run gives NOT RUN and never calls run-cell; red then green
 # calls run-cell exactly twice; red twice stops at two; --shared-host skips
 # claudecode; a missing preflight lib exits 2; a dirty replaydata/agents refuses;
 # a pre-staging rc is NOT RUN; the coexist env reaches run-cell; --dry-run
 # writes nothing; a moved ref or touched replaydata/ turns the night red; a hung
-# cell is stopped at the timeout.
+# cell is stopped at the timeout. The --versions latest cases are at the end.
+#
+# Usage: nightly_test.sh [installed|latest]. No argument runs both halves; one
+# half is for the mutation suite, which judges each driver row by one of them.
 #
 # Bash 3.2 compatible (the test and the script it drives).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
+
+PART="${1:-both}"
+case "$PART" in both | installed | latest) ;; *) echo "  FAIL: unknown part '$PART'" >&2; exit 1 ;; esac
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NIGHTLY="$DIR/../nightly.sh"
@@ -60,7 +73,11 @@ chmod +x "$STUBS/bin/codex" "$STUBS/bin/claude" "$STUBS/bin/opencode"
 # ("ok", "not_run<TAB>reason", "garbage", "rc2"), defaulting to ok.
 cat > "$STUBS/preflight.sh" <<'EOF'
 agent_preflight() {
-  local f="$CTL/preflight.$1" v
+  local f="$CTL/preflight.$1" v on
+  on="$(codex --version | awk '{print $2}')"
+  echo "$1 $(codex --version)" >> "$CTL/preflight.saw"
+  # "preflight.<agent>@<version>" answers only while that codex is on PATH.
+  if [[ -f "$f@$on" ]]; then f="$f@$on"; fi
   if [[ -f "$f" ]]; then v="$(cat "$f")"; else v=ok; fi
   case "$v" in
     rc2) echo "stub could not decide" >&2; return 2 ;;
@@ -83,11 +100,22 @@ agent="$1"; cell="$2"
 n=$(( $(grep -c "^$agent $cell " "$CTL/run-cell.calls" 2>/dev/null || true) + 1 ))
 echo "$agent $cell $n" >> "$CTL/run-cell.calls"
 { echo "HOME=$IRRLICHT_ONBOARD_HOME"; echo "BIND=$IRRLICHT_ONBOARD_BIND_ADDR"; echo "RUNS=$IRRLICHT_ONBOARD_RUNS_DIR"; } > "$CTL/env.$agent.$cell.$n"
+{ echo "TMUX=${TMUX-unset}"; echo "TMUX_TMPDIR=${TMUX_TMPDIR-unset}"; echo "STUB_NO_UPDATE=${STUB_NO_UPDATE-unset}"; } >> "$CTL/env.$agent.$cell.$n"
+case "$agent" in
+  codex) v="$(codex --version | awk '{print $2}')" ;;
+  claudecode) v="$(claude --version | awk '{print $1}')" ;;
+  opencode) v="$(opencode --version)" ;;
+  *) v=unknown ;;
+esac
+vs="$v"; ve="$v"
+# "<start> <end>" overrides what the run records.
+[[ -f "$CTL/ver.$cell.$n" ]] && read -r vs ve < "$CTL/ver.$cell.$n"
 beh="staged"; [[ -f "$CTL/rc.$cell.$n" ]] && beh="$(cat "$CTL/rc.$cell.$n")"
 mk() { # <verdict> [<error>]
   local b="$IRRLICHT_ONBOARD_RUNS_DIR/$agent/$cell-20261221-0300$n"
   mkdir -p "$b"
-  jq -n --arg v "$1" --arg e "${2:-}" --arg s "$cell" '{verdict: $v, error: $e, scenario: $s}' > "$b/run-manifest.json"
+  jq -n --arg v "$1" --arg e "${2:-}" --arg s "$cell" --arg vs "$vs" --arg ve "$ve" \
+    '{verdict: $v, error: $e, scenario: $s, agent_cli_version_start: $vs, agent_cli_version_end: $ve}' > "$b/run-manifest.json"
 }
 case "$beh" in
   staged) mk STAGED ;;
@@ -100,6 +128,29 @@ esac
 exit 0
 EOF
 chmod +x "$STUBS/run-cell.sh"
+
+# agent-install stub: logs each install to $CTL/install.calls, fails with the
+# code in $CTL/install.<agent>.<version> when there is one, and otherwise writes
+# a prefix whose CLI prints the version. --env answers from $CTL/installenv.
+cat > "$STUBS/agent-install.sh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == --env ]]; then
+  cat "$CTL/installenv" 2>/dev/null || echo "none known: stub"
+  exit 0
+fi
+echo "$1 $2" >> "$CTL/install.calls"
+if [[ -f "$CTL/install.$1.$2" ]]; then
+  echo "npm output" >&2; echo "stub install of $1 $2 failed" >&2; exit "$(cat "$CTL/install.$1.$2")"
+fi
+bin="$CTL/prefix/$1/$2/bin"; mkdir -p "$bin"
+case "$1" in
+  codex) name=codex; line="codex-cli $2" ;;
+  claudecode) name=claude; line="$2 (Claude Code)" ;;
+  *) name="$1"; line="$2" ;;
+esac
+printf '#!/bin/sh\necho "%s"\n' "$line" > "$bin/$name"; chmod +x "$bin/$name"
+echo "$bin"
+EOF
 
 # of: the verbs that need a staged run or the network are answered from $CTL;
 # everything else (`nightly grade`, `nightly report`) is the real binary.
@@ -149,15 +200,28 @@ night() {
   RC=0
   OUT="$(CTL="$CTL" REAL_OF="$REAL_OF" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="$STUBS/of" \
     NIGHTLY_RUN_CELL="$STUBS/run-cell.sh" NIGHTLY_AGENT_PREFLIGHT_LIB="${PREFLIGHT_LIB:-$STUBS/preflight.sh}" \
+    NIGHTLY_AGENT_INSTALL="$STUBS/agent-install.sh" \
     IRRLICHT_ONBOARD_NIGHTS_DIR="$NIGHTS" PATH="$STUBS/bin:$PATH" \
     bash "$NIGHTLY" "$@" 2>&1)" || RC=$?
   NIGHT="$(find "$NIGHTS" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1)"
 }
 
 calls() { local n; n="$(grep -c "^$1 $2 " "$CTL/run-cell.calls" 2>/dev/null)"; echo "${n:-0}"; }
+# installs [<agent> <version>]: how often the installer ran, for that pair or at all.
+installs() { local n; n="$(grep -c "^${1:-}${2:+ $2}" "$CTL/install.calls" 2>/dev/null)"; echo "${n:-0}"; }
 report_rc() { RREP=0; "$REAL_OF" nightly report "$NIGHT" > "$CASE/report.out" 2>&1 || RREP=$?; }
 agent_field() { jq -r --arg a "$1" ".agents[] | select(.agent == \$a) | .$2" "$NIGHT/night.json"; }
 
+# The no-binary row needs an agent whose CLI is absent from THIS host's PATH:
+# the first of these that is. None absent means the row cannot be observed, and
+# that fails rather than passing.
+ABSENT=""
+for pair in hermes:hermes muse:muse kiro-cli:kiro-cli copilot:copilot deepseek-harness:dsh aider:aider; do
+  if ! command -v "${pair#*:}" >/dev/null 2>&1; then ABSENT="${pair%%:*}"; ABSENT_BIN="${pair#*:}"; break; fi
+done
+
+# The installed half is not indented under this `if`; its `fi` is marked.
+if [[ "$PART" != latest ]]; then
 echo "== preflight not_run gives NOT RUN and run-cell is never called =="
 new_case notrun
 printf 'not_run\tdocker is not installed\n' > "$CTL/preflight.codex"
@@ -193,6 +257,8 @@ assert_eq "run-cell called once" "1" "$(calls codex basic-turn)"
 report_rc
 assert_eq "green night exits 0" "0" "$RREP"
 assert_contains "verdict GREEN" ": GREEN" "$(cat "$CASE/report.out")"
+assert_eq "the default installs nothing" "0" "$(installs)"
+assert_eq "and asks for no version" "" "$(jq -r '.version_requested' "$NIGHT/cells.jsonl")"
 
 echo "== red twice stops at two attempts and is a red night =="
 new_case redred
@@ -202,6 +268,7 @@ assert_eq "run-cell called exactly twice, not three times" "2" "$(calls codex ba
 report_rc
 assert_eq "red night exits 1" "1" "$RREP"
 assert_contains "the red axis is named" "the spec broke on axis state" "$(cat "$CASE/report.out")"
+assert_eq "no control line on an installed night" "0" "$(grep -c '"role":"control"' "$NIGHT/cells.jsonl")"
 
 echo "== an ERROR run is red and retried =="
 new_case errorrun
@@ -275,13 +342,6 @@ assert_eq "without the flag claudecode is ready" "ready" "$(agent_field claudeco
 assert_eq "without the flag claudecode is driven" "1" "$(calls claudecode basic-turn)"
 
 echo "== generic preflight: no binary, no driver =="
-# The no-binary row needs an agent whose CLI is absent from THIS host's PATH:
-# the first of these that is. None absent means the row cannot be observed, and
-# that fails rather than passing.
-ABSENT=""
-for pair in hermes:hermes muse:muse kiro-cli:kiro-cli copilot:copilot deepseek-harness:dsh aider:aider; do
-  if ! command -v "${pair#*:}" >/dev/null 2>&1; then ABSENT="${pair%%:*}"; ABSENT_BIN="${pair#*:}"; break; fi
-done
 if [[ -z "$ABSENT" ]]; then
   fail "no-binary row" "an agent CLI absent from PATH" "every candidate is installed on this host"
 else
@@ -406,6 +466,181 @@ assert_eq "halted with the timeout reason" "halted after codex/basic-turn: timeo
 report_rc
 assert_eq "red night" "1" "$RREP"
 assert_contains "no manifest and a non pre-staging rc is red" "left no run manifest" "$(cat "$CASE/report.out")"
+
+fi # the installed half
+
+if [[ "$PART" != installed ]]; then
+# ---- --versions latest (#2231, phase N2) -------------------------------------
+# The host's codex is 0.179.0, the latest release 0.180.0, the verified 0.147.0.
+latest() { night --versions latest "$@"; }
+ctl_red() { echo 1 > "$CTL/check.codex-basic-turn-1"; echo 1 > "$CTL/check.codex-basic-turn-2"; }
+line_of() { jq -r "select($1) | $2" "$NIGHT/cells.jsonl"; }
+commit_case() { git -C "$NREPO" add -A && git -C "$NREPO" -c user.email=t@t -c user.name=t commit -q -m case; }
+classify_as() { printf '#!/bin/sh\necho "{\\"code\\":\\"%s\\"}"\n' "$1" > "$CASE/classify.sh"; }
+THREE_VERSIONS='"\(.version_requested) \(.version_start) \(.version_end)"'
+
+echo "== latest: the version under test is installed, on PATH, and proven =="
+new_case l_green
+echo "STUB_NO_UPDATE=1" > "$CTL/installenv"
+before="$(cksum < "$STUBS/bin/codex")"
+TMUX=/tmp/someone-elses,1,0 latest --agents codex
+assert_eq "exit 0" "0" "$RC"
+assert_eq "one install, of the latest" "codex 0.180.0" "$(cat "$CTL/install.calls")"
+assert_eq "preflight saw the version under test" "codex codex-cli 0.180.0" "$(cat "$CTL/preflight.saw")"
+assert_eq "the run asked for it, started and ended on it" "0.180.0 0.180.0 0.180.0" "$(line_of true "$THREE_VERSIONS")"
+assert_eq "the installed version is still recorded" "0.179.0" "$(agent_field codex installed)"
+assert_eq "the version under test is recorded" "0.180.0" "$(agent_field codex tested)"
+envf="$CTL/env.codex.basic-turn.1"
+assert_eq "the self-update switch reached the run" "STUB_NO_UPDATE=1" "$(grep '^STUB_NO_UPDATE=' "$envf")"
+assert_eq "TMUX is cleared, so TMUX_TMPDIR decides the server" "TMUX=unset" "$(grep '^TMUX=' "$envf")"
+tdir="$(sed -n 's/^TMUX_TMPDIR=//p' "$envf")"
+assert_contains "the run has a tmux directory of its own" "/tmp/irr-tmux." "$tdir"
+[[ ! -e "$tdir" ]] && pass "which is removed at exit" || fail "tmux directory" "gone" "present"
+assert_eq "the host's own codex is untouched" "$before" "$(cksum < "$STUBS/bin/codex")"
+report_rc
+assert_eq "green night" "0" "$RREP"
+assert_contains "verdict GREEN" ": GREEN" "$(cat "$CASE/report.out")"
+
+echo "== latest: no install or no lookup is NOT RUN, never the installed version =="
+new_case l_installfails
+echo 2 > "$CTL/install.codex.0.180.0"
+latest --agents codex
+assert_eq "a failed install is NOT RUN" "not_run" "$(agent_field codex status)"
+assert_eq "with the installer's reason" "installing codex 0.180.0 failed (exit 2): stub install of codex 0.180.0 failed" "$(agent_field codex reason)"
+assert_eq "and never driven on the installed version" "0" "$(calls codex basic-turn)"
+new_case l_norecipe
+echo 3 > "$CTL/install.codex.0.180.0"
+latest --agents codex
+assert_contains "no recipe is NOT RUN by name" "no install recipe: " "$(agent_field codex reason)"
+assert_eq "no recipe is never driven" "0" "$(calls codex basic-turn)"
+new_case l_nolookup
+touch "$CTL/latest-fails"
+latest --agents codex
+assert_contains "a failed lookup is NOT RUN by name" "the latest version could not be looked up: of release latest: boom" "$(agent_field codex reason)"
+assert_eq "a failed lookup installs nothing" "0" "$(installs)"
+assert_eq "a failed lookup is never driven" "0" "$(calls codex basic-turn)"
+new_case l_badenv
+echo "not an assignment" > "$CTL/installenv"
+latest --agents codex
+assert_contains "an --env line that is no KEY=VALUE is NOT RUN" "no KEY=VALUE" "$(agent_field codex reason)"
+
+echo "== latest: an agent the night refuses is never installed =="
+new_case l_shared
+latest --agents claudecode,codex,opencode --shared-host
+assert_eq "only codex was installed" "codex 0.180.0" "$(cat "$CTL/install.calls")"
+assert_contains "claudecode is NOT RUN" "shared config host" "$(agent_field claudecode reason)"
+new_case l_store
+mkdir -p "$NREPO/replaydata/agents/opencode-v2" && : > "$NREPO/replaydata/agents/opencode-v2/driver-interactive.sh"
+commit_case
+latest --agents opencode-v2
+assert_contains "a column that drives a running service is NOT RUN" "the version cannot be selected" "$(agent_field opencode-v2 reason)"
+assert_eq "and not installed" "0" "$(installs)"
+new_case l_noauth
+printf 'not_run\tnot logged in\n' > "$CTL/preflight.codex"
+latest --agents codex
+assert_eq "a preflight not_run still wins" "not logged in" "$(agent_field codex reason)"
+assert_eq "a preflight not_run is never driven" "0" "$(calls codex basic-turn)"
+if [[ -n "$ABSENT" ]]; then
+  new_case l_absent
+  mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
+  commit_case
+  latest --agents "$ABSENT"
+  assert_eq "an agent missing from the host can still be tested" "ready 0.180.0" "$(agent_field "$ABSENT" status) $(agent_field "$ABSENT" tested)"
+fi
+
+echo "== latest: red twice, green on the control is drift, and stays red =="
+new_case l_drift
+ctl_red
+latest --agents codex
+assert_eq "two attempts and one control" "3" "$(calls codex basic-turn)"
+assert_eq "the control ran on the verified version" "0.147.0 0.147.0 0.147.0" "$(line_of '.role == "control"' "$THREE_VERSIONS")"
+assert_eq "the attempts did not" "0.180.0 0.180.0 " "$(line_of '.role == ""' .version_start | tr '\n' ' ')"
+report_rc
+assert_eq "the night is red" "1" "$RREP"
+assert_contains "the cell is red on the version under test, attributed" "codex/basic-turn is red on 0.180.0 (drift)" "$(cat "$CASE/report.out")"
+assert_contains "the control's bundle is named" "Control bundle: \`runs/codex-basic-turn-control/" "$(cat "$CASE/report.out")"
+
+echo "== latest: red on both versions is not attributable =="
+new_case l_both
+ctl_red; echo 1 > "$CTL/check.codex-basic-turn-control"
+latest --agents codex
+assert_eq "one control, not retried" "3" "$(calls codex basic-turn)"
+report_rc
+assert_eq "red on both is a red night" "1" "$RREP"
+assert_contains "not attributable" "is red on 0.180.0 (not_attributable)" "$(cat "$CASE/report.out")"
+
+echo "== latest: a flaky cell costs no control =="
+new_case l_flaky
+echo 1 > "$CTL/check.codex-basic-turn-1"
+latest --agents codex
+assert_eq "red then green runs twice" "2" "$(calls codex basic-turn)"
+assert_eq "the control version was never installed" "0" "$(installs codex 0.147.0)"
+
+echo "== latest: a control that cannot run leaves the red unattributed, by name =="
+new_case l_ctlinstall
+printf 'basic-turn\nsession-start\n' > "$CTL/select.codex"
+ctl_red; echo 1 > "$CTL/check.codex-session-start-1"; echo 1 > "$CTL/check.codex-session-start-2"
+echo 2 > "$CTL/install.codex.0.147.0"
+latest --agents codex
+assert_eq "a control that did not install is never driven" "2" "$(calls codex basic-turn)"
+assert_eq "a failed control install is tried once per agent" "1" "$(installs codex 0.147.0)"
+report_rc
+assert_contains "the reason is reported" "the control on 0.147.0 did not run: installing codex 0.147.0 failed (exit 2)" "$(cat "$CASE/report.out")"
+assert_contains "unattributed" "is red on 0.180.0 (unattributed)" "$(cat "$CASE/report.out")"
+new_case l_ctlpreflight
+ctl_red; printf 'not_run\tlogin expired\n' > "$CTL/preflight.codex@0.147.0"
+latest --agents codex
+assert_eq "a control whose preflight is not ready is never driven" "2" "$(calls codex basic-turn)"
+assert_eq "its preflight reason is recorded" "preflight on 0.147.0: login expired" "$(line_of '.role == "control"' .not_run)"
+
+echo "== latest: a run off the requested version is red and gets no control =="
+new_case l_mismatch
+echo "0.180.0 0.181.0" > "$CTL/ver.basic-turn.1"; echo "0.180.0 unknown" > "$CTL/ver.basic-turn.2"
+latest --agents codex
+assert_eq "retried once, no control" "2" "$(calls codex basic-turn)"
+report_rc
+assert_eq "an off-version night is red" "1" "$RREP"
+assert_contains "a version that moved is named" "version mismatch: requested 0.180.0, the run started on 0.180.0 and ended on 0.181.0" "$(cat "$CASE/report.out")"
+assert_contains "an unreadable one is named" "version unreadable: requested 0.180.0" "$(cat "$CASE/report.out")"
+
+echo "== latest: the halt rule covers control runs, both ways =="
+new_case l_haltbefore
+echo 1 > "$CTL/check.codex-basic-turn-1"; echo error > "$CTL/rc.basic-turn.2"
+classify_as driver_session_leaked
+NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" latest --agents codex
+assert_eq "a halt prevents the control that was due" "2" "$(calls codex basic-turn)"
+assert_eq "and nothing is installed for it" "0" "$(installs codex 0.147.0)"
+assert_eq "the control is recorded as halted" "halted after codex/basic-turn: driver_session_leaked" "$(line_of '.role == "control"' .halted)"
+new_case l_haltafter
+printf 'basic-turn\nsession-start\n' > "$CTL/select.codex"
+ctl_red; echo error > "$CTL/rc.basic-turn.3"
+classify_as managed_file_restore_failed
+NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" latest --agents codex,opencode
+assert_eq "a control that dirties the host halts the next cell" "0" "$(calls codex session-start)"
+assert_eq "and the next agent" "0" "$(calls opencode basic-turn)"
+assert_eq "naming the control" "halted after codex/basic-turn (control on 0.147.0): managed_file_restore_failed" "$(line_of '.cell == "session-start"' .halted)"
+[[ -f "$NIGHT/complete" ]] && pass "a control halt still writes the marker" || fail "complete marker after a control halt" "present" "absent"
+
+echo "== latest --dry-run: names both versions, installs nothing =="
+new_case l_dry
+mkdir -p "$NREPO/replaydata/agents/muse" && : > "$NREPO/replaydata/agents/muse/driver-interactive.sh"
+commit_case
+latest --agents codex,muse,claudecode --shared-host --dry-run
+assert_eq "dry run exits 0" "0" "$RC"
+assert_eq "dry run installs nothing" "0" "$(installs)"
+assert_eq "dry run drives nothing" "0" "$(calls codex basic-turn)"
+assert_eq "dry run leaves no night dir" "" "$NIGHT"
+assert_eq "the version under test and the control are shown" "codex 0.179.0 0.180.0 0.147.0 READY: 1 cell(s)" "$(printf '%s\n' "$OUT" | grep '^codex' | tr -s ' ' | sed 's/ $//')"
+assert_contains "an agent with no recipe is shown NOT RUN" "NOT RUN: no install recipe for muse" "$OUT"
+assert_contains "a shared-host agent too" "NOT RUN: shared config host" "$OUT"
+
+echo "== an unknown --versions value refuses =="
+new_case l_badflag
+night --versions lates --agents codex
+assert_eq "an unknown --versions exits 2" "2" "$RC"
+assert_eq "an unknown --versions drives nothing" "0" "$(calls codex basic-turn)"
+
+fi # the latest half
 
 if [[ $fails -gt 0 ]]; then
   echo "nightly_test: $fails FAILED"

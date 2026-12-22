@@ -1,0 +1,96 @@
+{
+  "night": "20261222T004405Z",
+  "host": "factory",
+  "ref": "0123456789abcdef0123456789abcdef01234567",
+  "verdict": "red",
+  "reasons": [
+    "codex/basic-turn is red",
+    "codex/session-end is red",
+    "the night halted all live driving (halted after codex/session-end: timeout); 1 cell(s) were never driven"
+  ],
+  "agents": [
+    {
+      "agent": "claudecode",
+      "installed": "2.1.353",
+      "verified": "2.1.260",
+      "latest": "2.1.354",
+      "latest_error": "",
+      "status": "not_run",
+      "reason": "shared config host: a live cell writes the real home",
+      "cells": [],
+      "Green": 0,
+      "Yellow": 0,
+      "Red": 0,
+      "NotRun": 0
+    },
+    {
+      "agent": "codex",
+      "installed": "0.179.0",
+      "verified": "0.147.0",
+      "latest": "0.179.0",
+      "latest_error": "",
+      "status": "ready",
+      "reason": "",
+      "cells": [
+        "basic-turn",
+        "session-start",
+        "session-end"
+      ],
+      "Green": 0,
+      "Yellow": 1,
+      "Red": 2,
+      "NotRun": 0
+    },
+    {
+      "agent": "pi",
+      "installed": "1.10.0",
+      "verified": "0.83.0",
+      "latest": "",
+      "latest_error": "registry refused",
+      "status": "ready",
+      "reason": "",
+      "cells": [
+        "basic-turn"
+      ],
+      "Green": 0,
+      "Yellow": 0,
+      "Red": 0,
+      "NotRun": 1
+    }
+  ],
+  "cells": [
+    {
+      "agent": "codex",
+      "cell": "basic-turn",
+      "verdict": "red",
+      "reason": "run ended in ERROR: transcript_recording_or_uuid_missing (classified transcript_missing); retry: the spec broke on axis state",
+      "attribution": "unattributed",
+      "attempts": 2,
+      "bundle": "runs/codex-basic-turn-2/codex/b"
+    },
+    {
+      "agent": "codex",
+      "cell": "session-start",
+      "verdict": "yellow",
+      "reason": "transcript format changed: +tool_names read",
+      "attempts": 1,
+      "bundle": "runs/codex-session-start-1/codex/c"
+    },
+    {
+      "agent": "codex",
+      "cell": "session-end",
+      "verdict": "red",
+      "reason": "run-cell exited 124 and left no run manifest; no retry was recorded",
+      "attribution": "unattributed",
+      "attempts": 1
+    },
+    {
+      "agent": "pi",
+      "cell": "basic-turn",
+      "verdict": "not_run",
+      "reason": "halted after codex/session-end: timeout",
+      "attempts": 1,
+      "halted": true
+    }
+  ]
+}

@@ -232,6 +232,9 @@ subsequent lines are phases:
 
 (`of cell spec` forces `scenario_id` onto the meta line — you don't write it.)
 
+Use `"model_nonempty":true` instead of `"model":"<id>"` when the model is whatever
+the account boots on: an exact id fails as soon as the account's default changes.
+
 - **Phases** assert the user-observable arc only: state transitions, distinct
   session counts, parent-links, lifecycle. No internal flags, event kinds,
   reasons, or rule numbers. Anchor the birth by the adapter's session model:

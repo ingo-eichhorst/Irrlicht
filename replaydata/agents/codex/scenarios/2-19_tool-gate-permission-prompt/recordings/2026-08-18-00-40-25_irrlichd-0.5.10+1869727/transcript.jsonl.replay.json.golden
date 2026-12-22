@@ -21,6 +21,7 @@
     "flicker_count": 0,
     "flickers_by_category": {},
     "flickers_by_reason": {},
+    "estimated_cost_usd": 0.069394,
     "cum_input_tokens": 11716,
     "cum_output_tokens": 177,
     "cum_cache_read_tokens": 11008,
