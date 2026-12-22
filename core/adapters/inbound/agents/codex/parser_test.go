@@ -946,6 +946,64 @@ func TestParser_ProposedPlan_ClosedByUserReply(t *testing.T) {
 	}
 }
 
+// TestParser_Contribution_FlatCachedInputTokens uses the shape codex really
+// writes: cached_input_tokens beside input_tokens, not nested in
+// input_tokens_details (#2233). It was ignored, so cached input was priced at
+// the full rate. The numbers are a codex-cli 0.147.0 token_count record's.
+func TestParser_Contribution_FlatCachedInputTokens(t *testing.T) {
+	p := &Parser{}
+	ev := p.ParseLine(map[string]interface{}{
+		"timestamp": ts(0),
+		"type":      "event_msg",
+		"payload": map[string]interface{}{
+			"type": "token_count",
+			"info": map[string]interface{}{
+				"total_token_usage": map[string]interface{}{
+					"input_tokens":            float64(21829),
+					"cached_input_tokens":     float64(11264),
+					"output_tokens":           float64(5),
+					"reasoning_output_tokens": float64(0),
+					"total_tokens":            float64(21834),
+				},
+			},
+		},
+	})
+	if ev == nil || ev.Contribution == nil {
+		t.Fatal("expected a Contribution from cumulative usage")
+	}
+	if got := ev.Contribution.Usage; got.Input != 21829-11264 || got.CacheRead != 11264 {
+		t.Errorf("Input = %d, CacheRead = %d; want %d and 11264", got.Input, got.CacheRead, 21829-11264)
+	}
+}
+
+// TestParser_Contribution_PreUpgradeCursor: a cursor saved before
+// cached_input_tokens was read holds the whole prompt in Input. The first
+// record after the upgrade must count only the prompt's growth (5000).
+func TestParser_Contribution_PreUpgradeCursor(t *testing.T) {
+	p := &Parser{}
+	p.SetParserLedger(tailer.ParserLedger{CumCursor: &tailer.UsageBreakdown{Input: 100000, Output: 50}})
+	ev := p.ParseLine(map[string]interface{}{
+		"timestamp": ts(0),
+		"type":      "event_msg",
+		"payload": map[string]interface{}{
+			"type": "token_count",
+			"info": map[string]interface{}{
+				"total_token_usage": map[string]interface{}{
+					"input_tokens":        float64(105000),
+					"cached_input_tokens": float64(90000),
+					"output_tokens":       float64(60),
+				},
+			},
+		},
+	})
+	if ev == nil || ev.Contribution == nil {
+		t.Fatal("expected a Contribution from cumulative usage")
+	}
+	if got := ev.Contribution.Usage; got.Input+got.CacheRead != 5000 || got.Output != 10 {
+		t.Errorf("Input+CacheRead = %d, Output = %d; want 5000 and 10", got.Input+got.CacheRead, got.Output)
+	}
+}
+
 // TestParser_Contribution_CachedTokensDeductedFromInput verifies that
 // input_tokens_details.cached_tokens is used for CacheRead and deducted from
 // Input so cost isn't double-counted (OpenAI includes cached in input_tokens).

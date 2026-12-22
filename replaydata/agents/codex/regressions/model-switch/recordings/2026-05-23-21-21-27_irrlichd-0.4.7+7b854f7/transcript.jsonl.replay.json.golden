@@ -25,9 +25,10 @@
     "flickers_by_reason": {
       "force ready→working on first activity": 2
     },
-    "estimated_cost_usd": 0.0826705,
-    "cum_input_tokens": 63436,
+    "estimated_cost_usd": 0.0514801,
+    "cum_input_tokens": 32588,
     "cum_output_tokens": 28,
+    "cum_cache_read_tokens": 30848,
     "model_name": "gpt-5.2",
     "execution_confidence": 100
   },

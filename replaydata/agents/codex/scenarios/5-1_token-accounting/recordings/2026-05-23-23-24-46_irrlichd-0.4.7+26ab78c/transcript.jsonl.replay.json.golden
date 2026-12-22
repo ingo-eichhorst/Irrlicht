@@ -27,9 +27,10 @@
       "agent finished turn → ready": 2,
       "force ready→working on first activity": 1
     },
-    "estimated_cost_usd": 0.45456,
-    "cum_input_tokens": 90822,
+    "estimated_cost_usd": 0.154464,
+    "cum_input_tokens": 24134,
     "cum_output_tokens": 15,
+    "cum_cache_read_tokens": 66688,
     "model_name": "gpt-5.5",
     "execution_confidence": 100
   },

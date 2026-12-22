@@ -26,9 +26,10 @@
     "flickers_by_reason": {
       "turn ended with question or cue → waiting": 1
     },
-    "estimated_cost_usd": 0.305935,
-    "cum_input_tokens": 60683,
+    "estimated_cost_usd": 0.141199,
+    "cum_input_tokens": 24075,
     "cum_output_tokens": 84,
+    "cum_cache_read_tokens": 36608,
     "model_name": "gpt-5.5",
     "execution_confidence": 100
   },
