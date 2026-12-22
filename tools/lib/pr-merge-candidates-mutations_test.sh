@@ -183,15 +183,31 @@ assert_mutation_is_red 'ignoring a major change in the from/to fallback is caugh
   '#124 dependabot from/to major'
 
 # ── Holds ───────────────────────────────────────────────────────────────────
+# Owner decision 2026-12-22: a sensitive location is reported, never held.
+assert_mutation_is_red 'holding a PR for its location again is caught' "$S" \
+  '      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '      + [ $hits[] | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '#108 sensitive path — '
+
+assert_mutation_is_red 'letting suspicious content through with the locations is caught' "$S" \
+  '      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '      | unique ) as $hold' \
+  '#120 hidden content'
+
+assert_mutation_is_red 'counting an unreadable binary as a mere location is caught' "$S" \
+  '"tools", "install-path", "release", "git-metadata"];' \
+  '"tools", "install-path", "release", "git-metadata", "binary"];' \
+  '#131 every remaining path rule — '
+
 assert_mutation_is_red 'dropping the .github/ path rule is caught' "$S" \
   '  {rule: "github",             re: "^\\.github/"},' \
   '' \
-  '#108 sensitive path'
+  '#108 sensitive path hit'
 
 assert_mutation_is_red 'dropping the tools/ path rule is caught' "$S" \
   '  {rule: "tools",              re: "^tools/"},' \
   '' \
-  '#127 tools/ path'
+  '#127 tools/ path hit'
 
 assert_mutation_is_red 'dropping the unusual-path rule is caught' "$S" \
   '  if ($p | safe) == "<unusual>" then [{rule: "unusual-path", path: "<unusual>"}]' \
@@ -284,7 +300,7 @@ assert_mutation_is_red 'exiting 0 when nothing is actionable is caught' "$S" \
 assert_mutation_is_red 'starting an agent for a hold that needs no review is caught' "$S" \
   '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
   '        needs_agent: (map(select(.decision != "skip")) | length),' \
-  '#108 sensitive path alone'
+  '#116 unusual file name alone'
 
 assert_mutation_is_red 'starting no agent for an external-author hold is caught' "$S" \
   '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
@@ -365,7 +381,7 @@ assert_mutation_is_red 'matching paths case-sensitively is caught' "$S" \
 assert_mutation_is_red 'ignoring a renamed file'"'"'s previous name is caught' "$S" \
   '(if .previous_filename then path_hits(.previous_filename) else [] end)' \
   '[]' \
-  '#132 renamed out of .github/'
+  '#132 renamed out of .github/ hit'
 
 assert_mutation_is_red 'reading a pure rename as opaque is caught' "$S" \
   '  | (if (.patch == null) and .status != "removed" and ((.status == "renamed" and .changes == 0) | not)' \

@@ -36,7 +36,8 @@
 #
 #   tier      trusted | dependabot | external
 #   decision  review  eligible for the LLM review, and may merge if it is clean
-#             hold    needs a human by a deterministic rule; never merged
+#             hold    suspicious by a deterministic rule; needs a human and is
+#                     never merged
 #             skip    nothing to do now (draft, a check not green other than
 #                     a red advisory one, not mergeable, already decided at
 #                     this head SHA)
@@ -289,6 +290,14 @@ def latest_marker($collab):
   | sort_by(.updated_at) | last | del(.updated_at);
 
 # ── Sensitive paths ──
+# Two kinds of rule. A LOCATION rule (location_rules below) names a place in
+# the tree whose change deserves attention. It is printed in sensitive_hits
+# for the review and the report, and never holds a PR by itself: the owner
+# decided on 2026-12-22 that the gate holds only suspicious PRs, and editing
+# tools/ or a workflow is ordinary work here (that day it held 5 of the 5 PRs
+# it had newly decided). Every other rule is about CONTENT a reviewer cannot
+# read or that hides something, and it holds. An outsider'"'"'s PR is held by
+# `external-author` whatever it touches.
 # The issue'"'"'s list, widened (review of #2129) to agent config an agent loads
 # from anywhere in the tree: nested `.claude/`, other agents'"'"' directories,
 # `.mcp.json`, `CLAUDE.local.md`, and package-manager config (`.npmrc` can set
@@ -309,6 +318,9 @@ def path_rules: [
   {rule: "binary",             re: "\\.(exe|dll|so|dylib|a|o|bin|jar|war|class|pyc|wasm|node|zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|pkg|deb|rpm|whl|apk|ipa)$"},
   {rule: "minified",           re: "\\.min\\.(js|mjs|cjs|css)$"}
 ];
+
+def location_rules: ["github", "agent-config", "agent-instructions", "package-manager-config", "tools", "install-path", "release", "git-metadata"];
+def holding_hit: .rule as $r | location_rules | any(. == $r) | not;
 
 def path_hits($p):
   if ($p | safe) == "<unusual>" then [{rule: "unusual-path", path: "<unusual>"}]
@@ -439,7 +451,7 @@ def full($base; $hold_label; $commits; $files; $tree; $max_files; $max_bytes):
       # only a tree that says truncated == false is a complete one.
       + (if $tree.truncated != false then ["tree-truncated"] else [] end)
       + (if (($pr.title // "") + "\n" + ($pr.body // "")) | hidden_unicode then ["hidden-unicode-in-description"] else [] end)
-      + [ $hits[] | "sensitive:\(.rule)" ] | unique ) as $hold
+      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold
   | $base + {tier: $tier,
              decision: (if ($hold | length) > 0 then "hold" else "review" end),
              reasons: $hold,

@@ -1,3 +1,4 @@
 a workflow renamed out of .github/ with no content change: no patch (the
 shape measured on #1880), so the renamed exemption must keep it from reading as
-opaque, and the previous name must still hit sensitive:github.
+opaque, and the previous name must still be reported as a github hit
+(a location, so the PR stays review).

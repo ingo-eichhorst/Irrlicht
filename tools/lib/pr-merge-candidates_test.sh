@@ -97,7 +97,7 @@ row 'trusted and clean'               104 review trusted    '[]'
 row 'dependabot minor'                105 review dependabot '[]'
 row 'dependabot major'                106 hold   dependabot '["dependabot-major:vitest"]'
 row 'external author'                 107 hold   external   '["external-author"]'
-row 'sensitive path'                  108 hold   trusted    '["sensitive:github"]'
+row 'sensitive path'                  108 review trusted    '[]'
 row 'handled at the same SHA'         109 skip   trusted    "[\"handled:$(head_of 109)\"]"
 row 're-pushed after a hold'          110 hold   trusted    '["needs-human-label"]'
 
@@ -118,14 +118,14 @@ row 'dependabot indirect, same major' 123 review dependabot '[]'
 row 'dependabot from/to major'        124 hold   dependabot '["dependabot-major:undici"]'
 row 'dependabot Go minor'             125 review dependabot '[]'
 row 'required check never reported'   126 skip   trusted    '["ci-missing:build-test"]'
-row 'tools/ path'                     127 hold   trusted    '["sensitive:tools"]'
+row 'tools/ path'                     127 review trusted    '[]'
 row 'dependabot with a merge commit'  128 hold   external   '["dependabot-foreign-commit","external-author"]'
 row 'truncated tree, missing blob'    129 hold   trusted    '["sensitive:not-in-tree","tree-truncated"]'
 row 'non-collaborator, head in repo'  130 hold   external   '["external-author"]'
 
 # Rows added after review of #2129: one per rule that had none.
-row 'every remaining path rule'       131 hold   trusted    '["sensitive:agent-config","sensitive:agent-instructions","sensitive:binary","sensitive:git-metadata","sensitive:install-path","sensitive:minified","sensitive:package-manager-config","sensitive:release"]'
-row 'renamed out of .github/'         132 hold   trusted    '["sensitive:github"]'
+row 'every remaining path rule'       131 hold   trusted    '["sensitive:binary","sensitive:minified"]'
+row 'renamed out of .github/'         132 review trusted    '[]'
 row 'more files than the API returns' 133 hold   trusted    '["too-many-files"]'
 row 'dependabot non-manifest file'    134 hold   external   '["dependabot-non-manifest-file","external-author"]'
 row 'dependabot with no commits'      135 hold   external   '["dependabot-no-commits","external-author"]'
@@ -153,7 +153,7 @@ grep -q 'commits/.*/statuses' "$LOG" && echo "  PASS: the statuses were read for
   fail "no gh call read a commit's statuses: the skipped-job rule never asked"
 row 'commits API error'               148 hold   dependabot '["unreadable:commits"]'
 row 'file name ending in a newline'   149 hold   trusted    '["sensitive:unusual-path"]'
-row 'a skill file (ir:<name>)'        150 hold   trusted    '["sensitive:agent-config"]'
+row 'a skill file (ir:<name>)'        150 review trusted    '[]'
 
 # Advisory checks (owner decision 2026-12-01): red advisory checks excuse
 # UNSTABLE and nothing else.
@@ -178,6 +178,22 @@ want131='["agent-config=.Claude/settings.json","agent-config=.mcp.json","agent-c
 [ "$hits131" = "$want131" ] && echo '  PASS: #131 every path rule hits its own file' ||
   fail "#131 every remaining path rule — wanted hits $want131, got $hits131"
 
+# A location rule never holds (owner decision 2026-12-22), so its row above
+# reads `review` with no reason whether or not the rule fired. The hit itself
+# is what proves it did, and what the review and the report are told.
+hits() { # hits <label> <number> <hits-json>
+  local got
+  got=$(jq -c --argjson n "$2" '.prs[] | select(.number == $n) | [.sensitive_hits[] | "\(.rule)=\(.path)"] | sort' "$WORK/world.json")
+  if [ "$got" = "$3" ]; then
+    echo "  PASS: #$2 $1 is reported as $3"
+  else
+    fail "#$2 $1 — wanted hits $3, got ${got:-<no such PR in the output>}"
+  fi
+}
+hits 'sensitive path hit'            108 '["github=.github/workflows/test.yml"]'
+hits 'tools/ path hit'               127 '["tools=tools/preflight.sh"]'
+hits 'renamed out of .github/ hit'   132 '["github=.github/workflows/old.yml"]'
+hits 'skill file hit'                150 '["agent-config=.claude/skills/ir:example/SKILL.md"]'
 
 # Every PR in the world is pinned by a row above.
 pinned=$(grep -cE '^row .* [0-9]{3} (skip|review|hold) ' "$SELF")
@@ -283,9 +299,10 @@ fi
 # step 2 reviews for the owner. Any other hold is labelled and marked from the
 # classifier's fields alone, so on its own it exits 1. Its row is still
 # printed and still counts as actionable, so a run that does start holds it.
-# One-PR runs of the fixture world: #108 a trusted PR's first hold and #110 a
+# One-PR runs of the fixture world: #116 a trusted PR's first hold and #110 a
 # held PR re-pushed after its marker (the two cases the gate was reported
 # for), and #106 a dependabot major, which no longer starts an agent either.
+# #108 only touches a sensitive location, so it is an ordinary review.
 alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent>
   local label="$1" num="$2" want_rc="$3" want="$4,$5" got
   run_world world PRM_STUB_ONLY_PR="$num"
@@ -298,7 +315,8 @@ alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent
 }
 alone 'trusted and clean'      104 0 review 1
 alone 'external author'        107 0 hold   1
-alone 'sensitive path'         108 1 hold   0
+alone 'sensitive path'         108 0 review 1
+alone 'unusual file name'      116 1 hold   0
 alone 're-pushed after a hold' 110 1 hold   0
 alone 'dependabot major'       106 1 hold   0
 

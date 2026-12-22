@@ -114,10 +114,10 @@ jobs:
   # skipped and never asks for a macOS runner; any other answer, a failure of
   # this job included, runs it. The verifier, its list and its contract come
   # from the BASE ref's checkout, so a PR cannot loosen those. This workflow
-  # file is the PR's own, so a PR that edits it can skip anything; ir:pr-merge
-  # holds every `.github/` change for a human (pr-merge-candidates.sh's
-  # `github` path rule), and GitHub's ruleset counts a skipped job as passed
-  # whatever skipped it. On a push to main the base is the previous tip, and the status is the merged
+  # file is the PR's own, so a PR that edits it can skip anything, and
+  # GitHub's ruleset counts a skipped job as passed whatever skipped it.
+  # ir:pr-merge refuses a skip its own verifier does not confirm, and its
+  # review vetoes a workflow edit that weakens a check. On a push to main the base is the previous tip, and the status is the merged
   # PR's, counted only when the landed tree equals the attested one.
   # docs/ci-gates.md, "CI skips a covered macOS job (#2264)", is the spec.
   decide:
