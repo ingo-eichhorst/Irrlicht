@@ -83,10 +83,12 @@ type SessionMetrics struct {
 	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
 
 	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
-	// arrived after the transcript's last turn end, so
-	// PendingBackgroundAgentCount, reported only at turn end, does not count it
-	// yet (issue #2184). A real JSON tag for the reason OpenBackgroundAgentIDs
-	// carries one.
+	// arrived that no PendingBackgroundAgentCount has covered yet: Claude Code
+	// reports the count only at turn end (issue #2184). The tailer clears it at
+	// a turn end that carries a count, at any turn end before the transcript
+	// has shown one, and on agents_killed; it is not bounded by the launching
+	// turn (see backgroundAgentsMayRun). A real JSON tag for the reason
+	// OpenBackgroundAgentIDs carries one.
 	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 
 	// BackgroundProcessCount is the number of agent-spawned background
@@ -777,8 +779,9 @@ func (m *SessionMetrics) IsAgentDone() bool {
 // background agents went 184–288s without a write, past both the 90s orphan
 // promotion and the 2-minute stale reap that this predicate exempts them from.
 // The exemption ends when the parent's completion line closes the open entry,
-// when the parent's turn ends with no agents counted pending, or when the
-// parent's process exits and takes its children with it. Closing the entry
+// when Claude Code's agents_killed line closes every entry, when
+// backgroundAgentsMayRun stops holding, or when the parent's process exits and
+// takes its children with it. Closing the entry
 // does not end the child by itself. A task-notification user line also
 // promotes it (applySubagentCompletions). A queued_command attachment only
 // closes the entry, after which the ordinary orphan promotion and stale reap
@@ -805,8 +808,7 @@ func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool 
 
 // backgroundAgentsMayRun reports whether this session can still have a
 // background agent running: Claude Code counts agents pending, or a launch
-// arrived after the transcript's last turn end and so is not counted yet
-// (#2184).
+// arrived that no count has covered yet (#2184).
 //
 // The second term exists because Claude Code reports the count only at a turn
 // boundary: applyPendingBackgroundAgentCount reads it off turn_duration. Until
@@ -819,9 +821,24 @@ func (m *SessionMetrics) AwaitsBackgroundAgent(childTranscriptPath string) bool 
 // committed), and the orphan promotion runs on exactly such a pass. So the term
 // is read off the transcript's lines, never off the parent's turn state.
 //
-// The tailer clears the mark on any turn end, so it lasts at most the rest of
-// the launching turn. After that only the count keeps the exemption, and a
-// count above zero already holds the parent working in hasActiveChildren.
+// The mark is NOT bounded by the launching turn. The tailer clears it at a
+// turn end that carries a count, at any turn end before the transcript has
+// shown one (Claude Desktop never writes one), and on agents_killed, which
+// Claude Code writes after stopping every background agent
+// (applyBackgroundAgentDeltas). An interrupt writes no turn end, and in Claude
+// Code 2.1.283's source Esc or Ctrl+C during a turn leave the agents running,
+// so the mark rightly stays.
+// Claude Desktop writes its turn end late or not at all (PR #2214's acceptance
+// review counted 94 end_turn replies followed by the end of the file). While
+// the mark is set and the count is 0, an exempt child holds the parent working
+// through HasWorkInFlight, so a launch whose agent ended with neither a
+// completion line nor agents_killed holds both until a turn end clears the
+// mark or the parent's process exits. On the factory host on 2026-12-12 (a
+// one-off scan, not committed), each of the 15 async launches in the 5 Desktop
+// transcripts was followed by a stop_hook_summary, and 6 of 339 launches in
+// all had no turn end after them. Once the mark clears, only the count keeps
+// the exemption, and a count above zero already holds the parent working in
+// hasActiveChildren.
 func (m *SessionMetrics) backgroundAgentsMayRun() bool {
 	return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn
 }

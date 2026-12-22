@@ -286,6 +286,12 @@ func handleSystemEvent(raw map[string]interface{}, ev *tailer.ParsedEvent) {
 		}
 	case "away_summary":
 		applyAwaySummary(raw, ev)
+	case "agents_killed":
+		// Still skipped below: it is not a turn boundary. Ctrl+C writes it
+		// only when no turn is running, and the ctrl+x ctrl+k chord's handler
+		// checks no turn state in Claude Code 2.1.283's source, so it can
+		// come mid-turn. See BackgroundAgentsKilled for what it does say.
+		ev.BackgroundAgentsKilled = true
 	case systemSubtypeAPIError:
 		// Still skipped below — an api_error is not a turn boundary and must
 		// not be promoted to one — but the failure it describes is read off it

@@ -179,6 +179,10 @@ func (t *TranscriptTailer) resetAccumulatorsForRotation() {
 	// The open background-agent launches were read from the prior file too.
 	t.openBackgroundAgents = make(map[string]struct{})
 	t.backgroundAgentLaunchedThisTurn = false
+	// Whether the file reports counts is re-learned from the new contents.
+	// Until its first turn_duration any turn end clears the mark again, the
+	// bounded side to err on.
+	t.turnEndCountSeen = false
 	// Drop the pre-rotation idle anchor so the post-scan idleFlusher
 	// hook doesn't synthesize a phantom turn_done against stale time.
 	t.lastLineSeenAt = time.Time{}
