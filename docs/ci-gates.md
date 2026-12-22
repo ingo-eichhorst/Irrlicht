@@ -1477,6 +1477,11 @@ red, and its last lines say why, when:
 
 - a suite failed (the runner names it);
 - a suite skipped itself: this is the only place all of them are graded;
+- a suite in `tools/lib` left no line in `MUTATE_LOG`, the list
+  `tools/mutate.sh` keeps of what it mutates: it exited 0 without mutating
+  anything, or never ran. `opencode-v2-spec-bounce-mutations_test.sh` is exempt
+  by name, because it breaks copies of a recording without `tools/mutate.sh`;
+  the run is also red once that suite is gone or does leave a line;
 - a suite mutated a file its row in `tools/lib/mutation-subjects.tsv` does not
   list (below);
 - no suite was found.
@@ -1499,7 +1504,7 @@ mutates and the tests that judge it. A path ending in `/` stands for everything
 under it. `mutation_scope_select` (`tools/lib/mutation-scope.sh`) runs a suite
 when the diff changes, deletes or renames away one of those paths, or changes
 the suite itself. A change to a shared file selects only the suites that list
-it: for `tools/preflight.sh`, 9 of 96, and for `tools/mutate.sh`, none.
+it: for `tools/preflight.sh`, 9 of 98, and for `tools/mutate.sh`, only its own.
 
 A new suite needs a row. Three things enforce it:
 
@@ -1521,7 +1526,7 @@ How many suites a diff selects, before and after this rule, counted on
 2026-12-22 with the command below (before: the same call in 2327ebe45's tree,
 with its own arguments, 34 to 37 s each; after: under 1 s):
 
-| Diff | Before, of 95 | After, of 96 |
+| Diff | Before, of 95 | After, of 98 |
 |---|---|---|
 | `tools/preflight.sh` | 21 | 9 |
 | `core/pkg/tailer/tailer.go` and `core/adapters/inbound/agents/opencode/pid.go` | 72 | 6 |

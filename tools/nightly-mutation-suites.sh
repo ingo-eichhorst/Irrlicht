@@ -7,10 +7,12 @@
 #
 # Every suite runs even when an earlier one fails, and the last lines name each
 # problem. Exit 1 when a suite FAILED, when one skipped itself (this run is
-# where every suite is graded, so a skip here is graded nowhere), or when one
-# mutated a file its row in tools/lib/mutation-subjects.tsv does not list (a
-# diff to that file would not select the suite locally). Exit 2 when the run
-# could not be judged: no suite found, or the runner or a temp file failed.
+# where every suite is graded, so a skip here is graded nowhere), when one
+# mutated nothing through tools/mutate.sh (it proved nothing, whatever it
+# exited with; EXEMPT_SUITE below is the one exception), or when one mutated a
+# file its row in tools/lib/mutation-subjects.tsv does not list (a diff to that
+# file would not select the suite locally). Exit 2 when the run could not be
+# judged: no suite found, or the runner or a temp file failed.
 #
 # It needs a clean work tree (tools/mutate.sh) and, for the Swift suites, a
 # host with XCTest: MUTATION_FIXTURES_STRICT=1 makes either lack a failure.
@@ -26,6 +28,9 @@ cd "$ROOT" || exit 2
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nightly-mutation-suites.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 TABLE=tools/lib/mutation-subjects.tsv
+# The one suite that leaves no line in $MUTATE_LOG: it injects its bounces into
+# copies of a recording with its own python, never through tools/mutate.sh.
+EXEMPT_SUITE=opencode-v2-spec-bounce-mutations_test.sh
 SHELL_LIB_SUITE_SKIP_LOG="$TMP/self-skips"
 export MUTATE_LOG="$TMP/mutated" MUTATION_FIXTURES_STRICT=1
 : >"$SHELL_LIB_SUITE_SKIP_LOG" && : >"$MUTATE_LOG" || exit 2
@@ -42,6 +47,27 @@ fi
 while IFS=$'\t' read -r suite why; do
   problems="$problems$suite skipped itself, so nothing graded it: $why"$'\n'
 done <"$SHELL_LIB_SUITE_SKIP_LOG"
+
+# Every suite in tools/lib must have mutated something. The list comes from the
+# directory, not from the runner, so a suite that never ran is named too. A
+# suite that skipped itself is already named above.
+logged=$(cut -f1 "$MUTATE_LOG")
+skipped=$(cut -f1 "$SHELL_LIB_SUITE_SKIP_LOG")
+for f in tools/lib/$MUTATION_SCOPE_PATTERN; do
+  [ -e "$f" ] || continue
+  base=${f##*/}
+  if grep -qxF -- "$base" <<<"$logged"; then
+    [ "$base" = "$EXEMPT_SUITE" ] || continue
+    problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
+    continue
+  fi
+  [ "$base" != "$EXEMPT_SUITE" ] || continue
+  if grep -qxF -- "$base" <<<"$skipped"; then continue; fi
+  problems="$problems$base mutated nothing through tools/mutate.sh, so it proved nothing"$'\n'
+done
+if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then
+  problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it is gone: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
+fi
 
 # What each suite mutated, against its row. tools/mutate.sh takes a relative or
 # an absolute path.

@@ -104,8 +104,8 @@ red select "10. a missing table that selects nothing is caught" "$MS" \
   '  if rows=$(cat -- "$table" 2>/dev/null) && false; then' \
   "no table: every suite runs"
 red gone "11. a rename's old side lost to rename detection is caught" "$MS" \
-  'git diff --no-renames --diff-filter=D' \
-  'git diff --diff-filter=D' \
+  ' diff --no-renames --diff-filter=D' \
+  ' diff --diff-filter=D' \
   "gone paths (exit"
 
 # ── the tripwire: mutation_scope_table_check ──────────────────────────────────
@@ -193,6 +193,18 @@ red nightly "31. a runner that does not name the running suite is caught" "$SLS"
   ' SHELL_LIB_SUITE_FILE="$base" bash "$file"' \
   ' bash "$file"' \
   "a green night (exit"
+red nightly "48. a suite that mutated nothing, left green, is caught" "$NS" \
+  '  problems="$problems$base mutated nothing' \
+  '  : "$problems$base mutated nothing' \
+  "a suite that mutated nothing (exit 0)"
+red nightly "49. an exempt suite that mutates, left green, is caught" "$NS" \
+  '    problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did' \
+  '    : "$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did' \
+  "an exempt suite that mutates (exit 0)"
+red nightly "50. an exemption for a suite that is gone, left green, is caught" "$NS" \
+  'if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then' \
+  'if false; then' \
+  "an exemption for a missing suite (exit 0)"
 
 # ── preflight's mutation-suite gate ───────────────────────────────────────────
 red preflight "32. the cheap tools gate running the mutation suites too is caught" "$PF" \

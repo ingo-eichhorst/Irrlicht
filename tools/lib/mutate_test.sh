@@ -48,7 +48,7 @@ fi
 
 fails=0
 pass() { echo "  PASS: $1"; return 0; }
-fail() { echo "  FAIL: $1 — expected [$2] got [$3]"; fails=$((fails + 1)); return 0; }
+fail() { echo "FAIL: $1 — expected [$2] got [$3]"; fails=$((fails + 1)); return 0; }
 assert_eq() {
   if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1" "$2" "$3"; fi
 }
@@ -403,7 +403,12 @@ assert_eq "a refused mutation is not recorded" "1" "$(grep -c . "$log")"
 rm -f "$log"
 MUTATE_LOG="$repo/no-such-dir/log" run_mutate "$repo" "$THE_IF_ANCHOR" "$THE_IF_REPLACED" true
 assert_eq "an unwritable log refuses with its own exit code" "11" "$MUTATE_RC"
-assert_eq "...before the file is touched" "$(git -C "$repo" show HEAD:sample.go)" "$(cat "$repo/sample.go")"
+assert_eq "...and the file holds its committed content" "$(git -C "$repo" show HEAD:sample.go)" "$(cat "$repo/sample.go")"
+
+# The log is the mutated file itself: a line appended before the write is
+# overwritten by it, one appended after is still there when the test runs.
+MUTATE_LOG=sample.go run_mutate "$repo" "$THE_IF_ANCHOR" "$THE_IF_REPLACED" bash -c 'echo "last line=[$(tail -n 1 sample.go)]"'
+assert_contains "the log is appended before the mutation is written" "last line=[}]" "$MUTATE_OUTPUT"
 
 echo ""
 echo "== usage: refuses when the test command is missing entirely =="

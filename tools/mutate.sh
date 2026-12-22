@@ -88,15 +88,16 @@
 #      over.
 #  10  <file> changed after this tool read it — between taking the snapshot
 #      it counts/splices against and writing the mutation back. Checked by a
-#      single direct comparison against the live file immediately before the
+#      single direct comparison against the live file just before the
 #      write; nothing was written. Should be very rare and is safe to retry.
-#  11  $MUTATE_LOG is set and cannot be appended to (below).
+#  11  $MUTATE_LOG is set and cannot be appended to (below); the mutation was
+#      not written.
 #
-# MUTATE_LOG=<file>: append `<suite><TAB><file>` once every guard on the
-# arguments has passed, <suite> being $SHELL_LIB_SUITE_FILE (the test file
-# tools/lib/shell-lib-suite.sh is running) or `?`. The nightly run
-# (tools/nightly-mutation-suites.sh) compares it with
-# tools/lib/mutation-subjects.tsv. <test-cmd> does not inherit it.
+# MUTATE_LOG=<file>: append `<suite><TAB><file>` after every guard above has
+# passed and before <file> is written, <suite> being $SHELL_LIB_SUITE_FILE (the
+# test file tools/lib/shell-lib-suite.sh is running) or `?`. The nightly run
+# (tools/nightly-mutation-suites.sh) compares it with the suites it found and
+# with tools/lib/mutation-subjects.tsv. <test-cmd> does not inherit it.
 #
 # Implementation notes:
 #   - Literal text, not regex/glob. <anchor>/<replacement> are matched and
@@ -110,7 +111,7 @@
 #     reads that same immutable copy — so they cannot disagree with each
 #     other; they are three views of identical bytes, not three independent
 #     looks at a file that could be changing underneath them. The single
-#     place that still reads the LIVE file is one direct `cmp` immediately
+#     place that still reads the LIVE file is one direct `cmp` just
 #     before the final write, which is the one point a real concurrent
 #     change actually matters (guard #10). An earlier version re-read the
 #     live file a second time at apply time and re-checked the anchor there;
@@ -333,13 +334,14 @@ if ! cmp -s "$BACKUP" "$FILE"; then
   refuse 10 "'$FILE' changed after this tool read it — between taking the snapshot and applying the mutation. Refusing to write a mutation computed from bytes that are no longer there; run again."
 fi
 
-cat "$BACKUP.mutated" > "$FILE"
-rm -f "$BACKUP.mutated"
-
 if [[ -n "${MUTATE_LOG:-}" ]] &&
    ! printf '%s\t%s\n' "${SHELL_LIB_SUITE_FILE:-?}" "$FILE" >>"$MUTATE_LOG"; then
+  rm -f "$BACKUP.mutated"
   refuse 11 "cannot append to MUTATE_LOG ('$MUTATE_LOG'), so this mutation would go unrecorded"
 fi
+
+cat "$BACKUP.mutated" > "$FILE"
+rm -f "$BACKUP.mutated"
 
 echo "=== mutation applied to $FILE ==="
 

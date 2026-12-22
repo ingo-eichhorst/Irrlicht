@@ -19,7 +19,8 @@
 #             event; mutation-suites.yml is scheduled, dispatchable, read-only
 #             and calls the nightly script.
 #   nightly   tools/nightly-mutation-suites.sh in a scratch repository: every
-#             suite runs, and a failure, a self-skip, an undeclared subject and
+#             suite runs, and a failure, a self-skip, an undeclared subject, a
+#             suite that mutated nothing, a stale exemption from that rule and
 #             an empty corpus are each red, by name.
 #   preflight tools/preflight.sh in a scratch repository: the two tools gates
 #             split the corpus, an unscoped run skips the suites, --changed
@@ -245,6 +246,14 @@ if section gone "the paths a branch deletes"; then
   [[ "$ST" == 0 && "$OUT" == $'a.txt\nb.txt\nc.txt' ]] \
     && pass "a deletion, a rename's old side and an uncommitted deletion, sorted" \
     || { fail "gone paths (exit $ST)"; echo "$OUT" | indent; }
+  G2="$TMP/gone-accent"
+  new_repo "$G2"
+  (cd "$G2" && mkdir -p pkg/sub && printf 'a\n' >pkg/sub/é.go && git add -A && git commit -qm base &&
+    git update-ref refs/remotes/origin/main HEAD && git rm -q pkg/sub/é.go) >/dev/null || fail "gone: could not build the accent repository"
+  OUT=$(cd "$G2" && "$BASH" -c '. "$0"; mutation_scope_gone_paths' "$LIB/mutation-scope.sh" 2>&1); ST=$?
+  [[ "$ST" == 0 && "$OUT" == pkg/sub/é.go ]] \
+    && pass "a deleted path with a non-ASCII name is printed as it is, not quoted" \
+    || { fail "a deleted non-ASCII path (exit $ST)"; echo "$OUT" | indent; }
   OUT=$(cd "$TMP/empty-path" && "$BASH" -c '. "$0"; mutation_scope_gone_paths' "$LIB/mutation-scope.sh" 2>&1); ST=$?
   [[ "$ST" == 2 ]] && pass "outside a repository: exit 2" || fail "outside a repository answered $ST"
 fi
@@ -321,7 +330,10 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
     printf 'echo "ran a strict=${MUTATION_FIXTURES_STRICT:-}" >>"$MS_LOG"\ntools/mutate.sh src/a.txt one two true\n' >"$N/tools/lib/a-mutations_test.sh"
     printf 'echo "ran b" >>"$MS_LOG"\ntools/mutate.sh "$PWD/src/b.txt" one two true\n' >"$N/tools/lib/b-mutations_test.sh"
     printf 'echo "ran plain" >>"$MS_LOG"\n' >"$N/tools/lib/plain_test.sh"
-    printf 'a-mutations_test.sh\tsrc/a.txt\nb-mutations_test.sh\tsrc/\n' >"$N/tools/lib/mutation-subjects.tsv"
+    # The one suite the script exempts from mutating through tools/mutate.sh.
+    EXEMPT=opencode-v2-spec-bounce-mutations_test.sh
+    printf 'echo "ran exempt" >>"$MS_LOG"\n' >"$N/tools/lib/$EXEMPT"
+    printf 'a-mutations_test.sh\tsrc/a.txt\nb-mutations_test.sh\tsrc/\n%s\tsrc/\n' "$EXEMPT" >"$N/tools/lib/mutation-subjects.tsv"
   }
   run_nightly() {
     (cd "$N" && git add -A && git commit -qm x) >/dev/null
@@ -331,11 +343,11 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
     RAN=$(cat "$TMP/nightly.log")
   }
   build_nightly; run_nightly
-  [[ "$ST" == 0 && "$RAN" == $'ran a strict=1\nran b' ]] && has "every suite passed" "$OUT" \
+  [[ "$ST" == 0 && "$RAN" == $'ran a strict=1\nran b\nran exempt' ]] && has "every suite passed" "$OUT" \
     && pass "all green: every suite ran, strict, no other test file did, exit 0" \
     || { fail "a green night (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
 
-  printf 'echo "ran a" >>"$MS_LOG"; exit 1\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  printf 'tools/mutate.sh src/a.txt one two true; exit 1\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
   [[ "$ST" == 1 ]] && has "ran b" "$RAN" && has "FAILED: a-mutations_test.sh" "$OUT" && has "RED" "$OUT" \
     && pass "a failing suite is red and named, and the suites after it still ran" \
     || { fail "a failing suite (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
@@ -350,6 +362,20 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh mutated src/a.txt, which its row in tools/lib/mutation-subjects.tsv does not list" "$OUT" &&
     ! has "b-mutations_test.sh mutated" "$OUT" \
     && pass "a suite that mutates a file its row does not list is red and named" || { fail "an undeclared subject (exit $ST)"; echo "$OUT" | indent; }
+
+  build_nightly; printf 'exit 0\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  [[ "$ST" == 1 ]] && has "a-mutations_test.sh mutated nothing" "$OUT" && ! has "b-mutations_test.sh mutated" "$OUT" && ! has "$EXEMPT" "$(sed -n '/: RED/,$p' <<<"$OUT")" \
+    && pass "a suite that exits 0 without a mutation is red and named; the exempt one is not" \
+    || { fail "a suite that mutated nothing (exit $ST)"; echo "$OUT" | indent; }
+
+  build_nightly; printf 'tools/mutate.sh src/b.txt one two true\n' >"$N/tools/lib/$EXEMPT"; run_nightly
+  [[ "$ST" == 1 ]] && has "$EXEMPT is exempt from mutating through tools/mutate.sh, but it did" "$OUT" \
+    && pass "an exempt suite that mutates after all is red: the exemption is stale" \
+    || { fail "an exempt suite that mutates (exit $ST)"; echo "$OUT" | indent; }
+  build_nightly; rm "$N/tools/lib/$EXEMPT"; run_nightly
+  [[ "$ST" == 1 ]] && has "$EXEMPT is exempt from mutating through tools/mutate.sh, but it is gone" "$OUT" \
+    && pass "an exemption for a suite that is gone is red" \
+    || { fail "an exemption for a missing suite (exit $ST)"; echo "$OUT" | indent; }
 
   build_nightly; rm "$N/tools/lib/mutation-subjects.tsv"; run_nightly
   [[ "$ST" != 0 ]] && has "could not be compared" "$OUT" && pass "a missing subjects table is red" \

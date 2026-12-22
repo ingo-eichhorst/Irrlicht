@@ -103,13 +103,14 @@ mutation_scope_select() {
 
 # mutation_scope_gone_paths — the paths origin/main's merge base has that the
 # work tree does not: deletions, and the old side of every rename, which git's
-# rename detection would otherwise fold into the new name. 2 when no merge
+# rename detection would otherwise fold into the new name. A non-ASCII path is
+# printed as it is, as changed_files_vs_origin_main does. 2 when no merge
 # base can be found or the diff fails; the caller then treats the set as
 # unknown and runs every suite.
 mutation_scope_gone_paths() {
   local base out
   base=$(git merge-base origin/main HEAD 2>/dev/null) || return 2
-  out=$(git diff --no-renames --diff-filter=D --name-only "$base" -- 2>/dev/null) || return 2
+  out=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only "$base" -- 2>/dev/null) || return 2
   if [ -n "$out" ]; then printf '%s\n' "$out" | LC_ALL=C sort -u; fi
   return 0
 }

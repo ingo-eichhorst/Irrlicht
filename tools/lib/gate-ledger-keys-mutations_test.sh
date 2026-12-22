@@ -7,8 +7,8 @@
 # file breaks the key's scope, strictness and toolchain fields:
 #
 #   1. scope dropped from the key — a --changed pass answers an unscoped run;
-#   2. the rig smoke test (which runs mutation suites) keyed as any
-#      strictness;
+#   2. the rig smoke test (which runs shell test files) keyed as
+#      any strictness;
 #   3. an ars digest that follows only `ars --version`;
 #   4. core module tests not keyed on node, which ui_release_tree_test.go runs;
 #   5. onboarding-factory tests not keyed on tmux, without which
@@ -68,7 +68,7 @@ assert_mutation_is_red \
   "a --changed pass answered an unscoped run"
 
 assert_mutation_is_red \
-  "catches a gate that runs mutation suites keyed as any strictness" \
+  "catches a gate that runs shell test files keyed as any strictness" \
   "tools/lib/gate-inputs.sh" \
   '      GATE_INPUT_STRICT=1 ;;' \
   '      ;;' \
