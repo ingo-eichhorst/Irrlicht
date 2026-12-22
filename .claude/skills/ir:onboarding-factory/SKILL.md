@@ -30,7 +30,9 @@ orchestration. It NEVER reads or writes catalog files, cell metadata, specs, or
 recordings by hand — every operation is an [`of`](#the-of-cli) call, and `of`
 validates schema + referential integrity before it touches disk. If you find
 yourself about to `jq`, `Edit`, or `Write` something under `replaydata/`, stop:
-there is an `of` verb for it.
+there is an `of` verb for it. One read has no verb: `record` reads a cell's
+`metadata.json` for the assessment body, which `of` does not print. No write is
+exempt.
 
 **Why a dispatcher of subagents.** A full onboarding sweep runs hundreds of
 shell invocations and dumps every `events.jsonl` / `transcript.jsonl` into the

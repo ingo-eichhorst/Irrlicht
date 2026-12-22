@@ -13,19 +13,20 @@ lists its exact field set and points here for shared semantics.
 - **Stay within the line budget** stated in the verb's section (≤6 lines, ≤7
   for `record`).
 - **Never ask the dispatcher a question.** A subagent runs to a terminal
-  outcome and reports it. If blocked, return the blocking status with the
-  concrete blocker named in `notes` — not a question.
+  outcome and reports it. If blocked, name the concrete blocker in the field
+  your verb's contract has for it — `status: prereq_blocked` plus `notes` for
+  `record`, `prereqs:` for `assess` and `create-agent` — not a question.
 - **First line is the outcome key**: a `status:` / `verdict:` /
   `scenario_id:` / `agent:` line the dispatcher keys on to decide the next step.
 - **The factory is the only writer.** Every mutation a verb makes is an `of`
   call. A subagent never edits `replaydata/` by hand.
 
-## Cross-cutting fields (defined once, used by more than one verb)
+## Shared field definitions (a verb returns only the fields its contract lists)
 
 - **`commit_sha`** — short SHA of the commit this verb made (scenario row,
   agent column, or recording). `n/a` when it committed nothing. `assess` has no
   such field: it never commits, the dispatcher commits its cells.
-- **`notes`** — one or two sentences: the load-bearing reason, a drift flag, a
+- **`notes`** (`record`) — one or two sentences: the load-bearing reason, a drift flag, a
   scope note, a retry count, or an infra reason. Prose, not data.
 - **`prereq_blocked`** — a `status:` value (`record`) for a cell that
   can't proceed because of a human action the subagent can't take (switch to an

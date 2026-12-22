@@ -1,6 +1,6 @@
 # Seed Agent List
 
-Known coding agents and agent orchestrators to seed the initial scan. Step 3 of `SKILL.md` says when to search for agents not on this list.
+Known coding agents and agent orchestrators to seed the initial scan. On every run, also search for NEW agents not on this list.
 
 ## Coding Agents (terminal/IDE-based)
 

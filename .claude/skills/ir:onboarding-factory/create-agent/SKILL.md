@@ -107,7 +107,7 @@ of validate
 ```
 
 **Also register the slug in the tooling that hard-codes the adapter list.**
-Two tools keep their own list instead of reading the daemon's registry
+These files keep their own list instead of reading the daemon's registry
 (`agents.All()` in `core/adapters/inbound/agents/all.go`), so a new column is
 invisible to them until its slug is added by hand:
 
@@ -119,11 +119,19 @@ invisible to them until its slug is added by hand:
    session-storage path, and — only if the adapter needs a non-default
    transcript parser — a `parserFactories` entry. A fixture under
    `replaydata/agents/<slug>/` needs no case: it resolves through
-   `shard.DaemonAdapterForSlug`, whose `columnAdapters` map takes a row only
-   when the slug differs from the adapter's `AdapterName`.
+   `shard.DaemonAdapterForSlug`.
+3. `tools/promote-recording.sh` — add the same CLI-bin/version row as in
+   `precheck.sh`; `adapter-tables_test.sh` fails when the two tables differ.
+4. `tools/onboarding-factory/scripts/lib/agent-preflight.sh` — add `<slug>` to
+   `AGENT_PREFLIGHT_COLUMNS` and write its `_ap_arm_<slug>` function (dashes
+   become underscores); `agent-preflight_test.sh` fails on a column without one.
+5. Only when the slug differs from the adapter's `AdapterName`: add the pair to
+   `columnAdapters` in `tools/onboarding-factory/internal/shard/shard.go` AND to
+   `tools/onboarding-factory/scripts/lib/adapter-slug.sh`. A test keeps the two
+   equal.
 
-Until both are patched, `of record`'s precheck and the `replay` CLI reject the
-column.
+Until 1 and 2 are patched, `of record`'s precheck and the `replay` CLI reject
+the column.
 
 ### 3. Scaffold the interactive driver
 

@@ -194,6 +194,8 @@ nothing when one runs alone:
   process name matches a sibling worktree running the same script. Put the
   marker inside the log, which the outer redirect does not do:
   `{ timeout <N> bash <cmd>; echo "EXIT=$?"; } > <own-log> 2>&1`.
+  A stock macOS has no `timeout(1)`, so there this logs `EXIT=127` and runs
+  nothing: drop `timeout <N>` and set the Bash call's own timeout instead.
 - Ask about an exact ref with `tools/lib/ref-exists.sh <remote> <branch>`
   wherever the branch name is known. A substring search over `git ls-remote`
   output answers a different question and reported a landed push that had not

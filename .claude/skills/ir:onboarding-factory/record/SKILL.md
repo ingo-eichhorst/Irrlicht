@@ -111,12 +111,14 @@ description: >
 for.** `of status --json` gives you only the gap's *name*
 (`driver=gap:<primitive>`); the reasoning lives in the assessment **body**,
 which routinely names the exact defect and the exact precedent to copy. No `of`
-verb prints the body, so read it from the cell's file (reading is fine; every
-write still goes through `of`):
+verb prints the body, so this one read is the exception to "every read goes
+through `of`"; every write still does. The cell's folder is not always
+`<id>_<scenario>`, so find it by its `scenario_id`:
 
 ```bash
-jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]' \
-  replaydata/agents/<agent>/scenarios/<folder>/metadata.json
+CELL=$(grep -l '"scenario_id": "<scenario>"' \
+  replaydata/agents/<agent>/scenarios/*/metadata.json)
+jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]' "$CELL"
 ```
 
 Quote what it says about the gap in your work before porting anything. (Real
@@ -167,8 +169,9 @@ the copy. `of cell write` mirrors that value into the `.metadata` tier, so
 never edit the file in place:
 
 ```bash
-cp replaydata/agents/<agent>/scenarios/<folder>/metadata.json \
-  /tmp/<agent>-<scenario>.corrected-metadata.json
+CELL=$(grep -l '"scenario_id": "<scenario>"' \
+  replaydata/agents/<agent>/scenarios/*/metadata.json)
+cp "$CELL" /tmp/<agent>-<scenario>.corrected-metadata.json
 # set .details.assessment.driver_capability in the copy, then:
 of cell write --agent <agent> --scenario <scenario> \
   --file /tmp/<agent>-<scenario>.corrected-metadata.json

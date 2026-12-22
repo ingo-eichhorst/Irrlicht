@@ -88,13 +88,13 @@ heading, because the dependency items name the ticket and not the word. Nothing
 and no-dependency read identically, which is the shape `AGENTS.md` forbids of
 any check.
 
-A declared dependency that is already closed does not block. A ticket can
-declare more than one, so read every edge: tickets that share an unmerged
-dependency are all blocked until it merges, however disjoint their scopes are.
-Build the waves from the dependency order first, then apply scope overlap
-inside each wave.
-Dispatch the next wave only once the blocking PR has merged — a ticket whose
-dependency is merely open still has nothing to build on.
+A declared dependency stops blocking once its work is on `main`; an issue closed
+without a merged PR does not clear it. A ticket can declare more than one, so
+read every edge: tickets that share an unmerged dependency are all blocked
+until it merges, however disjoint their scopes are. Build the waves from the
+dependency order first, then apply scope overlap inside each wave. Dispatch the
+next wave only once the blocking PR has merged — a ticket whose dependency is
+merely open still has nothing to build on.
 
 **Prerequisite pass.** A ticket can require something no agent can obtain: a
 consented test account, a credential, a logged-in browser profile. Surface
@@ -154,10 +154,10 @@ otherwise three. The load observation behind that split lives in
 from a load-induced `TIMEOUT`. Cite it rather than retyping the figure.
 
 When every pair the checker compares reports `OVERLAP`, the wave size is one
-and the run is a serial pipeline. That is a valid fleet, not a refusal: tickets
-that all write into one tree always overlap. What the fleet contributes there
-is the ordering, the prerequisite report and the hand-back verification — none
-of which a single `ir:exec` run performs for itself.
+and the run is a serial pipeline. That is a valid fleet, not a refusal. What the
+fleet contributes there is the ordering, the prerequisite report and the
+hand-back verification — none of which a single `ir:exec` run performs for
+itself.
 
 Print the plan before any agent starts. Name the tickets, the directory keys
 the checker compared, the verdict per pair, the limit, and the rule that

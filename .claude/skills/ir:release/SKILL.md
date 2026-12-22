@@ -335,7 +335,7 @@ All tests must pass before proceeding.
 ## Step 5.5: Security Scan Gate
 
 Run before Step 6's ~5 minute Swift+DMG build, same fail-fast principle as
-the Step 7b race-guard check and the Step 6 smoke test.
+the Step 7b-guard race check and the Step 6 smoke test.
 
 ```bash
 tools/security-scan.sh

@@ -247,7 +247,8 @@ a subagent is not woken by its own background job, so the run stalls
 silently with the work committed but never pushed (`.claude/skills/ir:exec/SKILL.md`
 carries the same recipe). The same shape recurs for any subagent driving an interactive
 process, not just preflight — one Bash call per step, every wait a bounded
-polling loop, `timeout N` on anything that can hang.
+polling loop, `timeout N` on anything that can hang (a stock macOS has no
+`timeout(1)`: set the Bash call's own timeout there instead).
 
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook

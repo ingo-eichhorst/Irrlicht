@@ -41,7 +41,7 @@ Three rules govern every verdict:
    blocks it; `unknown` over a guess. Name the RIGHT owner on the daemon pillar:
    `bug` (product — `record` returns an `issue:` payload) vs `incapable`
    (architecture) vs the driver pillar's `gap:<primitive>` (tooling) each route
-   differently. Don't park ambiguity in `bug`: use `unknown`.
+   differently. Don't park ambiguity in `bug`.
 2. **Caveats over downgrades.** If the canonical spec is met but a narrow detail
    is gappy, keep `daemon=full` and put the gap in `caveats`. A caveat is NOT a
    `bug`: reserve `bug` for a spec-required observable the daemon mis-handles.
