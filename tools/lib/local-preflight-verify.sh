@@ -42,7 +42,8 @@
 #   4. its description matches LOCAL_PREFLIGHT_DESC_RE (format v1);
 #   5. its creator is the login <list> maps to the host the description names;
 #   6. its `covered=` hash is the hash of <list>;
-#   7. that host has at least one row for the job, and every one is covered;
+#   7. that host has at least one row for the job, every one is covered, and
+#      go-test has one for the gate `tools/lib mutation suites` (#2237);
 #   8. (push) the landed tree is the attested tree.
 # Anything unreadable is not covered. docs/ci-gates.md, "CI skips a covered
 # macOS job (#2264)", is the spec.
@@ -65,6 +66,20 @@ lpv_check_of() {
   esac
 }
 
+# lpv_required_gate <job> — a preflight gate without whose covered row the job
+# is never covered; prints nothing for a job that has none. go-test's is the
+# mutation suites (#2237): a same-repo PR's CI skips them, and preflight runs
+# them in a gate apart from the rest of tools/lib. If go-test could be covered
+# without that gate, `main` could skip go-test on the attested tree and the
+# suites would run nowhere on GitHub. A `covered` row means the poster required
+# that gate's PASS from a full, strict attest run, which runs every suite or
+# reports SKIP (tools/preflight.sh, mutation_suites_plan).
+lpv_required_gate() {
+  case "$1" in
+    go-test) echo "tools/lib mutation suites" ;;
+  esac
+}
+
 # lpv_safe <text> — what may go into a notice: login, timestamp and id
 # characters only, at most 100 of them, so a value cannot carry a newline or a
 # workflow command.
@@ -80,22 +95,22 @@ lpv_usage() {
   exit 2
 }
 
-# lpv_host_rows <list> <host> <check> — "<status>\t<ci-check>" for each of the
-# host's rows that belong to <check>.
+# lpv_host_rows <list> <host> <check> — "<status>\t<ci-check>\t<gate>" for each
+# of the host's rows that belong to <check>.
 lpv_host_rows() {
   awk -F '\t' -v h="$2" -v c="$3" \
-    '$1 == "gate" && $2 == h && ($3 == c || index($3, c "/") == 1) { print $6 "\t" $3 }' "$1"
+    '$1 == "gate" && $2 == h && ($3 == c || index($3, c "/") == 1) { print $6 "\t" $3 "\t" $5 }' "$1"
 }
 
 # lpv_coverable <list> <job> — true when some host covers every row of the
-# job, so a status could cover it at all. decide does not wait for a status
-# that could not cover anything.
+# job, its required gate's included, so a status could cover it at all. decide
+# does not wait for a status that could not cover anything.
 lpv_coverable() {
   local check
   check=$(lpv_check_of "$2") || return 1
-  awk -F '\t' -v c="$check" '
-    $1 == "gate" && ($3 == c || index($3, c "/") == 1) { n[$2]++; if ($6 != "covered") bad[$2] = 1 }
-    END { for (h in n) if (!(h in bad)) found = 1; exit found ? 0 : 1 }' "$1"
+  awk -F '\t' -v c="$check" -v g="$(lpv_required_gate "$2")" '
+    $1 == "gate" && ($3 == c || index($3, c "/") == 1) { n[$2]++; if ($6 != "covered") bad[$2] = 1; if ($5 == g) has[$2] = 1 }
+    END { for (h in n) if (!(h in bad) && (g == "" || h in has)) found = 1; exit found ? 0 : 1 }' "$1"
 }
 
 # ---- judge -----------------------------------------------------------------
@@ -201,17 +216,23 @@ lpv_judge() {
     return 0
   fi
 
-  # 7. per job: every row of the job is covered on that host
-  local check rows nrows excluded
+  # 7. per job: every row of the job is covered on that host, and its required
+  # gate has one
+  local check rows nrows excluded required
   for j in $jobs; do
     check=$(lpv_check_of "$j")
     rows=$(lpv_host_rows "$list" "$host" "$check")
     nrows=$(printf '%s' "$rows" | grep -c .)
     excluded=$(printf '%s\n' "$rows" | awk -F '\t' '$1 != "covered" && $2 != "" { print $2; exit }')
+    required=$(lpv_required_gate "$j")
     if [ "$nrows" -eq 0 ]; then
       printf '%s\tnot-covered\thost %s has no row for %s in the base list\n' "$j" "$(lpv_safe "$host")" "$check"
     elif [ -n "$excluded" ]; then
       printf '%s\tnot-covered\thost %s does not cover %s\n' "$j" "$(lpv_safe "$host")" "$(printf '%s' "$excluded" | LC_ALL=C tr -cd 'A-Za-z0-9 ._/()+-' | cut -c1-120)"
+    elif [ -n "$required" ] && ! printf '%s\n' "$rows" |
+      awk -F '\t' -v g="$required" '$1 == "covered" && $3 == g { f = 1 } END { exit f ? 0 : 1 }'; then
+      printf '%s\tnot-covered\thost %s has no row for the gate %s, which %s is never covered without\n' \
+        "$j" "$(lpv_safe "$host")" "$required" "$j"
     else
       printf '%s\tcovered\tby %s (host %s) at %s on %s, list %s\n' "$j" "$(lpv_safe "$creator")" \
         "$(lpv_safe "$host")" "$(lpv_safe "$created")" "$(lpv_safe "$sha")" "$(lpv_safe "$hash")"

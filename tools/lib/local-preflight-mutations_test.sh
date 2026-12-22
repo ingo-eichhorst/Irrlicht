@@ -346,12 +346,16 @@ assert_mutation_is_red \
   '  elif [[ "$rc" -eq 0 && "$ATTEST" == never &&' \
   "a self-skip was recorded as a pass"
 
+# #2237 folded the fixture gates into the mutation-suite gate, so no gate
+# reads another's row by index any more; what can go wrong in its place is the
+# uncovered mutation-suite gate planning, and appending a row, before
+# run_gate's own attest check.
 assert_mutation_is_red \
-  "catches a covered fixture's row read as the suite's" \
+  "catches the uncovered mutation-suite gate planned and given a row" \
   "$PREFLIGHT" \
-  '  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi' \
-  '  :' \
-  "toolhost --attest --only tools: exit"
+  '  if ! attest_skips "tools/lib mutation suites"; then' \
+  '  if true; then' \
+  "toolhost --attest --only tools --budget: exit"
 
 assert_mutation_is_red \
   "catches attest mode ignoring a gate that moved HEAD" \
@@ -379,7 +383,7 @@ assert_mutation_is_red \
   "$PREFLIGHT" \
   $'  if [[ "$ATTEST" != 1 ]]; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   $'  if true; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
-  "toolhost, a self-skipping fixture"
+  "toolhost, a self-skipping gate after the shell-lib suite"
 
 assert_mutation_is_red \
   "catches the attest temp file left behind by an early exit" \
@@ -401,6 +405,17 @@ assert_mutation_is_red \
   '  elif ! attest_skips "macOS Swift build + test"; then' \
   '  else' \
   "not macOS: exit"
+
+# ---- the real covered-gate list (lock: local-preflight_test.sh's part 3) -----
+# shellcheck disable=SC2034  # as above
+LOCK_TEST="tools/lib/local-preflight_test.sh"
+
+assert_mutation_is_red \
+  "catches a host losing its mutation-suites row (#2237)" \
+  "tools/lib/local-preflight-covered.tsv" \
+  $'gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
+  $'#gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
+  "host factory's rows do not match the CI checks"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-mutations: $fails FAILED"

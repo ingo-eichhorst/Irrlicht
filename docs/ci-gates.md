@@ -1039,8 +1039,9 @@ and its two awk programs (`gate-ledger-scan.awk`, `gate-ledger-tokens.awk`).
 **When a gate reports CACHED.** All of the following must hold:
 
 - it has a row in `gate-inputs.sh`, or its command is exactly
-  `bash tools/lib/<file>_test.sh` (the four fixture gates and
-  `static-site lint tests`), which is keyed as that tools/lib file is (below);
+  `bash tools/lib/<file>_test.sh` (`static-site lint tests`; the fixture
+  gates were too, until #2237 folded them into the mutation-suite gate), which
+  is keyed as that tools/lib file is (below);
 - the ledger loaded and is on (not `off`, not unreadable, not malformed);
 - `--no-cache` was not given;
 - a record matches all five key fields exactly.
@@ -1102,11 +1103,13 @@ half-written ledger. Two runs in one worktree can still lose one of their
 records to the other: the last rename wins. That loses a record but never
 invents one.
 
-**Per-file caching inside the `tools` gate.** The `tools/lib shell-lib tests`
-gate itself always runs. A record for the whole gate would hide the files that
-skip themselves. `tools/lib/shell-lib-suite.sh` caches file by file instead,
+**Per-file caching inside the two `tools/lib` gates.** `tools/lib shell-lib
+tests` and `tools/lib mutation suites` themselves always run. A record for the
+whole gate would hide the files that skip themselves. `tools/lib/shell-lib-suite.sh` caches file by file instead,
 but only when the caller sets `SHELL_LIB_SUITE_CACHE`. Preflight sets it;
-test.yml and smoke-test.sh do not, so CI runs every file.
+test.yml and smoke-test.sh do not, so CI never answers a file from a ledger.
+On a same-repo PR it skips the mutation suites by name instead (see
+"Mutation suites" below).
 
 - A cached file prints `== <file> == CACHED <hash> (passed <timestamp>)`.
 - The census gains a `cached N` column, and the census must still add up.
@@ -1127,9 +1130,12 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
   its tests read from outside it (`_gate_ledger_package_reads`).
 - **This derivation is a heuristic over shell and workflow literals.** A read
   that a Go, JS or Swift test assembles from path pieces is dropped, not
-  widened, unless one of those hand-kept lists names it. What bounds the cost
-  of a miss is that CI runs every suite on every push and never reads a
-  ledger.
+  widened, unless one of those hand-kept lists names it. CI never reads a
+  ledger, and `go-test` on a push to main runs every suite; main skips
+  `go-test` only for a tree whose attested run ran them all, from no per-file
+  record (#2264). Since #2237 a same-repo PR's CI does not run them, and
+  preflight selects the suites it runs from these same sets, so a miss can let
+  a break through such a PR; the next run on main catches it.
 - **A suite whose scan reaches a whole-repository command** (`git ls-files`,
   `git grep`, `find "$ROOT"`), that exceeds 40 scripts, or that tests a Go
   package whose own tests walk the whole repository
@@ -1140,8 +1146,9 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
 - **Every file with no bounded set** is keyed on the whole tree. Any change
   re-runs it, and an unchanged tree still caches it.
 
-#2237 reuses `gate_ledger_suite_inputs`. Exit 0 prints the set; exit 3 means
-the suite has no bounded set.
+#2237 reuses `gate_ledger_suite_inputs` to select suites (see "Mutation
+suites" below). Exit 0 prints the set; exit 3 means the suite has no bounded
+set.
 
 On this repository at the #2238 head, 77 of the 89 mutation suites derive a
 bounded set and 12 do not:
@@ -1152,6 +1159,17 @@ bounded set and 12 do not:
   which lists every tracked file;
 - one reaches `tools/state-vocabulary-lint.sh`;
 - `drive-daemon-mutations_test.sh` exceeds the 40-script limit.
+
+At #2237's head, rebased on #2263, it is 77 of 91 and 14. #2237's own
+`mutation-scope-mutations_test.sh` and #2263's
+`local-preflight-mutations_test.sh` reach `changed-files.sh` through
+`tools/preflight.sh`, like the six above. The same command took 42 s on the
+Factory host on 2026-12-22.
+
+With #2264, #2234 and #2231 merged it is 77 of 95 and 18: their four suites
+(`agent-preflight`, `nightly`, `local-preflight-verify`,
+`macos-skip-decision`) are all unbounded. The first three reach
+`changed-files.sh`, and the last reaches `tools/skill-lint.sh`.
 
 The command for these counts, in bash (it prints the count for exit 0 and for
 exit 3, and ran in 25 s on the Factory host on 2026-12-21):
@@ -1330,9 +1348,9 @@ versioned TSV (`format v1`). Its header documents the record kinds:
   `maintainer-mac` (`ingo-eichhorst`). The verifier checks a status's creator
   against the host it names.
 - `gate <host-id> <ci-check> <group> <preflight-gate> covered|excluded <reason>`:
-  one row per CI check per host. The CI checks are every step of
-  `test.yml`'s `go-test` job except its three setup steps, plus
-  `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
+  one row per CI check per host, and one more for the mutation suites (below).
+  The CI checks are every step of `test.yml`'s `go-test` job except its three
+  setup steps, plus `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
 
 **The join rule.** A row is `covered` only when the gate runs on that host,
 fits one 600 s call, and a strict attest run there ran it. The local run is
@@ -1345,15 +1363,40 @@ probes that Mac. The exclusions on the Factory host:
 - XCTest is missing (Command Line Tools only), which rules out `swift-test`,
   the Claude Desktop helper, and `swift-build`: CI runs
   `swift build --build-tests` (94 test files), which fails here.
-- The shell-lib suite carries the mutation corpus (about 81 min on CI), so it
-  does not fit one call. It stays excluded until #2237.
+- The mutation suites, `tools/lib mutation suites` (#2237), do not fit one
+  call: the 85 that ran here on 2026-12-22, before main's four new ones, took
+  3,498 s, and an attest run takes no `--chunk`. Five more need XCTest, so an
+  attest run would report the gate SKIP.
+- The shell-lib suite, `tools/lib shell-lib tests`, no longer carries them and
+  fits one call: its 60 files took 337 s on 2026-12-22, strict and with no
+  ledger, and none skipped itself. It stays excluded because no strict attest
+  run has run it there yet. Covering it alone would skip nothing, because
+  `go-test` also needs the mutation suites' row.
+
+**`go-test` needs the mutation suites' row.** `test.yml`'s "Test the shared
+shell libs" step is two gates here, so it has two rows: its own, and
+`test.yml/go-test/Test the shared shell libs/mutation suites`. A same-repo
+PR's CI skips those suites (#2237). If a status could cover `go-test` without
+them, `main` could skip `go-test` on the attested tree and they would run
+nowhere on GitHub. So the verifier never judges `go-test` covered on a host
+whose mutation-suites row is `excluded` or missing. A `covered` row there
+means a posting run passed that gate, and an attested pass of it is always the
+full set:
+
+- `--attest` refuses `--changed` and `--chunk`, so nothing narrows it;
+- a suite this host cannot run (XCTest) makes the gate SKIP before any suite
+  starts, and a suite that skips itself makes it SKIP afterwards. The post
+  refuses both;
+- it reads no per-file record, whichever run wrote it;
+- under `--budget` it is NOT RUN, with no suite started. It runs only in one
+  unbounded call, and the posting run runs it again: the gate is never CACHED.
 
 CI skips a job only when one host covers every row of it, so today no job is
 skipped on either host.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 
-- a row for every host and every CI check;
+- a row for every host and every CI check, and one for the mutation suites;
 - every row's gate is a gate `preflight.sh` runs in that group;
 - every covered gate has a `gate-inputs.sh` row or is one that runs every time.
 
@@ -1397,9 +1440,10 @@ names the first one that fails, and posts nothing:
 `tools/lib/preflight-attest_test.sh` drives the real `preflight.sh` end to end
 in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks, in turn,
 every list-parser rule and every poster refusal or attest-wiring check that a
-precondition can trip, and requires a red: 59 rows. The arms that answer a
-failing tool (git, shasum, mktemp) have no row; its header lists them. On the
-Factory host it took 262 s under bash 3.2 and 277 s under bash 5.3
+precondition can trip, and drops the real list's mutation-suites row. It
+requires a red each time: 60 rows. The arms that answer a failing tool (git,
+shasum, mktemp) have no row; its header lists them. On the Factory host its
+59 rows at #2264's head took 262 s under bash 3.2 and 277 s under bash 5.3
 (2026-12-21, `$SECONDS` around
 `MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
 
@@ -1415,13 +1459,172 @@ carried:
   authority. What remains is the risk the maintainer accepted with it: a
   failure only CI's toolchain or runner image would show is not caught for
   a skipped job, on the PR or on `main`.
-- In attest mode the shell-lib suite runs every file (it never answers a
-  file from a per-file record) and keeps its self-skip log, so a file that
-  skipped itself makes the gate read SKIP and the post refuse.
+- In attest mode the shell-lib suite and the mutation suites' gate (#2237)
+  run every file (they never answer a file from a per-file record) and report
+  self-skips to the attestation's log, so a file that skipped itself makes its
+  gate read SKIP and the post refuse.
 
-`tools/lib/preflight-attest_test.sh` sections 9 and 10 drive the first and
-the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks
+`tools/lib/preflight-attest_test.sh` section 9 drives the first, and sections
+10 and 11 the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks
 each of those two. The second is a change to the list, which no test drives.
+
+### Mutation suites — where they run (#2237)
+
+The `tools/lib/*-mutations_test.sh` suites were most of go-test's time. On main
+83e1c2b9b (run 50857991754, job 156971968611) go-test took 87.5 min. Its
+"Test the shared shell libs" step took 76.5 min of that, and the 89 mutation
+suites took 4,372 s of the step, against 221 s for the other 55 files. These
+are the job log's per-file header timestamps, differenced. Same-repo PRs
+before #2237 took 58 min (#2249, run 50670889250), 66 min (#2253, run
+50671218743) and 92 min (#2257, run 50742389263).
+
+**CI skips them on a same-repo PR.** test.yml's step and the recording-rig
+smoke test call `mutation_scope_ci` (`tools/lib/mutation-scope.sh`) before the
+runner. It skips the suites only when every check below passes. It reads only
+`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY` and the payload at
+`GITHUB_EVENT_PATH` (through jq):
+
+- the event is a `pull_request`;
+- its head repository is its base repository, which is the run's repository;
+- its author is a `User` whose login does not end in `[bot]`.
+
+Then it fills the runner's skip table (`SHELL_LIB_SUITE_SKIP_TABLE`) with every
+mutation suite and the reason:
+
+- the runner prints `== <file> == SKIPPED: <reason>` for each;
+- the census counts them (`skipped with a reason N`);
+- a `::notice` annotation says how many.
+
+Everything else runs every suite and prints why: a push to main, any other
+event, a fork, a bot (dependabot included), a payload it cannot read, no jq.
+A push to main whose `go-test` #2264 skips runs nothing, but it is skipped only
+when the merged PR's attested run ran every suite on the same tree: see "The
+local-preflight attestation", on `go-test`'s mutation-suites row.
+The runner refuses a table it cannot honour: a line with no reason, a path, a
+name no file matches.
+
+**The exception: XCTest suites.** A suite that calls
+`swift_mutation_skip_without_xctest` still runs on a same-repo PR, found by
+that call, not by name. There were five at #2237 (execution-confidence-swift,
+keychain-test-isolation-swift, quotachiplayout,
+sessionlistview-resolvechipmode, workerlist-waiting-swift), 242 s together on
+the run above. The Factory host has no XCTest, so for a PR made there, CI is
+the only place they run before the merge.
+
+**The expected go-test time on a same-repo PR is about 18–19 min.** This is an
+estimate from the figures above:
+
+- the steps before the shell-lib step take about 10.8 min;
+- the step itself drops from 76.5 min to about 7.7 min: 4,590 s, less the
+  4,372 s of mutation suites, plus the 242 s of XCTest suites it keeps, is
+  460 s;
+- the smoke test's one mutation suite (`atomic-promote-mutations_test.sh`)
+  took 1.4 s.
+
+The PR's own go-test run is the measurement.
+
+**Locally, the `tools/lib mutation suites` gate.** Preflight's `tools` group
+has two gates:
+
+- `tools/lib shell-lib tests`, in phase 1: every `tools/lib/*_test.sh` but the
+  mutation suites (`SHELL_LIB_SUITE_EXCLUDE`);
+- `tools/lib mutation suites`: the last gate of phase 2.
+
+Without `--changed` the second gate runs every suite. With `--changed` it runs
+the ones `mutation_scope_select` picks:
+
+1. **Every suite**, when the diff touches the mutation harness
+   (`GATE_LEDGER_SUITE_HARNESS`) or deletes or renames away any path. An input
+   that is gone is invisible to the input-set derivation.
+2. **Every suite with no bounded set** (18 of 95, above), whatever changed.
+3. **A suite whose input set holds a changed path**, or a directory above one.
+4. **A suite whose `fixture_gate` regex matches a changed path.** The six
+   former fixture gates are now extra selection edges, not gates.
+
+The gate prints each selected suite with its reason. The runner names each
+skipped one with its own.
+
+Under `--changed` or `--chunk` the suites run with
+`MUTATION_FIXTURES_STRICT=1`, so on a dirty tree they fail instead of exiting
+0 unrun. They are strict too when `CI` or `MUTATION_FIXTURES_STRICT` is
+already set (`--attest` sets it), since `tools/mutate.sh` and the Swift helper
+read either as strict. A strict run would fail the XCTest suites on a host without XCTest,
+so there the gate skips them by name, with that reason. It lists them with the
+files that skipped themselves. Under `--attest` that makes the whole gate SKIP
+(see "The local-preflight attestation").
+
+How many the last three merges select, on #2237's tree before its rebase onto
+#2263 (90 suites; #2263 added `local-preflight-mutations_test.sh`), with the
+CI seconds the selected suites took on run 50857991754:
+
+| Merge | Selected | CI seconds | Why |
+|---|---|---|---|
+| #2257 (83e1c2b9b) | 90 of 90 | 4,372 | it changed `tools/lib/shell-lib-suite.sh`, the harness |
+| #2249 (7fc085ed9) | 68 of 90 | 3,985 | |
+| #2253 (e38d0894b) | 37 of 90 | 2,768 | |
+
+The 90th suite is #2237's own, which has no CI time yet. The selection command,
+in bash, ran in 61 s for all three on the Factory host on 2026-12-22:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+m=83e1c2b9b
+changed=$(git diff --name-only "$m^" "$m")
+gone=$(git diff --no-renames --diff-filter=D --name-only "$m^" "$m")
+mutation_scope_select "$changed" "$gone" tools/lib/*-mutations_test.sh | grep -c '^run'
+```
+
+**Under `--budget`, no suite the ledger cannot answer starts.** A suite takes
+seconds to ten minutes, and one killed mid-row leaves its mutation in a tracked
+file. If any selected suite has no passing record for its exact inputs, the
+gate reports NOT RUN, names the suites and prints the `--chunk` calls that run
+them. A larger budget does not change this.
+
+So the pre-push hook (`--changed --budget 540`) refuses a push until the
+selected suites have records. That always includes the 18 unbounded ones,
+which are keyed on the whole tree, so the records must come from the tree being
+pushed. Commit, run the printed chunk calls, then push. `PREPUSH_BUDGET=0 git
+push` runs them inside the hook instead.
+
+**`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
+only every n-th, starting at the k-th, in name order. `1/n` to `n/n` together
+run each selected suite exactly once. Each is one foreground call. It implies
+`--only tools`, and is refused with `--budget`, `--linux`, `--attest` or another
+`--only` group: an attestation speaks for whole gates. A strict chunk run records its
+passes, so the hook's next lookup finds them; an attest run never reads those
+records.
+
+The printed calls number one per `MUTATION_SUITES_PER_CHUNK` (5) suites with
+no record, rounded up. Every selected suite is dealt to a chunk, so each chunk
+runs about five of those, and the ledger answers the rest.
+That figure was measured on the Factory host on 2026-12-22, by differencing
+the timestamps of the runner's `== <file> ==` lines over
+`tools/preflight.sh --changed --chunk k/10` runs:
+
+- the 85 suites that run there took 3,498 s in all;
+- the mean was 41 s and the median 20 s;
+- the slowest were `pr-merge-candidates` 332 s, `gate-ledger-reads` 288 s,
+  `gate-ledger-record` 276 s, `gate-ledger-keys` 212 s and `gate-ledger-sets`
+  208 s.
+
+Selecting costs time of its own when no rule selects every suite: it derives
+every input set. For a docs-only change on the Factory host on 2026-12-22 that
+took 27 s over 91 suites and 33 s over 95 (the 42 s count above was a
+heavier-loaded hour), in bash:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+time mutation_scope_select docs/ci-gates.md "" tools/lib/*-mutations_test.sh >/dev/null
+```
+
+Each `--chunk` call selects again before dealing. Five suites then average
+about 250 s a call. The chunk holding
+`pr-merge-candidates` comes to about 540 s, unless a second slow suite lands
+beside it.
+
+If a chunk outlives one call, split it. `k/n` is exactly `k/2n` plus
+`(k+n)/2n`, so one slice can be re-run in two halves without disturbing the
+rest.
 
 ### CI skips a covered macOS job (#2264)
 
@@ -1478,7 +1681,8 @@ its own, so one status can cover `go-test` and not `swift-test`:
    skips only the tree that was attested, whatever the merge method (the
    maintainer's reading (b));
 6. every row the host has for the job is `covered`. A job with an excluded
-   row, or no row, runs.
+   row, or no row, runs, and so does `go-test` when the host has no row for
+   the mutation suites (above).
 
 **Waiting.** On a PR, `decide` polls the statuses every 10 s for up to 300 s,
 because the status is posted after the push. It does not wait when the answer

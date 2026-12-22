@@ -507,9 +507,11 @@ gate_ledger_record() {
 # or Swift test builds from path pieces is invisible to it and is DROPPED,
 # not widened, unless a hand-kept list above names it
 # (GATE_LEDGER_GO_TEST_READS, GATE_LEDGER_GO_WHOLE_TREE_TESTS,
-# _gate_ledger_package_reads). What bounds the damage is that CI runs every
-# suite on every push, never from a ledger: a wrong CACHED costs a local
-# shortcut, not a merge gate.
+# _gate_ledger_package_reads). CI never reads a ledger, and every push to
+# main runs every suite, as does every PR from a bot or a fork. A same-repo
+# PR's CI skips them since #2237, and preflight's mutation-suite gate selects
+# them from these same sets (tools/lib/mutation-scope.sh), so a read missed
+# here can let a break through that PR, to be caught by the next run on main.
 
 # _gate_ledger_package_reads <package-dir> — files a package's tests read
 # from outside it, hand-listed from a grep of its test sources for `..` and

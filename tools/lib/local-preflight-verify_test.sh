@@ -8,7 +8,10 @@
 #           the host's login, a failure state, a stale hash, a wrong format
 #           version, a missing status, unreadable statuses, a missing or
 #           malformed list, a fork, an untrusted author and a job with no rows
-#           each give "not covered" with a named reason. The newest status
+#           each give "not covered" with a named reason. go-test is not
+#           covered when the host's `tools/lib mutation suites` row is
+#           excluded or missing (#2237), on a throwaway list and on the real
+#           one with every other go-test row covered. The newest status
 #           wins. On a push, a landed tree that is not the attested tree is
 #           not covered.
 #   decide  against a stubbed `gh` that logs every call and serves files: the
@@ -16,7 +19,8 @@
 #           deadline for one that never does (bounded by this file's own
 #           watchdog); a failed GET is not covered even when the failed call
 #           printed a valid answer; a job no host covers in full is decided at
-#           once, with no call; a push finds the merged PR and compares trees;
+#           once, with no call, and so is go-test with no mutation-suites
+#           row; a push finds the merged PR and compares trees;
 #           and the output file gets exactly one `<job>=<verdict>` line per job.
 #
 # Every check here is one #2264 adds, so its red is proven by committed
@@ -38,8 +42,8 @@ fail() { echo "FAIL: $1" >&2; rc=1; }
 TMP=$(mktemp -d -t lpv-test) || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-# The base list: host factory covers both of go-test's rows and swift-build,
-# and not swift-test; host mac covers nothing.
+# The base list: host factory covers go-test's three rows (the mutation suites'
+# among them) and swift-build, and not swift-test; host mac covers nothing.
 LIST="$TMP/list.tsv"
 printf '%s\n' \
   '# a throwaway list' \
@@ -48,6 +52,7 @@ printf '%s\n' \
   'host	mac	ingo-eichhorst' \
   'gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	probed' \
   'gate	factory	test.yml/go-test/gofmt check	go	gofmt	covered	probed' \
+  'gate	factory	test.yml/go-test/Test the shared shell libs/mutation suites	tools	tools/lib mutation suites	covered	probed' \
   'gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	covered	probed' \
   'gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	no XCTest' \
   'gate	mac	test.yml/go-test/Lint skill files	skills	skill-file lint	excluded	not probed' >"$LIST"
@@ -60,7 +65,7 @@ status() {
   jq -n --arg s "$1" --arg c "$2" --arg d "$3" --arg t "$4" --argjson i "$5" \
     '{context: "local-preflight", state: $s, creator: {login: $c}, description: $d, created_at: $t, id: $i}'
 }
-GOOD_DESC="v1 host=factory covered=$HASH gates=3"
+GOOD_DESC="v1 host=factory covered=$HASH gates=4"
 # statuses <file> <object>... — a statuses answer (newest first, as GitHub
 # returns it) with an unrelated context mixed in.
 statuses() {
@@ -106,11 +111,11 @@ statuses "$TMP/st.json" "$(status failure not-ingo "$GOOD_DESC" 2026-12-21T10:00
 judge
 expect "a failure state" go-test not-covered "is failure, not success"
 
-statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=000000000000 gates=3" 2026-12-21T10:00:00Z 5)"
+statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=000000000000 gates=4" 2026-12-21T10:00:00Z 5)"
 judge
 expect "a stale hash" go-test not-covered "stale, or the PR changed the list"
 
-statuses "$TMP/st.json" "$(status success not-ingo "v2 host=factory covered=$HASH gates=3" 2026-12-21T10:00:00Z 5)"
+statuses "$TMP/st.json" "$(status success not-ingo "v2 host=factory covered=$HASH gates=4" 2026-12-21T10:00:00Z 5)"
 judge
 expect "a wrong format version" go-test not-covered "does not match the v1 grammar"
 
@@ -132,7 +137,7 @@ expect "a list missing on the base ref" go-test not-covered "covered-gate list i
 # A status attesting the malformed list's own hash, so only the list check
 # stands between it and "covered".
 grep -v '^format' "$LIST" >"$TMP/noformat.tsv"
-statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=$(shasum -a 256 <"$TMP/noformat.tsv" | cut -c1-12) gates=3" 2026-12-21T10:00:00Z 5)"
+statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=$(shasum -a 256 <"$TMP/noformat.tsv" | cut -c1-12) gates=4" 2026-12-21T10:00:00Z 5)"
 judge --list "$TMP/noformat.tsv"
 expect "a malformed list (no format record)" go-test not-covered "malformed"
 statuses "$TMP/st.json" "$(status success not-ingo "$GOOD_DESC" 2026-12-21T10:00:00Z 5)"
@@ -147,10 +152,39 @@ expect "an untrusted author" go-test not-covered "dependabot[bot] is not on the 
 # A host with no swift rows at all.
 grep -v 'swift' "$LIST" >"$TMP/noswift.tsv"
 NHASH=$(shasum -a 256 <"$TMP/noswift.tsv" | cut -c1-12)
-statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=$NHASH gates=2" 2026-12-21T10:00:00Z 5)"
+statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=$NHASH gates=3" 2026-12-21T10:00:00Z 5)"
 judge --list "$TMP/noswift.tsv"
 expect "a job the host has no row for" swift-build not-covered "has no row for macos-swift.yml/swift-build"
 expect "the same status, a job it does cover" go-test covered
+
+# go-test and the mutation suites (#2237): a same-repo PR's CI skips them, so
+# a go-test covered without their gate would run them nowhere.
+# judge_list <list> — judge a valid status attesting <list> itself.
+judge_list() {
+  statuses "$TMP/st.json" "$(status success not-ingo "v1 host=factory covered=$(shasum -a 256 <"$1" | cut -c1-12) gates=3" 2026-12-21T10:00:00Z 5)"
+  judge --list "$1"
+}
+awk -F '\t' -v OFS='\t' '$2 == "factory" && $5 == "tools/lib mutation suites" { $6 = "excluded" } 1' "$LIST" >"$TMP/mut-excluded.tsv"
+awk -F '\t' '!($2 == "factory" && $5 == "tools/lib mutation suites")' "$LIST" >"$TMP/mut-missing.tsv"
+judge_list "$TMP/mut-excluded.tsv"
+expect "the mutation-suites row excluded" go-test not-covered "does not cover test.yml/go-test/Test the shared shell libs/mutation suites"
+expect "the mutation-suites row excluded, another job" swift-build covered
+judge_list "$TMP/mut-missing.tsv"
+expect "the mutation-suites row missing" go-test not-covered "has no row for the gate tools/lib mutation suites"
+expect "the mutation-suites row missing, another job" swift-build covered
+# The real list, so a row renamed there cannot leave the rule matching
+# nothing: with every factory go-test row covered go-test is covered, which
+# shows the three lists differ in that one row alone.
+REAL=tools/lib/local-preflight-covered.tsv
+awk -F '\t' -v OFS='\t' '$1 == "gate" && $2 == "factory" && index($3, "test.yml/go-test/") == 1 { $6 = "covered" } 1' "$REAL" >"$TMP/real-all.tsv"
+judge_list "$TMP/real-all.tsv"
+expect "the real list, every go-test row covered" go-test covered
+awk -F '\t' -v OFS='\t' '$2 == "factory" && $5 == "tools/lib mutation suites" { $6 = "excluded" } 1' "$TMP/real-all.tsv" >"$TMP/real-excluded.tsv"
+judge_list "$TMP/real-excluded.tsv"
+expect "the real list, only the mutation-suites row excluded" go-test not-covered "Test the shared shell libs/mutation suites"
+awk -F '\t' '!($2 == "factory" && $5 == "tools/lib mutation suites")' "$TMP/real-all.tsv" >"$TMP/real-missing.tsv"
+judge_list "$TMP/real-missing.tsv"
+expect "the real list, the mutation-suites row missing" go-test not-covered "has no row for the gate tools/lib mutation suites"
 
 statuses "$TMP/st.json" \
   "$(status failure not-ingo "$GOOD_DESC" 2026-12-21T11:00:00Z 9)" \
@@ -272,6 +306,15 @@ if [[ "$ST" == 0 && "$GOT" == "swift_test=not-covered" && "$CALLS" == 0 && "$TOO
   pass "a job no host covers in full: decided at once, with no gh call"
 else
   fail "an uncoverable job: exit $ST, output '$GOT', $CALLS call(s), ${TOOK}s; stdout: $OUT"
+fi
+
+rm -f "$SRV"/*
+statuses "$SRV/statuses"
+decide "${PR[@]}" --jobs "go-test" --deadline 6 --interval 1 --list "$TMP/mut-missing.tsv"
+if [[ "$ST" == 0 && "$GOT" == "go_test=not-covered" && "$CALLS" == 0 && "$TOOK" -lt 5 ]]; then
+  pass "go-test on a list with no mutation-suites row: decided at once, with no gh call"
+else
+  fail "go-test, no mutation-suites row: exit $ST, output '$GOT', $CALLS call(s), ${TOOK}s; stdout: $OUT"
 fi
 
 rm -f "$SRV"/*

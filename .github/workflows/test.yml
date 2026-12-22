@@ -249,9 +249,27 @@ jobs:
       # `|| rc=$?` rather than a bare call: it is the spelling that keeps the
       # status under the `-e` above (`|| true` would not — it hands back
       # `true`'s status, silently reporting every failing run as 0).
+      #
+      # mutation_scope_ci (#2237) is what keeps this step short on a PR: on a
+      # pull_request from a branch of this repository, opened by a person, it
+      # puts the `*-mutations_test.sh` files (73 of the step's 76.5 min on main
+      # 83e1c2b9b, run 50857991754) in the runner's skip table, and the census
+      # names each one with the reason. They are meant to run on the author's
+      # machine instead, scoped to the diff (tools/preflight.sh --changed, which
+      # the pre-push hook runs); nothing here checks that they did. The
+      # exception is a suite that skips itself without XCTest: it still runs
+      # here, since a PR made on a host with no XCTest has nowhere else to run
+      # it. This step on a push to main runs
+      # all of them (`decide` skips go-test there only for a tree whose
+      # attested local run ran them all, #2264), and so do dependabot, any other bot, a fork, and any run
+      # whose event payload cannot be read. It reads only what the runner
+      # provides (GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
+      # GITHUB_REPOSITORY), so this step passes nothing in.
       - name: Test the shared shell libs
         run: |
           rc=0
           . tools/lib/shell-lib-suite.sh
+          . tools/lib/mutation-scope.sh
+          mutation_scope_ci tools/lib || rc=$?
           shell_lib_suite_run tools/lib posix-lint_test.sh bash-lint_test.sh || rc=$?
           exit "$rc"

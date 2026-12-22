@@ -50,6 +50,14 @@
 # tests of the pre-push gate's own scoping logic, and a gate whose only runner
 # is itself is one `--no-verify` away from never running at all.
 #
+# The tools/lib MUTATION suites (`*-mutations_test.sh`) are a gate of their
+# own, "tools/lib mutation suites", at the end of phase 2 (#2237). A same-repo
+# PR's CI no longer runs them (test.yml's step names each one SKIPPED, with the
+# reason), so this gate is where they run before a merge. Under --changed it
+# runs only the suites whose input set the diff touches
+# (tools/lib/mutation-scope.sh); under --budget it starts none the pass ledger
+# cannot answer, and prints the --chunk calls that run them instead.
+#
 # The `skills` group lints .claude/skills/**/*.md — the files that tell agents
 # how to triage, plan, implement and review. It exists because those files had
 # zero mechanical coverage (#1209): PR #1204 changed two of them and this
@@ -98,6 +106,20 @@
 #                                        the pushed HEAD if every covered gate
 #                                        is PASS or CACHED (see "attestation"
 #                                        below)
+#   tools/preflight.sh --changed --chunk 2/5
+#                                      # only the tools/lib mutation suites,
+#                                        and of the ones this diff selects only
+#                                        the 2nd of 5 disjoint slices (the
+#                                        suites in name order, dealt round-
+#                                        robin), so each slice is one
+#                                        foreground call: 1/5 .. 5/5 together
+#                                        run every selected suite once. Implies
+#                                        --only tools; refused with --budget,
+#                                        --linux or another --only group.
+#                                        Under --changed or --chunk the suites
+#                                        run with MUTATION_FIXTURES_STRICT=1,
+#                                        so a dirty tree fails them instead of
+#                                        letting them exit 0 unrun.
 #   tools/preflight.sh --budget 540    # bound the WHOLE run to 540s of wall
 #                                        clock. Each gate gets whatever is
 #                                        left; one that outlives it is killed
@@ -155,6 +177,8 @@ BUDGET=0
 NO_CACHE=0
 ATTEST=0
 POST=0
+CHUNK=""
+CHUNK_GIVEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --linux) RUN_LINUX=1; shift ;;
@@ -164,6 +188,9 @@ while [[ $# -gt 0 ]]; do
     --no-cache) NO_CACHE=1; shift ;;
     --attest) ATTEST=1; shift ;;
     --post) POST=1; shift ;;
+    # Not `shift 2`: with no value after the flag that would shift nothing and
+    # loop forever. An empty value is refused by the check below.
+    --chunk) CHUNK_GIVEN=1; CHUNK="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
     # Print the whole leading comment block — including the Usage section,
     # which the previous fixed line range had already drifted past.
     -h|--help) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 0 ;;
@@ -189,6 +216,37 @@ if [[ -n "$ONLY" ]]; then
 fi
 
 [[ "$ONLY" == "linux" ]] && RUN_LINUX=1
+
+# --chunk k/n (#2237): the k-th of n disjoint slices of the mutation suites
+# this run selects, and nothing else.
+CHUNK_K=0 CHUNK_N=0
+if [[ "$CHUNK_GIVEN" == 1 ]]; then
+  chunk_re='^([1-9][0-9]*)/([1-9][0-9]*)$'
+  if [[ ! "$CHUNK" =~ $chunk_re ]]; then
+    echo "--chunk wants k/n with 1 <= k <= n, such as --chunk 2/5; got '$CHUNK'" >&2
+    exit 2
+  fi
+  CHUNK_K=${BASH_REMATCH[1]} CHUNK_N=${BASH_REMATCH[2]}
+  if [[ "$CHUNK_K" -gt "$CHUNK_N" ]]; then
+    echo "--chunk $CHUNK: k is larger than n, so the slice would be empty" >&2
+    exit 2
+  fi
+  if [[ -n "$ONLY" && "$ONLY" != tools ]]; then
+    echo "--chunk runs only the tools group's mutation suites; it cannot be combined with --only $ONLY" >&2
+    exit 2
+  fi
+  if [[ "$RUN_LINUX" == 1 ]]; then
+    echo "--chunk runs only the tools group's mutation suites; it cannot be combined with --linux" >&2
+    exit 2
+  fi
+  # Checked here, before the attest block asks gh for a login: the refusal
+  # does not depend on one.
+  if [[ "$ATTEST" == 1 ]]; then
+    echo "--chunk runs a slice of one gate, and an attestation speaks for whole gates: it cannot be combined with --attest" >&2
+    exit 2
+  fi
+  ONLY=tools
+fi
 
 # ---- attest mode (#2239) --------------------------------------------------
 # --attest runs only the gates this host covers, strictly, on a clean tree;
@@ -288,8 +346,9 @@ attest_covers() {
 # does not cover <gate>: it gets no row and no run, and the attestation does
 # not speak for it. run_gate asks this first, and so do the swift group's two
 # SKIP rows, which are appended outside run_gate. run_gate_scoped appends its
-# own SKIP only under --changed, which attest mode refuses, and fixture_gate
-# its own only when the suite has a row, which attest mode never gives it.
+# own SKIP only under --changed, which attest mode refuses. The mutation-suite
+# gate asks it before planning, since its plan can append a row of its own
+# (#2237); fixture_gate appends none.
 attest_skips() {
   [[ "$ATTEST" == 1 ]] && ! attest_covers "$ATTEST_GATES" "$1" || return 1
   echo "  ($1: not covered on host $ATTEST_HOST — not run, not attested)"
@@ -322,6 +381,14 @@ attest_skip_mark() {
   echo "cannot load $SCRIPT_DIR/lib/shell-lib-suite.sh — refusing to run the shell-lib gate blind" >&2
   exit 2
 }
+# ---- which mutation suites run (#2237) -------------------------------------
+# Fatal too: without it the tools gate could not tell the mutation suites from
+# the rest, and the mutation-suite gate could not select them.
+# shellcheck source=lib/mutation-scope.sh
+. "$SCRIPT_DIR/lib/mutation-scope.sh" || {
+  echo "cannot load $SCRIPT_DIR/lib/mutation-scope.sh — refusing to run the tools gates blind" >&2
+  exit 2
+}
 
 # ---- the pass ledger (#2238) ---------------------------------------------
 # NOT fatal, unlike the two libraries above, and on purpose: without them a
@@ -343,6 +410,12 @@ if [[ "$NO_CACHE" == 1 && "$GATE_LEDGER_STATE" == on ]]; then
 fi
 
 budget_open "$BUDGET" || exit 2
+if [[ "$CHUNK_GIVEN" == 1 ]] && budget_is_bounded; then
+  # Under a budget the mutation gate starts no suite the ledger cannot answer,
+  # so a bounded chunk could only ever report NOT RUN.
+  echo "--chunk cannot be combined with --budget: a chunk is how the mutation suites a budget will not start get run" >&2
+  exit 2
+fi
 if budget_is_bounded; then
   echo "budget: this run is bounded to ${BUDGET}s of wall clock in total."
   echo "budget: a gate that outlives what is left is KILLED and reported TIMEOUT;"
@@ -423,9 +496,11 @@ gate_cache_key() {
   [[ "$GATE_LEDGER_STATE" == on ]] || return 1
   gate_inputs "$name" || rc=$?
   if [[ "$rc" -eq 2 && $# -eq 2 && "$1" == bash && "$2" == tools/lib/*_test.sh ]]; then
-    # A gate that runs exactly one tools/lib file (the fixture gates) is keyed
-    # as the suite runner keys that file, so both read and write one record,
-    # and like every tools/lib record it is written only from a strict run.
+    # A gate that runs exactly one tools/lib file (static-site lint tests; the
+    # fixture gates did until #2237 folded them into the mutation-suite
+    # gate) is keyed as the suite runner keys that file, so both read and write
+    # one record, and like every tools/lib record it is written only from a
+    # strict run.
     gate_ledger_suite_key "$2" || return 1
     GK_ID=$_GATE_LEDGER_SK_ID GK_SCOPE=full GK_STRICT=strict
     GK_INPUT=$_GATE_LEDGER_SK_INPUT GK_TC=$_GATE_LEDGER_SK_TC GK_SUITE=1
@@ -760,36 +835,329 @@ web_tree() {
 # expected to have one — the `posix` gate above refuses rather than skipping
 # without it — so nothing is skipped here.
 shell_lib_tests() {
+  # Everything but the mutation suites, which are the "tools/lib mutation
+  # suites" gate in phase 2 (#2237). A local, so it narrows this call only.
+  # shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
+  local SHELL_LIB_SUITE_EXCLUDE="$MUTATION_SCOPE_PATTERN"
   shell_lib_suite_run tools/lib
   return $?
 }
 
-# fixture_gate <extended-regex> <name> <cmd...> — one tools/lib mutation
-# fixture, scoped to the files it mutates rather than run through the whole
-# suite (#2190). The suite runs every fixture too, so when the suite gate ran
-# (PASS or FAIL — always, without --changed) this gate stands aside: the
-# fixture runs once either way. A suite TIMEOUT or NOT RUN under --budget is
-# not a run, so this gate is then left to the budget too. Read from the suite
-# gate's own recorded result (shell_lib_idx, its row) rather than by repeating
-# its trigger: tools/lib/test-mac-script_test.sh reads that trigger off its
-# run_gate_scoped line.
+# fixture_gate <extended-regex> <name> bash tools/lib/<x>-mutations_test.sh —
+# one more reason for that mutation suite to run under --changed (#2190). It
+# used to be a gate of its own, for a fixture whose files the tools trigger
+# does not match; since #2237 every mutation suite runs in the mutation-suite
+# gate, selected by its input set, and a changed file matching <regex> selects
+# it too. The fixtures that read their regex off the fixture_gate line above
+# their own (cli-version, probe, nightly, agent-preflight) still find it there.
+MUTATION_EXTRA_EDGES=""
 fixture_gate() {
-  local re="$1" name="$2" suite=""
+  local re="$1" name="$2"
   shift 2
-  # Empty when the suite has no row: attest mode gave it none (no host covers
-  # it), so shell_lib_idx was cleared after the suite gate below. The fixture
-  # then reaches run_gate, which in attest mode runs it only if it is covered.
-  if [[ -n "$shell_lib_idx" ]]; then suite=${RESULTS[$shell_lib_idx]}; fi
-  case "$suite" in
-    PASS|FAIL)
-      echo
-      echo "$SEPARATOR"
-      echo "  $name  — SKIP (run inside tools/lib shell-lib tests)"
-      echo "$SEPARATOR"
-      NAMES+=("$name"); RESULTS+=("SKIP") ;;
-    *)
-      run_gate_scoped "$re" "$name" "$@" ;;
-  esac
+  if [[ $# -ne 2 || "$1" != bash || "$2" != tools/lib/$MUTATION_SCOPE_PATTERN ]]; then
+    echo "fixture_gate \"$name\": the command must be \`bash tools/lib/<x>$MUTATION_SCOPE_PATTERN\`, since it is folded into the mutation-suite gate; got: $*" >&2
+    exit 2
+  fi
+  MUTATION_EXTRA_EDGES="$MUTATION_EXTRA_EDGES${2##*/}"$'\t'"$re"$'\t'"$name"$'\n'
+}
+
+# -- the mutation-suite gate (#2237) ----------------------------------------
+# Suites per --chunk call when the gate prints its chunk commands. Measured on
+# the Factory host on 2026-12-22 (docs/ci-gates.md, "Mutation suites"): 85
+# suites took 3,498 s, 41 s on average, and selecting them 27-42 s per call.
+# Five average about 250 s a call; the chunk holding the slowest suite
+# (pr-merge-candidates, 332 s) about 540 s, inside a 600 s call.
+MUTATION_SUITES_PER_CHUNK=5
+# Strict under --changed and --chunk: there the suites are what stands in for
+# the CI run a same-repo PR no longer gets, so one that cannot run on a dirty
+# tree must fail rather than exit 0 (tools/mutate.sh's precondition). Strict
+# too whenever the suites already are: tools/mutate.sh and
+# swift_mutation_skip_without_xctest read a non-empty CI or
+# MUTATION_FIXTURES_STRICT (which --attest exports) as strict, and the plan
+# must then skip the suites that cannot run here rather than let them fail.
+MUTATION_STRICT=0
+if [[ "$CHANGED" == 1 || "$CHUNK_GIVEN" == 1 || -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
+  MUTATION_STRICT=1
+fi
+# Set by mutation_suites_plan: the runner's skip table, and the chunk commands
+# a NOT RUN printed (read by the closing note).
+MUTATION_SKIP_TABLE=""
+MUTATION_CHUNK_CMDS=""
+
+# mutation_gate_row <result> <why> — record the gate's row without running it.
+mutation_gate_row() {
+  echo
+  echo "$SEPARATOR"
+  echo "  tools/lib mutation suites  — $1 ($2)"
+  echo "$SEPARATOR"
+  NAMES+=("tools/lib mutation suites"); RESULTS+=("$1")
+}
+
+# mutation_suites_plan — decide which mutation suites run, print why, and set
+# MUTATION_SKIP_TABLE. 0: run the gate. 1: it recorded the gate's row itself
+# (nothing selected, an empty chunk, or NOT RUN under a budget).
+mutation_suites_plan() {
+  local suites=() s sel="" all_why="" verdict suite why gone e_suite e_re e_name hit grc
+  local runnable=() run_why=() exempt=() probe="" i j kept=() uncached=() n k prefix
+  while IFS= read -r s; do
+    [[ -n "$s" ]] && suites+=("$s")
+  done < <(for s in tools/lib/$MUTATION_SCOPE_PATTERN; do [[ -e "$s" ]] && printf '%s\n' "$s"; done | LC_ALL=C sort)
+  if [[ ${#suites[@]} -eq 0 ]]; then
+    mutation_gate_row SKIP "there is no tools/lib/$MUTATION_SCOPE_PATTERN"
+    return 1
+  fi
+
+  # Which suites the diff can break. Every path that cannot decide runs all.
+  if [[ "$CHANGED" != 1 ]]; then
+    all_why="a run without --changed runs every suite"
+  elif ! gone=$(mutation_scope_gone_paths); then
+    all_why="git could not list the paths this branch deletes, so every suite runs"
+  else
+    sel=$(mutation_scope_select "$CHANGED_FILES" "$gone" "${suites[@]}") || sel=""
+    if [[ "$(grep -c . <<<"$sel")" != "${#suites[@]}" ]]; then
+      echo "mutation suites: the selection answered $(grep -c . <<<"$sel") lines for ${#suites[@]} suites — every suite runs" >&2
+      all_why="the selection could not be read, so every suite runs"
+    fi
+  fi
+  if [[ -n "$all_why" ]]; then
+    sel=""
+    for s in "${suites[@]}"; do
+      sel="${sel}run"$'\t'"$s"$'\t'"$all_why"$'\n'
+    done
+  fi
+
+  # Classify each: a fixture_gate regex (above) selects its suite too; the
+  # suites that skip themselves without XCTest are test.yml's to grade on
+  # every PR, so on a host with none they are not this gate's.
+  MUTATION_SKIP_TABLE=""
+  while IFS=$'\t' read -r verdict suite why; do
+    [[ -n "$suite" ]] || continue
+    if [[ "$verdict" == skip && -n "$MUTATION_EXTRA_EDGES" ]]; then
+      while IFS=$'\t' read -r e_suite e_re e_name; do
+        [[ "$e_suite" == "${suite##*/}" ]] || continue
+        grc=0
+        hit=$(grep -m1 -E -- "$e_re" <<<"$CHANGED_FILES") || grc=$?
+        if [[ "$grc" -eq 0 ]]; then
+          verdict=run why="$hit matches its fixture_gate trigger (\"$e_name\")"
+        elif [[ "$grc" -ne 1 ]]; then
+          verdict=run why="its fixture_gate trigger (\"$e_name\") could not be matched (grep exit $grc)"
+        fi
+      done <<<"$MUTATION_EXTRA_EDGES"
+    fi
+    if [[ "$verdict" != run ]]; then
+      MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${suite##*/}"$'\t'"$why"$'\n'
+      continue
+    fi
+    if mutation_scope_needs_xctest "$suite"; then
+      [[ -n "$probe" ]] || probe=$(swift_xctest_probe)
+      if [[ "$probe" == absent ]]; then
+        if [[ "$MUTATION_STRICT" == 1 ]]; then
+          # A strict run would FAIL it (swift_mutation_skip_without_xctest
+          # refuses to skip under strict), so it is skipped here, by name,
+          # and listed with the files that skipped themselves.
+          why="no XCTest on this host (swift_xctest_probe=absent): it would skip itself, which MUTATION_FIXTURES_STRICT makes a failure, so it is not run here; test.yml runs it on every PR (#2237)"
+          MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${suite##*/}"$'\t'"$why"$'\n'
+          printf '%s\t%s\n' "${suite##*/}" "$why" >>"$SHELL_LIB_SUITE_SKIP_LOG"
+          continue
+        fi
+        exempt+=("$suite")
+      fi
+    fi
+    runnable+=("$suite"); run_why+=("$why")
+  done <<<"$sel"
+
+  # An attested run speaks for every suite (#2264): --changed and --chunk are
+  # refused, so what is left to skip one is a missing XCTest. Then the gate is
+  # SKIP and starts none: its run could end only in a post that refuses.
+  if [[ "$ATTEST" == 1 && -n "$MUTATION_SKIP_TABLE" ]]; then
+    while IFS=$'\t' read -r suite why; do
+      [[ -n "$suite" ]] && echo "  == tools/lib/$suite == SKIPPED: $why"
+    done <<<"$MUTATION_SKIP_TABLE"
+    mutation_gate_row SKIP "an attested run needs every one of the ${#suites[@]} suites, and $(grep -c . <<<"$MUTATION_SKIP_TABLE") cannot run here: none was started"
+    return 1
+  fi
+
+  if [[ ${#runnable[@]} -eq 0 ]]; then
+    while IFS=$'\t' read -r suite why; do
+      [[ -n "$suite" ]] && echo "  == tools/lib/$suite == SKIPPED: $why"
+    done <<<"$MUTATION_SKIP_TABLE"
+    mutation_gate_row SKIP "none of the ${#suites[@]} suites runs: each is named above with its reason"
+    return 1
+  fi
+
+  # --chunk k/n: deal the selected suites round-robin, in name order.
+  if [[ "$CHUNK_GIVEN" == 1 ]]; then
+    for i in "${!runnable[@]}"; do
+      j=$(( i % CHUNK_N + 1 ))
+      if [[ "$j" -eq "$CHUNK_K" ]]; then
+        kept+=("$i")
+      else
+        MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${runnable[$i]##*/}"$'\t'"selected (${run_why[$i]}); it runs in --chunk $j/$CHUNK_N"$'\n'
+      fi
+    done
+    if [[ ${#kept[@]} -eq 0 ]]; then
+      mutation_gate_row SKIP "--chunk $CHUNK holds none of the ${#runnable[@]} selected suites"
+      return 1
+    fi
+  else
+    kept=("${!runnable[@]}")
+  fi
+
+  echo
+  echo "mutation suites: ${#kept[@]} of ${#suites[@]} selected for this run${CHUNK:+ (--chunk $CHUNK of ${#runnable[@]} selected)}:"
+  for i in "${kept[@]}"; do
+    echo "  ${runnable[$i]##*/} — ${run_why[$i]}"
+  done
+  if [[ "$MUTATION_STRICT" == 1 ]]; then
+    echo "mutation suites: they run with MUTATION_FIXTURES_STRICT=1, so on a dirty tree they fail rather than exit 0 unrun."
+  fi
+
+  # Under a budget, none starts that the ledger cannot answer: a suite takes
+  # seconds to ten minutes, and one killed mid-row has broken a tracked file.
+  # An attest run reads no per-file record (#2264), so the ledger answers none
+  # of its suites; it cannot be split into chunks either.
+  if budget_is_bounded && [[ "$ATTEST" == 1 ]]; then
+    mutation_gate_row "NOT RUN" "an attested run runs all ${#kept[@]} suites, and a budget would kill one mid-row"
+    echo "  Run it unbounded, in one call:  tools/preflight.sh $RERUN_HINT tools"
+    overall=1
+    return 1
+  fi
+  if budget_is_bounded; then
+    for i in "${kept[@]}"; do
+      s=${runnable[$i]}
+      case " ${exempt[*]-} " in *" $s "*) continue ;; esac
+      if [[ "$NO_CACHE" == 1 ]] || ! gate_ledger_suite_lookup "$s" 2>/dev/null; then
+        uncached+=("${s##*/}")
+      fi
+    done
+    if [[ ${#uncached[@]} -gt 0 ]]; then
+      n=$(( (${#uncached[@]} + MUTATION_SUITES_PER_CHUNK - 1) / MUTATION_SUITES_PER_CHUNK ))
+      prefix="tools/preflight.sh"
+      if [[ "$CHANGED" == 1 ]]; then prefix="$prefix --changed"; fi
+      MUTATION_CHUNK_CMDS=""
+      for (( k = 1; k <= n; k++ )); do
+        MUTATION_CHUNK_CMDS="${MUTATION_CHUNK_CMDS}$prefix --chunk $k/$n"$'\n'
+      done
+      mutation_gate_row "NOT RUN" "${#uncached[@]} selected suite(s) have no passing record for these inputs"
+      echo "  Under --budget no mutation suite starts unless the pass ledger already holds a"
+      echo "  pass for its exact inputs (ledger: $GATE_LEDGER_STATE$([[ "$NO_CACHE" == 1 ]] && echo ', and --no-cache reads none')). These have none:"
+      printf '    %s\n' "${uncached[@]}"
+      echo "  Run them, each line as its own foreground call (a strict run records its passes):"
+      sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
+      overall=1
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# mutation_suites_plan_bounded — mutation_suites_plan, inside the budget.
+# Planning derives every suite's input set (mutation_scope_select), and under
+# --budget the ledger lookups derive the kept ones again: 27-42 s on this tree
+# for the selection alone (docs/ci-gates.md, "Mutation suites", has the
+# command). Unbounded, it runs in this shell.
+# Bounded, it runs through budget_run like a gate, so it is part of what
+# --budget bounds: one that outlives what is left is killed and reported
+# TIMEOUT by name. What this shell needs from it (the skip table, the chunk
+# commands, the rows it appended, overall) comes back through a file, since
+# budget_run's subshell can set nothing here.
+mutation_suites_plan_bounded() {
+  local state allowed mutation_plan_rc=""
+  if ! budget_is_bounded; then
+    mutation_suites_plan
+    return $?
+  fi
+  state=$(mktemp "${TMPDIR:-/tmp}/preflight-mutation-plan.XXXXXX") || {
+    mutation_gate_row "NOT RUN" "cannot create the file its plan reports through"
+    overall=1
+    return 1
+  }
+  allowed=$(budget_remaining)
+  # A budget already spent is this gate's own NOT RUN, not run_gate's: that
+  # one's hint, an unbounded `--only tools`, would run every selected suite in
+  # one call. And 0 is what budget_run would read as "no bound".
+  if [[ "$allowed" -le 0 ]]; then
+    rm -f "$state"
+    mutation_gate_row "NOT RUN" "the ${BUDGET_TOTAL_SECONDS}s budget ran out before this gate was planned"
+    overall=1
+    return 1
+  fi
+  budget_run "$allowed" mutation_suites_plan_into "$state"
+  if [[ "$BUDGET_LAST_TIMED_OUT" == 1 ]]; then
+    rm -f "$state"
+    mutation_gate_row TIMEOUT "choosing which suites run was killed after ${allowed}s, all that was left of the ${BUDGET_TOTAL_SECONDS}s budget"
+    overall=1
+    return 1
+  fi
+  # shellcheck source=/dev/null  # written by mutation_suites_plan_into
+  . "$state"
+  rm -f "$state"
+  if [[ -z "$mutation_plan_rc" ]]; then
+    mutation_gate_row FAIL "its plan exited without reporting back"
+    overall=1
+    return 1
+  fi
+  return "$mutation_plan_rc"
+}
+
+# mutation_suites_plan_into <file> — mutation_suites_plan in budget_run's
+# subshell; then what the parent needs, as shell it sources: the skip table,
+# the chunk commands, the rows appended, overall, and the plan's status last.
+mutation_suites_plan_into() {
+  local n0=${#NAMES[@]} rc=0 i
+  mutation_suites_plan || rc=$?
+  {
+    printf 'MUTATION_SKIP_TABLE=%q\n' "$MUTATION_SKIP_TABLE"
+    printf 'MUTATION_CHUNK_CMDS=%q\n' "$MUTATION_CHUNK_CMDS"
+    for (( i = n0; i < ${#NAMES[@]}; i++ )); do
+      printf 'NAMES+=(%q); RESULTS+=(%q)\n' "${NAMES[$i]}" "${RESULTS[$i]}"
+    done
+    if [[ "$overall" == 1 ]]; then echo 'overall=1'; fi
+    printf 'mutation_plan_rc=%d\n' "$rc"
+  } >"$1"
+}
+
+# tools_skip_log_open / tools_skip_log_close — the tools group's own self-skip
+# log, around each tools gate that runs the shell-lib runner. A file that skips
+# itself (a Swift mutation fixture on a Mac with no XCTest) leaves the suite's
+# status at 0, so its gate reads PASS for what it GRADED. Which files it could
+# not grade comes back through this file: under --budget a gate runs in a
+# background subshell, and no variable set there reaches this shell. Opening is
+# fatal if the file cannot be created — those files would then read as part of
+# the PASS. Closing appends what it holds to SHELL_LIB_SELF_SKIPS, the tools
+# group's SKIP row and the closing note.
+#
+# Attest mode (#2264) opens no log of its own: it exported the attest log for
+# every gate, and a file that skips itself inside a tools gate must reach that
+# one, so that run_gate reports the gate SKIP and records nothing, and the post
+# refuses.
+tools_skip_log_open() {
+  if [[ "$ATTEST" != 1 ]]; then
+    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
+      echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
+      exit 2
+    }
+  fi
+}
+tools_skip_log_close() {
+  local got
+  if [[ "$ATTEST" == 1 ]]; then return 0; fi
+  got=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
+  if [[ -n "$got" ]]; then SHELL_LIB_SELF_SKIPS="${SHELL_LIB_SELF_SKIPS:+$SHELL_LIB_SELF_SKIPS$'\n'}$got"; fi
+  rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
+  unset SHELL_LIB_SUITE_SKIP_LOG
+}
+
+# mutation_suites_run — the gate's command: the runner over the mutation
+# suites alone, with the plan's skip table.
+mutation_suites_run() {
+  # shellcheck disable=SC2034  # both read by shell_lib_suite_run in the sourced shell-lib-suite.sh
+  local SHELL_LIB_SUITE_GLOB="$MUTATION_SCOPE_PATTERN" SHELL_LIB_SUITE_SKIP_TABLE="$MUTATION_SKIP_TABLE"
+  if [[ "$MUTATION_STRICT" == 1 ]]; then
+    local -x MUTATION_FIXTURES_STRICT=1
+  fi
+  shell_lib_suite_run tools/lib
+  return $?
 }
 
 # ===========================================================================
@@ -882,6 +1250,26 @@ fi
 # running these tests without anyone noticing.
 if want tools; then
   CURRENT_GROUP=tools
+  # The pass ledger, file by file (#2238): the runner keys each file
+  # (gate_ledger_suite_key), prints CACHED for one whose exact inputs passed a
+  # strict run before, and records a file that passes a strict run. A shell
+  # variable, never exported: a test file that drives a runner of its own must
+  # not inherit it.
+  # shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
+  SHELL_LIB_SUITE_CACHE=""
+  if [[ "$GATE_LEDGER_STATE" == on ]]; then
+    SHELL_LIB_SUITE_CACHE=on
+    # shellcheck disable=SC2034  # as above
+    [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+    # Attest mode (#2264) never answers CACHED from a per-file record: any
+    # strict run writes those, keyed on the file's own closure rather than
+    # the whole tree. Every file runs, in both tools gates; its pass is still
+    # recorded.
+    # shellcheck disable=SC2034  # as above
+    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+  fi
+fi
+if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # go.work and .github/dependabot.yml are in scope because module-list_test.sh
   # asserts they agree — and a commit touching only one of those two is exactly
   # the commit that breaks the invariant, so leaving them out would skip the
@@ -955,119 +1343,10 @@ if want tools; then
   # that could drop a rule. It sits before ir:test-mac/ so
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow list after it, still matches.
-  shell_lib_idx=${#RESULTS[@]}
-  # The pass ledger, file by file (#2238): the runner keys each file
-  # (gate_ledger_suite_key), prints CACHED for one whose exact inputs passed a
-  # strict run before, and records a file that passes a strict run. A shell
-  # variable, never exported: a test file that drives a runner of its own must
-  # not inherit it.
-  # shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
-  SHELL_LIB_SUITE_CACHE=""
-  if [[ "$GATE_LEDGER_STATE" == on ]]; then
-    SHELL_LIB_SUITE_CACHE=on
-    # shellcheck disable=SC2034  # as above
-    [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
-    # Attest mode (#2264) never answers CACHED from a per-file record: any
-    # strict run writes those, keyed on the file's own closure rather than
-    # the whole tree. Every file runs; its pass is still recorded.
-    # shellcheck disable=SC2034  # as above
-    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
-  fi
-  # A file that skips itself (a Swift mutation fixture on a Mac with no XCTest)
-  # leaves the suite's status at 0, so the gate below reads PASS for what it
-  # GRADED. Which files it could not grade comes back through this file: under
-  # --budget the gate runs in a background subshell, and no variable set there
-  # reaches this shell. Fatal if it cannot be created — those files would then
-  # read as part of the PASS.
-  #
-  # Attest mode (#2264) keeps the attest log here instead, which it exported
-  # for every gate: a fixture that skips itself inside the suite then makes
-  # run_gate report the suite SKIP and record nothing, and the post refuse. A
-  # suite with a self-skipped fixture is uncovered.
-  if [[ "$ATTEST" != 1 ]]; then
-    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp "${TMPDIR:-/tmp}/preflight-self-skips.XXXXXX") || {
-      echo "cannot create the shell-lib self-skip ledger — refusing to run a tools gate whose skips would read as passes" >&2
-      exit 2
-    }
-  fi
+  tools_skip_log_open
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
-  # Attest mode gives an uncovered suite no row, and the next row appended is
-  # then not the suite's: clear the index so fixture_gate reads no result.
-  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi
-  # Its own SKIP row, appended AFTER the suite's (shell_lib_idx above still
-  # names the suite row), so the table never shows a PASS for files nobody
-  # graded — the same split the swift group makes for its test half. Only a
-  # gate that ran can have written here; a scope SKIP leaves the file empty.
-  # In attest mode run_gate has already reported the suite SKIP, and the
-  # attest log keeps the lines for the post's refusal.
-  SHELL_LIB_SELF_SKIPS=""
-  if [[ "$ATTEST" != 1 ]]; then
-    SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
-    rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
-    unset SHELL_LIB_SUITE_SKIP_LOG
-  fi
-  if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
-    self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
-    echo
-    echo "$SEPARATOR"
-    echo "  tools/lib fixtures that skipped themselves  — SKIP ($self_skip_count: they could not run here)"
-    echo "$SEPARATOR"
-    while IFS=$'\t' read -r self_skip_file self_skip_reason; do
-      echo "  $self_skip_file — $self_skip_reason"
-    done <<<"$SHELL_LIB_SELF_SKIPS"
-    NAMES+=("tools/lib fixtures that skipped themselves"); RESULTS+=("SKIP")
-  fi
-
-  # Fixtures scoped to what they mutate (see fixture_gate). Widening the suite
-  # trigger above for one would run all of tools/lib for one fixture.
-  #
-  # vibe3-column-mutations_test.sh (#2190): its anchors live in
-  # replaydata/agents/mistral-vibe-v3/ and its rules are asserted by
-  # turn-count_test.sh, so a commit editing only one of those is exactly the
-  # one that can strand an anchor or break a guarded rule.
-  fixture_gate '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
-               "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
-  # nightly-mutations_test.sh (#2231): it mutates the nightly judge and the
-  # release lookup in cmd/of/ and the driver scripts/nightly.sh, and judges its
-  # rows by their tests (cmd/of/nightly_test.go + testdata/nightly/cases.json,
-  # release_test.go, scripts/lib/nightly_test.sh); the suite trigger matches none
-  # of them. The fixture reads this regex off the line below and fails when a
-  # file in its TRIGGER_PROBES list is missing from it.
-  fixture_gate '^tools/onboarding-factory/cmd/of/(nightly|release)(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/nightly/|^tools/onboarding-factory/scripts/(nightly\.sh|lib/nightly_test\.sh)$' \
-               "nightly mutation fixture" bash tools/lib/nightly-mutations_test.sh
-  # cli-version-mutations_test.sh (#2228): it mutates cmd/of's versions.go and
-  # write.go and the rig's cli-version.sh and cli-version_test.sh, and judges
-  # its rows by versions_test.go's subtest names; the suite trigger matches
-  # none of them. The fixture reads this regex off the line below and fails
-  # when a file in its TRIGGER_PROBES list is missing from it.
-  fixture_gate '^tools/onboarding-factory/cmd/of/(versions|versions_test|write)\.go$|^tools/onboarding-factory/scripts/lib/cli-version(_test)?\.sh$' \
-               "cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh
-  # drive-daemon-mutations_test.sh (#2225): its anchors live in the drive lib
-  # (daemon.sh and the capture script), the deepseek driver, the rig's
-  # visibility lib, both runners (run-cell.sh and run-cell-multi.sh, whose
-  # order the visibility test pins) and promote-recording.sh. Its rows also
-  # run run-cell-bundle_test.sh, whose teardown rows observe lib/run-bundle.sh's
-  # EXIT handler, so both are listed. The suite trigger above matches none of
-  # these but promote-recording.sh (`^tools/[^/]*\.sh$`), listed anyway so the
-  # regex names every file the fixture mutates. The other libraries the tests
-  # source are not listed. The fixture file itself triggers it too.
-  fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|lib/run-bundle\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
-               "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh
-  # probe-mutations_test.sh (#2226): it mutates internal/probe/ and judges its
-  # rows by cmd/of/probe_test.go, which drives the stubs in testdata/probe/;
-  # the suite trigger matches none of them. The fixture reads this regex off
-  # the line below and fails when a file in its TRIGGER_PROBES list is missing
-  # from it.
-  fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
-               "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
-  # agent-preflight-mutations_test.sh (#2234): it mutates the rig's
-  # agent-preflight.sh and judges its rows by agent-preflight_test.sh, which
-  # sits beside it; the suite trigger matches neither. The fixture reads this
-  # regex off the line below and fails when a file in its TRIGGER_PROBES list
-  # is missing from it.
-  fixture_gate '^tools/onboarding-factory/scripts/lib/agent-preflight(_test)?\.sh$' \
-               "agent-preflight mutation fixture" bash tools/lib/agent-preflight-mutations_test.sh
+  tools_skip_log_close
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
@@ -1403,6 +1682,95 @@ if want swift; then
   fi
 fi
 
+# ---- tools group, expensive half: the mutation suites (#2237) -------------
+# Every tools/lib/*-mutations_test.sh, as one gate, LAST: 89 suites took 73 of
+# the 76.5 minutes test.yml's shell-lib step spent on main 83e1c2b9b (run
+# 50857991754), and a same-repo PR's CI no longer runs them. Under --changed
+# only the suites the diff can break run (mutation_suites_plan); under
+# --budget none starts that the pass ledger cannot answer.
+if want tools; then
+  CURRENT_GROUP=tools
+  # More reasons for a mutation suite to run under --changed (see
+  # fixture_gate): files its input set does not show, by hand.
+  #
+  # vibe3-column-mutations_test.sh (#2190): its anchors live in
+  # replaydata/agents/mistral-vibe-v3/ and its rules are asserted by
+  # turn-count_test.sh, so a commit editing only one of those is exactly the
+  # one that can strand an anchor or break a guarded rule.
+  fixture_gate '^replaydata/agents/mistral-vibe-v3/[^/]+\.sh$|^replaydata/_lib/drive/turn-count_test\.sh$' \
+               "mistral-vibe-v3 mutation fixture" bash tools/lib/vibe3-column-mutations_test.sh
+  # nightly-mutations_test.sh (#2231): it mutates the nightly judge and the
+  # release lookup in cmd/of/ and the driver scripts/nightly.sh, and judges its
+  # rows by their tests (cmd/of/nightly_test.go + testdata/nightly/cases.json,
+  # release_test.go, scripts/lib/nightly_test.sh); the suite trigger matches none
+  # of them. The fixture reads this regex off the line below and fails when a
+  # file in its TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/cmd/of/(nightly|release)(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/nightly/|^tools/onboarding-factory/scripts/(nightly\.sh|lib/nightly_test\.sh)$' \
+               "nightly mutation fixture" bash tools/lib/nightly-mutations_test.sh
+  # cli-version-mutations_test.sh (#2228): it mutates cmd/of's versions.go and
+  # write.go and the rig's cli-version.sh and cli-version_test.sh, and judges
+  # its rows by versions_test.go's subtest names; the suite trigger matches
+  # none of them. The fixture reads this regex off the line below and fails
+  # when a file in its TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/cmd/of/(versions|versions_test|write)\.go$|^tools/onboarding-factory/scripts/lib/cli-version(_test)?\.sh$' \
+               "cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh
+  # drive-daemon-mutations_test.sh (#2225): its anchors live in the drive lib
+  # (daemon.sh and the capture script), the deepseek driver, the rig's
+  # visibility lib, both runners (run-cell.sh and run-cell-multi.sh, whose
+  # order the visibility test pins) and promote-recording.sh. Its rows also
+  # run run-cell-bundle_test.sh, whose teardown rows observe lib/run-bundle.sh's
+  # EXIT handler, so both are listed. The suite trigger above matches none of
+  # these but promote-recording.sh (`^tools/[^/]*\.sh$`), listed anyway so the
+  # regex names every file the fixture mutates. The other libraries the tests
+  # source are not listed. The fixture file itself triggers it too.
+  fixture_gate '^replaydata/_lib/drive/(daemon|capture-session-updates)|^replaydata/agents/deepseek-harness/driver-interactive|^tools/onboarding-factory/scripts/(lib/daemon-visibility|lib/run-cell-bundle_test\.sh$|lib/run-bundle\.sh$|run-cell\.sh$|run-cell-multi\.sh$)|^tools/promote-recording\.sh$|^tools/lib/drive-daemon-mutations_test\.sh$' \
+               "drive-daemon mutation fixture" bash tools/lib/drive-daemon-mutations_test.sh
+  # probe-mutations_test.sh (#2226): it mutates internal/probe/ and judges its
+  # rows by cmd/of/probe_test.go, which drives the stubs in testdata/probe/;
+  # the suite trigger matches none of them. The fixture reads this regex off
+  # the line below and fails when a file in its TRIGGER_PROBES list is missing
+  # from it.
+  fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
+               "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
+  # agent-preflight-mutations_test.sh (#2234): it mutates the rig's
+  # agent-preflight.sh and judges its rows by agent-preflight_test.sh, which
+  # sits beside it; the suite trigger matches neither. The fixture reads this
+  # regex off the line below and fails when a file in its TRIGGER_PROBES list
+  # is missing from it.
+  fixture_gate '^tools/onboarding-factory/scripts/lib/agent-preflight(_test)?\.sh$' \
+               "agent-preflight mutation fixture" bash tools/lib/agent-preflight-mutations_test.sh
+
+  # Attest mode asks first: an uncovered gate gets no plan, no printed list
+  # and no row of its own, which the plan would otherwise append for a SKIP or
+  # a NOT RUN. A host that covers it attests every suite: go-test is never
+  # judged covered without it (tools/lib/local-preflight-verify.sh), since a
+  # same-repo PR's CI skips the suites this gate runs.
+  if ! attest_skips "tools/lib mutation suites"; then
+    tools_skip_log_open
+    if mutation_suites_plan_bounded; then
+      run_gate "tools/lib mutation suites" mutation_suites_run
+    fi
+    tools_skip_log_close
+  fi
+
+  # Its own SKIP row, after both tools gates' rows, so the table never shows a
+  # PASS for files nobody graded — the same split the swift group makes for
+  # its test half. Only a gate that ran can have written to the log
+  # (tools_skip_log_close collected it), and the plan above for the suites it
+  # skipped for want of XCTest; a scope SKIP leaves it empty.
+  if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
+    self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
+    echo
+    echo "$SEPARATOR"
+    echo "  tools/lib fixtures that skipped themselves  — SKIP ($self_skip_count: they could not run here)"
+    echo "$SEPARATOR"
+    while IFS=$'\t' read -r self_skip_file self_skip_reason; do
+      echo "  $self_skip_file — $self_skip_reason"
+    done <<<"$SHELL_LIB_SELF_SKIPS"
+    NAMES+=("tools/lib fixtures that skipped themselves"); RESULTS+=("SKIP")
+  fi
+fi
+
 # ---- linux group (mirrors linux.yml, opt-in: --linux or --only linux) ---
 linux_parity() {
   command -v docker >/dev/null 2>&1 || { echo "docker not found — install Docker or skip this gate"; return 1; }
@@ -1451,10 +1819,19 @@ fi
 # the last thing printed. SKIP is deliberately absent from this list — "this
 # diff cannot break it" is a finished answer, where TIMEOUT and NOT RUN are the
 # absence of one.
+# The mutation-suite gate is left out, and named in its own note below: under
+# any budget it starts only the suites the ledger can answer, so a larger one
+# is not what finishes it (#2237).
 unfinished=()
+mutation_unfinished=""
 for i in "${!NAMES[@]}"; do
   case "${RESULTS[$i]}" in
-    TIMEOUT|"NOT RUN") unfinished+=("${NAMES[$i]} (${RESULTS[$i]})") ;;
+    TIMEOUT|"NOT RUN")
+      if [[ "${NAMES[$i]}" == "tools/lib mutation suites" ]]; then
+        mutation_unfinished=${RESULTS[$i]}
+      else
+        unfinished+=("${NAMES[$i]} (${RESULTS[$i]})")
+      fi ;;
   esac
 done
 if [[ ${#unfinished[@]} -gt 0 ]]; then
@@ -1463,6 +1840,29 @@ if [[ ${#unfinished[@]} -gt 0 ]]; then
   printf '    - %s\n' "${unfinished[@]}"
   echo "  They are NOT passes. Run them unbounded before pushing, or push with a"
   echo "  larger budget:  PREPUSH_BUDGET=1800 git push"
+fi
+
+# A larger budget does not help the mutation-suite gate (#2237): under any
+# budget it starts only suites the ledger can answer.
+if [[ -n "$MUTATION_CHUNK_CMDS" ]]; then
+  echo
+  echo "  tools/lib mutation suites was NOT RUN, and no budget changes that: under"
+  echo "  --budget it starts no suite without a passing record. Run, each as its own"
+  echo "  foreground call, then push again:"
+  sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
+  echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
+elif [[ -n "$mutation_unfinished" && "$ATTEST" == 1 ]]; then
+  echo
+  echo "  tools/lib mutation suites was $mutation_unfinished: an attested run starts it only"
+  echo "  without --budget, in one call:  tools/preflight.sh $RERUN_HINT tools"
+  echo "  The posting run runs every suite again: this gate is never CACHED."
+elif [[ -n "$mutation_unfinished" ]]; then
+  echo
+  echo "  tools/lib mutation suites was $mutation_unfinished: the budget ran out before it"
+  echo "  knew which suites to run. A larger budget finishes it only if every selected"
+  echo "  suite already has a passing record. To get its --chunk calls, each one"
+  echo "  foreground call:  tools/preflight.sh --changed --only tools --budget 540"
+  echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
 fi
 
 # Unlike a scope SKIP, the no-XCTest one is not "this diff cannot break it": the

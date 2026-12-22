@@ -154,6 +154,7 @@ echo "== 3. decide's run: block, extracted and run =="
 LIST_BODY='format	v1
 host	factory	not-ingo
 gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	probed
+gate	factory	test.yml/go-test/Test the shared shell libs/mutation suites	tools	tools/lib mutation suites	covered	probed
 gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	covered	probed
 gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	probed'
 SHA=0123456789abcdef0123456789abcdef01234567
@@ -212,7 +213,7 @@ for wfjobs in ".github/workflows/test.yml|go-test|go_test=not-covered|go_test=co
   cp tools/lib/local-preflight-verify.sh tools/lib/local-preflight.sh "$TMP/base/tools/lib/"
   printf '%s\n' "$LIST_BODY" >"$TMP/base/tools/lib/local-preflight-covered.tsv"
   hash=$(shasum -a 256 <"$TMP/base/tools/lib/local-preflight-covered.tsv" | cut -c1-12)
-  jq -n --arg d "v1 host=factory covered=$hash gates=3" \
+  jq -n --arg d "v1 host=factory covered=$hash gates=4" \
     '[{context: "local-preflight", state: "success", creator: {login: "not-ingo"}, description: $d, created_at: "2026-12-21T10:00:00Z", id: 5}]' \
     >"$TMP/statuses.json"
   run_block "$wf" "$jobs" "$TMP/base" not-ingo

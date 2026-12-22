@@ -18,9 +18,10 @@
 #      coverage tripwire names the difference.
 #
 # preflight_trigger_check runs first, in every mode and on a dirty tree too:
-# tools/preflight.sh --changed runs this fixture through a gate scoped by a
-# regex, and a push editing only a file a row mutates would otherwise skip it
-# (the #1209 pattern). tools/mutate.sh owns the mechanics: the stale/ambiguous
+# tools/preflight.sh --changed selects this fixture by a regex (its
+# fixture_gate line, a selection edge of the mutation-suite gate since #2237),
+# and a push editing only a file a row mutates would otherwise skip it (the
+# #1209 pattern). tools/mutate.sh owns the mechanics: the stale/ambiguous
 # anchor guards and the byte-for-byte restore.
 
 set -uo pipefail
