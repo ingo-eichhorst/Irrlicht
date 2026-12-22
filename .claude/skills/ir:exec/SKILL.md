@@ -302,8 +302,8 @@ Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a
 pattern search, because there the slug is not yet known.
 
-`--attest --post` runs every covered gate again. A gate with a `gate-inputs.sh`
-row that the attest run passed answers `CACHED`; an always-run gate
+`--attest --post` asks every covered gate again. A gate with a `gate-inputs.sh`
+row that the attest run passed answers `CACHED`, as does each tools/lib file; an always-run gate
 (`skill-file lint`, `gofmt`) runs again. It then posts the `local-preflight` status on
 the pushed head, or names the first precondition that failed and posts nothing.
 Put its last line in the PR body. A status belongs to one commit. So run

@@ -12,8 +12,9 @@
 #     poll's deadline, the wait only for a missing status, and the no-wait for
 #     a job no host covers in full;
 #   tools/preflight.sh attest mode  (lock: preflight-attest_test.sh)
-#     the `attest:` ledger id, the whole-tree key, no per-file CACHED, and
-#     a covered suite's self-skips reaching the attestation.
+#     the `attest:` ledger id, the whole-tree key, no per-file CACHED but
+#     from an attest run's own pass on this exact tree, and a covered suite's
+#     self-skips reaching the attestation.
 #
 # The decision jobs and the merge tooling have their own file,
 # tools/lib/macos-skip-decision-mutations_test.sh: together the rows would
@@ -186,8 +187,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches attest mode answering a file CACHED from a per-file record" \
   "$PREFLIGHT" \
-  '    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record' \
-  '    :' \
+  '      SHELL_LIB_SUITE_CACHE=attest' \
+  '      SHELL_LIB_SUITE_CACHE=on' \
   "an attest run answered a file CACHED from a per-file record"
 
 assert_mutation_is_red \
@@ -196,6 +197,34 @@ assert_mutation_is_red \
   $'  if [[ "$ATTEST" != 1 ]]; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   $'  if true; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   "a file skipped itself inside the covered suite"
+
+assert_mutation_is_red \
+  "catches an attested per-file record keyed on less than the whole tree" \
+  "tools/lib/gate-ledger.sh" \
+  '  _GATE_LEDGER_SA_TREE=$(gate_ledger_snapshot) || return 1' \
+  '  _GATE_LEDGER_SA_TREE=$(git -C "$GATE_LEDGER_ROOT" rev-parse HEAD:tools) || return 1' \
+  "a file attested on another tree answered for this one"
+
+assert_mutation_is_red \
+  "catches a file that changed the tree recorded for the attestation" \
+  "tools/lib/gate-ledger.sh" \
+  '  if [ "$_GATE_LEDGER_SA_TREE" != "$before" ]; then' \
+  '  if false; then' \
+  "a file that changed the tree was recorded for the attestation"
+
+assert_mutation_is_red \
+  "catches --attest --no-cache answering from an attested record" \
+  "$PREFLIGHT" \
+  'SHELL_LIB_SUITE_CACHE=attest-record' \
+  ':' \
+  "--attest --no-cache answered a file from a record"
+
+assert_mutation_is_red \
+  "catches attested passes never recorded, so the posting run repeats the suite" \
+  "tools/lib/shell-lib-suite.sh" \
+  'attest*) gate_ledger_suite_attest_record || : ;;' \
+  'attest*) ;;' \
+  "10: a second attest run did not answer from the first one's record"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-verify-mutations: $fails FAILED"

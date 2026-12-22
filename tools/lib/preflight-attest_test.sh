@@ -38,7 +38,9 @@
 #  10. (#2264) host `suitehost` covers the tools/lib suite itself: an attest
 #      run answers no file CACHED from a per-file record a non-attest strict
 #      run made, and a file that skips itself inside the suite makes the
-#      suite SKIP and the run fail;
+#      suite SKIP and the run fail. A pass an attest run recorded on this
+#      exact tree does answer CACHED. A file that failed or changed the tree
+#      is not recorded, and a record made on another tree counts for nothing.
 #
 # The poster's own preconditions are graded in local-preflight_test.sh. This
 # file tests checks the change ADDS, so its red is proven by committed
@@ -446,6 +448,36 @@ else
   fail "an attest run answered a file CACHED from a per-file record (or the suite did not PASS): exit $ST, row '$(row "tools/lib shell-lib tests")', calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
+pf STUB_LOGIN=suite-login --attest --only tools
+if [[ "$ST" == 0 && "$(row "tools/lib shell-lib tests")" == PASS ]] && ! grep -q "^sitelinttest" <<<"$RAN" &&
+  grep -qE '^== tools/lib/site-lint_test\.sh == CACHED .*\(attested ' <<<"$OUT"; then
+  pass "a second attest run on the same tree answers the file from the first one's own record"
+else
+  fail "10: a second attest run did not answer from the first one's record: calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+pf STUB_LOGIN=suite-login --attest --no-cache --only tools
+grep -qx "sitelinttest strict=1" <<<"$RAN" && pass "--no-cache: the attest run runs every file again" ||
+  { fail "--attest --no-cache answered a file from a record"; show; }
+commit_push ten.txt one
+pf STUB_LOGIN=suite-login --attest --only tools
+grep -qx "sitelinttest strict=1" <<<"$RAN" && pass "a file attested on another tree runs again on this one" ||
+  { fail "a file attested on another tree answered for this one: exit $ST, row '$(row "tools/lib shell-lib tests")'"; show; }
+ATT_REC="attest:tools/lib/site-lint_test.sh"
+# has_record <id>: the ledger holds a record under exactly this id.
+has_record() { cut -f1 "$LEDGER" 2>/dev/null | grep -qxF -- "$1"; }
+has_record "$ATT_REC" || fail "10: the attest run left no $ATT_REC record, so the absences below prove nothing"
+rm -f "$LEDGER"
+pf STUB_LOGIN=suite-login STUB_RC=1 --attest --only tools
+[[ "$ST" != 0 && "$(row "tools/lib shell-lib tests")" == FAIL ]] && ! has_record "$ATT_REC" &&
+  pass "a file that fails is not recorded for the attestation" ||
+  { fail "a failing file was recorded, or passed: exit $ST, row '$(row "tools/lib shell-lib tests")'"; show; }
+rm -f "$LEDGER"
+pf STUB_LOGIN=suite-login STUB_TOUCH="$SB/left-behind.txt" --attest --only tools
+[[ "$ST" != 0 ]] && grep -q "^sitelinttest" <<<"$RAN" && ! has_record "$ATT_REC" &&
+  pass "a file that changes the tree while it runs is not recorded" ||
+  { fail "a file that changed the tree was recorded for the attestation (exit $ST)"; show; }
+rm -f "$SB/left-behind.txt" "$LEDGER"
 pf STUB_LOGIN=suite-login STUB_SKIP77=1 --attest --only tools
 if [[ "$ST" != 0 && "$(row "tools/lib shell-lib tests")" == SKIP ]] && grep -qF "SKIPPED ITSELF: cannot run on this host" <<<"$OUT"; then
   pass "a file that skips itself inside the covered suite: the suite reads SKIP and the run fails"

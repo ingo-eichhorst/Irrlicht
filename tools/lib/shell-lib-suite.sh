@@ -314,6 +314,12 @@ shell_lib_suite_exec() {
 # tools/lib/gate-ledger.sh's gate_ledger_suite_key, which the caller must have
 # sourced and opened; without it every file runs and the census says so.
 #
+# `attest` and `attest-record` are the same two for an attest run
+# (preflight.sh --attest): a file is CACHED only from a pass an attest run
+# recorded on this exact tree (gate_ledger_suite_attest_lookup), never from
+# the records above. A pass is recorded under both keys, so an ordinary run
+# still finds what an attest run passed.
+#
 # CACHED files get their own census column, shown only when non-zero, and
 # the census still has to add up.
 
@@ -324,6 +330,10 @@ _shell_lib_suite_cache_lookup() {
   case "${SHELL_LIB_SUITE_CACHE:-}" in
     on) gate_ledger_suite_lookup "$1" ;;
     record)
+      gate_ledger_suite_key "$1" || :
+      return 1 ;;
+    attest | attest-record)
+      if gate_ledger_suite_attest_lookup "$1" && [ "$SHELL_LIB_SUITE_CACHE" = attest ]; then return 0; fi
       gate_ledger_suite_key "$1" || :
       return 1 ;;
     *) return 1 ;;
@@ -481,6 +491,7 @@ shell_lib_suite_run() {
       # arm and are never recorded.
       if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
         gate_ledger_suite_record || :
+        case "$SHELL_LIB_SUITE_CACHE" in attest*) gate_ledger_suite_attest_record || : ;; esac
       fi
     else
       # In an `else` arm `$?` is still the condition's status: the file's own.

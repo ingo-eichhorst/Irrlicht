@@ -80,8 +80,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches a tools/lib pass recorded from a lax run" \
   "tools/lib/gate-ledger.sh" \
-  $'  _gate_ledger_strict || return 0\n' \
-  $'\n' \
+  $'  [ -n "$_GATE_LEDGER_SK_ID" ] || return 2\n  _gate_ledger_strict || return 0\n' \
+  $'  [ -n "$_GATE_LEDGER_SK_ID" ] || return 2\n' \
   "a lax run recorded a tools/lib pass"
 
 assert_mutation_is_red \

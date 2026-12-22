@@ -1357,7 +1357,9 @@ probes that Mac. The exclusions on the Factory host:
 
 - XCTest is missing (Command Line Tools only), which rules out `swift-test`,
   the Claude Desktop helper, and `swift-build`: CI runs
-  `swift build --build-tests` (94 test files), which fails here.
+  `swift build --build-tests` (94 test files), which fails here. On a host with
+  XCTest, preflight's `macOS Swift build + test` gate builds with that flag
+  before it runs the suite, so one gate stands for both Swift jobs.
 - The shell-lib suite, `tools/lib shell-lib tests`, fits one call: its 60
   files took 337 s on 2026-12-22, strict and with no ledger, and none skipped
   itself. It stays excluded because no strict attest run has run it there yet.
@@ -1437,9 +1439,12 @@ carried:
   authority. What remains is the risk the maintainer accepted with it: a
   failure only CI's toolchain or runner image would show is not caught for
   a skipped job, on the PR or on `main`.
-- In attest mode the shell-lib suite runs every file (it never answers a file
-  from a per-file record) and reports self-skips to the attestation's log, so a
-  file that skipped itself makes its gate read SKIP and the post refuse.
+- In attest mode the shell-lib suite answers a file only from a pass an attest
+  run recorded on this exact tree (ledger id `attest:tools/lib/<file>`), never
+  from another run's per-file record. So the posting run does not repeat the
+  suite's 337 s, and CI's `decide` job waits only 300 s. The suite reports
+  self-skips to the attestation's log, so a file that skipped itself makes its
+  gate read SKIP and the post refuse.
 
 `tools/lib/preflight-attest_test.sh` section 9 drives the first, and section
 10 the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks

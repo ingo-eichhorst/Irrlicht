@@ -1139,12 +1139,16 @@ if want tools; then
     SHELL_LIB_SUITE_CACHE=on
     # shellcheck disable=SC2034  # as above
     [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
-    # Attest mode (#2264) never answers CACHED from a per-file record: any
-    # strict run writes those, keyed on the file's own closure rather than
-    # the whole tree. Every file runs, in both tools gates; its pass is still
-    # recorded.
-    # shellcheck disable=SC2034  # as above
-    [[ "$ATTEST" == 1 ]] && SHELL_LIB_SUITE_CACHE=record
+    # Attest mode (#2264) never answers CACHED from those per-file records:
+    # any strict run writes them, keyed on the file's own closure rather than
+    # the whole tree. It answers only from a pass an attest run recorded on
+    # this exact tree. That is what lets the posting run answer the shell-lib
+    # suite in the 300 s CI's `decide` job waits.
+    if [[ "$ATTEST" == 1 ]]; then
+      SHELL_LIB_SUITE_CACHE=attest
+      # shellcheck disable=SC2034  # as above
+      [[ "$NO_CACHE" == 1 ]] && SHELL_LIB_SUITE_CACHE=attest-record
+    fi
   fi
 fi
 if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
@@ -1441,11 +1445,13 @@ swift_build() {
     return 1
   fi
 
-  ( cd platforms/macos && swift build --force-resolved-versions )
+  ( cd platforms/macos && swift build ${1+"$@"} --force-resolved-versions )
 }
 
 swift_suite() {
-  swift_build || return 1
+  # The tests too, with the command CI's swift-build job runs: this gate is
+  # what a covered swift-build row stands for (local-preflight-covered.tsv).
+  swift_build --build-tests || return 1
 
   # The suite runs through tools/lib/swift-suite.sh rather than being invoked
   # directly, because this gate's exit code was not a sufficient signal and the
