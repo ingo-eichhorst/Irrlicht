@@ -1750,6 +1750,13 @@ if want tools; then
   # is missing from it.
   fixture_gate '^tools/onboarding-factory/scripts/lib/agent-preflight(_test)?\.sh$' \
                "agent-preflight mutation fixture" bash tools/lib/agent-preflight-mutations_test.sh
+  # agent-install-mutations_test.sh (#2230): it mutates the rig's
+  # lib/agent-install.sh and is judged by tools/lib/agent-install_test.sh; the
+  # suite trigger matches the test but not the library or its CLI. The fixture
+  # reads this regex off the line below and fails when a file in its
+  # TRIGGER_PROBES list is missing from it.
+  fixture_gate '^tools/onboarding-factory/scripts/(lib/)?agent-install\.sh$|^tools/lib/agent-install_test\.sh$' \
+               "agent-install mutation fixture" bash tools/lib/agent-install-mutations_test.sh
 
   # Attest mode asks first: an uncovered gate gets no plan, no printed list
   # and no row of its own, which the plan would otherwise append for a SKIP or
