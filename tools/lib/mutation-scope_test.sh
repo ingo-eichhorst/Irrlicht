@@ -610,7 +610,7 @@ fi
 if section budget "--budget bounds the plan too, and what a NOT RUN advises"; then
   build_sandbox
   # d's input derivation runs `go list` (its body runs `go test`), which the go
-  # stub makes slow when STUB_GO_LIST_SLEEP is set: a stand-in for the 42-45 s
+  # stub makes slow when STUB_GO_LIST_SLEEP is set: a stand-in for the 27-42 s
   # the real selection takes. a_test.sh sleeps when STUB_A_SLEEP is set, so
   # phase 1 can spend a budget deterministically.
   mkdir -p "$SB/pkg"

@@ -499,9 +499,9 @@ gate_cache_key() {
   if [[ "$rc" -eq 2 && $# -eq 2 && "$1" == bash && "$2" == tools/lib/*_test.sh ]]; then
     # A gate that runs exactly one tools/lib file (static-site lint tests; the
     # four fixture gates did until #2237 folded them into the mutation-suite
-    # gate) is keyed
-    # as the suite runner keys that file, so both read and write one record,
-    # and like every tools/lib record it is written only from a strict run.
+    # gate) is keyed as the suite runner keys that file, so both read and write
+    # one record, and like every tools/lib record it is written only from a
+    # strict run.
     gate_ledger_suite_key "$2" || return 1
     GK_ID=$_GATE_LEDGER_SK_ID GK_SCOPE=full GK_STRICT=strict
     GK_INPUT=$_GATE_LEDGER_SK_INPUT GK_TC=$_GATE_LEDGER_SK_TC GK_SUITE=1
@@ -843,7 +843,7 @@ fixture_gate() {
 # -- the mutation-suite gate (#2237) ----------------------------------------
 # Suites per --chunk call when the gate prints its chunk commands. Measured on
 # the Factory host on 2026-12-22 (docs/ci-gates.md, "Mutation suites"): 85
-# suites took 3,498 s, 41 s on average, and selecting them about 45 s per call.
+# suites took 3,498 s, 41 s on average, and selecting them 27-42 s per call.
 # Five average about 250 s a call; the chunk holding the slowest suite
 # (pr-merge-candidates, 332 s) about 540 s, inside a 600 s call.
 MUTATION_SUITES_PER_CHUNK=5
@@ -876,8 +876,8 @@ mutation_gate_row() {
 # MUTATION_SKIP_TABLE. 0: run the gate. 1: it recorded the gate's row itself
 # (nothing selected, an empty chunk, or NOT RUN under a budget).
 mutation_suites_plan() {
-  local suites=() s sel="" out="" verdict suite why gone e_suite e_re e_name hit grc
-  local runnable=() run_why=() exempt=() probe="" i j kept=() uncached=() n k
+  local suites=() s sel="" all_why="" verdict suite why gone e_suite e_re e_name hit grc
+  local runnable=() run_why=() exempt=() probe="" i j kept=() uncached=() n k prefix
   while IFS= read -r s; do
     [[ -n "$s" ]] && suites+=("$s")
   done < <(for s in tools/lib/$MUTATION_SCOPE_PATTERN; do [[ -e "$s" ]] && printf '%s\n' "$s"; done | LC_ALL=C sort)
@@ -888,25 +888,27 @@ mutation_suites_plan() {
 
   # Which suites the diff can break. Every path that cannot decide runs all.
   if [[ "$CHANGED" != 1 ]]; then
-    for s in "${suites[@]}"; do
-      sel="${sel}run"$'\t'"$s"$'\t'"a run without --changed runs every suite"$'\n'
-    done
+    all_why="a run without --changed runs every suite"
   elif ! gone=$(mutation_scope_gone_paths); then
-    for s in "${suites[@]}"; do
-      sel="${sel}run"$'\t'"$s"$'\t'"git could not list the paths this branch deletes, so every suite runs"$'\n'
-    done
+    all_why="git could not list the paths this branch deletes, so every suite runs"
   else
     sel=$(mutation_scope_select "$CHANGED_FILES" "$gone" "${suites[@]}") || sel=""
+    if [[ "$(grep -c . <<<"$sel")" != "${#suites[@]}" ]]; then
+      echo "mutation suites: the selection answered $(grep -c . <<<"$sel") lines for ${#suites[@]} suites — every suite runs" >&2
+      all_why="the selection could not be read, so every suite runs"
+    fi
   fi
-  if [[ "$(grep -c . <<<"$sel")" != "${#suites[@]}" ]]; then
-    echo "mutation suites: the selection answered $(grep -c . <<<"$sel") lines for ${#suites[@]} suites — every suite runs" >&2
+  if [[ -n "$all_why" ]]; then
     sel=""
     for s in "${suites[@]}"; do
-      sel="${sel}run"$'\t'"$s"$'\t'"the selection could not be read, so every suite runs"$'\n'
+      sel="${sel}run"$'\t'"$s"$'\t'"$all_why"$'\n'
     done
   fi
 
-  # A fixture_gate regex (above) selects its suite too.
+  # Classify each: a fixture_gate regex (above) selects its suite too; the
+  # suites that skip themselves without XCTest are test.yml's to grade on
+  # every PR, so on a host with none they are not this gate's.
+  MUTATION_SKIP_TABLE=""
   while IFS=$'\t' read -r verdict suite why; do
     [[ -n "$suite" ]] || continue
     if [[ "$verdict" == skip && -n "$MUTATION_EXTRA_EDGES" ]]; then
@@ -921,14 +923,6 @@ mutation_suites_plan() {
         fi
       done <<<"$MUTATION_EXTRA_EDGES"
     fi
-    out="$out$verdict"$'\t'"$suite"$'\t'"$why"$'\n'
-  done <<<"$sel"
-
-  # The suites that skip themselves without XCTest: test.yml runs them on
-  # every PR, so on a host with none they are not this gate's to grade.
-  MUTATION_SKIP_TABLE=""
-  while IFS=$'\t' read -r verdict suite why; do
-    [[ -n "$suite" ]] || continue
     if [[ "$verdict" != run ]]; then
       MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${suite##*/}"$'\t'"$why"$'\n'
       continue
@@ -949,7 +943,7 @@ mutation_suites_plan() {
       fi
     fi
     runnable+=("$suite"); run_why+=("$why")
-  done <<<"$out"
+  done <<<"$sel"
 
   if [[ ${#runnable[@]} -eq 0 ]]; then
     while IFS=$'\t' read -r suite why; do
@@ -998,16 +992,18 @@ mutation_suites_plan() {
     done
     if [[ ${#uncached[@]} -gt 0 ]]; then
       n=$(( (${#uncached[@]} + MUTATION_SUITES_PER_CHUNK - 1) / MUTATION_SUITES_PER_CHUNK ))
+      prefix="tools/preflight.sh"
+      if [[ "$CHANGED" == 1 ]]; then prefix="$prefix --changed"; fi
       MUTATION_CHUNK_CMDS=""
       for (( k = 1; k <= n; k++ )); do
-        MUTATION_CHUNK_CMDS="${MUTATION_CHUNK_CMDS}tools/preflight.sh$([[ "$CHANGED" == 1 ]] && echo ' --changed') --chunk $k/$n"$'\n'
+        MUTATION_CHUNK_CMDS="${MUTATION_CHUNK_CMDS}$prefix --chunk $k/$n"$'\n'
       done
       mutation_gate_row "NOT RUN" "${#uncached[@]} selected suite(s) have no passing record for these inputs"
       echo "  Under --budget no mutation suite starts unless the pass ledger already holds a"
       echo "  pass for its exact inputs (ledger: $GATE_LEDGER_STATE$([[ "$NO_CACHE" == 1 ]] && echo ', and --no-cache reads none')). These have none:"
       printf '    %s\n' "${uncached[@]}"
       echo "  Run them, each line as its own foreground call (a strict run records its passes):"
-      while IFS= read -r k; do [[ -n "$k" ]] && echo "    $k"; done <<<"$MUTATION_CHUNK_CMDS"
+      sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
       overall=1
       return 1
     fi
@@ -1017,8 +1013,9 @@ mutation_suites_plan() {
 
 # mutation_suites_plan_bounded — mutation_suites_plan, inside the budget.
 # Planning derives every suite's input set (mutation_scope_select), and under
-# --budget the ledger lookups derive the kept ones again, 42-45 s on this tree
-# for the selection alone (docs/ci-gates.md). Unbounded, it runs in this shell.
+# --budget the ledger lookups derive the kept ones again: 27-42 s on this tree
+# for the selection alone (docs/ci-gates.md, "Mutation suites", has the
+# command). Unbounded, it runs in this shell.
 # Bounded, it runs through budget_run like a gate, so it is part of what
 # --budget bounds: one that outlives what is left is killed and reported
 # TIMEOUT by name. What this shell needs from it (the skip table, the chunk
@@ -1224,7 +1221,6 @@ if want tools; then
   fi
 fi
 if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
-  CURRENT_GROUP=tools
   # go.work and .github/dependabot.yml are in scope because module-list_test.sh
   # asserts they agree — and a commit touching only one of those two is exactly
   # the commit that breaks the invariant, so leaving them out would skip the
@@ -1788,9 +1784,7 @@ if [[ -n "$MUTATION_CHUNK_CMDS" ]]; then
   echo "  tools/lib mutation suites was NOT RUN, and no budget changes that: under"
   echo "  --budget it starts no suite without a passing record. Run, each as its own"
   echo "  foreground call, then push again:"
-  while IFS= read -r mutation_cmd; do
-    [[ -n "$mutation_cmd" ]] && echo "    $mutation_cmd"
-  done <<<"$MUTATION_CHUNK_CMDS"
+  sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
   echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
 elif [[ -n "$mutation_unfinished" ]]; then
   echo

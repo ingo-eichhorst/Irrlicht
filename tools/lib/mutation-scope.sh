@@ -205,12 +205,12 @@ mutation_scope_select() {
     all="GATE_LEDGER_SUITE_HARNESS is not set (tools/lib/gate-ledger.sh is not loaded), so a harness change cannot be ruled out and every suite runs"
   fi
   for h in ${GATE_LEDGER_SUITE_HARNESS:-}; do
-    [ -z "$all" ] || break
     # A here-string, not `printf | grep -q`: grep -q exits at the first match,
     # and under a caller's pipefail the writer's SIGPIPE would turn a match
     # into a failed pipeline.
     if grep -qxF -- "$h" <<<"$changed"; then
       all="the mutation harness changed ($h), so every suite runs"
+      break
     fi
   done
   if [ -z "$all" ]; then

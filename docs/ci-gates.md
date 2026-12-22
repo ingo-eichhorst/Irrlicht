@@ -1580,8 +1580,17 @@ the timestamps of the runner's `== <file> ==` lines over
   `gate-ledger-record` 276 s, `gate-ledger-keys` 212 s and `gate-ledger-sets`
   208 s.
 
-The one-off selection costs about 45 s a call when no rule selects every suite.
-Five suites then average about 250 s a call. The chunk holding
+Selecting costs time of its own when no rule selects every suite: it derives
+all 91 input sets. That took 27 s for a docs-only change on the Factory host
+on 2026-12-22 (the 42 s count above was a heavier-loaded hour), in bash:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+time mutation_scope_select docs/ci-gates.md "" tools/lib/*-mutations_test.sh >/dev/null
+```
+
+Each `--chunk` call selects again before dealing. Five suites then average
+about 250 s a call. The chunk holding
 `pr-merge-candidates` comes to about 540 s, unless a second slow suite lands
 beside it.
 

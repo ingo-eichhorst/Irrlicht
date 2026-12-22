@@ -149,7 +149,7 @@ red preflight "27. the cheap tools gate running the mutation suites too is caugh
   '  local SHELL_LIB_SUITE_EXCLUDE="$MUTATION_SCOPE_PATTERN"' '  local SHELL_LIB_SUITE_EXCLUDE=""' \
   "full run: rows"
 red preflight "28. --changed running every suite is caught" "$PF" \
-  $'  if [[ "$CHANGED" != 1 ]]; then\n    for s in "${suites[@]}"; do' $'  if true; then\n    for s in "${suites[@]}"; do' \
+  $'  if [[ "$CHANGED" != 1 ]]; then\n    all_why=' $'  if true; then\n    all_why=' \
   "--changed selection"
 red preflight "29. a --budget run starting an uncached suite is caught" "$PF" \
   $'  if budget_is_bounded; then\n    for i in "${kept[@]}"; do' $'  if false; then\n    for i in "${kept[@]}"; do' \
