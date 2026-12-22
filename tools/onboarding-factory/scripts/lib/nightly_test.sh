@@ -53,7 +53,8 @@ STUBS="$TMP/stubs"; mkdir -p "$STUBS/bin"
 # agent CLIs on PATH
 printf '#!/bin/sh\necho "codex-cli 0.179.0"\n' > "$STUBS/bin/codex"
 printf '#!/bin/sh\necho "2.1.300 (Claude Code)"\n' > "$STUBS/bin/claude"
-chmod +x "$STUBS/bin/codex" "$STUBS/bin/claude"
+printf '#!/bin/sh\necho "1.14.0"\n' > "$STUBS/bin/opencode"
+chmod +x "$STUBS/bin/codex" "$STUBS/bin/claude" "$STUBS/bin/opencode"
 
 # preflight lib: agent_preflight reads its verdict from $CTL/preflight.<agent>
 # ("ok", "not_run<TAB>reason", "garbage", "rc2"), defaulting to ok.
@@ -131,7 +132,8 @@ chmod +x "$STUBS/of"
 # a driver for each stubbed agent. All state of the case lives under $CASE.
 new_case() {
   CASE="$TMP/$1"; CTL="$CASE/ctl"; NREPO="$CASE/repo"
-  mkdir -p "$CTL" "$NREPO/replaydata/agents/codex" "$NREPO/replaydata/agents/claudecode" "$NREPO/replaydata/agents/hermes"
+  mkdir -p "$CTL" "$NREPO/replaydata/agents/codex" "$NREPO/replaydata/agents/claudecode" "$NREPO/replaydata/agents/hermes" "$NREPO/replaydata/agents/opencode"
+  : > "$NREPO/replaydata/agents/opencode/driver.sh"
   : > "$NREPO/replaydata/agents/codex/driver.sh"
   : > "$NREPO/replaydata/agents/claudecode/driver.sh"
   : > "$NREPO/replaydata/agents/hermes/driver.sh"
@@ -219,13 +221,25 @@ assert_eq "rc recorded" "3" "$(jq -r '.run_rc' "$NIGHT/cells.jsonl")"
 report_rc
 assert_contains "the cell is NOT RUN with the reason" "NOT RUN | driver lacks step type send_keys" "$(cat "$CASE/report.out")"
 
-echo "== a failure that leaves the host dirty is not retried =="
+echo "== a failure that leaves the host dirty halts the whole night =="
 new_case dirtyhost
+printf 'basic-turn\nsession-start\n' > "$CTL/select.codex"
 printf '%s\n' 'error' > "$CTL/rc.basic-turn.1"
-printf '#!/bin/sh\nexit 0\n' > "$CASE/classify.sh"
 printf '#!/bin/sh\necho "{\\"code\\":\\"driver_session_leaked\\"}"\n' > "$CASE/classify.sh"
 NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" night --agents codex
-assert_eq "not retried" "1" "$(calls codex basic-turn)"
+assert_eq "the triggering cell is not retried" "1" "$(calls codex basic-turn)"
+assert_eq "the next cell is never driven" "0" "$(calls codex session-start)"
+assert_eq "the undriven cell is recorded as halted" "halted after codex/basic-turn: driver_session_leaked" "$(jq -r 'select(.cell == "session-start") | .halted' "$NIGHT/cells.jsonl")"
+[[ -f "$NIGHT/complete" ]] && pass "the marker is still written" || fail "complete marker" "present" "absent"
+report_rc
+assert_eq "the night is red" "1" "$RREP"
+assert_contains "the undriven cell is NOT RUN with the halt reason" "NOT RUN | halted after codex/basic-turn: driver_session_leaked" "$(cat "$CASE/report.out")"
+new_case halt2agents
+printf 'basic-turn\n' > "$CTL/select.codex"; printf 'basic-turn\n' > "$CTL/select.opencode"
+printf '%s\n' 'error' > "$CTL/rc.basic-turn.1"
+printf '#!/bin/sh\necho "{\\"code\\":\\"managed_file_restore_failed\\"}"\n' > "$CASE/classify.sh"
+NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" night --agents codex,opencode
+assert_eq "a halt stops every agent: opencode never driven" "0" "$(calls opencode basic-turn)"
 
 echo "== duplicate --cells and --agents run once =="
 new_case dupes
@@ -247,9 +261,12 @@ assert_contains "the reason shows ~" "boom at ~/secret/path" "$(jq -r '.stderr' 
 
 echo "== --shared-host makes claudecode NOT RUN =="
 new_case shared
-night --agents claudecode,codex --shared-host
+night --agents claudecode,codex,opencode --shared-host
 assert_eq "claudecode not run" "not_run" "$(agent_field claudecode status)"
 assert_contains "reason names the shared config host" "shared config host" "$(agent_field claudecode reason)"
+assert_eq "opencode (righome.Unisolatable) not run too" "not_run" "$(agent_field opencode status)"
+assert_contains "and names the shared config host" "shared config host" "$(agent_field opencode reason)"
+assert_eq "opencode never driven" "0" "$(calls opencode basic-turn)"
 assert_eq "claudecode never driven" "0" "$(calls claudecode basic-turn)"
 assert_eq "codex still ran" "1" "$(calls codex basic-turn)"
 new_case notshared
@@ -377,12 +394,15 @@ report_rc
 assert_eq "yellow night exits 0" "0" "$RREP"
 assert_contains "the cell is YELLOW" "YELLOW" "$(cat "$CASE/report.out")"
 
-echo "== a hung cell is stopped at the timeout and recorded as rc 124 =="
+echo "== a hung cell is stopped at the timeout, recorded as rc 124, and halts the night =="
 new_case hang
-echo hang > "$CTL/rc.basic-turn.1"; echo hang > "$CTL/rc.basic-turn.2"
+printf 'basic-turn\nsession-start\n' > "$CTL/select.codex"
+echo hang > "$CTL/rc.basic-turn.1"
 NIGHTLY_CELL_TIMEOUT=1 night --agents codex
-assert_eq "both attempts timed out" "124 124" "$(jq -r '.run_rc' "$NIGHT/cells.jsonl" | tr '\n' ' ' | sed 's/ $//')"
-assert_eq "called twice" "2" "$(calls codex basic-turn)"
+assert_eq "the attempt timed out" "124" "$(jq -r 'select(.cell == "basic-turn") | .run_rc' "$NIGHT/cells.jsonl")"
+assert_eq "no retry after a timeout" "1" "$(calls codex basic-turn)"
+assert_eq "the next cell is never driven" "0" "$(calls codex session-start)"
+assert_eq "halted with the timeout reason" "halted after codex/basic-turn: timeout" "$(jq -r 'select(.cell == "session-start") | .halted' "$NIGHT/cells.jsonl")"
 report_rc
 assert_eq "red night" "1" "$RREP"
 assert_contains "no manifest and a non pre-staging rc is red" "left no run manifest" "$(cat "$CASE/report.out")"

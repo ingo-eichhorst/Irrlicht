@@ -243,7 +243,7 @@ assert_go_red "a lookup error reported as success" "$RELEASE_GO" \
 
 # ── 12. the major filter off ──
 assert_go_red "the major filter off" "$RELEASE_GO" \
-  $'\t\tif major != "" && strings.SplitN(v, ".", 2)[0] != strings.TrimSuffix(major, ".x") {' \
+  $'\t\tif major != "" && strings.SplitN(c.Version, ".", 2)[0] != strings.TrimSuffix(major, ".x") {' \
   $'\t\tif false {' \
   '^TestReleaseLatest$' "--- FAIL: TestReleaseLatest/npm:_the_highest_stable"
 
@@ -254,7 +254,7 @@ assert_go_red "the prerelease exclusion off" "$RELEASE_GO" \
 
 # ── 14. yanked PyPI releases counted ──
 assert_go_red "yanked PyPI releases counted" "$RELEASE_GO" \
-  $'\t\t\tlive = live || !f.Yanked' $'\t\t\tlive = live || f.Yanked || !f.Yanked' \
+  $'\t\t\tif f.Yanked {\n\t\t\t\tcontinue\n\t\t\t}' $'\t\t\tif false {\n\t\t\t\tcontinue\n\t\t\t}' \
   '^TestReleaseLatest$' "--- FAIL: TestReleaseLatest/pypi:_yanked_and_release-candidate_versions_are_skipped"
 
 # ── 15. kind none exits 0 ──
@@ -264,18 +264,56 @@ assert_go_red "kind none exits 0" "$RELEASE_GO" \
 
 # ── 16. a red first attempt not retried ──
 assert_sh_red "a red first attempt not retried" "$NIGHTLY_SH" \
-  $'      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'      *) if false; then' \
+  $'    if [[ -z "$HALT_REASON" && "$ATTEMPT_OUTCOME" == "red" ]]; then' $'    if false; then' \
   "$NIGHTLY_SH_TEST" "FAIL: run-cell called exactly twice — expected [2] got [1]"
 
 # ── 17. a not-run first attempt retried too ──
 assert_sh_red "a not-run first attempt retried" "$NIGHTLY_SH" \
-  $'      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then' $'      *) if [[ "$ATTEMPT_OUTCOME" != "green" ]]; then' \
+  $'    if [[ -z "$HALT_REASON" && "$ATTEMPT_OUTCOME" == "red" ]]; then' $'    if [[ -z "$HALT_REASON" && "$ATTEMPT_OUTCOME" != "green" ]]; then' \
   "$NIGHTLY_SH_TEST" "FAIL: called once — expected [1] got [2]"
 
 # ── 18. --shared-host no longer skips claudecode ──
 assert_sh_red "--shared-host no longer skips claudecode" "$NIGHTLY_SH" \
-  $'  if [[ "$SHARED_HOST" == 1 && "$agent" == "claudecode" ]]; then' $'  if false; then' \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE" | grep -qxF -- "$agent"; then' $'  if false; then' \
   "$NIGHTLY_SH_TEST" "FAIL: claudecode not run — expected [not_run] got [ready]"
+
+# ── 18b. --shared-host skipping claudecode only, not the whole Unisolatable set ──
+assert_sh_red "--shared-host skipping only claudecode" "$NIGHTLY_SH" \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE" | grep -qxF -- "$agent"; then' \
+  $'  if [[ "$SHARED_HOST" == 1 && "$agent" == "claudecode" ]]; then' \
+  "$NIGHTLY_SH_TEST" "FAIL: opencode (righome.Unisolatable) not run too — expected [not_run] got [ready]"
+
+# ── 18c. the unisolatable list read short of righome.Unisolatable ──
+assert_go_red "the unisolatable list not read from righome" "$NIGHTLY_GO" \
+  $'slices.Sorted(maps.Keys(righome.Unisolatable))' \
+  $'slices.DeleteFunc(slices.Sorted(maps.Keys(righome.Unisolatable)), func(k string) bool { return k == "opencode" })' \
+  '^TestNightlyUnisolatableIsRighomesTable$' "--- FAIL: TestNightlyUnisolatableIsRighomesTable"
+
+# ── 18d. a host-dirtying failure no longer halts the night ──
+assert_sh_red "a host-dirtying failure no longer halts" "$NIGHTLY_SH" \
+  $'HALT_REASON="halted after $1/$2: $why";' $'HALT_REASON="";' \
+  "$NIGHTLY_SH_TEST" "FAIL: the next cell is never driven — expected [0] got [1]"
+
+# ── 18e. a timeout not treated as a halt ──
+assert_sh_red "a timeout not treated as a halt" "$NIGHTLY_SH" \
+  $'if [[ "$ATTEMPT_RC" == 124 ]]; then why=timeout; else' $'if false; then why=timeout; else' \
+  "$NIGHTLY_SH_TEST" "FAIL: no retry after a timeout — expected [1] got [2]"
+
+# ── 18f. cells left undriven by a halt no longer NOT RUN ──
+assert_go_red "halted cells no longer NOT RUN" "$NIGHTLY_GO" \
+  $'\tif a.Halted != "" {' $'\tif false {' \
+  "$JUDGE" "${J}cells_left_undriven_after_a_halt_are_NOT_RUN_with_the_halt_reason_and_the_night_is_red"
+
+# ── 18g. a refused cell among green cells vanishing into a green night ──
+assert_go_red "a refused cell vanishing into a green night" "$NIGHTLY_GO" \
+  $'\t\t\tyellow = true\n\t\t\tif c.Halted {' $'\t\t\tif c.Halted {' \
+  "$JUDGE" "${J}one_refused_cell_among_green_cells_makes_the_night_yellow"
+
+# ── 18h. latest taken as the largest number, not the newest published ──
+assert_go_red "latest taken as the largest number" "$RELEASE_GO" \
+  $'\tcase !a.Published.Equal(b.Published):\n\t\treturn a.Published.After(b.Published)' $'\tcase false:\n\t\treturn false' \
+  '^TestReleaseLatestIsTheNewestPublishedNotTheLargestNumber$' \
+  "--- FAIL: TestReleaseLatestIsTheNewestPublishedNotTheLargestNumber"
 
 # ── 19. a preflight not_run read as ready ──
 assert_sh_red "a preflight not_run read as ready" "$NIGHTLY_SH" \

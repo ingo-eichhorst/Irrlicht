@@ -71,6 +71,7 @@ const usage = `usage:
   of nightly report <night-dir> [--json]
   of nightly select --agent a [--cells core|all|<names>] [--repo-root .]
   of nightly grade   (one cells.jsonl line on stdin)
+  of nightly unisolatable
   of probe <agent> [--argv "<cmd>"] [--submit-key Enter] [--approve-key y] [--interrupt-key C-c] [--exit "/exit"] [--skip-smoke|--smoke-only] [--out dir]`
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

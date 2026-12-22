@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"irrlicht/tools/onboarding-factory/internal/matrix"
+	"irrlicht/tools/onboarding-factory/internal/righome"
 )
 
 // nightlyCase is one row of testdata/nightly/cases.json, which holds the rows as
@@ -354,4 +356,28 @@ func firstObservedCell(t *testing.T, root string) (agent, cell string) {
 	}
 	t.Skip("the validRepo fixture has no observed cell")
 	return "", ""
+}
+
+// TestNightlyUnisolatableIsRighomesTable: the columns --shared-host skips are
+// righome.Unisolatable's keys, printed from where they are declared, so a new
+// entry there is skipped without a second edit.
+func TestNightlyUnisolatableIsRighomesTable(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"nightly", "unisolatable"}, &out, &errb); code != exitOK {
+		t.Fatalf("exit %d (stderr %q)", code, errb.String())
+	}
+	got := strings.Fields(out.String())
+	var want []string
+	for k := range righome.Unisolatable {
+		want = append(want, k)
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) || len(got) == 0 {
+		t.Fatalf("printed %v, want righome.Unisolatable's keys %v", got, want)
+	}
+	for _, must := range []string{"claudecode", "opencode", "gemini-cli", "antigravity"} {
+		if !slices.Contains(got, must) {
+			t.Errorf("%s missing from %v", must, got)
+		}
+	}
 }

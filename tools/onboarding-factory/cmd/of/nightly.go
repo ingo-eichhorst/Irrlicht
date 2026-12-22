@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"irrlicht/tools/onboarding-factory/internal/matrix"
+	"irrlicht/tools/onboarding-factory/internal/righome"
 )
 
 // runNightly dispatches the nightly verbs (#2231, phase N1):
@@ -20,6 +22,7 @@ import (
 //	of nightly report <night-dir> [--json]
 //	of nightly select --agent a [--cells core|all|<name,name>] [--repo-root .]
 //	of nightly grade                       (one cells.jsonl line on stdin)
+//	of nightly unisolatable                (the columns --shared-host must not drive)
 //
 // scripts/nightly.sh DRIVES a night and only records facts into a night dir;
 // `report` is the JUDGE: it reads those facts and decides every verdict, so the
@@ -35,11 +38,13 @@ func runNightly(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runNightlyReport(args[1:], stdout, stderr)
 		case "select":
 			return runNightlySelect(args[1:], stdout, stderr)
+		case "unisolatable":
+			return runNightlyUnisolatable(stdout)
 		case "grade":
 			return runNightlyGrade(stdin, stdout, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "usage: of nightly report <night-dir> [--json] | of nightly select --agent a [--cells core|all|<names>] [--repo-root .] | of nightly grade")
+	fmt.Fprintln(stderr, "usage: of nightly report <night-dir> [--json] | of nightly select --agent a [--cells core|all|<names>] [--repo-root .] | of nightly grade | of nightly unisolatable")
 	return exitUsage
 }
 
@@ -113,6 +118,11 @@ type cellAttempt struct {
 	ShapeExit       *int     `json:"shape_exit"`
 	ShapeReason     string   `json:"shape_reason"`
 	Bundle          string   `json:"bundle"`
+	// Halted is set on a line the driver writes for a cell it never drove
+	// because an earlier cell left the host unsafe (a failed config restore, a
+	// leaked session, a timeout); it carries the reason. Such a line has no
+	// run facts.
+	Halted string `json:"halted"`
 }
 
 // preStagingRCs are run-cell.sh's refusals before anything is staged: 1 (bad
@@ -137,6 +147,9 @@ func intOf(p *int) string {
 
 // gradeAttempt turns one attempt's facts into its verdict.
 func gradeAttempt(a cellAttempt) attemptVerdict {
+	if a.Halted != "" {
+		return attemptVerdict{verdictNotRun, a.Halted}
+	}
 	switch a.ManifestVerdict {
 	case "":
 		if a.RunRC != nil && slices.Contains(preStagingRCs, *a.RunRC) {
@@ -201,6 +214,7 @@ type cellVerdict struct {
 	Flaky       bool   `json:"flaky,omitempty"`
 	Attribution string `json:"attribution,omitempty"`
 	Attempts    int    `json:"attempts"`
+	Halted      bool   `json:"halted,omitempty"`
 	Bundle      string `json:"bundle,omitempty"`
 }
 
@@ -219,6 +233,7 @@ func gradeCell(agent, cell string, attempts []cellAttempt) cellVerdict {
 	}
 	first := gradeAttempt(attempts[0])
 	cv.Verdict, cv.Reason, cv.Bundle = first.Outcome, first.Reason, attempts[0].Bundle
+	cv.Halted = attempts[0].Halted != ""
 	if first.Outcome != verdictRed {
 		return cv
 	}
@@ -366,27 +381,6 @@ func judgeNight(nd nightDir) nightReport {
 	return rep
 }
 
-// agentsWithoutARun lists the ready agents that had cells selected and ran none
-// of them: every cell NOT RUN. The night is at least yellow for one.
-func agentsWithoutARun(nd nightDir, cells []cellVerdict) []string {
-	var out []string
-	for _, ag := range nd.meta.Agents {
-		if ag.Status == agentStatusNotRun || len(ag.Cells) == 0 {
-			continue
-		}
-		ran := false
-		for _, c := range cells {
-			if c.Agent == ag.Agent && c.Verdict != verdictNotRun {
-				ran = true
-			}
-		}
-		if !ran {
-			out = append(out, ag.Agent)
-		}
-	}
-	return out
-}
-
 func (ar *agentReport) count(verdict string) {
 	switch verdict {
 	case verdictGreen:
@@ -407,11 +401,20 @@ func (ar *agentReport) count(verdict string) {
 func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 	var reasons []string
 	ran, yellow := 0, false
+	var halted []string
 	for _, c := range cells {
 		switch c.Verdict {
 		case verdictRed:
 			reasons = append(reasons, fmt.Sprintf("%s/%s is red", c.Agent, c.Cell))
 			ran++
+		case verdictNotRun:
+			// A cell the night selected and could not run: a refusal before
+			// staging (a coexist bind failure, a home isolation failure) is
+			// not a finding, and must not vanish inside a green night.
+			yellow = true
+			if c.Halted {
+				halted = append(halted, c.Reason)
+			}
 		case verdictYellow:
 			yellow = true
 			ran++
@@ -420,8 +423,8 @@ func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 			ran++
 		}
 	}
-	if len(agentsWithoutARun(nd, cells)) > 0 {
-		yellow = true
+	if len(halted) > 0 {
+		reasons = append(reasons, fmt.Sprintf("the night halted all live driving (%s); %d cell(s) were never driven", halted[0], len(halted)))
 	}
 	if ran == 0 {
 		reasons = append(reasons, "zero cells ran: a night that checked nothing is not green")
@@ -673,5 +676,17 @@ func runNightlyGrade(stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	v := gradeAttempt(a)
 	fmt.Fprintf(stdout, "%s\t%s\n", v.Outcome, oneLine(v.Reason))
+	return exitOK
+}
+
+// runNightlyUnisolatable prints, one per line and sorted, the columns whose
+// hook or plugin config cannot leave the real home: righome.Unisolatable's keys,
+// read from where they are declared. `--shared-host` makes each of them NOT RUN.
+// A column here is named by its slug: the opencode-v2 column has a rig-home row
+// and is not listed, though it shares the opencode adapter.
+func runNightlyUnisolatable(stdout io.Writer) int {
+	for _, k := range slices.Sorted(maps.Keys(righome.Unisolatable)) {
+		fmt.Fprintln(stdout, k)
+	}
 	return exitOK
 }

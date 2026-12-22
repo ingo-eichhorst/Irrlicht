@@ -159,3 +159,48 @@ func TestCompareVersions(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseLatestIsTheNewestPublishedNotTheLargestNumber is the hermes shape
+// (#2231 QA): NousResearch/hermes-agent moved from calendar tags to semver, so
+// v2026.9.24 is numerically larger than v1.0.8 and ten weeks older. The latest
+// release is the one most recently published, per registry.
+func TestReleaseLatestIsTheNewestPublishedNotTheLargestNumber(t *testing.T) {
+	srv := registry(t, map[string]string{
+		"/repos/NousResearch/hermes-agent/releases": `[
+			{"tag_name": "v1.0.8", "published_at": "2026-12-20T10:00:00Z"},
+			{"tag_name": "v1.0.7", "published_at": "2026-12-01T10:00:00Z"},
+			{"tag_name": "v2026.9.24", "published_at": "2026-09-24T10:00:00Z"},
+			{"tag_name": "v2026.9.2", "published_at": "2026-09-02T10:00:00Z"}]`,
+		// npm: dist-tags.latest wins when stable and matching; otherwise the newest by time.
+		"/hermesnpm": `{"dist-tags": {"latest": "1.0.8"}, "versions": {"1.0.8": {}, "2026.9.24": {}},
+			"time": {"1.0.8": "2026-12-20T10:00:00Z", "2026-09-24": "x", "2026.9.24": "2026-09-24T10:00:00Z"}}`,
+		"/hermesnpmtag": `{"dist-tags": {"latest": "2.0.0-rc.1"}, "versions": {"1.0.8": {}, "2026.9.24": {}},
+			"time": {"1.0.8": "2026-12-20T10:00:00Z", "2026.9.24": "2026-09-24T10:00:00Z"}}`,
+		"/pypi/hermes/json": `{"info": {"version": "1.0.8"}, "releases": {
+			"1.0.8": [{"yanked": false, "upload_time_iso_8601": "2026-12-20T10:00:00Z"}],
+			"2026.9.24": [{"yanked": false, "upload_time_iso_8601": "2026-09-24T10:00:00Z"}]}}`,
+		"/pypi/hermesold/json": `{"info": {"version": "2.0.0rc1"}, "releases": {
+			"1.0.8": [{"yanked": false, "upload_time_iso_8601": "2026-12-20T10:00:00Z"}],
+			"2026.9.24": [{"yanked": false, "upload_time_iso_8601": "2026-09-24T10:00:00Z"}]}}`,
+	})
+	t.Setenv(envNPMRegistry, srv.URL)
+	t.Setenv(envPyPIURL, srv.URL)
+	t.Setenv(envGitHubAPI, srv.URL)
+	root := releaseRepo(t, map[string]any{
+		"gh":      map[string]any{"kind": "github", "id": "NousResearch/hermes-agent"},
+		"ghmajor": map[string]any{"kind": "github", "id": "NousResearch/hermes-agent", "major": "2026.x"},
+		"npm":     map[string]any{"kind": "npm", "id": "hermesnpm"},
+		"npmtag":  map[string]any{"kind": "npm", "id": "hermesnpmtag"},
+		"pypi":    map[string]any{"kind": "pypi", "id": "hermes"},
+		"pypiold": map[string]any{"kind": "pypi", "id": "hermesold"},
+	})
+	for agent, want := range map[string]string{"gh": "1.0.8", "npm": "1.0.8", "npmtag": "1.0.8", "pypi": "1.0.8", "pypiold": "1.0.8"} {
+		if out, errText, code := releaseLatest(t, root, agent); code != exitOK || out != want {
+			t.Errorf("%s: exit %d, stdout %q (stderr %q); want %q, the newest published", agent, code, out, errText, want)
+		}
+	}
+	// The major filter still narrows: the newest published release inside 2026.x.
+	if out, _, code := releaseLatest(t, root, "ghmajor"); code != exitOK || out != "2026.9.24" {
+		t.Errorf("ghmajor: exit %d, stdout %q; want 2026.9.24", code, out)
+	}
+}

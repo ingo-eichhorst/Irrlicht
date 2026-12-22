@@ -108,15 +108,15 @@ func latestRelease(repoRoot, agent string) (releaseLatestResult, int) {
 	if src.Kind == releaseKindNone {
 		return res, exitNoSource
 	}
-	versions, err := listStableVersions(src)
+	cands, err := listStableVersions(src)
 	if err != nil {
 		res.Reason = err.Error()
 		return res, exitUsage
 	}
-	best, ok := newestMatching(versions, src.Major)
+	best, ok := newestMatching(cands, src.Major)
 	if !ok {
-		res.Reason = fmt.Sprintf("%s:%s lists no stable release%s (%d version(s) seen, none stable and matching)",
-			src.Kind, src.ID, majorSuffix(src.Major), len(versions))
+		res.Reason = fmt.Sprintf("%s:%s lists no stable release%s (%d stable version(s) seen, none matching)",
+			src.Kind, src.ID, majorSuffix(src.Major), len(cands))
 		return res, exitUsage
 	}
 	res.Latest = best
@@ -175,8 +175,22 @@ func envOr(name, def string) string {
 	return def
 }
 
-// listStableVersions returns every stable version the registry lists for src.
-func listStableVersions(src releaseSource) ([]string, error) {
+// candidate is one stable release a registry lists. Published is when it was
+// released (zero when the registry did not say); Preferred marks the version the
+// registry itself names as its latest (npm's dist-tags.latest, PyPI's
+// info.version).
+type candidate struct {
+	Version   string
+	Published time.Time
+	Preferred bool
+}
+
+// listStableVersions returns every stable release the registry lists for src,
+// with its publication time where the registry gives one. "Latest" is the most
+// recently published release, never the numerically largest version: hermes
+// moved from calendar tags (v2026.9.24) to semver (v1.0.8), and the larger
+// number is ten weeks older.
+func listStableVersions(src releaseSource) ([]candidate, error) {
 	switch src.Kind {
 	case "npm":
 		return npmVersions(src.ID)
@@ -190,69 +204,95 @@ func listStableVersions(src releaseSource) ([]string, error) {
 	return nil, fmt.Errorf("no lookup is implemented for kind %q", src.Kind)
 }
 
-func npmVersions(id string) ([]string, error) {
-	// A scoped name's "/" is escaped: the registry serves @scope%2Fname.
+func parseTime(s string) time.Time {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04:05.999999"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+func npmVersions(id string) ([]candidate, error) {
+	// A scoped name's "/" is escaped: the registry serves @scope%2Fname. The
+	// full document, not the abbreviated install one: only it carries "time".
 	u := envOr(envNPMRegistry, defaultNPMRegistry) + "/" + strings.Replace(id, "/", "%2F", 1)
 	var doc struct {
+		DistTags map[string]string          `json:"dist-tags"`
 		Versions map[string]json.RawMessage `json:"versions"`
+		Time     map[string]string          `json:"time"`
 	}
-	if err := getJSON(u, "application/vnd.npm.install-v1+json", &doc); err != nil {
+	if err := getJSON(u, "application/json", &doc); err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []candidate
 	for v := range doc.Versions {
 		if stableVersionRe.MatchString(v) {
-			out = append(out, v)
+			out = append(out, candidate{Version: v, Published: parseTime(doc.Time[v]), Preferred: doc.DistTags["latest"] == v})
 		}
 	}
 	return out, nil
 }
 
-func pypiVersions(id string) ([]string, error) {
+func pypiVersions(id string) ([]candidate, error) {
 	u := envOr(envPyPIURL, defaultPyPIURL) + "/pypi/" + url.PathEscape(id) + "/json"
 	var doc struct {
+		Info struct {
+			Version string `json:"version"`
+		} `json:"info"`
 		Releases map[string][]struct {
-			Yanked bool `json:"yanked"`
+			Yanked   bool   `json:"yanked"`
+			Uploaded string `json:"upload_time_iso_8601"`
+			Legacy   string `json:"upload_time"`
 		} `json:"releases"`
 	}
 	if err := getJSON(u, "application/json", &doc); err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []candidate
 	for v, files := range doc.Releases {
 		if !stableVersionRe.MatchString(v) {
 			continue
 		}
 		// A release whose every file is yanked is withdrawn; one with no files
-		// at all was never uploaded.
+		// at all was never uploaded. Its time is its earliest live upload.
 		live := false
+		var when time.Time
 		for _, f := range files {
-			live = live || !f.Yanked
+			if f.Yanked {
+				continue
+			}
+			live = true
+			t := parseTime(firstNonEmpty(f.Uploaded, f.Legacy))
+			if when.IsZero() || (!t.IsZero() && t.Before(when)) {
+				when = t
+			}
 		}
 		if live {
-			out = append(out, v)
+			out = append(out, candidate{Version: v, Published: when, Preferred: doc.Info.Version == v})
 		}
 	}
 	return out, nil
 }
 
-func githubVersions(id string) ([]string, error) {
+func githubVersions(id string) ([]candidate, error) {
 	u := envOr(envGitHubAPI, defaultGitHubAPI) + "/repos/" + id + "/releases?per_page=100"
 	var doc []struct {
 		Tag        string `json:"tag_name"`
 		Prerelease bool   `json:"prerelease"`
 		Draft      bool   `json:"draft"`
+		Published  string `json:"published_at"`
 	}
 	if err := getJSON(u, "application/vnd.github+json", &doc); err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []candidate
 	for _, r := range doc {
 		if r.Prerelease || r.Draft {
 			continue
 		}
 		if m := tagVersionRe.FindStringSubmatch(r.Tag); m != nil && stableVersionRe.MatchString(m[1]) {
-			out = append(out, m[1])
+			out = append(out, candidate{Version: m[1], Published: parseTime(r.Published)})
 		}
 	}
 	return out, nil
@@ -282,19 +322,36 @@ func getJSON(u, accept string, v any) error {
 	return nil
 }
 
-// newestMatching returns the highest version in versions whose first part is
-// major's N ("2.x"), or the highest of all when major is "".
-func newestMatching(versions []string, major string) (string, bool) {
-	var best string
-	for _, v := range versions {
-		if major != "" && strings.SplitN(v, ".", 2)[0] != strings.TrimSuffix(major, ".x") {
+// newestMatching returns the release to call latest among cands whose first
+// part is major's N ("2.x"), or among all when major is "": the version the
+// registry itself names as latest when it matches, else the most recently
+// published. Releases with no publication time lose to any that has one and
+// are ordered numerically among themselves.
+func newestMatching(cands []candidate, major string) (string, bool) {
+	var best *candidate
+	for i := range cands {
+		c := &cands[i]
+		if major != "" && strings.SplitN(c.Version, ".", 2)[0] != strings.TrimSuffix(major, ".x") {
 			continue
 		}
-		if best == "" || compareVersions(v, best) > 0 {
-			best = v
+		if best == nil || newerRelease(*c, *best) {
+			best = c
 		}
 	}
-	return best, best != ""
+	if best == nil {
+		return "", false
+	}
+	return best.Version, true
+}
+
+func newerRelease(a, b candidate) bool {
+	switch {
+	case a.Preferred != b.Preferred:
+		return a.Preferred
+	case !a.Published.Equal(b.Published):
+		return a.Published.After(b.Published)
+	}
+	return compareVersions(a.Version, b.Version) > 0
 }
 
 // compareVersions orders two stable versions numerically, part by part; a

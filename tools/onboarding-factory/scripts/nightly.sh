@@ -19,10 +19,11 @@
 #                  in the cli-local profile; all: every observed cell; or a
 #                  comma-separated list of scenario names (each must be observed).
 #   --shared-host  this host's config files are shared with other sessions
-#                  (the Factory host): claudecode is NOT RUN, because a live
-#                  claudecode cell writes the recording daemon's hooks into the
-#                  real ~/.claude/settings.json (righome.Unisolatable) and every
-#                  other session on the host would then post to that daemon.
+#                  (the Factory host): every righome.Unisolatable column is NOT
+#                  RUN, because a live cell writes the recording daemon's
+#                  hook/plugin config into the real home (claudecode's
+#                  ~/.claude/settings.json, opencode's ~/.config/opencode/plugin)
+#                  and every other session on the host would then post to it.
 #   --dry-run      stop after detection, preflight and selection; print the
 #                  census; write nothing durable.
 #   --night-dir    default: ${IRRLICHT_ONBOARD_NIGHTS_DIR:-$HOME/.local/state/
@@ -54,10 +55,18 @@
 # NIGHTLY_RUN_CELL, NIGHTLY_AGENT_PREFLIGHT_LIB, NIGHTLY_CELL_TIMEOUT (seconds
 # per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE.
 #
-# Only claudecode is skipped under --shared-host. righome.Unisolatable also names
-# antigravity, gemini-cli and opencode 1.x, whose config cannot leave the real
-# home either; this script does not skip them (the preflight lib may decline
-# them), and docs/onboarding-nightly.md says so.
+# --shared-host makes NOT RUN every column in righome.Unisolatable (read from Go
+# with `of nightly unisolatable`, never retyped here: today antigravity,
+# claudecode, gemini-cli and opencode 1.x), because a live cell of any of them
+# writes the recording daemon's hook or plugin config into the real home that
+# every session on the host shares.
+#
+# HALT. A failure that leaves the host unsafe (managed_file_restore_failed,
+# driver_session_leaked, driver_teardown_unverifiable, working_tree_dirty) or a
+# timeout (run-cell is TERMed, then KILLed after 30 s, so its EXIT-trap restore is
+# not guaranteed) stops ALL further live driving, for every agent. Each cell left
+# undriven gets a `halted` line in cells.jsonl and is NOT RUN with the reason;
+# the night is red through the triggering cell, and the marker is still written.
 #
 # Bash 3.2 compatible (no associative arrays).
 
@@ -212,8 +221,8 @@ preflight_agent() {
     PF_REASON="no driver: replaydata/agents/$agent has neither driver-interactive.sh nor driver.sh"
     return 0
   fi
-  if [[ "$SHARED_HOST" == 1 && "$agent" == "claudecode" ]]; then
-    PF_REASON="shared config host: a live claudecode cell writes the recording daemon's hooks into the real ~/.claude/settings.json, which cannot be isolated, so every other session here would post to it"
+  if [[ "$SHARED_HOST" == 1 ]] && printf '%s\n' "$UNISOLATABLE" | grep -qxF -- "$agent"; then
+    PF_REASON="shared config host: a live $agent cell writes the recording daemon's hook or plugin config into the real home (righome.Unisolatable: it cannot be isolated), so every other session here would post to the recording daemon"
     return 0
   fi
   out="$(agent_preflight "$agent" 2>"$errf")"; rc=$?
@@ -229,6 +238,9 @@ preflight_agent() {
   esac
   return 0
 }
+
+UNISOLATABLE="$("$OF" nightly unisolatable)" || die "\`of nightly unisolatable\` failed"
+[[ -n "$UNISOLATABLE" ]] || die "\`of nightly unisolatable\` listed no column: refusing, because an empty list would skip nothing"
 
 # --- agent list ----------------------------------------------------------------
 if [[ -n "$AGENTS_ARG" ]]; then
@@ -375,6 +387,7 @@ run_attempt() {
   graded="$("$OF" nightly grade <<<"$line")" || die "\`of nightly grade\` could not read the attempt $tag it was handed: the driver and the judge disagree"
   ATTEMPT_OUTCOME="${graded%%$'\t'*}"
   ATTEMPT_FCODE="$fcode"
+  ATTEMPT_RC="$rc"
   echo "nightly: $agent/$cell attempt $n: $ATTEMPT_OUTCOME"
 }
 
@@ -403,21 +416,43 @@ shape_cell() {
   esac
 }
 
+HALT_REASON=""
+# check_halt <agent> <cell>: sets HALT_REASON when the attempt just run leaves
+# the host unsafe to drive another live cell on.
+check_halt() {
+  local why=""
+  if [[ "$ATTEMPT_RC" == 124 ]]; then why=timeout; else
+    case "$ATTEMPT_FCODE" in
+      managed_file_restore_failed | driver_session_leaked | driver_teardown_unverifiable | working_tree_dirty) why="$ATTEMPT_FCODE" ;;
+    esac
+  fi
+  [[ -z "$why" ]] || { HALT_REASON="halted after $1/$2: $why"; echo "nightly: $HALT_REASON; no further live cell will be driven" >&2; }
+  return 0
+}
+
+# record_halted <agent> <cell>: a cell never driven because of HALT_REASON.
+record_halted() {
+  jq -nc --arg agent "$1" --arg cell "$2" --arg why "$HALT_REASON" \
+    '{agent: $agent, cell: $cell, attempt: 1, halted: $why}' >> "$NIGHT_DIR/cells.jsonl" ||
+    die "cannot append to cells.jsonl"
+  echo "nightly: $1/$2 not driven: $HALT_REASON"
+}
+
 for agent in $AGENT_LIST; do
   entry="$(jq -c --arg a "$agent" 'select(.agent == $a)' "$AGENTS_JSONL")"
   [[ "$(jq -r '.status' <<<"$entry")" == "ready" ]] || continue
   "$OF" status --agent "$agent" --json --repo-root "$REPO_ROOT" > "$NIGHT_DIR/logs/status-$agent.json" 2>/dev/null ||
     echo "nightly: warning: \`of status\` failed for $agent; its format diffs will not run" >&2
   for cell in $(jq -r '.cells[]' <<<"$entry"); do
+    if [[ -n "$HALT_REASON" ]]; then record_halted "$agent" "$cell"; continue; fi
     run_attempt "$agent" "$cell" 1
-    # A failure that leaves the host dirty is not retried: a second live cell
-    # would start on a config that was not restored or beside a leaked session.
-    case "$ATTEMPT_FCODE" in
-      managed_file_restore_failed | driver_session_leaked | driver_teardown_unverifiable | working_tree_dirty) ;;
-      *) if [[ "$ATTEMPT_OUTCOME" == "red" ]]; then
+    check_halt "$agent" "$cell"
+    # A halt means no retry either: a second live cell would start on a config
+    # that was not restored or beside a leaked session.
+    if [[ -z "$HALT_REASON" && "$ATTEMPT_OUTCOME" == "red" ]]; then
       run_attempt "$agent" "$cell" 2
-    fi ;;
-    esac
+      check_halt "$agent" "$cell"
+    fi
   done
 done
 
