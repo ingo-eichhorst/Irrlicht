@@ -591,3 +591,60 @@ func assertPendingPIDCapturesRoute(t *testing.T, initialCWD, wantCWD string, git
 		t.Fatal("route set but the reader was never called")
 	}
 }
+
+// TestSessionDetector_PendingPIDWithoutCWDLeavesRouteUnset covers the pass
+// that applies the pending PID before the transcript has named a working
+// directory: the refresh answers "" too. A Claude Code route read there says
+// unreadable, and captureRoute would keep that for good, so the route has to
+// stay nil for the next daemon start's backfillRoute to read.
+func TestSessionDetector_PendingPIDWithoutCWDLeavesRouteUnset(t *testing.T) {
+	tw := newMockAgentWatcher()
+	repo := newMockRepo()
+	// failFor outlasts every lookup this test can make: the cwd stays unknown.
+	det := newDetectorWithLiveCWDs(tw, newMockProcessWatcher(), repo, &cwdGit{failFor: 1 << 20}, nil, nil)
+	pid := os.Getpid()
+	det.SetRouteReader(func(int, string, string) *session.RouteObservation {
+		return &session.RouteObservation{Status: session.RouteUnreadable}
+	})
+	det.HandlePIDAssigned(pid, "s")
+
+	const transcript = "/home/.claude/projects/-work-proj/s.jsonl"
+	now := time.Now().Unix()
+	repo.mu.Lock()
+	repo.states["s"] = &session.SessionState{
+		SessionID:      "s",
+		Adapter:        "claude-code",
+		State:          session.StateWorking,
+		TranscriptPath: transcript,
+		FirstSeen:      now,
+		UpdatedAt:      now,
+	}
+	repo.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- det.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	tw.ch <- agent.Event{
+		Type:           agent.EventActivity,
+		SessionID:      "s",
+		ProjectDir:     "-work-proj",
+		TranscriptPath: transcript,
+	}
+
+	// The bound PID and the route are saved by the same pass.
+	start := time.Now()
+	for time.Since(start) < 3*time.Second {
+		if s, _ := repo.Load("s"); s != nil && s.PID == pid {
+			if s.CWD != "" {
+				t.Fatalf("CWD = %q, want it still unknown: the fixture is not exercising the gap", s.CWD)
+			}
+			if s.Route != nil {
+				t.Fatalf("route captured without a working directory: %+v", s.Route)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("pending PID was never applied within %v", time.Since(start))
+}

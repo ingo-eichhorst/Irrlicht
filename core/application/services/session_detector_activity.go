@@ -854,8 +854,10 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// session after this pass saved the PID and returns early on
 	// state.PID == pid (#2010). Captured here, after the CWD refresh above,
 	// because a Claude Code route read with no working directory answers
-	// unreadable, and captureRoute keeps that answer for good.
-	if pendingApplied {
+	// unreadable, and captureRoute keeps that answer for good. While the
+	// directory is still unknown the route stays nil, which leaves it to the
+	// next daemon start's backfillRoute.
+	if pendingApplied && state.CWD != "" {
 		d.pidMgr.captureRoute(state, state.PID)
 	}
 
