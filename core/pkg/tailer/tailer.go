@@ -340,6 +340,12 @@ type SessionMetrics struct {
 	// user message, like TaskQuestion.
 	AwaySummary *AwaySummary `json:"away_summary,omitempty"`
 
+	// SessionTitle is the agent's own name for the session (issue #2210),
+	// republished every pass from the tailer's sticky title. Empty when the
+	// transcript carries no title record; renderers then fall back to the
+	// git branch.
+	SessionTitle string `json:"session_title,omitempty"`
+
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count
 	// of still-running background subagents (issue #1036), read from the
 	// turn_duration system event's pendingBackgroundAgentCount field. Zero
@@ -360,9 +366,11 @@ type SessionMetrics struct {
 	OpenBackgroundAgentIDs []string `json:"open_background_agent_ids,omitempty"`
 
 	// BackgroundAgentLaunchedThisTurn is true when a background Agent launch
-	// arrived after the transcript's last turn end (a turn_done event), so
+	// arrived after the transcript's last turn end that clears it, so
 	// PendingBackgroundAgentCount, which Claude Code reports only at turn end,
-	// does not count it yet (issue #2184).
+	// does not count it yet (issue #2184). Once the transcript has shown a
+	// count, only a turn end that carries one clears it; before that, any turn
+	// end does. agents_killed clears it too. See applyBackgroundAgentDeltas.
 	BackgroundAgentLaunchedThisTurn bool `json:"background_agent_launched_this_turn,omitempty"`
 }
 
@@ -544,6 +552,11 @@ type TranscriptTailer struct {
 	// last one seen persists across passes; cleared on a real user message.
 	lastAwaySummary *AwaySummary
 
+	// sessionTitle holds the agent's own name for the session (issue #2210).
+	// Sticky across passes and NOT cleared on a user message: it names the
+	// session, not the current turn. See applySessionTitle for precedence.
+	sessionTitle *SessionTitle
+
 	// lastPendingBackgroundAgentCount holds Claude Code's own last-reported
 	// count of still-running background subagents, from the turn_duration
 	// system event's pendingBackgroundAgentCount field (issue #1036).
@@ -592,9 +605,15 @@ type TranscriptTailer struct {
 	// inserts; a SubagentCompletion or a TerminatedBackgroundTaskIDs entry with
 	// the same id removes. Published as OpenBackgroundAgentIDs. See issue #2184.
 	openBackgroundAgents map[string]struct{}
-	// backgroundAgentLaunchedThisTurn: a launch arrived since the last
-	// turn_done event. Published as BackgroundAgentLaunchedThisTurn.
+	// backgroundAgentLaunchedThisTurn: a launch arrived since the last turn
+	// end that clears it (see applyBackgroundAgentDeltas). Published as
+	// BackgroundAgentLaunchedThisTurn.
 	backgroundAgentLaunchedThisTurn bool
+	// turnEndCountSeen: a line of this transcript has carried a
+	// PendingBackgroundAgentCount (a Claude Code CLI turn_duration). From then
+	// on only such a line clears backgroundAgentLaunchedThisTurn. See issue
+	// #2184.
+	turnEndCountSeen bool
 
 	// lastLineSeenAt is the wall-clock time at which the parser last consumed
 	// a transcript line. Used by idleFlusher-implementing parsers (aider) to

@@ -485,6 +485,59 @@ row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file tha
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-self"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/exec-self/a_test.sh"' \
     'shell_lib_suite_exec "$TW_TMP/exec-self/a_test.sh" >/dev/null'
 
+# The local-preflight poster and its list (#2239). Every status driven is
+# distinctive: 0 for an answer or a post, 2 for a refused list or description.
+# A mapped login's 1 and every poster refusal (all 1) cannot be told apart
+# from an errexit abort, so they are graded by local-preflight_test.sh, which
+# is not under `-e`. The poster's row drives the one path that posts, against
+# a scratch repo with a pushed branch and a stubbed gh that only echoes.
+LP_DIR="$TW_TMP/lp"
+mkdir -p "$LP_DIR/bin" "$LP_DIR/w/tools/lib"
+(
+  cd "$LP_DIR" &&
+  printf 'format\tv1\nhost\th\tlp-login\ngate\th\tc\tgo\tg\tcovered\tr\n' >list.tsv &&
+  printf '#!/bin/sh\nif [ "$2" = user ]; then echo lp-login; else echo posted; fi\n' >bin/gh &&
+  chmod +x bin/gh &&
+  printf 'g\tPASS\n' >results && : >skips &&
+  git init -q --bare r.git &&
+  cd w && git init -q . &&
+  git config user.email tripwire@example.invalid && git config user.name tripwire &&
+  git config commit.gpgsign false &&
+  cp ../list.tsv tools/lib/local-preflight-covered.tsv &&
+  git add -A && git commit -qm lp && git checkout -q -b feat/x &&
+  git remote add origin "$LP_DIR/r.git" && git push -q -u origin feat/x
+) >/dev/null 2>&1 || { echo "FAIL: shell-lib-errexit_test — could not build the local-preflight scratch repo" >&2; exit 1; }
+row 'local-preflight.sh::_local_preflight_loud' '_local_preflight_loud' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_loud x 2>/dev/null'
+row 'local-preflight.sh::_local_preflight_refuse' '_local_preflight_refuse' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_refuse x 2>/dev/null'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (a valid list)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_list_check "$TW_TMP/lp/list.tsv"'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (refuses a malformed list)' 2 \
+    '. tools/lib/local-preflight.sh; printf "not\ta list\n" >"$TW_TMP/lp/bad.tsv"' \
+    'local_preflight_list_check "$TW_TMP/lp/bad.tsv" 2>/dev/null'
+row 'local-preflight.sh::local_preflight_host_for_login' 'local_preflight_host_for_login (a mapped login)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_host_for_login "$TW_TMP/lp/list.tsv" lp-login >/dev/null'
+row 'local-preflight.sh::local_preflight_covered' 'local_preflight_covered' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_covered "$TW_TMP/lp/list.tsv" h >/dev/null'
+row 'local-preflight.sh::local_preflight_hash' 'local_preflight_hash' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_hash "$TW_TMP/lp/list.tsv" >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 1 >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description (refuses a count of 0)' 2 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 0 2>/dev/null'
+row 'local-preflight.sh::local_preflight_post' 'local_preflight_post (a green run posts)' 0 \
+    '. tools/lib/local-preflight.sh; export PATH="$TW_TMP/lp/bin:$PATH" MUTATION_FIXTURES_STRICT=1; LP_HEAD=$(git -C "$TW_TMP/lp/w" rev-parse HEAD)' \
+    'local_preflight_post "$TW_TMP/lp/w" "$TW_TMP/lp/results" full "$TW_TMP/lp/skips" "$LP_HEAD" >/dev/null 2>&1'
+
 # The pass ledger (#2238). Driven against a copy of the scratch repo, never
 # this clone: a snapshot writes blobs and a record writes a ledger file, and
 # neither belongs in the tree under test. Every status chosen is distinctive
@@ -607,6 +660,39 @@ row 'gate-ledger.sh::gate_ledger_suite_lookup' 'gate_ledger_suite_lookup (a hit)
 row 'shell-lib-suite.sh::_shell_lib_suite_cache_lookup' '_shell_lib_suite_cache_lookup (a hit)' 0 \
     "$GL_OPEN"'; . tools/lib/shell-lib-suite.sh; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record; SHELL_LIB_SUITE_CACHE=on' \
     '_shell_lib_suite_cache_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
+
+# Which mutation suites run (#2237). The CI decision is driven down its two
+# answers — a same-repo PR's payload skips, a push runs — and the gone-path
+# listing in the scratch repo, which has an origin/main to diff against.
+# Every row answers 0 or 2: the arms that print "run" are still a 0.
+MS_SETUP='. tools/lib/mutation-scope.sh; printf "{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"o/r\"}},\"base\":{\"repo\":{\"full_name\":\"o/r\"}},\"user\":{\"login\":\"dev\",\"type\":\"User\"}}}\n" >"$TW_TMP/ms-event.json"; mkdir -p "$TW_TMP/ms-lib"; printf "exit 0\n" >"$TW_TMP/ms-lib/a-mutations_test.sh"; printf "swift_mutation_skip_without_xctest x\n" >"$TW_TMP/ms-lib/s-mutations_test.sh"'
+row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (a same-repo PR: skip)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
+    'mutation_scope_ci_decide'
+row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (an unreadable payload: run)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$TW_TMP/ms-no-such.json"' \
+    'mutation_scope_ci_decide'
+row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a same-repo PR: a skip table)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
+    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a push: no table)' 0 \
+    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push' \
+    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_needs_xctest' 'mutation_scope_needs_xctest (a Swift suite)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_needs_xctest "$TW_TMP/ms-lib/s-mutations_test.sh"'
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (no ledger loaded: every suite runs)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_select "x" "" "$TW_TMP/ms-lib/a-mutations_test.sh" >/dev/null'
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (refuses no suites)' 2 \
+    "$MS_SETUP" \
+    'mutation_scope_select "x" "" 2>/dev/null'
+row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths' 0 \
+    "$MS_SETUP"'; cd "$TW_REPO"' \
+    'mutation_scope_gone_paths >/dev/null'
+row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths (no merge base)' 2 \
+    "$MS_SETUP"'; cd "$TW_TMP"' \
+    'mutation_scope_gone_paths >/dev/null'
 
 # Driven against the committed fixture corpus rather than against a real
 # workflow: these rows grade what the functions do to their CALLER under -e,
@@ -759,7 +845,17 @@ row 'swift-suite.sh::_swift_suite_witness_domain_verdict' '_swift_suite_witness_
 # ACTIVE on this host, so an entry that stops naming a real function fails
 # rather than quietly doing nothing. tw_exempt_reason returns non-zero when the
 # function is drivable here, in which case its recipe runs normally.
-TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red'
+TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red
+ local-preflight-verify.sh::lpv_check_of
+ local-preflight-verify.sh::lpv_required_gate
+ local-preflight-verify.sh::lpv_safe
+ local-preflight-verify.sh::lpv_usage
+ local-preflight-verify.sh::lpv_host_rows
+ local-preflight-verify.sh::lpv_coverable
+ local-preflight-verify.sh::lpv_all
+ local-preflight-verify.sh::lpv_judge
+ local-preflight-verify.sh::lpv_get
+ local-preflight-verify.sh::lpv_decide'
 tw_exempt_reason() {
   case "$1" in
     'swift-suite.sh::swift_suite_run')
@@ -769,6 +865,10 @@ tw_exempt_reason() {
       ;;
     'mutation-assert.sh::assert_mutation_is_red')
       echo "drives tools/mutate.sh against a REAL tracked file and requires a clean git worktree as mutate.sh's own precondition (exit 4 otherwise) — the fixture-dependency category this file's own header names as exempt-worthy (#1823), not something safe to blind-call from a generic per-function walk. Its two callers (preflight-groups-skill-mutations_test.sh, simplify-angle-guard-mutations_test.sh) already exercise it directly and run under CI; both run under 'set -uo pipefail', never '-e', so the errexit contract this tripwire checks is not live for it in production use either."
+      return 0
+      ;;
+    'local-preflight-verify.sh::'*)
+      echo "executed, never sourced (#2264): sourcing it runs the dispatcher at its end, which exits. It runs as its own process under 'set -uo pipefail', never in a caller's shell, so a caller's -e cannot reach these functions; tools/lib/local-preflight-verify_test.sh drives every one of them through its judge and decide modes."
       return 0
       ;;
     'swift-mutation-assert.sh::assert_swift_test_goes_red')

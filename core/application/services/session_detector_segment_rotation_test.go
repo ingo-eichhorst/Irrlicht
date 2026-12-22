@@ -71,6 +71,8 @@ type segmentFixture struct {
 	noDeletedCooldown bool
 	// det is the detector start runs.
 	det *services.SessionDetector
+	// barriers counts barrier calls, so each one mints a session of its own.
+	barriers int
 }
 
 func newSegmentFixture(t *testing.T, id string) *segmentFixture {
@@ -157,10 +159,15 @@ func (f *segmentFixture) send(typ agent.EventType, path string) {
 // barrier returns once every event sent before it has been handled. One
 // drainWatcher goroutine forwards this watcher's events in order and Run
 // handles them one at a time, so a session minted by a LATER event existing
-// means the earlier ones are done — observed, not slept on.
+// means the earlier ones are done — observed, not slept on. Each call mints a
+// session of its own (#2259): with one ID per fixture, a second call would
+// find the first call's session already stored and return at once, since
+// pollUntil checks before it waits, without its own event having been handled.
 func (f *segmentFixture) barrier() {
 	f.t.Helper()
-	dir := filepath.Join(filepath.Dir(f.root), "barrier-"+f.id, "journal")
+	f.barriers++
+	sid := fmt.Sprintf("barrier-%d-%s", f.barriers, f.id)
+	dir := filepath.Join(filepath.Dir(f.root), sid, "journal")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		f.t.Fatal(err)
 	}
@@ -168,7 +175,6 @@ func (f *segmentFixture) barrier() {
 	if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
 		f.t.Fatal(err)
 	}
-	sid := "barrier-" + f.id
 	f.tw.ch <- agent.Event{Type: agent.EventNewSession, SessionID: sid, TranscriptPath: p}
 	start := time.Now()
 	if !pollUntil(rotationDeadline, func() bool {
@@ -477,6 +483,25 @@ func (f *segmentFixture) awaitStored(what string, cond func(*session.SessionStat
 	return s
 }
 
+// readFirstStep sends segment 1's activity event and returns once that
+// event's own pass has run, failing unless the stored cumulative input is
+// then want (#2259). Run's startup re-evaluation (seedReevaluateOne) reads
+// segment 1 and saves its usage before Run's event loop handles any event, so
+// the stored usage alone does not show the event was handled: with the send
+// removed, an await on it still returned. A test that went on to append to
+// segment 1 could then have the append read by that still-queued pass instead
+// of by the rotation it exercises — seen with a 200 ms sleep added after
+// seedFromDisk, where the pass that read the turn end was this event's
+// immediate activity pass. The barrier is what shows the event was handled.
+func (f *segmentFixture) readFirstStep(want int64) {
+	f.t.Helper()
+	f.send(agent.EventActivity, f.segment(1))
+	f.barrier()
+	if got := cumInput(f.load()); got != want {
+		f.t.Fatalf("cumulative input once segment 1's activity event was handled = %d, want %d", got, want)
+	}
+}
+
 func cumInput(s *session.SessionState) int64 {
 	if s.Metrics == nil {
 		return 0
@@ -506,8 +531,7 @@ func TestSessionDetector_SegmentRotation_CumulativeTokensFollowTheCurrentSegment
 	f.seed(session.StateWorking, 1)
 	f.start(realSegmentMetrics(t), optedIn())
 
-	f.send(agent.EventActivity, f.segment(1))
-	f.awaitStored("segment 1's usage is counted", func(s *session.SessionState) bool { return cumInput(s) == x })
+	f.readFirstStep(x)
 
 	next := f.write(2, "")
 	f.send(agent.EventNewSession, next)
@@ -556,8 +580,7 @@ func TestSessionDetector_SegmentRotation_OldSegmentTailIsRead(t *testing.T) {
 	f.seed(session.StateWorking, 1)
 	f.start(realSegmentMetrics(t), optedIn())
 
-	f.send(agent.EventActivity, f.segment(1))
-	f.awaitStored("segment 1's first step is read", func(s *session.SessionState) bool { return cumInput(s) == 100 })
+	f.readFirstStep(100)
 
 	f.append(1, "{\"done\":true}\n") // its event is not delivered yet
 	next := f.write(2, "")

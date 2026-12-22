@@ -98,20 +98,34 @@
 #      (TestTrackerHoldsTheGroupOnlyThroughAMemberInIt);
 #  33. the first sight of the root taken after a sample found it gone → a
 #      process later handed a never-sampled root's pid becomes the root, and
-#      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone).
+#      it and its child are listed (TestTrackerTakesNoRootOnceItWasFoundGone);
+#  34. probeStub's cleanup giving up on its first look instead of waiting for
+#      the stub's pane monitor (its deadline set to its start) → that look,
+#      taken before the cleanup lets record-churn's monitor go, finds
+#      pane.status unwritten and reports it; no clock decides the red. The
+#      monitor, never let go, goes on writing, and t.TempDir's RemoveAll fails
+#      on state/ with "directory not empty", #2260's CI failure
+#      (TestProbeFailsLoudlyWhenThePaneNeverStarts);
+#  35. teardown no longer ending the tmux session → a probe that gave up
+#      leaves the agent's pane running, which probeStub's cleanup would end
+#      unseen; the test's own check of the last tmux call goes red
+#      (TestProbeFailsLoudlyWhenThePaneNeverStarts).
 #
 # Rows 13-17 cover the /simplify pass's additions, which had no "before".
 # Rows 18-29 cover the guards the review of 5f489352d added, rows 30-31 the
 # one the review of 54a9d72a4 restored, rows 32-33 the two guards no test
 # reached until the polish pass after it; the defects it
 # found have red-first tests of their own (the PR body carries those runs).
+# Rows 34-35 cover #2260's test cleanup and the check that keeps its kill
+# from hiding a probe that leaks the pane.
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
 # preflight_trigger_check runs first, in every mode and on a dirty tree too
-# (it mutates nothing): tools/preflight.sh --changed runs this fixture through
-# a gate scoped by a regex, and a push editing only a file a row below mutates
-# would otherwise skip it, leaving a stranded anchor to fail first in CI (the
+# (it mutates nothing): tools/preflight.sh --changed selects this fixture by a
+# regex (its fixture_gate line, a selection edge of the mutation-suite gate
+# since #2237), and a push editing only a file a row below mutates would
+# otherwise skip it, leaving a stranded anchor to fail first in CI (the
 # #1209 pattern). `--trigger-only` runs just that check; row 6 uses it.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
@@ -140,10 +154,10 @@ STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 PKG_TEST="tools/onboarding-factory/internal/probe/probe_test.go"
 TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$PKG_TEST" "$STUBS")
 
-# preflight_trigger_check: the "of probe mutation fixture" gate in
-# tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
-# Reads the regex off that gate's fixture_gate line and refuses to judge when
-# it cannot find exactly one.
+# preflight_trigger_check: the "of probe mutation fixture" fixture_gate line
+# in tools/preflight.sh (a selection edge since #2237) fires on every
+# TRIGGER_PROBES file and still scopes. Reads the regex off that line and
+# refuses to judge when it cannot find exactly one.
 preflight_trigger_check() {
   local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
   re="$(grep -a -B1 -F '"of probe mutation fixture" bash tools/lib/probe-mutations_test.sh' "$pf" \
@@ -523,6 +537,22 @@ assert_go_red "a never-sampled root's pid taken for the root after it was found 
   '^TestTrackerTakesNoRootOnceItWasFoundGone$' \
   "--- FAIL: TestTrackerTakesNoRootOnceItWasFoundGone" \
   "members = [10 22]; want none"
+
+# ── 34. probeStub's cleanup not waiting for the pane's monitor ──
+assert_go_red "probeStub's cleanup not waiting for the stub's pane monitor" "$CMD_OF" "$PROBE_TEST" \
+  'deadline := start.Add(probeStubSettle)' \
+  'deadline := start' \
+  '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
+  "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
+  "has not written state/pane.status, its last write"
+
+# ── 35. teardown not ending the tmux session ──
+assert_go_red "teardown not ending the tmux session of a probe that gave up" "$CMD_OF" "$PROBE" \
+  'p.sess.kill()' \
+  '_ = p.sess' \
+  '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
+  "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
+  "the probe gave up without ending its tmux session"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

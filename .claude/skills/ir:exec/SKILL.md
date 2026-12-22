@@ -167,8 +167,11 @@ tools/preflight.sh --only swift
 Run `--only swift` only for `platforms/macos/` changes. On a host without
 XCTest (Command Line Tools only, no Xcode — the Factory build host) it builds
 and records the test half as `SKIP`: do not run `swift test` by hand there.
-Wait for the PR's `macos-swift.yml` check instead, and say in the PR that the
-Swift suite was judged in CI only. Keep `--only linux`
+The PR's `macos-swift.yml` check judges it instead. Say in the PR that the Swift
+suite was judged in CI only, and wait for that check except on a Factory task,
+which names it as pending (section 6). (CI skips a macOS job only for a
+`local-preflight` status that covers it, and no Factory host row covers the
+Swift jobs: `docs/ci-gates.md`, "CI skips a covered macOS job (#2264)".) Keep `--only linux`
 opt-in unless the change is Linux-specific. Perform the manual or UI checks
 named by triage. A broad readiness signal is not proof that the target behavior
 ran; poll the target condition to a deadline.
@@ -180,6 +183,13 @@ trigger the diff misses. It composes with `--only`:
 ```text
 tools/preflight.sh --changed --only <group>
 ```
+
+`--only tools` also runs every mutation suite the diff selects, unbounded, and
+that can outlast one call. When it would, run `tools/preflight.sh --changed
+--only tools --budget 540`: the cheap tools gate runs, and the mutation-suite
+gate prints `tools/preflight.sh --changed --chunk k/n` calls. Run each as its
+own foreground call. A same-repo PR's CI no longer runs these suites, so this
+is where they run (#2237; docs/ci-gates.md, "Mutation suites").
 
 Two of three wave-1 agents ran the Swift suite on a diff with no Swift file,
 bypassing a mechanism that was already there. Report each `SKIP` the run
@@ -248,11 +258,30 @@ Stop on an unexplained deletion. Name each intentional deletion in the PR.
 
 ## 6. Open and review the PR
 
-Open a draft PR with both WIP markers:
+Attest the committed, rebased tree first (#2239). `--attest` runs only the
+gates that this host's `gh` login covers in
+`tools/lib/local-preflight-covered.tsv`. It runs them strictly and refuses a
+dirty tree:
+
+```bash
+tools/preflight.sh --attest --budget 540
+```
+
+Any gate it reports `TIMEOUT` or `NOT RUN` names its group. Run that group with
+`tools/preflight.sh --attest --only <group>`, one foreground call per group. A
+login that maps to no host, or a host that covers no gate, makes it refuse. Say
+so in the PR body and go on: with no status, CI runs every macOS job.
+
+CI reads the status (#2264). On a trusted PR it skips `go-test`, `swift-build`
+or `swift-test` when the status covers every gate of that job, and its
+`decide` job waits at most 300 s after the push for the status to appear. So
+post right after each push, never later. Open a draft PR with both WIP
+markers. Post the status between the push check and the PR:
 
 ```bash
 git push -u origin feat/<N>-<slug>
 tools/lib/ref-exists.sh origin feat/<N>-<slug>
+tools/preflight.sh --attest --post
 gh pr create --base main --draft \
   --title "WIP: <type>(<scope>): <change>" --body "..."
 tools/lib/pr-exists.sh feat/<N>-<slug>
@@ -267,6 +296,16 @@ without one, let the hook run.
 Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a
 pattern search, because there the slug is not yet known.
+
+`--attest --post` runs every covered gate again. A gate with a `gate-inputs.sh`
+row that the attest run passed answers `CACHED`; an always-run gate
+(`skill-file lint`, `gofmt`) runs again. It then posts the `local-preflight` status on
+the pushed head, or names the first precondition that failed and posts nothing.
+Put its last line in the PR body. A status belongs to one commit. So run
+`--attest` before every later push (review or cleanup fixes) and
+`--attest --post` straight after it, before `gh pr ready`. A status that
+arrives after the 300 s only costs the macOS runner it would have saved: the
+job runs.
 
 A pushed branch is not the finish line; a PR is. Do not end a turn — not for a
 question, not for a correction, not for a hand-back — between `git push` and a
@@ -347,6 +386,13 @@ gh pr checks <PR>
 An absent check is not a passing check. Rebase and repeat the relevant checks
 when the PR is conflicting or an expected check did not run on the current
 head.
+
+**On a Factory task, do not wait for the checks.** That is a run whose prompt
+gives a task id and the `task report` commands. Read the checks once after the
+last push: fix one this diff already broke, and name the rest as pending, never
+as passed. Then clear the markers below and report done with the head SHA and
+the reviewer's hand-back attached, as `ir:fleet`'s "Brief a Factory task" shows.
+Whoever dispatched the task reads CI at that SHA.
 
 When review, simplification, and checks are complete, clear both WIP markers:
 

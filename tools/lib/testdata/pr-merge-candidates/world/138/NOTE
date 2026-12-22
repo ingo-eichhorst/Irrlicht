@@ -1,1 +1,2 @@
-a required check that completed SKIPPED: not SUCCESS -> skip.
+a required check that completed SKIPPED: not SUCCESS -> skip. The skipped check is build-test (Linux), not
+go-test: since #2264 a trusted PR's skipped go-test is judged by the local-preflight rule instead (rows 161-165).

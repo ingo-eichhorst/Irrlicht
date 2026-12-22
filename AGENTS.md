@@ -11,8 +11,8 @@
 - Merge the open PRs that are safe with `/ir:pr-merge [--dry-run]`. It is the one
   skill that merges other contributors' PRs (`/ir:release` merges only its own
   release PR). `tools/pr-merge-candidates.sh` decides whether a PR may merge, and
-  the LLM review can only veto. External authors and sensitive paths always go
-  to a human.
+  the LLM review can only veto. It holds only suspicious PRs for a human:
+  external authors, and content nobody can review.
 - NEVER RUN: the Workflow tool (multi-agent orchestration) if not explicitly requested (too expensive)
 
 ## Process Rules
@@ -125,13 +125,21 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Merging with an advisory check red (owner decision 2026-12-01): a PR whose
   only red checks are the two advisory ones above, `ars-gate` and
   `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR
-  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`, and `UNSTABLE` is mergeable
-  when every check the "Protect Main" ruleset requires (`go-test` and
-  `build-test`) is green and every check on neither list is green too. A
-  pending check, advisory or not, still waits. The two lists live once, as
+  as `mergeStateStatus` `UNSTABLE`, not `CLEAN`. `UNSTABLE` is mergeable only
+  while at least one advisory check is red, every check the "Protect Main"
+  ruleset requires (`go-test` and `build-test`) is green, every check on
+  neither list is green too, and the PR has fewer than 100 checks (gh reads at
+  most 100, so a longer list may hide a red one). A pending check, advisory or
+  not, still waits. The two lists live once, as
   `PRM_REQUIRED_CHECKS` and `PRM_ADVISORY_CHECKS` in
   `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
   becomes advisory by being added there and here, never ad hoc.
+- CI skips `go-test`, `swift-build` or `swift-test` on a trusted PR whose
+  `local-preflight` status covers every gate of that job (#2264). GitHub's
+  ruleset counts any skipped job as passed, so `tools/pr-merge-candidates.sh`
+  counts such a skip only once `tools/lib/local-preflight-verify.sh` confirms
+  the status.
+  [docs/ci-gates.md](docs/ci-gates.md), "CI skips a covered macOS job".
 - Every `contracttesting` obligation — permission gating, hook endpoints,
   hook disclosure, hook path confinement, hook version floors, unrecognized
   hook events, hook entry presence, hook receipts, managed user files, plus

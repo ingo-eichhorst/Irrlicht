@@ -80,6 +80,8 @@ KNOWN=(
 
 # Files the scan matches that never build the real app. `name|reason`.
 EXEMPT=(
+  "mutation-scope_test.sh|copies swift-mutation-assert.sh into a preflight sandbox whose stubbed probe answers absent; its one stand-in Swift fixture exits at the helper or is skipped before it runs, and never builds"
+  "preflight-attest_test.sh|stubs swift on PATH for its swift-group cases; its 'swift build' text greps the stub's call log"
   "preflight-swift-no-xctest_test.sh|stubs swift on PATH; its 'swift test' text is pass/fail messages about the stub"
   "shell-lib-errexit_test.sh|names assert_swift_test_goes_red in its exemption map and never calls it"
   "shell-lib-self-skip_test.sh|copies swift-mutation-assert.sh and one Swift fixture into a sandbox whose stubbed probe answers absent, so the copy exits at the helper and never builds"

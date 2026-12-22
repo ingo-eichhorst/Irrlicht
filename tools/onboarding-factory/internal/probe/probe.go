@@ -515,8 +515,9 @@ func liveSystem(ps string) system {
 // killed, and kills them. A process is killed only when it is still the
 // process the tracker adopted (update returns no other), is not pid 1 or
 // below, the probe itself or its parent, and the set is no larger than
-// maxLeftoverKills. Each entry says whether it was killed and, if not, why.
-// An error means teardown could not read what was left, or refused to kill
+// maxLeftoverKills. Each entry says whether it was killed and, if not, why;
+// a process that exits on its own before its kill is not listed. An error
+// means teardown could not read what was left, or refused to kill
 // it; the probe then exits non-zero.
 func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 	var rows []psRow
@@ -543,12 +544,21 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 		return out, errors.New(why)
 	}
 	var sent []int
+	exited := make([]bool, len(rows))
 	for i, r := range rows {
 		if !killable(r.PID) {
 			out[i].NotKilled = "pid 1 or below, the probe itself or its parent: never signalled"
 			continue
 		}
 		if err := sys.kill(r.PID); err != nil {
+			// No such process: it exited between the last sample and this
+			// kill. A process the samples above saw exit is not listed, so
+			// neither is this one, rather than read as one teardown failed to
+			// kill (#2260, a fake daemon's `sleep 1`).
+			if errors.Is(err, syscall.ESRCH) {
+				exited[i] = true
+				continue
+			}
 			out[i].NotKilled = "SIGKILL failed: " + err.Error()
 			continue
 		}
@@ -565,7 +575,13 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 			out[i].Killed = true
 		}
 	}
-	return out, nil
+	listed := out[:0]
+	for i, l := range out {
+		if !exited[i] {
+			listed = append(listed, l)
+		}
+	}
+	return listed, nil
 }
 
 // killable rules out the pids teardown must never signal whatever the

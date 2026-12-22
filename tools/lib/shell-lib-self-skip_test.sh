@@ -164,7 +164,7 @@ echo "== 6. preflight's tools gate, on a scratch copy of the repo's scripts =="
 SB="$TMP/sandbox"; BIN="$TMP/bin"
 mkdir -p "$SB/tools/lib" "$BIN" "$TMP/clt/Library/Developer/Frameworks/Testing.framework"
 cp tools/preflight.sh "$SB/tools/" &&
-  cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/swift-suite.sh \
+  cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/mutation-scope.sh tools/lib/swift-suite.sh \
      tools/lib/swift-mutation-assert.sh "$SB/tools/lib/" &&
   cp tools/lib/quotachiplayout-mutations_test.sh "$SB/tools/lib/" \
   || { echo "FAIL: could not build the preflight sandbox" >&2; exit 1; }

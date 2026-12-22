@@ -24,6 +24,13 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	if parsed.PermissionMode != "" {
 		t.metrics.PermissionMode = parsed.PermissionMode
 	}
+	// Applied here, on both routing paths: claudecode's title records are
+	// Skip=true, and only applyMetadata runs for those as well as for ordinary
+	// events (the #1256 trap). A title is a passive upgrade like away_summary
+	// and does not make the pass substantive.
+	if parsed.SessionTitle != nil {
+		t.applySessionTitle(parsed.SessionTitle)
+	}
 	if parsed.RateLimit != nil {
 		t.ingestRateLimit(parsed.RateLimit)
 	}
@@ -614,6 +621,10 @@ func (t *TranscriptTailer) surfaceSporadicMetrics() {
 	// computeMetrics returns early on it (issue #2184).
 	t.metrics.OpenBackgroundAgentIDs = t.openBackgroundAgentIDs()
 	t.metrics.BackgroundAgentLaunchedThisTurn = t.backgroundAgentLaunchedThisTurn
+	t.metrics.SessionTitle = ""
+	if t.sessionTitle != nil {
+		t.metrics.SessionTitle = t.sessionTitle.Text
+	}
 
 	// Surfaced HERE rather than in computeMetrics, and that placement is the
 	// behaviour: computeMetrics returns early on a pass that read no new

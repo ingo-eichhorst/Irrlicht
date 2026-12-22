@@ -65,19 +65,51 @@ assert_mutation_is_red 'dropping the CLEAN requirement is caught' "$S" \
 
 # ── Advisory checks (owner decision 2026-12-01) ─────────────────────────────
 assert_mutation_is_red 'refusing UNSTABLE with only an advisory check red is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
   '  elif false then []' \
   '#151 UNSTABLE, CodeScene red'
 
 assert_mutation_is_red 'accepting UNSTABLE without an advisory check red is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and checks_whole($max_checks) then []' \
   '#153 UNSTABLE, no advisory red'
 
 assert_mutation_is_red 'letting an advisory failure excuse any merge state is caught' "$S" \
-  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
-  '  elif .mergeable == "MERGEABLE" and advisory_failed($advisory) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
   '#155 advisory red, BEHIND'
+
+assert_mutation_is_red 'excusing UNSTABLE on a mergeable other than MERGEABLE is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '#158 advisory red, CONFLICTING'
+
+# gh reads at most 100 checks per PR (PRM_MAX_CHECKS), so a list of 100 may
+# hide a red check past the cut and must excuse nothing.
+assert_mutation_is_red 'excusing UNSTABLE on a check list gh may have cut is caught' "$S" \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
+  '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) then []' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'treating exactly 100 checks as a whole list is caught' "$S" \
+  'def checks_whole($max_checks): ((.statusCheckRollup // []) | length) < $max_checks;' \
+  'def checks_whole($max_checks): ((.statusCheckRollup // []) | length) <= $max_checks;' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'raising the check cap past gh'"'"'s page is caught' "$S" \
+  'PRM_MAX_CHECKS=100' \
+  'PRM_MAX_CHECKS=101' \
+  '#157 advisory red, 100 checks'
+
+assert_mutation_is_red 'lowering the check cap below gh'"'"'s page is caught' "$S" \
+  'PRM_MAX_CHECKS=100' \
+  'PRM_MAX_CHECKS=99' \
+  '#160 advisory red, 99 checks'
+
+assert_mutation_is_red 'letting a pending advisory check through is caught' "$S" \
+  '  + [ $checks[] | select(check_state == "pending") | "ci-pending:\(shown_check($required))" ]' \
+  '  + [ $checks[] | select(check_state == "pending" and (advisory($advisory) | not)) | "ci-pending:\(shown_check($required))" ]' \
+  '#159 advisory red, advisory pending'
 
 assert_mutation_is_red 'excusing every non-required failure is caught' "$S" \
   '  + [ $checks[] | select(check_state == "failed" and (advisory($advisory) | not)) | "ci-failed:\(shown_check($required))" ];' \
@@ -151,15 +183,31 @@ assert_mutation_is_red 'ignoring a major change in the from/to fallback is caugh
   '#124 dependabot from/to major'
 
 # ── Holds ───────────────────────────────────────────────────────────────────
+# Owner decision 2026-12-22: a sensitive location is reported, never held.
+assert_mutation_is_red 'holding a PR for its location again is caught' "$S" \
+  '      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '      + [ $hits[] | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '#108 sensitive path — '
+
+assert_mutation_is_red 'letting suspicious content through with the locations is caught' "$S" \
+  '      + [ $hits[] | select(holding_hit) | "sensitive:\(.rule)" ] | unique ) as $hold' \
+  '      | unique ) as $hold' \
+  '#120 hidden content'
+
+assert_mutation_is_red 'counting an unreadable binary as a mere location is caught' "$S" \
+  '"tools", "install-path", "release", "git-metadata"];' \
+  '"tools", "install-path", "release", "git-metadata", "binary"];' \
+  '#131 every remaining path rule — '
+
 assert_mutation_is_red 'dropping the .github/ path rule is caught' "$S" \
   '  {rule: "github",             re: "^\\.github/"},' \
   '' \
-  '#108 sensitive path'
+  '#108 sensitive path hit'
 
 assert_mutation_is_red 'dropping the tools/ path rule is caught' "$S" \
   '  {rule: "tools",              re: "^tools/"},' \
   '' \
-  '#127 tools/ path'
+  '#127 tools/ path hit'
 
 assert_mutation_is_red 'dropping the unusual-path rule is caught' "$S" \
   '  if ($p | safe) == "<unusual>" then [{rule: "unusual-path", path: "<unusual>"}]' \
@@ -252,7 +300,7 @@ assert_mutation_is_red 'exiting 0 when nothing is actionable is caught' "$S" \
 assert_mutation_is_red 'starting an agent for a hold that needs no review is caught' "$S" \
   '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
   '        needs_agent: (map(select(.decision != "skip")) | length),' \
-  '#108 sensitive path alone'
+  '#116 unusual file name alone'
 
 assert_mutation_is_red 'starting no agent for an external-author hold is caught' "$S" \
   '        needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),' \
@@ -333,7 +381,7 @@ assert_mutation_is_red 'matching paths case-sensitively is caught' "$S" \
 assert_mutation_is_red 'ignoring a renamed file'"'"'s previous name is caught' "$S" \
   '(if .previous_filename then path_hits(.previous_filename) else [] end)' \
   '[]' \
-  '#132 renamed out of .github/'
+  '#132 renamed out of .github/ hit'
 
 assert_mutation_is_red 'reading a pure rename as opaque is caught' "$S" \
   '  | (if (.patch == null) and .status != "removed" and ((.status == "renamed" and .changes == 0) | not)' \
@@ -405,8 +453,8 @@ assert_mutation_is_red 'not asking gh for labels is caught' "$S" \
 
 # The hygiene check itself: put the PR title where the author login goes.
 assert_mutation_is_red 'printing a PR title is caught by the hygiene check' "$S" \
-  '  { number, head_sha: .headRefOid, author: (.author.login // "" | safe),' \
-  '  { number, head_sha: .headRefOid, author: .title,' \
+  '  | { number, head_sha: .headRefOid, author: (.author.login // "" | safe),' \
+  '  | { number, head_sha: .headRefOid, author: .title,' \
   'output hygiene'
 
 # Every skill directory here is `ir:<name>`. Without `:` in the safe set the

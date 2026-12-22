@@ -73,25 +73,27 @@ export function quotaBar(percent, width) {
 }
 
 // fitRow lays one session row out in `width` columns. The row reads
-//   ● <branch> <tokens> <context> <model> [adapter] ← here
-// and when it is too wide the branch is shortened first (it is the one free
-// text), then the model, then the context figure: the state dot, the adapter
-// tag and the here-marker are what the row is for, so they go last.
+//   ● <label> <tokens> <context> <model> [adapter] ← here
+// where the label is the session's title, else its branch (#2210), and when
+// it is too wide the label is shortened first (it is the one free text), then
+// the model, then the context figure: the state dot, the adapter tag and the
+// here-marker are what the row is for, so they go last.
 // Returns the text after the dot, the dot itself drawn by the caller in the
 // state's colour.
 export function fitRow(row, width) {
   const tail = rowTail(row);
   const room = Math.max(0, width - 2); // "● " is drawn ahead of this text
-  const compose = (branch, keep) =>
-    [branch, ...keep.map(k => row[k]), ...tail].filter(Boolean).join(' ');
+  const compose = (label, keep) =>
+    [label, ...keep.map(k => row[k]), ...tail].filter(Boolean).join(' ');
 
-  const branch = row.branch || '—';
+  const label = row.label || '—';
+  const labelMin = Math.min(columns(label), 6);
   let keep = ['tokens', 'context', 'model'].filter(k => row[k]);
   const dropOrder = ['model', 'context', 'tokens'];
   for (;;) {
-    const branchRoom = room - spaceTaken(compose('', keep));
-    if (branchRoom >= Math.min(branch.length, 6) || keep.length === 0) {
-      return compose(shorten(branch, Math.max(1, branchRoom)), keep);
+    const labelRoom = room - spaceTaken(compose('', keep));
+    if (labelRoom >= labelMin || keep.length === 0) {
+      return compose(shorten(label, Math.max(1, labelRoom), columnWidth), keep);
     }
     const drop = dropOrder.find(k => keep.includes(k));
     keep = keep.filter(k => k !== drop);
@@ -122,16 +124,57 @@ function rowTail(row) {
   return tail;
 }
 
-// spaceTaken is how many columns `text` takes beside the branch, the space
+// spaceTaken is how many columns `text` takes beside the label, the space
 // that separates them included; none when there is no text.
 function spaceTaken(text) {
-  return text ? text.length + 1 : 0;
+  return text ? columns(text) + 1 : 0;
 }
 
-// shorten cuts `text` to `max` characters, the last an ellipsis, by code
-// point so an emoji is never split into a lone surrogate.
-function shorten(text, max) {
-  const chars = Array.from(text);
-  if (chars.length <= max) return text;
-  return chars.slice(0, Math.max(0, max - 1)).join('').trimEnd() + '…';
+// WIDE_RANGES are the code points a terminal draws two columns wide: East
+// Asian wide and fullwidth characters and pictographic emoji. A short table
+// rather than the full Unicode East Asian Width data: it covers the scripts a
+// session title is written in (#2210), and the rest of a row is ASCII.
+const WIDE_RANGES = [
+  [0x1100, 0x115f], // Hangul Jamo
+  [0x2e80, 0xa4cf], // CJK radicals through Yi, kana included
+  [0xac00, 0xd7a3], // Hangul syllables
+  [0xf900, 0xfaff], // CJK compatibility ideographs
+  [0xfe30, 0xfe4f], // CJK compatibility forms
+  [0xff00, 0xff60], // fullwidth forms
+  [0xffe0, 0xffe6], // fullwidth signs
+  [0x1f300, 0x1faff], // emoji and pictographs
+  [0x20000, 0x3fffd], // CJK extensions B onward
+];
+
+// columnWidth is how many terminal columns one code point takes.
+function columnWidth(ch) {
+  const c = ch.codePointAt(0);
+  return WIDE_RANGES.some(([lo, hi]) => c >= lo && c <= hi) ? 2 : 1;
+}
+
+// oneColumn counts every code point as one column: shorten's default, which
+// caps text by characters.
+const oneColumn = () => 1;
+
+// columns is how wide `text` is, measuring each code point with `widthOf`
+// (terminal columns by default).
+function columns(text, widthOf = columnWidth) {
+  let n = 0;
+  for (const ch of text) n += widthOf(ch);
+  return n;
+}
+
+// shorten cuts `text` to at most `max` columns, the last an ellipsis, by code
+// point so an emoji is never split into a lone surrogate. `widthOf` measures a
+// code point: one column each by default, columnWidth for terminal columns.
+function shorten(text, max, widthOf = oneColumn) {
+  if (columns(text, widthOf) <= max) return text;
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    used += widthOf(ch);
+    if (used > max - 1) break;
+    out += ch;
+  }
+  return out.trimEnd() + '…';
 }
