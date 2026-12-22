@@ -7,7 +7,9 @@
 # The sandbox's covered-gate list gives host `sbhost` two covered gates in two
 # groups (`skill-file lint`, run every time; `static-site lint`, which the
 # ledger can answer CACHED) and one excluded gate beside them, and host
-# `toolhost` two of the tools group's four mutation fixtures. What it pins:
+# `toolhost` the tools group's state-vocabulary lint, the one tools gate that
+# runs no shell-lib runner and so may be covered (local-preflight_test.sh's
+# lock). What it pins:
 #
 #   1. a chunk (`--attest --only <group>`) runs only covered gates, strict,
 #      posts nothing, and records its passes in the ledger;
@@ -22,10 +24,10 @@
 #      unpushed HEAD;
 #   5. a gate a file skipped itself inside is not recorded as a pass, so the
 #      next run runs it again rather than answering CACHED;
-#   6. the tools group, entered for covered fixtures, neither crashes, nor
-#      drops the self-skip log the gates after it report through, nor gives an
-#      uncovered fixture a row, nor reads a covered fixture's row as the
-#      suite's;
+#   6. the tools group, entered for a covered gate, neither crashes, nor
+#      drops the self-skip log the gates after its runner gates report
+#      through, nor plans, runs or gives a row to the uncovered mutation-suite
+#      gate (#2237), under --budget too;
 #   7. no attest temp file outlives a run, even one that exits early;
 #   8. the swift group's own SKIP rows (no XCTest, not macOS) appear only for
 #      a gate the host covers (uname, xcode-select, xcrun and swift stubbed).
@@ -58,7 +60,7 @@ mkdir -p "$SB/tools/lib" "$SB/site" "$SB/platforms/macos" "$BIN" "$SBTMP" "$SWBI
 cp tools/preflight.sh "$SB/tools/" &&
   cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/gate-ledger.sh tools/lib/gate-inputs.sh \
     tools/lib/gate-ledger-scan.awk tools/lib/gate-ledger-tokens.awk tools/lib/changed-files.sh \
-    tools/lib/swift-suite.sh tools/lib/local-preflight.sh "$SB/tools/lib/" ||
+    tools/lib/swift-suite.sh tools/lib/local-preflight.sh tools/lib/mutation-scope.sh "$SB/tools/lib/" ||
   { echo "FAIL: could not build the sandbox" >&2; exit 1; }
 
 printf '%s\n' \
@@ -70,8 +72,7 @@ printf '%s\n' \
   'gate	sbhost	c/site-tests	site	static-site lint tests	excluded	not probed' \
   'gate	idle	c/lint	skills	skill-file lint	excluded	not probed' \
   'host	toolhost	tool-login' \
-  'gate	toolhost	c/cli	tools	cli-version mutation fixture	covered	probed' \
-  'gate	toolhost	c/dd	tools	drive-daemon mutation fixture	covered	probed' \
+  'gate	toolhost	c/svl	tools	state-vocabulary lint (incomplete state enumerations)	covered	probed' \
   'host	swifthost	swift-login' \
   'gate	swifthost	c/swift	swift	macOS Swift build	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
 
@@ -95,6 +96,9 @@ STUB
 stub "$SB/tools/skill-lint.sh" skilllint
 stub "$SB/tools/site-lint.sh" sitelint
 stub "$SB/tools/lib/site-lint_test.sh" sitelinttest
+stub "$SB/tools/state-vocabulary-lint.sh" svl
+# Two mutation suites, so the uncovered mutation-suite gate has something it
+# must not run.
 stub "$SB/tools/lib/cli-version-mutations_test.sh" clifix
 stub "$SB/tools/lib/drive-daemon-mutations_test.sh" ddfix
 printf '<html></html>\n' >"$SB/site/index.html"
@@ -308,21 +312,39 @@ else
   show
 fi
 
-echo "== 6. the tools group, entered for a covered fixture =="
+echo "== 6. the tools group, entered for a covered gate =="
+SVL="state-vocabulary lint (incomplete state enumerations)"
 pf STUB_LOGIN=tool-login STUB_SELF_SKIP=1 --attest --only tools
-if [[ "$ST" != 0 ]] && grep -qx "clifix strict=1" <<<"$RAN" && grep -qF "skipped themselves" <<<"$OUT"; then
+if [[ "$ST" != 0 ]] && grep -qx "svl strict=1" <<<"$RAN" && grep -qF "skipped themselves" <<<"$OUT"; then
   pass "a self-skip inside a gate after the shell-lib suite still reaches the attestation"
 else
-  fail "toolhost, a self-skipping fixture: exit $ST, calls '$(tr '\n' ';' <<<"$RAN")', and no 'skipped themselves'"
+  fail "toolhost, a self-skipping gate after the shell-lib suite: exit $ST, calls '$(tr '\n' ';' <<<"$RAN")', and no 'skipped themselves'"
   show
 fi
 pf STUB_LOGIN=tool-login --attest --only tools
 rows=$(summary_rows | sort | tr '\n' '|')
-if [[ "$ST" == 0 && "$(row "cli-version mutation fixture")" == PASS && "$(row "drive-daemon mutation fixture")" == PASS &&
-  "$rows" == "cli-version mutation fixture|drive-daemon mutation fixture|" ]]; then
-  pass "both covered fixtures run and PASS, and the summary holds them and nothing else"
+if [[ "$ST" == 0 && "$(row "$SVL")" == PASS && "$rows" == "$SVL|" ]]; then
+  pass "the covered gate runs and PASSes, and the summary holds it and nothing else"
 else
   fail "toolhost --attest --only tools: exit $ST, summary rows '$rows'"
+  show
+fi
+if grep -qE '^(clifix|ddfix) ' <<<"$RAN"; then
+  fail "the uncovered mutation-suite gate ran its suites: $(tr '\n' ';' <<<"$RAN")"
+else
+  pass "the uncovered mutation-suite gate ran no suite"
+fi
+grep -qF "(tools/lib mutation suites: not covered on host toolhost" <<<"$OUT" &&
+  pass "the uncovered mutation-suite gate is named as not covered" ||
+  { fail "the uncovered mutation-suite gate is not named as not covered"; show; }
+# Under --budget the plan would answer a suite with no passing record NOT RUN,
+# a row of its own: attest mode must ask before it plans.
+pf STUB_LOGIN=tool-login --attest --only tools --budget 300
+rows=$(summary_rows | sort | tr '\n' '|')
+if [[ "$ST" == 0 && "$rows" == "$SVL|" ]]; then
+  pass "--budget: the summary still holds the covered gate and nothing else"
+else
+  fail "toolhost --attest --only tools --budget: exit $ST, summary rows '$rows'"
   show
 fi
 

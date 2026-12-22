@@ -346,12 +346,16 @@ assert_mutation_is_red \
   '  elif [[ "$rc" -eq 0 && "$ATTEST" == never &&' \
   "a self-skip was recorded as a pass"
 
+# #2237 folded the four fixture gates into the mutation-suite gate, so no gate
+# reads another's row by index any more; what can go wrong in its place is the
+# uncovered mutation-suite gate planning, and appending a row, before
+# run_gate's own attest check.
 assert_mutation_is_red \
-  "catches a covered fixture's row read as the suite's" \
+  "catches the uncovered mutation-suite gate planned and given a row" \
   "$PREFLIGHT" \
-  '  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi' \
-  '  :' \
-  "toolhost --attest --only tools: exit"
+  '  if ! attest_skips "tools/lib mutation suites"; then' \
+  '  if true; then' \
+  "toolhost --attest --only tools --budget: exit"
 
 assert_mutation_is_red \
   "catches attest mode ignoring a gate that moved HEAD" \
@@ -379,7 +383,7 @@ assert_mutation_is_red \
   "$PREFLIGHT" \
   '  if [[ "$ATTEST" == 1 ]]; then export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"; fi' \
   '  :' \
-  "toolhost, a self-skipping fixture"
+  "toolhost, a self-skipping gate after the shell-lib suite"
 
 assert_mutation_is_red \
   "catches the attest temp file left behind by an early exit" \
@@ -401,6 +405,17 @@ assert_mutation_is_red \
   '  elif ! attest_skips "macOS Swift build + test"; then' \
   '  else' \
   "not macOS: exit"
+
+# ---- the runner-gate lock, on preflight.sh (lock: local-preflight_test.sh) ---
+# shellcheck disable=SC2034  # as above
+LOCK_TEST="tools/lib/local-preflight_test.sh"
+
+assert_mutation_is_red \
+  "catches the mutation-suite gate falling out of the runner-gate lock (#2237)" \
+  "$PREFLIGHT" \
+  '      run_gate "tools/lib mutation suites" mutation_suites_run' \
+  '      run_gate "tools/lib mutation suites" mutation_suites_go' \
+  "the gates running a shell-lib runner read"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-mutations: $fails FAILED"

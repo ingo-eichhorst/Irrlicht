@@ -102,6 +102,10 @@ gate_inputs() {
       # (tools/lib/shell-lib-suite.sh): a record for the whole gate would
       # hide the files that skip themselves.
       return 1 ;;
+    "tools/lib mutation suites")
+      # The same, file by file in the runner: the gate's own record would also
+      # have to cover which suites the diff selected and which chunk ran.
+      return 1 ;;
     "security scan (govulncheck + gosec + npm audit)")
       # Reads a live vulnerability database, so unchanged inputs can fail
       # tomorrow.

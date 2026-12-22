@@ -32,7 +32,7 @@ gate	factory	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill
 gate	factory	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	no XCTest on this host: desktop-helper/test.sh fails with no such module 'XCTest'
 gate	factory	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe (of validate: OK on both sides)
 gate	factory	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	go1.27.1 here, and CI's setup-go `stable` resolved go1.27.5 on 83e1c2b9b; joins after this host's Go matches CI's and a re-probe; also node v26.7.0 here against CI's pinned 24, and the rig's websocket capture (replaydata/_lib/drive/capture-session-updates.mjs) runs node
-gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	carries the mutation corpus (about 81 min on CI for #2257), so it does not fit one 600 s call, and CI skips posix-lint_test.sh and bash-lint_test.sh; joins after #2237
+gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	runs the shell-lib runner, and a CACHED record cannot carry a file that skipped itself inside it (the lock in local-preflight_test.sh), and CI skips posix-lint_test.sh and bash-lint_test.sh; the mutation corpus (about 81 min on CI for #2257) left it for the tools/lib mutation suites gate in #2237
 gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	excluded	CI runs swift build --build-tests (211 steps, 94 IrrlichtTests files); preflight's gate builds the app alone (66 steps), and --build-tests fails here: no such module 'XCTest'
 gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	no XCTest on this host, so swift test cannot run
 
@@ -47,6 +47,6 @@ gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-b
 gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	not probed on this host
 gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	not probed on this host
 gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	carries the mutation corpus (about 81 min on CI for #2257), so it does not fit one 600 s call; joins after #2237
+gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	runs the shell-lib runner, and a CACHED record cannot carry a file that skipped itself inside it (the lock in local-preflight_test.sh); the mutation corpus (about 81 min on CI for #2257) left it for the tools/lib mutation suites gate in #2237
 gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	excluded	not probed on this host
 gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	not probed on this host

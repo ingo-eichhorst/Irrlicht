@@ -181,6 +181,13 @@ trigger the diff misses. It composes with `--only`:
 tools/preflight.sh --changed --only <group>
 ```
 
+`--only tools` also runs every mutation suite the diff selects, unbounded, and
+that can outlast one call. When it would, run `tools/preflight.sh --changed
+--only tools --budget 590`: the cheap tools gate runs, and the mutation-suite
+gate prints `tools/preflight.sh --changed --chunk k/n` calls. Run each as its
+own foreground call. A same-repo PR's CI no longer runs these suites, so this
+is where they run (#2237; docs/ci-gates.md, "Mutation suites").
+
 Two of three wave-1 agents ran the Swift suite on a diff with no Swift file,
 bypassing a mechanism that was already there. Report each `SKIP` the run
 printed, rather than a gate you chose to leave out.

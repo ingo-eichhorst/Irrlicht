@@ -1106,7 +1106,9 @@ invents one.
 gate itself always runs. A record for the whole gate would hide the files that
 skip themselves. `tools/lib/shell-lib-suite.sh` caches file by file instead,
 but only when the caller sets `SHELL_LIB_SUITE_CACHE`. Preflight sets it;
-test.yml and smoke-test.sh do not, so CI runs every file.
+test.yml and smoke-test.sh do not, so CI never answers a file from a ledger.
+On a same-repo PR it skips the mutation suites by name instead (see
+"Mutation suites" below).
 
 - A cached file prints `== <file> == CACHED <hash> (passed <timestamp>)`.
 - The census gains a `cached N` column, and the census must still add up.
@@ -1127,9 +1129,11 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
   its tests read from outside it (`_gate_ledger_package_reads`).
 - **This derivation is a heuristic over shell and workflow literals.** A read
   that a Go, JS or Swift test assembles from path pieces is dropped, not
-  widened, unless one of those hand-kept lists names it. What bounds the cost
-  of a miss is that CI runs every suite on every push and never reads a
-  ledger.
+  widened, unless one of those hand-kept lists names it. CI never reads a
+  ledger, and every push to main runs every suite. Since #2237 a same-repo
+  PR's CI does not, and preflight selects the suites it runs from these same
+  sets, so a miss can let a break through such a PR; the next run on main
+  catches it.
 - **A suite whose scan reaches a whole-repository command** (`git ls-files`,
   `git grep`, `find "$ROOT"`), that exceeds 40 scripts, or that tests a Go
   package whose own tests walk the whole repository
@@ -1140,8 +1144,9 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
 - **Every file with no bounded set** is keyed on the whole tree. Any change
   re-runs it, and an unchanged tree still caches it.
 
-#2237 reuses `gate_ledger_suite_inputs`. Exit 0 prints the set; exit 3 means
-the suite has no bounded set.
+#2237 reuses `gate_ledger_suite_inputs` to select suites (see "Mutation
+suites" below). Exit 0 prints the set; exit 3 means the suite has no bounded
+set.
 
 On this repository at the #2238 head, 77 of the 89 mutation suites derive a
 bounded set and 12 do not:
@@ -1152,6 +1157,12 @@ bounded set and 12 do not:
   which lists every tracked file;
 - one reaches `tools/state-vocabulary-lint.sh`;
 - `drive-daemon-mutations_test.sh` exceeds the 40-script limit.
+
+At #2237's head, rebased on #2263, it is 77 of 91 and 14. #2237's own
+`mutation-scope-mutations_test.sh` and #2263's
+`local-preflight-mutations_test.sh` reach `changed-files.sh` through
+`tools/preflight.sh`, like the six above. The same command took 42 s on the
+Factory host on 2026-12-22.
 
 The command for these counts, in bash (it prints the count for exit 0 and for
 exit 3, and ran in 25 s on the Factory host on 2026-12-21):
@@ -1353,8 +1364,10 @@ Factory host, in short:
   `of validate` and the smoke test. Their package lists and counts matched.
 - Node is v26 here, and CI pins 24. That would still exclude core module tests
   and the smoke test, which both run node.
-- The shell-lib suite carries the mutation corpus (about 81 min on CI), so it
-  does not fit one call. It is excluded on every host until #2237.
+- The shell-lib suite and, since #2237, the mutation suites gate beside it
+  run the shell-lib runner, which the lock below keeps every host from
+  covering. (The mutation corpus, about 81 min on CI, used to be part of the
+  shell-lib suite. Since #2237 it is its own gate, `tools/lib mutation suites`.)
 
 So today the Factory host covers `skill-file lint` alone.
 
@@ -1363,10 +1376,10 @@ So today the Factory host covers `skill-file lint` alone.
 - a row for every host and every CI check;
 - every row's gate is a gate `preflight.sh` runs in that group;
 - every covered gate has a `gate-inputs.sh` row or is one that runs every time;
-- no host covers a gate that runs a shell-lib runner (the shell-lib suite and
-  the smoke test, derived from `preflight.sh`): a ledger record carries no
-  trace of a file that skipped itself inside such a gate (see the carried gaps
-  below).
+- no host covers a gate that runs a shell-lib runner (the shell-lib suite, the
+  mutation suites and the smoke test, derived from `preflight.sh`): a ledger
+  record carries no trace of a file that skipped itself inside such a gate
+  (see the carried gaps below).
 
 **Running it** (`ir:exec` does this before it opens a PR):
 
@@ -1424,9 +1437,155 @@ anything on an attestation:
 - Attest mode sees a self-skip only in a gate it runs. It records nothing for
   a gate a file skipped itself inside, but a record written by any other
   strict run does not say whether that happened, and the next attest run reads
-  it CACHED. Only the shell-lib suite and the smoke test (`smoke-test.sh`) run
-  a shell-lib runner, and the lock in `local-preflight_test.sh` lets no host
-  cover either until the ledger keeps self-skips.
+  it CACHED. Only the shell-lib suite, the mutation suites (#2237) and the
+  smoke test (`smoke-test.sh`) run a shell-lib runner, and the lock in
+  `local-preflight_test.sh` lets no host cover any of them until the ledger
+  keeps self-skips.
+
+### Mutation suites — where they run (#2237)
+
+The `tools/lib/*-mutations_test.sh` suites were most of go-test's time. On main
+83e1c2b9b (run 50857991754, job 156971968611) go-test took 87.5 min. Its
+"Test the shared shell libs" step took 76.5 min of that, and the 89 mutation
+suites took 4,372 s of the step, against 221 s for the other 55 files. These
+are the job log's per-file header timestamps, differenced. Same-repo PRs
+before #2237 took 58 min (#2249, run 50670889250), 66 min (#2253, run
+50671218743) and 92 min (#2257, run 50742389263).
+
+**CI skips them on a same-repo PR.** test.yml's step and the recording-rig
+smoke test call `mutation_scope_ci` (`tools/lib/mutation-scope.sh`) before the
+runner. It skips the suites only when every check below passes. It reads only
+`GITHUB_ACTIONS`, `GITHUB_EVENT_NAME`, `GITHUB_REPOSITORY` and the payload at
+`GITHUB_EVENT_PATH` (through jq):
+
+- the event is a `pull_request`;
+- its head repository is its base repository, which is the run's repository;
+- its author is a `User` whose login does not end in `[bot]`.
+
+Then it fills the runner's skip table (`SHELL_LIB_SUITE_SKIP_TABLE`) with every
+mutation suite and the reason:
+
+- the runner prints `== <file> == SKIPPED: <reason>` for each;
+- the census counts them (`skipped with a reason N`);
+- a `::notice` annotation says how many.
+
+Everything else runs every suite and prints why: a push to main, any other
+event, a fork, a bot (dependabot included), a payload it cannot read, no jq.
+The runner refuses a table it cannot honour: a line with no reason, a path, a
+name no file matches.
+
+**The exception: XCTest suites.** A suite that calls
+`swift_mutation_skip_without_xctest` still runs on a same-repo PR, found by
+that call, not by name. There were five at #2237 (execution-confidence-swift,
+keychain-test-isolation-swift, quotachiplayout,
+sessionlistview-resolvechipmode, workerlist-waiting-swift), 242 s together on
+the run above. The Factory host has no XCTest, so for a PR made there, CI is
+the only place they run before the merge.
+
+**The expected go-test time on a same-repo PR is about 18–19 min.** This is an
+estimate from the figures above:
+
+- the steps before the shell-lib step take about 10.8 min;
+- the step itself drops from 76.5 min to about 7.5 min (76.5 min, less the
+  4,372 s of mutation suites, plus the 242 s of XCTest suites it keeps);
+- the smoke test's one mutation suite (`atomic-promote-mutations_test.sh`)
+  took 1.4 s.
+
+The PR's own go-test run is the measurement.
+
+**Locally, the `tools/lib mutation suites` gate.** Preflight's `tools` group
+has two gates:
+
+- `tools/lib shell-lib tests`, in phase 1: every `tools/lib/*_test.sh` but the
+  mutation suites (`SHELL_LIB_SUITE_EXCLUDE`);
+- `tools/lib mutation suites`: the last gate of phase 2.
+
+Without `--changed` the second gate runs every suite. With `--changed` it runs
+the ones `mutation_scope_select` picks:
+
+1. **Every suite**, when the diff touches the mutation harness
+   (`GATE_LEDGER_SUITE_HARNESS`) or deletes or renames away any path. An input
+   that is gone is invisible to the input-set derivation.
+2. **Every suite with no bounded set** (13 at #2237's head, above), whatever
+   changed.
+3. **A suite whose input set holds a changed path**, or a directory above one.
+4. **A suite whose `fixture_gate` regex matches a changed path.** The four
+   former fixture gates are now extra selection edges, not gates.
+
+The gate prints each selected suite with its reason. The runner names each
+skipped one with its own.
+
+Under `--changed` or `--chunk` the suites run with
+`MUTATION_FIXTURES_STRICT=1`, so on a dirty tree they fail instead of exiting
+0 unrun. They are strict too when `CI` or `MUTATION_FIXTURES_STRICT` is
+already set (`--attest` sets it), since `tools/mutate.sh` and the Swift helper
+read either as strict. A strict run would fail the XCTest suites on a host without XCTest,
+so there the gate skips them by name, with that reason. It lists them with the
+files that skipped themselves.
+
+How many the last three merges select, on #2237's tree before its rebase onto
+#2263 (90 suites; #2263 added `local-preflight-mutations_test.sh`), with the
+CI seconds the selected suites took on run 50857991754:
+
+| Merge | Selected | CI seconds | Why |
+|---|---|---|---|
+| #2257 (83e1c2b9b) | 90 of 90 | 4,372 | it changed `tools/lib/shell-lib-suite.sh`, the harness |
+| #2249 (7fc085ed9) | 68 of 90 | 3,985 | |
+| #2253 (e38d0894b) | 37 of 90 | 2,768 | |
+
+The 90th suite is #2237's own, which has no CI time yet. The selection command,
+in bash, ran in 61 s for all three on the Factory host on 2026-12-22:
+
+```bash
+. tools/lib/gate-ledger.sh; . tools/lib/mutation-scope.sh; GATE_LEDGER_ROOT=$PWD
+m=83e1c2b9b
+changed=$(git diff --name-only "$m^" "$m")
+gone=$(git diff --no-renames --diff-filter=D --name-only "$m^" "$m")
+mutation_scope_select "$changed" "$gone" tools/lib/*-mutations_test.sh | grep -c '^run'
+```
+
+**Under `--budget`, no suite the ledger cannot answer starts.** A suite takes
+seconds to ten minutes, and one killed mid-row leaves its mutation in a tracked
+file. If any selected suite has no passing record for its exact inputs, the
+gate reports NOT RUN, names the suites and prints the `--chunk` calls that run
+them. A larger budget does not change this.
+
+So the pre-push hook (`--changed --budget 540`) refuses a push until the
+selected suites have records. That always includes the 14 unbounded ones,
+which are keyed on the whole tree, so the records must come from the tree being
+pushed. Commit, run the printed chunk calls, then push. `PREPUSH_BUDGET=0 git
+push` runs them inside the hook instead.
+
+**`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
+only every n-th, starting at the k-th, in name order. `1/n` to `n/n` together
+run each selected suite exactly once. Each is one foreground call. It implies
+`--only tools`, and is refused with `--budget`, `--linux`, `--attest` or another
+`--only` group. An attestation speaks for whole gates, and no host may cover
+this one anyway: it runs the shell-lib runner (see "The local-preflight
+attestation"). A strict chunk run records its passes, so the hook's next lookup finds
+them.
+
+The printed calls number one per `MUTATION_SUITES_PER_CHUNK` (5) suites with
+no record, rounded up. Every selected suite is dealt to a chunk, so each chunk
+runs about five of those, and the ledger answers the rest.
+That figure was measured on the Factory host on 2026-12-22, by differencing
+the timestamps of the runner's `== <file> ==` lines over
+`tools/preflight.sh --changed --chunk k/10` runs:
+
+- the 85 suites that run there took 3,498 s in all;
+- the mean was 41 s and the median 20 s;
+- the slowest were `pr-merge-candidates` 332 s, `gate-ledger-reads` 288 s,
+  `gate-ledger-record` 276 s, `gate-ledger-keys` 212 s and `gate-ledger-sets`
+  208 s.
+
+The one-off selection costs about 45 s a call when no rule selects every suite.
+Five suites then average about 250 s a call. The chunk holding
+`pr-merge-candidates` comes to about 540 s, unless a second slow suite lands
+beside it.
+
+If a chunk outlives one call, split it. `k/n` is exactly `k/2n` plus
+`(k+n)/2n`, so one slice can be re-run in two halves without disturbing the
+rest.
 
 ### Several runs at once — what the budget does under fleet load (#2022)
 

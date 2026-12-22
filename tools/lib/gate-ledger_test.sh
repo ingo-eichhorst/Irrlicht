@@ -720,7 +720,7 @@ mkdir -p "$SB/tools/lib" "$BIN" "$SB/core" "$SB/replaydata" "$SB/platforms/web" 
   "$SB/docs" "$SB/tools/onboarding-factory/desktop-helper" "$SB/tools/onboarding-factory/scripts" \
   "$SB/tools/elfdans-drive" "$SB/tools/seed-autonomy-spans" "$SB/tools/autonomy-backfill"
 cp tools/preflight.sh "$SB/tools/" &&
-  cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/gate-ledger.sh tools/lib/gate-inputs.sh \
+  cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/mutation-scope.sh tools/lib/gate-ledger.sh tools/lib/gate-inputs.sh \
      tools/lib/gate-ledger-scan.awk tools/lib/gate-ledger-tokens.awk \
      tools/lib/changed-files.sh tools/lib/swift-suite.sh "$SB/tools/lib/" \
   || { echo "FAIL: could not build the sandbox" >&2; exit 1; }
@@ -951,8 +951,14 @@ pf MUTATION_FIXTURES_STRICT=1 --only tools; pf MUTATION_FIXTURES_STRICT=1 --only
   || { fail "strict: a/b were not cached or c was (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
 grep -qE '^== tools/lib/b-mutations_test.sh == CACHED [0-9a-f]{12} \(passed ' <<<"$OUT" \
   && pass "the file line reads CACHED <hash> (passed <timestamp>)" || fail "no CACHED line for b-mutations_test.sh"
-# a, b and site-lint_test.sh; c skips itself.
-has "cached 3" "$OUT" && pass "the census counts the cached files" || fail "the census has no cached column"
+# Two gates since #2237, each with its own census: a and site-lint_test.sh in
+# the tools/lib shell-lib tests gate, which leaves the two mutation suites to
+# the tools/lib mutation suites gate, where b is cached and c skips itself.
+census=$(grep '^shell-lib-suite: tools/lib — ' <<<"$OUT")
+grep -q 'cached 2.*excluded 2 (\*-mutations_test\.sh)' <<<"$census" \
+  && grep -q 'self-skipped 1 (c-mutations_test\.sh), cached 1' <<<"$census" \
+  && pass "each gate's census counts its cached files, and the first names the suites it leaves out" \
+  || { fail "the census has no cached column"; echo "$census" | indent; }
 [[ "$(row "tools/lib shell-lib tests")" == PASS && "$(row "tools/lib fixtures that skipped themselves")" == SKIP ]] \
   && pass "the suite row is PASS and the self-skip row still prints" \
   || { fail "suite row '$(row "tools/lib shell-lib tests")', self-skip row '$(row "tools/lib fixtures that skipped themselves")'"; }

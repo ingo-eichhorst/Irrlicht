@@ -349,9 +349,10 @@ while IFS= read -r h; do
 done <<<"$hosts"
 
 # Every row's gate is a gate preflight.sh runs inside its group's
-# `if want <group>` block(s).
+# `if want <group>` block(s), with or without a further `&& <condition>`
+# (the tools group's phase-1 gates are `if want tools && <not --chunk>`).
 blocks=$(awk '
-  /^if want [a-z]+; then$/ { g = $3; sub(/;$/, "", g); inblk = 1; next }
+  /^if want [a-z]+(; then| && .*; then)$/ { g = $3; sub(/;$/, "", g); inblk = 1; next }
   inblk && /^fi$/ { inblk = 0; next }
   inblk { print g "\t" $0 }' tools/preflight.sh)
 [[ -n "$blocks" ]] || fail "could not read any 'if want <group>' block off tools/preflight.sh"
@@ -384,18 +385,18 @@ done < <(awk -F '\t' '$1 == "gate" && $6 == "covered" { print $2 "\t" $3 "\t" $4
 # record from any other strict run carries no trace of it (#2238's ledger keeps
 # none), and the next attest run would read it CACHED. So no host may cover
 # such a gate until the ledger keeps self-skips. Derived from preflight.sh: the
-# gates whose command is the tools/lib suite or the recording-rig smoke test,
-# the two shell_lib_suite_run callers preflight.sh runs (git grep
-# shell_lib_suite_run lists them); the exact-set check fails loudly if the
-# derivation stops finding them or a third appears.
-runner_gates=$(sed -nE 's/^[[:space:]]*"([^"]+)"[[:space:]]+(shell_lib_tests|bash tools\/onboarding-factory\/scripts\/smoke-test\.sh)([[:space:]].*)?$/\1/p' \
+# gates whose command is the tools/lib suite, the mutation suites (#2237) or
+# the recording-rig smoke test, the three shell_lib_suite_run callers
+# preflight.sh runs (git grep shell_lib_suite_run lists them); the exact-set
+# check fails loudly if the derivation stops finding them or a fourth appears.
+runner_gates=$(sed -nE 's/^[[:space:]]*(run_gate[[:space:]]+)?"([^"]+)"[[:space:]]+(shell_lib_tests|mutation_suites_run|bash tools\/onboarding-factory\/scripts\/smoke-test\.sh)([[:space:]].*)?$/\2/p' \
   tools/preflight.sh | sort | tr '\n' '|')
-if [[ "$runner_gates" == "recording-rig smoke test|tools/lib shell-lib tests|" ]]; then
+if [[ "$runner_gates" == "recording-rig smoke test|tools/lib mutation suites|tools/lib shell-lib tests|" ]]; then
   pass "preflight.sh runs a shell-lib runner in exactly: $runner_gates"
 else
-  fail "the gates running a shell-lib runner read '$runner_gates', not the two this lock was written for: update it"
+  fail "the gates running a shell-lib runner read '$runner_gates', not the three this lock was written for: update it"
 fi
-for g in "tools/lib shell-lib tests" "recording-rig smoke test"; do
+for g in "tools/lib shell-lib tests" "tools/lib mutation suites" "recording-rig smoke test"; do
   if awk -F '\t' -v g="$g" '$1 == "gate" && $5 == g && $6 == "covered"' "$LIST" | grep -q .; then
     fail "a host covers '$g', which runs a shell-lib runner whose self-skips a CACHED record cannot carry"
   else

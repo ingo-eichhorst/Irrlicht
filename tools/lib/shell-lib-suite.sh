@@ -133,10 +133,34 @@
 # for the same reason.
 SHELL_LIB_SUITE_SKIP_STATUS=77
 
-# The glob is a variable so the census message can name it, not so callers can
-# change it — nothing passes one, and `*_test.sh` is the convention every
-# caller and every test file in tools/lib/ already follows.
+# The glob is a variable so the census message can name it. One caller narrows
+# it: tools/preflight.sh's "tools/lib mutation suites" gate runs only
+# `*-mutations_test.sh` (#2237), as a `local` so it never leaks into another
+# call. `*_test.sh` is the convention every test file in tools/lib/ follows.
 SHELL_LIB_SUITE_GLOB='*_test.sh'
+
+# ---------------------------------------------------------------------------
+# Two caller-set variables (#2237), both plain shell variables, never exported,
+# and both empty by default, which leaves a run byte-for-byte as before.
+#
+# SHELL_LIB_SUITE_EXCLUDE — a `case` pattern. Files matching it are not part of
+#   this run's corpus at all: tools/preflight.sh's "tools/lib shell-lib tests"
+#   gate excludes `*-mutations_test.sh`, which its "tools/lib mutation suites"
+#   gate runs instead, so the two gates split tools/lib between them. The
+#   census says how many it excluded and by which pattern, when any. A pattern
+#   that matches nothing is not a refusal: a corpus with no mutation suite in
+#   it is a real state (shell-lib-self-skip_test.sh's sandbox is one), and the
+#   other gate then says it found none.
+#
+# SHELL_LIB_SUITE_SKIP_TABLE — `<basename><TAB><reason>` lines. Each named file
+#   is not run and prints `== <file> == SKIPPED: <reason>`; the census counts
+#   it in its own column and names it. tools/lib/mutation-scope.sh fills it:
+#   in CI, every mutation suite on a same-repo PR; locally, every suite the
+#   diff cannot break. A name that matches no file in the corpus, a path, or a
+#   line without a reason is a refusal: a skip that stopped matching reads
+#   exactly like a clean run.
+SHELL_LIB_SUITE_EXCLUDE=""
+SHELL_LIB_SUITE_SKIP_TABLE=""
 
 # ---------------------------------------------------------------------------
 # The once-per-process ledger (#1828)
@@ -277,8 +301,9 @@ shell_lib_suite_exec() {
 # The per-file pass ledger (#2238)
 #
 # Off unless the caller sets SHELL_LIB_SUITE_CACHE (tools/preflight.sh does,
-# as a plain shell variable; test.yml and smoke-test.sh do not, so CI runs
-# every file). `on`: a file whose exact inputs passed a strict run before is
+# as a plain shell variable; test.yml and smoke-test.sh do not, so CI never
+# answers a file from a ledger: on a same-repo PR it skips the mutation suites
+# by name instead, tools/lib/mutation-scope.sh, #2237). `on`: a file whose exact inputs passed a strict run before is
 # not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
 # `record` (--no-cache): every file runs. In both, a file that exits 0 in a
 # strict run is recorded, as soon as it finishes, so a run killed by a budget
@@ -324,9 +349,18 @@ shell_lib_suite_run() {
   # directory yields the literal pattern, and with nullglob ON it yields
   # nothing. Both land on `found == 0` below, so the refusal does not depend on
   # a shell option the caller may or may not have set.
-  local files=() f
+  local files=() f excluded=0
   for f in "$dir"/$SHELL_LIB_SUITE_GLOB; do
-    if [ -e "$f" ]; then files+=("$f"); fi
+    [ -e "$f" ] || continue
+    if [ -n "${SHELL_LIB_SUITE_EXCLUDE:-}" ]; then
+      # shellcheck disable=SC2254  # the variable IS a pattern
+      case "${f##*/}" in
+        $SHELL_LIB_SUITE_EXCLUDE)
+          excluded=$((excluded + 1))
+          continue ;;
+      esac
+    fi
+    files+=("$f")
   done
 
   local found=${#files[@]}
@@ -362,8 +396,40 @@ shell_lib_suite_run() {
     skiplist="$skiplist$skip"$'\n'
   done
 
+  # The skip table (above), validated as strictly as the skip list and before
+  # anything runs. Kept as the same `\n`-delimited string shape: no `declare -A`
+  # under macOS's bash 3.2.
+  local tbl_names=$'\n' tbl_line tbl_name tbl_reason matched
+  if [ -n "${SHELL_LIB_SUITE_SKIP_TABLE:-}" ]; then
+    while IFS= read -r tbl_line; do
+      [ -n "$tbl_line" ] || continue
+      tbl_name=${tbl_line%%$'\t'*}
+      tbl_reason=${tbl_line#*$'\t'}
+      if [ "$tbl_name" = "$tbl_line" ] || [ -z "$tbl_name" ] || [ -z "$tbl_reason" ]; then
+        printf 'shell-lib-suite: refusing — the skip table line %s is not <basename><TAB><reason>; a skip that cannot say why reads like a crash.\n' "$tbl_line" >&2
+        return 2
+      fi
+      case "$tbl_name" in
+        */*)
+          printf 'shell-lib-suite: refusing — the skip table names %s, a path; name a bare file name so the match is unambiguous.\n' "$tbl_name" >&2
+          return 2 ;;
+      esac
+      matched=0
+      for f in "${files[@]}"; do
+        if [ "${f##*/}" = "$tbl_name" ]; then matched=1; fi
+      done
+      if [ "$matched" -eq 0 ]; then
+        printf 'shell-lib-suite: refusing — the skip table names %s, which matches no file in this run under %s. A skip that stopped matching is indistinguishable from a clean run.\n' \
+          "$tbl_name" "$dir" >&2
+        return 2
+      fi
+      tbl_names="$tbl_names$tbl_name"$'\n'
+    done <<<"$SHELL_LIB_SUITE_SKIP_TABLE"
+  fi
+
   local rc=0 ran=0 skipped=0 failed=0 failed_names="" skipped_names="" is_skip
   local self_skipped=0 self_skipped_names="" exec_rc is_self_skip cached=0
+  local reasoned=0 reasoned_names=""
   if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
     if ! command -v gate_ledger_suite_key >/dev/null 2>&1; then
       printf 'shell-lib-suite: SHELL_LIB_SUITE_CACHE is set but tools/lib/gate-ledger.sh is not loaded — every file runs and nothing is recorded.\n' >&2
@@ -385,6 +451,17 @@ shell_lib_suite_run() {
       printf '== %s == SKIPPED by name\n' "$f"
       continue
     fi
+    case "$tbl_names" in
+      *$'\n'"$base"$'\n'*)
+        # The reason of the table's first line for this name.
+        # A here-string, not `printf | awk`: awk exits at the first match, and
+        # under a caller's pipefail and -e the writer's SIGPIPE would abort.
+        tbl_reason=$(awk -F '\t' -v b="$base" '$1 == b { sub(/^[^\t]*\t/, ""); print; exit }' <<<"$SHELL_LIB_SUITE_SKIP_TABLE")
+        reasoned=$((reasoned + 1))
+        reasoned_names="$reasoned_names $base"
+        printf '== %s == SKIPPED: %s\n' "$f" "$tbl_reason"
+        continue ;;
+    esac
     if _shell_lib_suite_cache_lookup "$f"; then
       cached=$((cached + 1))
       printf '== %s == %s\n' "$f" "$GATE_LEDGER_SUITE_HIT"
@@ -462,6 +539,12 @@ shell_lib_suite_run() {
   if [ "$cached" -gt 0 ]; then
     self_col="$self_col, cached $cached"
   fi
+  if [ "$reasoned" -gt 0 ]; then
+    self_col="$self_col, skipped with a reason $reasoned"
+  fi
+  if [ "$excluded" -gt 0 ]; then
+    self_col="$self_col, excluded $excluded ($SHELL_LIB_SUITE_EXCLUDE)"
+  fi
   printf 'shell-lib-suite: %s — found %d, skipped %d (%s), ran %d, failed %d%s\n' \
     "$dir" "$found" "$skipped" "${skipped_names:-none}" "$ran" "$failed" "$self_col"
   if [ -n "$failed_names" ]; then
@@ -471,6 +554,10 @@ shell_lib_suite_run() {
     printf 'shell-lib-suite: %d file(s) SKIPPED THEMSELVES and were not graded on this host:%s\n' \
       "$self_skipped" "$self_skipped_names"
   fi
+  if [ "$reasoned" -gt 0 ]; then
+    printf 'shell-lib-suite: %d file(s) SKIPPED with a reason (above, one line each), not graded in this run:%s\n' \
+      "$reasoned" "$reasoned_names"
+  fi
 
   # ...and the census has to add up. This cannot catch an abort — an aborted
   # run never reaches this line at all, and that case is held instead by
@@ -478,11 +565,12 @@ shell_lib_suite_run() {
   # and grades what it returns. What it DOES catch is the next edit to the loop
   # above: a `continue`, a `break` or an early `return` that skips a file
   # without counting it, which is exactly the shape of the defect being fixed.
-  if [ $((ran + skipped + self_skipped + cached)) -ne "$found" ]; then
+  if [ $((ran + skipped + self_skipped + cached + reasoned)) -ne "$found" ]; then
     # The cached term only when there is one, so a run with no ledger prints
     # the refusal exactly as before (shell-lib-suite_test.sh pins it).
     local cached_term=""
     if [ "$cached" -gt 0 ]; then cached_term=" + $cached cached"; fi
+    if [ "$reasoned" -gt 0 ]; then cached_term="$cached_term + $reasoned skipped with a reason"; fi
     printf 'shell-lib-suite: refusing — the census does not add up: %d ran + %d skipped + %d self-skipped%s != %d found. The loop did not reach every file it discovered.\n' \
       "$ran" "$skipped" "$self_skipped" "$cached_term" "$found" >&2
     return 2
