@@ -485,6 +485,59 @@ row 'shell-lib-suite.sh::shell_lib_suite_exec' 'shell_lib_suite_exec (a file tha
     '. tools/lib/shell-lib-suite.sh; mkdir -p "$TW_TMP/exec-self"; printf "echo why >\"\$SHELL_LIB_SUITE_SKIP_NOTE\"; exit 77\n" >"$TW_TMP/exec-self/a_test.sh"' \
     'shell_lib_suite_exec "$TW_TMP/exec-self/a_test.sh" >/dev/null'
 
+# The local-preflight poster and its list (#2239). Every status driven is
+# distinctive: 0 for an answer or a post, 2 for a refused list or description.
+# A mapped login's 1 and every poster refusal (all 1) cannot be told apart
+# from an errexit abort, so they are graded by local-preflight_test.sh, which
+# is not under `-e`. The poster's row drives the one path that posts, against
+# a scratch repo with a pushed branch and a stubbed gh that only echoes.
+LP_DIR="$TW_TMP/lp"
+mkdir -p "$LP_DIR/bin" "$LP_DIR/w/tools/lib"
+(
+  cd "$LP_DIR" &&
+  printf 'format\tv1\nhost\th\tlp-login\ngate\th\tc\tgo\tg\tcovered\tr\n' >list.tsv &&
+  printf '#!/bin/sh\nif [ "$2" = user ]; then echo lp-login; else echo posted; fi\n' >bin/gh &&
+  chmod +x bin/gh &&
+  printf 'g\tPASS\n' >results && : >skips &&
+  git init -q --bare r.git &&
+  cd w && git init -q . &&
+  git config user.email tripwire@example.invalid && git config user.name tripwire &&
+  git config commit.gpgsign false &&
+  cp ../list.tsv tools/lib/local-preflight-covered.tsv &&
+  git add -A && git commit -qm lp && git checkout -q -b feat/x &&
+  git remote add origin "$LP_DIR/r.git" && git push -q -u origin feat/x
+) >/dev/null 2>&1 || { echo "FAIL: shell-lib-errexit_test — could not build the local-preflight scratch repo" >&2; exit 1; }
+row 'local-preflight.sh::_local_preflight_loud' '_local_preflight_loud' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_loud x 2>/dev/null'
+row 'local-preflight.sh::_local_preflight_refuse' '_local_preflight_refuse' 0 \
+    '. tools/lib/local-preflight.sh' \
+    '_local_preflight_refuse x 2>/dev/null'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (a valid list)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_list_check "$TW_TMP/lp/list.tsv"'
+row 'local-preflight.sh::local_preflight_list_check' 'local_preflight_list_check (refuses a malformed list)' 2 \
+    '. tools/lib/local-preflight.sh; printf "not\ta list\n" >"$TW_TMP/lp/bad.tsv"' \
+    'local_preflight_list_check "$TW_TMP/lp/bad.tsv" 2>/dev/null'
+row 'local-preflight.sh::local_preflight_host_for_login' 'local_preflight_host_for_login (a mapped login)' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_host_for_login "$TW_TMP/lp/list.tsv" lp-login >/dev/null'
+row 'local-preflight.sh::local_preflight_covered' 'local_preflight_covered' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_covered "$TW_TMP/lp/list.tsv" h >/dev/null'
+row 'local-preflight.sh::local_preflight_hash' 'local_preflight_hash' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_hash "$TW_TMP/lp/list.tsv" >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description' 0 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 1 >/dev/null'
+row 'local-preflight.sh::local_preflight_description' 'local_preflight_description (refuses a count of 0)' 2 \
+    '. tools/lib/local-preflight.sh' \
+    'local_preflight_description h 0123456789ab 0 2>/dev/null'
+row 'local-preflight.sh::local_preflight_post' 'local_preflight_post (a green run posts)' 0 \
+    '. tools/lib/local-preflight.sh; export PATH="$TW_TMP/lp/bin:$PATH" MUTATION_FIXTURES_STRICT=1; LP_HEAD=$(git -C "$TW_TMP/lp/w" rev-parse HEAD)' \
+    'local_preflight_post "$TW_TMP/lp/w" "$TW_TMP/lp/results" full "$TW_TMP/lp/skips" "$LP_HEAD" >/dev/null 2>&1'
+
 # The pass ledger (#2238). Driven against a copy of the scratch repo, never
 # this clone: a snapshot writes blobs and a record writes a ledger file, and
 # neither belongs in the tree under test. Every status chosen is distinctive

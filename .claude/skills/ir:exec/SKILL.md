@@ -248,11 +248,27 @@ Stop on an unexplained deletion. Name each intentional deletion in the PR.
 
 ## 6. Open and review the PR
 
-Open a draft PR with both WIP markers:
+Attest the committed, rebased tree first (#2239). `--attest` runs only the
+gates that this host's `gh` login covers in
+`tools/lib/local-preflight-covered.tsv`. It runs them strictly and refuses a
+dirty tree:
+
+```bash
+tools/preflight.sh --attest --budget 540
+```
+
+Any gate it reports `TIMEOUT` or `NOT RUN` names its group. Run that group with
+`tools/preflight.sh --attest --only <group>`, one foreground call per group. A
+login that maps to no host, or a host that covers no gate, makes it refuse. Say
+so in the PR body and go on: nothing reads the status yet (#2240).
+
+Open a draft PR with both WIP markers. Post the status between the push check
+and the PR:
 
 ```bash
 git push -u origin feat/<N>-<slug>
 tools/lib/ref-exists.sh origin feat/<N>-<slug>
+tools/preflight.sh --attest --post
 gh pr create --base main --draft \
   --title "WIP: <type>(<scope>): <change>" --body "..."
 tools/lib/pr-exists.sh feat/<N>-<slug>
@@ -267,6 +283,14 @@ without one, let the hook run.
 Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a
 pattern search, because there the slug is not yet known.
+
+`--attest --post` runs every covered gate again. A gate with a `gate-inputs.sh`
+row that the attest run passed answers `CACHED`; an always-run gate
+(`skill-file lint`, `gofmt`) runs again. It then posts the `local-preflight` status on
+the pushed head, or names the first precondition that failed and posts nothing.
+Put its last line in the PR body. A status belongs to one commit, so after the
+last push of review or cleanup fixes, attest and post again before
+`gh pr ready`.
 
 A pushed branch is not the finish line; a PR is. Do not end a turn — not for a
 question, not for a correction, not for a hand-back — between `git push` and a

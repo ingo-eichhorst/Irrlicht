@@ -258,11 +258,12 @@ shell_lib_suite_exec() {
   # leave the note behind. The status itself is unchanged either way.
   #
   # SHELL_LIB_SUITE_SKIP_LOG is EMPTIED for the child: it belongs to whoever
-  # called this runner. tools/preflight.sh does not export it, so its children
-  # never see it anyway; this is for a caller that DOES pass it through the
-  # environment (shell-lib-self-skip_test.sh's run_suite does), whose test
-  # files might drive the runner over a scratch corpus of their own and append
-  # their deliberate self-skips to the caller's ledger.
+  # called this runner. A caller can pass it through the environment —
+  # tools/preflight.sh exports it in attest mode (#2239), so the runner inside
+  # smoke-test.sh reports to the attestation, and shell-lib-self-skip_test.sh's
+  # run_suite does too — and a child test file might drive the runner over a
+  # scratch corpus of its own and append its deliberate self-skips to the
+  # caller's ledger.
   st=0
   SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" bash "$file" || st=$?
   if [ "$st" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ] && [ -s "$note" ]; then

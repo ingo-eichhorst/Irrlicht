@@ -1298,6 +1298,136 @@ it is only as fresh as your last fetch. `ars-gate.sh` fetches itself. If that
 fetch moves the ref, the post-run hash differs and the pass is not recorded;
 the next run is then keyed on the new SHA.
 
+### The local-preflight attestation (#2239)
+
+`tools/preflight.sh --attest --post` posts a GitHub commit status,
+`local-preflight`, on the pushed HEAD once every gate this host covers has
+passed. It is part of #2236: #2240 will let CI accept the status in place of
+re-running those gates on macOS. Until then nothing reads it, and it unblocks
+nothing.
+
+**Trust model** (the maintainer's decision, epic #2236). Any process that can
+run `gh` as an attesting login can post the status without running anything.
+It guards against a forgetful agent, not a forging one.
+
+**The contract.** It is defined in `tools/lib/local-preflight.sh` and in this
+section, and nowhere else. #2240 reads both from the base ref.
+
+| item | value |
+|---|---|
+| context | `local-preflight` (`LOCAL_PREFLIGHT_CONTEXT`) |
+| state | `success`, the only state ever posted. A failed precondition posts nothing. |
+| description | `v1 host=<host-id> covered=<hash12> gates=<n>`, at most 140 characters, matching `LOCAL_PREFLIGHT_DESC_RE` (`^v1 host=[a-z0-9][a-z0-9-]* covered=[0-9a-f]{12} gates=[1-9][0-9]*$`) |
+| `<host-id>` | the host the poster's `gh` login maps to in the list (below), never a flag or the hostname |
+| `<hash12>` | the first 12 hex digits of the sha256 of the list file's bytes, as read by the attesting run, which is the list at the attested commit. Any byte change, comments included, changes it. |
+| `<n>` | how many gates the host covers: every one of them was PASS or CACHED |
+| the call | `gh api -X POST repos/{owner}/{repo}/statuses/<HEAD> -f state=success -f context=local-preflight -f description=…`, run as the host's login |
+
+**The covered-gate list** is `tools/lib/local-preflight-covered.tsv`, a
+versioned TSV (`format v1`). Its header documents the record kinds:
+
+- `host <host-id> <gh-login>`: the one login that posts for a host. The
+  Factory build host is `factory` (`not-ingo`), and the maintainer's Mac is
+  `maintainer-mac` (`ingo-eichhorst`). #2240 can then check a status's creator
+  against the host it names.
+- `gate <host-id> <ci-check> <group> <preflight-gate> covered|excluded <reason>`:
+  one row per CI check per host. The CI checks are every step of
+  `test.yml`'s `go-test` job except its three setup steps, plus
+  `macos-swift.yml`'s `swift-build` and `swift-test` jobs.
+
+**The join rule.** A row is `covered` only when that host's probe showed that a
+green local run is equivalent to a green CI run on the same SHA, and the gate
+fits one 600 s call. The probe compares the gate list, the counts (package `ok`
+lines for `go test`, which CI runs without `-v`) and the toolchain each command
+actually uses. Any difference excludes the row. So does an unprobed row: every
+`maintainer-mac` row stays excluded until the maintainer probes that Mac. The
+probe behind each `factory` row is in #2239's PR body. The exclusions on the
+Factory host, in short:
+
+- XCTest is missing (Command Line Tools only), which rules out `swift-test`,
+  the Claude Desktop helper, and `swift-build`: CI runs
+  `swift build --build-tests` (94 test files), which fails here.
+- Go is go1.27.1 here, and CI's `setup-go` `stable` resolved go1.27.5 on the
+  probed SHA. That excludes every Go row: gofmt, core module tests, the
+  onboarding-factory, seed-autonomy-spans and autonomy-backfill tests,
+  `of validate` and the smoke test. Their package lists and counts matched.
+- Node is v26 here, and CI pins 24. That would still exclude core module tests
+  and the smoke test, which both run node.
+- The shell-lib suite carries the mutation corpus (about 81 min on CI), so it
+  does not fit one call. It is excluded on every host until #2237.
+
+So today the Factory host covers `skill-file lint` alone.
+
+`tools/lib/local-preflight_test.sh` locks the list's shape:
+
+- a row for every host and every CI check;
+- every row's gate is a gate `preflight.sh` runs in that group;
+- every covered gate has a `gate-inputs.sh` row or is one that runs every time;
+- no host covers a gate that runs a shell-lib runner (the shell-lib suite and
+  the smoke test, derived from `preflight.sh`): a ledger record carries no
+  trace of a file that skipped itself inside such a gate (see the carried gaps
+  below).
+
+**Running it** (`ir:exec` does this before it opens a PR):
+
+```bash
+git commit …                                  # attest refuses a dirty tree
+tools/preflight.sh --attest --only <group>    # once per covered group; each pass lands in the ledger
+git push -u origin <branch>
+tools/preflight.sh --attest --post            # every covered gate again, then the post
+```
+
+In the post run, a covered gate with a `gate-inputs.sh` row answers CACHED
+from the chunk's pass. An always-run gate (`skill-file lint`, `gofmt`) runs
+again.
+
+`--attest` reads the host from `gh api user`. It runs only the covered gates:
+a group with none is not entered, and a gate the host does not cover is named
+and not run. It sets `MUTATION_FIXTURES_STRICT=1`, and it refuses `--changed`,
+a dirty tree, an unmapped login, and an `--only` group the host does not
+cover. It composes with `--budget`. A gate that leaves the tree dirty, a moved
+HEAD, or a file that skipped itself inside a gate fails the run. A gate a file
+skipped itself inside reads SKIP and is not recorded, so the next run runs it
+again. `--post` validates the list, then checks these preconditions in order,
+names the first one that fails, and posts nothing:
+
+1. clean tree;
+2. HEAD is the commit the gates ran on, the branch's remote is a configured
+   remote (never `.`, a local upstream), and that remote has exactly that
+   commit at `refs/heads/<branch>` (an exact ref, never a pattern);
+3. strict (`MUTATION_FIXTURES_STRICT=1`) and unscoped, with a `gh` login the
+   list maps to a host;
+4. the host covers at least one gate, every covered gate is PASS or CACHED in
+   this invocation, and no file skipped itself inside one. SKIP, TIMEOUT,
+   NOT RUN, FAIL and a missing row each refuse.
+
+`tools/lib/local-preflight_test.sh` holds the poster to these, and
+`tools/lib/preflight-attest_test.sh` drives the real `preflight.sh` end to end
+in a sandbox. `tools/lib/local-preflight-mutations_test.sh` breaks, in turn,
+every list-parser rule and every poster refusal or attest-wiring check that a
+precondition can trip, and requires a red: 59 rows. The arms that answer a
+failing tool (git, shasum, mktemp) have no row; its header lists them. On the
+Factory host it took 262 s under bash 3.2 and 277 s under bash 5.3
+(2026-12-21, `$SECONDS` around
+`MUTATION_FIXTURES_STRICT=1 bash tools/lib/local-preflight-mutations_test.sh`).
+
+**Carried gaps, not closed here.** #2240 must answer the first before CI skips
+anything on an attestation:
+
+- CACHED counts as a pass, so the attestation inherits #2238's hand-listed
+  input sets (above). A gate that reads an undeclared file can be CACHED on a
+  tree it never ran on. Either derive the sets from what a gate actually reads,
+  or skip only gates keyed on the whole tree.
+- Equivalence is a point-in-time probe. CI's `setup-go` resolves `stable` on
+  every run, and the runner image changes, while the list does not. Nothing
+  re-checks a covered row when either side's toolchain moves; re-probe then.
+- Attest mode sees a self-skip only in a gate it runs. It records nothing for
+  a gate a file skipped itself inside, but a record written by any other
+  strict run does not say whether that happened, and the next attest run reads
+  it CACHED. Only the shell-lib suite and the smoke test (`smoke-test.sh`) run
+  a shell-lib runner, and the lock in `local-preflight_test.sh` lets no host
+  cover either until the ledger keeps self-skips.
+
 ### Several runs at once — what the budget does under fleet load (#2022)
 
 `/ir:fleet` dispatches several `ir:exec` runs over the same machine, and each

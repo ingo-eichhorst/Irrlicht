@@ -88,6 +88,16 @@
 #                                        inputs already passed (see "the pass
 #                                        ledger" below); passes are still
 #                                        recorded
+#   tools/preflight.sh --attest        # run, strictly and on a clean tree,
+#                                        only the gates this host covers in
+#                                        tools/lib/local-preflight-covered.tsv
+#                                        (#2239). Refuses --changed; composes
+#                                        with --only and --budget.
+#   tools/preflight.sh --attest --post # the same, then post the
+#                                        `local-preflight` commit status on
+#                                        the pushed HEAD if every covered gate
+#                                        is PASS or CACHED (see "attestation"
+#                                        below)
 #   tools/preflight.sh --budget 540    # bound the WHOLE run to 540s of wall
 #                                        clock. Each gate gets whatever is
 #                                        left; one that outlives it is killed
@@ -116,6 +126,15 @@
 # moves it, PREFLIGHT_LEDGER=off disables it (nothing read, nothing written).
 # docs/ci-gates.md, "The pass ledger", has the rules.
 #
+# The attestation (#2239): `--attest --post` posts the `local-preflight`
+# commit status that #2240's CI step reads. The host is the one the `gh` login
+# maps to in tools/lib/local-preflight-covered.tsv, and only the gates that
+# host's rows cover run. The post names the first failed precondition and
+# posts nothing: a clean tree, HEAD pushed, a strict unscoped run with a mapped
+# login, and every covered gate PASS or CACHED with no file skipping itself.
+# tools/lib/local-preflight.sh holds the contract; docs/ci-gates.md, "The
+# local-preflight attestation", is the spec.
+#
 # PLATFORMS overrides the Linux gate's docker --platform (default: linux/amd64,
 # matching linux.yml's ubuntu-latest runner — QEMU-emulated on Apple Silicon,
 # which is slow but is what CI actually runs; only override for other checks).
@@ -134,6 +153,8 @@ ONLY=""
 CHANGED=0
 BUDGET=0
 NO_CACHE=0
+ATTEST=0
+POST=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --linux) RUN_LINUX=1; shift ;;
@@ -141,6 +162,8 @@ while [[ $# -gt 0 ]]; do
     --changed) CHANGED=1; shift ;;
     --budget) BUDGET="${2:-}"; shift 2 ;;
     --no-cache) NO_CACHE=1; shift ;;
+    --attest) ATTEST=1; shift ;;
+    --post) POST=1; shift ;;
     # Print the whole leading comment block — including the Usage section,
     # which the previous fixed line range had already drifted past.
     -h|--help) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 0 ;;
@@ -166,6 +189,120 @@ if [[ -n "$ONLY" ]]; then
 fi
 
 [[ "$ONLY" == "linux" ]] && RUN_LINUX=1
+
+# ---- attest mode (#2239) --------------------------------------------------
+# --attest runs only the gates this host covers, strictly, on a clean tree;
+# --post then posts the `local-preflight` status (local_preflight_post, at the
+# end). The re-run advice a TIMEOUT or NOT RUN prints names --attest then,
+# since --changed is refused.
+ATTEST_HOST="" ATTEST_HEAD="" ATTEST_GATES="" ATTEST_GROUPS="" ATTEST_SELF_SKIPS="" ATTEST_RESULTS=""
+# attest_cleanup — remove attest mode's temp files. The ledger's EXIT trap runs
+# it, so a run that exits early once the ledger is open leaves none behind
+# (preflight-attest_test.sh drives the exit a bad --budget makes).
+attest_cleanup() {
+  if [[ -n "$ATTEST_SELF_SKIPS" ]]; then rm -f "$ATTEST_SELF_SKIPS"; fi
+  if [[ -n "$ATTEST_RESULTS" ]]; then rm -f "$ATTEST_RESULTS"; fi
+}
+RERUN_HINT="--changed --only"
+if [[ "$POST" == 1 && "$ATTEST" != 1 ]]; then
+  echo "--post posts an attestation, so it needs --attest" >&2
+  exit 2
+fi
+if [[ "$ATTEST" == 1 ]]; then
+  # --changed scopes gates to the diff and answers from `changed:` ledger
+  # records; an attestation speaks for the whole tree.
+  if [[ "$CHANGED" == 1 ]]; then
+    echo "--attest refuses --changed: an attested gate must have run, or be CACHED, over the whole tree" >&2
+    exit 2
+  fi
+  RERUN_HINT="--attest --only"
+  # Fatal: without it nothing says which gates this host may claim.
+  # shellcheck source=lib/local-preflight.sh
+  . "$SCRIPT_DIR/lib/local-preflight.sh" || {
+    echo "cannot load $SCRIPT_DIR/lib/local-preflight.sh — refusing to attest blind" >&2
+    exit 2
+  }
+  local_preflight_list_check "$ROOT_DIR/$LOCAL_PREFLIGHT_LIST" || exit 2
+  # The host comes from the gh login, never from a flag or the hostname: the
+  # login is what #2240 checks a status's creator against.
+  if ! attest_login=$(gh api user --jq .login 2>/dev/null) || [[ -z "$attest_login" ]]; then
+    echo "attest: \`gh api user\` did not answer, so this host is unknown — refusing to attest" >&2
+    exit 2
+  fi
+  if ! ATTEST_HOST=$(local_preflight_host_for_login "$ROOT_DIR/$LOCAL_PREFLIGHT_LIST" "$attest_login"); then
+    echo "attest: the gh login $attest_login maps to no host in $LOCAL_PREFLIGHT_LIST — refusing to attest" >&2
+    exit 2
+  fi
+  attest_covered=$(local_preflight_covered "$ROOT_DIR/$LOCAL_PREFLIGHT_LIST" "$ATTEST_HOST")
+  if [[ -z "$attest_covered" ]]; then
+    echo "attest: host $ATTEST_HOST covers no gate in $LOCAL_PREFLIGHT_LIST — nothing to attest" >&2
+    exit 2
+  fi
+  # Newline-framed, so attest_covers matches whole names only.
+  ATTEST_GATES=$'\n'$(cut -f2 <<<"$attest_covered")$'\n'
+  ATTEST_GROUPS=$'\n'$(cut -f1 <<<"$attest_covered" | sort -u)$'\n'
+  if [[ -n "$ONLY" && "$ATTEST_GROUPS" != *$'\n'"$ONLY"$'\n'* ]]; then
+    echo "attest: host $ATTEST_HOST covers no gate in group $ONLY (it covers:$(tr '\n' ' ' <<<"$ATTEST_GROUPS"))" >&2
+    exit 2
+  fi
+  if ! attest_dirty=$(git status --porcelain); then
+    echo "attest: git status failed, so the tree's state is unknown — refusing to attest" >&2
+    exit 2
+  fi
+  if [[ -n "$attest_dirty" ]]; then
+    echo "attest: the worktree has uncommitted changes, and an attestation speaks for a commit. Commit first:" >&2
+    printf '%s\n' "$attest_dirty" | sed 's/^/    /' >&2
+    exit 2
+  fi
+  ATTEST_HEAD=$(git rev-parse --verify -q 'HEAD^{commit}') || {
+    echo "attest: HEAD names no commit — refusing to attest" >&2
+    exit 2
+  }
+  # Strict: a mutation suite on a dirty tree exits 0 without running unless
+  # this is set, and a strict-keyed gate is recorded only then.
+  export MUTATION_FIXTURES_STRICT=1
+  # A gate that runs a shell-lib runner (smoke-test.sh does) appends each file
+  # that skipped itself here (shell-lib-suite.sh); run_gate then reports that
+  # gate SKIP and records nothing, and the attestation refuses unless the log
+  # stays empty. The tools group points this variable at its own suite's log
+  # and puts it back afterwards, so its suite's self-skips never reach this
+  # one: no host may cover that gate (the lock in local-preflight_test.sh).
+  ATTEST_SELF_SKIPS=$(mktemp "${TMPDIR:-/tmp}/preflight-attest-self-skips.XXXXXX") || {
+    echo "attest: cannot create the self-skip log — refusing to attest a run whose skips would read as passes" >&2
+    exit 2
+  }
+  export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"
+  echo "attest: host $ATTEST_HOST (gh login $attest_login), HEAD $ATTEST_HEAD, strict."
+  echo "attest: only the gates $LOCAL_PREFLIGHT_LIST covers for this host run:"
+  while IFS=$'\t' read -r attest_g attest_n; do
+    echo "attest:   $attest_n  ($attest_g)"
+  done <<<"$attest_covered"
+  echo "attest: no other gate runs, and the attestation speaks for none of them."
+fi
+
+# attest_covers <framed-list> <name> — true when <name> is in the list.
+attest_covers() {
+  [[ "$1" == *$'\n'"$2"$'\n'* ]]
+}
+
+# attest_skips <gate> — in attest mode, true (after naming it) when this host
+# does not cover <gate>: it gets no row and no run, and the attestation does
+# not speak for it. run_gate asks this first, and so do the swift group's two
+# SKIP rows, which are appended outside run_gate. run_gate_scoped appends its
+# own SKIP only under --changed, which attest mode refuses, and fixture_gate
+# its own only when the suite has a row, which attest mode never gives it.
+attest_skips() {
+  [[ "$ATTEST" == 1 ]] && ! attest_covers "$ATTEST_GATES" "$1" || return 1
+  echo "  ($1: not covered on host $ATTEST_HOST — not run, not attested)"
+}
+
+# attest_skip_mark — the attest self-skip log's size in bytes, or `unreadable`.
+# run_gate compares it before and after a gate.
+attest_skip_mark() {
+  local n
+  n=$(wc -c <"$ATTEST_SELF_SKIPS" 2>/dev/null) || { echo unreadable; return 0; }
+  echo $((n))
+}
 
 # ---- wall-clock budget (#1570) -------------------------------------------
 # Sourced unconditionally, and fatally: without it every gate would run
@@ -197,7 +334,7 @@ GATE_LEDGER_STATE=unloaded
 # shellcheck source=lib/gate-ledger.sh
 if . "$SCRIPT_DIR/lib/gate-ledger.sh" && . "$SCRIPT_DIR/lib/gate-inputs.sh"; then
   gate_ledger_open "$ROOT_DIR" "${PREFLIGHT_LEDGER-}"
-  trap 'gate_ledger_close' EXIT
+  trap 'gate_ledger_close; attest_cleanup' EXIT
 else
   GATE_LEDGER_STATE=unloaded
   echo "cache: cannot load $SCRIPT_DIR/lib/gate-ledger.sh or gate-inputs.sh — every gate runs and nothing is recorded." >&2
@@ -212,13 +349,14 @@ if budget_is_bounded; then
   echo "budget: a gate that outlives what is left is KILLED and reported TIMEOUT;"
   echo "budget: gates after it are reported NOT RUN. Neither is a pass, and both"
   echo "budget: exit non-zero. Re-run any of them unbounded with"
-  echo "budget:   tools/preflight.sh --changed --only <group>"
+  echo "budget:   tools/preflight.sh $RERUN_HINT <group>"
 fi
 
 want() {
   local group="$1"
-  [[ -z "$ONLY" || "$ONLY" == "$group" ]]
-  return $?
+  [[ -z "$ONLY" || "$ONLY" == "$group" ]] || return 1
+  # Attest mode: a group holding no gate this host covers does not run.
+  [[ "$ATTEST" != 1 ]] || attest_covers "$ATTEST_GROUPS" "$group"
 }
 
 # ---- --changed scoping ---------------------------------------------------
@@ -365,6 +503,9 @@ gate_cache_record() {
 
 run_gate() {
   local name="$1"; shift
+  # Attest mode (#2239): a gate this host does not cover gets no row and no
+  # run. The attestation does not speak for it.
+  if attest_skips "$name"; then return 0; fi
   # The ledger is asked BEFORE the budget (#2238): a CACHED gate costs a hash,
   # not a run, so it is a finished answer even when nothing is left to run
   # with. Only a gate that has to run can be NOT RUN.
@@ -392,7 +533,7 @@ run_gate() {
     # this, and six copies of the same explanation bury the TIMEOUT above them.
     # The reasoning is stated once, in the closing block after the summary.
     echo "  Never started — that is not a SKIP and not a pass."
-    echo "  Run it:  tools/preflight.sh --changed --only ${CURRENT_GROUP:-<group>}"
+    echo "  Run it:  tools/preflight.sh $RERUN_HINT ${CURRENT_GROUP:-<group>}"
     NAMES+=("$name"); RESULTS+=("NOT RUN")
     overall=1
     return 0
@@ -401,8 +542,9 @@ run_gate() {
   echo "$SEPARATOR"
   echo "  $name"
   echo "$SEPARATOR"
-  local allowed rc
+  local allowed rc skip_mark=""
   allowed=$(budget_remaining)   # 0 when unbounded — budget_run reads that as "no bound"
+  if [[ "$ATTEST" == 1 ]]; then skip_mark=$(attest_skip_mark); fi
   budget_run "$allowed" "$@"
   rc=$?
   # BUDGET_LAST_TIMED_OUT, not `rc == 124`: a gate is free to exit 124 on its
@@ -413,9 +555,18 @@ run_gate() {
     echo "  $name — TIMEOUT."
     echo "  Killed after ${allowed}s: all that was left of this run's ${BUDGET_TOTAL_SECONDS}s budget."
     echo "  It did NOT finish, so nothing it covers is known to pass."
-    echo "  Run it unbounded:  tools/preflight.sh --changed --only ${CURRENT_GROUP:-<group>}"
+    echo "  Run it unbounded:  tools/preflight.sh $RERUN_HINT ${CURRENT_GROUP:-<group>}"
     NAMES+=("$name"); RESULTS+=("TIMEOUT")
     overall=1
+  elif [[ "$rc" -eq 0 && "$ATTEST" == 1 &&
+          ( "$skip_mark" == unreadable || "$(attest_skip_mark)" != "$skip_mark" ) ]]; then
+    # Attest mode: a file skipped itself inside this gate (or the log cannot
+    # be read). Its exit 0 is not a pass, and recording it would let the next
+    # run answer CACHED without seeing the skip.
+    echo
+    echo "  $name — exited 0, but a file inside it skipped itself (or the self-skip"
+    echo "  log could not be read): SKIP, not recorded in the pass ledger."
+    NAMES+=("$name"); RESULTS+=("SKIP")
   elif [[ "$rc" -eq 0 ]]; then
     NAMES+=("$name"); RESULTS+=("PASS")
     if [[ "$keyed" == 1 ]]; then gate_cache_record; fi
@@ -602,9 +753,13 @@ shell_lib_tests() {
 # its trigger: tools/lib/test-mac-script_test.sh reads that trigger off its
 # run_gate_scoped line.
 fixture_gate() {
-  local re="$1" name="$2"
+  local re="$1" name="$2" suite=""
   shift 2
-  case "${RESULTS[$shell_lib_idx]}" in
+  # Empty when the suite has no row: attest mode gave it none (no host covers
+  # it), so shell_lib_idx was cleared after the suite gate below. The fixture
+  # then reaches run_gate, which in attest mode runs it only if it is covered.
+  if [[ -n "$shell_lib_idx" ]]; then suite=${RESULTS[$shell_lib_idx]}; fi
+  case "$suite" in
     PASS|FAIL)
       echo
       echo "$SEPARATOR"
@@ -804,6 +959,9 @@ if want tools; then
   }
   run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|replaydata-deletion-guard|test)\.yml$' \
                   "tools/lib shell-lib tests" shell_lib_tests
+  # Attest mode gives an uncovered suite no row, and the next row appended is
+  # then not the suite's: clear the index so fixture_gate reads no result.
+  if (( ${#RESULTS[@]} <= shell_lib_idx )); then shell_lib_idx=""; fi
   # Its own SKIP row, appended AFTER the suite's (shell_lib_idx above still
   # names the suite row), so the table never shows a PASS for files nobody
   # graded — the same split the swift group makes for its test half. Only a
@@ -811,6 +969,9 @@ if want tools; then
   SHELL_LIB_SELF_SKIPS=$(cat "$SHELL_LIB_SUITE_SKIP_LOG")
   rm -f "$SHELL_LIB_SUITE_SKIP_LOG"
   unset SHELL_LIB_SUITE_SKIP_LOG
+  # Attest mode exported its own log for every gate; put it back for the
+  # fixtures below and every group after this one.
+  if [[ "$ATTEST" == 1 ]]; then export SHELL_LIB_SUITE_SKIP_LOG="$ATTEST_SELF_SKIPS"; fi
   if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
     self_skip_count=$(grep -c . <<<"$SHELL_LIB_SELF_SKIPS")
     echo
@@ -1167,21 +1328,23 @@ if want swift; then
     # cannot break the gate is the ordinary SKIP whatever the host has.
     if changed_matches "$SWIFT_GATE_RE" && [[ "$(swift_xctest_probe)" == absent ]]; then
       run_gate "macOS Swift build" swift_build
-      echo
-      echo "$SEPARATOR"
-      echo "  macOS Swift test  — SKIP (no XCTest on this host: CI's macos-swift.yml runs it)"
-      echo "$SEPARATOR"
-      echo "  This Mac has the Command Line Tools ($(xcode-select -p 2>/dev/null)) and no"
-      echo "  XCTest.framework, so \`swift test\` cannot run here. Do not run it by hand:"
-      echo "  the PR's macos-swift.yml check is where this suite is judged. CI skips the"
-      echo "  seven reference-host-only image-snapshot suites (docs/swift-testing.md),"
-      echo "  so those are graded on no machine until it runs on a Mac with Xcode."
-      NAMES+=("macOS Swift test"); RESULTS+=("SKIP")
-      SWIFT_TEST_SKIPPED_NO_XCTEST=1
+      if ! attest_skips "macOS Swift test"; then
+        echo
+        echo "$SEPARATOR"
+        echo "  macOS Swift test  — SKIP (no XCTest on this host: CI's macos-swift.yml runs it)"
+        echo "$SEPARATOR"
+        echo "  This Mac has the Command Line Tools ($(xcode-select -p 2>/dev/null)) and no"
+        echo "  XCTest.framework, so \`swift test\` cannot run here. Do not run it by hand:"
+        echo "  the PR's macos-swift.yml check is where this suite is judged. CI skips the"
+        echo "  seven reference-host-only image-snapshot suites (docs/swift-testing.md),"
+        echo "  so those are graded on no machine until it runs on a Mac with Xcode."
+        NAMES+=("macOS Swift test"); RESULTS+=("SKIP")
+        SWIFT_TEST_SKIPPED_NO_XCTEST=1
+      fi
     else
       run_gate_scoped "$SWIFT_GATE_RE" "macOS Swift build + test" swift_suite
     fi
-  else
+  elif ! attest_skips "macOS Swift build + test"; then
     echo
     echo "$SEPARATOR"
     echo "  macOS Swift build + test  — SKIP (not macOS)"
@@ -1275,6 +1438,51 @@ if [[ -n "$SHELL_LIB_SELF_SKIPS" ]]; then
     echo "    - $self_skip_file: $self_skip_reason"
   done <<<"$SHELL_LIB_SELF_SKIPS"
   echo "  Wait for the PR's test.yml check before calling them green."
+fi
+
+# ---- attest mode: the closing check and the post (#2239) -------------------
+if [[ "$ATTEST" == 1 ]]; then
+  echo
+  echo "$SEPARATOR"
+  echo "  attest — host $ATTEST_HOST"
+  echo "$SEPARATOR"
+  # What a gate leaves behind is part of what it did, and the attestation
+  # vouches for a commit: a tree changed by the run, or a moved HEAD, fails it.
+  if ! attest_dirty=$(git status --porcelain) || [[ -n "$attest_dirty" ]]; then
+    echo "  The worktree is not clean after the gates ran (or git status failed):"
+    printf '%s\n' "$attest_dirty" | sed 's/^/    /'
+    overall=1
+  fi
+  if [[ "$(git rev-parse --verify -q 'HEAD^{commit}')" != "$ATTEST_HEAD" ]]; then
+    echo "  HEAD moved while the gates ran; they ran on $ATTEST_HEAD."
+    overall=1
+  fi
+  if [[ -s "$ATTEST_SELF_SKIPS" ]]; then
+    echo "  Files skipped themselves inside a covered gate — a self-skip is never a pass:"
+    sed 's/^/    /' "$ATTEST_SELF_SKIPS"
+    overall=1
+  fi
+  if [[ "$POST" == 1 ]]; then
+    attest_scope=full
+    [[ "$CHANGED" == 1 ]] && attest_scope=changed
+    if ! ATTEST_RESULTS=$(mktemp "${TMPDIR:-/tmp}/preflight-attest-results.XXXXXX"); then
+      echo "  Cannot create the results table — NOT POSTED."
+      overall=1
+    else
+      for i in "${!NAMES[@]}"; do
+        printf '%s\t%s\n' "${NAMES[$i]}" "${RESULTS[$i]}"
+      done >"$ATTEST_RESULTS"
+      if local_preflight_post "$ROOT_DIR" "$ATTEST_RESULTS" "$attest_scope" "$ATTEST_SELF_SKIPS" "$ATTEST_HEAD"; then
+        echo "  Posted $LOCAL_PREFLIGHT_CONTEXT on $ATTEST_HEAD."
+      else
+        overall=1
+      fi
+    fi
+  else
+    echo "  Not posted: no --post. Once every chunk is green and the branch is pushed:"
+    echo "    tools/preflight.sh --attest --post"
+  fi
+  attest_cleanup
 fi
 
 exit "$overall"
