@@ -154,7 +154,7 @@ echo "== 3. decide's run: block, extracted and run =="
 LIST_BODY='format	v1
 host	factory	not-ingo
 gate	factory	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	probed
-gate	factory	test.yml/go-test/Test the shared shell libs/mutation suites	tools	tools/lib mutation suites	covered	probed
+gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	covered	probed
 gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build	covered	probed
 gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	probed'
 SHA=0123456789abcdef0123456789abcdef01234567

@@ -24,8 +24,8 @@
 #      longer says the pane never started (TestProbeFailsLoudlyWhenThePaneNeverStarts).
 #      It still exits 1: since row 29's change, teardown refuses a probe that
 #      has no pid for its agent, so the old "exit=0; want 1" no longer shows;
-#   6. tools/preflight.sh's scoped gate for this fixture dropping
-#      internal/probe/ → preflight_trigger_check names it;
+#   6. (retired: it broke this fixture's trigger regex in tools/preflight.sh,
+#      which tools/lib/mutation-subjects.tsv replaced);
 #   7. the tracker accepting a root at or below init → pid 0, which `ps -A`
 #      lists on macOS, adopts launchd and everything under it, and teardown
 #      kills what the tracker holds (TestTrackerAdoptsNothingFromARootAtOrBelowInit);
@@ -121,13 +121,6 @@
 #
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
-# preflight_trigger_check runs first, in every mode and on a dirty tree too
-# (it mutates nothing): tools/preflight.sh --changed selects this fixture by a
-# regex (its fixture_gate line, a selection edge of the mutation-suite gate
-# since #2237), and a push editing only a file a row below mutates would
-# otherwise skip it, leaving a stranded anchor to fail first in CI (the
-# #1209 pattern). `--trigger-only` runs just that check; row 6 uses it.
-#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -145,48 +138,6 @@ PROBE="tools/onboarding-factory/internal/probe/probe.go"
 TMUX_GO="tools/onboarding-factory/internal/probe/tmux.go"
 PROBE_CMD="tools/onboarding-factory/cmd/of/probe.go"
 PROBE_TEST="tools/onboarding-factory/cmd/of/probe_test.go"
-REAP_TEST="tools/onboarding-factory/internal/probe/reap_test.go"
-RUN_TEST="tools/onboarding-factory/internal/probe/run_test.go"
-STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
-# Every file a row below mutates (row 6's tools/preflight.sh aside: the suite
-# gate's own trigger matches it), plus the test file and a stub the rows are
-# judged through. A row with a new target adds it here.
-PKG_TEST="tools/onboarding-factory/internal/probe/probe_test.go"
-TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$PKG_TEST" "$STUBS")
-
-# preflight_trigger_check: the "of probe mutation fixture" fixture_gate line
-# in tools/preflight.sh (a selection edge since #2237) fires on every
-# TRIGGER_PROBES file and still scopes. Reads the regex off that line and
-# refuses to judge when it cannot find exactly one.
-preflight_trigger_check() {
-  local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
-  re="$(grep -a -B1 -F '"of probe mutation fixture" bash tools/lib/probe-mutations_test.sh' "$pf" \
-        | sed -nE "s/^[[:space:]]*fixture_gate '([^']*)'.*/\1/p")"
-  if [[ -z "$re" || "$re" == *$'\n'* ]]; then
-    echo "FAIL: preflight-trigger: COULD NOT LOOK — want exactly one fixture_gate line for the"
-    echo "      of probe mutation fixture in $pf; the scan has gone blind, not the trigger wrong"
-    return 1
-  fi
-  for probe in "${TRIGGER_PROBES[@]}"; do
-    if ! grep -qE -- "$re" <<<"$probe"; then
-      echo "FAIL: preflight-trigger: the of probe gate does NOT fire on $probe — a push editing"
-      echo "      only that file skips this fixture. Regex: $re"
-      bad=1
-    fi
-  done
-  # Vacuity guard: a regex matching everything would satisfy every probe above.
-  if grep -qE -- "$re" <<<"tools/onboarding-factory/cmd/of/main.go"; then
-    echo "FAIL: preflight-trigger: the of probe gate fires on cmd/of/main.go too — it has stopped scoping. Regex: $re"
-    bad=1
-  fi
-  [[ $bad -eq 0 ]] && echo "ok  preflight-trigger (the gate fires on all ${#TRIGGER_PROBES[@]} files and still scopes)"
-  return $bad
-}
-
-preflight_trigger_check
-trigger_rc=$?
-[[ "${1:-}" == "--trigger-only" ]] && exit "$trigger_rc"
-
 for tool in git go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
 done
@@ -200,8 +151,8 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
     echo "  (failing rather than skipping: CI/strict mode)" >&2
     exit 1
   fi
-  echo "  (rows skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
-  exit "$trigger_rc"
+  echo "  (skipped locally; set MUTATION_FIXTURES_STRICT=1 to make this a failure)" >&2
+  exit 0
 fi
 
 CMD_OF="./tools/onboarding-factory/cmd/of/"
@@ -222,7 +173,7 @@ if ! baseline="$(cd "$REPO_ROOT" && go test "$CMD_OF" -run '^TestProbe' -count=1
   exit 1
 fi
 
-fails=$trigger_rc
+fails=0
 
 # judge <label> <mutate-rc> <output> <red-marker> <want>...: mutate.sh applied
 # and restored; the inner test went red (its own marker says so); and it went
@@ -268,13 +219,6 @@ assert_go_red() { # <label> <package> <file> <anchor> <replacement> <run> <want>
   judge "$1" "$rc" "$out" "--- FAIL" "${@:7}"
 }
 
-assert_sh_red() { # <label> <file> <anchor> <replacement> <command> <want>...
-  local out rc
-  out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
-    bash -c "$5 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
-  judge "$1" "$rc" "$out" "FAIL:" "${@:6}"
-}
-
 # ── 1. the watcher ignores deletions ──
 assert_go_red "the watcher ignoring deletions" "$CMD_OF" "$WATCH" \
   'out = append(out, change{key: k, kind: KindDeleted, typ: e.typ, size: e.size})' \
@@ -314,13 +258,6 @@ assert_go_red "a probe whose pane never started carrying on" "$CMD_OF" "$PROBE" 
   '^TestProbeFailsLoudlyWhenThePaneNeverStarts$' \
   "--- FAIL: TestProbeFailsLoudlyWhenThePaneNeverStarts" \
   "stderr does not say the pane never started"
-
-# ── 6. the preflight trigger losing internal/probe/ ──
-assert_sh_red "the preflight trigger losing internal/probe/" tools/preflight.sh \
-  "fixture_gate '^tools/onboarding-factory/internal/probe/|" \
-  "fixture_gate '^tools/onboarding-factory/internal/probe-gone/|" \
-  "bash tools/lib/$NAME""_test.sh --trigger-only" \
-  "FAIL: preflight-trigger: the of probe gate does NOT fire on $WATCH"
 
 # ── 7. the tracker accepting a root at or below init ──
 assert_go_red "the tracker accepting a root at or below init" "$PKG" "$PROC" \

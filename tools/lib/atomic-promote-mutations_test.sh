@@ -49,10 +49,10 @@
 set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$DIR/../../../.." && pwd)"
+REPO_ROOT="$(cd "$DIR/../.." && pwd)"
 MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 SUBJECT="tools/onboarding-factory/scripts/lib/atomic-promote.sh"
-LOCK_TEST="$DIR/atomic-promote_test.sh"
+LOCK_TEST="tools/onboarding-factory/scripts/lib/atomic-promote_test.sh"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: atomic-promote-mutations — $1 not found" >&2; exit 1; }; }
 need bash
@@ -70,7 +70,7 @@ fi
 if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
   echo "atomic-promote-mutations: CANNOT RUN — the worktree is dirty, and mutate.sh needs a" >&2
   echo "  clean tree for its post-restore check to mean anything. Commit or clean up, then:" >&2
-  echo "    bash tools/onboarding-factory/scripts/lib/atomic-promote-mutations_test.sh" >&2
+  echo "    bash tools/lib/atomic-promote-mutations_test.sh" >&2
   if [[ -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then
     echo "  (failing rather than skipping: CI/strict mode, where a skip is indistinguishable" >&2
     echo "   from a pass and this gate is the only thing re-running this mutation)" >&2

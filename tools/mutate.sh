@@ -90,6 +90,13 @@
 #      it counts/splices against and writing the mutation back. Checked by a
 #      single direct comparison against the live file immediately before the
 #      write; nothing was written. Should be very rare and is safe to retry.
+#  11  $MUTATE_LOG is set and cannot be appended to (below).
+#
+# MUTATE_LOG=<file>: append `<suite><TAB><file>` once every guard on the
+# arguments has passed, <suite> being $SHELL_LIB_SUITE_FILE (the test file
+# tools/lib/shell-lib-suite.sh is running) or `?`. The nightly run
+# (tools/nightly-mutation-suites.sh) compares it with
+# tools/lib/mutation-subjects.tsv. <test-cmd> does not inherit it.
 #
 # Implementation notes:
 #   - Literal text, not regex/glob. <anchor>/<replacement> are matched and
@@ -329,10 +336,15 @@ fi
 cat "$BACKUP.mutated" > "$FILE"
 rm -f "$BACKUP.mutated"
 
+if [[ -n "${MUTATE_LOG:-}" ]] &&
+   ! printf '%s\t%s\n' "${SHELL_LIB_SUITE_FILE:-?}" "$FILE" >>"$MUTATE_LOG"; then
+  refuse 11 "cannot append to MUTATE_LOG ('$MUTATE_LOG'), so this mutation would go unrecorded"
+fi
+
 echo "=== mutation applied to $FILE ==="
 
 # ─── Run the test command, capturing output and exit status ───────────────
-TEST_OUTPUT="$("${TEST_CMD[@]}" 2>&1)"
+TEST_OUTPUT="$(MUTATE_LOG="" "${TEST_CMD[@]}" 2>&1)"
 TEST_RC=$?
 
 printf '%s\n' "$TEST_OUTPUT"

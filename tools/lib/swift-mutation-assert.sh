@@ -25,9 +25,9 @@
 # shellcheck source=tools/lib/swift-suite.sh
 . "$(dirname "${BASH_SOURCE[0]}")/swift-suite.sh"
 
-# The step that grades these fixtures wherever they skip themselves. Named in
+# The workflow that grades these fixtures wherever they skip themselves. Named in
 # every SKIP line, so the reader knows where the answer will come from.
-SWIFT_MUTATION_GRADED_BY='.github/workflows/test.yml "Test the shared shell libs" (macos-latest)'
+SWIFT_MUTATION_GRADED_BY='.github/workflows/mutation-suites.yml (macos-latest, nightly or dispatched)'
 
 # swift_mutation_skip_without_xctest <fixture> — the first statement of a
 # Swift mutation fixture. On a Mac with the Command Line Tools and no
@@ -76,7 +76,8 @@ swift_mutation_skip_without_xctest() {
   fi
   echo "SKIP: $fixture — $reason"
   echo "      $(xcode-select -p 2>/dev/null) ships no XCTest.framework, so \`swift test\` cannot build"
-  echo "      here; every mutation would read as a build break. Wait for the PR's test.yml check."
+  echo "      here; every mutation would read as a build break. To grade a branch:"
+  echo "      gh workflow run mutation-suites.yml --ref <branch>"
   if [[ -n "${SHELL_LIB_SUITE_SKIP_NOTE:-}" ]] &&
      ! printf '%s\n' "$reason" >"$SHELL_LIB_SUITE_SKIP_NOTE"; then
     echo "FAIL: $fixture — could not write the skip reason to $SHELL_LIB_SUITE_SKIP_NOTE" >&2

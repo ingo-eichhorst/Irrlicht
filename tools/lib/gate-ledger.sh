@@ -34,7 +34,7 @@
 #              too; a changed record never answers a full lookup.
 #   strict     `strict` for a tools/lib file, and for a gate gate-inputs.sh
 #              marks GATE_INPUT_STRICT (today the recording-rig smoke test,
-#              which runs mutation suites); `any` for every other gate. A
+#              which runs shell test files); `any` for every other gate. A
 #              strict key is recorded only when CI or MUTATION_FIXTURES_STRICT
 #              is set, because a lax mutation suite on a dirty tree exits 0
 #              without running.
@@ -475,13 +475,14 @@ gate_ledger_record() {
 }
 
 # ---------------------------------------------------------------------------
-# Per-suite input sets (#2238; #2237 reuses this to scope the mutation suites)
+# Per-suite input sets (#2238)
 #
 # gate_ledger_suite_inputs <tools/lib/x-mutations_test.sh> — print the
 # repo-relative paths one mutation suite reads, one per line, sorted. Exit 3
-# (reason on stderr) when no list bounds it; a caller treats that as "the
-# whole tree" (the ledger) or "always run" (scoping). Never exit 0 with
-# nothing printed.
+# (reason on stderr) when no list bounds it; the ledger treats that as "the
+# whole tree". Never exit 0 with nothing printed. It keys a suite's pass
+# record; which suites a diff selects is tools/lib/mutation-subjects.tsv's to
+# say (tools/lib/mutation-scope.sh).
 #
 # The derivation, for a *-mutations_test.sh file only (every other tools/lib
 # test is keyed on the whole tree):
@@ -507,11 +508,9 @@ gate_ledger_record() {
 # or Swift test builds from path pieces is invisible to it and is DROPPED,
 # not widened, unless a hand-kept list above names it
 # (GATE_LEDGER_GO_TEST_READS, GATE_LEDGER_GO_WHOLE_TREE_TESTS,
-# _gate_ledger_package_reads). CI never reads a ledger, and every push to
-# main runs every suite, as does every PR from a bot or a fork. A same-repo
-# PR's CI skips them since #2237, and preflight's mutation-suite gate selects
-# them from these same sets (tools/lib/mutation-scope.sh), so a read missed
-# here can let a break through that PR, to be caught by the next run on main.
+# _gate_ledger_package_reads). CI never reads a ledger, and the
+# nightly run executes every suite (.github/workflows/mutation-suites.yml), so
+# a read missed here can leave a stale CACHED locally until the next night.
 
 # _gate_ledger_package_reads <package-dir> — files a package's tests read
 # from outside it, hand-listed from a grep of its test sources for `..` and

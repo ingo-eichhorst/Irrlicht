@@ -133,10 +133,11 @@
 # for the same reason.
 SHELL_LIB_SUITE_SKIP_STATUS=77
 
-# The glob is a variable so the census message can name it. One caller narrows
-# it: tools/preflight.sh's "tools/lib mutation suites" gate runs only
-# `*-mutations_test.sh` (#2237), as a `local` so it never leaks into another
-# call. `*_test.sh` is the convention every test file in tools/lib/ follows.
+# The glob is a variable so the census message can name it. Two callers narrow
+# it to `*-mutations_test.sh`: tools/preflight.sh's "tools/lib mutation suites"
+# gate (#2237), as a `local` so it never leaks into another call, and
+# tools/nightly-mutation-suites.sh. `*_test.sh` is the convention every test
+# file in tools/lib/ follows.
 SHELL_LIB_SUITE_GLOB='*_test.sh'
 
 # ---------------------------------------------------------------------------
@@ -144,9 +145,9 @@ SHELL_LIB_SUITE_GLOB='*_test.sh'
 # and both empty by default, which leaves a run byte-for-byte as before.
 #
 # SHELL_LIB_SUITE_EXCLUDE — a `case` pattern. Files matching it are not part of
-#   this run's corpus at all: tools/preflight.sh's "tools/lib shell-lib tests"
-#   gate excludes `*-mutations_test.sh`, which its "tools/lib mutation suites"
-#   gate runs instead, so the two gates split tools/lib between them. The
+#   this run's corpus at all: test.yml and tools/preflight.sh's "tools/lib
+#   shell-lib tests" gate exclude `*-mutations_test.sh`, which run nightly and
+#   in preflight's "tools/lib mutation suites" gate. The
 #   census says how many it excluded and by which pattern, when any. A pattern
 #   that matches nothing is not a refusal: a corpus with no mutation suite in
 #   it is a real state (shell-lib-self-skip_test.sh's sandbox is one), and the
@@ -154,11 +155,10 @@ SHELL_LIB_SUITE_GLOB='*_test.sh'
 #
 # SHELL_LIB_SUITE_SKIP_TABLE — `<basename><TAB><reason>` lines. Each named file
 #   is not run and prints `== <file> == SKIPPED: <reason>`; the census counts
-#   it in its own column and names it. tools/lib/mutation-scope.sh fills it:
-#   in CI, every mutation suite on a same-repo PR; locally, every suite the
-#   diff cannot break. A name that matches no file in the corpus, a path, or a
-#   line without a reason is a refusal: a skip that stopped matching reads
-#   exactly like a clean run.
+#   it in its own column and names it. tools/preflight.sh fills it for its
+#   mutation-suite gate: every suite the diff does not touch. A name that
+#   matches no file in the corpus, a path, or a line without a reason is a
+#   refusal: a skip that stopped matching reads exactly like a clean run.
 SHELL_LIB_SUITE_EXCLUDE=""
 SHELL_LIB_SUITE_SKIP_TABLE=""
 
@@ -288,8 +288,11 @@ shell_lib_suite_exec() {
   # run_suite does too — and a child test file might drive the runner over a
   # scratch corpus of its own and append its deliberate self-skips to the
   # caller's ledger.
+  #
+  # SHELL_LIB_SUITE_FILE names the file to whatever it runs: tools/mutate.sh
+  # writes it into $MUTATE_LOG.
   st=0
-  SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" bash "$file" || st=$?
+  SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" SHELL_LIB_SUITE_FILE="$base" bash "$file" || st=$?
   if [ "$st" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ] && [ -s "$note" ]; then
     SHELL_LIB_SUITE_EXEC_SKIP_REASON=$(sed -n '1p' "$note")
   fi
@@ -301,10 +304,9 @@ shell_lib_suite_exec() {
 # The per-file pass ledger (#2238)
 #
 # Off unless the caller sets SHELL_LIB_SUITE_CACHE (tools/preflight.sh does,
-# as a plain shell variable; test.yml and smoke-test.sh do not, so CI never
-# answers a file from a ledger: on a same-repo PR it skips the mutation suites
-# by name instead, tools/lib/mutation-scope.sh, #2237). `on`: a file whose exact inputs passed a strict run before is
-# not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
+# as a plain shell variable; test.yml, smoke-test.sh and the nightly run do
+# not, so CI never answers a file from a ledger). `on`: a file whose exact
+# inputs passed a strict run before is not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
 # `record` (--no-cache): every file runs. In both, a file that exits 0 in a
 # strict run is recorded, as soon as it finishes, so a run killed by a budget
 # keeps what it already passed. A file that FAILED, skipped itself (77) or was

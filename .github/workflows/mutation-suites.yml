@@ -1,0 +1,59 @@
+name: Mutation suites
+
+# Runs every tools/lib/*-mutations_test.sh once a night (#2237). They break
+# this repository's checks on purpose and require each check to go red, so they
+# test the checks and not the product, and they take over an hour. No other
+# workflow runs them, for any author: test.yml excludes them. Locally,
+# tools/preflight.sh --changed (the pre-push hook) runs the ones whose subjects
+# a diff touches.
+#
+# This is not a PR gate and is not a required check. A red run in the Actions
+# tab IS the signal; its last lines name each failed suite. To test a branch,
+# above all one that changes a suite needing XCTest, which a Mac with only the
+# Command Line Tools cannot run:
+#
+#   gh workflow run mutation-suites.yml --ref <branch>
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per branch; a second dispatch waits rather than cancelling the first.
+concurrency:
+  group: mutation-suites-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mutation-suites:
+    # The suites run under the image's /bin/bash 3.2, and the Swift ones need
+    # Xcode.
+    runs-on: macos-latest
+    # 89 suites took 4,372 s in test.yml's run 50857991754 (docs/ci-gates.md,
+    # "Mutation suites"), and there are more now. The cap leaves room for that
+    # and for a slow runner, and turns a hang into a red run.
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+
+      # drive-daemon-mutations_test.sh and run-bundle-mutations_test.sh drive
+      # the recording rig's websocket capture, which needs the WebSocket client
+      # Node 22 and later ship without a flag. Pinned as test.yml pins it.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Run every mutation suite
+        run: /bin/bash tools/nightly-mutation-suites.sh

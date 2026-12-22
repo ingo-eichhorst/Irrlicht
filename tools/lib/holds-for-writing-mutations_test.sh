@@ -29,7 +29,7 @@
 #      row goes red (it needs a non-root user, and skips by name as root).
 #
 # 1-4 need darwin (holdsForWritingVia is darwin-only, and only darwin starts an
-# lsof child). 5-7 need linux. test.yml runs this file on macos, so 5-7 re-run
+# lsof child). 5-7 need linux. The nightly run is on macos, so 5-7 re-run
 # only on a linux host, e.g. a golang:1.26-bookworm container as a non-root
 # user; on darwin they are reported as not run, by name.
 #

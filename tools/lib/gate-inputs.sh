@@ -179,8 +179,9 @@ gate_inputs() {
     "recording-rig smoke test")
       # Runs the rig's shell suites, which drive scripts across tools/,
       # replaydata/ and the daemon: every code tree, none of the prose. Strict:
-      # smoke-test.sh runs shell_lib_suite_run over scripts/lib, whose
-      # mutation suites exit 0 without running in a lax run on a dirty tree.
+      # smoke-test.sh runs shell_lib_suite_run over scripts/lib, and a file
+      # there that drives tools/mutate.sh may exit 0 without running in a lax
+      # run on a dirty tree.
       _gate_input_go core replaydata tools platforms version.json
       GATE_INPUT_TOOLS="go shell"
       GATE_INPUT_STRICT=1 ;;

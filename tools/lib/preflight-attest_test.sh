@@ -8,7 +8,7 @@
 # groups (`skill-file lint`, run every time; `static-site lint`, which the
 # ledger can answer CACHED) and one excluded gate beside them, and host
 # `toolhost` the tools group's state-vocabulary lint, the one tools gate that
-# runs no shell-lib runner. `suitehost` and `muthost` cover the two that do.
+# runs no shell-lib runner. `suitehost` covers the shell-lib tests.
 # What it pins:
 #
 #   1. a chunk (`--attest --only <group>`) runs only covered gates, strict,
@@ -39,11 +39,6 @@
 #      run answers no file CACHED from a per-file record a non-attest strict
 #      run made, and a file that skips itself inside the suite makes the
 #      suite SKIP and the run fail;
-#  11. (#2237) host `muthost` covers the mutation-suite gate: the same two
-#      rules hold for it, and an attested run runs every suite or none. A
-#      suite this host cannot run (XCTest) makes the gate SKIP with nothing
-#      started and nothing posted, and under --budget the gate is NOT RUN
-#      even when other runs left a record for every suite.
 #
 # The poster's own preconditions are graded in local-preflight_test.sh. This
 # file tests checks the change ADDS, so its red is proven by committed
@@ -89,9 +84,7 @@ printf '%s\n' \
   'host	swifthost	swift-login' \
   'gate	swifthost	c/swift	swift	macOS Swift build	covered	probed' \
   'host	suitehost	suite-login' \
-  'gate	suitehost	c/suite	tools	tools/lib shell-lib tests	covered	probed' \
-  'host	muthost	mut-login' \
-  'gate	muthost	c/mut	tools	tools/lib mutation suites	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
+  'gate	suitehost	c/suite	tools	tools/lib shell-lib tests	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
 
 # stub <path> <label> — a gate command: logs `<label> strict=<value>`, then
 # honours STUB_RC, STUB_TOUCH (creates that file: dirties the tree),
@@ -359,8 +352,6 @@ fi
 grep -qF "(tools/lib mutation suites: not covered on host toolhost" <<<"$OUT" &&
   pass "the uncovered mutation-suite gate is named as not covered" ||
   { fail "the uncovered mutation-suite gate is not named as not covered"; show; }
-# Under --budget the plan would answer a suite with no passing record NOT RUN,
-# a row of its own: attest mode must ask before it plans.
 pf STUB_LOGIN=tool-login --attest --only tools --budget 300
 rows=$(summary_rows | sort | tr '\n' '|')
 if [[ "$ST" == 0 && "$rows" == "$SVL|" ]]; then
@@ -441,10 +432,8 @@ fi
 echo "== 10. the tools/lib suite, covered (#2264) =="
 pf MUTATION_FIXTURES_STRICT=1 --only tools
 pf MUTATION_FIXTURES_STRICT=1 --only tools
-if grep -qE '^== tools/lib/site-lint_test\.sh == CACHED ' <<<"$OUT" &&
-  grep -qE '^== tools/lib/cli-version-mutations_test\.sh == CACHED ' <<<"$OUT" &&
-  grep -qE '^== tools/lib/drive-daemon-mutations_test\.sh == CACHED ' <<<"$OUT"; then
-  pass "two non-attest strict runs: the second answers each file CACHED from its per-file record, in both tools gates"
+if grep -qE '^== tools/lib/site-lint_test\.sh == CACHED ' <<<"$OUT" && [[ "$(row "tools/lib shell-lib tests")" == PASS ]]; then
+  pass "two non-attest strict runs: the second answers the file CACHED from its per-file record"
 else
   fail "10: the non-attest strict runs left no per-file record to test against; second run:"
   show
@@ -462,58 +451,6 @@ if [[ "$ST" != 0 && "$(row "tools/lib shell-lib tests")" == SKIP ]] && grep -qF 
   pass "a file that skips itself inside the covered suite: the suite reads SKIP and the run fails"
 else
   fail "a file skipped itself inside the covered suite, and the suite read '$(row "tools/lib shell-lib tests")' (exit $ST)"
-  show
-fi
-
-echo "== 11. the mutation-suite gate, covered (#2237) =="
-MUT="tools/lib mutation suites"
-# Section 10's non-attest runs left a per-file record for both suites, and the
-# tree has not moved since.
-pf STUB_LOGIN=mut-login --attest --only tools
-if [[ "$ST" == 0 && "$(row "$MUT")" == PASS && "$(summary_rows | tr '\n' '|')" == "$MUT|" ]] &&
-  grep -qx "clifix strict=1" <<<"$RAN" && grep -qx "ddfix strict=1" <<<"$RAN" &&
-  ! grep -qE '^== tools/lib/.* == CACHED ' <<<"$OUT"; then
-  pass "an attest run runs every mutation suite, strict, whatever other runs recorded"
-else
-  fail "the covered mutation-suite gate: exit $ST, row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
-  show
-fi
-pf STUB_LOGIN=mut-login --attest --only tools --budget 300
-if [[ "$ST" != 0 && "$(row "$MUT")" == "NOT RUN" && -z "$RAN" ]] &&
-  grep -qF "without --budget, in one call:  tools/preflight.sh --attest --only tools" <<<"$OUT" &&
-  grep -qF "The posting run runs every suite again" <<<"$OUT" && ! grep -qF -- "--chunk" <<<"$OUT"; then
-  pass "--budget: NOT RUN with no suite started, and the advice is the unbounded attest call, not --chunk"
-else
-  fail "suites recorded by other runs, under --budget: exit $ST, row '$(row "$MUT")', calls '$(tr '\n' ';' <<<"$RAN")'"
-  show
-fi
-pf STUB_LOGIN=mut-login --attest --post
-if [[ "$ST" == 0 && "$NPOSTS" == 1 ]] && grep -qx "clifix strict=1" <<<"$RAN" && grep -qF "host=muthost" <<<"$POSTS"; then
-  pass "--attest --post: every suite ran in the posting run, and it posted"
-else
-  fail "muthost --attest --post: exit $ST, $NPOSTS post(s), calls '$(tr '\n' ';' <<<"$RAN")'"
-  show
-fi
-pf STUB_LOGIN=mut-login STUB_SKIP77=1 --attest --post
-if [[ "$ST" != 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == SKIP ]] && grep -qF "SKIPPED ITSELF: cannot run on this host" <<<"$OUT"; then
-  pass "a mutation suite that skips itself: the gate reads SKIP and nothing is posted"
-else
-  fail "a mutation suite skipped itself: exit $ST, row '$(row "$MUT")', $NPOSTS post(s)"
-  show
-fi
-# A suite that calls swift_mutation_skip_without_xctest, on a host whose probe
-# answers `absent`. printf, not a heredoc: a line of this file starting with
-# the call would read as one to swift-fixture-xctest-skip_test.sh's scan.
-skip_fn=swift_mutation_skip_without_xctest
-stub "$SB/tools/lib/swift-x-mutations_test.sh" swiftfix
-printf 'if false; then\n  %s x\nfi\n' "$skip_fn" >>"$SB/tools/lib/swift-x-mutations_test.sh"
-commit_push eleven.txt one
-pf "PATH=$SWBIN:$BIN:$PATH" STUB_DEV="$TMP/clt" STUB_LOGIN=mut-login --attest --post
-if [[ "$ST" != 0 && "$NPOSTS" == 0 && "$(row "$MUT")" == SKIP && -z "$RAN" ]] &&
-  grep -qF "swift-x-mutations_test.sh == SKIPPED: no XCTest on this host" <<<"$OUT"; then
-  pass "an XCTest suite this host cannot run: the gate reads SKIP, no suite was started, nothing is posted"
-else
-  fail "an XCTest suite this host cannot run: exit $ST, row '$(row "$MUT")', $NPOSTS post(s), calls '$(tr '\n' ';' <<<"$RAN")'"
   show
 fi
 

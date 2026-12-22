@@ -8,14 +8,12 @@
 #
 #   tools/lib/local-preflight-verify.sh  (lock: local-preflight-verify_test.sh)
 #     every rule in its header (allowlist, fork, creator, state, grammar,
-#     hash, excluded row, missing row, go-test's mutation-suites row (#2237),
-#     list check, newest status, landed tree), the failed-call read, the
+#     hash, excluded row, missing row, list check, newest status, landed tree), the failed-call read, the
 #     poll's deadline, the wait only for a missing status, and the no-wait for
 #     a job no host covers in full;
 #   tools/preflight.sh attest mode  (lock: preflight-attest_test.sh)
-#     the `attest:` ledger id, the whole-tree key, no per-file CACHED, a
-#     covered suite's self-skips reaching the attestation, and the
-#     mutation-suite gate run in full or not at all (#2237).
+#     the `attest:` ledger id, the whole-tree key, no per-file CACHED, and
+#     a covered suite's self-skips reaching the attestation.
 #
 # The decision jobs and the merge tooling have their own file,
 # tools/lib/macos-skip-decision-mutations_test.sh: together the rows would
@@ -119,27 +117,6 @@ assert_mutation_is_red \
   "a job the host has no row for: swift-build is"
 
 assert_mutation_is_red \
-  "catches go-test covered with no mutation-suites row (#2237)" \
-  "$VERIFY" \
-  "    elif [ -n \"\$required\" ] && ! printf '%s\\n' \"\$rows\" |" \
-  "    elif false && ! printf '%s\\n' \"\$rows\" |" \
-  "the mutation-suites row missing: go-test is 'covered'"
-
-assert_mutation_is_red \
-  "catches go-test covered with its mutation-suites row excluded (#2237)" \
-  "$VERIFY" \
-  '{ print $6 "\t" $3 "\t" $5 }' \
-  '{ print ($5 == "tools/lib mutation suites" ? "covered" : $6) "\t" $3 "\t" $5 }' \
-  "the mutation-suites row excluded: go-test is 'covered'"
-
-assert_mutation_is_red \
-  "catches a poll for go-test on a list with no mutation-suites row (#2237)" \
-  "$VERIFY" \
-  '(g == "" || h in has)' \
-  '(1)' \
-  "go-test, no mutation-suites row: exit"
-
-assert_mutation_is_red \
   "catches the list check dropped" \
   "$VERIFY" \
   '  if ! local_preflight_list_check "$list" 2>/dev/null; then' \
@@ -219,20 +196,6 @@ assert_mutation_is_red \
   $'  if [[ "$ATTEST" != 1 ]]; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   $'  if true; then\n    SHELL_LIB_SUITE_SKIP_LOG=$(mktemp' \
   "a file skipped itself inside the covered suite"
-
-assert_mutation_is_red \
-  "catches an attested mutation-suite gate passing without a suite that cannot run here (#2237)" \
-  "$PREFLIGHT" \
-  '  if [[ "$ATTEST" == 1 && -n "$MUTATION_SKIP_TABLE" ]]; then' \
-  '  if false; then' \
-  "an XCTest suite this host cannot run"
-
-assert_mutation_is_red \
-  "catches an attested mutation-suite gate started under a budget from per-file records (#2237)" \
-  "$PREFLIGHT" \
-  '  if budget_is_bounded && [[ "$ATTEST" == 1 ]]; then' \
-  '  if false; then' \
-  "suites recorded by other runs, under --budget"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-verify-mutations: $fails FAILED"
