@@ -349,8 +349,7 @@ func TestDecisionTrace_ARotationListsTheOldSegmentsTail(t *testing.T) {
 			f.seed(session.StateWorking, 1)
 			f.start(realSegmentMetrics(t), optedIn())
 
-			f.send(agent.EventActivity, f.segment(1))
-			f.awaitStored("segment 1's first step is read", func(s *session.SessionState) bool { return cumInput(s) == 100 })
+			f.readFirstStep(100)
 
 			f.append(1, "{\"done\":true}\n") // its own event is never delivered
 			tc.rotate(f)
@@ -386,8 +385,7 @@ func TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads(t *test
 	f.seed(session.StateWorking, 1)
 	f.start(realSegmentMetrics(t), optedIn())
 
-	f.send(agent.EventActivity, f.segment(1))
-	f.awaitStored("segment 1's first step is read", func(s *session.SessionState) bool { return cumInput(s) == 100 })
+	f.readFirstStep(100)
 
 	// The Create is handled outside any pass: the switch reads segment 1's
 	// turn end and keeps it for the next pass line.
