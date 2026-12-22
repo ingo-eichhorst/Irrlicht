@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# nightly.sh — drive one night of agent re-verification over the versions
-# INSTALLED on this host (#2231, phase N1).
+# nightly.sh — drive one night of agent re-verification (#2231, phases N1 and
+# N2), over the versions installed on this host or over each agent's latest
+# release.
 #
 # It DRIVES and only records facts. Every verdict — green, yellow, red, NOT RUN,
 # and the night's own — is decided by `of nightly report` (cmd/of/nightly.go),
 # whose rules are unit-tested; the one decision this script must take mid-night,
 # whether an attempt is red and so to be retried, asks the same judge through
-# `of nightly grade`. Nothing here calls an LLM, installs an agent version,
-# schedules itself, notifies anyone or writes under replaydata/. Phases N2 and N3
-# of #2231 add those.
+# `of nightly grade`, and whether a red cell is due a control run through
+# `of nightly control`. Nothing here calls an LLM, schedules itself, notifies
+# anyone, writes under replaydata/ or touches a global install.
 #
 # Usage:
 #   nightly.sh [--agents a,b] [--cells core|all|<name,name>] [--shared-host]
-#              [--dry-run] [--night-dir <dir>]
+#              [--versions installed|latest] [--dry-run] [--night-dir <dir>]
 #
+#   --versions     installed (default): test whatever is on PATH; install
+#                  nothing, run no control. latest: test `of release latest`,
+#                  installed into its own prefix (VERSIONS, below).
 #   --agents       default: every agent column `of status` lists.
 #   --cells        core (default): the core-twelve cells observed for the agent
 #                  in the cli-local profile; all: every observed cell; or a
@@ -25,7 +29,9 @@
 #                  ~/.claude/settings.json, opencode's ~/.config/opencode/plugin)
 #                  and every other session on the host would then post to it.
 #   --dry-run      stop after detection, preflight and selection; print the
-#                  census; write nothing durable.
+#                  census; write nothing durable. With --versions latest it shows
+#                  the version that would be tested and the control's, and
+#                  installs nothing.
 #   --night-dir    default: ${IRRLICHT_ONBOARD_NIGHTS_DIR:-$HOME/.local/state/
 #                  irrlicht-onboard/nights}/<UTC timestamp>, the sibling of
 #                  run-bundle.sh's runs/ directory.
@@ -51,9 +57,32 @@
 # (a short /tmp home, because the daemon's unix socket path is capped at 104
 # bytes, and the first free port from 7850) unless the caller already set them.
 #
+# VERSIONS (--versions latest). agent-install.sh installs the version under test
+# into its own prefix; the prefix's bin dir goes first on PATH, with every
+# KEY=VALUE line of `agent-install.sh --env`, for that agent's preflight and
+# cells only. An agent with no recipe, a failed install or a latest version that
+# could not be looked up is NOT RUN: the installed version is never used instead.
+# The checks that need no install (driver, --shared-host, cell selection) come
+# first, so an agent they refuse is never installed. A column whose version is
+# read from a store (precheck.sh's "@store" arm: opencode-v2) is NOT RUN, because
+# its driver talks to a service that is already running and a prefix cannot
+# change what it tests.
+#
+# A cell that is red on both attempts is run once more on the agent's verified
+# version, installed the same way when it is first needed: the CONTROL run. The
+# judge decides whether one is due and what it says about the red.
+#
+# The drivers start the agent with `tmux new-session`. A pane on a server that
+# already runs gets the caller's PATH but none of its other variables (measured
+# on tmux 3.8a), so the self-update switches would be lost there. A latest night
+# therefore points TMUX_TMPDIR at a directory of its own: each cell starts a
+# fresh server, which inherits that cell's whole environment. The directory is
+# removed at exit unless a session is still alive in it.
+#
 # Test seams (all optional): NIGHTLY_REPO_ROOT, NIGHTLY_OF (the `of` binary),
 # NIGHTLY_RUN_CELL, NIGHTLY_AGENT_PREFLIGHT_LIB, NIGHTLY_CELL_TIMEOUT (seconds
-# per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE.
+# per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE,
+# NIGHTLY_AGENT_INSTALL.
 #
 # --shared-host makes NOT RUN every column in righome.Unisolatable (read from Go
 # with `of nightly unisolatable`, never retyped here: today antigravity,
@@ -67,6 +96,8 @@
 # not guaranteed) stops ALL further live driving, for every agent. Each cell left
 # undriven gets a `halted` line in cells.jsonl and is NOT RUN with the reason;
 # the night is red through the triggering cell, and the marker is still written.
+# The rule covers control runs both ways: after a halt a control that was due is
+# not run, and a control that leaves the host unsafe or times out halts the night.
 #
 # Bash 3.2 compatible (no associative arrays).
 
@@ -75,6 +106,10 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/cli-version.sh
 source "$SCRIPT_DIR/lib/cli-version.sh"
+# For agent_install_recipe, the dry-run census's "is there a recipe" question.
+# Installs go through the CLI.
+# shellcheck source=lib/agent-install.sh
+source "$SCRIPT_DIR/lib/agent-install.sh"
 
 die() { echo "nightly: $*" >&2; exit 2; }
 TAB="$(printf '\t')"
@@ -84,17 +119,21 @@ CELLS_ARG="core"
 SHARED_HOST=0
 DRY_RUN=0
 NIGHT_DIR_ARG=""
+VERSIONS="installed"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --agents)      [[ $# -ge 2 ]] || die "--agents needs a value"; AGENTS_ARG="$2"; shift 2 ;;
     --cells)       [[ $# -ge 2 ]] || die "--cells needs a value"; CELLS_ARG="$2"; shift 2 ;;
     --shared-host) SHARED_HOST=1; shift ;;
+    --versions)    [[ $# -ge 2 ]] || die "--versions needs a value"; VERSIONS="$2"; shift 2 ;;
     --dry-run)     DRY_RUN=1; shift ;;
     --night-dir)   [[ $# -ge 2 ]] || die "--night-dir needs a value"; NIGHT_DIR_ARG="$2"; shift 2 ;;
     -h|--help)     sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             die "unknown argument: $1" ;;
   esac
 done
+
+case "$VERSIONS" in installed | latest) ;; *) die "--versions is installed or latest, not '$VERSIONS'" ;; esac
 
 for tool in git jq lsof; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
@@ -113,6 +152,7 @@ cd "$REPO_ROOT" || die "cannot enter $REPO_ROOT"
 RUN_CELL="${NIGHTLY_RUN_CELL:-$SCRIPT_DIR/run-cell.sh}"
 CLASSIFY="${NIGHTLY_CLASSIFY_FAILURE:-$SCRIPT_DIR/lib/classify-failure.sh}"
 PRECHECK="$SCRIPT_DIR/precheck.sh"
+AGENT_INSTALL="${NIGHTLY_AGENT_INSTALL:-$SCRIPT_DIR/agent-install.sh}"
 CELL_TIMEOUT="${NIGHTLY_CELL_TIMEOUT:-1800}"
 [[ "$CELL_TIMEOUT" =~ ^[0-9]+$ ]] || die "NIGHTLY_CELL_TIMEOUT='$CELL_TIMEOUT' is not a whole number of seconds"
 
@@ -165,10 +205,10 @@ AGENTS_JSONL="$NIGHT_DIR/agents.jsonl"
 write_night_json() {
   jq -n \
     --arg night "$NIGHT_TS" --arg host "$HOST" --arg started "$STARTED_AT" \
-    --arg ended "$3" --arg ref "$REF" --arg ref_end "$1" \
+    --arg ended "$3" --arg ref "$REF" --arg ref_end "$1" --arg versions "$VERSIONS" \
     --argjson changed "$2" --argjson shared "$([[ $SHARED_HOST == 1 ]] && echo true || echo false)" \
     --slurpfile agents "$AGENTS_JSONL" \
-    '{schema: 1, night: $night, host: $host, started_at: $started, ended_at: $ended,
+    '{schema: 2, versions: $versions, night: $night, host: $host, started_at: $started, ended_at: $ended,
       ref: $ref, ref_end: $ref_end, shared_host: $shared, replaydata_changed: $changed,
       agents: $agents}' > "$NIGHT_DIR/night.json.tmp" &&
     mv "$NIGHT_DIR/night.json.tmp" "$NIGHT_DIR/night.json"
@@ -202,30 +242,67 @@ table_arm() {
 VERIFIED_JSON="$(jq -c '.meta.verified_versions // {}' "$REPO_ROOT/replaydata/agents/scenarios.json" 2>/dev/null)" ||
   die "cannot read meta.verified_versions from replaydata/agents/scenarios.json"
 
-# preflight_agent <agent>: sets PF_STATUS (ready|not_run), PF_REASON, PF_INSTALLED.
-preflight_agent() {
-  local agent="$1" arm bin field errf out rc
-  PF_STATUS="not_run"; PF_REASON=""; PF_INSTALLED=""
-  if ! arm="$(table_arm "$agent")"; then
-    PF_REASON="no CLI-version arm for $agent in precheck.sh: the rig cannot drive it"
-    return 0
+# last_line <text>: the last non-empty line, home paths redacted.
+last_line() {
+  local line
+  line="$(printf '%s\n' "$1" | awk 'NF {l = $0} END {print l}')"
+  redact_home "$line"
+}
+
+# env_file <agent> <version>: where prepare_version leaves the environment of
+# that version's prefix, one KEY=VALUE per line, PATH first.
+env_file() { printf '%s\n' "$NIGHT_DIR/logs/env-$1-$2"; }
+
+# load_env <file>: sets RUN_ENV to the file's lines. A missing or empty file
+# aborts the night: an empty RUN_ENV would run the installed CLI instead.
+RUN_ENV=()
+load_env() {
+  local kv
+  RUN_ENV=()
+  [[ -s "$1" ]] || die "no prefix environment at $1"
+  while IFS= read -r kv; do RUN_ENV+=("$kv"); done < "$1"
+}
+
+# prepare_version <agent> <version>: installs the version into its own prefix (or
+# reuses it) and writes env_file. Returns 1 with PV_REASON when the agent cannot
+# run on that version; there is no other version to fall back to.
+prepare_version() {
+  local agent="$1" version="$2" errf bindir rc lines kv envf
+  PV_REASON=""
+  errf="$NIGHT_DIR/logs/install-$agent-$version.err"
+  envf="$(env_file "$agent" "$version")"
+  bindir="$(bash "$AGENT_INSTALL" "$agent" "$version" 2>"$errf" </dev/null)"; rc=$?
+  case "$rc" in
+    0) ;;
+    3) PV_REASON="no install recipe: $(last_line "$(cat "$errf")")"; return 1 ;;
+    *) PV_REASON="installing $agent $version failed (exit $rc): $(last_line "$(cat "$errf")")"; return 1 ;;
+  esac
+  if [[ "$bindir" != /* || ! -d "$bindir" ]]; then
+    PV_REASON="installing $agent $version printed no usable bin dir: $(first_line "$bindir")"
+    return 1
   fi
-  bin="${arm% *}"; field="${arm#* }"
-  errf="$NIGHT_DIR/logs/version-$agent.err"
-  if ! PF_INSTALLED="$(resolve_cli_version "$agent" "$bin" "$field" 2>"$errf")"; then
-    PF_INSTALLED=""
-    PF_REASON="$(first_line "$(cat "$errf")")"
-    return 0
+  if ! lines="$(bash "$AGENT_INSTALL" --env "$agent" "$version" 2>"$errf" </dev/null)" || [[ -z "$lines" ]]; then
+    PV_REASON="could not read what a run of $agent $version must export: $(last_line "$(cat "$errf")")"
+    return 1
   fi
-  if [[ ! -f "$REPO_ROOT/replaydata/agents/$agent/driver-interactive.sh" && ! -f "$REPO_ROOT/replaydata/agents/$agent/driver.sh" ]]; then
-    PF_REASON="no driver: replaydata/agents/$agent has neither driver-interactive.sh nor driver.sh"
-    return 0
-  fi
-  if [[ "$SHARED_HOST" == 1 ]] && printf '%s\n' "$UNISOLATABLE" | grep -qxF -- "$agent"; then
-    PF_REASON="shared config host: a live $agent cell writes the recording daemon's hook or plugin config into the real home (righome.Unisolatable: it cannot be isolated), so every other session here would post to the recording daemon"
-    return 0
-  fi
-  out="$(agent_preflight "$agent" 2>"$errf")"; rc=$?
+  printf 'PATH=%s:%s\n' "$bindir" "$PATH" > "$envf" || die "cannot write $envf"
+  while IFS= read -r kv; do
+    case "$kv" in "none known:"*) continue ;; esac
+    if [[ ! "$kv" =~ ^[A-Z_][A-Z0-9_]*= ]]; then
+      PV_REASON="agent-install.sh --env printed a line that is no KEY=VALUE: $(first_line "$kv")"
+      return 1
+    fi
+    printf '%s\n' "$kv" >> "$envf" || die "cannot write $envf"
+  done <<<"$lines"
+}
+
+# ask_preflight <agent>: runs #2234's agent_preflight under RUN_ENV and sets
+# PF_STATUS and PF_REASON.
+ask_preflight() {
+  local agent="$1" errf out rc
+  PF_STATUS="not_run"
+  errf="$NIGHT_DIR/logs/preflight-$agent.err"
+  out="$([[ ${#RUN_ENV[@]} -eq 0 ]] || export "${RUN_ENV[@]}"; agent_preflight "$agent" 2>"$errf")"; rc=$?
   case "$rc" in
     0) ;;
     2) PF_REASON="preflight could not decide: $(first_line "$(cat "$errf")")"; return 0 ;;
@@ -237,6 +314,87 @@ preflight_agent() {
     *) PF_REASON="preflight printed an unparsable answer (want 'ok' or 'not_run<TAB><reason>'): $(first_line "$out")" ;;
   esac
   return 0
+}
+
+# select_cells <agent>: sets cells_json; returns 1 with PF_STATUS and PF_REASON
+# when there is nothing to run.
+select_cells() {
+  local agent="$1" sel sel_err="$NIGHT_DIR/logs/select-$1.err"
+  if ! sel="$("$OF" nightly select --agent "$agent" --cells "$CELLS_ARG" --repo-root "$REPO_ROOT" 2>"$sel_err")"; then
+    PF_STATUS="not_run"; PF_REASON="cell selection failed: $(first_line "$(cat "$sel_err")")"
+    return 1
+  fi
+  if [[ -z "$sel" ]]; then
+    PF_STATUS="not_run"; PF_REASON="no observed cell matches --cells $CELLS_ARG"
+    return 1
+  fi
+  cells_json="$(printf '%s\n' "$sel" | jq -R . | jq -sc .)" || die "cannot encode the cell list for $agent"
+}
+
+# preflight_latest <agent> <bin>: the --versions latest half of preflight_agent.
+# Reads latest, latest_error and lat_rc; sets PF_* and cells_json. An install is
+# the last thing it does before the auth preflight.
+preflight_latest() {
+  local agent="$1" bin="$2"
+  if [[ "$bin" == "$CLI_VERSION_FROM_STORE" ]]; then
+    PF_REASON="the version cannot be selected: $agent's driver uses a service that is already running, which an installed prefix does not reach"
+    return 0
+  fi
+  if [[ -z "$latest" ]]; then
+    if [[ "$lat_rc" == 3 ]]; then
+      PF_REASON="the latest version is unknown: $agent has no release source"
+    else
+      PF_REASON="the latest version could not be looked up: ${latest_error:-of release latest printed nothing}"
+    fi
+    return 0
+  fi
+  PF_TESTED="$latest"
+  select_cells "$agent" || return 0
+  if [[ "$DRY_RUN" == 1 ]]; then
+    if ! agent_install_recipe "$agent" || [[ "$AI_KIND" == none ]]; then
+      PF_REASON="no install recipe for $agent (installed-only)"
+      return 0
+    fi
+  else
+    if ! prepare_version "$agent" "$latest"; then PF_REASON="$PV_REASON"; return 0; fi
+    load_env "$(env_file "$agent" "$latest")"
+  fi
+  ask_preflight "$agent"
+  RUN_ENV=()
+}
+
+# preflight_agent <agent>: sets PF_STATUS (ready|not_run), PF_REASON,
+# PF_INSTALLED (what the host's own PATH resolves), PF_TESTED (the version under
+# test; empty with --versions installed) and cells_json.
+preflight_agent() {
+  local agent="$1" arm bin field errf
+  PF_STATUS="not_run"; PF_REASON=""; PF_INSTALLED=""; PF_TESTED=""
+  if ! arm="$(table_arm "$agent")"; then
+    PF_REASON="no CLI-version arm for $agent in precheck.sh: the rig cannot drive it"
+    return 0
+  fi
+  bin="${arm% *}"; field="${arm#* }"
+  errf="$NIGHT_DIR/logs/version-$agent.err"
+  if ! PF_INSTALLED="$(resolve_cli_version "$agent" "$bin" "$field" 2>"$errf")"; then
+    PF_INSTALLED=""
+    # A latest night installs what it tests, so an agent missing here is no
+    # obstacle to it.
+    if [[ "$VERSIONS" == installed ]]; then
+      PF_REASON="$(first_line "$(cat "$errf")")"
+      return 0
+    fi
+  fi
+  if [[ ! -f "$REPO_ROOT/replaydata/agents/$agent/driver-interactive.sh" && ! -f "$REPO_ROOT/replaydata/agents/$agent/driver.sh" ]]; then
+    PF_REASON="no driver: replaydata/agents/$agent has neither driver-interactive.sh nor driver.sh"
+    return 0
+  fi
+  if [[ "$SHARED_HOST" == 1 ]] && printf '%s\n' "$UNISOLATABLE" | grep -qxF -- "$agent"; then
+    PF_REASON="shared config host: a live $agent cell writes the recording daemon's hook or plugin config into the real home (righome.Unisolatable: it cannot be isolated), so every other session here would post to the recording daemon"
+    return 0
+  fi
+  if [[ "$VERSIONS" == latest ]]; then preflight_latest "$agent" "$bin"; return 0; fi
+  ask_preflight "$agent"
+  if [[ "$PF_STATUS" == "ready" ]]; then select_cells "$agent" || return 0; fi
 }
 
 UNISOLATABLE="$("$OF" nightly unisolatable)" || die "\`of nightly unisolatable\` failed"
@@ -252,13 +410,13 @@ fi
 
 write_night_json "" null "" || die "cannot write night.json"
 
-# record_agent <agent> <status> <reason> <installed> <latest> <latest_error> <cells-json>
+# record_agent <agent> <status> <reason> <installed> <latest> <latest_error> <cells-json> <tested>
 record_agent() {
   jq -nc --arg agent "$1" --arg status "$2" --arg reason "$3" --arg installed "$4" \
     --arg verified "$(jq -r --arg a "$1" '.[$a] // ""' <<<"$VERIFIED_JSON")" \
-    --arg latest "$5" --arg latest_error "$6" --argjson cells "$7" \
+    --arg latest "$5" --arg latest_error "$6" --argjson cells "$7" --arg tested "$8" \
     '{agent: $agent, installed: $installed, verified: $verified, latest: $latest,
-      latest_error: $latest_error, status: $status, reason: $reason, cells: $cells}' >> "$AGENTS_JSONL"
+      latest_error: $latest_error, status: $status, reason: $reason, cells: $cells, tested: $tested}' >> "$AGENTS_JSONL"
 }
 
 for agent in $AGENT_LIST; do
@@ -270,25 +428,38 @@ for agent in $AGENT_LIST; do
     *) latest_error="$(first_line "$(cat "$NIGHT_DIR/logs/latest-$agent.err")")"
        [[ -n "$latest_error" ]] || latest_error="of release latest exited $lat_rc" ;;
   esac
-  preflight_agent "$agent"
   cells_json="[]"
-  if [[ "$PF_STATUS" == "ready" ]]; then
-    sel_err="$NIGHT_DIR/logs/select-$agent.err"
-    if sel="$("$OF" nightly select --agent "$agent" --cells "$CELLS_ARG" --repo-root "$REPO_ROOT" 2>"$sel_err")"; then
-      if [[ -n "$sel" ]]; then
-        cells_json="$(printf '%s\n' "$sel" | jq -R . | jq -sc .)" || die "cannot encode the cell list for $agent"
-      else
-        PF_STATUS="not_run"; PF_REASON="no observed cell matches --cells $CELLS_ARG"
-      fi
-    else
-      PF_STATUS="not_run"; PF_REASON="cell selection failed: $(first_line "$(cat "$sel_err")")"
-    fi
-  fi
-  record_agent "$agent" "$PF_STATUS" "$PF_REASON" "$PF_INSTALLED" "$latest" "$latest_error" "$cells_json" ||
+  preflight_agent "$agent"
+  [[ "$PF_STATUS" == "ready" ]] || cells_json="[]"
+  record_agent "$agent" "$PF_STATUS" "$PF_REASON" "$PF_INSTALLED" "$latest" "$latest_error" "$cells_json" "$PF_TESTED" ||
     die "cannot record $agent"
 done
 write_night_json "" null "" || die "cannot write night.json"
 
+# control_column <tested> <verified>: the version a control run would use, or
+# "none (<why>)".
+control_column() {
+  local plan
+  plan="$("$OF" nightly control --tested "$1" --verified "$2" --version-only)" || return 1
+  case "$plan" in
+    run"$TAB"?*) printf '%s\n' "${plan#run"$TAB"}" ;;
+    none"$TAB"?*) printf 'none (%s)\n' "${plan#none"$TAB"}" ;;
+    *) return 1 ;;
+  esac
+}
+
+if [[ "$DRY_RUN" == 1 && "$VERSIONS" == latest ]]; then
+  echo "nightly dry run: ref $(git -C "$REPO_ROOT" rev-parse --short HEAD), host $HOST, cells=$CELLS_ARG, shared-host=$SHARED_HOST, versions=latest (nothing was installed)"
+  while IFS= read -r entry; do
+    control="$(control_column "$(jq -r .tested <<<"$entry")" "$(jq -r .verified <<<"$entry")")" || die "\`of nightly control\` could not name a control version"
+    jq -r --arg control "$control" 'def dash: if . == "" then "-" else . end;
+      [.agent, (.installed | dash), (.tested | dash), $control,
+       (if .status == "ready" then "READY: \(.cells | length) cell(s)" else "NOT RUN: " + .reason end)] | @tsv' <<<"$entry" ||
+      die "cannot render the census"
+  done < "$AGENTS_JSONL" > "$NIGHT_DIR/census.tsv"
+  { printf 'agent\tinstalled\tunder test\tcontrol\tstatus\n'; cat "$NIGHT_DIR/census.tsv"; } | column -t -s "$TAB"
+  exit 0
+fi
 if [[ "$DRY_RUN" == 1 ]]; then
   echo "nightly dry run: ref $(git -C "$REPO_ROOT" rev-parse --short HEAD), host $HOST, cells=$CELLS_ARG, shared-host=$SHARED_HOST"
   jq -r '.agents[] | [.agent, (.installed | if . == "" then "-" else . end), (.verified | if . == "" then "-" else . end),
@@ -299,10 +470,25 @@ if [[ "$DRY_RUN" == 1 ]]; then
 fi
 
 # --- coexist mode ----------------------------------------------------------------
+cleanup() {
+  [[ -n "${OWN_HOME:-}" ]] && rm -rf "$OWN_HOME"
+  if [[ -n "${OWN_TMUX:-}" ]]; then
+    if TMUX_TMPDIR="$OWN_TMUX" tmux list-sessions >/dev/null 2>&1; then
+      echo "nightly: a tmux session is still alive; look with: TMUX_TMPDIR=$OWN_TMUX tmux list-sessions" >&2
+    else
+      rm -rf "$OWN_TMUX"
+    fi
+  fi
+}
+trap cleanup EXIT
+if [[ "$VERSIONS" == latest ]]; then
+  OWN_TMUX="$(mktemp -d /tmp/irr-tmux.XXXXXX)" || die "cannot create the night's tmux directory"
+  # A set TMUX names a server outright and would win over TMUX_TMPDIR.
+  unset TMUX TMUX_PANE
+fi
 if [[ -z "${IRRLICHT_ONBOARD_HOME:-}" ]]; then
   IRRLICHT_ONBOARD_HOME="$(mktemp -d /tmp/irr-night.XXXXXX)" || die "cannot create a coexist home"
   OWN_HOME="$IRRLICHT_ONBOARD_HOME"
-  trap '[[ -n "${OWN_HOME:-}" ]] && rm -rf "$OWN_HOME"' EXIT
 fi
 if [[ -z "${IRRLICHT_ONBOARD_BIND_ADDR:-}" ]]; then
   port=7850
@@ -313,17 +499,24 @@ fi
 export IRRLICHT_ONBOARD_HOME IRRLICHT_ONBOARD_BIND_ADDR
 
 # --- re-drive ---------------------------------------------------------------------
-# run_attempt <agent> <cell> <n>: runs run-cell.sh once and appends the facts to
-# cells.jsonl; sets ATTEMPT_OUTCOME. The wait is keyed on the EXIT= marker this
-# script writes into its own per-attempt log, and bounded by CELL_TIMEOUT.
+# run_attempt <agent> <cell> <n> <version> [control]: runs run-cell.sh once and
+# appends the facts to cells.jsonl; sets ATTEMPT_OUTCOME. <version> is the one to
+# put on PATH (prepare_version made it ready), empty for whatever is installed.
+# The wait is keyed on the EXIT= marker this script writes into its own
+# per-attempt log, and bounded by CELL_TIMEOUT.
 run_attempt() {
-  local agent="$1" cell="$2" n="$3" tag runs_root log pid rc deadline timed_out=0
+  local agent="$1" cell="$2" n="$3" version="$4" role="${5:-}" vstart="" vend="" tag runs_root log pid rc deadline timed_out=0
   local bundle="" mver="" err="" fcode="" stderr_txt="" cexit="null" caxes="[]" creason="" sexit="null" sreason=""
-  tag="$agent-$cell-$n"
+  tag="$agent-$cell-${role:-$n}"
+  RUN_ENV=()
+  if [[ -n "$version" ]]; then
+    load_env "$(env_file "$agent" "$version")"
+    RUN_ENV+=("TMUX_TMPDIR=$OWN_TMUX")
+  fi
   runs_root="$NIGHT_DIR/runs/$tag"
   log="$NIGHT_DIR/logs/$tag.log"
   : > "$log"
-  IRRLICHT_ONBOARD_RUNS_DIR="$runs_root" bash "$RUN_CELL" "$agent" "$cell" >> "$log" 2>&1 &
+  env ${RUN_ENV[@]+"${RUN_ENV[@]}"} "IRRLICHT_ONBOARD_RUNS_DIR=$runs_root" bash "$RUN_CELL" "$agent" "$cell" >> "$log" 2>&1 &
   pid=$!
   deadline=$(( $(date +%s) + CELL_TIMEOUT ))
   while kill -0 "$pid" 2>/dev/null; do
@@ -349,6 +542,8 @@ run_attempt() {
     bundle="$(dirname "$manifest")"
     mver="$(jq -r '.verdict // ""' "$manifest" 2>/dev/null)"
     err="$(jq -r '.error // ""' "$manifest" 2>/dev/null)"
+    vstart="$(jq -r '.agent_cli_version_start // ""' "$manifest" 2>/dev/null)"
+    vend="$(jq -r '.agent_cli_version_end // ""' "$manifest" 2>/dev/null)"
     [[ -n "$mver" ]] || mver="UNREADABLE"
   fi
   if [[ "$mver" == "ERROR" ]]; then
@@ -378,9 +573,11 @@ run_attempt() {
     --arg mver "$mver" --arg err "$err" --arg fcode "$fcode" --arg stderr "$stderr_txt" \
     --argjson cexit "$cexit" --argjson caxes "$caxes" --arg creason "$creason" \
     --argjson sexit "$sexit" --arg sreason "$sreason" --arg bundle "$rel" \
+    --arg role "$role" --arg vreq "$version" --arg vstart "$vstart" --arg vend "$vend" \
     '{agent: $agent, cell: $cell, attempt: $attempt, run_rc: $rc, manifest_verdict: $mver,
       error: $err, failure_code: $fcode, stderr: $stderr, check_exit: $cexit, check_axes: $caxes,
-      check_reason: $creason, shape_exit: $sexit, shape_reason: $sreason, bundle: $bundle}')" ||
+      check_reason: $creason, shape_exit: $sexit, shape_reason: $sreason, bundle: $bundle,
+      role: $role, version_requested: $vreq, version_start: $vstart, version_end: $vend}')" ||
     die "cannot encode the attempt $tag"
   printf '%s\n' "$line" >> "$NIGHT_DIR/cells.jsonl" || die "cannot append to cells.jsonl"
   local graded
@@ -388,7 +585,7 @@ run_attempt() {
   ATTEMPT_OUTCOME="${graded%%$'\t'*}"
   ATTEMPT_FCODE="$fcode"
   ATTEMPT_RC="$rc"
-  echo "nightly: $agent/$cell attempt $n: $ATTEMPT_OUTCOME"
+  echo "nightly: $agent/$cell ${role:-attempt $n}${version:+ on $version}: $ATTEMPT_OUTCOME"
 }
 
 # shape_cell <agent> <cell> <bundle> <tag>: diffs the staged transcript's format
@@ -438,20 +635,69 @@ record_halted() {
   echo "nightly: $1/$2 not driven: $HALT_REASON"
 }
 
+# record_control_not_run <agent> <cell> <version> <field> <reason>: a control run
+# that was due and never started. <field> is `not_run` or `halted`.
+record_control_not_run() {
+  jq -nc --arg agent "$1" --arg cell "$2" --arg v "$3" --arg field "$4" --arg why "$5" \
+    '{agent: $agent, cell: $cell, attempt: 1, role: "control", version_requested: $v, ($field): $why}' >> "$NIGHT_DIR/cells.jsonl" ||
+    die "cannot append to cells.jsonl"
+  echo "nightly: $1/$2 control on $3 not run: $5"
+}
+
+# prepare_control <agent> <version>: installs the control version and runs the
+# agent's preflight under it, once per agent and night. Returns 1 with
+# CONTROL_REASON when no control can run.
+CONTROL_FOR=""
+CONTROL_REASON=""
+prepare_control() {
+  local key="$1 $2"
+  if [[ "$CONTROL_FOR" != "$key" ]]; then
+    CONTROL_FOR="$key"; CONTROL_REASON=""
+    if ! prepare_version "$1" "$2"; then
+      CONTROL_REASON="$PV_REASON"
+    else
+      load_env "$(env_file "$1" "$2")"
+      ask_preflight "$1"
+      [[ "$PF_STATUS" == ready ]] || CONTROL_REASON="preflight on $2: $PF_REASON"
+    fi
+  fi
+  [[ -z "$CONTROL_REASON" ]]
+}
+
+# control_run <agent> <cell> <tested> <verified>: runs the cell's control when the
+# judge says one is due.
+control_run() {
+  local agent="$1" cell="$2" plan version
+  plan="$(jq -c --arg a "$agent" --arg c "$cell" 'select(.agent == $a and .cell == $c)' "$NIGHT_DIR/cells.jsonl" |
+    "$OF" nightly control --tested "$3" --verified "$4")" || die "\`of nightly control\` could not read the attempts of $agent/$cell: the driver and the judge disagree"
+  case "$plan" in
+    run"$TAB"?*) version="${plan#run"$TAB"}" ;;
+    none"$TAB"?*) return 0 ;;
+    *) die "\`of nightly control\` printed an unparsable answer: $plan" ;;
+  esac
+  if [[ -n "$HALT_REASON" ]]; then record_control_not_run "$agent" "$cell" "$version" halted "$HALT_REASON"; return 0; fi
+  if ! prepare_control "$agent" "$version"; then record_control_not_run "$agent" "$cell" "$version" not_run "$CONTROL_REASON"; return 0; fi
+  run_attempt "$agent" "$cell" 1 "$version" control
+  check_halt "$agent" "$cell (control on $version)"
+}
+
 for agent in $AGENT_LIST; do
   entry="$(jq -c --arg a "$agent" 'select(.agent == $a)' "$AGENTS_JSONL")"
   [[ "$(jq -r '.status' <<<"$entry")" == "ready" ]] || continue
   "$OF" status --agent "$agent" --json --repo-root "$REPO_ROOT" > "$NIGHT_DIR/logs/status-$agent.json" 2>/dev/null ||
     echo "nightly: warning: \`of status\` failed for $agent; its format diffs will not run" >&2
+  tested="$(jq -r '.tested' <<<"$entry")"
+  verified="$(jq -r '.verified' <<<"$entry")"
   for cell in $(jq -r '.cells[]' <<<"$entry"); do
     if [[ -n "$HALT_REASON" ]]; then record_halted "$agent" "$cell"; continue; fi
-    run_attempt "$agent" "$cell" 1
+    run_attempt "$agent" "$cell" 1 "$tested"
     check_halt "$agent" "$cell"
     # A halt means no retry either: a second live cell would start on a config
     # that was not restored or beside a leaked session.
     if [[ -z "$HALT_REASON" && "$ATTEMPT_OUTCOME" == "red" ]]; then
-      run_attempt "$agent" "$cell" 2
+      run_attempt "$agent" "$cell" 2 "$tested"
       check_halt "$agent" "$cell"
+      if [[ "$VERSIONS" == latest ]]; then control_run "$agent" "$cell" "$tested" "$verified"; fi
     fi
   done
 done

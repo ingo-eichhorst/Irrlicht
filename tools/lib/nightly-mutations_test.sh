@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# nightly-mutations_test.sh — committed mutation fixture for #2231 phase N1: the
-# nightly re-verification's judge (`of nightly report|grade|select`), its detect
-# step (`of release latest`) and its driver (scripts/nightly.sh).
+# nightly-mutations_test.sh — committed mutation fixture for #2231 phases N1 and
+# N2: the nightly re-verification's judge (`of nightly report|grade|control|
+# select`), its detect step (`of release latest`) and its driver
+# (scripts/nightly.sh).
 #
-# Everything N1 adds is a new check, so none of it has a "before the fix" to run
+# Everything these phases add is a new check, so none of it has a "before the fix" to run
 # red; each rule is protected by removing it and requiring the named test to go
 # red with the named message (docs/testing-philosophy.md). A mutation that goes
 # red for the wrong reason (a build break, a parse error, a different row) is a
@@ -41,6 +42,31 @@
 #    23. the complete marker is never written;
 #    24. replaydata/ changing during the night is never recorded.
 #
+#   The version check and the control run (N2; cmd/of/nightly_control.go,
+#   TestNightlyLatestJudge, rows in testdata/nightly/latest-cases.json):
+#    25. the version check is dropped;
+#    26. "unknown" is read as a version rather than as unreadable;
+#    27. the control's green and red readings are swapped;
+#    28. a green control turns the red cell green;
+#    29. a control that ran on another version counts;
+#    30. an attempt off the requested version earns a control;
+#    31. a control stopped at the time limit counts as red on both;
+#    32. a night newer than the judge is judged anyway;
+#    33. a latest night that names no version under test is judged anyway.
+#
+#   The driver's --versions latest half (N2; scripts/lib/nightly_test.sh):
+#    34. a failed install falls back to the installed version;
+#    35. a failed lookup falls back to the installed version;
+#    36. a control that was due is driven after a halt;
+#    37. a control that dirties the host does not halt the night;
+#    38. an agent --shared-host refuses is installed;
+#    39. the prefix goes last on PATH;
+#    40. the self-update switches are not exported;
+#    41. the cells share the host's tmux server;
+#    42. --dry-run installs;
+#    43. a column that drives a running service is tested anyway;
+#    44. a red cell gets no control.
+#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -52,9 +78,12 @@ MUTATE_SH="$REPO_ROOT/tools/mutate.sh"
 NAME="nightly-mutations"
 
 NIGHTLY_GO="tools/onboarding-factory/cmd/of/nightly.go"
+CONTROL_GO="tools/onboarding-factory/cmd/of/nightly_control.go"
 RELEASE_GO="tools/onboarding-factory/cmd/of/release.go"
 NIGHTLY_SH="tools/onboarding-factory/scripts/nightly.sh"
-NIGHTLY_SH_TEST="tools/onboarding-factory/scripts/lib/nightly_test.sh"
+# Each driver row runs the half of the driver test that names its rule.
+NIGHTLY_SH_TEST="tools/onboarding-factory/scripts/lib/nightly_test.sh installed"
+NIGHTLY_SH_LATEST="tools/onboarding-factory/scripts/lib/nightly_test.sh latest"
 for tool in git jq go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
 done
@@ -117,7 +146,7 @@ judge() {
   return 0
 }
 
-assert_sh_red() { # <label> <file> <anchor> <replacement> <test-file> <want>...
+assert_sh_red() { # <label> <file> <anchor> <replacement> <"test-file half"> <want>...
   local out rc
   out="$(cd "$REPO_ROOT" && "$MUTATE_SH" "$2" "$3" "$4" \
     bash -c "bash $5 2>&1; echo SH_TEST_RC=\$?" 2>&1)"; rc=$?
@@ -296,6 +325,117 @@ assert_sh_red "the complete marker never written" "$NIGHTLY_SH" \
 assert_sh_red "replaydata changing never recorded" "$NIGHTLY_SH" \
   $'[[ -n "$rd_status" ]] && RD_CHANGED=true' $'[[ -n "$rd_status" ]] && RD_CHANGED=false' \
   "$NIGHTLY_SH_TEST" "FAIL: replaydata_changed recorded — expected [true] got [false]"
+
+LATEST='^TestNightlyLatestJudge$'
+L="--- FAIL: TestNightlyLatestJudge/"
+
+# ── 25. the version check dropped ──
+assert_go_red "the version check dropped" "$CONTROL_GO" \
+  $'\tif p == "" {\n\t\treturn v' $'\tif true {\n\t\treturn v' \
+  "$LATEST" "${L}a_run_that_started_on_another_version_is_never_green" "${L}a_run_that_ended_on_another_version_is_never_green" \
+  "${L}a_version_the_manifest_does_not_carry_is_never_green"
+
+# ── 26. "unknown" read as a version ──
+assert_go_red "an unknown version not named unreadable" "$CONTROL_GO" \
+  $'return v == "" || v == versionUnknown }' $'return v == "" }' \
+  "$LATEST" "${L}an_unknown_version_is_never_green_and_is_named_unreadable"
+
+# ── 27. the control's green/red reading swapped ──
+assert_go_red "the control's reading swapped" "$CONTROL_GO" \
+  $'\tif g.Outcome == verdictRed {\n\t\treturn attributionNotAttributable' $'\tif g.Outcome != verdictRed {\n\t\treturn attributionNotAttributable' \
+  "$LATEST" "${L}red_on_the_new_version_and_green_on_the_control_is_drift" "${L}red_on_both_versions_is_not_attributable_to_the_version"
+
+# ── 28. a green control turns the red cell green ──
+assert_go_red "the control changing the red verdict" "$CONTROL_GO" \
+  $'\tcv.Attribution, cv.AttributionReason = readControl(c, g, ag.Tested, d.Version)' \
+  $'\tcv.Attribution, cv.AttributionReason = readControl(c, g, ag.Tested, d.Version)\n\tif g.Outcome == verdictGreen {\n\t\tcv.Verdict = verdictGreen\n\t}' \
+  "$LATEST" "${L}red_on_the_new_version_and_green_on_the_control_is_drift"
+
+# ── 29. a control on another version counts ──
+assert_go_red "a control on another version counts" "$CONTROL_GO" \
+  $'\tif p := versionProblem(c, control); p != "" {' $'\tif p := versionProblem(c, control); p != "" && false {' \
+  "$LATEST" "${L}a_control_on_another_version_is_no_evidence"
+
+# ── 30. an attempt off the requested version earns a control ──
+assert_go_red "an off-version attempt earns a control" "$CONTROL_GO" \
+  $'\t\tif p := versionProblem(a, tested); p != "" {' $'\t\tif p := versionProblem(a, tested); p != "" && false {' \
+  "$LATEST" "${L}a_run_that_started_on_another_version_is_never_green"
+
+# ── 31. a timed-out control counts ──
+assert_go_red "a timed-out control counts" "$CONTROL_GO" \
+  $'\tif c.RunRC != nil && *c.RunRC == timeoutRC {' $'\tif false {' \
+  "$LATEST" "${L}a_control_stopped_at_the_time_limit_is_no_evidence"
+
+# ── 32, 33. version fields the judge cannot trust ──
+REFUSE='^TestNightlyRefusesVersionFieldsItCannotRead$'
+R="--- FAIL: TestNightlyRefusesVersionFieldsItCannotRead/"
+assert_go_red "a schema newer than the judge accepted" "$CONTROL_GO" \
+  $'\tif m.Schema > nightSchema {' $'\tif false {' \
+  "$REFUSE" "${R}a_schema_newer_than_the_judge"
+assert_go_red "a ready agent with no version under test accepted" "$CONTROL_GO" \
+  $'\t\tif ag.Status != agentStatusNotRun && ag.Tested == "" {' $'\t\tif false {' \
+  "$REFUSE" "${R}a_ready_agent_with_no_version_under_test"
+
+# ── 34. a failed install falls back to the installed version ──
+assert_sh_red "a failed install falls back to the installed version" "$NIGHTLY_SH" \
+  $'    if ! prepare_version "$agent" "$latest"; then PF_REASON="$PV_REASON"; return 0; fi\n    load_env "$(env_file "$agent" "$latest")"' \
+  $'    if prepare_version "$agent" "$latest"; then load_env "$(env_file "$agent" "$latest")"; else PF_TESTED="$PF_INSTALLED"; echo "PATH=$PATH" > "$(env_file "$agent" "$PF_TESTED")"; fi' \
+  "$NIGHTLY_SH_LATEST" "FAIL: a failed install is NOT RUN — expected [not_run] got [ready]" \
+  "FAIL: and never driven on the installed version — expected [0] got ["
+
+# ── 35. a failed lookup falls back to the installed version ──
+assert_sh_red "a failed lookup falls back to the installed version" "$NIGHTLY_SH" \
+  $'  if [[ -z "$latest" ]]; then' $'  latest="${latest:-$PF_INSTALLED}"\n  if [[ -z "$latest" ]]; then' \
+  "$NIGHTLY_SH_LATEST" "FAIL: a failed lookup installs nothing — expected [0] got [1]" \
+  "FAIL: a failed lookup is never driven — expected [0] got [1]"
+
+# ── 36. a control that was due driven after a halt ──
+assert_sh_red "a control driven after a halt" "$NIGHTLY_SH" \
+  $'  if [[ -n "$HALT_REASON" ]]; then record_control_not_run' $'  if false; then record_control_not_run' \
+  "$NIGHTLY_SH_LATEST" "FAIL: a halt prevents the control that was due — expected [2] got [3]"
+
+# ── 37. a control that dirties the host does not halt the night ──
+assert_sh_red "a control's halt ignored" "$NIGHTLY_SH" \
+  $'  check_halt "$agent" "$cell (control on $version)"' $'  true' \
+  "$NIGHTLY_SH_LATEST" "FAIL: a control that dirties the host halts the next cell — expected [0] got [" \
+  "FAIL: and the next agent — expected [0] got [1]"
+
+# ── 38. an agent --shared-host refuses is installed ──
+assert_sh_red "a shared-host agent installed" "$NIGHTLY_SH" \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE"' \
+  $'  if [[ "$SHARED_HOST" == 1 && "$VERSIONS" == installed ]] && printf \'%s\\n\' "$UNISOLATABLE"' \
+  "$NIGHTLY_SH_LATEST" "FAIL: only codex was installed"
+
+# ── 39. the prefix last on PATH ──
+assert_sh_red "the prefix last on PATH" "$NIGHTLY_SH" \
+  $'"$bindir" "$PATH" > "$envf"' $'"$PATH" "$bindir" > "$envf"' \
+  "$NIGHTLY_SH_LATEST" "FAIL: preflight saw the version under test" \
+  "FAIL: the run asked for it, started and ended on it — expected [0.180.0 0.180.0 0.180.0] got [0.180.0 0.179.0 0.179.0"
+
+# ── 40. the self-update switches not exported ──
+assert_sh_red "the self-update switches not exported" "$NIGHTLY_SH" \
+  $'    printf \'%s\\n\' "$kv" >> "$envf" || die' $'    true || die' \
+  "$NIGHTLY_SH_LATEST" "FAIL: the self-update switch reached the run"
+
+# ── 41. the cells share the host's tmux server ──
+assert_sh_red "the host's tmux server shared" "$NIGHTLY_SH" \
+  $'    RUN_ENV+=("TMUX_TMPDIR=$OWN_TMUX")' $'    true' \
+  "$NIGHTLY_SH_LATEST" "FAIL: the run has a tmux directory of its own"
+
+# ── 42. --dry-run installs ──
+assert_sh_red "--dry-run installs" "$NIGHTLY_SH" \
+  $'  if [[ "$DRY_RUN" == 1 ]]; then\n    if ! agent_install_recipe' $'  if false; then\n    if ! agent_install_recipe' \
+  "$NIGHTLY_SH_LATEST" "FAIL: dry run installs nothing — expected [0] got ["
+
+# ── 43. a column that drives a running service is tested anyway ──
+assert_sh_red "a running service's column tested anyway" "$NIGHTLY_SH" \
+  $'  if [[ "$bin" == "$CLI_VERSION_FROM_STORE" ]]; then' $'  if false; then' \
+  "$NIGHTLY_SH_LATEST" "FAIL: a column that drives a running service is NOT RUN" "FAIL: and not installed — expected [0] got [1]"
+
+# ── 44. a red cell gets no control ──
+assert_sh_red "a red cell gets no control" "$NIGHTLY_SH" \
+  $'      if [[ "$VERSIONS" == latest ]]; then control_run' $'      if false; then control_run' \
+  "$NIGHTLY_SH_LATEST" "FAIL: two attempts and one control — expected [3] got [2]"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
