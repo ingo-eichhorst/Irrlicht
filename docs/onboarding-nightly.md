@@ -26,7 +26,7 @@ verdict. Flags:
 |---|---|
 | `--agents a,b` | default: every agent column `of status` lists |
 | `--cells core\|all\|<names>` | default `core`: the core-twelve cells observed for the agent in the cli-local profile (`of nightly select`); `all`: every observed cell; or a comma-separated list of scenario names, each of which must be observed |
-| `--shared-host` | claudecode is NOT RUN (below). Pass it on any host whose agent config files other sessions share, which is the Factory host |
+| `--shared-host` | every `righome.Unisolatable` column (antigravity, claudecode, gemini-cli, opencode 1.x) is NOT RUN (below). Pass it on any host whose agent config files other sessions share, which is the Factory host |
 | `--dry-run` | stop after detection, preflight and selection, print the census, write nothing |
 | `--night-dir d` | default `${IRRLICHT_ONBOARD_NIGHTS_DIR:-$HOME/.local/state/irrlicht-onboard/nights}/<UTC timestamp>`, the sibling of the run bundles' `runs/` |
 
@@ -47,12 +47,15 @@ preflight lib, a judge answer it could not parse.
 2. **Detect**, per agent: the installed version (the same table arm precheck.sh
    uses), `meta.verified_versions`, and the newest stable release,
    `of release latest <agent>` (npm, PyPI or GitHub, from `meta.release_sources`;
-   it honours `major: <N>.x` and excludes prereleases). A lookup that fails is
+   it honours `major: <N>.x` and excludes prereleases). Latest is the most recently
+   *published* stable release, not the numerically largest: the registry's own
+   latest (npm `dist-tags.latest`, PyPI `info.version`) when stable and matching,
+   else the newest by publish time (GitHub `published_at`). A lookup that fails is
    exit 2 and shows as `unknown (reason)` in the report; it is never "up to date".
    An agent with source kind `none` has no latest (shown as `-`).
 3. **Preflight**, per agent. Any failure is NOT RUN with its reason:
    the CLI is on PATH and its version parses; a driver exists;
-   `--shared-host` and claudecode; then `agent_preflight <agent>` from #2234,
+   `--shared-host` and the unisolatable adapters; then `agent_preflight <agent>` from #2234,
    whose contract is one stdout line, `ok` or `not_run<TAB><reason>`, with exit 0
    when it decided and 2 when it could not. An unparsable answer, or exit 2, is
    NOT RUN. If the lib is missing the night refuses to start, because a missing
@@ -73,18 +76,27 @@ to start while one is, unless `IRRLICHT_ONBOARD_HOME` and
 a short `/tmp/irr-night.*` home (the daemon's unix socket path is capped at 104
 bytes), removed at exit, and the first free loopback port from 7850.
 
-### claudecode on a shared host
+### Unisolatable adapters on a shared host
 
-A live claudecode cell writes the recording daemon's hooks into the real
-`~/.claude/settings.json`, which cannot be isolated (`righome.Unisolatable`).
-Every other session on the same host would then send its hooks to the recording
-daemon for the length of the run. So `--shared-host` makes claudecode NOT RUN
-(`shared config host`). Run claudecode on a host nothing else uses.
+A live cell of antigravity, claudecode, gemini-cli or opencode (1.x) writes the
+recording daemon's hook or plugin config into the real home (claudecode's
+`~/.claude/settings.json`, opencode's `~/.config/opencode/plugin`), which cannot
+be isolated (`righome.Unisolatable`). Every other session on the same host would
+then send its hooks to the recording daemon for the length of the run. So
+`--shared-host` makes each of them NOT RUN (`shared config host: ...`). The list
+is `of nightly unisolatable`, read from `righome.Unisolatable` itself, so a new
+entry there is skipped without another edit. The opencode-v2 column has a rig-home
+row and is not in it. Run these adapters on a host nothing else uses.
 
-Only claudecode is skipped. `righome.Unisolatable` also names antigravity,
-gemini-cli and opencode 1.x, whose config cannot leave the real home either;
-`--shared-host` does not skip them, so on a shared host decline them in
-`agent_preflight`.
+### Halt
+
+A failure that leaves the host unsafe (`managed_file_restore_failed`,
+`driver_session_leaked`, `driver_teardown_unverifiable`, `working_tree_dirty`) or
+a timeout (run-cell is TERMed, then KILLed after 30 s, so its restore is not
+guaranteed) stops all further live driving, for every agent, and the failed cell
+is not retried. Every selected cell left undriven gets a `halted` line in
+`cells.jsonl` and is NOT RUN with `halted after <agent>/<cell>: <code or timeout>`.
+The night is red, and the `complete` marker is still written.
 
 ## The night dir
 
@@ -112,7 +124,7 @@ A cell attempt is:
 | yellow | the spec held, but `of shape` exits 1 (the transcript format changed: record types, key paths or tool names) or 2 or never ran (the diff could not look) |
 | green | the spec held and the format is unchanged |
 
-A red first attempt is retried once, except after `managed_file_restore_failed`, `driver_session_leaked`, `driver_teardown_unverifiable` or `working_tree_dirty`, which leave the host dirty. Green on the retry is green with
+A red first attempt is retried once, except after a halt (above). Green on the retry is green with
 `flaky: true`; red again stays red, attributed `unattributed` (N2 adds the
 control run that attributes a failure to the new version). A selected cell with
 no recorded attempt is red.
@@ -125,7 +137,7 @@ not make the night red by itself; a night where nothing ran does.
 
 The report lists each agent (installed, verified and latest versions, cell
 counts, the NOT RUN reason), every cell with its verdict and reason, and each
-red cell's evidence bundle, relative to the night dir. A ready agent none of whose cells ran makes the night yellow. A report can carry the
+red cell's evidence bundle, relative to the night dir. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
 agent's own stderr; read it before sharing it.
 
 ## Not in this phase
@@ -141,4 +153,4 @@ push notification, LLM annotation, the pull request on green through
 No time bound covers the version probe, `agent_preflight`, `of record check` or
 `of shape`, nor the night as a whole (only each `run-cell.sh` attempt is bounded,
 `NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
-releases. `--shared-host` skips only claudecode (above).
+releases.

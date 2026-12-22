@@ -236,8 +236,8 @@ assert_go_red "an unknown field accepted" "$NIGHTLY_GO" \
 
 # ── 11. a lookup error reported as success ──
 assert_go_red "a lookup error reported as success" "$RELEASE_GO" \
-  $'\tversions, err := listStableVersions(src)\n\tif err != nil {\n\t\tres.Reason = err.Error()\n\t\treturn res, exitUsage' \
-  $'\tversions, err := listStableVersions(src)\n\tif err != nil {\n\t\tres.Reason = err.Error()\n\t\treturn res, exitOK' \
+  $'\tcands, err := listStableVersions(src)\n\tif err != nil {\n\t\tres.Reason = err.Error()\n\t\treturn res, exitUsage' \
+  $'\tcands, err := listStableVersions(src)\n\tif err != nil {\n\t\tres.Reason = err.Error()\n\t\treturn res, exitOK' \
   '^(TestReleaseLatest|TestReleaseLatestRegistryErrors)$' \
   "--- FAIL: TestReleaseLatestRegistryErrors" "--- FAIL: TestReleaseLatest/a_registry_error_exits_2"
 
