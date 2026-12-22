@@ -165,12 +165,12 @@ tools/preflight.sh --only swift
 ```
 
 Run `--only swift` only for `platforms/macos/` changes. On a host without
-XCTest (Command Line Tools only, no Xcode — the Factory build host) it builds
+XCTest (Command Line Tools only, no Xcode) it builds
 and records the test half as `SKIP`: do not run `swift test` by hand there.
 The PR's `macos-swift.yml` check judges it instead. Say in the PR that the Swift
 suite was judged in CI only, and wait for that check except on a Factory task,
 which names it as pending (section 6). (CI skips a macOS job only for a
-`local-preflight` status that covers it, and no Factory host row covers the
+`local-preflight` status that covers it. The Factory host's rows cover the
 Swift jobs: `docs/ci-gates.md`, "CI skips a covered macOS job (#2264)".) Keep `--only linux`
 opt-in unless the change is Linux-specific. Perform the manual or UI checks
 named by triage. A broad readiness signal is not proof that the target behavior

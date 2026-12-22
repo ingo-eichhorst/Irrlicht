@@ -168,7 +168,7 @@ Before marking a ticket done, run the full suite — every layer must pass:
   LauncherHarnessTests`, also run by `tools/preflight.sh --only swift` and
   CI's `macos-swift.yml`. Seven image-snapshot suites are gated on the
   reference host only, permanently, and never in CI. **On a Mac with only
-  the Command Line Tools (no Xcode, e.g. the Factory build host) there is no
+  the Command Line Tools (no Xcode) there is no
   XCTest, so do not run `swift test` there**: `--only swift` still runs
   `swift build`, records the test half as `SKIP` naming `macos-swift.yml`,
   and the PR's `macos-swift.yml` check is where the suite is judged — say so

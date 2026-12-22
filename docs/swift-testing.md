@@ -18,11 +18,13 @@ timeout/witness design.
   cap with an empty log. `swift` is still the one gate deliberately **stronger**
   locally than in CI — a runner has a virtual display, a stock font set and no
   usable audio stack — but it is no longer the only place the suite runs.
-  **A Mac with only the Command Line Tools (no Xcode — the Factory build host)
+  **A Mac with only the Command Line Tools (no Xcode)
   cannot run the suite at all**: it has `swift` and builds the app, but ships
   `Testing.framework` and no `XCTest.framework`, so `swift test` stops at "no
-  such module 'XCTest'". The maintainer decided (2026-12-01) not to install
-  Xcode there. On such a host `tools/preflight.sh --only swift` (and so the
+  such module 'XCTest'". The Factory build host was one until 2026-12-22, when
+  the maintainer installed Xcode 27.3 there, reversing the 2026-12-01 decision
+  not to. It passes the seven image-snapshot suites below against the committed
+  references. On a host without XCTest `tools/preflight.sh --only swift` (and so the
   pre-push hook) still runs `swift build` as a real gate, records `macOS Swift
   test` as its own `SKIP` row naming `macos-swift.yml`, and does not refuse the
   run for it; the PR's `macos-swift.yml` check is where the suite is judged.

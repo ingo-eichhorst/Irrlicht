@@ -1359,22 +1359,14 @@ authoritative (the maintainer's reading (a) on #2264): a toolchain that
 differs from CI's (Go, Node, the runner image) no longer excludes a row. A
 row stays excluded when the host cannot run its gate, or until the host has
 been probed: every `maintainer-mac` row stays excluded until the maintainer
-probes that Mac. The exclusions on the Factory host:
+probes that Mac.
 
-- XCTest is missing (Command Line Tools only), which rules out `swift-test`,
-  the Claude Desktop helper, and `swift-build`: CI runs
-  `swift build --build-tests` (94 test files), which fails here. On a host with
-  XCTest, preflight's `macOS Swift build + test` gate builds with that flag
-  before it runs the suite, so one gate stands for both Swift jobs.
-- The mutation suites, `tools/lib mutation suites` (#2237): five need XCTest,
-  so an attest run reports the gate SKIP. Time does not exclude them: the 85
-  that ran here on 2026-12-22 took 3,498 s, but `--attest --chunk k/n` runs
-  them in slices (below).
-- The shell-lib suite, `tools/lib shell-lib tests`, no longer carries them and
-  fits one call: its 60 files took 337 s on 2026-12-22, strict and with no
-  ledger, and none skipped itself. It stays excluded because no strict attest
-  run has run it there yet. Covering it alone would skip nothing, because
-  `go-test` also needs the mutation suites' row.
+**The Factory host covers every row since 2026-12-22**, when the maintainer
+installed Xcode 27.3 there. Until then it had no XCTest, which excluded both
+Swift jobs, the Claude Desktop helper and the mutation suites, five of which
+need it. Preflight's `macOS Swift build + test` gate runs
+`swift build --build-tests`, CI's `swift-build` command, before the suite, so
+one gate stands for both Swift jobs.
 
 **`go-test` needs the mutation suites' row.** `test.yml`'s "Test the shared
 shell libs" step is two gates here, so it has two rows: its own, and
@@ -1415,8 +1407,8 @@ The ledger has no lock, so two passes recorded at the same instant
 can drop one. The posting run then finds no record for that suite, so the cost
 is a re-run, never a false pass.
 
-CI skips a job only when one host covers every row of it, so today no job is
-skipped on either host.
+CI skips a job only when one host covers every row of it: all three macOS jobs
+for a status the Factory host posted, none for the maintainer's Mac.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 
@@ -1533,8 +1525,8 @@ name no file matches.
 that call, not by name. There were five at #2237 (execution-confidence-swift,
 keychain-test-isolation-swift, quotachiplayout,
 sessionlistview-resolvechipmode, workerlist-waiting-swift), 242 s together on
-the run above. The Factory host has no XCTest, so for a PR made there, CI is
-the only place they run before the merge.
+the run above. For a PR made on a host with no XCTest, CI is the only place
+they run before the merge.
 
 **The expected go-test time on a same-repo PR is about 18–19 min.** This is an
 estimate from the figures above:
