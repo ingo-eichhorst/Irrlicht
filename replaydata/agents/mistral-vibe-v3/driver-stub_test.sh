@@ -34,8 +34,15 @@
 #     non-chaining slash reaches the pane as its literal keystrokes and Enter
 #     without raising the turn count, and an unprobed slash (/clear, /new,
 #     /rewind, /branch, /loop) or a slash before the first plain send is
-#     refused with exit 3 before any pane is launched or any key is typed; a
-#     script jq cannot parse aborts before launch as a driver fault.
+#     refused with exit 3 before any pane is launched or any key is typed, and
+#     so are a slash with no wait_turn since the last send, one whose text does
+#     not start with "/", and an argument Vibe would ignore; a script jq cannot
+#     parse aborts before launch as a driver fault;
+#   - /compact's landing: the driver goes on once the journal records the
+#     compaction, and fails the run with exit 2 when it never does, when Vibe
+#     records that it failed, and when the only one there is from before the
+#     slash. The compaction records are this file's own (the lay-compact stub),
+#     written to the shape read in Vibe's source, not captured from a run.
 #
 # Every driver run gets HOME=$TMP/home, so a driver that fell back to
 # $HOME/.vibe would write into the test's directory, never the operator's.
@@ -133,6 +140,58 @@ done < <(find "$FAKE_CORPUS" -maxdepth 1 -name '*.jsonl' | sort)
 echo done > "$FAKE_STATE/vibe.laid"
 exec sleep 600
 STUB
+# lay-compact <n> <landed|failed|relist> — append what a manual compaction
+# writes to the session's journal, as the n-th one. No 3.x journal holding one
+# is committed, so these records are written from the published 3.1.5 source
+# (driver-interactive.sh names the files), cut to the fields that source sets
+# on them; the hashes are left out. The order is the source's: the reserved
+# command, its core_input, the checkpoint entry in progress, the same entry
+# replaced by its terminal form, the receipt. The next segment then opens empty
+# and all but the last two are unlinked, as at a turn end.
+#   relist — no compaction: the FIRST one's terminal entry is appended again,
+#     which compute_projection_delta's changed-suffix rewrite can do.
+cat > "$TMP/bin/lay-compact" <<'STUB'
+#!/usr/bin/env bash
+n="$1" outcome="$2"
+j="$VIBE_HOME/logs/session/unified/$FAKE_SID/journal"
+for (( i = 0; i < 400; i++ )); do [[ -f "$FAKE_STATE/vibe.laid" ]] && break; sleep 0.05; done
+[[ -f "$FAKE_STATE/vibe.laid" ]] || { echo "lay-compact: the stub vibe never finished its segments" > "$FAKE_STATE/lay-compact.err"; exit 1; }
+last="$(find "$j" -name '*.jsonl' | sort | tail -1)"
+name="${last##*/}"; name="${name%.jsonl}"
+seq=$(( 10#$name + $(wc -l < "$last") ))
+seg="$j/$(printf '%016d' "$seq").jsonl"
+rec() { # <type> <payload>
+  jq -nc --argjson s "$seq" --arg t "$1" --argjson p "$2" \
+    '{payload: $p, recovery_journal_record_version: 1, sequence: $s, type: $t}' >> "$seg"
+  seq=$((seq + 1))
+}
+entry() { # <n> <generationStatus> <message> <details>
+  jq -nc --arg id "checkpoint-compaction-$(printf '%08d' "$1")-0000-5000-8000-000000000000" \
+    --arg g "$2" --arg m "$3" --argjson d "$4" --arg sid "$FAKE_SID" \
+    '{type: "checkpoint", id: $id, sessionId: $sid, turnId: null, createdAt: 1, updatedAt: 1,
+      generationStatus: $g, relatedEntryId: null, inputEntryId: null, kind: "compaction",
+      message: $m, details: $d}'
+}
+delta() { jq -nc --arg op "$1" --argjson e "$2" '{watermark: 1, delta: [{op: $op, entry: $e} + (if $op == "replace_entry" then {id: $e.id} else {} end)]}'; }
+done_details='{"trigger":"manual","attempt":1,"summaryLength":42}'
+if [[ "$outcome" == relist ]]; then
+  rec projection_delta "$(delta append_entry "$(entry 1 completed "Context compacted" "$done_details")")"
+  exit 0
+fi
+rec command_reserved '{"client_command_id":"compact-'"$n"'","method":"app_server/session/compact","params":{"instructions":""}}'
+rec core_input '{"input":{"command":{"type":"compact","extra_instructions":""}}}'
+rec projection_delta "$(delta append_entry "$(entry "$n" in_progress "Compacting context" '{"trigger":"manual","attempt":1}')")"
+sleep 0.5
+if [[ "$outcome" == failed ]]; then
+  rec projection_delta "$(delta replace_entry "$(entry "$n" completed "Context compaction failed" '{"trigger":"manual","attempt":1,"error":{"code":"invalid_compaction_summary"},"reason":"empty_summary"}')")"
+  rec receipt_succeeded '{"client_command_id":"compact-'"$n"'","response":{"type":"failed","error":{"code":"invalid_compaction_summary"}}}'
+else
+  rec projection_delta "$(delta replace_entry "$(entry "$n" completed "Context compacted" "$done_details")")"
+  rec receipt_succeeded '{"client_command_id":"compact-'"$n"'","response":{"type":"succeeded","summary":"s"}}'
+fi
+: > "$j/$(printf '%016d' "$seq").jsonl"
+find "$j" -name '*.jsonl' | sort -r | tail -n +3 | while IFS= read -r f; do rm -f "$f"; done
+STUB
 # The decoy a stale tmux server's PATH would find.
 cat > "$TMP/server-bin/vibe" <<'STUB'
 #!/usr/bin/env bash
@@ -184,11 +243,27 @@ case "$sub" in
   # boot_vibe_active's marker poll at once rather than after all 120 of its
   # 0.5 s polls, which is what a pane printing nothing costs.
   capture-pane) [[ -n "${FAKE_TMUX_PANE:-}" ]] && printf '%s\n' "$FAKE_TMUX_PANE"; exit 0 ;;
-  send-keys)    printf '%s\n' "$*" >> "$d/$target.keys"; exit 0 ;;
+  send-keys)
+    prev="$(tail -1 "$d/$target.keys" 2>/dev/null)"
+    printf '%s\n' "$*" >> "$d/$target.keys"
+    # An Enter after a typed /compact compacts, as FAKE_COMPACT says: landed
+    # (the default), failed, never (nothing is journaled), or once (the first
+    # lands, a later one only re-lists the first). FAKE_COMPACT_ON_STATUS: an
+    # Enter after /status lays a whole compaction before it returns, so one
+    # nobody waited for is in the journal by the time the next slash is typed.
+    if [[ "$*" == Enter && "$prev" == "-l -- /compact"* ]]; then
+      n="$(grep -c '^-l -- /compact' "$d/$target.keys")"
+      mode="${FAKE_COMPACT:-landed}"
+      [[ "$mode" == once ]] && { if (( n == 1 )); then mode=landed; else mode=relist; fi; }
+      [[ "$mode" == never ]] || lay-compact "$n" "$mode" </dev/null >/dev/null 2>&1 &
+    elif [[ "$*" == Enter && "$prev" == "-l -- /status" && -n "${FAKE_COMPACT_ON_STATUS:-}" ]]; then
+      lay-compact 9 landed
+    fi
+    exit 0 ;;
   list-panes)   alive && cat "$pidf"; exit 0 ;;
 esac
 STUB
-chmod +x "$TMP/bin/vibe" "$TMP/server-bin/vibe" "$TMP/bin/tmux"
+chmod +x "$TMP/bin/vibe" "$TMP/server-bin/vibe" "$TMP/bin/tmux" "$TMP/bin/lay-compact"
 
 export FAKE_STATE="$TMP" FAKE_SID="$SID" FAKE_CORPUS="$CORPUS"
 export FAKE_SERVER_PATH="$TMP/server-bin:/usr/bin:/bin"
@@ -202,6 +277,7 @@ BASE_PATH="$TMP/bin:$PATH"
 run_driver() {
   local staging="$1" script="$2"; shift 2
   mkdir -p "$staging"
+  rm -f "$TMP/vibe.laid"   # an earlier run's; lay-compact waits for this run's
   echo '{}' > "$staging/settings.json"
   env -u VIBE_HOME HOME="$TMP/home" PATH="$BASE_PATH" IRRLICHT_BIND_ADDR=127.0.0.1:7899 "$@" \
     bash "$DRIVER" "$staging" "unused-uuid" "${DRIVER_STUB_TIMEOUT_S:-30}" "$staging/settings.json" "$script" \
@@ -241,17 +317,18 @@ refused_before_launch() {
   return 0
 }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-refuse
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-landing|slash-refuse
 # runs one section, so the mutation fixture can exercise the section a
 # mutation targets instead of the whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
 # for its first 20 mutations on 2026-12-01, against 1m47s when every mutation
 # ran the whole file; 1m27s for 29, with the three slash sections' nine, on
-# 2026-12-02 at a load average of about 6). Unset runs all seven. An unknown
+# 2026-12-02 at a load average of about 6; 3m31s for 38 on 2026-12-22, when
+# slash-landing's four each ran about half a minute). Unset runs all eight. An unknown
 # name is refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
-  ''|e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-refuse) ;;
-  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed or slash-refuse)" >&2; exit 2 ;;
+  ''|e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-landing|slash-refuse) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed, slash-landing or slash-refuse)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
@@ -395,7 +472,7 @@ if want_section twostores; then
     || fail "two new stores: the refusal is named — stderr: $(grep 'wait_turn' "$TST/run.err" | tr '\n' ' ' | cut -c1-200)"
 fi
 
-# --- 5–7. slash steps, three sections so a mutation runs only the one it targets
+# --- 5–8. slash steps, four sections so a mutation runs only the one it targets
 if want_section slash-lint; then
   echo "== slash: recipe-lint's reading of the driver =="
   # recipe-lint gates a recording on these readings of the driver's source: a
@@ -438,6 +515,44 @@ if want_section slash-typed; then
   waits="$(grep -o 'wait_turn\[s1\]: count=[0-9]* (expected >= [0-9]*)' "$SST/run.err")"
   check "slash: the turn count is unaffected — both wait_turns expect one turn" \
     "(expected >= 1)|(expected >= 1)|" "$(grep -o '(expected >= [0-9]*)' <<<"$waits" | tr '\n' '|')"
+  check "slash: /compact is waited for — it landed before the next slash was typed" \
+    "landed,/model" "$(sed -n -e 's/.*\/compact landed.*/landed/p' -e 's/.*slash\[s1\]: \(\/model\) .*/\1/p' "$SST/run.err" | paste -sd, -)"
+  check "slash: the driver says the other three slashes' landing is not verified" \
+    "/help /status /model " "$(sed -n 's/.*slash\[s1\]: \(\/[a-z]*\) .*landing not verified.*/\1/p' "$SST/run.err" | tr '\n' ' ')"
+fi
+
+if want_section slash-landing; then
+  echo "== slash: a /compact that did not take effect fails the run =="
+  # compact_fails <label> <stderr-pattern> <script-json> [NAME=value…] — the
+  # run must end as a driver fault (exit 2) for the named reason. 10 s: the
+  # stub lays its own segments for about 2.4 s, a compaction takes 0.5 s, and
+  # the cases that never land wait out the rest.
+  compact_fails() {
+    local label="$1" pat="$2" script="$3" st rc DRIVER_STUB_TIMEOUT_S=10
+    shift 3
+    st="$TMP/landing-$RANDOM"
+    rc="$(run_driver "$st" "$script" VIBE_HOME="$TMP/vh-landing-$RANDOM" "$@")"
+    if [[ "$rc" == 2 && "$(cat "$st/driver.exit-reason" 2>/dev/null)" == "nonzero(2)" ]] && grep -q -- "$pat" "$st/run.err"; then
+      pass "$label"
+    else
+      fail "$label — rc=$rc, exit-reason=$(cat "$st/driver.exit-reason" 2>/dev/null), stderr: $(grep -E 'slash|compact' "$st/run.err" | tr '\n' ' ' | cut -c1-300)"
+    fi
+    LANDING_ERR="$st/run.err"
+    return 0
+  }
+  S1='{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}'
+  NEVER="/compact never landed"
+  compact_fails "slash: a /compact Vibe never journals fails the run" "$NEVER" \
+    "[$S1,{\"type\":\"slash\",\"text\":\"/compact\"}]" FAKE_COMPACT=never
+  compact_fails "slash: a compaction Vibe records as failed fails the run, by its error code" \
+    "/compact failed: Context compaction failed (invalid_compaction_summary)" \
+    "[$S1,{\"type\":\"slash\",\"text\":\"/compact\"}]" FAKE_COMPACT=failed
+  compact_fails "slash: an earlier /compact's record, re-listed after the slash, is not the second's landing" "$NEVER" \
+    "[$S1,{\"type\":\"slash\",\"text\":\"/compact\"},{\"type\":\"slash\",\"text\":\"/compact\"}]" FAKE_COMPACT=once
+  check "slash: of those two, the first landed" "1" "$(grep -c '/compact landed' "$LANDING_ERR")"
+  compact_fails "slash: a compaction journaled before the slash, after the last wait_turn, is not its landing" "$NEVER" \
+    "[$S1,{\"type\":\"slash\",\"text\":\"/status\"},{\"type\":\"slash\",\"text\":\"/compact\"}]" FAKE_COMPACT=never FAKE_COMPACT_ON_STATUS=1
+  [[ -f "$TMP/lay-compact.err" ]] && fail "slash: $(cat "$TMP/lay-compact.err")"
 fi
 
 if want_section slash-refuse; then
@@ -453,8 +568,22 @@ if want_section slash-refuse; then
       VIBE_HOME="$TMP/vh-slash-$RANDOM"
   done
   refused_before_launch "slash: a slash with an argument is refused by its command word" 3 "nonzero(3)" \
-    '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":" /clear now"},{"type":"wait_turn"}]' \
+    '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/clear now"},{"type":"wait_turn"}]' \
     "slash '/clear' is not staged" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  S1='{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}'
+  # Vibe 3.1.5 sends a slash typed behind whitespace to the model as a prompt.
+  refused_before_launch "slash: a text that does not start with / is refused before launch" 3 "nonzero(3)" \
+    "[$S1,{\"type\":\"slash\",\"text\":\" /help\"}]" \
+    "slash text ' /help' does not start with '/'" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  refused_before_launch "slash: an argument Vibe would ignore is refused before launch" 3 "nonzero(3)" \
+    "[$S1,{\"type\":\"slash\",\"text\":\"/model some-other-model\"}]" \
+    "slash '/model' takes no argument" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  refused_before_launch "slash: a slash right after the launch send is refused before launch" 3 "nonzero(3)" \
+    '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"slash","text":"/compact"},{"type":"wait_turn"}]' \
+    "slash '/compact' has no wait_turn since the last send" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  refused_before_launch "slash: a slash after a later unwaited send is refused before launch" 3 "nonzero(3)" \
+    "[$S1,{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"sleep\",\"seconds\":0},{\"type\":\"slash\",\"text\":\"/compact\"},{\"type\":\"wait_turn\"}]" \
+    "slash '/compact' has no wait_turn since the last send" VIBE_HOME="$TMP/vh-slash-$RANDOM"
   # A probed slash is still refused when the first step is not a plain send,
   # which is what makes the launch bare. FAKE_TMUX_PANE: see the stub tmux.
   bare_launch_refused() { # <label> <script-json>
