@@ -109,9 +109,10 @@
 # Rows 1 and 2 are the two mutations the #2226 triage asks for.
 #
 # preflight_trigger_check runs first, in every mode and on a dirty tree too
-# (it mutates nothing): tools/preflight.sh --changed runs this fixture through
-# a gate scoped by a regex, and a push editing only a file a row below mutates
-# would otherwise skip it, leaving a stranded anchor to fail first in CI (the
+# (it mutates nothing): tools/preflight.sh --changed selects this fixture by a
+# regex (its fixture_gate line, a selection edge of the mutation-suite gate
+# since #2237), and a push editing only a file a row below mutates would
+# otherwise skip it, leaving a stranded anchor to fail first in CI (the
 # #1209 pattern). `--trigger-only` runs just that check; row 6 uses it.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
@@ -140,10 +141,10 @@ STUBS="tools/onboarding-factory/cmd/of/testdata/probe/tmux.sh"
 PKG_TEST="tools/onboarding-factory/internal/probe/probe_test.go"
 TRIGGER_PROBES=("$WATCH" "$SMOKE" "$PROC" "$PROBE" "$TMUX_GO" "$PROBE_CMD" "$PROBE_TEST" "$REAP_TEST" "$RUN_TEST" "$PKG_TEST" "$STUBS")
 
-# preflight_trigger_check: the "of probe mutation fixture" gate in
-# tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes.
-# Reads the regex off that gate's fixture_gate line and refuses to judge when
-# it cannot find exactly one.
+# preflight_trigger_check: the "of probe mutation fixture" fixture_gate line
+# in tools/preflight.sh (a selection edge since #2237) fires on every
+# TRIGGER_PROBES file and still scopes. Reads the regex off that line and
+# refuses to judge when it cannot find exactly one.
 preflight_trigger_check() {
   local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
   re="$(grep -a -B1 -F '"of probe mutation fixture" bash tools/lib/probe-mutations_test.sh' "$pf" \

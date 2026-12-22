@@ -186,6 +186,21 @@ red refuse "38. --chunk with --attest accepted is caught" "$PF" \
 red preflight "39. a strict environment not making the plan strict is caught" "$PF" \
   '|| -n "${CI:-}" || -n "${MUTATION_FIXTURES_STRICT:-}" ]]; then' ' ]]; then' \
   "strict from the environment"
+red budget "40. the plan run outside the budget is caught" "$PF" \
+  '  budget_run "$allowed" mutation_suites_plan_into "$state"' '  mutation_suites_plan_into "$state"' \
+  "a slow plan under --budget 15"
+red budget "41. a spent budget handed to budget_run as 0 (no bound) is caught" "$PF" \
+  '  if [[ "$allowed" -le 0 ]]; then' '  if false; then' \
+  "a spent budget"
+red budget "42. the plan's rows not handed back to preflight is caught" "$PF" \
+  $'      printf \'NAMES+=(%q); RESULTS+=(%q)\\n\' "${NAMES[$i]}" "${RESULTS[$i]}"' '      :' \
+  "no record under --budget 60"
+red budget "43. the mutation gate listed for a larger budget is caught" "$PF" \
+  '      if [[ "${NAMES[$i]}" == "tools/lib mutation suites" ]]; then' '      if false; then' \
+  "the 'larger budget' list names the mutation-suite gate"
+red budget "44. no closing note for a plan the budget cut short is caught" "$PF" \
+  'elif [[ -n "$mutation_unfinished" ]]; then' 'elif false; then' \
+  "no note for the timed-out plan"
 
 if [[ $fails -gt 0 ]]; then
   echo "mutation-scope-mutations: $fails FAILED"

@@ -1039,8 +1039,9 @@ and its two awk programs (`gate-ledger-scan.awk`, `gate-ledger-tokens.awk`).
 **When a gate reports CACHED.** All of the following must hold:
 
 - it has a row in `gate-inputs.sh`, or its command is exactly
-  `bash tools/lib/<file>_test.sh` (the four fixture gates and
-  `static-site lint tests`), which is keyed as that tools/lib file is (below);
+  `bash tools/lib/<file>_test.sh` (`static-site lint tests`; the four fixture
+  gates were too, until #2237 folded them into the mutation-suite gate), which
+  is keyed as that tools/lib file is (below);
 - the ledger loaded and is on (not `off`, not unreadable, not malformed);
 - `--no-cache` was not given;
 - a record matches all five key fields exactly.

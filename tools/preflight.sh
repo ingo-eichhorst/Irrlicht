@@ -347,8 +347,9 @@ attest_covers() {
 # does not cover <gate>: it gets no row and no run, and the attestation does
 # not speak for it. run_gate asks this first, and so do the swift group's two
 # SKIP rows, which are appended outside run_gate. run_gate_scoped appends its
-# own SKIP only under --changed, which attest mode refuses, and fixture_gate
-# its own only when the suite has a row, which attest mode never gives it.
+# own SKIP only under --changed, which attest mode refuses. The mutation-suite
+# gate asks it before planning, since its plan can append a row of its own
+# (#2237); fixture_gate appends none.
 attest_skips() {
   [[ "$ATTEST" == 1 ]] && ! attest_covers "$ATTEST_GATES" "$1" || return 1
   echo "  ($1: not covered on host $ATTEST_HOST — not run, not attested)"
@@ -496,7 +497,9 @@ gate_cache_key() {
   [[ "$GATE_LEDGER_STATE" == on ]] || return 1
   gate_inputs "$name" || rc=$?
   if [[ "$rc" -eq 2 && $# -eq 2 && "$1" == bash && "$2" == tools/lib/*_test.sh ]]; then
-    # A gate that runs exactly one tools/lib file (the fixture gates) is keyed
+    # A gate that runs exactly one tools/lib file (static-site lint tests; the
+    # four fixture gates did until #2237 folded them into the mutation-suite
+    # gate) is keyed
     # as the suite runner keys that file, so both read and write one record,
     # and like every tools/lib record it is written only from a strict run.
     gate_ledger_suite_key "$2" || return 1
@@ -975,7 +978,7 @@ mutation_suites_plan() {
   fi
 
   echo
-  echo "mutation suites: ${#kept[@]} of ${#suites[@]} run here${CHUNK:+ (--chunk $CHUNK of ${#runnable[@]} selected)}:"
+  echo "mutation suites: ${#kept[@]} of ${#suites[@]} selected for this run${CHUNK:+ (--chunk $CHUNK of ${#runnable[@]} selected)}:"
   for i in "${kept[@]}"; do
     echo "  ${runnable[$i]##*/} — ${run_why[$i]}"
   done
@@ -1010,6 +1013,71 @@ mutation_suites_plan() {
     fi
   fi
   return 0
+}
+
+# mutation_suites_plan_bounded — mutation_suites_plan, inside the budget.
+# Planning derives every suite's input set (mutation_scope_select), and under
+# --budget the ledger lookups derive the kept ones again, 42-45 s on this tree
+# for the selection alone (docs/ci-gates.md). Unbounded, it runs in this shell.
+# Bounded, it runs through budget_run like a gate, so it is part of what
+# --budget bounds: one that outlives what is left is killed and reported
+# TIMEOUT by name. What this shell needs from it (the skip table, the chunk
+# commands, the rows it appended, overall) comes back through a file, since
+# budget_run's subshell can set nothing here.
+mutation_suites_plan_bounded() {
+  local state allowed mutation_plan_rc=""
+  if ! budget_is_bounded; then
+    mutation_suites_plan
+    return $?
+  fi
+  state=$(mktemp "${TMPDIR:-/tmp}/preflight-mutation-plan.XXXXXX") || {
+    mutation_gate_row "NOT RUN" "cannot create the file its plan reports through"
+    overall=1
+    return 1
+  }
+  allowed=$(budget_remaining)
+  # A budget already spent is this gate's own NOT RUN, not run_gate's: that
+  # one's hint, an unbounded `--only tools`, would run every selected suite in
+  # one call. And 0 is what budget_run would read as "no bound".
+  if [[ "$allowed" -le 0 ]]; then
+    rm -f "$state"
+    mutation_gate_row "NOT RUN" "the ${BUDGET_TOTAL_SECONDS}s budget ran out before this gate was planned"
+    overall=1
+    return 1
+  fi
+  budget_run "$allowed" mutation_suites_plan_into "$state"
+  if [[ "$BUDGET_LAST_TIMED_OUT" == 1 ]]; then
+    rm -f "$state"
+    mutation_gate_row TIMEOUT "choosing which suites run was killed after ${allowed}s, all that was left of the ${BUDGET_TOTAL_SECONDS}s budget"
+    overall=1
+    return 1
+  fi
+  # shellcheck source=/dev/null  # written by mutation_suites_plan_into
+  . "$state"
+  rm -f "$state"
+  if [[ -z "$mutation_plan_rc" ]]; then
+    mutation_gate_row FAIL "its plan exited without reporting back"
+    overall=1
+    return 1
+  fi
+  return "$mutation_plan_rc"
+}
+
+# mutation_suites_plan_into <file> — mutation_suites_plan in budget_run's
+# subshell; then what the parent needs, as shell it sources: the skip table,
+# the chunk commands, the rows appended, overall, and the plan's status last.
+mutation_suites_plan_into() {
+  local n0=${#NAMES[@]} rc=0 i
+  mutation_suites_plan || rc=$?
+  {
+    printf 'MUTATION_SKIP_TABLE=%q\n' "$MUTATION_SKIP_TABLE"
+    printf 'MUTATION_CHUNK_CMDS=%q\n' "$MUTATION_CHUNK_CMDS"
+    for (( i = n0; i < ${#NAMES[@]}; i++ )); do
+      printf 'NAMES+=(%q); RESULTS+=(%q)\n' "${NAMES[$i]}" "${RESULTS[$i]}"
+    done
+    if [[ "$overall" == 1 ]]; then echo 'overall=1'; fi
+    printf 'mutation_plan_rc=%d\n' "$rc"
+  } >"$1"
 }
 
 # tools_skip_log_open / tools_skip_log_close — the tools group's own self-skip
@@ -1618,7 +1686,7 @@ if want tools; then
   # otherwise append for a SKIP or a NOT RUN.
   if ! attest_skips "tools/lib mutation suites"; then
     tools_skip_log_open
-    if budget_exhausted || mutation_suites_plan; then
+    if mutation_suites_plan_bounded; then
       run_gate "tools/lib mutation suites" mutation_suites_run
     fi
     tools_skip_log_close
@@ -1690,10 +1758,19 @@ fi
 # the last thing printed. SKIP is deliberately absent from this list — "this
 # diff cannot break it" is a finished answer, where TIMEOUT and NOT RUN are the
 # absence of one.
+# The mutation-suite gate is left out, and named in its own note below: under
+# any budget it starts only the suites the ledger can answer, so a larger one
+# is not what finishes it (#2237).
 unfinished=()
+mutation_unfinished=""
 for i in "${!NAMES[@]}"; do
   case "${RESULTS[$i]}" in
-    TIMEOUT|"NOT RUN") unfinished+=("${NAMES[$i]} (${RESULTS[$i]})") ;;
+    TIMEOUT|"NOT RUN")
+      if [[ "${NAMES[$i]}" == "tools/lib mutation suites" ]]; then
+        mutation_unfinished=${RESULTS[$i]}
+      else
+        unfinished+=("${NAMES[$i]} (${RESULTS[$i]})")
+      fi ;;
   esac
 done
 if [[ ${#unfinished[@]} -gt 0 ]]; then
@@ -1714,6 +1791,13 @@ if [[ -n "$MUTATION_CHUNK_CMDS" ]]; then
   while IFS= read -r mutation_cmd; do
     [[ -n "$mutation_cmd" ]] && echo "    $mutation_cmd"
   done <<<"$MUTATION_CHUNK_CMDS"
+  echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
+elif [[ -n "$mutation_unfinished" ]]; then
+  echo
+  echo "  tools/lib mutation suites was $mutation_unfinished: the budget ran out before it"
+  echo "  knew which suites to run. A larger budget finishes it only if every selected"
+  echo "  suite already has a passing record. To get its --chunk calls, each one"
+  echo "  foreground call:  tools/preflight.sh --changed --only tools --budget 540"
   echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
 fi
 

@@ -60,9 +60,10 @@
 #   Reasons that share a mutation (1–2, 4–5, 7–8) are judged against one run.
 #
 # preflight_trigger_check runs first, in every mode and on a dirty tree too
-# (it mutates nothing): tools/preflight.sh --changed runs this fixture through
-# a gate scoped by a regex, and a push editing only a file a row below mutates
-# would otherwise skip it, leaving a stranded anchor to fail first in CI (the
+# (it mutates nothing): tools/preflight.sh --changed selects this fixture by a
+# regex (its fixture_gate line, a selection edge of the mutation-suite gate
+# since #2237), and a push editing only a file a row below mutates would
+# otherwise skip it, leaving a stranded anchor to fail first in CI (the
 # #1209 pattern). `--trigger-only` runs just that check; row 21 uses it, under
 # a mutation that leaves the tree dirty.
 #
@@ -86,10 +87,11 @@ WRITE="tools/onboarding-factory/cmd/of/write.go"
 # the Go rows are judged by. A row with a new target adds it here.
 TRIGGER_PROBES=("$CLIVER" "$CLIVER_TEST" "$VERSIONS" "$VERSIONS_TEST" "$WRITE")
 
-# preflight_trigger_check: the "cli-version mutation fixture" gate in
-# tools/preflight.sh fires on every TRIGGER_PROBES file and still scopes. Reads
-# the regex off that gate's fixture_gate line, as test-mac-script_test.sh reads
-# the suite's, and refuses to judge when it cannot find exactly one.
+# preflight_trigger_check: the "cli-version mutation fixture" fixture_gate line
+# in tools/preflight.sh (a selection edge since #2237) fires on every
+# TRIGGER_PROBES file and still scopes. Reads the regex off that line, as
+# test-mac-script_test.sh reads the suite's, and refuses to judge when it
+# cannot find exactly one.
 preflight_trigger_check() {
   local pf="$REPO_ROOT/tools/preflight.sh" re probe bad=0
   re="$(grep -a -B1 -F '"cli-version mutation fixture" bash tools/lib/cli-version-mutations_test.sh' "$pf" \

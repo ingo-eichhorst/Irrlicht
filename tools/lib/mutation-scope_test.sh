@@ -22,6 +22,11 @@
 #             split the corpus, --changed selects, --budget starts nothing
 #             uncached and names the --chunk calls, --chunk slices are
 #             disjoint and complete.
+#   budget    the same sandbox, slowed by stubs: under --budget the plan runs
+#             inside the bound (a slow one is TIMEOUT, not an overrun); a
+#             budget spent before the gate is a NOT RUN with the --chunk
+#             route; and the closing notes never advise a larger budget for
+#             this gate.
 #   refuse    the same sandbox: bad --chunk values, and the flags --chunk
 #             cannot be combined with (--only <other>, --linux, --budget,
 #             --attest), are refused without running anything.
@@ -41,7 +46,7 @@ has() { [[ "$2" == *"$1"* ]]; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: mutation-scope_test needs $1" >&2; exit 1; }; }
 need git; need jq; need awk
 
-SECTIONS="ci runner select gone workflow smoke preflight refuse"
+SECTIONS="ci runner select gone workflow smoke preflight budget refuse"
 ONLY_SECTIONS=${MUTATION_SCOPE_TEST_ONLY:-$SECTIONS}
 for s in $ONLY_SECTIONS; do
   case " $SECTIONS " in
@@ -402,6 +407,9 @@ fi
 # it sources, with a four-file tools/lib corpus; and the helpers that run it.
 SB="$TMP/sb"; BIN="$TMP/bin"; CALLS="$TMP/calls.log"
 build_sandbox() {
+  # From empty, each time ($SB is under this run's mktemp -d): a section must
+  # not inherit another's suites or pass ledger.
+  rm -rf "${SB:?}"
   new_repo "$SB"
   mkdir -p "$SB/tools/lib" "$SB/src" "$SB/docs" "$BIN" "$TMP/clt"
   cp tools/preflight.sh tools/mutate.sh "$SB/tools/" &&
@@ -597,6 +605,68 @@ if section preflight "tools/preflight.sh's two tools gates, in a scratch reposit
     && pass "a file outside probe's input set, matching its fixture_gate regex, selects it" \
     || { fail "the fixture_gate edge (exit $ST)"; echo "$OUT" | tail -30 | indent; }
 
+fi
+
+if section budget "--budget bounds the plan too, and what a NOT RUN advises"; then
+  build_sandbox
+  # d's input derivation runs `go list` (its body runs `go test`), which the go
+  # stub makes slow when STUB_GO_LIST_SLEEP is set: a stand-in for the 42-45 s
+  # the real selection takes. a_test.sh sleeps when STUB_A_SLEEP is set, so
+  # phase 1 can spend a budget deterministically.
+  mkdir -p "$SB/pkg"
+  printf 'package pkg\n' >"$SB/pkg/x.go"
+  printf 'go test ./pkg\necho "file d" >>"$MS_CALLS"; exit 0\n' >"$SB/tools/lib/d-mutations_test.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = list ] && [ -n "${STUB_GO_LIST_SLEEP:-}" ]; then sleep "$STUB_GO_LIST_SLEEP"; exit 1; fi\necho "go version stub"\n' >"$BIN/go"
+  commit "d"
+  (cd "$SB" && git update-ref refs/remotes/origin/main HEAD)
+  # The diff: a_test.sh (so phase 1's shell-lib gate is in scope and can spend
+  # the budget) and pkg/x.go (in d's input set, so d is selected, b and c not).
+  printf 'if [ -n "${STUB_A_SLEEP:-}" ]; then sleep "$STUB_A_SLEEP"; fi\necho "file a" >>"$MS_CALLS"; exit 0\n' >"$SB/tools/lib/a_test.sh"
+  printf '// changed\n' >>"$SB/pkg/x.go"
+  commit "a slowable a, and a change d reads"
+
+  # unfinished_names <out> — the "did not finish inside the budget" list.
+  unfinished_names() { sed -n '/did not finish inside the/,/NOT passes/p' <<<"$1"; }
+
+  echo "-- a slow plan is killed at the budget and named TIMEOUT --"
+  t0=$SECONDS
+  pf STUB_GO_LIST_SLEEP=30 PREFLIGHT_LEDGER=off --changed --only tools --budget 15
+  took=$((SECONDS - t0))
+  if [[ "$(row "tools/lib mutation suites")" == TIMEOUT && "$took" -lt 23 && "$ST" != 0 ]]; then
+    pass "a plan slower than the budget is TIMEOUT after ${took}s of a 15 s budget"
+  elif has "ran out before this gate was planned" "$OUT"; then
+    fail "the sandbox's phase 1 spent the whole 15 s budget (${took}s), so the plan was never reached: raise the budget here"
+  else
+    fail "a slow plan under --budget 15: row '$(row "tools/lib mutation suites")', ${took}s, exit $ST"; echo "$OUT" | tail -25 | indent
+  fi
+  unfinished_names "$OUT" | grep -qF "tools/lib mutation suites" \
+    && fail "...and the 'larger budget' list names the mutation-suite gate" \
+    || pass "...and the 'larger budget' list leaves it out"
+  has "the budget ran out before it" "$OUT" && pass "...and its own note gives the --chunk route" || fail "no note for the timed-out plan"
+
+  echo "-- a budget spent before the gate: NOT RUN, with the --chunk route --"
+  pf STUB_A_SLEEP=5 PREFLIGHT_LEDGER=off --changed --only tools --budget 2
+  if [[ "$(row "tools/lib mutation suites")" == "NOT RUN" ]] && has "ran out before this gate was planned" "$OUT" &&
+     has "the budget ran out before it" "$OUT" &&
+     ! grep -A3 -F "tools/lib mutation suites  — NOT RUN" <<<"$OUT" | grep -qF "Run it:"; then
+    pass "a spent budget: NOT RUN, and the note gives the --chunk route, not run_gate's unbounded --only tools"
+  else
+    fail "a spent budget (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -25 | indent
+  fi
+  unfinished_names "$OUT" | grep -qF "tools/lib mutation suites" \
+    && fail "...and the 'larger budget' list names the mutation-suite gate" \
+    || pass "...and the 'larger budget' list names only the gates a budget can finish"
+
+  echo "-- no record: NOT RUN, and no 'larger budget' advice for it --"
+  pf --changed --only tools --budget 60
+  if [[ "$(row "tools/lib mutation suites")" == "NOT RUN" ]] && has "no budget changes that" "$OUT" &&
+     ! has "did not finish inside the" "$OUT" && ! has "PREPUSH_BUDGET=1800" "$OUT"; then
+    pass "d has no record: NOT RUN with its chunk calls, and nothing advises a larger budget"
+  else
+    fail "no record under --budget 60 (exit $ST)"; echo "$OUT" | tail -25 | indent
+  fi
+  has "mutation suites: 1 of 4 selected for this run:" "$OUT" && pass "...and its list says selected, not run" \
+    || { fail "no 'selected for this run' list"; echo "$OUT" | grep 'mutation suites:' | indent; }
 fi
 
 if section refuse "--chunk values and combinations preflight refuses"; then
