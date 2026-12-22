@@ -1018,6 +1018,13 @@ if want tools; then
   # from it.
   fixture_gate '^tools/onboarding-factory/internal/probe/|^tools/onboarding-factory/cmd/of/probe(_test)?\.go$|^tools/onboarding-factory/cmd/of/testdata/probe/' \
                "of probe mutation fixture" bash tools/lib/probe-mutations_test.sh
+  # agent-preflight-mutations_test.sh (#2234): it mutates the rig's
+  # agent-preflight.sh and judges its rows by agent-preflight_test.sh, which
+  # sits beside it; the suite trigger matches neither. The fixture reads this
+  # regex off the line below and fails when a file in its TRIGGER_PROBES list
+  # is missing from it.
+  fixture_gate '^tools/onboarding-factory/scripts/lib/agent-preflight(_test)?\.sh$' \
+               "agent-preflight mutation fixture" bash tools/lib/agent-preflight-mutations_test.sh
 
   # UNSCOPED, deliberately, and the only gate in this group that is (#1804).
   #
