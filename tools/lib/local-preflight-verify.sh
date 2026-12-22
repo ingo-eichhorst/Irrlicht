@@ -2,8 +2,9 @@
 # local-preflight-verify.sh — which macOS CI jobs a `local-preflight` commit
 # status covers (#2264). It is the one verifier: the decision job in test.yml
 # and the one in macos-swift.yml run it from the BASE ref's checkout, so a PR
-# cannot loosen its own check, and tools/pr-merge-candidates.sh runs its own
-# checkout's copy. Executed, never sourced.
+# cannot loosen the verifier, its list or its contract (the workflow file is
+# the PR's own: see docs/ci-gates.md), and tools/pr-merge-candidates.sh runs
+# its own checkout's copy. Executed, never sourced.
 #
 #   local-preflight-verify.sh judge --list <tsv> --statuses <json> --sha <sha>
 #       --author <login> --head-repo <owner/name> --base-repo <owner/name>

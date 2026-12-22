@@ -39,8 +39,11 @@ jobs:
   # (tools/preflight.sh --attest --post) covers go-test. A covered job is
   # skipped and never asks for a macOS runner; any other answer, a failure of
   # this job included, runs it. The verifier, its list and its contract come
-  # from the BASE ref's checkout, so a PR cannot loosen its own check. On a
-  # push to main the base is the previous tip, and the status is the merged
+  # from the BASE ref's checkout, so a PR cannot loosen those. This workflow
+  # file is the PR's own, so a PR that edits it can skip anything; ir:pr-merge
+  # holds every `.github/` change for a human (pr-merge-candidates.sh's
+  # `github` path rule), and GitHub's ruleset counts a skipped job as passed
+  # whatever skipped it. On a push to main the base is the previous tip, and the status is the merged
   # PR's, counted only when the landed tree equals the attested one.
   # docs/ci-gates.md, "CI skips a covered macOS job (#2264)", is the spec.
   decide:
@@ -94,9 +97,11 @@ jobs:
 
   go-test:
     needs: decide
-    # Skipped only when `decide` succeeded AND said `covered` (#2264; GitHub
-    # compares the strings case-insensitively, and the verifier writes only
-    # `covered` or `not-covered`). `!cancelled()`, never the implicit
+    # In a run nobody cancelled, skipped only when `decide` succeeded AND said
+    # `covered` (#2264; GitHub compares the strings case-insensitively, and the
+    # verifier writes only `covered` or `not-covered`). A run cancelled while
+    # `decide` is still going presumably marks this job skipped, not
+    # cancelled (unmeasured; docs/ci-gates.md). `!cancelled()`, never the implicit
     # `success()`: under that a failed `decide` would skip this job, and
     # GitHub counts a skipped required check as passed (measured on the
     # throwaway PR #2267: go-test SKIPPED, isRequired true, merge state

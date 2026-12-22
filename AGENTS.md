@@ -133,9 +133,10 @@ Before marking a ticket done, run the full suite — every layer must pass:
   `tools/pr-merge-candidates.sh`, which the ir:pr-merge skill applies. A check
   becomes advisory by being added there and here, never ad hoc.
 - CI skips `go-test`, `swift-build` or `swift-test` on a trusted PR whose
-  `local-preflight` status covers every gate of that job (#2264). Such a skip
-  counts toward merging only once `tools/lib/local-preflight-verify.sh`
-  confirms the status; `tools/pr-merge-candidates.sh` checks that itself.
+  `local-preflight` status covers every gate of that job (#2264). GitHub's
+  ruleset counts any skipped job as passed, so `tools/pr-merge-candidates.sh`
+  counts such a skip only once `tools/lib/local-preflight-verify.sh` confirms
+  the status.
   [docs/ci-gates.md](docs/ci-gates.md), "CI skips a covered macOS job".
 - Every `contracttesting` obligation — permission gating, hook endpoints,
   hook disclosure, hook path confinement, hook version floors, unrecognized

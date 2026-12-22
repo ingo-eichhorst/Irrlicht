@@ -1419,8 +1419,9 @@ carried:
   file from a per-file record) and keeps its self-skip log, so a file that
   skipped itself makes the gate read SKIP and the post refuse.
 
-`tools/lib/preflight-attest_test.sh` sections 9 and 10 drive all three, and
-`tools/lib/local-preflight-verify-mutations_test.sh` breaks each of them.
+`tools/lib/preflight-attest_test.sh` sections 9 and 10 drive the first and
+the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks
+each of those two. The second is a change to the list, which no test drives.
 
 ### CI skips a covered macOS job (#2264)
 
@@ -1428,8 +1429,11 @@ carried:
 `ubuntu-latest`, for `pull_request` and `push` only. It runs
 `tools/lib/local-preflight-verify.sh decide` from a checkout of the base ref:
 a PR's base commit, or the previous tip of `main` on a push. So a change
-cannot loosen the check that judges it, and a base ref without the verifier
-covers nothing. For each macOS job (`go-test`, `swift-build`, `swift-test`) it
+cannot loosen the verifier, its list or its contract, and a base ref without
+the verifier covers nothing. The workflow file itself is the PR's own: a PR
+that edits `test.yml` or `macos-swift.yml` can skip any job (as it could
+before #2264), which is why ir:pr-merge holds every `.github/` change for a
+human (`pr-merge-candidates.sh`'s `github` path rule). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
 writes `covered` or `not-covered`, with a notice naming who covered the job,
 or why not, and how long it waited.
 
@@ -1439,15 +1443,25 @@ or why not, and how long it waited.
 if: ${{ !cancelled() && (needs.decide.result != 'success' || needs.decide.outputs.<job> != 'covered') }}
 ```
 
-A job is skipped only when `decide` succeeded and said `covered`. A failed,
-timed-out or skipped `decide` runs it. Without a status function GitHub adds
+In a run nobody cancelled, a job is skipped only when `decide` succeeded and
+said `covered`. A failed, timed-out or skipped `decide` runs it. Without a status function GitHub adds
 an implicit `success()`, under which a failed `decide` would skip the job, and
 GitHub counts a skipped required check as passed. The throwaway PR #2267
 measured that: `go-test` SKIPPED with `isRequired` true, and the merge state
 `UNSTABLE` (from other checks still pending), never `BLOCKED`.
 
-**What covers a job** (`judge`, in this order; the first that fails makes
-every job `not-covered`):
+A run cancelled while `decide` is still going presumably marks the macOS jobs
+skipped rather than cancelled, because `!cancelled()` is then false; before
+#2264 `go-test` had no `needs:` and read CANCELLED. Nobody has measured this
+(it takes one throwaway run cancelled during `decide`). Until then, re-run a
+cancelled run before merging its PR by hand: GitHub would count those
+skipped required checks as passed. `pr-merge-candidates.sh` still refuses a
+trusted PR's unverified skip, and any other tier's skipped `go-test`, but
+counts a non-trusted PR's skipped `swift-build` or `swift-test` as a pass.
+
+**What covers a job** (`judge`, in this order). The first of rules 1 to 5
+that fails makes every job `not-covered`; rule 6 then decides each job on
+its own, so one status can cover `go-test` and not `swift-test`:
 
 1. the base ref's list passes `local_preflight_list_check`;
 2. the PR's author is the login of a `host` record, so the list is the
