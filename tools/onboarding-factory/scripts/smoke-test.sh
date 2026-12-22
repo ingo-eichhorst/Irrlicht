@@ -85,6 +85,8 @@ shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/_lib/drive/steps_test.sh" 
 echo ""
 echo "== unit tests (replaydata/agents/codex/boot-gates_test.sh) =="
 shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/codex/boot-gates_test.sh" || rc=1
+echo "== unit tests (replaydata/agents/codex/session-id_test.sh) =="
+shell_lib_suite_exec "$SCRIPT_DIR/../../../replaydata/agents/codex/session-id_test.sh" || rc=1
 
 echo ""
 echo "== unit tests (replaydata/agents/deepseek-harness/child-turn_test.sh) =="

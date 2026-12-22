@@ -212,6 +212,8 @@ _DRIVE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../_lib/drive" && pwd)"
 DRIVE_MARKER_PREFIX="$STAGING/.codex-start-marker"
 # shellcheck source=../../_lib/drive/slots.sh
 source "$_DRIVE_LIB/slots.sh"
+# shellcheck source=session-id.sh
+source "$(dirname "${BASH_SOURCE[0]}")/session-id.sh"
 # shellcheck source=../../_lib/drive/contracts.sh
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=../../_lib/drive/teardown.sh
@@ -965,7 +967,7 @@ done
   echo "=== exit reason: $EXIT_REASON ==="
 } > "$DRIVER_LOG"
 # Staging contract: primary session.uuid is codex's daemon-side session_id
-# (rollout filename stem) so run-cell's primary-skip comparison and curate's
+# (the thread UUID, see session-id.sh) so run-cell's primary-skip comparison and curate's
 # `.session_id` filter both match. emit_session_contract handles the combined
 # stdout, exit-reason, and the multi-session lists (lib/drive/contracts.sh).
 emit_session_contract "$(daemon_sid "${SES_TRANSCRIPT[1]}")"
