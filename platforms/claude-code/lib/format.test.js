@@ -137,7 +137,16 @@ describe('fitRow', () => {
     expect(ends.filter((c) => drawnWidth(String.fromCodePoint(c)) !== 2).map(hex)).toEqual([]);
   });
 
-  // Locks, not red-first: symbols beside the wide ones keep their width. The
+  // A lock, not red-first: the narrow characters right before and after the wide
+  // ranges, and 🂡 and 🅰 between them, take one column, so a range typed too
+  // wide is caught as one typed too short is above.
+  test('the characters beside the wide symbols are one column', () => {
+    const narrow = '⌙⌜⏨⏭⏯⏱⏲⏴◼◿☓☖♇♔♾⚀⚒⚔⚠⚢⚩⚬⚼⚿⛃⛆⛍⛏⛓⛕⛩⛫⛱⛴⛶⛹⛻⛼⛾✄✆✉✌✧✩'
+      + '❋❍❏❒❖❘➔➘➯➱➾⟀⬚⬝⭏⭑⭔⭖🀃🀅🂡🃎🅰🆍🆏🆐🆛🇿';
+    expect(Array.from(narrow).filter((ch) => drawnWidth(ch) !== 1)).toEqual([]);
+  });
+
+  // Locks, not red-first: a title is cut no earlier than its columns ask. The
   // figures, tag and marker take 32 columns and the dot 2, so 52 is an exact
   // fit for the 18 columns of the first title and 53 for the 19 of the second,
   // whose variation selector (U+FE0F) stands for the second column of ⚠️.
