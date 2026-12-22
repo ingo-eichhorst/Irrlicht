@@ -15,7 +15,9 @@ description: >
   serialises every ticket is still a fleet: the ordering and the QA are the
   job, not only the parallelism. Use when the user says "/ir:fleet", "run the
   fleet", "execute these issues together", or names several issue numbers to
-  work at once. It produces ready PRs and merges nothing.
+  work at once. Also read its "Brief a Factory task" section before you write
+  any Factory task brief (new work, PR rework, continuation) for
+  irrlicht-builder. It produces ready PRs and merges nothing.
 ---
 
 # Irrlicht fleet — dispatcher over `ir:exec`
@@ -221,6 +223,62 @@ Agent(
 )
 ```
 
+## Brief a Factory task
+
+This section is for work handed to `irrlicht-builder` as a Factory task instead
+of a spawned Agent. Such a run starts in a Factory worktree of its own, unless
+the task was created with `--no-worktree` (`task edit` cannot change that
+later). The builder's shell returns there after every call that `cd`s outside
+it, so a brief that sends the work elsewhere has its gates inspect the wrong
+tree.
+
+**A brief names exactly one worktree to work in.** Never write "ignore the
+Factory worktree": if the work belongs elsewhere, create the task with
+`--no-worktree`. Pick the shape before you create the task:
+
+| Work | Worktree | Start | Push |
+|---|---|---|---|
+| New work | Factory | `git fetch origin && git merge --ff-only origin/main` | `HEAD:<new-branch>` |
+| New work through `ir:exec` | the one `ir:exec` creates; task created with `--no-worktree` | `ir:exec` section 2 | `ir:exec` section 6 |
+| Rework, everything pushed | Factory | `git fetch origin && git checkout --detach origin/<branch>` | `HEAD:<branch>` |
+| Continuation, work left unpushed in `<old>` | `<old>`; task created with `--no-worktree` | `cd <old>` | `<branch>` |
+| The same, but the task has a Factory worktree | Factory | carry the work over, below | `HEAD:<branch>` |
+
+`<old>` is the absolute path of the earlier run's worktree, usually under
+`.claude/worktrees/`. Look before choosing: `git -C <old> status --porcelain`
+and `git -C <old> log --oneline origin/<branch>..HEAD` both print nothing when
+everything was pushed.
+
+**Carry unpushed work over.** Commits are shared between worktrees; edits are
+not. Run this in the Factory worktree:
+
+```bash
+git checkout --detach "$(git -C <old> rev-parse HEAD)"
+git -C <old> diff HEAD --binary > "$SCRATCH/wip.patch"
+[ ! -s "$SCRATCH/wip.patch" ] || git apply "$SCRATCH/wip.patch"
+git -C <old> ls-files --others --exclude-standard   # copy each of these over
+```
+
+A plain `git diff` drops staged changes, and no diff carries untracked files.
+
+**Post `local-preflight` from a rework.** The poster refuses a detached HEAD,
+because only a branch head carries the status a PR reads. A brief that asks for
+the post includes these steps, run in the Factory worktree after the push:
+
+1. `git log --oneline HEAD..<branch>` must print nothing: step 3 moves the
+   local branch, and would drop any commit listed. No such local branch is
+   fine too.
+2. If `git worktree list` shows `<branch>` checked out in `<old>`, step 3 fails
+   with "already used by worktree". When `<old>` is clean and no live run uses
+   it, free the name with `git -C <old> checkout --detach`. Its files and
+   commit stay as they are. A brief that calls `<old>` read-only must allow
+   this one command, or not ask for the post.
+3. `git checkout -B <branch>`
+4. `tools/preflight.sh --attest --post`
+
+If step 1 lists a commit, or `<old>` is dirty or in use, skip the post and say
+so in the result. Never work around the poster's check.
+
 ## Watch a running agent
 
 Each divergence the wave-1 run produced, with the check that catches it:
@@ -294,7 +352,9 @@ gh pr list --repo ingo-eichhorst/Irrlicht --state open --search "<N>" \
 ```
 
 Name the existing worktree in the resume brief, so `ir:exec` resumes it
-instead of stopping on its work-in-progress check.
+instead of stopping on its work-in-progress check. That holds for a spawned
+Agent. A Factory task resumes by the continuation rows of "Brief a Factory
+task" above.
 
 ## Report
 
