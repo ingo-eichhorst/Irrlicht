@@ -79,20 +79,23 @@ moving:
    **Never ship a fragile guess to force a green cell** — e.g. decoding unlabeled
    protobuf with no ground truth to validate against. The test: *would a reviewer
    accept this as correct, or is it a plausible guess?* If a guess, freeze it,
-   document the exact blocker, and file a follow-up issue.
+   document the exact blocker, and list the follow-up in the PR body. Never file
+   it as an issue unasked: this run has nobody to confirm it (`AGENTS.md`, Task
+   Management).
 
 Then **deliver**: get the full suite green (`go test ./core/... -race`, `go test
 ./tools/onboarding-factory/... -race`, `tools/replay-fixtures.sh`, `of
 validate`), commit in clean logical commits, push, and open / update **one PR**.
 The PR body is the report: cells observed (count + delta), cells frozen (grouped
-by honest reason), features implemented (with their tests), follow-ups filed.
+by honest reason), features implemented (with their tests), and the follow-ups
+you propose, for the maintainer to file or drop.
 Update the relevant memory.
 
 **Scope guard.** "Implement everything that can be implemented" means everything
 **feasible and verifiable** — proven by tests + a live run. It does NOT mean
-force-greening the impossible. A cell that is frozen for a real reason, with a
-filed follow-up, is a valid outcome and belongs in the report — that is success,
-not a gap.
+force-greening the impossible. A cell that is frozen for a real reason, with its
+blocker and follow-up written down, is a valid outcome and belongs in the
+report — that is success, not a gap.
 
 ## The four verbs
 
@@ -111,8 +114,8 @@ ports the missing step from the reference driver before it drives.
 
 ### Not every cell is worth a sweep (#1369)
 
-A sweep over every scenario is no longer the price of admission. Two things
-changed, and both are visible in `of status --summary`:
+Onboarding an agent does not require a sweep over every scenario. Three rules
+decide which cells need work:
 
 - **12 scenarios are core**; the rest are optional and block no
   maturity promotion. Prioritise the core set when onboarding a new agent —
@@ -175,7 +178,7 @@ Agent(
 )
 ```
 
-Collect each subagent's ≤6-line summary into a table for the user. Do **not**
+Collect each subagent's summary into a table for the user. Do **not**
 run the per-cell mechanics yourself — that is what blows the context budget.
 
 ## Deriving the work-list — from `of status`, never from prose
@@ -183,7 +186,7 @@ run the per-cell mechanics yourself — that is what blows the context budget.
 When the user asks for a sweep ("assess every scenario for codex", "record all
 pending claudecode cells"), compute the cell list **from the factory, never
 from a prior subagent's summary.** The per-cell summaries are deliberately lossy
-(≤6 lines, to protect parent context); enumerating the next stage's work from
+(a few lines, to protect parent context); enumerating the next stage's work from
 that prose is how a cell silently drops — a real regression once left a scenario
 sitting un-assessed and un-recorded because one summary omitted it. Ask the
 authoritative source instead:
@@ -198,7 +201,7 @@ work-list; cells with no assessment yet are the assess work-list. Dispatch
 **one Agent per assess cell**; **`record` cells may be batched a few per
 subagent** (see the parallelism rules). Then re-run `of status` to confirm none
 remain before reporting "done". `display_state` ∈ `observed` (terminal),
-`pending-record` (→ assess or record), `blocked-daemon` / `blocked-driver` /
+`pending-record` (→ record), `blocked-daemon` / `blocked-driver` /
 `unobservable` / `n/a` (terminal — documented, no recording), `unknown`
 (→ assess). A sweep is finished only when every cell is terminal.
 
@@ -372,4 +375,5 @@ write verb validates-then-writes atomically and forces the foreign keys
   `unobservable` / `blocked-*` cell may just need a feature built or an
   empirical probe — see Overnight push-through mode. But don't swing the other
   way and **fake green**: never ship a guess (e.g. reverse-engineered unlabeled
-  data) to force a cell observed. Freeze honestly + file a follow-up.
+  data) to force a cell observed. Freeze honestly and list the follow-up in the
+  PR body.

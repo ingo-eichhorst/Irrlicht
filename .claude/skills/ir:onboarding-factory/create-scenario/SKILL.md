@@ -40,8 +40,8 @@ acceptance_criteria  markdown           — what a recording must show to pass.
 process              markdown           — how to drive an agent to elicit it.
 ```
 
-There is no `section`/`feature`/`requires`/`verify`/`idle_only` any more — those
-were dropped in the factory cutover. Applicability is decided per-cell by
+There is no `section`/`feature`/`requires`/`verify`/`idle_only` field.
+Applicability is decided per-cell by
 `assess`, not by a `requires` gate on the row.
 
 ## Inputs
@@ -138,8 +138,9 @@ git commit -m "feat(onboard): add <slug> scenario row"
 git rev-parse --short HEAD
 ```
 
-> End commit messages with the trailer
-> `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+> End commit messages with a `Co-Authored-By:` trailer that names the model you
+> are running as. Use the trailer your harness gives you; never copy a model
+> name from this file or from an older commit.
 
 ## Return contract
 

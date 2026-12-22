@@ -110,11 +110,13 @@ description: >
 **First, read the assessment's own diagnosis — the analysis is already paid
 for.** `of status --json` gives you only the gap's *name*
 (`driver=gap:<primitive>`); the reasoning lives in the assessment **body**,
-which routinely names the exact defect and the exact precedent to copy:
+which routinely names the exact defect and the exact precedent to copy. No `of`
+verb prints the body, so read it from the cell's file (reading is fine; every
+write still goes through `of`):
 
 ```bash
-of status --agent <agent> --scenario <scenario> --json \
-  | jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]'
+jq -r '.details.assessment.body, (.details.assessment.caveats // [])[]' \
+  replaydata/agents/<agent>/scenarios/<folder>/metadata.json
 ```
 
 Quote what it says about the gap in your work before porting anything. (Real
@@ -158,27 +160,25 @@ still says `driver_capability: gap:<primitive>` on BOTH tiers it stores —
 - `.details.assessment.driver_capability`
 - its mirrored `.metadata.driver_capability` copy
 
-— and nothing updates them for you. Edit both fields in the cell's
-`metadata.json` (`replaydata/agents/<agent>/scenarios/<folder>/metadata.json`)
-to `ready` (or whatever the driver's real capability turns out to be), then
-re-submit the SAME file through the sanctioned writer so it re-mirrors and
-atomically rewrites it rather than trusting your two hand-edits to agree:
+— and nothing updates them for you. Copy the cell's `metadata.json` out of
+`replaydata/`, set `.details.assessment.driver_capability` in the copy to
+`ready` (or whatever the driver's real capability turns out to be), and submit
+the copy. `of cell write` mirrors that value into the `.metadata` tier, so
+never edit the file in place:
 
 ```bash
+cp replaydata/agents/<agent>/scenarios/<folder>/metadata.json \
+  /tmp/<agent>-<scenario>.corrected-metadata.json
+# set .details.assessment.driver_capability in the copy, then:
 of cell write --agent <agent> --scenario <scenario> \
-  --file replaydata/agents/<agent>/scenarios/<folder>/metadata.json
+  --file /tmp/<agent>-<scenario>.corrected-metadata.json
 ```
 
-Skipping this is not cosmetic. #1968 found it happen for real: two batches in
-the same onboarding sweep each ported a primitive and recorded a passing
-cell; one also flipped the pillar, the other didn't — leaving `recorded:
-true` sitting next to a `gap:<primitive>` driver pillar on three cells, which
-silently under-counted `of status --summary` until someone noticed by hand.
-`of validate` now catches this the moment you forget it: a cell that is
-`recorded: true` while either tier's `driver_capability` still starts with
-`gap:` is a hard validation failure — `matrix.ValidateDriverRecordedConsistency`
-(#1968) — so a missed pillar update fails loudly at your next `of validate`
-run instead of shipping a silent under-count.
+Skipping this is not cosmetic: a recorded cell that still says
+`gap:<primitive>` is under-counted in `of status --summary`. `of validate`
+fails on a cell that is `recorded: true` while either tier's
+`driver_capability` still starts with `gap:`
+(`matrix.ValidateDriverRecordedConsistency`, #1968).
 
 ### 2. Record (live capture)
 
@@ -362,8 +362,7 @@ Hard spec-phase failures split on the cell's own `known_failing` flag
   `promote-recording.sh` exits 3 and writes NOTHING (#1333/B2 — no
   half-promoted directory to `rm -rf` before re-promoting). Either tighten the
   recipe, or — if the gap is real and durable, not a recipe bug — mark the
-  cell `known_failing: true` with a cited cause and re-promote as-is; no
-  trim/promote/restore detour needed any more.
+  cell `known_failing: true` with a cited cause and re-promote as-is.
 
 **Holding a cell back** (staged, not promoted, until its behaviour is
 understood) is data, not PR prose (#2227). Add a top-level `hold` to the cell's
@@ -483,13 +482,10 @@ tools/onboarding-factory/scripts/refresh-golden.sh <agent> <scenario>
 It's idempotent — a `--re-record` that reproduced byte-identical output reports
 "no golden change."
 
-It is also safe to run in a **loop** over several cells since #1333: it
-snapshots which goldens were already dirty before regenerating and only undoes
-what that invocation itself caused. It used to revert every out-of-scope golden
-unconditionally, so each iteration silently discarded the previous cell's work —
-which made commit-per-cell (Step 6) load-bearing for a reason the skill never
-gave. Commit-per-cell is still the rule, for the reason Step 6 actually states;
-it just isn't the only thing standing between a sweep and data loss any more.
+It is also safe to run in a **loop** over several cells: it snapshots which
+goldens were already dirty before regenerating and only undoes what that
+invocation itself caused (#1333). Commit-per-cell is still the rule, for the
+reason Step 6 states.
 
 ### 6. Commit the recording (mandatory before returning)
 
@@ -501,12 +497,13 @@ git rev-parse --short HEAD
 
 **Always commit before returning** — a dirty `replaydata/` tree makes the next
 cell's recording precheck refuse. `of validate` should pass after the commit; it
-now also gates recording completeness — the newest recording must carry
+also gates recording completeness — the newest recording must carry
 `events.jsonl`, `manifest.json`, a transcript, and (for a jsonl transcript) its
 `transcript.jsonl.replay.json.golden`.
 
-> End commit messages with the trailer
-> `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+> End commit messages with a `Co-Authored-By:` trailer that names the model you
+> are running as. Use the trailer your harness gives you; never copy a model
+> name from this file or from an older commit.
 
 ## Return contract
 

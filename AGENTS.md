@@ -18,7 +18,7 @@
 ## Process Rules
 
 Worktrees share the parent repo's `.git` dir, so **`git stash` is not isolated per worktree** — it's a single shared stack. Concurrent agents stashing in different worktrees can pop each other's WIP. Use a local commit as a checkpoint instead (`git commit -m wip`, amend/reset later).
-When encountering suboptimal processes or issues make improvment suggestions in you final answer to the user.
+When you encounter suboptimal processes or issues, make improvement suggestions in your final answer to the user.
 
 **Dismissals carry evidence.** Any claim whose function is *"you don't need to look
 here"* — *already fixed in #X*, *self-heals*, *likely benign*, *non-issue* — gets the
@@ -288,7 +288,7 @@ Linux-only bugs unless you pass `--linux`.
   binds transitively: never put "open a follow-up issue" in a subagent brief
   unless that issue was requested, or it lands in the tracker without the
   maintainer ever seeing the instruction that created it.
-- Break down larger tasks into tasks using a task tool (e.g. todowrite in opencode or TaskCreate in claude code)
+- Track a larger task as smaller tasks in your harness's task tool, when it has one
 - An agent picking up an issue should self-assign before starting work
   (`gh issue edit <N> --add-assignee @me`), so others can see it's actively
   being worked — `ir:exec` does this after it validates the triage plan

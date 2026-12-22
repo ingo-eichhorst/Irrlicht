@@ -84,24 +84,15 @@ awk '/^## 4\./{f=1;next} /^## /{f=0} f' "$f" | grep -oE '#[0-9]{3,5}' | sort -u
 
 **Do not filter the whole body by keyword instead.** A pipeline of
 `grep -iE 'depends|needs'` then `grep -oE '#[0-9]{3,5}'` matches only the
-heading, because the dependency items name the ticket and not the word. Run
-against `#2009` on 2026-09-22 it printed nothing, for a ticket whose `## 4.`
-section names `#2008` in its second line. Nothing and no-dependency read
-identically, which is the shape `AGENTS.md` forbids of any check.
+heading, because the dependency items name the ticket and not the word. Nothing
+and no-dependency read identically, which is the shape `AGENTS.md` forbids of
+any check.
 
-Measured with the working command on 2026-09-22 for `#2008`-`#2013`:
-
-| Ticket | Declares |
-|---|---|
-| `#2008` | `#1994`, `#1995`, `#1996` — all closed, so it is free to start |
-| `#2009`, `#2010`, `#2011` | `#2008` |
-| `#2013` | `#2002`, `#2006` (both closed), `#2008` |
-| `#2012` | `#2008` **and** `#2009` |
-
-Five of the six name `#2008`, so dispatching that set as one wave would have
-produced five agents blocked on a tree the sixth had not created yet. The
-keyword pipeline also hid `#2012`'s second edge entirely. Build the waves from
-the dependency order first, then apply scope overlap inside each wave.
+A declared dependency that is already closed does not block. A ticket can
+declare more than one, so read every edge: tickets that share an unmerged
+dependency are all blocked until it merges, however disjoint their scopes are.
+Build the waves from the dependency order first, then apply scope overlap
+inside each wave.
 Dispatch the next wave only once the blocking PR has merged — a ticket whose
 dependency is merely open still has nothing to build on.
 
@@ -117,8 +108,6 @@ grep -n -iE 'required test access|consented|consent to read' \
 
 A blocked prerequisite does not always mean "do not dispatch". Read what the
 ticket says it delivers without it, and quote that sentence in the plan.
-`#2013` states that without a cloud account it is a rules-and-fixtures ticket
-and still worth landing; `#2011` and `#2012` make their access mandatory.
 Dispatch a reduced form only when the ticket itself defines one, and name in
 the brief which form the agent is running.
 
@@ -165,12 +154,10 @@ otherwise three. The load observation behind that split lives in
 from a load-induced `TIMEOUT`. Cite it rather than retyping the figure.
 
 When every pair the checker compares reports `OVERLAP`, the wave size is one
-and the run is a serial pipeline. That is a valid fleet, not a refusal.
-Measured on 2026-09-22, all fifteen pairs of `#2008`-`#2013` overlapped on
-`replaydata/providers/`, because every one of those tickets writes into the
-same new tree. What the fleet contributes there is the ordering, the
-prerequisite report and the hand-back verification — none of which a single
-`ir:exec` run performs for itself.
+and the run is a serial pipeline. That is a valid fleet, not a refusal: tickets
+that all write into one tree always overlap. What the fleet contributes there
+is the ordering, the prerequisite report and the hand-back verification — none
+of which a single `ir:exec` run performs for itself.
 
 Print the plan before any agent starts. Name the tickets, the directory keys
 the checker compared, the verdict per pair, the limit, and the rule that
@@ -186,18 +173,15 @@ A spawned agent does not reliably start in this session's working directory,
 so bind it explicitly. Compute the main checkout once and substitute it for
 `<repo-root>`. `--show-toplevel` is the wrong question: run inside a worktree
 it answers with that worktree, and every dispatched `ir:exec` would then nest
-its own worktree inside the fleet's. Measured in
-`.claude/worktrees/2022-ir-fleet` on 2026-09-20, `--show-toplevel` gave that
-worktree while `--git-common-dir` gave `/Users/ingo/projects/irrlicht/.git`:
+its own worktree inside the fleet's:
 
 ```bash
 REPO_ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 ```
 
 `--path-format=absolute` is what keeps it absolute from the main checkout, where
-`--git-common-dir` alone answers `.git` and the brief would say `Repo root: .`.
-Measured in `/Users/ingo/projects/irrlicht` on 2026-09-24 (#2045).
-
+`--git-common-dir` alone answers `.git` and the brief would say `Repo root: .`
+(#2045).
 
 ```text
 Agent(

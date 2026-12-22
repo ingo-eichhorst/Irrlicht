@@ -65,7 +65,8 @@ The daemon only observes an agent it has an adapter for. Wiring a new adapter is
 a Go change (a package under `core/adapters/inbound/agents/<slug>/` exporting
 `Agent()`, plus one line in the `All()` slice in
 `core/adapters/inbound/agents/all.go`). That
-is out of scope for this skill. If no adapter exists yet, say so in `notes`:
+is out of scope for this skill. If no adapter exists yet, say so on the `next:`
+line of your return:
 the column can be registered and the driver scaffolded, but recordings can't be
 observed until the adapter lands. Don't block — register what you can.
 
@@ -106,16 +107,20 @@ of validate
 ```
 
 **Also register the slug in the tooling that hard-codes the adapter list.**
-There is no shared adapter registry yet, so a new column is invisible to two
-tools until its slug is added by hand (both rejected `gemini-cli` until patched):
+Two tools keep their own list instead of reading the daemon's registry
+(`agents.All()` in `core/adapters/inbound/agents/all.go`), so a new column is
+invisible to them until its slug is added by hand:
 
 1. `tools/onboarding-factory/scripts/precheck.sh` — add `<slug>` to BOTH `case`
    tables: the adapter-validation allowlist (`claudecode|codex|…)`) and the
    CLI-bin/version table (`<slug>) CLI_BIN="<binary>"; VER_FIELD=<n> ;;`).
 2. `tools/onboarding-factory/cmd/replay/main.go` — add `<slug>.Agent()` to the
    `allAgents` slice, add a `detectAdapter` case matching the agent's
-   session-storage path AND `replaydata/agents/<slug>/`, and — only if the
-   adapter needs a non-default transcript parser — a `parserFactories` entry.
+   session-storage path, and — only if the adapter needs a non-default
+   transcript parser — a `parserFactories` entry. A fixture under
+   `replaydata/agents/<slug>/` needs no case: it resolves through
+   `shard.DaemonAdapterForSlug`, whose `columnAdapters` map takes a row only
+   when the slug differs from the adapter's `AdapterName`.
 
 Until both are patched, `of record`'s precheck and the `replay` CLI reject the
 column.
@@ -164,8 +169,9 @@ git commit -m "feat(onboard): onboard <slug> agent column"
 git rev-parse --short HEAD
 ```
 
-> End commit messages with the trailer
-> `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+> End commit messages with a `Co-Authored-By:` trailer that names the model you
+> are running as. Use the trailer your harness gives you; never copy a model
+> name from this file or from an older commit.
 
 ## Return contract
 
@@ -190,6 +196,6 @@ next: assess <slug> <scenario>  (per scenario, to fill the column) [— Go adapt
   only. That includes `of probe`, which launches the agent: read the report
   you were given instead.
 - **Don't block on the missing Go adapter.** Register the column, scaffold the
-  driver, flag the adapter gap in `notes`.
+  driver, flag the adapter gap on the `next:` line.
 - **Don't over-build the driver.** Sparsest grammar first; `record` grows it on
   demand.

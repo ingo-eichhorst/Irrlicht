@@ -22,9 +22,9 @@ The argument (if any) is the bump type: `patch` (default), `minor`, or `major`.
    - `minor`: 0.2.3 → 0.3.0
    - `major`: 0.2.3 → 1.0.0
 3. Set `$NEW_VERSION` for all subsequent steps.
-4. **Capture the release base SHA** — load-bearing for the race guard in
-   Step 7b. The Swift build + DMG packaging takes ~5 minutes; a maintainer
-   PR squash-merged during that window will silently end up on top of the
+4. **Capture the release base SHA** — the race guard in Step 7b-guard
+   compares against it. The Swift build + DMG packaging takes ~5 minutes; a
+   maintainer PR squash-merged during that window will silently end up on top of the
    release commit, included in the v$NEW_VERSION tree but absent from the
    release notes and built against stale artifacts. v0.4.5 shipped through
    exactly this race (PR #379 landed mid-build; required an amend PR + a
@@ -37,8 +37,8 @@ The argument (if any) is the bump type: `patch` (default), `minor`, or `major`.
    echo "release base: $BASE_SHA"
    ```
 
-   Keep `BASE_SHA` (or the file) accessible through Step 7b. Step 7b's
-   race-guard check fails the release if `origin/main` has moved past it.
+   Keep `BASE_SHA` (or the file) accessible through Step 7b-guard, which
+   fails the release if `origin/main` has moved past it.
 
 ## Step 1.5: Refresh Model Aliases (codeburn sync)
 
@@ -87,9 +87,9 @@ those frontends know the gap closed.
 1. Run `git log --oneline $(git describe --tags --abbrev=0)..HEAD --no-merges` to list every commit since the last release.
 2. List each commit as a one-liner. **Don't draft prose yet** — Step 2a uses the raw one-liner list to select Highlights.
 
-### 2a. Select Highlights (load-bearing — do this before drafting prose)
+### 2a. Select Highlights (before drafting prose)
 
-Past releases (v0.4.0 through v0.4.5) shipped as a flat single-bullet-per-change wall where a marquee user-visible feature and a paper-cut fix got identical weight. The new format opens with up to three **Highlights** carrying screenshots, then a flat **Also in this release** list, then a **Technical appendix** that preserves the dense per-change context. Full template: `.claude/skills/ir:release/release-notes-template.md`. Read it before continuing.
+Release notes open with up to three **Highlights** carrying screenshots, then a flat **Also in this release** list, then a **Technical appendix** that preserves the dense per-change context. The layers exist so that a marquee user-visible feature and a paper-cut fix don't get identical weight. Full template: `.claude/skills/ir:release/release-notes-template.md`. Read it before continuing.
 
 Walk every commit in the list from Step 2.1 and tag each one as `H` (Highlight candidate), `A` (Also), or `T` (appendix-only). A change is a Highlight candidate only if all three gates pass:
 
@@ -143,7 +143,7 @@ The Technical appendix is **kept**, not replaced — it's the third layer that l
 
 On the GitHub release body, wrap the appendix in `<details><summary>Technical detail</summary>` so it collapses by default. In `CHANGELOG.md` and `site/docs/changelog.html` it renders inline (those audiences are more technical and aren't scrolling past it).
 
-**Line-wrap rule (load-bearing — don't skip):** GitHub renders the release body with GFM "breaks": soft line breaks (single newlines) become `<br>`. A paragraph hand-wrapped at 80 columns therefore lands on the release page as a stack of short ragged lines (the v0.4.1 release shipped this bug). Write each paragraph and each appendix bullet as **one long line, no hard wraps**, and rely on the reader's browser to wrap it. Only insert a newline when you want a paragraph break or a new list item. This applies to the release notes drafted here, the PR body in Step 7b, and the `--notes` body in Step 8. It does **not** apply to `CHANGELOG.md`, which renders as standard CommonMark where soft breaks collapse to spaces.
+**Line-wrap rule:** GitHub renders the release body with GFM "breaks": soft line breaks (single newlines) become `<br>`. A paragraph hand-wrapped at 80 columns therefore lands on the release page as a stack of short ragged lines (the v0.4.1 release shipped this bug). Write each paragraph and each appendix bullet as **one long line, no hard wraps**, and rely on the reader's browser to wrap it. Only insert a newline when you want a paragraph break or a new list item. This applies to the release notes drafted here, the PR body in Step 7b, and the `--notes` body in Step 8. It does **not** apply to `CHANGELOG.md`, which renders as standard CommonMark where soft breaks collapse to spaces.
 
 ## Step 3: Update Version References
 
@@ -173,7 +173,7 @@ Before merging the release PR, verify for every Highlight in this release:
 - [ ] The image is referenced from the GitHub release body, `CHANGELOG.md`, and `site/docs/changelog.html`.
 - [ ] If the Highlight name implies a before/after comparison, the image is a side-by-side composite (single file, not two separate images).
 
-A Highlight without all four assets is not a Highlight — demote to Also in this release before shipping.
+A Highlight that misses any item above that applies to it is not a Highlight — demote to Also in this release before shipping.
 
 ### 4a-roadmap. Update the roadmap page (when items shipped)
 
@@ -351,9 +351,8 @@ This checks, across every module in `go.work` and every web tree:
   doesn't block
 - `gosec` — High-severity + High-confidence findings are blocking; lower
   severity/confidence findings are logged for visibility
-- `npm audit --audit-level=high` in `platforms/web`,
-  `tools/onboarding-factory/internal/viewer/web`, `platforms/claude-code` and
-  `platforms/herdr`
+- `npm audit --audit-level=high` in every web tree the script's `WEB_TREES`
+  array names
 
 **Abort the release on any non-zero exit.** The script names the failing
 tool, the specific finding (alert URL, OSV/CVE id, or gosec rule), and a
@@ -370,9 +369,8 @@ from `gh api`, the token is missing the `security_events` scope:
 ## Step 6: Build Artifacts
 
 > **⚠️ AUTHORITATIVE BUILD PATH — read before running the manual commands below.**
-> `tools/build-release.sh` is the maintained build pipeline and is what actually
-> shipped v0.4.5–v0.4.8. Prefer it over hand-running the per-command blocks in
-> this step, which have drifted. Run it with the signing env vars inline (they
+> `tools/build-release.sh` is the maintained build pipeline. Prefer it over
+> hand-running the per-command blocks in this step, which have drifted. Run it with the signing env vars inline (they
 > are unset in each fresh shell):
 >
 > ```bash
@@ -497,10 +495,9 @@ and downloads `irrlichd-linux-<arch>.tar.gz`). Pure cross-compile from macOS,
 no cgo. **Required** — omitting them makes every Linux `curl … | sh` 404 on
 the asset.
 
-Each tarball carries the whole runtime web tree, not a named subset. The
-recipe below used to name three files; the dashboard's entry module statically
-imports ten siblings and the Elfdans PWA adds four more, so a three-file tarball
-serves a dashboard that 404s its own module graph. `WEB_FILES` in
+Each tarball carries the whole runtime web tree, not a named subset: the
+dashboard's entry module statically imports its siblings, so a tarball that
+misses one serves a dashboard that 404s its own module graph. `WEB_FILES` in
 `tools/build-release.sh` is the one list, and `platforms/web/release-files.test.js`
 fails when it falls behind — which is why the loop below reads it rather than
 repeating it.
@@ -630,8 +627,9 @@ rm -rf "$APP_STAGING"
 mkdir -p "$APP_STAGING/Contents/MacOS" "$APP_STAGING/Contents/Resources"
 ```
 
-All `$APP_STAGING` references below refer to this path. The final DMG,
-PKG, and ZIP land in `/tmp/` as before — only the *assembly* path moves.
+All `$APP_STAGING` references below refer to this path. The manual DMG and
+PKG commands further down write to `/tmp/`; every later step reads `.build/`,
+so relocate their outputs there (see "Artifact paths" at the top of Step 6).
 
 1. Copy Swift binary → `$APP_STAGING/Contents/MacOS/Irrlicht` (from path above).
 2. Copy universal daemon → `$APP_STAGING/Contents/MacOS/irrlichd`.
@@ -1123,7 +1121,7 @@ gh pr view --json mergeable,mergeStateStatus \
 
 **Load-bearing — do not skip.** If a maintainer squash-merged another
 PR into `main` while you were building artifacts (~5 min window for
-Swift + DMG), the squash-merge in Step 7b will silently land your
+Swift + DMG), the squash-merge in Step 7b-merge will silently land your
 release commit on top of that PR. The v$NEW_VERSION tag will then
 include code you never built artifacts for, never tested in this run,
 and never mentioned in the release notes. v0.4.5 shipped through this
