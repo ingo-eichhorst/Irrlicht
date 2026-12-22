@@ -676,38 +676,31 @@ row 'shell-lib-suite.sh::_shell_lib_suite_cache_lookup' '_shell_lib_suite_cache_
     "$GL_OPEN"'; . tools/lib/shell-lib-suite.sh; export MUTATION_FIXTURES_STRICT=1; gate_ledger_suite_key "$TW_TMP/gl/tools/lib/x-mutations_test.sh"; gate_ledger_suite_record; SHELL_LIB_SUITE_CACHE=on' \
     '_shell_lib_suite_cache_lookup "$TW_TMP/gl/tools/lib/x-mutations_test.sh"'
 
-# Which mutation suites run (#2237). The CI decision is driven down its two
-# answers — a same-repo PR's payload skips, a push runs — and the gone-path
-# listing in the scratch repo, which has an origin/main to diff against.
-# Every row answers 0 or 2: the arms that print "run" are still a 0.
-MS_SETUP='. tools/lib/mutation-scope.sh; printf "{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"o/r\"}},\"base\":{\"repo\":{\"full_name\":\"o/r\"}},\"user\":{\"login\":\"dev\",\"type\":\"User\"}}}\n" >"$TW_TMP/ms-event.json"; mkdir -p "$TW_TMP/ms-lib"; printf "exit 0\n" >"$TW_TMP/ms-lib/a-mutations_test.sh"; printf "swift_mutation_skip_without_xctest x\n" >"$TW_TMP/ms-lib/s-mutations_test.sh"'
-row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (a same-repo PR: skip)' 0 \
-    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
-    'mutation_scope_ci_decide'
-row 'mutation-scope.sh::mutation_scope_ci_decide' 'mutation_scope_ci_decide (an unreadable payload: run)' 0 \
-    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$TW_TMP/ms-no-such.json"' \
-    'mutation_scope_ci_decide'
-row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a same-repo PR: a skip table)' 0 \
-    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH="$TW_TMP/ms-event.json"' \
-    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
-row 'mutation-scope.sh::mutation_scope_ci' 'mutation_scope_ci (a push: no table)' 0 \
-    "$MS_SETUP"'; export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push' \
-    'mutation_scope_ci "$TW_TMP/ms-lib" >/dev/null'
+# Which mutation suites run (#2237). The gone-path listing and the table check
+# run in the scratch repo, which has an origin/main to diff against and, for
+# these rows, one suite with its row.
+MS_SETUP='. tools/lib/mutation-scope.sh; mkdir -p "$TW_TMP/ms-lib"; printf "a-mutations_test.sh\tsrc/a.txt\n" >"$TW_TMP/ms-lib/subjects.tsv"; printf "swift_mutation_skip_without_xctest x\n" >"$TW_TMP/ms-lib/s-mutations_test.sh"'
 row 'mutation-scope.sh::mutation_scope_needs_xctest' 'mutation_scope_needs_xctest (a Swift suite)' 0 \
     "$MS_SETUP" \
     'mutation_scope_needs_xctest "$TW_TMP/ms-lib/s-mutations_test.sh"'
-row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (no ledger loaded: every suite runs)' 0 \
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (a suite with a row)' 0 \
     "$MS_SETUP" \
-    'mutation_scope_select "x" "" "$TW_TMP/ms-lib/a-mutations_test.sh" >/dev/null'
+    'mutation_scope_select "src/a.txt" "$TW_TMP/ms-lib/subjects.tsv" tools/lib/a-mutations_test.sh >/dev/null'
+row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (no table: every suite runs)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_select "x" "$TW_TMP/ms-lib/no-such.tsv" tools/lib/a-mutations_test.sh >/dev/null'
 row 'mutation-scope.sh::mutation_scope_select' 'mutation_scope_select (refuses no suites)' 2 \
     "$MS_SETUP" \
-    'mutation_scope_select "x" "" 2>/dev/null'
+    'mutation_scope_select "x" "$TW_TMP/ms-lib/subjects.tsv" 2>/dev/null'
 row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths' 0 \
     "$MS_SETUP"'; cd "$TW_REPO"' \
     'mutation_scope_gone_paths >/dev/null'
 row 'mutation-scope.sh::mutation_scope_gone_paths' 'mutation_scope_gone_paths (no merge base)' 2 \
     "$MS_SETUP"'; cd "$TW_TMP"' \
     'mutation_scope_gone_paths >/dev/null'
+row 'mutation-scope.sh::mutation_scope_table_check' 'mutation_scope_table_check (the real table)' 0 \
+    "$MS_SETUP" \
+    'mutation_scope_table_check tools/lib/mutation-subjects.tsv'
 
 # Driven against the committed fixture corpus rather than against a real
 # workflow: these rows grade what the functions do to their CALLER under -e,
@@ -862,7 +855,6 @@ row 'swift-suite.sh::_swift_suite_witness_domain_verdict' '_swift_suite_witness_
 # function is drivable here, in which case its recipe runs normally.
 TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red
  local-preflight-verify.sh::lpv_check_of
- local-preflight-verify.sh::lpv_required_gate
  local-preflight-verify.sh::lpv_safe
  local-preflight-verify.sh::lpv_usage
  local-preflight-verify.sh::lpv_host_rows

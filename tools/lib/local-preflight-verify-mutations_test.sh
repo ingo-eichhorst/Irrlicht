@@ -8,15 +8,13 @@
 #
 #   tools/lib/local-preflight-verify.sh  (lock: local-preflight-verify_test.sh)
 #     every rule in its header (allowlist, fork, creator, state, grammar,
-#     hash, excluded row, missing row, go-test's mutation-suites row (#2237),
-#     list check, newest status, landed tree), the failed-call read, the
+#     hash, excluded row, missing row, list check, newest status, landed tree), the failed-call read, the
 #     poll's deadline, the wait only for a missing status, and the no-wait for
 #     a job no host covers in full;
 #   tools/preflight.sh attest mode  (lock: preflight-attest_test.sh)
-#     the `attest:` ledger id, the whole-tree key, no per-file CACHED, a
-#     covered suite's self-skips reaching the attestation, and the
-#     mutation-suite gate posted only when every suite has a pass an attest
-#     run recorded on this exact tree (#2237).
+#     the `attest:` ledger id, the whole-tree key, no per-file CACHED but
+#     from an attest run's own pass on this exact tree, and a covered suite's
+#     self-skips reaching the attestation.
 #
 # The decision jobs and the merge tooling have their own file,
 # tools/lib/macos-skip-decision-mutations_test.sh: together the rows would
@@ -120,27 +118,6 @@ assert_mutation_is_red \
   "a job the host has no row for: swift-build is"
 
 assert_mutation_is_red \
-  "catches go-test covered with no mutation-suites row (#2237)" \
-  "$VERIFY" \
-  "    elif [ -n \"\$required\" ] && ! printf '%s\\n' \"\$rows\" |" \
-  "    elif false && ! printf '%s\\n' \"\$rows\" |" \
-  "the mutation-suites row missing: go-test is 'covered'"
-
-assert_mutation_is_red \
-  "catches go-test covered with its mutation-suites row excluded (#2237)" \
-  "$VERIFY" \
-  '{ print $6 "\t" $3 "\t" $5 }' \
-  '{ print ($5 == "tools/lib mutation suites" ? "covered" : $6) "\t" $3 "\t" $5 }' \
-  "the mutation-suites row excluded: go-test is 'covered'"
-
-assert_mutation_is_red \
-  "catches a poll for go-test on a list with no mutation-suites row (#2237)" \
-  "$VERIFY" \
-  '(g == "" || h in has)' \
-  '(1)' \
-  "go-test, no mutation-suites row: exit"
-
-assert_mutation_is_red \
   "catches the list check dropped" \
   "$VERIFY" \
   '  if ! local_preflight_list_check "$list" 2>/dev/null; then' \
@@ -222,32 +199,18 @@ assert_mutation_is_red \
   "a file skipped itself inside the covered suite"
 
 assert_mutation_is_red \
-  "catches an attested mutation-suite gate passing without a suite that cannot run here (#2237)" \
-  "$PREFLIGHT" \
-  '  if [[ "$ATTEST" == 1 && -n "$MUTATION_SKIP_TABLE" ]]; then' \
-  '  if false; then' \
-  "an XCTest suite this host cannot run"
-
-assert_mutation_is_red \
-  "catches an attested mutation-suite gate started under a budget from per-file records (#2237)" \
-  "$PREFLIGHT" \
-  '  [[ "$ATTEST" == 1 ]] && lookup=gate_ledger_suite_attest_lookup' \
-  '    :' \
-  "suites recorded by other runs, under --budget"
-
-assert_mutation_is_red \
   "catches an attested per-file record keyed on less than the whole tree" \
   "tools/lib/gate-ledger.sh" \
   '  _GATE_LEDGER_SA_TREE=$(gate_ledger_snapshot) || return 1' \
   '  _GATE_LEDGER_SA_TREE=$(git -C "$GATE_LEDGER_ROOT" rev-parse HEAD:tools) || return 1' \
-  "slices attested on another tree answered for this one"
+  "a file attested on another tree answered for this one"
 
 assert_mutation_is_red \
-  "catches a suite that changed the tree recorded for the attestation" \
+  "catches a file that changed the tree recorded for the attestation" \
   "tools/lib/gate-ledger.sh" \
   '  if [ "$_GATE_LEDGER_SA_TREE" != "$before" ]; then' \
   '  if false; then' \
-  "a suite that changed the tree was recorded for the attestation"
+  "a file that changed the tree was recorded for the attestation"
 
 assert_mutation_is_red \
   "catches --attest --no-cache answering from an attested record" \
@@ -257,7 +220,7 @@ assert_mutation_is_red \
   "--attest --no-cache answered a file from a record"
 
 assert_mutation_is_red \
-  "catches attested passes never recorded, so slices never add up" \
+  "catches attested passes never recorded, so the posting run repeats the suite" \
   "tools/lib/shell-lib-suite.sh" \
   'attest*) gate_ledger_suite_attest_record || : ;;' \
   'attest*) ;;' \

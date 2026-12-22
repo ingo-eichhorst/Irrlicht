@@ -24,7 +24,7 @@
 # tools/lib/sessionlistview-resolvechipmode-mutations_test.sh, which explains
 # why a compiled XCTest assertion is driven through tools/mutate.sh directly
 # rather than through tools/lib/mutation-assert.sh. Runs on macos-latest only
-# (test.yml's tools/lib/*_test.sh loop) — `swift` is not installed on the
+# (.github/workflows/mutation-suites.yml, nightly) — `swift` is not installed on the
 # Linux job.
 
 set -uo pipefail

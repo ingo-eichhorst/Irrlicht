@@ -355,7 +355,7 @@ assert_mutation_is_red \
   "$PREFLIGHT" \
   '  if ! attest_skips "tools/lib mutation suites"; then' \
   '  if true; then' \
-  "toolhost --attest --only tools --budget: exit"
+  "toolhost --attest --only tools: exit"
 
 assert_mutation_is_red \
   "catches attest mode ignoring a gate that moved HEAD" \
@@ -411,10 +411,10 @@ assert_mutation_is_red \
 LOCK_TEST="tools/lib/local-preflight_test.sh"
 
 assert_mutation_is_red \
-  "catches a host losing its mutation-suites row (#2237)" \
+  "catches a host losing the row for a CI step" \
   "tools/lib/local-preflight-covered.tsv" \
-  $'gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
-  $'#gate\tfactory\ttest.yml/go-test/Test the shared shell libs/mutation suites\t' \
+  $'gate\tfactory\ttest.yml/go-test/Test the shared shell libs\t' \
+  $'#gate\tfactory\ttest.yml/go-test/Test the shared shell libs\t' \
   "host factory's rows do not match the CI checks"
 
 if [[ $fails -gt 0 ]]; then

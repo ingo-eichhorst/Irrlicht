@@ -40,11 +40,8 @@
 # (worktrees share the parent repo's .git dir, so `git checkout --` /
 # `git restore` / `git reset --hard` are banned repo-wide).
 #
-# This runs on macos-latest only (test.yml's tools/lib/*_test.sh loop), never
-# on the ubuntu Linux job — `swift` is not installed there. See that
-# workflow's own comments: the loop is deliberately absent from linux.yml,
-# which runs only posix-lint_test.sh/bash-lint_test.sh directly (the two
-# that need ubuntu's shellcheck).
+# This runs on macos-latest only (.github/workflows/mutation-suites.yml,
+# nightly), never on the ubuntu Linux job — `swift` is not installed there.
 
 set -uo pipefail
 

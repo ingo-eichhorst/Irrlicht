@@ -37,12 +37,16 @@ timeout/witness design.
   files that run `swift test --filter` under `tools/mutate.sh`). Each calls
   `swift_mutation_skip_without_xctest` (`tools/lib/swift-mutation-assert.sh`)
   first; on `absent` it prints a `SKIP:` line naming the fixture, the probe's
-  answer and test.yml's "Test the shared shell libs" step, and exits with the
-  shared runner's self-skip status, so `tools/preflight.sh --only tools` lists
-  them in a `tools/lib fixtures that skipped themselves` `SKIP` row instead of
-  failing every mutation as a build break. Under `CI` or
-  `MUTATION_FIXTURES_STRICT` it fails rather than skips, and on `unknown` or
-  `available` the fixture runs as before. `tools/lib/swift-fixture-xctest-skip_test.sh`
+  answer and `.github/workflows/mutation-suites.yml`, and exits with the shared
+  runner's self-skip status instead of failing every mutation as a build break.
+  Under `CI` or `MUTATION_FIXTURES_STRICT` it fails rather than skips, and on
+  `unknown` or `available` the fixture runs as before.
+  `tools/preflight.sh --changed` selects one only when the diff touches its
+  subjects, and on an `absent` host lists it in a `tools/lib fixtures that
+  skipped themselves` `SKIP` row. No PR check runs them: they run nightly, so a
+  PR that changes one is tested by dispatching that workflow on its branch
+  (`gh workflow run mutation-suites.yml --ref <branch>`; docs/ci-gates.md,
+  "Mutation suites"). `tools/lib/swift-fixture-xctest-skip_test.sh`
   fails any `tools/lib` file that builds Swift without calling it first.
   **Image snapshots are graded on the reference host only, permanently and by
   choice. This paragraph is the decision record for #1615; `macos-swift.yml`'s

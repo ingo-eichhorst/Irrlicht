@@ -280,8 +280,9 @@ for k in "${KNOWN[@]}"; do
     || fail "$k: no 'SKIP: $short — ' line on a host with no XCTest"
   [[ "$OUT" == *"swift_xctest_probe=absent"* ]] && pass "absent: ...and the probe's answer" \
     || fail "$k: the SKIP line does not name the probe's answer"
-  [[ "$OUT" == *'"Test the shared shell libs"'* ]] && pass "absent: ...and the CI step that grades it" \
-    || fail "$k: the SKIP line does not name test.yml's 'Test the shared shell libs' step"
+  [[ "$OUT" == *'.github/workflows/mutation-suites.yml'* && -f .github/workflows/mutation-suites.yml ]] \
+    && pass "absent: ...and the workflow that grades it" \
+    || fail "$k: the SKIP line does not name mutation-suites.yml, the workflow that grades it"
   [[ "$NOTE" == "no XCTest on this host"* ]] && pass "absent: the reason reached \$SHELL_LIB_SUITE_SKIP_NOTE" \
     || fail "$k: the skip wrote no reason for the runner (note: '$NOTE')"
   [[ -z "$CALLS$MUTATES" ]] && pass "absent: neither mutate.sh nor swift was called" \

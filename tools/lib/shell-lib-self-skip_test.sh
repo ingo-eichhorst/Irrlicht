@@ -161,12 +161,14 @@ else
 fi
 
 echo "== 6. preflight's tools gate, on a scratch copy of the repo's scripts =="
+# The Swift fixture is copied under an ordinary test name, so the "tools/lib
+# shell-lib tests" gate runs it: an unscoped run starts no mutation suite.
 SB="$TMP/sandbox"; BIN="$TMP/bin"
 mkdir -p "$SB/tools/lib" "$BIN" "$TMP/clt/Library/Developer/Frameworks/Testing.framework"
 cp tools/preflight.sh "$SB/tools/" &&
   cp tools/lib/gate-budget.sh tools/lib/shell-lib-suite.sh tools/lib/mutation-scope.sh tools/lib/swift-suite.sh \
      tools/lib/swift-mutation-assert.sh "$SB/tools/lib/" &&
-  cp tools/lib/quotachiplayout-mutations_test.sh "$SB/tools/lib/" \
+  cp tools/lib/quotachiplayout-mutations_test.sh "$SB/tools/lib/swift-fixture-copy_test.sh" \
   || { echo "FAIL: could not build the preflight sandbox" >&2; exit 1; }
 # The tools group's other unscoped gate, stubbed: it lints the whole repo,
 # which is not what is under test here.
@@ -212,13 +214,13 @@ for budget in 0 120; do
   has "SKIPPED THEMSELVES, not because this diff cannot" "$OUT" \
     && pass "$label: the closing note says it was not a scope SKIP" \
     || fail "$label: the closing note does not say the skip was not a scope SKIP"
-  has "- quotachiplayout-mutations_test.sh: no XCTest on this host (swift_xctest_probe=absent)" "$OUT" \
+  has "- swift-fixture-copy_test.sh: no XCTest on this host (swift_xctest_probe=absent)" "$OUT" \
     && pass "$label: ...and names the Swift fixture with its reason: no XCTest" \
     || fail "$label: the closing note does not name the Swift fixture skipped for want of XCTest"
 done
 
 # The vacuity half: the same sandbox with nothing that skips itself.
-rm -f "$SB/tools/lib/quotachiplayout-mutations_test.sh"
+rm -f "$SB/tools/lib/swift-fixture-copy_test.sh"
 OUT=$(env -u CI -u MUTATION_FIXTURES_STRICT PATH="$BIN:$PATH" HERDR_SESSION=qa-none \
         bash "$SB/tools/preflight.sh" --only tools 2>&1); ST=$?
 if [[ "$ST" == 0 && -z "$(summary_row "$OUT" "tools/lib fixtures that skipped themselves")" ]] &&
