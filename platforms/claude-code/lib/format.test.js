@@ -88,6 +88,75 @@ describe('fitRow', () => {
     expect(fitRow(wide, 40)).toBe('不安… 177K 17.7% opus-5.5 [pi] ← here');
   });
 
+  // #2281: ✅ ⚡ ⭐ ☕ sit below U+1F300, where the table's emoji used to start,
+  // so each was counted as one column and pushed the row one past the pane. The
+  // width here is this test's own table, not format.js's.
+  test.each(['✅ Count the apples in the north shed', '⚡ Prune the ⭐ trees before lunch ☕'])(
+    'a label with wide symbols is cut by terminal columns: %s', (label) => {
+      const cols = (s) => Array.from(s).reduce((n, ch) => n + (/[✅⚡⭐☕]/.test(ch) ? 2 : 1), 0);
+      for (let width = 30; width <= 80; width++) {
+        const text = fitRow({ ...row, label }, width);
+        expect(cols(text), `width ${width}: ${text}`).toBeLessThanOrEqual(width - 2);
+      }
+    });
+
+  test('the label gives up the second column of its wide symbol', () => {
+    expect(fitRow({ ...row, label: '✅ Count the apples in the north shed' }, 30))
+      .toBe('✅ Count t… 177K [pi] ← here');
+  });
+
+  // drawnWidth is how many columns fitRow counts for `ch`: the least room that
+  // shows a label of that one character whole.
+  const drawnWidth = (ch) => [1, 2].find((room) => fitRow({ label: ch }, room + 2) === ch);
+  const hex = (c) => 'U+' + c.toString(16).toUpperCase();
+
+  // The JS engine's own Unicode data stands in for a second copy of the table:
+  // below U+2E80 the emoji drawn two columns wide are the ones with emoji
+  // presentation (✅), and the text-style ones (✔ ⚠) take one.
+  test('below the CJK blocks an emoji is two columns only with emoji presentation', () => {
+    const wrong = [];
+    let wide = 0;
+    for (let c = 0x80; c < 0x2e80; c++) {
+      const ch = String.fromCodePoint(c);
+      if (!/\p{Emoji}/u.test(ch)) continue;
+      const want = /\p{Emoji_Presentation}/u.test(ch) ? 2 : 1;
+      if (want === 2) wide++;
+      if (drawnWidth(ch) !== want) wrong.push(`${hex(c)} ${ch} is ${want}`);
+    }
+    expect(wide).toBeGreaterThan(0); // the engine knows the property
+    expect(wrong).toEqual([]);
+  });
+
+  // Both ends of each wide range from U+1F000 to U+1F2FF, listed here because
+  // emoji presentation does not decide them: 🈂 (U+1F202) is text-style and wide.
+  test('the wide tiles, cards and enclosed characters are two columns', () => {
+    const ends = [
+      0x1f004, 0x1f0cf, 0x1f18e, 0x1f191, 0x1f19a, 0x1f200, 0x1f202, 0x1f210,
+      0x1f23b, 0x1f240, 0x1f248, 0x1f250, 0x1f251, 0x1f260, 0x1f265,
+    ];
+    expect(ends.filter((c) => drawnWidth(String.fromCodePoint(c)) !== 2).map(hex)).toEqual([]);
+  });
+
+  // A lock, not red-first: the narrow characters right before and after the wide
+  // ranges, and 🂡 and 🅰 between them, take one column, so a range typed too
+  // wide is caught as one typed too short is above.
+  test('the characters beside the wide symbols are one column', () => {
+    const narrow = '⌙⌜⏨⏭⏯⏱⏲⏴◼◿☓☖♇♔♾⚀⚒⚔⚠⚢⚩⚬⚼⚿⛃⛆⛍⛏⛓⛕⛩⛫⛱⛴⛶⛹⛻⛼⛾✄✆✉✌✧✩'
+      + '❋❍❏❒❖❘➔➘➯➱➾⟀⬚⬝⭏⭑⭔⭖🀃🀅🂡🃎🅰🆍🆏🆐🆛🇿';
+    expect(Array.from(narrow).filter((ch) => drawnWidth(ch) !== 1)).toEqual([]);
+  });
+
+  // Locks, not red-first: a title is cut no earlier than its columns ask. The
+  // figures, tag and marker take 32 columns and the dot 2, so 52 is an exact
+  // fit for the 18 columns of the first title and 53 for the 19 of the second,
+  // whose variation selector (U+FE0F) stands for the second column of ⚠️.
+  test('a title with a one-column symbol, or a ⚠️, is not cut early', () => {
+    const rest = ' 177K 17.7% opus-5.5 [pi] ← here';
+    expect(fitRow({ ...row, label: '✔ Count the apples' }, 52)).toBe('✔ Count the apples' + rest);
+    expect(fitRow({ ...row, label: '⚠️ Count the apples' }, 53)).toBe('⚠️ Count the apples' + rest);
+    expect(fitRow({ ...row, label: '⚠️ Count the apples' }, 52)).toBe('⚠️ Count the appl…' + rest);
+  });
+
   test('a row with no label shows a dash', () => {
     expect(fitRow({ tokens: '1K' }, 40)).toBe('— 1K');
   });
