@@ -503,9 +503,9 @@ func registerUIRoutes(mux *http.ServeMux, logger outbound.Logger) {
 // TCP listeners. WriteTimeout is intentionally 0: WebSocket streams and
 // long-polling responses need unbounded writes, and gorilla/websocket sets
 // its own per-message deadlines.
-func newHTTPServer(mux *http.ServeMux) *http.Server {
+func newHTTPServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -1093,10 +1093,20 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 		detector.SetAccountBinder(accountBinderFor(permService, deps.Home, logger))
 	}
 
+	registerPermissionRoutes(mux, permService, logger)
+
+	return permService
+}
+
+// registerPermissionRoutes wires the consent API: the snapshot every surface
+// reads, and the routes that change consent.
+func registerPermissionRoutes(mux *http.ServeMux, permService *services.PermissionService, logger outbound.Logger) {
 	mux.HandleFunc("GET /api/v1/permissions",
 		permissionshandler.NewGetHandler(permService, logger))
+	// localhostOnly: consent is given on the machine it applies to. A LAN
+	// dashboard shows the snapshot above and cannot change it.
 	mux.HandleFunc("POST /api/v1/permissions/answer",
-		permissionshandler.NewAnswerHandler(permService, logger))
+		localhostOnly(permissionshandler.NewAnswerHandler(permService, logger)))
 	// Consent-changed nudge (#1425): another local process — today
 	// `irrlichd --uninstall-hooks` and `irrlichd --uninstall-task-eta` (#1437) —
 	// has written to permissions.json, and the
@@ -1114,8 +1124,6 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 	mux.HandleFunc("/api/v1/activation/task-eta",
 		localhostOnly(activationhandler.NewHandler(permService,
 			claudecode.AdapterName, claudecode.PermissionKeyInstructions, logger)))
-
-	return permService
 }
 
 // registerHookRoutes wires the hook receivers: Claude Code's PermissionRequest/
@@ -1153,31 +1161,27 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 // nothing executable is installed. The detector satisfies hermes.HookTarget's
 // three methods, the same set opencode's receiver calls.
 func registerHookRoutes(mux *http.ServeMux, detector *services.SessionDetector, metricsCollector outbound.MetricsCollector, permService *services.PermissionService, logger outbound.Logger) {
-	// mux.Handle, not HandleFunc: each constructor returns a hookjson.HookHandler
-	// — the handler together with the confiner it enforces #1361 with — which
-	// satisfies http.Handler through its embedded HandlerFunc (issue #1390).
-	mux.Handle("POST "+claudecode.HookEndpointPath,
+	// Agents post to the loopback URL daemonaddr resolves, so every receiver
+	// sits behind localhostOnly. post is the one place that adds the guard;
+	// register a new receiver through it. It takes an http.Handler because each
+	// constructor returns a hookjson.HookHandler — the handler together with
+	// the confiner it enforces #1361 with (issue #1390).
+	post := func(path string, h http.Handler) {
+		mux.HandleFunc("POST "+path, localhostOnly(h.ServeHTTP))
+	}
+	post(claudecode.HookEndpointPath,
 		claudecode.NewHookHandler(detector, metricsCollector, permService, logger))
-	mux.Handle("POST "+claudecode.StatuslineEndpointPath,
+	post(claudecode.StatuslineEndpointPath,
 		claudecode.NewStatuslineHandler(metricsCollector, permService, logger))
-	mux.Handle("POST "+codex.HookEndpointPath,
-		codex.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+copilot.HookEndpointPath,
-		copilot.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+geminicli.HookEndpointPath,
-		geminicli.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+vibe.HookEndpointPath,
-		vibe.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+kirocli.HookEndpointPath,
-		kirocli.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+pi.HookEndpointPath,
-		pi.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+opencode.HookEndpointPath,
-		opencode.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+hermes.HookEndpointPath,
-		hermes.NewHookHandler(detector, permService, logger))
-	mux.Handle("POST "+antigravity.HookEndpointPath,
-		antigravity.NewHookHandler(detector, permService, logger))
+	post(codex.HookEndpointPath, codex.NewHookHandler(detector, permService, logger))
+	post(copilot.HookEndpointPath, copilot.NewHookHandler(detector, permService, logger))
+	post(geminicli.HookEndpointPath, geminicli.NewHookHandler(detector, permService, logger))
+	post(vibe.HookEndpointPath, vibe.NewHookHandler(detector, permService, logger))
+	post(kirocli.HookEndpointPath, kirocli.NewHookHandler(detector, permService, logger))
+	post(pi.HookEndpointPath, pi.NewHookHandler(detector, permService, logger))
+	post(opencode.HookEndpointPath, opencode.NewHookHandler(detector, permService, logger))
+	post(hermes.HookEndpointPath, hermes.NewHookHandler(detector, permService, logger))
+	post(antigravity.HookEndpointPath, antigravity.NewHookHandler(detector, permService, logger))
 }
 
 // publishAddrFile writes the addr file and thereby signals "the daemon is

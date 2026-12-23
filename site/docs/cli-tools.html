@@ -140,7 +140,7 @@ irrlichd --record</code></pre>
       <ul>
         <li>Watches Claude Code, Codex, Pi, Aider, Kiro CLI, Antigravity, Mistral Vibe, GitHub Copilot, Junie, Muse, DeepSeek Harness, and Gemini CLI transcripts; OpenCode's and Hermes Agent's SQLite stores; plus the Gas Town and <a href="worker-list.html">worker list</a> orchestrators (multi-agent coordinator layers distinct from the per-agent <a href="adapters.html">adapters</a> above)</li>
         <li>Tracks session state via deterministic state machine</li>
-        <li>Serves HTTP API on <code>localhost:7837</code></li>
+        <li>Serves HTTP API on <code>localhost:7837</code>, to requests addressed to a host name it knows (see <a href="configuration.html#allowed-hosts"><code>IRRLICHT_ALLOWED_HOSTS</code></a>)</li>
         <li>Serves WebSocket stream for real-time updates</li>
         <li>Advertises via mDNS (<code>_irrlicht._tcp</code>) when <code>IRRLICHT_MDNS=1</code> is set &mdash; off by default (see <a href="configuration.html">Configuration</a>)</li>
         <li>Listens on Unix socket at <code>~/.local/share/irrlicht/irrlichd.sock</code></li>
@@ -267,7 +267,7 @@ irrlichtrelay --version</code></pre>
         <li><code>--tls-cert</code> &mdash; PEM certificate file for native TLS (<code>wss://</code>); pair with <code>--tls-key</code> (default empty)</li>
         <li><code>--tls-key</code> &mdash; PEM private-key file for native TLS (<code>wss://</code>); pair with <code>--tls-cert</code> (default empty)</li>
         <li><code>--auth</code> &mdash; Authentication mode: <code>off</code> (trusted LAN, accept any hello) or <code>tokens-file[:PATH]</code> (verify a hashed bearer token; PATH defaults to <code>&lt;data-dir&gt;/tokens.json</code>) (default <code>off</code>)</li>
-        <li><code>--origin-allowlist</code> &mdash; Comma-separated <code>Origin</code> hosts allowed for browser WS clients (empty = allow all, loopback-safe) (default empty)</li>
+        <li><code>--origin-allowlist</code> &mdash; Comma-separated <code>Origin</code> hosts allowed for browser WS clients (default empty &rarr; loopback origins only). Set it to the host name in the browser&rsquo;s address bar, with the port if there is one, when the dashboard is opened under any other name; the list replaces the default</li>
         <li><code>--data-dir</code> &mdash; State directory for the tokens file (default empty &rarr; <code>$IRRLICHT_HOME</code> or <code>~/.local/share/irrlicht</code>)</li>
         <li><code>--max-msg-bytes</code> &mdash; Max inbound WebSocket message size in bytes; <code>0</code> disables (default <code>1048576</code>)</li>
         <li><code>--max-conns</code> &mdash; Max total concurrent connections; <code>0</code> disables (default <code>256</code>)</li>
@@ -280,7 +280,8 @@ irrlichtrelay --version</code></pre>
 
       <pre><code># Listen on the LAN with a bearer-token allowlist and native TLS
 irrlichtrelay serve --addr 0.0.0.0:7839 --auth tokens-file \
-  --tls-cert /etc/irrlicht/relay.pem --tls-key /etc/irrlicht/relay.key
+  --tls-cert /etc/irrlicht/relay.pem --tls-key /etc/irrlicht/relay.key \
+  --origin-allowlist relay.example.com:7839
 
 # Cap message size and per-IP connections on a shared box
 irrlichtrelay serve --max-msg-bytes 524288 --max-conns-per-ip 8</code></pre>

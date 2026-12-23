@@ -445,6 +445,13 @@ function renderPermissionRow(a, p) {
   return row;
 }
 
+// explainRefusedAnswer replaces the wizard's intro: the daemon takes answers
+// from its own machine only, so a dashboard on another device gets a 403.
+function explainRefusedAnswer() {
+  const intro = document.getElementById('permissions-intro');
+  if (intro) intro.textContent = 'Permissions cannot be changed from here. Answer on the computer that runs irrlichd.';
+}
+
 // postPermissionAnswers submits an answer batch and resolves with the new
 // snapshot, or null on any failure. Shared by Apply and per-row Retry.
 function postPermissionAnswers(answers) {
@@ -452,7 +459,10 @@ function postPermissionAnswers(answers) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ answers }),
-  }).then(r => r.ok ? r.json() : null).catch(() => null);
+  }).then(r => {
+    if (r.status === 403) explainRefusedAnswer();
+    return r.ok ? r.json() : null;
+  }).catch(() => null);
 }
 
 function submitPermissionsWizard() {

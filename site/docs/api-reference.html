@@ -100,6 +100,8 @@
         <li><strong>Unix socket:</strong> <code>~/.local/share/irrlicht/irrlichd.sock</code></li>
       </ul>
 
+      <p>Every TCP request must carry a <code>Host</code> header the daemon knows: <code>localhost</code> or a loopback address, the address it is bound to, or a name listed in <a href="configuration.html#allowed-hosts"><code>IRRLICHT_ALLOWED_HOSTS</code></a>. Any other gets <code>403</code>. Over the Unix socket the header is not checked.</p>
+
       <h2>Endpoints</h2>
 
       <h3>GET /api/v1/sessions</h3>
@@ -340,7 +342,7 @@ curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</co
 }</code></pre>
 
       <h3>POST /api/v1/permissions/answer</h3>
-      <p>Submits wizard answers: <code>{"answers": [{"agent": "claude-code", "permission": "hooks", "grant": true}]}</code>. Grants are exercised immediately (hook install, watcher start); revokes actively undo (hook uninstall, watcher stop). Returns the updated snapshot. First answer wins when both surfaces have the wizard open &mdash; the daemon broadcasts <code>permissions_updated</code> so the other surface dismisses.</p>
+      <p>Submits wizard answers: <code>{"answers": [{"agent": "claude-code", "permission": "hooks", "grant": true}]}</code>. Grants are exercised immediately (hook install, watcher start); revokes actively undo (hook uninstall, watcher stop). Returns the updated snapshot. First answer wins when both surfaces have the wizard open &mdash; the daemon broadcasts <code>permissions_updated</code> so the other surface dismisses. The route is localhost-only: a request from another machine gets <code>403</code>.</p>
 
       <h3>POST /api/v1/permissions/reload</h3>
       <p>Reloads <code>permissions.json</code> after another local process changes stored consent. The request has no body. The route is localhost-only, and it rejects cross-origin browser requests. The caller cannot supply a grant. The daemon only adopts the values in its own store and applies or removes their effects.</p>
@@ -545,7 +547,7 @@ curl -X POST http://127.0.0.1:7837/api/v1/hooks/claudecode/statusline \
 
       <p>Every other hook-capable adapter has its own receiver, one route per adapter: <code>/api/v1/hooks/codex</code>, <code>/api/v1/hooks/copilot</code>, <code>/api/v1/hooks/gemini-cli</code>, <code>/api/v1/hooks/mistral-vibe</code>, <code>/api/v1/hooks/kiro-cli</code>, <code>/api/v1/hooks/pi</code>, <code>/api/v1/hooks/opencode</code>, <code>/api/v1/hooks/hermes</code>, and <code>/api/v1/hooks/antigravity</code>. The body is that agent&rsquo;s own hook-event JSON, delivered by the hook entry, extension, or plugin the daemon installs for it &mdash; for agents that can only run a command, that entry is <code>irrlichd hook-post &lt;adapter&gt;</code>, which reads the payload on stdin and POSTs it to the running daemon&rsquo;s address. The daemon uses the events to refine that adapter&rsquo;s session state. Each route accepts <code>POST</code> only and is consent-gated behind the adapter&rsquo;s hook permission: while that permission is pending or denied, payloads are dropped. These routes are local and unauthenticated; a <code>transcript_path</code> in a body is only opened when it lies under the adapter&rsquo;s own watched root. See <a href="adapters.html">Adapters</a> for what each agent installs.</p>
 
-      <p>Every receiver returns <code>200</code> with an empty body, including when the payload is dropped for missing consent or for a <code>transcript_path</code> outside the adapter&rsquo;s root &mdash; refusals are logged, never reported by status code. It returns <code>400</code> for a body that is not valid JSON (and, on a receiver that confines a <code>transcript_path</code>, for one that has none), and <code>405</code> for any method other than <code>POST</code>.</p>
+      <p>Every hook receiver, Claude Code&rsquo;s two included, is localhost-only: a request from another machine gets <code>403</code>. Otherwise it returns <code>200</code> with an empty body, including when the payload is dropped for missing consent or for a <code>transcript_path</code> outside the adapter&rsquo;s root &mdash; refusals are logged, never reported by status code. It returns <code>400</code> for a body that is not valid JSON (and, on a receiver that confines a <code>transcript_path</code>, for one that has none), and <code>405</code> for any method other than <code>POST</code>.</p>
 
 <pre><code># A Codex Stop hook event, as the installed hook entry delivers it
 curl -X POST http://127.0.0.1:7837/api/v1/hooks/codex \
