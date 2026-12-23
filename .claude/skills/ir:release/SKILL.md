@@ -1109,8 +1109,15 @@ git status --short
 
 git checkout -b "release/v$NEW_VERSION"
 git commit -m "chore: release v$NEW_VERSION"
-git push -u origin "release/v$NEW_VERSION"
+tools/push-attested.sh
 ```
+
+The pre-push hook refuses a plain `git push` of a branch on a host that
+attests. Give the call a 600 s timeout. When it reports `TIMEOUT` or
+`NOT RUN`, run it again: it keeps the gates that passed. Exit 2 with "refused
+to attest" means this host covers no gate: only then use
+`git push -u origin "release/v$NEW_VERSION"`. Go on to 7b only after exit 0,
+or exit 3 (pushed, no status: CI runs the macOS jobs).
 
 ### 7b. Open the release PR
 
@@ -1173,7 +1180,7 @@ if [ "$BASE_SHA" != "$CURRENT_MAIN" ]; then
   echo "  3. Re-run Step 5 (tests) + Step 6 (build artifacts) on the new base."
   echo "  4. Re-run Step 6.5 (bump cask sha to the new DMG)."
   echo "  5. Force-push the rebased branch:"
-  echo "       git push -f origin release/v$NEW_VERSION"
+  echo "       tools/push-attested.sh --force-with-lease"
   echo "     The existing PR will update — do NOT re-run gh pr create."
   echo "  6. Update BASE_SHA, then re-run this guard:"
   echo "       git rev-parse origin/main > /tmp/irrlicht-release-base.sha"

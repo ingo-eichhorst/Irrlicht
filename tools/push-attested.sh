@@ -14,7 +14,9 @@
 # It adds no check and skips none. Each step is a command that exists:
 #   1. tools/preflight.sh --attest --budget <left>        every covered gate
 #   2. git push, with the pre-push hook on (PREPUSH_BUDGET=<left>); where no
-#      hook is installed, tools/preflight.sh --changed first
+#      hook is installed, tools/preflight.sh --changed first. PUSH_ATTESTED
+#      names the commit step 1 passed on: on a host that attests, the hook
+#      refuses a branch push without it
 #   3. tools/preflight.sh --attest --post                 answers from step 1
 #
 # RUN IT AGAIN when the budget runs out. The pass ledger keeps every gate that
@@ -100,7 +102,7 @@ else
       die 1 "the pre-push checks did not pass (above); nothing was pushed"
   fi
   say "2/3 push to $remote/$branch"
-  PREPUSH_BUDGET="$budget" git push ${LEASE:+"$LEASE"} -u "$remote" "$branch" ||
+  PUSH_ATTESTED="$head" PREPUSH_BUDGET="$budget" git push ${LEASE:+"$LEASE"} -u "$remote" "$branch" ||
     die 1 "git push failed (above). If it names tools/preflight.sh --changed --chunk commands, run those first: no budget starts a mutation suite. Then, as for any TIMEOUT or NOT RUN, run this command again."
 fi
 

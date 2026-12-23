@@ -260,7 +260,9 @@ hook on, and posts the `local-preflight` status in time, so CI skips
 runner. Give the call a 600s timeout. When it reports `TIMEOUT` or `NOT RUN`,
 run it again: it keeps the gates that passed. Exit 2 with "refused to attest"
 advice means this host covers no gate, and only then is a plain `git push`
-right. `ir:exec` runs the same steps itself.
+right. The pre-push hook refuses a plain branch push on a host that covers
+gates; `PREPUSH_UNATTESTED=1 git push` skips only that refusal, when CI should
+run the macOS jobs on purpose.
 
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook

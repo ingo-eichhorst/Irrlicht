@@ -1411,12 +1411,32 @@ A commit that is already on the remote can still be posted, but `decide` may
 have answered. Re-run **all** jobs of the `Tests` and `macOS (Swift)` runs
 then: re-running only the failed ones keeps `decide`'s old answer.
 
-**The same by hand** (`ir:exec` does this before it opens a PR):
+**The hook refuses a plain push.** Four PRs went out on 2026-12-23 without a
+status (#2296, #2300, #2303, #2306), so a written rule was not enough. On a
+host that covers at least one gate, `tools/git-hooks/pre-push` refuses a push
+of new commits to any branch but `main` unless `PUSH_ATTESTED` names exactly
+that commit. `tools/push-attested.sh` sets it once every covered gate has
+passed.
+
+- Not asked about: tags, deletions and `main`.
+- Let through, with a line on stderr saying why: a host that covers no gate, a
+  login no host maps to, and a `gh` that does not answer. None of them could
+  post a status, and CI then runs every job.
+- `PREPUSH_UNATTESTED=1 git push` skips this check and keeps the others.
+- `git push --no-verify` skips the hook, and this check with it. Like the
+  status itself, it stops a forgotten step, not a deliberate one.
+- `push-attested.sh` pushes the checked-out branch under its own name. From a
+  detached HEAD, run `git switch -c <the PR's branch>` first.
+
+`tools/lib/pre-push-attested_test.sh` drives the real hook and script in a
+sandbox, and `tools/lib/pre-push-attested-mutations_test.sh` breaks each rule.
+
+**The same by hand**, for a branch the script cannot push:
 
 ```bash
 git commit …                                  # attest refuses a dirty tree
 tools/preflight.sh --attest --only <group>    # once per covered group; each pass lands in the ledger
-git push -u origin <branch>
+PUSH_ATTESTED=$(git rev-parse HEAD) git push -u origin <branch>
 tools/preflight.sh --attest --post            # every covered gate again, then the post
 ```
 
@@ -1593,8 +1613,8 @@ them. A larger budget does not change this.
 So the pre-push hook (`--changed --budget 540`) refuses a push until the
 selected suites have records. A suite with no bounded input set is keyed on
 the whole tree, so its record must come from the tree being pushed. Commit, run
-the printed chunk calls, then push. `PREPUSH_BUDGET=0 git push` runs them
-inside the hook instead.
+the printed chunk calls, then push. `tools/push-attested.sh --budget 0` runs
+them inside the hook instead.
 
 **`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
 only every n-th, starting at the k-th, in name order. Without `--changed` every
