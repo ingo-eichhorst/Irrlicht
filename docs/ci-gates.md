@@ -1352,8 +1352,13 @@ fits one 600 s call, and a strict attest run there ran it. The local run is
 authoritative (the maintainer's reading (a) on #2264): a toolchain that
 differs from CI's (Go, Node, the runner image) no longer excludes a row. A
 row stays excluded when the host cannot run its gate, or until the host has
-been probed: every `maintainer-mac` row stays excluded until the maintainer
-probes that Mac.
+been probed.
+
+**The maintainer's Mac covers `go-test` since 2026-12-23**, when strict attest
+runs passed every `go-test` row there (macOS 27.0.1, Xcode 26.3). Its two Swift
+rows stay excluded: the suite fails 65 of 890 tests on that Mac, 64 image
+snapshots that differ from the committed references and one AppKit view walk in
+`SettingsViewTests`. The rows' reasons in the list give the detail.
 
 **The Factory host covers every row since 2026-12-22**, when the maintainer
 installed Xcode 27.3 there. Until then it had no XCTest, which excluded both
@@ -1367,7 +1372,8 @@ attested run skips their gate: `--attest` refuses `--changed` and `--chunk`,
 the two flags that start a suite.
 
 CI skips a job only when one host covers every row of it: all three macOS jobs
-for a status the Factory host posted, none for the maintainer's Mac.
+for a status the Factory host posted, and only `go-test` for one the
+maintainer's Mac posted.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 
