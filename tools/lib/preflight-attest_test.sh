@@ -114,6 +114,7 @@ stub "$SB/tools/skill-lint.sh" skilllint
 stub "$SB/tools/site-lint.sh" sitelint
 stub "$SB/tools/lib/site-lint_test.sh" sitelinttest
 stub "$SB/tools/state-vocabulary-lint.sh" svl
+stub "$SB/tools/third-party-notices.sh" notices
 # Two mutation suites, so the uncovered mutation-suite gate has something it
 # must not run.
 stub "$SB/tools/lib/cli-version-mutations_test.sh" clifix

@@ -170,10 +170,11 @@ cp tools/preflight.sh "$SB/tools/" &&
      tools/lib/swift-mutation-assert.sh "$SB/tools/lib/" &&
   cp tools/lib/quotachiplayout-mutations_test.sh "$SB/tools/lib/swift-fixture-copy_test.sh" \
   || { echo "FAIL: could not build the preflight sandbox" >&2; exit 1; }
-# The tools group's other unscoped gate, stubbed: it lints the whole repo,
-# which is not what is under test here.
+# The tools group's other gates, stubbed: they read the whole repo, which is
+# not what is under test here.
 printf '#!/usr/bin/env bash\necho "stub state-vocabulary lint"\nexit 0\n' >"$SB/tools/state-vocabulary-lint.sh"
-chmod +x "$SB/tools/preflight.sh" "$SB/tools/state-vocabulary-lint.sh"
+printf '#!/usr/bin/env bash\necho "stub third-party notices"\nexit 0\n' >"$SB/tools/third-party-notices.sh"
+chmod +x "$SB/tools/preflight.sh" "$SB/tools/state-vocabulary-lint.sh" "$SB/tools/third-party-notices.sh"
 pass_file "$SB/tools/lib/a_test.sh"
 # A no-XCTest host: a real developer dir with no XCTest, and xcrun unable to
 # resolve a platform — swift_xctest_probe's `absent`.

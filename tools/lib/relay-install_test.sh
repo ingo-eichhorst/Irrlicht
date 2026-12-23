@@ -197,6 +197,7 @@ out="$(run_installer "$root" --version 0.6.4)"; rc=$?
 assert_eq "$rc" "0" "install: exits 0"
 assert_present "$root/root/opt/irrlichtrelay/bin/irrlichtrelay" "install: installs the relay binary"
 assert_present "$root/root/opt/irrlichtrelay/Resources/web/index.html" "install: keeps the dashboard layout"
+assert_present "$root/root/opt/irrlichtrelay/THIRD_PARTY_NOTICES.md" "install: keeps the licence notices beside the binary's tree"
 assert_present "$root/root/etc/systemd/system/irrlichtrelay.service" "install: writes the systemd unit"
 if [[ -f "$root/root/etc/systemd/system/irrlichtrelay.service" ]]; then
     unit="$(cat "$root/root/etc/systemd/system/irrlichtrelay.service")"

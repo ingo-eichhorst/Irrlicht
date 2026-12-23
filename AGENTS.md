@@ -198,6 +198,9 @@ Before marking a ticket done, run the full suite — every layer must pass:
   time, so a partition split across lines — a `switch` with two arms and a
   `default` — is invisible to it: it complements review rather than replacing
   it. `tools/lib/state-vocabulary-lint_test.sh` carries the mutation fixtures.
+- Third-party notices: a new dependency that ends up in a release needs an entry
+  in `THIRD_PARTY_NOTICES.md`. Run `tools/third-party-notices.sh` to write it,
+  never by hand; `--check` is the gate (preflight's `tools` group, linux.yml).
 - Skill files: `tools/skill-lint.sh` (`.claude/skills/**/*.md`). AGENTS.md's
   own 400-line budget (#1742 — this file is force-injected into every agent
   session via CLAUDE.md's `@AGENTS.md` import, so it never gets to just grow):

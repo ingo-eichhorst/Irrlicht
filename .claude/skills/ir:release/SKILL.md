@@ -324,6 +324,17 @@ Then:
 Do not substitute a narrower, diff-only check for this step — closing that
 gap for good is the point.
 
+### 4c. Regenerate the third-party notices (mandatory)
+
+```bash
+tools/third-party-notices.sh
+```
+
+Every archive carries `THIRD_PARTY_NOTICES.md`, so it has to name exactly what
+this host links, its Go version included. `tools/build-release.sh` compares the
+file with a fresh regeneration before it builds and stops if they differ. If the
+script stops on a licence it does not know, a person reads that licence first.
+
 ## Step 5: Run Tests
 
 ```bash
@@ -483,7 +494,8 @@ rm -rf /tmp/irrlichd-tarball && mkdir -p /tmp/irrlichd-tarball/web
 cp /tmp/irrlichd-darwin-universal /tmp/irrlichd-tarball/irrlichd
 ( cd "$(git rev-parse --show-toplevel)" && \
   sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-  while read -r f; do cp "platforms/web/$f" /tmp/irrlichd-tarball/web/; done )
+  while read -r f; do cp "platforms/web/$f" /tmp/irrlichd-tarball/web/; done
+  cp THIRD_PARTY_NOTICES.md LICENSE /tmp/irrlichd-tarball/ )
 tar -czf /tmp/irrlichd-darwin-universal.tar.gz -C /tmp/irrlichd-tarball .
 ```
 
@@ -510,7 +522,8 @@ for arch in amd64 arm64; do
   cp "/tmp/irrlichd-linux-$arch" "/tmp/irrlichd-linux-tarball-$arch/irrlichd"
   ( cd "$(git rev-parse --show-toplevel)" && \
     sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-    while read -r f; do cp "platforms/web/$f" "/tmp/irrlichd-linux-tarball-$arch/web/"; done )
+    while read -r f; do cp "platforms/web/$f" "/tmp/irrlichd-linux-tarball-$arch/web/"; done
+    cp THIRD_PARTY_NOTICES.md LICENSE "/tmp/irrlichd-linux-tarball-$arch/" )
   tar -czf "/tmp/irrlichd-linux-$arch.tar.gz" -C "/tmp/irrlichd-linux-tarball-$arch" .
 done
 ```
@@ -539,7 +552,8 @@ for arch in amd64 arm64; do
   cp "/tmp/irrlichtrelay-linux-$arch" "/tmp/relay-tarball-$arch/bin/irrlichtrelay"
   ( cd "$(git rev-parse --show-toplevel)" && \
     sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-    while read -r f; do cp "platforms/web/$f" "/tmp/relay-tarball-$arch/Resources/web/"; done )
+    while read -r f; do cp "platforms/web/$f" "/tmp/relay-tarball-$arch/Resources/web/"; done
+    cp THIRD_PARTY_NOTICES.md LICENSE "/tmp/relay-tarball-$arch/" )
   tar -czf "/tmp/irrlichtrelay-linux-$arch.tar.gz" -C "/tmp/relay-tarball-$arch" .
 done
 ```
@@ -645,8 +659,10 @@ so relocate their outputs there (see "Artifact paths" at the top of Step 6).
    mkdir -p "$APP_STAGING/Contents/Resources/web"
    ( cd "$(git rev-parse --show-toplevel)" && \
      sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-     while read -r f; do cp "platforms/web/$f" "$APP_STAGING/Contents/Resources/web/"; done )
+     while read -r f; do cp "platforms/web/$f" "$APP_STAGING/Contents/Resources/web/"; done
+     cp THIRD_PARTY_NOTICES.md LICENSE "$APP_STAGING/Contents/Resources/" )
    ```
+   The last line is the licence notices, which every archive has to carry.
 5. **Write a resolved `Info.plist`** to `$APP_STAGING/Contents/Info.plist`.
    This is a hand-written file, *not* a copy of `platforms/macos/Irrlicht/Resources/Info.plist`
    (which contains unresolved Xcode variables like `$(PRODUCT_NAME)`). Use
@@ -1068,7 +1084,7 @@ on `main`.
 # Core release artefacts plus any doc surface the Step 4b sweep
 # (`/ir:doc-review`) may have fixed. The `git add -- ...` form is
 # safe for missing files/globs.
-git add version.json CHANGELOG.md site/ docs/ \
+git add version.json CHANGELOG.md THIRD_PARTY_NOTICES.md site/ docs/ \
         platforms/macos/Irrlicht/Resources/Info.plist \
         tools/homebrew-tap/Casks/irrlicht.rb
 # Highlight sources (Step 2b — `site/` covers only the site copies; the GitHub

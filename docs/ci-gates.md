@@ -123,6 +123,21 @@ CI parity section (chunking, the budget, and what it makes visible).
   absent from `site/sitemap.xml` (a warning; `--strict` promotes it). Runs as
   linux.yml's "Lint the static site" step and as `tools/preflight.sh`'s `site`
   group; its mutation corpus is `tools/lib/site-lint_test.sh`.
+- Third-party notices: `tools/third-party-notices.sh --check` fails when a
+  component compiled into a release has no entry, or an entry without its
+  version, licence id or licence text, in `THIRD_PARTY_NOTICES.md`. The
+  components are the Go modules `go list -deps ./cmd/...` links in `core/`, the
+  Go standard library, the Swift packages the app's non-test targets use, and
+  the npm packages `platforms/vscode/src` imports, which esbuild copies into the
+  `.vsix`. The release build checks that last list against the finished bundle.
+  The fix is always `tools/third-party-notices.sh`, which rewrites the section;
+  never edit it by hand. A version bump that leaves an entry behind prints a
+  note and passes, so a dependency PR stays green. `tools/build-release.sh` runs
+  the stricter `--check --exact` before it builds, and the release skill
+  regenerates the file first. Runs as linux.yml's "Check the third-party
+  notices" step and in `tools/preflight.sh`'s `tools` group. Its tests,
+  `tools/lib/third-party-notices_test.sh`, remove entries from a copy of the
+  committed file and require the check to name each one.
 - POSIX shell scripts: `tools/posix-lint.sh` checks every file git knows
   about — tracked, plus **untracked and not gitignored** (#1611) — whose
   **first line** is a `#!/bin/sh` shebang; today eight, by the
@@ -1201,6 +1216,7 @@ derivation to the whole tree.
 | security scan | always run: a live vulnerability database | — |
 | linux parity | always run: a Docker image built from the network | — |
 | state-vocabulary lint | `.` (its corpus is every tracked file) | shell |
+| third-party notices | `core`, Go-workspace files, `platforms/macos/Package.swift` and `Package.resolved`, `platforms/vscode/src` and its `package-lock.json`, `THIRD_PARTY_NOTICES.md`, `tools/third-party-notices.sh` | go, shell |
 | ARS architecture gate | `core`, `tools/ars-gate.sh`, Go-workspace files, plus the local `origin/main` SHA | go, jq, ars |
 | go vet (core) | `core`, Go-workspace files | go |
 | core module tests | `core`, Go-workspace files, and `GATE_LEDGER_GO_TEST_READS`: `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, `tools/replay-fixtures.sh` | go, node (`ui_release_tree_test.go` runs it) |

@@ -405,7 +405,8 @@ build_sandbox() {
        "$LIB"/swift-suite.sh "$LIB"/swift-mutation-assert.sh "$LIB"/mutation-assert.sh "$SB/tools/lib/" ||
     { echo "FAIL: could not build the preflight sandbox" >&2; exit 1; }
   printf '#!/usr/bin/env bash\nexit 0\n' >"$SB/tools/state-vocabulary-lint.sh"
-  chmod +x "$SB/tools/preflight.sh" "$SB/tools/state-vocabulary-lint.sh"
+  cp "$SB/tools/state-vocabulary-lint.sh" "$SB/tools/third-party-notices.sh"
+  chmod +x "$SB/tools/preflight.sh" "$SB/tools/state-vocabulary-lint.sh" "$SB/tools/third-party-notices.sh"
   # A host with no XCTest (swift_xctest_probe answers absent), and a go that
   # only reports a version, so the ledger's toolchain key is computable.
   printf '#!/usr/bin/env bash\necho "%s"\n' "$TMP/clt" >"$BIN/xcode-select"

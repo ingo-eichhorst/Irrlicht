@@ -22,6 +22,54 @@ DMG_NAME="Irrlicht-${VERSION}.dmg"
 
 VSIX_NAME="irrlicht-vscode-${VERSION}.vsix"
 
+# ── Licence files (every archive carries them) ────────────────────────
+# MIT, BSD and Apache-2.0 require the notices of the code compiled into a
+# binary to travel with every copy of it. Up to v0.6.11 no archive did.
+NOTICE_FILES=(THIRD_PARTY_NOTICES.md LICENSE)
+
+copy_notices() {
+    local dest="$1" f
+    for f in "${NOTICE_FILES[@]}"; do
+        cp "$f" "$dest/"
+    done
+}
+
+# require_notices <tarball>: refuse a tarball that lacks one, or holds an empty
+# one. Reads the finished archive, not the directory it was made from.
+require_notices() {
+    local tarball="$1" f
+    for f in "${NOTICE_FILES[@]}"; do
+        if [[ -z "$(tar -xzOf "$tarball" "./$f" 2>/dev/null | head -c 1)" ]]; then
+            echo "ERROR: $tarball carries no $f" >&2
+            exit 1
+        fi
+    done
+}
+
+# require_vsix_notices <vsix>: refuse an extension without the notices, or one
+# that bundles an npm package they have no entry for. esbuild writes each
+# file's node_modules/ path into the bundle; none at all means the bundle is
+# minified and this check is blind, which must not read as "nothing bundled".
+require_vsix_notices() {
+    local vsix="$1" notices="${NOTICE_FILES[0]}" bundled name
+    if ! unzip -p "$vsix" "extension/$notices" 2>/dev/null | cmp -s - "$notices"; then
+        echo "ERROR: $vsix carries no $notices, or an old one" >&2
+        return 1
+    fi
+    bundled=$(unzip -p "$vsix" extension/dist/extension.js | grep -oE '(node_modules/(@[^/" ]+/)?[^/" ]+/)+' \
+        | sed -E 's#^(.*/)?node_modules/##; s#/$##' | sort -u)
+    if [[ -z "$bundled" ]]; then
+        echo "ERROR: the bundle in $vsix names no bundled package, so its notices cannot be checked" >&2
+        return 1
+    fi
+    while IFS= read -r name; do
+        if ! grep -qxF "### $name" "$notices"; then
+            echo "ERROR: $vsix bundles $name, which has no entry in $notices" >&2
+            return 1
+        fi
+    done <<<"$bundled"
+}
+
 # ── VS Code extension (.vsix, sideload) ───────────────────────────────
 # Builds from a COPY of platforms/vscode under $BUILD_DIR so that neither
 # `npm ci` (which wipes node_modules) nor the version stamp touches the
@@ -58,6 +106,8 @@ build_vscode_extension() {
     rsync -a --exclude-from="$src/.gitignore" \
         --exclude 'media/*.webm' --exclude 'media/*.mp4' --exclude 'media/*.gif' \
         "$src/" "$staging/" || return 1
+    # Only the notices: vsce already packs the extension's own LICENSE.
+    cp "$ROOT_DIR/${NOTICE_FILES[0]}" "$staging/" || return 1
     ( cd "$staging" \
         && node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=process.argv[1];fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")' "$VERSION" \
         && npm ci --ignore-scripts \
@@ -72,6 +122,7 @@ build_vscode_extension() {
         echo "ERROR: $out was not produced (or is empty)" >&2
         return 1
     fi
+    require_vsix_notices "$out" || return 1
     echo "  Created $BUILD_DIR/$VSIX_NAME"
 }
 
@@ -194,6 +245,14 @@ if [[ -n "${DEVELOPER_ID:-}" ]]; then
     echo "  Identity signs here; notarytool profile readable"
 fi
 
+# ── 0a. Third-party notices ───────────────────────────────────────────
+# The archives ship THIRD_PARTY_NOTICES.md as committed, so it has to name
+# exactly what this host is about to link, its Go version included. Fails in
+# seconds; the fix is to run tools/third-party-notices.sh and commit the file.
+echo ""
+echo "Checking third-party notices..."
+"$SCRIPT_DIR/third-party-notices.sh" --check --exact || exit 1
+
 # Clean build directory
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
@@ -241,7 +300,9 @@ rm -rf "$TARBALL_STAGING"
 mkdir -p "$TARBALL_STAGING/web"
 cp "$BUILD_DIR/${DAEMON_NAME}-darwin-universal" "$TARBALL_STAGING/${DAEMON_NAME}"
 copy_web_files "$TARBALL_STAGING/web"
+copy_notices "$TARBALL_STAGING"
 tar -czf "$BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz" -C "$TARBALL_STAGING" .
+require_notices "$BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz"
 rm -rf "$TARBALL_STAGING"
 echo "  Created $BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz"
 
@@ -263,7 +324,9 @@ build_linux_tarball() {
     mkdir -p "$staging/web"
     cp "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}" "$staging/${DAEMON_NAME}"
     copy_web_files "$staging/web"
+    copy_notices "$staging"
     tar -czf "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz" -C "$staging" .
+    require_notices "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz"
     rm -rf "$staging"
     echo "  Created $BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz"
 }
@@ -308,7 +371,9 @@ build_relay_linux_tarball() {
     mkdir -p "$staging/bin" "$staging/Resources/web"
     cp "$BUILD_DIR/${RELAY_NAME}-linux-${arch}" "$staging/bin/${RELAY_NAME}"
     copy_web_files "$staging/Resources/web"
+    copy_notices "$staging"
     tar -czf "$BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz" -C "$staging" .
+    require_notices "$BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz"
     rm -rf "$staging"
     echo "  Created $BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz"
 }
@@ -432,6 +497,10 @@ cp "$SWIFT_BIN" "$APP_CONTENTS/MacOS/${APP_NAME}"
 # Web UI lives next to the daemon — resolved by irrlichd at runtime via
 # <exe>/../Resources/web (see resolveUIDir in core/cmd/irrlichd/main.go).
 copy_web_files "$APP_CONTENTS/Resources/web"
+
+# The zip, the DMG and the PKG are all made from this bundle, so this one copy
+# puts the notices into each. Settings → Updates → Acknowledgements opens it.
+copy_notices "$APP_CONTENTS/Resources"
 
 # AppIcon — required for menu bar / Finder display.
 cp platforms/macos/Irrlicht/Resources/AppIcon.icns "$APP_CONTENTS/Resources/AppIcon.icns"

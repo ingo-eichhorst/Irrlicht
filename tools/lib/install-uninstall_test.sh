@@ -33,7 +33,7 @@ INSTALL_SH="$REPO_ROOT/site/install.sh"
 NAME="install-uninstall_test"
 
 # The shell the installer is EXECUTED under, resolved once and shared by
-# run_uninstall and by check 9's parse test at the bottom.
+# run_uninstall and by check 10's parse test at the bottom.
 #
 # Not plain `sh` (#1423). Users get this script as `curl … | sh`, and on
 # Debian and Ubuntu that is dash — but on macOS, where these tests run in CI,
@@ -56,7 +56,7 @@ for candidate in dash ash; do
     fi
 done
 # Fall back to `sh` rather than failing: a developer machine without dash
-# should still be able to run this suite. Check 9 reports which one ran, so a
+# should still be able to run this suite. Check 10 reports which one ran, so a
 # weaker green never looks like a stronger one.
 INSTALL_RUNNER="${POSIX_SH:-sh}"
 
@@ -371,7 +371,73 @@ else
 fi
 
 # ===========================================================================
-# 9. The installer must stay POSIX-sh clean — it ships to Linux users via
+# 9. THE LICENCE NOTICES. A daemon-only install unpacks a tarball onto the
+#    machine, so the notices of the code in the binary have to land with it.
+#    They go beside the web files, and an uninstall takes them away again. A
+#    release made before they existed still installs.
+# ===========================================================================
+# run_daemon_install <root> <with|without> — serve a release tarball through a
+# curl stub and run the real `--daemon-only` path. An unexpected URL fails, so
+# nothing here can reach the network.
+run_daemon_install() {
+    local root="$1" notices="$2" asset
+    rm -rf "$root/payload" "$root/release"
+    mkdir -p "$root/payload/web" "$root/release"
+    printf '#!/bin/sh\nexit 0\n' >"$root/payload/irrlichd"
+    printf '<html></html>\n' >"$root/payload/web/index.html"
+    if [[ "$notices" == with ]]; then
+        printf 'fixture notices\n' >"$root/payload/THIRD_PARTY_NOTICES.md"
+        printf 'fixture licence\n' >"$root/payload/LICENSE"
+    fi
+    for asset in irrlichd-darwin-universal irrlichd-linux-amd64 irrlichd-linux-arm64; do
+        tar -czf "$root/release/$asset.tar.gz" -C "$root/payload" .
+    done
+    (cd "$root/release" && { shasum -a 256 ./*.tar.gz 2>/dev/null || sha256sum ./*.tar.gz; } \
+        | sed 's|\./||' >checksums.sha256)
+    cat >"$root/bin/curl" <<CURL
+#!/bin/sh
+output=""; url=""
+while [ "\$#" -gt 0 ]; do
+    case "\$1" in
+        -o) output="\$2"; shift 2 ;;
+        --proto|--proto-redir) shift 2 ;;
+        -*) shift ;;
+        *) url="\$1"; shift ;;
+    esac
+done
+case "\$url" in
+    https://github.com/*/releases/download/v9.9.9/*) cp "$root/release/\${url##*/}" "\$output" ;;
+    *) echo "curl stub: unexpected URL \$url" >&2; exit 92 ;;
+esac
+CURL
+    chmod +x "$root/bin/curl"
+    env -i \
+        HOME="$root/home" \
+        PATH="$root/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        IRRLICHT_TEST_APP_PATH="$root/app/Irrlicht.app" \
+        "$INSTALL_RUNNER" "$INSTALL_SH" --daemon-only --version 9.9.9 2>&1
+}
+
+root="$(new_env notices)"
+share="$root/home/.local/share/irrlicht"
+out="$(run_daemon_install "$root" with)"; rc=$?
+assert_eq "$rc" "0" "notices: the daemon-only install exits 0"
+assert_file_present "$root/home/.local/bin/irrlichd" "notices: the daemon is installed"
+assert_eq "$(cat "$share/THIRD_PARTY_NOTICES.md" 2>&1)" "fixture notices" "notices: the third-party notices land beside the web files"
+assert_eq "$(cat "$share/LICENSE" 2>&1)" "fixture licence" "notices: Irrlicht's own licence lands there too"
+make_irrlichd "$root/home/.local/bin/irrlichd" "$root/marker" 0
+out="$(run_uninstall "$root")"; rc=$?
+assert_eq "$rc" "0" "notices: the uninstall exits 0"
+assert_file_absent "$share/THIRD_PARTY_NOTICES.md" "notices: the uninstall removes the notices"
+assert_file_absent "$share/LICENSE" "notices: the uninstall removes the licence"
+
+root="$(new_env nonotices)"
+out="$(run_daemon_install "$root" without)"; rc=$?
+assert_eq "$rc" "0" "notices: a release from before they existed still installs"
+assert_file_present "$root/home/.local/bin/irrlichd" "notices: ...with its daemon"
+
+# ===========================================================================
+# 10. The installer must stay POSIX-sh clean — it ships to Linux users via
 #    `curl | sh`, where /bin/sh is typically dash.
 #
 #    NOTE ON REACH, and it is narrow (#1423). This is a PARSER check, and a

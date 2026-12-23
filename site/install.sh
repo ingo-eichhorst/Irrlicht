@@ -28,6 +28,10 @@ VERSION=""
 APP_PATH="${IRRLICHT_TEST_APP_PATH:-/Applications/Irrlicht.app}"
 DAEMON_PATH="$HOME/.local/bin/irrlichd"
 LAUNCHAGENT_PATH="$HOME/Library/LaunchAgents/io.irrlicht.app.daemon.plist"
+# The daemon-only install keeps the licence notices beside its web files, not
+# in ~/.local/bin, which other programs share.
+NOTICE_DIR="$HOME/.local/share/irrlicht"
+NOTICE_FILES="THIRD_PARTY_NOTICES.md LICENSE"
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -260,6 +264,9 @@ uninstall_previous() {
     # Remove daemon-only binary
     if [ -f "$DAEMON_PATH" ]; then
         rm -f "$DAEMON_PATH"
+        for _notice in $NOTICE_FILES; do
+            rm -f "$NOTICE_DIR/$_notice"
+        done
         removed_something=1
     fi
 
@@ -413,6 +420,14 @@ if [ "$DAEMON_ONLY" -eq 1 ]; then
     # An unmatched glob leaves the loop body unrun, which would install a
     # daemon with no dashboard and say nothing about it. Refuse instead.
     [ "$_web_count" -gt 0 ] || fail "Tarball carried no web/ files — refusing to install a dashboard-less daemon"
+    # The licence notices of the code in the binary, and Irrlicht's own licence.
+    # Releases up to v0.6.11 carry neither, and --version can still ask for
+    # one, so a tarball without them installs as before.
+    for _notice in $NOTICE_FILES; do
+        if [ -f "$TMPDIR/extract/$_notice" ]; then
+            install -m 644 "$TMPDIR/extract/$_notice" "$NOTICE_DIR/"
+        fi
+    done
     ok
 
     # On Linux, install a systemd user unit so the autostart command we print
