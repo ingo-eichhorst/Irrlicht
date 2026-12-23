@@ -629,7 +629,7 @@ cat > "$APP_CONTENTS/Info.plist" <<PLIST
     <key>NSAppleEventsUsageDescription</key>
     <string>Irrlicht uses AppleScript to bring the correct iTerm2 or Terminal.app window and tab to the front when you click a session row.</string>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright 2024 Anthropic. All rights reserved.</string>
+    <string>Copyright © 2025 Ingo Eichhorst</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>SUFeedURL</key>
