@@ -506,7 +506,7 @@ export IRRLICHT_ONBOARD_HOME IRRLICHT_ONBOARD_BIND_ADDR
 # per-attempt log, and bounded by CELL_TIMEOUT.
 run_attempt() {
   local agent="$1" cell="$2" n="$3" version="$4" role="${5:-}" vstart="" vend="" tag runs_root log pid rc deadline timed_out=0
-  local bundle="" mver="" err="" fcode="" stderr_txt="" cexit="null" caxes="[]" creason="" sexit="null" sreason=""
+  local bundle="" mver="" err="" fcode="" stderr_txt="" cexit="null" caxes="[]" creason="" sexit="null" sreason="" svers="[]"
   tag="$agent-$cell-${role:-$n}"
   RUN_ENV=()
   if [[ -n "$version" ]]; then
@@ -553,6 +553,7 @@ run_attempt() {
     stderr_txt="$(first_line "$(grep -v '^EXIT=' "$log" | awk 'NF' | tail -n 3 | tr '\n' ' ')")"
   fi
   if [[ "$mver" == "STAGED" ]]; then
+    svers="$(session_versions "$agent" "$bundle" "$tag")"
     local checkj="$NIGHT_DIR/logs/$tag.check.json" checke="$NIGHT_DIR/logs/$tag.check.err"
     "$OF" record check "$bundle" --json --repo-root "$REPO_ROOT" > "$checkj" 2> "$checke"
     cexit=$?
@@ -574,10 +575,12 @@ run_attempt() {
     --argjson cexit "$cexit" --argjson caxes "$caxes" --arg creason "$creason" \
     --argjson sexit "$sexit" --arg sreason "$sreason" --arg bundle "$rel" \
     --arg role "$role" --arg vreq "$version" --arg vstart "$vstart" --arg vend "$vend" \
+    --argjson svers "$svers" \
     '{agent: $agent, cell: $cell, attempt: $attempt, run_rc: $rc, manifest_verdict: $mver,
       error: $err, failure_code: $fcode, stderr: $stderr, check_exit: $cexit, check_axes: $caxes,
       check_reason: $creason, shape_exit: $sexit, shape_reason: $sreason, bundle: $bundle,
-      role: $role, version_requested: $vreq, version_start: $vstart, version_end: $vend}')" ||
+      role: $role, version_requested: $vreq, version_start: $vstart, version_end: $vend,
+      session_versions: $svers}')" ||
     die "cannot encode the attempt $tag"
   printf '%s\n' "$line" >> "$NIGHT_DIR/cells.jsonl" || die "cannot append to cells.jsonl"
   local graded
@@ -586,6 +589,23 @@ run_attempt() {
   ATTEMPT_FCODE="$fcode"
   ATTEMPT_RC="$rc"
   echo "nightly: $agent/$cell ${role:-attempt $n}${version:+ on $version}: $ATTEMPT_OUTCOME"
+}
+
+# session_versions <agent> <bundle> <tag>: prints, as a JSON array, the versions
+# that wrote the staged sessions, read by the agent's own session-versions.sh.
+# The CLI on PATH is not proof: a codex TUI hands its sessions to a background
+# server that updates itself (#2233). [] when the agent has no such script;
+# ["unknown"] when it has one that could not answer.
+session_versions() {
+  local agent="$1" bundle="$2" tag="$3" script folder t out
+  script="$REPO_ROOT/replaydata/agents/$agent/session-versions.sh"
+  [[ -f "$script" ]] || { echo "[]"; return 0; }
+  folder="$(jq -r '.scenario // ""' "$bundle/run-manifest.json" 2>/dev/null)"
+  t="$(find "$bundle/replaydata/agents/$agent/scenarios/$folder" -maxdepth 1 -name 'transcript.jsonl*' -type f 2>/dev/null | head -n1)"
+  if ! out="$(bash "$script" "$t" 2>"$NIGHT_DIR/logs/$tag.session-versions.err")" || [[ -z "$out" ]]; then
+    out="unknown"
+  fi
+  jq -Rnc '[inputs | select(. != "")]' <<<"$out"
 }
 
 # shape_cell <agent> <cell> <bundle> <tag>: diffs the staged transcript's format

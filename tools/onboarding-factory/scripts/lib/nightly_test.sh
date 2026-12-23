@@ -38,6 +38,7 @@ case "$PART" in both | installed | latest) ;; *) echo "  FAIL: unknown part '$PA
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NIGHTLY="$DIR/../nightly.sh"
 REPO="$(cd "$DIR/../../../.." && pwd)"
+SESSION_VERSIONS="$REPO/replaydata/agents/codex/session-versions.sh"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/nightly-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
@@ -114,6 +115,18 @@ beh="staged"; [[ -f "$CTL/rc.$cell.$n" ]] && beh="$(cat "$CTL/rc.$cell.$n")"
 mk() { # <verdict> [<error>]
   local b="$IRRLICHT_ONBOARD_RUNS_DIR/$agent/$cell-20261221-0300$n"
   mkdir -p "$b"
+  # "sess.<cell>.<n>": the rollout header's cli_version; default the CLI's own.
+  # An empty file stages a transcript with no header.
+  if [[ "$agent" == codex && "$1" == STAGED ]]; then
+    local t="$b/replaydata/agents/codex/scenarios/$cell" sv="$v"
+    mkdir -p "$t"
+    [[ -f "$CTL/sess.$cell.$n" ]] && sv="$(cat "$CTL/sess.$cell.$n")"
+    if [[ -n "$sv" ]]; then
+      jq -nc --arg v "$sv" '{type: "session_meta", payload: {cli_version: $v}}' > "$t/transcript.jsonl"
+    else
+      echo '{"type":"event_msg","payload":{}}' > "$t/transcript.jsonl"
+    fi
+  fi
   jq -n --arg v "$1" --arg e "${2:-}" --arg s "$cell" --arg vs "$vs" --arg ve "$ve" \
     '{verdict: $v, error: $e, scenario: $s, agent_cli_version_start: $vs, agent_cli_version_end: $ve}' > "$b/run-manifest.json"
 }
@@ -186,6 +199,7 @@ new_case() {
   mkdir -p "$CTL" "$NREPO/replaydata/agents/codex" "$NREPO/replaydata/agents/claudecode" "$NREPO/replaydata/agents/hermes" "$NREPO/replaydata/agents/opencode"
   : > "$NREPO/replaydata/agents/opencode/driver.sh"
   : > "$NREPO/replaydata/agents/codex/driver.sh"
+  cp "$SESSION_VERSIONS" "$NREPO/replaydata/agents/codex/session-versions.sh" || exit 1
   : > "$NREPO/replaydata/agents/claudecode/driver.sh"
   : > "$NREPO/replaydata/agents/hermes/driver.sh"
   printf '{"meta":{"verified_versions":{"codex":"0.147.0","claudecode":"2.1.260"}}}\n' > "$NREPO/replaydata/agents/scenarios.json"
@@ -602,6 +616,22 @@ report_rc
 assert_eq "an off-version night is red" "1" "$RREP"
 assert_contains "a version that moved is named" "version mismatch: requested 0.180.0, the run started on 0.180.0 and ended on 0.181.0" "$(cat "$CASE/report.out")"
 assert_contains "an unreadable one is named" "version unreadable: requested 0.180.0" "$(cat "$CASE/report.out")"
+
+echo "== latest: the version that wrote the session is what counts (#2233) =="
+new_case l_session
+echo "0.181.0" > "$CTL/sess.basic-turn.1"; : > "$CTL/sess.basic-turn.2"
+latest --agents codex
+assert_eq "the session's version is recorded" '["0.181.0"]' "$(line_of '.attempt == 1' '.session_versions | tojson')"
+assert_eq "one that cannot be read is recorded as unknown" '["unknown"]' "$(line_of '.attempt == 2' '.session_versions | tojson')"
+assert_eq "retried once, no control" "2" "$(calls codex basic-turn)"
+report_rc
+assert_eq "the night is red" "1" "$RREP"
+assert_contains "a session of another version is named" "version mismatch: requested 0.180.0, but a session was written by 0.181.0" "$(cat "$CASE/report.out")"
+assert_contains "an unreadable session version is named" "the transcript does not say which version wrote its session" "$(cat "$CASE/report.out")"
+new_case l_sessionok
+latest --agents codex,claudecode
+assert_eq "a session of the version under test is green" "1" "$(calls codex basic-turn)"
+assert_eq "an agent without the script records none" '[]' "$(line_of '.agent == "claudecode"' '.session_versions | tojson')"
 
 echo "== latest: the halt rule covers control runs, both ways =="
 new_case l_haltbefore

@@ -114,6 +114,27 @@
    "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
    "want_attribution_reason": "no control run: the version under test, 0.180.0, is itself the newest verified version"},
 
+  {"name": "a session written by the version under test is evidence",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "session_versions": ["0.180.0"]}],
+   "want_exit": 0, "want_verdict": "green", "want_cell": "green"},
+
+  {"name": "a session written by another version is never green and has no control",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "session_versions": ["0.180.0", "0.181.0"]}, {"check_exit": 1, "session_versions": ["0.181.0"]}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_reason": "version mismatch: requested 0.180.0, but a session was written by 0.181.0",
+   "want_attribution_reason": "no control run: attempt 1 is no evidence about 0.180.0 (version mismatch"},
+
+  {"name": "a session whose version is unreadable is never green",
+   "attempts": [{"check_exit": 0, "shape_exit": 0, "session_versions": ["unknown"]}, {"check_exit": 0, "shape_exit": 0, "session_versions": ["unknown"]}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_reason": "the transcript does not say which version wrote its session"},
+
+  {"name": "a control whose session another version wrote is no evidence",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}],
+   "controls": [{"check_exit": 0, "shape_exit": 0, "session_versions": ["0.181.0"]}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",
+   "want_attribution_reason": "the control is no evidence about"},
+
   {"name": "a red that was not retried has no control",
    "attempts": [{"run_rc": 124, "manifest_verdict": "ERROR", "error": "aborted"}],
    "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "unattributed",

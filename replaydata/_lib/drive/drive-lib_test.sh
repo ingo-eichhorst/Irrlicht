@@ -415,6 +415,7 @@ run_cleanup_arm() {
     tmux() { return 0; }               # every handler's kill-session
     kill_tree() { return 0; }          # gemini-cli
     restore_settings() { return 0; }   # hermes
+    codex_stop_own_server() { return 0; }   # codex; app-server_test.sh runs the real one
     N_SLOTS=1
     SES_SESSION=("" "fake-tmux-1")
     SES_TMUX=("" "fake-tmux-1")        # claudecode names its slot array this

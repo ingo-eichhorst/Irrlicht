@@ -67,6 +67,12 @@
 #    43. a column that drives a running service is tested anyway;
 #    44. a red cell gets no control.
 #
+#   The version that wrote the sessions (#2233):
+#    45. the judge does not compare it;
+#    46. the judge reads an unreadable one as fine;
+#    47. the driver does not record it;
+#    48. the driver records nothing when it could not be read.
+#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -436,6 +442,23 @@ assert_sh_red "a running service's column tested anyway" "$NIGHTLY_SH" \
 assert_sh_red "a red cell gets no control" "$NIGHTLY_SH" \
   $'      if [[ "$VERSIONS" == latest ]]; then control_run' $'      if false; then control_run' \
   "$NIGHTLY_SH_LATEST" "FAIL: two attempts and one control — expected [3] got [2]"
+
+# ── 45, 46. the version that wrote the sessions, in the judge ──
+assert_go_red "a session's version not compared" "$CONTROL_GO" \
+  $'\t\tif v != want {' $'\t\tif false {' \
+  "$LATEST" "${L}a_session_written_by_another_version_is_never_green_and_has_no_control" \
+  "${L}a_control_whose_session_another_version_wrote_is_no_evidence"
+assert_go_red "an unreadable session version not named" "$CONTROL_GO" \
+  $'\t\tif unreadable(v) {' $'\t\tif false {' \
+  "$LATEST" "${L}a_session_whose_version_is_unreadable_is_never_green"
+
+# ── 47, 48. the version that wrote the sessions, in the driver ──
+assert_sh_red "a session's version not recorded" "$NIGHTLY_SH" \
+  $'    svers="$(session_versions "$agent" "$bundle" "$tag")"' $'    true' \
+  "$NIGHTLY_SH_LATEST" "FAIL: the session's version is recorded"
+assert_sh_red "an unreadable session version not recorded" "$NIGHTLY_SH" \
+  $'    out="unknown"' $'    out=""' \
+  "$NIGHTLY_SH_LATEST" "FAIL: one that cannot be read is recorded as unknown"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

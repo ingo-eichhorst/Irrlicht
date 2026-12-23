@@ -663,6 +663,7 @@ for idx in "${!ADAPTERS[@]}"; do
   echo "curating $a (primary=${PRIMARY_SID[$idx]}, workspace extras: $extra)"
   IRRLICHT_EXTRA_SESSION_IDS="$extra" \
   IRRLICHT_EXTRA_TRANSCRIPTS="$own_t" \
+  IRRLICHT_RUN_CWD="$SHARED_CWD" \
     "$REPO_ROOT/tools/curate-lifecycle-fixture.sh" \
       -d "$STAGING/replaydata/agents" \
       "$RECORDING" "${PRIMARY_SID[$idx]}" "${PRIMARY_TRANSCRIPT[$idx]}" "$a" "$folder"

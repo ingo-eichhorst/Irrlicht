@@ -133,6 +133,40 @@ PROC_IDS=$(jq -rc --argjson ids "$(printf '%s\n' "$SESSION_SET" | jq -R . | jq -
   select(.kind == "pid_discovered" and (.session_id as $s | $ids | index($s)))
   | "proc-\(.pid)"
 ' "$RECORDING" | sort -u)
+
+# A session hosted by a shared server is bound to the server's PID, not to the
+# TUI's (codex 0.179.0, #2233), so the scan above names a proc-<pid> that never
+# was a pre-session row and misses the TUI's. For such a PID, take the
+# pre-sessions this run's cwd (IRRLICHT_RUN_CWD) handed over to a real session
+# instead. The server's own proc-<pid> goes when the recording only retracts it:
+# its transcript_removed can precede the run and would become the "start" the
+# spec's first phase is timed from.
+#
+# codex only. claudecode, deepseek-harness, kiro-cli, opencode and opencode-v2
+# have committed recordings of sessions bound to a PID without a pre-session row
+# too (2026-12-23), and their specs are timed from recordings without the row
+# this would add.
+if [[ "$ADAPTER" == codex && -n "${IRRLICHT_RUN_CWD:-}" && -n "$PROC_IDS" ]]; then
+  RUN_CWD_REAL="$(cd "$IRRLICHT_RUN_CWD" 2>/dev/null && pwd -P || true)"
+  PROC_IDS=$(jq -rs --argjson procs "$(printf '%s\n' "$PROC_IDS" | jq -R . | jq -s .)" \
+    --arg cwd "$IRRLICHT_RUN_CWD" --arg real "$RUN_CWD_REAL" '
+    def ids: map(.session_id);
+    def isin($set): . as $x | $set | index($x) != null;
+    # The run cwd, or a later slot of it: a driver names those <cwd>-2, <cwd>-3.
+    def in_run: (.cwd // "") as $c | any($cwd, $real; . as $d | $d != "" and ($c == $d or ($c | startswith($d + "-"))));
+    map(select(.kind == "presession_created")) as $born
+    | ($procs - ($born | ids)) as $hosts          # PIDs with no pre-session row
+    | if ($hosts | length) == 0 then $procs else
+        (map(select(.kind == "pid_discovered" and ("proc-\(.pid)" | isin($hosts)))) | ids) as $hosted
+        | (map(select(.kind == "transcript_new" and (.session_id | isin($hosted))) | .adapter)) as $adapters
+        | (map(select(.kind == "presession_removed" and ((.reason // "") | startswith("superseded by real session")))) | ids) as $handed
+        | ($born | map(select(in_run and (.adapter | isin($adapters))
+                              and (.session_id | isin($handed)))) | ids) as $tuis
+        | (map(select(.kind != "transcript_removed" and (.session_id | isin($hosts)))) | ids) as $seen
+        | ($procs | map(select((isin($hosts) | not) or isin($seen)))) + $tuis
+      end | unique | .[]
+  ' "$RECORDING")
+fi
 PROC_COUNT=$(printf '%s\n' "$PROC_IDS" | grep -c . || true)
 SESSION_SET=$(printf '%s\n%s\n' "$SESSION_SET" "$PROC_IDS" | grep -v '^$')
 

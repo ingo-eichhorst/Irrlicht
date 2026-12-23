@@ -7,7 +7,7 @@
 # and read as excellent coverage, while sending `2`, `1` and `t` at whatever
 # happens to be on screen.
 #
-# PROVENANCE of the fixtures under testdata/boot-gates/ — five of six are real
+# PROVENANCE of the fixtures under testdata/boot-gates/ — these five are real
 # `tmux capture-pane` output from codex-cli 0.147.0, captured during #1388 by a
 # probe that pressed keys in a known order and sent no prompt:
 #
@@ -18,6 +18,10 @@
 #   hook-panel-trusted.txt    after "t"; Active flips 0->1 on all three events
 #   banner-no-gate.txt        a second probe: cwd pre-trusted, no hooks.json,
 #                             so codex boots straight to the composer
+#
+# dir-trust-0.179.txt is real output too, from codex-cli 0.179.0 in a CODEX_HOME
+# that had never been used (2026-12-23, #2233), with its two paths shortened. The
+# dialog's wording had changed, so the driver typed its first prompt into it.
 #
 # update-menu.txt is the exception and says so: this machine's codex is already
 # current, so the self-update offer could not be provoked. It is reconstructed
@@ -59,6 +63,11 @@ assert_pred codex_pane_has_dir_trust          dir-trust.txt              yes
 assert_pred codex_pane_has_hook_menu          dir-trust.txt              no
 assert_pred codex_pane_has_hook_panel         dir-trust.txt              no
 assert_pred codex_pane_has_update_menu        dir-trust.txt              no
+
+assert_pred codex_pane_has_dir_trust          dir-trust-0.179.txt        yes
+assert_pred codex_pane_has_hook_menu          dir-trust-0.179.txt        no
+assert_pred codex_pane_has_hook_panel         dir-trust-0.179.txt        no
+assert_pred codex_pane_has_update_menu        dir-trust-0.179.txt        no
 
 assert_pred codex_pane_has_hook_menu          hook-menu.txt              yes
 assert_pred codex_pane_has_dir_trust          hook-menu.txt              no
