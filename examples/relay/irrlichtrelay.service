@@ -38,6 +38,8 @@ Group=irrlichtrelay
 StateDirectory=irrlichtrelay
 StateDirectoryMode=0700
 Environment=IRRLICHT_HOME=/var/lib/irrlichtrelay
+# To open the dashboard in a browser through the proxy, append the host name it
+# is served under: --origin-allowlist relay.example.com
 ExecStart=/opt/irrlichtrelay/bin/irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file
 # Native TLS instead of a reverse proxy — bind a routable address and serve wss://
 # directly (keep --auth; TLS encrypts but does not authenticate the peer):

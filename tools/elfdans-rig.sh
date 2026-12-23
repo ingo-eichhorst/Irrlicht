@@ -62,7 +62,14 @@ relay_env() {
 relay_command_args() {
     RELAY_ARGS=(serve --addr "127.0.0.1:$PORT" --auth tokens-file)
     if [[ -s "$PUBLIC_URL_FILE" ]]; then
-        RELAY_ARGS+=(--public-url "$(cat "$PUBLIC_URL_FILE")")
+        # The phone's page has the public origin, and the relay's default
+        # admits loopback origins only, so its host has to be listed. Loopback
+        # is listed too: the desktop dashboard is opened there.
+        local public_url public_host
+        public_url="$(cat "$PUBLIC_URL_FILE")"
+        public_host="${public_url#https://}"
+        RELAY_ARGS+=(--public-url "$public_url"
+            --origin-allowlist "${public_host%/},localhost:$PORT,127.0.0.1:$PORT")
     fi
 }
 

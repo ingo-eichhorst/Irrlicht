@@ -545,28 +545,64 @@ func TestWorkspaceIsolation(t *testing.T) {
 }
 
 func TestOriginChecker(t *testing.T) {
-	// Empty allowlist: every origin (and none) is allowed.
-	allow := originChecker(nil)
-	if !allow(reqWithOrigin("https://evil.example")) || !allow(reqWithOrigin("")) {
-		t.Fatal("empty allowlist should allow all origins")
-	}
-
-	// Non-empty allowlist: only listed hosts; non-browser (no Origin) allowed.
-	allow = originChecker([]string{"app.irrlicht.dev", "localhost:7839"})
 	cases := []struct {
-		origin string
-		want   bool
+		name    string
+		allowed []string
+		origin  string
+		want    bool
 	}{
-		{"https://app.irrlicht.dev", true},
-		{"http://localhost:7839", true},
-		{"https://evil.example", false},
-		{"", true}, // native daemon / curl: no Origin header
-		{"://malformed", false},
+		// Empty allowlist: loopback pages on any port, and peers that send no
+		// Origin (native daemons, curl).
+		{"default, no origin", nil, "", true},
+		{"default, localhost", nil, "http://localhost:7839", true},
+		{"default, localhost on another port", nil, "http://localhost:7837", true},
+		{"default, IPv4 loopback", nil, "http://127.0.0.1:7839", true},
+		{"default, IPv6 loopback", nil, "http://[::1]:7839", true},
+		{"default, other host", nil, "https://other.example", false},
+		{"default, host starting with localhost", nil, "https://localhost.other.example", false},
+		{"default, LAN address", nil, "http://192.168.1.5:7839", false},
+		{"default, null origin", nil, "null", false},
+		{"default, malformed origin", nil, "://malformed", false},
+
+		// Non-empty allowlist: listed hosts only, still with no-Origin peers.
+		{"listed, host", []string{"app.irrlicht.dev", "localhost:7839"}, "https://app.irrlicht.dev", true},
+		{"listed, host and port", []string{"app.irrlicht.dev", "localhost:7839"}, "http://localhost:7839", true},
+		{"listed, loopback not in the list", []string{"app.irrlicht.dev"}, "http://localhost:7839", false},
+		{"listed, other host", []string{"app.irrlicht.dev", "localhost:7839"}, "https://other.example", false},
+		{"listed, no origin", []string{"app.irrlicht.dev", "localhost:7839"}, "", true},
+		{"listed, malformed origin", []string{"app.irrlicht.dev", "localhost:7839"}, "://malformed", false},
 	}
 	for _, c := range cases {
-		if got := allow(reqWithOrigin(c.origin)); got != c.want {
-			t.Errorf("origin %q: got %v, want %v", c.origin, got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			if got := originChecker(c.allowed)(reqWithOrigin(c.origin)); got != c.want {
+				t.Errorf("allowlist %v, origin %q: got %v, want %v", c.allowed, c.origin, got, c.want)
+			}
+		})
+	}
+}
+
+// TestDefaultFlagsAcceptLoopbackOriginsOnly checks the rule through the flag
+// defaults and a real upgrade, so a changed default shows up here too.
+func TestDefaultFlagsAcceptLoopbackOriginsOnly(t *testing.T) {
+	cfg := parseServeFlags(nil)
+	h := newHubWithAuth(nil, splitCSV(cfg.originAllowlist), cfg.lim)
+	srv := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	defer srv.Close()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Origin": {"http://localhost:7837"}})
+	if err != nil {
+		t.Fatalf("loopback origin: %v", err)
+	}
+	conn.Close()
+
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Origin": {"http://other.example"}})
+	if err == nil {
+		conn.Close()
+		t.Fatal("other origin: the upgrade succeeded, want 403")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("other origin: response %v (err %v), want 403", resp, err)
 	}
 }
 
