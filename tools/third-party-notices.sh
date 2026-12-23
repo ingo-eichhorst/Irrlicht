@@ -60,7 +60,7 @@ END_MARK='<!-- END GENERATED: tools/third-party-notices.sh -->'
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NOTICES=""
-MODE=write
+MODE="write"
 EXACT=0
 
 die() { printf '%s: %s\n' "$ME" "$1" >&2; exit 2; }
@@ -371,9 +371,10 @@ entries() {
 }
 
 # compare <notices> <findings> — writes one line per finding: MISSING and
-# INCOMPLETE are failures, `note` lines are not. Prints "<linked> <noticed>".
+# INCOMPLETE are failures, `note` lines are not. Sets LINKED and NOTICED.
 compare() {
   entries "$1" >"$WORK/found"
+  : >"$2"
   awk -F'\t' -v std="$GO_STD" -v findings="$2" -v found="$WORK/found" '
     FILENAME == found { have[$1] = 1; version[$1] = $2; complete[$1] = ($2 != "" && $3 != "" && $4 > 0); next }
     {
@@ -388,30 +389,30 @@ compare() {
     END {
       for (name in have) if (!(name in need)) print "note        " name " has an entry and is no longer linked" >findings
       print linked + 0, noticed + 0
-    }' "$WORK/found" "$WORK/components"
+    }' "$WORK/found" "$WORK/components" >"$WORK/counts" || die "could not compare $1 with the linked components"
+  read -r LINKED NOTICED <"$WORK/counts" || die "the comparison with $1 gave no counts"
+  [[ "$LINKED" -gt 0 ]] || die "no linked component was compared"
 }
 
 list_components
 
 if [[ "$MODE" == write ]]; then
-  read -r linked before < <(compare "$NOTICES" /dev/null)
+  compare "$NOTICES" "$WORK/findings"
+  before=$NOTICED
   render
   splice "$NOTICES" "$WORK/new"
-  : >"$WORK/findings"
-  read -r linked after < <(compare "$WORK/new" "$WORK/findings")
-  [[ "$linked" == "$after" && ! -s "$WORK/findings" ]] \
+  compare "$WORK/new" "$WORK/findings"
+  [[ "$LINKED" == "$NOTICED" && ! -s "$WORK/findings" ]] \
     || { cat "$WORK/findings" >&2; die "the section just written does not pass its own check; $NOTICES is unchanged"; }
   cat "$WORK/new" >"$NOTICES"
-  printf '%s: %s linked component(s); with a notice: %s before, %s after\n' "$ME" "$linked" "$before" "$after"
+  printf '%s: %s linked component(s); with a notice: %s before, %s after\n' "$ME" "$LINKED" "$before" "$NOTICED"
   exit 0
 fi
 
-: >"$WORK/findings"
-read -r linked noticed < <(compare "$NOTICES" "$WORK/findings")
-[[ "$linked" -gt 0 ]] || die "no linked component was compared"
+compare "$NOTICES" "$WORK/findings"
 sort "$WORK/findings" >&2
-printf '%s: %s linked component(s), %s with a complete entry in %s\n' "$ME" "$linked" "$noticed" "$NOTICES"
-if [[ "$noticed" != "$linked" ]]; then
+printf '%s: %s linked component(s), %s with a complete entry in %s\n' "$ME" "$LINKED" "$NOTICED" "$NOTICES"
+if [[ "$NOTICED" != "$LINKED" ]]; then
   printf '%s: run tools/third-party-notices.sh and commit the result\n' "$ME" >&2
   exit 1
 fi
