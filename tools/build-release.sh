@@ -129,6 +129,30 @@ copy_web_files() {
     done
 }
 
+# ── Licence files (every archive carries them) ────────────────────────
+# MIT, BSD and Apache-2.0 require the notices of the code compiled into a
+# binary to travel with every copy of it. Up to v0.6.11 no archive did.
+NOTICE_FILES=(THIRD_PARTY_NOTICES.md LICENSE)
+
+copy_notices() {
+    local dest="$1" f
+    for f in "${NOTICE_FILES[@]}"; do
+        cp "$f" "$dest/"
+    done
+}
+
+# require_notices <tarball>: refuse a tarball that lacks one, or holds an empty
+# one. Reads the finished archive, not the directory it was made from.
+require_notices() {
+    local tarball="$1" f
+    for f in "${NOTICE_FILES[@]}"; do
+        if [[ -z "$(tar -xzOf "$tarball" "./$f" 2>/dev/null | head -c 1)" ]]; then
+            echo "ERROR: $tarball carries no $f" >&2
+            exit 1
+        fi
+    done
+}
+
 # ── 0. Signing preflight ─────────────────────────────────────────────
 # Fails in seconds, not after the ~5-minute build. A keychain is unlocked per
 # login session: on the factory build host, the release keychain unlocked in
@@ -194,6 +218,14 @@ if [[ -n "${DEVELOPER_ID:-}" ]]; then
     echo "  Identity signs here; notarytool profile readable"
 fi
 
+# ── 0a. Third-party notices ───────────────────────────────────────────
+# The archives ship THIRD_PARTY_NOTICES.md as committed, so it has to name
+# exactly what this host is about to link, its Go version included. Fails in
+# seconds; the fix is to run tools/third-party-notices.sh and commit the file.
+echo ""
+echo "Checking third-party notices..."
+"$SCRIPT_DIR/third-party-notices.sh" --check --exact || exit 1
+
 # Clean build directory
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
@@ -241,7 +273,9 @@ rm -rf "$TARBALL_STAGING"
 mkdir -p "$TARBALL_STAGING/web"
 cp "$BUILD_DIR/${DAEMON_NAME}-darwin-universal" "$TARBALL_STAGING/${DAEMON_NAME}"
 copy_web_files "$TARBALL_STAGING/web"
+copy_notices "$TARBALL_STAGING"
 tar -czf "$BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz" -C "$TARBALL_STAGING" .
+require_notices "$BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz"
 rm -rf "$TARBALL_STAGING"
 echo "  Created $BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz"
 
@@ -263,7 +297,9 @@ build_linux_tarball() {
     mkdir -p "$staging/web"
     cp "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}" "$staging/${DAEMON_NAME}"
     copy_web_files "$staging/web"
+    copy_notices "$staging"
     tar -czf "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz" -C "$staging" .
+    require_notices "$BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz"
     rm -rf "$staging"
     echo "  Created $BUILD_DIR/${DAEMON_NAME}-linux-${arch}.tar.gz"
 }
@@ -308,7 +344,9 @@ build_relay_linux_tarball() {
     mkdir -p "$staging/bin" "$staging/Resources/web"
     cp "$BUILD_DIR/${RELAY_NAME}-linux-${arch}" "$staging/bin/${RELAY_NAME}"
     copy_web_files "$staging/Resources/web"
+    copy_notices "$staging"
     tar -czf "$BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz" -C "$staging" .
+    require_notices "$BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz"
     rm -rf "$staging"
     echo "  Created $BUILD_DIR/${RELAY_NAME}-linux-${arch}.tar.gz"
 }
@@ -432,6 +470,10 @@ cp "$SWIFT_BIN" "$APP_CONTENTS/MacOS/${APP_NAME}"
 # Web UI lives next to the daemon — resolved by irrlichd at runtime via
 # <exe>/../Resources/web (see resolveUIDir in core/cmd/irrlichd/main.go).
 copy_web_files "$APP_CONTENTS/Resources/web"
+
+# The zip, the DMG and the PKG are all made from this bundle, so this one copy
+# puts the notices into each. Settings → Updates → Acknowledgements opens it.
+copy_notices "$APP_CONTENTS/Resources"
 
 # AppIcon — required for menu bar / Finder display.
 cp platforms/macos/Irrlicht/Resources/AppIcon.icns "$APP_CONTENTS/Resources/AppIcon.icns"

@@ -151,6 +151,15 @@ jobs:
           go-version-file: core/go.mod
           cache: false
 
+      # Every component compiled into a release needs its licence notice in
+      # THIRD_PARTY_NOTICES.md, which every release archive carries. The same
+      # command is preflight's "third-party notices" gate; it runs here too,
+      # so a push that skips the hook cannot link a module nobody noticed.
+      # After setup-go, because it asks `go list` what is linked. Its tests
+      # (tools/lib/third-party-notices_test.sh) run in test.yml.
+      - name: Check the third-party notices
+        run: tools/third-party-notices.sh --check
+
       - name: Build (linux)
         run: cd core && go build ./...
 
