@@ -43,15 +43,15 @@ gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	8
 
 # The maintainer's Mac. Nothing is covered until the maintainer runs the
 # probe there (the triage's maintainer gate).
-gate	maintainer-mac	test.yml/go-test/Lint skill files	skills	skill-file lint	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/gofmt check	go	gofmt	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test core module	go	core module tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	not probed on this host
-gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	excluded	not probed on this host
-gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	not probed on this host
+gate	maintainer-mac	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/gofmt check	go	gofmt	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test core module	go	core module tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	passed in a strict attest run on this Mac
