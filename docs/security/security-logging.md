@@ -1,0 +1,147 @@
+# Security logging
+
+Which security-relevant events Irrlicht records, where, for how long, and what
+it keeps out of its logs.
+
+Reviewed on 2026-12-23 at commit `61f3ad143`. Paths are from the repository
+root. The logs stay on the user's machine. This review found no code that sends
+them elsewhere, so the project cannot monitor them; that is up to the user. An
+excerpt can go with a report, as [SECURITY.md](../../SECURITY.md) describes.
+
+## Where the logs are
+
+| Program | Place | Format |
+|---|---|---|
+| Daemon `irrlichd` | `~/Library/Application Support/Irrlicht/logs/events.log`, on Linux too (`core/adapters/outbound/logging/logger.go:14`). `IRRLICHT_HOME` does not move it (line 42). | One JSON object per line: time, level, event type, session id, result, message or error (`core/adapters/outbound/logging/logger.go:20`) |
+| macOS app | macOS unified log, subsystem `io.irrlicht.app` (`platforms/macos/Irrlicht/Managers/UpdateManager.swift:28`) | Apple's |
+| Relay `irrlichtrelay` | Standard error. With `relay.sh`, systemd collects it. | Plain text lines |
+
+The app discards the output of a daemon it starts
+(`platforms/macos/Irrlicht/Managers/DaemonManager.swift:213`), so `events.log`
+is the only record of that daemon.
+
+## Rotation and retention
+
+- `events.log` rotates when the next line would take it past 10 MiB
+  (`core/adapters/outbound/logging/logger.go:15`, line 148).
+- Five older files are kept, `events.log.1` to `events.log.5`
+  (`core/adapters/outbound/logging/logger.go:162`). Together that is at most
+  about 60 MiB. The figure comes from reading the code.
+- Nothing is deleted by age. On a quiet machine, entries can stay for years.
+- The folder is readable by its owner only (`0700`), and so are the files
+  (`0600`): `TestLogger_FilePermissions`
+  (`core/adapters/outbound/logging/logger_test.go:9`).
+- No test covers rotation.
+- `install.sh --uninstall` keeps the logs (`site/install.sh:328`). The Homebrew
+  cask removes them with `zap` (`tools/homebrew-tap/Casks/irrlicht.rb:25`).
+- The unified log and systemd have their own retention, which Irrlicht does not
+  set.
+
+## What is logged
+
+Event types are the `event_type` field in `events.log`.
+
+### Permissions
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| A grant or revocation takes effect | `permissions`: `<agent>/<permission>: applyd` or `…: removed`. The odd spelling is what the code writes. | `core/application/services/permission_service.go:984` |
+| Its effect fails | `permissions`, as an error with the reason | `core/application/services/permission_service.go:982` |
+| Monitoring of an agent starts or stops | `permissions` | `core/application/services/permission_service.go:1077`, line 1092 |
+| Consent cannot be loaded or saved | `permissions`, as an error | `core/application/services/permission_service.go:333`, line 767 |
+| Consent is read again from disk | `permissions`, with the number of changes | `core/application/services/permission_service.go:846` |
+| The daemon runs in grant-all mode | `permissions`, one summary at start | `core/application/services/permission_service.go:420` |
+| **The answer itself** | **Not logged.** A permission that has no effect of its own leaves no line. The current state is in `permissions.json`; its history is not kept. | — |
+
+### Hooks
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| A hook event is handled | Event name and session id, for example `received Stop` | `core/adapters/inbound/agents/copilot/hooks.go:312`, `core/adapters/inbound/agents/claudecode/hooks.go:412`, and the `hooks.go` of the other agents |
+| A path outside the agent's directory | Error, with the rejected path and the reason | `core/adapters/inbound/agents/hookjson/confine.go:308` |
+| Consent is missing at the moment a hook body would be read, for example because it was just revoked | Error | `core/adapters/inbound/agents/hookjson/decode.go:243` |
+| **A hook for a permission that is denied or unanswered** | **Not logged.** The receiver drops it quietly, so that a denied agent does not fill the log. | `core/adapters/inbound/agents/hookjson/decode.go:238` |
+| An unknown event name | Error the first time, then only counted | `core/adapters/inbound/agents/hookjson/unknown.go:140` |
+| Hook entries were changed or lost in an agent's configuration | `hooks`, with the file and the repair | `core/application/services/hook_reverify.go:686` |
+| Number of hook requests per agent | Counted in memory only, lost on restart | `core/adapters/inbound/agents/hookjson/receipt.go:59` |
+
+### Credentials and quota requests
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
+| No current Meta or Z.ai reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/zaiaccountsweep.go:168` |
+| No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
+| The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
+| **A credential read that succeeds** | **Not logged** | — |
+
+### Relay
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
+| The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
+| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:206` |
+| The relay listens beyond loopback without tokens | Relay log, as a warning | `core/cmd/irrlichtrelay/main.go:222` |
+| Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:334` |
+| **The relay refuses a missing, wrong or revoked token** | **Not logged by the relay.** Checked on 2026-12-23: a request with a wrong token got `401` and the log stayed silent. | `core/cmd/irrlichtrelay/main.go:561`, `core/cmd/irrlichtrelay/hub.go:249` |
+
+### Updates and access to the daemon
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
+| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:716` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:848` |
+| The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup.go:564`, line 556 |
+| Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
+| **The daemon refuses a request with `403`** | **Not logged** | `core/cmd/irrlichd/handlers.go:1783` |
+
+## What is never logged
+
+This is the rule. The evidence covers the places that handle such data today; no
+tool checks every log line.
+
+- **Secrets.** A credential, cookie or decryption key prints as a placeholder if
+  it is formatted by accident (`TestCookieAndKey_FormatRedacted`,
+  `core/adapters/outbound/chromecookies/store_test.go:226`). Errors from quota
+  requests carry neither the secret nor the response
+  (`TestHTTPTransport_AuthRejectedNeverAttachesBodyOrSecret`,
+  `core/adapters/outbound/accountquota/transport_test.go:160`). The relay logs
+  the id of a token, not the token
+  (`core/cmd/irrlichtrelay/push_observer.go:498`), and leaves the secret part of
+  a push address out (`TestSendFailureNeverRepeatsTheEndpointPath`,
+  `core/cmd/irrlichtrelay/push_observer_test.go:797`).
+- **Transcript content.** Prompts, answers and tool input are not written. Where
+  a hook carries the assistant's text, only its length is logged
+  (`core/adapters/inbound/agents/claudecode/hooks.go:469`,
+  `core/adapters/inbound/agents/codex/hooks.go:224`). For this review, every
+  `LogInfo` and `LogError` call in the daemon was listed and read. None passes
+  transcript text.
+
+## What the logs do reveal
+
+They are still personal data. They hold session ids, process ids, project names,
+project folders and other file paths
+(`core/application/services/session_detector_lifecycle.go:635`), names of tools
+an agent used, the relay address and the computer's name.
+
+The diagnostics bundle contains the newest part of the log, up to 10 MiB
+(`core/application/services/diagnostics_service.go:27`). It replaces the home
+folder with `~` and masks common token shapes (`TestWriteBundleRedaction`,
+`core/application/services/diagnostics_service_test.go:194`). The masking knows
+a few shapes only (`core/application/services/diagnostics_redact.go:8`), so read
+a bundle before you share it.
+
+Session recordings are a separate developer feature, off by default, and not
+covered here. See [secure defaults](secure-defaults.md).
+
+## Gaps
+
+None of these is scheduled.
+
+1. The relay does not log refused tokens, so guessing attempts go unseen.
+2. The daemon does not log the answer to a permission prompt, only its effect.
+3. The daemon does not log refused requests.
+4. Update checks leave no entry that Irrlicht controls.
+5. Log files have no age limit, and rotation has no test.
