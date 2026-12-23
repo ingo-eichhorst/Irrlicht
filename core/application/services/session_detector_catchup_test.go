@@ -100,6 +100,65 @@ func TestSessionDetector_CatchUpTurn_SynthesizesWhenSupersedingLivePreSession(t 
 	}
 }
 
+// TestSessionDetector_CatchUpTurn_RecordsTheStateTheSessionSettledIn: a first
+// turn that ended in a question settles the session in waiting, so the
+// recorded catch-up must end in waiting too (#2233). It always recorded ready,
+// contradicting the state the same call broadcast: seen live on pi 0.83.0,
+// whose transcript first appears when the turn is already over.
+func TestSessionDetector_CatchUpTurn_RecordsTheStateTheSessionSettledIn(t *testing.T) {
+	tw := newMockAgentWatcher()
+	pw := newMockProcessWatcher()
+	repo := newMockRepo()
+	rec := &mockRecorder{}
+
+	metrics := &funcMetrics{fn: func(path, adapter string) (*session.SessionMetrics, error) {
+		if path == "" {
+			return nil, nil
+		}
+		return &session.SessionMetrics{
+			LastEventType:     "turn_done",
+			LastAssistantText: "What does the feature do, in one sentence?",
+		}, nil
+	}}
+
+	det := newDetectorWithMetrics(tw, pw, repo, metrics)
+	det.SetRecorder(rec)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- det.Run(ctx) }()
+
+	tw.ch <- agent.Event{Type: agent.EventNewSession, SessionID: "proc-2233", ProjectDir: "pi-project"}
+	waitForCondition(func() bool { s, _ := repo.Load("proc-2233"); return s != nil }, time.Second)
+	tw.ch <- agent.Event{
+		Type:           agent.EventNewSession,
+		SessionID:      "pi_question",
+		ProjectDir:     "pi-project",
+		TranscriptPath: "/home/.pi/agent/sessions/pi-project/pi_question.jsonl",
+	}
+	waitForCondition(func() bool { return len(transitionsFor(rec, "pi_question")) >= 2 }, time.Second)
+	cancel()
+	<-done
+
+	state, err := repo.Load("pi_question")
+	if err != nil || state == nil {
+		t.Fatalf("pi_question not created: %v", err)
+	}
+	if state.State != session.StateWaiting {
+		t.Fatalf("persisted state = %q, want waiting", state.State)
+	}
+	transitions := transitionsFor(rec, "pi_question")
+	if len(transitions) != 2 {
+		t.Fatalf("expected 2 synthesized transitions, got %d: %+v", len(transitions), transitions)
+	}
+	if transitions[0].NewState != session.StateWorking {
+		t.Errorf("first transition = %+v, want new_state=working", transitions[0])
+	}
+	if transitions[1].PrevState != session.StateWorking || transitions[1].NewState != state.State {
+		t.Errorf("second transition = %+v, want working->%s, the state the session settled in", transitions[1], state.State)
+	}
+}
+
 // TestSessionDetector_CatchUpTurn_NoSynthesisWithoutLivePreSession is the
 // critical regression guard for issue #996's design decision: a cold-started
 // daemon rediscovering an already-finished, historical session (no live

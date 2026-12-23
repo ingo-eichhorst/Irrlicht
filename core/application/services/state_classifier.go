@@ -614,8 +614,8 @@ func ShouldSynthesizeCollapsedTurnBoundary(currentState string, metrics *session
 // for when this fires.
 const SyntheticCatchUpTurnStartReason = "new session created (turn already in progress at first discovery)"
 
-// SyntheticCatchUpTurnDoneReason is the reason string for the working→ready
-// half of the same synthetic pair (see SyntheticCatchUpTurnStartReason).
+// SyntheticCatchUpTurnDoneReason is the reason string for the second half,
+// out of working into the state the session settled in, of the same synthetic pair (see SyntheticCatchUpTurnStartReason).
 const SyntheticCatchUpTurnDoneReason = "turn already complete at first discovery → synthetic catch-up"
 
 // ShouldSynthesizeCatchUpTurn reports whether a brand-new session's initial

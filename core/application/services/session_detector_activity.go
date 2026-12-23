@@ -469,12 +469,19 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 	return true
 }
 
-// recordCatchUpTurn emits the synthetic ready->working->ready pair
+// recordCatchUpTurn emits the synthetic pair (into working, then out of it)
 // representing a turn that had already completed by the time this session
 // was first discovered (issue #996) — see ShouldSynthesizeCatchUpTurn.
-// state.State is left as already classified (Ready); only the recorded
-// lifecycle history changes.
+// state.State is left as already classified; only the recorded lifecycle
+// history changes. The pair ends in that classified state, so a first turn
+// that ended in a question is recorded as waiting, not ready (#2233). A
+// session still classified working keeps the ready ending: the pair records a
+// turn that completed.
 func (d *SessionDetector) recordCatchUpTurn(sessionID string, state *session.SessionState) {
+	settled := state.State
+	if settled == session.StateWorking {
+		settled = session.StateReady
+	}
 	d.log.LogInfo(logComponentSessionDetector, sessionID, SyntheticCatchUpTurnDoneReason)
 	inputs := classifierInputs(state.Metrics)
 	d.recordBypass("new-session-catch-up", lifecycle.Event{
@@ -488,7 +495,7 @@ func (d *SessionDetector) recordCatchUpTurn(sessionID string, state *session.Ses
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: sessionID,
 		PrevState: session.StateWorking,
-		NewState:  session.StateReady,
+		NewState:  settled,
 		Reason:    SyntheticCatchUpTurnDoneReason,
 		Inputs:    inputs,
 	})
