@@ -87,6 +87,7 @@ provapi-no-zero-on-401-mutations_test.sh	core/application/services/accountpoller
 provapi-redirect-refused-mutations_test.sh	core/adapters/outbound/accountquota/transport.go core/adapters/outbound/accountquota/transport_test.go
 provapi-revoke-blocks-publish-mutations_test.sh	core/application/services/accountpoller.go core/application/services/accountpoller_test.go
 provider-resolver-not-implemented-mutations_test.sh	tools/onboarding-factory/internal/provider/verify.go tools/onboarding-factory/internal/provider/verify_test.go
+push-attested-mutations_test.sh	tools/lib/push-attested_test.sh tools/push-attested.sh
 quotachiplayout-mutations_test.sh	platforms/macos/Irrlicht/Views/QuotaChipLayout.swift platforms/macos/Tests/QuotaChipLayoutTests.swift
 quotainherit-account-equality-mutations_test.sh	core/application/services/quotainherit.go core/application/services/quotainherit_test.go
 record-check-mutations_test.sh	tools/onboarding-factory/cmd/of/check.go tools/onboarding-factory/cmd/of/check_test.go tools/onboarding-factory/internal/validate/staged.go tools/onboarding-factory/scripts/lib/replay-pricing-pin_test.sh tools/onboarding-factory/scripts/run-cell-multi.sh tools/onboarding-factory/scripts/run-cell.sh

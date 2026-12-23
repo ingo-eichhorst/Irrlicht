@@ -250,6 +250,15 @@ process, not just preflight — one Bash call per step, every wait a bounded
 polling loop, `timeout N` on anything that can hang (a stock macOS has no
 `timeout(1)`: set the Bash call's own timeout there instead).
 
+**Push every PR branch with `tools/push-attested.sh`, never a bare `git
+push`**, one-line PRs and later pushes included. It attests, pushes with the
+hook on, and posts the `local-preflight` status in time, so CI skips
+`go-test`, `swift-build` and `swift-test` instead of queueing for a macOS
+runner. Give the call a 600s timeout. When it reports `TIMEOUT` or `NOT RUN`,
+run it again: it keeps the gates that passed. Exit 2 with "refused to attest"
+advice means this host covers no gate, and only then is a plain `git push`
+right. `ir:exec` runs the same steps itself.
+
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook
 via a copy of `tools/git-hooks/shim`, which resolves the **pushing** working

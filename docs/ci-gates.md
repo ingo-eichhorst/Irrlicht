@@ -1375,7 +1375,27 @@ for a status the Factory host posted, none for the maintainer's Mac.
 - every row's gate is a gate `preflight.sh` runs in that group;
 - every covered gate has a `gate-inputs.sh` row or is one that runs every time.
 
-**Running it** (`ir:exec` does this before it opens a PR):
+**Running it: `tools/push-attested.sh`.** One command attests, pushes and
+posts. It adds no check and skips none: the pre-push hook stays on, and where
+none is installed it runs `tools/preflight.sh --changed` itself. `--budget`
+(default 540 s) spans the attest run and the hook. When it runs out, run the
+command again: the ledger keeps the gates that passed on this commit. A diff
+that touches a mutation suite or its subject needs the `--chunk` commands the
+hook names run first. Exit
+codes: 0 pushed and posted; 1 nothing pushed (a gate or the push failed); 2
+nothing pushed (usage, or this host cannot attest); 3 pushed WITHOUT a status,
+so CI runs the macOS jobs. `tools/lib/push-attested_test.sh` holds it to that,
+and `tools/lib/push-attested-mutations_test.sh` breaks each rule in turn.
+
+It exists because the steps below were only in `ir:exec`: on 2026-12-22 and
+-23, #2297, #2296 and #2300 went out without a status, and #2291's came 13
+minutes after `decide` started, so all four used GitHub's macOS runners.
+
+A commit that is already on the remote can still be posted, but `decide` may
+have answered. Re-run **all** jobs of the `Tests` and `macOS (Swift)` runs
+then: re-running only the failed ones keeps `decide`'s old answer.
+
+**The same by hand** (`ir:exec` does this before it opens a PR):
 
 ```bash
 git commit …                                  # attest refuses a dirty tree
