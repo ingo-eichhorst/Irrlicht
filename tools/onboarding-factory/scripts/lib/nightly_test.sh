@@ -102,6 +102,7 @@ n=$(( $(grep -c "^$agent $cell " "$CTL/run-cell.calls" 2>/dev/null || true) + 1 
 echo "$agent $cell $n" >> "$CTL/run-cell.calls"
 { echo "HOME=$IRRLICHT_ONBOARD_HOME"; echo "BIND=$IRRLICHT_ONBOARD_BIND_ADDR"; echo "RUNS=$IRRLICHT_ONBOARD_RUNS_DIR"; } > "$CTL/env.$agent.$cell.$n"
 { echo "TMUX=${TMUX-unset}"; echo "TMUX_TMPDIR=${TMUX_TMPDIR-unset}"; echo "STUB_NO_UPDATE=${STUB_NO_UPDATE-unset}"; } >> "$CTL/env.$agent.$cell.$n"
+{ echo "CLAUDE=${CLAUDE_CONFIG_DIR-unset}"; echo "CLAUDE_FILES=$(find "${CLAUDE_CONFIG_DIR:-/nonexistent}" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"; [[ -d "${CLAUDE_CONFIG_DIR:-/nonexistent}" ]] && echo CLAUDE_DIR=yes; } >> "$CTL/env.$agent.$cell.$n"
 case "$agent" in
   codex) v="$(codex --version | awk '{print $2}')" ;;
   claudecode) v="$(claude --version | awk '{print $1}')" ;;
@@ -417,6 +418,15 @@ assert_contains "the bind address is loopback" "127.0.0.1:" "$bind"
 [[ "$bind" != *":7837" ]] && pass "never production's 7837" || fail "bind port" "not 7837" "$bind"
 [[ ! -e "$home" ]] && pass "the night-owned home is removed" || fail "home removed" "gone" "present"
 assert_contains "runs root is under the night dir" "$NIGHT/runs/codex-basic-turn-1" "$(sed -n 's/^RUNS=//p' "$envf")"
+
+echo "== the recording daemon does not read the host's Claude history, unless Claude Code is under test =="
+new_case claudehistory
+mkdir -p "$CASE/host-claude/projects"; : > "$CASE/host-claude/projects/old.jsonl"
+CLAUDE_CONFIG_DIR="$CASE/host-claude" night --agents codex,claudecode
+envf="$CTL/env.codex.basic-turn.1"
+assert_eq "a codex cell gets a Claude folder that exists" "CLAUDE_DIR=yes" "$(grep '^CLAUDE_DIR=' "$envf")"
+assert_eq "and holds nothing" "CLAUDE_FILES=0" "$(grep '^CLAUDE_FILES=' "$envf")"
+assert_eq "a claudecode cell keeps the host's own" "CLAUDE=$CASE/host-claude" "$(grep '^CLAUDE=' "$CTL/env.claudecode.basic-turn.1")"
 
 echo "== --dry-run: census only, nothing written, nothing driven =="
 new_case dry
