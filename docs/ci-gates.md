@@ -1356,9 +1356,10 @@ been probed.
 
 **The maintainer's Mac covers `go-test` since 2026-12-23**, when strict attest
 runs passed every `go-test` row there (macOS 27.0.1, Xcode 26.3). Its two Swift
-rows stay excluded: the suite fails 65 of 890 tests on that Mac, 64 image
-snapshots that differ from the committed references and one AppKit view walk in
-`SettingsViewTests`. The rows' reasons in the list give the detail.
+rows stay excluded: 63 of the suite's 890 tests fail on that Mac. 62 of them
+have image snapshots that differ from the committed references, and one
+`SettingsViewTests` test's AppKit view walk finds no popup button. The rows'
+reasons in the list give the detail.
 
 **The Factory host covers every row since 2026-12-22**, when the maintainer
 installed Xcode 27.3 there. Until then it had no XCTest, which excluded both
