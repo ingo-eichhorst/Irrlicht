@@ -41,6 +41,10 @@ Include as much of the following as you can:
 Please give us a reasonable window to ship a fix before any public disclosure.
 We'll coordinate timing with you.
 
+Once a fix is released, we publish it as a GitHub Security Advisory.
+[docs/security/advisories.md](docs/security/advisories.md) describes how and
+when.
+
 ## Proactive scanning
 
 Beyond the reactive process above, every release runs a security gate
@@ -78,6 +82,10 @@ Out of scope:
 - Findings from automated scanners without a demonstrated impact
 
 ## Threat model, briefly
+
+The full version is the [risk assessment](docs/security/risk-assessment.md).
+See also the [secure defaults](docs/security/secure-defaults.md) and
+[what is logged](docs/security/security-logging.md).
 
 Irrlicht is local-first and consent-first. The daemon reads and modifies
 nothing until the user grants each per-agent permission through the
