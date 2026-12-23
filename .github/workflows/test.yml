@@ -253,7 +253,8 @@ jobs:
       #
       # The `*-mutations_test.sh` files are not part of this run, for any event
       # or author (#2237): they took 73 of the step's 76.5 min on main
-      # 83e1c2b9b (run 50857991754), and mutation-suites.yml runs them nightly.
+      # 83e1c2b9b (run 50857991754), and the build host runs them nightly
+      # (tools/nightly-mutation-run.sh).
       # The census says how many were excluded.
       - name: Test the shared shell libs
         run: |

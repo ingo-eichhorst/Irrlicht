@@ -52,8 +52,8 @@
 #
 # The tools/lib MUTATION suites (`*-mutations_test.sh`) are a gate of their
 # own, "tools/lib mutation suites", at the end of phase 2 (#2237). They run all
-# together once a night (.github/workflows/mutation-suites.yml), so an unscoped
-# run here skips the gate. Under --changed it runs the suites whose subjects,
+# together once a night, on the build host (tools/nightly-mutation-run.sh), so an
+# unscoped run here skips the gate. Under --changed it runs the suites whose subjects,
 # listed in tools/lib/mutation-subjects.tsv, the diff touches
 # (tools/lib/mutation-scope.sh); under --budget it starts none the pass ledger
 # cannot answer, and prints the --chunk calls that run them instead. To run
@@ -882,7 +882,7 @@ mutation_suites_plan() {
     return 1
   fi
   if [[ "$CHANGED" != 1 && "$CHUNK_GIVEN" != 1 ]]; then
-    mutation_gate_row SKIP "all ${#suites[@]} run nightly, in .github/workflows/mutation-suites.yml"
+    mutation_gate_row SKIP "all ${#suites[@]} run nightly, on the build host (tools/nightly-mutation-run.sh)"
     echo "  Here:  tools/preflight.sh --changed runs those whose subjects the branch changes,"
     echo "         tools/preflight.sh --chunk 1/1 runs every one (--chunk k/n a slice)."
     return 1
@@ -1576,9 +1576,9 @@ fi
 # ---- tools group, expensive half: the mutation suites (#2237) -------------
 # Every tools/lib/*-mutations_test.sh, as one gate, LAST: 89 suites took 73 of
 # the 76.5 minutes test.yml's shell-lib step spent on main 83e1c2b9b (run
-# 50857991754), so CI runs them nightly only. Here the suites whose subjects
-# the diff touches run (mutation_suites_plan); under --budget none starts that
-# the pass ledger cannot answer.
+# 50857991754), so CI runs none and the build host runs them nightly. Here the
+# suites whose subjects the diff touches run (mutation_suites_plan); under
+# --budget none starts that the pass ledger cannot answer.
 if want tools; then
   CURRENT_GROUP=tools
   # Attest mode asks first: an uncovered gate gets no plan, no printed list

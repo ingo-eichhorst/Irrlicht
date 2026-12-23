@@ -23,8 +23,8 @@
 # Structure, the dirty-tree rule and the build-break check are copied from
 # tools/lib/sessionlistview-resolvechipmode-mutations_test.sh, which explains
 # why a compiled XCTest assertion is driven through tools/mutate.sh directly
-# rather than through tools/lib/mutation-assert.sh. Runs on macos-latest only
-# (.github/workflows/mutation-suites.yml, nightly) — `swift` is not installed on the
+# rather than through tools/lib/mutation-assert.sh. Runs on macOS only
+# (tools/nightly-mutation-run.sh, nightly) — `swift` is not installed on the
 # Linux job.
 
 set -uo pipefail

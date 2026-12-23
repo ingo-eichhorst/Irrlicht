@@ -1492,11 +1492,13 @@ of the step, against 221 s for the other 55 files. These are the job log's
 per-file header timestamps, differenced.
 
 So nothing but the nightly run executes all of them (owner decision
-2026-12-22, replacing the 2026-12-17 one that every push to main does):
+2026-12-22, replacing the 2026-12-17 one that every push to main does), and
+that run is on the build host, not on GitHub (owner decision 2026-12-24):
 
 | Where | What runs |
 |---|---|
-| `.github/workflows/mutation-suites.yml`, nightly and on dispatch | every suite |
+| `tools/nightly-mutation-run.sh`, nightly on the build host `factory` | every suite |
+| `.github/workflows/mutation-suites.yml`, only when started by hand | every suite |
 | test.yml: a push to main, and a PR from anyone, a bot or a fork included | none (`SHELL_LIB_SUITE_EXCLUDE`) |
 | `tools/preflight.sh --changed`, the pre-push hook | the suites whose subjects the diff touches |
 | `tools/preflight.sh` without `--changed` | none; the gate is SKIP and says how to run them |
@@ -1506,10 +1508,24 @@ So nothing but the nightly run executes all of them (owner decision
 By the figures above, go-test drops to about 15 min: the 87.5 min less 4,372 s.
 That is an estimate; the next push to main measures it.
 
-**The nightly run.** It is one macOS job, which calls
-`tools/nightly-mutation-suites.sh` under the image's bash 3.2, with
-`MUTATION_FIXTURES_STRICT=1`. Every suite runs even when one fails. The run is
-red, and its last lines say why, when:
+**The nightly run.** A Factory task on the host `factory` runs this command on
+a schedule. The task is Factory's, not this repository's:
+
+```bash
+R=<this checkout>; git -C "$R" fetch -q origin main &&
+  S=$(git -C "$R" show origin/main:tools/nightly-mutation-run.sh) &&
+  /bin/bash -c "$S" nightly-mutation-run "$R"
+```
+
+The script is read from `origin/main` rather than from the checkout, whose copy
+can be days old. It makes a worktree of `origin/main`, calls
+`tools/nightly-mutation-suites.sh` there under bash 3.2 and with none of the
+caller's variables but `HOME`, `USER`, `LOGNAME` and `TMPDIR`, removes the
+worktree and passes the answer on. A red run is a failed Factory run. Nothing
+on GitHub shows it.
+
+The suites run with `MUTATION_FIXTURES_STRICT=1`, and every suite runs even
+when one fails. The run is red, and its last lines say why, when:
 
 - a suite failed (the runner names it);
 - a suite skipped itself: this is the only place all of them are graded;
@@ -1528,7 +1544,9 @@ morning.
 **A PR that changes an XCTest suite.** Five suites call
 `swift_mutation_skip_without_xctest`. On a host without XCTest (a Mac with only
 the Command Line Tools) preflight skips them by name, and no PR check runs
-them. Dispatch the nightly workflow on the branch, once it is pushed:
+them. On a Mac with Xcode, `tools/nightly-mutation-run.sh . <branch>` runs every
+suite on the branch as committed. Without one, start the workflow on the
+branch, once it is pushed; this is what it is kept for:
 
 ```bash
 gh workflow run mutation-suites.yml --ref <branch>

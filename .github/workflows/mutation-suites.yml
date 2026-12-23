@@ -1,22 +1,19 @@
 name: Mutation suites
 
-# Runs every tools/lib/*-mutations_test.sh once a night (#2237). They break
-# this repository's checks on purpose and require each check to go red, so they
-# test the checks and not the product, and they take over an hour. No other
-# workflow runs them, for any author: test.yml excludes them. Locally,
-# tools/preflight.sh --changed (the pre-push hook) runs the ones whose subjects
-# a diff touches.
+# Runs every tools/lib/*-mutations_test.sh when someone starts it by hand, and
+# never on its own. The nightly run is on the build host, not on GitHub (owner
+# decision 2026-12-24): tools/nightly-mutation-run.sh, docs/ci-gates.md,
+# "Mutation suites". The suites break this repository's checks on purpose and
+# require each check to go red, so they test the checks and not the product. No
+# other workflow runs them, for any author: test.yml excludes them.
 #
-# This is not a PR gate and is not a required check. A red run in the Actions
-# tab IS the signal; its last lines name each failed suite. To test a branch,
-# above all one that changes a suite needing XCTest, which a Mac with only the
-# Command Line Tools cannot run:
+# What is left for this workflow is a branch that changes a suite needing
+# XCTest, pushed from a Mac with only the Command Line Tools, which cannot run
+# it:
 #
 #   gh workflow run mutation-suites.yml --ref <branch>
 
 on:
-  schedule:
-    - cron: '23 2 * * *'
   workflow_dispatch:
 
 permissions:

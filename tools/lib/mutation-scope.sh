@@ -14,11 +14,12 @@
 # ordinary test file to both, and always runs.
 #
 # Mutation suites test this repository's checks, not the product, and all of
-# them take over an hour. So (maintainer decision of 2026-12-22):
+# them take over an hour. So (maintainer decisions of 2026-12-22 and -24):
 #
-#   - .github/workflows/mutation-suites.yml runs every one, nightly and on
-#     dispatch (tools/nightly-mutation-suites.sh). No other workflow runs any:
-#     test.yml excludes MUTATION_SCOPE_PATTERN for every event and every author.
+#   - tools/nightly-mutation-run.sh runs every one, nightly on the build host.
+#     .github/workflows/mutation-suites.yml does so when started by hand. No
+#     other workflow runs any: test.yml excludes MUTATION_SCOPE_PATTERN for
+#     every event and every author.
 #   - tools/preflight.sh --changed, the pre-push hook, runs the ones whose
 #     subject the diff touches (mutation_scope_select).
 #

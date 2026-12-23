@@ -58,6 +58,7 @@ MS=tools/lib/mutation-scope.sh
 SLS=tools/lib/shell-lib-suite.sh
 PF=tools/preflight.sh
 NS=tools/nightly-mutation-suites.sh
+NR=tools/nightly-mutation-run.sh
 NWF=.github/workflows/mutation-suites.yml
 
 # ── the runner: skip table and exclusion ──────────────────────────────────────
@@ -147,19 +148,19 @@ red workflow "20. test.yml running the mutation suites again is caught" .github/
   '          SHELL_LIB_SUITE_EXCLUDE=$MUTATION_SCOPE_PATTERN' \
   '          SHELL_LIB_SUITE_EXCLUDE=""' \
   "event 'push': test.yml's step"
-red workflow "21. the nightly workflow losing its schedule is caught" "$NWF" \
-  $'  schedule:\n    - cron: \'23 2 * * *\'\n' \
-  '' \
-  "it no longer runs on a schedule"
-red workflow "22. the nightly workflow gaining a push trigger is caught" "$NWF" \
+red workflow "21. the by-hand workflow getting a schedule back is caught" "$NWF" \
+  $'  workflow_dispatch:\n' \
+  $'  workflow_dispatch:\n  schedule:\n    - cron: \'23 2 * * *\'\n' \
+  "has a schedule: the nightly run is"
+red workflow "22. the by-hand workflow gaining a push trigger is caught" "$NWF" \
   $'  workflow_dispatch:\n' \
   $'  workflow_dispatch:\n  push:\n' \
-  "has a trigger besides schedule"
-red workflow "23. the nightly workflow gaining a write permission is caught" "$NWF" \
+  "has a trigger besides workflow_dispatch"
+red workflow "23. the by-hand workflow gaining a write permission is caught" "$NWF" \
   $'  contents: read\n' \
   $'  contents: write\n' \
   "permissions are not exactly"
-red workflow "24. the nightly workflow not running the suites is caught" "$NWF" \
+red workflow "24. the by-hand workflow not running the suites is caught" "$NWF" \
   '        run: /bin/bash tools/nightly-mutation-suites.sh' \
   '        run: true' \
   "it no longer calls the nightly script"
@@ -205,6 +206,36 @@ red nightly "50. an exemption for a suite that is gone, left green, is caught" "
   'if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then' \
   'if false; then' \
   "an exemption for a missing suite (exit 0)"
+
+# ── the nightly run on the build host ─────────────────────────────────────────
+red host "51. a night on the checkout's commit instead of origin/main's is caught" "$NR" \
+  '  ref=origin/main' \
+  '  ref=HEAD' \
+  "the night did not run origin/main's newest commit"
+red host "52. a failed fetch read as nothing new is caught" "$NR" \
+  '  git -C "$root" fetch -q origin main || refuse' \
+  '  git -C "$root" fetch -q origin main || : refuse' \
+  "a failed fetch (exit 1) ran: red in"
+red host "53. a red night answered green is caught" "$NR" \
+  'exit "$rc"' \
+  'exit 0' \
+  "a red night (exit 0"
+red host "54. a worktree left behind is caught" "$NR" \
+  'trap cleanup EXIT' \
+  ': trap cleanup EXIT' \
+  "a worktree is left behind"
+red host "55. the caller's variables reaching the night is caught" "$NR" \
+  '&& env -i HOME=' \
+  '&& env HOME=' \
+  "the caller's variables reached the night"
+red host "56. the caller's PATH deciding which bash runs is caught" "$NR" \
+  'PATH=/bin:/opt/homebrew/bin:/usr/bin:/usr/sbin:/sbin' \
+  'PATH="$PATH"' \
+  "the night did not run origin/main's newest commit"
+red host "57. a night in the checkout itself is caught" "$NR" \
+  '(cd "$tree" && ' \
+  '(cd "$root" && ' \
+  "the checkout was used or changed"
 
 # ── preflight's mutation-suite gate ───────────────────────────────────────────
 red preflight "32. the cheap tools gate running the mutation suites too is caught" "$PF" \
