@@ -147,6 +147,7 @@ describe('visitor statistics wait for consent', () => {
     // Equal weight: the same element without a style or class of its own.
     for (const b of buttons) expect([b.className, b.getAttribute('style')]).toEqual(['', null])
     expect(page.banner().querySelector('input')).toBeNull()
+    expect([...page.banner().querySelectorAll('a')].map((a) => a.href)).toEqual([`${ORIGIN}/datenschutz.html`, `${ORIGIN}/impressum.html`])
   })
 
   test('"Annehmen" stores the choice and loads counter.dev, once, with the site\'s id', async () => {

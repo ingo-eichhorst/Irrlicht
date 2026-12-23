@@ -109,14 +109,13 @@
       'the referring page, screen size and page path, and notes in your browser that your visit was counted. ' +
       'Withdraw any time via “Datenschutz-Einstellungen” (privacy settings) in the footer.</p>' +
       '<p class="consent-state" hidden></p>' +
-      '<p class="consent-links"><a data-page="datenschutz.html">Datenschutz</a>' +
-      '<a data-page="impressum.html">Impressum</a></p>' +
+      '<p class="consent-links"><a class="consent-privacy">Datenschutz</a>' +
+      '<a class="consent-imprint">Impressum</a></p>' +
       '<div class="consent-buttons">' +
       '<button type="button" data-choice="accept">Annehmen <span lang="en">Accept</span></button>' +
       '<button type="button" data-choice="decline">Ablehnen <span lang="en">Decline</span></button></div>';
-    box.querySelectorAll('[data-page]').forEach(function (link) {
-      link.href = siteRoot + link.getAttribute('data-page');
-    });
+    box.querySelector('.consent-privacy').href = siteRoot + 'datenschutz.html';
+    box.querySelector('.consent-imprint').href = siteRoot + 'impressum.html';
     box.querySelector('[data-choice="accept"]').addEventListener('click', accept);
     box.querySelector('[data-choice="decline"]').addEventListener('click', decline);
     box.addEventListener('keydown', function (event) {
