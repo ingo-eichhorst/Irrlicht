@@ -13,7 +13,7 @@ import (
 const contaminatedDesktopEnvironment = "/Applications/Claude.app/Contents/MacOS/Claude " +
 	"__CFBundleIdentifier=com.anthropic.claudefordesktop " +
 	"TERM=xterm-256color TERM_PROGRAM=vscode CLAUDECODE=1 CLAUDE_CODE_SSE_PORT=48021 " +
-	"CLAUDE_CODE_MESSAGING_TOKEN=8552b1cd3558b4a48eab74512c601f0a " +
+	"CLAUDE_CODE_MESSAGING_TOKEN=redacted " +
 	"VSCODE_GIT_ASKPASS_NODE=/Applications/Visual"
 
 // The same app after `env -i HOME=… PATH=… USER=… open -a Claude`. Plain
