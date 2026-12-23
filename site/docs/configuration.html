@@ -136,6 +136,12 @@
             <td>Override the daemon's TCP bind &mdash; use <code>0.0.0.0:7837</code> to expose on the LAN, or <code>127.0.0.1:7838</code> to run a second daemon alongside your production one. The agent hooks and Claude Code statusline feed the daemon installs POST to whichever port this resolves to, so a daemon on an alternate port receives its own hook traffic instead of the default port's. The <code>irrlicht-focus</code> CLI resolves the same way, falling back to the daemon's <code>irrlichd.addr</code> file when the variable isn't in its environment. The macOS app has its own knob for the same number, <code><a href="#daemon-port">IRRLICHT_DAEMON_PORT</a></code> &mdash; see <a href="#which-port-var">Which port variable do I set?</a></td>
           </tr>
           <tr>
+            <td id="allowed-hosts"><code>IRRLICHT_ALLOWED_HOSTS</code></td>
+            <td>Comma-separated host names</td>
+            <td>unset</td>
+            <td>Extra host names the daemon answers to, such as <code>my-mac.local</code> or the name a reverse proxy serves it under. The daemon compares the <code>Host</code> header of every TCP request with the names it knows and answers <code>403</code> to any other. Always known: <code>localhost</code> and loopback addresses, the host in <code>IRRLICHT_BIND_ADDR</code>, and the IP address the connection arrived on. Give bare names without scheme, path or wildcard; ports are ignored</td>
+          </tr>
+          <tr>
             <td><code>IRRLICHT_MDNS</code></td>
             <td>Boolean (1/0)</td>
             <td>unset</td>
@@ -373,17 +379,18 @@
 
       <h3>I want to peek at sessions from my phone on the same WiFi</h3>
 
-      <p>If you run <code>irrlichd</code> yourself from a terminal, set both vars inline:</p>
+      <p>If you run <code>irrlichd</code> yourself from a terminal, set the vars inline, with your machine&rsquo;s name in place of <code>my-mac</code>:</p>
 
-      <pre><code>IRRLICHT_BIND_ADDR=0.0.0.0:7837 IRRLICHT_MDNS=1 irrlichd</code></pre>
+      <pre><code>IRRLICHT_BIND_ADDR=0.0.0.0:7837 IRRLICHT_ALLOWED_HOSTS=my-mac.local IRRLICHT_MDNS=1 irrlichd</code></pre>
 
       <p>If the macOS app auto-spawns the daemon for you (the default for DMG / Homebrew installs), it always binds that daemon to <code>127.0.0.1:&lt;IRRLICHT_DAEMON_PORT&gt;</code> and overwrites any inherited <code>IRRLICHT_BIND_ADDR</code>, so a LAN bind address set for the app never reaches the daemon. Instead, quit Irrlicht.app, start the bundled daemon yourself with the vars inline, and only then reopen the app &mdash; it adopts a daemon that already answers on its port instead of spawning its own:</p>
 
       <pre><code># quit Irrlicht.app from the menu bar first
-IRRLICHT_BIND_ADDR=0.0.0.0:7837 IRRLICHT_MDNS=1 /Applications/Irrlicht.app/Contents/MacOS/irrlichd
+IRRLICHT_BIND_ADDR=0.0.0.0:7837 IRRLICHT_ALLOWED_HOSTS=my-mac.local IRRLICHT_MDNS=1 \
+  /Applications/Irrlicht.app/Contents/MacOS/irrlichd
 # then reopen Irrlicht.app</code></pre>
 
-      <p>Either way, then open <code>http://&lt;hostname&gt;.local:7837</code> in any browser on the same network. mDNS lets the phone find the host without you typing an IP.</p>
+      <p>Either way, then open <code>http://my-mac.local:7837</code> in any browser on the same network. mDNS lets the phone find the host without you typing an IP. The machine&rsquo;s IP address works too and needs no <code>IRRLICHT_ALLOWED_HOSTS</code>. A dashboard on another device shows sessions and permissions; permissions are changed on the computer that runs the daemon.</p>
 
       <p><strong>Security note:</strong> the daemon has no authentication today. Anyone on the network you bind to can read all your transcripts. Only do this on networks you trust (your home LAN, your tailnet) &mdash; never on a coffee-shop WiFi. See <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/SECURITY.md">SECURITY.md</a> for the full posture.</p>
 

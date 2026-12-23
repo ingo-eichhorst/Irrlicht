@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"irrlicht/core/adapters/outbound/httputil"
 	"irrlicht/core/adapters/outbound/relay"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
@@ -138,14 +139,13 @@ type clientConn struct {
 	workspace string // tenant scope from the bearer token (server-derived)
 }
 
-// newHub builds a no-auth, all-origins hub with the given connection limits
-// (the loopback default and the shape the tests use).
+// newHub builds a no-auth hub with an empty origin allowlist and the given
+// connection limits (the loopback default and the shape the tests use).
 func newHub(lim limits) *hub { return newHubWithAuth(nil, nil, lim) }
 
 // newHubWithAuth builds a hub with optional bearer-token auth, an optional
 // browser-Origin allowlist, and connection limits. A nil auth accepts every
-// hello; an empty allowlist accepts every Origin (loopback-safe, unchanged
-// from v0).
+// hello; an empty allowlist accepts loopback origins only (see originChecker).
 func newHubWithAuth(auth *authStore, allowedOrigins []string, lim limits) *hub {
 	return &hub{
 		clients:    make(map[*clientConn]struct{}),
@@ -169,13 +169,17 @@ func (h *hub) wsLocked(workspace string) *workspaceState {
 }
 
 // originChecker gates the WS upgrade by the request Origin. An empty allowlist
-// keeps the permissive v0 behavior (localhost dev served cross-origin from a
-// different port). A non-empty allowlist admits only listed hosts; requests
-// without an Origin header (native daemons, curl — non-browser peers) are
-// always allowed since browsers always send one and auth still gates them.
+// admits loopback origins on any port, so a dashboard the daemon serves on
+// localhost:7837 can stream from a relay on :7839. A non-empty allowlist
+// admits only listed hosts; requests without an Origin header (native daemons,
+// curl — non-browser peers) are always allowed since browsers always send one
+// and auth still gates them.
 func originChecker(allowed []string) func(*http.Request) bool {
 	if len(allowed) == 0 {
-		return func(*http.Request) bool { return true }
+		return func(r *http.Request) bool {
+			origin := r.Header.Get("Origin")
+			return origin == "" || httputil.IsLoopbackOrigin(origin)
+		}
 	}
 	set := make(map[string]bool, len(allowed))
 	for _, o := range allowed {

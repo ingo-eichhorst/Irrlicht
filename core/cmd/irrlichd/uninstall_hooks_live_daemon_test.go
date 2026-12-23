@@ -159,6 +159,7 @@ func sanitizedChildEnv(homeDir, stateDir string) []string {
 		"HOME="+homeDir,
 		"IRRLICHT_HOME="+stateDir,
 		"IRRLICHT_BIND_ADDR=",
+		"IRRLICHT_ALLOWED_HOSTS=",
 		"IRRLICHT_PERMISSION_MODE=",
 		// #1449: a developer with this exported would let a child daemon write
 		// the real ~/.claude even under a temp HOME, if HOME ever leaked.

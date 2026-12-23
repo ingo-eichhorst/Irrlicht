@@ -170,6 +170,8 @@ if [[ -z "$RELAY_ARGS_SRC" ]]; then
     bad "the rig has no relay_command_args function — --serve cannot configure QR pairing"
 else
     PUBLIC_URL_FILE="$WORK/public-url"
+    # shellcheck disable=SC2034  # read by the relay_command_args evaluated below
+    PORT=7839
     eval "$RELAY_ARGS_SRC"
     printf '%s\n' 'https://stub.example.ts.net' > "$PUBLIC_URL_FILE"
     relay_command_args
@@ -178,6 +180,11 @@ else
         && grep -qx 'https://stub.example.ts.net' "$WORK/relay-args" \
         && ok "relay starts carry the persisted public URL" \
         || bad "relay starts omit the persisted public URL"
+    # Without its host in the allowlist the relay refuses the phone's stream.
+    grep -A1 -x -- '--origin-allowlist' "$WORK/relay-args" \
+        | grep -qx 'stub.example.ts.net,localhost:7839,127.0.0.1:7839' \
+        && ok "relay starts admit the public host and the local dashboard" \
+        || bad "relay starts do not admit the public host and the local dashboard"
     grep -q 'relay_command_args' "$RIG" \
         && grep -q '"${RELAY_ARGS\[@\]}"' "$RIG" \
         && ok "start_relay uses the checked argument builder" \

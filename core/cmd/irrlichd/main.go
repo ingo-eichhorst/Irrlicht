@@ -705,7 +705,9 @@ func runDaemon() {
 	// routes registered above take precedence over the catch-all "/".
 	registerUIRoutes(mux, logger)
 
-	srv := newHTTPServer(mux)
+	// Wrapped around the whole mux, so routes registered further down are
+	// covered too.
+	srv := newHTTPServer(knownHostsOnly(hostPolicyFromEnv(logger), mux))
 
 	sockPath, unixL := setupUnixSocket(logger)
 

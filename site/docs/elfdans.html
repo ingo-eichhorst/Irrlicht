@@ -157,7 +157,8 @@ go build -o /usr/local/bin/irrlichtrelay ./cmd/irrlichtrelay</code></pre>
         <li>
           <strong>Serve it over TLS, with auth on</strong>
           <p>The usual shape is the relay on loopback behind a TLS-terminating reverse proxy:</p>
-          <pre><code>irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file</code></pre>
+          <pre><code>irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file --origin-allowlist &lt;your-relay&gt;</code></pre>
+          <p><code>--origin-allowlist</code> names the host the phone and your browser open the relay under. Without it the relay streams to pages on <code>localhost</code> only.</p>
           <p>The relay can also terminate TLS itself with <code>--tls-cert</code> and <code>--tls-key</code> (both flags are required together).</p>
         </li>
         <li>
