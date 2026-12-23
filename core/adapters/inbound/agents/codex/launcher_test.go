@@ -2,6 +2,7 @@ package codex
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -88,6 +89,54 @@ func TestLauncherPID(t *testing.T) {
 			}
 			if tc.noScan && scanned {
 				t.Error("scanned for TUIs although the bound process is not a listening app-server")
+			}
+		})
+	}
+}
+
+// Issue #2233: every TUI in the cwd may be a client of a listening app-server,
+// and none is one of a stdio app-server. What could not be read is an error, so
+// that the caller never takes it for "no TUI left".
+func TestClientPIDs(t *testing.T) {
+	const cwd, host = "/Users/x/proj", 29284
+	errScan := errors.New("lsof timed out")
+	for _, tc := range []struct {
+		name    string
+		argv    []string
+		scanErr error
+		want    []int
+		wantErr bool
+		noScan  bool
+	}{
+		{name: "managed daemon", argv: []string{"codex", "app-server", "--listen", "unix://", "--managed-daemon"}, want: []int{70874, 90049}},
+		{name: "VS Code extension's app-server", argv: []string{"codex", "-c", "features.code_mode_host=true", "app-server"}, noScan: true},
+		{name: "unreadable host argv", wantErr: true, noScan: true},
+		{name: "TUI scan failed", argv: []string{"codex", "app-server", "--listen", "unix://"}, scanErr: errScan, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scanned := false
+			got, err := clientPIDs(cwd, host,
+				func(pid int) []string {
+					if pid != host {
+						t.Errorf("read argv of pid %d, want the host's %d", pid, host)
+					}
+					return tc.argv
+				},
+				func(dir string) ([]int, error) {
+					scanned = true
+					if dir != cwd {
+						t.Errorf("scanned cwd %q, want %q", dir, cwd)
+					}
+					if tc.scanErr != nil {
+						return nil, tc.scanErr
+					}
+					return []int{70874, 90049}, nil
+				})
+			if (err != nil) != tc.wantErr || !slices.Equal(got, tc.want) {
+				t.Errorf("clientPIDs = %v, %v; want %v, error %t", got, err, tc.want, tc.wantErr)
+			}
+			if scanned == tc.noScan {
+				t.Errorf("scanned for TUIs = %t, want %t", scanned, !tc.noScan)
 			}
 		})
 	}

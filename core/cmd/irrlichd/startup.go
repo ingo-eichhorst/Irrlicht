@@ -1067,6 +1067,9 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 		// Read a hosted codex root's launcher from its TUI when that TUI is
 		// the only one in the root's cwd, rather than from the daemon (#2083).
 		detector.SetLauncherPIDs(agents.LauncherPIDs(allAgents))
+		// End a hosted codex root when its TUI exits, rather than when the
+		// app-server lets go of the thread a minute later (#2233).
+		detector.SetClientPIDs(agents.ClientPIDs(allAgents))
 		detector.SetLauncherReadGate(func() bool {
 			return permService.Granted(processlifecycle.LauncherName, processlifecycle.PermissionKeyLauncherEnv)
 		})

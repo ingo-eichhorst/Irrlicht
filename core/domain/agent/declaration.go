@@ -733,6 +733,11 @@ type Process struct {
 	// launcher instead (#2083); see LauncherPIDFunc. The session's PID is
 	// untouched.
 	LauncherPID LauncherPIDFunc
+	// ClientPIDs is optional. It lists the processes a user may be talking to
+	// a hosted session through, so that closing the session's one ends the
+	// session although its host process lives on (#2233). Needs
+	// SessionHostArgv. The session's PID is untouched.
+	ClientPIDs ClientPIDsFunc
 
 	// ExcludeArgv, when non-nil, lets an adapter reject a matched process by
 	// inspecting its argv. The process scanner consults it after a PID
