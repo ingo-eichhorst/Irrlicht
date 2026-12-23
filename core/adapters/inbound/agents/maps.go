@@ -169,6 +169,19 @@ func LauncherPIDs(agents []agent.Agent) map[string]agent.LauncherPIDFunc {
 	return m
 }
 
+// ClientPIDs produces the adapter-name → Process.ClientPIDs map the PID manager
+// uses to end a hosted session when the process the user talked to it through
+// exits (#2233). Only adapters that declare one appear (today: codex).
+func ClientPIDs(agents []agent.Agent) map[string]agent.ClientPIDsFunc {
+	m := make(map[string]agent.ClientPIDsFunc)
+	for _, a := range agents {
+		if a.Process.ClientPIDs != nil {
+			m[a.Identity.Name] = a.Process.ClientPIDs
+		}
+	}
+	return m
+}
+
 // RequireKnownHost produces the adapter-name → Process.RequireKnownHost map
 // consumed by session admission's host-ancestry gate: a candidate PID
 // launched by something other than a known terminal or IDE is rejected before

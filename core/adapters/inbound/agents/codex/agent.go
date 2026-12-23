@@ -54,6 +54,9 @@ func Agent() agent.Agent {
 			// A hosted root's launcher comes from its TUI when that TUI is
 			// the only one in the root's cwd (#2083).
 			LauncherPID: LauncherPID,
+			// Closing that TUI ends the root, which the app-server would
+			// otherwise hold for another minute (#2233).
+			ClientPIDs: ClientPIDs,
 		},
 		Source: Source(),
 		Permissions: []agent.Permission{
@@ -62,13 +65,14 @@ func Agent() agent.Agent {
 				Kind:            permission.KindObserve,
 				Title:           "Read session transcripts",
 				FeatureUnlocked: "Session list, timeline, cost & token metrics",
-				Touches:         "Reads session transcripts under ~/.codex/sessions/ and basic process data, including codex process arguments to tell app-server processes from sessions and codex working directories to find the terminal a hosted session runs in; with DSH consent, reads parent PIDs to identify DSH-owned one-shot children; reads auth_mode and tokens.account_id from <CODEX_HOME>/auth.json (default ~/.codex/auth.json), the file beside the sessions/ folder a session lives in",
+				Touches:         "Reads session transcripts under ~/.codex/sessions/ and basic process data, including codex process arguments to tell app-server processes from sessions and codex working directories to find the terminal a hosted session runs in and end the session when codex exits there; with DSH consent, reads parent PIDs to identify DSH-owned one-shot children; reads auth_mode and tokens.account_id from <CODEX_HOME>/auth.json (default ~/.codex/auth.json), the file beside the sessions/ folder a session lives in",
 				Detail: "Tails *.jsonl session files under ~/.codex/sessions/YYYY/MM/DD/ " +
 					"to derive session state, cost, and token metrics. Scans Codex processes " +
 					"to show sessions before their first message, reading each one's arguments " +
 					"so app-server processes get no row, and reads their working " +
 					"directories to tie a session hosted by the shared app-server to " +
-					"the one terminal running codex in its directory. With DSH consent, checks " +
+					"the terminal running codex in its directory, and to end it when " +
+					"codex exits there. With DSH consent, checks " +
 					"process arguments and parent PIDs to avoid duplicate one-shot child rows. " +
 					"To attribute a session's quota to one account, it also reads two fields " +
 					"from the auth.json beside that session's sessions/ folder " +

@@ -745,6 +745,13 @@ func (d *SessionDetector) SetLauncherPIDs(hooks map[string]agent.LauncherPIDFunc
 	d.pidMgr.SetLauncherPIDs(hooks)
 }
 
+// SetClientPIDs installs the seam that ends a hosted root when its client
+// process exits (#2233); see PIDManager.SetClientPIDs. Nil disables it. Call
+// before Run, together with SetSessionHosts.
+func (d *SessionDetector) SetClientPIDs(hooks map[string]agent.ClientPIDsFunc) {
+	d.pidMgr.SetClientPIDs(hooks)
+}
+
 // SetLauncherReadGate installs the check that the launcher read is granted,
 // so the LauncherPID hook is not run for a read that would be refused
 // (#2083). Nil allows it. Call before Run.
