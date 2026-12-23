@@ -12,7 +12,8 @@ import (
 // follow from that, and both live here:
 //
 //   - an attempt counts only when the run manifest shows that version at the
-//     start and at the end (versionProblem);
+//     start and at the end, and the sessions it recorded were written by it
+//     (versionProblem);
 //   - a cell that is red on both attempts is run once on the newest verified
 //     version, and that control run attributes the red (planControl,
 //     attributeCell). It never changes the cell's verdict.
@@ -65,6 +66,14 @@ func versionProblem(a cellAttempt, want string) string {
 	}
 	if a.VersionStart != want || a.VersionEnd != want {
 		return fmt.Sprintf("version mismatch: requested %s, the run started on %s and ended on %s", want, a.VersionStart, a.VersionEnd)
+	}
+	for _, v := range a.SessionVersions {
+		if unreadable(v) {
+			return fmt.Sprintf("version unreadable: requested %s, the transcript does not say which version wrote its session", want)
+		}
+		if v != want {
+			return fmt.Sprintf("version mismatch: requested %s, but a session was written by %s", want, v)
+		}
 	}
 	return ""
 }

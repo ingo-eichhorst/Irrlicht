@@ -145,6 +145,10 @@ type cellAttempt struct {
 	VersionRequested string `json:"version_requested"`
 	VersionStart     string `json:"version_start"`
 	VersionEnd       string `json:"version_end"`
+	// SessionVersions is which agent versions wrote the run's sessions, read from
+	// the transcript, "unknown" for one that could not be read. Absent for an
+	// agent whose transcript is not read for it, and for a run with no transcript.
+	SessionVersions []string `json:"session_versions"`
 }
 
 // preStagingRCs are run-cell.sh's refusals before anything is staged: 1 (bad

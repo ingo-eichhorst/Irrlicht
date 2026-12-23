@@ -81,7 +81,7 @@ agent_selfupdate_env() {
                  echo "VIBE_ENABLE_UPDATE_CHECKS=0" ;;    # the rig's vibe drivers already set it
     # The five lines below state what was found, not what the rig applies: nothing
     # in the rig sets any of these keys (grep, 2026-12-21).
-    codex)       echo "none known: no env var; the binary has a config.toml key check_for_update_on_startup (strings, codex 0.179.0) that the rig does not set; replaydata/agents/codex/boot-gates.sh handles the update menu" ;;
+    codex)       echo "none known: no env var; boot-gates.sh declines the update menu, app-server.sh pins and stops the background server that updates itself, and session-versions.sh proves which version ran (replaydata/agents/codex)" ;;
     gemini-cli)  echo "none known: no env var found in the @google/gemini-cli tarball; it has a settings key enableAutoUpdate that the rig does not set (unverified)" ;;
     aider)       echo "none known: not established (unverified; aider --help printed no update option on this host)" ;;
     copilot)     echo "none known: no update env var found in the @github/copilot 1.0.129 tarball (unverified beyond that)" ;;

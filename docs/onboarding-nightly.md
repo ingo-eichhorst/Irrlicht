@@ -250,3 +250,14 @@ An agent that updates itself inside its prefix turns every later cell of that
 agent red with a version mismatch, at two runs per cell. codex, gemini-cli, aider,
 copilot, deepseek-harness and hermes have no known switch against that
 (`agent-install.sh --env`).
+
+codex from 0.179.0 runs its sessions in a background server, one per
+`CODEX_HOME`, that replaced itself with the newest release 5 minutes after its
+start while `codex` on PATH stayed the version under test (measured 2026-12-23:
+15 of 20 runs asked for 0.179.0 were written by 0.180.0). Its driver pins the
+server to the `codex` under test before a run and stops it when the run ends
+(`replaydata/agents/codex/app-server.sh`), and the judge holds the version in the
+transcript to the requested one (`session-versions.sh`; only codex has one). In
+`~/.codex` the driver pins nothing, and a server that was already running is
+never stopped. So a night without its own `CODEX_HOME` can end red with `a
+session was written by <version>`.

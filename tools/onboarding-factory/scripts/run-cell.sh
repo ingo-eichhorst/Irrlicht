@@ -1196,7 +1196,7 @@ fi
 # --- Curate the staged fixture ------------------------------------------
 # The committed-to-replaydata location of the curated artifacts is:
 #   <staging>/replaydata/agents/<adapter>/scenarios/<scenario>/{transcript,events}.jsonl
-"$REPO_ROOT/tools/curate-lifecycle-fixture.sh" \
+IRRLICHT_RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$REPO_ROOT/tools/curate-lifecycle-fixture.sh" \
   -d "$STAGING/replaydata/agents" \
   "$RECORDING" "$ACTUAL_UUID" "$TRANSCRIPT" "$ADAPTER" "$FOLDER"
 

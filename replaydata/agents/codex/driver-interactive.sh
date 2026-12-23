@@ -214,6 +214,8 @@ DRIVE_MARKER_PREFIX="$STAGING/.codex-start-marker"
 source "$_DRIVE_LIB/slots.sh"
 # shellcheck source=session-id.sh
 source "$(dirname "${BASH_SOURCE[0]}")/session-id.sh"
+# shellcheck source=app-server.sh
+source "$(dirname "${BASH_SOURCE[0]}")/app-server.sh"
 # shellcheck source=../../_lib/drive/contracts.sh
 source "$_DRIVE_LIB/contracts.sh"
 # shellcheck source=../../_lib/drive/teardown.sh
@@ -241,6 +243,11 @@ cleanup() {
   for (( i = 1; i <= N_SLOTS; i++ )); do
     [[ -n "${SES_SESSION[$i]:-}" ]] && tmux kill-session -t "${SES_SESSION[$i]}" 2>/dev/null || true
   done
+  # After the TUIs, which would start it again. A server left running hosts the
+  # next cell's sessions, on whatever version it has updated itself to.
+  if ! codex_stop_own_server && [[ "$EXIT_REASON" == "ok" ]]; then
+    EXIT_REASON="nonzero(2)"
+  fi
   # An abort that never reached the epilogue never formed a verdict, so
   # EXIT_REASON is still its initial "ok". Writing that would report SUCCESS for
   # a failed run — the exact shape #1825 exists to stop — so record the
@@ -773,6 +780,12 @@ step_sigkill() {
     # process.
     pid=$(lsof "$TRANSCRIPT" 2>/dev/null | awk 'NR>1 && $4 ~ /^[0-9]+[wu]/ {print $2; exit}')
   fi
+  # The writer can be codex's shared app-server (app-server.sh). One this run did
+  # not start hosts the operator's own sessions: kill the slot's TUI instead.
+  if [[ -n "$pid" ]] && codex_server_is_foreign "$pid"; then
+    echo "[driver] sigkill[s$ACTIVE]: PID $pid is a codex app-server this run did not start; killing the TUI instead" >&2
+    pid=""
+  fi
   # Fallback: the codex process in this slot's tmux pane. Resolve the codex
   # descendant of the pane (in case tmux wrapped the command in a shell) so
   # the SIGKILL can't merely orphan codex — an orphaned codex keeps writing
@@ -842,6 +855,8 @@ step_start_session() {
 
 # Bring up the first session as slot 1. SCRIPT_JSON's reset_session/fork/
 # start_session steps allocate further slots; resume relaunches in place.
+codex_server_note "$CODEX_HOME_RESOLVED"
+codex_server_use_cli
 alloc_slot "codex-onboard-$(date +%s)-$$" "$RUN_CWD"
 boot_session codex ${CODEX_LAUNCH_ARGS[@]+"${CODEX_LAUNCH_ARGS[@]}"} --no-alt-screen
 

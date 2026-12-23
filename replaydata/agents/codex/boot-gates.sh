@@ -15,7 +15,8 @@
 # captured panes (testdata/boot-gates/, boot-gates_test.sh). A string that stops
 # matching upstream is then a red test, not a silent zero-hook fixture.
 #
-# THE GATES, in the order codex presents them (0.147.0, captured live)
+# THE GATES, in the order codex presents them (0.147.0, captured live; 0.179.0's
+# wording where it differs)
 #
 #   1. self-update  "1. Update now (runs `npm install -g @openai/codex`)"
 #      Answer 2 (Skip). Unanswered its default upgrades the operator's CLI
@@ -26,6 +27,7 @@
 #      Answer 1. **The bare digit dismisses it — no Enter.** Measured: a probe
 #      that sent ONLY "1" saw the dialog replaced by gate 3 immediately (no
 #      keystroke followed for 3.6s). This is load-bearing, see below.
+#      0.179.0 asks "Trust this folder?" with "1. Trust and continue" instead.
 #
 #   3. hook trust MENU  "2. Trust all and continue"
 #      Answer 2 + Enter. Still present on 0.147.0 — it did not go away, it
@@ -60,7 +62,7 @@ codex_pane_has_update_menu() {
 
 # codex_pane_has_dir_trust <pane-text>
 codex_pane_has_dir_trust() {
-  grep -q 'Do you trust' <<<"${1:-}"
+  grep -qE 'Do you trust|Trust this folder\?' <<<"${1:-}"
 }
 
 # codex_pane_has_hook_menu <pane-text>
