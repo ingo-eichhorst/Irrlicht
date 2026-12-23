@@ -804,7 +804,11 @@ CI parity section (chunking, the budget, and what it makes visible).
 
 - Web (only when touching a `web/` tree): `npm test` in that tree. There are
   five independent suites, each with its own `node_modules`:
-  - `platforms/web/` — the dashboard.
+  - `platforms/web/` — the dashboard. Its `siteConsent.test.js` tests `site/`
+    instead, which has no test tree of its own: every page may load only from
+    irrlicht.io until the visitor consents, and `site/assets/consent.js` may add
+    counter.dev only after "Annehmen". So the preflight gate for this tree also
+    runs when anything under `site/` changes.
   - `tools/onboarding-factory/internal/viewer/web/` — the onboarding viewer.
   - `platforms/claude-code/` — the Claude Code panel's `lib/` modules. Its
     `lib/quota.parity.test.js` imports the dashboard's `quotaChips.js`, so the

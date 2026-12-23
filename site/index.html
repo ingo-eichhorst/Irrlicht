@@ -110,12 +110,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 <link rel="preload" as="image" href="assets/bg_no_lights.avif" type="image/avif" media="(min-width: 769px)">
 <link rel="preload" as="image" href="assets/bg_no_lights-mobile.avif" type="image/avif" media="(max-width: 768px)">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preconnect" href="https://cdn.counter.dev">
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&family=Outfit:wght@200;300;400;500;600&display=swap">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
@@ -1132,6 +1127,32 @@ section {
   padding-top: 56.25%;
 }
 
+.video-consent {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.video-consent button {
+  max-width: 34rem;
+  padding: 0.9rem 1.5rem;
+  border: 1px solid #a78bfa;
+  border-radius: 10px;
+  background: #1a1533;
+  color: var(--text-bright);
+  font: 500 1rem/1.4 'Outfit', sans-serif;
+  cursor: pointer;
+}
+.video-consent button:hover { background: #2a2150; }
+.video-consent button span { display: block; margin-top: 0.25rem; font-size: 0.8rem; font-weight: 300; }
+.video-consent a { color: var(--text); }
+
 .video-aspect iframe {
   position: absolute;
   inset: 0;
@@ -1429,14 +1450,23 @@ footer {
   gap: 2rem;
 }
 
-.footer-right a {
+.footer-right a, .footer-legal a {
   font-size: 0.78rem;
   color: var(--text-dim);
   text-decoration: none;
   transition: color 0.3s;
 }
 
-.footer-right a:hover { color: var(--text-bright); }
+.footer-right a:hover, .footer-legal a:hover { color: var(--text-bright); }
+
+.footer-legal {
+  max-width: 1120px;
+  margin: 1.5rem auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem 2rem;
+}
 
 /* ─── Scroll reveal ─── */
 .reveal {
@@ -1482,6 +1512,10 @@ footer {
   .session-viz { gap: 1rem; }
   .hero-cta { flex-direction: column; }
   .footer-inner { flex-direction: column; gap: 1.5rem; text-align: center; }
+  .footer-right, .footer-legal { flex-wrap: wrap; justify-content: center; }
+  .video-consent { gap: 0.4rem; padding: 0.5rem; font-size: 0.78rem; }
+  .video-consent button { padding: 0.5rem 0.75rem; font-size: 0.82rem; }
+  .video-consent button span { font-size: 0.72rem; }
   .install-cmd { flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.75rem; }
   .install-cmd code { font-size: 0.8rem; text-align: center; }
   .install-cmd .copy-btn { width: 100%; }
@@ -1653,13 +1687,11 @@ footer {
     </div>
     <div class="video-frame reveal">
       <div class="video-aspect">
-        <iframe
-          src="https://www.youtube-nocookie.com/embed/wn5irug-fB4?vq=hd1080&amp;rel=0&amp;modestbranding=1"
-          title="Irrlicht demo"
-          loading="lazy"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-          referrerpolicy="strict-origin-when-cross-origin"
-          allowfullscreen></iframe>
+        <div class="video-consent" data-video="wn5irug-fB4" lang="de">
+          <button type="button">Video von YouTube laden – dabei werden Daten an Google übertragen
+            <span lang="en">Load the video from YouTube – this sends data to Google</span></button>
+          <p><a href="datenschutz.html#youtube">Mehr dazu</a> · <a href="https://www.youtube.com/watch?v=wn5irug-fB4">Auf YouTube ansehen</a></p>
+        </div>
       </div>
     </div>
   </div>
@@ -1995,7 +2027,27 @@ footer {
       <a href="https://github.com/ingo-eichhorst/Irrlicht/discussions">Discussions</a>
     </div>
   </div>
+  <div class="footer-legal" lang="de">
+    <a href="impressum.html">Impressum</a>
+    <a href="datenschutz.html">Datenschutz</a>
+    <a href="datenschutz.html#einstellungen" data-consent-settings>Datenschutz-Einstellungen</a>
+  </div>
 </footer>
+
+<!-- ─── Demo video: nothing from YouTube loads before the click ─── -->
+<script>
+document.querySelector('.video-consent button').addEventListener('click', function () {
+  const placeholder = this.closest('.video-consent');
+  const player = document.createElement('iframe');
+  player.src = 'https://www.youtube-nocookie.com/embed/' + placeholder.dataset.video + '?vq=hd1080&rel=0&modestbranding=1';
+  player.title = 'Irrlicht demo';
+  player.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  player.referrerPolicy = 'strict-origin-when-cross-origin';
+  player.allowFullscreen = true;
+  placeholder.replaceWith(player);
+  player.focus();
+});
+</script>
 
 <!-- ─── Floating wisps (canvas animation) ─── -->
 <script>
@@ -2155,6 +2207,6 @@ function copyInstallCmd(btn) {
 })();
 </script>
 
-<script async src="https://cdn.counter.dev/script.js" data-id="2d845c2a-ed61-4410-8850-e6339766176f" data-utcoffset="1"></script>
+<script defer src="assets/consent.js"></script>
 </body>
 </html>

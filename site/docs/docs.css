@@ -491,6 +491,25 @@ body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--te
   text-transform: uppercase;
 }
 
+/* ─── Legal pages: impressum.html, datenschutz.html ─── */
+.h1-alt { font-size: 0.6em; color: var(--text-dim); }
+.docs-content address { margin-bottom: 1rem; font-style: normal; font-weight: 300; }
+.legal-en { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.legal-en h2 { margin-top: 0; }
+
+/* ─── Legal links ─── */
+.docs-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+.docs-content .docs-footer a { color: var(--text-dim); border-bottom: none; }
+.docs-content .docs-footer a:hover { color: var(--text-bright); }
+
 /* ─── Mobile ─── */
 @media (max-width: 800px) {
   .sidebar { display: none; }

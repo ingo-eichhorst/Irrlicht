@@ -530,7 +530,7 @@ _gate_ledger_package_reads() {
     platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_observer.go core/domain/notify/engine.go \
       core/domain/session/session.go core/domain/session/metrics.go core/domain/session/session_error.go \
       platforms/macos/Irrlicht/Theme/Tokens.swift platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift \
-      tools/build-release.sh examples/relay/Dockerfile .dockerignore site/install.sh .env.example ;;
+      tools/build-release.sh examples/relay/Dockerfile .dockerignore site .env.example ;;
     platforms/claude-code) printf '%s\n' platforms/web ;;
     platforms/herdr) printf '%s\n' platforms/claude-code/lib tools/irrlicht-design-system/colors_and_type.css core/domain/session/session.go ;;
     platforms/vscode) printf '%s\n' core/domain/session/session.go platforms/web/irrlicht.css \
