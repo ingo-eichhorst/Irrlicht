@@ -421,8 +421,10 @@ from `gh api`, the token is missing the `security_events` scope:
 >     `F=~/.config/irrlicht-release/unlock.fifo; mkfifo -m 600 "$F"; security unlock-keychain ~/Library/Keychains/irrlicht-release.keychain-db < "$F" >/dev/null 2>&1; rm -f "$F"`.
 >   - The maintainer runs, in an `ssh -t factory` window,
 >     `printf 'Keychain password: '; read -rs KCPW; echo; printf '%s\n' "$KCPW" > ~/.config/irrlicht-release/unlock.fifo; unset KCPW`.
-> - **Without Xcode** the script builds the Swift app once per arch and joins
->   the two with `lipo`.
+> - **Swift toolchain.** Any selected one will do. The script first asks it for
+>   a tiny two-arch build. If that fails (Command Line Tools with Swift 6.3.3),
+>   it builds the app once per arch and joins the two with `lipo`. Its log says
+>   which route it took and which SDK version the app records.
 > - **Launch tests.** Step 7 below and Step 9 use `IRRLICHT_SMOKE_PORT` and
 >   `IRRLICHT_CANARY_APP`, because there port 7839 is the relay's and the
 >   production app runs from `~/Applications`.
@@ -560,21 +562,25 @@ done
 
 ### Swift app (release build — universal)
 **MUST pass both arches explicitly.** A plain `swift build -c release` only
-builds the host arch (arm64 on Apple Silicon) and leaves
-`.build/apple/Products/Release/Irrlicht` untouched if Xcode last built it — a
-stale Xcode universal binary from a previous session will silently get shipped
-instead of current code. This shipped a 10-day-old Swift app in v0.3.4.
+builds the host arch (arm64 on Apple Silicon) and can leave a universal binary
+from a previous session untouched in another output directory, which then
+silently gets shipped instead of current code. This shipped a 10-day-old Swift
+app in v0.3.4.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)/platforms/macos" && \
   swift build -c release --arch arm64 --arch x86_64
 ```
 
-The universal binary lands at `.build/apple/Products/Release/Irrlicht`.
+The output directory depends on the toolchain (`.build/out/Products/Release`
+with Swift 6.4, `.build/apple/Products/Release` before), so ask for it with
+`--show-bin-path`. The Command Line Tools with Swift 6.3.3 refuse this build,
+and Swift 6.4 records the wrong SDK in the binary. `tools/build-release.sh`
+handles both; its "Build Swift macOS app" section has the commands.
 
 **Verify it's fresh before bundling:**
 ```bash
-SWIFT_BIN="$(git rev-parse --show-toplevel)/platforms/macos/.build/apple/Products/Release/Irrlicht"
+SWIFT_BIN="$(cd "$(git rev-parse --show-toplevel)/platforms/macos" && swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Irrlicht"
 # Must be universal
 file "$SWIFT_BIN" | grep -q 'universal binary with 2 architectures' || { echo "NOT universal"; exit 1; }
 # Must be newer than the newest tracked Swift source

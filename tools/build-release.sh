@@ -381,15 +381,21 @@ build_relay_linux_tarball amd64
 build_relay_linux_tarball arm64
 
 # ── 3. Build Swift macOS app (.app bundle) ─────────────────────────────
-# Universal (arm64 + x86_64), by one of two routes:
-#   · `swift build --arch arm64 --arch x86_64` needs XCBuild, which only Xcode
-#     ships. SwiftPM looks for it at the path XCBUILD below. On a host with
-#     only the Command Line Tools it fails with "xcbuild executable at
-#     '/Library/Developer/SharedFrameworks/XCBuild.framework/Versions/A/Support/xcbuild'
-#     does not exist or is not executable" (the factory build host, Swift 6.3.3).
-#   · Without XCBuild, each arch is built on SwiftPM's native build system and
-#     the two are joined with `lipo -create`, as the Go binaries above are.
-# Both routes then pass the same arch and freshness checks.
+# Universal (arm64 + x86_64), by one of two routes. swift_builds_universal
+# below asks the selected toolchain which one it can take:
+#   · One `swift build --arch arm64 --arch x86_64`. Xcode 27.3 (Swift 6.4.4)
+#     does this with Swift Build, SwiftPM's default build system since then.
+#     It has no xcbuild at XCBuild.framework/Versions/A/Support, so the
+#     presence of that file, which this script used to test, says nothing.
+#   · One build per arch, joined with `lipo -create` as the Go binaries above
+#     are. The Command Line Tools with Swift 6.3.3 need it: they refuse both
+#     archs at once with "xcbuild executable at '/Library/Developer/
+#     SharedFrameworks/XCBuild.framework/Versions/A/Support/xcbuild' does not
+#     exist or is not executable".
+# Both routes pass the same arch and freshness checks, and both take the
+# output directory from `--show-bin-path`, because it differs by build system:
+# <arch>-apple-macosx/release (native, one arch), apple/Products/Release
+# (native, both), out/Products/Release (Swift Build, whatever the archs).
 #
 # The build's exit status is checked. It used to be piped into `tail`, which
 # discarded it, and a `find` fallback then picked up whatever older Release
@@ -404,11 +410,41 @@ build_relay_linux_tarball arm64
 # '/Users/ingo/projects/irrlicht/platforms/macos/.build/artifacts/...'". A
 # release starts from a fresh resolve and a full compile every time, so no
 # leftover state from an earlier build or another machine can reach it.
+#
+# tools/lib/build-release-swift_test.sh runs this section, from the heading
+# above to "Create .app bundle" below, against a stand-in `swift`.
 echo ""
 echo "Building macOS app..."
 SWIFT_LOG="$ROOT_DIR/$BUILD_DIR/swift-build.log"
 SWIFT_SCRATCH="$ROOT_DIR/$BUILD_DIR/swift"
-XCBUILD="${DEVELOPER_DIR:-$(xcode-select -p)}/../SharedFrameworks/XCBuild.framework/Versions/A/Support/xcbuild"
+SWIFT_BIN="$BUILD_DIR/Irrlicht-swift-universal"
+NEWEST_SRC=$(find platforms/macos/Irrlicht -name '*.swift' -print0 | xargs -0 stat -f '%m %N' | sort -n | tail -1 | cut -d' ' -f2-)
+
+# swift_builds_universal: can this toolchain build both archs in one go? Builds
+# a one-line package and reads the archs of the result. A "no" prints its
+# reason and is not an error: the per-arch route passes the same checks, so a
+# probe that failed for some other reason costs time, not a wrong app.
+swift_builds_universal() {
+    local probe="$ROOT_DIR/$BUILD_DIR/swift-probe" bin archs
+    local build=(swift build --package-path "$probe" -c release --arch arm64 --arch x86_64)
+    rm -rf "$probe"
+    mkdir -p "$probe/Sources/probe"
+    printf '%s\n' '// swift-tools-version: 5.9' 'import PackageDescription' \
+        'let package = Package(name: "probe", targets: [.executableTarget(name: "probe")])' >"$probe/Package.swift"
+    echo 'print("probe")' >"$probe/Sources/probe/main.swift"
+    if ! "${build[@]}" >"$probe/build.log" 2>&1; then
+        echo "  This toolchain cannot build both archs at once: $(grep -m1 'error:' "$probe/build.log" || tail -1 "$probe/build.log")"
+        return 1
+    fi
+    if ! bin=$("${build[@]}" --show-bin-path) || ! archs=$(lipo -archs "$bin/probe"); then
+        echo "  This toolchain's build for both archs left no readable binary"
+        return 1
+    fi
+    if [[ " $archs " != *" arm64 "* || " $archs " != *" x86_64 "* ]]; then
+        echo "  This toolchain's build for both archs holds only: $archs"
+        return 1
+    fi
+}
 
 swift_build() {
     if ! ( cd platforms/macos && swift build -c release --scratch-path "$SWIFT_SCRATCH" "$@" ) >>"$SWIFT_LOG" 2>&1; then
@@ -418,10 +454,12 @@ swift_build() {
     fi
 }
 
-require_universal() {
+# require_archs <file> <arch>...
+require_archs() {
     local f="$1" archs a
+    shift
     archs=$(lipo -archs "$f") || { echo "ERROR: lipo cannot read $f" >&2; exit 1; }
-    for a in arm64 x86_64; do
+    for a in "$@"; do
         if [[ " $archs " != *" $a "* ]]; then
             echo "ERROR: $f lacks $a (has: $archs)" >&2
             exit 1
@@ -429,62 +467,85 @@ require_universal() {
     done
 }
 
-if [[ -x "$XCBUILD" ]]; then
-    echo "  Universal build via XCBuild"
-    swift_build --arch arm64 --arch x86_64
-    SWIFT_BIN="$SWIFT_SCRATCH/apple/Products/Release/Irrlicht"
-    SWIFT_INPUTS=("$SWIFT_BIN")
-    SPARKLE_SRC="$SWIFT_SCRATCH/apple/Products/Release/Sparkle.framework"
-    if [[ ! -d "$SPARKLE_SRC" ]]; then
-        SPARKLE_SRC=$(find "$SWIFT_SCRATCH" -name "Sparkle.framework" -type d -not -path "*artifacts*" | grep -i release | head -1)
-    fi
-else
-    echo "  No XCBuild (Command Line Tools only): building each arch, then lipo"
-    SWIFT_INPUTS=()
-    for arch in arm64 x86_64; do
-        swift_build --arch "$arch"
-        SWIFT_ARCH_DIR=$(cd platforms/macos && swift build -c release --scratch-path "$SWIFT_SCRATCH" --arch "$arch" --show-bin-path)
-        SWIFT_INPUTS+=("$SWIFT_ARCH_DIR/Irrlicht")
-    done
-    for f in "${SWIFT_INPUTS[@]}"; do
-        [[ -f "$f" ]] || { echo "ERROR: Swift build output missing: $f" >&2; exit 1; }
-    done
-    SWIFT_BIN="$BUILD_DIR/Irrlicht-swift-universal"
-    lipo -create -output "$SWIFT_BIN" "${SWIFT_INPUTS[@]}"
-    # The native build adds an rpath into the build host's toolchain
-    # (/Library/Developer/CommandLineTools/usr/lib/swift-6.2/macosx on the
-    # factory host). That directory doesn't exist on users' Macs, and nothing
-    # in the app is resolved through it: every Swift library is linked by its
-    # /usr/lib/swift path, and Sparkle, the only @rpath library, resolves
-    # through @executable_path/../Frameworks, added below. Shipping a
-    # build-host path is pointless, so drop it.
-    SWIFT_DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
-    for rp in $(otool -l "$SWIFT_BIN" | awk '$1 == "path" { print $2 }' | sort -u); do
-        case "$rp" in
-            "$SWIFT_DEV_DIR"/*) install_name_tool -delete_rpath "$rp" "$SWIFT_BIN" ;;
-        esac
-    done
-    # Sparkle is a prebuilt binary framework, so each per-arch output holds
-    # the same copy. The arch check below confirms that copy is universal.
-    SPARKLE_SRC="$SWIFT_ARCH_DIR/Sparkle.framework"
-fi
-
-if [[ ! -f "$SWIFT_BIN" ]]; then
-    echo "ERROR: Could not find built Irrlicht binary at $SWIFT_BIN" >&2
-    exit 1
-fi
-require_universal "$SWIFT_BIN"
-# Freshness: SwiftPM relinks whenever a source changed, so every binary the
-# app is made from must be newer than the newest app source. A binary older
-# than one is stale; v0.3.4 shipped a 10-day-old app this way.
-NEWEST_SRC=$(find platforms/macos/Irrlicht -name '*.swift' -print0 | xargs -0 stat -f '%m %N' | sort -n | tail -1 | cut -d' ' -f2-)
-for f in "${SWIFT_INPUTS[@]}"; do
-    if [[ ! "$f" -nt "$NEWEST_SRC" ]]; then
-        echo "ERROR: $f is not newer than $NEWEST_SRC. Stale Swift binary." >&2
+# build_swift_app <out> <arch>...: one swift build for these archs, its app
+# binary copied to <out>. Copied at once, because the next build may write to
+# the same path: Swift Build uses one output directory for every arch, and
+# lipo then got the same x86_64 file twice. Sets SWIFT_BIN_DIR.
+build_swift_app() {
+    local out="$1" a flags=()
+    shift
+    for a in "$@"; do flags+=(--arch "$a"); done
+    swift_build "${flags[@]}"
+    SWIFT_BIN_DIR=$(cd platforms/macos && swift build -c release --scratch-path "$SWIFT_SCRATCH" "${flags[@]}" --show-bin-path)
+    if [[ ! -f "$SWIFT_BIN_DIR/Irrlicht" ]]; then
+        echo "ERROR: Swift build output missing: $SWIFT_BIN_DIR/Irrlicht" >&2
         exit 1
     fi
-done
-echo "  Built: $SWIFT_BIN ($(lipo -archs "$SWIFT_BIN"))"
+    # Freshness: SwiftPM relinks whenever a source changed, so every binary the
+    # app is made from must be newer than the newest app source. A binary older
+    # than one is stale; v0.3.4 shipped a 10-day-old app this way. Read before
+    # the copy, and before anything below rewrites the file.
+    if [[ ! "$SWIFT_BIN_DIR/Irrlicht" -nt "$NEWEST_SRC" ]]; then
+        echo "ERROR: $SWIFT_BIN_DIR/Irrlicht is not newer than $NEWEST_SRC. Stale Swift binary." >&2
+        exit 1
+    fi
+    cp "$SWIFT_BIN_DIR/Irrlicht" "$out"
+    require_archs "$out" "$@"
+}
+
+if swift_builds_universal; then
+    echo "  Building both archs in one swift build"
+    build_swift_app "$SWIFT_BIN" arm64 x86_64
+else
+    echo "  Building each arch, then lipo"
+    for arch in arm64 x86_64; do
+        build_swift_app "$BUILD_DIR/Irrlicht-swift-$arch" "$arch"
+    done
+    lipo -create -output "$SWIFT_BIN" "$BUILD_DIR/Irrlicht-swift-arm64" "$BUILD_DIR/Irrlicht-swift-x86_64"
+fi
+require_archs "$SWIFT_BIN" arm64 x86_64
+
+# SwiftPM adds an rpath into the build host's toolchain: .../usr/lib/swift-6.2/
+# macosx under the Command Line Tools and under Xcode 27.3 alike. That
+# directory doesn't exist on users' Macs, and nothing in the app is resolved
+# through it: every Swift library is linked by its /usr/lib/swift path, and
+# Sparkle, the only @rpath library, resolves through
+# @executable_path/../Frameworks, added below. Shipping a build-host path is
+# pointless, so drop it.
+SWIFT_DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
+while IFS= read -r rp; do
+    case "$rp" in
+        "$SWIFT_DEV_DIR"/*) install_name_tool -delete_rpath "$rp" "$SWIFT_BIN" ;;
+    esac
+done < <(otool -l "$SWIFT_BIN" | sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | sort -u)
+
+# The SDK a binary says it was linked against decides how AppKit treats it.
+# Swift Build in Swift 6.4.4 records the deployment target (13.0) instead of
+# the SDK it used (27.3), which the native build system records correctly
+# (https://github.com/swiftlang/swift-driver/issues/2240). On macOS 26.6 the
+# same test window had a 28 pt title bar with "sdk 13.0" and 32 pt with 26.2 or
+# 27.3, so the app would have shipped with the older look. Record the real SDK;
+# the minimum macOS version stays what the build set. A toolchain that records
+# it correctly skips this.
+build_versions() { vtool -show-build "$SWIFT_BIN" | awk -v key="$1" '$1 == key { print $2 }' | sort -u; }
+SDK_VERSION=$(xcrun --show-sdk-version)
+if [[ "$(build_versions sdk)" != "$SDK_VERSION" ]]; then
+    echo "  Recording SDK $SDK_VERSION (the build recorded: $(build_versions sdk | xargs))"
+    vtool -set-build-version macos "$(build_versions minos)" "$SDK_VERSION" -replace -output "$SWIFT_BIN" "$SWIFT_BIN"
+    if [[ "$(build_versions sdk)" != "$SDK_VERSION" ]]; then
+        echo "ERROR: $SWIFT_BIN still records SDK $(build_versions sdk | xargs), not $SDK_VERSION" >&2
+        exit 1
+    fi
+fi
+
+# Sparkle is a prebuilt binary framework, so each build's output holds the same
+# copy. The arch check below confirms that copy is universal. The search is
+# for XCBuild, whose layout nobody has re-checked since it was written.
+SPARKLE_SRC="$SWIFT_BIN_DIR/Sparkle.framework"
+if [[ ! -d "$SPARKLE_SRC" ]]; then
+    SPARKLE_SRC=$(find "$SWIFT_SCRATCH" -name "Sparkle.framework" -type d -not -path "*artifacts*" | grep -i release | head -1)
+fi
+echo "  Built: $SWIFT_BIN ($(lipo -archs "$SWIFT_BIN"), macOS $(build_versions minos) or later, SDK $(build_versions sdk))"
 
 # Create .app bundle
 APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
@@ -520,12 +581,12 @@ echo "  Embedded daemon, irrlicht-focus, and irrlicht-ls in app bundle"
 # copy it there and add an @executable_path/../Frameworks rpath to the main
 # binary (the SwiftPM-built executable only has @loader_path, which points
 # at Contents/MacOS/ inside the bundle).
-# SPARKLE_SRC was resolved by the Swift build step above, per build route.
+# SPARKLE_SRC was resolved by the Swift build step above.
 if [[ -z "$SPARKLE_SRC" ]] || [[ ! -d "$SPARKLE_SRC" ]]; then
     echo "ERROR: Could not find Sparkle.framework in SwiftPM build output" >&2
     exit 1
 fi
-require_universal "$SPARKLE_SRC/Versions/Current/Sparkle"
+require_archs "$SPARKLE_SRC/Versions/Current/Sparkle" arm64 x86_64
 mkdir -p "$APP_CONTENTS/Frameworks"
 cp -R "$SPARKLE_SRC" "$APP_CONTENTS/Frameworks/Sparkle.framework"
 # Only add the rpath if it isn't already present — install_name_tool errors
