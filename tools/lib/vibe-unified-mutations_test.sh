@@ -11,7 +11,8 @@
 # answer, the vibe-rs process match, the helper-process exclusion (declared
 # and used in PID discovery) and the child-store exclusion — so each mutation
 # below removes one, and its named test in core/adapters/inbound/agents/vibe/
-# must go red.
+# must go red. Row 13 is about the detector tests' fixture instead, in
+# core/application/services/.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -209,6 +210,19 @@ assert_go_test_goes_red \
   'return discoverByCWDAndCmdLine(processCmdPattern, cwd, disambiguate, nil)' \
   'TestDiscoverPID_DropsHelperCandidates$' \
   'with the app-server helper (200) dropped'
+
+# ── 13. the detector tests' fixture waits for the startup re-evaluation ──
+# This one mutates a test fixture. Without the wait, the re-evaluation could
+# read the first of two records a test appends, and
+# TestSessionDetector_VibeUnified_NewSegmentPrefixReadsAsTurnStart failed in CI.
+PKG="./core/application/services/"
+assert_go_test_goes_red \
+  "the Vibe detector fixture starts without waiting for the startup re-evaluation" \
+  "core/application/services/session_detector_vibe_unified_test.go" \
+  $'\trunDetector(f.t, det)\n\tf.barrier()\n' \
+  $'\trunDetector(f.t, det)\n' \
+  'TestVibeFixture_StartWaitsForTheStartupReevaluation$' \
+  'start did not wait for the startup re-evaluation'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
