@@ -656,6 +656,12 @@ func (d *SessionDetector) isLiveStaleSession(adapter string, ev agent.Event) (st
 // onActivity debounces transcript activity events per session. The first event
 // fires immediately (so the UI stays responsive), then subsequent events
 // within a 2-second window are coalesced into a single processActivity call.
+// Each coalesced event extends the window, but only while the session is
+// working. For a session in any other state the window ends 2 seconds after its
+// first event: extended, it never closed while an agent wrote steadily, and the
+// session kept its old state although a turn was running (#2233). A working
+// session keeps the extension because it hides unfinished replies: capped too,
+// the replays of claudecode 2-1, 2-2 and 2-4 showed ready before the Stop hook.
 // Identity is forwarded to processActivity (only needed for the rare
 // startup-race fallback where state is nil and we want to bootstrap a
 // session with a non-empty Adapter). Coalesced events lose identity at the
@@ -691,7 +697,8 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 		})
 		d.debounce[sid] = entry
 		d.debounceMu.Unlock()
-		d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceImmediate, activityAt: takenAt})
+		res := d.processActivity(id, ev, passOrigin{kind: lifecycle.PassActivity, debounce: lifecycle.DebounceImmediate, activityAt: takenAt})
+		d.settleDebounceWindow(sid, entry, res)
 		return
 	}
 
@@ -709,10 +716,38 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 	// Coalesce.
 	entry.latest = ev
 	entry.pending = true
-	entry.timer.Reset(activityDebounceWindow)
+	if !entry.capped {
+		entry.timer.Reset(activityDebounceWindow)
+	}
 	d.debounceMu.Unlock()
 
 	d.record(lifecycle.Event{Kind: lifecycle.KindDebounceCoalesced, SessionID: ev.SessionID})
+}
+
+// passResult is what onActivity needs to know about a pass it just ran. The
+// zero value means the pass did not reach a tracked session.
+type passResult struct {
+	state string // the session's state after the pass
+	noOp  bool   // the pass read only skipped records
+}
+
+// settleDebounceWindow decides, from the immediate pass that opened the window
+// entry, what the window does next. A no-op pass on a waiting session drops it,
+// so the next event gets an immediate pass too. Without that a no-op first
+// record holds back the record that begins the turn for a whole window, which
+// is longer than a quick reply takes (#2233).
+//
+// Only waiting qualifies for the drop: extending it to ready sessions left two
+// claudecode 2-20_user-esc-interrupt replays ending in working, because one
+// immediate pass is enough to force ready to working.
+func (d *SessionDetector) settleDebounceWindow(sid string, entry *debounceEntry, res passResult) {
+	d.debounceMu.Lock()
+	defer d.debounceMu.Unlock()
+	entry.capped = res.state != "" && res.state != session.StateWorking
+	if res.noOp && res.state == session.StateWaiting && d.debounce[sid] == entry && !entry.pending {
+		entry.timer.Stop()
+		delete(d.debounce, sid)
+	}
 }
 
 // processActivityWithoutIdentity is the entry point for paths where no
@@ -731,7 +766,9 @@ func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event, o passO
 // window). For the no-identity entry points, call
 // processActivityWithoutIdentity instead. o says which entry point this pass
 // came from, for the decision trace only.
-func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o passOrigin) {
+//
+// The result describes the pass for onActivity's debounce window.
+func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o passOrigin) (res passResult) {
 	// Load an existing session and run its load-modify-save under ONE hold of
 	// the PIDManager's state lock. processActivity spawns a PID-discovery
 	// goroutine (state.PID == 0 branch) whose assignPIDLocked writes state.PID
@@ -756,6 +793,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 		}
 		found = true
 		d.processActivityLocked(id, state, ev, o)
+		res = passResult{state: state.State, noOp: state.Metrics != nil && state.Metrics.NoSubstantiveActivity}
 	})
 	if !found {
 		// If the session was explicitly deleted (process exit, /clear cleanup),
@@ -802,7 +840,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 		}
 		d.mu.Unlock()
 		if deleted && revive == nil && d.tryReviveReplacedSession(ev) {
-			return
+			return passResult{}
 		}
 		if deleted {
 			if revive != nil {
@@ -814,7 +852,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 			} else {
 				d.traceSkippedEvent(o, ev, lifecycle.SkipSessionDeleted)
 			}
-			return
+			return passResult{}
 		}
 		// Session not tracked yet — treat as new (startup race where activity
 		// arrives before the initial scan). Identity carries the adapter
@@ -825,6 +863,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 		// existing-session branch in onNewSession).
 		d.onNewSession(id, ev)
 	}
+	return res
 }
 
 // processActivityLocked performs the content-based classification and
@@ -851,8 +890,12 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	}
 
 	// Refresh CWD/branch/project and metrics from transcript (see unwrittenSegment).
+	turnsBefore := userTurns(state.Metrics)
 	if !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {
 		d.enricher.RefreshOnActivity(state, ev.TranscriptPath)
+	}
+	if state.Metrics != nil {
+		state.Metrics.UserTurnBeganThisPass = userTurns(state.Metrics) > turnsBefore
 	}
 	d.stashEventTypes(state)
 
@@ -928,6 +971,14 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 
 	d.endPassTrace(pass, state)
 	d.finalizeActivityPass(state, ev, transcriptGrew)
+}
+
+// userTurns is m.UserTurns, or 0 for a session without metrics.
+func userTurns(m *session.SessionMetrics) int {
+	if m == nil {
+		return 0
+	}
+	return m.UserTurns
 }
 
 // finalizeActivityPass persists this pass's outcome and runs the parent/child
@@ -1158,7 +1209,7 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 	// out from under the verdict, or a hold ceiling expired and changed the
 	// metrics. Both feed the dwell gate below (the provenance stamp re-tests
 	// the synthesizer half inline), so the question is asked once, here.
-	// Three things make this pass's verdict authoritative rather than a guess
+	// Four things make this pass's verdict authoritative rather than a guess
 	// the dwell should sit on; admitTransition's doc argues each. A hook-tier
 	// verdict IS the correction the dwell waits for; a synthesizer moved the
 	// current state out from under the verdict; a hold ceiling changed the
@@ -1209,11 +1260,13 @@ func (d *SessionDetector) classifyAndTransition(state *session.SessionState, ev 
 
 // isAuthoritativePass reports whether this pass's verdict skips the #1366
 // dwell: a hook-tier verdict (admitTransition's FIRST class), a pass that
-// re-based what the classifier read (SECOND), or a pass whose transcript
-// resolved a prompt that was open (THIRD, #2205). The third is kept out of
-// rebased because resolving a prompt re-bases nothing the classifier read.
+// re-based what the classifier read (SECOND), a pass whose transcript
+// resolved a prompt that was open (THIRD, #2205), or a pass that read a new
+// user message (FOURTH, #2233). The last two are kept out of rebased because
+// they re-base nothing the classifier read.
 func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.SessionMetrics) bool {
-	return tier == session.TierHook || rebased || (m != nil && m.TranscriptPermissionResolvedThisPass)
+	return tier == session.TierHook || rebased ||
+		(m != nil && (m.TranscriptPermissionResolvedThisPass || m.UserTurnBeganThisPass))
 }
 
 // admitTransition is the #1366 grace-timer gate: the single place that decides
@@ -1228,7 +1281,7 @@ func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.Sessi
 // trace (#2222) can tell a held pass from one with nothing to publish; the
 // caller publishes on Admitted.
 //
-// Three classes of change skip the dwell outright. All are cases where
+// Four classes of change skip the dwell outright. All are cases where
 // delaying publication could only lose information, never smooth it.
 //
 // FIRST: a HOOK-TIER VERDICT. The dwell exists to absorb a lower-tier guess
@@ -1283,6 +1336,13 @@ func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.Sessi
 // there is no exit to publish
 // (TestClassify_AnAnsweredPromptStillYieldsToAHookHold). The live case it
 // fixes is TestSessionDetector_KiroIDE_AnsweredApprovalLeavesWaitingAtOnce.
+//
+// FOURTH: THIS PASS READ A NEW USER MESSAGE (UserTurnBeganThisPass, #2233). The
+// user has just acted on the session, so the advertisement that it needs a
+// human has been answered, and a reply shorter than the dwell would otherwise
+// never show working. As in the third class, a prompt that is still open keeps
+// its waiting verdict, so there is no exit to publish
+// (TestClassify_ANewUserMessageStillYieldsToAHookHold).
 func (d *SessionDetector) admitTransition(
 	state *session.SessionState,
 	newState string,

@@ -380,6 +380,12 @@ type SessionMetrics struct {
 	// persisted.
 	TranscriptPermissionResolvedThisPass bool `json:"-"`
 
+	// UserTurnBeganThisPass is set by the detector when this pass raised
+	// UserTurns: the user sent a new message. A waiting exit decided on such a
+	// pass skips the #1366 dwell (#2233). Transient — rewritten on every
+	// activity pass, not persisted.
+	UserTurnBeganThisPass bool `json:"-"`
+
 	// PassEventTypes and PassEventCount are the last tailer pass's
 	// tailer.SessionMetrics fields of the same names: the event types that
 	// pass applied (the newest MaxPassEventTypes of them) and how many it
