@@ -55,5 +55,19 @@ jobs:
         with:
           node-version: '24'
 
+      # Three rows of run-bundle-mutations_test.sh prove their guard only under
+      # bash 5, and the image has none: they skipped, which this strict run
+      # counts as red (run 51152626196). They look for it at this path.
+      - name: Install bash 5
+        run: |
+          brew install bash
+          /opt/homebrew/bin/bash -c '(( BASH_VERSINFO[0] >= 5 ))'
+          echo /bin >> "$GITHUB_PATH"
+
+      # /bin goes first above because the suites call plain `bash`, which would
+      # now be bash 5 and not the bash these scripts must work under.
+      - name: Check that plain bash is still the image's
+        run: test "$(command -v bash)" = /bin/bash
+
       - name: Run every mutation suite
         run: /bin/bash tools/nightly-mutation-suites.sh

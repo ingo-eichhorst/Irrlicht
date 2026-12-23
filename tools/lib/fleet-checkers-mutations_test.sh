@@ -106,7 +106,7 @@ assert_mutation_is_red \
   'reading the header count case-sensitively again is caught' \
   'tools/lib/fleet-review-evidence.sh' \
   $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text" |\n        tr \'[:upper:]\' \'[:lower:]\')' \
-  $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text" |)' \
+  $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text")' \
   'an upper-case header line still parses'
 
 assert_mutation_is_red \
