@@ -127,7 +127,9 @@ CI parity section (chunking, the budget, and what it makes visible).
   component compiled into a release has no entry, or an entry without its
   version, licence id or licence text, in `THIRD_PARTY_NOTICES.md`. The
   components are the Go modules `go list -deps ./cmd/...` links in `core/`, the
-  Go standard library, and the Swift packages the app's non-test targets use.
+  Go standard library, the Swift packages the app's non-test targets use, and
+  the npm packages `platforms/vscode/src` imports, which esbuild copies into the
+  `.vsix`. The release build checks that last list against the finished bundle.
   The fix is always `tools/third-party-notices.sh`, which rewrites the section;
   never edit it by hand. A version bump that leaves an entry behind prints a
   note and passes, so a dependency PR stays green. `tools/build-release.sh` runs
@@ -1214,7 +1216,7 @@ derivation to the whole tree.
 | security scan | always run: a live vulnerability database | — |
 | linux parity | always run: a Docker image built from the network | — |
 | state-vocabulary lint | `.` (its corpus is every tracked file) | shell |
-| third-party notices | `core`, Go-workspace files, `platforms/macos/Package.swift` and `Package.resolved`, `THIRD_PARTY_NOTICES.md`, `tools/third-party-notices.sh` | go, shell |
+| third-party notices | `core`, Go-workspace files, `platforms/macos/Package.swift` and `Package.resolved`, `platforms/vscode/src` and its `package-lock.json`, `THIRD_PARTY_NOTICES.md`, `tools/third-party-notices.sh` | go, shell |
 | ARS architecture gate | `core`, `tools/ars-gate.sh`, Go-workspace files, plus the local `origin/main` SHA | go, jq, ars |
 | go vet (core) | `core`, Go-workspace files | go |
 | core module tests | `core`, Go-workspace files, and `GATE_LEDGER_GO_TEST_READS`: `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, `tools/replay-fixtures.sh` | go, node (`ui_release_tree_test.go` runs it) |

@@ -1257,7 +1257,7 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # THIRD_PARTY_NOTICES.md. Any core/ Go file is in the trigger, not only
   # go.mod: an import alone can link a module go.mod already lists. About 2 s.
   # linux.yml runs the same command.
-  run_gate_scoped '^core/.*\.go$|^core/go\.(mod|sum)$|^platforms/macos/Package\.(swift|resolved)$|^THIRD_PARTY_NOTICES\.md$|^tools/third-party-notices\.sh$' \
+  run_gate_scoped '^core/.*\.go$|^core/go\.(mod|sum)$|^platforms/macos/Package\.(swift|resolved)$|^platforms/vscode/(src/.*\.ts|package-lock\.json)$|^THIRD_PARTY_NOTICES\.md$|^tools/third-party-notices\.sh$' \
                   "third-party notices" tools/third-party-notices.sh --check
 fi
 

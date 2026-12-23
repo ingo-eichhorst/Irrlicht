@@ -14,11 +14,16 @@
 #   - the Go standard library, which every Go binary contains.
 #   - the Swift packages a non-test target of platforms/macos/Package.swift
 #     uses, at the revision Package.resolved pins.
+#   - the npm packages platforms/vscode/src imports, and what those depend on,
+#     at the version package-lock.json pins. esbuild copies them into the .vsix,
+#     although package.json calls them dev dependencies.
+#     tools/build-release.sh compares this list with the finished bundle.
 #
 # WHERE THE TEXTS COME FROM: the licence files in the module's own directory
 # (its root, and the directory of every package that is linked), GOROOT's
-# LICENSE, and the Swift package's repository at the pinned revision. They are
-# copied verbatim, apart from CRLF line endings. The SPDX ids are recognised
+# LICENSE, the Swift package's repository at the pinned revision, and the npm
+# tarball whose hash package-lock.json pins. They are copied verbatim, apart
+# from CRLF line endings. The SPDX ids are recognised
 # from the texts; a text this script does not recognise stops it, because a
 # person has to read that licence first.
 #
@@ -26,7 +31,7 @@
 #   tools/third-party-notices.sh                  regenerate the section
 #   tools/third-party-notices.sh --check          fail if a linked component
 #                                                 has no complete entry. Reads
-#                                                 no Swift package source, so
+#                                                 no Swift or npm package, so
 #                                                 it needs no network once the
 #                                                 Go modules are downloaded.
 #   tools/third-party-notices.sh --check --exact  also fail unless the file is
@@ -82,6 +87,7 @@ done
 [[ -n "$NOTICES" ]] || NOTICES="$ROOT/THIRD_PARTY_NOTICES.md"
 [[ -f "$NOTICES" ]] || die "no notices file at $NOTICES"
 command -v go >/dev/null 2>&1 || die "go is not on PATH, so the linked modules cannot be listed"
+command -v jq >/dev/null 2>&1 || die "jq is not on PATH, so the npm lockfile cannot be read"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -138,11 +144,43 @@ swift_pin() {
     $2 == key && current == tolower(id) { print $4; exit }' "$1"
 }
 
+# npm_imports <directory> — the npm packages the TypeScript under it imports,
+# without `vscode`, which the editor provides, and Node's own `node:` modules.
+npm_imports() {
+  find "$1" -type f -name '*.ts' -exec cat {} + \
+    | { grep -oE "(from|import|require)[[:space:]]*\(?[[:space:]]*['\"][^'\"]+['\"]" || true; } \
+    | sed -E "s/^[^'\"]*['\"]//; s/['\"]\$//" \
+    | awk -F/ '/^\./ || /^node:/ || $0 == "vscode" { next } { print (/^@/ ? $1 "/" $2 : $1) }' | sort -u
+}
+
+# npm_closure <package-lock.json> — for the package names on stdin and all they
+# depend on: name, version, tarball and integrity. A dependency is looked up as
+# Node does it, in the nearest node_modules directory upward.
+npm_closure() {
+  jq -rRn --slurpfile lock "$1" '
+    $lock[0].packages as $packages
+    | def find($at; $name):
+        ($at + (if $at == "" then "" else "/" end) + "node_modules/" + $name) as $key
+        | if $packages[$key] then $key
+          elif $at == "" then error("\($name) is not in the lockfile")
+          else find($at | sub("(^|/)node_modules/(@[^/]+/)?[^/]+$"; ""); $name) end;
+      def closure($done; $todo):
+        if ($todo | length) == 0 then $done
+        elif $done | index([$todo[0]]) then closure($done; $todo[1:])
+        else $todo[0] as $key
+          | closure($done + [$key]; $todo[1:] + [($packages[$key].dependencies // {} | keys[]) as $name | find($key; $name)]) end;
+      closure([]; [inputs | find(""; .)])[]
+    | . as $key | $packages[$key]
+    | [($key | sub("^(.*/)?node_modules/"; "")), .version, .resolved, .integrity]
+    | if all(. != null and . != "") then @tsv else error("\($key) has no version, tarball or integrity in the lockfile") end'
+}
+
 # list_components — $WORK/components: kind, name, version, source, one line
-# each. The source is a directory, or `location<space>revision` for Swift.
+# each. The source is a directory, `location<space>revision` for Swift, or
+# `tarball<space>integrity` for npm.
 list_components() {
   local name version manifest="$ROOT/platforms/macos/Package.swift" resolved="$ROOT/platforms/macos/Package.resolved"
-  local location revision
+  local location revision extension="$ROOT/platforms/vscode"
   list_go_packages
   version=$(cd "$ROOT/core" && GOWORK=off go env GOVERSION) || die "go env GOVERSION failed"
   [[ -n "$version" ]] || die "go env GOVERSION is empty"
@@ -159,6 +197,13 @@ list_components() {
     [[ -n "$location" && -n "$revision" ]] || die "$resolved pins no revision for $name"
     printf 'swift\t%s\t%s\t%s %s\n' "$name" "${version:-$revision}" "$location" "$revision" >>"$WORK/components"
   done <"$WORK/swift-packages"
+
+  [[ -n "$(find "$extension/src" -type f -name '*.ts' 2>/dev/null | head -n 1)" ]] \
+    || die "no TypeScript source under $extension/src, so what the VS Code extension bundles is unknown"
+  npm_imports "$extension/src" >"$WORK/npm-imports" || die "cannot read the imports under $extension/src"
+  npm_closure "$extension/package-lock.json" <"$WORK/npm-imports" >"$WORK/npm-packages" \
+    || die "cannot resolve the npm packages under $extension/src: $(tr '\n' ' ' <"$WORK/npm-imports")"
+  sort -u "$WORK/npm-packages" | awk -F'\t' '{ printf "npm\t%s\t%s\t%s %s\n", $1, $2, $3, $4 }' >>"$WORK/components"
 }
 
 # ------------------------------------------------------------- licence texts
@@ -305,6 +350,20 @@ put_swift_package() {
   put_directory "$name" "$out" ""
 }
 
+# put_npm_package <name> <tarball> <integrity> — the licence files in the root
+# of the published package, once its bytes match the lockfile's hash.
+put_npm_package() {
+  local name=$1 url=$2 integrity=$3 actual
+  local tgz="$WORK/npm.tgz" out="$WORK/npm-files"
+  rm -rf "$out" && mkdir -p "$out"
+  [[ "$integrity" == sha512-* ]] || die "$name: the lockfile pins no sha512 integrity"
+  curl -fsSL --max-time 60 -o "$tgz" "$url" || die "$name: cannot download $url"
+  actual=$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A) || die "$name: cannot hash $url"
+  [[ "sha512-$actual" == "$integrity" ]] || die "$name: $url does not match its integrity in the lockfile"
+  tar -xzf "$tgz" -C "$out" --strip-components 1 || die "$name: cannot unpack $url"
+  put_directory "$name" "$out" ""
+}
+
 # render — $WORK/section: the generated section, markers included.
 render() {
   local kind name version source ids
@@ -318,6 +377,7 @@ render() {
       std) put_go_std ;;
       go) put_go_module "$name" "$source" ;;
       swift) put_swift_package "$name" "${source% *}" "${source##* }" ;;
+      npm) put_npm_package "$name" "${source% *}" "${source##* }" ;;
       *) die "unknown component kind $kind" ;;
     esac
     ids=$(awk '!seen[$0]++ { printf "%s%s", sep, $0; sep = " AND " }' "$WORK/ids")
