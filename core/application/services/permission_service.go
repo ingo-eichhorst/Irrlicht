@@ -737,17 +737,20 @@ func (s *PermissionService) Answer(answers []PermissionAnswer) error {
 	}
 
 	var effects []pendingEffect
+	var logLines []string
 	stateChanged := false
 	for i, ans := range answers {
 		target := permission.StateDenied
 		if ans.Grant {
 			target = permission.StateGranted
 		}
+		before := s.set.Get(ans.Agent, ans.Permission)
 		moved, run := s.planAnswerLocked(ans.Agent, ans.Permission, target)
 		if !run {
 			continue
 		}
 		stateChanged = stateChanged || moved
+		logLines = append(logLines, answerLogLine(ans, before, target))
 		effects = append(effects, pendingEffect{ans.Agent, perms[i], target})
 	}
 	// A pure retry re-runs the effect without moving any state, so there is
@@ -761,6 +764,10 @@ func (s *PermissionService) Answer(answers []PermissionAnswer) error {
 	if len(effects) == 0 {
 		return nil
 	}
+	// The answers first, then what came of them.
+	for _, line := range logLines {
+		s.log.LogInfo("permissions", "", line)
+	}
 	s.runEffects(effects)
 	if toSave != nil {
 		if err := s.store.Save(toSave); err != nil {
@@ -769,6 +776,18 @@ func (s *PermissionService) Answer(answers []PermissionAnswer) error {
 	}
 	s.push.Broadcast(outbound.PushMessage{Type: outbound.PushTypePermissionsUpdated})
 	return nil
+}
+
+// answerLogLine is the log line for one answer that changed something: the
+// permission, the decision and the state it replaced. The effect logs its own
+// line, but a permission without a closure has none, and an effect that fails
+// says what went wrong rather than what was decided. An answer that repeats
+// the current state is a retry of a failed effect; see planAnswerLocked.
+func answerLogLine(ans PermissionAnswer, before, after permission.State) string {
+	if before == after {
+		return fmt.Sprintf("%s: answered %s again, retrying its failed effect", effectKey(ans.Agent, ans.Permission), after)
+	}
+	return fmt.Sprintf("%s: answered %s (was %s)", effectKey(ans.Agent, ans.Permission), after, before)
 }
 
 // ReloadFromStore re-reads the persisted consent store and adopts it as the
