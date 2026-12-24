@@ -54,6 +54,7 @@
 # '#{pane_pid}'` prints the pane's pid, and the pane's process leads a process
 # group of its own: in that same run it listed itself with pgid equal to its
 # pid. The monitor's setpgrp gives the stub's pane process the same.
+[ -n "${OFP_FIRST_RUN:-}" ] && exit 0  # probetest.LinkScripts execs this file once, untimed
 here=$(cd "$(dirname "$0")" && pwd)
 state=$here/state
 mkdir -p "$state"

@@ -4,6 +4,7 @@
 # must list it and kill it. It ignores SIGHUP and SIGTERM, so only teardown's
 # SIGKILL ends it early, and it ends itself after 30 s, so a probe that fails
 # to kill it leaks nothing for long.
+[ -n "${OFP_FIRST_RUN:-}" ] && exit 0  # probetest.LinkScripts execs this file once, untimed
 trap '' HUP TERM
 end=$((SECONDS + 30))
 while ((SECONDS < end)); do

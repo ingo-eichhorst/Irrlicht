@@ -6,6 +6,7 @@
 #   state/exit-status   the status it exits with (default: 3)
 #   state/exit-signal   when present, it ends by sending itself this signal
 #                       (INT, say) instead of exiting
+[ -n "${OFP_FIRST_RUN:-}" ] && exit 0  # probetest.LinkScripts execs this file once, untimed
 here=$(cd "$(dirname "$0")" && pwd)
 state=$here/state
 echo "fatal: no API key configured"

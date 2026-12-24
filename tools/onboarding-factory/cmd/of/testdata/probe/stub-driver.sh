@@ -12,6 +12,7 @@
 # sigkill and start_session are left out of DRIVE_ELICITS, so the probe must
 # report them without running this script at all. Every call is logged to
 # invocations.log beside it, with the HOME it ran under.
+[ -n "${OFP_FIRST_RUN:-}" ] && exit 0  # probetest.LinkScripts execs this file once, untimed
 # shellcheck disable=SC2034  # scraped from this file's source by `of probe` (cmd/of/probe.go), never expanded in shell
 DRIVE_ELICITS="send wait_turn slash resume restart exit_clean"   # the declared set
 
