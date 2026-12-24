@@ -707,7 +707,7 @@ func runDaemon() {
 
 	// Wrapped around the whole mux, so routes registered further down are
 	// covered too.
-	srv := newHTTPServer(knownHostsOnly(hostPolicyFromEnv(logger), mux))
+	srv := newHTTPServer(knownHostsOnly(logger, mux))
 
 	sockPath, unixL := setupUnixSocket(logger)
 

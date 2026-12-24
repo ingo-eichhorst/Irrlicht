@@ -3,7 +3,8 @@
 Referenced from [AGENTS.md](../AGENTS.md)'s Testing section. Covers
 `swift build && swift test` for `platforms/macos/`, the `macos-swift.yml` CI
 job, the image-snapshot CI-scope decision (why seven snapshot suites are
-gated only on the reference host and never in CI), the pinned-scale /
+gated only on local Macs and never in CI), the reference set per macOS major
+version, the pinned-scale /
 pinned-locale / pinned-timezone / pinned-`@AppStorage` / pinned-now
 environment seams that made snapshot tests host-independent, the
 `AppHome`/real-home isolation guard, and the `swift-suite.sh` harness's own
@@ -35,7 +36,7 @@ timeout/witness design.
   rather than implied: the seven reference-host-only image-snapshot suites
   below are graded on no machine for a change made on such a host until the
   gate runs on a Mac with Xcode.
-  The same probe governs the five `tools/lib` Swift mutation fixtures (the
+  The same probe governs the `tools/lib` Swift mutation fixtures (the
   files that run `swift test --filter` under `tools/mutate.sh`). Each calls
   `swift_mutation_skip_without_xctest` (`tools/lib/swift-mutation-assert.sh`)
   first; on `absent` it prints a `SKIP:` line naming the fixture, the probe's
@@ -95,6 +96,27 @@ timeout/witness design.
   is the file that earned it: `macos-swift.yml`'s header claimed "270 of 318",
   was corrected to "272 of 320" by the PR that measured it, and was 115 tests
   stale (320 → 435) by the time #1615 was closed.
+  **One reference set per macOS major version (the maintainer's decision,
+  2026-12-24, amending the record above).** The base set,
+  `Tests/__Snapshots__/<Suite>/`, holds the macOS 26 pictures. macOS 27 draws
+  text and symbols slightly differently: all 63 references failed on the
+  maintainer's Mac (27.0.1) and none on the Factory host (26.6.1), with nothing
+  moved or missing in any pair. So macOS 27 has a complete set of its own in
+  `Tests/__Snapshots__/macOS27/<Suite>/`. `Tests/SnapshotReferenceSet.swift`
+  picks the set by the OS the test runs on, in one `assertSnapshot` overload
+  that every `.pinnedImage` assertion resolves to; an OS without a set of its
+  own reads the base set. "The reference host" therefore means a local Mac on
+  the OS a set was recorded on, and there are two: the Factory host and the
+  maintainer's Mac. The two rules below still hold **within** a set: nothing in
+  the base set was re-recorded, and each comparison is still byte for byte.
+  **The cost: a change that moves pixels needs both sets recorded**, one on
+  each host, and a change that updates only one leaves the other host's Swift
+  gate red. To record a set, delete the stale PNGs under that OS's directory (or
+  create the empty `macOS<major>/<Suite>/` directory for a new OS), run the
+  suite once, which writes each missing reference and fails, then run it again:
+  it must pass. Look at what changed before committing it.
+  `tools/lib/snapshot-reference-set-swift-mutations_test.sh` holds the mutation
+  fixtures for the choice of set.
   **Re-recording the references is not the fix, and is the one move to refuse.**
   It is what #1034 and #1044 both did, both wrongly, to what turned out to be an
   appearance-mode bug (the cautionary tale below). Here it is worse: the runner

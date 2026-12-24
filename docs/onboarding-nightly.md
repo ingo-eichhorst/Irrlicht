@@ -65,7 +65,10 @@ preflight lib, a judge answer it could not parse.
    probe must not read as a pass.
 4. **Select cells** (`of nightly select`) and run them serially with
    `run-cell.sh`, one attempt per cell, each with its own run-bundle root under
-   `<night-dir>/runs/`.
+   `<night-dir>/runs/`. Every cell but claudecode's runs with
+   `CLAUDE_CONFIG_DIR` at an empty folder in the night dir: the recording daemon
+   reads every agent's transcripts, and on a host with a large Claude history it
+   saw the cell's session late or never (#2233).
 5. **Grade** each attempt: `of record check <bundle> --json`, then, on green,
    `of shape <staged transcript> --against <the cell's newest committed
    recording>`.

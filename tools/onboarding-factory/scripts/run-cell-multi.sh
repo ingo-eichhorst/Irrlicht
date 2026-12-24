@@ -101,6 +101,10 @@ source "$SCRIPT_DIR/lib/agent-home.sh"
 # production daemon, in a shared workspace two adapters were both writing to.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+# Several drivers bound the agent with timeout(1), which stock macOS lacks.
+# shellcheck source=lib/timeout-fallback.sh
+source "$SCRIPT_DIR/lib/timeout-fallback.sh"
+timeout_fallback_path
 # The durable run bundle and the EXIT handler that writes it on every exit from
 # staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
 # run_bundle_arm runs, whichever lib was sourced first — see both headers.

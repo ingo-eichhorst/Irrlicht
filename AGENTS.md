@@ -166,8 +166,9 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - macOS app (only when touching `platforms/macos/`): `cd platforms/macos &&
   swift build && swift test --skip LauncherTestHarness --skip
   LauncherHarnessTests`, also run by `tools/preflight.sh --only swift` and
-  CI's `macos-swift.yml`. Seven image-snapshot suites are gated on the
-  reference host only, permanently, and never in CI. **On a Mac with only
+  CI's `macos-swift.yml`. Seven image-snapshot suites are gated on local
+  Macs only, permanently, and never in CI. macOS 26 and 27 each have their own
+  reference set, so a change that moves pixels needs both recorded. **On a Mac with only
   the Command Line Tools (no Xcode) there is no
   XCTest, so do not run `swift test` there**: `--only swift` still runs
   `swift build`, records the test half as `SKIP` naming `macos-swift.yml`,
@@ -260,7 +261,9 @@ hook on, and posts the `local-preflight` status in time, so CI skips
 runner. Give the call a 600s timeout. When it reports `TIMEOUT` or `NOT RUN`,
 run it again: it keeps the gates that passed. Exit 2 with "refused to attest"
 advice means this host covers no gate, and only then is a plain `git push`
-right. `ir:exec` runs the same steps itself.
+right. The pre-push hook refuses a plain branch push on a host that covers
+gates; `PREPUSH_UNATTESTED=1 git push` skips only that refusal, when CI should
+run the macOS jobs on purpose.
 
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook

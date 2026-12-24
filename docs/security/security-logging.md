@@ -3,9 +3,10 @@
 Which security-relevant events Irrlicht records, where, for how long, and what
 it keeps out of its logs.
 
-Reviewed on 2026-12-23 at commit `61f3ad143`. Paths are from the repository
-root. The logs stay on the user's machine. This review found no code that sends
-them elsewhere, so the project cannot monitor them; that is up to the user. An
+Reviewed on 2026-12-23 and updated on 2026-12-24. Paths are from the repository
+root, and line numbers are those of the commit that last changed this file. The
+logs stay on the user's machine. This review found no code that sends them
+elsewhere, so the project cannot monitor them; that is up to the user. An
 excerpt can go with a report, as [SECURITY.md](../../SECURITY.md) describes.
 
 ## Where the logs are
@@ -26,13 +27,15 @@ is the only record of that daemon.
   (`core/adapters/outbound/logging/logger.go:15`, line 148).
 - Five older files are kept, `events.log.1` to `events.log.5`
   (`core/adapters/outbound/logging/logger.go:162`). Together that is at most
-  about 60 MiB. The figure comes from reading the code.
+  about 60 MiB.
 - Nothing is deleted by age. On a quiet machine, entries can stay for years.
 - The folder is readable by its owner only (`0700`), and so are the files
   (`0600`): `TestLogger_FilePermissions`
-  (`core/adapters/outbound/logging/logger_test.go:9`).
-- No test covers rotation.
-- `install.sh --uninstall` keeps the logs (`site/install.sh:328`). The Homebrew
+  (`core/adapters/outbound/logging/logger_test.go:105`).
+- `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`)
+  and `TestLogger_KeepsFiveRotatedFiles` (line 83) pin the size and the number
+  of files.
+- `install.sh --uninstall` keeps the logs (`site/install.sh:335`). The Homebrew
   cask removes them with `zap` (`tools/homebrew-tap/Casks/irrlicht.rb:25`).
 - The unified log and systemd have their own retention, which Irrlicht does not
   set.
@@ -45,13 +48,13 @@ Event types are the `event_type` field in `events.log`.
 
 | Event | Logged | Where in the code |
 |---|---|---|
-| A grant or revocation takes effect | `permissions`: `<agent>/<permission>: applyd` or `…: removed`. The odd spelling is what the code writes. | `core/application/services/permission_service.go:984` |
-| Its effect fails | `permissions`, as an error with the reason | `core/application/services/permission_service.go:982` |
-| Monitoring of an agent starts or stops | `permissions` | `core/application/services/permission_service.go:1077`, line 1092 |
-| Consent cannot be loaded or saved | `permissions`, as an error | `core/application/services/permission_service.go:333`, line 767 |
-| Consent is read again from disk | `permissions`, with the number of changes | `core/application/services/permission_service.go:846` |
+| A person answers a permission prompt | `permissions`: `<agent>/<permission>: answered granted (was pending)`. An answer that only repeats the current state leaves no line, unless it retries an effect that failed. | `core/application/services/permission_service.go:769` |
+| A grant or revocation takes effect | `permissions`: `<agent>/<permission>: applyd` or `…: removed`. The odd spelling is what the code writes. | `core/application/services/permission_service.go:1003` |
+| Its effect fails | `permissions`, as an error with the reason | `core/application/services/permission_service.go:1001` |
+| Monitoring of an agent starts or stops | `permissions` | `core/application/services/permission_service.go:1096`, line 1111 |
+| Consent cannot be loaded or saved | `permissions`, as an error | `core/application/services/permission_service.go:333`, line 774 |
+| Consent is read again from disk | `permissions`, with the number of changes | `core/application/services/permission_service.go:865` |
 | The daemon runs in grant-all mode | `permissions`, one summary at start | `core/application/services/permission_service.go:420` |
-| **The answer itself** | **Not logged.** A permission that has no effect of its own leaves no line. The current state is in `permissions.json`; its history is not kept. | — |
 
 ### Hooks
 
@@ -81,21 +84,23 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
+| A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:304` |
 | The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:206` |
 | The relay listens beyond loopback without tokens | Relay log, as a warning | `core/cmd/irrlichtrelay/main.go:222` |
-| Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:334` |
-| **The relay refuses a missing, wrong or revoked token** | **Not logged by the relay.** Checked on 2026-12-23: a request with a wrong token got `401` and the log stayed silent. | `core/cmd/irrlichtrelay/main.go:561`, `core/cmd/irrlichtrelay/hub.go:249` |
+| Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:339` |
+| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:567` and `core/cmd/irrlichtrelay/hub.go:253` |
 
 ### Updates and access to the daemon
 
 | Event | Logged | Where in the code |
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
-| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:716` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:848` |
+| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:727` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:850` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup.go:564`, line 556 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
-| **The daemon refuses a request with `403`** | **Not logged** | `core/cmd/irrlichd/handlers.go:1783` |
+| **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/handlers.go:1783`, `core/cmd/irrlichd/hostcheck.go:88` |
+| An entry in `IRRLICHT_ALLOWED_HOSTS` cannot be read as a host name | `startup`, as an error that names the entry | `core/cmd/irrlichd/hostcheck.go:60` |
 
 ## What is never logged
 
@@ -109,8 +114,10 @@ tool checks every log line.
   (`TestHTTPTransport_AuthRejectedNeverAttachesBodyOrSecret`,
   `core/adapters/outbound/accountquota/transport_test.go:160`). The relay logs
   the id of a token, not the token
-  (`core/cmd/irrlichtrelay/push_observer.go:498`), and leaves the secret part of
-  a push address out (`TestSendFailureNeverRepeatsTheEndpointPath`,
+  (`core/cmd/irrlichtrelay/push_observer.go:498`). A refused token is not
+  repeated either (`TestRefusedTokenIsLoggedWithoutTheToken`,
+  `core/cmd/irrlichtrelay/refusal_log_test.go:45`), and the secret part of a push
+  address is left out (`TestSendFailureNeverRepeatsTheEndpointPath`,
   `core/cmd/irrlichtrelay/push_observer_test.go:797`).
 - **Transcript content.** Prompts, answers and tool input are not written. Where
   a hook carries the assistant's text, only its length is logged
@@ -140,8 +147,6 @@ covered here. See [secure defaults](secure-defaults.md).
 
 None of these is scheduled.
 
-1. The relay does not log refused tokens, so guessing attempts go unseen.
-2. The daemon does not log the answer to a permission prompt, only its effect.
-3. The daemon does not log refused requests.
-4. Update checks leave no entry that Irrlicht controls.
-5. Log files have no age limit, and rotation has no test.
+1. The daemon does not log refused requests.
+2. Update checks leave no entry that Irrlicht controls.
+3. Log files have no age limit.

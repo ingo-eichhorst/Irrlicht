@@ -35,6 +35,16 @@ func TestDefaultsAgree(t *testing.T) {
 	}
 }
 
+// TestDefaultBindAddrIsLoopback pins the address itself: with nothing set, the
+// daemon listens on loopback only. It is written out rather than compared with
+// defaultBindAddr, which would follow any change.
+func TestDefaultBindAddrIsLoopback(t *testing.T) {
+	t.Setenv(EnvBindAddr, "")
+	if got, want := BindAddr(), "127.0.0.1:7837"; got != want {
+		t.Errorf("BindAddr() with %s unset = %q, want %q", EnvBindAddr, got, want)
+	}
+}
+
 func TestResolveBindAddr(t *testing.T) {
 	tests := []struct {
 		in, want string

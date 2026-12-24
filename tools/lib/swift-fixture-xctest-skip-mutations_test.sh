@@ -19,13 +19,13 @@
 #                                    17. runs with no fixture name
 #                                    18. runs with no probe loaded
 #                                    19. ignores a skip note it could not write
-#   the tripwire                      5. ignores one of the five
+#   the tripwire                      5. ignores a known fixture
 #                                    12. accepts a call placed after a line that can exit
 #                                    13. keeps an exemption the scan no longer matches
 #                                    14. keeps an exemption naming no file
 #                                    15. finds nothing at all
-#                                    16. accepts one of the five as exempt
-#                                        (16b: ...and checks fewer than five)
+#                                    16. accepts a known one as exempt
+#                                        (16b: ...and checks fewer than it knows)
 #   the runner (shell-lib-suite.sh)   6. takes a bare 77 as a skip
 #                                     7. reads a self-skip as a plain pass
 #                                     8. lets a nested runner write the caller's ledger
@@ -113,7 +113,7 @@ assert_mutation_is_red \
 
 # ── the tripwire ──────────────────────────────────────────────────────────
 assert_mutation_is_red \
-  "5. a tripwire that ignores one of the five is caught by its own floor" \
+  "5. a tripwire that ignores a known fixture is caught by its own floor" \
   "$FIXTURE_LOCK" \
   '  if [[ -n "$(swift_lines "$f")" ]]; then' \
   '  if [[ -n "$(swift_lines "$f")" && "$f" != */quotachiplayout-mutations_test.sh ]]; then' \
@@ -199,18 +199,18 @@ assert_mutation_is_red \
   "the scan found no Swift-building file"
 
 assert_mutation_is_red \
-  "16. one of the five exempted from the tripwire is caught" \
+  "16. a known fixture exempted from the tripwire is caught" \
   "$FIXTURE_LOCK" \
   $'EXEMPT=(\n' \
   $'EXEMPT=(\n  "quotachiplayout-mutations_test.sh|exempted by mistake"\n' \
   "quotachiplayout-mutations_test.sh is exempted from the tripwire, but it builds the real app"
 
 assert_mutation_is_red \
-  "16b. ...and the count of fixtures actually checked falls below the five" \
+  "16b. ...and the count of fixtures actually checked falls below the known ones" \
   "$FIXTURE_LOCK" \
   $'EXEMPT=(\n' \
   $'EXEMPT=(\n  "quotachiplayout-mutations_test.sh|exempted by mistake"\n' \
-  "were checked for the call, fewer than the 5 known"
+  "were checked for the call, fewer than the 6 known"
 
 assert_mutation_is_red \
   "17. the helper running with no fixture name is caught" \

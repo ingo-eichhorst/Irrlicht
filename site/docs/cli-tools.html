@@ -267,7 +267,7 @@ irrlichtrelay --version</code></pre>
         <li><code>--tls-cert</code> &mdash; PEM certificate file for native TLS (<code>wss://</code>); pair with <code>--tls-key</code> (default empty)</li>
         <li><code>--tls-key</code> &mdash; PEM private-key file for native TLS (<code>wss://</code>); pair with <code>--tls-cert</code> (default empty)</li>
         <li><code>--auth</code> &mdash; Authentication mode: <code>off</code> (trusted LAN, accept any hello) or <code>tokens-file[:PATH]</code> (verify a hashed bearer token; PATH defaults to <code>&lt;data-dir&gt;/tokens.json</code>) (default <code>off</code>)</li>
-        <li><code>--origin-allowlist</code> &mdash; Comma-separated <code>Origin</code> hosts allowed for browser WS clients (default empty &rarr; loopback origins only). Set it to the host name in the browser&rsquo;s address bar, with the port if there is one, when the dashboard is opened under any other name; the list replaces the default</li>
+        <li><code>--origin-allowlist</code> &mdash; Comma-separated <code>Origin</code> hosts allowed for browser WS clients (default empty &rarr; loopback origins only). Set it to the host name in the browser&rsquo;s address bar, with the port if there is one, when the dashboard is opened under any other name; the list replaces the default. With <code>--auth off</code> it also names the hosts the relay answers to, see <a href="#relay-host-names">Host names without tokens</a></li>
         <li><code>--data-dir</code> &mdash; State directory for the tokens file (default empty &rarr; <code>$IRRLICHT_HOME</code> or <code>~/.local/share/irrlicht</code>)</li>
         <li><code>--max-msg-bytes</code> &mdash; Max inbound WebSocket message size in bytes; <code>0</code> disables (default <code>1048576</code>)</li>
         <li><code>--max-conns</code> &mdash; Max total concurrent connections; <code>0</code> disables (default <code>256</code>)</li>
@@ -275,6 +275,10 @@ irrlichtrelay --version</code></pre>
         <li><code>--public-url</code> &mdash; Phone-reachable HTTPS origin (e.g. <code>https://relay.example.com</code>) used to build phone-pairing QR/URLs and desktop enrollment URLs (default empty &rarr; manual codes only; see <a href="elfdans.html">Phone Notifications</a>)</li>
         <li><code>--vapid-subject</code> &mdash; Contact URI signed into every Web Push JWT as the VAPID <code>sub</code> claim; must be a <code>mailto:</code> or <code>https:</code> URI, and any other set value stops the relay at startup (default: <code>$IRRLICHT_RELAY_VAPID_SUBJECT</code>, else <code>https://github.com/ingo-eichhorst/Irrlicht</code>)</li>
       </ul>
+
+      <h3 id="relay-host-names">Host names without tokens</h3>
+
+      <p>With <code>--auth off</code> the relay answers a request only when its <code>Host</code> header is <code>localhost</code> or a loopback address, the <code>--addr</code> host, the IP address the request arrives on, the host of <code>--public-url</code>, or a host in <code>--origin-allowlist</code>. Ports are not compared. Any other name gets <code>403</code>, and the relay logs the name and the flag. This covers daemons, the macOS app and browsers alike: when they reach the relay by a name such as <code>relay-box.local</code>, or by an address that a container or router forwards, list it. A list replaces the default browser origins, so add <code>localhost:7839</code> if you also open the dashboard on the relay&rsquo;s own machine. With <code>--auth tokens-file</code> any host name is answered, and the token decides.</p>
 
       <h3>serve Flag Examples</h3>
 

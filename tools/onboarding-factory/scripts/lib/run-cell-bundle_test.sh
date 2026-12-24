@@ -50,6 +50,8 @@
 #              killed the runner without its EXIT trap (review of PR #2242)
 #   multiterm — run-cell-multi.sh TERMed while its drivers run: the handler
 #              stops the websocket capture before the daemon (#2225)
+#   timeout  — a driver that calls timeout(1), as five real ones do, on a PATH
+#              that may have none: stock macOS ships none (#2233)
 # RUN_BUNDLE_E2E_ONLY=<case> runs one case (the mutation rows use it).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
@@ -144,6 +146,9 @@ make_repo() {
     case "$f" in *_test.sh) continue ;; esac
     cp "$f" "$r/tools/onboarding-factory/scripts/lib/"
   done
+  if [[ -d "$SCRIPTS_DIR/lib/timeout-fallback" ]]; then
+    cp -R "$SCRIPTS_DIR/lib/timeout-fallback" "$r/tools/onboarding-factory/scripts/lib/"
+  fi
   cp "$REAL_REPO/replaydata/_lib/assert-staging-path.sh" "$r/replaydata/_lib/"
   # daemon-visibility.sh (#2225) sources the drive lib's daemon.sh, which runs
   # the websocket capture script: both real, against the stub daemon below.
@@ -300,6 +305,11 @@ S="$1"; U="$2"
 if [[ "${STUB_DRIVER_MODE:-}" == term ]]; then
   kill -TERM "$PPID"
   exit 0
+fi
+# timeout: bound the agent the way the real headless drivers do.
+if [[ "${STUB_DRIVER_MODE:-}" == timeout ]]; then
+  timeout --signal=SIGINT --kill-after=10 "$3" sh -c 'exit 0'
+  echo "$?" > "$S/timeout.rc"
 fi
 mkdir -p "$S/agent"
 T="$S/agent/$U.jsonl"
@@ -506,6 +516,18 @@ if want clean; then
     assert_eq "agent_cli_version_end is RE-READ at exit" "9.9.10" "$(mf "$b" .agent_cli_version_end)"
     [[ -s "$b/reports/staged.json" ]] && pass "bundle holds reports/staged.json" || fail "bundle holds reports/staged.json" "file" "missing"
   fi
+  show_log_on_fail "$before" "$c"
+fi
+
+# --- timeout: a driver that calls timeout(1) -----------------------------------
+if want timeout; then
+  before=$fails
+  echo "== a driver that calls timeout finds one, whether or not the host ships it =="
+  c="$TMP/timeout"; mkdir -p "$c"
+  RIG_ARGS=(claudecode basic-turn)
+  run_rig "$c" run-cell.sh STUB_REPLAY_MODE=ok STUB_DRIVER_MODE=timeout
+  b="$(the_bundle "$c")"
+  assert_eq "the driver's timeout ran its command" "0" "$(cat "$b/timeout.rc" 2>/dev/null)"
   show_log_on_fail "$before" "$c"
 fi
 

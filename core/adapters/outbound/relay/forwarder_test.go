@@ -340,6 +340,21 @@ func TestForwarderStatusAuthFailed(t *testing.T) {
 	waitForState(t, f, PublishAuthFailed)
 }
 
+// A relay that refuses the connection says why in its answer. The error Run
+// logs and Status reports carries that text.
+func TestForwarderErrorCarriesTheRelaysAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "forbidden: the reason", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	f := NewForwarder("ws"+strings.TrimPrefix(srv.URL, "http"), Identity{DaemonID: "d1"}, ForwarderDeps{Push: newFakeBroadcaster()})
+
+	err := f.runOnce(t.Context())
+	if want := `403 Forbidden "forbidden: the reason"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("runOnce error = %v, want it to contain %s", err, want)
+	}
+}
+
 // TestLoadDaemonToken covers env-var precedence and the tokens.json fallback.
 func TestLoadDaemonToken(t *testing.T) {
 	dir := t.TempDir()

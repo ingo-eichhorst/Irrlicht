@@ -118,6 +118,25 @@ final class SettingsViewTests: XCTestCase {
         return found
     }
 
+    /// The walked controls grouped into rows: frames whose vertical extents
+    /// overlap share a row. Frames that coincide count once, because a control
+    /// and the view drawing its focus ring can occupy the same rectangle.
+    private static func rows(of controls: [(name: String, frame: CGRect)]) -> [[CGRect]] {
+        var distinct: [CGRect] = []
+        for control in controls where !distinct.contains(control.frame) {
+            distinct.append(control.frame)
+        }
+        var rows: [[CGRect]] = []
+        for frame in distinct.sorted(by: { $0.minY < $1.minY }) {
+            if let rowMaxY = rows.last?.map(\.maxY).max(), frame.minY < rowMaxY {
+                rows[rows.count - 1].append(frame)
+            } else {
+                rows.append([frame])
+            }
+        }
+        return rows
+    }
+
     /// The whole Settings panel, laid out at `panelWidth` and the given height.
     ///
     /// One factory rather than a copy per test: the argument list of
@@ -214,24 +233,34 @@ final class SettingsViewTests: XCTestCase {
         let hosting = PinnedSnapshotHost(section, width: boxWidth, height: 160,
                                          defaults: InMemoryDefaults()).view
         let controls = controlFrames(in: hosting)
-        let names = controls.map(\.name)
 
         // Fail loudly when the measurement could not be taken at all: an empty
         // walk reports "nothing outside the margin" exactly like a healthy
         // section would, and that is the one answer this test must never give
         // by accident (AGENTS.md — a verification mechanism must fail loudly
-        // when it cannot run). Assert WHAT was found, not just how much: a
-        // count alone is met by two pickers while a row is missing entirely.
-        for fragment in ["PopupButton", "FocusRing"] {
-            XCTAssertTrue(
-                names.contains { $0.contains(fragment) },
-                "no \(fragment) in the hosted section — the walk found \(names). SwiftUI's private class names may have changed; see measurableControlNames."
+        // when it cannot run). Assert WHAT was found, not just how much: one
+        // row per event, each holding two controls, its sound picker and its
+        // preview button. A bare count is met by two controls of one row while
+        // another row is missing entirely. (The leading switch is drawn by
+        // IrrlichtSwitchToggleStyle and is no NSView, so the walk never sees it.)
+        //
+        // Rows, not class names, because the class that stands for the picker
+        // depends on the OS. Unfiltered dumps of this hierarchy (2026-12-24)
+        // hold a `SwiftUIPopupButton` at each picker on macOS 26.6.1 and only a
+        // `_FocusRingView` there on 27.0.1. The frames are the same on both:
+        // 112×24 pt for the picker, 30×16 pt for the preview button.
+        let rows = Self.rows(of: controls)
+        let walked = controls.map { "\($0.name) \($0.frame)" }
+        XCTAssertEqual(
+            rows.count, NotificationEvent.allCases.count,
+            "expected one row of controls per event (\(NotificationEvent.allCases.count)), walked \(walked) — the section did not render every row, or SwiftUI's private class names changed (see measurableControlNames)"
+        )
+        for (index, row) in rows.enumerated() {
+            XCTAssertGreaterThanOrEqual(
+                row.count, 2,
+                "row \(index) holds \(row.count) control(s), \(row); every row has a sound picker and a preview button. Walked \(walked)"
             )
         }
-        XCTAssertEqual(
-            names.filter { $0.contains("PopupButton") }.count, NotificationEvent.allCases.count,
-            "expected one sound picker per event (\(NotificationEvent.allCases.count)), walked \(names) — the section did not render every row, so a per-row margin assertion would skip one"
-        )
 
         for (name, frame) in controls {
             XCTAssertGreaterThanOrEqual(

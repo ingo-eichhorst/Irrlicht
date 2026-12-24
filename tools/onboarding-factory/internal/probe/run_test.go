@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"irrlicht/tools/onboarding-factory/internal/probe/probetest"
 )
 
 // These tests drive Run itself through the stub tmux and fake agents that
@@ -24,13 +26,13 @@ import (
 // TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft check the same against
 // the real tmux.
 
+// stubScripts is where the stub tmux and the fake agents live.
+var stubScripts = filepath.Join("..", "..", "cmd", "of", "testdata", "probe")
+
 func runStub(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	// CopyFS keeps each script's execute bit.
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join("..", "..", "cmd", "of", "testdata", "probe"))); err != nil {
-		t.Fatal(err)
-	}
+	probetest.LinkScripts(t, stubScripts, dir)
 	if err := os.Mkdir(filepath.Join(dir, "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +43,7 @@ func runStub(t *testing.T) string {
 // TestProbeFakeAgent gives: under a loaded `go test ./...` the stub's chain of
 // forks took 1.7s to reach the fake agent's first line, and an agent that has
 // not run yet when the start window closes is sent keys it should never see.
+// runStub keeps the scripts' first exec, which took up to 9s, out of it.
 func stubConfig(stub, agent string) Config {
 	return Config{
 		Agent: "fake", Argv: []string{filepath.Join(stub, agent)}, Tmux: filepath.Join(stub, "tmux.sh"),
@@ -571,9 +574,7 @@ func TestRunDoesNotSpinWhileAKeyIsStillBeingSent(t *testing.T) {
 // hold the probe, or its teardown, with it.
 func TestSessionCallsGiveUpOnAHungTmux(t *testing.T) {
 	hung := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(hung, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil { // #nosec G306 -- a test stub that must be executable
-		t.Fatal(err)
-	}
+	probetest.WriteScript(t, hung, "#!/bin/sh\nexec sleep 30\n")
 	s := session{bin: hung, socket: filepath.Join(t.TempDir(), "sock"), timeout: 300 * time.Millisecond}
 	start := time.Now()
 	_, err := s.run("display-message", "-p", "x")

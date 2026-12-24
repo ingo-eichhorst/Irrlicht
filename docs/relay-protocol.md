@@ -166,8 +166,15 @@ any port, so the dashboard a daemon serves on `localhost:7837` can stream from a
 relay on `:7839`. A relay whose dashboard is opened under another host name
 needs `serve --origin-allowlist host1,host2`. The list replaces the default: it
 admits exactly the hosts it names, each with its port when the URL carries one.
-Non-browser peers send no `Origin` and are always admitted, with auth still
+Non-browser peers send no `Origin` and pass this check, with auth still
 gating them.
+
+With `--auth off` the relay also checks the `Host` header of every request, from
+browsers, daemons and apps alike. It answers loopback names, the `--addr` host,
+the IP address the request arrives on, the host of `--public-url` and the hosts
+in `--origin-allowlist`, without comparing ports. Any other name gets `403` with
+a text that names the flag, and the relay logs it. With `--auth` on there is no
+such check: the token gates the session data under every name.
 
 ### Push endpoints (Elfdans)
 

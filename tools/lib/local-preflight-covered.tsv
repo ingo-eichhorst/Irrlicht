@@ -41,17 +41,20 @@ gate	factory	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-l
 gate	factory	macos-swift.yml/swift-build	swift	macOS Swift build + test	covered	the gate runs swift build --build-tests, the command CI's job runs, before the suite; passed here on 2026-12-22 with Xcode 27.3
 gate	factory	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	890 tests, 0 failures here on 2026-12-22 with Xcode 27.3, including the 58 image-suite tests CI skips
 
-# The maintainer's Mac. Nothing is covered until the maintainer runs the
-# probe there (the triage's maintainer gate).
-gate	maintainer-mac	test.yml/go-test/Lint skill files	skills	skill-file lint	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/gofmt check	go	gofmt	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test core module	go	core module tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	excluded	not probed on this host
-gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	excluded	not probed on this host
-gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	excluded	not probed on this host
-gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	excluded	not probed on this host
+# The maintainer's Mac: macOS 27.0.1 arm64, Xcode 26.3 (Swift 6.2.4, MacOSX26.2
+# SDK). Probed 2026-12-23 with strict attest runs on 747786026: the skills, go
+# and tools groups passed, the longest gate taking 482 s (the shell-lib tests).
+# The Swift suite failed there until macOS 27 got its own image references
+# (docs/swift-testing.md); it passes since 2026-12-24.
+gate	maintainer-mac	test.yml/go-test/Lint skill files	skills	skill-file lint	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/gofmt check	go	gofmt	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test core module	go	core module tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test onboarding-factory module	go	onboarding-factory tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test seed-autonomy-spans module	go	seed-autonomy-spans tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test autonomy-backfill module	go	autonomy-backfill tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test Claude Desktop helper	go	Claude Desktop helper tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Validate replaydata (of validate)	go	replaydata validate	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Smoke-test the recording rig	go	recording-rig smoke test	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	test.yml/go-test/Test the shared shell libs	tools	tools/lib shell-lib tests	covered	passed in a strict attest run on this Mac
+gate	maintainer-mac	macos-swift.yml/swift-build	swift	macOS Swift build + test	covered	the gate runs swift build --build-tests before the suite; passed here on 2026-12-24 with Xcode 26.3
+gate	maintainer-mac	macos-swift.yml/swift-test	swift	macOS Swift build + test	covered	897 tests, 0 failures here on 2026-12-24 with Xcode 26.3, the image suites graded against the macOS 27 set

@@ -2,16 +2,16 @@
 
 | | |
 |---|---|
-| Product | Irrlicht 0.6.11 and the code at commit `61f3ad143` |
-| Reviewed | 2026-12-23 |
+| Product | Irrlicht after release 0.6.11: the code at the commit that last changed this file |
+| Reviewed | 2026-12-23, updated on 2026-12-24 |
 | Next review | by 2027-12-23, or earlier after one of the [triggers](#next-review) below |
 | Method | Reading the code and its tests. Likelihood and impact are judgments, not measurements. |
 | Drafted by | An AI coding agent. The maintainer accepts it by merging it. |
 
-Paths are from the repository root. Line numbers are those of commit
-`61f3ad143`; if one has moved since, search for the name next to it. A test
-named here pins the statement it stands beside. A statement marked **Intended**
-is a plan and nothing enforces it.
+Paths are from the repository root. Line numbers are those of the commit that
+last changed this file; if one has moved since, search for the name next to it.
+A test named here pins the statement it stands beside. A statement marked
+**Intended** is a plan and nothing enforces it.
 
 Weaknesses that are known but not fixed yet are not described here.
 [SECURITY.md](../../SECURITY.md) asks for private reports, and that applies to
@@ -82,16 +82,27 @@ mitigations in place.
 L medium, I high.
 
 - The daemon binds to loopback unless told otherwise:
-  `core/pkg/daemonaddr/daemonaddr.go:93`. A malformed value falls back to
-  loopback (`TestResolveBindAddr`, `core/pkg/daemonaddr/daemonaddr_test.go:38`).
+  `core/pkg/daemonaddr/daemonaddr.go:93` (`TestDefaultBindAddrIsLoopback`,
+  `core/pkg/daemonaddr/daemonaddr_test.go:41`). A malformed value falls back to
+  loopback (`TestResolveBindAddr`, `core/pkg/daemonaddr/daemonaddr_test.go:48`).
 - When the macOS app starts the daemon, it passes a loopback address:
   `platforms/macos/Irrlicht/Managers/DaemonManager.swift:221`.
+- Over TCP, the daemon answers only requests whose `Host` names it: a loopback
+  name, the address it is bound to, the IP address the request arrived on, or a
+  name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
+  `core/cmd/irrlichd/hostcheck.go:66`, applied to every route in
+  `core/cmd/irrlichd/main.go:710` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
+  `core/cmd/irrlichd/hostcheck_test.go:12`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
-  none: `core/adapters/outbound/websocket/hub.go:27`
+  none: `core/adapters/outbound/websocket/hub.go:25`
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
-- Answering a permission prompt is refused when the browser marks the request
-  as coming from another site:
+- Answering a permission prompt and sending a hook event work from loopback
+  only: `core/cmd/irrlichd/startup.go:1112`, line 1173
+  (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
+  `core/cmd/irrlichd/loopback_routes_test.go:31`). An answer is also refused when
+  the browser marks the request as coming from another site:
   `core/adapters/inbound/permissions/handlers.go:54`
   (`TestAnswerHandlerRejectsCrossSiteRequests`,
   `core/adapters/inbound/permissions/handlers_test.go:119`).
@@ -99,6 +110,14 @@ L medium, I high.
   answer loopback callers only: `core/cmd/irrlichd/handlers.go:1780`
   (`TestLocalhostOnlyGuardsDebugBundle`,
   `core/cmd/irrlichd/diagnostics_test.go:14`).
+- Bringing a session's window to the front is for loopback callers only, and is
+  refused when the browser marks the request as coming from another site:
+  `core/cmd/irrlichd/startup.go:703`
+  (`TestFocusRouteAnswersLoopbackOnly`,
+  `core/cmd/irrlichd/loopback_routes_test.go:78`),
+  `core/adapters/inbound/sessions/focus.go:37`
+  (`TestFocusHandler_CrossOrigin`,
+  `core/adapters/inbound/sessions/focus_test.go:68`).
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The
@@ -112,11 +131,16 @@ L low, I high.
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
   second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup.go:555`).
 - The configuration page warns that the daemon has no authentication and
-  belongs only on trusted networks (`site/docs/configuration.html:388`).
+  belongs only on trusted networks (`site/docs/configuration.html:395`).
 
-Residual risk: there is no login and no TLS on that listener, so anyone who can
-reach the address is treated as a client. Use a relay with tokens, or a private
-overlay network, instead.
+- A daemon on a network address answers to its IP address. It answers to a host
+  name other than `localhost` only when `IRRLICHT_ALLOWED_HOSTS` lists it
+  (`core/cmd/irrlichd/hostcheck.go:18`).
+- Permission answers and hook events stay limited to loopback, see T1.
+
+Residual risk: there is no login and no TLS on that listener, and the `Host`
+check is not a login. Anyone who can reach the address can read session state.
+Use a relay with tokens, or a private overlay network, instead.
 
 ### T3. Irrlicht reads or changes something without consent
 
@@ -242,7 +266,7 @@ L low, I medium.
   (`TestSharedConfigGate_RefusesTheUsersRealConfigAndNamesIt`,
   `core/application/services/permission_shared_config_gate_test.go:62`).
 - Uninstalling with `install.sh --uninstall` removes the hook entries before it
-  deletes the program (`site/install.sh:251`;
+  deletes the program (`site/install.sh:255`;
   `tools/lib/install-uninstall_test.sh:208`).
 - Which files each permission manages, and the tests behind it, are described
   in [testing-contracts.md](../testing-contracts.md).
@@ -259,10 +283,23 @@ L low with tokens on and medium without, I high.
 - Nothing is published until the user sets a relay address
   (`core/cmd/irrlichd/startup.go:379`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
-- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:142`.
-  It logs a warning when it listens elsewhere without tokens (line 222).
+- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:142`
+  (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
+  It logs a warning when it listens elsewhere without tokens
+  (`core/cmd/irrlichtrelay/main.go:222`).
+- Browser pages may connect from loopback origins only, or from the hosts in
+  `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub.go:177`
+  (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
+  `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
+- A refused token leaves a line in the relay's log, without the token
+  (`TestRefusedTokenIsLoggedWithoutTheToken`,
+  `core/cmd/irrlichtrelay/refusal_log_test.go:45`).
 - `relay.sh` installs it with tokens on, on loopback, as its own restricted
   system user (`site/relay.sh:533`).
+- Without tokens it answers only to host names it knows: loopback, its own
+  address and the names it was started with
+  (`core/cmd/irrlichtrelay/hostcheck.go:18`; `TestRelayServesKnownHostsOnly`,
+  `core/cmd/irrlichtrelay/hostcheck_live_test.go:81`).
 - Tokens are stored as hashes (`TestTokensFileHashedAtRest`,
   `core/cmd/irrlichtrelay/tokens_test.go:95`) in a file only its owner can read
   (`TestTokensFileMode0600`, line 116). Revoking one closes the live connection
@@ -302,11 +339,11 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:563`, line 630).
+  is notarized (`tools/build-release.sh:693`, line 760).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
-  (`site/install.sh:57`, `site/relay.sh:59`), and stop when a SHA-256 checksum
-  does not match (`site/install.sh:467`, `site/relay.sh:437`). The mismatch case
-  is tested for `relay.sh` (`tools/lib/relay-install_test.sh:218`) and has no
+  (`site/install.sh:61`, `site/relay.sh:59`), and stop when a SHA-256 checksum
+  does not match (`site/install.sh:482`, `site/relay.sh:437`). The mismatch case
+  is tested for `relay.sh` (`tools/lib/relay-install_test.sh:219`) and has no
   test for `install.sh`.
 - The Homebrew cask pins the checksum of the signed disk image
   (`tools/homebrew-tap/Casks/irrlicht.rb:3`).
@@ -318,10 +355,10 @@ Residual risk:
 - `curl … | sh` trusts `irrlicht.io` and GitHub Pages. The scripts themselves
   are not signed.
 - `install.sh` removes the quarantine mark, so Gatekeeper does not ask at the
-  first start (`site/install.sh:480`), and it does not stop on a failed
-  signature check (line 489).
+  first start (`site/install.sh:495`), and it does not stop on a failed
+  signature check (line 504).
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:729`). The app inside it is signed.
+  (`tools/build-release.sh:859`). The app inside it is signed.
 - The feed itself is not signed. Someone who controls it could hide an update,
   but could not sign one.
 
@@ -333,7 +370,7 @@ L medium, I high.
   (`.github/dependabot.yml:31`, line 67, line 94).
 - `tools/security-scan.sh` runs before every release. It checks Dependabot and
   CodeQL alerts, `govulncheck`, `gosec` and `npm audit`, and high or critical
-  findings stop the release (`.claude/skills/ir:release/SKILL.md:341`,
+  findings stop the release (`.claude/skills/ir:release/SKILL.md:352`,
   `tools/security-scan.sh:30`). A check that cannot run counts as a failure
   (`tools/security-scan.sh:52`).
 - `govulncheck` reports findings by their OSV id (`tools/security-scan.sh:264`).
@@ -342,7 +379,7 @@ L medium, I high.
   results were from 2026-12-23
   (`gh api repos/ingo-eichhorst/Irrlicht/code-scanning/analyses`).
 - The VS Code extension is packaged without running install scripts of its
-  dependencies (`tools/build-release.sh:63`).
+  dependencies (`tools/build-release.sh:113`).
 
 Residual risk: GitHub Actions are pinned to major version tags, not to commits
 (for example `.github/workflows/test.yml:125`), so a hijacked tag would run in

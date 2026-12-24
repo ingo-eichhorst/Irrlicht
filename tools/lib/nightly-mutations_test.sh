@@ -73,6 +73,16 @@
 #    47. the driver does not record it;
 #    48. the driver records nothing when it could not be read.
 #
+#   What a stock Mac needs (#2233):
+#    49. the cells read the host's Claude history;
+#    50. a claudecode cell loses the host's Claude folder too;
+#    51. run-cell.sh leaves a host without timeout(1) without one;
+#    52. the stand-in goes ahead of a real timeout;
+#    53. the stand-in signals the command alone, not what it started;
+#    54. the stand-in never kills a command that ignores the signal;
+#    55. the stand-in hands on an ignored signal;
+#    56. the stand-in guesses at an option it does not know.
+#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -90,6 +100,10 @@ NIGHTLY_SH="tools/onboarding-factory/scripts/nightly.sh"
 # Each driver row runs the half of the driver test that names its rule.
 NIGHTLY_SH_TEST="tools/onboarding-factory/scripts/lib/nightly_test.sh installed"
 NIGHTLY_SH_LATEST="tools/onboarding-factory/scripts/lib/nightly_test.sh latest"
+RUN_CELL_SH="tools/onboarding-factory/scripts/run-cell.sh"
+STAND_IN="tools/onboarding-factory/scripts/lib/timeout-fallback/timeout"
+STAND_IN_SH="tools/onboarding-factory/scripts/lib/timeout-fallback.sh"
+STAND_IN_TEST="tools/onboarding-factory/scripts/lib/timeout-fallback_test.sh"
 for tool in git jq go; do
   command -v "$tool" >/dev/null 2>&1 || { echo "FAIL: $NAME — $tool not found" >&2; exit 1; }
 done
@@ -459,6 +473,45 @@ assert_sh_red "a session's version not recorded" "$NIGHTLY_SH" \
 assert_sh_red "an unreadable session version not recorded" "$NIGHTLY_SH" \
   $'    out="unknown"' $'    out=""' \
   "$NIGHTLY_SH_LATEST" "FAIL: one that cannot be read is recorded as unknown"
+
+# ── 49, 50. whose Claude history the recording daemon reads ──
+assert_sh_red "the cells read the host's Claude history" "$NIGHTLY_SH" \
+  $'  [[ "$agent" == claudecode ]] || RUN_ENV+=("CLAUDE_CONFIG_DIR=' $'  true || RUN_ENV+=("CLAUDE_CONFIG_DIR=' \
+  "$NIGHTLY_SH_TEST" "FAIL: and holds nothing"
+assert_sh_red "a claudecode cell loses the host's folder too" "$NIGHTLY_SH" \
+  $'  [[ "$agent" == claudecode ]] || RUN_ENV+=("CLAUDE_CONFIG_DIR=' $'  false || RUN_ENV+=("CLAUDE_CONFIG_DIR=' \
+  "$NIGHTLY_SH_TEST" "FAIL: a claudecode cell keeps the host's own"
+
+# ── 51. run-cell.sh on a host without timeout(1) ──
+# The host this runs on may have one; there the row could not go red, so it is
+# judged only where the rule matters.
+if type -P timeout >/dev/null; then
+  echo "ok  a host without timeout: not judged here, this host has $(type -P timeout)"
+else
+  RUN_BUNDLE_E2E_ONLY=timeout assert_sh_red "a host without timeout left without one" "$RUN_CELL_SH" \
+    $'\ntimeout_fallback_path\n' $'\n: timeout_fallback_path\n' \
+    "tools/onboarding-factory/scripts/lib/run-cell-bundle_test.sh" "FAIL: the driver's timeout ran its command — expected [0] got [127]"
+fi
+
+# ── 52. the stand-in ahead of a real timeout ──
+assert_sh_red "the stand-in ahead of a real timeout" "$STAND_IN_SH" \
+  $'  type -P timeout >/dev/null && return 0\n  dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)" || return 1\n  export PATH="$PATH:$dir/timeout-fallback"' \
+  $'  dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)" || return 1\n  export PATH="$dir/timeout-fallback:$PATH"' \
+  "$STAND_IN_TEST" "FAIL: a host with a timeout keeps its own"
+
+# ── 53 to 56. what the stand-in does ──
+assert_sh_red "only the command itself signalled" "$STAND_IN" \
+  $'\'IGNORE\'; kill $_[0], 0 }' $'\'IGNORE\'; kill $_[0], $pid }' \
+  "$STAND_IN_TEST" "FAIL: what it started is stopped too"
+assert_sh_red "a command that ignores the signal never killed" "$STAND_IN" \
+  $'    alarm $grace if $grace;' $'    alarm 0;' \
+  "$STAND_IN_TEST" "FAIL: is killed after the grace time: 137"
+assert_sh_red "an ignored signal handed on" "$STAND_IN" \
+  $'    $SIG{$signal} = \'DEFAULT\';\n' '' \
+  "$STAND_IN_TEST" "FAIL: it got the signal asked for, though started in the background"
+assert_sh_red "an unknown option guessed at" "$STAND_IN" \
+  $'    else  { refuse("\'$option\' is not supported") }' $'    else  { }' \
+  "$STAND_IN_TEST" "FAIL: an unknown option is 125"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

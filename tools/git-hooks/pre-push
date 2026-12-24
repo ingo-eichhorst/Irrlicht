@@ -19,6 +19,10 @@
 # .git/hooks/ dir, so $0 always points at the main checkout regardless of
 # which worktree is pushing.
 #
+# On a host whose `gh` login covers gates in tools/lib/local-preflight-covered.tsv
+# it first refuses a branch push that did not come from tools/push-attested.sh
+# (below), so CI does not run the macOS jobs for want of a status.
+#
 # Skip once with `git push --no-verify`; uninstall with
 # `rm $(git rev-parse --git-common-dir)/hooks/pre-push`.
 set -uo pipefail
@@ -32,6 +36,75 @@ set -uo pipefail
 # instead, capable of writing real commits onto the branch being pushed.
 # Unset them so preflight's git-touching tests see a clean environment.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+# ---- attested pushes only (#2264) -----------------------------------------
+# tools/push-attested.sh sets PUSH_ATTESTED to the commit whose covered gates
+# just passed. A push without it posts no `local-preflight` status, and CI then
+# queues for GitHub's macOS runners: #2296, #2300, #2303 and #2306 did on
+# 2026-12-23. This guards against a forgotten step, not a forged one.
+#
+# Only new commits for a branch other than main are asked about: a tag, a
+# deletion and main carry no PR. A host that covers no gate, or whose login
+# cannot be read, is let through and told so: it could not post a status, and
+# CI runs every job for it. Both variables are unset, so a test that drives
+# this hook inside a gate starts without them.
+attested="${PUSH_ATTESTED:-}" allow_unattested="${PREPUSH_UNATTESTED:-}"
+unset PUSH_ATTESTED PREPUSH_UNATTESTED
+
+# attesting_host — print the host this machine attests for. 1, with the reason
+# on stderr, when there is none; 2 when the list cannot be read.
+attesting_host() {
+  local list login host covered
+  . ./tools/lib/local-preflight.sh || return 2
+  list="$LOCAL_PREFLIGHT_LIST"
+  local_preflight_list_check "$list" || return 2
+  if ! login=$(gh api user --jq .login 2>/dev/null) || [[ -z "$login" ]]; then
+    echo "pre-push: \`gh api user\` did not answer, so nothing says whether this host attests." >&2
+    return 1
+  fi
+  if ! host=$(local_preflight_host_for_login "$list" "$login"); then
+    echo "pre-push: the gh login $login attests for no host." >&2
+    return 1
+  fi
+  covered=$(local_preflight_covered "$list" "$host") || return 2
+  if [[ -z "$covered" ]]; then
+    echo "pre-push: host $host covers no gate." >&2
+    return 1
+  fi
+  printf '%s\n' "$host"
+}
+
+unattested=""
+while read -r _ local_sha remote_ref _; do
+  case "$remote_ref" in
+    refs/heads/main) continue ;;
+    refs/heads/*) ;;
+    *) continue ;;
+  esac
+  [[ "$local_sha" =~ ^0+$ ]] && continue
+  [[ "$local_sha" == "$attested" ]] || unattested="$unattested ${remote_ref#refs/heads/}"
+done
+if [[ -n "$unattested" && "$allow_unattested" == 1 ]]; then
+  echo "pre-push: PREPUSH_UNATTESTED=1 — pushing$unattested without a status; CI runs the macOS jobs." >&2
+elif [[ -n "$unattested" ]]; then
+  rc=0
+  host=$(attesting_host) || rc=$?
+  case "$rc" in
+    0)
+      echo "pre-push: REFUSED — this host ($host) attests its pushes, and nothing attested$unattested at this commit." >&2
+      echo "  Run instead:  tools/push-attested.sh      (--force-with-lease after a rebase)" >&2
+      echo "  It pushes the checked-out branch under its own name. On a detached HEAD, or a" >&2
+      echo "  local branch with another name:  git switch -c <the PR's branch>" >&2
+      echo "  To push without a status and let CI run the macOS jobs:  PREPUSH_UNATTESTED=1 git push" >&2
+      exit 1
+      ;;
+    1) echo "pre-push: pushing$unattested without a status; CI runs the macOS jobs." >&2 ;;
+    *)
+      echo "pre-push: REFUSED — cannot read which gates this host covers (above)." >&2
+      exit 1
+      ;;
+  esac
+fi
 
 # The whole run is bounded, so it cannot be killed from OUTSIDE with no output
 # (#1570). An automated caller gives a foreground command 600s; a one-file

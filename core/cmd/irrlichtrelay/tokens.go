@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -171,6 +172,46 @@ type authStore struct {
 	hashes map[string]tokenIdentity // token hash → identity
 	byID   map[string]tokenIdentity // token id → identity
 	mtime  time.Time
+
+	refusals refusalLog
+}
+
+// refusalLog writes the relay's log line for a refused token, at most one per
+// refusalLogInterval, so that a flood of attempts cannot flood the log. A line
+// counts the refusals since the one before it, so none goes unmentioned as
+// long as another line follows.
+type refusalLog struct {
+	mu      sync.Mutex
+	last    time.Time
+	skipped int
+}
+
+// refusalLogInterval is the shortest time between two refused-token lines.
+const refusalLogInterval = time.Second
+
+// refused records one refusal. It takes whether a token was presented and
+// never the token itself, so the token cannot reach the log from here. ip is
+// the direct peer (see remoteIP): behind a reverse proxy, the proxy.
+func (l *refusalLog) refused(ip, where string, presented bool, now time.Time) {
+	l.mu.Lock()
+	if !l.last.IsZero() && now.Sub(l.last) < refusalLogInterval {
+		l.skipped++
+		l.mu.Unlock()
+		return
+	}
+	skipped := l.skipped
+	l.last, l.skipped = now, 0
+	l.mu.Unlock()
+
+	reason := "no token"
+	if presented {
+		reason = "unknown or revoked token"
+	}
+	more := ""
+	if skipped > 0 {
+		more = fmt.Sprintf(" (%d more refused since the last such line)", skipped)
+	}
+	log.Printf("auth: refused %s from %s: %s%s", where, ip, reason, more)
 }
 
 // issue mints a token through the store, serializing in-process writers and
