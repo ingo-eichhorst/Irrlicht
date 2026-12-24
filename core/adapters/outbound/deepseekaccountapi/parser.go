@@ -107,14 +107,20 @@ func BuildSnapshot(body []byte, now time.Time) (session.RateLimitSnapshot, error
 	credits.BalanceObserved = true
 
 	return session.RateLimitSnapshot{
+		// Empty rather than nil, so the wire says [] and not null.
+		Windows:   []session.RateLimitWindow{},
 		Credits:   credits,
 		SampledAt: now.Unix(),
 
 		Provider: session.ProviderDeepSeek,
-		// The response carries no account identifier, so the balance is
-		// bound to no confirmed account: session.BalanceCovers then lets it
-		// cover no session, rather than every DeepSeek session.
-		QuotaScope:          session.BalanceScopeAccount,
+		// The response names neither an account nor the key, so the balance
+		// is scoped to the key the request was sent with. Only the caller
+		// knows which key that was: services.routedPoll.snapshot stamps
+		// QuotaID. Until something does, the balance is bound to nothing and
+		// session.BalanceCovers lets it cover no session, rather than every
+		// DeepSeek session.
+		QuotaScope:          session.BalanceScopeAPIKey,
+		QuotaID:             "",
 		ConfirmedAccountRef: "",
 		AttributionEvidence: "deepseek_balance_api",
 		ObservationSource:   "account_api",
@@ -133,7 +139,8 @@ func amount(field string, v *string) (float64, error) {
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(*v), 64)
 	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-		return 0, fmt.Errorf("deepseekaccountapi: %s %q is not a finite number", field, *v)
+		// The value stays out of the text: the sweep logs it.
+		return 0, fmt.Errorf("deepseekaccountapi: %s is not a finite number", field)
 	}
 	return f, nil
 }

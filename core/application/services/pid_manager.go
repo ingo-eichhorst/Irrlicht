@@ -62,9 +62,8 @@ type LauncherEnvReader func(pid int) (l *session.Launcher, hostKnown bool)
 // documentation), and nothing re-reads the files: captureRoute and
 // backfillRoute leave any informative route in place, so a mid-session edit
 // is never reflected for that session (a new session reads afresh).
-// zaiaccountapi.CredentialReader re-checks the route file's base URL before
-// each key read, which covers an edit away from api.z.ai, not one towards
-// it. Always returns a non-nil observation — the reader itself
+// routedkey.Reader re-checks the route file's base URL before each key read,
+// which covers an edit away from the provider's host, not one towards it. Always returns a non-nil observation — the reader itself
 // distinguishes denied/unreadable/absent/malformed/observed
 // (processlifecycle.ObserveRoute / ObserveClaudeCodeRoute) rather than
 // collapsing any of them to nil. The real implementation lives in the

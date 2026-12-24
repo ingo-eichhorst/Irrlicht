@@ -9,8 +9,9 @@ import (
 
 // SetProviderRateLimit puts snap on sessionID's Metrics.RateLimit, or clears
 // it when snap is nil, for a producer that observes quota outside the
-// transcript pipeline — today the Muse account-API sweep (issue #2057,
-// MuseAccountSweeper). It reports whether it saved (and broadcast) a change.
+// transcript pipeline — the account sweeps (MuseAccountSweeper, issue #2057;
+// MistralVibeSweeper, #2012; RoutedAccountSweeper, #2010 and #2009). It
+// reports whether it saved (and broadcast) a change.
 //
 // It only ever touches a snapshot stamped with provider: a write refuses to
 // replace another provider's snapshot, and a clear leaves any other
@@ -35,7 +36,7 @@ import (
 // one: the stale-session refresh still saves the copy it listed when it
 // flushes an expired autonomy span or backfills an idle session's project
 // (session_detector_activity.go, refreshStaleSessions), without this lock.
-// The caller is expected to re-apply every tick (both account sweeps do) so
+// The caller is expected to re-apply every tick (the account sweeps do) so
 // a write lost to one of those returns on the next tick. UpdatedAt is
 // deliberately not touched: a quota reading is not session activity.
 func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap *session.RateLimitSnapshot) bool {

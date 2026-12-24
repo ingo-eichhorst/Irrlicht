@@ -237,7 +237,7 @@ func BuildSnapshot(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot,
 		// identifier anywhere in the response (probe comment §1). A
 		// fingerprint of the key is credential identity, not account
 		// identity (#1977 §3.2), and keys only the poll
-		// (services.ZaiAccountQuotaKey); it is never published here.
+		// (services.routedAccountQuotaKey); it is never published here.
 		AttributionEvidence: "zai_account_api",
 		ObservationSource:   "account_api",
 		AttributionQuality:  session.AttributionQualityConfirmed,

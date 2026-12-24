@@ -28,6 +28,10 @@
 #   S4 the route matched by substring instead of exact hostname
 #   S5 the grant read once per sweep instead of before every key read
 #   S6 an old key's reading left on the session after a key change
+# The credential and binding code is shared with DeepSeek since #2009
+# (routedkey, routedaccountpoll.go, routedaccountsweep.go), so these rows
+# mutate the shared lines and require Z.ai's own tests to go red;
+# deepseek-balance-sweep-mutations_test.sh does the same for DeepSeek's.
 #
 # Shape follows tools/lib/endpoint-route-mutations_test.sh: tools/mutate.sh
 # applies each mutation and restores byte-for-byte without touching git.
@@ -123,13 +127,12 @@ SETTINGS_PKG="./core/adapters/inbound/agents/claudesettings/"
 BINDER_GO="core/application/services/account_binder.go"
 SERVICES_PKG="./core/application/services/"
 PARSER_GO="core/adapters/outbound/zaiaccountapi/parser.go"
-CRED_GO="core/adapters/outbound/zaiaccountapi/credential.go"
-DEST_GO="core/adapters/outbound/zaiaccountapi/destination.go"
+ROUTEDKEY_GO="core/adapters/outbound/routedkey/routedkey.go"
 ZAI_PKG="./core/adapters/outbound/zaiaccountapi/"
 RATELIMIT_GO="core/domain/session/rate_limit.go"
 DOMAIN_PKG="./core/domain/session/"
-KEY_GO="core/application/services/zaiaccountpoll.go"
-SWEEP_GO="core/application/services/zaiaccountsweep.go"
+POLL_GO="core/application/services/routedaccountpoll.go"
+SWEEP_GO="core/application/services/routedaccountsweep.go"
 
 # ── Phase 1 ─────────────────────────────────────────────────────────────────
 
@@ -310,7 +313,7 @@ assert_go_test_goes_red \
 # S1: #2010 mutation 7 — two keys, two polls.
 assert_go_test_goes_red \
   "S1 keying the poll provider-wide reddens the different-keys test" \
-  "$KEY_GO" \
+  "$POLL_GO" \
   $'\t\tAccount:  "credential:" + fingerprint,' \
   $'\t\tAccount:  "provider-wide", // mutated: one key for every credential (#2010 fixture)' \
   "$SERVICES_PKG" \
@@ -330,8 +333,8 @@ assert_go_test_goes_red \
 # S3: the key is used only while its file still names api.z.ai.
 assert_go_test_goes_red \
   "S3 dropping the route-file host re-check reddens the still-routes-to-zai test" \
-  "$CRED_GO" \
-  $'\tif !IsZaiRoute(env[keyBaseURL]) {' \
+  "$ROUTEDKEY_GO" \
+  $'\tif !r.provider.Routes(env[keyBaseURL]) {' \
   $'\tif false { // mutated: key used whatever the file now routes to (#2010 fixture)' \
   "$ZAI_PKG" \
   "TestCredentialReader_RequiresTheFileToStillRouteToZai" \
@@ -340,9 +343,9 @@ assert_go_test_goes_red \
 # S4: the binding compares the parsed hostname exactly.
 assert_go_test_goes_red \
   "S4 matching the route by substring reddens the exact-host test" \
-  "$DEST_GO" \
-  $'\treturn strings.EqualFold(u.Hostname(), Host)' \
-  $'\treturn strings.Contains(u.String(), Host) // mutated: substring match (#2010 fixture)' \
+  "$ROUTEDKEY_GO" \
+  $'\treturn strings.EqualFold(u.Hostname(), p.Host)' \
+  $'\treturn strings.Contains(u.String(), p.Host) // mutated: substring match (#2010 fixture)' \
   "$ZAI_PKG" \
   "TestIsZaiRoute" \
   'IsZaiRoute("https://api.z.ai.example.com/anthropic") = true, want false'
@@ -351,8 +354,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S5 reading the grant once per sweep reddens the revoke-mid-sweep test" \
   "$SWEEP_GO" \
-  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !zaiRouted(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, session.ProviderZai)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !s.deps.Granted() {' \
-  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2010 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !zaiRouted(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, session.ProviderZai)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !grantedOnce {' \
+  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !s.deps.Granted() {' \
+  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2010 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !grantedOnce {' \
   "$SERVICES_PKG" \
   "TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead" \
   'the second session'"'"'s key was read after the permission was revoked'
@@ -361,8 +364,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S6 keeping a reading the poller has none for reddens the key-change test" \
   "$SWEEP_GO" \
-  $'\t\tcase listed != nil:' \
-  $'\t\tcase listed != nil && false: // mutated: old reading kept (#2010 fixture)' \
+  $'\tcase listed != nil:' \
+  $'\tcase listed != nil && false: // mutated: old reading kept (#2010 fixture)' \
   "$SERVICES_PKG" \
   "TestZaiAccountSweep_KeyChangeNeverKeepsTheOldKeysReading" \
   'want key A'"'"'s reading cleared once key B'"'"'s first poll failed'

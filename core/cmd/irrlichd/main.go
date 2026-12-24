@@ -729,8 +729,8 @@ func runDaemon() {
 
 	// The daemon's one AccountPoller (accountpoller.go: "exactly one
 	// AccountPoller per daemon"), shared by every account-quota provider:
-	// Muse (issue #2007), Z.ai's coding plan (issue #2010) and Mistral Vibe
-	// (issue #2012). Revoke and
+	// Muse (issue #2007), Z.ai's coding plan (issue #2010), DeepSeek's
+	// prepaid balance (issue #2009) and Mistral Vibe (issue #2012). Revoke and
 	// Forget act only on a provider's own keys, so the providers cannot
 	// disturb each other's cached readings. Each provider's grant/revoke
 	// effects wire into the permission catalog below; its per-session sweep
@@ -738,10 +738,11 @@ func runDaemon() {
 	accountPoller := services.NewAccountPoller()
 	museAPI := museAccountAPIEffects(logger, accountPoller)
 	zaiAPI := zaiAccountAPIEffects(logger, accountPoller)
+	deepSeekAPI := deepSeekAccountAPIEffects(logger, accountPoller)
 	vibeAPI := mistralVibeEffects(logger, accountPoller)
 
 	home, _ := os.UserHomeDir()
-	effects := accountQuotaConsentEffects(museAPI, zaiAPI, vibeAPI)
+	effects := accountQuotaConsentEffects(museAPI, zaiAPI, deepSeekAPI, vibeAPI)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
 	// The worker-list watcher (#2148), consent-gated like Gas Town; its path
 	// is resolved once, at startup.
@@ -844,7 +845,10 @@ func runDaemon() {
 		Logger:             logger,
 		MuseAccountSweeper: museAPI.sweeper(detector, cachedRepo, permService, logger),
 		MistralVibeSweeper: vibeAPI.sweeper(detector, cachedRepo, permService, logger),
-		ZaiAccountSweeper:  zaiAPI.sweeper(detector, cachedRepo, permService, logger),
+		RoutedAccountSweepers: []*services.RoutedAccountSweeper{
+			zaiAPI.sweeper(detector, cachedRepo, permService, logger),
+			deepSeekAPI.sweeper(detector, cachedRepo, permService, logger),
+		},
 	})()
 
 	logger.LogInfo("startup", "", fmt.Sprintf("irrlichd %s listening on unix:%s and tcp:%s", Version, sockPath, resolvedAddr))

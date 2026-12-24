@@ -66,6 +66,20 @@ type Observation struct {
 	Stale         bool      // true once a poll has failed since the value in Body was fetched
 	LastAttempt   time.Time // the most recent poll attempt, success or failure
 	FailureReason string    // the most recent failure's classification; "" once a poll succeeds
+
+	// CredentialRef names the credential Body was fetched with, when the
+	// resolver that served that fetch is a CredentialIdentifier; "" otherwise.
+	// Set only by publish, together with Body, so a caller can tell which key
+	// a reading belongs to without assuming it is the key it asked with
+	// (issue #2009).
+	CredentialRef string
+}
+
+// CredentialIdentifier is implemented by a CredentialResolver that can name
+// the credential it resolves with an opaque reference that is no part of the
+// secret (routedkey.Credential.Ref).
+type CredentialIdentifier interface {
+	CredentialRef() string
 }
 
 const (
@@ -156,6 +170,9 @@ type inflightPoll struct {
 	obs    Observation
 	err    error
 	cancel context.CancelFunc
+	// credentialRef is the leader's resolver's CredentialRef, for publish.
+	// Written before the fetch starts and read only by the leader.
+	credentialRef string
 }
 
 // pollEntry is one AccountQuotaKey's cached state.
@@ -281,6 +298,9 @@ func (p *AccountPoller) poll(ctx context.Context, req PollRequest) (Observation,
 
 	fetchCtx, cancel := context.WithCancel(ctx)
 	inflight := &inflightPoll{done: make(chan struct{}), cancel: cancel}
+	if id, ok := req.Resolver.(CredentialIdentifier); ok {
+		inflight.credentialRef = id.CredentialRef()
+	}
 	e.inflight = inflight
 	p.mu.Unlock()
 
@@ -464,7 +484,7 @@ func (p *AccountPoller) recordFailure(key AccountQuotaKey, inflight *inflightPol
 func (p *AccountPoller) publish(key AccountQuotaKey, inflight *inflightPoll, body []byte) Observation {
 	return p.completeInflight(key, inflight, func(e *pollEntry) {
 		now := p.now()
-		e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now}
+		e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef}
 		e.consecutiveFails = 0
 		e.nextAllowedAt = time.Time{}
 	})

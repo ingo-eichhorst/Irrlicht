@@ -6,6 +6,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
+	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
@@ -25,9 +26,11 @@ import (
 // second permission on claude-code, whose revoke would stop transcript watching),
 // and the worker-list orchestrator (issue #2148 — reads one status file),
 // Z.ai's coding-plan quota (issue #2010 — the key from the settings file
-// that routed a session to api.z.ai, plus the api.z.ai egress), and Mistral
+// that routed a session to api.z.ai, plus the api.z.ai egress), Mistral
 // Vibe's browser-session permission (issue #2012 — the Chrome cookie and
-// Keychain read plus the console.mistral.ai egress).
+// Keychain read plus the console.mistral.ai egress), and DeepSeek's prepaid
+// balance (issue #2009 — the key from the settings file that routed a session
+// to api.deepseek.com, plus the api.deepseek.com egress).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -54,7 +57,8 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 		claudecode.AccountPermissionDeclaration(),
 		workerlist.PermissionDeclaration(fx.StartWorkerlist, fx.StopWorkerlist),
 		zaiaccountapi.PermissionDeclaration(fx.StartZaiAccountAPI, fx.StopZaiAccountAPI),
-		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe))
+		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
+		deepseekaccountapi.PermissionDeclaration(fx.StartDeepSeekAccountAPI, fx.StopDeepSeekAccountAPI))
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
@@ -62,24 +66,27 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 // (startup.go's gastownEffects/workerlistEffects — the session repository and
 // the orchestrator monitor) and Muse's account-quota permission
 // (museaccountapi_effects.go's museAccountAPIEffects — the daemon-wide
-// AccountPoller), and Z.ai's (zaiaccountapi_effects.go — its poller).
+// AccountPoller), and Z.ai's and DeepSeek's (routedaccountapi_effects.go —
+// the same poller).
 type consentEffects struct {
 	StartGastown, StopGastown               func() error
 	StartMuseAccountAPI, StopMuseAccountAPI func() error
 	StartWorkerlist, StopWorkerlist         func() error
 	StartZaiAccountAPI, StopZaiAccountAPI   func() error
 	// Mistral Vibe's browser-session permission (mistralvibe_effects.go).
-	StartMistralVibe, StopMistralVibe func() error
+	StartMistralVibe, StopMistralVibe               func() error
+	StartDeepSeekAccountAPI, StopDeepSeekAccountAPI func() error
 }
 
 // accountQuotaConsentEffects is the consentEffects of the account-quota
 // providers runDaemon builds over its one AccountPoller: Muse's account API,
-// Z.ai's coding plan and Mistral Vibe's browser session. runDaemon adds the
-// orchestrator watchers' effects to it.
-func accountQuotaConsentEffects(muse museAccountAPI, zai zaiAccountAPI, vibe mistralVibeAPI) consentEffects {
+// Z.ai's coding plan, DeepSeek's prepaid balance and Mistral Vibe's browser
+// session. runDaemon adds the orchestrator watchers' effects to it.
+func accountQuotaConsentEffects(muse museAccountAPI, zai, deepSeek routedAccountAPI, vibe mistralVibeAPI) consentEffects {
 	return consentEffects{
 		StartMuseAccountAPI: muse.Start, StopMuseAccountAPI: muse.Stop,
 		StartZaiAccountAPI: zai.Start, StopZaiAccountAPI: zai.Stop,
+		StartDeepSeekAccountAPI: deepSeek.Start, StopDeepSeekAccountAPI: deepSeek.Stop,
 		StartMistralVibe: vibe.Start, StopMistralVibe: vibe.Stop,
 	}
 }
@@ -97,6 +104,7 @@ func declaredConsentCatalog() []agent.Agent {
 		StartMuseAccountAPI: noop, StopMuseAccountAPI: noop,
 		StartWorkerlist: noop, StopWorkerlist: noop,
 		StartZaiAccountAPI: noop, StopZaiAccountAPI: noop,
+		StartDeepSeekAccountAPI: noop, StopDeepSeekAccountAPI: noop,
 		StartMistralVibe: noop, StopMistralVibe: noop,
 	})
 }

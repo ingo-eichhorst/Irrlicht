@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
 | A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
-| A3 | Provider credentials | The Muse OAuth token and the Z.ai key, read to fetch a quota reading. |
+| A3 | Provider credentials | The Muse OAuth token, and the Z.ai or DeepSeek key, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
 | A6 | Agent configuration files | Irrlicht writes hook entries into them. A wrong write can break an agent or change what it runs. |
@@ -183,10 +183,11 @@ L low, I high.
   | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:395`) | The same |
   | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:433`) | The same |
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
-  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/zaiaccountapi/credential.go:99`) | Sent to `api.z.ai` |
+  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:174`) | Sent to `api.z.ai` |
+  | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
 
-- The last three each have their own permission. The Mistral one can only be
+- The last four each have their own permission. The Mistral one can only be
   granted by a person (`core/adapters/outbound/mistralvibe/permission.go:65`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
   `core/cmd/irrlichd/mistralvibe_effects_test.go:173`), and its text asks the
@@ -401,7 +402,11 @@ for such documentation:
 |---|---|---|
 | Mistral | `console.mistral.ai`, the web console's own query | `core/adapters/outbound/mistralvibe/destination.go:30` |
 | Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
-| Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:31` |
+| Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
+
+DeepSeek is not in the table: its balance address,
+`api.deepseek.com/user/balance`, is documented for this use
+(`core/adapters/outbound/deepseekaccountapi/destination.go:45`).
 
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. No review of these terms is

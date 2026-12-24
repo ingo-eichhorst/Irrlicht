@@ -15,7 +15,7 @@ import (
 // alongside a non-nil error, so a caller can keep showing it without it
 // passing for current (issue #2057). err is the Poll error, if any. what
 // names the quota in error text. Shared by MuseAccountRefresh and
-// ZaiAccountRefresh, each of which keeps its own no-value branch.
+// routedPoll.snapshot, each of which has its own no-value branch.
 func snapshotFromObservation(obs Observation, err error, what string,
 	build func([]byte, time.Time) (session.RateLimitSnapshot, error)) (*session.RateLimitSnapshot, error) {
 	snap, perr := build(obs.Body, obs.FetchedAt)

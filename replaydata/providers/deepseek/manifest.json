@@ -8,15 +8,27 @@
     "be pointed at it is 'dsh' (matrix column 'deepseek-harness'). They are",
     "not the same thing, and nothing here reads or depends on that adapter.",
     "",
-    "No live probe has run. The run that wrote this had no DeepSeek account",
-    "access, so every claim below is fixture-verified at best: the response",
-    "fixture is DeepSeek's own documented example, copied verbatim from",
-    "https://api-docs.deepseek.com/api/get-user-balance/ on 2026-10-03, and",
-    "the zero fixture is a shape built from that same schema. Neither is a",
-    "capture. No credential resolver, permission or poller ships, so the",
-    "route is code-backed only as far as its destination and parser go.",
-    "platforms names where that parser and its tests run (pure Go, no",
-    "platform-specific code); no resolver or wiring exists on either."
+    "A balance binds to a session only by an observed route whose host is",
+    "exactly api.deepseek.com, never by adapter or model. The key is read",
+    "from the settings file that set that route, behind the consent row on",
+    "the pseudo-adapter 'deepseek-account-api', and the balance is scoped to",
+    "that key. Only a claude-code session's route records a settings file",
+    "today, so a route exported into the environment gets no balance.",
+    "",
+    "No live probe has run, so every claim below is fixture-verified at best.",
+    "The response fixture is DeepSeek's own documented example, copied",
+    "verbatim from https://api-docs.deepseek.com/api/get-user-balance/ on",
+    "2026-10-03, and the zero fixture is a shape built from that same schema.",
+    "Neither is a capture.",
+    "",
+    "Live probe blocked, first on 2026-10-03 (PR #2070) and again on",
+    "2026-12-25: the build host has no DEEPSEEK_API_KEY in its environment and",
+    "no dsh installed (it was 0.1.5-rc.2 on the machine used in October), and",
+    "searching a machine for a key is the maintainer's to authorise.",
+    "Route: GET https://api.deepseek.com/user/balance, Bearer key.",
+    "Command: DEEPSEEK_API_KEY=... go test -tags live_probe",
+    "./core/adapters/outbound/deepseekaccountapi/... -run TestLiveProbe -v",
+    "A blocked probe says nothing about what the route returns."
   ],
   "products": [
     {
@@ -31,11 +43,20 @@
     "implementation": {
       "kind": "code-backed",
       "package": "core/adapters/outbound/deepseekaccountapi",
+      "permission_name": "deepseek-account-api",
+      "permission_key": "account-api",
       "tests": [
         "core/adapters/outbound/deepseekaccountapi/parser_test.go",
+        "core/adapters/outbound/deepseekaccountapi/routing_test.go",
+        "core/adapters/outbound/routedkey/routedkey_test.go",
+        "core/application/services/deepseekaccountsweep_test.go",
+        "core/application/services/routedaccountsweep_test.go",
+        "core/cmd/irrlichd/deepseekaccountapi_effects_test.go",
+        "core/cmd/irrlichd/routedaccountapi_effects_test.go",
         "core/domain/session/balance_coverage_test.go"
       ],
       "mutation_fixtures": [
+        "tools/lib/deepseek-balance-sweep-mutations_test.sh",
         "tools/lib/deepseekaccountapi-currency-mutations_test.sh",
         "tools/lib/deepseekaccountapi-zero-mutations_test.sh",
         "tools/lib/balance-coverage-byok-mutations_test.sh",
@@ -50,7 +71,9 @@
   },
   "credential_resolvers": [
     {
-      "kind": "not-implemented"
+      "kind": "file",
+      "location": "the Claude Code settings file that set the session's observed api.deepseek.com route: env.ANTHROPIC_AUTH_TOKEN, else env.ANTHROPIC_API_KEY, read only while that file still names api.deepseek.com",
+      "format": "json"
     }
   ],
   "platforms": ["darwin", "linux"],
@@ -84,11 +107,11 @@
     "balance": {
       "claim": "fixture-verified",
       "evidence": ["deepseek-balance-documented-fixture", "deepseek-balance-zero-fixture", "deepseek-parser-source"],
-      "note": "Currency, the three components and an observed zero survive to the wire (parser_test.go). A multi-currency response is refused rather than summed or truncated, because CreditsSnapshot holds one currency and no real multi-currency response has been seen."
+      "note": "Currency, the three components and an observed zero survive from a response body to GET /api/v1/sessions (deepseekaccountapi_effects_test.go, over a loopback stand-in for api.deepseek.com). A multi-currency response is refused rather than summed or truncated, because CreditsSnapshot holds one currency and no real multi-currency response has been seen."
     },
     "account_identity": {
       "claim": "unassessed",
-      "note": "The documented response carries no account id, so the parser binds the balance to no confirmed account and session.BalanceCovers lets it cover no session. Whether a real response or another route carries one has not been probed."
+      "note": "The documented response carries no account id, so confirmed_account_ref stays empty and the balance is scoped to the key it was read with: quota_id is a truncated salted fingerprint, #1977 §3.2's credential identity, not an account identity, and new at every daemon start. Whether a real response or another route carries an account id has not been probed."
     }
   },
   "evidence": [
@@ -108,7 +131,7 @@
     {
       "id": "deepseek-parser-source",
       "kind": "source",
-      "date": "2026-10-03",
+      "date": "2026-12-25",
       "ref": "core/adapters/outbound/deepseekaccountapi/parser.go",
       "note": "The allowlist decode, the string-amount parsing, and the refusals."
     }

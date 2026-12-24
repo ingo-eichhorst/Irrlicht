@@ -100,10 +100,10 @@ type RateLimitSnapshot struct {
 	// the AccountBinder (core/application/services/account_binder.go,
 	// stampSnapshot) from the account the session's own agent home is logged
 	// into (#2095; readers: claudecode/account.go, codex/account.go).
-	// QuotaScope, QuotaID, LastSuccessAt, LastAttemptAt, and RetrievalFailure
-	// are NOT populated by any adapter yet — no observation source exists for
-	// them until the route ticket and the account-API ticket land (epic
-	// #1977 §10's later work packages). Every
+	// LastSuccessAt, LastAttemptAt and RetrievalFailure are populated only on
+	// a snapshot polled from an account API or a browser session, and
+	// QuotaScope and QuotaID only on a balance the routed-account sweep polled
+	// (DeepSeek, #2009). Every
 	// field here is additive and omitempty, so a legacy row (or one written
 	// before the corresponding stamp existed) decodes with the unpopulated
 	// ones at their zero value — which means "not recorded", never
@@ -163,15 +163,19 @@ type RateLimitSnapshot struct {
 	// core/application/services/quotainherit.go.
 	AttributionEvidence string `json:"attribution_evidence,omitempty"`
 
-	// QuotaID is a stable provider-issued identifier for the specific quota
-	// bucket this snapshot reports on, when the provider exposes one. When a
-	// provider exposes no stable id, callers document their own composite
-	// key rather than leaving this populated with a guess. For a credits
-	// snapshot whose QuotaScope is BalanceScopeAPIKey, the bucket IS the key,
-	// so this is the key's provider-issued reference, and
-	// session.BalanceCovers matches sessions on it (issue #2009). A producer
-	// that has no such reference leaves it empty, which binds the balance to
-	// no session.
+	// QuotaID is an opaque name for the specific quota bucket this snapshot
+	// reports on, which tells it from another bucket of the same provider and
+	// says nothing else. For a credits snapshot whose QuotaScope is
+	// BalanceScopeAPIKey the bucket IS the key the balance was fetched with,
+	// and session.BalanceCovers matches sessions on it (issue #2009).
+	//
+	// It is not provider-issued. DeepSeek's documented balance response names
+	// no key, so Irrlicht makes the reference itself: the first 16 hex digits
+	// of an HMAC-SHA256 of the key under a random salt drawn at daemon start
+	// (routedkey.Credential.Ref). So it is not stable across a daemon restart,
+	// and it is never the key, a part of the key, or a masked key label. A
+	// producer with no such reference leaves it empty, which binds a balance
+	// to no session.
 	QuotaID string `json:"quota_id,omitempty"`
 
 	// ObservationSource names the mechanism that produced this snapshot:
