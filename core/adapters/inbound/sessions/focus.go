@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"irrlicht/core/adapters/outbound/httputil"
 	services "irrlicht/core/application/services"
 	"irrlicht/core/ports/outbound"
 )
@@ -22,12 +23,19 @@ type focusRequester interface {
 // Responses:
 //   - 200: focus request broadcast (Swift app will activate the window)
 //   - 400: malformed request (no session ID)
+//   - 403: cross-origin browser request
 //   - 404: session not found or has no launcher information
 //   - 405: method not allowed
 func NewFocusHandler(target focusRequester, log outbound.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// Same guard as the permission and activation handlers: the
+		// dashboard's own origin and clients without the header pass.
+		if httputil.IsCrossOriginBrowserRequest(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		sessionID := r.PathValue("id")

@@ -165,6 +165,17 @@ func TestLauncherPIDs_OptInSet(t *testing.T) {
 	}
 }
 
+// TestClientPIDs_OptInSet pins which adapters end a hosted session with the
+// process the user talked to it through (#2233): only codex. Startup projects
+// this set into SetClientPIDs, so an adapter dropping out of it keeps every
+// hosted root until its host releases it.
+func TestClientPIDs_OptInSet(t *testing.T) {
+	got := slices.Sorted(maps.Keys(agents.ClientPIDs(agents.All())))
+	if want := []string{codex.AdapterName}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("client PIDs = %v, want %v", got, want)
+	}
+}
+
 func TestProcessNames_matchesConfigShape(t *testing.T) {
 	got := agents.ProcessNames(testAgents())
 	want := map[string]string{

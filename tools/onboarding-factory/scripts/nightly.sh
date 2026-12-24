@@ -57,6 +57,13 @@
 # (a short /tmp home, because the daemon's unix socket path is capped at 104
 # bytes, and the first free port from 7850) unless the caller already set them.
 #
+# NO CLAUDE HISTORY. The recording daemon reads every agent's transcripts, not
+# only those of the agent under test (scopedOutByRecordAdapters in
+# core/application/services/permission_service.go narrows hook installs only).
+# On the Factory host it worked through the whole of ~/.claude/projects first
+# and saw the cell's session late or never (#2233). So every cell but
+# claudecode's runs with CLAUDE_CONFIG_DIR at an empty folder in the night dir.
+#
 # VERSIONS (--versions latest). agent-install.sh installs the version under test
 # into its own prefix; the prefix's bin dir goes first on PATH, with every
 # KEY=VALUE line of `agent-install.sh --env`, for that agent's preflight and
@@ -497,6 +504,7 @@ if [[ -z "${IRRLICHT_ONBOARD_BIND_ADDR:-}" ]]; then
   IRRLICHT_ONBOARD_BIND_ADDR="127.0.0.1:$port"
 fi
 export IRRLICHT_ONBOARD_HOME IRRLICHT_ONBOARD_BIND_ADDR
+mkdir -p "$NIGHT_DIR/no-claude-history" || die "cannot create $NIGHT_DIR/no-claude-history"
 
 # --- re-drive ---------------------------------------------------------------------
 # run_attempt <agent> <cell> <n> <version> [control]: runs run-cell.sh once and
@@ -513,6 +521,8 @@ run_attempt() {
     load_env "$(env_file "$agent" "$version")"
     RUN_ENV+=("TMUX_TMPDIR=$OWN_TMUX")
   fi
+  # NO CLAUDE HISTORY (header).
+  [[ "$agent" == claudecode ]] || RUN_ENV+=("CLAUDE_CONFIG_DIR=$NIGHT_DIR/no-claude-history")
   runs_root="$NIGHT_DIR/runs/$tag"
   log="$NIGHT_DIR/logs/$tag.log"
   : > "$log"

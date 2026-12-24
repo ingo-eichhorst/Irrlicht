@@ -90,7 +90,8 @@ Or run it in a container — see [`README.md`](./README.md) / [`Dockerfile`](./D
 
 ```bash
 irrlichtrelay serve                                   # trusted-LAN: loopback, no auth
-irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file   # production, behind a TLS proxy
+irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file \
+  --origin-allowlist relay.example.com                # production, behind a TLS proxy
 ```
 
 > ⚠️ A non-loopback bind **without `--auth` is wide open** — anyone who can reach it reads every session
@@ -160,18 +161,45 @@ Skip the proxy and serve `wss://` directly — both flags are required together 
 
 ```bash
 irrlichtrelay serve --addr 0.0.0.0:7839 --auth tokens-file \
-  --tls-cert /etc/irrlichtrelay/cert.pem --tls-key /etc/irrlichtrelay/key.pem
+  --tls-cert /etc/irrlichtrelay/cert.pem --tls-key /etc/irrlichtrelay/key.pem \
+  --origin-allowlist relay.example.com:7839
 ```
 
 ### Browser origin allowlist
 
-For browser WS clients on a public origin, restrict who may connect:
+Browsers may open the relay's WebSocket only from pages whose host the relay accepts. By default that is
+loopback (`localhost`, `127.0.0.1`, `[::1]`, any port). When you open the dashboard under another host name,
+behind a proxy, over native TLS or on a phone, list that name:
 
 ```bash
 irrlichtrelay serve … --origin-allowlist relay.example.com,dash.example.com
 ```
 
-Empty (default) allows all origins — fine for loopback, not for a public bind.
+The list replaces the default, so add `localhost:7839` if you also open the dashboard on the relay's own
+machine. Write the port when the URL carries one. `--public-url` does not add its host to the list. Daemons
+and the macOS app send no `Origin` header and are not affected. `relay.sh --domain` and `--tailscale` set the
+list for you.
+
+### Host names without tokens
+
+With `--auth off` the relay answers only to host names it knows, whoever asks: loopback, the `--addr` host,
+the IP address the request arrives on, the host of `--public-url`, and the hosts in `--origin-allowlist`
+(ports are not compared). A daemon, app or browser that uses any other name gets `403`, and the relay logs
+the name. With `--auth tokens-file` every name is answered and the token decides.
+
+So a relay without tokens needs the flag when it is reached
+
+- by a name: `relay-box.local`, a tailnet name, a Docker service name such as `ws://relay:7839`, or a name a
+  reverse proxy passes on;
+- by an address the relay itself does not have, for example the host's IP in front of a published container
+  port or a router's port forward.
+
+Turn tokens on for any relay that other machines reach. If it has to stay without them on a trusted network,
+name the host:
+
+```bash
+irrlichtrelay serve --addr 0.0.0.0:7839 --origin-allowlist relay-box.local:7839,localhost:7839
+```
 
 ## systemd
 
@@ -325,7 +353,8 @@ bound to their origin (a `*.ts.net` name or your own domain, either is fine). Re
 phone, so pick the name once. Pass that origin to the relay to enable QR pairing:
 
 ```bash
-irrlichtrelay serve --auth tokens-file --public-url https://relay.example.com
+irrlichtrelay serve --auth tokens-file --public-url https://relay.example.com \
+  --origin-allowlist relay.example.com
 ```
 
 `--public-url` accepts one HTTPS origin without a path. It does not change the listen address or send

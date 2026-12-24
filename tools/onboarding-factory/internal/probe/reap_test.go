@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"irrlicht/tools/onboarding-factory/internal/probe/probetest"
 )
 
 // The reap tests hand teardown a made-up process table and a kill that only
@@ -215,14 +217,13 @@ func TestRunAgainstARealTmux(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "/must/not/reach/the/agent")
 	agent := filepath.Join(dir, "agent.sh")
 	script := "#!/bin/sh\nenv | sort > \"$OFP_ENV_OUT\"\necho 'fatal: no API key configured'\nexit 3\n"
-	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil { // #nosec G306 -- a test agent that must be executable
-		t.Fatal(err)
-	}
+	probetest.WriteScript(t, agent, script)
 	cfg := Config{
 		Agent: "real-tmux", Argv: []string{agent}, Tmux: tmux, PassEnv: []string{"OFP_ENV_OUT"},
 		Prompt: "x", SubmitKey: "Enter", ApproveKey: "y", InterruptKey: "C-c", ExitText: "/exit",
 		// A long start window: in a loaded full-suite run the agent had not run
-		// its first line 1s in, and the interrupt's C-c then killed it.
+		// its first line 1s in, and the interrupt's C-c then killed it. It does
+		// not cover the script's first exec, which WriteScript has made by now.
 		StartWindow: 5 * time.Second, Window: 200 * time.Millisecond, InterruptDelay: 10 * time.Millisecond,
 		StartTimeout: 3 * time.Second, Poll: 100 * time.Millisecond,
 	}
@@ -275,11 +276,9 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 	if err != nil {
 		t.Skipf("no tmux on PATH (%v); the stub-driven Run tests model it", err)
 	}
-	daemonSrc := filepath.Join("..", "..", "cmd", "of", "testdata", "probe", "fake-daemon.sh")
-	daemon, err := filepath.Abs(daemonSrc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	scripts := t.TempDir()
+	probetest.LinkScripts(t, stubScripts, scripts)
+	daemon := filepath.Join(scripts, "fake-daemon.sh")
 	atOnce := "#!/bin/sh\ntrap '' HUP\n\"$OFP_DAEMON\" >/dev/null 2>&1 </dev/null &\necho $! > \"$OFP_DAEMON_PID\"\necho 'fatal: not logged in'\nexit 1\n"
 	for _, tc := range []struct {
 		name, script string
@@ -384,9 +383,7 @@ done
 printf '%s\n' "$out" > '` + printed + `'
 printf '%s\n' "$out"
 `
-	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil { // #nosec G306 -- a test wrapper that must be executable
-		t.Fatal(err)
-	}
+	probetest.WriteScript(t, shim, script)
 	return shim, printed
 }
 
@@ -418,9 +415,7 @@ func assertNeverSampled(t *testing.T, rep *Report, printedFile string) {
 func runRealTmux(t *testing.T, tmux, dir, script string, passEnv ...string) *Report {
 	t.Helper()
 	agent := filepath.Join(dir, "agent.sh")
-	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil { // #nosec G306 -- a test agent that must be executable
-		t.Fatal(err)
-	}
+	probetest.WriteScript(t, agent, script)
 	cfg := Config{
 		Agent: "real-tmux", Argv: []string{agent}, Tmux: tmux, PassEnv: passEnv,
 		Prompt: "x", SubmitKey: "Enter", ApproveKey: "y", InterruptKey: "C-c", ExitText: "/exit",

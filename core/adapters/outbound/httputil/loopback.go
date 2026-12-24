@@ -4,6 +4,8 @@ package httputil
 import (
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 )
 
 // IsLoopbackRequest reports whether the request came from the loopback
@@ -16,6 +18,24 @@ func IsLoopbackRequest(r *http.Request) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// IsLoopbackHost reports whether host, a name or IP literal without a port,
+// names this machine's loopback interface.
+func IsLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// IsLoopbackOrigin reports whether origin, an Origin header value, belongs to
+// a page served from loopback, on any port. An empty, opaque ("null") or
+// malformed value does not.
+func IsLoopbackOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && IsLoopbackHost(u.Hostname())
 }
 
 // IsCrossOriginBrowserRequest reports whether the request is a cross-origin

@@ -144,7 +144,7 @@ func parseServeFlags(args []string) serveConfig {
 	tlsKey := fs.String("tls-key", "", "PEM private-key file for native TLS (wss://); pair with --tls-cert")
 	auth := fs.String("auth", "off", "authentication: 'off' (trusted LAN, accept any hello) or 'tokens-file[:PATH]' (verify a hashed bearer token; PATH defaults to <data-dir>/tokens.json)")
 	publicURL := fs.String("public-url", "", "phone-reachable HTTPS origin used for Elfdans QR pairing (for example https://relay.example.com)")
-	originAllowlist := fs.String("origin-allowlist", "", "comma-separated Origin hosts allowed for browser WS clients (empty = allow all, loopback-safe)")
+	originAllowlist := fs.String("origin-allowlist", "", "comma-separated hosts the relay is reached under: allowed as Origin of browser WS clients (empty = loopback origins only) and, with --auth off, as Host of any request")
 	dataDirFlag := fs.String("data-dir", "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
 	vapidSubject := fs.String("vapid-subject", os.Getenv(envVAPIDSubject), "contact `uri` signed into every push JWT as the VAPID sub claim: mailto: or https: (RFC 8292 §2.1); empty uses "+defaultVAPIDSubject)
 	def := defaultLimits()
@@ -363,7 +363,11 @@ func runServe(args []string) {
 	_ = mime.AddExtensionType(".js", "application/javascript")
 	_ = mime.AddExtensionType(".css", "text/css")
 
-	h := newHubWithAuth(store, splitCSV(cfg.originAllowlist), cfg.lim)
+	allowedOrigins := splitCSV(cfg.originAllowlist)
+	if len(allowedOrigins) == 0 {
+		log.Print("browser origins: loopback only — to open the dashboard under another host name, start with --origin-allowlist <host>")
+	}
+	h := newHubWithAuth(store, allowedOrigins, cfg.lim)
 
 	// One observer, built before the mux and handed to both: it is the hub's
 	// push hook AND the test endpoint's send path, so the diagnostic and the
@@ -398,7 +402,7 @@ func runServe(args []string) {
 	// server-level timeout that applies is the header read.
 	srv := &http.Server{
 		Addr:              cfg.addr,
-		Handler:           mux,
+		Handler:           knownHostsOnly(h, cfg, pairing.publicURL, mux),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	startListening(srv, listenParams{addr: cfg.addr, tlsCert: cfg.tlsCert, tlsKey: cfg.tlsKey, tlsEnabled: tlsEnabled})
@@ -556,8 +560,11 @@ func requireToken(store *authStore, next http.HandlerFunc) http.HandlerFunc {
 		return next
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, workspace, ok := store.validate(bearerToken(r))
+		token := bearerToken(r)
+		id, workspace, ok := store.validate(token)
 		if !ok {
+			// The route pattern, not the URL: the query can carry ?token=.
+			store.refusals.refused(remoteIP(r), r.Pattern, token != "", time.Now())
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

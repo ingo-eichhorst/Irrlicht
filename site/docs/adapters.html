@@ -369,6 +369,7 @@ type Process struct {
     SharedPIDOwner   SharedPIDOwnerFunc       // optional: keep a root that still proves it owns a PID another root shares
     ReleasedPID      ReleasedPIDFunc          // optional: end a root whose long-lived host process released its transcript (#2080)
     LauncherPID      LauncherPIDFunc          // optional: process whose env + tty feed a hosted session's launcher (#2083)
+    ClientPIDs       ClientPIDsFunc           // optional: processes a user may be talking to a hosted session through; the session ends with its own (#2233)
     ExcludeArgv      func(argv []string) bool // reject a matched PID by argv shape; nil = never exclude
     SessionHostArgv  func(argv []string) bool // recognize a shared session host (the codex app-server, #2077): no pre-session, roots may bind to it
     RequireKnownHost bool                     // gate admission on OS-level process ancestry (issue #784)
@@ -382,6 +383,7 @@ type PIDDiscoverFunc func(
 type SharedPIDOwnerFunc func(cwd, transcriptPath string, pid int) bool // inconclusive = false
 type ReleasedPIDFunc    func(cwd, transcriptPath string, pid int) bool // true only for a definitive "no longer holds it"
 type LauncherPIDFunc    func(cwd, transcriptPath string, pid int) int  // 0 = keep pid
+type ClientPIDsFunc     func(cwd string, hostPID int) ([]int, error)   // could not look = error, never a short list
 
 // ProcessMatcher — sealed sum, exactly one of:
 type ProcessMatcher interface{ isProcessMatcher() }

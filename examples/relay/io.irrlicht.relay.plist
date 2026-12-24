@@ -32,7 +32,9 @@
     tailscale funnel --bg 7839         # public internet, same name
   Both give a name that survives every network the Mac joins, which is what
   Web Push needs (arc42 C4: subscriptions are bound to their origin, and
-  renaming the origin re-pairs every phone).
+  renaming the origin re-pairs every phone). Browsers under that name also need
+  it in the relay's origin allowlist: add two strings to ProgramArguments below,
+  the origin-allowlist flag and <mac>.<tailnet>.ts.net.
 
   The dashboard: the relay looks for index.html in IRRLICHT_UI_DIR first, then
   <dir-of-the-binary>/../Resources/web, then $HOME/.local/share/irrlicht/web

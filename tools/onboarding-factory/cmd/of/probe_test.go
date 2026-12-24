@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"irrlicht/tools/onboarding-factory/internal/probe/probetest"
 )
 
 // The `of probe` tests (#2226) drive a fake agent through a stub tmux, both
@@ -87,7 +89,7 @@ type probePrimitiveT struct {
 	LogExcerpt string `json:"log_excerpt"`
 }
 
-// probeStub copies testdata/probe into a fresh directory and returns it. The
+// probeStub links testdata/probe into a fresh directory and returns it. The
 // scripts keep their bookkeeping in <dir>/state, which no probe watches.
 func probeStub(t *testing.T) string {
 	t.Helper()
@@ -100,10 +102,7 @@ func probeStub(t *testing.T) string {
 			t.Error(err)
 		}
 	})
-	// CopyFS keeps each script's execute bit.
-	if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "probe"))); err != nil {
-		t.Fatal(err)
-	}
+	probetest.LinkScripts(t, filepath.Join("testdata", "probe"), dir)
 	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}

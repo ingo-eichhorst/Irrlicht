@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"net"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -31,4 +34,14 @@ func pollUntil(t *testing.T, timeout, every time.Duration, cond func() bool) boo
 		time.Sleep(every)
 	}
 	return false
+}
+
+// unixSocketClient returns an HTTP client whose every connection goes to the
+// Unix socket at sockPath, whatever host the URL names.
+func unixSocketClient(sockPath string) *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
+		},
+	}}
 }

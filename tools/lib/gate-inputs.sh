@@ -136,6 +136,13 @@ gate_inputs() {
       # Its corpus is every tracked file (the gate's own comment in preflight.sh).
       _gate_input_set .
       GATE_INPUT_TOOLS="shell" ;;
+    "third-party notices")
+      # `go list` over core/, the Swift manifest and its pins, the VS Code
+      # extension's imports and its lockfile, and the file.
+      _gate_input_go core platforms/macos/Package.swift platforms/macos/Package.resolved \
+        platforms/vscode/src platforms/vscode/package-lock.json \
+        THIRD_PARTY_NOTICES.md tools/third-party-notices.sh
+      GATE_INPUT_TOOLS="go shell" ;;
 
     # -- arch -----------------------------------------------------------------
     "ARS architecture gate")

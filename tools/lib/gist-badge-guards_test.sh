@@ -142,6 +142,9 @@ need jq
 # shellcheck source=workflow-step.sh
 . tools/lib/workflow-step.sh
 
+# shellcheck source=bash-operand-error.sh
+. tools/lib/bash-operand-error.sh
+
 # The live badges gist. Public (it is in README's three badge URLs), and named
 # here so the sweep at the end can prove no arm ever addressed it.
 LIVE_GIST_ID='9f14c8e5f25c1ccf5d6500c1685fd9fb'
@@ -168,6 +171,15 @@ want_contains() { # label needle haystack
 }
 want_absent() { # label needle haystack
   case "$3" in *"$2"*) fail "$1" "no output containing: $2" "$(flat "$3")" ;; *) pass "$1" ;; esac
+  return 0
+}
+
+want_operand_error() { # label haystack
+  if bash_operand_error "$2"; then pass "$1"; else fail "$1" "bash's complaint about a non-integer operand" "$(flat "$2")"; fi
+  return 0
+}
+want_no_operand_error() { # label haystack
+  if bash_operand_error "$2"; then fail "$1" "no complaint from bash about a non-integer operand" "$(flat "$2")"; else pass "$1"; fi
   return 0
 }
 
@@ -585,7 +597,8 @@ for key in $KEYS; do
   want_nonzero "G6: an unreadable HTTP code fails the step rather than passing it" "$ST" "$OUT"
   want_only "${P}_GISTFAIL" "$OUT"
   want_absent "...and never reaches the success line" "$OKLINE" "$OUT"
-  want_absent "...having decided the code's SHAPE rather than erroring on it" "integer expression expected" "$OUT"
+  # G7's pre-fix body, run by this same shell, shows that this one can go red.
+  want_no_operand_error "...having decided the code's SHAPE rather than erroring on it" "$OUT"
 
   # -- G7: the pre-fix body, verbatim, re-MEASURED. The permanent vacuity guard
   # for G5 and G6.
@@ -606,7 +619,7 @@ for key in $KEYS; do
   run_step "$CASE" "$GIST_SHELL" "$PREFIX_BODY" "${JOBENV[@]}" GIST_SECRET=stub-token "COVERAGE_GIST_ID=$GIST_ID"
   want_status "G7: the pre-fix body reports SUCCESS on an unreadable HTTP code — the hazard is real" 0 "$ST" "$OUT"
   want_absent "...with no error annotation anywhere" "::error::" "$OUT"
-  want_contains "...having errored on the comparison and evaluated it FALSE" "integer expression expected" "$OUT"
+  want_operand_error "...having errored on the comparison and evaluated it FALSE" "$OUT"
 
   # `|| true` is the false fix for this family and is refused by name. Full-line
   # comments are stripped first: the step's prose EXPLAINS the guards, so a raw

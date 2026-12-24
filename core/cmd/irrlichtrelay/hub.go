@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"irrlicht/core/adapters/outbound/httputil"
 	"irrlicht/core/adapters/outbound/relay"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
@@ -23,7 +24,7 @@ const (
 	pongTimeout  = 45 * time.Second
 	writeTimeout = 10 * time.Second
 
-	// rejectLogInterval throttles over-cap rejection logging so a connection
+	// rejectLogInterval throttles rejection logging (logReject) so a connection
 	// flood can't itself become a log flood.
 	rejectLogInterval = time.Second
 )
@@ -79,7 +80,7 @@ type hub struct {
 	limits        limits
 	totalConns    int            // live connections across all peers
 	ipConns       map[string]int // remote IP → live connections
-	lastRejectLog time.Time      // throttle for over-cap rejection logs
+	lastRejectLog time.Time      // throttle for logReject
 
 	// observer is the push transition observer's view of the hub's event
 	// flow (nil = no observer, zero behavior change). Set once via
@@ -138,14 +139,13 @@ type clientConn struct {
 	workspace string // tenant scope from the bearer token (server-derived)
 }
 
-// newHub builds a no-auth, all-origins hub with the given connection limits
-// (the loopback default and the shape the tests use).
+// newHub builds a no-auth hub with an empty origin allowlist and the given
+// connection limits (the loopback default and the shape the tests use).
 func newHub(lim limits) *hub { return newHubWithAuth(nil, nil, lim) }
 
 // newHubWithAuth builds a hub with optional bearer-token auth, an optional
 // browser-Origin allowlist, and connection limits. A nil auth accepts every
-// hello; an empty allowlist accepts every Origin (loopback-safe, unchanged
-// from v0).
+// hello; an empty allowlist accepts loopback origins only (see originChecker).
 func newHubWithAuth(auth *authStore, allowedOrigins []string, lim limits) *hub {
 	return &hub{
 		clients:    make(map[*clientConn]struct{}),
@@ -169,13 +169,17 @@ func (h *hub) wsLocked(workspace string) *workspaceState {
 }
 
 // originChecker gates the WS upgrade by the request Origin. An empty allowlist
-// keeps the permissive v0 behavior (localhost dev served cross-origin from a
-// different port). A non-empty allowlist admits only listed hosts; requests
-// without an Origin header (native daemons, curl — non-browser peers) are
-// always allowed since browsers always send one and auth still gates them.
+// admits loopback origins on any port, so a dashboard the daemon serves on
+// localhost:7837 can stream from a relay on :7839. A non-empty allowlist
+// admits only listed hosts; requests without an Origin header (native daemons,
+// curl — non-browser peers) are always allowed since browsers always send one
+// and auth still gates them.
 func originChecker(allowed []string) func(*http.Request) bool {
 	if len(allowed) == 0 {
-		return func(*http.Request) bool { return true }
+		return func(r *http.Request) bool {
+			origin := r.Header.Get("Origin")
+			return origin == "" || httputil.IsLoopbackOrigin(origin)
+		}
 	}
 	set := make(map[string]bool, len(allowed))
 	for _, o := range allowed {
@@ -246,6 +250,7 @@ func (h *hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	if h.auth != nil {
 		id, ws, ok := h.auth.validate(hello.Token)
 		if !ok {
+			h.auth.refusals.refused(ip, "WebSocket hello", hello.Token != "", time.Now())
 			closeWith(conn, relay.CloseRevoked, "unauthorized")
 			return
 		}
@@ -320,8 +325,8 @@ func (h *hub) release(ip string) {
 	}
 }
 
-// logReject logs an over-cap rejection at most once per rejectLogInterval so a
-// connection flood doesn't become a log flood.
+// logReject logs a rejection, over a cap or for an unknown host name, at most
+// once per rejectLogInterval so a connection flood doesn't become a log flood.
 func (h *hub) logReject(ip, reason string) {
 	now := time.Now()
 	h.mu.Lock()

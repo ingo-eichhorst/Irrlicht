@@ -1,0 +1,115 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"irrlicht/core/adapters/outbound/relay"
+)
+
+const refusedTestToken = "not-a-real-token-1234567890"
+
+// newRefusalServer serves the relay's real mux with tokens on.
+func newRefusalServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	t.Setenv(envUIDir, t.TempDir())
+	store, err := newAuthStore(filepath.Join(t.TempDir(), tokensFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHubWithAuth(store, nil, defaultLimits())
+	srv := httptest.NewServer(buildMux(h, relayServices{store: store}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// assertRefusalLine checks the one refused-token line in out, and that the
+// presented token is nowhere in the log.
+func assertRefusalLine(t *testing.T, out, want string) {
+	t.Helper()
+	if n := strings.Count(out, "auth: refused "); n != 1 {
+		t.Errorf("%d refused-token lines, want 1:\n%s", n, out)
+	}
+	if !strings.Contains(out, want) {
+		t.Errorf("log does not contain %q:\n%s", want, out)
+	}
+	if strings.Contains(out, refusedTestToken) {
+		t.Errorf("the log carries the presented token:\n%s", out)
+	}
+}
+
+func TestRefusedTokenIsLoggedWithoutTheToken(t *testing.T) {
+	httpCases := []struct {
+		name, query, header, want string
+	}{
+		{"HTTP, no token", "", "", "refused GET /api/v1/sessions from 127.0.0.1: no token"},
+		{"HTTP, unknown token in the query", "?token=" + refusedTestToken, "", "refused GET /api/v1/sessions from 127.0.0.1: unknown or revoked token"},
+		{"HTTP, unknown token in the header", "", "Bearer " + refusedTestToken, "refused GET /api/v1/sessions from 127.0.0.1: unknown or revoked token"},
+	}
+	for _, c := range httpCases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newRefusalServer(t)
+			out := captureLog(t)
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/sessions"+c.query, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.header != "" {
+				req.Header.Set("Authorization", c.header)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status %d, want 401", resp.StatusCode)
+			}
+			assertRefusalLine(t, out.String(), c.want)
+		})
+	}
+
+	wsCases := []struct{ name, token, want string }{
+		{"WebSocket, no token", "", "refused WebSocket hello from 127.0.0.1: no token"},
+		{"WebSocket, unknown token", refusedTestToken, "refused WebSocket hello from 127.0.0.1: unknown or revoked token"},
+	}
+	for _, c := range wsCases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newRefusalServer(t)
+			out := captureLog(t)
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/sessions/stream"
+			expectClose(t, connectClient(t, wsURL, c.token), relay.CloseRevoked)
+			assertRefusalLine(t, out.String(), c.want)
+		})
+	}
+}
+
+// TestRefusalLogIsThrottledAndCounts: one line per interval, and the next line
+// says how many refusals it stands for.
+func TestRefusalLogIsThrottledAndCounts(t *testing.T) {
+	out := captureLog(t)
+	var l refusalLog
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for range 5 {
+		l.refused("192.0.2.10", "GET /x", true, now)
+	}
+	if n := strings.Count(out.String(), "\n"); n != 1 {
+		t.Fatalf("%d lines for 5 refusals at one instant, want 1:\n%s", n, out)
+	}
+	l.refused("192.0.2.10", "GET /x", true, now.Add(refusalLogInterval))
+	l.refused("192.0.2.10", "GET /x", true, now.Add(2*refusalLogInterval))
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("%d lines, want 3:\n%s", len(lines), out)
+	}
+	if !strings.Contains(lines[1], "(4 more refused since the last such line)") {
+		t.Errorf("second line does not count the 4 refusals before it: %s", lines[1])
+	}
+	if strings.Contains(lines[2], "more refused") {
+		t.Errorf("third line counts refusals again: %s", lines[2])
+	}
+}

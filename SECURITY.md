@@ -41,6 +41,10 @@ Include as much of the following as you can:
 Please give us a reasonable window to ship a fix before any public disclosure.
 We'll coordinate timing with you.
 
+Once a fix is released, we publish it as a GitHub Security Advisory.
+[docs/security/advisories.md](docs/security/advisories.md) describes how and
+when.
+
 ## Proactive scanning
 
 Beyond the reactive process above, every release runs a security gate
@@ -64,7 +68,12 @@ In scope:
 
 - The Go daemon (`irrlichd`) and its HTTP/WebSocket API on port 7837
 - The Swift macOS app and its IPC with the daemon
-- Local state files under `~/Library/Application Support/Irrlicht/`
+- Local state files, which are in two places:
+  - `~/.local/share/irrlicht/`: `permissions.json` with the user's consent, the
+    daemon's socket and address file, a relay token kept in a file, and session
+    recordings. `IRRLICHT_HOME` moves this folder.
+  - `~/Library/Application Support/Irrlicht/`: logs, session state and cost
+    history
 - Transcript parsing in the agent adapters (Claude Code, Codex, Pi, Aider, OpenCode, Kiro CLI, Gemini CLI, Antigravity, Mistral Vibe, GitHub Copilot, Hermes Agent, Junie, Muse, DeepSeek Harness), the Gas Town orchestrator, and the worker-list orchestrator's status file
 - Build and release scripts in `tools/`
 
@@ -79,6 +88,10 @@ Out of scope:
 
 ## Threat model, briefly
 
+The full version is the [risk assessment](docs/security/risk-assessment.md).
+See also the [secure defaults](docs/security/secure-defaults.md) and
+[what is logged](docs/security/security-logging.md).
+
 Irrlicht is local-first and consent-first. The daemon reads and modifies
 nothing until the user grants each per-agent permission through the
 permission wizard (v0.5.0+); revoking a permission actively undoes it
@@ -92,7 +105,7 @@ as `last_assistant_text` (about 200 characters of the latest assistant
 message).
 Security-relevant areas include: any path traversal or TOCTOU around
 transcript watching, the loopback HTTP/WS surface, file-permission handling
-on the state directory (including `permissions.json`), and the
+on the two state directories (including `permissions.json`), and the
 daemon-spawning logic in the macOS app.
 
 ### Network exposure (opt-in)
@@ -102,6 +115,15 @@ daemon-spawning logic in the macOS app.
   session metadata become reachable to anyone who can reach that address.
   See [the configuration docs](https://irrlicht.io/docs/configuration.html#when-to-use)
   for the LAN-exposure recipe and tradeoffs.
+- `IRRLICHT_ALLOWED_HOSTS` lists extra host names the daemon answers to, such as
+  `my-mac.local`. Every TCP request must carry a `Host` header the daemon knows:
+  a loopback name, the address it is bound to, the IP address the request
+  arrived on, or a name from this list. Any other gets `403`. This is not a
+  login.
+- Some routes answer loopback callers only, whatever the daemon is bound to:
+  permission answers and reload, the agents' hook receivers, the relay publish
+  setting, profiling and the diagnostics bundle. A dashboard on another device
+  can show permissions and cannot change them.
 - `IRRLICHT_MDNS=1` enables mDNS/Bonjour advertisement of `_irrlicht._tcp`
   on the local network. Off by default. Paired with `IRRLICHT_BIND_ADDR` in
   the [configuration docs example](https://irrlicht.io/docs/configuration.html#when-to-use).

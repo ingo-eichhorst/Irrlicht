@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -379,15 +380,24 @@ func deadPIDForTest(t *testing.T) int {
 // succeeds — the infra-ghost signature (alive, but not the real session).
 func liveProcessForTest(t *testing.T) int {
 	t.Helper()
+	pid, _ := stoppableProcessForTest(t)
+	return pid
+}
+
+// stoppableProcessForTest starts a live process and returns its PID and a func
+// that ends and reaps it. The process is ended with the test in any case.
+func stoppableProcessForTest(t *testing.T) (int, func()) {
+	t.Helper()
 	cmd := exec.Command("sleep", "30")
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start sleep: %v", err)
 	}
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	return cmd.Process.Pid
+	t.Cleanup(stop)
+	return cmd.Process.Pid, stop
 }
 
 // newPIDManagerForTestWithInfraReaper wires Fix B's infra-reaper seam (#727):

@@ -2,6 +2,7 @@ package processlifecycle_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"irrlicht/core/adapters/inbound/agents/codex"
@@ -37,5 +38,9 @@ func TestCodexLauncherPIDReadsTheProcessTable(t *testing.T) {
 
 	if got := codex.LauncherPID(cwd, "", daemon); got != tui {
 		t.Errorf("codex.LauncherPID(cwd, daemon) = %d, want the lone TUI %d: the scan must count codex processes in the cwd other than the app-servers", got, tui)
+	}
+	// The same table through codex.ClientPIDs (#2233).
+	if got, err := codex.ClientPIDs(cwd, daemon); err != nil || !slices.Equal(got, []int{tui}) {
+		t.Errorf("codex.ClientPIDs(cwd, daemon) = %v, %v, want the lone TUI [%d]", got, err, tui)
 	}
 }

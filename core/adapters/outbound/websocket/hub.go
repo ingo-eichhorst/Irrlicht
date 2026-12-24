@@ -2,9 +2,7 @@ package websocket
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -29,19 +27,7 @@ func loopbackCheckOrigin(r *http.Request) bool {
 		return false
 	}
 	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	host := u.Hostname()
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return origin == "" || httputil.IsLoopbackOrigin(origin)
 }
 
 // ConnectSnapshots returns the messages to deliver to a freshly-attached

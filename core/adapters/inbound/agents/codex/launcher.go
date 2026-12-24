@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"fmt"
 	"strings"
 
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
@@ -48,6 +49,32 @@ import (
 // daemon's launcher while such a process runs.
 func LauncherPID(cwd, transcriptPath string, pid int) int {
 	return launcherPID(cwd, pid, processlifecycle.ReadArgv, tuisIn)
+}
+
+// ClientPIDs is codex's Process.ClientPIDs (#2233): the codex TUIs in cwd when
+// hostPID is an app-server that listens for clients, and none when it does not
+// — the VS Code extension's app-server is driven by the extension, not by a TUI
+// that happens to run in the same directory (see LauncherPID).
+//
+// The scan is LauncherPID's, with its cost and its blind spots: a TUI started
+// with `--cd DIR` counts where its process runs, and a codex process whose cwd
+// cannot be read fails the scan. The PID manager asks it when a watcher reports
+// a codex root's rollout as new, and once a root's recorded TUI has exited,
+// until it gets an answer — not on the sweeps in between.
+func ClientPIDs(cwd string, hostPID int) ([]int, error) {
+	return clientPIDs(cwd, hostPID, processlifecycle.ReadArgv, tuisIn)
+}
+
+// clientPIDs is ClientPIDs with its process reads injected, like launcherPID.
+func clientPIDs(cwd string, hostPID int, readArgv func(int) []string, tuisIn func(cwd string) ([]int, error)) ([]int, error) {
+	argv := readArgv(hostPID)
+	if len(argv) == 0 {
+		return nil, fmt.Errorf("argv of codex host pid %d is unreadable", hostPID)
+	}
+	if !listensForClients(argv) {
+		return nil, nil
+	}
+	return tuisIn(cwd)
 }
 
 // tuisIn returns the codex processes in cwd that are not app-servers.

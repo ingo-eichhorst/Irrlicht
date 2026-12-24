@@ -26,7 +26,7 @@ tools/elfdans-rig.sh down [--wipe]
 ```
 
 `up --serve` reads the tailnet DNS name, configures Tailscale Serve, and starts
-the relay with the matching `--public-url`. Set `ELFDANS_RIG_PUBLIC_URL` when
+the relay with the matching `--public-url` and `--origin-allowlist`. Set `ELFDANS_RIG_PUBLIC_URL` when
 you use a different HTTPS proxy.
 
 State lives in `.build/elfdans-rig` — never your real `~/.local/share/irrlicht` — so nothing here

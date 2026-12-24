@@ -4,10 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -50,11 +48,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 
 		// 2. Unix socket round-trip.
 		sockPath := filepath.Join(d.stateDir, "irrlichd.sock")
-		unixClient := &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
-			},
-		}}
+		unixClient := unixSocketClient(sockPath)
 		assertAgentsEndpoint(t, unixClient, "http://unix/api/v1/agents")
 
 		// 3. Diagnostics bundle (#736): localhost GET returns a valid .tar.gz.

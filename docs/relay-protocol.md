@@ -161,10 +161,20 @@ relay-connected dashboard shows no daemon-error banner. Same for
 `/api/v1/permissions`, which the relay does not re-serve, so its unapplied-grants
 banner is equally absent. Both need an envelope change rather than a field.
 
-WebSocket `CheckOrigin` is permissive by default (the dashboard served from a
-different port is cross-origin). `serve --origin-allowlist host1,host2`
-restricts which browser `Origin`s may open the socket; non-browser peers send
-no `Origin` and are always admitted, with auth still gating them.
+By default a browser may open the WebSocket only from a loopback `Origin`, on
+any port, so the dashboard a daemon serves on `localhost:7837` can stream from a
+relay on `:7839`. A relay whose dashboard is opened under another host name
+needs `serve --origin-allowlist host1,host2`. The list replaces the default: it
+admits exactly the hosts it names, each with its port when the URL carries one.
+Non-browser peers send no `Origin` and pass this check, with auth still
+gating them.
+
+With `--auth off` the relay also checks the `Host` header of every request, from
+browsers, daemons and apps alike. It answers loopback names, the `--addr` host,
+the IP address the request arrives on, the host of `--public-url` and the hosts
+in `--origin-allowlist`, without comparing ports. Any other name gets `403` with
+a text that names the flag, and the relay logs it. With `--auth` on there is no
+such check: the token gates the session data under every name.
 
 ### Push endpoints (Elfdans)
 
@@ -292,8 +302,9 @@ irrlichtrelay serve                               # the relay on 127.0.0.1:7839
 > exposed address can read every session and inject as a daemon. To expose it,
 > bind a routable address *and* enable auth + TLS (or front it with a
 > TLS-terminating reverse proxy), e.g. `irrlichtrelay serve --addr 0.0.0.0:7839
-> --tls-cert cert.pem --tls-key key.pem --auth tokens-file`. This mirrors the
-> daemon's own loopback-by-default posture.
+> --tls-cert cert.pem --tls-key key.pem --auth tokens-file --origin-allowlist
+> relay.example.com:7839`. This mirrors the daemon's own loopback-by-default
+> posture.
 
 > **Port choice:** irrlicht uses three contiguous ports — `7837` (production
 > daemon), `7838` (dev-daemon coexist via `IRRLICHT_DAEMON_PORT`/`BIND_ADDR`),

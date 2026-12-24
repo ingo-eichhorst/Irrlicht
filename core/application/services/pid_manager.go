@@ -272,6 +272,15 @@ type PIDManager struct {
 	hostClaimMu sync.Mutex
 	hostClaims  map[string]bool
 
+	// clientPIDs maps adapter name → its Process.ClientPIDs, and rootClients
+	// holds the client process recorded for a hosted root, whose exit ends it;
+	// see pid_manager_clients.go. In memory only: a restarted daemon finds again
+	// just a client that is alone in its root's cwd (linkClient). clientMu guards
+	// rootClients and is held across no call.
+	clientPIDs  map[string]agent.ClientPIDsFunc
+	clientMu    sync.Mutex
+	rootClients map[string]int
+
 	// recorder captures lifecycle events for offline replay (optional).
 	// Set by SessionDetector.SetRecorder.
 	recorder    outbound.EventRecorder
@@ -316,6 +325,7 @@ func NewPIDManager(deps PIDManagerDeps) *PIDManager {
 		onSessionReplaced: deps.OnSessionReplaced,
 		pendingPIDs:       make(map[string]int),
 		preSessionPIDs:    make(map[string]int),
+		rootClients:       make(map[string]int),
 	}
 }
 
@@ -751,6 +761,9 @@ func (pm *PIDManager) HandleProcessExit(pid int, sessionID, reason string) {
 // (TestSessionDetector_HandleProcessExit_PIDZeroDoesNotMassDelete pins
 // this).
 //
+// A hosted root is not among pid's holders when pid is only its client, so the
+// roots recorded for pid as a client end here too (endRootsOfClient, #2233).
+//
 // The periodic sweep never calls this: reapDeadOrInfraPID already iterates
 // every session's own liveness snapshot and calls HandleProcessExit
 // directly, so routing it through here too would fan out a second time.
@@ -761,12 +774,12 @@ func (pm *PIDManager) HandleWatcherExit(pid int, sessionID, reason string) {
 	}
 	holders := pm.pidHolders(pid)
 	if len(holders) == 0 {
-		pm.HandleProcessExit(pid, sessionID, reason)
-		return
+		holders = []string{sessionID}
 	}
 	for _, id := range holders {
 		pm.HandleProcessExit(pid, id, reason)
 	}
+	pm.endRootsOfClient(pid, reason)
 }
 
 // rootPIDHolders returns the root sessions other than exclude that hold pid.
@@ -1018,6 +1031,7 @@ func (pm *PIDManager) deleteSession(s *session.SessionState, reason string) {
 		pm.onSessionRemoved(s)
 	}
 	_ = pm.repo.Delete(s.SessionID)
+	pm.unlinkClient(s.SessionID)
 	pm.log.LogInfo("session-cleanup", s.SessionID,
 		fmt.Sprintf("deleted (%s, state=%s)", reason, s.State))
 	pm.broadcast(outbound.PushTypeDeleted, s)
@@ -1432,14 +1446,23 @@ func (pm *PIDManager) claimAwareDisambiguate(sessionID string) func([]int) int {
 // DiscoverPIDWithRetry tries to discover a PID immediately, then retries at
 // 500ms, 1s, 2s intervals. This covers the timing where the agent process
 // hasn't started yet or the transcript file isn't open yet.
+//
+// Once a root is bound, it records the client the root belongs to
+// (linkClient).
 func (pm *PIDManager) DiscoverPIDWithRetry(sessionID, cwd, transcriptPath, adapter string) {
 	found := pm.TryDiscoverPID(sessionID, cwd, transcriptPath, adapter)
-	if pid := pm.takePreSessionPID(sessionID); pid > 0 && pm.inheritPreSessionPID(sessionID, pid) {
+	offered := pm.takePreSessionPID(sessionID)
+	if offered > 0 && pm.inheritPreSessionPID(sessionID, offered) {
 		found = true
 	}
-	if found {
-		return
+	if !found {
+		pm.retryDiscoverPID(sessionID, cwd, transcriptPath, adapter)
 	}
+	pm.linkClient(sessionID, offered)
+}
+
+// retryDiscoverPID is DiscoverPIDWithRetry's delayed attempts.
+func (pm *PIDManager) retryDiscoverPID(sessionID, cwd, transcriptPath, adapter string) {
 	for _, delay := range []time.Duration{500 * time.Millisecond, 1 * time.Second, 2 * time.Second} {
 		time.Sleep(delay)
 		state, _ := pm.repo.Load(sessionID)
@@ -1675,7 +1698,12 @@ func (pm *PIDManager) CheckPIDLiveness() bool {
 		}
 	}
 	// A root hosted by a process that outlives it never sees that process
-	// exit, so the reap above never fires for it (#2080).
+	// exit, so the reap above never fires for it: it ends when its client is
+	// gone (#2233), or, with no client recorded, once the host has released
+	// its transcript (#2080).
+	if pm.endClientlessRoots() {
+		foundDead = true
+	}
 	if pm.endReleasedRoots(snaps) {
 		foundDead = true
 	}

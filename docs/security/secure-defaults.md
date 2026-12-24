@@ -1,0 +1,114 @@
+# Secure defaults
+
+What Irrlicht does before anyone changes a setting. One row per default that
+matters for security: its value, where it is set and the test that pins it.
+
+Reviewed on 2026-12-23 and updated on 2026-12-24. Paths are from the repository
+root, and line numbers are those of the commit that last changed this file.
+"None" in the last column means that no test was found that fails when the
+default changes, so a change could go unnoticed. The reasons behind these
+defaults are in the [risk assessment](risk-assessment.md).
+
+For the daemon and the relay, "None" was checked: the default was changed in a
+scratch copy and the tests of its package still passed. mDNS is the exception,
+where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
+"None" rests on searching `platforms/macos/Tests`.
+
+## Daemon: network
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Listening address | `127.0.0.1:7837`. `IRRLICHT_BIND_ADDR` changes it. | `core/pkg/daemonaddr/daemonaddr.go:93` | `TestDefaultBindAddrIsLoopback` (`core/pkg/daemonaddr/daemonaddr_test.go:41`) |
+| Malformed `IRRLICHT_BIND_ADDR` | Falls back to the default address | `core/pkg/daemonaddr/daemonaddr.go:99` | `TestResolveBindAddr` (`core/pkg/daemonaddr/daemonaddr_test.go:48`) |
+| Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup.go:555` | None |
+| WebSocket stream | Loopback peers with a loopback `Origin`, or none | `core/adapters/outbound/websocket/hub.go:25` | `TestLoopbackCheckOrigin` (`core/adapters/outbound/websocket/hub_test.go:14`), `TestGate_WebSocketRejectsForeignOrigin` (`core/cmd/irrlichd/main_test.go:205`) |
+| Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/cmd/irrlichd/hostcheck.go:66`; applied in `core/cmd/irrlichd/main.go:710` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/cmd/irrlichd/hostcheck_test.go:12`) |
+| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/handlers.go:1780`; applied in `core/cmd/irrlichd/startup.go:1112`, line 1121, line 1173 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:31`) |
+| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup.go:455`, lines 458–469 and 1128 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
+| Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
+| Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup.go:509` | None |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup.go:703`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Login on the API | None. Loopback is the protection. | — | — |
+
+## Daemon: consent and reading
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Every permission | Pending: no agent file is read or changed. The daemon only looks for running agent processes, to know which agents to ask about (`core/application/services/permission_service.go:24`). | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestPermissionStoreMissingFileIsEmptySet` (`core/adapters/outbound/filesystem/permission_store_test.go:11`) |
+| Permission mode | `ask` | `core/domain/config/config.go:188` | `TestDaemonStartupSmoke` (`core/cmd/irrlichd/daemon_smoke_test.go:38`) starts a real daemon and checks it |
+| Permissions that need a person, in grant-all mode | Stay pending | `core/application/services/permission_service.go:412` | `TestGrantAll_LeavesAnExplicitGrantPermissionUnanswered` (`core/application/services/permission_explicit_grant_test.go:34`) |
+| Grant-all with an isolated state directory, writing to the user's real agent files | Refused. `IRRLICHT_ALLOW_SHARED_CONFIG_WRITES=1` allows it. | `core/domain/config/config.go:203` | `TestSharedConfigGate_RefusesTheUsersRealConfigAndNamesIt` (`core/application/services/permission_shared_config_gate_test.go:62`) |
+| Hook request without consent | Refused before the body is read | `core/adapters/inbound/agents/hookjson/decode.go:243` | `TestDecodeConfined_RefusesBeforeReadingAnything` (`core/adapters/inbound/agents/hookjson/consent_test.go:194`) |
+| Hook body size | 1 MiB at most | `core/adapters/inbound/agents/hookjson/decode.go:49` | `TestDecodeConfined_OversizedBodyIsRefused` (`core/adapters/inbound/agents/hookjson/decode_test.go:237`) |
+| Path in a hook body | Must stay inside the agent's own directory | `core/adapters/inbound/agents/hookjson/confine.go:308` | `TestConfine_RejectionReasons` (`core/adapters/inbound/agents/hookjson/confine_test.go:31`) |
+| Agent databases | Opened read-only | `core/pkg/sqlitero/sqlitero.go:86` | `TestOpen_CannotWriteOrCreate` (`core/pkg/sqlitero/sqlitero_test.go:48`) |
+| Session recording | Off. `--record` or `IRRLICHT_RECORD=1` turns it on. | `core/cmd/irrlichd/main.go:582` | `TestRecordTrace` (`core/cmd/irrlichd/record_trace_test.go:19`) |
+
+## Daemon: what leaves the machine
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:379` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
+| Quota requests with a credential | Off until their permission is granted | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestMistralVibeAPI_SweeperIsGatedOnTheDaemonsGrant` (`core/cmd/irrlichd/mistralvibe_effects_test.go:137`) |
+| Where such a request may go | A fixed list of HTTPS addresses | `core/adapters/outbound/accountquota/transport.go:137` | `TestHTTPTransport_UnknownDestinationRefusedBeforeAnyDial` (`core/adapters/outbound/accountquota/transport_test.go:313`), `TestNewHTTPTransport_RejectsNonHTTPS` (line 338) |
+| Redirects of such a request | All refused | `core/adapters/outbound/accountquota/transport.go:62` | `TestHTTPTransport_RefusesCrossHostRedirect` (`core/adapters/outbound/accountquota/transport_test.go:87`) |
+| Download of the public price table | On. It is fetched from GitHub and carries no user data. | `core/pkg/capacity/remote.go:21` | — |
+
+## Files
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Daemon log | Folder `0700`, file `0600` | `core/adapters/outbound/logging/logger.go:58`, line 66 | `TestLogger_FilePermissions` (`core/adapters/outbound/logging/logger_test.go:105`) |
+| Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
+| `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
+| Daemon socket folder | `0700` | `core/cmd/irrlichd/startup.go:519` | None |
+| Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
+
+## macOS app
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Address of a daemon the app starts | `127.0.0.1` | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:221` | `testBundledDaemonURLNilInTestHost` (`platforms/macos/Tests/DaemonManagerTests.swift:109`) checks it on the process the app asks for |
+| Relay settings inherited from the environment | Removed before the daemon starts | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:104` | `testBuildDaemonEnvStripsInheritedRelayVars` (`platforms/macos/Tests/DaemonManagerTests.swift:55`) |
+| Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
+| Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
+| Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
+| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:637` | None |
+
+## Relay
+
+These are the defaults of `irrlichtrelay serve` started by hand.
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| Listening address | `127.0.0.1:7839` | `core/cmd/irrlichtrelay/main.go:142` | `TestServeFlagDefaults` (`core/cmd/irrlichtrelay/serve_defaults_test.go:9`) |
+| Tokens (`--auth`) | **Off.** Always turn them on with `--auth tokens-file`. | `core/cmd/irrlichtrelay/main.go:145` | `TestServeFlagDefaults` |
+| Allowed browser origins (`--origin-allowlist`) | Loopback origins only, on any port. A list replaces them: to open the dashboard under another host name, put that name in it. Clients that send no `Origin`, such as the daemon, are not checked. | `core/cmd/irrlichtrelay/main.go:147`; applied in `core/cmd/irrlichtrelay/hub.go:177` | `TestOriginChecker` (`core/cmd/irrlichtrelay/hub_test.go:547`), `TestDefaultFlagsAcceptLoopbackOriginsOnly` (line 586) |
+| TLS | **Off.** Use a TLS proxy, or `--tls-cert` and `--tls-key`. | `core/cmd/irrlichtrelay/main.go:143` | `TestServeFlagDefaults` |
+| Listening beyond loopback without tokens | Allowed, with a warning in the log | `core/cmd/irrlichtrelay/main.go:220` | None |
+| Connections | 256 in total, 32 per address | `core/cmd/irrlichtrelay/hub.go:44` | `TestRelayRejectsOverGlobalCap` (`core/cmd/irrlichtrelay/caps_test.go:56`) and `TestRelayRejectsOverPerIPCap` (line 68) pin the behaviour, `TestServeFlagDefaults` the numbers |
+| Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub.go:44` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, `TestServeFlagDefaults` the number |
+| Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:85` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |
+| Phone notifications | Off while tokens are off | `core/cmd/irrlichtrelay/push_handlers.go:142` | `TestPushRequiresAuthGuard` (`core/cmd/irrlichtrelay/push_handlers_test.go:161`) |
+| Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
+
+An installation with `relay.sh` differs: it turns tokens on, listens on loopback
+and runs under its own restricted system user (`site/relay.sh:533`, line 536).
+With `--domain` or `--tailscale` it also sets up TLS in front of the relay and
+limits browser origins to the public host name (line 516).
+`tools/lib/relay-install_test.sh` runs that installer.
+
+## Companions
+
+| Default | Value | Set in | Pinned by |
+|---|---|---|---|
+| VS Code extension: daemon address | Loopback only; anything else falls back to the default | `platforms/vscode/src/config.ts:8` | The reject table in `platforms/vscode/test/unit/config.test.ts:50` |
+| VS Code extension: what its panel may load | The daemon's page and its own script | `platforms/vscode/src/webviewHtml.ts:23` | `platforms/vscode/test/unit/webviewHtml.test.ts:22`, line 27 |
+
+## Weaker than they could be
+
+Three defaults are looser than the rest: the relay's tokens and TLS, and the
+file mode of recordings. `relay.sh` tightens the first two: it always turns
+tokens on, and it sets up TLS when it is used with `--domain` or `--tailscale`.
+The last one matters only to people who turn recording on. The rows marked
+"None" are the places where a test is missing.

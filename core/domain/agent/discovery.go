@@ -25,3 +25,9 @@ type ReleasedPIDFunc func(cwd, transcriptPath string, pid int) bool
 // It never changes the session's PID: liveness and the same-PID policy stay
 // on pid.
 type LauncherPIDFunc func(cwd, transcriptPath string, pid int) int
+
+// ClientPIDsFunc lists the live processes in cwd through which a user may be
+// talking to a session hosted by hostPID (#2233). A host that no such process
+// drives has none. When it could not look it returns an error, never a short
+// list: the caller ends a session when the last process it lists is gone.
+type ClientPIDsFunc func(cwd string, hostPID int) ([]int, error)
