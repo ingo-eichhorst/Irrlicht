@@ -46,8 +46,9 @@ timeout/witness design.
   `unknown` or `available` the fixture runs as before.
   `tools/preflight.sh --changed` selects one only when the diff touches its
   subjects, and on an `absent` host lists it in a `tools/lib fixtures that
-  skipped themselves` `SKIP` row. No PR check runs them: they run nightly, so a
-  PR that changes one is tested by dispatching that workflow on its branch
+  skipped themselves` `SKIP` row. No PR check runs them: they run nightly on the
+  build host, so a PR that changes one is tested on a Mac with Xcode, or from
+  one without by starting that workflow on its branch
   (`gh workflow run mutation-suites.yml --ref <branch>`; docs/ci-gates.md,
   "Mutation suites"). `tools/lib/swift-fixture-xctest-skip_test.sh`
   fails any `tools/lib` file that builds Swift without calling it first.

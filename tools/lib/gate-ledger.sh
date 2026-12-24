@@ -509,7 +509,7 @@ gate_ledger_record() {
 # not widened, unless a hand-kept list above names it
 # (GATE_LEDGER_GO_TEST_READS, GATE_LEDGER_GO_WHOLE_TREE_TESTS,
 # _gate_ledger_package_reads). CI never reads a ledger, and the
-# nightly run executes every suite (.github/workflows/mutation-suites.yml), so
+# nightly run executes every suite (tools/nightly-mutation-run.sh), so
 # a read missed here can leave a stale CACHED locally until the next night.
 
 # _gate_ledger_package_reads <package-dir> — files a package's tests read
