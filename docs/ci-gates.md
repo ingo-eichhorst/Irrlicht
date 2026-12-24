@@ -1370,12 +1370,10 @@ differs from CI's (Go, Node, the runner image) no longer excludes a row. A
 row stays excluded when the host cannot run its gate, or until the host has
 been probed.
 
-**The maintainer's Mac covers `go-test` since 2026-12-23**, when strict attest
-runs passed every `go-test` row there (macOS 27.0.1, Xcode 26.3). Its two Swift
-rows stay excluded: 63 of the suite's 890 tests fail on that Mac. 62 of them
-have image snapshots that differ from the committed references, and one
-`SettingsViewTests` test's AppKit view walk finds no popup button. The rows'
-reasons in the list give the detail.
+**The maintainer's Mac covers every row since 2026-12-24** (macOS 27.0.1, Xcode
+26.3). Its `go-test` rows passed strict attest runs the day before. Its Swift
+rows needed image references for macOS 27 first: see "One reference set per
+macOS major version" in [swift-testing.md](swift-testing.md).
 
 **The Factory host covers every row since 2026-12-22**, when the maintainer
 installed Xcode 27.3 there. Until then it had no XCTest, which excluded both
@@ -1388,9 +1386,8 @@ nightly, #2237), so a status covers `go-test` without speaking for them. An
 attested run skips their gate: `--attest` refuses `--changed` and `--chunk`,
 the two flags that start a suite.
 
-CI skips a job only when one host covers every row of it: all three macOS jobs
-for a status the Factory host posted, and only `go-test` for one the
-maintainer's Mac posted.
+CI skips a job only when one host covers every row of it: all three macOS jobs,
+for a status either host posted.
 
 `tools/lib/local-preflight_test.sh` locks the list's shape:
 
