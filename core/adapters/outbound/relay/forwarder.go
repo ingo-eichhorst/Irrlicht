@@ -3,7 +3,9 @@ package relay
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -265,9 +267,9 @@ func (f *Forwarder) handshake(ctx context.Context) (*websocket.Conn, error) {
 	if err := validateDialURL(f.url); err != nil {
 		return nil, err
 	}
-	conn, _, err := f.dialer.DialContext(ctx, f.url, nil)
+	conn, resp, err := f.dialer.DialContext(ctx, f.url, nil)
 	if err != nil {
-		return nil, err
+		return nil, withRelayAnswer(err, resp)
 	}
 
 	if err := conn.WriteJSON(Hello{
@@ -291,6 +293,20 @@ func (f *Forwarder) handshake(ctx context.Context) (*websocket.Conn, error) {
 	conn.SetReadDeadline(time.Time{}) // clear; the read pump reads with no deadline
 
 	return conn, nil
+}
+
+// maxRelayAnswer bounds how much of a refusal's text withRelayAnswer keeps.
+const maxRelayAnswer = 256
+
+// withRelayAnswer adds the relay's HTTP answer to a failed dial, so the log and
+// Status name its reason instead of only "bad handshake". resp is nil when no
+// answer came back. The text is quoted because it is the relay's, not ours.
+func withRelayAnswer(err error, resp *http.Response) error {
+	if resp == nil {
+		return err
+	}
+	text, _ := io.ReadAll(io.LimitReader(resp.Body, maxRelayAnswer))
+	return fmt.Errorf("%w: %s %q", err, resp.Status, strings.TrimSpace(string(text)))
 }
 
 // startReadPump runs a read pump whose only job is to surface the relay

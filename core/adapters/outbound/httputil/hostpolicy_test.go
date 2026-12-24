@@ -1,4 +1,4 @@
-package main
+package httputil
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -52,17 +53,17 @@ func TestHostPolicyAllows(t *testing.T) {
 		{"local address unknown", "0.0.0.0:7837", "", nil, "192.168.1.5:7837", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, unreadable := newHostPolicy(tc.bind, tc.allowed)
+			p, unreadable := NewHostPolicy(tc.bind, strings.Split(tc.allowed, ","))
 			if len(unreadable) != 0 {
-				t.Fatalf("newHostPolicy(%q, %q) could not read %q", tc.bind, tc.allowed, unreadable)
+				t.Fatalf("NewHostPolicy(%q, %q) could not read %q", tc.bind, tc.allowed, unreadable)
 			}
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.Host = tc.host
 			if tc.local != nil {
 				r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, tc.local))
 			}
-			if got := p.allows(r); got != tc.want {
-				t.Errorf("bind %q, allowed %q, local %v: allows(Host %q) = %v, want %v",
+			if got := p.Allows(r); got != tc.want {
+				t.Errorf("bind %q, allowed %q, local %v: Allows(Host %q) = %v, want %v",
 					tc.bind, tc.allowed, tc.local, tc.host, got, tc.want)
 			}
 		})
@@ -71,7 +72,7 @@ func TestHostPolicyAllows(t *testing.T) {
 
 // Entries that are not host names are reported and add nothing to the policy.
 func TestNewHostPolicyReportsUnreadableEntries(t *testing.T) {
-	p, unreadable := newHostPolicy("127.0.0.1:7837", "http://a.example, *.b.example,,good.example,*")
+	p, unreadable := NewHostPolicy("127.0.0.1:7837", []string{"http://a.example", " *.b.example", "", "good.example", "*"})
 	if want := []string{"http://a.example", "*.b.example", "*"}; !reflect.DeepEqual(unreadable, want) {
 		t.Errorf("unreadable = %q, want %q", unreadable, want)
 	}

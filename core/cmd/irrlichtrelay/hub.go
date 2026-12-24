@@ -24,7 +24,7 @@ const (
 	pongTimeout  = 45 * time.Second
 	writeTimeout = 10 * time.Second
 
-	// rejectLogInterval throttles over-cap rejection logging so a connection
+	// rejectLogInterval throttles rejection logging (logReject) so a connection
 	// flood can't itself become a log flood.
 	rejectLogInterval = time.Second
 )
@@ -80,7 +80,7 @@ type hub struct {
 	limits        limits
 	totalConns    int            // live connections across all peers
 	ipConns       map[string]int // remote IP → live connections
-	lastRejectLog time.Time      // throttle for over-cap rejection logs
+	lastRejectLog time.Time      // throttle for logReject
 
 	// observer is the push transition observer's view of the hub's event
 	// flow (nil = no observer, zero behavior change). Set once via
@@ -324,8 +324,8 @@ func (h *hub) release(ip string) {
 	}
 }
 
-// logReject logs an over-cap rejection at most once per rejectLogInterval so a
-// connection flood doesn't become a log flood.
+// logReject logs a rejection, over a cap or for an unknown host name, at most
+// once per rejectLogInterval so a connection flood doesn't become a log flood.
 func (h *hub) logReject(ip, reason string) {
 	now := time.Now()
 	h.mu.Lock()
