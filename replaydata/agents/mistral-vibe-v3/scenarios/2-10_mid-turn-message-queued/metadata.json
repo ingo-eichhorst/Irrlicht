@@ -1,0 +1,101 @@
+{
+  "scenario_id": "mid-turn-message-queued",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "mid-turn-message-queued",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-25T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\nVibe 3.2.9 holds a prompt typed during a turn and starts it as a new turn when the running one ends. The canonical acceptance is met: no flicker when the message lands, and the cycle ends ready. The late working state of the queued turn is a caveat, not a failed observable.",
+      "caveats": [
+        "The queued turn shows ready for its first ~3 s. Vibe's journal has the turn running 8.74 s after the first event; the daemon shows working at 11.69 s. The likely cause (a debounce window still open from turn 1) is read from the code, not tested. The 3.1.5 attempt was held back for the same symptom (#2201).",
+        "The replay golden shows one long turn: the replay's last read before each hook falls inside a tool call, and it judges the hook on that read, while the daemon rereads the journal. The live states are pinned by this spec, not by the golden."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "3.x session = unified/<id> folder; rolling journal segments, two on disk at a time"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "3.x records: envelope session.status drives working/ready; tokenUsage/contextUsage"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "3.x post_agent (folder transcript_path) accepted as the turn end since #2195"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "tmux driver: positional first prompt, journal archive, distinct completed-turn count"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings",
+          "note": "the 3.2.9 recording: events.jsonl and Vibe's journal (transcript.jsonl)"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in itself (over SSH Vibe 3.2.9 keeps an account sign-in in $VIBE_HOME, not in the Keychain), UV_TOOL_DIR for the recording daemon and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml: replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "CLAUDE_CONFIG_DIR at an empty folder on a host with a large Claude Code history, as nightly.sh sets it: otherwise the recording daemon works through that history first and handles Vibe's writes seconds late",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
+        "Vibe is launched in <staging>/cwd under tmux with the prompt as its positional INITIAL_PROMPT, --trust and --auto-approve (bypass_tool_permissions); the session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Use the bash tool to run exactly this command and nothing else: sleep 6 — then reply with just the word done"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "send",
+          "text": "once you have finished, use the bash tool to run exactly this command: sleep 7 — then reply with just the word finished"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "the session stays working when the second prompt is typed",
+        "two turns, each ended by its own post_agent hook",
+        "the queued turn reaches working within 5 s and holds"
+      ],
+      "settings": {
+        "bypass_tool_permissions": true
+      },
+      "timeout_seconds": 240
+    }
+  }
+}

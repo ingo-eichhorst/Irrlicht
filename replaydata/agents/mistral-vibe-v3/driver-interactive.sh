@@ -566,10 +566,10 @@ refuse_unstaged_slashes() {
 #    generationStatus: "completed", message, details}
 # with message "Context compacted", or "Context compaction failed" plus
 # details.error.code. Where that comes from:
-#   - the 2026-12-01 probe saw /compact journal compact, checkpoint and
-#     llm_call records (see the slash section). Its journal is not committed,
-#     nor is any other 3.x journal with a compaction, so the FIELDS were not
-#     checked against a real one: they are unverified until one is recorded.
+#   - a real 3.2.9 journal (cell 2-12, recorded 2026-12-25 and held back, so
+#     not committed): this wait found the entry with the fields above, 6.0 s
+#     after the same id was journaled "in_progress" / "Compacting context".
+#     The failed form has not been seen in a journal.
 #   - the fields are read in the published 3.1.5 source (the wheel, sha256
 #     18101049…, mistralai_vibe_local_harness/vibe/, read 2026-12-22, never
 #     run): _projection.py _running_compaction_entry (generationStatus

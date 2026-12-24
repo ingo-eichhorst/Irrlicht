@@ -172,6 +172,18 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/1-3_long-idle-live-session/recordings/2026-12-01-22-11-40_irrlichd-0.6.10+d423ad5/transcript.jsonl": {
 		Stops: 2, Reproduced: 2,
 	},
+	"mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings/2026-12-25-00-43-12_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
+		Stops: 2, Reproduced: 0,
+		// Written by hand: the generated text ("every Stop names a session the
+		// replay does not drive") is gradeStops' catch-all and is wrong here.
+		// The hooks name the driven session. Printing r.lastMetrics in
+		// applyHookEvent showed HasOpenToolCall true at each of them, and false
+		// in 2-11 and 2-5, whose Stops do reproduce.
+		Why: "the replay judges the Stop on its last read, which falls inside a tool call; the daemon rereads the journal",
+	},
+	"mistral-vibe-v3/scenarios/2-11_auto-classified-permission/recordings/2026-12-25-00-40-06_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
 	"mistral-vibe-v3/scenarios/2-13_turn-end-terminal-text/recordings/2026-12-01-21-14-40_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
@@ -190,8 +202,20 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/2-4_self-correction-iteration/recordings/2026-12-01-21-20-43_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
+	"mistral-vibe-v3/scenarios/2-5_synchronous-slash-command/recordings/2026-12-25-00-39-35_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
+		Stops: 1, Reproduced: 1,
+	},
 	"mistral-vibe-v3/scenarios/5-1_token-accounting/recordings/2026-12-01-21-08-29_irrlichd-0.6.10+75b6f7e/transcript.jsonl": {
 		Stops: 3, Reproduced: 3,
+	},
+	"mistral-vibe-v3/scenarios/5-8_task-estimate-marker/recordings/2026-12-25-00-45-12_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
+		Stops: 1, Reproduced: 0,
+		// Written by hand: the generated text ("every Stop names a session the
+		// replay does not drive") is gradeStops' catch-all and is wrong here.
+		// The hooks name the driven session. Printing r.lastMetrics in
+		// applyHookEvent showed HasOpenToolCall true at each of them, and false
+		// in 2-11 and 2-5, whose Stops do reproduce.
+		Why: "the replay judges the Stop on its last read, which falls inside a tool call; the daemon rereads the journal",
 	},
 	"mistral-vibe/scenarios/2-1_basic-turn/recordings/2026-08-22-03-50-34_irrlichd-0.5.10+763e5ca/transcript.jsonl": {
 		Stops: 1, Reproduced: 0,

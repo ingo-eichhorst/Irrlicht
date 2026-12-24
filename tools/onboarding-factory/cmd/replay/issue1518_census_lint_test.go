@@ -149,8 +149,10 @@ var coincidentalCensusFigures = []censusFigureExemption{
 	// #2190 phase 2's nine mistral-vibe-v3 recordings moved
 	// DivergentByCountsAndKinds OFF timing_drift.go's "<1ms" histogram row,
 	// whose entry this check then reported as suppressing nothing (deleted), and
-	// ONTO replay_sidecar.go's historical "main" calibration row below. (No
-	// value stated, per the note above.)
+	// ONTO replay_sidecar.go's historical "main" calibration row. The four that
+	// followed moved it OFF that row, and this check reported the entry as
+	// suppressing nothing, so it is deleted. (No value stated, per the note
+	// above.)
 	{
 		File:   "issue1480_timing_test.go",
 		Marker: "#1980's final DSH fixture tree moves the aggregate bounds",
@@ -168,16 +170,6 @@ var coincidentalCensusFigures = []censusFigureExemption{
 			"census. The surrounding comment presents the table as that " +
 			"calibration's measurement. It collides only because " +
 			"PairedButUngraded reached the same integer.",
-	},
-	{
-		File:   "replay_sidecar.go",
-		Marker: "main                                         20           1        196",
-		Reason: "the baseline row of #1342's historical calibration table, " +
-			"whose divergent column is a snapshot of the catalog on the day " +
-			"that table was measured, not a live census; the surrounding " +
-			"comment says the rows are fixed by the measurement and not " +
-			"re-derived. It collides only because DivergentByCountsAndKinds " +
-			"reached the same integer.",
 	},
 }
 

@@ -81,7 +81,7 @@ var table = map[string]Discriminator{
 	"mistral-vibe-v3": {
 		TypeKeys:  []string{"type", "payload.kind"},
 		ToolPaths: []string{"payload.request.call.name", "payload.input.command.result.parts[].name"},
-		DataPaths: []string{"payload.session_api.tool_calls", "payload.session_api.turn_outcomes"},
+		DataPaths: []string{"payload.session_api.message_receipts", "payload.session_api.tool_calls", "payload.session_api.turn_outcomes"},
 	},
 	"muse": {
 		TypeKeys:  []string{"record_type", "payload_type"},
