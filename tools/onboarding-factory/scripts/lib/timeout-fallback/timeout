@@ -1,0 +1,63 @@
+#!/usr/bin/perl
+# A stand-in for GNU timeout(1), for a host that has none: stock macOS ships
+# none (#2233). lib/timeout-fallback.sh puts this directory last on PATH, so a
+# real timeout always wins.
+#
+#   timeout [--signal=SIG] [--kill-after=SECONDS] SECONDS command [args...]
+#
+# It takes the one form the headless drivers use (timeout-fallback_test.sh holds
+# them to it) and refuses any other with 125 rather than guess. Exit statuses
+# are GNU's: the command's own; 124 when it was stopped in time; 137 when it had
+# to be killed; 125, 126 and 127 when it was never run.
+use strict;
+use warnings;
+use Config;
+use POSIX ();
+
+sub refuse { print STDERR "timeout (stand-in): $_[0]\n"; exit 125 }
+
+my %known = map { $_ => 1 } split ' ', $Config{sig_name};
+my ($signal, $grace) = ('TERM', 0);
+while (@ARGV && $ARGV[0] =~ /^-/) {
+    my $option = shift @ARGV;
+    if    ($option =~ /^--signal=(?:SIG)?([A-Z0-9]+)$/ && $known{$1}) { $signal = $1 }
+    elsif ($option =~ /^--kill-after=(\d+)$/)                         { $grace  = $1 }
+    else  { refuse("'$option' is not supported") }
+}
+@ARGV >= 2 or refuse('want: timeout [--signal=SIG] [--kill-after=SECONDS] SECONDS command [args...]');
+my $seconds = shift @ARGV;
+$seconds =~ /^\d+$/ or refuse("'$seconds' is not a whole number of seconds");
+
+# A process group of its own, so that a stop reaches what the command started
+# and not the driver that called us.
+setpgrp(0, 0);
+my $pid = fork();
+defined $pid or refuse("cannot fork: $!");
+if (!$pid) {
+    # A shell starts a background job with INT ignored, and exec hands that on.
+    $SIG{$signal} = 'DEFAULT';
+    { no warnings 'exec'; exec { $ARGV[0] } @ARGV }
+    my $missing = $!{ENOENT};
+    print STDERR "timeout (stand-in): cannot run $ARGV[0]: $!\n";
+    POSIX::_exit($missing ? 127 : 126);
+}
+
+# stop <signal> — to the command and to everything else in the group but us.
+sub stop { local $SIG{$_[0]} = 'IGNORE'; kill $_[0], 0 }
+
+my $timed_out = 0;
+$SIG{ALRM} = sub {
+    # KILL cannot be ignored, so this ends us too; the caller reads 137.
+    kill 'KILL', 0 if $timed_out;
+    $timed_out = 1;
+    stop($signal);
+    alarm $grace if $grace;
+};
+for my $caught (qw(INT TERM HUP)) { $SIG{$caught} = sub { stop($caught) } }
+alarm $seconds;
+
+waitpid $pid, 0;
+my $status = $?;
+alarm 0;
+exit 124 if $timed_out;
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
