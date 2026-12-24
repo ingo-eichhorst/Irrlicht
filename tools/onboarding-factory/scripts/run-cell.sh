@@ -100,6 +100,10 @@ source "$SCRIPT_DIR/lib/daemon-visibility.sh"
 # left a live agent + tmux session behind while reporting `ok`.
 # shellcheck source=lib/tmux-teardown-check.sh
 source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
+# Several drivers bound the agent with timeout(1), which stock macOS lacks.
+# shellcheck source=lib/timeout-fallback.sh
+source "$SCRIPT_DIR/lib/timeout-fallback.sh"
+timeout_fallback_path
 
 # The durable run bundle and the EXIT handler that writes it on every exit from
 # staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when

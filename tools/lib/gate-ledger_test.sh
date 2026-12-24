@@ -739,6 +739,7 @@ STUB
 }
 stub "$SB/tools/ars-gate.sh" ars
 stub "$SB/tools/state-vocabulary-lint.sh" svl
+stub "$SB/tools/third-party-notices.sh" notices
 stub "$SB/tools/replay-fixtures.sh" replay
 stub "$SB/tools/onboarding-factory/desktop-helper/test.sh" desktop
 stub "$SB/tools/onboarding-factory/scripts/smoke-test.sh" smoke

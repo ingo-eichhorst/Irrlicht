@@ -31,7 +31,7 @@
     <key>NSFocusStatusUsageDescription</key>
     <string>Irrlicht uses macOS Focus status to silence notification sounds and spoken alerts while you're in Do Not Disturb, Sleep, or any other Focus mode.</string>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2024 Anthropic. All rights reserved.</string>
+    <string>Copyright © 2025 Ingo Eichhorst</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>SUFeedURL</key>

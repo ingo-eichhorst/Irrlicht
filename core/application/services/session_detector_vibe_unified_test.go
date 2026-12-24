@@ -75,6 +75,21 @@ type vibeFixture struct {
 	tw      *mockAgentWatcher
 	repo    *mockRepo
 	rec     *mockRecorder
+	// listDelay makes the detector's ListAll calls slow, and the startup
+	// re-evaluation, which begins with one, late. Zero except in start's own
+	// test.
+	listDelay time.Duration
+}
+
+// slowListRepo is a mockRepo whose ListAll takes delay longer.
+type slowListRepo struct {
+	*mockRepo
+	delay time.Duration
+}
+
+func (r slowListRepo) ListAll() ([]*session.SessionState, error) {
+	time.Sleep(r.delay)
+	return r.mockRepo.ListAll()
 }
 
 func newVibeFixture(t *testing.T) *vibeFixture {
@@ -201,17 +216,25 @@ func (f *vibeFixture) seed(state string, seg vibeSegment, m *session.SessionMetr
 // its parser in the real metrics adapter, and its rolling-segment resolver
 // projected by agents.CurrentTranscripts (so the registration is what is
 // under test, not a resolver the test supplies).
+//
+// It returns once Run's startup re-evaluation is done and its event loop is
+// handling events, so a test's writes are read by the pass their event starts.
+// The re-evaluation reads the transcript too, but by design never moves a
+// session to working (seedReevaluateOne). A re-evaluation that landed between
+// two appended records took the turn start, and the pass was left with a
+// core_input record alone, which the parser skips: the session stayed ready.
 func (f *vibeFixture) start() {
 	f.t.Helper()
 	f.t.Setenv("HOME", f.t.TempDir()) // the metrics ledgers land under $HOME
 	det := services.NewSessionDetector([]inbound.Watcher{f.tw}, services.SessionDetectorDeps{
-		PW: newMockProcessWatcher(), Repo: f.repo, Log: &mockLogger{}, Git: &mockGit{},
+		PW: newMockProcessWatcher(), Repo: slowListRepo{f.repo, f.listDelay}, Log: &mockLogger{}, Git: &mockGit{},
 		Metrics:            metrics.New(metrics.Registry{Parsers: agents.Parsers(vibeAgents())}),
 		Version:            "test",
 		CurrentTranscripts: agents.CurrentTranscripts(vibeAgents()),
 	})
 	det.SetRecorder(f.rec)
 	runDetector(f.t, det)
+	f.barrier()
 }
 
 func (f *vibeFixture) send(typ agent.EventType, seg vibeSegment) {
@@ -324,6 +347,22 @@ func vibeSessionTotal(s *session.SessionState) int64 {
 		return 0
 	}
 	return s.Metrics.CumInputTokens + s.Metrics.CumCacheReadTokens + s.Metrics.CumOutputTokens
+}
+
+// Guard for the fixture itself: start returns only after the startup
+// re-evaluation, here made late, has read the transcript. No event is sent, so
+// nothing else could have stored segment 0001's total. Without the wait,
+// NewSegmentPrefixReadsAsTurnStart failed now and then ("state working never
+// held"). vibe-unified-mutations_test.sh row 13 removes the wait.
+func TestVibeFixture_StartWaitsForTheStartupReevaluation(t *testing.T) {
+	f := newVibeFixture(t)
+	f.write(vibeSeg1, vibeRecords(t, vibeSeg1)...)
+	f.seed(session.StateReady, vibeSeg1, nil)
+	f.listDelay = 100 * time.Millisecond
+	f.start()
+	if got := vibeSessionTotal(f.load()); got != vibeTurn1Total {
+		t.Fatalf("total once start returned = %d, want %d: start did not wait for the startup re-evaluation", got, vibeTurn1Total)
+	}
 }
 
 // Red-first (#2188): the capture's four turns, written segment by segment as
@@ -498,7 +537,6 @@ func TestSessionDetector_VibeUnified_RestartAfterTheSavedSegmentWasUnlinked(t *t
 		LastEventType: "turn_done", CumInputTokens: 3831, CumCacheReadTokens: 6912, CumOutputTokens: 3,
 	})
 	f.start()
-	f.barrier()
 	if s := f.load(); s.State != session.StateReady || vibeSessionTotal(s) != vibeTurn1Total {
 		t.Fatalf("after the startup re-evaluation: state %q total %d, want ready and the saved %d",
 			s.State, vibeSessionTotal(s), vibeTurn1Total)

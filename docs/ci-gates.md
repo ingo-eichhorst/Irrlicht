@@ -123,6 +123,21 @@ CI parity section (chunking, the budget, and what it makes visible).
   absent from `site/sitemap.xml` (a warning; `--strict` promotes it). Runs as
   linux.yml's "Lint the static site" step and as `tools/preflight.sh`'s `site`
   group; its mutation corpus is `tools/lib/site-lint_test.sh`.
+- Third-party notices: `tools/third-party-notices.sh --check` fails when a
+  component compiled into a release has no entry, or an entry without its
+  version, licence id or licence text, in `THIRD_PARTY_NOTICES.md`. The
+  components are the Go modules `go list -deps ./cmd/...` links in `core/`, the
+  Go standard library, the Swift packages the app's non-test targets use, and
+  the npm packages `platforms/vscode/src` imports, which esbuild copies into the
+  `.vsix`. The release build checks that last list against the finished bundle.
+  The fix is always `tools/third-party-notices.sh`, which rewrites the section;
+  never edit it by hand. A version bump that leaves an entry behind prints a
+  note and passes, so a dependency PR stays green. `tools/build-release.sh` runs
+  the stricter `--check --exact` before it builds, and the release skill
+  regenerates the file first. Runs as linux.yml's "Check the third-party
+  notices" step and in `tools/preflight.sh`'s `tools` group. Its tests,
+  `tools/lib/third-party-notices_test.sh`, remove entries from a copy of the
+  committed file and require the check to name each one.
 - POSIX shell scripts: `tools/posix-lint.sh` checks every file git knows
   about — tracked, plus **untracked and not gitignored** (#1611) — whose
   **first line** is a `#!/bin/sh` shebang; today eight, by the
@@ -1201,6 +1216,7 @@ derivation to the whole tree.
 | security scan | always run: a live vulnerability database | — |
 | linux parity | always run: a Docker image built from the network | — |
 | state-vocabulary lint | `.` (its corpus is every tracked file) | shell |
+| third-party notices | `core`, Go-workspace files, `platforms/macos/Package.swift` and `Package.resolved`, `platforms/vscode/src` and its `package-lock.json`, `THIRD_PARTY_NOTICES.md`, `tools/third-party-notices.sh` | go, shell |
 | ARS architecture gate | `core`, `tools/ars-gate.sh`, Go-workspace files, plus the local `origin/main` SHA | go, jq, ars |
 | go vet (core) | `core`, Go-workspace files | go |
 | core module tests | `core`, Go-workspace files, and `GATE_LEDGER_GO_TEST_READS`: `replaydata`, `platforms/web`, `platforms/herdr`, `tools/build-release.sh`, `tools/replay-fixtures.sh` | go, node (`ui_release_tree_test.go` runs it) |
@@ -1382,12 +1398,52 @@ maintainer's Mac posted.
 - every row's gate is a gate `preflight.sh` runs in that group;
 - every covered gate has a `gate-inputs.sh` row or is one that runs every time.
 
-**Running it** (`ir:exec` does this before it opens a PR):
+**Running it: `tools/push-attested.sh`.** One command attests, pushes and
+posts. It adds no check and skips none: the pre-push hook stays on, and where
+none is installed it runs `tools/preflight.sh --changed` itself. `--budget`
+(default 540 s) spans the attest run and the hook. When it runs out, run the
+command again: the ledger keeps the gates that passed on this commit. A diff
+that touches a mutation suite or its subject needs the `--chunk` commands the
+hook names run first. Exit
+codes: 0 pushed and posted; 1 nothing pushed (a gate or the push failed); 2
+nothing pushed (usage, or this host cannot attest); 3 pushed WITHOUT a status,
+so CI runs the macOS jobs. `tools/lib/push-attested_test.sh` holds it to that,
+and `tools/lib/push-attested-mutations_test.sh` breaks each rule in turn.
+
+It exists because the steps below were only in `ir:exec`: on 2026-12-22 and
+-23, #2297, #2296 and #2300 went out without a status, and #2291's came 13
+minutes after `decide` started, so all four used GitHub's macOS runners.
+
+A commit that is already on the remote can still be posted, but `decide` may
+have answered. Re-run **all** jobs of the `Tests` and `macOS (Swift)` runs
+then: re-running only the failed ones keeps `decide`'s old answer.
+
+**The hook refuses a plain push.** Four PRs went out on 2026-12-23 without a
+status (#2296, #2300, #2303, #2306), so a written rule was not enough. On a
+host that covers at least one gate, `tools/git-hooks/pre-push` refuses a push
+of new commits to any branch but `main` unless `PUSH_ATTESTED` names exactly
+that commit. `tools/push-attested.sh` sets it once every covered gate has
+passed.
+
+- Not asked about: tags, deletions and `main`.
+- Let through, with a line on stderr saying why: a host that covers no gate, a
+  login no host maps to, and a `gh` that does not answer. None of them could
+  post a status, and CI then runs every job.
+- `PREPUSH_UNATTESTED=1 git push` skips this check and keeps the others.
+- `git push --no-verify` skips the hook, and this check with it. Like the
+  status itself, it stops a forgotten step, not a deliberate one.
+- `push-attested.sh` pushes the checked-out branch under its own name. From a
+  detached HEAD, run `git switch -c <the PR's branch>` first.
+
+`tools/lib/pre-push-attested_test.sh` drives the real hook and script in a
+sandbox, and `tools/lib/pre-push-attested-mutations_test.sh` breaks each rule.
+
+**The same by hand**, for a branch the script cannot push:
 
 ```bash
 git commit …                                  # attest refuses a dirty tree
 tools/preflight.sh --attest --only <group>    # once per covered group; each pass lands in the ledger
-git push -u origin <branch>
+PUSH_ATTESTED=$(git rev-parse HEAD) git push -u origin <branch>
 tools/preflight.sh --attest --post            # every covered gate again, then the post
 ```
 
@@ -1564,8 +1620,8 @@ them. A larger budget does not change this.
 So the pre-push hook (`--changed --budget 540`) refuses a push until the
 selected suites have records. A suite with no bounded input set is keyed on
 the whole tree, so its record must come from the tree being pushed. Commit, run
-the printed chunk calls, then push. `PREPUSH_BUDGET=0 git push` runs them
-inside the hook instead.
+the printed chunk calls, then push. `tools/push-attested.sh --budget 0` runs
+them inside the hook instead.
 
 **`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
 only every n-th, starting at the k-th, in name order. Without `--changed` every

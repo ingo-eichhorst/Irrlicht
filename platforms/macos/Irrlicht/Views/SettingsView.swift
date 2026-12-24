@@ -473,10 +473,21 @@ struct SettingsView: View {
                                 .foregroundColor(.secondary)
                         }
 
-                        Button("Check for Updates…") {
-                            updateManager.checkForUpdates()
+                        HStack {
+                            Button("Check for Updates…") {
+                                updateManager.checkForUpdates()
+                            }
+                            .controlSize(.small)
+                            if let notices = Acknowledgements.fileURL() {
+                                Spacer()
+                                Button("Acknowledgements") {
+                                    Acknowledgements.open(notices)
+                                }
+                                .font(.caption)
+                                .buttonStyle(.link)
+                                .tooltip("Open the licences of the third-party code in Irrlicht")
+                            }
                         }
-                        .controlSize(.small)
                     }
                     .onAppear { updateManager.refresh() }
 

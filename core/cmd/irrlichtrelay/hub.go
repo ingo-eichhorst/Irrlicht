@@ -250,6 +250,7 @@ func (h *hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	if h.auth != nil {
 		id, ws, ok := h.auth.validate(hello.Token)
 		if !ok {
+			h.auth.refusals.refused(ip, "WebSocket hello", hello.Token != "", time.Now())
 			closeWith(conn, relay.CloseRevoked, "unauthorized")
 			return
 		}

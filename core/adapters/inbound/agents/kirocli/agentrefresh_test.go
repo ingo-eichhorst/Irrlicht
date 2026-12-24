@@ -110,9 +110,7 @@ exit 1
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatalf("write steerable fake kiro-cli: %v", err)
 	}
-	original := kiroCLIPath
-	kiroCLIPath = func() string { return path }
-	t.Cleanup(func() { kiroCLIPath = original })
+	substituteKiroCLI(t, path)
 	return f
 }
 

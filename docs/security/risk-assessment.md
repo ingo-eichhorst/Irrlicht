@@ -1,0 +1,429 @@
+# Security risk assessment
+
+| | |
+|---|---|
+| Product | Irrlicht after release 0.6.11: the code at the commit that last changed this file |
+| Reviewed | 2026-12-23, updated on 2026-12-24 |
+| Next review | by 2027-12-23, or earlier after one of the [triggers](#next-review) below |
+| Method | Reading the code and its tests. Likelihood and impact are judgments, not measurements. |
+| Drafted by | An AI coding agent. The maintainer accepts it by merging it. |
+
+Paths are from the repository root. Line numbers are those of the commit that
+last changed this file; if one has moved since, search for the name next to it.
+A test named here pins the statement it stands beside. A statement marked
+**Intended** is a plan and nothing enforces it.
+
+Weaknesses that are known but not fixed yet are not described here.
+[SECURITY.md](../../SECURITY.md) asks for private reports, and that applies to
+our own findings too. This document therefore never says that no open finding
+exists.
+
+Related documents: [secure defaults](secure-defaults.md),
+[security logging](security-logging.md), [advisories](advisories.md).
+
+## Product and intended use
+
+Irrlicht shows one person what the coding agents on their own computer are
+doing. It is free and open source and has no user accounts. Session data leaves
+the machine only when the user turns on publishing to a relay, which they run
+themselves ([SECURITY.md](../../SECURITY.md), "Threat model, briefly").
+
+| Part | What it does | Where |
+|---|---|---|
+| Daemon `irrlichd` | Reads agent transcripts and process data, serves state over HTTP and WebSocket | `core/cmd/irrlichd` |
+| macOS app | Menu bar display and settings; starts the daemon; updates itself | `platforms/macos` |
+| Command-line tools | `irrlicht-ls` lists sessions, `irrlicht-focus` brings one to the front | `core/cmd/irrlicht-ls`, `core/cmd/irrlicht-focus` |
+| Web dashboard | The same state in a browser, and as an installable phone page | `platforms/web` |
+| Relay `irrlichtrelay` | Optional, run by the user: collects several daemons and sends phone notifications | `core/cmd/irrlichtrelay` |
+| VS Code extension | Shows the dashboard and frames agent terminals | `platforms/vscode` |
+| Claude Code panel | Shows sessions inside Claude Code | `platforms/claude-code` |
+| Herdr mod | Shows sessions inside Herdr | `platforms/herdr` |
+
+Not intended: monitoring other people, running the daemon for several users of
+one machine, or making the daemon reachable from the internet.
+
+## Assets
+
+| ID | Asset | Why it matters |
+|---|---|---|
+| A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
+| A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
+| A3 | Provider credentials | The Muse OAuth token and the Z.ai key, read to fetch a quota reading. |
+| A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
+| A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
+| A6 | Agent configuration files | Irrlicht writes hook entries into them. A wrong write can break an agent or change what it runs. |
+| A7 | Consent state | `permissions.json` decides what the daemon may read or change. |
+| A8 | Release keys and accounts | The Developer ID certificate, the Sparkle signing key, the GitHub account and the domain. Whoever holds them can ship code to every user. |
+
+## Trust boundaries
+
+1. **Agent to daemon.** Transcripts, hook bodies and agent databases contain
+   text that a model, a web page or a repository wrote. The daemon treats them
+   as untrusted input.
+2. **Local programs to daemon.** The API on `127.0.0.1:7837` has no login.
+   SECURITY.md puts attackers who already run code as the user out of scope.
+3. **Browser to daemon and relay.** A web page the user visits runs on the same
+   machine as the API.
+4. **Local network to daemon.** Closed by default, opened with
+   `IRRLICHT_BIND_ADDR`.
+5. **Daemon to relay to phone.** Data leaves the machine here, and only after
+   the user turns publishing on.
+6. **Daemon to providers.** Credentials leave the machine here, for a fixed
+   set of addresses.
+7. **Project to user.** Installers, updates and dependencies.
+
+## Threats and mitigations
+
+Likelihood (L) and impact (I) are rated low, medium or high *with* the listed
+mitigations in place.
+
+### T1. Someone reaches the daemon's API who should not
+
+L medium, I high.
+
+- The daemon binds to loopback unless told otherwise:
+  `core/pkg/daemonaddr/daemonaddr.go:93` (`TestDefaultBindAddrIsLoopback`,
+  `core/pkg/daemonaddr/daemonaddr_test.go:41`). A malformed value falls back to
+  loopback (`TestResolveBindAddr`, `core/pkg/daemonaddr/daemonaddr_test.go:48`).
+- When the macOS app starts the daemon, it passes a loopback address:
+  `platforms/macos/Irrlicht/Managers/DaemonManager.swift:221`.
+- Over TCP, the daemon answers only requests whose `Host` names it: a loopback
+  name, the address it is bound to, the IP address the request arrived on, or a
+  name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
+  `core/cmd/irrlichd/hostcheck.go:66`, applied to every route in
+  `core/cmd/irrlichd/main.go:710` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
+  `core/cmd/irrlichd/hostcheck_test.go:12`).
+- The WebSocket stream accepts only loopback peers with a loopback `Origin` or
+  none: `core/adapters/outbound/websocket/hub.go:25`
+  (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
+  `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
+- Answering a permission prompt and sending a hook event work from loopback
+  only: `core/cmd/irrlichd/startup.go:1112`, line 1173
+  (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
+  `core/cmd/irrlichd/loopback_routes_test.go:31`). An answer is also refused when
+  the browser marks the request as coming from another site:
+  `core/adapters/inbound/permissions/handlers.go:54`
+  (`TestAnswerHandlerRejectsCrossSiteRequests`,
+  `core/adapters/inbound/permissions/handlers_test.go:119`).
+- Profiling, the diagnostics bundle, relay settings and permission reload
+  answer loopback callers only: `core/cmd/irrlichd/handlers.go:1780`
+  (`TestLocalhostOnlyGuardsDebugBundle`,
+  `core/cmd/irrlichd/diagnostics_test.go:14`).
+
+Residual risk: every program on the machine that can open a loopback
+connection can read session state, including programs of other local users. The
+API has no login.
+
+### T2. The user opens the daemon to a network
+
+L low, I high.
+
+- It takes an explicit setting, `IRRLICHT_BIND_ADDR`
+  (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
+  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup.go:555`).
+- The configuration page warns that the daemon has no authentication and
+  belongs only on trusted networks (`site/docs/configuration.html:395`).
+
+- A daemon on a network address answers to its IP address. It answers to a host
+  name other than `localhost` only when `IRRLICHT_ALLOWED_HOSTS` lists it
+  (`core/cmd/irrlichd/hostcheck.go:18`).
+- Permission answers and hook events stay limited to loopback, see T1.
+
+Residual risk: there is no login and no TLS on that listener, and the `Host`
+check is not a login. Anyone who can reach the address can read session state.
+Use a relay with tokens, or a private overlay network, instead.
+
+### T3. Irrlicht reads or changes something without consent
+
+L low, I high.
+
+- Each agent's reads and changes belong to declared permissions that start as
+  pending. While one is pending or denied, it has no effect
+  (`TestPermissionServiceFreshStateIsAllPendingAndInert`,
+  `core/application/services/permission_service_test.go:189`).
+- One thing happens before consent: the daemon looks for running agent
+  processes, so that it knows which agents to ask about. It creates no session
+  from this (`core/application/services/permission_service.go:24`).
+- Revoking undoes the effect (`TestPermissionServiceGrantAppliesAndDenyRemoves`,
+  `core/application/services/permission_service_test.go:228`).
+- If the consent file cannot be read, every permission counts as pending:
+  `core/application/services/permission_service.go:333`.
+- A reload never grants what the file does not say
+  (`TestReloadNeverGrantsWhatTheStoreDoesNotSay`,
+  `core/application/services/permission_reload_test.go:120`).
+- Contract tests hold each adapter to this rule. They are listed in
+  [testing-contracts.md](../testing-contracts.md).
+- The grant-all mode for test rigs needs an environment variable
+  (`core/domain/config/config.go:189`) and never answers a permission that
+  requires an explicit grant (`TestGrantAll_LeavesAnExplicitGrantPermissionUnanswered`,
+  `core/application/services/permission_explicit_grant_test.go:34`).
+
+Residual risk: consent is per agent and per permission, not per project. A user
+who grants transcript access grants it for every project of that agent.
+
+### T4. A credential leaks or is sent to the wrong place
+
+L low, I high.
+
+- What is read, and why:
+
+  | Source | What is read | Used for |
+  |---|---|---|
+  | Codex `auth.json` | `auth_mode` and `tokens.account_id` only (`core/adapters/inbound/agents/codex/account.go:23`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/codex/account_test.go:167`) | Naming the account a quota belongs to |
+  | `~/.claude.json` | Account id and plan type only (`core/adapters/inbound/agents/claudecode/account.go:26`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/claudecode/account_test.go:74`) | The same |
+  | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:395`) | The same |
+  | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:433`) | The same |
+  | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
+  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/zaiaccountapi/credential.go:99`) | Sent to `api.z.ai` |
+  | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
+
+- The last three each have their own permission. The Mistral one can only be
+  granted by a person (`core/adapters/outbound/mistralvibe/permission.go:65`;
+  `TestMistralVibeAPI_GrantAllBootReadsNothing`,
+  `core/cmd/irrlichd/mistralvibe_effects_test.go:173`), and its text asks the
+  user to choose *Allow* and not *Always Allow* in the Keychain dialog
+  (`core/adapters/outbound/mistralvibe/permission.go:38`).
+- The Keychain is read through Apple's `security` tool, found in fixed
+  directories and not through `PATH`:
+  `core/pkg/keychainlookup/keychainlookup_darwin.go:33`.
+- The cookie query selects the named cookies and nothing else
+  (`TestRead_SelectsOnlyTheSelectedCookies`,
+  `core/adapters/outbound/chromecookies/store_test.go:66`;
+  `TestSelector_RefusesToSelectEverything`, same file, line 213). The Keychain
+  is read last (`TestRead_NeverReadsTheKeychainBeforeItHasTo`, line 134).
+- Credentials travel through one transport with a fixed list of addresses. It
+  refuses unknown destinations before connecting
+  (`TestHTTPTransport_UnknownDestinationRefusedBeforeAnyDial`,
+  `core/adapters/outbound/accountquota/transport_test.go:313`), anything but
+  HTTPS (`TestNewHTTPTransport_RejectsNonHTTPS`, line 338) and every redirect
+  (`core/adapters/outbound/accountquota/transport.go:62`;
+  `TestHTTPTransport_RefusesCrossHostRedirect`,
+  `core/adapters/outbound/accountquota/transport_test.go:87`). A response is
+  read up to 1 MiB (`core/adapters/outbound/accountquota/transport.go:46`).
+- Errors carry neither the secret nor the response body
+  (`TestHTTPTransport_AuthRejectedNeverAttachesBodyOrSecret`,
+  `core/adapters/outbound/accountquota/transport_test.go:160`), and the raw
+  value is taken out in one place only (`TestCredential_RevealHasOneCallSite`,
+  line 390).
+
+Residual risk: if the user picks *Always Allow*, macOS remembers it for the
+`security` tool and not for Irrlicht, and the item is the key to every Chrome
+cookie (`core/adapters/outbound/mistralvibe/permission.go:28`). Other programs
+could then use the same grant. The Safe Storage key also stays in the daemon's
+memory while the permission is granted
+(`core/adapters/outbound/chromecookies/keycache.go:26`).
+
+### T5. Hostile content in transcripts, hooks or agent databases
+
+L medium, I medium.
+
+- Hook bodies are read in one place
+  (`TestNoDirectRequestBodyReadsInAgentAdapters`,
+  `core/architecture_hookbody_test.go:170`) and capped at 1 MiB
+  (`TestDecodeConfined_OversizedBodyIsRefused`,
+  `core/adapters/inbound/agents/hookjson/decode_test.go:237`).
+- A path in a hook body must stay inside the agent's own directory after
+  symbolic links are resolved
+  (`TestConfine_SymlinkEscapeResolvedBeforeContainment`,
+  `core/adapters/inbound/agents/hookjson/confine_test.go:106`).
+- A hook without consent is refused before its body is read
+  (`TestDecodeConfined_RefusesBeforeReadingAnything`,
+  `core/adapters/inbound/agents/hookjson/consent_test.go:194`).
+- One transcript line may be 64 MiB at most; a longer one is skipped
+  (`core/pkg/tailer/line_reader.go:12`;
+  `TestReadLineCapped_OversizedLineSkipped`,
+  `core/pkg/tailer/large_line_test.go:133`). Compressed frames have a limit on
+  their unpacked size too (`core/pkg/tailer/zstd.go:117`).
+- Agent databases are opened read-only through one package
+  (`core/pkg/sqlitero/sqlitero.go:86`; `TestOpen_CannotWriteOrCreate`,
+  `core/pkg/sqlitero/sqlitero_test.go:48`;
+  `TestOpen_RefusesToSetJournalMode`, line 88).
+- The dashboard escapes text before it builds markup
+  (`platforms/web/formatters.js:325`). For the daemon error banner, a test
+  feeds in markup and checks that it stays text
+  (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
+  with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
+
+Residual risk: the parsers have no fuzz tests (`grep -rn "func Fuzz" core tools`
+finds none). The dashboard has no content security policy of its own
+(`git grep -il content-security-policy -- core platforms/web` finds none), and
+not every place that shows agent text has a test like the banner's.
+
+### T6. Irrlicht damages an agent's configuration
+
+L low, I medium.
+
+- Test and recording daemons refuse to write into the user's real configuration
+  (`TestSharedConfigGate_RefusesTheUsersRealConfigAndNamesIt`,
+  `core/application/services/permission_shared_config_gate_test.go:62`).
+- Uninstalling with `install.sh --uninstall` removes the hook entries before it
+  deletes the program (`site/install.sh:255`;
+  `tools/lib/install-uninstall_test.sh:208`).
+- Which files each permission manages, and the tests behind it, are described
+  in [testing-contracts.md](../testing-contracts.md).
+
+Residual risk: dragging the app to the Trash runs none of this, and neither
+does the Homebrew cask, which only quits the app
+(`tools/homebrew-tap/Casks/irrlicht.rb:22`). The hook entries then stay behind.
+`irrlichd --uninstall-hooks` removes them if it is run first.
+
+### T7. The relay
+
+L low with tokens on and medium without, I high.
+
+- Nothing is published until the user sets a relay address
+  (`core/cmd/irrlichd/startup.go:379`; `TestPublishControllerEmptyURLActsAsOff`,
+  `core/adapters/outbound/relay/controller_test.go:95`).
+- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:142`
+  (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
+  It logs a warning when it listens elsewhere without tokens
+  (`core/cmd/irrlichtrelay/main.go:222`).
+- Browser pages may connect from loopback origins only, or from the hosts in
+  `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub.go:177`
+  (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
+  `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
+- A refused token leaves a line in the relay's log, without the token
+  (`TestRefusedTokenIsLoggedWithoutTheToken`,
+  `core/cmd/irrlichtrelay/refusal_log_test.go:45`).
+- `relay.sh` installs it with tokens on, on loopback, as its own restricted
+  system user (`site/relay.sh:533`).
+- Tokens are stored as hashes (`TestTokensFileHashedAtRest`,
+  `core/cmd/irrlichtrelay/tokens_test.go:95`) in a file only its owner can read
+  (`TestTokensFileMode0600`, line 116). Revoking one closes the live connection
+  (`TestAuthRevokeClosesLiveDaemon`, `core/cmd/irrlichtrelay/hub_test.go:441`).
+- A token sees its own workspace only (`TestWorkspaceIsolation`,
+  `core/cmd/irrlichtrelay/hub_test.go:476`).
+- Pairing and enrollment codes expire after 10 minutes, and 10 wrong tries in a
+  minute lock redemption (`core/pkg/onetimecode/onetimecode.go:53`, line 63;
+  `TestEnrollRedeemFailureWindowAnswers429ThroughRoute`,
+  `core/cmd/irrlichtrelay/enroll_handlers_test.go:307`).
+- Web Push needs tokens (`TestPushRequiresAuthGuard`,
+  `core/cmd/irrlichtrelay/push_handlers_test.go:161`). Notifications are
+  encrypted for the phone; the implementation is checked against the example in
+  RFC 8291 (`TestEncrypt_RFC8291AppendixA`, `core/pkg/webpush/kat_test.go:33`).
+- The app only accepts HTTPS enrollment addresses
+  (`platforms/macos/Irrlicht/Managers/RelayEnrollmentClient.swift:72`) and keeps
+  its token in the Keychain
+  (`platforms/macos/Irrlicht/Managers/KeychainStore.swift:242`).
+
+Residual risk: a relay started by hand has tokens and TLS off, so always start
+it with `--auth tokens-file`. An address without a scheme becomes unencrypted
+`ws://` (`core/adapters/outbound/relay/forwarder.go:60`). Whoever runs the relay
+sees full session state, with an excerpt of about 200 characters from the
+agent's latest message ([SECURITY.md](../../SECURITY.md)). The phone vendor's
+push service cannot read a notification, but it sees when one is sent, which
+kind it is and a stable key per session
+(`docs/mobile-notifications-arc42.md:375`).
+
+### T8. A malicious or broken update
+
+L low, I high.
+
+- The app checks one HTTPS feed and carries the public key that updates must be
+  signed with: `platforms/macos/Irrlicht/Resources/Info.plist:37`, line 39.
+  Every entry in the feed carries a signature (`site/appcast.xml:17`; 26 of 26
+  entries on 2026-12-23, by `grep -c '<item>'` and
+  `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
+  did not test Sparkle.
+- The app and the disk image are signed with a Developer ID, and the disk image
+  is notarized (`tools/build-release.sh:693`, line 760).
+- `install.sh` and `relay.sh` allow HTTPS only, for redirects too
+  (`site/install.sh:61`, `site/relay.sh:59`), and stop when a SHA-256 checksum
+  does not match (`site/install.sh:482`, `site/relay.sh:437`). The mismatch case
+  is tested for `relay.sh` (`tools/lib/relay-install_test.sh:219`) and has no
+  test for `install.sh`.
+- The Homebrew cask pins the checksum of the signed disk image
+  (`tools/homebrew-tap/Casks/irrlicht.rb:3`).
+
+Residual risk:
+
+- The checksums come from the same GitHub release as the files. They catch a
+  damaged download, not a hijacked GitHub account.
+- `curl … | sh` trusts `irrlicht.io` and GitHub Pages. The scripts themselves
+  are not signed.
+- `install.sh` removes the quarantine mark, so Gatekeeper does not ask at the
+  first start (`site/install.sh:495`), and it does not stop on a failed
+  signature check (line 504).
+- The `.pkg` installer is built without an installer signature
+  (`tools/build-release.sh:859`). The app inside it is signed.
+- The feed itself is not signed. Someone who controls it could hide an update,
+  but could not sign one.
+
+### T9. The supply chain
+
+L medium, I high.
+
+- Dependabot proposes updates every week for npm, Go modules and GitHub Actions
+  (`.github/dependabot.yml:31`, line 67, line 94).
+- `tools/security-scan.sh` runs before every release. It checks Dependabot and
+  CodeQL alerts, `govulncheck`, `gosec` and `npm audit`, and high or critical
+  findings stop the release (`.claude/skills/ir:release/SKILL.md:352`,
+  `tools/security-scan.sh:30`). A check that cannot run counts as a failure
+  (`tools/security-scan.sh:52`).
+- `govulncheck` reports findings by their OSV id (`tools/security-scan.sh:264`).
+  There is no separate OSV scanner in this repository.
+- CodeQL scans Go, JavaScript/TypeScript and the workflows on `main`. The last
+  results were from 2026-12-23
+  (`gh api repos/ingo-eichhorst/Irrlicht/code-scanning/analyses`).
+- The VS Code extension is packaged without running install scripts of its
+  dependencies (`tools/build-release.sh:113`).
+
+Residual risk: GitHub Actions are pinned to major version tags, not to commits
+(for example `.github/workflows/test.yml:125`), so a hijacked tag would run in
+CI. The local scan runs before a push and before a release, and is not part of
+CI (`tools/preflight.sh:42`). Swift code is not covered by CodeQL. The daemon
+also downloads a public price table from the LiteLLM project on GitHub
+(`core/pkg/capacity/remote.go:21`). It sends nothing personal, but a tampered
+table would show wrong costs.
+
+### T10. Provider terms of use
+
+L medium, I medium. This is a legal and account risk rather than an attack.
+
+Three quota readings call addresses that Irrlicht took from other open source
+tools and not from a provider's API documentation. This review did not search
+for such documentation:
+
+| Provider | Address | Where it is set |
+|---|---|---|
+| Mistral | `console.mistral.ai`, the web console's own query | `core/adapters/outbound/mistralvibe/destination.go:30` |
+| Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
+| Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:31` |
+
+A provider could change or block the address, or treat the call as a breach of
+its terms and act against the user's account. No review of these terms is
+recorded in this repository.
+
+Mitigation: each reading is off until the user grants a permission that names
+the address (`core/adapters/outbound/mistralvibe/permission.go:42`,
+`core/adapters/outbound/museaccountapi/permission.go:32`,
+`core/adapters/outbound/zaiaccountapi/permission.go:26`). Revoking it stops the
+calls. The permission texts do not mention the terms-of-use risk.
+
+## Residual risks in short
+
+The handling below is a proposal. The maintainer decides by merging or changing
+it.
+
+| Risk | Proposed handling |
+|---|---|
+| Local programs can read the API without a login (T1) | Accept for a single-user machine |
+| No login or TLS on a network bind (T2) | Accept: off by default, with a warning in the documentation |
+| *Always Allow* in the Keychain dialog reaches further than Irrlicht (T4) | Accept: the permission text warns |
+| Parsers are not fuzzed (T5) | Decide |
+| Hook entries stay behind when the app is only deleted (T6) | Decide |
+| A hand-started relay has tokens off (T7) | Decide |
+| A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Decide |
+| GitHub Actions pinned to tags (T9) | Decide |
+| Provider terms not reviewed (T10) | Decide |
+
+## Next review
+
+The next review is due by 2027-12-23. **Intended:** review earlier when a
+release
+
+- changes a default bind address or adds a listener,
+- reads a new kind of credential or adds a provider address,
+- changes how updates are signed or delivered, or
+- follows a published [advisory](advisories.md).

@@ -198,6 +198,9 @@ Before marking a ticket done, run the full suite — every layer must pass:
   time, so a partition split across lines — a `switch` with two arms and a
   `default` — is invisible to it: it complements review rather than replacing
   it. `tools/lib/state-vocabulary-lint_test.sh` carries the mutation fixtures.
+- Third-party notices: a new dependency that ends up in a release needs an entry
+  in `THIRD_PARTY_NOTICES.md`. Run `tools/third-party-notices.sh` to write it,
+  never by hand; `--check` is the gate (preflight's `tools` group, linux.yml).
 - Skill files: `tools/skill-lint.sh` (`.claude/skills/**/*.md`). AGENTS.md's
   own 400-line budget (#1742 — this file is force-injected into every agent
   session via CLAUDE.md's `@AGENTS.md` import, so it never gets to just grow):
@@ -249,6 +252,17 @@ carries the same recipe). The same shape recurs for any subagent driving an inte
 process, not just preflight — one Bash call per step, every wait a bounded
 polling loop, `timeout N` on anything that can hang (a stock macOS has no
 `timeout(1)`: set the Bash call's own timeout there instead).
+
+**Push every PR branch with `tools/push-attested.sh`, never a bare `git
+push`**, one-line PRs and later pushes included. It attests, pushes with the
+hook on, and posts the `local-preflight` status in time, so CI skips
+`go-test`, `swift-build` and `swift-test` instead of queueing for a macOS
+runner. Give the call a 600s timeout. When it reports `TIMEOUT` or `NOT RUN`,
+run it again: it keeps the gates that passed. Exit 2 with "refused to attest"
+advice means this host covers no gate, and only then is a plain `git push`
+right. The pre-push hook refuses a plain branch push on a host that covers
+gates; `PREPUSH_UNATTESTED=1 git push` skips only that refusal, when CI should
+run the macOS jobs on purpose.
 
 `tools/install-git-hooks.sh` (run once per clone; worktrees share the
 parent repo's hooks automatically) wires the fast gates as a pre-push hook

@@ -324,6 +324,17 @@ Then:
 Do not substitute a narrower, diff-only check for this step — closing that
 gap for good is the point.
 
+### 4c. Regenerate the third-party notices (mandatory)
+
+```bash
+tools/third-party-notices.sh
+```
+
+Every archive carries `THIRD_PARTY_NOTICES.md`, so it has to name exactly what
+this host links, its Go version included. `tools/build-release.sh` compares the
+file with a fresh regeneration before it builds and stops if they differ. If the
+script stops on a licence it does not know, a person reads that licence first.
+
 ## Step 5: Run Tests
 
 ```bash
@@ -410,8 +421,10 @@ from `gh api`, the token is missing the `security_events` scope:
 >     `F=~/.config/irrlicht-release/unlock.fifo; mkfifo -m 600 "$F"; security unlock-keychain ~/Library/Keychains/irrlicht-release.keychain-db < "$F" >/dev/null 2>&1; rm -f "$F"`.
 >   - The maintainer runs, in an `ssh -t factory` window,
 >     `printf 'Keychain password: '; read -rs KCPW; echo; printf '%s\n' "$KCPW" > ~/.config/irrlicht-release/unlock.fifo; unset KCPW`.
-> - **Without Xcode** the script builds the Swift app once per arch and joins
->   the two with `lipo`.
+> - **Swift toolchain.** Any selected one will do. The script first asks it for
+>   a tiny two-arch build. If that fails (Command Line Tools with Swift 6.3.3),
+>   it builds the app once per arch and joins the two with `lipo`. Its log says
+>   which route it took and which SDK version the app records.
 > - **Launch tests.** Step 7 below and Step 9 use `IRRLICHT_SMOKE_PORT` and
 >   `IRRLICHT_CANARY_APP`, because there port 7839 is the relay's and the
 >   production app runs from `~/Applications`.
@@ -483,7 +496,8 @@ rm -rf /tmp/irrlichd-tarball && mkdir -p /tmp/irrlichd-tarball/web
 cp /tmp/irrlichd-darwin-universal /tmp/irrlichd-tarball/irrlichd
 ( cd "$(git rev-parse --show-toplevel)" && \
   sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-  while read -r f; do cp "platforms/web/$f" /tmp/irrlichd-tarball/web/; done )
+  while read -r f; do cp "platforms/web/$f" /tmp/irrlichd-tarball/web/; done
+  cp THIRD_PARTY_NOTICES.md LICENSE /tmp/irrlichd-tarball/ )
 tar -czf /tmp/irrlichd-darwin-universal.tar.gz -C /tmp/irrlichd-tarball .
 ```
 
@@ -510,7 +524,8 @@ for arch in amd64 arm64; do
   cp "/tmp/irrlichd-linux-$arch" "/tmp/irrlichd-linux-tarball-$arch/irrlichd"
   ( cd "$(git rev-parse --show-toplevel)" && \
     sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-    while read -r f; do cp "platforms/web/$f" "/tmp/irrlichd-linux-tarball-$arch/web/"; done )
+    while read -r f; do cp "platforms/web/$f" "/tmp/irrlichd-linux-tarball-$arch/web/"; done
+    cp THIRD_PARTY_NOTICES.md LICENSE "/tmp/irrlichd-linux-tarball-$arch/" )
   tar -czf "/tmp/irrlichd-linux-$arch.tar.gz" -C "/tmp/irrlichd-linux-tarball-$arch" .
 done
 ```
@@ -539,28 +554,33 @@ for arch in amd64 arm64; do
   cp "/tmp/irrlichtrelay-linux-$arch" "/tmp/relay-tarball-$arch/bin/irrlichtrelay"
   ( cd "$(git rev-parse --show-toplevel)" && \
     sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-    while read -r f; do cp "platforms/web/$f" "/tmp/relay-tarball-$arch/Resources/web/"; done )
+    while read -r f; do cp "platforms/web/$f" "/tmp/relay-tarball-$arch/Resources/web/"; done
+    cp THIRD_PARTY_NOTICES.md LICENSE "/tmp/relay-tarball-$arch/" )
   tar -czf "/tmp/irrlichtrelay-linux-$arch.tar.gz" -C "/tmp/relay-tarball-$arch" .
 done
 ```
 
 ### Swift app (release build — universal)
 **MUST pass both arches explicitly.** A plain `swift build -c release` only
-builds the host arch (arm64 on Apple Silicon) and leaves
-`.build/apple/Products/Release/Irrlicht` untouched if Xcode last built it — a
-stale Xcode universal binary from a previous session will silently get shipped
-instead of current code. This shipped a 10-day-old Swift app in v0.3.4.
+builds the host arch (arm64 on Apple Silicon) and can leave a universal binary
+from a previous session untouched in another output directory, which then
+silently gets shipped instead of current code. This shipped a 10-day-old Swift
+app in v0.3.4.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)/platforms/macos" && \
   swift build -c release --arch arm64 --arch x86_64
 ```
 
-The universal binary lands at `.build/apple/Products/Release/Irrlicht`.
+The output directory depends on the toolchain (`.build/out/Products/Release`
+with Swift 6.4, `.build/apple/Products/Release` before), so ask for it with
+`--show-bin-path`. The Command Line Tools with Swift 6.3.3 refuse this build,
+and Swift 6.4 records the wrong SDK in the binary. `tools/build-release.sh`
+handles both; its "Build Swift macOS app" section has the commands.
 
 **Verify it's fresh before bundling:**
 ```bash
-SWIFT_BIN="$(git rev-parse --show-toplevel)/platforms/macos/.build/apple/Products/Release/Irrlicht"
+SWIFT_BIN="$(cd "$(git rev-parse --show-toplevel)/platforms/macos" && swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Irrlicht"
 # Must be universal
 file "$SWIFT_BIN" | grep -q 'universal binary with 2 architectures' || { echo "NOT universal"; exit 1; }
 # Must be newer than the newest tracked Swift source
@@ -645,8 +665,10 @@ so relocate their outputs there (see "Artifact paths" at the top of Step 6).
    mkdir -p "$APP_STAGING/Contents/Resources/web"
    ( cd "$(git rev-parse --show-toplevel)" && \
      sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
-     while read -r f; do cp "platforms/web/$f" "$APP_STAGING/Contents/Resources/web/"; done )
+     while read -r f; do cp "platforms/web/$f" "$APP_STAGING/Contents/Resources/web/"; done
+     cp THIRD_PARTY_NOTICES.md LICENSE "$APP_STAGING/Contents/Resources/" )
    ```
+   The last line is the licence notices, which every archive has to carry.
 5. **Write a resolved `Info.plist`** to `$APP_STAGING/Contents/Info.plist`.
    This is a hand-written file, *not* a copy of `platforms/macos/Irrlicht/Resources/Info.plist`
    (which contains unresolved Xcode variables like `$(PRODUCT_NAME)`). Use
@@ -1068,7 +1090,7 @@ on `main`.
 # Core release artefacts plus any doc surface the Step 4b sweep
 # (`/ir:doc-review`) may have fixed. The `git add -- ...` form is
 # safe for missing files/globs.
-git add version.json CHANGELOG.md site/ docs/ \
+git add version.json CHANGELOG.md THIRD_PARTY_NOTICES.md site/ docs/ \
         platforms/macos/Irrlicht/Resources/Info.plist \
         tools/homebrew-tap/Casks/irrlicht.rb
 # Highlight sources (Step 2b — `site/` covers only the site copies; the GitHub
@@ -1087,8 +1109,15 @@ git status --short
 
 git checkout -b "release/v$NEW_VERSION"
 git commit -m "chore: release v$NEW_VERSION"
-git push -u origin "release/v$NEW_VERSION"
+tools/push-attested.sh
 ```
+
+The pre-push hook refuses a plain `git push` of a branch on a host that
+attests. Give the call a 600 s timeout. When it reports `TIMEOUT` or
+`NOT RUN`, run it again: it keeps the gates that passed. Exit 2 with "refused
+to attest" means this host covers no gate: only then use
+`git push -u origin "release/v$NEW_VERSION"`. Go on to 7b only after exit 0,
+or exit 3 (pushed, no status: CI runs the macOS jobs).
 
 ### 7b. Open the release PR
 
@@ -1151,7 +1180,7 @@ if [ "$BASE_SHA" != "$CURRENT_MAIN" ]; then
   echo "  3. Re-run Step 5 (tests) + Step 6 (build artifacts) on the new base."
   echo "  4. Re-run Step 6.5 (bump cask sha to the new DMG)."
   echo "  5. Force-push the rebased branch:"
-  echo "       git push -f origin release/v$NEW_VERSION"
+  echo "       tools/push-attested.sh --force-with-lease"
   echo "     The existing PR will update — do NOT re-run gh pr create."
   echo "  6. Update BASE_SHA, then re-run this guard:"
   echo "       git rev-parse origin/main > /tmp/irrlicht-release-base.sha"

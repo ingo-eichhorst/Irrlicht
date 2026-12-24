@@ -280,35 +280,32 @@ so in the PR body and go on: with no status, CI runs every macOS job.
 CI reads the status (#2264). On a trusted PR it skips `go-test`, `swift-build`
 or `swift-test` when the status covers every gate of that job, and its
 `decide` job waits at most 300 s after the push for the status to appear. So
-post right after each push, never later. Open a draft PR with both WIP
-markers. Post the status between the push check and the PR:
+push with `tools/push-attested.sh`, which posts straight after the push. On a
+host that attests, the pre-push hook refuses a plain `git push`. Open a draft
+PR with both WIP markers:
 
 ```bash
-git push -u origin feat/<N>-<slug>
+tools/push-attested.sh
 tools/lib/ref-exists.sh origin feat/<N>-<slug>
-tools/preflight.sh --attest --post
 gh pr create --base main --draft \
   --title "WIP: <type>(<scope>): <change>" --body "..."
 tools/lib/pr-exists.sh feat/<N>-<slug>
 ```
 
-Push with `--no-verify` when you have already run the gates chunked in the
-foreground. The pre-push hook re-runs the same gates against its own 540s
-budget, so leaving it on costs a second full run and can report `TIMEOUT` on
-work that already passed. `--no-verify` is correct ONLY after that chunked run;
-without one, let the hook run.
+Give the call a 600 s timeout. When it reports `TIMEOUT` or `NOT RUN`, run it
+again: the gates that passed on this commit answer from the ledger. Run any
+`--chunk` commands it names first. Exit 2 with "refused to attest" means this
+host covers no gate: only then use `git push -u origin feat/<N>-<slug>`. Exit 3
+means it pushed but posted nothing: run `tools/preflight.sh --attest --post`
+within the 300 s.
 
 Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a
 pattern search, because there the slug is not yet known.
 
-`--attest --post` asks every covered gate again. A gate with a `gate-inputs.sh`
-row that the attest run passed answers `CACHED`, as does each tools/lib file; an always-run gate
-(`skill-file lint`, `gofmt`) runs again. It then posts the `local-preflight` status on
-the pushed head, or names the first precondition that failed and posts nothing.
-Put its last line in the PR body. A status belongs to one commit. So run
-`--attest` before every later push (review or cleanup fixes) and
-`--attest --post` straight after it, before `gh pr ready`. A status that
+Put its `posted:` line in the PR body. A status belongs to one commit, so use
+`tools/push-attested.sh` for every later push too (review or cleanup fixes),
+before `gh pr ready`. A status that
 arrives after the 300 s only costs the macOS runner it would have saved: the
 job runs.
 

@@ -77,8 +77,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   'guard catches a ref check rewritten as a substring grep' \
   '.claude/skills/ir:exec/SKILL.md' \
-  $'tools/lib/ref-exists.sh origin feat/<N>-<slug>\ntools/preflight.sh --attest --post\ngh pr create --base main --draft \\' \
-  $'git ls-remote --heads origin | grep feat/<N>-<slug>\ntools/preflight.sh --attest --post\ngh pr create --base main --draft \\' \
+  $'tools/lib/ref-exists.sh origin feat/<N>-<slug>\ngh pr create --base main --draft \\' \
+  $'git ls-remote --heads origin | grep feat/<N>-<slug>\ngh pr create --base main --draft \\' \
   'pipes git ls-remote into a grep'
 
 # ── 6. A resume loses its entry point ───────────────────────────────────────
