@@ -33,6 +33,9 @@ FLEET_SKILL=.claude/skills/ir:fleet/SKILL.md
 # shellcheck source=tools/lib/checker-assert.sh
 . tools/lib/checker-assert.sh # defines assert_checker_rc
 
+# shellcheck source=tools/lib/bash-operand-error.sh
+. tools/lib/bash-operand-error.sh # defines bash_operand_error
+
 rc=0
 fail() { echo "FAIL: $1" >&2; rc=1; }
 
@@ -47,7 +50,7 @@ assert_checker_rc fleet_review_evidence 'a header line plus as many categories a
 assert_checker_rc fleet_review_evidence 'an upper-case header line still parses' 0 'PROVEN' \
   "$D/uppercase-header.txt"
 upper_out=$(fleet_review_evidence "$D/uppercase-header.txt" 2>&1)
-if grep -qF 'integer expression expected' <<<"$upper_out"; then
+if bash_operand_error "$upper_out"; then
   fail "the upper-case header produced a shell error: $upper_out"
 else
   echo '  PASS: an upper-case header parses without a shell error'
