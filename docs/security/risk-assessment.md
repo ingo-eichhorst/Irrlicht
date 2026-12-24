@@ -110,6 +110,14 @@ L medium, I high.
   answer loopback callers only: `core/cmd/irrlichd/handlers.go:1780`
   (`TestLocalhostOnlyGuardsDebugBundle`,
   `core/cmd/irrlichd/diagnostics_test.go:14`).
+- Bringing a session's window to the front is for loopback callers only, and is
+  refused when the browser marks the request as coming from another site:
+  `core/cmd/irrlichd/startup.go:703`
+  (`TestFocusRouteAnswersLoopbackOnly`,
+  `core/cmd/irrlichd/loopback_routes_test.go:78`),
+  `core/adapters/inbound/sessions/focus.go:37`
+  (`TestFocusHandler_CrossOrigin`,
+  `core/adapters/inbound/sessions/focus_test.go:68`).
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The
@@ -288,6 +296,10 @@ L low with tokens on and medium without, I high.
   `core/cmd/irrlichtrelay/refusal_log_test.go:45`).
 - `relay.sh` installs it with tokens on, on loopback, as its own restricted
   system user (`site/relay.sh:533`).
+- Without tokens it answers only to host names it knows: loopback, its own
+  address and the names it was started with
+  (`core/cmd/irrlichtrelay/hostcheck.go:18`; `TestRelayServesKnownHostsOnly`,
+  `core/cmd/irrlichtrelay/hostcheck_live_test.go:81`).
 - Tokens are stored as hashes (`TestTokensFileHashedAtRest`,
   `core/cmd/irrlichtrelay/tokens_test.go:95`) in a file only its owner can read
   (`TestTokensFileMode0600`, line 116). Revoking one closes the live connection

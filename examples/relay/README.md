@@ -20,7 +20,7 @@ open http://localhost:7839          # relay-served dashboard
 Then point a daemon at it:
 
 ```bash
-IRRLICHT_RELAY_URL=ws://<relay-host>:7839 irrlichd
+IRRLICHT_RELAY_URL=ws://localhost:7839 irrlichd
 ```
 
 …or add `ws://localhost:7839` as a **Source** in the macOS app

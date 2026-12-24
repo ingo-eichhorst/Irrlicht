@@ -20,10 +20,14 @@ func (stubLogger) Close() error                                            { ret
 
 // stubTarget implements focusRequester.
 type stubTarget struct {
-	err error
+	err   error
+	calls int
 }
 
-func (s *stubTarget) RequestFocus(_ string) error { return s.err }
+func (s *stubTarget) RequestFocus(_ string) error {
+	s.calls++
+	return s.err
+}
 
 func TestFocusHandler_OK(t *testing.T) {
 	h := sessions.NewFocusHandler(&stubTarget{}, stubLogger{})
@@ -55,6 +59,35 @@ func TestFocusHandler_NoLauncher(t *testing.T) {
 	h(w, r)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("want 422, got %d", w.Code)
+	}
+}
+
+// The handler refuses a browser request from another origin before it asks for
+// focus. The dashboard's own origin and clients that send no Sec-Fetch-Site
+// header pass.
+func TestFocusHandler_CrossOrigin(t *testing.T) {
+	for site, want := range map[string]int{
+		"cross-site":  http.StatusForbidden,
+		"same-site":   http.StatusForbidden,
+		"same-origin": http.StatusOK,
+		"none":        http.StatusOK,
+		"":            http.StatusOK,
+	} {
+		target := &stubTarget{}
+		h := sessions.NewFocusHandler(target, stubLogger{})
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/sessions/abc/focus", nil)
+		r.SetPathValue("id", "abc")
+		if site != "" {
+			r.Header.Set("Sec-Fetch-Site", site)
+		}
+		w := httptest.NewRecorder()
+		h(w, r)
+		if w.Code != want {
+			t.Errorf("Sec-Fetch-Site %q: want %d, got %d", site, want, w.Code)
+		}
+		if requested := target.calls > 0; requested != (want == http.StatusOK) {
+			t.Errorf("Sec-Fetch-Site %q: focus requested = %v", site, requested)
+		}
 	}
 }
 

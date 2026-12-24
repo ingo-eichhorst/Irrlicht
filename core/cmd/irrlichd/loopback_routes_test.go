@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -69,6 +70,24 @@ func TestConsentAndHookRoutesAnswerLoopbackOnly(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Errorf("GET /api/v1/permissions from another machine: status %d, want 200", rec.Code)
+	}
+}
+
+// TestFocusRouteAnswersLoopbackOnly pins the same guard on the focus route. A
+// loopback peer reaches the handler, which answers 404 for an unknown session.
+func TestFocusRouteAnswersLoopbackOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	registerSessionRoutes(mux, registerSessionRoutesDeps{
+		CachedRepo: filesystem.NewWithDir(t.TempDir()),
+		SockPath:   filepath.Join(t.TempDir(), "irrlichd.sock"),
+		Logger:     e2eLog{},
+	})
+	const path = "/api/v1/sessions/unknown/focus"
+	if code := postFrom(mux, path, "192.0.2.10:54321"); code != http.StatusForbidden {
+		t.Errorf("POST %s from another machine: status %d, want %d", path, code, http.StatusForbidden)
+	}
+	if code := postFrom(mux, path, "127.0.0.1:54321"); code != http.StatusNotFound {
+		t.Errorf("POST %s from loopback: status %d, want %d from the handler", path, code, http.StatusNotFound)
 	}
 }
 

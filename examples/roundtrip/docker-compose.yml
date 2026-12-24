@@ -10,6 +10,9 @@ services:
       context: ../..
       dockerfile: examples/relay/Dockerfile
     image: irrlicht-relay
+    # Without tokens the relay answers only to names it knows: "relay" is what
+    # the agent container dials, the other two are for a browser on the host.
+    command: ["irrlichtrelay", "serve", "--addr", "0.0.0.0:7839", "--origin-allowlist", "relay:7839,localhost:7839,127.0.0.1:7839"]
     ports:
       # The ONLY port published to the host. Loopback-only — v0 relay is
       # no-auth/no-TLS, so it must not be reachable from the LAN.

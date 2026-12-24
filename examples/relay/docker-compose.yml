@@ -14,7 +14,9 @@ services:
     ports:
       # Loopback-only by default: auth/TLS are off, so don't expose this on the
       # LAN as-is. To expose it, enable auth (below) + front it with TLS and
-      # publish "7839:7839". See DEPLOY.md.
+      # publish "7839:7839". Without auth, a client that does not use localhost
+      # (another container, a LAN name or address) also needs its name for this
+      # relay in --origin-allowlist. See DEPLOY.md.
       - "127.0.0.1:7839:7839"
     restart: unless-stopped
     # --- Optional: bearer-token auth ---------------------------------------

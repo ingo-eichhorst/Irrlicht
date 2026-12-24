@@ -180,6 +180,27 @@ machine. Write the port when the URL carries one. `--public-url` does not add it
 and the macOS app send no `Origin` header and are not affected. `relay.sh --domain` and `--tailscale` set the
 list for you.
 
+### Host names without tokens
+
+With `--auth off` the relay answers only to host names it knows, whoever asks: loopback, the `--addr` host,
+the IP address the request arrives on, the host of `--public-url`, and the hosts in `--origin-allowlist`
+(ports are not compared). A daemon, app or browser that uses any other name gets `403`, and the relay logs
+the name. With `--auth tokens-file` every name is answered and the token decides.
+
+So a relay without tokens needs the flag when it is reached
+
+- by a name: `relay-box.local`, a tailnet name, a Docker service name such as `ws://relay:7839`, or a name a
+  reverse proxy passes on;
+- by an address the relay itself does not have, for example the host's IP in front of a published container
+  port or a router's port forward.
+
+Turn tokens on for any relay that other machines reach. If it has to stay without them on a trusted network,
+name the host:
+
+```bash
+irrlichtrelay serve --addr 0.0.0.0:7839 --origin-allowlist relay-box.local:7839,localhost:7839
+```
+
 ## systemd
 
 A ready-to-edit unit ships at [`irrlichtrelay.service`](./irrlichtrelay.service) (binds loopback + auth;
