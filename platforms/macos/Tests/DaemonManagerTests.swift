@@ -134,6 +134,8 @@ final class DaemonManagerTests: XCTestCase {
         let process = try? XCTUnwrap(manager.currentProcessForTesting)
         XCTAssertEqual(process?.executableURL, RecordingDaemonProcessControl.placeholderExecutable)
         XCTAssertEqual(process?.isRunning, false, "the recorder must never start the process it is handed")
+        XCTAssertEqual(process?.environment?["IRRLICHT_BIND_ADDR"], "127.0.0.1:\(DaemonEndpoint.port)",
+                       "a daemon the app starts must listen on loopback only")
     }
 
     func testStartAdoptsAReachableDaemonWithoutKillingOrSpawning() async {

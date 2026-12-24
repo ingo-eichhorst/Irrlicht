@@ -560,8 +560,11 @@ func requireToken(store *authStore, next http.HandlerFunc) http.HandlerFunc {
 		return next
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, workspace, ok := store.validate(bearerToken(r))
+		token := bearerToken(r)
+		id, workspace, ok := store.validate(token)
 		if !ok {
+			// The route pattern, not the URL: the query can carry ?token=.
+			store.refusals.refused(remoteIP(r), r.Pattern, token != "", time.Now())
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
