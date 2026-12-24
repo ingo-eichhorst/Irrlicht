@@ -17,7 +17,7 @@
 #   4. a notification row that lost its sound picker is noticed;
 #   5. a notification row that was never rendered is noticed.
 #
-# Runs on macOS only (.github/workflows/mutation-suites.yml, nightly). The
+# Runs on macOS only (tools/nightly-mutation-run.sh, nightly). The
 # assert lives in swift-mutation-assert.sh.
 
 set -uo pipefail

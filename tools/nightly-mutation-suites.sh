@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # nightly-mutation-suites.sh — run every tools/lib/*-mutations_test.sh, the
 # suites that prove this repository's checks can fail (#2237).
-# .github/workflows/mutation-suites.yml runs it once a night; nothing else in
-# CI runs a mutation suite. Locally, tools/preflight.sh --chunk k/n runs the
-# same suites in slices.
+# tools/nightly-mutation-run.sh runs it once a night on the build host, and
+# .github/workflows/mutation-suites.yml when started by hand; nothing else in CI
+# runs a mutation suite. tools/preflight.sh --chunk k/n runs the same suites in
+# slices.
 #
 # Every suite runs even when an earlier one fails, and the last lines name each
 # problem. Exit 1 when a suite FAILED, when one skipped itself (this run is

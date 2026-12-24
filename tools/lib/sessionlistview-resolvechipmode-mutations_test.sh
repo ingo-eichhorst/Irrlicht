@@ -40,8 +40,7 @@
 # (worktrees share the parent repo's .git dir, so `git checkout --` /
 # `git restore` / `git reset --hard` are banned repo-wide).
 #
-# This runs on macos-latest only (.github/workflows/mutation-suites.yml,
-# nightly), never on the ubuntu Linux job — `swift` is not installed there.
+# This runs on macOS only (tools/nightly-mutation-run.sh, nightly), never on the ubuntu Linux job — `swift` is not installed there.
 
 set -uo pipefail
 

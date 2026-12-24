@@ -16,12 +16,16 @@
 #             and an uncommitted deletion.
 #   workflow  test.yml's "Test the shared shell libs" step, extracted and run
 #             against a scratch checkout, runs no mutation suite under any
-#             event; mutation-suites.yml is scheduled, dispatchable, read-only
-#             and calls the nightly script.
+#             event; mutation-suites.yml has no schedule, is dispatchable,
+#             read-only and calls the nightly script.
 #   nightly   tools/nightly-mutation-suites.sh in a scratch repository: every
 #             suite runs, and a failure, a self-skip, an undeclared subject, a
 #             suite that mutated nothing, a stale exemption from that rule and
 #             an empty corpus are each red, by name.
+#   host      tools/nightly-mutation-run.sh in a scratch checkout: it runs
+#             origin/main as fetched and not the checkout, passes the answer on,
+#             removes its worktree, hands on no caller variable, finds bash 3.2
+#             as plain bash, and refuses when it cannot fetch.
 #   preflight tools/preflight.sh in a scratch repository: the two tools gates
 #             split the corpus, an unscoped run skips the suites, --changed
 #             selects, --budget starts nothing uncached and names the --chunk
@@ -48,7 +52,7 @@ has() { [[ "$2" == *"$1"* ]]; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: mutation-scope_test needs $1" >&2; exit 1; }; }
 need git; need awk
 
-SECTIONS="runner select subjects gone workflow nightly preflight budget refuse"
+SECTIONS="runner select subjects gone workflow nightly host preflight budget refuse"
 ONLY_SECTIONS=${MUTATION_SCOPE_TEST_ONLY:-$SECTIONS}
 for s in $ONLY_SECTIONS; do
   case " $SECTIONS " in
@@ -294,20 +298,22 @@ if section workflow "test.yml's shell-lib step, extracted and run"; then
   [[ "$ST" != 0 ]] && pass "a failing file still fails the step" \
     || { fail "a failing file left the step green"; echo "$OUT" | indent; }
 
-  # The nightly workflow, with its comments removed.
+  # The by-hand workflow, with its comments removed.
   NWF=.github/workflows/mutation-suites.yml
   nwf=$(sed -e '/^[[:space:]]*#/d' "$NWF")
   n_has() { # <label> <extended-regex>
     grep -qE -- "$2" <<<"$nwf" && pass "$NWF $1" || fail "$NWF does not match: it no longer $1 (/$2/)"
   }
-  n_has "runs on a schedule" "^    - cron: '[0-9]+ [0-9]+ \\* \\* \\*'\$"
+  if grep -qE '^  schedule:|cron:' <<<"$nwf"; then
+    fail "$NWF has a schedule: the nightly run is tools/nightly-mutation-run.sh on the build host"
+  else pass "$NWF has no schedule"; fi
   n_has "can be dispatched on a branch" '^  workflow_dispatch:'
   n_has "calls the nightly script under /bin/bash" '^        run: /bin/bash tools/nightly-mutation-suites\.sh$'
   n_has "runs on macOS" '^    runs-on: macos-latest$'
   n_has "bounds the job" '^    timeout-minutes: [0-9]+$'
   n_has "has a concurrency group" '^  group: '
-  [[ "$(sed -n '/^on:/,/^[a-z]*:$/p' <<<"$nwf" | grep -cE '^  [a-z_]+:')" == 2 ]] \
-    && pass "$NWF has no other trigger: no push, no pull_request" || fail "$NWF has a trigger besides schedule and workflow_dispatch"
+  [[ "$(sed -n '/^on:/,/^[a-z]*:$/p' <<<"$nwf" | grep -E '^  [a-z_]+:')" == "  workflow_dispatch:" ]] \
+    && pass "$NWF has no other trigger: no push, no pull_request" || fail "$NWF has a trigger besides workflow_dispatch"
   [[ "$(sed -n '/^permissions:/,/^$/p' <<<"$nwf")" == $'permissions:\n  contents: read' && "$(grep -c 'permissions:' <<<"$nwf")" == 1 ]] \
     && pass "$NWF may only read the contents" || fail "$NWF's permissions are not exactly 'contents: read'"
   others=$(grep -lE 'nightly-mutation-suites|mutations_test\.sh' .github/workflows/*.yml | while IFS= read -r f; do
@@ -387,6 +393,69 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
   build_nightly; rm "$N"/tools/lib/*-mutations_test.sh; run_nightly
   [[ "$ST" == 2 ]] && has "no *-mutations_test.sh files" "$OUT" && pass "no suite found is red, not a clean night" \
     || { fail "an empty corpus (exit $ST)"; echo "$OUT" | indent; }
+fi
+
+# =============================================================================
+if section host "tools/nightly-mutation-run.sh, in a scratch checkout"; then
+  H="$TMP/host"; UP="$H/upstream"; HC="$H/checkout"; HLOG="$H/ran.log"
+  mkdir -p "$H/bin"
+  printf '#!/bin/sh\necho "the caller'"'"'s bash" >>"%s"\nexit 99\n' "$HLOG" >"$H/bin/bash"
+  chmod +x "$H/bin/bash"
+  # commit_night <label> <status> — a commit upstream whose night logs where and
+  # how it ran, dirties a tracked file as a killed mutation would, and answers
+  # <status>. The log's path is written in: no variable reaches the night.
+  commit_night() {
+    mkdir -p "$UP/tools"
+    { printf 'log="%s"; label=%s; status=%s\n' "$HLOG" "$1" "$2"
+      cat <<'NIGHT'
+echo "$label in $PWD bash=$(command -v bash) token=${FACTORY_TOKEN:-none} home=${HOME:+set}" >>"$log"
+echo dirty >>tools/nightly-mutation-suites.sh
+exit "$status"
+NIGHT
+    } >"$UP/tools/nightly-mutation-suites.sh"
+    (cd "$UP" && git add -A && git commit -qm "$1") >/dev/null || { echo "FAIL: could not commit the night $1" >&2; exit 1; }
+  }
+  run_host() { # [<ref>]
+    : >"$HLOG"
+    OUT=$(cd "$TMP" && FACTORY_TOKEN=secret PATH="$H/bin:$PATH" "$BASH" "$REPO_ROOT/tools/nightly-mutation-run.sh" "$HC" "$@" 2>&1)
+    ST=$?
+    RAN=$(cat "$HLOG")
+    LEFT=$(git -C "$HC" worktree list | wc -l | tr -d ' ')/$(find "$HC/.claude/worktrees" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
+  }
+  new_repo "$UP"; (cd "$UP" && git checkout -qb main) || exit 1
+  commit_night old 0
+  git clone -q "$UP" "$HC" 2>/dev/null || { echo "FAIL: could not clone the scratch upstream" >&2; exit 1; }
+  echo "local edit" >>"$HC/tools/nightly-mutation-suites.sh"
+  commit_night new 0
+  before=$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)
+
+  run_host
+  [[ "$ST" == 0 && "$RAN" == "new in "* ]] && has "origin/main at $(git -C "$UP" rev-parse main)" "$OUT" \
+    && pass "it runs the commit origin/main has now, and says which" \
+    || { fail "the night did not run origin/main's newest commit (exit $ST): $RAN"; echo "$OUT" | indent; }
+  has " in $(cd "$HC" && pwd -P)/.claude/worktrees/nightly-mutations." "$RAN" && [[ "$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)" == "$before" ]] \
+    && pass "...in a worktree of its own: the checkout keeps its commit and its local edit" \
+    || { fail "the checkout was used or changed: $RAN"; git -C "$HC" status --porcelain | indent; }
+  has "token=none home=set" "$RAN" && pass "...without the caller's variables, but with HOME" \
+    || fail "the caller's variables reached the night: $RAN"
+  has "bash=/bin/bash " "$RAN" && pass "...where plain bash is /bin/bash, whatever the caller's PATH finds first" \
+    || fail "plain bash is not /bin/bash in the night: $RAN"
+  [[ "$LEFT" == 1/0 ]] && pass "...and the worktree is gone afterwards, though a tracked file was dirty" \
+    || fail "a worktree is left behind ($LEFT)"
+
+  commit_night red 1; run_host
+  [[ "$ST" == 1 && "$RAN" == "red in "* && "$LEFT" == 1/0 ]] && has "exit 1 after" "$OUT" \
+    && pass "a red night is exit 1, and its worktree is gone too" || { fail "a red night (exit $ST, left $LEFT)"; echo "$OUT" | indent; }
+  run_host HEAD
+  [[ "$ST" == 0 && "$RAN" == "old in "* ]] && pass "a given ref is run as it is, with nothing fetched" \
+    || { fail "a given ref (exit $ST): $RAN"; echo "$OUT" | indent; }
+
+  git -C "$HC" remote set-url origin "$H/gone"; run_host
+  [[ "$ST" == 2 && -z "$RAN" ]] && has "CANNOT RUN" "$OUT" && pass "no fetch, no night: exit 2, not a pass on a stale main" \
+    || { fail "a failed fetch (exit $ST) ran: $RAN"; echo "$OUT" | indent; }
+  run_host no-such-ref
+  [[ "$ST" == 2 && -z "$RAN" ]] && has "names no commit" "$OUT" && pass "an unknown ref is refused" \
+    || { fail "an unknown ref (exit $ST) ran: $RAN"; echo "$OUT" | indent; }
 fi
 
 # =============================================================================
@@ -480,7 +549,7 @@ if section preflight "tools/preflight.sh's two tools gates, in a scratch reposit
     fail "unscoped run: rows '$(row "tools/lib shell-lib tests")'/'$(row "tools/lib mutation suites")', exit $ST, ran: $(tr '\n' ' ' <<<"$RAN")"
     echo "$OUT" | tail -40 | indent
   fi
-  has "all 3 run nightly, in .github/workflows/mutation-suites.yml" "$OUT" && has "tools/preflight.sh --chunk 1/1 runs every one" "$OUT" \
+  has "all 3 run nightly, on the build host (tools/nightly-mutation-run.sh)" "$OUT" && has "tools/preflight.sh --chunk 1/1 runs every one" "$OUT" \
     && pass "...the SKIP says where they run, and how to run all of them here" || { fail "the unscoped SKIP gives no route"; echo "$OUT" | tail -30 | indent; }
   has "found 1, skipped 0 (none), ran 1, failed 0, excluded 3 (*-mutations_test.sh)" "$OUT" \
     && pass "...the first gate's census names the three suites it leaves out" \

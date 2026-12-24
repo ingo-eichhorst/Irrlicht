@@ -27,7 +27,7 @@
 
 # The workflow that grades these fixtures wherever they skip themselves. Named in
 # every SKIP line, so the reader knows where the answer will come from.
-SWIFT_MUTATION_GRADED_BY='.github/workflows/mutation-suites.yml (macos-latest, nightly or dispatched)'
+SWIFT_MUTATION_GRADED_BY='.github/workflows/mutation-suites.yml (macos-latest, started by hand)'
 
 # swift_mutation_skip_without_xctest <fixture> — the first statement of a
 # Swift mutation fixture. On a Mac with the Command Line Tools and no
