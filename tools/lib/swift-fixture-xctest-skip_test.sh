@@ -69,12 +69,14 @@ fi
 HELPER=swift_mutation_skip_without_xctest
 LIB_DIR=tools/lib
 
-# The five fixtures this was written for. The scan must find every one.
+# The five fixtures this was written for, and the ones added since. The scan
+# must find every one.
 KNOWN=(
   execution-confidence-swift-mutations_test.sh
   keychain-test-isolation-swift-mutations_test.sh
   quotachiplayout-mutations_test.sh
   sessionlistview-resolvechipmode-mutations_test.sh
+  snapshot-reference-set-swift-mutations_test.sh
   workerlist-waiting-swift-mutations_test.sh
 )
 
@@ -120,7 +122,7 @@ is_in() { local x="$1"; shift; local y; for y in "$@"; do [[ "$x" == "$y" ]] && 
 exempt_names=()
 for e in "${EXEMPT[@]}"; do exempt_names+=("${e%%|*}"); done
 
-# The floor: the scan reaches the five it exists for.
+# The floor: the scan reaches the ones it must cover.
 for k in "${KNOWN[@]}"; do
   if is_in "$k" "${detected[@]}"; then
     pass "$k is detected as building Swift"

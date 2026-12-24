@@ -240,14 +240,15 @@ final class SettingsViewTests: XCTestCase {
         // by accident (AGENTS.md — a verification mechanism must fail loudly
         // when it cannot run). Assert WHAT was found, not just how much: one
         // row per event, each holding two controls, its sound picker and its
-        // switch. A bare count is met by two controls of one row while another
-        // row is missing entirely.
+        // preview button. A bare count is met by two controls of one row while
+        // another row is missing entirely. (The leading switch is drawn by
+        // IrrlichtSwitchToggleStyle and is no NSView, so the walk never sees it.)
         //
         // Rows, not class names, because the class that stands for the picker
-        // depends on the OS. On macOS 27.0.1 SwiftUI hosts no NSPopUpButton for
-        // it: an unfiltered dump of this hierarchy (2026-12-24) holds only six
-        // `_FocusRingView`s, one at each picker's frame (112×24 pt) and one at
-        // each switch's (30×16 pt), three rows of two.
+        // depends on the OS. Unfiltered dumps of this hierarchy (2026-12-24)
+        // hold a `SwiftUIPopupButton` at each picker on macOS 26.6.1 and only a
+        // `_FocusRingView` there on 27.0.1. The frames are the same on both:
+        // 112×24 pt for the picker, 30×16 pt for the preview button.
         let rows = Self.rows(of: controls)
         let walked = controls.map { "\($0.name) \($0.frame)" }
         XCTAssertEqual(
@@ -257,7 +258,7 @@ final class SettingsViewTests: XCTestCase {
         for (index, row) in rows.enumerated() {
             XCTAssertGreaterThanOrEqual(
                 row.count, 2,
-                "row \(index) holds \(row.count) control(s), \(row); every row has a sound picker and a switch. Walked \(walked)"
+                "row \(index) holds \(row.count) control(s), \(row); every row has a sound picker and a preview button. Walked \(walked)"
             )
         }
 

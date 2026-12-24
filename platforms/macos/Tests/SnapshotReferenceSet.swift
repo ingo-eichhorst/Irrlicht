@@ -9,11 +9,14 @@ import XCTest
 /// The base set, `Tests/__Snapshots__/<Suite>/`, was recorded on macOS 26, and
 /// the Factory host (macOS 26.6.1) passes all of it. On macOS 27.0.1 every one
 /// of its 63 references fails, in two strict runs on 2026-12-23 that failed
-/// identically. The pixels were diffed: the differences sit on glyph edges, at
-/// a maximum delta of 9 to 154 out of 255 per image, while layout, colour and chart
-/// geometry match. Text rasterisation changed between the two OS releases.
-/// That was measured on three images by eye and on all 63 by the numbers. No
-/// input to the test reaches it, so no pin in `PinnedSnapshotHost` can close it.
+/// identically. The differing pixels of all 63 pairs were marked and looked at:
+/// they sit on the edges of text and symbols, over 0.24 to 8.56 % of the image
+/// at a maximum delta of 9 to 154 out of 255. The one filled area is the
+/// prominent "Apply" button in three images, one colour step apart
+/// ((10, 96, 254) and (11, 96, 255)). Nothing moved and nothing is missing.
+/// Neither host sets an accent colour, a highlight colour or font smoothing,
+/// so the OS release is the difference that is left. That is an inference: no
+/// one has established what changed inside macOS.
 ///
 /// docs/swift-testing.md rules out the two shortcuts, and both still stand:
 /// re-recording the base set would turn the macOS 26 hosts red, and a
@@ -76,10 +79,9 @@ enum SnapshotReferenceSet {
 /// The library's function is generic over `Value` and `Format`. This one names
 /// both types, and Swift's overload ranking prefers the non-generic match, so
 /// every assertion of a `PinnedSnapshotHost` resolves here without its call
-/// site changing. The evidence that the call sites really do resolve here is
-/// the macOS 27 run: the macOS 27 references are reachable only through this
-/// function, and all 63 assertions pass against them there, where the base set
-/// fails every one.
+/// site changing. That the call sites do resolve here is graded by
+/// `tools/lib/snapshot-reference-set-swift-mutations_test.sh`, which hands this
+/// function the other OS's version and requires an image test to go red.
 func assertSnapshot(
     of value: @autoclosure () throws -> PinnedSnapshotHost,
     as snapshotting: Snapshotting<PinnedSnapshotHost, NSImage>,
