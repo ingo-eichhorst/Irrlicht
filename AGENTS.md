@@ -178,7 +178,7 @@ Before marking a ticket done, run the full suite — every layer must pass:
   that make the rest host-independent):
   [docs/swift-testing.md](docs/swift-testing.md).
 - Web (only when touching a `web/` tree): `npm test` in that tree —
-  `platforms/web/` (the dashboard),
+  `platforms/web/` (the dashboard, and `site/`'s consent and tracking checks),
   `tools/onboarding-factory/internal/viewer/web/` (the onboarding viewer),
   `platforms/claude-code/` (the Claude Code panel's `lib/`),
   `platforms/herdr/` (the Herdr.app mod's `lib/`) and

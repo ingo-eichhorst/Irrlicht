@@ -13,9 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32x32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400&family=DM+Mono:wght@300;400&family=Outfit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/fonts/fonts.css">
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root {
@@ -93,10 +91,10 @@ nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 1.25rem
 .badge-oss-no { color: var(--text-dim); }
 
 /* Footer */
-footer { padding: 2rem 2.5rem; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--text-dim); }
-.footer-right { display: flex; gap: 1.5rem; }
-.footer-right a { color: var(--text-dim); text-decoration: none; }
-.footer-right a:hover { color: var(--text-bright); }
+footer { padding: 2rem 2.5rem; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--text-dim); }
+.footer-right, .footer-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1.5rem; }
+.footer-right a, .footer-legal a { color: var(--text-dim); text-decoration: none; }
+.footer-right a:hover, .footer-legal a:hover { color: var(--text-bright); }
 
 /* Responsive */
 @media (max-width: 768px) {
@@ -851,6 +849,11 @@ footer { padding: 2rem 2.5rem; border-top: 1px solid var(--border); display: fle
     <a href="../../docs/">Docs</a>
     <a href="https://github.com/ingo-eichhorst/Irrlicht">GitHub</a>
   </div>
+  <div class="footer-legal" lang="de">
+    <a href="../../impressum.html">Impressum</a>
+    <a href="../../datenschutz.html">Datenschutz</a>
+    <a href="../../datenschutz.html#einstellungen" data-consent-settings>Datenschutz-Einstellungen</a>
+  </div>
 </footer>
 
 <script>
@@ -888,5 +891,6 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 </script>
+<script defer src="../../assets/consent.js"></script>
 </body>
 </html>
