@@ -87,7 +87,7 @@ EXEMPT=(
   "preflight-swift-no-xctest_test.sh|stubs swift on PATH; its 'swift test' text is pass/fail messages about the stub"
   "shell-lib-errexit_test.sh|names assert_swift_test_goes_red in its exemption map and never calls it"
   "shell-lib-self-skip_test.sh|copies swift-mutation-assert.sh and one Swift fixture into a sandbox whose stubbed probe answers absent, so the copy exits at the helper and never builds"
-  "swift-fixture-xctest-skip_test.sh|this tripwire: it names the patterns it scans for, and runs the five fixtures only as copies under a stubbed swift"
+  "swift-fixture-xctest-skip_test.sh|this tripwire: it names the patterns it scans for, and runs the known fixtures only as copies under a stubbed swift"
   "swift-fixture-xctest-skip-mutations_test.sh|names the helper's own lines as mutation anchors and runs no swift itself"
   "test-mac-script-mutations_test.sh|quotes test-mac.sh's 'swift build' as a mutation anchor, graded against test-mac-script_test.sh's stubbed swift"
   "test-mac-script_test.sh|stubs swift on PATH; never builds the app"
@@ -177,7 +177,7 @@ if [[ "$checked" -lt ${#KNOWN[@]} ]]; then
 fi
 
 echo
-echo "== 2. the five, copied into a scratch repo and run against each probe answer =="
+echo "== 2. the known fixtures, copied into a scratch repo and run against each probe answer =="
 SCR=$(mktemp -d -t swift-fixture-xctest-skip) || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$SCR"' EXIT
 BIN="$SCR/bin"
