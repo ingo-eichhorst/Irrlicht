@@ -166,8 +166,9 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - macOS app (only when touching `platforms/macos/`): `cd platforms/macos &&
   swift build && swift test --skip LauncherTestHarness --skip
   LauncherHarnessTests`, also run by `tools/preflight.sh --only swift` and
-  CI's `macos-swift.yml`. Seven image-snapshot suites are gated on the
-  reference host only, permanently, and never in CI. **On a Mac with only
+  CI's `macos-swift.yml`. Seven image-snapshot suites are gated on local
+  Macs only, permanently, and never in CI. macOS 26 and 27 each have their own
+  reference set, so a change that moves pixels needs both recorded. **On a Mac with only
   the Command Line Tools (no Xcode) there is no
   XCTest, so do not run `swift test` there**: `--only swift` still runs
   `swift build`, records the test half as `SKIP` naming `macos-swift.yml`,
