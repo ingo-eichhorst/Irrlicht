@@ -390,7 +390,7 @@ IRRLICHT_BIND_ADDR=0.0.0.0:7837 IRRLICHT_ALLOWED_HOSTS=my-mac.local IRRLICHT_MDN
   /Applications/Irrlicht.app/Contents/MacOS/irrlichd
 # then reopen Irrlicht.app</code></pre>
 
-      <p>Either way, then open <code>http://my-mac.local:7837</code> in any browser on the same network. mDNS lets the phone find the host without you typing an IP. The machine&rsquo;s IP address works too and needs no <code>IRRLICHT_ALLOWED_HOSTS</code>. A dashboard on another device shows sessions and permissions; permissions are changed on the computer that runs the daemon.</p>
+      <p>Either way, then open <code>http://my-mac.local:7837</code> in any browser on the same network. mDNS lets the phone find the host without you typing an IP. The machine&rsquo;s IP address works too and needs no <code>IRRLICHT_ALLOWED_HOSTS</code>. A dashboard on another device shows sessions and permissions; permissions are changed, and session windows raised, on the computer that runs the daemon.</p>
 
       <p><strong>Security note:</strong> the daemon has no authentication today. Anyone on the network you bind to can read all your transcripts. Only do this on networks you trust (your home LAN, your tailnet) &mdash; never on a coffee-shop WiFi. See <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/SECURITY.md">SECURITY.md</a> for the full posture.</p>
 

@@ -697,7 +697,10 @@ func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	mux.HandleFunc("GET /api/v1/history", handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans))
 
 	focusService := services.NewFocusService(deps.CachedRepo, deps.Push, deps.Logger)
-	mux.HandleFunc("POST /api/v1/sessions/{id}/focus", sessionshandler.NewFocusHandler(focusService, deps.Logger))
+	// localhostOnly: focus raises a window on the machine the daemon runs on,
+	// for someone who sits at it. irrlicht-focus calls it over loopback.
+	mux.HandleFunc("POST /api/v1/sessions/{id}/focus",
+		localhostOnly(sessionshandler.NewFocusHandler(focusService, deps.Logger)))
 }
 
 // buildDetectorDeps bundles buildDetector's dependencies.
