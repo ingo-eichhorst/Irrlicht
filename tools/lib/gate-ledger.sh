@@ -536,7 +536,7 @@ _gate_ledger_package_reads() {
     platforms/vscode) printf '%s\n' core/domain/session/session.go platforms/web/irrlicht.css \
       tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
-      .github/workflows/macos-swift.yml ;;
+      .github/workflows/macos-swift.yml platforms/web/snapshots/quotaBalanceCases.json ;;
   esac
   return 0
 }

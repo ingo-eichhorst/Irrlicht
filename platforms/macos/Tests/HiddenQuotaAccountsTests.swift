@@ -128,9 +128,9 @@ final class HiddenQuotaAccountsTests: XCTestCase {
     func testHidingARowStoresItsTierLabelAndShowingItRemovesTheKey() {
         let row = SettingsView.QuotaAccountRow(key: "anthropic|acct-BBBB", tierLabel: "Team",
                                                hasLiveData: true, isHidden: false)
-        let hiddenRaw = SettingsView.settingQuotaAccount(row, shown: false, in: "")
+        let hiddenRaw = SettingsView.settingQuotaAccount(row, shown: false, listed: [row.key], in: "")
         XCTAssertEqual(HiddenQuotaAccounts.decode(hiddenRaw), ["anthropic|acct-BBBB": "Team"])
-        XCTAssertEqual(SettingsView.settingQuotaAccount(row, shown: true, in: hiddenRaw), "",
+        XCTAssertEqual(SettingsView.settingQuotaAccount(row, shown: true, listed: [row.key], in: hiddenRaw), "",
                        "showing the last hidden account must store the never-set value")
     }
 

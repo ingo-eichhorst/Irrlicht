@@ -210,7 +210,7 @@ assert_mutation_is_red \
   "$FIXTURE_LOCK" \
   $'EXEMPT=(\n' \
   $'EXEMPT=(\n  "quotachiplayout-mutations_test.sh|exempted by mistake"\n' \
-  "were checked for the call, fewer than the 6 known"
+  "were checked for the call, fewer than the 7 known"
 
 assert_mutation_is_red \
   "17. the helper running with no fixture name is caught" \

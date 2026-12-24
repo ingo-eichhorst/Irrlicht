@@ -1373,8 +1373,9 @@ if want web; then
   # dashboard's vitest.setup.js scaffold) and requires identical quota buckets
   # from both. A push that edits only that shared rule is the change the parity
   # test exists to catch, so every top-level module of platforms/web re-runs
-  # it under --changed, not only quotaChips.js.
-  run_gate_scoped '^platforms/claude-code/|^platforms/web/[^/]+\.js$' \
+  # it under --changed, not only quotaChips.js. So does the case table the
+  # three clients' quota tests share (#2009).
+  run_gate_scoped '^platforms/claude-code/|^platforms/web/[^/]+\.js$|^platforms/web/snapshots/quotaBalanceCases\.json$' \
                   "web: Claude Code panel"         web_tree platforms/claude-code
   # The Herdr mod (platforms/herdr/mods/irrlicht). Its lib/ modules are
   # tested directly. Its main.js imports Herdr's runtime: the vitest suite
@@ -1535,7 +1536,9 @@ if want swift; then
   # gate runs lives there rather than in this file — without it, a push that
   # rewrites the watchdog skips the one gate that exercises it against a real
   # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
-  SWIFT_GATE_RE='^platforms/macos/|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
+  # quotaBalanceCases.json is the table QuotaBalanceTests shares with the
+  # dashboard and the Claude Code panel (#2009).
+  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/quotaBalanceCases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # A Mac with the Command Line Tools and no Xcode has `swift` but no
     # XCTest.framework, so `swift test` cannot run there at all — not today,

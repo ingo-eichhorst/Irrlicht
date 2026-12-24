@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The two pieces of the quota chip whose rendering depends on the wall clock
-/// (#1675), each extracted into a view of its own for the reason #1663
-/// extracted `QuotaResetLabel`: it is the only way the site can be rendered by
-/// a test.
+/// The first two views below are the pieces of the quota chip whose rendering
+/// depends on the wall clock (#1675), each extracted into a view of its own for
+/// the reason #1663 extracted `QuotaResetLabel`: it is the only way the site
+/// can be rendered by a test.
 ///
 /// ## Why an extraction was unavoidable
 ///
@@ -203,5 +203,34 @@ struct QuotaOverflowPill: View {
             .padding(.vertical, 2)
             .background(IrrColors.chipFill)
             .cornerRadius(IrrRadius.sm)
+    }
+}
+
+/// A prepaid API key's chip body (#2009): what is left on the key, in its own
+/// unit, where every other usage chip shows its spend. Not a button like the
+/// spend body, because the time frame has nothing to do with what is left.
+///
+/// A cut-off amount is a wrong amount, so the headline never gives width back:
+/// `QuotaBalance.bodyLines` shortens it to fit the tier instead. A unit of up
+/// to seven characters ("credits") holds its width too, in smaller type where
+/// a dense chip is narrower than it; only a longer one can be cut.
+struct QuotaBalanceBody: View {
+    let lines: QuotaBalance.BodyLines
+    let density: QuotaChipDensity
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(lines.headline)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .fixedSize()
+            Text(lines.sublabel)
+                .font(.system(size: density == .dense && lines.sublabel.count > 5 ? 7 : 9, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: lines.sublabel.count <= 7, vertical: true)
+        }
+        .frame(minWidth: density.usageMinWidth, alignment: .leading)
     }
 }

@@ -136,11 +136,27 @@ struct CreditsInfo: Codable, Hashable {
     /// against DeepSeek's balance API — see the Go field's doc comment.
     let currency: String?
 
+    /// What the balance is made of, where the provider breaks it down
+    /// (DeepSeek does), each in `currency`; nil when it does not. `var` with a
+    /// default so the memberwise initializer's existing callers keep compiling.
+    /// `granted` and `toppedUp` go to the tooltip
+    /// (`QuotaBalance.componentsLine`); no surface draws `total`, which repeats
+    /// `balance`.
+    var total: Double? = nil
+    var granted: Double? = nil
+    var toppedUp: Double? = nil
+
+    /// The balance this reports, or nil when it reports none. A balance the
+    /// wire dropped because it is zero reads as 0, by `balanceObserved`.
+    var observedBalance: Double? { balance ?? (balanceObserved == true ? 0 : nil) }
+
     enum CodingKeys: String, CodingKey {
         case hasCredits = "has_credits"
         case unlimited, balance
         case balanceObserved = "balance_observed"
         case currency
+        case total, granted
+        case toppedUp = "topped_up"
     }
 }
 
@@ -252,6 +268,16 @@ struct RateLimitInfo: Codable, Hashable {
     /// "claude_team"). Wire: `product`; only ever set with a non-empty ref.
     let product: String?
 
+    /// What a balance covers: `quotaScopeAPIKey` for one API key, "account"
+    /// for a whole account (session.BalanceScope… in
+    /// core/domain/session/balance_coverage.go). Wire: `quota_scope`.
+    let quotaScope: String?
+
+    /// Which key or account `quotaScope` means. For an API key it is the
+    /// daemon's own salted fingerprint, which changes with every daemon start.
+    /// Wire: `quota_id`; `apiKeyRef` is the one reader.
+    let quotaID: String?
+
     enum CodingKeys: String, CodingKey {
         case windows
         case planType = "plan_type"
@@ -265,6 +291,8 @@ struct RateLimitInfo: Codable, Hashable {
         case retrievalFailure = "retrieval_failure"
         case confirmedAccountRef = "confirmed_account_ref"
         case product
+        case quotaScope = "quota_scope"
+        case quotaID = "quota_id"
     }
 
     /// The only value `attributionQuality` treats as resolvable evidence —
@@ -283,7 +311,8 @@ struct RateLimitInfo: Codable, Hashable {
         provider: String? = nil, attributionQuality: String? = nil,
         attributionEvidence: String? = nil, observationSource: String? = nil,
         retrievalFailure: String? = nil,
-        confirmedAccountRef: String? = nil, product: String? = nil
+        confirmedAccountRef: String? = nil, product: String? = nil,
+        quotaScope: String? = nil, quotaID: String? = nil
     ) {
         self.windows = windows
         self.planType = planType
@@ -297,6 +326,8 @@ struct RateLimitInfo: Codable, Hashable {
         self.retrievalFailure = retrievalFailure
         self.confirmedAccountRef = confirmedAccountRef
         self.product = product
+        self.quotaScope = quotaScope
+        self.quotaID = quotaID
     }
 
     init(from decoder: Decoder) throws {
@@ -314,6 +345,8 @@ struct RateLimitInfo: Codable, Hashable {
         retrievalFailure = try c.decodeIfPresent(String.self, forKey: .retrievalFailure)
         confirmedAccountRef = try c.decodeIfPresent(String.self, forKey: .confirmedAccountRef)
         product = try c.decodeIfPresent(String.self, forKey: .product)
+        quotaScope = try c.decodeIfPresent(String.self, forKey: .quotaScope)
+        quotaID = try c.decodeIfPresent(String.self, forKey: .quotaID)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -330,6 +363,8 @@ struct RateLimitInfo: Codable, Hashable {
         try c.encodeIfPresent(retrievalFailure, forKey: .retrievalFailure)
         try c.encodeIfPresent(confirmedAccountRef, forKey: .confirmedAccountRef)
         try c.encodeIfPresent(product, forKey: .product)
+        try c.encodeIfPresent(quotaScope, forKey: .quotaScope)
+        try c.encodeIfPresent(quotaID, forKey: .quotaID)
     }
 
     /// The window with the highest UsedPercent — the natural "next to hit
@@ -382,12 +417,35 @@ struct RateLimitInfo: Codable, Hashable {
         providerKey(adapter: adapter) ?? "unknown:\(adapter ?? "")"
     }
 
-    /// The confirmed account ref, or "" when the provider is unconfirmed or
-    /// the ref is absent/empty. One quota bucket per confirmed account (#2095),
-    /// plus one shared bucket per provider while unconfirmed (#2136).
+    /// The confirmed account ref, or "" when the provider is unconfirmed, the
+    /// ref is absent/empty, or the snapshot reports on one API key. One quota
+    /// bucket per confirmed account (#2095), plus one shared bucket per
+    /// provider while unconfirmed (#2136).
     var accountRef: String {
-        guard providerKey(adapter: nil) != nil else { return "" }
+        guard providerKey(adapter: nil) != nil, apiKeyRef.isEmpty else { return "" }
         return confirmedAccountRef ?? ""
+    }
+
+    /// The `quotaScope` of a reading that covers one API key.
+    static let quotaScopeAPIKey = "api_key"
+
+    /// Before the quota id in the ref half of an API key's bucket key.
+    /// `HiddenQuotaAccounts` reads it back, because such a key does not outlive
+    /// the daemon.
+    static let apiKeyRefPrefix = "api_key:"
+
+    /// The id of the API key this snapshot reports on, or "" when it reports
+    /// on something else. Only counts under a confirmed provider, like
+    /// `accountRef`.
+    var apiKeyRef: String {
+        guard quotaScope == Self.quotaScopeAPIKey, providerKey(adapter: nil) != nil else { return "" }
+        return quotaID ?? ""
+    }
+
+    /// The ref half of `accountBucketKey`: the API key's, else the account's,
+    /// else "" (unconfirmed).
+    var bucketRef: String {
+        apiKeyRef.isEmpty ? accountRef : Self.apiKeyRefPrefix + apiKeyRef
     }
 
     /// The quota-chip bucket key shared by the popover (`mergeIntoBuckets`)
@@ -398,9 +456,13 @@ struct RateLimitInfo: Codable, Hashable {
     /// chip, not N (#2136). That revises #2095's D3, which keyed an unconfirmed
     /// snapshot by its session; a confirmed account still never merges with
     /// the unconfirmed bucket or with another account.
+    ///
+    /// A reading scoped to one API key is that key's alone
+    /// (`<provider>|api_key:<quota id>`, #2009), so one key's balance never
+    /// stands for a session on another.
     func accountBucketKey(adapter: String?) -> String {
         let key = bucketProviderKey(adapter: adapter)
-        let ref = accountRef
+        let ref = bucketRef
         return "\(key)|\(ref.isEmpty ? Self.unconfirmedBucketRef : ref)"
     }
 
@@ -432,9 +494,25 @@ struct RateLimitInfo: Codable, Hashable {
     /// Tier label for chips/tooltips: plan type first, then product.
     var tierLabel: String? { planTypeLabel ?? productLabel }
 
-    /// Tooltip line: "Account …<last4>" for a set ref, else "Account unconfirmed".
+    /// The provider's name for a chip with no tier label: its own spelling
+    /// where that is not the capitalised key. Mirrors the web's
+    /// `providerFallbackLabel`.
+    static func providerDisplayName(_ key: String) -> String {
+        providerNames[key] ?? key.capitalized
+    }
+
+    static let providerNames = ["deepseek": "DeepSeek", "openrouter": "OpenRouter"]
+
+    /// What a bucket stands for, from its `bucketRef`: "Account …<last4>",
+    /// "Account unconfirmed", or "API key #<last6>".
+    ///
+    /// An API key names no account: the daemon knows the key, not who owns it.
+    /// It is written with a "#" and never as "…abcd", which is how a provider's
+    /// own dashboard masks a key; the id is Irrlicht's, not the key's
+    /// characters.
     static func accountLine(ref: String) -> String {
-        ref.isEmpty ? "Account unconfirmed" : "Account …" + String(ref.suffix(4))
+        if ref.hasPrefix(apiKeyRefPrefix) { return "API key #" + String(ref.suffix(6)) }
+        return ref.isEmpty ? "Account unconfirmed" : "Account …" + String(ref.suffix(4))
     }
 }
 
@@ -504,6 +582,22 @@ enum ProviderIconRegistry {
     </svg>
     """
 
+    /// Initials drawn for Irrlicht (#2009), not DeepSeek's or OpenRouter's
+    /// logo. Without them a prepaid key's chip would carry the agent's icon
+    /// (Claude Code's, say) as if the agent's vendor billed it. The same paths
+    /// as `PROVIDER_ICON_SVG` in the web's `quotaChips.js`.
+    static let deepseekSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24">
+      <path d="M2.5 6v12h2.7a6 6 0 0 0 0-12zM21.3 8.2c-.7-1.4-2-2.2-3.7-2.2-2.1 0-3.6 1.2-3.6 3 0 4.2 7.6 2 7.6 6.1 0 1.8-1.6 2.9-3.8 2.9-1.9 0-3.3-.8-4-2.3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    """
+
+    static let openrouterSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24">
+      <path d="M6.6 6a4.6 6 0 0 0 0 12a4.6 6 0 0 0 0-12zM14.8 18v-12h3.6a3.3 3.3 0 0 1 0 6.6h-3.6m3.3 0 3.5 5.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    """
+
     /// Render the SVG for the given key into an NSImage sized to fit the
     /// chip icon slot. Returns nil for unknown keys; callers fall back to
     /// the adapter icon.
@@ -515,6 +609,8 @@ enum ProviderIconRegistry {
         case "anthropic": svg = anthropicSVG
         case "openai": svg = openaiSVG
         case "meta": svg = metaSVG
+        case "deepseek": svg = deepseekSVG
+        case "openrouter": svg = openrouterSVG
         default: return nil
         }
         guard let data = svg.data(using: .utf8),

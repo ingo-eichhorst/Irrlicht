@@ -295,6 +295,7 @@ export const register: Register = (on, options) => {
                 {w.resetsIn !== '' ? '  ↻ ' + w.resetsIn : ''}
               </Text>
             ))}
+            {quota.creditsLine !== '' && <Text wrap="truncate-end">{quota.creditsLine}</Text>}
             {quota.windows.length === 0 && quota.retrievalFailure !== '' && (
               <Text dimColor wrap="wrap">
                 quota unavailable: {quota.retrievalFailure}

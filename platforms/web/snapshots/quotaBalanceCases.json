@@ -1,0 +1,206 @@
+{
+  "about": [
+    "Wire-shaped cases for a prepaid balance (#2009). ONE file, read by three suites, so the clients cannot be held to different answers:",
+    "  platforms/web/quotaBalance.test.js, platforms/macos/Tests/QuotaBalanceTests.swift, platforms/claude-code/lib/quota.parity.test.js.",
+    "readings[].rate_limit is metrics.rate_limit as the daemon marshals it (core/domain/session/rate_limit.go): omitempty drops a zero balance, so a zero is balance_observed with no balance.",
+    "chips[] is what a client shows, in strip order. body holds the chip's two lines per density, null when the chip keeps the spend body it had before #2009.",
+    "tooltip is the whole tooltip, one entry per line; {frame} stands for the client's own suffix for the day time frame ('/d' on the web, ' / day' on macOS).",
+    "The overflow line is label + ': ' + the balance as the tooltip's credits line gives it.",
+    "label is the Settings row and the prefix of the overflow line; it is left out where the two clients already named the provider differently before #2009.",
+    "The quota ids are made up. A real one is a salted fingerprint that changes with every daemon start."
+  ],
+  "cases": [
+    {
+      "name": "CNY with components",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 110, "balance_observed": true, "currency": "CNY", "total": 110, "granted": 10, "topped_up": 100 } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["110.00 CNY", "balance"], "compact": ["110.00 CNY", "balance"], "tight": ["110.00 CNY", "balance"], "dense": ["110", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 110.00 CNY", "Granted: 10.00 CNY · topped up: 100.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "USD",
+      "readings": [
+        { "session": "s1", "cost": 1.5, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 12.34, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
+          "body": { "regular": ["$12.34", "balance"], "compact": ["$12.34", "balance"], "tight": ["$12.34", "balance"], "dense": ["12.34", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: $12.34", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "a credit unit that is not a currency",
+      "readings": [
+        { "session": "s1", "cost": 0, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 1500, "balance_observed": true, "currency": "credits" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
+          "body": { "regular": ["1500.00 credits", "balance"], "compact": ["1500.00 credits", "balance"], "tight": ["1500.00", "credits"], "dense": ["1500", "credits"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 1500.00 credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "zero",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": false, "balance_observed": true, "currency": "CNY", "total": 0, "granted": 0, "topped_up": 0 } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["0.00 CNY", "balance"], "compact": ["0.00 CNY", "balance"], "tight": ["0.00 CNY", "balance"], "dense": ["0.00", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 0.00 CNY", "Granted: 0.00 CNY · topped up: 0.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "unknown",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": false } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6", "body": null,
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "$0.42 · cumulative spend across active sessions", "Credits balance: not reported"] }
+      ]
+    },
+    {
+      "name": "credits without a figure",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6", "body": null,
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "$0.42 · cumulative spend across active sessions", "Credits: available"] }
+      ]
+    },
+    {
+      "name": "unlimited",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "unlimited": true } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75", "body": null,
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "$0.42 · cumulative spend across active sessions", "Credits: unlimited"] }
+      ]
+    },
+    {
+      "name": "missing",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed" } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6", "body": null,
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "$0.42 · cumulative spend across active sessions"] }
+      ]
+    },
+    {
+      "name": "two keys of one provider",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 110, "balance_observed": true, "currency": "CNY" } } },
+        { "session": "s2", "cost": 2, "rate_limit": { "windows": [], "sampled_at": 1900000060, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 7.5, "balance_observed": true, "currency": "CNY" } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:1fd2630b8ae94c75", "label": "DeepSeek · API key #e94c75",
+          "body": { "regular": ["7.50 CNY", "balance"], "compact": ["7.50 CNY", "balance"], "tight": ["7.50 CNY", "balance"], "dense": ["7.50", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 7.50 CNY", "$2.00 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] },
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["110.00 CNY", "balance"], "compact": ["110.00 CNY", "balance"], "tight": ["110.00 CNY", "balance"], "dense": ["110", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 110.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "two sessions on one key",
+      "readings": [
+        { "session": "s1", "cost": 0.5, "rate_limit": { "windows": [], "sampled_at": 1900000060, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 109.5, "balance_observed": true, "currency": "CNY" } } },
+        { "session": "s2", "cost": 0.25, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 110, "balance_observed": true, "currency": "CNY" } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["109.50 CNY", "balance"], "compact": ["109.50 CNY", "balance"], "tight": ["109.50 CNY", "balance"], "dense": ["109", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 109.50 CNY", "$0.75 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "a large amount",
+      "readings": [
+        { "session": "s1", "cost": 0, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 1299999.75, "balance_observed": true, "currency": "CNY" } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["1299999.75 CNY", "balance"], "compact": ["1299999.75 CNY", "balance"], "tight": ["1299999.75", "CNY"], "dense": ["1.2M", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 1299999.75 CNY", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "an overdrawn key",
+      "readings": [
+        { "session": "s1", "cost": 0, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": false, "balance": -12.5, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
+          "body": { "regular": ["-$12.50", "balance"], "compact": ["-$12.50", "balance"], "tight": ["-$12.50", "balance"], "dense": ["-13", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: -$12.50", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "an exact half cent",
+      "readings": [
+        { "session": "s1", "cost": 0, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 12.625, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
+          "body": { "regular": ["$12.63", "balance"], "compact": ["$12.63", "balance"], "tight": ["$12.63", "balance"], "dense": ["12.63", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: $12.63", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "a unit too long for one line",
+      "readings": [
+        { "session": "s1", "cost": 0, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 42.5, "balance_observed": true, "currency": "OpenRouter credits" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
+          "body": { "regular": ["42.50", "OpenRouter credits"], "compact": ["42.50", "OpenRouter credits"], "tight": ["42.50", "OpenRouter credits"], "dense": ["42.50", "OpenRouter credits"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 42.50 OpenRouter credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "lock: Codex credits keep the spend body and their tooltip",
+      "readings": [
+        { "session": "s1", "adapter": "codex", "cost": 3, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openai", "observation_source": "transcript", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 42.5 } } }
+      ],
+      "chips": [
+        { "key": "openai|unconfirmed", "body": null,
+          "tooltip": ["Account unconfirmed", "$3.00 · cumulative spend across active sessions", "Credits balance: $42.50"] }
+      ]
+    },
+    {
+      "name": "lock: a balance scoped to an account keeps the spend body and the account bucket",
+      "readings": [
+        { "session": "s1", "adapter": "codex", "cost": 3, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openai", "quota_scope": "account", "quota_id": "not-a-key", "confirmed_account_ref": "acct-1234abcd", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 42.5, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openai|acct-1234abcd", "body": null,
+          "tooltip": ["Account …abcd", "$3.00 · cumulative spend across active sessions", "Credits balance: $42.50"] }
+      ]
+    }
+  ]
+}

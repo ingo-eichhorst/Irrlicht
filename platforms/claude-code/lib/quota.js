@@ -14,9 +14,10 @@
 // takes the dashboard's `auto` branch, which is also what the dashboard does
 // until someone changes that setting.
 //
-// The rule, as shipped since #2136:
+// The rule, as shipped since #2136 and #2009:
 //   key = <provider>|<confirmed_account_ref>   when attribution is confirmed
-//         <provider>|unconfirmed               confirmed provider, no account
+//         <provider>|api_key:<quota_id>        a reading of one API key (#2009)
+//         <provider>|unconfirmed               confirmed provider, neither
 //         unknown:<adapter>|unconfirmed        no confirmed provider
 // and whole snapshots merge into a bucket: subscription beats usage, fresh
 // beats stale, then the newest sampled_at wins. `account_binding.ref` is NOT
@@ -37,13 +38,26 @@ export function providerKeyFor(snap) {
   return null;
 }
 
+// Mirrors session.BalanceScopeAPIKey
+// (core/domain/session/balance_coverage.go).
+const QUOTA_SCOPE_API_KEY = 'api_key';
+
+// apiKeyRefFor mirrors quotaChips.js apiKeyRefFor: the id of the one API key a
+// snapshot reports on, or ''.
+function apiKeyRefFor(snap) {
+  if (snap.quota_scope !== QUOTA_SCOPE_API_KEY || !providerKeyFor(snap)) return '';
+  return snap.quota_id || '';
+}
+
 // bucketKeyFor is the key half of bucketChips, split out so the panel can
 // find the current session's own bucket with exactly the rule that built it.
 export function bucketKeyFor(session, snap) {
   const confirmedProvider = providerKeyFor(snap);
   const providerKey = confirmedProvider || ('unknown:' + (session.adapter || ''));
+  const apiKeyRef = apiKeyRefFor(snap);
+  if (apiKeyRef) return { providerKey, accountRef: '', apiKeyRef, key: providerKey + '|api_key:' + apiKeyRef };
   const accountRef = (confirmedProvider && snap.confirmed_account_ref) || '';
-  return { providerKey, accountRef, key: providerKey + '|' + (accountRef || 'unconfirmed') };
+  return { providerKey, accountRef, apiKeyRef, key: providerKey + '|' + (accountRef || 'unconfirmed') };
 }
 
 // hasWindows is the "this snapshot carries quota windows" test that
@@ -57,7 +71,7 @@ function hasWindows(snap) {
 // chipModeFor mirrors quotaChips.js chipModeFor's `auto` branch.
 function chipModeFor(snap) {
   if (hasWindows(snap)) return 'subscription';
-  return snap?.credits ? 'usage' : 'subscription';
+  return snap?.credits || snap?.quota_scope === QUOTA_SCOPE_API_KEY ? 'usage' : 'subscription';
 }
 
 // usedPercentOf is a window's used_percent as quotaChips.js reads it,
@@ -157,13 +171,14 @@ function chipFor(s, nowMs, keyFor) {
   const snap = s?.metrics?.rate_limit;
   if (!snap) return null;
   const isStale = isStaleSnapshot(snap, nowMs);
-  const { providerKey, accountRef, key } = keyFor(s, snap);
+  const { providerKey, accountRef, apiKeyRef, key } = keyFor(s, snap);
   const mode = chipModeFor(snap);
   if (isBlankSubscription(snap, mode)) return null;
   return {
     key,
     providerKey,
     accountRef,
+    apiKeyRef,
     snapshot: snap,
     session: s,
     imminent: imminentWindow(snap),
@@ -205,6 +220,7 @@ function addChip(buckets, chip) {
     key: chip.key,
     providerKey: chip.providerKey,
     accountRef: chip.accountRef,
+    apiKeyRef: chip.apiKeyRef,
     snapshot: chip.snapshot,
     session: chip.session,
     imminent: chip.imminent,
@@ -339,20 +355,49 @@ function productLabel(product) {
   return product.split('_').filter(Boolean).map(capitalize).join(' ');
 }
 
+// Providers whose name is not their capitalised key, as in quotaChips.js.
+const PROVIDER_NAMES = new Map([['deepseek', 'DeepSeek'], ['openrouter', 'OpenRouter']]);
+
 // bucketTitle mirrors the dashboard's chip heading: tier (plan type, then
-// product, then the capitalised provider key) and "…<last 4 of the account>"
-// or "unconfirmed" (#2095 D2).
+// product, then the provider's name) and "…<last 4 of the account>",
+// "unconfirmed" (#2095 D2) or "API key #<last 6 of the quota id>" (#2009).
 export function bucketTitle(bucket) {
   const tier = planTypeLabel(bucket.snapshot.plan_type) ||
     productLabel(bucket.snapshot.product) ||
+    PROVIDER_NAMES.get(bucket.providerKey) ||
     capitalize(bucket.providerKey);
-  const account = bucket.accountRef ? '…' + bucket.accountRef.slice(-4) : 'unconfirmed';
-  return tier + ' · ' + account;
+  return tier + ' · ' + bucketOwner(bucket);
+}
+
+function bucketOwner(bucket) {
+  if (bucket.apiKeyRef) return 'API key #' + bucket.apiKeyRef.slice(-6);
+  return bucket.accountRef ? '…' + bucket.accountRef.slice(-4) : 'unconfirmed';
+}
+
+// creditsLine is the balance line of an API key's bucket, worded as
+// quotaChips.js usageCreditsLine words it, or '' for a key with no credits
+// object. Every other bucket answers '': the panel has never drawn credits for
+// those (#2009 leaves that as it was).
+function creditsLine(bucket) {
+  const c = bucket.snapshot.credits;
+  if (!bucket.apiKeyRef || !c) return '';
+  if (c.unlimited === true) return 'Credits: unlimited';
+  if (typeof c.balance === 'number' || c.balance_observed === true) {
+    return 'Credits balance: ' + withUnit((c.balance || 0).toFixed(2), c.currency);
+  }
+  return c.has_credits ? 'Credits: available' : 'Credits balance: not reported';
+}
+
+// withUnit mirrors quotaChips.js withUnit: the snapshot's own unit, and "$"
+// only for USD or a balance with no unit.
+function withUnit(amount, currency) {
+  if (currency && currency !== 'USD') return amount + ' ' + currency;
+  return amount.startsWith('-') ? '-$' + amount.slice(1) : '$' + amount;
 }
 
 // quotaView is what the panel draws for one bucket: a title, one line per
-// window (label, percent used, tone, time to reset), and whether the sample
-// is stale.
+// window (label, percent used, tone, time to reset), an API key's balance
+// line, and whether the sample is stale.
 export function quotaView(bucket, nowMs) {
   if (!bucket) return null;
   const windows = (bucket.snapshot.windows || []).filter(Boolean).map(w => windowView(w, nowMs));
@@ -361,6 +406,7 @@ export function quotaView(bucket, nowMs) {
     windows,
     isStale: bucket.isStale,
     retrievalFailure: bucket.snapshot.retrieval_failure || '',
+    creditsLine: creditsLine(bucket),
   };
 }
 

@@ -9,9 +9,9 @@ import Foundation
 /// "everything shown". A user who never opens the setting sees no change,
 /// and an account seen for the first time starts out shown.
 ///
-/// The keys are `RateLimitInfo.accountBucketKey` values, `<provider>|<ref>`
-/// or `<provider>|unconfirmed`. That is the key the popover chips and the
-/// menu-bar pick already bucket by, so a key names exactly one chip. Each key
+/// The keys are `RateLimitInfo.accountBucketKey` values, `<provider>|<ref>`,
+/// `<provider>|unconfirmed` or `<provider>|api_key:<quota id>`. That is the key
+/// the popover chips and the menu-bar pick already bucket by, so a key names exactly one chip. Each key
 /// maps to the tier label the account showed when it was hidden ("" when it
 /// had none). A hidden account that has stopped reporting has no live
 /// snapshot to read a label from, and its Settings row still needs one.
@@ -65,5 +65,21 @@ enum HiddenQuotaAccounts {
     /// call it, because a row is how a hidden account gets shown again.
     static func visible<Item>(_ items: [Item], hidden: Set<String>, key: (Item) -> String) -> [Item] {
         items.filter { !hidden.contains(key($0)) }
+    }
+
+    /// True for the bucket of one API key (#2009). Its id changes with every
+    /// daemon start, so a hidden entry for one can never match a chip again
+    /// after a restart: Settings lists no "no data" row for it, and
+    /// `withoutUnlistedAPIKeys` drops it.
+    static func isAPIKeyBucket(_ key: String) -> Bool {
+        RateLimitInfo.bucketKeyParts(key).accountRef.hasPrefix(RateLimitInfo.apiKeyRefPrefix)
+    }
+
+    /// The map to store after a toggle: the API keys that no Settings row
+    /// lists are dropped, because nothing else would ever remove them. So a
+    /// hidden key that is idle during a toggle shows its chip again when it
+    /// next reports.
+    static func withoutUnlistedAPIKeys(_ hidden: [String: String], listed: Set<String>) -> [String: String] {
+        hidden.filter { listed.contains($0.key) || !isAPIKeyBucket($0.key) }
     }
 }

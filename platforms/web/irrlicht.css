@@ -403,6 +403,11 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* A prepaid balance (#2009) is an amount with a unit, and a cut-off one is
+       a wrong one: these chips keep their width and the strip scrolls. The
+       text is shortened in balanceBodyLines, never by the layout. */
+    .quota-chip--balance .quota-chip-body { white-space: nowrap; }
+    .quota-chips--flex .quota-chip--balance { flex-shrink: 0; }
     .quota-stale { opacity: 0.5; }
     /* Same dimming treatment as .quota-stale, for the other
        observation-quality results issue #1995 §1.3 asks to distinguish

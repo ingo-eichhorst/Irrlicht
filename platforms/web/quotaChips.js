@@ -9,8 +9,9 @@ import {
 // bar coloring, and tooltip text are meant to mirror the Swift sources so
 // opening the popover and the dashboard side-by-side shows identical state
 // for the same `/api/v1/sessions` response — but this is a design INTENT,
-// not a static guarantee: nothing here or in Swift asserts the two agree,
-// so a change to one side's rule (chipModeFor's auto-detection here,
+// not a static guarantee. One part is checked: an API key's prepaid balance
+// (#2009), whose cases in snapshots/quotaBalanceCases.json both suites run.
+// Nothing else here or in Swift asserts the two agree, so a change to one side's rule (chipModeFor's auto-detection here,
 // resolveChipMode's there) can silently diverge from the other, as #1995
 // did briefly before both sides were re-aligned on the same windows/credits
 // rule. Treat a change to either as a change to both, and grep the other
@@ -43,11 +44,16 @@ export function setShowQuotaForecast(on) {
 // surfaces ship the same mark (the Swift strings are multi-line, so the
 // match is the path data, not every byte). The meta mark is Simple Icons'
 // "meta" path (simple-icons 16.32.0), used for Muse Code's Meta
-// subscription (issue #2057).
+// subscription (issue #2057). The deepseek and openrouter marks are plain
+// initials drawn for Irrlicht (#2009), not those companies' logos; without
+// them a prepaid key's chip would carry the agent's icon (Claude Code's, say)
+// as if the agent's vendor billed it.
 const PROVIDER_ICON_SVG = {
   anthropic: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M14.83 4.5h-3.49l5.83 15h3.5l-5.84-15zM6.49 4.5l-5.83 15h3.57l1.19-3.13h6.09l1.2 3.13h3.57l-5.83-15H6.49zm-.05 8.98l1.99-5.2 1.99 5.2H6.44z" fill="currentColor"/></svg>',
   openai: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M22.28 9.821a5.985 5.985 0 0 0-.515-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.142-.08 4.774-2.758a.795.795 0 0 0 .392-.681v-6.737l2.018 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.488 4.493zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.778 2.758a.795.795 0 0 0 .787 0l5.832-3.367v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.077.077 0 0 1-.062 0l-4.83-2.79A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.077.077 0 0 1 .062 0l4.83 2.79a4.5 4.5 0 0 1-.676 8.05v-5.678a.79.79 0 0 0-.398-.66zm2.01-3.023l-.142-.085-4.774-2.782a.776.776 0 0 0-.787 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.504 4.504 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.392.681v6.737zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" fill="currentColor"/></svg>',
   meta: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z" fill="currentColor"/></svg>',
+  deepseek: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M2.5 6v12h2.7a6 6 0 0 0 0-12zM21.3 8.2c-.7-1.4-2-2.2-3.7-2.2-2.1 0-3.6 1.2-3.6 3 0 4.2 7.6 2 7.6 6.1 0 1.8-1.6 2.9-3.8 2.9-1.9 0-3.3-.8-4-2.3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  openrouter: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M6.6 6a4.6 6 0 0 0 0 12a4.6 6 0 0 0 0-12zM14.8 18v-12h3.6a3.3 3.3 0 0 1 0 6.6h-3.6m3.3 0 3.5 5.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 // Exported for quotaChips.test.js.
 export function providerIconHTML(key) { return PROVIDER_ICON_SVG[key] || ''; }
@@ -108,13 +114,45 @@ function chipTierLabel(chip, fallback) {
       || productLabel(chip.snapshot.product)
       || (fallback ? providerFallbackLabel(chip.providerKey) : null);
 }
-// The capitalised provider key, for a chip or row with no tier label.
+// Providers whose name is not their capitalised key. Mirrors
+// RateLimitInfo.providerDisplayName in Swift. A Map, so a key such as
+// "constructor" finds nothing.
+const PROVIDER_NAMES = new Map([
+  ['deepseek', 'DeepSeek'],
+  ['openrouter', 'OpenRouter'],
+]);
+// The provider's name, for a chip or row with no tier label: its own spelling
+// where PROVIDER_NAMES has one, else the capitalised key.
 function providerFallbackLabel(providerKey) {
-  return providerKey.charAt(0).toUpperCase() + providerKey.slice(1);
+  return PROVIDER_NAMES.get(providerKey) || providerKey.charAt(0).toUpperCase() + providerKey.slice(1);
 }
-// "Account …<last 4 of ref>", or "Account unconfirmed" (#2095 D2).
+// "Account …<last 4 of ref>", or "Account unconfirmed" (#2095 D2). A chip for
+// one API key names no account: the daemon knows the key, not who owns it
+// (#2009).
 function accountSuffix(chip) {
+  if (chip.apiKeyRef) return apiKeyLabel(chip.apiKeyRef);
   return chip.accountRef ? 'Account …' + chip.accountRef.slice(-4) : 'Account unconfirmed';
+}
+
+// --- One bucket per API key (#2009) ---
+// Mirrors session.BalanceScopeAPIKey (core/domain/session/balance_coverage.go).
+const QUOTA_SCOPE_API_KEY = 'api_key';
+// The ref half of such a bucket's key, before the quota id. The hide control
+// reads it back: an API key's bucket key does not outlive the daemon.
+const API_KEY_REF_PREFIX = 'api_key:';
+
+// The id of the API key a snapshot reports on, or '' when it reports on
+// something else. Only counts under a confirmed provider, like an account ref.
+function apiKeyRefFor(snap) {
+  if (snap.quota_scope !== QUOTA_SCOPE_API_KEY || !providerKeyFor(snap)) return '';
+  return snap.quota_id || '';
+}
+
+// "API key #<last 6 of the quota id>". The id is the daemon's own salted
+// fingerprint, so it is written with a '#' and never as "…abcd": that is how
+// a provider's own dashboard masks a key, and these are not its characters.
+function apiKeyLabel(apiKeyRef) {
+  return 'API key #' + apiKeyRef.slice(-6);
 }
 
 function providerModeStorageKey(providerKey) {
@@ -187,14 +225,32 @@ export function visibleChips(chips, hidden) {
 // hidden account, so a hidden account stays listed (and can be shown again)
 // after it stops reporting. Sorted by bucket key so one provider's accounts
 // sit together. `chips` must be the unfiltered bucketChips output.
+//
+// An API key gets no such idle row (#2009): its id changes with every daemon
+// start, so after a restart the row could never match a chip again and would
+// say "no data" forever.
 // Exported for quotaChips.test.js.
 export function accountRows(chips, hidden) {
   const rows = new Map();
   for (const c of chips) rows.set(c.key, liveAccountRow(c, hidden));
   for (const [key, stored] of Object.entries(hidden)) {
-    if (!rows.has(key)) rows.set(key, idleHiddenAccountRow(key, stored));
+    if (!rows.has(key) && !isApiKeyBucket(key)) rows.set(key, idleHiddenAccountRow(key, stored));
   }
   return Array.from(rows.values()).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function isApiKeyBucket(key) {
+  return key.slice(key.indexOf('|') + 1).startsWith(API_KEY_REF_PREFIX);
+}
+
+// The hidden map to store after a toggle: an API key that is not in `live` is
+// dropped, because nothing else would ever remove it. So a hidden key that is
+// idle during a toggle shows its chip again when it next reports. `live` holds
+// the chips at the moment of the toggle, not when Settings was drawn, plus the
+// row toggled. Exported for quotaBalance.test.js.
+export function withoutIdleApiKeys(hidden, live) {
+  const keep = new Set(live.map((c) => c.key));
+  return Object.fromEntries(Object.entries(hidden).filter(([key]) => keep.has(key) || !isApiKeyBucket(key)));
 }
 
 function liveAccountRow(chip, hidden) {
@@ -240,6 +296,8 @@ function chipModeFor(snap, providerKey) {
   // providerKeyFor no longer reads it (#1995).
   if (Array.isArray(snap?.windows) && snap.windows.length > 0) return 'subscription';
   if (snap?.credits) return 'usage';
+  // An API key is billed by use whether or not its balance is known (#2009).
+  if (snap?.quota_scope === QUOTA_SCOPE_API_KEY) return 'usage';
   return 'subscription';
 }
 
@@ -341,11 +399,11 @@ function mergeChipIntoBucket(existing, snap, s, mode, imm, stale) {
   }
 }
 
-// Fold session snapshots into one bucket per confirmed account, plus one
-// "Account unconfirmed" bucket per provider for every snapshot whose account
-// is not confirmed (#2136). Rules mirror macOS mergeIntoBuckets: subscription
-// beats usage; fresh beats stale; among same-staleness snapshots, the highest
-// sampled_at wins. Exported for quotaChips.test.js.
+// Fold session snapshots into one bucket per confirmed account, one per API
+// key (#2009), plus one "Account unconfirmed" bucket per provider for every
+// other snapshot whose account is not confirmed (#2136). Rules mirror macOS
+// mergeIntoBuckets: subscription beats usage; fresh beats stale; among
+// same-staleness snapshots, the highest sampled_at wins. Exported for quotaChips.test.js.
 export function bucketChips(sessions, nowMs) {
   const buckets = new Map();
   for (const s of sessions) {
@@ -365,8 +423,12 @@ export function bucketChips(sessions, nowMs) {
     // sessions on one subscription show one chip, not N (#2136, revising
     // #2095's D3, which gave each unconfirmed session a bucket of its own). A
     // confirmed account keeps its own bucket and never merges with it.
-    const accountRef = (confirmedProvider && snap.confirmed_account_ref) || '';
-    const key = providerKey + '|' + (accountRef || 'unconfirmed');
+    // A reading scoped to one API key is that key's alone: two keys of one
+    // provider are two buckets, so one key's balance never stands for a
+    // session on another (#2009).
+    const apiKeyRef = apiKeyRefFor(snap);
+    const accountRef = (!apiKeyRef && confirmedProvider && snap.confirmed_account_ref) || '';
+    const key = providerKey + '|' + ((apiKeyRef && API_KEY_REF_PREFIX + apiKeyRef) || accountRef || 'unconfirmed');
     const mode = chipModeFor(snap, providerKey);
     const hasWindows = Array.isArray(snap.windows) && snap.windows.length > 0;
     // A subscription-mode snapshot with nothing to show — no windows, no
@@ -385,6 +447,7 @@ export function bucketChips(sessions, nowMs) {
         key: key,
         providerKey: providerKey,
         accountRef: accountRef,
+        apiKeyRef: apiKeyRef,
         snapshot: snap,
         session: s,
         imminent: imm,
@@ -435,23 +498,90 @@ function subscriptionForecastLine(chip) {
 export function usageCreditsLine(c) {
   if (!c) return null;
   if (c.unlimited === true) return 'Credits: unlimited';
-  // balance's own `omitempty` on the wire drops a genuine zero exactly
-  // like an absent value (core/domain/session/rate_limit.go) —
-  // balance_observed is the only field that survives the round trip to
-  // tell "observed zero" from "never observed" (#1995), so a real zero
-  // balance still renders instead of falling through to has_credits/null.
-  const hasBalance = typeof c.balance === 'number' || c.balance_observed === true;
-  if (hasBalance) {
-    const amount = (typeof c.balance === 'number' ? c.balance : 0).toFixed(2);
-    // Render the snapshot's own currency/credit-unit rather than assuming
-    // USD (#1995) — DeepSeek's balance API reports CNY, for example.
-    // Unlabeled/legacy balances (no currency) keep today's "$" rendering.
-    return (c.currency && c.currency !== 'USD')
-      ? 'Credits balance: ' + amount + ' ' + c.currency
-      : 'Credits balance: $' + amount;
-  }
+  const balance = observedBalance(c);
+  if (balance !== null) return 'Credits balance: ' + withUnit(balance.toFixed(2), c.currency);
   if (c.has_credits) return 'Credits: available';
-  return null;
+  // A credits object with no figure in it: whoever filled it in named no
+  // balance. Only an absent object (null above) has nothing to report (#2009).
+  return 'Credits balance: not reported';
+}
+
+// The balance a credits object reports, or null when it reports none.
+// `balance`'s own `omitempty` on the wire drops a genuine zero exactly like an
+// absent value (core/domain/session/rate_limit.go); `balance_observed` is the
+// only field that survives the round trip to tell "observed zero" from "never
+// observed" (#1995).
+function observedBalance(c) {
+  if (typeof c.balance === 'number') return c.balance;
+  return c.balance_observed === true ? 0 : null;
+}
+
+// An amount in the snapshot's own currency or credit unit rather than an
+// assumed USD (#1995) — DeepSeek's balance API reports CNY, for example. Only
+// USD and an unlabeled/legacy balance (no currency) take the "$".
+function withUnit(amount, currency) {
+  if (currency && currency !== 'USD') return amount + ' ' + currency;
+  return amount.startsWith('-') ? '-$' + amount.slice(1) : '$' + amount;
+}
+
+// What the balance is made of, where the provider breaks it down (DeepSeek
+// does), or null.
+function balanceComponentsLine(c) {
+  const parts = [];
+  if (typeof c?.granted === 'number') parts.push('granted: ' + withUnit(c.granted.toFixed(2), c.currency));
+  if (typeof c?.topped_up === 'number') parts.push('topped up: ' + withUnit(c.topped_up.toFixed(2), c.currency));
+  if (parts.length === 0) return null;
+  const line = parts.join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+// --- The balance as a chip's body (#2009) ---
+// Mirrors QuotaBalance in platforms/macos/Irrlicht/Models/QuotaBalance.swift.
+
+// The balance of one API key's chip, or null when the chip keeps the spend
+// body: any other scope, and a key whose balance is unlimited or was not
+// observed.
+function chipBalance(chip) {
+  const c = chip.snapshot.credits;
+  if (chip.mode !== 'usage' || !chip.apiKeyRef || !c || c.unlimited === true) return null;
+  return observedBalance(c);
+}
+
+// How many characters one line of the body holds per density. The numbers are
+// the macOS header's (QuotaChipDensity.balanceCharacters); the dashboard
+// shares them so the two show the same text.
+const BALANCE_CHARS = { regular: 18, compact: 18, tight: 11, dense: 5 };
+
+// The two lines of a balance chip: "110.00 CNY" over "balance", or, where that
+// is too wide (always in the dense tier), the amount over its unit. The amount
+// is shortened before it would be cut off, and the unit always has a place.
+// null when the chip shows no balance. Exported for quotaBalance.test.js.
+export function balanceBodyLines(chip, density) {
+  const balance = chipBalance(chip);
+  if (balance === null) return null;
+  const max = BALANCE_CHARS[density];
+  const amount = shortAmount(balance, max);
+  const currency = chip.snapshot.credits.currency;
+  const headline = withUnit(amount, currency);
+  if (density !== 'dense' && headline.length <= max) return [headline, 'balance'];
+  return [amount, currency || '$'];
+}
+
+// `value` in at most `max` characters where one of these forms allows it: to
+// the cent, as in the tooltip, then whole units, thousands, millions or
+// billions. The shortened forms round down, so they never show more money than
+// the cent form does: 199.99 is 199, and a debt of 12.50 is -13.
+function shortAmount(value, max) {
+  const down = (size) => String(Math.floor(value / size));
+  const forms = [value.toFixed(2), down(1)];
+  const scale = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']].find(([size]) => Math.abs(value) >= size);
+  if (scale) forms.push((Math.floor(value / (scale[0] / 10)) / 10).toFixed(1) + scale[1], down(scale[0]) + scale[1]);
+  return forms.find((f) => f.length <= max) || forms[forms.length - 1];
+}
+
+// The selected time frame's "/d" suffix, for a spend figure.
+function usageFrameSuffix() {
+  return (COST_TIMEFRAMES.find(t => t.key === currentUsageTimeframe) || COST_TIMEFRAMES[0]).suffix;
 }
 
 // Classifies a provider-defined retrieval_failure string into the three
@@ -474,12 +604,31 @@ function retrievalFailureLine(failure) {
   return '⚠️ retrieval failed (' + failure + ') — showing the last known reading';
 }
 
+// The tooltip lines of a usage-mode chip: the spend and the credits line. A
+// chip whose body is a balance leads with the balance, and carries the
+// windowed spend its body no longer shows. That figure is the daemon's
+// per-provider rollup, so it covers every key of the provider.
+function usageLines(chip) {
+  const spend = formatUsageCost(chip.totalCostUSD) + ' · cumulative spend across active sessions';
+  const credits = usageCreditsLine(chip.snapshot.credits);
+  if (chipBalance(chip) === null) return credits ? [spend, credits] : [spend];
+  const components = balanceComponentsLine(chip.snapshot.credits);
+  return [
+    credits,
+    ...(components ? [components] : []),
+    spend,
+    formatUsageCost(usageSpendForChip(chip)) + usageFrameSuffix()
+      + ' · estimated spend on ' + providerFallbackLabel(chip.providerKey) + ', all keys',
+  ];
+}
+
 // Exported for quotaChips.test.js.
 export function quotaTooltip(chip, nowMs) {
   const lines = [];
-  const tier = chipTierLabel(chip, false);
+  // An API key has no plan to lead with, so its chip leads with the provider.
+  const tier = chipTierLabel(chip, !!chip.apiKeyRef);
   if (tier) lines.push(tier);
-  lines.push(accountSuffix(chip));
+  lines.push(accountSuffix(chip) + (chip.apiKeyRef ? " (Irrlicht's own label, not part of the key)" : ''));
   // Same idiom as the stale line below (a one-line ⚠️ note rather than a
   // new visual language, per #1995's "extend the one idiom" design): an
   // unconfirmed identity is shown explicitly instead of silently branding
@@ -497,9 +646,7 @@ export function quotaTooltip(chip, nowMs) {
     const forecast = subscriptionForecastLine(chip);
     if (forecast) lines.push(forecast);
   } else {
-    lines.push(formatUsageCost(chip.totalCostUSD) + ' · cumulative spend across active sessions');
-    const creditsLine = usageCreditsLine(chip.snapshot.credits);
-    if (creditsLine) lines.push(creditsLine);
+    lines.push(...usageLines(chip));
   }
   if (chip.snapshot.reached_type) lines.push('⚠️ rate limit reached: ' + chip.snapshot.reached_type);
   return lines.join('\n');
@@ -614,9 +761,26 @@ const GENERIC_PROVIDER_ICON_SVG =
   + '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>'
   + '</svg>';
 
-function buildQuotaChipDOM(chip, density, nowMs) {
+// Fills a usage-mode chip's body: a headline and, unless there is none, a
+// quieter second line.
+function appendUsageLines(body, headline, sublabel) {
+  const head = document.createElement('span');
+  head.className = 'quota-usage-headline';
+  head.textContent = headline;
+  body.appendChild(head);
+  if (!sublabel) return;
+  const sub = document.createElement('span');
+  sub.className = 'quota-usage-sublabel';
+  sub.textContent = sublabel;
+  body.appendChild(sub);
+}
+
+// Exported for quotaBalance.test.js.
+export function buildQuotaChipDOM(chip, density, nowMs) {
+  const balance = balanceBodyLines(chip, density);
   const root = document.createElement('div');
   root.className = 'quota-chip'
+    + (balance ? ' quota-chip--balance' : '')
     + (chip.isStale ? ' quota-stale' : '')
     + (needsAttention(chip) ? ' quota-chip--attention' : '');
   root.title = quotaTooltip(chip, nowMs);
@@ -635,23 +799,18 @@ function buildQuotaChipDOM(chip, density, nowMs) {
     for (const w of (chip.snapshot.windows || [])) {
       body.appendChild(buildQuotaRowDOM(w, density, nowMs));
     }
+  } else if (balance) {
+    // One key's prepaid balance, in its own unit (#2009). No click: the time
+    // frame has nothing to do with what is left.
+    appendUsageLines(body, ...balance);
   } else {
     // Windowed per-provider spend for the selected timeframe, click-to-
     // cycle — mirrors the project-group cost text and the macOS usage
     // chip (#386). $0/<frame> is honest for a windowed zero, so there's
     // no separate em-dash zero-state.
-    const tf = COST_TIMEFRAMES.find(t => t.key === currentUsageTimeframe) || COST_TIMEFRAMES[0];
-    const head = document.createElement('span');
-    head.className = 'quota-usage-headline';
-    head.textContent = formatUsageCost(usageSpendForChip(chip)) + tf.suffix;
-    body.appendChild(head);
     // The dense tier shows the headline only (#2063), like macOS.
-    if (density !== 'dense') {
-      const sub = document.createElement('span');
-      sub.className = 'quota-usage-sublabel';
-      sub.textContent = 'spend';
-      body.appendChild(sub);
-    }
+    appendUsageLines(body, formatUsageCost(usageSpendForChip(chip)) + usageFrameSuffix(),
+      density === 'dense' ? '' : 'spend');
     body.style.cursor = 'pointer';
     body.title = 'Click to cycle time frame (day → week → month → year)';
     body.addEventListener('click', (e) => { e.stopPropagation(); cycleUsageTimeframe(); });
@@ -665,14 +824,15 @@ export function buildOverflowChipDOM(hidden) {
   const pill = document.createElement('span');
   pill.className = 'quota-overflow';
   pill.textContent = '+' + hidden.length + ' more';
-  const usageTf = COST_TIMEFRAMES.find(t => t.key === currentUsageTimeframe) || COST_TIMEFRAMES[0];
   pill.title = hidden.map(h => {
     const label = chipTierLabel(h, true) + ' · ' + accountSuffix(h);
     if (h.mode === 'subscription') {
       const imm = h.imminent;
       return imm ? (label + ': ' + Math.round(imm.used_percent || 0) + '%') : label;
     }
-    return label + ': ' + formatUsageCost(usageSpendForChip(h)) + usageTf.suffix;
+    const balance = chipBalance(h);
+    if (balance !== null) return label + ': ' + withUnit(balance.toFixed(2), h.snapshot.credits.currency);
+    return label + ': ' + formatUsageCost(usageSpendForChip(h)) + usageFrameSuffix();
   }).join('\n');
   return pill;
 }
@@ -793,7 +953,8 @@ function appendAccountRows(host, rows) {
   if (rows.length === 0) return;
   const heading = document.createElement('div');
   heading.className = 'provider-accounts-heading';
-  heading.textContent = 'Quota accounts — turn one off to hide its chip; its sessions are still monitored.';
+  heading.textContent = 'Quota accounts — turn one off to hide its chip; its sessions are still monitored.'
+    + (rows.some(r => isApiKeyBucket(r.key)) ? ' A hidden API key shows again after the Irrlicht daemon restarts.' : '');
   host.appendChild(heading);
   for (const r of rows) {
     const label = document.createElement('label');
@@ -813,7 +974,7 @@ function appendAccountRows(host, rows) {
       const hidden = hiddenQuotaAccounts();
       if (this.checked) delete hidden[r.key];
       else hidden[r.key] = r.tierLabel;
-      setHiddenQuotaAccounts(hidden);
+      setHiddenQuotaAccounts(withoutIdleApiKeys(hidden, [...bucketChips(collectFlatSessions(), Date.now()), r]));
       renderHeaderTitle();
       refreshProviderSettings();
     });

@@ -21,11 +21,15 @@
 // every run.
 import '../../web/vitest.setup.js';
 import '../../web/irrlicht.js';
-import { bucketChips as webBucketChips, buildQuotaRowDOM, productLabel as webProductLabel } from '../../web/quotaChips.js';
+import {
+  accountRows as webAccountRows, bucketChips as webBucketChips, buildQuotaRowDOM, productLabel as webProductLabel,
+  quotaTooltip as webTooltip,
+} from '../../web/quotaChips.js';
+import balanceTable from '../../web/snapshots/quotaBalanceCases.json';
 
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, test } from 'vitest';
-import { bucketChips, bucketTitle, makeBucketChips, providerKeyFor, quotaView, selectBucket } from './quota.js';
+import { bucketChips, bucketKeyFor, bucketTitle, makeBucketChips, providerKeyFor, quotaView, selectBucket } from './quota.js';
 
 const NOW_MS = 1_900_000_000_000;
 const NOW_S = NOW_MS / 1000;
@@ -85,6 +89,10 @@ const FIXTURES = {
     session({ provider: 'anthropic', attribution_quality: 'confirmed', windows: windows(3, FRESH), sampled_at: NOW_S - 2 }),
   ],
 };
+// The prepaid balance cases the dashboard's and the macOS app's suites read
+// too (#2009).
+const balanceSessions = c => c.readings.map(r => session({ adapter: r.adapter, cost: r.cost, ...r.rate_limit }));
+for (const c of balanceTable.cases) FIXTURES['balance: ' + c.name] = balanceSessions(c);
 FIXTURES['everything at once'] = Object.values(FIXTURES).flat();
 
 // parityDiff names every fixture where `impl` buckets differently from the
@@ -131,12 +139,49 @@ describe('lib/quota.js buckets exactly as the dashboard does', () => {
     const keyOnBindingRef = (s, snap) => {
       const providerKey = providerKeyFor(snap) || ('unknown:' + (s.adapter || ''));
       const accountRef = s.account_binding?.ref || '';
-      return { providerKey, accountRef, key: providerKey + '|' + (accountRef || 'unconfirmed') };
+      return { providerKey, accountRef, apiKeyRef: '', key: providerKey + '|' + (accountRef || 'unconfirmed') };
     };
     const diff = parityDiff(makeBucketChips(keyOnBindingRef));
     expect(diff).toContain('two confirmed accounts on one provider');
     expect(diff).toContain('several unconfirmed sessions on one provider');
     expect(diff).toContain('everything at once');
+  });
+
+  // The rule before #2009: two API keys of one provider in one bucket.
+  test('a port that leaves the quota id out of the key fails the parity check', () => {
+    const withoutQuotaId = (s, snap) => bucketKeyFor(s, { ...snap, quota_id: undefined });
+    const diff = parityDiff(makeBucketChips(withoutQuotaId));
+    expect(diff).toContain('balance: two keys of one provider');
+    expect(diff).not.toContain('two confirmed accounts on one provider');
+  });
+});
+
+// The panel draws an API key's bucket as a title and one line, so those are
+// held to the dashboard's Settings label and to the credits line in its
+// tooltip, for every case of the shared table.
+describe("an API key's bucket reads as the dashboard's (#2009)", () => {
+  // The lines of the dashboard's tooltip the panel has a line for.
+  const webCreditsLine = chip =>
+    webTooltip(chip, NOW_MS).split('\n').find(l => l.startsWith('Credits')) ?? '';
+
+  test('the table reached this suite', () => {
+    expect(balanceTable.cases.length).toBeGreaterThanOrEqual(8);
+  });
+
+  for (const c of balanceTable.cases.filter(c => c.chips.every(w => w.label))) {
+    test(c.name, () => {
+      const sessions = balanceSessions(c);
+      const web = webBucketChips(sessions, NOW_MS);
+      const views = bucketChips(sessions, NOW_MS).map(b => quotaView(b, NOW_MS));
+      expect(views.map(v => v.title)).toEqual(webAccountRows(web, {}).map(r => r.label));
+      expect(views.map(v => v.creditsLine)).toEqual(web.map(webCreditsLine));
+      expect(views.map(v => v.windows)).toEqual(web.map(() => []));
+    });
+  }
+
+  test('LOCK: Codex credits draw nothing in the panel, as before', () => {
+    const c = balanceTable.cases.find(x => x.name.startsWith('lock: Codex credits'));
+    expect(bucketChips(balanceSessions(c), NOW_MS).map(b => quotaView(b, NOW_MS).creditsLine)).toEqual(['']);
   });
 });
 
