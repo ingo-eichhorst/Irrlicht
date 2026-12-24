@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"irrlicht/core/domain/session"
 	"irrlicht/core/internal/contracttesting"
@@ -246,9 +247,26 @@ func installFakeKiroCLI(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fakeKiroCLIScript), 0o755); err != nil {
 		t.Fatalf("write fake kiro-cli: %v", err)
 	}
-	original := kiroCLIPath
+	substituteKiroCLI(t, path)
+}
+
+// fakeKiroCLILimit bounds a call to a fake kiro-cli. The production bounds are
+// 5s and 2s, and the first exec of a script written a moment ago can take
+// longer than either: on the Factory host (macOS) it took 0.3-2s idle and 5-9s
+// while 16 to 24 other processes were starting new scripts too, against 0.01s
+// or less for the second exec of the same file. Every test here writes its own script,
+// so under load they ended in "signal: killed" with nothing wrong.
+const fakeKiroCLILimit = time.Minute
+
+// substituteKiroCLI makes every kiro-cli call run the script at path, under
+// fakeKiroCLILimit, until the test ends. A test that needs a call to run out
+// of time sets kiroCLILimit itself, as TestAHungKiroCLILosesToItsLimit does.
+func substituteKiroCLI(t *testing.T, path string) {
+	t.Helper()
+	originalPath, originalLimit := kiroCLIPath, kiroCLILimit
 	kiroCLIPath = func() string { return path }
-	t.Cleanup(func() { kiroCLIPath = original })
+	kiroCLILimit = func(time.Duration) time.Duration { return fakeKiroCLILimit }
+	t.Cleanup(func() { kiroCLIPath, kiroCLILimit = originalPath, originalLimit })
 }
 
 // kiroInstallerHome relocates KIRO_HOME to a fresh temp dir AND installs the

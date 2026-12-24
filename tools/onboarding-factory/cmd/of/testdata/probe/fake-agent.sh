@@ -15,6 +15,7 @@
 #   /exit          deletes $HOME/b, stops the child and exits
 # state/a.marker is outside every watched root. Its mtime is when ./a was
 # written, which the test compares with the latency the probe reports.
+[ -n "${OFP_FIRST_RUN:-}" ] && exit 0  # probetest.LinkScripts execs this file once, untimed
 here=$(cd "$(dirname "$0")" && pwd)
 state=$here/state
 env > "$state/agent.env"

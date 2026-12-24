@@ -109,6 +109,17 @@ assert_mutation_is_red \
   $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text")' \
   'an upper-case header line still parses'
 
+# The defect as it first shipped: no lower-casing and no refusal of an unread
+# count, so `[` complains about its operand and the header reads as PROVEN. The
+# exit status is then right, and only the lock test's look for bash's complaint
+# is left to go red, in whichever wording the bash running it has.
+assert_mutation_is_red \
+  'a header count bash cannot compare is caught by its complaint' \
+  'tools/lib/fleet-review-evidence.sh' \
+  $' |\n        tr \'[:upper:]\' \'[:lower:]\')\n      if [ -z "$header" ]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if [ -z "$declared" ]; then' \
+  $')\n      if [ -z "$header" ]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if false; then' \
+  'the upper-case header produced a shell error'
+
 assert_mutation_is_red \
   'dropping the explicit no-findings requirement is caught' \
   'tools/lib/fleet-review-evidence.sh' \

@@ -83,6 +83,14 @@ const maxKiroCLIOutput = 64 << 10
 // fix is a seam here rather than a workaround in pathutil.
 var kiroCLIPath = func() string { return pathutil.MustResolve(kiroCLIBinary) }
 
+// kiroCLILimit returns the bound a kiro-cli call runs under, given the
+// production one (kiroCLITimeout or kiroVersionTimeout). Production uses that
+// one unchanged. It is a package-level var for the reason kiroCLIPath is: a
+// test that stands a script in for kiro-cli is about what this package does
+// with the answers, not about how fast the host starts the script, and
+// substituteKiroCLI (hooks_test.go) gives its calls longer.
+var kiroCLILimit = func(production time.Duration) time.Duration { return production }
+
 // runKiroCLI runs `kiro-cli <args...>` and reports whether it exited zero,
 // wrapping stderr into the error when it did not.
 func runKiroCLI(ctx context.Context, args ...string) error {
@@ -91,11 +99,11 @@ func runKiroCLI(ctx context.Context, args ...string) error {
 }
 
 // runKiroCLIOutput is runKiroCLI plus the child's stdout, under a caller-chosen
-// bound. Split out for kiroCLIVersion, which needs the output and wants the
-// tighter budget a read-only probe deserves; every write verb keeps
-// kiroCLITimeout by going through runKiroCLI.
+// bound, which goes through kiroCLILimit. Split out for kiroCLIVersion, which
+// needs the output and wants the tighter budget a read-only probe deserves;
+// every write verb keeps kiroCLITimeout by going through runKiroCLI.
 func runKiroCLIOutput(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, kiroCLILimit(timeout))
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, kiroCLIPath(), args...)

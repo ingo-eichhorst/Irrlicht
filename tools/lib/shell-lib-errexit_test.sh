@@ -446,6 +446,10 @@ row 'fleet-review-evidence.sh::fleet_review_evidence' 'fleet_review_evidence (re
     '. tools/lib/fleet-review-evidence.sh' \
     'fleet_review_evidence 2>/dev/null'
 
+row 'bash-operand-error.sh::bash_operand_error' 'bash_operand_error (a text that carries the complaint)' 0 \
+    '. tools/lib/bash-operand-error.sh' \
+    'bash_operand_error "[: x: integer expected"'
+
 # assert_checker_rc returns 0 for an assertion that held and 1 for one that
 # did not; only the 0 is distinctive under `-e`, for the same reason every
 # other 1 in this file is not driven.
