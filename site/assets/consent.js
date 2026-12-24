@@ -5,7 +5,7 @@
 // data-consent-settings (the footer's "Datenschutz-Einstellungen") reopens the
 // question; without JavaScript that link leads to the privacy notice instead.
 //
-// Tested by platforms/web/site-consent.test.js, which also runs a version that
+// Tested by platforms/web/siteConsent.test.js, which also runs a version that
 // loads counter.dev unconditionally and requires the checks to fail on it.
 (function () {
   'use strict';
