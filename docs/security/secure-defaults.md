@@ -24,6 +24,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Profiling, diagnostics bundle, relay settings, permission reload | Loopback callers only | `core/cmd/irrlichd/handlers.go:1780`; applied in `core/cmd/irrlichd/startup.go:455`, lines 458–469 and 1108 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
 | Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup.go:509` | None |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup.go:703`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -85,6 +86,7 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 | Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub.go:43` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, not the number |
 | Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:84` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |
 | Phone notifications | Off while tokens are off | `core/cmd/irrlichtrelay/push_handlers.go:142` | `TestPushRequiresAuthGuard` (`core/cmd/irrlichtrelay/push_handlers_test.go:161`) |
+| Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
 
 An installation with `relay.sh` differs: it turns tokens on, listens on loopback
 and runs under its own restricted system user (`site/relay.sh:533`, line 536).

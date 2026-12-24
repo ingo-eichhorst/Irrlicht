@@ -353,7 +353,7 @@ curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</co
 
       <h3>POST /api/v1/sessions/{id}/focus</h3>
 
-      <p>Activates the host terminal or IDE window of the given session, bringing it to the foreground. This is the route the <code>irrlicht-focus</code> CLI calls; clicking a session row or notification in the macOS app focuses the window directly, without this route. The session ID is taken from the path; the request has no body. The daemon broadcasts the focus request and the macOS app activates the launching window.</p>
+      <p>Activates the host terminal or IDE window of the given session, bringing it to the foreground. This is the route the <code>irrlicht-focus</code> CLI calls; clicking a session row or notification in the macOS app focuses the window directly, without this route. The session ID is taken from the path; the request has no body. The daemon broadcasts the focus request and the macOS app activates the launching window. The route is localhost-only, and it rejects cross-origin browser requests.</p>
 
       <p>Responses:</p>
 
@@ -372,6 +372,10 @@ curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</co
           <tr>
             <td><code>400</code></td>
             <td>Missing session ID in the path</td>
+          </tr>
+          <tr>
+            <td><code>403</code></td>
+            <td>Request from another machine, or a cross-origin browser request</td>
           </tr>
           <tr>
             <td><code>404</code></td>
@@ -574,7 +578,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
 
       <h3>Relay endpoints</h3>
 
-      <p>The standalone relay (<code>irrlichtrelay</code>, default <code>127.0.0.1:7839</code>) re-serves <code>GET /api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>, and the WebSocket stream from its cache, and adds its own routes: phone pairing and Web Push (<code>/api/v1/push/*</code>, <code>/pair/{code}/</code>) and desktop enrollment (<code>POST /api/v1/enroll/redeem</code>, <code>POST /api/v1/enroll/requests</code>, <code>GET /enroll/{code}</code>). Those are documented in <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/docs/relay-protocol.md"><code>docs/relay-protocol.md</code></a>.</p>
+      <p>The standalone relay (<code>irrlichtrelay</code>, default <code>127.0.0.1:7839</code>) re-serves <code>GET /api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>, and the WebSocket stream from its cache, and adds its own routes: phone pairing and Web Push (<code>/api/v1/push/*</code>, <code>/pair/{code}/</code>) and desktop enrollment (<code>POST /api/v1/enroll/redeem</code>, <code>POST /api/v1/enroll/requests</code>, <code>GET /enroll/{code}</code>). Without tokens it answers only to <a href="cli-tools.html#relay-host-names">host names it knows</a>. The routes are documented in <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/docs/relay-protocol.md"><code>docs/relay-protocol.md</code></a>.</p>
 
       <h2>SessionState Schema</h2>
 

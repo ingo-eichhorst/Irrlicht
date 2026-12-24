@@ -81,6 +81,7 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
+| A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:304` |
 | The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:206` |
 | The relay listens beyond loopback without tokens | Relay log, as a warning | `core/cmd/irrlichtrelay/main.go:222` |
 | Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:334` |
