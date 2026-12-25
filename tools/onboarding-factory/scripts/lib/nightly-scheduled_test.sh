@@ -143,6 +143,11 @@ cat > "$SEED/tools/push-attested.sh" <<'EOS'
 echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset}" >> "$CTL/push.calls"
 [[ "$(cat "$CTL/chunk.passed" 2>/dev/null)" == "$(git rev-parse HEAD)" ]] || { echo "tools/lib mutation suites NOT RUN. Run tools/preflight.sh --changed --chunk 1/1" >&2; exit 1; }
 [[ ! -f "$CTL/push-rc" ]] || { rc="$(cat "$CTL/push-rc")"; [[ "$rc" == 3 ]] || exit "$rc"; }
+if [[ -f "$CTL/push-kills" ]]; then # the night, as a scheduler's time limit would
+  p=$PPID
+  while [[ "$(ps -o command= -p "$p")" == *nightly-scheduled.sh* ]]; do night=$p; p="$(ps -o ppid= -p "$p" | tr -d ' ')"; done
+  kill -9 "$night"; exit 1
+fi
 git push -q origin HEAD || exit 1
 [[ ! -f "$CTL/push-locks" ]] || : > "$(git rev-parse --git-dir)/index.lock"
 exit "${rc:-0}"
@@ -464,9 +469,29 @@ if section retry "a pull request that an earlier night could not open"; then
   told --agents codex
   assert_eq "and the night after tries once more" "0 1 1" "$RC $(creates) $(count nightly)"
 
-  missed killed; jq '.prs = [] | .problems = [] | .ended_at = ""' "$REC" > "$CASE/r" && cp "$CASE/r" "$REC"
+  missed killed; jq '.results = [] | .prs = [] | .problems = [] | .ended_at = ""' "$REC" > "$CASE/r" && cp "$CASE/r" "$REC"
   told --agents codex
-  assert_eq "a night that was killed at its push is made up for too" "0 1 $OLD" "$RC $(creates) $(rec '.prs[].night')"
+  assert_eq "a night that was killed between its cells and its pull request is made up for" "0 1 $OLD" "$RC $(creates) $(rec '.prs[].night')"
+
+  new_case killedatpush; new_release; : > "$CTL/push-kills"
+  told --agents codex; rm "$CTL/push-kills"
+  assert_eq "a night killed in the gates leaves its branch and no end time" "137 $B " "$RC $(git -C "$NREPO" symbolic-ref --short HEAD) $(rec .ended_at)"
+  # The next night runs in a worktree of its own (tools/nightly-agents-run.sh).
+  killed="$NREPO"; git -C "$killed" worktree add -q --detach "$CASE/next" origin/main; NREPO="$CASE/next"
+  told --agents codex
+  assert_eq "the next one does not touch that branch" "2 0 failed" "$RC $(creates) $(rec '.prs[].result')"
+  assert_contains "and tells what to do" "a local branch $B exists and is not on origin: delete it" "$(cat "$CTL/notify.text")"
+  git -C "$killed" switch -q --detach && git -C "$killed" branch -q -D "$B"
+  told --agents codex
+  assert_eq "when it is deleted, the pull request is opened" "0 1 opened" "$RC $(creates) $(rec '.prs[].result')"
+
+  missed redsince; jq '.started_at = (now - 8 * 86400 | floor | todateiso8601)' "$NIGHTS/$OLD/core/night.json" > "$CASE/n" && cp "$CASE/n" "$NIGHTS/$OLD/core/night.json"
+  echo red > "$CTL/cell.codex.basic-turn"
+  told --agents codex
+  assert_eq "none is opened in a night whose canary turned red" "codex canary|1 red 0 0" "$(tail -n1 "$CTL/nightly.calls" | awk '{print $5, $7}')|$RC $(rec .outcome) $(creates) $(rec '.prs | length')"
+  assert_contains "the output says so" "codex: the pull request for 0.181.0 waits: a cell is red on it tonight" "$OUT"
+  told --agents codex
+  assert_eq "nor in the night after it" "0 idle 0" "$RC $(rec .outcome) $(creates)"
 
   missed byhand; echo '[{"number":3,"isCrossRepository":false}]' > "$CTL/pr-list"
   told --agents codex

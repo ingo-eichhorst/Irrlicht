@@ -327,8 +327,9 @@ the night dirs `core/` and `canary/` of the runs that were due, and
 `scheduled.json`. That file is written first without an end time and completed
 last. It holds the start and end, host and ref, the due answers with their
 reasons, the verdict per agent, the reasons for red, the problems, the pull
-requests, the annotation, what was sent, the outcome (`idle`, `green`, `yellow`,
-`red`, `could_not_run`) and the exit code.
+requests (each with the night whose cells it rests on), the annotation, what was
+sent, the outcome (`idle`, `green`, `yellow`, `red`, `could_not_run`) and the exit
+code.
 
 ### The pull request for a verified version
 
@@ -351,17 +352,20 @@ A pull request that could not be opened is a problem too, and the next night tri
 again, from the directory of the night whose cells held. It drives no cell for
 that. `of nightly due --json` names that directory as `held`: the last scheduled
 night whose core cells held on the latest version, while that version is not the
-verified one and no later core night on it was red. So a night that was killed
-before it opened one is made up for as well. It stops when a scheduled night has
-opened or found the pull request, merged or not. A try that fails is told every
-night. Three things stay manual, and the first two are told every night too:
+verified one. So a night that was killed between its cells and its pull request is
+made up for as well. It waits while the last core night on the version, or the
+last run of any cells on it, is red (tonight's canary included). It stops when a
+scheduled night has opened or found the pull request, merged or not. A try that
+fails is told every night. Three things stay manual, and the first two are told
+every night too:
 
 - The branch is on origin and never had a pull request, because opening it failed
   after the push. The night does not know what the branch holds and leaves it
   alone. Open the pull request by hand, or delete the branch and the next night
   starts over.
-- A local branch of that name is left from a night that was killed. Delete it,
-  with that night's worktree under `.claude/worktrees/`.
+- A local branch of that name exists and is not on origin. A night that is killed
+  in the gates before the push leaves one, checked out in its worktree under
+  `.claude/worktrees/`. Remove the worktree, then delete the branch.
 - The version held in a night that was started by hand. The night does not open a
   pull request for that one.
 

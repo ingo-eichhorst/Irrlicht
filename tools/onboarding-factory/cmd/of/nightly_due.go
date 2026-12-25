@@ -38,7 +38,8 @@ type dueAnswer struct {
 	Reason   string `json:"reason"`
 	// Held names the directory of the last scheduled night whose core cells all
 	// held on Latest, while Latest is not the verified version: that record still
-	// needs a pull request. Empty when a later core night on Latest was red.
+	// needs a pull request. Empty while the last core night on Latest, or the last
+	// run of any cells on it, is red.
 	Held string `json:"held,omitempty"`
 }
 
@@ -81,6 +82,7 @@ type dueFacts struct {
 // dueHistory is what an agent's nights say about its latest version.
 type dueHistory struct {
 	core   *agentRun // the last concluded core night on it
+	probe  *agentRun // the last concluded run of any cells on it
 	last   *agentRun // the last concluded run of any kind
 	open   *agentRun // the last core night on it that was not concluded
 	held   string    // the last scheduled night whose core cells held on it
@@ -93,8 +95,11 @@ func (f dueFacts) history() dueHistory {
 	slices.SortFunc(runs, func(x, y agentRun) int { return x.Start.Compare(y.Start) })
 	for i := range runs {
 		r := &runs[i]
-		coversCore := r.Latest && r.Version == f.Latest && len(missingCells(f.Core, r.Cells)) == 0
-		if coversCore {
+		onLatest := r.Latest && r.Version == f.Latest
+		if onLatest && r.Concluded {
+			h.probe = r
+		}
+		if onLatest && len(missingCells(f.Core, r.Cells)) == 0 {
 			h.nights++
 			if r.Concluded {
 				h.core = r
@@ -122,7 +127,7 @@ func decideDue(f dueFacts, now time.Time) dueAnswer {
 		return answer(dueBlocked, "%s", f.Blocked)
 	}
 	h := f.history()
-	if h.core != nil && h.core.verdict() != verdictRed && f.Latest != f.Verified {
+	if h.core != nil && h.core.verdict() != verdictRed && h.probe.verdict() != verdictRed && f.Latest != f.Verified {
 		held = h.held
 	}
 	if h.core == nil && f.Latest != f.Verified {

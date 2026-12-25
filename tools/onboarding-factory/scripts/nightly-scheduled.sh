@@ -39,7 +39,7 @@
 #      it exists, in any state, nothing is done.
 #      One that an earlier scheduled night could not open is tried again, from
 #      that night's directory and without driving a cell, for as long as the
-#      version is the latest and not the verified one.
+#      version is the latest and not the verified one and its last run is not red.
 #   4. When the night is red, could not look or run, or opened a pull request:
 #      IRRLICHT_NIGHTLY_NOTIFY, called once with one text of at most 900
 #      characters. It names agents, cells, versions and the judge's reasons; no
@@ -365,6 +365,10 @@ push_record() {
 
 while IFS=$'\t' read -r agent version from <&3; do
   [[ -n "$agent" ]] || continue
+  if jq -e --arg a "$agent" 'any(.results[]; .agent == $a and .verdict == "red")' <<<"$STATE" >/dev/null; then
+    echo "nightly-scheduled: $agent: the pull request for $version waits: a cell is red on it tonight"
+    continue
+  fi
   open_pr "$agent" "$version" "$from"
   echo "nightly-scheduled: pull request for $agent $version: $PR_RESULT ${PR_URL:-($PR_WHY)}"
   set_state '.prs += [{agent: $a, version: $v, night: $n, result: $r, url: $u, why: $w}]' --arg n "$from" --arg a "$agent" --arg v "$version" --arg r "$PR_RESULT" --arg u "$PR_URL" --arg w "$PR_WHY"
