@@ -160,6 +160,10 @@ const (
 	ResolverFile     = "file"
 	ResolverKeychain = "keychain"
 	ResolverBrowser  = "browser-profile"
+	// ResolverProgram: a program the user installed prints the credential it
+	// stores (the GitHub CLI for Copilot, issue #2011). Its location is the
+	// command, so a reader can tell what is run.
+	ResolverProgram = "program"
 	// ResolverNotImplemented: the route needs a credential and no resolver
 	// for it ships yet (DeepSeek's parser landed in PR #2070 before its key
 	// reader did, issue #2009; no manifest uses this kind today). Distinct from ResolverNone, which says
@@ -170,7 +174,7 @@ const (
 )
 
 // ResolverKinds is the closed set.
-var ResolverKinds = []string{ResolverNone, ResolverFile, ResolverKeychain, ResolverBrowser, ResolverNotImplemented}
+var ResolverKinds = []string{ResolverNone, ResolverFile, ResolverKeychain, ResolverBrowser, ResolverProgram, ResolverNotImplemented}
 
 // Implementation kinds — #1977 §8 and issue #2008 §1.4: "A manifest can add
 // recognition metadata, or configure an existing reviewed strategy. A new

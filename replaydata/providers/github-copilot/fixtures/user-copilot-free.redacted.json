@@ -1,0 +1,23 @@
+{
+  "access_type_sku": "free_limited_copilot",
+  "copilot_plan": "individual",
+  "token_based_billing": true,
+  "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
+  "quota_reset_date": "2027-01-01",
+  "quota_snapshots": {
+    "chat": {
+      "entitlement": 200,
+      "quota_remaining": 200,
+      "quota_reset_at": 0,
+      "token_based_billing": true,
+      "unlimited": false
+    },
+    "premium_interactions": {
+      "entitlement": 0,
+      "quota_remaining": 0,
+      "quota_reset_at": 0,
+      "token_based_billing": true,
+      "unlimited": false
+    }
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "id": "github-copilot",
+  "display_name": "GitHub Copilot — individual plans",
+  "_comment": [
+    "Issue #2011, epic #1977 work package G. The billing provider is",
+    "'github-copilot'; the coding-agent adapter is 'copilot'; the pseudo-adapter",
+    "holding the consent row is 'github-copilot-account-api'.",
+    "",
+    "Which product: access_type_sku and copilot_plan together, from a closed",
+    "table. copilot_plan alone does not say it: the recorded Copilot Free answer",
+    "has \"individual\", and so has Copilot Pro in VS Code's source. The table also",
+    "says which bucket holds the plan's allowance: chat for Copilot Free,",
+    "premium_interactions for the others. A pair that is not in the table is",
+    "refused.",
+    "",
+    "Which session: one the transcript shows Copilot charged. The CLI also runs on",
+    "a model key of the user's own, and the plan says nothing about those requests",
+    "(core/adapters/inbound/agents/copilot/billing.go,",
+    "core/domain/session/allowance_coverage.go).",
+    "",
+    "Which account: the one the GitHub CLI is logged in to. Granting the",
+    "permission is the user's word that the Copilot CLI uses the same one, and",
+    "snapshots record it as attribution_evidence 'user-asserted'.",
+    "",
+    "One authenticated answer has been seen: Copilot Free, 2026-12-25, nothing",
+    "used. Everything about a paid plan is typed from published source, not seen.",
+    "",
+    "Open:",
+    "- Which bucket a Copilot CLI turn on Copilot Free draws from. The recorded",
+    "  account had used nothing. chat is the only bucket with anything in it.",
+    "- The answer for any paid plan. Its skus are VS Code's names for them",
+    "  (microsoft/vscode main, chatEntitlementService.ts, read 2026-12-25).",
+    "- The skus of the yearly plans. No source names them, so they are refused.",
+    "- The values of billable_owner.account_type. Any named payer is refused.",
+    "- The other fields of the answer. The recorded one lost its list of keys.",
+    "- Whether the quota of a plan that an organization or enterprise pays for may",
+    "  be shown. That is the maintainer's to decide (#2011 §9.2); it is refused.",
+    "- Whether a plan billed in premium requests raises totalNanoAiu, the counter",
+    "  that shows a session was charged. If it does not, no session shows it."
+  ],
+  "products": [
+    {
+      "id": "copilot-free",
+      "name": "GitHub Copilot Free",
+      "quota_scope": "account"
+    },
+    {
+      "id": "copilot-student",
+      "name": "GitHub Copilot Student",
+      "quota_scope": "account"
+    },
+    {
+      "id": "copilot-pro",
+      "name": "GitHub Copilot Pro",
+      "quota_scope": "account"
+    },
+    {
+      "id": "copilot-pro-plus",
+      "name": "GitHub Copilot Pro+",
+      "quota_scope": "account"
+    },
+    {
+      "id": "copilot-max",
+      "name": "GitHub Copilot Max",
+      "quota_scope": "account"
+    }
+  ],
+  "observation": {
+    "strategy": "account-api",
+    "destination_keys": ["github-copilot-account-api"],
+    "implementation": {
+      "kind": "code-backed",
+      "package": "core/adapters/outbound/copilotaccountapi",
+      "permission_name": "github-copilot-account-api",
+      "permission_key": "account-api",
+      "tests": [
+        "core/adapters/outbound/copilotaccountapi/parser_test.go",
+        "core/adapters/outbound/copilotaccountapi/ghlogin_test.go",
+        "core/adapters/outbound/copilotaccountapi/package_test.go",
+        "core/adapters/inbound/agents/copilot/billing_test.go",
+        "core/domain/session/allowance_coverage_test.go",
+        "core/application/services/copilotaccountsweep_test.go",
+        "core/cmd/irrlichd/copilotaccountapi_effects_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/copilot-quota-mutations_test.sh"
+      ]
+    }
+  },
+  "authentication": {
+    "method": "oauth-bearer",
+    "header": "Authorization",
+    "prefix": "Bearer "
+  },
+  "credential_resolvers": [
+    {
+      "kind": "program",
+      "location": "gh auth token --hostname github.com, with gh from a fixed list of directories and never from PATH, and without GH_TOKEN, GITHUB_TOKEN and COPILOT_GITHUB_TOKEN; run once per grant",
+      "format": "plain"
+    }
+  ],
+  "platforms": ["darwin", "linux"],
+  "redaction": {
+    "allowed_fields": [
+      "access_type_sku",
+      "copilot_plan",
+      "token_based_billing",
+      "billable_owner",
+      "quota_reset_date_utc",
+      "quota_reset_date",
+      "quota_snapshots"
+    ],
+    "note": "RedactUser re-marshals through the allowlist the parser decodes. It keeps that billable_owner was named and drops everything in it. Each bucket keeps entitlement, quota_remaining, quota_reset_at, token_based_billing and unlimited. login, the organization and enterprise lists, analytics_tracking_id and endpoints are dropped."
+  },
+  "fixtures": [
+    {
+      "name": "user-copilot-free",
+      "kind": "response",
+      "path": "fixtures/user-copilot-free.redacted.json",
+      "note": "RedactUser of the 2026-12-25 answer, as far as the recorded filter printed it. The record, with its gaps, is core/adapters/outbound/copilotaccountapi/testdata/live_probe_2026-12-25_copilot_free.json; TestFixtures_SayWhatTheProbePrinted compares the two."
+    },
+    {
+      "name": "user-copilot-pro-typed",
+      "kind": "shape",
+      "path": "fixtures/user-copilot-pro.typed.json",
+      "note": "Not a capture. Built from VS Code's and the Copilot SDK's published types (both read 2026-12-25): entitlement as a string, unlimited chat, quota_reset_at set. The figures are made up."
+    }
+  ],
+  "capabilities": {
+    "billing_mode": {
+      "claim": "live-verified",
+      "evidence": ["copilot-live-probe-free", "copilot-free-fixture", "copilot-pro-typed-fixture", "copilot-parser-source"],
+      "note": "Live for Copilot Free only. The paid plans and Copilot Student are fixture-verified: their pairs of sku and plan come from VS Code's source and no answer has been seen."
+    },
+    "quota_windows": {
+      "claim": "live-verified",
+      "evidence": ["copilot-live-probe-free", "copilot-free-fixture", "copilot-pro-typed-fixture", "copilot-parser-source"],
+      "note": "Live for Copilot Free only: 200 of 200 AI credits left, reset 2027-01-01. The reading has not been seen to move. One monthly window per plan; its unit is the answer's token_based_billing (AI credits or premium requests), never the bucket's name. The paid plans are fixture-verified."
+    },
+    "balance": {
+      "claim": "unassessed",
+      "note": "The answer has no currency amount among the recorded fields. What a plan's overage costs is on GitHub's billing pages, which nothing here reads."
+    },
+    "account_identity": {
+      "claim": "unassessed",
+      "note": "The published types have a login, which is personal and can change, so it is dropped and confirmed_account_ref stays empty. The recorded answer lost its list of keys, so whether it has a stable id is not known."
+    }
+  },
+  "evidence": [
+    {
+      "id": "copilot-live-probe-free",
+      "kind": "live-probe",
+      "date": "2026-12-25",
+      "ref": "core/adapters/outbound/copilotaccountapi/testdata/live_probe_2026-12-25_copilot_free.json",
+      "note": "Read by the maintainer on their own login with gh api and a filter. The record says what the filter left out and what was lost in copying."
+    },
+    {
+      "id": "copilot-free-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/github-copilot/fixtures/user-copilot-free.redacted.json"
+    },
+    {
+      "id": "copilot-pro-typed-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/github-copilot/fixtures/user-copilot-pro.typed.json"
+    },
+    {
+      "id": "copilot-parser-source",
+      "kind": "source",
+      "date": "2026-12-25",
+      "ref": "core/adapters/outbound/copilotaccountapi/parser.go",
+      "note": "The allowlist decode, the plan table, the payer gate, and the unit and reset rules."
+    }
+  ]
+}

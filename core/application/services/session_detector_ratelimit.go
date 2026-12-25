@@ -10,8 +10,9 @@ import (
 // SetProviderRateLimit puts snap on sessionID's Metrics.RateLimit, or clears
 // it when snap is nil, for a producer that observes quota outside the
 // transcript pipeline — the account sweeps (MuseAccountSweeper, issue #2057;
-// MistralVibeSweeper, #2012; RoutedAccountSweeper, #2010 and #2009). It
-// reports whether it saved (and broadcast) a change.
+// MistralVibeSweeper, #2012; RoutedAccountSweeper, #2010 and #2009;
+// CopilotAccountSweeper, #2011). It reports whether it saved (and broadcast) a
+// change.
 //
 // It only ever touches a snapshot stamped with provider: a write refuses to
 // replace another provider's snapshot, and a clear leaves any other
