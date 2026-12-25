@@ -307,12 +307,19 @@ type catalogCensus struct {
 // cell's debounce-coalesced ready → working → ready after a turn (after every
 // turn in 5-1, where the first one matches a live flip). Each cell's notes and
 // caveats name its own case. No other field moved.
+//
+// #2190 phase 2, second part, adds 4 mistral-vibe-v3 recordings made on Vibe
+// 3.2.9 (2-5, 2-10, 2-11, 5-8): Recordings +4 and Divergent and
+// DivergentByCountsAndKinds +2 each. 2-11 and 5-8 do not diverge. In 2-5 the
+// replay adds the debounce-coalesced ready → working → ready described above.
+// In 2-10 it misses the queued turn: see the Stop census for why. No other
+// field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                443,
+	Recordings:                447,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 197,
-	DivergentByCountsAndKinds: 196,
+	Divergent:                 199,
+	DivergentByCountsAndKinds: 198,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

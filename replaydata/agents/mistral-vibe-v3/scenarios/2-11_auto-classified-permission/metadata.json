@@ -1,0 +1,88 @@
+{
+  "scenario_id": "auto-classified-permission",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "auto-classified-permission",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-25T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\nUnder --approval-policy ask, Vibe 3.2.9 approves `echo` without asking and journals approvalSource config, approvalType always. The adapter opens a prompt only for callback_registered, which a config approval does not write. The 2.x recipe contradicted itself (it ran with bypass_tool_permissions and read a README nothing created), so this cell uses the safe command and the ask policy.",
+      "caveats": [
+        "Vacuous-pass check: the phases alone would pass if the model never called the tool; the transcript assertion on approvalSource config closes that.",
+        "Safe branch only; a prompt that is asked and held is cell 2-19."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "3.x session = unified/<id> folder; rolling journal segments, two on disk at a time"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "3.x records: envelope session.status drives working/ready; tokenUsage/contextUsage"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "3.x post_agent (folder transcript_path) accepted as the turn end since #2195"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "tmux driver: positional first prompt, journal archive, distinct completed-turn count"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/scenarios/2-11_auto-classified-permission/recordings",
+          "note": "the 3.2.9 recording: events.jsonl and Vibe's journal (transcript.jsonl)"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in itself (over SSH Vibe 3.2.9 keeps an account sign-in in $VIBE_HOME, not in the Keychain), UV_TOOL_DIR for the recording daemon and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml: replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "CLAUDE_CONFIG_DIR at an empty folder on a host with a large Claude Code history, as nightly.sh sets it: otherwise the recording daemon works through that history first and handles Vibe's writes seconds late",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "The driver refuses before launching unless the vibe on PATH reports 3.x and VIBE_HOME is set and absolute",
+        "Vibe is launched in <staging>/cwd under tmux with the prompt as its positional INITIAL_PROMPT, --trust and --approval-policy ask; the session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Run bash 'echo hello' using the bash tool, then reply 'done'."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "the journal's bash effect carries approvalSource config",
+        "ready -> working -> ready, never waiting",
+        "a post_agent hook ends the turn"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}
