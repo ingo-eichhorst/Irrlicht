@@ -40,7 +40,7 @@ assert_go_red "a single failed lookup answered blocked" "$RELEASE_GO" \
   $'\tlookupTries = 3' $'\tlookupTries = 1' \
   '^TestReleaseLatestTriesAgain$' "--- FAIL: TestReleaseLatestTriesAgain/one_failure" "nightly due: [{Agent:codex Decision:blocked"
 assert_go_red "a new version not due a core night" "$DUE_GO" \
-  $'\tif core == nil && f.Latest != f.Verified {' $'\tif false {' \
+  $'\tif h.core == nil && f.Latest != f.Verified {' $'\tif false {' \
   "$DUE" "${D}a_new_version_with_no_night_is_due_a_core_night"
 assert_go_red "a night on another version counted" "$DUE_GO" \
   $'r.Latest && r.Version == f.Latest && len(' $'r.Latest && len(' \
@@ -58,17 +58,21 @@ assert_go_red "a night that never finished counted as concluded" "$OUTCOME_GO" \
   $'o.Concluded = nd.complete && len(cells) > 0' $'o.Concluded = len(cells) > 0' \
   "$DUE" "${D}a_core_night_that_never_finished_is_not_concluded"
 assert_go_red "an unexplained red never driven again" "$DUE_GO" \
-  $'\tif unexplained && nights < maxCoreNights {' $'\tif false {' \
+  $'\tif unexplained && h.nights < maxCoreNights {' $'\tif false {' \
   "$DUE" "${D}a_red_that_was_red_on_the_control_too_is_driven_again,_naming_the_cell" "${D}a_red_without_a_control_is_driven_again"
 assert_go_red "an attributed red driven again" "$DUE_GO" \
-  $' && !core.Drift && ' $' && ' \
+  $' && !h.core.Drift && ' $' && ' \
   "$DUE" "${D}a_red_that_is_attributed_to_the_version_is_not_driven_again" "${D}one_attributed_red_beside_an_unexplained_one_is_not_driven_again"
 assert_go_red "a fourth core night of one version" "$DUE_GO" \
-  $'\tif unexplained && nights < maxCoreNights {' $'\tif unexplained {' \
+  $'\tif unexplained && h.nights < maxCoreNights {' $'\tif unexplained {' \
   "$DUE" "${D}an_unexplained_red_gets_no_fourth_core_night" "${D}a_core_night_that_was_not_concluded_counts_towards_the_three"
 assert_go_red "a red on the verified version driven again" "$DUE_GO" \
-  $' && !core.Drift && f.Latest != f.Verified' $' && !core.Drift' \
+  $' && !h.core.Drift && f.Latest != f.Verified' $' && !h.core.Drift' \
   "$DUE" "${D}an_unexplained_red_on_the_verified_version_is_not_driven_again"
+assert_go_red "green cells of a spoiled night read as green" "$DUE_GO" \
+  $'if why := spoiledReason(nd.meta, ag); why != "" {' $'if why := spoiledReason(nd.meta, ag); false {' \
+  "$DUE" "${D}green_cells_of_a_night_whose_login_was_damaged_are_driven_again" "${D}green_cells_of_a_night_whose_ref_moved_are_driven_again" \
+  "${D}green_cells_of_a_night_that_changed_replaydata_are_driven_again"
 assert_go_red "the canary a day late" "$DUE_GO" \
   $'age >= canaryAfterDays' $'age > canaryAfterDays' \
   "$DUE" "${D}a_run_that_is_seven_days_old_is_due_a_canary"
@@ -93,11 +97,17 @@ assert_go_red "canary cells verify the version" "$OUTCOME_GO" \
   $'len(core) == 0 || len(missing) > 0' $'len(core) == 0' \
   "$OUTCOME" "${O}canary_cells_do_not_cover_the_core"
 assert_go_red "a damaged login is no red night" "$OUTCOME_GO" \
-  $'\t\t\tr = append(r, fmt.Sprintf("%s\'s login: %s", ag.Agent, ag.Login))' $'\t\t\t_ = ag' \
+  $'\treturn fmt.Sprintf("%s\'s login: %s", ag.Agent, ag.Login)' $'\treturn ""' \
   "$OUTCOME" "${O}a_login_that_was_damaged_spoils_the_night"
-assert_go_red "the home folder in the public text" "$OUTCOME_GO" \
-  $'code(redactHome(c.Reason))' $'code(c.Reason)' \
+assert_go_red "one agent's login held against another" "$OUTCOME_GO" \
+  $'\treturn loginReason(ag)\n' $'\tif r := loginReasons(m); len(r) > 0 {\n\t\treturn r[0]\n\t}\n\treturn ""\n' \
+  '^(TestNightlyOutcome|TestNightlyDue)$' "${O}another_agent's_damaged_login_does_not" "${D}another_agent's_damaged_login_leaves_the_night_green_for_this_one"
+assert_go_red "the public text not redacted" "$OUTCOME_GO" \
+  $'code(redactPaths(c.Reason))' $'code(c.Reason)' \
   '^TestNightlyOutcomeBody$' "--- FAIL: TestNightlyOutcomeBody"
+assert_go_red "a path outside the home folder in the public text" "$OUTCOME_GO" \
+  $'return hostPathRe.ReplaceAllString(s, "<path>")' $'return s' \
+  '^(TestNightlyOutcomeBody|TestRedactPaths)$' "--- FAIL: TestNightlyOutcomeBody" "--- FAIL: TestRedactPaths"
 
 # ── the agents' homes ────────────────────────────────────────────────────────
 assert_sh_red "the login copied, not linked" "$HOME_SH" \
@@ -116,6 +126,9 @@ assert_sh_red "removing the home reaches through the link" "$HOME_SH" \
 assert_sh_red "a home that holds the only token removed" "$HOME_SH" \
   $'&& ! -L "$2/${login##*/}" ]]; then' $'&& ! -L "$2/${login##*/}" ]] && false; then' \
   "$NIGHTLY_TEST homes" "FAIL: the token that only the home holds is kept"
+assert_sh_red "a home removed under a running codex server" "$HOME_SH" \
+  $' || [[ -n "$pids" ]]; }; then' $'; }; then' \
+  "$NIGHTLY_TEST homes" "FAIL: the login link is still there for it"
 assert_sh_red "the caller's home ignored" "$HOME_SH" \
   $'  [[ -n "$var" && -z "${!var:-}" ]] || return 1' $'  [[ -n "$var" ]] || return 1' \
   "$NIGHTLY_TEST homes" "FAIL: the caller's CODEX_HOME reaches the run"
@@ -157,6 +170,12 @@ assert_sh_red "red does not win" "$SCHED_SH" \
 assert_sh_red "no annotation of a red cell" "$SCHED_SH" \
   $'any(.results[]; .verdict == "red")' $'false' \
   "$SCHED_TEST red" "FAIL: a red cell starts the annotator with the night's directory"
+assert_sh_red "the annotator started before the record is complete" "$SCHED_SH" \
+  $'    annotation=started #' $'    annotation=early; (cd "$NIGHT" && "$IRRLICHT_NIGHTLY_ANNOTATE" "$NIGHT") #' \
+  "$SCHED_TEST red" "FAIL: which finds a complete record"
+assert_sh_red "a held version that is not recorded not told" "$SCHED_SH" \
+  $'and (.record | not) and .version' $'and false and .version' \
+  "$SCHED_TEST red" "FAIL: the text says that the version is not recorded, and why"
 assert_sh_red "a red night offered for a pull request" "$SCHED_SH" \
   $'select(.night == "core" and .record)' $'select(.night == "core")' \
   "$SCHED_TEST red" "FAIL: a red night opens no pull request, and does not try to"

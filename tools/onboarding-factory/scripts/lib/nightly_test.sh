@@ -110,6 +110,8 @@ EOF
 #   touchreplay       a bundle with STAGED, and an untracked file under replaydata/
 #   replacelogin      a bundle with STAGED, and a new file where the login link was
 #   breaklogin        a bundle with STAGED, and garbage written through the link
+#   leaveserver       a bundle with STAGED, and a process that codex's app-server.sh
+#                     takes for the home's background server
 # default: staged.
 cat > "$STUBS/run-cell.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -162,6 +164,11 @@ case "$beh" in
   moveref) mk STAGED; git -C "$NIGHTLY_REPO_ROOT" -c user.email=t@t -c user.name=t commit -q --allow-empty -m moved ;;
   replacelogin) mk STAGED; rm "$home/auth.json"; echo '{"tokens": {"refresh_token": "new"}}' > "$home/auth.json" ;;
   breaklogin) mk STAGED; echo '{"tokens": ' > "$home/auth.json" ;;
+  leaveserver)
+    mk STAGED; d="$home/app-server-daemon"; mkdir -p "$d"
+    printf 'for _ in $(seq 1 600); do sleep 0.1; done\n' > "$d/codex"
+    bash "$d/codex" app-server --stand-in </dev/null >/dev/null 2>&1 &
+    jq -n --argjson pid $! '{pid: $pid}' > "$d/daemon.pid" ;;
   touchreplay) mk STAGED; : > "$NIGHTLY_REPO_ROOT/replaydata/agents/stray.txt" ;;
 esac
 exit 0
@@ -240,7 +247,7 @@ night() {
   RC=0
   OUT="$(CTL="$CTL" REAL_OF="$REAL_OF" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="$STUBS/of" \
     NIGHTLY_RUN_CELL="$STUBS/run-cell.sh" NIGHTLY_AGENT_PREFLIGHT_LIB="${PREFLIGHT_LIB:-$STUBS/preflight.sh}" \
-    NIGHTLY_AGENT_INSTALL="$STUBS/agent-install.sh" \
+    NIGHTLY_AGENT_INSTALL="$STUBS/agent-install.sh" NIGHTLY_HOMES_PARENT="$TMP" \
     IRRLICHT_ONBOARD_NIGHTS_DIR="$NIGHTS" PATH="$STUBS/bin:$PATH" \
     bash "$NIGHTLY" "$@" 2>&1)" || RC=$?
   NIGHT="$(find "$NIGHTS" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1)"
@@ -730,7 +737,7 @@ commit_case
 ctl_red; before="$(logins)"
 latest --agents codex,pi,claudecode
 home="$(env_of AGENT_HOME codex 1)"
-assert_contains "codex gets a home" "/tmp/irr-homes." "$home"
+assert_contains "codex gets a home" "$TMP/irr-homes." "$home"
 assert_eq "its login is a link to the user's" "$FAKE_HOME/.codex/auth.json" "$(env_of LOGIN codex 1)"
 assert_eq "its settings switch the update question off and name no model" "check_for_update_on_startup = false" "$(env_of SETTINGS codex 1)"
 assert_eq "the control ran in the same home" "$home" "$(env_of AGENT_HOME codex 3)"
@@ -762,7 +769,6 @@ assert_eq "a replaced login link is a red night" "1" "$RREP"
 assert_contains "a replaced login link is named" "codex's login: its login file is no longer a link to the real one" "$(cat "$CASE/report.out")"
 assert_eq "the token that only the home holds is kept" "new" "$(jq -r .tokens.refresh_token "$home/auth.json" 2>&1)"
 assert_contains "and the run says where" "$home is kept" "$OUT"
-case "$home" in /tmp/irr-homes.*) rm -rf "${home%/*}" ;; esac
 new_case l_broken
 echo breaklogin > "$CTL/rc.basic-turn.1"
 latest --agents codex
@@ -770,6 +776,16 @@ report_rc
 assert_eq "a login that no longer parses is a red night" "1" "$RREP"
 assert_contains "a login that no longer parses is named" "codex's login: the real login file no longer parses" "$(cat "$CASE/report.out")"
 new_logins
+
+echo "== latest: a home that codex's background server still uses stays =="
+new_case l_server
+echo leaveserver > "$CTL/rc.basic-turn.1"
+latest --agents codex
+home="$(env_of AGENT_HOME codex 1)"; pid="$(jq -r .pid "$home/app-server-daemon/daemon.pid" 2>&1)"
+assert_eq "the login link is still there for it" "$FAKE_HOME/.codex/auth.json" "$(readlink "$home/auth.json")"
+assert_contains "and the run says why" "$home is kept: codex's background server may still run in it (PIDs: $pid)" "$OUT"
+[[ "$pid" =~ ^[0-9]+$ ]] && kill "$pid" 2>/dev/null
+
 new_case l_pilogin
 mkdir -p "$NREPO/replaydata/agents/pi" && : > "$NREPO/replaydata/agents/pi/driver-interactive.sh"
 commit_case

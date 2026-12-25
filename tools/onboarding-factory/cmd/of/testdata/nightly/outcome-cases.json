@@ -15,6 +15,7 @@
   {"name": "a changed replaydata spoils the night", "night": {"meta": {"replaydata_changed": true}}, "verdict": "green", "concluded": true, "why_not": "the night itself is red: replaydata/ changed"},
   {"name": "a login that was damaged spoils the night", "night": {"login": "its login file is no longer a link to the real one"}, "verdict": "green", "concluded": true,
    "why_not": "the night itself is red: codex's login: its login file is no longer a link"},
+  {"name": "another agent's damaged login does not", "night": {"other_login": "broken"}, "verdict": "green", "concluded": true, "record": true},
   {"name": "a login nobody checked spoils the night", "night": {"login": "unchecked"}, "verdict": "green", "concluded": true,
    "why_not": "the end-of-night check of codex's login was not recorded"},
   {"name": "a login that is fine does not", "night": {"login": "ok"}, "verdict": "green", "concluded": true, "record": true}

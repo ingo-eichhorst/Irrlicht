@@ -66,7 +66,8 @@ EOS
 
 # nightly.sh: refuses any call but the one the scheduled night may make, then
 # writes a night. $CTL/cell.<agent>.<cell> holds green (default), yellow, red,
-# flaky or not_run; $CTL/night.<kind> holds abort, halt or notready.
+# flaky or not_run; $CTL/night.<kind> holds abort, halt or notready;
+# $CTL/login.<agent> what the end-of-night check of its login found.
 cat > "$STUBS/nightly.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "$*" >> "$CTL/nightly.calls"
@@ -96,8 +97,8 @@ for a in $(tr ',' ' ' <<<"$agents"); do
       fi
     done
   done >> "$dir/cells.jsonl"
-  entries="$(jq -c --arg a "$a" --arg v "$v" --arg s "$status" --arg cells "$cells" --arg verified "$("$NIGHTLY_OF" nightly due --json --agents "$a" --repo-root "$NIGHTLY_REPO_ROOT" --nights-dir /nonexistent | jq -r '.[0].verified')" \
-    '. + [{agent: $a, installed: $v, verified: $verified, latest: $v, tested: $v, status: $s, cells: ($cells | split("\n") | map(select(. != "")))}]' <<<"$entries")"
+  entries="$(jq -c --arg a "$a" --arg v "$v" --arg s "$status" --arg cells "$cells" --arg login "$(cat "$CTL/login.$a" 2>/dev/null)" --arg verified "$("$NIGHTLY_OF" nightly due --json --agents "$a" --repo-root "$NIGHTLY_REPO_ROOT" --nights-dir /nonexistent | jq -r '.[0].verified')" \
+    '. + [{agent: $a, installed: $v, verified: $verified, latest: $v, tested: $v, status: $s, login: $login, cells: ($cells | split("\n") | map(select(. != "")))}]' <<<"$entries")"
 done
 jq -n --arg now "$now" --arg ref "$ref" --arg halted "$halted" --argjson agents "$entries" \
   '{schema: 3, versions: "latest", night: "n", host: "testhost", started_at: $now, ended_at: $now, ref: $ref, ref_end: $ref, replaydata_changed: false, halted: $halted, agents: $agents}' > "$dir/night.json"
@@ -119,6 +120,7 @@ EOS
 for n in notify annotate; do
   cat > "$STUBS/$n" <<EOS
 #!/usr/bin/env bash
+[[ $n != annotate ]] || cp "\$1/scheduled.json" "\$CTL/annotate.saw"
 echo "\$#" >> "\$CTL/$n.calls"; printf '%s' "\$1" > "\$CTL/$n.text"
 [[ ! -f "\$CTL/$n-fails" ]]
 EOS
@@ -249,8 +251,9 @@ if section red "red, halted and unfinished nights"; then
   for _ in $(seq 1 100); do [[ -s "$CTL/annotate.text" ]] && break; sleep 0.1; done
   assert_eq "a red cell starts the annotator with the night's directory" "$NIGHT" "$(cat "$CTL/annotate.text" 2>&1)"
   assert_eq "and the record says only that" "started" "$(rec .annotation)"
+  assert_eq "which finds a complete record" "red true started sent" "$(jq -r '"\(.outcome) \(.ended_at != "") \(.annotation) \(.notification.result)"' "$CTL/annotate.saw" 2>&1)"
   sched --agents codex
-  assert_contains "the next night drives a red that nothing attributes to the version again" "was red in basic-turn, which nothing attributes to the version; core night 2 of at most 3" "$(rec '.due[0].reason')"
+  assert_contains "the next night drives a red that nothing attributes to the version again" "was red (basic-turn), which nothing attributes to the version; core night 2 of at most 3" "$(rec '.due[0].reason')"
   sched --agents codex
   told --agents codex
   assert_eq "but not a fourth time" "skip 3" "$(rec '.due[0].decision') $(count nightly)"
@@ -265,6 +268,14 @@ if section red "red, halted and unfinished nights"; then
   new_case annotatorgone; new_release; echo red > "$CTL/cell.codex.basic-turn"
   IRRLICHT_NIGHTLY_ANNOTATE=/no/such/program sched --agents codex
   assert_eq "an annotator that is not there is recorded as not found" "not_found" "$(rec .annotation)"
+
+  new_case login; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo "the link is gone" > "$CTL/login.codex"
+  told --agents codex,pi
+  assert_eq "a damaged login is a red night though every cell held" "1 red" "$RC $(rec .outcome)"
+  assert_contains "the text says that the version is not recorded, and why" "codex: 0.181.0 held every spec and is not recorded as verified: the night itself is red: codex's login: the link is gone" "$(cat "$CTL/notify.text")"
+  assert_eq "the other agent of the night gets its pull request" "pi opened" "$(rec '.prs[] | "\(.agent) \(.result)"')"
+  sched --agents codex,pi
+  assert_eq "and only the one with the damaged login is driven again" "codex core, pi skip" "$(rec '[.due[] | "\(.agent) \(.decision)"] | join(", ")')"
 
   new_case refused; new_release; echo not_run > "$CTL/cell.codex.basic-turn"
   told --agents codex
@@ -442,7 +453,7 @@ EOS
   joined() {
     RC=0; await_free_name
     OUT="$(IRRLICHT_ONBOARD_NIGHTS_DIR="$NIGHTS" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="$STUBS/of" NIGHTLY_RUN_CELL="$STUBS/run-cell.sh" \
-      NIGHTLY_AGENT_PREFLIGHT_LIB="$STUBS/preflight.sh" NIGHTLY_AGENT_INSTALL="$STUBS/agent-install.sh" IRRLICHT_NIGHTLY_NOTIFY="$STUBS/notify" \
+      NIGHTLY_AGENT_PREFLIGHT_LIB="$STUBS/preflight.sh" NIGHTLY_AGENT_INSTALL="$STUBS/agent-install.sh" IRRLICHT_NIGHTLY_NOTIFY="$STUBS/notify" NIGHTLY_HOMES_PARENT="$TMP" \
       PATH="$STUBS/bin:$PATH" "$BASH" "$SCHEDULED" "$@" 2>&1)" || RC=$?
     NIGHT="$(find "$NIGHTS" -mindepth 1 -maxdepth 1 -name '*-scheduled' 2>/dev/null | sort | tail -n1)"; REC="$NIGHT/scheduled.json"
   }

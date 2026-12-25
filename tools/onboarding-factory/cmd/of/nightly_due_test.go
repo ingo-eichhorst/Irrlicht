@@ -20,14 +20,15 @@ type schedNight struct {
 	Agent         string            `json:"agent"`
 	Version       string            `json:"version"`
 	Only          []string          `json:"only"`  // selected cells; default the core ones
-	Cells         map[string]string `json:"cells"` // cell -> green (default)|yellow|flaky|red|red_on_control|drift|not_run|halted|missing
+	Cells         map[string]string `json:"cells"` // cell -> green (default)|yellow|undiffed|flaky|red|red_on_control|drift|not_run|halted|missing
 	Under         string            `json:"under"` // a subdirectory of a scheduled night's directory
 	Incomplete    bool              `json:"incomplete"`
 	NotReady      bool              `json:"not_ready"`
 	InstalledMode bool              `json:"installed_mode"`
 	Broken        bool              `json:"broken"`
 	Login         string            `json:"login"`
-	Meta          map[string]any    `json:"meta"` // overrides of night.json
+	OtherLogin    string            `json:"other_login"` // of a second agent, pi, in the same night
+	Meta          map[string]any    `json:"meta"`        // overrides of night.json
 }
 
 const dueLatest = "0.181.0"
@@ -75,6 +76,8 @@ func attemptsAs(t *testing.T, state string) []map[string]any {
 		return []map[string]any{ran(0, 0, "")}
 	case "yellow":
 		return []map[string]any{ran(0, 1, "+key_paths a.`b` under "+os.Getenv("HOME")+"/x")}
+	case "undiffed":
+		return []map[string]any{ran(0, 2, "/Volumes/data/nights/n/transcript.jsonl: line 1 is not a JSON object")}
 	case "flaky":
 		return []map[string]any{red, ran(0, 0, "")}
 	case "red":
@@ -116,6 +119,10 @@ func writeSchedNight(t *testing.T, dir string, n schedNight) {
 	}
 	if n.Login != "" {
 		entry["login"] = n.Login
+	}
+	if n.OtherLogin != "" {
+		meta["agents"] = append(meta["agents"].([]any), map[string]any{"agent": "pi", "installed": "1.11.0", "status": agentStatusNotRun,
+			"tested": "1.11.0", "cells": []string{}, "login": n.OtherLogin})
 	}
 	if n.NotReady {
 		entry["status"], entry["cells"], cells = agentStatusNotRun, []string{}, nil
@@ -299,7 +306,7 @@ func TestNightlyOutcome(t *testing.T) {
 			writeSchedNight(t, dir, tc.Night)
 			code, out, errs := runOf("nightly", "outcome", dir, "--repo-root", root)
 			var got []agentOutcome
-			if err := json.Unmarshal([]byte(out), &got); code != exitOK || err != nil || len(got) != 1 {
+			if err := json.Unmarshal([]byte(out), &got); code != exitOK || err != nil || len(got) == 0 {
 				t.Fatalf("exit %d, %v, %q (stderr %q)", code, err, out, errs)
 			}
 			if g := got[0]; g.Verdict != tc.Verdict || g.Concluded != tc.Concluded || g.Record != tc.Record || !strings.Contains(g.WhyNot, tc.WhyNot) || (tc.WhyNot == "") != (g.WhyNot == "") {
@@ -318,22 +325,22 @@ func TestNightlyOutcomeBody(t *testing.T) {
 	t.Setenv("HOME", "/Users/somebody")
 	root := dueRepo(t, "0.147.0")
 	dir := filepath.Join(t.TempDir(), "night")
-	writeSchedNight(t, dir, schedNight{Cells: map[string]string{"session-start": "yellow", "basic-turn": "flaky"}})
+	writeSchedNight(t, dir, schedNight{Cells: map[string]string{"session-start": "yellow", "basic-turn": "flaky", "auto-executed-tool-call": "undiffed"}})
 	code, out, errs := runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "codex")
 	if code != exitOK {
 		t.Fatalf("exit %d (stderr %q)", code, errs)
 	}
 	for _, want := range []string{
 		"all 3 core cells of `codex` on 0.181.0", "(before: 0.147.0)", "`testhost`", "`" + testRef + "`", time.Now().UTC().Format(time.DateOnly),
-		"- `session-start`: `transcript format changed: +key_paths a.'b' under ~/x`",
+		"- `session-start`: `transcript format changed: +key_paths a.'b' under <path>`",
 		"- `basic-turn`: `flaky: attempt 1 was red (the spec broke on axis state)`",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the text lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "/Users/somebody") {
-		t.Errorf("the text names the home folder:\n%s", out)
+	if !strings.Contains(out, "<path>: line 1 is not a JSON object") || strings.Contains(out, "/Users/somebody") || strings.Contains(out, "/Volumes") {
+		t.Errorf("the text must name no path of the host:\n%s", out)
 	}
 	writeSchedNight(t, dir, schedNight{})
 	if _, out, _ = runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "codex"); strings.Count(out, "none\n") != 2 {
@@ -344,14 +351,18 @@ func TestNightlyOutcomeBody(t *testing.T) {
 	}
 }
 
-func TestRedactHome(t *testing.T) {
-	t.Setenv("HOME", "/Users/somebody")
-	if got, want := redactHome("/Users/somebody/.codex and -Users-somebody-code"), "~/.codex and ~-code"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	t.Setenv("HOME", "/")
-	if got := redactHome("/a/b"); got != "/a/b" {
-		t.Errorf("a root home must replace nothing, got %q", got)
+func TestRedactPaths(t *testing.T) {
+	for _, tc := range []struct{ home, in, want string }{
+		{"/Users/somebody", "/Users/somebody/.codex and -Users-somebody-code", "<path> and ~-code"},
+		{"/Users/somebody", "(/Volumes/data/nights/n/t.jsonl): line 1", "(<path>): line 1"},
+		{"/Users/somebody", "+key_paths files./Users/somebody/x.y; -tool_names a", "+key_paths files.<path>; -tool_names a"},
+		{"/Users/somebody", "yellow and/or green, a.b", "yellow and/or green, a.b"},
+		{"/", "/a/b -x", "<path> -x"},
+	} {
+		t.Setenv("HOME", tc.home)
+		if got := redactPaths(tc.in); got != tc.want {
+			t.Errorf("home %s: redactPaths(%q) = %q, want %q", tc.home, tc.in, got, tc.want)
+		}
 	}
 }
 

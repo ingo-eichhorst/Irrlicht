@@ -92,13 +92,13 @@
 # night under /tmp/irr-homes.*, with the real login linked in
 # (lib/agent-night-home.sh). At the end the night records in night.json whether
 # the link and the login behind it are still good; if not, the report is red. The
-# homes are removed at exit, except one whose link was replaced, and all of them
-# stay while a session of the night is still alive.
+# homes are removed at exit, except one whose link was replaced or whose codex
+# server still runs, and all of them stay while a tmux session is still alive.
 #
 # Test seams (all optional): NIGHTLY_REPO_ROOT, NIGHTLY_OF (the `of` binary),
 # NIGHTLY_RUN_CELL, NIGHTLY_AGENT_PREFLIGHT_LIB, NIGHTLY_CELL_TIMEOUT (seconds
 # per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE,
-# NIGHTLY_AGENT_INSTALL.
+# NIGHTLY_AGENT_INSTALL, NIGHTLY_HOMES_PARENT (where the agents' homes go, /tmp).
 #
 # --shared-host makes NOT RUN every column in righome.Unisolatable (read from Go
 # with `of nightly unisolatable`, never retyped here: today antigravity,
@@ -312,7 +312,7 @@ own_home() {
   HOME_LINE=""
   var="$(night_home_var "$1")" || return 0
   if [[ -z "$OWN_HOMES" ]]; then
-    OWN_HOMES="$(mktemp -d /tmp/irr-homes.XXXXXX)" || die "cannot create a directory for the agents' homes"
+    OWN_HOMES="$(mktemp -d "${NIGHTLY_HOMES_PARENT:-/tmp}/irr-homes.XXXXXX")" || die "cannot create a directory for the agents' homes"
   fi
   if [[ ! -d "$OWN_HOMES/$1" ]] && ! why="$(night_home_create "$1" "$OWN_HOMES/$1")"; then
     PV_REASON="no home for the night: $why"

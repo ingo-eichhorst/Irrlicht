@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -23,15 +24,31 @@ const (
 func loginReasons(m nightMeta) []string {
 	var r []string
 	for _, ag := range m.Agents {
-		switch ag.Login {
-		case "", loginOK:
-		case loginUnchecked:
-			r = append(r, fmt.Sprintf("the end-of-night check of %s's login was not recorded", ag.Agent))
-		default:
-			r = append(r, fmt.Sprintf("%s's login: %s", ag.Agent, ag.Login))
+		if why := loginReason(ag); why != "" {
+			r = append(r, why)
 		}
 	}
 	return r
+}
+
+func loginReason(ag nightAgent) string {
+	switch ag.Login {
+	case "", loginOK:
+		return ""
+	case loginUnchecked:
+		return fmt.Sprintf("the end-of-night check of %s's login was not recorded", ag.Agent)
+	}
+	return fmt.Sprintf("%s's login: %s", ag.Agent, ag.Login)
+}
+
+// spoiledReason says why the night is red for ag beside its cells, or "": the ref
+// or replaydata/ moved under every agent, or ag's own login was damaged. Another
+// agent's login says nothing about ag.
+func spoiledReason(m nightMeta, ag nightAgent) string {
+	if r := driftReasons(m); len(r) > 0 {
+		return r[0]
+	}
+	return loginReason(ag)
 }
 
 // agentOutcome is what one night says about one agent, for the scheduled night
@@ -92,12 +109,12 @@ func outcomeOf(nd nightDir, rep nightReport, ag nightAgent) agentOutcome {
 // agent, or "" when it does: the night itself is sound, it covered every core
 // cell, and every cell held its spec. Yellow holds: the spec was met and only the
 // format moved, or the first of two attempts was red.
-func whyNotRecorded(nd nightDir, rep nightReport, o agentOutcome, core []string) string {
+func whyNotRecorded(nd nightDir, rep nightReport, ag nightAgent, o agentOutcome, core []string) string {
 	if nd.meta.Versions != versionsLatest || o.Version == "" {
 		return "the night tested no named version"
 	}
-	if r := append(driftReasons(nd.meta), loginReasons(nd.meta)...); len(r) > 0 {
-		return "the night itself is red: " + r[0]
+	if why := spoiledReason(nd.meta, ag); why != "" {
+		return "the night itself is red: " + why
 	}
 	if !o.Concluded {
 		return "its run was not concluded"
@@ -167,7 +184,7 @@ func runNightlyOutcome(args []string, stdout, stderr io.Writer) int {
 			if err != nil {
 				return fail(err)
 			}
-			o.WhyNot = whyNotRecorded(nd, rep, o, core)
+			o.WhyNot = whyNotRecorded(nd, rep, ag, o, core)
 			o.Record = o.WhyNot == ""
 		} else {
 			o.WhyNot = "it did not run"
@@ -192,8 +209,8 @@ func runNightlyOutcome(args []string, stdout, stderr io.Writer) int {
 }
 
 // verifiedBody is the pull request text. It is public, so it names cells,
-// verdicts and format differences, each in a code span and with the home folder
-// replaced, and never a path on the host.
+// verdicts and format differences, each in a code span and without the paths of
+// the host (redactPaths).
 func verifiedBody(m nightMeta, o agentOutcome, cells []cellVerdict) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The nightly re-verification drove all %d core cells of `%s` on %s, and every one held its committed spec. This records %s as the verified version (before: %s).\n\n",
@@ -204,7 +221,7 @@ func verifiedBody(m nightMeta, o agentOutcome, cells []cellVerdict) string {
 		n := 0
 		for _, c := range cells {
 			if keep(c) {
-				fmt.Fprintf(&b, "- `%s`: %s\n", c.Cell, code(redactHome(c.Reason)))
+				fmt.Fprintf(&b, "- `%s`: %s\n", c.Cell, code(redactPaths(c.Reason)))
 				n++
 			}
 		}
@@ -223,14 +240,18 @@ func code(s string) string {
 	return "`" + strings.ReplaceAll(oneLine(s), "`", "'") + "`"
 }
 
-// redactHome replaces the home folder, and the form agents derive folder names
-// from it (-Users-name), with ~.
-func redactHome(s string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || filepath.Clean(home) == "/" {
-		return s
+// hostPathRe finds a path in a reason: "~/x", or "/x/y" with two parts or more, so
+// that "and/or" stays.
+var hostPathRe = regexp.MustCompile(`~/[^\s"'(),:;]*|/[^\s"'(),:;/]+/[^\s"'(),:;]*`)
+
+// redactPaths replaces every path with <path>, and the home folder also in the
+// form agents derive folder names from it (-Users-name). It would rather take a
+// harmless relative path with it than let one of the host through.
+func redactPaths(s string) string {
+	if home, err := os.UserHomeDir(); err == nil && filepath.Clean(home) != "/" {
+		home = filepath.Clean(home)
+		s = strings.ReplaceAll(s, home, "~")
+		s = strings.ReplaceAll(s, strings.ReplaceAll(home, "/", "-"), "~")
 	}
-	home = filepath.Clean(home)
-	s = strings.ReplaceAll(s, home, "~")
-	return strings.ReplaceAll(s, strings.ReplaceAll(home, "/", "-"), "~")
+	return hostPathRe.ReplaceAllString(s, "<path>")
 }

@@ -122,8 +122,9 @@ would run among the user's own sessions. It is a folder under `/tmp/irr-homes.*`
   that the login still parses. If not, it is red and says so.
 - The home is removed at exit, and the login behind the link is not touched. A
   home whose link was replaced by a file is kept, and the night prints where,
-  because that file may hold the only valid token. All homes are kept while a
-  tmux session of the night is still alive.
+  because that file may hold the only valid token. So is a home that codex's
+  background server still runs in, and every home while a tmux session of the
+  night is alive: a process that still runs may refresh the token.
 
 **Every run must prove its version.** The run manifest carries the version read at
 the start and at the end (`agent_cli_version_start`, `agent_cli_version_end`).
@@ -305,6 +306,10 @@ its own.
 - A **core night** on a version is a `--versions latest` night that selected every
   core cell. All of them count towards the 3, concluded or not. A night over the
   installed versions counts as a run of the agent, never as proof of a version.
+- A core night is **red** for an agent when one of its cells is, and also when the
+  ref or `replaydata/` changed under the night or the agent's own login was
+  damaged. Green cells of such a night prove nothing. Another agent's login does
+  not count.
 - Days are calendar days in UTC.
 - A night that cannot be read is no evidence. It is named on stderr.
 
@@ -337,7 +342,8 @@ itself, and this record needs a person. Nothing here merges, or marks one ready.
 When the branch or a pull request for it already exists, in any state, nothing is
 done. A pull request that could not be opened is a problem that is told once; the
 next night finds a concluded core night and does not try again, so open that one
-by hand.
+by hand. Cells that all held on a version that is still not recorded (a damaged
+login, a moved ref) are a problem too, with the reason.
 
 ### Telling somebody
 
@@ -350,8 +356,8 @@ home folder is replaced by `~`. Unset, nothing is sent and the output says so. A
 notifier that fails makes the run exit non-zero.
 
 `IRRLICHT_NIGHTLY_ANNOTATE` names a program that is called with the night's
-directory when a cell is red. It starts in the background and nothing reads its
-result, so it cannot change a verdict; its output goes to `annotate.log`. The brief
+directory when a cell is red, once the record is complete. It starts in the
+background and nothing reads its result, so it cannot change a verdict; its output goes to `annotate.log`. The brief
 for whoever annotates is
 [onboarding-nightly-annotation.md](onboarding-nightly-annotation.md).
 

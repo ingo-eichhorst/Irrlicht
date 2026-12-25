@@ -44,11 +44,20 @@ type agentRun struct {
 	Start  time.Time
 	Latest bool // the night named the version it tested, and each run had to prove it
 	Cells  []string
-	Red    []string // the red cells
+	Red    []string // the red cells, and what spoiled the night for this agent
 	// Drift: a red cell is attributed to the version, because the spec held on
-	// the control. Any other red (control red too, or no usable control) says
-	// nothing about the version.
+	// the control. Any other red (control red too, no usable control, or a night
+	// that is red beside its cells) says nothing about the version.
 	Drift bool
+}
+
+// verdict is the agent's own, but red also when the night was spoiled for it:
+// green cells of such a night prove nothing, and must not read as "was green".
+func (r agentRun) verdict() string {
+	if len(r.Red) > 0 {
+		return verdictRed
+	}
+	return r.Verdict
 }
 
 func (r agentRun) day() string { return r.Start.UTC().Format(time.DateOnly) }
@@ -62,63 +71,75 @@ type dueFacts struct {
 	Runs    []agentRun // any order
 }
 
-// decideDue is the due table (docs/onboarding-nightly.md, "The scheduled night").
-func decideDue(f dueFacts, now time.Time) dueAnswer {
-	a := dueAnswer{Agent: f.Agent, Latest: f.Latest, Verified: f.Verified}
-	answer := func(decision, format string, args ...any) dueAnswer {
-		a.Decision, a.Reason = decision, fmt.Sprintf(format, args...)
-		return a
-	}
-	if f.Blocked != "" {
-		return answer(dueBlocked, "%s", f.Blocked)
-	}
-	var core, last *agentRun
-	open, nights := "", 0
+// dueHistory is what an agent's nights say about its latest version.
+type dueHistory struct {
+	core   *agentRun // the last concluded core night on it
+	last   *agentRun // the last concluded run of any kind
+	open   *agentRun // the last core night on it that was not concluded
+	nights int       // how many core nights it had, concluded or not
+}
+
+func (f dueFacts) history() dueHistory {
+	var h dueHistory
 	runs := slices.Clone(f.Runs)
 	slices.SortFunc(runs, func(x, y agentRun) int { return x.Start.Compare(y.Start) })
 	for i := range runs {
 		r := &runs[i]
 		coversCore := r.Latest && r.Version == f.Latest && len(missingCells(f.Core, r.Cells)) == 0
 		if coversCore {
-			nights++
-		}
-		switch {
-		case !r.Concluded:
-			if coversCore {
-				open = fmt.Sprintf(" (the one of %s was not concluded)", r.day())
+			h.nights++
+			if r.Concluded {
+				h.core = r
+			} else {
+				h.open = r
 			}
-		case coversCore:
-			core, last = r, r
-		default:
-			last = r
+		}
+		if r.Concluded {
+			h.last = r
 		}
 	}
-	if core == nil && f.Latest != f.Verified {
+	return h
+}
+
+// decideDue is the due table (docs/onboarding-nightly.md, "The scheduled night").
+func decideDue(f dueFacts, now time.Time) dueAnswer {
+	answer := func(decision, format string, args ...any) dueAnswer {
+		return dueAnswer{Agent: f.Agent, Latest: f.Latest, Verified: f.Verified, Decision: decision, Reason: fmt.Sprintf(format, args...)}
+	}
+	if f.Blocked != "" {
+		return answer(dueBlocked, "%s", f.Blocked)
+	}
+	h := f.history()
+	if h.core == nil && f.Latest != f.Verified {
+		open := ""
+		if h.open != nil {
+			open = fmt.Sprintf(" (the one of %s was not concluded)", h.open.day())
+		}
 		return answer(dueCore, "no concluded core night on %s%s; the verified version is %s", f.Latest, open, orDash(f.Verified))
 	}
 	// A verified version needs no second look: somebody has settled its red.
-	unexplained := core != nil && core.Verdict == verdictRed && !core.Drift && f.Latest != f.Verified
-	if unexplained && nights < maxCoreNights {
-		return answer(dueCore, "the core night of %s on %s was red in %s, which nothing attributes to the version; core night %d of at most %d",
-			core.day(), core.Version, strings.Join(core.Red, ", "), nights+1, maxCoreNights)
+	unexplained := h.core != nil && h.core.verdict() == verdictRed && !h.core.Drift && f.Latest != f.Verified
+	if unexplained && h.nights < maxCoreNights {
+		return answer(dueCore, "the core night of %s on %s was red (%s), which nothing attributes to the version; core night %d of at most %d",
+			h.core.day(), h.core.Version, strings.Join(h.core.Red, ", "), h.nights+1, maxCoreNights)
 	}
-	if last == nil {
+	if h.last == nil {
 		return answer(dueCanary, "%s is the verified version, and no concluded run is on record", f.Latest)
 	}
-	if age := calendarDays(last.Start, now); age >= canaryAfterDays {
-		return answer(dueCanary, "nothing new since %s, and the last concluded run is from %s, %d days ago", f.Latest, last.day(), age)
+	if age := calendarDays(h.last.Start, now); age >= canaryAfterDays {
+		return answer(dueCanary, "nothing new since %s, and the last concluded run is from %s, %d days ago", f.Latest, h.last.day(), age)
 	}
 	rests := fmt.Sprintf("%s is the verified version", f.Latest)
-	if core != nil {
-		rests = fmt.Sprintf("the core night of %s on %s was %s", core.day(), core.Version, core.Verdict)
+	if h.core != nil {
+		rests = fmt.Sprintf("the core night of %s on %s was %s", h.core.day(), h.core.Version, h.core.verdict())
 		if unexplained {
-			rests += fmt.Sprintf(", nothing attributes it to the version, and it has had %d core nights", nights)
-		} else if core.Drift {
+			rests += fmt.Sprintf(", nothing attributes it to the version, and it has had %d core nights", h.nights)
+		} else if h.core.Drift {
 			rests += ", attributed to the version"
 		}
 	}
-	if last != core {
-		rests += fmt.Sprintf("; the last concluded run, on %s, was %s", last.day(), last.Verdict)
+	if h.last != h.core {
+		rests += fmt.Sprintf("; the last concluded run, on %s, was %s", h.last.day(), h.last.verdict())
 	}
 	return answer(dueSkip, "%s", rests)
 }
@@ -188,6 +209,9 @@ func addRuns(runs map[string][]agentRun, dir string, now time.Time) error {
 				r.Red = append(r.Red, c.Cell)
 				r.Drift = r.Drift || c.Attribution == attributionDrift
 			}
+		}
+		if why := spoiledReason(nd.meta, ag); why != "" {
+			r.Red = append(r.Red, why)
 		}
 		runs[ag.Agent] = append(runs[ag.Agent], r)
 	}

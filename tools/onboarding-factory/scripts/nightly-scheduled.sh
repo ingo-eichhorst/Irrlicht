@@ -36,11 +36,12 @@
 #      pr-merge-candidates.sh merges ready ones by itself and this needs a
 #      person. Nothing here merges, or marks one ready. When the branch or a pull
 #      request for it exists, in any state, nothing is done.
-#   4. When a cell is red: IRRLICHT_NIGHTLY_ANNOTATE, called with the directory.
-#   5. When the night is red, could not look or run, or opened a pull request:
+#   4. When the night is red, could not look or run, or opened a pull request:
 #      IRRLICHT_NIGHTLY_NOTIFY, called once with one text of at most 900
 #      characters. It names agents, cells, versions and the judge's reasons; no
 #      agent output, and the home folder is replaced.
+#   5. When a cell is red: IRRLICHT_NIGHTLY_ANNOTATE, called with the directory
+#      once the record is complete.
 # Both variables name one program (an absolute path, or a name on PATH), not a
 # command line. Unset, nothing is called and the output says so. The annotator
 # runs in the background and nothing reads its result.
@@ -206,6 +207,11 @@ finish() {
   else
     echo "nightly-scheduled: $outcome (exit $rc), recorded in $NIGHT"
   fi
+  # Last, because the annotator reads the record. In the background, and outside
+  # this checkout, which is removed after the night.
+  if [[ "$(ask_state .annotation)" == started ]]; then
+    (cd "$NIGHT" && nohup "$IRRLICHT_NIGHTLY_ANNOTATE" "$NIGHT" </dev/null >"$NIGHT/annotate.log" 2>&1 &)
+  fi
   exit "$rc"
 }
 
@@ -254,7 +260,7 @@ drive() {
     problem "$agents: the $kind night could not be judged"
     return 0
   fi
-  set_state '.results += [$o[] | {agent, night: $k, version, verified, verdict, concluded, record}] | .reasons += $r[0].reasons' \
+  set_state '.results += [$o[] | {agent, night: $k, version, verified, verdict, concluded, record, why_not}] | .reasons += $r[0].reasons' \
     --argjson o "$outcome" --arg k "$kind" --slurpfile r "$dir/report.json"
   # A red night always gives a reason; were there none, the exit code would say 0.
   [[ $rc -eq 0 ]] || set_state 'if .reasons == [] then .reasons = [$x] else . end' --arg x "the $kind night is red"
@@ -319,6 +325,10 @@ while IFS=$'\t' read -r agent version <&3; do
   set_state '.prs += [{agent: $a, version: $v, result: $r, url: $u, why: $w}]' --arg a "$agent" --arg v "$version" --arg r "$PR_RESULT" --arg u "$PR_URL" --arg w "$PR_WHY"
   [[ "$PR_RESULT" != failed ]] || problem "no pull request for $agent $version: $PR_WHY"
 done 3< <(ask_state '.results[] | select(.night == "core" and .record) | [.agent, .version] | @tsv')
+# Cells that all held, and still no pull request: nobody would look for that.
+while IFS= read -r line; do [[ -z "$line" ]] || problem "$line"; done < <(ask_state '.results[]
+  | select(.night == "core" and .concluded and .verdict != "red" and (.record | not) and .version != .verified)
+  | "\(.agent): \(.version) held every spec and is not recorded as verified: \(.why_not)"')
 
 # --- 4. somebody to read a red cell --------------------------------------------------
 if [[ "$(ask_state 'any(.results[]; .verdict == "red")')" == true ]]; then
@@ -327,9 +337,7 @@ if [[ "$(ask_state 'any(.results[]; .verdict == "red")')" == true ]]; then
   elif ! command -v -- "$IRRLICHT_NIGHTLY_ANNOTATE" >/dev/null; then
     annotation=not_found
   else
-    # In the background, outside this checkout, which is removed after the night.
-    (cd "$NIGHT" && nohup "$IRRLICHT_NIGHTLY_ANNOTATE" "$NIGHT" </dev/null >"$NIGHT/annotate.log" 2>&1 &)
-    annotation=started
+    annotation=started # by finish, when the record is complete
   fi
   echo "nightly-scheduled: annotation of the red cells: $annotation"
   set_state '.annotation = $a' --arg a "$annotation"

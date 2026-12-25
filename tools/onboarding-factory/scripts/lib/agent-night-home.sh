@@ -20,6 +20,11 @@
 #
 # Needs agent-home.sh sourced first. Sourced, not executed; bash 3.2.
 
+# codex_server_pids: codex runs its sessions in a background server of the home,
+# which outlives the TUI and the tmux session it ran in.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../replaydata/agents/codex/app-server.sh"
+
 # night_home_login <agent>: prints the real login file; 1 for an agent this file
 # cannot seed a home for.
 night_home_login() {
@@ -73,10 +78,16 @@ night_home_problem() {
 }
 
 # night_home_remove <agent> <dir>: removes the home and the link in it, never what
-# the link points to. A login that is a file of its own is kept: 1, and says so.
+# the link points to. The home is kept, with 1 and the reason on stderr, when its
+# login is a file of its own, and when a codex server still runs in it: that one
+# may refresh the token, and needs the link to write it back.
 night_home_remove() {
-  local login
+  local login pids
   login="$(night_home_login "$1")" || return 0
+  if [[ "$1" == codex ]] && { ! pids="$(codex_server_pids "$2")" || [[ -n "$pids" ]]; }; then
+    echo "nightly: $2 is kept: codex's background server may still run in it (PIDs: ${pids:-could not look})" >&2
+    return 1
+  fi
   if [[ -e "$2/${login##*/}" && ! -L "$2/${login##*/}" ]]; then
     echo "nightly: $2 is kept: its ${login##*/} is no link any more and may hold $1's only valid token" >&2
     return 1
