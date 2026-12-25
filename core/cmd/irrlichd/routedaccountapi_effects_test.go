@@ -1,0 +1,217 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"irrlicht/core/adapters/outbound/deepseekaccountapi"
+	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/adapters/outbound/openrouteraccountapi"
+	"irrlicht/core/adapters/outbound/zaiaccountapi"
+	"irrlicht/core/application/services"
+	"irrlicht/core/domain/session"
+	"irrlicht/core/ports/outbound"
+)
+
+// fixedBodyTransport answers every fetch with one body and counts the fetches.
+type fixedBodyTransport struct {
+	body  string
+	calls atomic.Int32
+}
+
+func (f *fixedBodyTransport) Fetch(context.Context, outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
+	f.calls.Add(1)
+	return outbound.AccountQuotaResponse{StatusCode: 200, Body: []byte(f.body)}, nil
+}
+
+// oneSession lists one session that shows no reading, and ends the sweep it
+// was listed for as soon as a reading is written to it.
+type oneSession struct {
+	st    *session.SessionState
+	wrote func()
+}
+
+func (o oneSession) ListAll() ([]*session.SessionState, error) {
+	return []*session.SessionState{o.st}, nil
+}
+
+func (o oneSession) SetProviderRateLimit(string, string, *session.RateLimitSnapshot) bool {
+	o.wrote()
+	return true
+}
+
+// startedHosts records the host of every sweep that logs its start.
+type startedHosts struct {
+	e2eLog
+	lines []string
+}
+
+func (l *startedHosts) LogInfo(_, _, msg string) { l.lines = append(l.lines, msg) }
+
+// Target of R1 and R2 in tools/lib/openrouter-balance-mutations_test.sh.
+// Every declared routed provider has its consent row and a sweep of its own,
+// built by the functions runDaemon calls. That runDaemon starts them is
+// TestDaemonStartupSmoke's assertEveryRoutedSweepStarted.
+func TestRoutedAccountProviders_EachHasItsRowAndItsSweep(t *testing.T) {
+	rows := map[string]int{}
+	for _, a := range declaredConsentCatalog() {
+		rows[a.Identity.Name]++
+	}
+	log := &startedHosts{}
+	done, cancel := context.WithCancel(context.Background())
+	cancel() // Run still logs its start and does its first sweep, over no session
+	for i, sweeper := range routedAccountSweepers(routedAccountAPIs(e2eLog{}, services.NewAccountPoller()), nil, filesystem.NewWithDir(t.TempDir()), nil, log) {
+		if sweeper == nil {
+			t.Fatalf("sweep %d was not built from the production parts", i)
+		}
+		sweeper.Run(done)
+	}
+	if len(log.lines) != len(routedAccountProviders) {
+		t.Errorf("%d sweeps for %d declared providers", len(log.lines), len(routedAccountProviders))
+	}
+	for _, provider := range routedAccountProviders {
+		if rows[provider.permission] != 1 {
+			t.Errorf("%s has %d consent rows, want 1", provider.permission, rows[provider.permission])
+		}
+		if !slices.Contains(log.lines, services.SweepStartedMessage(provider.key.Host)) {
+			t.Errorf("%s is declared, but no sweep polls %s", provider.permission, provider.key.Host)
+		}
+	}
+}
+
+// An adapter package that declares a routedkey.Provider and is missing from
+// routedAccountProviders would have neither a consent row nor a sweep, and
+// nothing else would say so.
+func TestRoutedAccountProviders_ListEveryPackageThatDeclaresOne(t *testing.T) {
+	listed := map[string]bool{}
+	for _, provider := range routedAccountProviders {
+		listed[provider.key.Package] = true
+	}
+	sources, err := filepath.Glob("../../adapters/outbound/*/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaring := 0
+	for _, path := range sources {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), "= routedkey.Provider{") {
+			continue
+		}
+		declaring++
+		if pkg := filepath.Base(filepath.Dir(path)); !listed[pkg] {
+			t.Errorf("%s declares a routed provider that routedAccountProviders does not list", pkg)
+		}
+	}
+	if declaring != len(routedAccountProviders) {
+		t.Errorf("found %d declaring packages for %d listed providers", declaring, len(routedAccountProviders))
+	}
+}
+
+// routedAccountBodies is one readable answer per routed provider, by its
+// permission name, to every destination it has.
+var routedAccountBodies = map[string]string{
+	zaiaccountapi.Name: `{"code":200,"success":true,"data":{"level":"lite","limits":[` +
+		`{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":2,"remaining":1997,"percentage":1,"nextResetTime":1795284966038}]}}`,
+	deepseekaccountapi.Name:   `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1.00","granted_balance":"0.00","topped_up_balance":"1.00"}]}`,
+	openrouteraccountapi.Name: `{"data":{"byok_usage":0,"limit":5,"limit_remaining":4,"total_credits":9,"total_usage":1}}`,
+}
+
+// TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly drives every routed
+// provider over the one shared poller, through the consent rows the daemon
+// offers: turning one row off drops that provider's cached readings at once
+// and leaves the others' alone. A row wired to the wrong provider's effects,
+// or a provider whose Stop, reader and sweep name different billing
+// providers, fails here.
+func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
+	for _, stopped := range routedAccountProviders {
+		t.Run(stopped.permission, func(t *testing.T) {
+			poller := services.NewAccountPoller()
+			transports := map[string]*fixedBodyTransport{}
+			var apis []routedAccountAPI
+			for _, provider := range routedAccountProviders {
+				id := provider.permission
+				if routedAccountBodies[id] == "" {
+					t.Fatalf("routedAccountBodies has no answer for %s", id)
+				}
+				reader, err := provider.newReader(func(string, map[string]struct{}) (map[string]string, error) {
+					return map[string]string{"ANTHROPIC_BASE_URL": "https://" + provider.key.Host + "/anthropic", "ANTHROPIC_AUTH_TOKEN": "k-" + id}, nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				transports[id] = &fixedBodyTransport{body: routedAccountBodies[id]}
+				apis = append(apis, newRoutedAccountAPI(provider, poller, transports[id], reader))
+			}
+			sweepAll := func() {
+				t.Helper()
+				for _, api := range apis {
+					sweepOnce(t, api.provider.permission, api)
+				}
+			}
+
+			sweepAll()
+			sweepAll()
+			for _, provider := range routedAccountProviders {
+				if got, want := int(transports[provider.permission].calls.Load()), len(provider.destinations); got != want {
+					t.Fatalf("%s: fetches = %d before the revoke, want %d (the second sweep reads the cache)", provider.permission, got, want)
+				}
+			}
+
+			revoked := false
+			for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, apis, mistralVibeAPI{})) {
+				if row.Identity.Name == stopped.permission {
+					if err := row.Permissions[0].Remove(); err != nil {
+						t.Fatal(err)
+					}
+					revoked = true
+				}
+			}
+			if !revoked {
+				t.Fatalf("the consent catalog has no %s row", stopped.permission)
+			}
+			sweepAll()
+			for _, provider := range routedAccountProviders {
+				want := len(provider.destinations)
+				if provider.permission == stopped.permission {
+					want *= 2
+				}
+				if got := int(transports[provider.permission].calls.Load()); got != want {
+					t.Errorf("after revoking %s, %s: fetches = %d, want %d", stopped.permission, provider.permission, got, want)
+				}
+			}
+		})
+	}
+}
+
+// sweepOnce runs api's own sweep over one session routed to its provider
+// until the reading is written.
+func sweepOnce(t *testing.T, name string, api routedAccountAPI) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	written := false
+	one := oneSession{
+		st: &session.SessionState{SessionID: name, Route: &session.RouteObservation{
+			Status: session.RouteObserved, Endpoint: "https://" + api.provider.key.Host + "/anthropic", SettingsFile: "settings.json"}},
+		wrote: func() { written = true; cancel() },
+	}
+	api.provider.newSweeper(services.RoutedAccountSweeperDeps{
+		Sessions: one, Writer: one, Poller: api.poller, Credentials: api.credentials, Transport: api.transport,
+		Granted: func() bool { return true }, Log: e2eLog{}, Interval: time.Hour,
+	}).Run(ctx)
+	if !written {
+		t.Fatalf("%s: the sweep wrote no reading within 10s", name)
+	}
+}

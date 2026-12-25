@@ -73,7 +73,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
-| No current Meta or Z.ai reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/zaiaccountsweep.go:168` |
+| No current Meta, Z.ai, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/routedaccountsweep.go:255` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
 | **A credential read that succeeds** | **Not logged** | — |

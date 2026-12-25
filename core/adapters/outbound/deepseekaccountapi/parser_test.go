@@ -148,10 +148,10 @@ func TestBuildSnapshot_RejectsWhatItCannotRead(t *testing.T) {
 	}
 }
 
-// TestBuildSnapshot_BindsToNoConfirmedAccount: the response carries no
-// account id, so the snapshot must not claim one, and BalanceCovers must
-// then refuse to present it beside any session.
-func TestBuildSnapshot_BindsToNoConfirmedAccount(t *testing.T) {
+// TestBuildSnapshot_BindsToNoAccountAndNoKey: the response names neither, so
+// the snapshot must claim neither, and BalanceCovers must refuse to present it
+// beside any session until the caller has said which key it was read with.
+func TestBuildSnapshot_BindsToNoAccountAndNoKey(t *testing.T) {
 	snap, err := BuildSnapshot(fixture(t, "balance-response.documented.json"), testNow)
 	if err != nil {
 		t.Fatalf("BuildSnapshot: %v", err)
@@ -159,9 +159,16 @@ func TestBuildSnapshot_BindsToNoConfirmedAccount(t *testing.T) {
 	if snap.ConfirmedAccountRef != "" || snap.QuotaID != "" {
 		t.Fatalf("snapshot claims a scope reference (%q/%q) the response never carried", snap.ConfirmedAccountRef, snap.QuotaID)
 	}
-	use := session.BalanceUse{Provider: session.ProviderDeepSeek, Arrangement: session.BillingArrangementProviderCredits, Scope: session.BalanceScopeAccount}
-	if session.BalanceCovers(&snap, use) {
-		t.Fatal("a balance bound to no confirmed account covered a session")
+	if snap.QuotaScope != session.BalanceScopeAPIKey {
+		t.Errorf("QuotaScope = %q, want %q", snap.QuotaScope, session.BalanceScopeAPIKey)
+	}
+	for _, scope := range []string{session.BalanceScopeAccount, session.BalanceScopeAPIKey} {
+		for _, ref := range []string{"", "some-ref"} {
+			use := session.BalanceUse{Provider: session.ProviderDeepSeek, Arrangement: session.BillingArrangementProviderCredits, Scope: scope, ScopeRef: ref}
+			if session.BalanceCovers(&snap, use) {
+				t.Errorf("a balance bound to no key covered a use scoped to %s %q", scope, ref)
+			}
+		}
 	}
 }
 
@@ -240,5 +247,24 @@ func TestDeepSeekDestination_NeverDialsInTheOrdinarySuite(t *testing.T) {
 	}
 	if scanned == 0 {
 		t.Fatal("vacuity: scanned zero production .go files")
+	}
+}
+
+// TestBuildSnapshot_RefusalNeverEchoesTheResponse: the sweep writes a refusal
+// to the daemon log, so its text must name the field and never repeat what
+// the response held in it. Seen red before the fix: the amount was quoted
+// into the error, up to the transport's 1 MiB response ceiling.
+func TestBuildSnapshot_RefusalNeverEchoesTheResponse(t *testing.T) {
+	const marker = "RESPONSE-CONTENT"
+	_, err := BuildSnapshot([]byte(`{"is_available":true,"balance_infos":[{"currency":"CNY",`+
+		`"total_balance":"`+marker+`","granted_balance":"0","topped_up_balance":"1"}]}`), testNow)
+	if err == nil {
+		t.Fatal("a non-numeric amount was accepted")
+	}
+	if strings.Contains(err.Error(), marker) {
+		t.Fatalf("the refusal echoes the response into the log: %v", err)
+	}
+	if !strings.Contains(err.Error(), "total_balance") {
+		t.Errorf("err = %v, want it to name the field", err)
 	}
 }

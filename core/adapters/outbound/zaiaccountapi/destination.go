@@ -9,12 +9,7 @@
 // usage from it is ever presented as the plan's allowance.
 package zaiaccountapi
 
-import (
-	"net/url"
-	"strings"
-
-	outbound "irrlicht/core/ports/outbound"
-)
+import outbound "irrlicht/core/ports/outbound"
 
 // DestinationKey names this destination for outbound.AccountQuotaRequest and
 // for services.AccountQuotaKey.Scope.
@@ -48,12 +43,6 @@ func Auth() outbound.AuthMethod {
 
 // IsZaiRoute reports whether a redacted route endpoint
 // (session.RouteObservation.Endpoint) names Host exactly, compared on the
-// parsed hostname — never a substring, so api.z.ai.example.com and
-// example.com/api.z.ai do not qualify.
-func IsZaiRoute(endpoint string) bool {
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(u.Hostname(), Host)
-}
+// parsed hostname (routedkey.Provider.Routes): neither api.z.ai.example.com
+// nor example.com/api.z.ai qualifies.
+func IsZaiRoute(endpoint string) bool { return KeyProvider.Routes(endpoint) }

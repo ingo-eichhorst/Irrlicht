@@ -729,19 +729,19 @@ func runDaemon() {
 
 	// The daemon's one AccountPoller (accountpoller.go: "exactly one
 	// AccountPoller per daemon"), shared by every account-quota provider:
-	// Muse (issue #2007), Z.ai's coding plan (issue #2010) and Mistral Vibe
-	// (issue #2012). Revoke and
+	// Muse (issue #2007), the routed providers (routedAccountProviders: issues
+	// #2010 and #2009) and Mistral Vibe (issue #2012). Revoke and
 	// Forget act only on a provider's own keys, so the providers cannot
 	// disturb each other's cached readings. Each provider's grant/revoke
 	// effects wire into the permission catalog below; its per-session sweep
 	// is started with the other background loops once the detector exists.
 	accountPoller := services.NewAccountPoller()
 	museAPI := museAccountAPIEffects(logger, accountPoller)
-	zaiAPI := zaiAccountAPIEffects(logger, accountPoller)
+	routedAPIs := routedAccountAPIs(logger, accountPoller)
 	vibeAPI := mistralVibeEffects(logger, accountPoller)
 
 	home, _ := os.UserHomeDir()
-	effects := accountQuotaConsentEffects(museAPI, zaiAPI, vibeAPI)
+	effects := accountQuotaConsentEffects(museAPI, routedAPIs, vibeAPI)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
 	// The worker-list watcher (#2148), consent-gated like Gas Town; its path
 	// is resolved once, at startup.
@@ -834,17 +834,17 @@ func runDaemon() {
 	sweepZombies(demoMode, detector, logger)
 
 	defer startBackgroundLoops(startBackgroundLoopsDeps{
-		Detector:           detector,
-		CachedRepo:         cachedRepo,
-		GitResolver:        gitResolver,
-		PermService:        permService,
-		HookVerifier:       hookVerifier,
-		Cfg:                cfg,
-		DemoMode:           demoMode,
-		Logger:             logger,
-		MuseAccountSweeper: museAPI.sweeper(detector, cachedRepo, permService, logger),
-		MistralVibeSweeper: vibeAPI.sweeper(detector, cachedRepo, permService, logger),
-		ZaiAccountSweeper:  zaiAPI.sweeper(detector, cachedRepo, permService, logger),
+		Detector:              detector,
+		CachedRepo:            cachedRepo,
+		GitResolver:           gitResolver,
+		PermService:           permService,
+		HookVerifier:          hookVerifier,
+		Cfg:                   cfg,
+		DemoMode:              demoMode,
+		Logger:                logger,
+		MuseAccountSweeper:    museAPI.sweeper(detector, cachedRepo, permService, logger),
+		MistralVibeSweeper:    vibeAPI.sweeper(detector, cachedRepo, permService, logger),
+		RoutedAccountSweepers: routedAccountSweepers(routedAPIs, detector, cachedRepo, permService, logger),
 	})()
 
 	logger.LogInfo("startup", "", fmt.Sprintf("irrlichd %s listening on unix:%s and tcp:%s", Version, sockPath, resolvedAddr))

@@ -1,12 +1,14 @@
 // balance_coverage.go is issue #2009's binding rule for a prepaid balance:
 // which session's spend a CreditsSnapshot may be presented as covering.
 //
-// This file is rules only, the same shape as billing_attribution.go (#2013):
-// nothing in core/ calls BalanceCovers yet, because #2009's required live
-// probe could not run (no account access was available to the run that wrote
-// this — see the #2009 PR body), so no balance poller is wired to a session.
-// The rule exists first so the first integration that does attach a balance
-// to a session has exactly one predicate to go through.
+// This file is rules only, the same shape as billing_attribution.go (#2013).
+// Its one caller is the routed-account sweep
+// (core/application/services/routedaccountsweep.go, reading), which every
+// balance fetched from a provider's account API goes through before it is
+// attached to a session: DeepSeek's prepaid balance and OpenRouter's credits
+// today. Codex's Credits do not: they are read from the session's own
+// transcript, and quotainherit.go passes them on only between sessions of one
+// confirmed account.
 //
 // # Why a balance needs a binding rule at all
 //

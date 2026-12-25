@@ -1,0 +1,11 @@
+{
+  "data": {
+    "limit": null,
+    "limit_remaining": null,
+    "usage": 25.5,
+    "byok_usage": 0,
+    "include_byok_in_limit": false,
+    "is_management_key": false,
+    "effective_budget": null
+  }
+}

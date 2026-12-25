@@ -8,7 +8,6 @@ import (
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
-	"irrlicht/core/adapters/outbound/zaiaccountapi"
 	"irrlicht/core/domain/agent"
 )
 
@@ -24,10 +23,12 @@ import (
 // Claude Code's account-identity read (issue #2095 — a pseudo-adapter, not a
 // second permission on claude-code, whose revoke would stop transcript watching),
 // and the worker-list orchestrator (issue #2148 — reads one status file),
-// Z.ai's coding-plan quota (issue #2010 — the key from the settings file
-// that routed a session to api.z.ai, plus the api.z.ai egress), and Mistral
-// Vibe's browser-session permission (issue #2012 — the Chrome cookie and
-// Keychain read plus the console.mistral.ai egress).
+// one row per entry of routedAccountProviders (Z.ai's coding-plan quota,
+// issue #2010; DeepSeek's prepaid balance and OpenRouter's credits, issue
+// #2009 — each covers the key from the settings file that routed a session to
+// the provider, plus the egress to that provider), and Mistral Vibe's
+// browser-session permission (issue #2012 — the Chrome cookie and Keychain
+// read plus the console.mistral.ai egress).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -45,16 +46,18 @@ import (
 // build. Callers that read declarations rather than exercise them pass no-ops
 // — see declaredConsentCatalog.
 func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
-	return append(append([]agent.Agent{}, all...),
+	catalog := append(append([]agent.Agent{}, all...),
 		gastownadapter.PermissionDeclaration(fx.StartGastown, fx.StopGastown),
 		processlifecycle.LauncherPermissionDeclaration(),
 		processlifecycle.KittyPermissionDeclaration(),
 		processlifecycle.EndpointPermissionDeclaration(),
 		museaccountapi.PermissionDeclaration(fx.StartMuseAccountAPI, fx.StopMuseAccountAPI),
 		claudecode.AccountPermissionDeclaration(),
-		workerlist.PermissionDeclaration(fx.StartWorkerlist, fx.StopWorkerlist),
-		zaiaccountapi.PermissionDeclaration(fx.StartZaiAccountAPI, fx.StopZaiAccountAPI),
-		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe))
+		workerlist.PermissionDeclaration(fx.StartWorkerlist, fx.StopWorkerlist))
+	for _, api := range fx.RoutedAccounts {
+		catalog = append(catalog, api.provider.declaration(api.Start, api.Stop))
+	}
+	return append(catalog, mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe))
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
@@ -62,24 +65,27 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 // (startup.go's gastownEffects/workerlistEffects — the session repository and
 // the orchestrator monitor) and Muse's account-quota permission
 // (museaccountapi_effects.go's museAccountAPIEffects — the daemon-wide
-// AccountPoller), and Z.ai's (zaiaccountapi_effects.go — its poller).
+// AccountPoller), and the routed providers' (routedaccountapi_effects.go —
+// the same poller).
 type consentEffects struct {
 	StartGastown, StopGastown               func() error
 	StartMuseAccountAPI, StopMuseAccountAPI func() error
 	StartWorkerlist, StopWorkerlist         func() error
-	StartZaiAccountAPI, StopZaiAccountAPI   func() error
+	// RoutedAccounts carries one entry, and so one consent row, per routed
+	// provider.
+	RoutedAccounts []routedAccountAPI
 	// Mistral Vibe's browser-session permission (mistralvibe_effects.go).
 	StartMistralVibe, StopMistralVibe func() error
 }
 
 // accountQuotaConsentEffects is the consentEffects of the account-quota
 // providers runDaemon builds over its one AccountPoller: Muse's account API,
-// Z.ai's coding plan and Mistral Vibe's browser session. runDaemon adds the
+// the routed providers and Mistral Vibe's browser session. runDaemon adds the
 // orchestrator watchers' effects to it.
-func accountQuotaConsentEffects(muse museAccountAPI, zai zaiAccountAPI, vibe mistralVibeAPI) consentEffects {
+func accountQuotaConsentEffects(muse museAccountAPI, routed []routedAccountAPI, vibe mistralVibeAPI) consentEffects {
 	return consentEffects{
 		StartMuseAccountAPI: muse.Start, StopMuseAccountAPI: muse.Stop,
-		StartZaiAccountAPI: zai.Start, StopZaiAccountAPI: zai.Stop,
+		RoutedAccounts:   routed,
 		StartMistralVibe: vibe.Start, StopMistralVibe: vibe.Stop,
 	}
 }
@@ -92,11 +98,15 @@ func accountQuotaConsentEffects(muse museAccountAPI, zai zaiAccountAPI, vibe mis
 // standing a daemon up.
 func declaredConsentCatalog() []agent.Agent {
 	noop := func() error { return nil }
+	var routed []routedAccountAPI
+	for _, provider := range routedAccountProviders {
+		routed = append(routed, routedAccountAPI{Start: noop, Stop: noop, provider: provider})
+	}
 	return consentCatalog(agents.All(), consentEffects{
 		StartGastown: noop, StopGastown: noop,
 		StartMuseAccountAPI: noop, StopMuseAccountAPI: noop,
 		StartWorkerlist: noop, StopWorkerlist: noop,
-		StartZaiAccountAPI: noop, StopZaiAccountAPI: noop,
+		RoutedAccounts:   routed,
 		StartMistralVibe: noop, StopMistralVibe: noop,
 	})
 }

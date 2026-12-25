@@ -161,8 +161,8 @@ const (
 	ResolverKeychain = "keychain"
 	ResolverBrowser  = "browser-profile"
 	// ResolverNotImplemented: the route needs a credential and no resolver
-	// for it ships yet (issue #2009: DeepSeek's parser landed before its key
-	// location could be inspected). Distinct from ResolverNone, which says
+	// for it ships yet (DeepSeek's parser landed in PR #2070 before its key
+	// reader did, issue #2009; no manifest uses this kind today). Distinct from ResolverNone, which says
 	// the route needs no credential at all. It names no location: a location
 	// would be a claim about where the credential lives, which is exactly
 	// what has not been established.

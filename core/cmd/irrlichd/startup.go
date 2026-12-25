@@ -1279,9 +1279,11 @@ type startBackgroundLoopsDeps struct {
 	// MistralVibeSweeper binds the Mistral Vibe plan reading to live vibe
 	// sessions (#2012); nil when its transport could not be built.
 	MistralVibeSweeper *services.MistralVibeSweeper
-	// ZaiAccountSweeper polls the Z.ai quota for Z.ai-routed sessions
-	// (#2010); nil when its parts could not be built.
-	ZaiAccountSweeper *services.ZaiAccountSweeper
+	// RoutedAccountSweepers poll the account reading of sessions bound to a
+	// provider by their observed route, one per routedAccountProviders entry
+	// (Z.ai's quota, #2010; DeepSeek's and OpenRouter's balances, #2009). An
+	// entry is nil when its parts could not be built.
+	RoutedAccountSweepers []*services.RoutedAccountSweeper
 }
 
 func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
@@ -1319,8 +1321,10 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		if deps.MistralVibeSweeper != nil {
 			go deps.MistralVibeSweeper.Run(detectorCtx)
 		}
-		if deps.ZaiAccountSweeper != nil {
-			go deps.ZaiAccountSweeper.Run(detectorCtx)
+		for _, sweeper := range deps.RoutedAccountSweepers {
+			if sweeper != nil {
+				go sweeper.Run(detectorCtx)
+			}
 		}
 		// Hooks are delivered by Claude Code's native `type: http` transport
 		// straight to the daemon (#1161) — no curl, no shell — so there is no
