@@ -158,6 +158,9 @@ make_repo() {
   # tmux-teardown-check.sh sources tools/lib/await-gone.sh by relative path.
   mkdir -p "$r/tools/lib"
   cp "$REAL_REPO/tools/lib/await-gone.sh" "$r/tools/lib/"
+  # The price snapshot the replay step starts from (lib/replay-prices.sh).
+  mkdir -p "$r/tools/onboarding-factory/cmd/replay/testdata"
+  cp "$REAL_REPO/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$r/tools/onboarding-factory/cmd/replay/testdata/"
 
   cat > "$r/tools/onboarding-factory/scripts/precheck.sh" <<'EOF'
 #!/usr/bin/env bash
