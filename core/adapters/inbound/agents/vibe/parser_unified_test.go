@@ -268,3 +268,155 @@ func TestSidecarPath_UnifiedSegment(t *testing.T) {
 		t.Fatalf("cwdFromSidecar(segment) = %q, want %q (PID discovery's fallback)", got, fixtureCWD)
 	}
 }
+
+// ── /compact ────────────────────────────────────────────────────────────────
+
+// The records of a /compact between turns, in the order a real 3.2.9 journal
+// held them (measured 2026-12-25): the reserved command opens a segment of its
+// own, session.status reads idle in every envelope while the summary is
+// written, and the command's receipt follows the settled entry.
+
+func compactCommand(id string) map[string]any {
+	return map[string]any{
+		"client_command_id": id, "method": "app_server/session/compact",
+		"params": map[string]any{"instructions": ""}, "abandon_on_restart": true,
+	}
+}
+
+func compactionEntry(op, status, message string) map[string]any {
+	return map[string]any{"op": op, "id": "checkpoint-compaction-1", "entry": map[string]any{
+		"type": "checkpoint", "kind": "compaction", "id": "checkpoint-compaction-1",
+		"generationStatus": status, "message": message, "turnId": nil,
+	}}
+}
+
+func idleAfter(turnStatus string) map[string]any {
+	return envelope(map[string]any{"type": "idle"}, map[string]any{"id": "t", "status": turnStatus,
+		"error": map[string]any{"message": "rate limited", "code": "rate_limit"}})
+}
+
+func compactionStart(t *testing.T, turnStatus string) []string {
+	t.Helper()
+	return []string{
+		recordLine(t, "command_reserved", compactCommand("compact-1")),
+		recordLine(t, "projection_delta", delta(setEnvelope(idleAfter(turnStatus)))),
+		recordLine(t, "projection_delta", delta(
+			compactionEntry("append_entry", "in_progress", "Compacting context"), setEnvelope(idleAfter(turnStatus)))),
+	}
+}
+
+func compactionEnd(t *testing.T, turnStatus, message string) []string {
+	t.Helper()
+	return []string{
+		recordLine(t, "projection_delta", delta(
+			compactionEntry("replace_entry", "completed", message), setEnvelope(idleAfter(turnStatus)))),
+		recordLine(t, "receipt_succeeded", map[string]any{"client_command_id": "compact-1", "response": map[string]any{}}),
+	}
+}
+
+// A /compact is work from the command until its receipt, though Vibe calls the
+// session idle throughout. The first pass must hold no turn end either: a
+// turn_done followed by the in_progress entry reads as two turns in one pass
+// (SawMidPassTurnBoundary), which the daemon showed as a ready → working →
+// ready → working → ready burst within 1 ms.
+func TestUnifiedParser_CompactionIsWorkUntilItsReceipt(t *testing.T) {
+	// Success and failure end alike: the entry settles as completed and the
+	// command gets a succeeded receipt (source-read, 3.2.9 _projection.py
+	// _failed_compaction_entry and _runtime.py _receipted_command_locked).
+	for _, message := range []string{"Context compacted", "Context compaction failed"} {
+		t.Run(message, func(t *testing.T) {
+			path := filepath.Join(unifiedSession(t), "0000000000000016.jsonl")
+			tl := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+
+			appendLines(t, path, compactionStart(t, "completed")...)
+			m := tail(t, tl)
+			if m.LastEventType != "assistant_message" {
+				t.Errorf("while compacting: LastEventType = %q, want assistant_message (work in progress)", m.LastEventType)
+			}
+			if m.SawMidPassTurnBoundary {
+				t.Error("while compacting: a turn boundary was seen, want none — no turn ended")
+			}
+
+			appendLines(t, path, compactionEnd(t, "completed", message)...)
+			if m = tail(t, tl); m.LastEventType != "turn_done" {
+				t.Errorf("after the receipt: LastEventType = %q, want turn_done", m.LastEventType)
+			}
+		})
+	}
+}
+
+// Everything that must end an open compaction, so no session can stay on
+// working for good: the receipt_failed that Vibe writes when it resumes a
+// session it was quit from while compacting (measured on 3.2.9), a session that
+// failed or was archived, and the next prompt's own turn end.
+func TestUnifiedParser_CompactionAlwaysEnds(t *testing.T) {
+	turn := map[string]any{"id": "t2", "status": "completed"}
+	cases := map[string][]map[string]any{
+		"resumed after a quit": {
+			record(t, "receipt_failed", map[string]any{"client_command_id": "compact-1", "reason": "restart"}),
+		},
+		"session failed": {
+			record(t, "projection_delta", delta(setEnvelope(envelope(map[string]any{"type": "failed", "message": "x"}, turn)))),
+		},
+		"session archived": {
+			record(t, "projection_delta", delta(setEnvelope(envelope(map[string]any{"type": "archived"}, turn)))),
+		},
+		"next prompt, receipt never written": {
+			record(t, "command_reserved", map[string]any{"client_command_id": "queue-1", "method": "turn/start"}),
+			record(t, "projection_delta", delta(setEnvelope(envelope(map[string]any{"type": "idle"}, turn)))),
+		},
+	}
+	for name, records := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := &Parser{}
+			if ev := parse(p, record(t, "command_reserved", compactCommand("compact-1"))); ev.EventType != "assistant_message" {
+				t.Fatalf("the /compact command → %q (skip %v), want assistant_message", ev.EventType, ev.Skip)
+			}
+			var last *tailer.ParsedEvent
+			for _, r := range records {
+				last = parse(p, r)
+			}
+			if last.EventType != "turn_done" {
+				t.Fatalf("EventType = %q (skip %v), want turn_done", last.EventType, last.Skip)
+			}
+			if ev := parse(p, record(t, "projection_delta", delta(setEnvelope(idleAfter("completed"))))); ev.EventType != "turn_done" {
+				t.Fatalf("a later idle envelope → %q, want turn_done: the compaction is still held open", ev.EventType)
+			}
+		})
+	}
+}
+
+// Another command's receipt says nothing about the compaction, and a receipt
+// with no compaction open is not an event at all.
+func TestUnifiedParser_OtherReceiptsAreNotEvents(t *testing.T) {
+	other := map[string]any{"client_command_id": "queue-1", "response": map[string]any{}}
+	p := &Parser{}
+	if ev := parse(p, record(t, "receipt_succeeded", other)); !ev.Skip {
+		t.Errorf("a receipt with no compaction open → %q, want skipped", ev.EventType)
+	}
+	parse(p, record(t, "command_reserved", compactCommand("compact-1")))
+	if ev := parse(p, record(t, "receipt_succeeded", other)); !ev.Skip {
+		t.Errorf("another command's receipt → %q, want skipped", ev.EventType)
+	}
+	if ev := parse(p, record(t, "projection_delta", delta(setEnvelope(idleAfter("completed"))))); ev.EventType != "assistant_message" {
+		t.Errorf("after another command's receipt an idle envelope → %q, want assistant_message (still compacting)", ev.EventType)
+	}
+}
+
+// Compacting after a failed turn does not repair that turn: Vibe still reports
+// it as the latest one, so its error stands again once the compaction is over.
+// While it runs no error is shown, which would read as the error state.
+func TestUnifiedParser_CompactionKeepsTheFailedTurnsError(t *testing.T) {
+	path := filepath.Join(unifiedSession(t), "0000000000000016.jsonl")
+	tl := tailer.NewTranscriptTailer(path, &Parser{}, AdapterName)
+	appendLines(t, path, compactionStart(t, "failed")...)
+	if m := tail(t, tl); m.SessionError != nil {
+		t.Errorf("while compacting: session error %+v, want none — the session is at work", m.SessionError)
+	}
+	appendLines(t, path, compactionEnd(t, "failed", "Context compacted")...)
+	m := tail(t, tl)
+	if m.LastEventType != "turn_done" || m.SessionError == nil || m.SessionError.Class != "rate_limit" {
+		t.Fatalf("after compacting a failed turn's session: %q, error %+v; want turn_done with the turn's rate_limit error",
+			m.LastEventType, m.SessionError)
+	}
+}

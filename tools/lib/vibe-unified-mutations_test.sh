@@ -12,7 +12,8 @@
 # and used in PID discovery) and the child-store exclusion — so each mutation
 # below removes one, and its named test in core/adapters/inbound/agents/vibe/
 # must go red. Row 13 is about the detector tests' fixture instead, in
-# core/application/services/.
+# core/application/services/. The /compact rows cover the rule that a compaction
+# is work until its command's receipt.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -210,6 +211,63 @@ assert_go_test_goes_red \
   'return discoverByCWDAndCmdLine(processCmdPattern, cwd, disambiguate, nil)' \
   'TestDiscoverPID_DropsHelperCandidates$' \
   'with the app-server helper (200) dropped'
+
+# ── /compact: work until its receipt ────────────────────────────────────────
+assert_go_test_goes_red \
+  "a /compact command opens nothing" \
+  "$PARSER" \
+  'p.unified.compacting = jsonString(payload, "client_command_id")' \
+  '_ = payload' \
+  'TestUnifiedParser_CompactionIsWorkUntilItsReceipt$' \
+  'while compacting: LastEventType'
+
+assert_go_test_goes_red \
+  "a failed or archived session counts as compacting" \
+  "$PARSER" \
+  'typ == "idle" && p.unified.compacting != ""' \
+  'p.unified.compacting != ""' \
+  'TestUnifiedParser_CompactionAlwaysEnds$' \
+  'want turn_done'
+
+assert_go_test_goes_red \
+  "the next prompt leaves the compaction open" \
+  "$PARSER" \
+  $'\t\tp.endCompaction()\n\t\tev.EventType = "turn_start"' \
+  $'\t\tev.EventType = "turn_start"' \
+  'TestUnifiedParser_CompactionAlwaysEnds$' \
+  'want turn_done'
+
+assert_go_test_goes_red \
+  "an abandoned command's receipt is skipped" \
+  "$PARSER" \
+  'case recordReceiptSucceeded, recordReceiptFailed:' \
+  'case recordReceiptSucceeded:' \
+  'TestUnifiedParser_CompactionAlwaysEnds$' \
+  'want turn_done'
+
+assert_go_test_goes_red \
+  "any command's receipt ends the compaction" \
+  "$PARSER" \
+  'if id == "" || id != p.unified.compacting' \
+  'if id == ""' \
+  'TestUnifiedParser_OtherReceiptsAreNotEvents$' \
+  'want skipped'
+
+assert_go_test_goes_red \
+  "the failed turn's error is lost with the compaction" \
+  "$PARSER" \
+  'ev.SessionError = p.unified.compactionError' \
+  '_ = p.unified.compactionError' \
+  'TestUnifiedParser_CompactionKeepsTheFailedTurnsError$' \
+  $'want turn_done with the turn\'s rate_limit error'
+
+assert_go_test_goes_red \
+  "the failed turn's error is shown while compacting" \
+  "$PARSER" \
+  'p.unified.compactionError = sessionError' \
+  'p.unified.compactionError, ev.SessionError = sessionError, sessionError' \
+  'TestUnifiedParser_CompactionKeepsTheFailedTurnsError$' \
+  'the session is at work'
 
 # ── 13. the detector tests' fixture waits for the startup re-evaluation ──
 # This one mutates a test fixture. Without the wait, the re-evaluation could

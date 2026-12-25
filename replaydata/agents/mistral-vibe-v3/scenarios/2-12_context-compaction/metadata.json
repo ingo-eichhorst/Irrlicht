@@ -2,11 +2,11 @@
   "scenario_id": "context-compaction",
   "metadata": {
     "agent_supports": "yes",
-    "daemon_capability": "bug",
+    "daemon_capability": "full",
     "driver_capability": "ready",
     "agent_cli_version": "3.2.9",
     "confidence": 0.85,
-    "notes": "agent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready"
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
   },
   "details": {
     "assessment": {
@@ -15,14 +15,13 @@
       "agent": "mistral-vibe-v3",
       "assessed_at": "2026-12-25T00:00:00Z",
       "agent_supports": "yes",
-      "daemon_capability": "bug",
+      "daemon_capability": "full",
       "driver_capability": "ready",
       "confidence": 0.85,
-      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready\n\n## Reasoning\n\nVibe 3.2.9 compacts in place and journals it: a projection_delta appends an entry {type: checkpoint, kind: compaction, generationStatus: in_progress} and a later one replaces it with completed. The signal is on disk, and the canonical acceptance asks for working during a compaction, so this is a gap in the adapter. The driver's wait for the compaction record, written from Vibe's source in #2287, matched the real record.",
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\nVibe 3.2.9 compacts in place and journals it: the reserved command app_server/session/compact, a checkpoint entry of kind compaction that goes from in_progress to completed, and the command's receipt. session.status stays idle throughout, so the parser counts the command as work until its receipt. The driver's wait for the compaction record, written from Vibe's source in #2287, matched the real record.",
       "caveats": [
-        "The held recording's journal carries both compaction entries (in_progress at 1798155541301, completed at 1798155547260 ms since the epoch). Its 8 other phases passed; only compaction_work failed.",
-        "While known_failing is set, the grader waives every phase of this cell, not only compaction_work: a copy with turn 2's working removed still graded green.",
-        "A fix belongs in core/adapters/inbound/agents/vibe/parser_unified.go and is outside #2190."
+        "Only a successful /compact is recorded. Two more ends were driven by hand on 3.2.9: Esc does not stop the compaction, and quitting Vibe during it leaves the command open until a resumed Vibe finishes it and writes receipt_failed. A failed compaction is read from Vibe's source. All of them have unit tests in parser_unified_test.go.",
+        "Automatic compaction runs inside a turn, where the session is running anyway; it is not recorded."
       ],
       "sources": [
         {
@@ -93,7 +92,7 @@
       ],
       "verify": [
         "/compact lands in the same session store",
-        "KNOWN FAILING: working during the compaction",
+        "working during the whole compaction, ready after it",
         "the turn after it runs on the same session"
       ],
       "settings": {},

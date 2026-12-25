@@ -184,6 +184,9 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/2-11_auto-classified-permission/recordings/2026-12-25-00-40-06_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
+	"mistral-vibe-v3/scenarios/2-12_context-compaction/recordings/2026-12-25-12-46-43_irrlichd-0.6.11+8748367/transcript.jsonl": {
+		Stops: 2, Reproduced: 2,
+	},
 	"mistral-vibe-v3/scenarios/2-13_turn-end-terminal-text/recordings/2026-12-01-21-14-40_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
