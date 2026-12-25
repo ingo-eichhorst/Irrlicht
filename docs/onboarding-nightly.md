@@ -369,6 +369,9 @@ every night too:
 - The version held in a night that was started by hand. The night does not open a
   pull request for that one.
 
+One draft goes untold: when a night is killed right after it opened the pull
+request, the next night records it as `exists` and tells nobody.
+
 ### Telling somebody
 
 `IRRLICHT_NIGHTLY_NOTIFY` names a program (a path or a name on PATH, not a command

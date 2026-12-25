@@ -317,6 +317,14 @@ if section red "red, halted and unfinished nights"; then
   sched --agents codex
   assert_eq "it is due again" "core" "$(rec '.due[0].decision')"
 
+  held_line() { grep '^Held every spec' "$CTL/notify.text"; }
+  new_case redbeside; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo red > "$CTL/cell.codex.basic-turn"
+  told --agents codex,pi
+  assert_eq "a red agent beside a green one is not told as held" "1 Held every spec: pi 1.11.0 (core cells)." "$RC $(held_line)"
+  new_case refusedbeside; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo not_run > "$CTL/cell.codex.basic-turn"
+  told --agents codex,pi
+  assert_eq "nor is one whose run was not concluded" "2 Held every spec: pi 1.11.0 (core cells)." "$RC $(held_line)"
+
   new_case notready; new_release; echo notready > "$CTL/night.core"
   told --agents codex
   assert_eq "a night where no agent could start is red" "1" "$RC"
@@ -507,6 +515,19 @@ if section retry "a pull request that an earlier night could not open"; then
   missed superseded; echo 0.182.0 > "$CTL/latest.codex"
   told --agents codex
   assert_eq "a version that is no longer the latest gives way to the new one" "0 0.182.0" "$RC $(rec '[.prs[].version] | join(",")')"
+
+  # What settles one pull request must be its own: a night opened another one, and
+  # the push of this one fails the night after.
+  after_another() { # <label> <agents> <agent> <version>
+    echo 1 > "$CTL/push-rc"; told --agents "$2"; rm "$CTL/push-rc"
+    assert_eq "$1: the push fails" "2 $3 $4 failed 1" "$RC $(rec '.prs[] | "\(.agent) \(.version) \(.result)"') $(creates)"
+    told --agents "$2"
+    assert_eq "$1: the next night opens it" "0 $3 $4 opened 2" "$RC $(rec '.prs[] | "\(.agent) \(.version) \(.result)"') $(creates)"
+  }
+  new_case oldversion; new_release; told --agents codex; echo 0.182.0 > "$CTL/latest.codex"
+  after_another "an older version has its pull request" codex codex 0.182.0
+  new_case otheragent; new_release; told --agents codex; echo 0.181.0 > "$CTL/latest.pi"
+  after_another "another agent has one for the same version" codex,pi pi 0.181.0
 
   new_case nopr; new_release; : > "$CTL/pr-create-fails"
   told --agents codex; rm "$CTL/pr-create-fails"

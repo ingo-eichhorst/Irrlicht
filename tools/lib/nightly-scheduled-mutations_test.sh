@@ -93,6 +93,9 @@ assert_go_red "a held version offered though a later core night was red" "$DUE_G
 assert_go_red "a held version offered though a later canary was red" "$DUE_GO" \
   $' && h.probe.verdict() != verdictRed' $'' \
   "$DUE" "${D}a_red_canary_run_after_it_withdraws_the_offer"
+assert_go_red "a run that was not concluded withdraws the offer" "$DUE_GO" \
+  $'\t\tif onLatest && r.Concluded {' $'\t\tif onLatest {' \
+  "$DUE" "${D}a_red_run_that_was_not_concluded_does_not_withdraw_it"
 assert_go_red "a red run of another version withdraws the offer" "$DUE_GO" \
   $'\t\tif onLatest && r.Concluded {' $'\t\tif r.Concluded {' \
   "$DUE" "${D}a_red_run_of_another_version_does_not_withdraw_it"
@@ -264,12 +267,24 @@ assert_sh_red "a mutation suite that did not pass ignored" "$SCHED_SH" \
 assert_sh_red "what held not told" "$SCHED_SH" \
   $'| if . == [] then [] else ["Held every spec' $'| if true then [] else ["Held every spec' \
   "$SCHED_TEST pr" "FAIL: beside what held"
+assert_sh_red "a red agent told as held" "$SCHED_SH" \
+  $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.concluded) |' \
+  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 Held every spec: pi 1.11.0 (core cells).] got [1 Held every spec: codex 0.181.0"
+assert_sh_red "an agent whose run was not concluded told as held" "$SCHED_SH" \
+  $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.verdict != "red") |' \
+  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 Held every spec: pi 1.11.0 (core cells).] got [2 Held every spec: codex 0.181.0"
 assert_sh_red "a missing pull request not tried again" "$SCHED_SH" \
   $'select((.held // "") != "")' $'select(false)' \
   "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened" "FAIL: a night that was killed between its cells and its pull request is made up for"
 assert_sh_red "a failed try taken for a pull request" "$SCHED_SH" \
   $' and (.result == "opened" or .result == "exists"))' $')' \
   "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened"
+assert_sh_red "a pull request of an older version taken for this one" "$SCHED_SH" \
+  $'.agent == $a and .version == $v and (.result' $'.agent == $a and (.result' \
+  "$SCHED_TEST retry" "FAIL: an older version has its pull request: the next night opens it — expected [0 codex 0.182.0 opened 2] got [0  1]"
+assert_sh_red "another agent's pull request taken for this one" "$SCHED_SH" \
+  $'.agent == $a and .version == $v and (.result' $'.version == $v and (.result' \
+  "$SCHED_TEST retry" "FAIL: another agent has one for the same version: the next night opens it — expected [0 pi 0.181.0 opened 2] got [0  1]"
 assert_sh_red "a known pull request asked for every night" "$SCHED_SH" \
   $' && ! pr_settled "$agent" "$version" || continue' $' || continue' \
   "$SCHED_TEST retry" "FAIL: the night after that is idle, though nobody merged it" "FAIL: and does not ask GitHub" "FAIL: once — expected [idle]"
