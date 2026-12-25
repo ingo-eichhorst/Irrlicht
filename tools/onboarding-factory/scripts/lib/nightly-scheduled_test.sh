@@ -303,7 +303,7 @@ if section red "red, halted and unfinished nights"; then
   new_case login; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo "the link is gone" > "$CTL/login.codex"
   told --agents codex,pi
   assert_eq "a damaged login is a red night though every cell held" "1 red" "$RC $(rec .outcome)"
-  assert_contains "the text says that the version is not recorded, and why" "codex: 0.181.0 held every spec and is not recorded as verified: the night itself is red: codex's login: the link is gone" "$(cat "$CTL/notify.text")"
+  assert_contains "the text says that the version is not recorded, and why" "codex: no cell was red on 0.181.0, and it is not recorded as verified: the night itself is red: codex's login: the link is gone" "$(cat "$CTL/notify.text")"
   assert_eq "the other agent of the night gets its pull request" "pi opened" "$(rec '.prs[] | "\(.agent) \(.result)"')"
   sched --agents codex,pi
   assert_eq "and only the one with the damaged login is driven again" "codex core, pi skip" "$(rec '[.due[] | "\(.agent) \(.decision)"] | join(", ")')"
@@ -318,13 +318,13 @@ if section red "red, halted and unfinished nights"; then
   sched --agents codex
   assert_eq "it is due again" "core" "$(rec '.due[0].decision')"
 
-  held_line() { grep '^Held every spec' "$CTL/notify.text"; }
+  held_line() { grep '^No red cell' "$CTL/notify.text"; }
   new_case redbeside; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo red > "$CTL/cell.codex.basic-turn"
   told --agents codex,pi
-  assert_eq "a red agent beside a green one is not told as held" "1 Held every spec: pi 1.11.0 (core cells)." "$RC $(held_line)"
+  assert_eq "a red agent beside a green one is not told as held" "1 No red cell: pi 1.11.0 (core cells)." "$RC $(held_line)"
   new_case refusedbeside; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo not_run > "$CTL/cell.codex.basic-turn"
   told --agents codex,pi
-  assert_eq "nor is one whose run was not concluded" "2 Held every spec: pi 1.11.0 (core cells)." "$RC $(held_line)"
+  assert_eq "nor is one whose run was not concluded" "2 No red cell: pi 1.11.0 (core cells)." "$RC $(held_line)"
 
   new_case notready; new_release; echo notready > "$CTL/night.core"
   told --agents codex
@@ -417,7 +417,7 @@ if section pr "the pull request that records a verified version"; then
   told --agents codex
   assert_eq "a push that failed is exit 2 and opens none" "2 0" "$RC $(creates)"
   assert_contains "a push that failed is told" "no pull request for codex 0.181.0: tools/push-attested.sh did not push" "$(cat "$CTL/notify.text")"
-  assert_contains "beside what held" "Held every spec: codex 0.181.0 (core cells)." "$(cat "$CTL/notify.text")"
+  assert_contains "beside what held" "No red cell: codex 0.181.0 (core cells)." "$(cat "$CTL/notify.text")"
   assert_eq "after it the checkout is back too" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
 
   new_case pushnostatus; new_release; echo 3 > "$CTL/push-rc"
@@ -473,7 +473,7 @@ if section retry "a pull request that an earlier night could not open"; then
   missed twice; echo 1 > "$CTL/push-rc"
   told --agents codex
   assert_eq "a retry that fails is exit 2 and told again" "2 could_not_run 2" "$RC $(rec .outcome) $(count notify)"
-  assert_contains "with the night whose cells held" "Held every spec: codex 0.181.0 (core cells of $OLD)." "$(cat "$CTL/notify.text")"
+  assert_contains "with the night whose cells held" "No red cell: codex 0.181.0 (core cells of $OLD)." "$(cat "$CTL/notify.text")"
   rm "$CTL/push-rc"
   told --agents codex
   assert_eq "and the night after tries once more" "0 1 1" "$RC $(creates) $(count nightly)"

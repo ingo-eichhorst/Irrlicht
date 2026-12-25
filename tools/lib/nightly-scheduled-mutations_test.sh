@@ -286,14 +286,14 @@ assert_sh_red "a mutation suite that did not pass ignored" "$SCHED_SH" \
   $'  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites' $'  true || { PR_WHY="the mutation suites' \
   "$SCHED_TEST pr" "FAIL: a mutation suite that did not pass is exit 2, and nothing is pushed — expected [2 0 0] got [2 1 0]"
 assert_sh_red "what held not told" "$SCHED_SH" \
-  $'| if . == [] then [] else ["Held every spec' $'| if true then [] else ["Held every spec' \
+  $'| if . == [] then [] else ["No red cell' $'| if true then [] else ["No red cell' \
   "$SCHED_TEST pr" "FAIL: beside what held"
 assert_sh_red "a red agent told as held" "$SCHED_SH" \
   $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.concluded) |' \
-  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 Held every spec: pi 1.11.0 (core cells).] got [1 Held every spec: codex 0.181.0"
+  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 No red cell: pi 1.11.0 (core cells).] got [1 No red cell: codex 0.181.0"
 assert_sh_red "an agent whose run was not concluded told as held" "$SCHED_SH" \
   $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.verdict != "red") |' \
-  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 Held every spec: pi 1.11.0 (core cells).] got [2 Held every spec: codex 0.181.0"
+  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 No red cell: pi 1.11.0 (core cells).] got [2 No red cell: codex 0.181.0"
 assert_sh_red "a missing pull request not tried again" "$SCHED_SH" \
   $'select((.held // "") != "")' $'select(false)' \
   "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened" "FAIL: a night that was killed between its cells and its pull request is made up for"
