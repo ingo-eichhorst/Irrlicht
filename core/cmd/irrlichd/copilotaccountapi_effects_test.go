@@ -31,8 +31,9 @@ import (
 // Issue #2011's daemon wiring, end to end: the production transport,
 // destination, parser, permission row, sweep and sessions endpoint, over a
 // stand-in for api.github.com and a script in gh's place. No test here can run
-// the real gh (copilotaccountapi's TestInstalledGH_OnlyTheDaemonsWiringNamesIt)
-// or reach GitHub (installHostStandIn, installLoopbackOnlyDials).
+// the real gh (a scan in copilotaccountapi's ghlogin_test.go) or reach GitHub
+// (installHostStandIn, installLoopbackOnlyDials). That runDaemon builds the
+// parts with the real gh and starts their sweep is TestDaemonStartupSmoke's.
 
 const copilotTestToken = "gho_stand-in-login-0123456789"
 
@@ -387,13 +388,7 @@ func TestCopilotPlan_RevokeEndsARunningGH(t *testing.T) {
 	}
 }
 
-// TestCopilotAccountAPI_ProductionPartsAreBuilt: the daemon's own constructor
-// builds a sweeper. It is not run: its login reader has the real gh.
-func TestCopilotAccountAPI_ProductionPartsAreBuilt(t *testing.T) {
-	api := copilotAccountAPIEffects(e2eLog{}, services.NewAccountPoller())
-	if api.sweeper(nil, nil, nil, e2eLog{}) == nil {
-		t.Error("the production parts give no sweeper")
-	}
+func TestCopilotAccountAPI_NoSweepWithoutATransport(t *testing.T) {
 	if (copilotAccountAPI{}).sweeper(nil, nil, nil, e2eLog{}) != nil {
 		t.Error("a sweeper without a transport")
 	}

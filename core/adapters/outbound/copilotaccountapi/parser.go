@@ -102,10 +102,13 @@ type plan struct {
 // does not name the product: the recorded Copilot Free answer says
 // "individual", and so does Copilot Pro in VS Code's source.
 //
-// Only the first row has been seen in an answer. The others are the pairs VS
-// Code's source gives those plans (chatEntitlementService.ts, getChatEntitlement
-// and SIMULATED_PLANS). A pair that is not here is refused, which includes the
-// yearly plans: no source names their sku.
+// Only the first row has been seen in an answer. The others come from VS Code's
+// source (chatEntitlementService.ts at 6fe227983f68): individual_edu from
+// getChatEntitlement, the other pairs from SIMULATED_PLANS, the answers it makes
+// up for its own testing. That table is weak evidence. It gives Copilot Free the
+// copilot_plan "free", and the recorded answer has "individual". A pair that is
+// not here is refused, so a wrong row shows nothing rather than another plan.
+// The yearly plans are not here: no source names their sku.
 var plans = []plan{
 	{"free_limited_copilot", []string{"individual"}, "Copilot Free", bucketChat},
 	{"free_educational_quota", []string{"individual", "individual_edu"}, "Copilot Student", bucketPremium},

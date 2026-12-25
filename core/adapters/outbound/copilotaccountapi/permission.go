@@ -28,7 +28,9 @@ const (
 		"The quota is shown on a session only while its transcript shows that Copilot charged the model in " +
 		"use, so a session on your own model key shows none, and neither does a new session before its first " +
 		"answer. A plan that an organization or enterprise pays for is not shown at all. " +
-		"The login is read once per grant and kept in memory; it is never stored, logged or shown. If gh " +
+		"The login can do on GitHub whatever you allowed gh to do; Irrlicht uses it for this one read. " +
+		"It is read once per grant, and again only after GitHub refused it. It is kept in memory, and " +
+		"never stored, logged or shown. If gh " +
 		"keeps it in the macOS Keychain, macOS may ask you to allow the read. After logging in to gh for " +
 		"the first time, or as another user, turn this off and on again. Turning this off stops every " +
 		"further read and every further request to api.github.com at once, cancels a request in flight, " +

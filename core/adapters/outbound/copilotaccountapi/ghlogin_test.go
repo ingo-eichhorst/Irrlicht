@@ -188,33 +188,33 @@ func TestInstalledGH_NeverSearchesPATH(t *testing.T) {
 	}
 }
 
-// TestInstalledGH_OnlyTheDaemonsWiringNamesIt: a resolver with the real finder
-// runs the real `gh auth token`, so no test may hold one. The scan covers every
-// .go file of core. This file is the one other place the name may be in.
+// TestInstalledGH_OnlyTheDaemonsWiringNamesIt: a login reader with the real
+// finder runs the real `gh auth token`, so no test may hold one, nor build the
+// daemon's parts that do. The scan covers every .go file of core but this one,
+// which names what it forbids.
 func TestInstalledGH_OnlyTheDaemonsWiringNamesIt(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	allowed := []string{
-		filepath.Join("adapters", "outbound", "copilotaccountapi", "ghlogin.go"),
-		filepath.Join("adapters", "outbound", "copilotaccountapi", "ghlogin_test.go"),
-		filepath.Join("cmd", "irrlichd", "copilotaccountapi_effects.go"),
+	wiring := filepath.Join("cmd", "irrlichd", "copilotaccountapi_effects.go")
+	allowed := map[string][]string{
+		"InstalledGH":               {filepath.Join("adapters", "outbound", "copilotaccountapi", "ghlogin.go"), wiring},
+		"copilotAccountAPIEffects(": {wiring, filepath.Join("cmd", "irrlichd", "main.go")},
 	}
-	seen := map[string]bool{}
+	seen := map[string][]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == filepath.Join("adapters", "outbound", "copilotaccountapi", "ghlogin_test.go") {
 			return err
 		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(src), "InstalledGH") {
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			seen[rel] = true
-			if !slices.Contains(allowed, rel) {
-				t.Errorf("%s names InstalledGH: it would run the real gh", rel)
+		for name := range allowed {
+			if strings.Contains(string(src), name) {
+				seen[name] = append(seen[name], rel)
 			}
 		}
 		return nil
@@ -222,9 +222,10 @@ func TestInstalledGH_OnlyTheDaemonsWiringNamesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range allowed {
-		if !seen[a] {
-			t.Errorf("vacuity: the scan did not find InstalledGH in %s", a)
+	for name, want := range allowed {
+		slices.Sort(seen[name])
+		if !slices.Equal(seen[name], want) {
+			t.Errorf("%s is in %q, want it in exactly %q: a test that has it runs the real gh", name, seen[name], want)
 		}
 	}
 }
