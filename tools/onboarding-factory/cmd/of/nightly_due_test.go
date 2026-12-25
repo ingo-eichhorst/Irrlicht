@@ -20,7 +20,7 @@ type schedNight struct {
 	Agent         string            `json:"agent"`
 	Version       string            `json:"version"`
 	Only          []string          `json:"only"`  // selected cells; default the core ones
-	Cells         map[string]string `json:"cells"` // cell -> green (default)|yellow|undiffed|flaky|red|red_on_control|drift|not_run|halted|missing
+	Cells         map[string]string `json:"cells"` // cell -> green (default)|yellow|undiffed|flaky|known_failing|flaky_known_failing|check_lost|red|red_on_control|drift|not_run|halted|missing
 	Under         string            `json:"under"` // a subdirectory of a scheduled night's directory
 	Incomplete    bool              `json:"incomplete"`
 	NotReady      bool              `json:"not_ready"`
@@ -71,9 +71,20 @@ func attemptsAs(t *testing.T, state string) []map[string]any {
 		c["role"], c["version_requested"], c["version_start"], c["version_end"] = roleControl, "0.147.0", "0.147.0", "0.147.0"
 		return c
 	}
+	checked := func(text string) map[string]any {
+		a := ran(0, 0, "")
+		a["check_json"] = text
+		return a
+	}
 	switch state {
 	case "", "green":
 		return []map[string]any{ran(0, 0, "")}
+	case "known_failing":
+		return []map[string]any{checked(checkKnownFailing)}
+	case "flaky_known_failing":
+		return []map[string]any{red, checked(checkKnownFailing)}
+	case "check_lost":
+		return []map[string]any{checked("")}
 	case "yellow":
 		return []map[string]any{ran(0, 1, "+key_paths a.`b` under "+os.Getenv("HOME")+"/x")}
 	case "undiffed":
@@ -144,6 +155,7 @@ func writeSchedNight(t *testing.T, dir string, n schedNight) {
 			for k, v := range a {
 				line[k] = v
 			}
+			writeCheckResult(t, dir, line)
 			b, err := json.Marshal(line)
 			if err != nil {
 				t.Fatal(err)
@@ -347,11 +359,45 @@ func TestNightlyOutcomeBody(t *testing.T) {
 		t.Errorf("the text must name no path of the host:\n%s", out)
 	}
 	writeSchedNight(t, dir, schedNight{})
-	if _, out, _ = runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "codex"); strings.Count(out, "none\n") != 2 {
-		t.Errorf("a green night must say none twice:\n%s", out)
+	if _, out, _ = runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "codex"); strings.Count(out, "none\n") != 3 {
+		t.Errorf("a green night must say none three times:\n%s", out)
 	}
 	if code, _, _ := runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "pi"); code != exitUsage {
 		t.Errorf("an agent the night does not hold: exit %d, want 2", code)
+	}
+}
+
+// TestNightlyOutcomeBodyCountsKnownFailingCells: the opening sentence counts only
+// the cells that held, and each known failing one is named with what passed. A
+// night without one that held has no text: TestNightlyOutcome.
+func TestNightlyOutcomeBodyCountsKnownFailingCells(t *testing.T) {
+	root := dueRepo(t, "0.147.0")
+	const opening = "The nightly re-verification drove all 3 core cells of `codex` on 0.181.0, and "
+	for _, tc := range []struct {
+		name    string
+		cells   map[string]string
+		opening string
+		named   string
+	}{
+		{"none", nil, "every one held its committed spec. This records 0.181.0", "none\n"},
+		{"one", map[string]string{"basic-turn": "known_failing"},
+			"2 of 3 held the committed spec. The rest is known failing (below), which is no evidence for 0.181.0. This records 0.181.0",
+			"- `basic-turn`: `0/5 phases passed`\n"},
+		{"all but one", map[string]string{"session-start": "known_failing", "basic-turn": "flaky_known_failing"},
+			"1 of 3 held the committed spec. The rest is known failing (below), which is no evidence for 0.181.0. This records 0.181.0",
+			"- `session-start`: `0/5 phases passed`\n- `basic-turn`: `0/5 phases passed`\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "night")
+			writeSchedNight(t, dir, schedNight{Cells: tc.cells})
+			code, out, errs := runOf("nightly", "outcome", dir, "--repo-root", root, "--body", "codex")
+			if code != exitOK || !strings.HasPrefix(out, opening+tc.opening) {
+				t.Errorf("exit %d (stderr %q), want a text that opens with %q:\n%s", code, errs, opening+tc.opening, out)
+			}
+			if want := "\n**Known failing, no evidence for this version**\n\n" + tc.named + "\n**"; !strings.Contains(out, want) {
+				t.Errorf("the text lacks %q:\n%s", want, out)
+			}
+		})
 	}
 }
 

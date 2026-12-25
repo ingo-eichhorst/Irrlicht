@@ -83,6 +83,17 @@
 #    55. the stand-in hands on an ignored signal;
 #    56. the stand-in guesses at an option it does not know.
 #
+#   A known failing cell (#2233; TestNightlyReportNamesKnownFailingCells):
+#    57. it reads as one that held;
+#    58. one whose spec summary is missing reads as one that held;
+#    59. a check result that is lost reads as "nothing known failing";
+#    60. a check result that is not green is trusted;
+#    61. one that graded nothing reads as "nothing known failing";
+#    62. a flaky cell is judged by the check result of the attempt that was red;
+#    63. the driver keeps the check result where the judge does not look;
+#    64. a known failing control reads as one whose spec held (TestNightlyLatestJudge);
+#    65. so does a control whose check result is lost.
+#
 # tools/mutate.sh owns the mechanics: the stale/ambiguous-anchor guards and the
 # byte-for-byte restore that never touches git state.
 
@@ -438,6 +449,37 @@ assert_sh_red "an ignored signal handed on" "$STAND_IN" \
 assert_sh_red "an unknown option guessed at" "$STAND_IN" \
   $'    else  { refuse("\'$option\' is not supported") }' $'    else  { }' \
   "$STAND_IN_TEST" "FAIL: an unknown option is 125"
+
+# ── 57 to 65. a known failing cell ──
+KNOWN='^TestNightlyReportNamesKnownFailingCells$'
+K='the report lacks "| codex | '
+assert_go_red "a known failing cell reads as one that held" "$NIGHTLY_GO" \
+  $'\t\tif axis.Verdict == axisKnownFailing {' $'\t\tif false {' \
+  "$KNOWN" "${K}known | GREEN | known failing, no evidence for this version (0/5 phases passed)"
+assert_go_red "a known failing cell without a summary reads as one that held" "$NIGHTLY_GO" \
+  $'firstNonEmpty(axis.Summary, axis.Axis)' $'axis.Summary' \
+  "$KNOWN" "${K}bare | GREEN | known failing"
+assert_go_red "a lost check result reads as nothing known failing" "$NIGHTLY_GO" \
+  $'return checkFacts{CheckUnread: fmt.Sprintf("%s: %v", name, err)}' $'return checkFacts{}' \
+  "$KNOWN" "${K}gone | GREEN | cannot tell" "${K}cut | GREEN | cannot tell"
+assert_go_red "a check result that is not green trusted" "$NIGHTLY_GO" \
+  $'if res.Verdict != checkGreen || len(res.Axes) == 0 {' $'if len(res.Axes) == 0 {' \
+  "$KNOWN" "${K}red | GREEN | cannot tell"
+assert_go_red "a check result without an axis trusted" "$NIGHTLY_GO" \
+  $'if res.Verdict != checkGreen || len(res.Axes) == 0 {' $'if res.Verdict != checkGreen {' \
+  "$KNOWN" "${K}empty | GREEN | cannot tell"
+assert_go_red "a flaky cell judged by the red attempt's check result" "$NIGHTLY_GO" \
+  $'true, attempts[1].facts' $'true, attempts[0].facts' \
+  "$KNOWN" "${K}retried | GREEN (flaky) | known failing"
+assert_sh_red "the check result kept under another name" "$NIGHTLY_SH" \
+  $'/logs/$tag.check.json" checke=' $'/logs/$tag.checked.json" checke=' \
+  "$NIGHTLY_SH_TEST" "FAIL: it says so, with what passed"
+assert_go_red "a known failing control reads as one whose spec held" "$CONTROL_GO" \
+  $'\tif c.facts.KnownFailing != "" {' $'\tif false {' \
+  "$LATEST" "${L}a_control_accepted_as_known_failing_is_named_so"
+assert_go_red "a control whose check result is lost reads as one whose spec held" "$CONTROL_GO" \
+  $'} else if c.facts.CheckUnread != "" {' $'} else if false {' \
+  "$LATEST" "${L}a_control_whose_check_result_is_lost_is_named_so"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

@@ -107,8 +107,9 @@ func outcomeOf(nd nightDir, rep nightReport, ag nightAgent) agentOutcome {
 
 // whyNotRecorded says why a night does not verify the version it tested on an
 // agent, or "" when it does: the night itself is sound, it covered every core
-// cell, and every cell held its spec. Yellow holds: the spec was met and only the
-// format moved, or the first of two attempts was red.
+// cell, no cell is red, and at least one core cell held its spec. Yellow holds:
+// the spec was met and only the format moved, or the first of two attempts was
+// red. A known failing cell does not hold, and does not count against the version.
 func whyNotRecorded(nd nightDir, rep nightReport, ag nightAgent, o agentOutcome, core []string) string {
 	if nd.meta.Versions != versionsLatest || o.Version == "" {
 		return "the night tested no named version"
@@ -122,11 +123,22 @@ func whyNotRecorded(nd nightDir, rep nightReport, ag nightAgent, o agentOutcome,
 	if o.Verdict == verdictRed {
 		return "a cell is red"
 	}
-	if missing := missingCells(core, cellNames(cellsOf(rep, o.Agent))); len(core) == 0 || len(missing) > 0 {
+	cells := cellsOf(rep, o.Agent)
+	if missing := missingCells(core, cellNames(cells)); len(core) == 0 || len(missing) > 0 {
 		return "the night did not cover the core cells: " + firstNonEmpty(strings.Join(missing, ", "), "the agent has none")
 	}
 	if o.Version == o.Verified {
 		return o.Version + " is already the verified version"
+	}
+	held := false
+	for _, c := range cells {
+		if c.CheckUnread != "" {
+			return fmt.Sprintf("cannot tell whether %s is known failing: %s", c.Cell, c.CheckUnread)
+		}
+		held = held || (c.KnownFailing == "" && slices.Contains(core, c.Cell))
+	}
+	if !held {
+		return "every core cell is known failing, so none is evidence for " + o.Version
 	}
 	return ""
 }
@@ -213,15 +225,25 @@ func runNightlyOutcome(args []string, stdout, stderr io.Writer) int {
 // the host (redactPaths).
 func verifiedBody(m nightMeta, o agentOutcome, cells []cellVerdict) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "The nightly re-verification drove all %d core cells of `%s` on %s, and every one held its committed spec. This records %s as the verified version (before: %s).\n\n",
-		len(cells), o.Agent, o.Version, o.Version, orDash(o.Verified))
+	known := 0
+	for _, c := range cells {
+		if c.KnownFailing != "" {
+			known++
+		}
+	}
+	held := "every one held its committed spec."
+	if known > 0 {
+		held = fmt.Sprintf("%d of %d held the committed spec. The rest is known failing (below), which is no evidence for %s.", len(cells)-known, len(cells), o.Version)
+	}
+	fmt.Fprintf(&b, "The nightly re-verification drove all %d core cells of `%s` on %s, and %s This records %s as the verified version (before: %s).\n\n",
+		len(cells), o.Agent, o.Version, held, o.Version, orDash(o.Verified))
 	fmt.Fprintf(&b, "- host: %s\n- ref: `%s`\n- night: %s, started %s\n", code(m.Host), m.Ref, code(m.Night), code(m.StartedAt))
-	list := func(title string, keep func(cellVerdict) bool) {
+	list := func(title string, text func(cellVerdict) string, keep func(cellVerdict) bool) {
 		fmt.Fprintf(&b, "\n**%s**\n\n", title)
 		n := 0
 		for _, c := range cells {
 			if keep(c) {
-				fmt.Fprintf(&b, "- `%s`: %s\n", c.Cell, code(redactPaths(c.Reason)))
+				fmt.Fprintf(&b, "- `%s`: %s\n", c.Cell, code(redactPaths(text(c))))
 				n++
 			}
 		}
@@ -229,9 +251,11 @@ func verifiedBody(m nightMeta, o agentOutcome, cells []cellVerdict) string {
 			b.WriteString("none\n")
 		}
 	}
-	list("Format changes, and cells whose format could not be compared", func(c cellVerdict) bool { return c.Verdict == verdictYellow })
-	list("Flaky cells (red, then green on the retry)", func(c cellVerdict) bool { return c.Flaky })
-	b.WriteString("\nOpened as a draft by `nightly-scheduled.sh`: a person reads the list above and decides. See `docs/onboarding-nightly.md`.\n")
+	reason := func(c cellVerdict) string { return c.Reason }
+	list("Known failing, no evidence for this version", func(c cellVerdict) string { return c.KnownFailing }, func(c cellVerdict) bool { return c.KnownFailing != "" })
+	list("Format changes, and cells whose format could not be compared", reason, func(c cellVerdict) bool { return c.Verdict == verdictYellow })
+	list("Flaky cells (red, then green on the retry)", reason, func(c cellVerdict) bool { return c.Flaky })
+	b.WriteString("\nOpened as a draft by `nightly-scheduled.sh`: a person reads the lists above and decides. See `docs/onboarding-nightly.md`.\n")
 	return b.String()
 }
 

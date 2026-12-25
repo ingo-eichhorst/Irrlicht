@@ -162,16 +162,13 @@ func TestNightlyLatestReportNamesTheControl(t *testing.T) {
 
 // TestNightlyReadsAnN1Night: a night dir with N1's field set (schema 1, no
 // versions, no roles) gives the report N1's own judge wrote. want-report.* came
-// from `of nightly report` built at 971578a4d, before N2; this is a lock.
+// from `of nightly report` built at 971578a4d, before N2; this is a lock. The check
+// result under logs/ is reduced to what the judge reads; N1's driver kept it too.
 func TestNightlyReadsAnN1Night(t *testing.T) {
 	src := filepath.Join("testdata", "nightly", "n1-night")
 	dir := t.TempDir()
-	for _, name := range []string{nightMetaFile, nightCellsFile, nightCompleteFn} {
-		b, err := os.ReadFile(filepath.Join(src, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFileBytes(t, filepath.Join(dir, name), b)
+	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
+		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
 	if code := run([]string{"nightly", "report", dir}, &out, &errb); code != exitFail {

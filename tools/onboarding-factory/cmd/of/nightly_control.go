@@ -177,7 +177,13 @@ func readControl(c cellAttempt, g attemptVerdict, tested, control string) (attri
 	if g.Outcome == verdictRed {
 		return attributionNotAttributable, fmt.Sprintf("red on %s and also red on the control %s (%s): a flake, a server-side change or the daemon, not the agent version", tested, control, g.Reason)
 	}
-	return attributionDrift, fmt.Sprintf("red on %s, and the spec held on the control %s: attributed to the agent version", tested, control)
+	passed := "the spec held on the control " + control
+	if c.facts.KnownFailing != "" {
+		passed = fmt.Sprintf("the control %s was accepted as known failing (%s)", control, c.facts.KnownFailing)
+	} else if c.facts.CheckUnread != "" {
+		passed = fmt.Sprintf("the control %s was accepted, perhaps only as known failing (%s)", control, c.facts.CheckUnread)
+	}
+	return attributionDrift, fmt.Sprintf("red on %s, and %s: attributed to the agent version", tested, passed)
 }
 
 // checkNightVersions refuses the version fields a night dir cannot be judged

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,6 +77,7 @@ func writeNight(t *testing.T, c nightlyCase) string {
 		if _, ok := a["agent"]; !ok {
 			a["agent"] = "codex"
 		}
+		writeCheckResult(t, dir, a)
 		b, err := json.Marshal(a)
 		if err != nil {
 			t.Fatal(err)
@@ -87,6 +90,34 @@ func writeNight(t *testing.T, c nightlyCase) string {
 		writeFileBytes(t, filepath.Join(dir, nightCompleteFn), nil)
 	}
 	return dir
+}
+
+const (
+	checkHeld         = `{"verdict":"green","axes":[{"axis":"state","verdict":"pass","summary":"5/5 phases passed"},{"axis":"events","verdict":"not_declared"}]}`
+	checkKnownFailing = `{"verdict":"green","axes":[{"axis":"state","verdict":"known_failing","summary":"0/5 phases passed"},{"axis":"events","verdict":"not_declared"}]}`
+)
+
+// writeCheckResult keeps what `of record check --json` said of an attempt that
+// passed it, where nightly.sh does. line may bring another text in check_json,
+// "" for no file; that is no field of cells.jsonl and is taken out.
+func writeCheckResult(t *testing.T, dir string, line map[string]any) {
+	t.Helper()
+	text, ok := line["check_json"].(string)
+	delete(line, "check_json")
+	if !ok && fmt.Sprint(line["check_exit"]) == "0" {
+		text = checkHeld
+	}
+	if text == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	last := line["attempt"]
+	if line["role"] != nil {
+		last = line["role"]
+	}
+	writeFileBytes(t, filepath.Join(dir, "logs", fmt.Sprintf("%v-%v-%v.check.json", line["agent"], line["cell"], last)), []byte(text))
 }
 
 func writeFileJSON(t *testing.T, path string, v any) {
@@ -257,6 +288,52 @@ func TestNightlyReportWritesAndPrints(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, nightReportJSON))
 	if err != nil || json.Unmarshal(b, &rep) != nil || rep.Verdict != verdictRed {
 		t.Fatalf("report.json unreadable or not red: %v %s", err, b)
+	}
+}
+
+// TestNightlyReportNamesKnownFailingCells: a cell that was accepted because its
+// spec is marked known failing keeps its verdict, and its detail says that it
+// proves nothing. So does the detail of a cell whose check result cannot be read.
+func TestNightlyReportNamesKnownFailingCells(t *testing.T) {
+	const (
+		known  = "known failing, no evidence for this version (0/5 phases passed)"
+		unread = "cannot tell whether its spec is known failing: "
+	)
+	passed := func(cell string, attempt, shape int, extra map[string]any) map[string]any {
+		a := map[string]any{"cell": cell, "attempt": attempt, "run_rc": 0, "manifest_verdict": "STAGED", "check_exit": 0, "shape_exit": shape, "shape_reason": "+key_paths a.b"}
+		maps.Copy(a, extra)
+		return a
+	}
+	dir := writeNight(t, nightlyCase{Selected: []string{"held", "known", "changed", "bare", "retried", "gone", "cut", "empty", "red"}, Attempts: []map[string]any{
+		passed("held", 1, 0, nil),
+		passed("known", 1, 0, map[string]any{"check_json": checkKnownFailing}),
+		passed("changed", 1, 1, map[string]any{"check_json": checkKnownFailing}),
+		passed("bare", 1, 0, map[string]any{"check_json": `{"verdict":"green","axes":[{"axis":"state","verdict":"known_failing"}]}`}),
+		passed("retried", 1, 0, map[string]any{"check_exit": 1, "check_axes": []string{"observations"}}),
+		passed("retried", 2, 0, map[string]any{"check_json": checkKnownFailing}),
+		passed("gone", 1, 0, map[string]any{"check_json": ""}),
+		passed("cut", 1, 0, map[string]any{"check_json": checkHeld[:40]}),
+		passed("empty", 1, 0, map[string]any{"check_json": `{"verdict":"green"}`}),
+		passed("red", 1, 0, map[string]any{"check_json": `{"verdict":"red","axes":[{"axis":"state","verdict":"known_failing"}]}`}),
+	}})
+	var out, errb bytes.Buffer
+	if code := run([]string{"nightly", "report", dir}, &out, &errb); code != exitOK || !strings.Contains(out.String(), ": YELLOW") {
+		t.Fatalf("exit %d, want 0 and a yellow night (stderr %q):\n%s", code, errb.String(), out.String())
+	}
+	for _, want := range []string{
+		"| codex | held | GREEN |  |\n",
+		"| codex | known | GREEN | " + known + " |\n",
+		"| codex | changed | YELLOW | " + known + "; transcript format changed: +key_paths a.b |\n",
+		"| codex | bare | GREEN | known failing, no evidence for this version (state) |\n",
+		"| codex | retried | GREEN (flaky) | " + known + "; flaky: attempt 1 was red (the spec broke on axis observations) |\n",
+		"| codex | gone | GREEN | " + unread + "logs/codex-gone-1.check.json: no such file or directory |\n",
+		"| codex | cut | GREEN | " + unread + "logs/codex-cut-1.check.json: unexpected end of JSON input |\n",
+		"| codex | empty | GREEN | " + unread + "logs/codex-empty-1.check.json holds no graded green result |\n",
+		"| codex | red | GREEN | " + unread + "logs/codex-red-1.check.json holds no graded green result |\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the report lacks %q:\n%s", want, out.String())
+		}
 	}
 }
 

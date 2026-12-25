@@ -259,6 +259,12 @@ the version under test and the control version per agent, and each red cell's
 attribution with the control's verdict and bundle. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
 agent's own stderr; read it before sharing it.
 
+A cell that was accepted only because its spec is marked `known_failing` (read from
+`logs/<agent>-<cell>-<attempt>.check.json`) keeps its verdict and its place in the
+counts above, but the report and the pull request text below name it with the phases
+that passed. That text does not count it as held, and a version is not offered as
+verified when no core cell held or one of these files is lost.
+
 ## The scheduled night
 
 `tools/onboarding-factory/scripts/nightly-scheduled.sh --agents a,b` is the night

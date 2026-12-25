@@ -211,7 +211,8 @@ case "$1 $2" in
     b="$3"; tag="$(basename "$(dirname "$(dirname "$b")")")"
     code=0; [[ -f "$CTL/check.$tag" ]] && code="$(cat "$CTL/check.$tag")"
     case "$code" in
-      0) echo '{"verdict":"green"}' ;;
+      0) echo '{"verdict":"green","axes":[{"axis":"state","verdict":"pass","summary":"3/3 phases passed"}]}' ;;
+      known) echo '{"verdict":"green","axes":[{"axis":"state","verdict":"known_failing","summary":"0/3 phases passed"}]}'; exit 0 ;;
       1) echo '{"verdict":"red","axes":[{"axis":"state","verdict":"fail"}]}' ;;
       *) echo '{"verdict":"ungradable","reason":"stub cannot grade"}' ;;
     esac
@@ -312,6 +313,14 @@ assert_eq "green night exits 0" "0" "$RREP"
 assert_contains "verdict GREEN" ": GREEN" "$(cat "$CASE/report.out")"
 assert_eq "the default installs nothing" "0" "$(installs)"
 assert_eq "and asks for no version" "" "$(jq -r '.version_requested' "$NIGHT/cells.jsonl")"
+
+echo "== a known failing cell is named in the report of the night the driver leaves =="
+new_case known
+echo 1 > "$CTL/check.codex-basic-turn-1"; echo known > "$CTL/check.codex-basic-turn-2"
+night --agents codex
+report_rc
+assert_eq "it is not red" "0" "$RREP"
+assert_contains "it says so, with what passed" "| GREEN (flaky) | known failing, no evidence for this version (0/3 phases passed)" "$(cat "$CASE/report.out")"
 
 echo "== red twice stops at two attempts and is a red night =="
 new_case redred

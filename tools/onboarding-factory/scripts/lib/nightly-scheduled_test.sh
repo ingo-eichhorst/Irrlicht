@@ -60,7 +60,7 @@ fi
 # What the real nightly.sh asks about the made-up bundles of the section `joined`.
 case "$1 $2" in
   "release latest") cat "$CTL/latest.$3"; exit ;;
-  "record check") echo '{"verdict":"green"}'; exit 0 ;;
+  "record check") echo '{"verdict":"green","axes":[{"axis":"state","verdict":"pass","summary":"3/3 phases passed"}]}'; exit 0 ;;
   "shape "*) exit 0 ;;
   "nightly report") [[ ! -f "$CTL/report-rc" ]] || exit "$(cat "$CTL/report-rc")" ;;
   "nightly outcome") if [[ -f "$CTL/outcome" && " $* " != *" --body "* ]]; then "$REAL_OF" "$@" | jq "$(cat "$CTL/outcome")"; exit; fi ;;
@@ -80,7 +80,7 @@ agents="$5"; kind="$7"; dir="${9:-}"
 beh="$(cat "$CTL/night.$kind" 2>/dev/null)"
 if [[ "$8" == --dry-run ]]; then echo "census of $agents $kind"; [[ "$beh" != nocensus ]]; exit; fi
 [[ "$beh" != abort ]] || exit 2
-mkdir -p "$dir"; : > "$dir/cells.jsonl"
+mkdir -p "$dir/logs"; : > "$dir/cells.jsonl"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; ref="$(git -C "$NIGHTLY_REPO_ROOT" rev-parse HEAD)"; halted=""
 [[ "$beh" != halt ]] || halted="halted after codex/basic-turn: timeout"
 entries="[]"
@@ -98,6 +98,7 @@ for a in $(tr ',' ' ' <<<"$agents"); do
         jq -nc --arg a "$a" --arg c "$c" --argjson n "$n" --arg v "$v" --argjson check "${r%:*}" --argjson shape "${r#*:}" \
           '{agent: $a, cell: $c, attempt: $n, run_rc: 0, manifest_verdict: "STAGED", check_exit: $check, check_axes: (if $check == 1 then ["state"] else [] end),
             shape_exit: $shape, shape_reason: (if $shape == 1 then "+key_paths a.b" else "" end), version_requested: $v, version_start: $v, version_end: $v}'
+        [[ "$r" != 0:* ]] || echo '{"verdict":"green","axes":[{"axis":"state","verdict":"pass","summary":"3/3 phases passed"}]}' > "$dir/logs/$a-$c-$n.check.json"
       fi
     done
   done >> "$dir/cells.jsonl"

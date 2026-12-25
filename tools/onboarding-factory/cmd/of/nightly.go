@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"irrlicht/tools/onboarding-factory/internal/matrix"
@@ -162,6 +164,8 @@ type cellAttempt struct {
 	// the transcript, "unknown" for one that could not be read. Absent for an
 	// agent whose transcript is not read for it, and for a run with no transcript.
 	SessionVersions []string `json:"session_versions"`
+	// facts is not in the line: readNightDir reads it from the kept check result.
+	facts checkFacts
 }
 
 // preStagingRCs are run-cell.sh's refusals before anything is staged: 1 (bad
@@ -264,10 +268,53 @@ type cellVerdict struct {
 	Attempts    int    `json:"attempts"`
 	Halted      bool   `json:"halted,omitempty"`
 	Bundle      string `json:"bundle,omitempty"`
+	checkFacts
 	// The rest is set on a latest-versions night only (attributeCell).
 	Tested            string          `json:"tested,omitempty"`
 	AttributionReason string          `json:"attribution_reason,omitempty"`
 	Control           *controlVerdict `json:"control,omitempty"`
+}
+
+// checkFacts is what the kept check result of an attempt that passed says beyond
+// its exit code. A cell takes them from the attempt that decided it.
+type checkFacts struct {
+	// KnownFailing is set when `of record check` accepted the run only because
+	// its spec is marked known_failing. It says what passed ("0/5 phases passed").
+	// Such a run is not red, and it is no evidence that the version works.
+	KnownFailing string `json:"known_failing,omitempty"`
+	// CheckUnread is why that is not known.
+	CheckUnread string `json:"check_unread,omitempty"`
+}
+
+// readCheckFacts reads the check result nightly.sh kept of a, under the name its
+// run_attempt gives it. It asks nothing of an attempt that did not pass.
+func readCheckFacts(dir string, a cellAttempt) checkFacts {
+	if a.CheckExit == nil || *a.CheckExit != exitOK {
+		return checkFacts{}
+	}
+	name := fmt.Sprintf("logs/%s-%s-%s.check.json", a.Agent, a.Cell, firstNonEmpty(a.Role, strconv.Itoa(a.Attempt)))
+	var res checkResult
+	b, err := fs.ReadFile(os.DirFS(dir), name)
+	if err == nil {
+		err = json.Unmarshal(b, &res)
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err // name is said below, and the night dir is the reader's
+	}
+	if err != nil {
+		return checkFacts{CheckUnread: fmt.Sprintf("%s: %v", name, err)}
+	}
+	if res.Verdict != checkGreen || len(res.Axes) == 0 {
+		return checkFacts{CheckUnread: name + " holds no graded green result"}
+	}
+	var known []string
+	for _, axis := range res.Axes {
+		if axis.Verdict == axisKnownFailing {
+			known = append(known, firstNonEmpty(axis.Summary, axis.Axis))
+		}
+	}
+	return checkFacts{KnownFailing: strings.Join(known, ", ")}
 }
 
 // gradeCell decides a cell from its attempts, in order. A red first attempt is
@@ -287,6 +334,7 @@ func gradeCell(agent, cell, tested string, attempts []cellAttempt) cellVerdict {
 	cv.Verdict, cv.Reason, cv.Bundle = first.Outcome, first.Reason, attempts[0].Bundle
 	cv.Halted = attempts[0].Halted != ""
 	if first.Outcome != verdictRed {
+		cv.checkFacts = attempts[0].facts
 		return cv
 	}
 	if len(attempts) < 2 {
@@ -297,7 +345,7 @@ func gradeCell(agent, cell, tested string, attempts []cellAttempt) cellVerdict {
 	second := grade(attempts[1])
 	cv.Bundle = attempts[1].Bundle
 	if second.Outcome == verdictGreen || second.Outcome == verdictYellow {
-		cv.Verdict, cv.Flaky = second.Outcome, true
+		cv.Verdict, cv.Flaky, cv.checkFacts = second.Outcome, true, attempts[1].facts
 		cv.Reason = "flaky: attempt 1 was red (" + first.Reason + ")"
 		if second.Reason != "" {
 			cv.Reason += "; attempt 2: " + second.Reason
@@ -374,6 +422,7 @@ func readNightDir(dir string) (nightDir, error) {
 		if a.Role != "" && a.Role != roleControl {
 			return nd, fmt.Errorf("%s line %d has the unknown role %q", nightCellsFile, n, a.Role)
 		}
+		a.facts = readCheckFacts(dir, a)
 		nd.attempts = append(nd.attempts, a)
 	}
 	if err := sc.Err(); err != nil {
@@ -704,10 +753,17 @@ func cellVerdictText(c cellVerdict) string {
 }
 
 func cellDetail(c cellVerdict) string {
-	if c.Reason == "" {
-		return ""
+	var d []string
+	if c.KnownFailing != "" {
+		d = append(d, "known failing, no evidence for this version ("+c.KnownFailing+")")
 	}
-	return oneLine(c.Reason)
+	if c.CheckUnread != "" {
+		d = append(d, "cannot tell whether its spec is known failing: "+c.CheckUnread)
+	}
+	if c.Reason != "" {
+		d = append(d, c.Reason)
+	}
+	return oneLine(strings.Join(d, "; "))
 }
 
 func oneLine(s string) string {

@@ -51,7 +51,9 @@
 #      → scripts/lib/replay-pricing-pin_test.sh, "builds the price list before";
 #  22. the snapshot is not checked, so with an empty one the host's list alone
 #      decides
-#      → scripts/lib/replay-pricing-pin_test.sh, "an empty snapshot".
+#      → scripts/lib/replay-pricing-pin_test.sh, "an empty snapshot";
+#  23. pi's basic-turn spec accepts the PID of any session
+#      → TestPiBasicTurnWantsThePIDAndTheExitOnTheSessionThatWorked.
 #
 # Parity cases 2-4 run `of record verify` on the same evidence, so they compare
 # check with verify itself rather than with a belief about it.
@@ -314,6 +316,14 @@ assert_go_test_goes_red "the placeholder's old row still counts after the swap" 
   "$VALIDATE_PKG" \
   '^TestSameSessionAsIgnoresThePlaceholderAfterTheSwap$/^the_real_session_never_exits$' \
   'first red phase: want "teardown", got ""'
+
+assert_go_test_goes_red "pi's basic-turn accepts the PID of any session" \
+  replaydata/agents/pi/scenarios/2-1_basic-turn/expected.jsonl \
+  '"relative_to":"turn_start","same_session_as":"turn_start"' \
+  '"relative_to":"turn_start"' \
+  "$VALIDATE_PKG" \
+  '^TestPiBasicTurnWantsThePIDAndTheExitOnTheSessionThatWorked$/^only_another_session_gets_a_PID$' \
+  'first red phase: want "pid_bind", got ""'
 
 for runner in run-cell.sh run-cell-multi.sh; do
   assert_shell_test_goes_red "$runner's call that builds the price list is commented out" \
