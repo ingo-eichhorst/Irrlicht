@@ -629,14 +629,18 @@ struct SessionListView: View {
     /// hidden provider with its headline metric (mockup 3 in issue #309).
     private func quotaOverflowChip(hidden: [QuotaWidgetData]) -> some View {
         QuotaOverflowPill(hiddenCount: hidden.count)
-            .tooltip(hidden.map { quotaOverflowSummary($0) }.joined(separator: "\n"))
+            .tooltip(hidden.map { Self.quotaOverflowSummary($0) }.joined(separator: "\n"))
     }
 
     /// One line in the overflow tooltip: "<plan or provider>: <headline>".
     /// Subscription chips show the imminent window's percent; usage chips
-    /// show the cumulative spend headline.
-    private func quotaOverflowSummary(_ d: QuotaWidgetData) -> String {
-        let label = d.snapshot.tierLabel ?? d.providerKey.capitalized
+    /// show the cumulative spend headline, or an API key's balance (#2009). A
+    /// key's line also names the key, because two keys share a provider.
+    static func quotaOverflowSummary(_ d: QuotaWidgetData) -> String {
+        var label = d.snapshot.tierLabel ?? RateLimitInfo.providerDisplayName(d.providerKey)
+        if !d.snapshot.keyQuotaID.isEmpty {
+            label += " · " + RateLimitInfo.accountLine(ref: d.snapshot.bucketRef)
+        }
         switch d.mode {
         case .subscription:
             if let imm = d.imminent {
@@ -644,7 +648,8 @@ struct SessionListView: View {
             }
             return label
         case .usage:
-            let cost = d.totalCostUSD > 0 ? formatUsageCost(d.totalCostUSD) : "—"
+            if let balance = QuotaBalance.fullText(d.snapshot) { return "\(label): \(balance)" }
+            let cost = d.totalCostUSD > 0 ? Self.formatUsageCost(d.totalCostUSD) : "—"
             return "\(label): \(cost)"
         }
     }
@@ -861,7 +866,8 @@ struct SessionListView: View {
     /// it — which also brings this back in step with `quotaChips.js`'s
     /// `chipModeFor` (see that file's header comment: the two clients are
     /// meant to agree on this verdict for the same snapshot, and briefly
-    /// didn't).
+    /// didn't). An API key is billed by use whether or not its balance is
+    /// known (#2009).
     static func resolveChipMode(snap: RateLimitInfo, providerKey: String) -> QuotaMode {
         let preference = ProviderModePreference.current(for: providerKey)
         switch preference {
@@ -870,6 +876,7 @@ struct SessionListView: View {
         case .auto:
             if !snap.windows.isEmpty { return .subscription }
             if snap.credits != nil { return .usage }
+            if snap.quotaScope == RateLimitInfo.quotaScopeAPIKey { return .usage }
             return .subscription
         }
     }
@@ -879,39 +886,83 @@ struct SessionListView: View {
     /// (#1995) so it's independently testable — mirrors `usageCreditsLine`
     /// in `quotaChips.js` exactly, including the currency and zero-balance
     /// handling.
-    static func usageCreditsLine(_ credits: CreditsInfo?) -> String? {
+    ///
+    /// What one API key has left is not always a balance: an OpenRouter reading
+    /// is the tightest of a key limit, a budget and the credits. So under that
+    /// `scope` the line says only that it is left to spend, and the chip's
+    /// product names which of them it is (#2009).
+    static func usageCreditsLine(_ credits: CreditsInfo?, scope: String? = nil) -> String? {
         guard let credits else { return nil }
         if credits.unlimited == true { return "Credits: unlimited" }
-        // `balance`'s own `omitempty` on the wire (core/domain/session/
-        // rate_limit.go) drops a genuine zero exactly like an absent value;
-        // `balanceObserved` is the only field that survives the round trip
-        // to tell "observed zero" from "never observed", so a real zero
-        // balance still renders instead of falling through to
-        // hasCredits/nil.
-        if let balance = credits.balance {
-            return Self.creditsBalanceLine(balance, currency: credits.currency)
-        }
-        if credits.balanceObserved == true {
-            return Self.creditsBalanceLine(0, currency: credits.currency)
+        if let balance = credits.observedBalance {
+            return (scope == RateLimitInfo.quotaScopeAPIKey ? "Left to spend: " : "Credits balance: ")
+                + QuotaBalance.withUnit(QuotaBalance.cents(balance), currency: credits.currency)
         }
         if credits.hasCredits { return "Credits: available" }
-        return nil
+        // A credits object with no figure in it: whoever filled it in named no
+        // balance. Only an absent object (nil above) has nothing to report
+        // (#2009).
+        return "Credits balance: not reported"
     }
 
-    /// Renders the snapshot's own currency/credit-unit rather than assuming
-    /// USD (#1995) — DeepSeek's balance API reports CNY, for example.
-    /// Unlabeled/legacy balances (no currency, or "USD" itself) keep
-    /// today's "$" rendering.
-    private static func creditsBalanceLine(_ balance: Double, currency: String?) -> String {
-        if let currency, !currency.isEmpty, currency != "USD" {
-            return String(format: "Credits balance: %.2f %@", balance, currency)
+    /// The tooltip's note for a reading whose last retrieval failed, or nil.
+    /// Mirrors the web's `retrievalFailureLine`: `retrievalFailure` is a word the
+    /// provider's adapter chose, not an enum, so it is matched by pattern and an
+    /// unknown one still reads as "failed".
+    ///
+    /// An API key's "failed" line does not call the reading old (#2009).
+    /// OpenRouter answers for a key in two requests, so the amount can be fresh
+    /// while the request that might have shown a tighter bound failed.
+    static func retrievalFailureLine(_ snapshot: RateLimitInfo) -> String? {
+        guard let failure = snapshot.retrievalFailure, !failure.isEmpty else { return nil }
+        func matches(_ pattern: String) -> Bool {
+            failure.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
-        return String(format: "Credits balance: $%.2f", balance)
+        if matches("unsupported|not_supported|no_quota") {
+            return "⚠️ this provider doesn't expose a quota irrlicht can read"
+        }
+        if matches("auth|denied|permission|expired") {
+            return "⚠️ permission denied (\(failure)) — reconnect this provider account"
+        }
+        if snapshot.quotaScope == RateLimitInfo.quotaScopeAPIKey {
+            return "⚠️ last refresh failed (\(failure)) — this may be out of date or incomplete"
+        }
+        return "⚠️ retrieval failed (\(failure)) — showing the last known reading"
+    }
+
+    /// The tooltip lines of a usage-mode chip: the spend and the credits line.
+    /// A chip whose body is a balance (#2009) leads with the balance, and
+    /// carries the windowed spend its body no longer shows. `providerSpend` is
+    /// the daemon's per-provider rollup, so it covers every key of the
+    /// provider.
+    static func usageTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe) -> [String] {
+        let spend = "\(formatUsageCost(d.totalCostUSD)) · cumulative spend across active sessions"
+        let credits = usageCreditsLine(d.snapshot.credits, scope: d.snapshot.quotaScope)
+        guard QuotaBalance.amountLeft(d.snapshot) != nil else { return [spend, credits].compactMap { $0 } }
+        return [
+            credits,
+            QuotaBalance.componentsLine(d.snapshot.credits),
+            spend,
+            formatUsageCost(providerSpend) + frame.suffix
+                + " · estimated spend on \(RateLimitInfo.providerDisplayName(d.providerKey)), all keys",
+        ].compactMap { $0 }
+    }
+
+    /// The tooltip's opening lines: the tier, then whose quota it is. An API
+    /// key has no plan to lead with, so its chip leads with the provider.
+    static func quotaTooltipHeading(_ d: QuotaWidgetData) -> [String] {
+        let who = RateLimitInfo.accountLine(ref: d.snapshot.bucketRef)
+        guard d.snapshot.keyQuotaID.isEmpty else {
+            return [d.snapshot.tierLabel ?? RateLimitInfo.providerDisplayName(d.providerKey),
+                    who + " (Irrlicht's own label, not part of the key)"]
+        }
+        return [d.snapshot.tierLabel, who].compactMap { $0 }
     }
 
     /// The chip-style header widget. Dispatches on mode:
     ///   - subscription → provider icon + its reported quota bars (mockup 1/2)
-    ///   - usage        → provider icon + windowed spend, click-to-cycle (mockup 2)
+    ///   - usage        → provider icon + windowed spend, click-to-cycle (mockup 2),
+    ///     or an API key's prepaid balance (#2009)
     @ViewBuilder
     private func quotaChipView(_ d: QuotaWidgetData, density: QuotaChipDensity) -> some View {
         // Stale snapshots render at half opacity so the user can tell the data
@@ -922,7 +973,8 @@ struct SessionListView: View {
         // `\.formatNow`: this is the one pixel-visible consequence of the
         // chip's clock, and a wrapper is what lets a test rasterise it under
         // two pinned clocks. The modifier order is unchanged — the tooltip
-        // still applies outside the opacity.
+        // still applies outside the opacity. A reading whose last retrieval
+        // failed is dimmed there too (#2009).
         QuotaStaleDimmed(snapshot: d.snapshot) {
             HStack(spacing: density.iconSpacing) {
                 // Provider icon (Anthropic / OpenAI) when we can infer one;
@@ -964,7 +1016,11 @@ struct SessionListView: View {
                         }
                     }
                 case .usage:
-                    quotaUsageBody(d, density: density)
+                    if let balance = QuotaBalance.bodyLines(d.snapshot, density: density) {
+                        QuotaBalanceBody(lines: balance, density: density)
+                    } else {
+                        quotaUsageBody(d, density: density)
+                    }
                 }
             }
         }
@@ -1009,10 +1065,9 @@ struct SessionListView: View {
     /// "spend" line too.
     @ViewBuilder
     private func quotaUsageBody(_ d: QuotaWidgetData, density: QuotaChipDensity) -> some View {
-        let spend = sessionManager.providerCosts[d.providerKey]?[usageCostTimeframe.rawValue] ?? 0
         Button(action: cycleUsageTimeframe) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(formatUsageCost(spend) + usageCostTimeframe.suffix)
+                Text(Self.formatUsageCost(providerSpend(d)) + usageCostTimeframe.suffix)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundColor(.primary)
                     .lineLimit(1)
@@ -1029,11 +1084,17 @@ struct SessionListView: View {
         .tooltip("Click to cycle time frame (day → week → month → year)")
     }
 
+    /// The daemon's spend rollup for the chip's provider in the selected time
+    /// frame.
+    private func providerSpend(_ d: QuotaWidgetData) -> Double {
+        sessionManager.providerCosts[d.providerKey]?[usageCostTimeframe.rawValue] ?? 0
+    }
+
     /// Format the cost headline: zero renders `$0`, tiny costs render
     /// `<$0.01`, normal costs render with two decimals, ≥ $100 drops to
     /// integer dollars to keep the chip from growing. Matches GroupView's
     /// project-cost formatting so the suffix (` / day`, …) reads the same.
-    private func formatUsageCost(_ cost: Double) -> String {
+    static func formatUsageCost(_ cost: Double) -> String {
         if cost <= 0 { return "$0" }
         if cost < 0.01 { return "<$0.01" }
         if cost >= 100 { return String(format: "$%.0f", cost) }
@@ -1082,14 +1143,19 @@ struct SessionListView: View {
     /// makes, so "resets in 4h 12m", "26pt over pace" and the staleness note
     /// cannot describe three different instants.
     private func quotaTooltip(_ d: QuotaWidgetData, now: Date) -> String {
-        var lines: [String] = []
-        if let plan = d.snapshot.tierLabel {
-            lines.append(plan)
-        }
-        lines.append(RateLimitInfo.accountLine(ref: d.accountRef))
+        Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
+                               now: now, clock: formatClockTime).joined(separator: "\n")
+    }
+
+    /// The whole tooltip, as a function of its inputs so that a test can read
+    /// it. `clock` formats the projected cap in the view's own time zone.
+    static func quotaTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe,
+                                  now: Date, clock: (Date) -> String) -> [String] {
+        var lines = Self.quotaTooltipHeading(d)
         if Self.snapshotIsStale(d.snapshot, now: now) {
             lines.append("⚠️ snapshot pre-dates current window — waiting for next statusline tick")
         }
+        if let failure = Self.retrievalFailureLine(d.snapshot) { lines.append(failure) }
         switch d.mode {
         case .subscription:
             for w in d.snapshot.windows {
@@ -1123,20 +1189,17 @@ struct SessionListView: View {
                 lines.append(line)
             }
             if let eta = d.session.metrics?.rateLimitForecastEta {
-                lines.append("Projected cap: \(formatClockTime(eta))")
+                lines.append("Projected cap: \(clock(eta))")
             } else if d.snapshot.windows.contains(where: { $0.usedPercent > 0 }) {
                 lines.append("Forecast: won't hit cap this window")
             }
         case .usage:
-            lines.append("\(formatUsageCost(d.totalCostUSD)) · cumulative spend across active sessions")
-            if let creditsLine = Self.usageCreditsLine(d.snapshot.credits) {
-                lines.append(creditsLine)
-            }
+            lines += Self.usageTooltipLines(d, providerSpend: providerSpend, frame: frame)
         }
         if let reached = d.snapshot.reachedType, !reached.isEmpty {
             lines.append("⚠️ rate limit reached: \(reached)")
         }
-        return lines.joined(separator: "\n")
+        return lines
     }
 
     /// `static` + non-private since #1675 so the extracted `QuotaWindowRow`

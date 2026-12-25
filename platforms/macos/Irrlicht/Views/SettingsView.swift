@@ -302,7 +302,7 @@ struct SettingsView: View {
                                         .font(.caption)
                                         .fontWeight(.medium)
                                         .foregroundColor(.secondary)
-                                    InfoIcon(text: "Turn an account off to hide its quota chip and keep it out of the menu bar. Irrlicht still monitors its sessions. A hidden account stays listed after it stops reporting, so you can turn it back on.")
+                                    InfoIcon(text: Self.quotaAccountsInfo(accountRows))
                                     Spacer()
                                 }
                                 ForEach(accountRows, id: \.key) { row in
@@ -892,6 +892,9 @@ struct SettingsView: View {
     /// `quotaProviderRows` keeps a selected provider listed. The chips are
     /// derived with nothing hidden, so a hidden account that still reports is
     /// labelled from its live snapshot.
+    ///
+    /// An API key gets no such row (#2009): after a daemon restart it could
+    /// never match a chip again and would say "no data" forever.
     private var quotaAccountRows: [QuotaAccountRow] {
         Self.quotaAccountRows(
             live: SessionListView.quotaChipData(sessions: sessionManager.sessions,
@@ -907,7 +910,7 @@ struct SettingsView: View {
             rows[chip.id] = QuotaAccountRow(key: chip.id, tierLabel: chip.snapshot.tierLabel ?? "",
                                             hasLiveData: true, isHidden: hidden[chip.id] != nil)
         }
-        for (key, storedTier) in hidden where rows[key] == nil {
+        for (key, storedTier) in hidden where rows[key] == nil && !HiddenQuotaAccounts.isKeyQuotaBucket(key) {
             rows[key] = QuotaAccountRow(key: key, tierLabel: storedTier, hasLiveData: false, isHidden: true)
         }
         return rows.values.sorted { $0.key < $1.key }
@@ -920,20 +923,32 @@ struct SettingsView: View {
         Binding(
             get: { !row.isHidden },
             set: { shown in
-                hiddenQuotaAccountsRaw = Self.settingQuotaAccount(row, shown: shown, in: hiddenQuotaAccountsRaw)
+                hiddenQuotaAccountsRaw = Self.settingQuotaAccount(row, shown: shown, listed: Set(quotaAccountRows.map(\.key)),
+                                                                  in: hiddenQuotaAccountsRaw)
             }
         )
     }
 
     /// The stored value after one toggle, as a pure function of the old one.
-    static func settingQuotaAccount(_ row: QuotaAccountRow, shown: Bool, in raw: String) -> String {
+    /// `listed` holds the keys Settings lists at the moment of the toggle, for
+    /// `HiddenQuotaAccounts.hiddenBucketsToStore`; the toggled row always
+    /// counts as listed.
+    static func settingQuotaAccount(_ row: QuotaAccountRow, shown: Bool, listed: Set<String>, in raw: String) -> String {
         var hidden = HiddenQuotaAccounts.decode(raw)
         if shown {
             hidden.removeValue(forKey: row.key)
         } else {
             hidden[row.key] = row.tierLabel
         }
-        return HiddenQuotaAccounts.encode(hidden)
+        return HiddenQuotaAccounts.encode(HiddenQuotaAccounts.hiddenBucketsToStore(hidden, listed: listed.union([row.key])))
+    }
+
+    /// The "Quota accounts" help text. The last sentence shows only when a row
+    /// it is about does.
+    static func quotaAccountsInfo(_ rows: [QuotaAccountRow]) -> String {
+        let text = "Turn an account off to hide its quota chip and keep it out of the menu bar. Irrlicht still monitors its sessions. A hidden account stays listed after it stops reporting, so you can turn it back on."
+        guard rows.contains(where: { HiddenQuotaAccounts.isKeyQuotaBucket($0.key) }) else { return text }
+        return text + " A hidden API key shows again after the Irrlicht daemon restarts."
     }
 
     /// Provider keys with a rate_limit-carrying session right now, for the
@@ -979,7 +994,7 @@ struct SettingsView: View {
         case "openai": return "Codex"
         case "meta": return "Muse"
         default:
-            guard key.hasPrefix("unknown:") else { return key }
+            guard key.hasPrefix("unknown:") else { return RateLimitInfo.providerNames[key] ?? key }
             let adapter = key.dropFirst("unknown:".count)
             return adapter.isEmpty ? "Other" : adapter.capitalized
         }

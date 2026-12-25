@@ -74,6 +74,7 @@ LIB_DIR=tools/lib
 KNOWN=(
   execution-confidence-swift-mutations_test.sh
   keychain-test-isolation-swift-mutations_test.sh
+  quotabalance-swift-mutations_test.sh
   quotachiplayout-mutations_test.sh
   sessionlistview-resolvechipmode-mutations_test.sh
   snapshot-reference-set-swift-mutations_test.sh

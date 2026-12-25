@@ -54,7 +54,8 @@ describe('buildView over the synthetic payload', () => {
         { label: '7d', usedPercent: 83, tone: 'orange', resetsIn: '3d 4h' },
       ],
       isStale: false,
-      retrievalFailure: '',
+      creditsLine: '',
+      failureNote: '',
     });
   });
 

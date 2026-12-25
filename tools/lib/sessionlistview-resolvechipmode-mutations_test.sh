@@ -143,7 +143,7 @@ assert_swift_test_goes_red() {
 assert_swift_test_goes_red \
   "reverting resolveChipMode's auto branch to the old planType-keyed rule reddens the harmonization test" \
   "platforms/macos/Irrlicht/Views/SessionListView.swift" \
-  $'        case .auto:\n            if !snap.windows.isEmpty { return .subscription }\n            if snap.credits != nil { return .usage }\n            return .subscription\n        }' \
+  $'        case .auto:\n            if !snap.windows.isEmpty { return .subscription }\n            if snap.credits != nil { return .usage }\n            if snap.quotaScope == RateLimitInfo.quotaScopeAPIKey { return .usage }\n            return .subscription\n        }' \
   $'        case .auto:\n            return (snap.credits != nil && (snap.planType ?? "").isEmpty)\n                ? .usage\n                : .subscription\n        }' \
   "QuotaChipModeTests/testAutoPrefersSubscriptionWhenWindowsArePresentEvenWithCredits" \
   'XCTAssertEqual failed: ("usage") is not equal to ("subscription")'

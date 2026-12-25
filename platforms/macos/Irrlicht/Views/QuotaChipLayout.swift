@@ -79,6 +79,20 @@ enum QuotaChipDensity: String, Equatable {
 
     /// The dense tier shows the usage headline only, without the "spend" line.
     var usageShowsSublabel: Bool { self != .dense }
+
+    /// How many characters one line of a balance may hold (#2009), so that a
+    /// row whose every chip shows a balance fits the header.
+    /// `QuotaBalanceTests.testARowOfBalancesFitsTheHeaderBudget` measures each
+    /// row at these limits. Two, three and five chips come close to the budget
+    /// there; a single chip has room to spare and shares two chips' limit. The
+    /// web's `BALANCE_CHARS` carries the same numbers.
+    var balanceCharacters: Int {
+        switch self {
+        case .regular, .compact: return 18
+        case .tight: return 11
+        case .dense: return 5
+        }
+    }
 }
 
 /// The header's visible/overflow split plus the density every visible chip

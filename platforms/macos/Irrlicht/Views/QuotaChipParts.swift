@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The two pieces of the quota chip whose rendering depends on the wall clock
-/// (#1675), each extracted into a view of its own for the reason #1663
-/// extracted `QuotaResetLabel`: it is the only way the site can be rendered by
-/// a test.
+/// The first two views below are the pieces of the quota chip whose rendering
+/// depends on the wall clock (#1675), each extracted into a view of its own for
+/// the reason #1663 extracted `QuotaResetLabel`: it is the only way the site
+/// can be rendered by a test.
 ///
 /// ## Why an extraction was unavoidable
 ///
@@ -134,7 +134,13 @@ struct QuotaWindowRow: View {
     }
 }
 
-/// Dims a quota chip whose snapshot pre-dates the current window.
+/// Dims a quota chip whose snapshot pre-dates the current window, or whose last
+/// retrieval failed (#2009). The second needs no clock: a balance has no window
+/// that could expire, so without it an old amount would stand at full strength
+/// for as long as the retrieval keeps failing. It also dims a fresh amount that
+/// may not be the tightest bound (see `SessionListView.retrievalFailureLine`).
+/// As on the dashboard, where `.quota-chip--attention` follows `.quota-stale`,
+/// it decides the strength when both hold.
 ///
 /// The chip's staleness test is a **discrete** function of the clock, which is
 /// what makes it the worse of #1675's two pixel-visible reads: a reference
@@ -176,10 +182,17 @@ struct QuotaStaleDimmed<Content: View>: View {
     /// production constant rather than a copy of it.
     static var staleOpacity: Double { 0.5 }
 
+    /// The opacity a chip whose last retrieval failed renders at: the web's
+    /// `.quota-chip--attention`.
+    static var failedOpacity: Double { 0.6 }
+
+    private var opacity: Double {
+        if SessionListView.retrievalFailureLine(snapshot) != nil { return Self.failedOpacity }
+        return SessionListView.snapshotIsStale(snapshot, now: formatNow()) ? Self.staleOpacity : 1.0
+    }
+
     var body: some View {
-        content
-            .opacity(SessionListView.snapshotIsStale(snapshot, now: formatNow())
-                     ? Self.staleOpacity : 1.0)
+        content.opacity(opacity)
     }
 }
 
@@ -203,5 +216,34 @@ struct QuotaOverflowPill: View {
             .padding(.vertical, 2)
             .background(IrrColors.chipFill)
             .cornerRadius(IrrRadius.sm)
+    }
+}
+
+/// A prepaid API key's chip body (#2009): what is left on the key, in its own
+/// unit, where every other usage chip shows its spend. Not a button like the
+/// spend body, because the time frame has nothing to do with what is left.
+///
+/// A cut-off amount is a wrong amount, so the headline never gives width back:
+/// `QuotaBalance.bodyLines` shortens it to fit the tier instead. A unit of up
+/// to seven characters ("credits") holds its width too, in smaller type where
+/// a dense chip is narrower than it; only a longer one can be cut.
+struct QuotaBalanceBody: View {
+    let lines: QuotaBalance.BodyLines
+    let density: QuotaChipDensity
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(lines.headline)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .fixedSize()
+            Text(lines.sublabel)
+                .font(.system(size: density == .dense && lines.sublabel.count > 5 ? 7 : 9, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: lines.sublabel.count <= 7, vertical: true)
+        }
+        .frame(minWidth: density.usageMinWidth, alignment: .leading)
     }
 }
