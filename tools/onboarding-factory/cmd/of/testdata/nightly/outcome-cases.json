@@ -1,0 +1,21 @@
+[
+  {"name": "every cell green verifies the version", "night": {}, "verdict": "green", "concluded": true, "record": true},
+  {"name": "yellow and flaky cells held their spec, so they verify too",
+   "night": {"cells": {"session-start": "yellow", "basic-turn": "yellow", "auto-executed-tool-call": "flaky"}}, "verdict": "yellow", "concluded": true, "record": true},
+  {"name": "a red cell does not", "night": {"cells": {"basic-turn": "red"}}, "verdict": "red", "concluded": true, "why_not": "a cell is red"},
+  {"name": "a NOT RUN cell does not", "night": {"cells": {"basic-turn": "not_run"}}, "verdict": "yellow", "why_not": "its run was not concluded"},
+  {"name": "a halted night does not", "night": {"cells": {"basic-turn": "halted"}}, "verdict": "yellow", "why_not": "its run was not concluded"},
+  {"name": "a night that never finished does not", "night": {"incomplete": true}, "verdict": "green", "why_not": "its run was not concluded"},
+  {"name": "an agent that did not run does not", "night": {"not_ready": true}, "verdict": "not_run", "why_not": "it did not run"},
+  {"name": "canary cells do not cover the core", "night": {"only": ["basic-turn", "auto-executed-tool-call"]}, "verdict": "green", "concluded": true,
+   "why_not": "the night did not cover the core cells: session-start"},
+  {"name": "the verified version is not recorded twice", "night": {"version": "0.147.0"}, "verdict": "green", "concluded": true, "why_not": "0.147.0 is already the verified version"},
+  {"name": "an installed-versions night proves no version", "night": {"installed_mode": true}, "verdict": "green", "concluded": true, "why_not": "the night tested no named version"},
+  {"name": "a moved ref spoils the night", "night": {"meta": {"ref_end": "fedcba9876543210fedcba9876543210fedcba98"}}, "verdict": "green", "concluded": true, "why_not": "the night itself is red: the ref moved"},
+  {"name": "a changed replaydata spoils the night", "night": {"meta": {"replaydata_changed": true}}, "verdict": "green", "concluded": true, "why_not": "the night itself is red: replaydata/ changed"},
+  {"name": "a login that was damaged spoils the night", "night": {"login": "its login file is no longer a link to the real one"}, "verdict": "green", "concluded": true,
+   "why_not": "the night itself is red: codex's login: its login file is no longer a link"},
+  {"name": "a login nobody checked spoils the night", "night": {"login": "unchecked"}, "verdict": "green", "concluded": true,
+   "why_not": "the end-of-night check of codex's login was not recorded"},
+  {"name": "a login that is fine does not", "night": {"login": "ok"}, "verdict": "green", "concluded": true, "record": true}
+]

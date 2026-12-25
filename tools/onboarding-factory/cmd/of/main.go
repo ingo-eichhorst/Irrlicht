@@ -68,8 +68,10 @@ const usage = `usage:
   of provider status [--json] [--repo-root .]
   of shape <transcript> (--against <recording-dir> [--agent a] | --corpus <agent> [--repo-root .]) [--json]
   of release latest <agent> [--json] [--repo-root .]
+  of nightly due --agents a,b [--json] [--nights-dir d] [--latest a=v]... [--repo-root .]
   of nightly report <night-dir> [--json]
-  of nightly select --agent a [--cells core|all|<names>] [--repo-root .]
+  of nightly outcome <night-dir> [--body a] [--repo-root .]
+  of nightly select --agent a [--cells core|canary|all|<names>] [--repo-root .]
   of nightly grade   (one cells.jsonl line on stdin)
   of nightly unisolatable
   of probe <agent> [--argv "<cmd>"] [--submit-key Enter] [--approve-key y] [--interrupt-key C-c] [--exit "/exit"] [--skip-smoke|--smoke-only] [--out dir]`

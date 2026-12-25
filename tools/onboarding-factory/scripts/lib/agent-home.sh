@@ -85,8 +85,10 @@
 #
 #     codex        CREDENTIALS. auth.json lives in CODEX_HOME, so defaulting it
 #                  to an empty staging dir would leave every codex recording
-#                  silently unauthenticated. Seed the scratch home with a copy
-#                  of auth.json (#1388).
+#                  silently unauthenticated (#1388). Seed the scratch home with
+#                  a LINK to auth.json: a refresh token used from a copy
+#                  invalidates the real one. agent-night-home.sh does that for
+#                  codex and pi, for a night of the re-verification.
 #     mistral-vibe THE PROVIDER DECLARATION, which is upstream of the
 #                  credential. It is tempting to read config.toml's
 #                  `api_key_env_var` as "the key is in an env var, so a scratch

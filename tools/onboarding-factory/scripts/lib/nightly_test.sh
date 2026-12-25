@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# nightly_test.sh — drives scripts/nightly.sh (#2231, phases N1 and N2) end to
-# end under stubs, and grades the night it records with the REAL
-# `of nightly grade|control|report`.
+# nightly_test.sh — drives scripts/nightly.sh (#2231) end to end under stubs, and
+# grades the night it records with the REAL `of nightly grade|control|report`.
 #
 # What is stubbed, and what is not. Stubbed: run-cell.sh (NIGHTLY_RUN_CELL: a
 # live cell costs a paid model turn), the agent preflight lib from #2234
@@ -23,17 +22,18 @@
 # claudecode; a missing preflight lib exits 2; a dirty replaydata/agents refuses;
 # a pre-staging rc is NOT RUN; the coexist env reaches run-cell; --dry-run
 # writes nothing; a moved ref or touched replaydata/ turns the night red; a hung
-# cell is stopped at the timeout. The --versions latest cases are at the end.
+# cell is stopped at the timeout. The --versions latest cases are at the end, the
+# ones about an agent's home of its own (N3) last.
 #
-# Usage: nightly_test.sh [installed|latest]. No argument runs both halves; one
-# half is for the mutation suite, which judges each driver row by one of them.
+# Usage: nightly_test.sh [installed|latest|homes]. No argument runs all; one part
+# is for the mutation suites, which judge each driver row by one of them.
 #
 # Bash 3.2 compatible (the test and the script it drives).
 
 set -uo pipefail   # NOT -e: assertions capture non-zero return codes
 
-PART="${1:-both}"
-case "$PART" in both | installed | latest) ;; *) echo "  FAIL: unknown part '$PART'" >&2; exit 1 ;; esac
+PART="${1:-all}"
+case "$PART" in all | installed | latest | homes) ;; *) echo "  FAIL: unknown part '$PART'" >&2; exit 1 ;; esac
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 NIGHTLY="$DIR/../nightly.sh"
@@ -61,6 +61,19 @@ if [[ ! -x "$REAL_OF" ]] && ! (cd "$REPO" && go build -o "$REAL_OF" ./tools/onbo
   exit 1
 fi
 
+# From here on HOME is a made-up folder with made-up logins: a latest night links
+# the login of codex and pi into a home of its own, and no test may reach a real
+# one. (Go, above, needed the real HOME for its build cache.)
+FAKE_HOME="${TMP:?}/home"
+new_logins() {
+  mkdir -p "$FAKE_HOME/.codex" "$FAKE_HOME/.pi/agent"
+  echo '{"tokens": {"refresh_token": "made up"}}' > "$FAKE_HOME/.codex/auth.json"
+  echo '{"openai-codex": {"refresh": "made up"}}' > "$FAKE_HOME/.pi/agent/auth.json"
+}
+new_logins
+export HOME="$FAKE_HOME"
+unset CODEX_HOME PI_CODING_AGENT_DIR
+
 # --- stubs, written once -------------------------------------------------------
 STUBS="$TMP/stubs"; mkdir -p "$STUBS/bin"
 
@@ -68,7 +81,8 @@ STUBS="$TMP/stubs"; mkdir -p "$STUBS/bin"
 printf '#!/bin/sh\necho "codex-cli 0.179.0"\n' > "$STUBS/bin/codex"
 printf '#!/bin/sh\necho "2.1.300 (Claude Code)"\n' > "$STUBS/bin/claude"
 printf '#!/bin/sh\necho "1.14.0"\n' > "$STUBS/bin/opencode"
-chmod +x "$STUBS/bin/codex" "$STUBS/bin/claude" "$STUBS/bin/opencode"
+printf '#!/bin/sh\necho "0.83.0"\n' > "$STUBS/bin/pi"
+chmod +x "$STUBS/bin/codex" "$STUBS/bin/claude" "$STUBS/bin/opencode" "$STUBS/bin/pi"
 
 # preflight lib: agent_preflight reads its verdict from $CTL/preflight.<agent>
 # ("ok", "not_run<TAB>reason", "garbage", "rc2"), defaulting to ok.
@@ -94,6 +108,8 @@ EOF
 #   hang              exec sleep, to be stopped by the timeout
 #   moveref           a bundle with STAGED, and a new commit in the repo
 #   touchreplay       a bundle with STAGED, and an untracked file under replaydata/
+#   replacelogin      a bundle with STAGED, and a new file where the login link was
+#   breaklogin        a bundle with STAGED, and garbage written through the link
 # default: staged.
 cat > "$STUBS/run-cell.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -103,8 +119,15 @@ echo "$agent $cell $n" >> "$CTL/run-cell.calls"
 { echo "HOME=$IRRLICHT_ONBOARD_HOME"; echo "BIND=$IRRLICHT_ONBOARD_BIND_ADDR"; echo "RUNS=$IRRLICHT_ONBOARD_RUNS_DIR"; } > "$CTL/env.$agent.$cell.$n"
 { echo "TMUX=${TMUX-unset}"; echo "TMUX_TMPDIR=${TMUX_TMPDIR-unset}"; echo "STUB_NO_UPDATE=${STUB_NO_UPDATE-unset}"; } >> "$CTL/env.$agent.$cell.$n"
 { echo "CLAUDE=${CLAUDE_CONFIG_DIR-unset}"; echo "CLAUDE_FILES=$(find "${CLAUDE_CONFIG_DIR:-/nonexistent}" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"; [[ -d "${CLAUDE_CONFIG_DIR:-/nonexistent}" ]] && echo CLAUDE_DIR=yes; } >> "$CTL/env.$agent.$cell.$n"
+home="${CODEX_HOME:-}"; [[ "$agent" == pi ]] && home="${PI_CODING_AGENT_DIR:-}"
+if [[ -n "$home" ]]; then
+  { echo "AGENT_HOME=$home"; echo "LOGIN=$(readlink "$home/auth.json")"; echo "SETTINGS=$(cat "$home/config.toml" "$home/settings.json" 2>/dev/null)"; } >> "$CTL/env.$agent.$cell.$n"
+  # Something a session leaves behind, a link to a folder outside included.
+  mkdir -p "$home/sessions"; : > "$home/sessions/x.jsonl"; ln -sfn "$HOME" "$home/out"
+fi
 case "$agent" in
   codex) v="$(codex --version | awk '{print $2}')" ;;
+  pi) v="$(pi --version)" ;;
   claudecode) v="$(claude --version | awk '{print $1}')" ;;
   opencode) v="$(opencode --version)" ;;
   *) v=unknown ;;
@@ -137,6 +160,8 @@ case "$beh" in
   prestage:*) rest="${beh#prestage:}"; echo "${rest#*:}" >&2; exit "${rest%%:*}" ;;
   hang) exec sleep 60 ;;
   moveref) mk STAGED; git -C "$NIGHTLY_REPO_ROOT" -c user.email=t@t -c user.name=t commit -q --allow-empty -m moved ;;
+  replacelogin) mk STAGED; rm "$home/auth.json"; echo '{"tokens": {"refresh_token": "new"}}' > "$home/auth.json" ;;
+  breaklogin) mk STAGED; echo '{"tokens": ' > "$home/auth.json" ;;
   touchreplay) mk STAGED; : > "$NIGHTLY_REPO_ROOT/replaydata/agents/stray.txt" ;;
 esac
 exit 0
@@ -184,7 +209,7 @@ case "$1 $2" in
       *) echo '{"verdict":"ungradable","reason":"stub cannot grade"}' ;;
     esac
     exit "$code" ;;
-  "shape "*|"shape ") exit "$(cat "$CTL/shape" 2>/dev/null || echo 0)" ;;
+  "shape "*|"shape ") cat "$CTL/shape.json" 2>/dev/null; exit "$(cat "$CTL/shape" 2>/dev/null || echo 0)" ;;
   "status --agent")
     echo '{"scenarios":[{"name":"basic-turn","cells":{"codex":{"recording_name":"rec1"},"claudecode":{"recording_name":"rec1"}}}]}'; exit 0 ;;
 esac
@@ -235,8 +260,14 @@ for pair in hermes:hermes muse:muse kiro-cli:kiro-cli copilot:copilot deepseek-h
   if ! command -v "${pair#*:}" >/dev/null 2>&1; then ABSENT="${pair%%:*}"; ABSENT_BIN="${pair#*:}"; break; fi
 done
 
-# The installed half is not indented under this `if`; its `fi` is marked.
-if [[ "$PART" != latest ]]; then
+latest() { night --versions latest "$@"; }
+ctl_red() { echo 1 > "$CTL/check.codex-basic-turn-1"; echo 1 > "$CTL/check.codex-basic-turn-2"; }
+line_of() { jq -r "select($1) | $2" "$NIGHT/cells.jsonl"; }
+commit_case() { git -C "$NREPO" add -A && git -C "$NREPO" -c user.email=t@t -c user.name=t commit -q -m case; }
+classify_as() { printf '#!/bin/sh\necho "{\\"code\\":\\"%s\\"}"\n' "$1" > "$CASE/classify.sh"; }
+
+# The parts are not indented under their `if`; each `fi` is marked.
+if [[ "$PART" == all || "$PART" == installed ]]; then
 echo "== preflight not_run gives NOT RUN and run-cell is never called =="
 new_case notrun
 printf 'not_run\tdocker is not installed\n' > "$CTL/preflight.codex"
@@ -491,16 +522,11 @@ report_rc
 assert_eq "red night" "1" "$RREP"
 assert_contains "no manifest and a non pre-staging rc is red" "left no run manifest" "$(cat "$CASE/report.out")"
 
-fi # the installed half
+fi # the installed part
 
-if [[ "$PART" != installed ]]; then
+if [[ "$PART" == all || "$PART" == latest ]]; then
 # ---- --versions latest (#2231, phase N2) -------------------------------------
 # The host's codex is 0.179.0, the latest release 0.180.0, the verified 0.147.0.
-latest() { night --versions latest "$@"; }
-ctl_red() { echo 1 > "$CTL/check.codex-basic-turn-1"; echo 1 > "$CTL/check.codex-basic-turn-2"; }
-line_of() { jq -r "select($1) | $2" "$NIGHT/cells.jsonl"; }
-commit_case() { git -C "$NREPO" add -A && git -C "$NREPO" -c user.email=t@t -c user.name=t commit -q -m case; }
-classify_as() { printf '#!/bin/sh\necho "{\\"code\\":\\"%s\\"}"\n' "$1" > "$CASE/classify.sh"; }
 THREE_VERSIONS='"\(.version_requested) \(.version_start) \(.version_end)"'
 
 echo "== latest: the version under test is installed, on PATH, and proven =="
@@ -674,13 +700,86 @@ assert_eq "the version under test and the control are shown" "codex 0.179.0 0.18
 assert_contains "an agent with no recipe is shown NOT RUN" "NOT RUN: no install recipe for muse" "$OUT"
 assert_contains "a shared-host agent too" "NOT RUN: shared config host" "$OUT"
 
+echo "== the night says why it halted =="
+new_case l_halted
+echo error > "$CTL/rc.basic-turn.1"; classify_as driver_session_leaked
+NIGHTLY_CLASSIFY_FAILURE="$CASE/classify.sh" latest --agents codex
+assert_eq "night.json carries the halt" "halted after codex/basic-turn: driver_session_leaked" "$(jq -r .halted "$NIGHT/night.json")"
+
 echo "== an unknown --versions value refuses =="
 new_case l_badflag
 night --versions lates --agents codex
 assert_eq "an unknown --versions exits 2" "2" "$RC"
 assert_eq "an unknown --versions drives nothing" "0" "$(calls codex basic-turn)"
 
-fi # the latest half
+echo "== the format diff names no path of this host =="
+new_case l_shape
+echo 1 > "$CTL/shape"; echo "{\"key_paths\": {\"added\": [\"files.$HOME/x\"]}}" > "$CTL/shape.json"
+latest --agents codex
+assert_eq "a home path in a key is replaced" "+key_paths files.~/x" "$(line_of '.role == ""' .shape_reason)"
+
+fi # the latest part
+
+if [[ "$PART" == all || "$PART" == homes ]]; then
+echo "== latest: codex and pi run in a home of their own, with the login linked in =="
+env_of() { sed -n "s/^$1=//p" "$CTL/env.$2.basic-turn.$3"; }
+logins() { cksum "$FAKE_HOME/.codex/auth.json" "$FAKE_HOME/.pi/agent/auth.json"; }
+new_case l_home
+mkdir -p "$NREPO/replaydata/agents/pi" && : > "$NREPO/replaydata/agents/pi/driver-interactive.sh"
+commit_case
+ctl_red; before="$(logins)"
+latest --agents codex,pi,claudecode
+home="$(env_of AGENT_HOME codex 1)"
+assert_contains "codex gets a home" "/tmp/irr-homes." "$home"
+assert_eq "its login is a link to the user's" "$FAKE_HOME/.codex/auth.json" "$(env_of LOGIN codex 1)"
+assert_eq "its settings switch the update question off and name no model" "check_for_update_on_startup = false" "$(env_of SETTINGS codex 1)"
+assert_eq "the control ran in the same home" "$home" "$(env_of AGENT_HOME codex 3)"
+assert_eq "pi's login is a link to the user's" "$FAKE_HOME/.pi/agent/auth.json" "$(env_of LOGIN pi 1)"
+assert_eq "pi's settings name the provider and no model" '{"defaultProvider": "openai-codex"}' "$(env_of SETTINGS pi 1)"
+assert_eq "both logins were checked and are fine, claudecode has none to check" "ok ok " "$(agent_field codex login) $(agent_field pi login) $(agent_field claudecode login)"
+[[ ! -e "${home%/*}" ]] && pass "the homes are gone afterwards" || fail "the agents' homes" "gone" "${home%/*}"
+assert_eq "what their links point to is untouched" "$before" "$(logins)"
+
+echo "== latest: a home the caller chose is used, and a night of installed versions makes none =="
+new_case l_ownhome
+mkdir -p "$CASE/chosen"
+CODEX_HOME="$CASE/chosen" latest --agents codex
+assert_eq "the caller's CODEX_HOME reaches the run" "$CASE/chosen" "$(env_of AGENT_HOME codex 1)"
+assert_eq "nothing is linked into it" "" "$(env_of LOGIN codex 1)"
+assert_eq "and no login is checked" "" "$(agent_field codex login)"
+[[ -d "$CASE/chosen/sessions" ]] && pass "and it is not removed" || fail "the caller's home" "present" "gone"
+new_case l_installedhome
+night --agents codex
+assert_eq "an installed-versions night makes no home" "" "$(env_of AGENT_HOME codex 1)"
+
+echo "== latest: a login the night damaged turns it red =="
+new_case l_replaced
+echo replacelogin > "$CTL/rc.basic-turn.1"
+latest --agents codex
+home="$(env_of AGENT_HOME codex 1)"
+report_rc
+assert_eq "a replaced login link is a red night" "1" "$RREP"
+assert_contains "a replaced login link is named" "codex's login: its login file is no longer a link to the real one" "$(cat "$CASE/report.out")"
+assert_eq "the token that only the home holds is kept" "new" "$(jq -r .tokens.refresh_token "$home/auth.json" 2>&1)"
+assert_contains "and the run says where" "$home is kept" "$OUT"
+case "$home" in /tmp/irr-homes.*) rm -rf "${home%/*}" ;; esac
+new_case l_broken
+echo breaklogin > "$CTL/rc.basic-turn.1"
+latest --agents codex
+report_rc
+assert_eq "a login that no longer parses is a red night" "1" "$RREP"
+assert_contains "a login that no longer parses is named" "codex's login: the real login file no longer parses" "$(cat "$CASE/report.out")"
+new_logins
+new_case l_pilogin
+mkdir -p "$NREPO/replaydata/agents/pi" && : > "$NREPO/replaydata/agents/pi/driver-interactive.sh"
+commit_case
+echo '{"other": {"refresh": "made up"}}' > "$FAKE_HOME/.pi/agent/auth.json"
+latest --agents pi
+assert_contains "a pi login for another provider is NOT RUN" "pi's login has no openai-codex entry" "$(agent_field pi reason)"
+assert_eq "and never driven" "0" "$(calls pi basic-turn)"
+new_logins
+
+fi # the homes part
 
 if [[ $fails -gt 0 ]]; then
   echo "nightly_test: $fails FAILED"

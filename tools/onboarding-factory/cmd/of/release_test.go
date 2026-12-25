@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -31,6 +32,7 @@ func releaseRepo(t *testing.T, sources map[string]any) string {
 // answers with its canned body; anything else is a 404.
 func registry(t *testing.T, bodies map[string]string) *httptest.Server {
 	t.Helper()
+	t.Setenv(envLookupPause, "0")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := bodies[r.URL.EscapedPath()]
 		switch {
@@ -202,5 +204,63 @@ func TestReleaseLatestIsTheNewestPublishedNotTheLargestNumber(t *testing.T) {
 	// The major filter still narrows: the newest published release inside 2026.x.
 	if out, _, code := releaseLatest(t, root, "ghmajor"); code != exitOK || out != "2026.9.24" {
 		t.Errorf("ghmajor: exit %d, stdout %q; want 2026.9.24", code, out)
+	}
+}
+
+// flakyRegistry fails the first n requests, each in another way, then serves
+// body. It returns the server and the number of requests so far.
+func flakyRegistry(t *testing.T, n int32, body string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	t.Setenv(envLookupPause, "0")
+	asked := &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch k := asked.Add(1); {
+		case k > n:
+			_, _ = w.Write([]byte(body))
+		case k%2 == 1: // the answer breaks off, as in the stream error of #2233
+			w.Header().Set("Content-Length", "1000")
+			_, _ = w.Write([]byte(`{"versions"`))
+		default:
+			http.Error(w, "boom", http.StatusBadGateway)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, asked
+}
+
+// TestReleaseLatestTriesAgain: `of release latest`, which nightly.sh asks, and
+// `of nightly due` survive two failed lookups and give up after the third.
+func TestReleaseLatestTriesAgain(t *testing.T) {
+	const body = `{"dist-tags": {"latest": "0.182.0"}, "versions": {"0.182.0": {}}}`
+	root := dueRepo(t, "0.147.0")
+	for _, tc := range []struct {
+		name  string
+		fails int32
+		want  string // of nightly due's decision
+		code  int    // of release latest's exit code
+		asked int32
+	}{
+		{"one failure", 1, dueCore, exitOK, 2},
+		{"two failures", 2, dueCore, exitOK, 3},
+		{"three failures", 3, dueBlocked, exitUsage, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, asked := flakyRegistry(t, tc.fails, body)
+			t.Setenv(envNPMRegistry, srv.URL)
+			out, errText, code := releaseLatest(t, root, "codex")
+			if code != tc.code || asked.Load() != tc.asked || (code == exitOK) != (out == "0.182.0") {
+				t.Errorf("release latest: exit %d, %q, %q after %d requests; want exit %d after %d", code, out, errText, asked.Load(), tc.code, tc.asked)
+			}
+			srv, asked = flakyRegistry(t, tc.fails, body)
+			t.Setenv(envNPMRegistry, srv.URL)
+			got, _ := dueJSON(t, root, t.TempDir(), "--agents", "codex")
+			if len(got) != 1 || got[0].Decision != tc.want || asked.Load() != tc.asked {
+				t.Errorf("nightly due: %+v after %d requests; want %s after %d", got, asked.Load(), tc.want, tc.asked)
+			}
+		})
+	}
+	t.Setenv(envLookupPause, "soon")
+	if got := lookupPause(); got != defaultLookupPause {
+		t.Errorf("a pause that does not parse gives %s, want the default", got)
 	}
 }

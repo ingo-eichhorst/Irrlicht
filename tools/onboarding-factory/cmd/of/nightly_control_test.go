@@ -206,7 +206,7 @@ func TestNightlyRefusesVersionFieldsItCannotRead(t *testing.T) {
 	}{
 		{"a ready agent with no version under test", green(), func(_, a map[string]any) { delete(a, "tested") }, "records no version under test for codex"},
 		{"an unknown versions mode", green(), func(m, _ map[string]any) { m["versions"] = "lates" }, `unknown versions mode "lates"`},
-		{"a schema newer than the judge", green(), func(m, _ map[string]any) { m["schema"] = nightSchema + 1 }, "newer than the 2 this judge reads"},
+		{"a schema newer than the judge", green(), func(m, _ map[string]any) { m["schema"] = nightSchema + 1 }, "newer than the 3 this judge reads"},
 		{"an unknown role", latestCase{Attempts: []map[string]any{{"role": "contrl"}}}, func(_, _ map[string]any) {}, `unknown role "contrl"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

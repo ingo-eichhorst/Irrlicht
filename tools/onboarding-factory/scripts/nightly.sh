@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# nightly.sh — drive one night of agent re-verification (#2231, phases N1 and
-# N2), over the versions installed on this host or over each agent's latest
-# release.
+# nightly.sh — drive one night of agent re-verification (#2231), over the
+# versions installed on this host or over each agent's latest release.
 #
 # It DRIVES and only records facts. Every verdict — green, yellow, red, NOT RUN,
 # and the night's own — is decided by `of nightly report` (cmd/of/nightly.go),
@@ -9,10 +8,11 @@
 # whether an attempt is red and so to be retried, asks the same judge through
 # `of nightly grade`, and whether a red cell is due a control run through
 # `of nightly control`. Nothing here calls an LLM, schedules itself, notifies
-# anyone, writes under replaydata/ or touches a global install.
+# anyone, writes under replaydata/ or touches a global install:
+# nightly-scheduled.sh is what runs on a schedule and tells somebody.
 #
 # Usage:
-#   nightly.sh [--agents a,b] [--cells core|all|<name,name>] [--shared-host]
+#   nightly.sh [--agents a,b] [--cells core|canary|all|<name,name>] [--shared-host]
 #              [--versions installed|latest] [--dry-run] [--night-dir <dir>]
 #
 #   --versions     installed (default): test whatever is on PATH; install
@@ -20,8 +20,9 @@
 #                  installed into its own prefix (VERSIONS, below).
 #   --agents       default: every agent column `of status` lists.
 #   --cells        core (default): the core-twelve cells observed for the agent
-#                  in the cli-local profile; all: every observed cell; or a
-#                  comma-separated list of scenario names (each must be observed).
+#                  in the cli-local profile; canary: two fixed ones of them;
+#                  all: every observed cell; or a comma-separated list of
+#                  scenario names (each must be observed).
 #   --shared-host  this host's config files are shared with other sessions
 #                  (the Factory host): every righome.Unisolatable column is NOT
 #                  RUN, because a live cell writes the recording daemon's
@@ -86,6 +87,14 @@
 # fresh server, which inherits that cell's whole environment. The directory is
 # removed at exit unless a session is still alive in it.
 #
+# HOMES (--versions latest). codex and pi keep their login in their home. When the
+# caller chose no home (CODEX_HOME, PI_CODING_AGENT_DIR), each gets one for the
+# night under /tmp/irr-homes.*, with the real login linked in
+# (lib/agent-night-home.sh). At the end the night records in night.json whether
+# the link and the login behind it are still good; if not, the report is red. The
+# homes are removed at exit, except one whose link was replaced, and all of them
+# stay while a session of the night is still alive.
+#
 # Test seams (all optional): NIGHTLY_REPO_ROOT, NIGHTLY_OF (the `of` binary),
 # NIGHTLY_RUN_CELL, NIGHTLY_AGENT_PREFLIGHT_LIB, NIGHTLY_CELL_TIMEOUT (seconds
 # per run-cell attempt, default 1800), NIGHTLY_CLASSIFY_FAILURE,
@@ -117,6 +126,10 @@ source "$SCRIPT_DIR/lib/cli-version.sh"
 # Installs go through the CLI.
 # shellcheck source=lib/agent-install.sh
 source "$SCRIPT_DIR/lib/agent-install.sh"
+# shellcheck source=lib/agent-home.sh
+source "$SCRIPT_DIR/lib/agent-home.sh"
+# shellcheck source=lib/agent-night-home.sh
+source "$SCRIPT_DIR/lib/agent-night-home.sh"
 
 die() { echo "nightly: $*" >&2; exit 2; }
 TAB="$(printf '\t')"
@@ -186,10 +199,30 @@ STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 HOST="$(hostname -s 2>/dev/null || hostname)"
 REF="$(git -C "$REPO_ROOT" rev-parse HEAD)" || die "cannot read HEAD"
 
+# What the night made outside its own dir. Emptied here, so that cleanup never
+# removes a directory the caller's environment names.
+OWN_HOME=""; OWN_TMUX=""; OWN_HOMES=""
+cleanup() {
+  local home
+  [[ -z "$OWN_HOME" ]] || rm -rf "$OWN_HOME"
+  if [[ -n "$OWN_TMUX" ]] && TMUX_TMPDIR="$OWN_TMUX" tmux list-sessions >/dev/null 2>&1; then
+    # An agent that still runs may yet refresh its login through its home.
+    echo "nightly: a tmux session is still alive; look with: TMUX_TMPDIR=$OWN_TMUX tmux list-sessions${OWN_HOMES:+; the agent homes stay in $OWN_HOMES}" >&2
+    return 0
+  fi
+  [[ -z "$OWN_TMUX" ]] || rm -rf "$OWN_TMUX"
+  [[ -n "$OWN_HOMES" ]] || return 0
+  for home in "$OWN_HOMES"/*; do
+    [[ ! -d "$home" ]] || night_home_remove "${home##*/}" "$home"
+  done
+  rmdir "$OWN_HOMES" 2>/dev/null
+}
+
 if [[ "$DRY_RUN" == 1 ]]; then
   NIGHT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nightly-dry.XXXXXX")" || die "cannot create a scratch dir"
   trap 'rm -rf "$NIGHT_DIR"' EXIT
 else
+  trap cleanup EXIT
   NIGHTS_DIR="${IRRLICHT_ONBOARD_NIGHTS_DIR:-$HOME/.local/state/irrlicht-onboard/nights}"
   NIGHT_DIR="${NIGHT_DIR_ARG:-$NIGHTS_DIR/$NIGHT_TS}"
   [[ -e "$NIGHT_DIR" ]] && die "the night dir already exists: $NIGHT_DIR"
@@ -208,16 +241,17 @@ mkdir -p "$NIGHT_DIR/logs" "$NIGHT_DIR/runs" || die "cannot create $NIGHT_DIR/lo
 AGENTS_JSONL="$NIGHT_DIR/agents.jsonl"
 : > "$AGENTS_JSONL" || die "cannot create agents.jsonl"
 
+HALT_REASON=""
 # write_night_json <ref_end> <replaydata_changed true|false|null> <ended_at>
 write_night_json() {
   jq -n \
     --arg night "$NIGHT_TS" --arg host "$HOST" --arg started "$STARTED_AT" \
     --arg ended "$3" --arg ref "$REF" --arg ref_end "$1" --arg versions "$VERSIONS" \
     --argjson changed "$2" --argjson shared "$([[ $SHARED_HOST == 1 ]] && echo true || echo false)" \
-    --slurpfile agents "$AGENTS_JSONL" \
-    '{schema: 2, versions: $versions, night: $night, host: $host, started_at: $started, ended_at: $ended,
+    --arg halted "$HALT_REASON" --slurpfile agents "$AGENTS_JSONL" \
+    '{schema: 3, versions: $versions, night: $night, host: $host, started_at: $started, ended_at: $ended,
       ref: $ref, ref_end: $ref_end, shared_host: $shared, replaydata_changed: $changed,
-      agents: $agents}' > "$NIGHT_DIR/night.json.tmp" &&
+      halted: $halted, agents: $agents}' > "$NIGHT_DIR/night.json.tmp" &&
     mv "$NIGHT_DIR/night.json.tmp" "$NIGHT_DIR/night.json"
 }
 
@@ -270,6 +304,23 @@ load_env() {
   while IFS= read -r kv; do RUN_ENV+=("$kv"); done < "$1"
 }
 
+# own_home <agent>: sets HOME_LINE to VAR=<dir> for an agent that gets a home for
+# the night, making it on the first call; empty for every other agent. Returns 1
+# with PV_REASON when the home cannot be made.
+own_home() {
+  local var why
+  HOME_LINE=""
+  var="$(night_home_var "$1")" || return 0
+  if [[ -z "$OWN_HOMES" ]]; then
+    OWN_HOMES="$(mktemp -d /tmp/irr-homes.XXXXXX)" || die "cannot create a directory for the agents' homes"
+  fi
+  if [[ ! -d "$OWN_HOMES/$1" ]] && ! why="$(night_home_create "$1" "$OWN_HOMES/$1")"; then
+    PV_REASON="no home for the night: $why"
+    return 1
+  fi
+  HOME_LINE="$var=$OWN_HOMES/$1"
+}
+
 # prepare_version <agent> <version>: installs the version into its own prefix (or
 # reuses it) and writes env_file. Returns 1 with PV_REASON when the agent cannot
 # run on that version; there is no other version to fall back to.
@@ -301,6 +352,8 @@ prepare_version() {
     fi
     printf '%s\n' "$kv" >> "$envf" || die "cannot write $envf"
   done <<<"$lines"
+  own_home "$agent" || return 1
+  [[ -z "$HOME_LINE" ]] || printf '%s\n' "$HOME_LINE" >> "$envf" || die "cannot write $envf"
 }
 
 # ask_preflight <agent>: runs #2234's agent_preflight under RUN_ENV and sets
@@ -418,12 +471,27 @@ fi
 write_night_json "" null "" || die "cannot write night.json"
 
 # record_agent <agent> <status> <reason> <installed> <latest> <latest_error> <cells-json> <tested>
+# An agent that will run in a home of its own starts with an unchecked login.
 record_agent() {
+  local login=""
+  if [[ "$2" == ready && -n "$OWN_HOMES" && -d "$OWN_HOMES/$1" ]]; then login=unchecked; fi
   jq -nc --arg agent "$1" --arg status "$2" --arg reason "$3" --arg installed "$4" \
     --arg verified "$(jq -r --arg a "$1" '.[$a] // ""' <<<"$VERIFIED_JSON")" \
-    --arg latest "$5" --arg latest_error "$6" --argjson cells "$7" --arg tested "$8" \
+    --arg latest "$5" --arg latest_error "$6" --argjson cells "$7" --arg tested "$8" --arg login "$login" \
     '{agent: $agent, installed: $installed, verified: $verified, latest: $latest,
-      latest_error: $latest_error, status: $status, reason: $reason, cells: $cells, tested: $tested}' >> "$AGENTS_JSONL"
+      latest_error: $latest_error, status: $status, reason: $reason, cells: $cells, tested: $tested, login: $login}' >> "$AGENTS_JSONL"
+}
+
+# check_logins: records, for every agent that ran in a home of its own, whether
+# its login survived the night.
+check_logins() {
+  local agent problem
+  for agent in $(jq -r 'select(.login == "unchecked") | .agent' "$AGENTS_JSONL"); do
+    problem="$(night_home_problem "$agent" "$OWN_HOMES/$agent")"
+    [[ -z "$problem" ]] || echo "nightly: $agent: $problem" >&2
+    jq -c --arg a "$agent" --arg login "${problem:-ok}" 'if .agent == $a then .login = $login else . end' "$AGENTS_JSONL" > "$AGENTS_JSONL.tmp" &&
+      mv "$AGENTS_JSONL.tmp" "$AGENTS_JSONL" || die "cannot record the login check of $agent"
+  done
 }
 
 for agent in $AGENT_LIST; do
@@ -477,17 +545,6 @@ if [[ "$DRY_RUN" == 1 ]]; then
 fi
 
 # --- coexist mode ----------------------------------------------------------------
-cleanup() {
-  [[ -n "${OWN_HOME:-}" ]] && rm -rf "$OWN_HOME"
-  if [[ -n "${OWN_TMUX:-}" ]]; then
-    if TMUX_TMPDIR="$OWN_TMUX" tmux list-sessions >/dev/null 2>&1; then
-      echo "nightly: a tmux session is still alive; look with: TMUX_TMPDIR=$OWN_TMUX tmux list-sessions" >&2
-    else
-      rm -rf "$OWN_TMUX"
-    fi
-  fi
-}
-trap cleanup EXIT
 if [[ "$VERSIONS" == latest ]]; then
   OWN_TMUX="$(mktemp -d /tmp/irr-tmux.XXXXXX)" || die "cannot create the night's tmux directory"
   # A set TMUX names a server outright and would win over TMUX_TMPDIR.
@@ -636,14 +693,13 @@ shape_cell() {
   out="$("$OF" shape "$staged" --against "$base" --agent "$agent" --json 2>"$NIGHT_DIR/logs/$tag.shape.err")"
   case "$?" in
     0) return 0 ;;
-    1) jq -r '[("record_types", "key_paths", "tool_names") as $k |
-           ((.[$k].added // [])[] | "+\($k) \(.)"), ((.[$k].removed // [])[] | "-\($k) \(.)")] | .[:6] | join("; ")' <<<"$out"
+    1) first_line "$(jq -r '[("record_types", "key_paths", "tool_names") as $k |
+           ((.[$k].added // [])[] | "+\($k) \(.)"), ((.[$k].removed // [])[] | "-\($k) \(.)")] | .[:6] | join("; ")' <<<"$out")"
        return 1 ;;
     *) first_line "$(cat "$NIGHT_DIR/logs/$tag.shape.err")"; return 2 ;;
   esac
 }
 
-HALT_REASON=""
 # check_halt <agent> <cell>: sets HALT_REASON when the attempt just run leaves
 # the host unsafe to drive another live cell on.
 check_halt() {
@@ -735,6 +791,7 @@ done
 # --- end of night ------------------------------------------------------------------
 REF_END="$(git -C "$REPO_ROOT" rev-parse HEAD)" || die "cannot read HEAD at the end of the night"
 rd_status="$(git -C "$REPO_ROOT" status --porcelain -- replaydata)" || die "git status failed at the end of the night"
+check_logins
 RD_CHANGED=false
 [[ -n "$rd_status" ]] && RD_CHANGED=true
 write_night_json "$REF_END" "$RD_CHANGED" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || die "cannot write night.json"

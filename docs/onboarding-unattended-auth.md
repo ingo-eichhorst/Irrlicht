@@ -57,6 +57,10 @@ and that list differ in either direction, and fails when any column comes out
 | junie | **never** (always NOT RUN) | none | no driver and no precheck arm |
 | kiro-ide | **never** (always NOT RUN) | none | no driver (#2192); needs a **maintainer-only kiro-ide account** before one can exist |
 
+A key in the environment reaches a night started by hand. The scheduled night
+(`tools/nightly-agents-run.sh`) passes none on, so gemini-cli, and aider without a
+conf file, are NOT RUN there.
+
 ## What is not here
 
 - Installing agents: #2230.
