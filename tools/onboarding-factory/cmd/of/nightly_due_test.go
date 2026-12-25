@@ -194,6 +194,7 @@ type dueCase struct {
 	Nights   []schedNight `json:"nights"`
 	Want     string       `json:"want"`
 	Reason   string       `json:"reason"` // {N} is the date N days ago
+	Held     string       `json:"held"`   // the i-th of nights is in "night<i>"
 	Stderr   string       `json:"stderr"`
 }
 
@@ -226,6 +227,9 @@ func TestNightlyDue(t *testing.T) {
 			})
 			if !strings.Contains(got[0].Reason, reason) {
 				t.Errorf("reason %q lacks %q", got[0].Reason, reason)
+			}
+			if got[0].Held != tc.Held {
+				t.Errorf("held %q, want %q", got[0].Held, tc.Held)
 			}
 			if !strings.Contains(stderr, tc.Stderr) {
 				t.Errorf("stderr %q lacks %q", stderr, tc.Stderr)

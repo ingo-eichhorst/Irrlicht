@@ -36,15 +36,22 @@ type dueAnswer struct {
 	Latest   string `json:"latest"`
 	Verified string `json:"verified"`
 	Reason   string `json:"reason"`
+	// Held names the directory of the last scheduled night whose core cells all
+	// held on Latest, while Latest is not the verified version: that record still
+	// needs a pull request. Empty when a later core night on Latest was red.
+	Held string `json:"held,omitempty"`
 }
 
 // agentRun is one night's result for one agent.
 type agentRun struct {
 	agentOutcome
-	Start  time.Time
-	Latest bool // the night named the version it tested, and each run had to prove it
-	Cells  []string
-	Red    []string // the red cells, and what spoiled the night for this agent
+	Start time.Time
+	// Scheduled is the directory of the scheduled night whose core run this is,
+	// "" for any other run.
+	Scheduled string
+	Latest    bool // the night named the version it tested, and each run had to prove it
+	Cells     []string
+	Red       []string // the red cells, and what spoiled the night for this agent
 	// Drift: a red cell is attributed to the version, because the spec held on
 	// the control. Any other red (control red too, no usable control, or a night
 	// that is red beside its cells) says nothing about the version.
@@ -76,6 +83,7 @@ type dueHistory struct {
 	core   *agentRun // the last concluded core night on it
 	last   *agentRun // the last concluded run of any kind
 	open   *agentRun // the last core night on it that was not concluded
+	held   string    // the last scheduled night whose core cells held on it
 	nights int       // how many core nights it had, concluded or not
 }
 
@@ -90,6 +98,9 @@ func (f dueFacts) history() dueHistory {
 			h.nights++
 			if r.Concluded {
 				h.core = r
+				if r.verdict() != verdictRed {
+					h.held = firstNonEmpty(r.Scheduled, h.held)
+				}
 			} else {
 				h.open = r
 			}
@@ -103,13 +114,17 @@ func (f dueFacts) history() dueHistory {
 
 // decideDue is the due table (docs/onboarding-nightly.md, "The scheduled night").
 func decideDue(f dueFacts, now time.Time) dueAnswer {
+	held := ""
 	answer := func(decision, format string, args ...any) dueAnswer {
-		return dueAnswer{Agent: f.Agent, Latest: f.Latest, Verified: f.Verified, Decision: decision, Reason: fmt.Sprintf(format, args...)}
+		return dueAnswer{Agent: f.Agent, Latest: f.Latest, Verified: f.Verified, Decision: decision, Reason: fmt.Sprintf(format, args...), Held: held}
 	}
 	if f.Blocked != "" {
 		return answer(dueBlocked, "%s", f.Blocked)
 	}
 	h := f.history()
+	if h.core != nil && h.core.verdict() != verdictRed && f.Latest != f.Verified {
+		held = h.held
+	}
 	if h.core == nil && f.Latest != f.Verified {
 		open := ""
 		if h.open != nil {
@@ -177,7 +192,11 @@ func readRuns(root string, now time.Time) (runs map[string][]agentRun, notes []s
 			if _, err := os.Stat(filepath.Join(dir, nightMetaFile)); errors.Is(err, os.ErrNotExist) { // #nosec G703 -- under the operator-named nights dir
 				continue
 			}
-			if err := addRuns(runs, dir, now); err != nil {
+			scheduled := ""
+			if sub == dueCore {
+				scheduled = e.Name()
+			}
+			if err := addRuns(runs, dir, scheduled, now); err != nil {
 				notes = append(notes, fmt.Sprintf("%s is no evidence: %v", rel, err))
 			}
 		}
@@ -185,7 +204,7 @@ func readRuns(root string, now time.Time) (runs map[string][]agentRun, notes []s
 	return runs, notes, nil
 }
 
-func addRuns(runs map[string][]agentRun, dir string, now time.Time) error {
+func addRuns(runs map[string][]agentRun, dir, scheduled string, now time.Time) error {
 	nd, err := readNightDir(dir)
 	if err != nil {
 		return err
@@ -201,7 +220,7 @@ func addRuns(runs map[string][]agentRun, dir string, now time.Time) error {
 	rep := judgeNight(nd)
 	for _, ag := range nd.meta.Agents {
 		r := agentRun{
-			agentOutcome: outcomeOf(nd, rep, ag), Start: start,
+			agentOutcome: outcomeOf(nd, rep, ag), Start: start, Scheduled: scheduled,
 			Latest: nd.meta.Versions == versionsLatest, Cells: ag.Cells,
 		}
 		for _, c := range cellsOf(rep, ag.Agent) {

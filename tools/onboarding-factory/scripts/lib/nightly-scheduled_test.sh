@@ -11,12 +11,12 @@
 # the nights directory are scratch folders, so nothing here can reach a real
 # night, a real login or a real notifier.
 #
-# Usage: nightly-scheduled_test.sh [due|red|pr|notify|check|joined]...   default: all.
+# Usage: nightly-scheduled_test.sh [due|red|pr|retry|notify|check|joined]...   default: all.
 # One section is for the mutation suite. Bash 3.2 compatible.
 
 set -uo pipefail
 
-SECTIONS=" ${*:-due red pr notify check joined} "
+SECTIONS=" ${*:-due red pr retry notify check joined} "
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$DIR/../../../.." && pwd)"
 SCHEDULED="$DIR/../nightly-scheduled.sh"
@@ -132,17 +132,27 @@ done
 chmod +x "$STUBS/of" "$STUBS/bin/gh" "$STUBS/notify" "$STUBS/annotate"
 
 # The template repository: a catalog where codex and pi have three core cells
-# observed, the two helpers the script calls, and a push that only pushes.
+# observed, the two helpers the script calls, and stubs of the gates. The push
+# stub refuses what the real pre-push hook refused on 2026-12-25: a commit whose
+# mutation suites have no pass on record. It starts none itself, as the real one.
 SEED="$TMP/seed"
 mkdir -p "$SEED/replaydata/agents" "$SEED/tools/lib"
 cp "$REPO/tools/lib/ref-exists.sh" "$REPO/tools/lib/pr-exists.sh" "$SEED/tools/lib/" || exit 1
 cat > "$SEED/tools/push-attested.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset}" >> "$CTL/push.calls"
+[[ "$(cat "$CTL/chunk.passed" 2>/dev/null)" == "$(git rev-parse HEAD)" ]] || { echo "tools/lib mutation suites NOT RUN. Run tools/preflight.sh --changed --chunk 1/1" >&2; exit 1; }
 [[ ! -f "$CTL/push-rc" ]] || { rc="$(cat "$CTL/push-rc")"; [[ "$rc" == 3 ]] || exit "$rc"; }
 git push -q origin HEAD || exit 1
 [[ ! -f "$CTL/push-locks" ]] || : > "$(git rev-parse --git-dir)/index.lock"
 exit "${rc:-0}"
+EOS
+cat > "$SEED/tools/preflight.sh" <<'EOS'
+#!/usr/bin/env bash
+echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset} annotate=${IRRLICHT_NIGHTLY_ANNOTATE-unset}" >> "$CTL/chunk.calls"
+[[ "$*" == "--changed --chunk 1/1" ]] || exit 2
+[[ ! -f "$CTL/chunk-rc" ]] || exit "$(cat "$CTL/chunk-rc")"
+git rev-parse HEAD > "$CTL/chunk.passed"
 EOS
 jq -n '{meta: {min_versions: {codex: "0.1.0", pi: "0.1.0"}, verified_versions: {codex: "0.147.0", pi: "0.83.0"},
     release_sources: {codex: {kind: "npm", id: "@openai/codex"}, pi: {kind: "npm", id: "pi"}}},
@@ -364,18 +374,26 @@ if section pr "the pull request that records a verified version"; then
   assert_contains "a new pull request is told with its address" "New draft PR for codex 0.181.0: https://github.com/o/r/pull/7" "$(cat "$CTL/notify.text")"
   assert_eq "and recorded" "opened https://github.com/o/r/pull/7" "$(rec '.prs[] | "\(.result) \(.url)"')"
   assert_eq "the checkout is back on the night's ref, clean, without the branch" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
+  assert_eq "the mutation suites the commit selects ran once, unbounded and without a notifier or an annotator" "--changed --chunk 1/1 notify=unset annotate=unset" "$(cat "$CTL/chunk.calls" 2>&1)"
   assert_contains "the push saw no notifier" "notify=unset" "$(cat "$CTL/push.calls")"
   assert_lacks "nothing is merged or marked ready" "pr merge" "$(cat "$CTL/gh.calls")"
 
   new_case branchexists; new_release; git -C "$CASE/origin.git" branch "$B" main
   told --agents codex
-  assert_eq "an existing branch opens none, exit 0" "0 0 exists" "$RC $(creates) $(rec '.prs[].result')"
-  assert_contains "and says so" "the branch $B is on origin" "$OUT"
-  assert_eq "nothing new, so nobody is told" "0" "$(count notify)"
+  assert_eq "a branch without a pull request is not touched, and is exit 2" "2 0 0 failed" "$RC $(creates) $(count push) $(rec '.prs[].result')"
+  assert_contains "it is told, with what to do" "$B is on origin without a pull request: open one by hand, or delete the branch" "$(cat "$CTL/notify.text")"
 
-  new_case prexists; new_release; echo '[{"number":3,"isCrossRepository":false}]' > "$CTL/pr-list"
+  new_case prexists; new_release; git -C "$CASE/origin.git" branch "$B" main; echo '[{"number":3,"isCrossRepository":false}]' > "$CTL/pr-list"
   told --agents codex
   assert_eq "an earlier pull request opens none, exit 0" "0 0 exists" "$RC $(creates) $(rec '.prs[].result')"
+  assert_contains "and says so" "$B had a pull request before" "$OUT"
+  assert_eq "nothing new, so nobody is told" "0" "$(count notify)"
+
+  new_case suitefails; new_release; echo 1 > "$CTL/chunk-rc"; ref="$(git -C "$NREPO" rev-parse HEAD)"
+  told --agents codex
+  assert_eq "a mutation suite that did not pass is exit 2, and nothing is pushed" "2 0 0" "$RC $(count push) $(creates)"
+  assert_contains "it is told with that reason" "no pull request for codex 0.181.0: the mutation suites this commit selects did not pass (tools/preflight.sh --changed --chunk 1/1, exit 1)" "$(cat "$CTL/notify.text")"
+  assert_eq "and the checkout is back" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
 
   new_case prunknown; new_release; echo 'not json' > "$CTL/pr-list"
   told --agents codex
@@ -385,6 +403,7 @@ if section pr "the pull request that records a verified version"; then
   told --agents codex
   assert_eq "a push that failed is exit 2 and opens none" "2 0" "$RC $(creates)"
   assert_contains "a push that failed is told" "no pull request for codex 0.181.0: tools/push-attested.sh did not push" "$(cat "$CTL/notify.text")"
+  assert_contains "beside what held" "Held every spec: codex 0.181.0 (core cells)." "$(cat "$CTL/notify.text")"
   assert_eq "after it the checkout is back too" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
 
   new_case pushnostatus; new_release; echo 3 > "$CTL/push-rc"
@@ -412,6 +431,70 @@ if section pr "the pull request that records a verified version"; then
   told --agents codex
   assert_eq "a checkout that cannot go back to the night's ref is exit 2" "2 opened" "$RC $(rec '.prs[].result')"
   assert_contains "and is told" "the checkout could not go back from $B" "$(cat "$CTL/notify.text")"
+fi
+
+# =============================================================================
+if section retry "a pull request that an earlier night could not open"; then
+  B=nightly/verified-codex-0.181.0
+  asked() { local n; n="$(grep -c "" "$CTL/gh.calls" 2>/dev/null)"; echo "${n:-0}"; }
+  # missed <case>: a night whose cells all held and whose push failed. OLD is its name.
+  missed() { new_case "$1"; new_release; echo 1 > "$CTL/push-rc"; told --agents codex; OLD="${NIGHT##*/}"; rm "$CTL/push-rc"; }
+
+  missed again
+  assert_eq "the first night fails and is told" "2 failed 1" "$RC $(rec '.prs[].result') $(count notify)"
+  sched --agents codex --dry-run
+  assert_contains "a dry run says what would be tried again" "codex: the pull request for 0.181.0 is still missing and is tried again, from $OLD" "$OUT"
+  assert_eq "and tries nothing" "0 1" "$(creates) $(count push)"
+  told --agents codex
+  assert_eq "the next night opens it" "0 1 opened $OLD" "$RC $(creates) $(rec '.prs[] | "\(.result) \(.night)"')"
+  assert_eq "without driving a cell" "1 0" "$(count nightly) $(rec '.results | length')"
+  assert_eq "and is not idle" "green" "$(rec .outcome)"
+  assert_contains "its text is the kept night's" "drove all 3 core cells of \`codex\` on 0.181.0" "$(cat "$CTL/pr-body" 2>&1)"
+  assert_contains "the new pull request is told" "New draft PR for codex 0.181.0: https://github.com/o/r/pull/7" "$(cat "$CTL/notify.text")"
+  asked_before="$(asked)"
+  told --agents codex
+  assert_eq "the night after that is idle, though nobody merged it" "0 idle 1" "$RC $(rec .outcome) $(creates)"
+  assert_eq "and does not ask GitHub" "$asked_before" "$(asked)"
+
+  missed twice; echo 1 > "$CTL/push-rc"
+  told --agents codex
+  assert_eq "a retry that fails is exit 2 and told again" "2 could_not_run 2" "$RC $(rec .outcome) $(count notify)"
+  assert_contains "with the night whose cells held" "Held every spec: codex 0.181.0 (core cells of $OLD)." "$(cat "$CTL/notify.text")"
+  rm "$CTL/push-rc"
+  told --agents codex
+  assert_eq "and the night after tries once more" "0 1 1" "$RC $(creates) $(count nightly)"
+
+  missed killed; jq '.prs = [] | .problems = [] | .ended_at = ""' "$REC" > "$CASE/r" && cp "$CASE/r" "$REC"
+  told --agents codex
+  assert_eq "a night that was killed at its push is made up for too" "0 1 $OLD" "$RC $(creates) $(rec '.prs[].night')"
+
+  missed byhand; echo '[{"number":3,"isCrossRepository":false}]' > "$CTL/pr-list"
+  told --agents codex
+  assert_eq "a pull request that somebody opened by hand is found, and nobody told" "0 0 exists 1" "$RC $(creates) $(rec '.prs[].result') $(count notify)"
+  told --agents codex
+  assert_eq "once" "idle" "$(rec .outcome)"
+
+  missed recorded
+  (cd "$NREPO" && "$REAL_OF" agent update --id codex --verified-version 0.181.0 && git commit -qam recorded && git push -q origin HEAD:main) >/dev/null 2>&1 || fail "the case could not be made" "a recorded version" ""
+  told --agents codex
+  assert_eq "a version that is recorded by now is left alone" "0 idle 0" "$RC $(rec .outcome) $(creates)"
+
+  missed superseded; echo 0.182.0 > "$CTL/latest.codex"
+  told --agents codex
+  assert_eq "a version that is no longer the latest gives way to the new one" "0 0.182.0" "$RC $(rec '[.prs[].version] | join(",")')"
+
+  new_case nopr; new_release; : > "$CTL/pr-create-fails"
+  told --agents codex; rm "$CTL/pr-create-fails"
+  told --agents codex
+  assert_eq "a branch that got no pull request stays as it is" "2 failed 1" "$RC $(rec '.prs[].result') $(count push)"
+  assert_contains "and is told until somebody acts" "$B is on origin without a pull request" "$(cat "$CTL/notify.text")"
+  git -C "$CASE/origin.git" branch -q -D "$B"
+  told --agents codex
+  assert_eq "when it is deleted, the next night opens one" "0 opened" "$RC $(rec '.prs[].result')"
+
+  missed beside; echo 1.11.0 > "$CTL/latest.pi"
+  told --agents codex,pi
+  assert_eq "a retry runs beside a core night of another agent" "pi core|pi $(rec .night),codex $OLD" "$(tail -n1 "$CTL/nightly.calls" | awk '{print $5, $7}')|$(rec '[.prs[] | "\(.agent) \(.night)"] | join(",")')"
 fi
 
 # =============================================================================

@@ -284,7 +284,7 @@ Exit codes, of both scripts:
 
 | exit | meaning |
 |---|---|
-| 0 | idle, green or yellow |
+| 0 | idle, green or yellow. A night that only opened a missing pull request is green |
 | 1 | red. It wins over 2, so a second problem never hides a finding |
 | 2 | could not look or could not run: a blocked agent, a night that did not start, aborted or was not concluded, a pull request that could not be opened, a notifier that failed, no worktree, wrong usage |
 
@@ -315,10 +315,10 @@ its own.
 - Days are calendar days in UTC.
 - A night that cannot be read is no evidence. It is named on stderr.
 
-The night is **idle** only when every listed agent got a `skip`. Otherwise
-`nightly.sh --versions latest --shared-host` runs at most twice, first for the
-agents due their core cells, then for the canary cells. After a halt or an abort
-the second run does not start.
+The night is **idle** only when every listed agent got a `skip` and no pull request
+is missing (below). `nightly.sh --versions latest --shared-host` runs at most
+twice, first for the agents due their core cells, then for the canary cells. After
+a halt or an abort the second run does not start.
 
 ### What it leaves
 
@@ -334,18 +334,36 @@ requests, the annotation, what was sent, the outcome (`idle`, `green`, `yellow`,
 
 When a core night held every spec of an agent (green or yellow, all core cells,
 concluded) on a version that is not the verified one, the script runs `of agent
-update --verified-version` on a branch `nightly/verified-<agent>-<version>`,
-pushes it with `tools/push-attested.sh` and opens a **draft** pull request. Its
-text lists every format change and flaky cell, the host, the ref and the date (`of
-nightly outcome <night-dir> --body <agent>`).
+update --verified-version` on a branch `nightly/verified-<agent>-<version>`, runs
+the mutation suites that commit selects (`tools/preflight.sh --changed --chunk
+1/1`; the push looks for their pass and starts none), pushes the branch with
+`tools/push-attested.sh` and opens a **draft** pull request. Its text lists every
+format change and flaky cell, the host, the ref and the date (`of nightly outcome
+<night-dir> --body <agent>`).
 
 It is a draft because `/ir:pr-merge` merges ready ones of trusted authors by
 itself, and this record needs a person. Nothing here merges, or marks one ready.
-When the branch or a pull request for it already exists, in any state, nothing is
-done. A pull request that could not be opened is a problem that is told once; the
-next night finds a concluded core night and does not try again, so open that one
-by hand. Cells that all held on a version that is still not recorded (a damaged
-login, a moved ref) are a problem too, with the reason.
+When a pull request for the branch already exists, in any state, nothing is done.
+Cells that all held on a version that is still not recorded (a damaged login, a
+moved ref) are a problem, with the reason.
+
+A pull request that could not be opened is a problem too, and the next night tries
+again, from the directory of the night whose cells held. It drives no cell for
+that. `of nightly due --json` names that directory as `held`: the last scheduled
+night whose core cells held on the latest version, while that version is not the
+verified one and no later core night on it was red. So a night that was killed
+before it opened one is made up for as well. It stops when a scheduled night has
+opened or found the pull request, merged or not. A try that fails is told every
+night. Three things stay manual, and the first two are told every night too:
+
+- The branch is on origin and never had a pull request, because opening it failed
+  after the push. The night does not know what the branch holds and leaves it
+  alone. Open the pull request by hand, or delete the branch and the next night
+  starts over.
+- A local branch of that name is left from a night that was killed. Delete it,
+  with that night's worktree under `.claude/worktrees/`.
+- The version held in a night that was started by hand. The night does not open a
+  pull request for that one.
 
 ### Telling somebody
 
@@ -353,9 +371,9 @@ login, a moved ref) are a problem too, with the reason.
 line) that gets one argument, a text of at most 900 characters. It is called at
 most once a night: for a red night, a night that could not look or run, and a new
 pull request; not for an idle or a plain green or yellow one. The text names
-agents, cells, versions and the judge's reasons. It holds no agent output, and the
-home folder is replaced by `~`. Unset, nothing is sent and the output says so. A
-notifier that fails makes the run exit non-zero.
+agents, cells, versions, what held every spec, and the judge's reasons. It holds no
+agent output, and the home folder is replaced by `~`. Unset, nothing is sent and
+the output says so. A notifier that fails makes the run exit non-zero.
 
 `IRRLICHT_NIGHTLY_ANNOTATE` names a program that is called with the night's
 directory when a cell is red, once the record is complete. It starts in the
