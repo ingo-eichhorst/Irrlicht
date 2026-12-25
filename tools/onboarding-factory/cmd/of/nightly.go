@@ -17,10 +17,13 @@ import (
 	"irrlicht/tools/onboarding-factory/internal/righome"
 )
 
-// runNightly dispatches the nightly verbs (#2231, phases N1 and N2):
+// runNightly dispatches the nightly verbs (#2231):
 //
+//	of nightly due --agents a,b [--json]   (what the scheduled night has to run)
 //	of nightly report <night-dir> [--json]
-//	of nightly select --agent a [--cells core|all|<name,name>] [--repo-root .]
+//	of nightly outcome <night-dir> [--body a]
+//	                                       (per agent: verdict, concluded, verified)
+//	of nightly select --agent a [--cells core|canary|all|<name,name>] [--repo-root .]
 //	of nightly grade                       (one cells.jsonl line on stdin)
 //	of nightly control --tested v --verified v [--version-only]
 //	                                       (one cell's attempt lines on stdin)
@@ -36,8 +39,12 @@ import (
 func runNightly(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "due":
+			return runNightlyDue(args[1:], stdout, stderr)
 		case "report":
 			return runNightlyReport(args[1:], stdout, stderr)
+		case "outcome":
+			return runNightlyOutcome(args[1:], stdout, stderr)
 		case "select":
 			return runNightlySelect(args[1:], stdout, stderr)
 		case "unisolatable":
@@ -48,7 +55,7 @@ func runNightly(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runNightlyControl(args[1:], stdin, stdout, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "usage: of nightly report <night-dir> [--json] | of nightly select --agent a [--cells core|all|<names>] [--repo-root .] | of nightly grade | of nightly control --tested v --verified v [--version-only] | of nightly unisolatable")
+	fmt.Fprintln(stderr, "usage: of nightly due --agents a,b [--json] | of nightly report <night-dir> [--json] | of nightly outcome <night-dir> [--body a] | of nightly select --agent a [--cells core|canary|all|<names>] [--repo-root .] | of nightly grade | of nightly control --tested v --verified v [--version-only] | of nightly unisolatable")
 	return exitUsage
 }
 
@@ -92,6 +99,9 @@ type nightMeta struct {
 	// end of the night. A pointer: nil means the driver never recorded it,
 	// which is not the same answer as "no change".
 	ReplaydataChanged *bool `json:"replaydata_changed"`
+	// Halted is why the night stopped all live driving, or empty. The scheduled
+	// night reads it before it starts another night on the same host.
+	Halted string `json:"halted,omitempty"`
 }
 
 // nightAgent is one agent's detection and preflight. Status is "ready" or
@@ -108,6 +118,9 @@ type nightAgent struct {
 	// Tested is the version under test of a latest-versions night; empty when
 	// the night tests whatever is installed.
 	Tested string `json:"tested,omitempty"`
+	// Login is set when the agent ran in a home of its own: "unchecked" until the
+	// end of the night, then "ok" or what was wrong with it (loginReasons).
+	Login string `json:"login,omitempty"`
 }
 
 // cellAttempt is one line of cells.jsonl: the raw facts of one run-cell
@@ -460,7 +473,7 @@ func (ar *agentReport) count(verdict string) {
 
 // nightVerdict is the night's verdict and, when it is red, every reason. The
 // night is red when any cell is red, zero cells ran, the complete marker is
-// missing, or the ref or replaydata/ changed under it. Yellow when a cell is
+// missing, the ref or replaydata/ changed under it, or an agent's login did. Yellow when a cell is
 // yellow or flaky and nothing is red.
 func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 	var reasons []string
@@ -497,6 +510,7 @@ func nightVerdict(nd nightDir, cells []cellVerdict) (string, []string) {
 		reasons = append(reasons, "the complete marker is missing: the night did not finish")
 	}
 	reasons = append(reasons, driftReasons(nd.meta)...)
+	reasons = append(reasons, loginReasons(nd.meta)...)
 	if len(reasons) > 0 {
 		return verdictRed, reasons
 	}
@@ -708,7 +722,7 @@ func runNightlySelect(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("of nightly select")
 	var (
 		agent    = fs.String("agent", "", "agent column")
-		cells    = fs.String("cells", "core", "core (the core twelve), all, or a comma-separated list of scenario names")
+		cells    = fs.String("cells", "core", "core (the core twelve), canary (canaryScenarios), all, or a comma-separated list of scenario names")
 		repoRoot = fs.String("repo-root", ".", "repository root")
 	)
 	if err := fs.Parse(args); err != nil {
@@ -729,6 +743,20 @@ func runNightlySelect(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+// canaryScenarios are the two cells the scheduled night re-drives when there is
+// no new release: one plain turn, and one with a tool call.
+var canaryScenarios = []string{"basic-turn", "auto-executed-tool-call"}
+
+func keepCells(names []string, keep func(string) bool) []string {
+	var out []string
+	for _, n := range names {
+		if keep(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func selectNightlyCells(repoRoot, agent, spec string) ([]string, error) {
 	req := statusRequest{Agent: agent, RepoRoot: repoRoot, Profile: matrix.ProfileCLILocal}
 	_, view, err := statusViewForRequest(req)
@@ -745,13 +773,9 @@ func selectNightlyCells(repoRoot, agent, spec string) ([]string, error) {
 	case "all":
 		return observed, nil
 	case "core":
-		var out []string
-		for _, n := range observed {
-			if matrix.IsCoreScenario(n) {
-				out = append(out, n)
-			}
-		}
-		return out, nil
+		return keepCells(observed, matrix.IsCoreScenario), nil
+	case "canary":
+		return keepCells(observed, func(n string) bool { return slices.Contains(canaryScenarios, n) }), nil
 	}
 	var out []string
 	for _, n := range strings.Split(spec, ",") {

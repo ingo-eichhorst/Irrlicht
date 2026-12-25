@@ -27,9 +27,9 @@ import (
 //
 //	0 — the newest stable version is printed;
 //	2 — it could not be looked up: usage, an agent with no release source, a
-//	    network or parse error, a source that lists no stable release. This is
-//	    never reported as "nothing newer", which is the answer a lookup error
-//	    must not give;
+//	    network or parse error that lasted lookupTries tries, a source that lists
+//	    no stable release. This is never reported as "nothing newer", which is the
+//	    answer a lookup error must not give;
 //	3 — the source's kind is "none": the agent declares no machine-readable
 //	    source, so there is nothing to look up.
 func runRelease(args []string, stdout, stderr io.Writer) int {
@@ -298,10 +298,41 @@ func githubVersions(id string) ([]candidate, error) {
 	return out, nil
 }
 
-// getJSON fetches u and decodes a 200 response into v. Anything else, a
-// transport error, a non-200, a body that is not the expected JSON, is an
-// error, never an empty answer.
+// A lookup that failed is tried again: one stream error of a registry ended a
+// whole night before it drove anything, and the same lookup worked two minutes
+// later (#2233).
+const (
+	lookupTries = 3
+	// envLookupPause overrides the pause between two tries (a Go duration), for
+	// tests.
+	envLookupPause     = "IRRLICHT_RELEASE_RETRY_PAUSE"
+	defaultLookupPause = 20 * time.Second
+)
+
+func lookupPause() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(envLookupPause)); err == nil && d >= 0 {
+		return d
+	}
+	return defaultLookupPause
+}
+
+// getJSON fetches u and decodes a 200 response into v, in at most lookupTries
+// tries. Anything else, a transport error, a non-200, a body that is not the
+// expected JSON, is an error, never an empty answer.
 func getJSON(u, accept string, v any) error {
+	for try := 1; ; try++ {
+		err := getJSONOnce(u, accept, v)
+		if err == nil {
+			return nil
+		}
+		if try == lookupTries {
+			return fmt.Errorf("%w (tried %d times)", err, try)
+		}
+		time.Sleep(lookupPause())
+	}
+}
+
+func getJSONOnce(u, accept string, v any) error {
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
 		return err

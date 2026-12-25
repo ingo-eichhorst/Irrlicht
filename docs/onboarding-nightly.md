@@ -4,8 +4,8 @@ The nightly re-drives the committed onboarding cells, grades each run against it
 committed spec, diffs the transcript format, and writes one report. It tests the
 agent versions installed on the host (the default), or each agent's latest
 release, installed for the night into its own prefix (`--versions latest`). It is
-run by hand. The schedule, the alert and the pull request on green (phase N3 of
-#2231) are not built yet.
+run by hand, or on a schedule that runs only what is due and tells somebody when
+it matters: see [The scheduled night](#the-scheduled-night).
 
 Agent preflight (which agents can run on this host at all, and why not) is
 #2234's `scripts/lib/agent-preflight.sh`; its unattended-auth page is
@@ -27,7 +27,7 @@ verdict. Flags:
 | flag | meaning |
 |---|---|
 | `--agents a,b` | default: every agent column `of status` lists |
-| `--cells core\|all\|<names>` | default `core`: the core-twelve cells observed for the agent in the cli-local profile (`of nightly select`); `all`: every observed cell; or a comma-separated list of scenario names, each of which must be observed |
+| `--cells core\|canary\|all\|<names>` | default `core`: the core-twelve cells observed for the agent in the cli-local profile (`of nightly select`); `canary`: two of them, `basic-turn` and `auto-executed-tool-call`; `all`: every observed cell; or a comma-separated list of scenario names, each of which must be observed |
 | `--shared-host` | every `righome.Unisolatable` column (antigravity, claudecode, gemini-cli, opencode 1.x) is NOT RUN (below). Pass it on any host whose agent config files other sessions share, which is the Factory host |
 | `--versions installed\|latest` | default `installed`: test what is on PATH, install nothing, run no control. `latest`: see [Testing the latest release](#testing-the-latest-release) |
 | `--dry-run` | stop after detection, preflight and selection, print the census, write nothing |
@@ -53,8 +53,8 @@ preflight lib, a judge answer it could not parse.
    it honours `major: <N>.x` and excludes prereleases). Latest is the most recently
    *published* stable release, not the numerically largest: the registry's own
    latest (npm `dist-tags.latest`, PyPI `info.version`) when stable and matching,
-   else the newest by publish time (GitHub `published_at`). A lookup that fails is
-   exit 2 and shows as `unknown (reason)` in the report; it is never "up to date".
+   else the newest by publish time (GitHub `published_at`). A lookup is tried at
+   most 3 times, 20 s apart. One that still fails is exit 2 and shows as `unknown (reason)` in the report; it is never "up to date".
    An agent with source kind `none` has no latest (shown as `-`).
 3. **Preflight**, per agent. Any failure is NOT RUN with its reason:
    the CLI is on PATH and its version parses; a driver exists;
@@ -106,6 +106,27 @@ then prints the command that lists it. The agent therefore also inherits every
 variable of the shell the night was started from, which a pane on an older server
 would not. Start a `latest` night from a plain shell, not from inside another
 agent's session.
+
+**codex and pi get a home of their own** (`scripts/lib/agent-night-home.sh`),
+unless the caller set `CODEX_HOME` or `PI_CODING_AGENT_DIR`. Without one the cells
+would run among the user's own sessions. It is a folder under `/tmp/irr-homes.*`:
+
+- The login file in it is a **link** to the real one, never a copy: both agents
+  refresh an expired token, and a refresh token used from a copy invalidates the
+  other. Both keep the link and write the real file: read in the code of pi 0.83.0
+  and 1.11.0 and of codex 0.147.0 and 0.180.0, and seen once in a live night, for
+  pi 1.11.0. No codex refresh has been seen.
+- codex gets `check_for_update_on_startup = false`; pi gets `openai-codex` as its
+  default provider, the one the committed recordings used, and is NOT RUN when
+  its login has no entry for that. No model is named: the agent's own default is
+  tested.
+- At the end the night checks that the link is still a link to the real login and
+  that the login still parses. If not, it is red and says so.
+- The home is removed at exit, and the login behind the link is not touched. A
+  home whose link was replaced by a file is kept, and the night prints where,
+  because that file may hold the only valid token. So is a home that codex's
+  background server still runs in, and every home while a tmux session of the
+  night is alive: a process that still runs may refresh the token.
 
 **Every run must prove its version.** The run manifest carries the version read at
 the start and at the end (`agent_cli_version_start`, `agent_cli_version_end`).
@@ -191,7 +212,7 @@ in a timeout, halts the night like any other run.
 
 | file | holds |
 |---|---|
-| `night.json` | schema (2; N1 wrote 1, which is still read), `versions` (the mode), host, ref and end ref, whether `replaydata/` changed, and per agent: installed, verified and latest versions, `tested` (the version under test, empty in the default mode), status (`ready` or `not_run`), the reason, the selected cells |
+| `night.json` | schema (3; the older 1 and 2 are still read), `versions` (the mode), host, ref and end ref, whether `replaydata/` changed, `halted` (why live driving stopped, or empty), and per agent: installed, verified and latest versions, `tested` (the version under test, empty in the default mode), status (`ready` or `not_run`), the reason, the selected cells, `login` (for an agent in a home of its own: `ok`, `unchecked`, or what was wrong; else empty) |
 | `cells.jsonl` | one line per attempt: the raw facts (`run_rc`, the manifest's verdict and error, `classify-failure.sh`'s code, `of record check`'s exit, red axes and reason, `of shape`'s exit and reason, the bundle path relative to the night dir, the version requested and the ones read at the start and the end). A control run is a line with `role: "control"`; one that never started carries `not_run` or `halted` instead of run facts. No verdict is stored |
 | `runs/`, `logs/` | the run bundles (run-bundle.sh; a control's is under `runs/<agent>-<cell>-control/`) and the driver's own logs, with each prefix's environment in `logs/env-<agent>-<version>` |
 | `complete` | an empty marker, written last |
@@ -221,7 +242,8 @@ no recorded attempt is red.
 
 The **night** is red when any cell is red, when zero cells ran, when the
 `complete` marker is missing, or when the ref or `replaydata/` changed during
-the night or the driver recorded neither way. It is yellow when nothing is red
+the night or the driver recorded neither way, or when the login of an agent in a
+home of its own was damaged or not checked. It is yellow when nothing is red
 and a cell is yellow or flaky, and green otherwise. An agent that is NOT RUN does
 not make the night red by itself; a night where nothing ran does.
 
@@ -232,11 +254,135 @@ the version under test and the control version per agent, and each red cell's
 attribution with the control's verdict and bundle. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
 agent's own stderr; read it before sharing it.
 
-## Not in this phase
+## The scheduled night
 
-The Factory schedule and the dead-man alert, push notification, LLM annotation,
-the pull request on green through `of agent update --verified-version`, and
-anything that writes under `replaydata/`.
+`tools/onboarding-factory/scripts/nightly-scheduled.sh --agents a,b` is the night
+that runs unattended. It decides with fixed rules and calls no LLM. `--agents` is
+required and has no default, so an agent that happens to be ready on a host never
+spends a quota because nobody listed it. With `--dry-run` it prints what is due
+and the census, and writes and sends nothing.
+
+### Start it from a schedule
+
+`tools/nightly-agents-run.sh <repo> --agents a,b` fetches `origin/main`, makes a
+worktree of it, runs the night there and removes the worktree. The schedule starts
+the version `origin/main` has, whatever the checkout it runs from is on:
+
+```bash
+R=<a checkout of this repository>
+git -C "$R" fetch -q origin main &&
+  S=$(git -C "$R" show origin/main:tools/nightly-agents-run.sh) &&
+  /bin/bash -c "$S" nightly-agents-run "$R" --agents codex,pi
+```
+
+The night gets HOME, USER, LOGNAME, TMPDIR and, when set, `IRRLICHT_NIGHTLY_NOTIFY`,
+`IRRLICHT_NIGHTLY_ANNOTATE`, `IRRLICHT_ONBOARD_NIGHTS_DIR` and
+`IRRLICHT_AGENT_PREFIX_ROOT`. No other variable reaches it, so an agent that takes
+its key from the environment (aider, gemini-cli) is NOT RUN there.
+
+Exit codes, of both scripts:
+
+| exit | meaning |
+|---|---|
+| 0 | idle, green or yellow |
+| 1 | red. It wins over 2, so a second problem never hides a finding |
+| 2 | could not look or could not run: a blocked agent, a night that did not start, aborted or was not concluded, a pull request that could not be opened, a notifier that failed, no worktree, wrong usage |
+
+### What is due
+
+`of nightly due --agents a,b [--json]` answers per agent. It reads the nights that
+are already in the nights dir, the ones run by hand included, and keeps no state of
+its own.
+
+| situation | answer |
+|---|---|
+| the latest version could not be looked up, or the catalog has no answer for the agent | `blocked`; the night is exit 2, never "nothing to do" |
+| no concluded core night on the latest version, and it is not the verified one | `core` |
+| the last concluded core night on the latest version is red, no red cell is attributed to the version (`drift`), the version is not the verified one, and it has had fewer than 3 core nights | `core`, naming the red cells |
+| the last concluded run of the agent is 7 days old or older, or there is none | `canary` |
+| otherwise | `skip`, naming the verdict and date it rests on |
+
+- A run is **concluded** when the night finished and no selected cell is NOT RUN,
+  halted or without an attempt. A night that was not concluded is due again, and
+  is told as a problem even when the cells that ran were green.
+- A **core night** on a version is a `--versions latest` night that selected every
+  core cell. All of them count towards the 3, concluded or not. A night over the
+  installed versions counts as a run of the agent, never as proof of a version.
+- A core night is **red** for an agent when one of its cells is, and also when the
+  ref or `replaydata/` changed under the night or the agent's own login was
+  damaged. Green cells of such a night prove nothing. Another agent's login does
+  not count.
+- Days are calendar days in UTC.
+- A night that cannot be read is no evidence. It is named on stderr.
+
+The night is **idle** only when every listed agent got a `skip`. Otherwise
+`nightly.sh --versions latest --shared-host` runs at most twice, first for the
+agents due their core cells, then for the canary cells. After a halt or an abort
+the second run does not start.
+
+### What it leaves
+
+Everything of one night is in `<nights dir>/<UTC timestamp>-scheduled/`:
+the night dirs `core/` and `canary/` of the runs that were due, and
+`scheduled.json`. That file is written first without an end time and completed
+last. It holds the start and end, host and ref, the due answers with their
+reasons, the verdict per agent, the reasons for red, the problems, the pull
+requests, the annotation, what was sent, the outcome (`idle`, `green`, `yellow`,
+`red`, `could_not_run`) and the exit code.
+
+### The pull request for a verified version
+
+When a core night held every spec of an agent (green or yellow, all core cells,
+concluded) on a version that is not the verified one, the script runs `of agent
+update --verified-version` on a branch `nightly/verified-<agent>-<version>`,
+pushes it with `tools/push-attested.sh` and opens a **draft** pull request. Its
+text lists every format change and flaky cell, the host, the ref and the date (`of
+nightly outcome <night-dir> --body <agent>`).
+
+It is a draft because `/ir:pr-merge` merges ready ones of trusted authors by
+itself, and this record needs a person. Nothing here merges, or marks one ready.
+When the branch or a pull request for it already exists, in any state, nothing is
+done. A pull request that could not be opened is a problem that is told once; the
+next night finds a concluded core night and does not try again, so open that one
+by hand. Cells that all held on a version that is still not recorded (a damaged
+login, a moved ref) are a problem too, with the reason.
+
+### Telling somebody
+
+`IRRLICHT_NIGHTLY_NOTIFY` names a program (a path or a name on PATH, not a command
+line) that gets one argument, a text of at most 900 characters. It is called at
+most once a night: for a red night, a night that could not look or run, and a new
+pull request; not for an idle or a plain green or yellow one. The text names
+agents, cells, versions and the judge's reasons. It holds no agent output, and the
+home folder is replaced by `~`. Unset, nothing is sent and the output says so. A
+notifier that fails makes the run exit non-zero.
+
+`IRRLICHT_NIGHTLY_ANNOTATE` names a program that is called with the night's
+directory when a cell is red, once the record is complete. It starts in the
+background and nothing reads its result, so it cannot change a verdict; its output goes to `annotate.log`. The brief
+for whoever annotates is
+[onboarding-nightly-annotation.md](onboarding-nightly-annotation.md).
+
+### The dead-man check
+
+A schedule that stopped tells nobody. A second one checks the first:
+
+```bash
+S=$(git -C "$R" show origin/main:tools/onboarding-factory/scripts/nightly-scheduled.sh) &&
+  /bin/bash -c "$S" nightly-scheduled --check
+```
+
+It is exit 0 only when the newest `scheduled.json` has an end time within the last
+26 hours (`--max-age-hours`). No directory, no file, no end time, an end time in
+the future or a file that does not parse is exit 1 and a notification. Give it the
+same `IRRLICHT_NIGHTLY_NOTIFY` and `IRRLICHT_ONBOARD_NIGHTS_DIR` as the night. It
+also finds the case that the night itself cannot tell: that no worktree could be
+made.
+
+### Not done by any of this
+
+Creating the schedule, deleting old night dirs or prefixes, filing issues, and
+merging.
 
 ## Known limits
 
@@ -244,6 +390,12 @@ No time bound covers an install, the version probe, `agent_preflight`, `of recor
 check` or `of shape`, nor the night as a whole (only each `run-cell.sh` attempt is
 bounded, `NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
 releases.
+
+codex gives a night and the user's own session no common lock on the login, so both
+could refresh the token at the same moment: 0.147.0 locks only inside its own
+process, and 0.180.0 locks `auth.lock` in its `CODEX_HOME`, which is the night's
+own. pi has one: 0.83.0 and 1.11.0 lock the real file behind the link before they
+write it (the `realpath: false` in 0.83.0 is on the lock it reads with).
 
 The manifest's versions are read by run-cell from its PATH, not from inside the
 agent's pane. That the pane resolves the same binary rests on tmux handing it the
@@ -262,5 +414,6 @@ server to the `codex` under test before a run and stops it when the run ends
 (`replaydata/agents/codex/app-server.sh`), and the judge holds the version in the
 transcript to the requested one (`session-versions.sh`; only codex has one). In
 `~/.codex` the driver pins nothing, and a server that was already running is
-never stopped. So a night without its own `CODEX_HOME` can end red with `a
-session was written by <version>`.
+never stopped. A `--versions latest` night gives codex a home of its own (above).
+A night over the installed versions does not, and can end red with `a session was
+written by <version>`.

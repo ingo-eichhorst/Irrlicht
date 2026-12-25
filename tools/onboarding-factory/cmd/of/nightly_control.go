@@ -182,7 +182,7 @@ func readControl(c cellAttempt, g attemptVerdict, tested, control string) (attri
 
 // checkNightVersions refuses the version fields a night dir cannot be judged
 // with. nightSchema is the newest layout this judge reads.
-const nightSchema = 2
+const nightSchema = 3
 
 func checkNightVersions(m nightMeta) error {
 	if m.Schema > nightSchema {
