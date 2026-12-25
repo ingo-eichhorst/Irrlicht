@@ -20,7 +20,7 @@
       "daemon_capability": "full",
       "driver_capability": "ready",
       "confidence": 0.95,
-      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full; driver_capability: ready\n\n## Reasoning\n\nThe scenario's User-observable signals are (1) the `ready → working → ready` state arc and (2) `TotalTokens > 0` after the turn. Pi supports the smallest possible round-trip natively: a single `pi --print -p <prompt>` invocation runs one assistant turn with no tool use and exits. Pi writes one JSONL session file per invocation under `~/.pi/agent/sessions/<cwd-slug>/<ts>_<UUID>.jsonl` immediately on launch (FilesUnderRoot, non-lazy), so the daemon observes a `proc-<PID>` pre-session born ready, then a `transcript_new` + `state_transition`→ready for the UUID-keyed rollout session, then the working→ready flip as the single turn runs and completes, then `process_exited` at headless exit.\n\nThe pi parser identifies the assistant message end as a complete turn boundary: `stopReason=stop` on the final assistant event maps to `turn_done`, settling working→ready. This is the same turn-end detection the sibling session-start cell already exercises for the launch arc; basic-turn adds the working→ready turn on the rollout session. `TotalTokens > 0` is covered by the parser's per-turn token snapshot (not expressible in the phase DSL today; covered by parser unit tests).",
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full; driver_capability: ready\n\n## Reasoning\n\nThe scenario's User-observable signals are (1) the `ready → working → ready` state arc and (2) `TotalTokens > 0` after the turn. Pi supports the smallest possible round-trip natively: a single `pi --print -p <prompt>` invocation runs one assistant turn with no tool use and exits. Pi writes one JSONL session file per invocation under `~/.pi/agent/sessions/<cwd-slug>/<ts>_<UUID>.jsonl` (FilesUnderRoot): headless with the answer up to 0.83, at the prompt in 1.11 (#2233), so the daemon observes a `proc-<PID>` pre-session born ready, then a `transcript_new` + `state_transition`→ready for the UUID-keyed rollout session, then the working→ready flip as the single turn runs and completes, then `process_exited` at headless exit.\n\nThe pi parser identifies the assistant message end as a complete turn boundary: `stopReason=stop` on the final assistant event maps to `turn_done`, settling working→ready. This is the same turn-end detection the sibling session-start cell already exercises for the launch arc; basic-turn adds the working→ready turn on the rollout session. `TotalTokens > 0` is covered by the parser's per-turn token snapshot (not expressible in the phase DSL today; covered by parser unit tests).",
       "caveats": [
         "Pi cannot accept a pre-assigned UUID — it generates one itself. The headless driver discovers the UUID from the session header on line 1 of the freshly-created transcript.",
         "`pi --print` exits after the single turn, so the rollout session's terminal working→ready settle and the process_exited can land close together; the spec anchors turn_end to turn_start (not to session_birth) so the matcher picks the post-turn ready, not the earlier birth ready."
@@ -44,9 +44,22 @@
       ]
     },
     "recipe": {
-      "prompt": "Reply with exactly the word: ok",
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
       "settings": {},
-      "timeout_seconds": 90
+      "timeout_seconds": 180,
+      "scope_note": "Recorded with the headless driver; driven in SCRIPT mode (interactive tmux REPL) since #2233. pi 0.70 and 0.83 write a headless run's transcript only with the answer, and the process can end about 0.1 s later (this cell's committed recording, and the runs with a local model in #2233), so the daemon could see the exit before the session. Headless pi 1.11 is born working, which session_birth refuses. The interactive process waits for a prompt and outlives the turn."
     }
   }
 }

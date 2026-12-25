@@ -20,7 +20,7 @@
       "daemon_capability": "full",
       "driver_capability": "ready",
       "confidence": 0.9,
-      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full; driver_capability: ready\n\n## Reasoning\n\nThe scenario's two Expected bullets are (1) the session appears in `ready` within 1s of agent launch and (2) the PID is bound within 1s. Both are directly observable for the pi adapter. The daemon's process scanner emits a `presession_created` row keyed by `proc-<PID>` for the `pi` process at first detection. Pi writes one JSONL session file per invocation under `~/.pi/agent/sessions/<cwd-slug>/<ts>_<UUID>.jsonl` immediately on launch, so a `transcript_new` + `state_transition` → `ready` for the UUID-keyed session both land inside the daemon's first scanner tick.\n\nPID binding happens at the same tick via `pid_discovered`. The recording confirms 18 events captured within the recording window, including the four required for spec compliance.",
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full; driver_capability: ready\n\n## Reasoning\n\nThe scenario's two Expected bullets are (1) the session appears in `ready` within 1s of agent launch and (2) the PID is bound within 1s. Both are directly observable for the pi adapter. The daemon's process scanner emits a `presession_created` row keyed by `proc-<PID>` for the `pi` process at first detection. Pi writes one JSONL session file per invocation under `~/.pi/agent/sessions/<cwd-slug>/<ts>_<UUID>.jsonl` (FilesUnderRoot): headless with the answer up to 0.83, at the prompt in 1.11 (#2233), so the row seen at launch is the `proc-<PID>` one.\n\nPID binding happens at the same tick via `pid_discovered`. The recording confirms 18 events captured within the recording window, including the four required for spec compliance.",
       "caveats": [
         "Pi cannot accept a pre-assigned UUID — it generates one itself. The driver discovers the UUID from the session header on line 1 of the freshly-created transcript."
       ],
@@ -41,7 +41,19 @@
       "setup": [
         "Create an empty cwd under <staging>/cwd/"
       ],
-      "prompt": "Reply with exactly the word: ok",
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
       "verify": [
         "events.jsonl contains a presession_created or transcript_new event within 1000 ms of agent launch",
         "events.jsonl contains a state_transition to ready within 500 ms of session birth",
@@ -49,7 +61,8 @@
         "final session state is ready"
       ],
       "settings": {},
-      "timeout_seconds": 90
+      "timeout_seconds": 180,
+      "scope_note": "Recorded with the headless driver; driven in SCRIPT mode (interactive tmux REPL) since #2233. A headless `pi --print` run lives 1 to 6 s, and up to 5 s can pass between two process scans, so the row could be missed although nothing was wrong. pi 1.11 also starts to work at once when it is headless, so there is often no ready row at launch. The interactive process waits for a prompt. The spec is unchanged."
     }
   }
 }
