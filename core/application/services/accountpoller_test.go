@@ -286,6 +286,49 @@ func TestAccountPoller_CachedValueGoesStaleButKeepsOriginalObservationTime(t *te
 	}
 }
 
+// TestAccountPoller_SuccessEndsARefusal: RefusedAt is the start of a refusal
+// that still stands, so a success clears it and the next refusal starts anew.
+// The transport reports 401 and 403 as one reason, which is all Poll sees.
+func TestAccountPoller_SuccessEndsARefusal(t *testing.T) {
+	var refusal *outbound.QuotaError
+	transport := &fakeTransport{fn: func(int, outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
+		if refusal != nil {
+			return outbound.AccountQuotaResponse{}, refusal
+		}
+		return outbound.AccountQuotaResponse{StatusCode: 200, Body: []byte("good")}, nil
+	}}
+	p := NewAccountPoller()
+	req := PollRequest{
+		Key:     AccountQuotaKey{Provider: "muse", Account: "acct-1", Scope: "default"},
+		Granted: alwaysGranted, Resolver: fakeResolver{secret: "s"}, Transport: transport, DestinationKey: "primary",
+	}
+
+	first := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	answered := first.Add(pollFailureBackoff + time.Second)
+	again := answered.Add(pollFreshWindow + time.Second)
+	steps := []struct {
+		name    string
+		at      time.Time
+		refusal *outbound.QuotaError
+		want    time.Time
+	}{
+		{"a 401", first, &outbound.QuotaError{Reason: outbound.QuotaFailureAuthRejected, Detail: "status 401"}, first},
+		{"a success", answered, nil, time.Time{}},
+		{"a later 403", again, &outbound.QuotaError{Reason: outbound.QuotaFailureAuthRejected, Detail: "status 403"}, again},
+	}
+	for i, step := range steps {
+		refusal = step.refusal
+		p.now = func() time.Time { return step.at }
+		obs, err := p.Poll(context.Background(), req)
+		if got := transport.callCount(); got != i+1 || (err != nil) != (step.refusal != nil) {
+			t.Fatalf("setup: %s: %d requests, err = %v", step.name, got, err)
+		}
+		if !obs.RefusedAt.Equal(step.want) {
+			t.Errorf("RefusedAt after %s = %v, want %v", step.name, obs.RefusedAt, step.want)
+		}
+	}
+}
+
 func TestAccountPoller_BackoffSuppressesImmediateRetry(t *testing.T) {
 	transport := &fakeTransport{fn: func(int, outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
 		return outbound.AccountQuotaResponse{}, &outbound.QuotaError{Reason: outbound.QuotaFailureNetwork}

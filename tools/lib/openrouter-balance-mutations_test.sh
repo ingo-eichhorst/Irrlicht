@@ -24,6 +24,7 @@
 #   O16 a permission that goes away during a request leaving a stale balance
 #   O17 a standing refusal forgotten when a later request fails otherwise
 #   O18 an incomplete reading sharing its log streak with a refused one
+#   O19 a refusal of /credits outliving its next success
 #   R1  a declared provider left out of the sweeps that are built
 #   R2  a declared provider left out of the sweeps that main.go starts
 #   R3  a provider package missing from the table
@@ -320,6 +321,33 @@ assert_go_test_goes_red \
   "$SERVICES_PKG" \
   "$TABLE/^a_key_of_unknown_amount_starts_to_use_BYOK\$" \
   'logged [], want one line with'
+
+assert_go_test_goes_red \
+  "O19 a refusal outliving the next success, credits the tightest" \
+  "$POLLER_GO" \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef}' \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef, RefusedAt: e.obs.RefusedAt} // mutated: a success does not end the refusal (#2009 fixture)' \
+  "$SERVICES_PKG" \
+  "$TABLE/^credits_refused,_then_answered_again,_they_are_the_tightest\$" \
+  'balance = 74.5, want 4.25'
+
+assert_go_test_goes_red \
+  "O19 a refusal outliving the next success, nothing else known" \
+  "$POLLER_GO" \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef}' \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef, RefusedAt: e.obs.RefusedAt} // mutated: a success does not end the refusal (#2009 fixture)' \
+  "$SERVICES_PKG" \
+  "$TABLE/^credits_refused,_then_answered_again,_nothing_else_known\$" \
+  'balance = 0, want 74.75'
+
+assert_go_test_goes_red \
+  "O19 a refusal outliving the next success, in the poller" \
+  "$POLLER_GO" \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef}' \
+  $'e.obs = Observation{HasValue: true, Body: body, FetchedAt: now, LastAttempt: now, CredentialRef: inflight.credentialRef, RefusedAt: e.obs.RefusedAt} // mutated: a success does not end the refusal (#2009 fixture)' \
+  "$SERVICES_PKG" \
+  "TestAccountPoller_SuccessEndsARefusal" \
+  'RefusedAt after a success = 2026-01-01 00:00:00 +0000 UTC, want 0001-01-01 00:00:00 +0000 UTC'
 
 assert_go_test_goes_red \
   "R1 a declared provider left out of the sweeps that are built" \
