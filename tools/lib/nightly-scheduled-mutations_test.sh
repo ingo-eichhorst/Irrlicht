@@ -43,13 +43,13 @@ assert_go_red "a new version not due a core night" "$DUE_GO" \
   $'\tif h.core == nil && f.Latest != f.Verified {' $'\tif false {' \
   "$DUE" "${D}a_new_version_with_no_night_is_due_a_core_night"
 assert_go_red "a night on another version counted" "$DUE_GO" \
-  $'r.Latest && r.Version == f.Latest && len(' $'r.Latest && len(' \
+  $'onLatest := r.Latest && r.Version == f.Latest' $'onLatest := r.Latest' \
   "$DUE" "${D}a_new_version_tested_only_on_another_version_is_due_a_core_night" "${D}core_nights_of_another_version_do_not_count_towards_the_three"
 assert_go_red "a canary night counted as a core night" "$DUE_GO" \
   $'&& len(missingCells(f.Core, r.Cells)) == 0' '' \
   "$DUE" "${D}a_canary_night_does_not_count_as_a_core_night"
 assert_go_red "an installed-versions night taken as proof" "$DUE_GO" \
-  $'coversCore := r.Latest && ' $'coversCore := ' \
+  $'onLatest := r.Latest && ' $'onLatest := ' \
   "$DUE" "${D}an_installed-versions_night_is_no_proof_about_a_version"
 assert_go_red "a halted night counted as concluded" "$OUTCOME_GO" \
   $'open || c.Verdict == verdictNotRun || c.Attempts == 0' $'open || c.Attempts == 0' \
@@ -82,6 +82,35 @@ assert_go_red "no canary for an agent without a run" "$DUE_GO" \
 assert_go_red "a night from the future counted" "$DUE_GO" \
   $'\tif start.After(now) {' $'\tif false {' \
   "$DUE" "${D}a_night_dated_in_the_future_is_no_evidence"
+
+# ── a version that still needs its pull request ──────────────────────────────
+assert_go_red "a held version not offered" "$DUE_GO" \
+  $'\tif h.core != nil && h.core.verdict() != verdictRed && h.probe' $'\tif false && h.probe' \
+  "$DUE" "${D}a_night_inside_a_scheduled_night's_directory_counts" "${D}a_scheduled_night_that_held_is_offered_when_a_canary_is_due"
+assert_go_red "a held version offered though a later core night was red" "$DUE_GO" \
+  $'h.core != nil && h.core.verdict() != verdictRed && h.probe' $'h.core != nil && h.probe' \
+  "$DUE" "${D}a_green_canary_run_does_not_make_up_for_a_red_core_night"
+assert_go_red "a held version offered though a later canary was red" "$DUE_GO" \
+  $' && h.probe.verdict() != verdictRed' $'' \
+  "$DUE" "${D}a_red_canary_run_after_it_withdraws_the_offer"
+assert_go_red "a run that was not concluded withdraws the offer" "$DUE_GO" \
+  $'\t\tif onLatest && r.Concluded {' $'\t\tif onLatest {' \
+  "$DUE" "${D}a_red_run_that_was_not_concluded_does_not_withdraw_it"
+assert_go_red "a red run of another version withdraws the offer" "$DUE_GO" \
+  $'\t\tif onLatest && r.Concluded {' $'\t\tif r.Concluded {' \
+  "$DUE" "${D}a_red_run_of_another_version_does_not_withdraw_it"
+assert_go_red "the verified version offered" "$DUE_GO" \
+  $'h.probe.verdict() != verdictRed && f.Latest != f.Verified {' $'h.probe.verdict() != verdictRed {' \
+  "$DUE" "${D}a_scheduled_night_on_the_verified_version_is_not_offered"
+assert_go_red "a red scheduled night offered" "$DUE_GO" \
+  $'\t\t\t\tif r.verdict() != verdictRed {' $'\t\t\t\tif true {' \
+  "$DUE" "${D}nor_is_one_that_a_green_night_by_hand_follows"
+assert_go_red "a night by hand withdraws the offer" "$DUE_GO" \
+  $'h.held = firstNonEmpty(r.Scheduled, h.held)' $'h.held = r.Scheduled' \
+  "$DUE" "${D}a_scheduled_night_that_held_stays_offered_after_a_green_one_by_hand"
+assert_go_red "a canary run offered" "$DUE_GO" \
+  $'\t\t\tif sub == dueCore {' $'\t\t\tif sub != "" {' \
+  "$DUE" "${D}a_scheduled_canary_run_is_not_offered"
 
 # ── what a night verifies ────────────────────────────────────────────────────
 OUTCOME='^TestNightlyOutcome$'
@@ -201,18 +230,18 @@ assert_sh_red "the annotator started before the record is complete" "$SCHED_SH" 
 assert_sh_red "a held version that is not recorded not told" "$SCHED_SH" \
   $'and (.record | not) and .version' $'and false and .version' \
   "$SCHED_TEST red" "FAIL: the text says that the version is not recorded, and why"
-assert_sh_red "a red night offered for a pull request" "$SCHED_SH" \
+assert_sh_red "a version that is not verified offered for a pull request" "$SCHED_SH" \
   $'select(.night == "core" and .record)' $'select(.night == "core")' \
-  "$SCHED_TEST red" "FAIL: a red night opens no pull request, and does not try to"
+  "$SCHED_TEST red" "FAIL: the other agent of the night gets its pull request — expected [pi opened] got [codex failed | pi opened]"
 assert_sh_red "the pull request no draft" "$SCHED_SH" \
   $'gh pr create --draft ' $'gh pr create ' \
   "$SCHED_TEST pr" "FAIL: as a draft against main"
 assert_sh_red "an existing branch used" "$SCHED_SH" \
-  $'  [[ $rc -ne 0 ]] || { PR_RESULT=exists; PR_WHY="the branch' $'  [[ $rc -eq 0 ]] && rc=1; false && { PR_RESULT=exists; PR_WHY="the branch' \
-  "$SCHED_TEST pr" "FAIL: an existing branch opens none, exit 0 — expected [0 0 exists] got [0 1 opened]"
+  $'  [[ $rc -ne 0 ]] || { PR_WHY="$branch is on origin' $'  [[ $rc -eq 0 ]] && rc=1; false && { PR_WHY="$branch is on origin' \
+  "$SCHED_TEST pr" "FAIL: a branch without a pull request is not touched, and is exit 2 — expected [2 0 0 failed] got [0 1 1 opened]"
 assert_sh_red "an earlier pull request ignored" "$SCHED_SH" \
   $'  [[ $rc -ne 0 ]] || { PR_RESULT=exists; PR_WHY="$branch had' $'  [[ $rc -eq 0 ]] && rc=1; false && { PR_RESULT=exists; PR_WHY="$branch had' \
-  "$SCHED_TEST pr" "FAIL: an earlier pull request opens none, exit 0 — expected [0 0 exists] got [0 1 opened]"
+  "$SCHED_TEST pr" "FAIL: an earlier pull request opens none, exit 0 — expected [0 0 exists] got [2 0 failed]"
 assert_sh_red "a commit that is not on main used" "$SCHED_SH" \
   $'! git -C "$REPO_ROOT" merge-base --is-ancestor HEAD origin/main' $'false' \
   "$SCHED_TEST pr" "FAIL: nor is a commit that is not on main — expected [2 0] got [0 1]"
@@ -226,9 +255,51 @@ assert_sh_red "a checkout left on the branch silent" "$SCHED_SH" \
 assert_sh_red "a failed pull request silent" "$SCHED_SH" \
   $'  [[ "$PR_RESULT" != failed ]] || problem' $'  [[ "$PR_RESULT" != failed ]] || echo' \
   "$SCHED_TEST pr" "FAIL: a push that failed is exit 2 and opens none — expected [2 0] got [0 0]"
-assert_sh_red "the push inherits the notifier" "$SCHED_SH" \
+assert_sh_red "the gates inherit the notifier" "$SCHED_SH" \
   $'env -u IRRLICHT_NIGHTLY_NOTIFY ' $'env ' \
-  "$SCHED_TEST pr" "FAIL: the push saw no notifier"
+  "$SCHED_TEST pr" "FAIL: the push saw no notifier" "FAIL: the mutation suites the commit selects ran once, unbounded and without a notifier or an annotator"
+assert_sh_red "a push without the mutation suites" "$SCHED_SH" \
+  $'  gates tools/preflight.sh --changed --chunk 1/1; rc=$?' $'  rc=0' \
+  "$SCHED_TEST pr" "FAIL: a night whose cells all held is exit 0 — expected [0 yellow] got [2 could_not_run]" "FAIL: it opens one pull request — expected [1] got [0]"
+assert_sh_red "a mutation suite that did not pass ignored" "$SCHED_SH" \
+  $'  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites' $'  true || { PR_WHY="the mutation suites' \
+  "$SCHED_TEST pr" "FAIL: a mutation suite that did not pass is exit 2, and nothing is pushed — expected [2 0 0] got [2 1 0]"
+assert_sh_red "what held not told" "$SCHED_SH" \
+  $'| if . == [] then [] else ["Held every spec' $'| if true then [] else ["Held every spec' \
+  "$SCHED_TEST pr" "FAIL: beside what held"
+assert_sh_red "a red agent told as held" "$SCHED_SH" \
+  $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.concluded) |' \
+  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 Held every spec: pi 1.11.0 (core cells).] got [1 Held every spec: codex 0.181.0"
+assert_sh_red "an agent whose run was not concluded told as held" "$SCHED_SH" \
+  $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.verdict != "red") |' \
+  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 Held every spec: pi 1.11.0 (core cells).] got [2 Held every spec: codex 0.181.0"
+assert_sh_red "a missing pull request not tried again" "$SCHED_SH" \
+  $'select((.held // "") != "")' $'select(false)' \
+  "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened" "FAIL: a night that was killed between its cells and its pull request is made up for"
+assert_sh_red "a failed try taken for a pull request" "$SCHED_SH" \
+  $' and (.result == "opened" or .result == "exists"))' $')' \
+  "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened"
+assert_sh_red "a pull request of an older version taken for this one" "$SCHED_SH" \
+  $'.agent == $a and .version == $v and (.result' $'.agent == $a and (.result' \
+  "$SCHED_TEST retry" "FAIL: an older version has its pull request: the next night opens it — expected [0 codex 0.182.0 opened 2] got [0  1]"
+assert_sh_red "another agent's pull request taken for this one" "$SCHED_SH" \
+  $'.agent == $a and .version == $v and (.result' $'.version == $v and (.result' \
+  "$SCHED_TEST retry" "FAIL: another agent has one for the same version: the next night opens it — expected [0 pi 0.181.0 opened 2] got [0  1]"
+assert_sh_red "a known pull request asked for every night" "$SCHED_SH" \
+  $' && ! pr_settled "$agent" "$version" || continue' $' || continue' \
+  "$SCHED_TEST retry" "FAIL: the night after that is idle, though nobody merged it" "FAIL: and does not ask GitHub" "FAIL: once — expected [idle]"
+assert_sh_red "a pull request opened though the canary turned red tonight" "$SCHED_SH" \
+  $'  if jq -e --arg a "$agent" \'any(.results[]; .agent' $'  if false && jq -e --arg a "$agent" \'any(.results[]; .agent' \
+  "$SCHED_TEST retry" "FAIL: none is opened in a night whose canary turned red — expected [codex canary|1 red 0 0] got [codex canary|1 red 1 1]"
+assert_sh_red "a retry read as idle" "$SCHED_SH" \
+  $'.results == [] and .prs == [] then "idle"' $'.results == [] then "idle"' \
+  "$SCHED_TEST retry" "FAIL: and is not idle — expected [green] got [idle]"
+assert_sh_red "a retry from tonight's directory" "$SCHED_SH" \
+  $'"$NIGHTS_DIR/$3/core"' $'"$NIGHT/core"' \
+  "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened"
+assert_sh_red "the night of a retry not told" "$SCHED_SH" \
+  $'[.prs[] | select(.night != $n)' $'[.prs[] | select(false)' \
+  "$SCHED_TEST retry" "FAIL: with the night whose cells held"
 assert_sh_red "a failing notifier ignored" "$SCHED_SH" \
   $'      problem "the notifier failed"' $'      true' \
   "$SCHED_TEST notify" "FAIL: a notifier that fails makes a green night exit 2"

@@ -26,8 +26,8 @@
 # WHAT HAPPENS
 #   1. `of nightly due` answers per agent: core, canary, skip or blocked. Blocked
 #      means the latest version could not be looked up. Only when every agent is
-#      a positive skip is the night idle: a run that was due and left no verdict
-#      is a problem, never idle or green.
+#      a positive skip, and no pull request is missing (3), is the night idle: a
+#      run that was due and left no verdict is a problem, never idle or green.
 #   2. nightly.sh runs at most twice: the core cells of the agents due one, then
 #      the canary cells. After a halt or an abort the second does not start: the
 #      host may be unsafe (nightly.sh, HALT).
@@ -35,8 +35,11 @@
 #      the verified one: a DRAFT pull request that records it, from a branch
 #      nightly/verified-<agent>-<version>. A draft, because tools/
 #      pr-merge-candidates.sh merges ready ones by itself and this needs a
-#      person. Nothing here merges, or marks one ready. When the branch or a pull
-#      request for it exists, in any state, nothing is done.
+#      person. Nothing here merges, or marks one ready. When a pull request for
+#      it exists, in any state, nothing is done.
+#      One that an earlier scheduled night could not open is tried again, from
+#      that night's directory and without driving a cell, for as long as the
+#      version is the latest and not the verified one and its last run is not red.
 #   4. When the night is red, could not look or run, or opened a pull request:
 #      IRRLICHT_NIGHTLY_NOTIFY, called once with one text of at most 900
 #      characters. It names agents, cells, versions and the judge's reasons; no
@@ -199,12 +202,15 @@ finish() {
   fi
   outcome="$(ask_state 'if (.reasons | length) > 0 then "red"
     elif (.problems | length) > 0 then "could_not_run"
-    elif (.results | length) == 0 then "idle"
+    elif .results == [] and .prs == [] then "idle"
     elif any(.results[]; .verdict == "yellow") then "yellow" else "green" end')"
   if [[ "$DRY_RUN" == 0 && "$(ask_state '(.reasons + .problems | length) > 0 or any(.prs[]; .result == "opened")')" == true ]]; then
     notify "$(jq -r --arg outcome "$outcome" '
       ["Agents nightly on \(.host), \(.night): \($outcome | ascii_upcase | gsub("_"; " "))."]
       + [.prs[] | select(.result == "opened") | "New draft PR for \(.agent) \(.version): \(.url)"]
+      + (.night as $n | [.results[] | select(.concluded and .verdict != "red") | "\(.agent) \(.version) (\(.night) cells)"]
+          + [.prs[] | select(.night != $n) | "\(.agent) \(.version) (core cells of \(.night))"]
+          | if . == [] then [] else ["Held every spec: \(join(", "))."] end)
       + [.problems[] | "- " + .] + [.reasons[] | "- " + .] | join("\n")' <<<"$STATE")" ||
       problem "the notifier failed"
     set_state '.notification = {result: $r, text: $t}' --arg r "$SENT" --arg t "$SENT_TEXT"
@@ -247,6 +253,23 @@ write_state
 ask_state '.due[] | "nightly-scheduled: \(.agent): \(.decision): \(.reason)"'
 while IFS= read -r line; do [[ -z "$line" ]] || problem "$line"; done < <(ask_state '.due[] | select(.decision == "blocked") | "\(.agent): \(.reason)"')
 
+# pr_settled <agent> <version>: a scheduled night opened or found its pull
+# request. A record that cannot be read settles nothing: GitHub is asked then.
+pr_settled() {
+  local f
+  for f in "$NIGHTS_DIR"/*-scheduled/scheduled.json; do
+    jq -e --arg a "$1" --arg v "$2" 'any(.prs[]; .agent == $a and .version == $v and (.result == "opened" or .result == "exists"))' "$f" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+# Pull requests that are still missing: one line of agent, version and night each.
+MISSING=""
+while IFS=$'\t' read -r agent version from; do
+  [[ -n "$agent" ]] && ! pr_settled "$agent" "$version" || continue
+  echo "nightly-scheduled: $agent: the pull request for $version is still missing and is tried again, from $from"
+  MISSING="$MISSING$agent"$'\t'"$version"$'\t'"$from"$'\n'
+done < <(ask_state '.due[] | select((.held // "") != "") | [.agent, .latest, .held] | @tsv')
+
 # --- 2. run it -------------------------------------------------------------------
 STOP=""
 # drive <core|canary>: one nightly.sh over the agents due that, and its verdicts.
@@ -284,19 +307,21 @@ drive canary
 if [[ "$DRY_RUN" == 1 ]]; then finish; fi
 
 # --- 3. a draft pull request per newly verified version ----------------------------
-# open_pr <agent> <version>: sets PR_RESULT to opened, exists or failed, PR_URL,
-# and PR_WHY for the last two. It commits in this checkout, on a branch of its
-# own, and comes back to the night's ref.
+# open_pr <agent> <version> <night>: opens it from the core cells of that
+# scheduled night. Sets PR_RESULT to opened, exists or failed, PR_URL, and PR_WHY
+# for the last two. It commits in this checkout, on a branch of its own, and comes
+# back to the night's ref.
 open_pr() {
   local agent="$1" version="$2" branch="nightly/verified-$1-$2" rc out title body="$NIGHT/pr-$1.md"
   PR_RESULT=failed; PR_URL=""; PR_WHY=""
   # Both helpers print FAIL for "absent", which is the good answer here.
-  out="$(cd "$REPO_ROOT" && bash tools/lib/ref-exists.sh origin "$branch" 2>&1 </dev/null)"; rc=$?
-  [[ $rc -ne 0 ]] || { PR_RESULT=exists; PR_WHY="the branch $branch is on origin"; return 0; }
-  [[ $rc -eq 1 ]] || { PR_WHY="could not ask origin for $branch"; echo "$out" >&2; return 0; }
   out="$(cd "$REPO_ROOT" && bash tools/lib/pr-exists.sh "$branch" 2>&1 </dev/null)"; rc=$?
   [[ $rc -ne 0 ]] || { PR_RESULT=exists; PR_WHY="$branch had a pull request before"; return 0; }
   [[ $rc -eq 1 ]] || { PR_WHY="could not ask GitHub for a pull request of $branch"; echo "$out" >&2; return 0; }
+  # What such a branch holds is not known, so nothing is opened from it.
+  out="$(cd "$REPO_ROOT" && bash tools/lib/ref-exists.sh origin "$branch" 2>&1 </dev/null)"; rc=$?
+  [[ $rc -ne 0 ]] || { PR_WHY="$branch is on origin without a pull request: open one by hand, or delete the branch"; return 0; }
+  [[ $rc -eq 1 ]] || { PR_WHY="could not ask origin for $branch"; echo "$out" >&2; return 0; }
   # The pull request must hold one commit: the record. So: no branch of anybody's,
   # nothing that is not on main, nothing uncommitted.
   if git -C "$REPO_ROOT" symbolic-ref -q HEAD >/dev/null || ! git -C "$REPO_ROOT" merge-base --is-ancestor HEAD origin/main ||
@@ -304,8 +329,8 @@ open_pr() {
     PR_WHY="this checkout is not a clean, detached commit of origin/main (tools/nightly-agents-run.sh makes one)"
     return 0
   fi
-  "$OF" nightly outcome "$NIGHT/core" --repo-root "$REPO_ROOT" --body "$agent" > "$body" || { PR_WHY="the text could not be written"; return 0; }
-  git -C "$REPO_ROOT" switch -q -c "$branch" || { PR_WHY="a local branch $branch exists and is not on origin"; return 0; }
+  "$OF" nightly outcome "$NIGHTS_DIR/$3/core" --repo-root "$REPO_ROOT" --body "$agent" > "$body" || { PR_WHY="the text could not be written"; return 0; }
+  git -C "$REPO_ROOT" switch -q -c "$branch" || { PR_WHY="a local branch $branch exists and is not on origin: delete it"; return 0; }
   title="chore(replaydata): record $agent $version as verified"
   if push_record; then
     PR_URL="$(cd "$REPO_ROOT" && gh pr create --draft --base main --head "$branch" --title "$title" --body-file "$body" </dev/null)" && [[ "$PR_URL" == *https://*/pull/* ]] ||
@@ -316,26 +341,39 @@ open_pr() {
     problem "the checkout could not go back from $branch"
 }
 
+# gates <script> [args...]: runs one of this checkout's gate scripts. Their tests
+# include this script's own, which must not find a real notifier.
+gates() {
+  (cd "$REPO_ROOT" && env -u IRRLICHT_NIGHTLY_NOTIFY -u IRRLICHT_NIGHTLY_ANNOTATE -u IRRLICHT_ONBOARD_NIGHTS_DIR -u NIGHTLY_OF bash "$@") </dev/null
+}
+
 # push_record: open_pr's edit, commit and push. 1 with PR_WHY.
 push_record() {
   local rc
   "$OF" agent update --id "$agent" --verified-version "$version" --repo-root "$REPO_ROOT" || { PR_WHY="\`of agent update\` refused"; return 1; }
   git -C "$REPO_ROOT" commit -q -m "$title" -- replaydata/agents || { PR_WHY="git commit failed"; return 1; }
+  # The commit always selects a mutation suite, because it changes scenarios.json
+  # (tools/lib/mutation-subjects.tsv). The push only looks for its pass on record
+  # and starts none, so the first real night could not push (2026-12-25).
+  gates tools/preflight.sh --changed --chunk 1/1; rc=$?
+  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites this commit selects did not pass (tools/preflight.sh --changed --chunk 1/1, exit $rc)"; return 1; }
   # No tool call limit here, so one long budget instead of repeated short ones.
-  # The gates it runs include this script's own tests, which must not find a real
-  # notifier. 3 is "pushed without a status": CI then runs every job itself.
-  (cd "$REPO_ROOT" && env -u IRRLICHT_NIGHTLY_NOTIFY -u IRRLICHT_NIGHTLY_ANNOTATE -u IRRLICHT_ONBOARD_NIGHTS_DIR -u NIGHTLY_OF \
-    bash tools/push-attested.sh --budget 7200) </dev/null; rc=$?
+  # 3 is "pushed without a status": CI then runs every job itself.
+  gates tools/push-attested.sh --budget 7200; rc=$?
   [[ $rc -eq 0 || $rc -eq 3 ]] || { PR_WHY="tools/push-attested.sh did not push $branch (exit $rc)"; return 1; }
 }
 
-while IFS=$'\t' read -r agent version <&3; do
+while IFS=$'\t' read -r agent version from <&3; do
   [[ -n "$agent" ]] || continue
-  open_pr "$agent" "$version"
+  if jq -e --arg a "$agent" 'any(.results[]; .agent == $a and .verdict == "red")' <<<"$STATE" >/dev/null; then
+    echo "nightly-scheduled: $agent: the pull request for $version waits: a cell is red on it tonight"
+    continue
+  fi
+  open_pr "$agent" "$version" "$from"
   echo "nightly-scheduled: pull request for $agent $version: $PR_RESULT ${PR_URL:-($PR_WHY)}"
-  set_state '.prs += [{agent: $a, version: $v, result: $r, url: $u, why: $w}]' --arg a "$agent" --arg v "$version" --arg r "$PR_RESULT" --arg u "$PR_URL" --arg w "$PR_WHY"
+  set_state '.prs += [{agent: $a, version: $v, night: $n, result: $r, url: $u, why: $w}]' --arg n "$from" --arg a "$agent" --arg v "$version" --arg r "$PR_RESULT" --arg u "$PR_URL" --arg w "$PR_WHY"
   [[ "$PR_RESULT" != failed ]] || problem "no pull request for $agent $version: $PR_WHY"
-done 3< <(ask_state '.results[] | select(.night == "core" and .record) | [.agent, .version] | @tsv')
+done 3< <(ask_state '.night as $n | .results[] | select(.night == "core" and .record) | [.agent, .version, $n] | @tsv'; printf '%s' "$MISSING")
 # Cells that all held, and still no pull request: nobody would look for that.
 while IFS= read -r line; do [[ -z "$line" ]] || problem "$line"; done < <(ask_state '.results[]
   | select(.night == "core" and .concluded and .verdict != "red" and (.record | not) and .version != .verified)
