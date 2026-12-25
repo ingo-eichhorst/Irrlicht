@@ -1685,7 +1685,9 @@ before #2264). ir:pr-merge answers that twice: `pr-merge-candidates.sh`
 refuses a skipped macOS job its own checkout's verifier does not confirm, and
 reports every `.github/` change to the review, which vetoes one that weakens a
 check. The script itself does not hold a PR for touching `.github/` (owner
-decision 2026-12-22). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
+decision 2026-12-22). For our own PRs both answers come from the session that
+did the work, with `/ir:pr-merge <N>`: the daily pass skips them (owner
+decision 2026-12-25). For each macOS job (`go-test`, `swift-build`, `swift-test`) it
 writes `covered` or `not-covered`, with a notice naming who covered the job,
 or why not, and how long it waited.
 
@@ -1736,7 +1738,7 @@ host covers the job in full, or on a push (the status is already on the PR
 head). A status that arrives late costs only the runner it would have saved:
 the job runs.
 
-**The merge tooling.** `tools/pr-merge-candidates.sh` counts a trusted PR's
+**The merge tooling.** `tools/pr-merge-candidates.sh --pr <N>` counts a trusted PR's
 skipped `go-test`, `swift-build` or `swift-test` only when its own checkout's
 verifier confirms the status on the head. Otherwise it skips the PR with
 `ci-skipped-unverified:<job>`. Every other tier keeps

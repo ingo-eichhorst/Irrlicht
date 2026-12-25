@@ -14,6 +14,14 @@
 # `hold` or a `skip`. Two callers use this one script: the skill's first step
 # and Factory's daily gate, which starts the agent only when this exits 0.
 #
+# WHOSE PRs. The daily pass is for dependabot and for outside contributions.
+# A PR by a push collaborator is our own work: without an argument it is
+# `skip` with the one reason `own-work`, and nothing more is read about it
+# (owner decision 2026-12-25; until then the pass also merged, held and
+# repaired own PRs, and agents kept theirs in draft to stay out of its way).
+# The session that did the work checks it instead, right after the work, with
+# `--pr <N>`, which applies every rule below to that one PR.
+#
 # READ-ONLY BY CONSTRUCTION. Every gh call goes through gh_get, which refuses
 # anything but `gh pr list` and `gh api` GETs (no -X/--method, no -f/-F/
 # --field/--raw-field/--input, which would turn `gh api` into a POST). The
@@ -25,7 +33,9 @@
 # that logs every call.
 #
 # Usage:
-#   tools/pr-merge-candidates.sh            # JSON on stdout
+#   tools/pr-merge-candidates.sh            # the daily pass; JSON on stdout
+#   tools/pr-merge-candidates.sh --pr <N>   # one open PR, own ones included
+#   tools/pr-merge-candidates.sh --pr all   # every open PR, own ones included
 #   GH_REPO=owner/name tools/pr-merge-candidates.sh
 #
 # Output (stdout, only when the exit status is 0 or 1):
@@ -40,7 +50,7 @@
 #                     never merged
 #             skip    nothing to do now (draft, a check not green other than
 #                     a red advisory one, not mergeable, already decided at
-#                     this head SHA)
+#                     this head SHA, or our own work on the daily pass)
 #
 # Mergeable means MERGEABLE and either CLEAN, or UNSTABLE while at least one
 # advisory check (PRM_ADVISORY_CHECKS) is red and gh returned fewer than
@@ -62,7 +72,8 @@
 #      `hold` PRs: a run started for another PR holds them too)
 #   2  REFUSAL — could not look: one of the two global reads (the collaborator
 #      list, the open-PR list) failed or was not the JSON shape asked for, the
-#      collaborator list came back empty, or the open-PR list may be truncated.
+#      collaborator list came back empty, the open-PR list may be truncated, or
+#      the PR `--pr` names is not open.
 #      Nothing is printed on stdout, so "could not look" never reads as
 #      "nothing to do" (AGENTS.md: "A verification mechanism must fail loudly
 #      when it cannot run"). A failed read of ONE PR is not a refusal; see
@@ -115,9 +126,19 @@ usage() {
   sed -n '2,/^set -uo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
+# The PR to classify: a number, `all`, or empty for the daily pass.
+only=''
 case "${1:-}" in
   -h | --help) usage; exit 0 ;;
   '') ;;
+  --pr)
+    only=${2:-}
+    case "$only" in
+      all) ;;
+      '' | 0* | *[!0-9]*) echo "REFUSE: pr-merge-candidates — --pr wants an open PR number, or 'all'" >&2; exit 2 ;;
+    esac
+    [ "$#" -le 2 ] || { echo "REFUSE: pr-merge-candidates — --pr takes one PR at a time" >&2; exit 2; }
+    ;;
   *) echo "REFUSE: pr-merge-candidates — unknown argument '$1' (try --help)" >&2; exit 2 ;;
 esac
 
@@ -270,6 +291,15 @@ def login_tier($collab):
   | if $u == "app/dependabot" and .author.is_bot == true then "dependabot"
     elif .author.is_bot != true and .isCrossRepository == false and ($collab | any(. == $u)) then "trusted"
     else "external" end;
+
+# The daily pass'"'"'s whole answer for an own PR. `own-work` is its only reason:
+# a ci-failed or not-clean beside it would hand the PR to Factory'"'"'s PR
+# steward, which picks the PRs it repairs by those two.
+def own_work($collab):
+  if login_tier($collab) == "trusted" then
+    { number, head_sha: .headRefOid, author: (.author.login // "" | safe), tier: "trusted",
+      reasons: ["own-work"], decision: "skip", sensitive_hits: [], marker: null }
+  else empty end;
 
 # $verified: the macOS jobs the verifier confirmed (#2264), [] when none.
 def trusted_skipped($collab): if login_tier($collab) == "trusted" then skipped_macos else [] end;
@@ -497,6 +527,18 @@ if [ "$(jq length "$TMP/prs.json")" -ge "$PRM_LIST_LIMIT" ]; then
   exit 2
 fi
 
+case "$only" in
+  '' | all) ;;
+  *)
+    jq --argjson n "$only" '[.[] | select(.number == $n)]' "$TMP/prs.json" >"$TMP/one.json" || exit 2
+    if [ "$(jq length "$TMP/one.json")" -ne 1 ]; then
+      echo "REFUSE: pr-merge-candidates — #$only is not an open PR; nothing was classified" >&2
+      exit 2
+    fi
+    mv "$TMP/one.json" "$TMP/prs.json"
+    ;;
+esac
+
 # verified_jobs <statuses.json> <head-sha> <author> <jobs> — a JSON array of
 # the <jobs> tools/lib/local-preflight-verify.sh (this checkout's copy, never
 # the PR's) judges covered. The tier already required a branch of this
@@ -536,6 +578,14 @@ unreadable() {
 : >"$TMP/results.jsonl"
 for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   jq --argjson n "$num" '.[] | select(.number == $n)' "$TMP/prs.json" >"$TMP/pr.json"
+
+  if [ -z "$only" ]; then
+    jq -c --slurpfile collab "$TMP/collab.json" "$JQ_LIB"' own_work($collab[0])' "$TMP/pr.json" >"$TMP/own.json" || exit 2
+    if [ -s "$TMP/own.json" ]; then
+      cat "$TMP/own.json" >>"$TMP/results.jsonl"
+      continue
+    fi
+  fi
 
   # A trusted PR whose go-test, swift-build or swift-test CI skipped
   # (#2264): the skip counts only when this checkout's verifier confirms a

@@ -326,8 +326,9 @@ from the estimate. Record the change and reason in the hand-back.
 Require a clean tree. Delegate one review to a general-purpose Agent. Give it
 the worktree, issue intent, selected effort, explicit base
 `origin/main...HEAD`, and `.claude/skills/ir:code-review/SKILL.md`. Require the
-findings in its final text. Never use the built-in `/code-review`, `/review`,
-or the Workflow tool here. Fix valid findings, commit, and push.
+findings in its final text. Give it the harm dimensions of `ir:pr-merge` step 2
+too: no later pass reviews your own PR. Never use the built-in `/code-review`,
+`/review`, or the Workflow tool here. Fix valid findings, commit, and push.
 
 **Write a placeholder at the hand-back path BEFORE spawning the reviewer**, so
 a reviewer that dies is distinguishable from one that found nothing:
@@ -404,6 +405,11 @@ gh pr edit <PR> --title "<type>(<scope>): <change>"
 gh pr view <PR> --json isDraft,title
 ```
 
+Then run steps 2 and 3 of `ir:pr-merge`'s "One own PR" section on it. The
+daily pass skips our own PRs, so this is the only time those rules are applied.
+On a Factory task whose checks are still running, name it as not done: whoever
+dispatched the task runs it once CI is green.
+
 ## 7. Hand back
 
 Return the ready PR link. Report:
@@ -413,6 +419,7 @@ Return the ready PR link. Report:
 - review findings and fixes;
 - any delegated review whose evidence check did not pass, named as unproven;
 - every gate that was skipped, and why the diff cannot break it;
+- the classifier's decision and reasons for the PR, or that CI was still running;
 - any design deviation;
 - any review-effort change;
 - remaining risks or human gates from triage.

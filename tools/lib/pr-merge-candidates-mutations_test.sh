@@ -37,6 +37,37 @@ export PRM_TEST_OFFLINE=1
 S=tools/pr-merge-candidates.sh
 fails=0
 
+# ── Own PRs and --pr (owner decision 2026-12-25) ────────────────────────────
+assert_mutation_is_red 'the daily pass taking own PRs back is caught' "$S" \
+  '  if [ -z "$only" ]; then' \
+  '  if false; then' \
+  'daily pass — wanted'
+
+assert_mutation_is_red 'leaving an own PR out of --pr too is caught' "$S" \
+  '  if [ -z "$only" ]; then' \
+  '  if true; then' \
+  '#104 trusted and clean'
+
+assert_mutation_is_red 'leaving outside contributions out of the daily pass is caught' "$S" \
+  $'  if login_tier($collab) == "trusted" then\n    { number,' \
+  $'  if login_tier($collab) != "dependabot" then\n    { number,' \
+  'daily pass — a dependabot or external PR is decided differently'
+
+assert_mutation_is_red 'a reason that hands an own PR to the steward is caught' "$S" \
+  '      reasons: ["own-work"], decision: "skip", sensitive_hits: [], marker: null }' \
+  '      reasons: ["own-work", "ci-failed:other"], decision: "skip", sensitive_hits: [], marker: null }' \
+  'daily pass — wanted'
+
+assert_mutation_is_red '--pr judging a different PR is caught' "$S" \
+  $'    jq --argjson n "$only" \'[.[] | select(.number == $n)]\' "$TMP/prs.json" >"$TMP/one.json" || exit 2' \
+  $'    jq --argjson n "$only" \'[.[0]]\' "$TMP/prs.json" >"$TMP/one.json" || exit 2' \
+  '#104 trusted and clean alone'
+
+assert_mutation_is_red 'answering for a PR that is not open is caught' "$S" \
+  '    if [ "$(jq length "$TMP/one.json")" -ne 1 ]; then' \
+  '    if false; then' \
+  'a --pr number that is not open'
+
 # ── Skip rules (draft, CI, mergeability, already handled) ───────────────────
 assert_mutation_is_red 'dropping the draft rule is caught' "$S" \
   '(if .isDraft == false then [] else ["draft"] end)' \

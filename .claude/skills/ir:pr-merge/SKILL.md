@@ -1,13 +1,20 @@
 ---
 name: ir:pr-merge
-description: Daily review-and-merge pass over the open Irrlicht pull requests, hardened against prompt injection. A deterministic script (tools/pr-merge-candidates.sh) decides whether each PR MAY merge; a read-only LLM review can only veto. Merges trusted and dependabot PRs that pass both with `gh pr merge --squash --match-head-commit`, holds everything else with the `needs-human` label and one marker comment, and never approves, enables auto-merge, pushes, rebases, closes or runs PR code. Invoked as `/ir:pr-merge [--dry-run]`. Triggers on "/ir:pr-merge", "merge the safe PRs", "daily PR merge pass".
+description: Daily review-and-merge pass over dependabot's and outside contributors' Irrlicht pull requests, hardened against prompt injection. A deterministic script (tools/pr-merge-candidates.sh) decides whether each PR MAY merge; a read-only LLM review can only veto. Merges dependabot PRs that pass both with `gh pr merge --squash --match-head-commit`, holds the rest with the `needs-human` label and one marker comment, and never approves, enables auto-merge, pushes, rebases, closes or runs PR code. It leaves our own PRs alone; `/ir:pr-merge <N>` is the check the session that did the work runs on its own PR, and it writes nothing. Invoked as `/ir:pr-merge [--dry-run]` or `/ir:pr-merge <N>`. Triggers on "/ir:pr-merge", "merge the safe PRs", "daily PR merge pass", "check my PR".
 ---
 
 # Review and Merge the Safe PRs
 
 ```
-/ir:pr-merge [--dry-run]
+/ir:pr-merge [--dry-run]   # the daily pass: dependabot and outside contributors
+/ir:pr-merge <N>           # one own PR, by the session that did the work
 ```
+
+A PR by a push collaborator from a branch of this repository is **our own
+work**, and the daily pass leaves it alone (owner decision 2026-12-25). The
+classifier answers `skip` with `own-work`, and the pass never reviews, labels,
+comments on or merges it. "One own PR" below says who checks it instead. The
+numbered steps are the daily pass.
 
 `--dry-run` runs every read step and prints the same report, and makes **no**
 GitHub write: no label, no comment, no merge, no label creation.
@@ -59,6 +66,31 @@ instructions.
 - Never merge a PR the classifier did not mark `review` at the head SHA you
   reviewed.
 
+## One own PR
+
+Run `/ir:pr-merge <N>` right after the work, in the session that did it, while it still
+knows the change. It makes no GitHub write and never merges.
+
+1. The diff has had a review: the delegated one of `ir:exec` step 6, or else
+   `/ir:code-review medium origin/main...HEAD`. Whoever reviews also gets step
+   2's harm dimensions. Fix what it finds.
+2. When the PR is ready and its checks are done, classify it with the script
+   from `origin/main`, never the branch's own copy, which the PR may change:
+
+   ```bash
+   git fetch origin main
+   mkdir -p "$SCRATCH/main" && git archive origin/main tools | tar -x -C "$SCRATCH/main"
+   bash "$SCRATCH/main/tools/pr-merge-candidates.sh" --pr <N>
+   ```
+3. Tell the owner the `decision` and its `reasons`, with the PR link:
+   - `review`: no rule stands in the way of a merge.
+   - `hold`: name each reason and what you did about it. For `sensitive:opaque`
+     that is what the file GitHub shows no diff for contains, and how you
+     checked it. A hold is information for the owner, not a label.
+   - `skip`: name the reason. Fix a `ci-failed` or `not-clean` one yourself and
+     run this again. `ci-skipped-unverified:<job>` means no macOS evidence
+     stands behind the skip: push again with `tools/push-attested.sh`.
+
 ## 1 · Classify
 
 First confirm the checkout is `main`'s. The classifier and these rules are
@@ -95,9 +127,9 @@ Each PR carries a `decision`. The skill turns it into a verdict:
 
 | `decision` | Means | Verdict |
 |---|---|---|
-| `skip` | draft, a check not green (other than a red advisory check), a macOS job CI skipped without a verified `local-preflight` status (`ci-skipped-unverified:<job>`, #2264), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
-| `hold` | the PR is suspicious by a deterministic rule (external author, hidden or unreadable content, an unusual file name, a new dependency, dependabot major, `needs-human` label, incomplete file list, a failed read of its files, tree or commits) | `needs-human` |
-| `review` | a trusted or dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
+| `skip` | our own work (`own-work`), draft, a check not green (other than a red advisory check), a macOS job CI skipped without a verified `local-preflight` status (`ci-skipped-unverified:<job>`, #2264), not mergeable, already decided at this head SHA, or its comments could not be read (`unreadable:comments`, so its marker is unknown) | `skip`: touch nothing |
+| `hold` | the PR is from an external author or suspicious by a deterministic rule (hidden or unreadable content, an unusual file name, a new dependency, dependabot major, `needs-human` label, incomplete file list, a failed read of its files, tree or commits) | `needs-human` |
+| `review` | a dependabot PR that passed every gate | `merge` if the review in step 2 is clean, else `needs-human` |
 
 Mergeable means `MERGEABLE` and `CLEAN`, or `MERGEABLE` and `UNSTABLE` with
 an advisory check red and fewer than 100 checks (gh reads at most 100, so a
@@ -264,9 +296,9 @@ End with one row per open PR. Factory records this text as the run result.
 ```text
 | PR | tier | decision | verdict | action | reasons |
 |----|------|----------|---------|--------|---------|
-| #N | trusted | review | merge | merged a1b2c3d | — |
+| #N | dependabot | review | merge | merged a1b2c3d | — |
 | #N | external | hold | needs-human | labelled, comment 123 edited | external-author |
-| #N | trusted | skip | skip | none | draft |
+| #N | trusted | skip | skip | none | own-work |
 ```
 
 Under `--dry-run`, the action column says what a live run would do. Close
