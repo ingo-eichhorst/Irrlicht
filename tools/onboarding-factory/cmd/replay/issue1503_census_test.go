@@ -314,12 +314,17 @@ type catalogCensus struct {
 // replay adds the debounce-coalesced ready → working → ready described above.
 // In 2-10 it misses the queued turn: see the Stop census for why. No other
 // field moved.
+//
+// 2-12, a /compact on Vibe 3.2.9, adds one to each of the same three fields.
+// The replay places the compaction within 3 ms of the daemon's own log and
+// diverges only by that same ready → working → ready after each of the two
+// turns.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                447,
+	Recordings:                448,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 199,
-	DivergentByCountsAndKinds: 198,
+	Divergent:                 200,
+	DivergentByCountsAndKinds: 199,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

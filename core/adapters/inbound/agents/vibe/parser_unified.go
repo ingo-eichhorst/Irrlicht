@@ -17,9 +17,8 @@ import (
 //	{recovery_journal_record_version, sequence, type, payload,
 //	 previous_record_sha256, record_sha256}
 //
-// and the parser reads five of its types; every other one (core_input,
-// action_intent, action_result, receipt_*, process_*, session_relocated) is
-// skipped:
+// and the parser reads seven of its types; every other one (core_input,
+// action_intent, action_result, process_*, session_relocated) is skipped:
 //
 //   - command_reserved with method turn/start: the user submitted a prompt.
 //     It is the first record of every segment that opens a turn (both
@@ -29,6 +28,11 @@ import (
 //     core_input or action_intent instead (second capture); a pass over only
 //     those reads no event, and the detector keeps the session's state —
 //     working, then (TestUnifiedParser_MidTurnSegment).
+//   - command_reserved with method app_server/session/compact: the user ran
+//     /compact between turns. It is work until the command's receipt; see
+//     unifiedState.compacting.
+//   - receipt_succeeded / receipt_failed: a reserved command is over. Read only
+//     for the /compact command.
 //   - projection_delta: ops on the session's public projection. append_entry
 //     and replace_entry carry the user's and the assistant's messages and the
 //     tool effects; set_envelope carries the public session state, whose
@@ -50,7 +54,12 @@ const (
 	recordProjectionAdvanced = "projection_advanced"
 	recordCallbackRegistered = "callback_registered"
 	recordCallbackResolved   = "callback_resolved"
+	recordReceiptSucceeded   = "receipt_succeeded"
+	recordReceiptFailed      = "receipt_failed"
 	recordCoreInput          = "core_input"
+
+	methodTurnStart = "turn/start"
+	methodCompact   = "app_server/session/compact"
 )
 
 // waitingCallbackKinds are the callback kinds that block on the user. approval
@@ -82,6 +91,29 @@ type unifiedState struct {
 	// tool effects need no such set: the tailer sweeps them at turn_done
 	// (sweepOpenToolCallsOnTurnDone).
 	openCallbacks map[string]struct{}
+	// compacting is the client_command_id of a /compact whose receipt has not
+	// been read, and empty otherwise. Vibe reports the session idle in every
+	// envelope while it writes the summary (measured on 3.2.9: three idle
+	// envelopes over 6 s), so while this is set an idle envelope is activity
+	// and the receipt is the turn end.
+	//
+	// The receipt ends it, not the history entry's settled status, because a
+	// compaction Vibe refuses before it asks the model leaves no entry
+	// (source-read, 3.2.9 session/transport.py SessionCompactionFailedError).
+	// Measured on 3.2.9: receipt_succeeded after a success; Esc does not stop
+	// the summary, which settles as usual; quitting Vibe leaves no receipt, and
+	// the next Vibe to resume the session finishes the compaction and writes
+	// receipt_failed. A failure also gets receipt_succeeded (source-read,
+	// vibe/_runtime.py _receipted_command_locked). A failed or archived session
+	// and the next prompt end it too.
+	//
+	// It is not saved in the ledger: a daemon restarted during a compaction
+	// reads the idle envelope that settles the entry as the turn end.
+	compacting string
+	// compactionError is the error of the last idle envelope read while
+	// compacting: the turn before /compact failed, and Vibe still names it the
+	// latest turn. The receipt carries no envelope, so it reports this one.
+	compactionError *tailer.SessionError
 }
 
 func isUnifiedRecord(raw map[string]any) bool {
@@ -98,7 +130,7 @@ func (p *Parser) parseUnifiedRecord(raw map[string]any) *tailer.ParsedEvent {
 
 	switch typ {
 	case recordCommandReserved:
-		parseCommandReserved(payload, ev)
+		p.parseCommandReserved(payload, ev)
 	case recordProjectionDelta:
 		p.applyEnvelope(env, p.applyEntries(payload, ev), ev)
 	case recordProjectionAdvanced:
@@ -107,6 +139,8 @@ func (p *Parser) parseUnifiedRecord(raw map[string]any) *tailer.ParsedEvent {
 		p.parseCallbackRegistered(payload, ev)
 	case recordCallbackResolved:
 		p.parseCallbackResolved(payload, ev)
+	case recordReceiptSucceeded, recordReceiptFailed:
+		p.parseReceipt(payload, ev)
 	default:
 		ev.Skip = true
 	}
@@ -170,14 +204,39 @@ func envelopeOf(typ string, payload map[string]any) map[string]any {
 	return nil
 }
 
-// parseCommandReserved reads a reserved client command. Only turn/start — the
-// user's prompt, written before Vibe does anything with it — is an event.
-func parseCommandReserved(payload map[string]any, ev *tailer.ParsedEvent) {
-	if jsonString(payload, "method") != "turn/start" {
+// parseCommandReserved reads a reserved client command. Two are events:
+// turn/start — the user's prompt, written before Vibe does anything with it —
+// and /compact, which opens a compaction.
+func (p *Parser) parseCommandReserved(payload map[string]any, ev *tailer.ParsedEvent) {
+	switch jsonString(payload, "method") {
+	case methodTurnStart:
+		p.endCompaction()
+		ev.EventType = "turn_start"
+	case methodCompact:
+		p.unified.compacting = jsonString(payload, "client_command_id")
+		ev.EventType = "assistant_message"
+	default:
+		ev.Skip = true
+	}
+}
+
+// parseReceipt ends the open compaction when the receipt is its command's. Any
+// other receipt is skipped.
+func (p *Parser) parseReceipt(payload map[string]any, ev *tailer.ParsedEvent) {
+	id := jsonString(payload, "client_command_id")
+	if id == "" || id != p.unified.compacting {
 		ev.Skip = true
 		return
 	}
-	ev.EventType = "turn_start"
+	ev.EventType = "turn_done"
+	ev.SessionError = p.unified.compactionError
+	p.endCompaction()
+}
+
+// endCompaction forgets the open compaction, if there is one.
+func (p *Parser) endCompaction() {
+	p.unified.compacting = ""
+	p.unified.compactionError = nil
 }
 
 // applyEntries folds a projection_delta's entry ops into ev — message text and
@@ -250,9 +309,10 @@ func applyEffectEntry(op string, entry map[string]any, ev *tailer.ParsedEvent) {
 
 // applyEnvelope maps the public session state to the event: running is
 // activity (or the user's prompt, when the delta appended it), blocked is an
-// open prompt, and idle, failed and archived end the turn. It also reads the
-// session's token usage. A delta without an envelope — not seen in 3.1.5 — is
-// activity when its entries carried anything, and skipped otherwise.
+// open prompt, and idle, failed and archived end the turn — except idle while a
+// /compact runs, which is activity. It also reads the session's token usage. A
+// delta without an envelope — not seen in 3.1.5 — is activity when its entries
+// carried anything, and skipped otherwise.
 func (p *Parser) applyEnvelope(env map[string]any, user bool, ev *tailer.ParsedEvent) {
 	if env == nil {
 		p.applyEntriesOnly(user, ev)
@@ -261,12 +321,20 @@ func (p *Parser) applyEnvelope(env map[string]any, user bool, ev *tailer.ParsedE
 	sess := jsonObject(env, "session")
 	p.applyUsage(sess, ev)
 	status := jsonObject(sess, "status")
-	switch jsonString(status, "type") {
+	typ := jsonString(status, "type")
+	switch typ {
 	case "blocked":
 		p.openBlockedPrompt(status, ev)
 	case "idle", "failed", "archived":
+		sessionError := envelopeError(status, jsonObject(env, "latestTurn"))
+		if typ == "idle" && p.unified.compacting != "" {
+			p.unified.compactionError = sessionError
+			p.applyActivity(sess, user, ev)
+			return
+		}
+		p.endCompaction()
 		ev.EventType = "turn_done"
-		ev.SessionError = envelopeError(status, jsonObject(env, "latestTurn"))
+		ev.SessionError = sessionError
 		p.closeOpen(ev)
 	default:
 		p.applyActivity(sess, user, ev)

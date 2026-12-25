@@ -360,9 +360,16 @@ var knownFirstTransitionDrift = map[string]string{
 // `go test ./tools/onboarding-factory/cmd/replay -run
 // TestSidecarReplayTransitionTimesMatchTheDaemonsOwnLog -v -count=1` produced
 // these values on the final fixture tree.
+//
+// mistral-vibe-v3's 2-12 moves them 123 -> 124 and 62 -> 63, measured by the
+// same command. Pairs are matched by position within a kind: the replay's extra
+// ready → working → ready after the first turn (the census in
+// issue1503_census_test.go describes it) pairs with the daemon's compaction 5.3 s
+// later, and the compaction with the next turn. Compared by time, the replay's
+// compaction starts and ends within 3 ms of the daemon's.
 const (
-	maxRecordingsDriftingOverThreshold = 123
-	maxRecordingsDriftingOver5s        = 62
+	maxRecordingsDriftingOverThreshold = 124
+	maxRecordingsDriftingOver5s        = 63
 )
 
 // Lower bounds on HOW MUCH is measured. Every ratchet above is an upper bound,

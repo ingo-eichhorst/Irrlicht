@@ -476,7 +476,7 @@ func TestReplay_Issue150_AskUserQuestion(t *testing.T) {
 // TestReplay_Issue1138_QuestionMarkerWaiting is the end-to-end regression for
 // issue #1138, reproducing the real 71f27332 session: a turn ends asking the
 // user a question, but the visible question sits EARLY in a long final message
-// while the tail (which is all LastAssistantText keeps — 200 runes) is a
+// while the tail (which is all LastAssistantText keeps) is a
 // declarative sentence plus the hidden irrlicht-question marker. Before the fix
 // the prose heuristic saw no question in the tail and the session went straight
 // to ready; after it, the parsed marker (PendingQuestionMarker) routes the
@@ -491,7 +491,7 @@ func TestReplay_Issue1138_QuestionMarkerWaiting(t *testing.T) {
 	transcript := filepath.Join(dir, "session.jsonl")
 
 	// Assistant turn: the real question ("Want me to run the spike now?") is far
-	// enough from the end that it falls outside the 200-rune LastAssistantText
+	// enough from the end that it falls outside the LastAssistantText
 	// tail; the tail is the declarative sentence + the marker comment (whose own
 	// trailing '?' is inside `"} -->` and is not a catchable sentence question).
 	transcriptBody := `{"type":"user","timestamp":"2026-04-11T10:00:00Z","message":{"role":"user","content":"Should we run the OTel blocked_on_user spike?"}}
@@ -541,7 +541,7 @@ func TestReplay_Issue1138_QuestionMarkerWaiting(t *testing.T) {
 // for issue #1150, the cue analogue of TestReplay_Issue1138_QuestionMarkerWaiting:
 // a turn ends with an imperative waiting cue (no marker, no literal question)
 // that sits EARLY in a long final message, while the tail (all LastAssistantText
-// keeps — 200 runes) is a declarative padding sentence. Before the fix the prose
+// keeps) is a declarative padding sentence. Before the fix the prose
 // heuristics saw only the truncated tail and the session went straight to ready;
 // after it, the adapter parser scans the FULL assistant text, derives
 // PendingWaitingCue, and the finished turn routes to waiting via the same
@@ -557,7 +557,7 @@ func TestReplay_Issue1150_WaitingCueBeyondTailWaiting(t *testing.T) {
 
 	// Assistant turn: the cue ("Please review the diff and let me know before I
 	// merge.") is the FIRST sentence, followed by a single ~290-rune declarative
-	// sentence so the trailing 200 runes (all TruncateAssistantText keeps) fall
+	// sentence so the trailing part (all TruncateAssistantText keeps) falls
 	// entirely inside the padding — the cue is outside the tail window. No
 	// irrlicht-question marker, so only the full-text cue scan can flip it.
 	transcriptBody := `{"type":"user","timestamp":"2026-04-11T10:00:00Z","message":{"role":"user","content":"Is the waiting-cue fix ready?"}}
@@ -587,7 +587,7 @@ func TestReplay_Issue1150_WaitingCueBeyondTailWaiting(t *testing.T) {
 		t.Fatalf("no transition to waiting; the finished cue turn was not detected as waiting. transitions: %+v", report.Transitions)
 	}
 	waiting := report.Transitions[waitingIdx]
-	// No open/blocking tool, and the cue sits outside the 200-rune tail, so the
+	// No open/blocking tool, and the cue sits outside the kept tail, so the
 	// ONLY route to waiting is classifyAgentDone's cue path fed by the full-text
 	// PendingWaitingCue flag. Assert that exact route.
 	if !waiting.IsAgentDone {
@@ -606,8 +606,8 @@ func TestReplay_Issue1150_WaitingCueBeyondTailWaiting(t *testing.T) {
 // TestReplay_Issue1150_WaitingCueBeyondTailWaiting (issue #1159): the beyond-tail
 // waiting-cue fix that #1150 shipped for the claudecode adapter, applied to codex.
 // A codex turn ends with an imperative waiting cue (no marker, no literal
-// question) that sits EARLY in a long final message, while the trailing 200 runes
-// (all LastAssistantText keeps) are declarative padding. Before the codex parser
+// question) that sits EARLY in a long final message, while the kept tail
+// (all LastAssistantText keeps) is declarative padding. Before the codex parser
 // change the prose heuristics saw only the truncated tail and the finished turn
 // went straight to ready; after it, parseCodexMessage scans the FULL assistant
 // text, derives PendingWaitingCue, and the finished turn routes to waiting via the
@@ -625,8 +625,8 @@ func TestReplay_Issue1159_CodexWaitingCueBeyondTailWaiting(t *testing.T) {
 	// Codex transcript shape: response_item/message payloads plus an event_msg
 	// task_complete that the codex parser maps to turn_done. The cue ("Please
 	// review the diff and let me know before I merge.") is the FIRST sentence,
-	// followed by a single ~290-rune declarative sentence so the trailing 200
-	// runes fall entirely inside the padding — the cue is outside the tail
+	// followed by a single ~290-rune declarative sentence so the kept tail
+	// falls entirely inside the padding — the cue is outside the tail
 	// window. No irrlicht-question marker, so only the full-text cue scan can
 	// flip it.
 	transcriptBody := `{"timestamp":"2026-04-11T10:00:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Is the codex waiting-cue fix ready?"}]}}
@@ -656,7 +656,7 @@ func TestReplay_Issue1159_CodexWaitingCueBeyondTailWaiting(t *testing.T) {
 		t.Fatalf("no transition to waiting; the finished codex cue turn was not detected as waiting. transitions: %+v", report.Transitions)
 	}
 	waiting := report.Transitions[waitingIdx]
-	// No open/blocking tool, and the cue sits outside the 200-rune tail, so the
+	// No open/blocking tool, and the cue sits outside the kept tail, so the
 	// ONLY route to waiting is classifyAgentDone's cue path fed by the full-text
 	// PendingWaitingCue flag. Assert that exact route.
 	if !waiting.IsAgentDone {
