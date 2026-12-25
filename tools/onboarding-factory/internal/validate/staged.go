@@ -27,9 +27,9 @@ package validate
 //     report's note says why.
 //
 // The observations axis grades reports/staged.json, not a committed golden.
-// run-cell.sh writes that report with the pricing cache pinned to the snapshot
-// the replay goldens are generated under, so the two are priced alike
-// (scripts/lib/replay-pricing-pin_test.sh; it was red before the pin).
+// run-cell.sh prices that report from the snapshot the replay goldens are
+// generated under, so the two are priced alike, and a model the snapshot does
+// not have from the host's own list (scripts/lib/replay-prices.sh, #2233).
 
 import (
 	"bytes"

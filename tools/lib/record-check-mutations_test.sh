@@ -21,18 +21,37 @@
 #      → TestRecordCheckRedOutranksUngradable;
 #   7. a staged events.jsonl line the phase validator drops is not refused
 #      → TestRecordCheckUnreadableEventLineIsUngradable/event_with_no_ts;
-#   8. run-cell.sh's replay_one no longer pins the pricing cache, so the staged
-#      report check grades would price from the host's LiteLLM cache rather
-#      than the snapshot the goldens use
+#   8. run-cell.sh's replay_one no longer sets the price list, so the staged
+#      report check grades would price from the host's LiteLLM cache alone
 #      → scripts/lib/replay-pricing-pin_test.sh, replay_one;
 #   9. the same for run-cell-multi.sh's replay line
 #      → scripts/lib/replay-pricing-pin_test.sh, multi replay;
 #  10. run-cell.sh exports the variable at script level, where the rig's
 #      irrlichd would inherit it and its LiteLLM refresh would overwrite the
-#      committed snapshot
+#      list
 #      → scripts/lib/replay-pricing-pin_test.sh, "only on its replay line";
 #  11. an unreadable transcript golden is reported as unparsable
-#      → TestRecordCheckSaysWhenTheSoftDiffCouldNotRun/transcript_golden_unreadable.
+#      → TestRecordCheckSaysWhenTheSoftDiffCouldNotRun/transcript_golden_unreadable;
+#  12. the host's price list is not added, so a new model costs 0 (#2233)
+#      → scripts/lib/replay-pricing-pin_test.sh, "a model only the host's list has";
+#  13. the host's price wins over the snapshot's
+#      → scripts/lib/replay-pricing-pin_test.sh, "a model both lists have";
+#  14. same_session_as no longer follows a placeholder (#2233)
+#      → TestSameSessionAsFollowsAPlaceholderToItsReplacement;
+#  15. it follows to a session that has another PID
+#  16. ... that appeared after the placeholder was gone
+#  17. ... that is one of two candidates
+#  18. ... although the placeholder was never replaced
+#      → TestSameSessionAsStaysRedWhenNothingProvesTheReplacement, one case each;
+#  19. a session whose PID is reported twice counts as two candidates
+#      → TestSameSessionAsFollowsAPlaceholderToItsReplacement, "reported twice";
+#  20. the placeholder's old row still counts after the swap
+#      → TestSameSessionAsIgnoresThePlaceholderAfterTheSwap;
+#  21. a runner's call that builds the price list is commented out
+#      → scripts/lib/replay-pricing-pin_test.sh, "builds the price list before";
+#  22. the snapshot is not checked, so with an empty one the host's list alone
+#      decides
+#      → scripts/lib/replay-pricing-pin_test.sh, "an empty snapshot".
 #
 # Parity cases 2-4 run `of record verify` on the same evidence, so they compare
 # check with verify itself rather than with a belief about it.
@@ -198,7 +217,8 @@ assert_go_test_goes_red "an event line the phase validator drops is not refused"
   'an unreadable event line: exit=0'
 
 PIN_TEST="tools/onboarding-factory/scripts/lib/replay-pricing-pin_test.sh"
-PIN_ENV='IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" '
+PIN_ENV='IRRLICHT_MODEL_CAPACITY_CACHE="$STAGING/reports/prices.json" '
+PRICES_LIB="tools/onboarding-factory/scripts/lib/replay-prices.sh"
 
 assert_shell_test_goes_red "run-cell.sh replay_one drops the pricing pin" \
   "tools/onboarding-factory/scripts/run-cell.sh" \
@@ -220,6 +240,96 @@ assert_shell_test_goes_red "run-cell.sh exports the pricing variable to the whol
   "REPLAY_BIN=\"\$REPO_ROOT/.build/refresh/bin/replay\""$'\n'"export ${PIN_ENV% }" \
   "$PIN_TEST" \
   'FAIL: run-cell.sh names IRRLICHT_MODEL_CAPACITY_CACHE only on its replay line'
+
+assert_shell_test_goes_red "the host's price list is not added" \
+  "$PRICES_LIB" \
+  '($newer + .config.models)' \
+  '(.config.models)' \
+  "$PIN_TEST" \
+  "FAIL: a model only the host's list has is priced from it"
+
+assert_shell_test_goes_red "the host's price wins over the snapshot's" \
+  "$PRICES_LIB" \
+  '($newer + .config.models)' \
+  '(.config.models + $newer)' \
+  "$PIN_TEST" \
+  "FAIL: a model both lists have keeps the snapshot's price"
+
+EXPECTED_GO="tools/onboarding-factory/internal/validate/expected.go"
+VALIDATE_PKG="./tools/onboarding-factory/internal/validate/"
+STAYS_RED='^TestSameSessionAsStaysRedWhenNothingProvesTheReplacement$'
+
+assert_go_test_goes_red "same_session_as does not follow a placeholder" \
+  "$EXPECTED_GO" \
+  'sc.RequireSID, sc.Replacement = sid, replacedBy[sid]' \
+  'sc.RequireSID, sc.Replacement = sid, replacement{}' \
+  "$VALIDATE_PKG" \
+  '^TestSameSessionAsFollowsAPlaceholderToItsReplacement$' \
+  'no event matching "working" found for session "proc-80266"'
+
+assert_go_test_goes_red "a placeholder is followed to another process's session" \
+  "$EXPECTED_GO" \
+  'placeholder := fmt.Sprintf("proc-%d", ev.PID)' \
+  'placeholder := "proc-80266"' \
+  "$VALIDATE_PKG" \
+  "$STAYS_RED/^the_session_belongs_to_another_process\$" \
+  'want turn_start red'
+
+assert_go_test_goes_red "a placeholder is followed to a session that came after it was gone" \
+  "$EXPECTED_GO" \
+  'return born[sid] > i' \
+  'return false && born[sid] > i' \
+  "$VALIDATE_PKG" \
+  "$STAYS_RED/^only_a_later_session_of_the_same_process_works\$" \
+  'want turn_start red'
+
+assert_go_test_goes_red "a placeholder is followed to one of two candidates" \
+  "$EXPECTED_GO" \
+  'if len(there) == 1 {' \
+  'if len(there) >= 1 {' \
+  "$VALIDATE_PKG" \
+  "$STAYS_RED/^two_sessions_of_the_process_were_there_at_the_swap\$" \
+  'want turn_start red'
+
+assert_go_test_goes_red "a placeholder that was never replaced is followed" \
+  "$EXPECTED_GO" \
+  'if ev.Kind != string(lifecycle.KindPreSessionRemoved) {' \
+  'if false {' \
+  "$VALIDATE_PKG" \
+  "$STAYS_RED/^the_placeholder_was_never_replaced\$" \
+  'want turn_start red'
+
+assert_go_test_goes_red "a PID reported twice counts as two candidates" \
+  "$EXPECTED_GO" \
+  '!slices.Contains(byPID[placeholder], ev.SessionID)' \
+  'true' \
+  "$VALIDATE_PKG" \
+  '^TestSameSessionAsFollowsAPlaceholderToItsReplacement$/^its_PID_is_reported_twice$' \
+  'want every phase to pass'
+
+assert_go_test_goes_red "the placeholder's old row still counts after the swap" \
+  "$EXPECTED_GO" \
+  'ev.SessionID == sc.RequireSID && !ev.Ts.After(sc.Replacement.At)' \
+  'ev.SessionID == sc.RequireSID' \
+  "$VALIDATE_PKG" \
+  '^TestSameSessionAsIgnoresThePlaceholderAfterTheSwap$/^the_real_session_never_exits$' \
+  'first red phase: want "teardown", got ""'
+
+for runner in run-cell.sh run-cell-multi.sh; do
+  assert_shell_test_goes_red "$runner's call that builds the price list is commented out" \
+    "tools/onboarding-factory/scripts/$runner" \
+    'write_replay_prices "$REPO_ROOT"' \
+    ': # write_replay_prices "$REPO_ROOT"' \
+    "$PIN_TEST" \
+    "FAIL: $runner builds the price list before its replay"
+done
+
+assert_shell_test_goes_red "an empty snapshot is not noticed" \
+  "$PRICES_LIB" \
+  'if ! has_prices "$snapshot"; then' \
+  'if false; then' \
+  "$PIN_TEST" \
+  "FAIL: an empty snapshot is a failure"
 
 assert_go_test_goes_red "an unreadable transcript golden reads as unparsable" \
   "$STAGED_GO" \

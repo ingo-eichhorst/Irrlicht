@@ -105,6 +105,9 @@ source "$SCRIPT_DIR/lib/tmux-teardown-check.sh"
 # shellcheck source=lib/timeout-fallback.sh
 source "$SCRIPT_DIR/lib/timeout-fallback.sh"
 timeout_fallback_path
+# The price list the staged run is replayed with (#2233).
+# shellcheck source=lib/replay-prices.sh
+source "$SCRIPT_DIR/lib/replay-prices.sh"
 # The durable run bundle and the EXIT handler that writes it on every exit from
 # staging on (#2223). It takes over spawn-record-daemon.sh's EXIT trap when
 # run_bundle_arm runs, whichever lib was sourced first — see both headers.
@@ -674,9 +677,10 @@ for idx in "${!ADAPTERS[@]}"; do
 
   ext="$(meta_transcript_ext "$a")"
   staged_t="$STAGING/replaydata/agents/$a/scenarios/$folder/transcript.$ext"
-  # Pricing pinned to the replay goldens' snapshot, on this command only; see
-  # run-cell.sh's replay_one (#2229; lib/replay-pricing-pin_test.sh).
-  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$REPO_ROOT/tools/onboarding-factory/cmd/replay/testdata/model-capacity-cache.json" "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
+  # Prices from lib/replay-prices.sh, set on the replay command only; see
+  # run-cell.sh's replay_one (#2229, #2233; lib/replay-pricing-pin_test.sh).
+  write_replay_prices "$REPO_ROOT" "$STAGING/reports/prices.json" || exit 1
+  (cd "$REPO_ROOT" && IRRLICHT_MODEL_CAPACITY_CACHE="$STAGING/reports/prices.json" "$REPLAY_BIN" --quiet --out "$STAGING/reports/$a.staged.json" "$staged_t") || true
   [[ -s "$STAGING/reports/$a.staged.json" ]] || { echo "replay failed for $a ($staged_t)" >&2; write_error_manifest "replay_failed" "$(jq -nc --arg a "$a" '{failed_adapter:$a}')"; exit 1; }
 done
 

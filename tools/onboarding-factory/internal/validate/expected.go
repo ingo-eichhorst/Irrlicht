@@ -128,7 +128,9 @@ type ObservationSpec struct {
 //     must equal the session_id matched by an earlier-named phase.
 //     Use this to pin a phase to a specific session row (e.g. assert
 //     v2_turn_start fires on the SAME session as v2_session_birth,
-//     not on a leftover transition from v1).
+//     not on a leftover transition from v1). When that session is a
+//     placeholder ("proc-<pid>"), the session Irrlicht replaced it with
+//     counts as the same one: see placeholderReplacements.
 //   - NewSession: true — the matched event's session_id must NOT
 //     equal any previously-matched phase's session_id. Use this to
 //     assert "this phase happens on a brand-new session" (e.g. the
@@ -265,6 +267,7 @@ type recordedEvent struct {
 	SessionID       string    `json:"session_id"`
 	ParentSessionID string    `json:"parent_session_id,omitempty"`
 	NewState        string    `json:"new_state,omitempty"`
+	PID             int       `json:"pid,omitempty"`
 }
 
 // hasParentTraversal reports whether p contains a literal ".." — the same
@@ -491,11 +494,12 @@ func ValidatePhasesForProfile(
 
 	anchorTs := map[string]time.Time{"start": events[0].Ts}
 	matchedSid := map[string]string{} // phase → session_id of the event we matched
+	replacedBy := placeholderReplacements(events)
 	results := make([]ExpectedResult, 0, len(phases))
 	allPass := true
 
 	for _, p := range resolvePhasesForProfile(phases, profile) {
-		r := matchPhase(p, events, anchorTs, matchedSid)
+		r := matchPhase(p, events, anchorTs, matchedSid, replacedBy)
 		results = append(results, r)
 		if !r.Pass {
 			allPass = false
@@ -724,7 +728,7 @@ func loadEvents(path string) (out []recordedEvent, skipped int, err error) {
 
 // matchPhase runs one phase's validation against the event stream.
 // Returns an ExpectedResult; doesn't mutate the inputs.
-func matchPhase(p ExpectedPhase, events []recordedEvent, anchorTs map[string]time.Time, matchedSid map[string]string) ExpectedResult {
+func matchPhase(p ExpectedPhase, events []recordedEvent, anchorTs map[string]time.Time, matchedSid map[string]string, replacedBy map[string]replacement) ExpectedResult {
 	r := ExpectedResult{Phase: p.Phase}
 
 	anchorName, anchor, ok := resolvePhaseAnchor(p, anchorTs)
@@ -733,7 +737,7 @@ func matchPhase(p ExpectedPhase, events []recordedEvent, anchorTs map[string]tim
 		return r
 	}
 
-	sc, errMsg := resolveSessionConstraint(p, matchedSid)
+	sc, errMsg := resolveSessionConstraint(p, matchedSid, replacedBy)
 	if errMsg != "" {
 		r.Reason = errMsg
 		return r
@@ -741,7 +745,7 @@ func matchPhase(p ExpectedPhase, events []recordedEvent, anchorTs map[string]tim
 
 	matched := findMatchingEvent(p, events, anchor, sc)
 	if matched == nil {
-		r.Reason = noMatchReason(p, anchorName, sc.RequireSID)
+		r.Reason = noMatchReason(p, anchorName, sc)
 		return r
 	}
 	r.MatchedTs = matched.Ts
@@ -782,13 +786,55 @@ func resolvePhaseAnchor(p ExpectedPhase, anchorTs map[string]time.Time) (name st
 // phase, computed once per phase by resolveSessionConstraint and passed as a
 // unit into findMatchingEvent (go:S107 excess args) instead of its two
 // fields individually. RequireSID pins the match to a specific session_id
-// (from SameSessionAs); SeenSIDs holds every session_id matched so far (from
+// (from SameSessionAs), and Replacement is the session that took that one's
+// place, if one did; SeenSIDs holds every session_id matched so far (from
 // NewSession) — at most one of the two is populated per phase, since
 // SameSessionAs and NewSession are mutually exclusive.
 type sessionConstraint struct {
 	RequireSID       string
+	Replacement      replacement
 	RequireParentSID string
 	SeenSIDs         map[string]struct{}
+}
+
+// replacement is the session that took a placeholder's place, and when.
+type replacement struct {
+	SID string
+	At  time.Time
+}
+
+// placeholderReplacements maps each placeholder session to the session that took
+// its place. Irrlicht shows a process as "proc-<pid>" until the agent's own
+// session appears, and then removes that row (presession_removed), so to a user
+// the two are one session (#2233).
+//
+// The removal event does not name the replacement. It is the one session that
+// was there when the placeholder went and that Irrlicht bound to the same PID;
+// with no such session, or more than one, there is no entry.
+func placeholderReplacements(events []recordedEvent) map[string]replacement {
+	born := map[string]int{}
+	byPID := map[string][]string{}
+	for i, ev := range events {
+		if _, seen := born[ev.SessionID]; !seen {
+			born[ev.SessionID] = i
+		}
+		placeholder := fmt.Sprintf("proc-%d", ev.PID)
+		if ev.Kind == string(lifecycle.KindPIDDiscovered) && ev.SessionID != placeholder &&
+			!slices.Contains(byPID[placeholder], ev.SessionID) {
+			byPID[placeholder] = append(byPID[placeholder], ev.SessionID)
+		}
+	}
+	replacedBy := map[string]replacement{}
+	for i, ev := range events {
+		if ev.Kind != string(lifecycle.KindPreSessionRemoved) {
+			continue
+		}
+		there := slices.DeleteFunc(slices.Clone(byPID[ev.SessionID]), func(sid string) bool { return born[sid] > i })
+		if len(there) == 1 {
+			replacedBy[ev.SessionID] = replacement{SID: there[0], At: ev.Ts}
+		}
+	}
+	return replacedBy
 }
 
 // resolveSessionConstraint computes the session-id filter for matching, up
@@ -796,13 +842,13 @@ type sessionConstraint struct {
 // SameSessionAs pins the matched session_id to a specific earlier phase's
 // match; NewSession requires a session_id no earlier phase has matched yet.
 // errMsg is non-empty only when SameSessionAs references an unknown phase.
-func resolveSessionConstraint(p ExpectedPhase, matchedSid map[string]string) (sc sessionConstraint, errMsg string) {
+func resolveSessionConstraint(p ExpectedPhase, matchedSid map[string]string, replacedBy map[string]replacement) (sc sessionConstraint, errMsg string) {
 	if p.SameSessionAs != "" {
 		sid, ok := matchedSid[p.SameSessionAs]
 		if !ok {
 			return sessionConstraint{}, fmt.Sprintf("same_session_as references unknown phase %q", p.SameSessionAs)
 		}
-		sc.RequireSID = sid
+		sc.RequireSID, sc.Replacement = sid, replacedBy[sid]
 	}
 	if p.ParentSessionSameAs != "" {
 		sid, ok := matchedSid[p.ParentSessionSameAs]
@@ -871,6 +917,17 @@ func findMatchingEvent(p ExpectedPhase, events []recordedEvent, anchor time.Time
 	return nil
 }
 
+// isRequiredSession reports whether ev is on the session SameSessionAs asks for.
+// Once a placeholder is replaced, only the replacement counts: the daemon still
+// records the process exit on the retired row, and can show that row again.
+func (sc sessionConstraint) isRequiredSession(ev *recordedEvent) bool {
+	if sc.Replacement.SID == "" {
+		return ev.SessionID == sc.RequireSID
+	}
+	return ev.SessionID == sc.Replacement.SID ||
+		ev.SessionID == sc.RequireSID && !ev.Ts.After(sc.Replacement.At)
+}
+
 // eventSatisfiesPhase reports whether ev clears the phase's kind predicate and
 // every session-id constraint it carries: a required session id, "must be a
 // session id not seen before", and a required id prefix.
@@ -878,7 +935,7 @@ func eventSatisfiesPhase(p ExpectedPhase, ev *recordedEvent, sc sessionConstrain
 	if !eventMatchesPhaseKind(p, ev) {
 		return false
 	}
-	if sc.RequireSID != "" && ev.SessionID != sc.RequireSID {
+	if sc.RequireSID != "" && !sc.isRequiredSession(ev) {
 		return false
 	}
 	if sc.RequireParentSID != "" && ev.ParentSessionID != sc.RequireParentSID {
@@ -895,7 +952,7 @@ func eventSatisfiesPhase(p ExpectedPhase, ev *recordedEvent, sc sessionConstrain
 // noMatchReason builds the "no matching event" failure explanation,
 // tailored to whichever session-id constraint (if any) narrowed the
 // search.
-func noMatchReason(p ExpectedPhase, anchorName, requireSID string) string {
+func noMatchReason(p ExpectedPhase, anchorName string, sc sessionConstraint) string {
 	// Name every state the phase would have accepted. With a per-profile
 	// override the phase can accept more than one, and reporting only the
 	// first would send a reader looking for a constraint the spec never had.
@@ -915,8 +972,12 @@ func noMatchReason(p ExpectedPhase, anchorName, requireSID string) string {
 		floor = fmt.Sprintf(" (candidates closer than min_delay_ms=%d to the anchor were skipped)", p.MinDelayMs)
 	}
 	switch {
-	case requireSID != "":
-		return fmt.Sprintf("no event matching %q found for session %q at or after anchor %q%s", want, requireSID, anchorName, floor)
+	case sc.RequireSID != "":
+		var orReplacement string
+		if sc.Replacement.SID != "" {
+			orReplacement = fmt.Sprintf(" or its replacement %q", sc.Replacement.SID)
+		}
+		return fmt.Sprintf("no event matching %q found for session %q%s at or after anchor %q%s", want, sc.RequireSID, orReplacement, anchorName, floor)
 	case p.NewSession:
 		return fmt.Sprintf("no event matching %q on a NEW session found at or after anchor %q (all candidates were already-seen session ids)%s", want, anchorName, floor)
 	default:

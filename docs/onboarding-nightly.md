@@ -72,6 +72,11 @@ preflight lib, a judge answer it could not parse.
 5. **Grade** each attempt: `of record check <bundle> --json`, then, on green,
    `of shape <staged transcript> --against <the cell's newest committed
    recording>`.
+   Costs come from the committed price snapshot, the one the replay goldens use,
+   plus the models only this host's price list has: an agent's new default model
+   is newer than the snapshot (`scripts/lib/replay-prices.sh`). Before such a run
+   is promoted, the model's price has to go into the snapshot, or its golden
+   costs 0.
 6. **Retry** a red attempt once.
 
 7. **Control**, with `--versions latest` only: a cell that is still red is run once

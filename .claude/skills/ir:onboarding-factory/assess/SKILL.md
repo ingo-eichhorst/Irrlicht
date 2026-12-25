@@ -254,6 +254,11 @@ the account boots on: an exact id fails as soon as the account's default changes
     presession proc-row, which never goes `working`) is the miss that verified
     nearly every multi-phase presession cell PARTIAL until `record` re-anchored
     it. Template from the codex sibling spec.
+  - **An agent whose placeholder only sometimes shows** (pi: a short headless
+    run can end before the process scan sees it) cannot promise two births. Use
+    one `session_birth` and `same_session_as`: the validator follows a
+    placeholder to the one session of the same PID that replaced it, and from
+    then on the placeholder's own row no longer counts.
 - **Assert the ARC and its invariants — never a cycle COUNT.** Whether a
   self-issued continuation surfaces as a discrete `ready→working` bounce or gets
   swallowed depends on the gap against the daemon's 2s debounce window, which is
