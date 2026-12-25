@@ -323,23 +323,21 @@ function capitalize(word) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-// The plan types quotaChips.js planTypeLabel's switch names. A Map, not an
-// object, so the lookup neither coerces a key nor finds anything on a
-// prototype: Map.get's SameValueZero differs from the switch's `===` only on
-// NaN, which planTypeLabel's `!planType` turns away first.
-const PLAN_TYPE_LABELS = new Map([
-  ['max', 'Claude Max'],
-  ['pro', 'Claude Pro'],
-  ['plus', 'ChatGPT Plus'],
-  ['team', 'Team'],
-  ['enterprise', 'Enterprise'],
+// Tier words that are a brand name at the provider that sells the plan, as in
+// quotaChips.js: looked up under the CONFIRMED provider only (#2011). Maps, so
+// a provider or tier called "constructor" finds nothing.
+const BRANDED_TIERS = new Map([
+  ['anthropic', new Map([['max', 'Claude Max'], ['pro', 'Claude Pro']])],
+  ['openai', new Map([['plus', 'ChatGPT Plus'], ['pro', 'ChatGPT Pro']])],
 ]);
 
-// planTypeLabel mirrors quotaChips.js planTypeLabel: a named plan type's
-// label, any other capitalised.
-function planTypeLabel(planType) {
-  if (!planType) return null;
-  return PLAN_TYPE_LABELS.get(planType) ?? capitalize(planType);
+function brandedTierLabel(snap) {
+  return BRANDED_TIERS.get(providerKeyFor(snap))?.get(snap.plan_type) ?? null;
+}
+
+// The tier word itself, for a plan with no brand name and no product.
+function plainTierLabel(planType) {
+  return planType ? capitalize(planType) : null;
 }
 
 const PRODUCT_LABELS = {
@@ -358,12 +356,14 @@ function productLabel(product) {
 // Providers whose name is not their capitalised key, as in quotaChips.js.
 const PROVIDER_NAMES = new Map([['deepseek', 'DeepSeek'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter']]);
 
-// bucketTitle mirrors the dashboard's chip heading: tier (plan type, then
-// product, then the provider's name) and "…<last 4 of the account>",
+// bucketTitle mirrors the dashboard's chip heading: tier (the provider's own
+// name for the plan, then the product, then the plain tier word, then the
+// provider's name) and "…<last 4 of the account>",
 // "unconfirmed" (#2095 D2) or "API key #<last 6 of the quota id>" (#2009).
 export function bucketTitle(bucket) {
-  const tier = planTypeLabel(bucket.snapshot.plan_type) ||
+  const tier = brandedTierLabel(bucket.snapshot) ||
     productLabel(bucket.snapshot.product) ||
+    plainTierLabel(bucket.snapshot.plan_type) ||
     PROVIDER_NAMES.get(bucket.providerKey) ||
     capitalize(bucket.providerKey);
   return tier + ' · ' + bucketOwner(bucket);

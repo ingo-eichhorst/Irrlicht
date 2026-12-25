@@ -295,6 +295,16 @@ describe("a bucket's product label is the dashboard's", () => {
   }
 });
 
+// Red-first (#2011): "pro" and "max" named Claude's plans, and "plus" ChatGPT's,
+// on every provider's bucket. The rows are the dashboard's own table.
+describe("a bucket's plan is named by the provider that sells it (#2011)", () => {
+  test.each(balanceTable.tier_labels.map(c => [c.name, c]))('%s', (_, c) => {
+    const bucket = { snapshot: c.rate_limit, providerKey: providerKeyFor(c.rate_limit) || 'nobody', accountRef: '' };
+    const noPlan = bucketTitle({ ...bucket, snapshot: {} }).split(' · ')[0];
+    expect(bucketTitle(bucket).split(' · ')[0]).toBe(c.label ?? noPlan);
+  });
+});
+
 // A provider spelled unlike its key gets its own name where a reading has no
 // product; the others are capitalised. The dashboard's half is
 // quotaBalance.test.js.
