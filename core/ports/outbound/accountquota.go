@@ -236,10 +236,17 @@ const (
 	// QuotaFailureAuthRejected means the destination answered 401 or 403 —
 	// the credential exists but was rejected. The poller must never
 	// translate this into a manufactured zero-usage observation (issue
-	// #2003 §1.4).
+	// #2003 §1.4). A provider that sends that refusal as a 200 with an error
+	// code in the body reports it through services.PollRequest.CheckBody
+	// (issue #2010).
 	QuotaFailureAuthRejected QuotaFailureReason = "auth_rejected"
 	// QuotaFailureHTTPStatus means any other non-2xx status.
 	QuotaFailureHTTPStatus QuotaFailureReason = "http_status"
+	// QuotaFailureProvider means the destination answered 2xx with a body that
+	// does not report success, and the credential is not known to be the cause.
+	// Only a services.PollRequest.CheckBody returns it (issue #2010): a
+	// transport hands a 2xx body on without judging what it says.
+	QuotaFailureProvider QuotaFailureReason = "provider_error"
 	// QuotaFailureNetwork means the request could not complete for a
 	// transport-level reason not covered above (DNS, connection refused,
 	// TLS, a cancelled context that isn't the timeout above).

@@ -1,0 +1,21 @@
+{
+  "model_remains": [
+    {
+      "model_name": "general",
+      "current_interval_used_percent": "8%",
+      "current_interval_total_percent": "100%",
+      "current_interval_status": 1,
+      "end_time": 1796731215319,
+      "remains_time": 1553506,
+      "current_weekly_used_percent": "19%",
+      "current_weekly_total_percent": "100%",
+      "current_weekly_status": 1,
+      "weekly_end_time": 1797274352477,
+      "weekly_remains_time": 544690664
+    }
+  ],
+  "base_resp": {
+    "status_code": 0,
+    "status_msg": "success"
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "id": "minimax",
+  "display_name": "MiniMax — coding plan (M Plan, Token Plan)",
+  "_comment": [
+    "Issue #2010, epic #1977 work package F: the coding-plan shape, second",
+    "provider after Z.ai. The billing provider is 'minimax'; no coding-agent",
+    "adapter has that name. A quota binds to a session only by an observed",
+    "route to api.minimax.io or api.minimax.cn, never by adapter or model, and",
+    "only for a key that begins with sk-cp-, the plan's documented prefix. The",
+    "same hosts serve MiniMax's pay-as-you-go API with sk-api- keys: a separate",
+    "product, which nothing here reads. The pseudo-adapter holding the one",
+    "consent row for both regions is 'minimax-account-api'.",
+    "",
+    "No authenticated answer has been seen. #2010 §2 asks for a dated probe",
+    "before a provider is implemented; the maintainer asked for this one to be",
+    "built from the documentation and will test it later. So every claim below",
+    "is fixture-verified at best.",
+    "",
+    "Live probe blocked on 2026-12-25: no MiniMax plan was available, and",
+    "searching a machine for a key is the maintainer's to authorise.",
+    "Route: GET https://api.minimax.io/backend/account/token_plan/remains_percent",
+    "(for China the same path on https://api.minimax.cn), Bearer plan key.",
+    "Version: https://platform.minimax.io/docs/m-plan/usage-rules.md as read on",
+    "2026-12-25; the page carries no version of its own.",
+    "Command: MINIMAX_KEY_FILE=/path/to/key go test -tags live_probe",
+    "./core/adapters/outbound/minimaxaccountapi/... -run TestLiveProbe -v",
+    "(MINIMAX_REGION=china for a key of the Chinese platform).",
+    "A blocked probe says nothing about what the route returns.",
+    "",
+    "Open until that probe runs:",
+    "- What a *_total_percent other than 100% does to the used figure. The page",
+    "  does not say, and an older Token Plan can have a 150% weekly limit. Such a",
+    "  window is not published.",
+    "- What the body says before the first use of a window. One without a future",
+    "  reset is not published.",
+    "- Whether a used figure can pass 100%, for example while purchased Credits",
+    "  are spent. Such a body is refused.",
+    "- What a pay-as-you-go key gets. It is refused before it is sent, so this",
+    "  matters only if a plan key can lack the prefix.",
+    "- Whether api.minimaxi.com, an older Chinese address that answers on the same",
+    "  path, is still in anyone's settings file. It does not bind.",
+    "- The clauses of MiniMax's terms of service on such a query. Its pages",
+    "  returned only a title to a fetch."
+  ],
+  "products": [
+    {
+      "id": "minimax-coding-plan",
+      "name": "MiniMax coding plan",
+      "quota_scope": "account"
+    }
+  ],
+  "observation": {
+    "strategy": "account-api",
+    "destination_keys": ["minimax-account-api", "minimax-account-api-china"],
+    "implementation": {
+      "kind": "code-backed",
+      "package": "core/adapters/outbound/minimaxaccountapi",
+      "permission_name": "minimax-account-api",
+      "permission_key": "account-api",
+      "tests": [
+        "core/adapters/outbound/minimaxaccountapi/parser_test.go",
+        "core/adapters/outbound/minimaxaccountapi/routing_test.go",
+        "core/adapters/outbound/routedkey/regions_test.go",
+        "core/application/services/minimaxaccountsweep_test.go",
+        "core/cmd/irrlichd/minimaxaccountapi_effects_test.go",
+        "core/cmd/irrlichd/routedaccountapi_effects_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/minimax-coding-plan-mutations_test.sh"
+      ]
+    }
+  },
+  "authentication": {
+    "method": "api-key",
+    "header": "Authorization",
+    "prefix": "Bearer "
+  },
+  "credential_resolvers": [
+    {
+      "kind": "file",
+      "location": "the Claude Code settings file that set the session's observed route: env.ANTHROPIC_AUTH_TOKEN, else env.ANTHROPIC_API_KEY, read only while that file names the same host as the route (api.minimax.io or api.minimax.cn), and used only when it begins with sk-cp-",
+      "format": "json"
+    }
+  ],
+  "platforms": ["darwin", "linux"],
+  "redaction": {
+    "allowed_fields": ["model_remains", "base_resp"],
+    "note": "RedactQuotaResponse re-marshals through the allowlist the parser decodes. Inside model_remains it keeps the pool name, the two status codes, the four percentages and the two reset times, and replaces a pool name or percentage that is not the documented form. Inside base_resp it keeps status_code and drops status_msg."
+  },
+  "fixtures": [
+    {
+      "name": "remains-percent-documented",
+      "kind": "shape",
+      "path": "fixtures/remains-percent.documented.json",
+      "note": "MiniMax's documented example response, verbatim. Not a capture. Its own clock, end_time less remains_time, is 2026-12-08T11:34:21.813Z."
+    },
+    {
+      "name": "remains-percent-weekly-only",
+      "kind": "shape",
+      "path": "fixtures/remains-percent-weekly-only.shape.json",
+      "note": "Built from the documented field table: status 3 (no limit) on the 5-hour window, as on a plan with a weekly limit only, and status 2 (exhausted) on the weekly one."
+    },
+    {
+      "name": "remains-percent-refused",
+      "kind": "shape",
+      "path": "fixtures/remains-percent-refused.shape.json",
+      "note": "The documented refusal, status_code 1016, in the form both hosts sent with HTTP 200 to a request without a key on 2026-12-25T11:27:56Z (curl 8.7.1; command in docs/providers/catalog.md), less its status_msg. It shows how the route refuses, not what a plan key gets."
+    }
+  ],
+  "capabilities": {
+    "billing_mode": {
+      "claim": "unassessed",
+      "note": "The documented response names no product, plan or tier. That a reading is the plan's follows from the key's prefix. It cannot tell an M Plan from an older Token Plan."
+    },
+    "quota_windows": {
+      "claim": "fixture-verified",
+      "evidence": [
+        "minimax-documented-fixture",
+        "minimax-weekly-only-fixture",
+        "minimax-refused-fixture",
+        "minimax-parser-source"
+      ],
+      "note": "The 5-hour and the weekly used percentage and reset survive from the documented body to GET /api/v1/sessions, per region, over a loopback stand-in for that region's host (minimaxaccountapi_effects_test.go). Percentages only: the response carries no counts and no allowance, so none is shown."
+    },
+    "balance": {
+      "claim": "unassessed",
+      "note": "The plan's response carries no amount. Purchased Credits and the pay-as-you-go balance are other routes, not looked at."
+    },
+    "account_identity": {
+      "claim": "unassessed",
+      "note": "The documented response carries no account id, so confirmed_account_ref stays empty. Whether a real response or another route carries one has not been probed."
+    }
+  },
+  "evidence": [
+    {
+      "id": "minimax-documented-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/minimax/fixtures/remains-percent.documented.json",
+      "note": "Copied from https://platform.minimax.io/docs/m-plan/usage-rules.md on 2026-12-25."
+    },
+    {
+      "id": "minimax-weekly-only-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/minimax/fixtures/remains-percent-weekly-only.shape.json"
+    },
+    {
+      "id": "minimax-refused-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/minimax/fixtures/remains-percent-refused.shape.json"
+    },
+    {
+      "id": "minimax-parser-source",
+      "kind": "source",
+      "date": "2026-12-25",
+      "ref": "core/adapters/outbound/minimaxaccountapi/parser.go",
+      "note": "The allowlist decode, the status and total rules, and the refusals."
+    }
+  ]
+}

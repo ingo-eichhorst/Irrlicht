@@ -19,8 +19,8 @@ import (
 // routedAccount declares one provider whose account reading is bound to a
 // session by the session's observed route.
 type routedAccount struct {
-	// key names the provider, its adapter package and the one host a route
-	// may name.
+	// key names the provider, its adapter package and the hosts a route may
+	// name.
 	key routedkey.Provider
 	// label names the reading in log and error text: "Z.ai quota".
 	label string
@@ -50,6 +50,9 @@ type routedDestination struct {
 	key   string
 	auth  outbound.AuthMethod
 	build func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error)
+	// check is PollRequest.CheckBody, nil for a provider whose failures have a
+	// status of their own.
+	check func(body []byte) error
 }
 
 // routedAccountQuotaKey is the one function that decides the AccountQuotaKey
@@ -62,6 +65,8 @@ type routedDestination struct {
 // (#2010 probe comment §1) nor DeepSeek's documented one carries an account
 // identifier, so nothing could show that they do. OpenRouter's does, but it is
 // dropped at the parser, and two OpenRouter keys have limits of their own.
+// The scope is the destination's key, so one key polled at two regions of a
+// provider (MiniMax, #2010) is two polls.
 // This is #1977 §3.2's credential identity, not an account identity.
 // tools/lib/zai-coding-plan-mutations_test.sh (S1) and
 // tools/lib/deepseek-balance-sweep-mutations_test.sh (D2) collapse this to a
@@ -124,6 +129,7 @@ func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observati
 		Transport:      p.transport,
 		DestinationKey: d.key,
 		Auth:           d.auth,
+		CheckBody:      d.check,
 	})
 	if errors.Is(err, errNotGranted) || errors.Is(err, errRevokedBeforePublish) {
 		obs = Observation{}

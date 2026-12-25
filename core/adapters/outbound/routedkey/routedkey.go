@@ -39,20 +39,47 @@ type Provider struct {
 	// Package is the provider's adapter package, which prefixes an
 	// UnavailableError so a log line names where it came from.
 	Package string
-	// Host is the only host a route may name.
+	// Host is the host a route may name.
 	Host string
+	// RegionHosts are further hosts a route may name, each a region of the
+	// provider with keys of its own. A key read for one region is never
+	// returned for another (Reader.Read), and Credential.Host says which
+	// region it is for. Empty for a provider with one host.
+	RegionHosts []string
+	// KeyPrefix, when set, is how every key of the product this integration
+	// reads begins. A key without it is refused (ReasonNotAPlanKey) before it
+	// can be handed to anything that sends it. Empty accepts any key.
+	KeyPrefix string
 }
 
+// Hosts returns every host a route may name.
+func (p Provider) Hosts() []string { return append([]string{p.Host}, p.RegionHosts...) }
+
 // Routes reports whether a redacted route endpoint
-// (session.RouteObservation.Endpoint) names Host exactly, compared on the
-// parsed hostname and never as a substring: neither <host>.example.com nor
-// example.com/<host> qualifies. A Provider with no Host matches nothing.
+// (session.RouteObservation.Endpoint) names Host or one of RegionHosts
+// exactly, compared on the parsed hostname and never as a substring: neither
+// <host>.example.com nor example.com/<host> qualifies. A Provider with no Host
+// matches nothing.
 func (p Provider) Routes(endpoint string) bool {
 	u, err := url.Parse(endpoint)
 	if err != nil || p.Host == "" {
 		return false
 	}
+	for _, region := range p.RegionHosts {
+		if strings.EqualFold(u.Hostname(), region) {
+			return true
+		}
+	}
 	return strings.EqualFold(u.Hostname(), p.Host)
+}
+
+// hostOf is endpoint's hostname in lower case, "" when it has none.
+func hostOf(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // EnvFileReader returns the named env keys from a Claude Code settings file.
@@ -77,6 +104,13 @@ const (
 	// ReasonNoKey: the file sets neither ANTHROPIC_AUTH_TOKEN nor
 	// ANTHROPIC_API_KEY.
 	ReasonNoKey = "no-key-in-settings-file"
+	// ReasonOtherRegion: the settings file names another of the provider's
+	// regions than the observed route does, so its key belongs to that region.
+	// The next route observation settles which one it is.
+	ReasonOtherRegion = "settings-file-names-another-region"
+	// ReasonNotAPlanKey: the key does not begin with Provider.KeyPrefix, so it
+	// is not a key of the product this integration reads.
+	ReasonNotAPlanKey = "not-a-plan-key"
 )
 
 // UnavailableError is the classified result a routed session gets when no key
@@ -96,6 +130,10 @@ type Credential struct {
 	// Fingerprint identifies the key within one Reader's lifetime, which is
 	// one daemon's. It is credential identity, not account identity.
 	Fingerprint string
+	// Host is the provider host the key's settings file and the route both
+	// name, in lower case: for a provider with regions, the only one the key
+	// may be sent to.
+	Host string
 }
 
 // refLength is how much of the 64-digit hex fingerprint Ref keeps: 16 digits,
@@ -147,8 +185,13 @@ func (r *Reader) unavailable(reason string) (Credential, error) {
 // Read returns the key from the settings file route names
 // (session.RouteObservation.SettingsFile) and from nowhere else:
 // env.ANTHROPIC_AUTH_TOKEN, falling back to env.ANTHROPIC_API_KEY, and only
-// while that file's own ANTHROPIC_BASE_URL still names the provider's host.
-// The caller checks the permission before calling.
+// while that file's own ANTHROPIC_BASE_URL still names the provider's host, and
+// the same region as the route when the provider has several. A key that does
+// not begin with Provider.KeyPrefix is refused, also when ANTHROPIC_API_KEY
+// holds one that does: Claude Code takes ANTHROPIC_AUTH_TOKEN first
+// (https://code.claude.com/docs/en/authentication, "Authentication
+// precedence", read 2026-12-25), so the other one says nothing about what the
+// session spends. The caller checks the permission before calling.
 //
 // Not reconstructed: a higher-precedence settings layer that sets a token
 // without a base URL would be the token Claude Code sends, and this reads
@@ -164,6 +207,10 @@ func (r *Reader) Read(route *session.RouteObservation) (Credential, error) {
 	if !r.provider.Routes(env[keyBaseURL]) {
 		return r.unavailable(ReasonMovedPrefix + r.provider.ID)
 	}
+	host := hostOf(env[keyBaseURL])
+	if len(r.provider.RegionHosts) > 0 && host != hostOf(route.Endpoint) {
+		return r.unavailable(ReasonOtherRegion)
+	}
 	key := env[keyAuthToken]
 	if key == "" {
 		key = env[keyAPIKey]
@@ -171,5 +218,8 @@ func (r *Reader) Read(route *session.RouteObservation) (Credential, error) {
 	if key == "" {
 		return r.unavailable(ReasonNoKey)
 	}
-	return Credential{Key: outbound.NewCredential(key), Fingerprint: r.Fingerprint(key)}, nil
+	if !strings.HasPrefix(key, r.provider.KeyPrefix) {
+		return r.unavailable(ReasonNotAPlanKey)
+	}
+	return Credential{Key: outbound.NewCredential(key), Fingerprint: r.Fingerprint(key), Host: host}, nil
 }

@@ -39,6 +39,13 @@ const (
 	// transcript then still names the requested Claude model (#2010 probe
 	// §2), so neither the adapter nor the model is evidence for it.
 	ProviderZai = "zai"
+	// ProviderMinimax is MiniMax's coding plan (issue #2010, epic #1977 §10
+	// work package F), sold as M Plan and earlier as Token Plan: a billing
+	// product, attributed to a session only by an observed route to
+	// api.minimax.io or api.minimax.cn, and only for a key of the plan. The
+	// same hosts serve MiniMax's pay-as-you-go API. No adapter is named
+	// "minimax".
+	ProviderMinimax = "minimax"
 	// ProviderOpenRouter is OpenRouter's prepaid credits (issue #2009, epic
 	// #1977 §10 work package D), attributed to a session only by an observed
 	// route to openrouter.ai and only for a key whose requests OpenRouter

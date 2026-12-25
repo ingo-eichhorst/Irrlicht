@@ -87,7 +87,7 @@ func assertEveryRoutedSweepStarted(t *testing.T, d *smokeDaemon) {
 		t.Fatal("no routed provider is declared; there is nothing to check")
 	}
 	for _, provider := range routedAccountProviders {
-		want := services.SweepStartedMessage(provider.key.Host)
+		want := services.SweepStartedMessage(provider.key.Hosts()...)
 		var log []byte
 		var err error
 		if !pollUntil(t, 10*time.Second, 20*time.Millisecond, func() bool {
@@ -449,16 +449,16 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	if snap.Mode != "ask" {
 		t.Fatalf("permission mode = %q, want ask", snap.Mode)
 	}
-	// Every agent adapter with declared permissions, plus the eleven daemon-
+	// Every agent adapter with declared permissions, plus the twelve daemon-
 	// wide entries consentCatalog appends outside agents.All(): the Gas Town
 	// orchestrator, launcher-identity capture, the kitty config patch,
 	// endpoint-route observation (#2002), Muse's account-quota
 	// permission (issue #2007), Claude Code's account-identity read
 	// (issue #2095), the worker-list orchestrator (issue #2148), Z.ai's
-	// coding-plan quota (issue #2010), DeepSeek's prepaid balance and
-	// OpenRouter's credits (issue #2009), and Mistral Vibe's browser-session
-	// permission (issue #2012).
-	if want := 11 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// and MiniMax's coding-plan quotas (issue #2010), DeepSeek's prepaid
+	// balance and OpenRouter's credits (issue #2009), and Mistral Vibe's
+	// browser-session permission (issue #2012).
+	if want := 12 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

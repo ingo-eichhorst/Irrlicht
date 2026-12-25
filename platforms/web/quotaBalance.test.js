@@ -175,8 +175,8 @@ describe('telling two keys apart (#2009)', () => {
       const [chip] = chipsOf('USD');
       return shipped.accountRows([{ ...chip, providerKey: provider }], {})[0].label.split(' · ')[0];
     };
-    expect(['deepseek', 'openrouter', 'anthropic', 'zai', 'constructor'].map(name))
-      .toEqual(['DeepSeek', 'OpenRouter', 'Anthropic', 'Zai', 'Constructor']);
+    expect(['deepseek', 'minimax', 'openrouter', 'anthropic', 'zai', 'constructor'].map(name))
+      .toEqual(['DeepSeek', 'MiniMax', 'OpenRouter', 'Anthropic', 'Zai', 'Constructor']);
   });
 
   test("a key's chip carries the provider's mark, not the agent's icon", () => {

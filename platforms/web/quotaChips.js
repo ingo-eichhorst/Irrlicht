@@ -120,6 +120,7 @@ function chipTierLabel(chip, fallback) {
 // "constructor" finds nothing.
 const PROVIDER_NAMES = new Map([
   ['deepseek', 'DeepSeek'],
+  ['minimax', 'MiniMax'],
   ['openrouter', 'OpenRouter'],
 ]);
 // The provider's name, for a chip or row with no tier label: its own spelling

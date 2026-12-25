@@ -17,6 +17,7 @@ import (
 // one entry here and its declaration in <provider>accountapi_effects.go.
 var routedAccountProviders = []routedAccountProvider{
 	zaiAccountProvider,
+	minimaxAccountProvider,
 	deepSeekAccountProvider,
 	openRouterAccountProvider,
 }

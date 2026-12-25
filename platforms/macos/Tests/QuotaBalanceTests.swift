@@ -353,10 +353,10 @@ final class QuotaBalanceTests: XCTestCase {
     // MARK: - Names and marks
 
     func testAProviderSpelledUnlikeItsKeyGetsItsOwnNameAndMark() {
-        XCTAssertEqual(["deepseek", "openrouter", "anthropic"].map(RateLimitInfo.providerDisplayName),
-                       ["DeepSeek", "OpenRouter", "Anthropic"])
-        XCTAssertEqual(["deepseek", "openrouter", "zai"].map(SettingsView.quotaProviderLabel),
-                       ["DeepSeek", "OpenRouter", "zai"], "a provider with no entry keeps its raw key, as before")
+        XCTAssertEqual(["deepseek", "minimax", "openrouter", "anthropic"].map(RateLimitInfo.providerDisplayName),
+                       ["DeepSeek", "MiniMax", "OpenRouter", "Anthropic"])
+        XCTAssertEqual(["deepseek", "minimax", "openrouter", "zai"].map(SettingsView.quotaProviderLabel),
+                       ["DeepSeek", "MiniMax", "OpenRouter", "zai"], "a provider with no entry keeps its raw key, as before")
         XCTAssertNotNil(ProviderIconRegistry.image(forKey: "deepseek"))
         XCTAssertNotNil(ProviderIconRegistry.image(forKey: "openrouter"))
     }
