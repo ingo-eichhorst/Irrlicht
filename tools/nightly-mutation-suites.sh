@@ -6,14 +6,14 @@
 # runs a mutation suite. tools/preflight.sh --chunk k/n runs the same suites in
 # slices.
 #
-# Every suite runs even when an earlier one fails, and the last lines name each
-# problem. Exit 1 when a suite FAILED, when one skipped itself (this run is
-# where every suite is graded, so a skip here is graded nowhere), when one
-# mutated nothing through tools/mutate.sh (it proved nothing, whatever it
-# exited with; EXEMPT_SUITE below is the one exception), or when one mutated a
-# file its row in tools/lib/mutation-subjects.tsv does not list (a diff to that
-# file would not select the suite locally). Exit 2 when the run could not be
-# judged: no suite found, or the runner or a temp file failed.
+# Every suite runs even when an earlier one fails. A red run ends with the rows
+# that failed, then one line for each problem. Exit 1 when a suite FAILED, when
+# one skipped itself (this run is where every suite is graded, so a skip here is
+# graded nowhere), when one mutated nothing through tools/mutate.sh (it proved
+# nothing, whatever it exited with; EXEMPT_SUITE below is the one exception), or
+# when one mutated a file its row in tools/lib/mutation-subjects.tsv does not
+# list (a diff to that file would not select the suite locally). Exit 2 when the
+# run could not be judged: no suite found, or the runner or a temp file failed.
 #
 # It needs a clean work tree (tools/mutate.sh) and, for the Swift suites, a
 # host with XCTest: MUTATION_FIXTURES_STRICT=1 makes either lack a failure.
@@ -39,7 +39,38 @@ export MUTATE_LOG="$TMP/mutated" MUTATION_FIXTURES_STRICT=1
 # shellcheck disable=SC2034  # read by shell_lib_suite_run in the sourced shell-lib-suite.sh
 SHELL_LIB_SUITE_GLOB=$MUTATION_SCOPE_PATTERN
 rc=0
-shell_lib_suite_run tools/lib || rc=$?
+# The output is kept as well, for failed_rows. Nothing here waits for tee to end:
+# a process that a suite leaves behind can hold the pipe open. The end mark shows
+# that tee has written everything before it.
+END_MARK="nightly-mutation-suites: end of the suites' output"
+exec 3> >(tee "$TMP/out")
+shell_lib_suite_run tools/lib >&3 2>&1 || rc=$?
+echo "$END_MARK" >&3
+exec 3>&-
+captured=0
+for ((i = 0; i < 100; i++)); do
+  if grep -qxF -- "$END_MARK" "$TMP/out" 2>/dev/null; then captured=1; break; fi
+  sleep 0.1
+done
+
+# failed_rows <suite> — from that suite's part of the output, every FAIL line
+# with the indented lines under it, or the suite's last 20 lines when it printed
+# no FAIL line. At most 40 lines.
+failed_rows() {
+  awk -v head="== tools/lib/$1 ==" -v end="$END_MARK" '
+    $0 == head { on = 1; next }
+    $0 == end || /^== tools\/lib\/[^ ]*_test\.sh ==/ { on = 0 }
+    !on { next }
+    { all[++n] = $0 }
+    /^FAIL/ { under = 1; row[++r] = $0; next }
+    under && /^[ \t]/ { row[++r] = $0; next }
+    { under = 0 }
+    END {
+      if (!r) { for (i = (n > 20 ? n - 19 : 1); i <= n; i++) print all[i]; exit }
+      for (i = 1; i <= r && i <= 40; i++) print row[i]
+      if (r > 40) print "      (" r - 40 " more lines above, in the full output)"
+    }' "$TMP/out"
+}
 
 problems=""
 if [ "$rc" -ne 0 ]; then
@@ -94,6 +125,18 @@ if [ -z "$problems" ]; then
   echo "nightly-mutation-suites: every suite passed."
   exit 0
 fi
+# Before the problems, because whoever starts this may keep only the end of a
+# long output: Factory kept the last 1,100 lines or so of the first red night,
+# and the row that failed was not among them.
+failed=$(sed -n 's/^shell-lib-suite: FAILED://p' "$TMP/out" 2>/dev/null | tail -1)
+if [ -n "$failed" ]; then
+  echo "nightly-mutation-suites: what each failed suite said"
+  for f in $failed; do
+    echo "-- $f"
+    failed_rows "$f"
+  done
+fi
+[ "$captured" = 1 ] || echo "nightly-mutation-suites: the output was not kept in full, so failed rows may be missing here"
 echo "nightly-mutation-suites: RED"
 printf '%s' "$problems" | sed 's/^/  - /'
 [ "$rc" -ne 0 ] || rc=1
