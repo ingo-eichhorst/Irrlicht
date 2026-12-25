@@ -106,7 +106,9 @@ const (
 	ReasonNoKey = "no-key-in-settings-file"
 	// ReasonOtherRegion: the settings file names another of the provider's
 	// regions than the observed route does, so its key belongs to that region.
-	// The next route observation settles which one it is.
+	// A session's route is captured once (services.RouteReader), so a running
+	// session shows no reading while the file names the other region; a new
+	// session is observed on that region and gets its reading.
 	ReasonOtherRegion = "settings-file-names-another-region"
 	// ReasonNotAPlanKey: the key does not begin with Provider.KeyPrefix, so it
 	// is not a key of the product this integration reads.
