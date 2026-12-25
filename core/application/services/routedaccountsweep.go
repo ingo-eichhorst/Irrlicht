@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"time"
 
 	"irrlicht/core/adapters/outbound/routedkey"
@@ -44,8 +45,8 @@ type RoutedAccountSweeperDeps struct {
 // it.
 //
 // A session qualifies only by its route: Status observed and the endpoint's
-// parsed hostname exactly the provider's (routedkey.Provider.Routes). The
-// adapter name never qualifies a session, and neither does the transcript's
+// parsed hostname exactly one of the provider's (routedkey.Provider.Routes).
+// The adapter name never qualifies a session, and neither does the transcript's
 // model, which on such a route can still be the requested Claude model (#2010
 // probe §2).
 //
@@ -92,15 +93,15 @@ func newRoutedAccountSweeper(account *routedAccount, deps RoutedAccountSweeperDe
 }
 
 // SweepStartedMessage is what Run logs, once, before its first sweep of the
-// sessions routed to host. The daemon's startup smoke test reads it to know
-// that the sweep really runs.
-func SweepStartedMessage(host string) string {
-	return "started the account sweep for sessions routed to " + host
+// sessions routed to one of the provider's hosts. The daemon's startup smoke
+// test reads it to know that the sweep really runs.
+func SweepStartedMessage(hosts ...string) string {
+	return "started the account sweep for sessions routed to " + strings.Join(hosts, " or ")
 }
 
 // Run sweeps once immediately, then every Interval, until ctx is done.
 func (s *RoutedAccountSweeper) Run(ctx context.Context) {
-	s.deps.Log.LogInfo(s.account.logComponent, "", SweepStartedMessage(s.account.key.Host))
+	s.deps.Log.LogInfo(s.account.logComponent, "", SweepStartedMessage(s.account.key.Hosts()...))
 	ticker := time.NewTicker(s.deps.Interval)
 	defer ticker.Stop()
 	for {
@@ -114,7 +115,7 @@ func (s *RoutedAccountSweeper) Run(ctx context.Context) {
 }
 
 // bound reports whether st is bound to the provider: a top-level session
-// whose observed route names the provider's host.
+// whose observed route names one of the provider's hosts.
 func (s *RoutedAccountSweeper) bound(st *session.SessionState) bool {
 	return st != nil && st.ParentSessionID == "" && st.Route != nil &&
 		st.Route.Status == session.RouteObserved && s.account.key.Routes(st.Route.Endpoint)

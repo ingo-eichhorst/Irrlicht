@@ -181,3 +181,5 @@ core/adapters/outbound/deepseekaccountapi/deepseekaccountapi_live_probe_result.j
 
 # Default output of openrouteraccountapi's go:build live_probe test (#2009).
 core/adapters/outbound/openrouteraccountapi/openrouteraccountapi_live_probe_result.json
+# Default output of minimaxaccountapi's go:build live_probe test (#2010).
+core/adapters/outbound/minimaxaccountapi/minimaxaccountapi_live_probe_result.json

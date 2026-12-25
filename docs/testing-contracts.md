@@ -638,8 +638,8 @@ below.
   `core/cmd/irrlichd`), not `agents.All()`: the daemon-wide declarations —
   gastown, launcher, kitty, endpoint, Muse's account API (#2007), the
   Claude Code account permission (#2095), the worker-list orchestrator
-  (#2148), Z.ai's coding-plan quota (#2010), DeepSeek's prepaid balance
-  and OpenRouter's credits (#2009), and Mistral Vibe's browser session (#2012)
+  (#2148), Z.ai's and MiniMax's coding-plan quotas (#2010), DeepSeek's
+  prepaid balance and OpenRouter's credits (#2009), and Mistral Vibe's browser session (#2012)
   at the time of writing;
   `consentCatalog` is the list — are appended outside the adapter registry,
   and

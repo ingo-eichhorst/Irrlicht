@@ -12,6 +12,7 @@ import (
 
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/adapters/outbound/minimaxaccountapi"
 	"irrlicht/core/adapters/outbound/openrouteraccountapi"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
 	"irrlicht/core/application/services"
@@ -79,7 +80,7 @@ func TestRoutedAccountProviders_EachHasItsRowAndItsSweep(t *testing.T) {
 		if rows[provider.permission] != 1 {
 			t.Errorf("%s has %d consent rows, want 1", provider.permission, rows[provider.permission])
 		}
-		if !slices.Contains(log.lines, services.SweepStartedMessage(provider.key.Host)) {
+		if !slices.Contains(log.lines, services.SweepStartedMessage(provider.key.Hosts()...)) {
 			t.Errorf("%s is declared, but no sweep polls %s", provider.permission, provider.key.Host)
 		}
 	}
@@ -124,7 +125,10 @@ func TestRoutedAccountProviders_ListEveryPackageThatDeclaresOne(t *testing.T) {
 var routedAccountBodies = map[string]string{
 	zaiaccountapi.Name: `{"code":200,"success":true,"data":{"level":"lite","limits":[` +
 		`{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":2,"remaining":1997,"percentage":1,"nextResetTime":1795284966038}]}}`,
-	deepseekaccountapi.Name:   `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1.00","granted_balance":"0.00","topped_up_balance":"1.00"}]}`,
+	deepseekaccountapi.Name: `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1.00","granted_balance":"0.00","topped_up_balance":"1.00"}]}`,
+	// Its reset is in 2100: a MiniMax window that has reset is not published.
+	minimaxaccountapi.Name: `{"model_remains":[{"model_name":"general","current_interval_used_percent":"8%","current_interval_total_percent":"100%",` +
+		`"current_interval_status":1,"end_time":4102444800000,"current_weekly_status":3}],"base_resp":{"status_code":0}}`,
 	openrouteraccountapi.Name: `{"data":{"byok_usage":0,"limit":5,"limit_remaining":4,"total_credits":9,"total_usage":1}}`,
 }
 
@@ -146,7 +150,7 @@ func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
 					t.Fatalf("routedAccountBodies has no answer for %s", id)
 				}
 				reader, err := provider.newReader(func(string, map[string]struct{}) (map[string]string, error) {
-					return map[string]string{"ANTHROPIC_BASE_URL": "https://" + provider.key.Host + "/anthropic", "ANTHROPIC_AUTH_TOKEN": "k-" + id}, nil
+					return map[string]string{"ANTHROPIC_BASE_URL": "https://" + provider.key.Host + "/anthropic", "ANTHROPIC_AUTH_TOKEN": provider.key.KeyPrefix + "k-" + id}, nil
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -161,10 +165,22 @@ func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
 				}
 			}
 
+			// One session on key.Host sends to that host's destinations only: a
+			// provider with regions has more.
+			polled := func(provider routedAccountProvider) int {
+				n := 0
+				for _, d := range provider.destinations {
+					if strings.HasPrefix(d.URL, "https://"+provider.key.Host+"/") {
+						n++
+					}
+				}
+				return n
+			}
+
 			sweepAll()
 			sweepAll()
 			for _, provider := range routedAccountProviders {
-				if got, want := int(transports[provider.permission].calls.Load()), len(provider.destinations); got != want {
+				if got, want := int(transports[provider.permission].calls.Load()), polled(provider); got != want {
 					t.Fatalf("%s: fetches = %d before the revoke, want %d (the second sweep reads the cache)", provider.permission, got, want)
 				}
 			}
@@ -183,7 +199,7 @@ func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
 			}
 			sweepAll()
 			for _, provider := range routedAccountProviders {
-				want := len(provider.destinations)
+				want := polled(provider)
 				if provider.permission == stopped.permission {
 					want *= 2
 				}

@@ -67,10 +67,11 @@ type Observation struct {
 	LastAttempt   time.Time // the most recent poll attempt, success or failure
 	FailureReason string    // the most recent failure's classification; "" once a poll succeeds
 
-	// RefusedAt is when the destination first answered 401 or 403 since the
-	// last success, and zero when it has not. FailureReason names only the
-	// latest failure, so one network error would hide a refusal that still
-	// stands, for as long as the backoff lasts (issue #2009).
+	// RefusedAt is when the destination first refused the credential
+	// (QuotaFailureAuthRejected) since the last success, and zero when it has
+	// not. FailureReason names only the latest failure, so one network error
+	// would hide a refusal that still stands, for as long as the backoff lasts
+	// (issue #2009).
 	RefusedAt time.Time
 
 	// CredentialRef names the credential Body was fetched with, when the
@@ -163,6 +164,14 @@ type PollRequest struct {
 	Transport      outbound.AccountQuotaTransport
 	DestinationKey string
 	Auth           outbound.AuthMethod
+
+	// CheckBody, when set, says whether a 2xx answer is one, for a provider
+	// that reports a refusal in the body of a 200 (MiniMax, issue #2010). An
+	// error is that fetch's failure, exactly as if Transport had returned it:
+	// it backs off, keeps the earlier value and carries the
+	// outbound.QuotaError's reason. nil takes every 2xx as a success. The
+	// error's text must repeat nothing from the body but a status code.
+	CheckBody func(body []byte) error
 }
 
 // inflightPoll is the join point for every caller that asks for the same
@@ -365,6 +374,9 @@ func (p *AccountPoller) doFetch(ctx context.Context, req PollRequest, key Accoun
 		Auth:           req.Auth,
 		SessionID:      req.SessionID,
 	})
+	if err == nil && req.CheckBody != nil {
+		err = req.CheckBody(resp.Body)
+	}
 	reportCredentialOutcome(req.Resolver, err)
 	if err != nil {
 		reason := outbound.QuotaFailureNetwork
@@ -393,17 +405,17 @@ func (p *AccountPoller) doFetch(ctx context.Context, req PollRequest, key Accoun
 // CredentialFeedback is implemented by a CredentialResolver that wants to
 // know what the destination made of the credential it served
 // (GrantCredentialCache, issue #2062). doFetch calls it once per fetch that
-// ran: CredentialRejected when the transport classified the answer as
-// QuotaFailureAuthRejected (401/403), CredentialAccepted when the transport
-// returned no error. A cached reading or a backoff tick runs no fetch and
-// reports neither.
+// ran: CredentialRejected when the transport, or PollRequest.CheckBody,
+// classified the answer as QuotaFailureAuthRejected, CredentialAccepted when
+// neither returned an error. A cached reading or a backoff tick runs no fetch
+// and reports neither.
 type CredentialFeedback interface {
 	CredentialRejected()
 	CredentialAccepted()
 }
 
 // reportCredentialOutcome tells resolver, when it is a CredentialFeedback,
-// what the transport's fetchErr says about the credential it served.
+// what the fetch's fetchErr says about the credential it served.
 func reportCredentialOutcome(resolver outbound.CredentialResolver, fetchErr error) {
 	f, ok := resolver.(CredentialFeedback)
 	if !ok {

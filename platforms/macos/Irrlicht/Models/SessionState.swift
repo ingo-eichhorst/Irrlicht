@@ -505,7 +505,7 @@ struct RateLimitInfo: Codable, Hashable {
         providerNames[key] ?? key.capitalized
     }
 
-    static let providerNames = ["deepseek": "DeepSeek", "openrouter": "OpenRouter"]
+    static let providerNames = ["deepseek": "DeepSeek", "minimax": "MiniMax", "openrouter": "OpenRouter"]
 
     /// What a bucket stands for, from its `bucketRef`: "Account …<last4>",
     /// "Account unconfirmed", or "API key #<last6>".

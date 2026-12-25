@@ -294,3 +294,14 @@ describe("a bucket's product label is the dashboard's", () => {
     });
   }
 });
+
+// A provider spelled unlike its key gets its own name where a reading has no
+// product; the others are capitalised. The dashboard's half is
+// quotaBalance.test.js.
+describe('a bucket without a product is named by its provider', () => {
+  test.each([
+    ['deepseek', 'DeepSeek'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'], ['anthropic', 'Anthropic'],
+  ])('%s', (providerKey, name) => {
+    expect(bucketTitle({ snapshot: {}, providerKey, accountRef: '' })).toBe(name + ' · unconfirmed');
+  });
+});

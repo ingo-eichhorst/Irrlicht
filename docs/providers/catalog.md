@@ -55,7 +55,7 @@ source instead, so a reader can see the overlap directly.
 
 Four, kept distinct (#1977 §5, issue #2006 §1.2): `unassessed`,
 `fixture-verified`, `live-verified`, `source-specific unavailable`. **Every
-entry in this census is `unassessed`.** Nothing in this ticket is
+entry in this census is `unassessed`.** Nothing in this ticket (#2006) is
 `fixture-verified` or `live-verified` — no probe of any kind ran here.
 Reading a public repository at a pinned revision, which is all this ticket
 did, is *source-verified* at best, a label for evidence quality, not one of
@@ -63,6 +63,52 @@ the four result states — it belongs in a candidate's evidence trail, not in
 its `state` column. A blocked or failed probe is not a capability verdict
 either; this census makes no such claim, positive or negative, about any
 candidate.
+
+## Coding plans looked at for #2010, 2026-12-25
+
+Issue #2010 names four coding plans. Two are built, and their evidence is in
+their manifests: Z.ai ([`zai`](../../replaydata/providers/zai/manifest.json))
+and MiniMax ([`minimax`](../../replaydata/providers/minimax/manifest.json),
+from its documentation only). Kimi and Qwen are not built. This section says
+why; their census rows below stay `unassessed`.
+
+**A blocked probe is not a statement that the provider has no quota source.**
+It says what was asked, how, and what was missing.
+
+Every probe below ran at 2026-12-25T11:27:56Z with curl 8.7.1, one GET per
+address, without a key or a cookie. They show that a route exists and how it
+refuses, not what an account would get:
+
+```sh
+curl -q -sS --max-time 15 --max-redirs 0 \
+  -A "Mozilla/5.0 (compatible; route-probe/1.0)" -H "Accept: application/json" <url>
+```
+
+### Kimi (Kimi Code)
+
+| | |
+|---|---|
+| Route | `GET https://api.kimi.com/coding/v1/usages` (China), `GET https://api.kimi.ai/coding/v1/usages` (overseas), bearer token |
+| Source, with version | Kimi's own CLI only: [`MoonshotAI/kimi-code`](https://github.com/MoonshotAI/kimi-code) at `484ba055056b1eccc94d083589b0a80b79d097f1`, `packages/account/src/managed-usage.ts`. No Kimi documentation page that was read describes it |
+| Probe | Both addresses: 401, `{"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}` |
+| Why it is not built | No account was available, and two things are open. First, whether the console API key in a Claude Code settings file works here. The current CLI sends its OAuth token. Two sources point to yes, neither tried here: the archived CLI (`MoonshotAI/kimi-cli` at `9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82`, `src/kimi_cli/auth/oauth.py`) sends the configured API key when it has no OAuth token, and CodexBar (third-party, `steipete/CodexBar` at `4fe80b9893462a85ea3a472f76afdcba2d913a27`, `docs/kimi.md`) recommends that key for this route. Second, the shape of today's answer: the archived CLI reads another one than the current CLI |
+| What would settle it | One GET of the route with a console API key: the best lead here |
+| Terms | "Kimi Code subscriptions are for interactive use only" ([community guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)). Whether a usage query counts is not established |
+
+Kimi's pay-as-you-go platform is a separate product on other hosts
+(`api.moonshot.ai`, `api.moonshot.cn`), and its balance is not the plan's quota.
+
+### Qwen (Alibaba Cloud Model Studio: Coding Plan, Token Plan)
+
+| | |
+|---|---|
+| Route | None that Alibaba documents or its own CLI uses with the plan key (`sk-sp-`), the one a Claude Code settings file holds. One third-party lead, below |
+| Source, with version | Alibaba's own CLI, [`modelstudioai/cli`](https://github.com/modelstudioai/cli) at `69a899146aa3089bcf399953cc527ef7f6772957`, reads both plans' usage with a console login (`auth: "console"`, `packages/commands/src/commands/usage/coding-plan.ts` and `token-plan.ts`). The Token Plan API takes AccessKey signatures and [says it does not support a bearer API key](https://help.aliyun.com/zh/model-studio/token-plan-api-authentication) |
+| Probe | The console gateway behind the CLI, `https://modelstudio.console.alibabacloud.com/data/api.json?action=zeldaEasy.broadscope-bailian.codingPlan.queryCodingPlanInstanceInfoV2&product=broadscope-bailian&api=queryCodingPlanInstanceInfoV2`, and the same query on `bailian.console.aliyun.com`: 200, `"code":"ConsoleNeedLogin"`. The CLI sends a POST, so this shows only that the gateway wants a login |
+| Third-party lead | CodexBar (`steipete/CodexBar` at `4fe80b9893462a85ea3a472f76afdcba2d913a27`, `docs/alibaba-coding-plan.md`) has a secondary mode that sends an API key as a bearer token to the same console gateway. It says that some China accounts still get `ConsoleNeedLogin` there. Not tried here |
+| Why it is not built | Every quota source of Alibaba's own that was found needs a console login or an AccessKey, and Irrlicht reads neither. Whether the gateway takes a plan key is unproven, and the terms below speak against trying one |
+| What would settle it | A documented route for the plan key, an answer of the gateway to a plan key that its owner chose to send, or a decision to read the console through a browser session, as #2012 did for Mistral |
+| Terms | The [Coding Plan page](https://www.alibabacloud.com/help/en/model-studio/coding-plan) says "API calls are strictly prohibited: The plan can only be used in coding tools". So the plan key was not to be tried on undocumented routes |
 
 ## Why `docs/`, not `replaydata/providers/`
 

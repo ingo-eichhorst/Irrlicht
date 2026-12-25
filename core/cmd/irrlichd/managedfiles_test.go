@@ -455,6 +455,8 @@ var applyWritesNoUserFile = map[string]string{
 		"Local State, one profile's Cookies database and the Chrome Safe Storage Keychain item (issue #2012)",
 	"zai-account-api/account-api": "Apply does nothing: a Z.ai key is read per session by the sweep, from " +
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
+	"minimax-account-api/account-api": "Apply does nothing: a MiniMax key is read per session by the sweep, " +
+		"from the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"deepseek-account-api/account-api": "Apply does nothing: a DeepSeek key is read per session by the sweep, " +
 		"from the settings file that routed it, never by Apply; nothing is written (issue #2009)",
 	"openrouter-account-api/account-api": "Apply does nothing: an OpenRouter key is read per session by the " +
