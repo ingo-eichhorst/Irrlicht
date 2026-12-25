@@ -244,6 +244,13 @@ MJS
   mkdir -p "$TMP/pidnode"
   printf '#!/usr/bin/env bash\necho "$$" >> "%s"\nexec "%s" "$@"\n' "$TMP/pidnode.pids" "$REAL_NODE" > "$TMP/pidnode/node"
   chmod +x "$TMP/pidnode/node"
+  # Start the wrapper once before the timed part, and forget the pid it wrote.
+  # macOS holds up the first start of a new program: 0.3 s here on a calm host,
+  # over 5 s with 24 started at once, 0.04 s the second time (2026-12-25). The
+  # capture below has 2 s, so without this the wrapper had often not run when
+  # they were over: 13 of 32 runs, 16 at a time.
+  "$TMP/pidnode/node" -e 0 || fail "pid-recording node" "the wrapper does not run"
+  : > "$TMP/pidnode.pids"
   if poll_until 10 "the hanging listener to listen" test -s "$TMP/hang.port"; then
     rc=0
     (PATH="$TMP/pidnode:$PATH"; hash -r

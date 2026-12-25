@@ -1553,7 +1553,9 @@ worktree and passes the answer on. A red run is a failed Factory run. Nothing
 on GitHub shows it.
 
 The suites run with `MUTATION_FIXTURES_STRICT=1`, and every suite runs even
-when one fails. The run is red, and its last lines say why, when:
+when one fails. A red run repeats the failed rows of each suite after the last
+suite, because Factory keeps only the end of a long output (about 1,100 lines of
+the run on 2026-12-25). The run is red, and its last lines say why, when:
 
 - a suite failed (the runner names it);
 - a suite skipped itself: this is the only place all of them are graded;

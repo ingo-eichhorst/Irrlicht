@@ -358,6 +358,18 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
     && pass "a failing suite is red and named, and the suites after it still ran" \
     || { fail "a failing suite (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
 
+  # A long log is kept only in part (Factory: about the last 1,100 lines), so
+  # the rows that failed have to stand at its end.
+  said() { sed -n '/: what each failed suite said$/,/: RED$/p' <<<"$OUT" | sed '1d;$d'; }
+  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "ok  row 1"' 'echo "FAIL: row 2 broke"' 'echo "      | its reason"' 'echo "ok  row 3"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  [[ "$ST" == 1 && "$(said)" == $'-- a-mutations_test.sh\nFAIL: row 2 broke\n      | its reason' ]] \
+    && pass "a red night repeats the failed rows and their reasons at the end, and nothing that passed" \
+    || { fail "the repeated rows (exit $ST)"; echo "$OUT" | indent; }
+  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "it broke early"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  [[ "$ST" == 1 ]] && has $'-- a-mutations_test.sh\n' "$(said)" && has "it broke early" "$(said)" \
+    && pass "...and the last lines of a suite that failed without a FAIL row" \
+    || { fail "a failure without a FAIL row (exit $ST)"; echo "$OUT" | indent; }
+
   build_nightly
   printf 'echo "no tool here" >"$SHELL_LIB_SUITE_SKIP_NOTE"; exit 77\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh skipped itself, so nothing graded it: no tool here" "$OUT" \

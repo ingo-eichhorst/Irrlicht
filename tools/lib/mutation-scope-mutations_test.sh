@@ -167,8 +167,8 @@ red workflow "24. the by-hand workflow not running the suites is caught" "$NWF" 
 
 # ── the nightly script ────────────────────────────────────────────────────────
 red nightly "25. a failing suite left green is caught" "$NS" \
-  'shell_lib_suite_run tools/lib || rc=$?' \
-  'shell_lib_suite_run tools/lib || :' \
+  'shell_lib_suite_run tools/lib >&3 2>&1 || rc=$?' \
+  'shell_lib_suite_run tools/lib >&3 2>&1 || :' \
   "a failing suite (exit 0)"
 red nightly "26. a suite that skipped itself, left green, is caught" "$NS" \
   '  problems="$problems$suite skipped itself' \
@@ -206,6 +206,18 @@ red nightly "50. an exemption for a suite that is gone, left green, is caught" "
   'if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then' \
   'if false; then' \
   "an exemption for a missing suite (exit 0)"
+red nightly "58. a red night that does not repeat the failed rows is caught" "$NS" \
+  '    failed_rows "$f"' \
+  '    : "$f"' \
+  "the repeated rows (exit 1)"
+red nightly "59. a red night that repeats what passed too is caught" "$NS" \
+  '    { under = 0 }' \
+  '    { row[++r] = $0 }' \
+  "the repeated rows (exit 1)"
+red nightly "60. a failure without a FAIL row shown as nothing is caught" "$NS" \
+  '      if (!r) {' \
+  '      if (0) {' \
+  "a failure without a FAIL row (exit 1)"
 
 # ── the nightly run on the build host ─────────────────────────────────────────
 red host "51. a night on the checkout's commit instead of origin/main's is caught" "$NR" \
