@@ -10,11 +10,19 @@
 #
 # THE LOGIN IS A LINK, NEVER A COPY. Both agents refresh an expired token and
 # write the new one back, and a refresh token used from a copy invalidates the
-# other one. Both write in place, through the link (pi 0.83.0 and 1.11.0:
-# writeFileSync in dist/core/auth-storage.js; codex: seen in #2233's nights). A
-# version that replaced the link instead would leave the only valid token in the
+# other one. Both keep the link and write the real file, read in their code: pi
+# 0.83.0 and 1.11.0 write through it (writeFileSync, dist/core/auth-storage.js),
+# and so does codex 0.147.0 (truncate and write, login/src/auth/storage.rs);
+# codex 0.180.0 follows the link and replaces the file behind it (storage_file.rs).
+# Seen live for pi 1.11.0 alone: on 2026-12-25 the real login was written while a
+# cell ran, in the same file, and the link stayed. Not for codex: after #2233's
+# night its link was still a link, but its login had not been written.
+# A version that replaced the link instead would leave the only valid token in the
 # night home, so night_home_problem looks for that and night_home_remove then
 # keeps the home.
+#
+# pi's lock on the login holds through the link, codex's does not
+# (docs/onboarding-nightly.md, "Known limits").
 #
 # No model is named: the agent's own default is what a user gets.
 #

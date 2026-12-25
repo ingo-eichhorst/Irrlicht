@@ -113,7 +113,9 @@ would run among the user's own sessions. It is a folder under `/tmp/irr-homes.*`
 
 - The login file in it is a **link** to the real one, never a copy: both agents
   refresh an expired token, and a refresh token used from a copy invalidates the
-  other. Both write through the link.
+  other. Both keep the link and write the real file: read in the code of pi 0.83.0
+  and 1.11.0 and of codex 0.147.0 and 0.180.0, and seen once in a live night, for
+  pi 1.11.0. No codex refresh has been seen.
 - codex gets `check_for_update_on_startup = false`; pi gets `openai-codex` as its
   default provider, the one the committed recordings used, and is NOT RUN when
   its login has no entry for that. No model is named: the agent's own default is
@@ -388,6 +390,12 @@ No time bound covers an install, the version probe, `agent_preflight`, `of recor
 check` or `of shape`, nor the night as a whole (only each `run-cell.sh` attempt is
 bounded, `NIGHTLY_CELL_TIMEOUT`, default 1800 s). The GitHub lookup reads one page of 100
 releases.
+
+codex gives a night and the user's own session no common lock on the login, so both
+could refresh the token at the same moment: 0.147.0 locks only inside its own
+process, and 0.180.0 locks `auth.lock` in its `CODEX_HOME`, which is the night's
+own. pi has one: 0.83.0 and 1.11.0 lock the real file behind the link before they
+write it (the `realpath: false` in 0.83.0 is on the lock it reads with).
 
 The manifest's versions are read by run-cell from its PATH, not from inside the
 agent's pane. That the pane resolves the same binary rests on tmux handing it the
