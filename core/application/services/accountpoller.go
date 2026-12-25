@@ -67,6 +67,12 @@ type Observation struct {
 	LastAttempt   time.Time // the most recent poll attempt, success or failure
 	FailureReason string    // the most recent failure's classification; "" once a poll succeeds
 
+	// RefusedAt is when the destination first answered 401 or 403 since the
+	// last success, and zero when it has not. FailureReason names only the
+	// latest failure, so one network error would hide a refusal that still
+	// stands, for as long as the backoff lasts (issue #2009).
+	RefusedAt time.Time
+
 	// CredentialRef names the credential Body was fetched with, when the
 	// resolver that served that fetch is a CredentialIdentifier; "" otherwise.
 	// Set only by publish, together with Body, so a caller can tell which key
@@ -470,6 +476,9 @@ func (p *AccountPoller) recordFailure(key AccountQuotaKey, inflight *inflightPol
 		now := p.now()
 		e.obs.LastAttempt = now
 		e.obs.FailureReason = string(reason)
+		if reason == outbound.QuotaFailureAuthRejected && e.obs.RefusedAt.IsZero() {
+			e.obs.RefusedAt = now
+		}
 		if e.obs.HasValue {
 			e.obs.Stale = true
 		}

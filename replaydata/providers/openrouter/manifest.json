@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "id": "openrouter",
+  "display_name": "OpenRouter — prepaid credits",
+  "_comment": [
+    "Issue #2009, epic #1977 work package D: a prepaid balance behind a gateway.",
+    "One endpoint serves two billing arrangements: OpenRouter's own credits, and",
+    "'bring your own key' (BYOK), where the user's account at another provider",
+    "pays. /key's byok_usage tells them apart, and only an observed 0 attaches a",
+    "reading.",
+    "",
+    "A reading binds to a session only by an observed route whose host is exactly",
+    "openrouter.ai, never by adapter or model. The key is read from the settings",
+    "file that set that route, behind the consent row on the pseudo-adapter",
+    "'openrouter-account-api'. Only a claude-code session's route records a",
+    "settings file today, so a route exported into the environment gets none.",
+    "OpenRouter's Claude Code guide recommends the shell profile first and names",
+    ".claude/settings.local.json as the alternative; only the second gets a",
+    "reading. Its apiKeyHelper variant keeps the key out of the file and gets",
+    "none either.",
+    "",
+    "Shown is the tightest of three bounds, selected and never combined: the key's",
+    "own limit (/key limit_remaining), the budget that blocks the key first (/key",
+    "effective_budget.remaining_usd), and the account's credits (/credits",
+    "total_credits - total_usage). How their outcomes combine is",
+    "core/application/services/testdata/openrouter_combinations.json.",
+    "",
+    "Sources, all read 2026-12-25:",
+    "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key",
+    "https://openrouter.ai/docs/api/api-reference/credits/get-credits",
+    "https://openrouter.ai/docs/api/reference/limits",
+    "https://openrouter.ai/docs/guides/overview/auth/byok",
+    "https://openrouter.ai/docs/guides/guides/claude-code-integration",
+    "and OpenRouter's published OpenAPI file, .speakeasy/in.openapi.yaml in",
+    "https://github.com/OpenRouterTeam/typescript-sdk at",
+    "6065f2e87c1cc22b9a82f9a50e2c03cf690c73bb, which is where effective_budget is",
+    "defined as the budget that blocks requests first.",
+    "",
+    "No live probe has run, so every claim below is fixture-verified at best. No",
+    "fixture is a capture. The documented key example has a byok_usage of 17.38,",
+    "so taken as it stands it gets no reading; key-no-byok is the same example",
+    "with that one number set to 0.",
+    "",
+    "Live probes blocked on 2026-12-25, all three because no OpenRouter key was",
+    "given to the run and searching a machine for one is the maintainer's to",
+    "authorise:",
+    "1. Credits, and which keys are refused them: the two documentation pages",
+    "   disagree about a personal account's ordinary key.",
+    "   Route: GET https://openrouter.ai/api/v1/credits, Bearer key.",
+    "2. Key limits, and whether the key's scope and the account's differ.",
+    "   Route: GET https://openrouter.ai/api/v1/key, Bearer key.",
+    "3. An account at zero: is the zero returned as zero, or left out? The same",
+    "   two routes, with such an account's key.",
+    "Command, for each: OPENROUTER_API_KEY=... go test -tags live_probe",
+    "./core/adapters/outbound/openrouteraccountapi/... -run TestLiveProbe -v",
+    "A blocked probe says nothing about what the route returns."
+  ],
+  "products": [
+    {
+      "id": "openrouter-credits",
+      "name": "OpenRouter prepaid credits",
+      "quota_scope": "account"
+    }
+  ],
+  "observation": {
+    "strategy": "account-api",
+    "destination_keys": ["openrouter-account-api-key", "openrouter-account-api-credits"],
+    "implementation": {
+      "kind": "code-backed",
+      "package": "core/adapters/outbound/openrouteraccountapi",
+      "permission_name": "openrouter-account-api",
+      "permission_key": "account-api",
+      "tests": [
+        "core/adapters/outbound/openrouteraccountapi/parser_test.go",
+        "core/adapters/outbound/openrouteraccountapi/routing_test.go",
+        "core/adapters/outbound/routedkey/routedkey_test.go",
+        "core/application/services/openrouteraccountsweep_test.go",
+        "core/application/services/routedaccountsweep_test.go",
+        "core/cmd/irrlichd/openrouteraccountapi_effects_test.go",
+        "core/cmd/irrlichd/routedaccountapi_effects_test.go",
+        "core/domain/session/balance_coverage_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/openrouter-balance-mutations_test.sh",
+        "tools/lib/balance-coverage-byok-mutations_test.sh",
+        "tools/lib/balance-coverage-scope-mutations_test.sh"
+      ]
+    }
+  },
+  "authentication": {
+    "method": "api-key",
+    "header": "Authorization",
+    "prefix": "Bearer "
+  },
+  "credential_resolvers": [
+    {
+      "kind": "file",
+      "location": "the Claude Code settings file that set the session's observed openrouter.ai route: env.ANTHROPIC_AUTH_TOKEN, else env.ANTHROPIC_API_KEY, read only while that file still names openrouter.ai",
+      "format": "json"
+    }
+  ],
+  "platforms": ["darwin", "linux"],
+  "redaction": {
+    "allowed_fields": ["data"],
+    "note": "Both responses are one object under 'data', and `of provider verify` checks top-level fields only. The nested ones are checked by TestFixtures_AreRedacted (parser_test.go): every fixture is exactly what its Redact function writes, which keeps amounts, flags and a documented budget scope, and drops label, creator_user_id, organization_id, workspace_id, guardrail_id and budget_id."
+  },
+  "fixtures": [
+    {
+      "name": "key-response-documented",
+      "kind": "shape",
+      "path": "fixtures/key-response.documented.json",
+      "note": "OpenRouter's documented /key example after RedactKeyResponse: limit 100, 74.5 of it left, a budget with 17.5 left, and byok_usage 17.38. Not a capture."
+    },
+    {
+      "name": "key-no-byok",
+      "kind": "shape",
+      "path": "fixtures/key-no-byok.shape.json",
+      "note": "The documented example with byok_usage set to 0, so that a reading is attached."
+    },
+    {
+      "name": "key-no-limit",
+      "kind": "shape",
+      "path": "fixtures/key-no-limit.shape.json",
+      "note": "A key with no limit and no budget: limit, limit_remaining and effective_budget null, as the schema allows."
+    },
+    {
+      "name": "credits-response-documented",
+      "kind": "shape",
+      "path": "fixtures/credits-response.documented.json",
+      "note": "OpenRouter's documented /credits example, verbatim: 100.5 bought, 25.75 used. Not a capture."
+    },
+    {
+      "name": "credits-zero",
+      "kind": "shape",
+      "path": "fixtures/credits-zero.shape.json",
+      "note": "An account that has used exactly what it bought. #2009 §6's probe of a real one was not obtainable."
+    },
+    {
+      "name": "credits-negative",
+      "kind": "shape",
+      "path": "fixtures/credits-negative.shape.json",
+      "note": "An account that has used more than it bought. The limits page says a balance can be negative."
+    }
+  ],
+  "capabilities": {
+    "billing_mode": {
+      "claim": "unassessed",
+      "note": "byok_usage says whether any request on the key was billed to another provider's account. Neither response names a plan, and no other route has been looked at."
+    },
+    "quota_windows": {
+      "claim": "unassessed",
+      "note": "A key limit or budget can reset daily, weekly or monthly in the documented schema, but it is an amount in dollars and is shown as a balance; the reset is not read. No window route has been looked at."
+    },
+    "balance": {
+      "claim": "fixture-verified",
+      "evidence": [
+        "openrouter-key-documented-fixture",
+        "openrouter-key-no-byok-fixture",
+        "openrouter-credits-documented-fixture",
+        "openrouter-parser-source"
+      ],
+      "note": "The tightest bound with its name, an observed zero, a negative amount and an unknown one each reach GET /api/v1/sessions as themselves (openrouteraccountapi_effects_test.go, over a loopback stand-in for openrouter.ai). grant_credits and grant_usage are not used: the documentation does not say whether total_credits includes them."
+    },
+    "account_identity": {
+      "claim": "unassessed",
+      "note": "The documented /key response carries creator_user_id, organization_id and workspace_id. Irrlicht drops all three when it reads the response, so confirmed_account_ref stays empty and the reading is scoped to the key: quota_id is a truncated salted fingerprint, new at every daemon start. Whether the ids are stable has not been probed."
+    }
+  },
+  "evidence": [
+    {
+      "id": "openrouter-key-documented-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/openrouter/fixtures/key-response.documented.json",
+      "note": "From the example on https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key and in the OpenAPI file named above."
+    },
+    {
+      "id": "openrouter-key-no-byok-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/openrouter/fixtures/key-no-byok.shape.json"
+    },
+    {
+      "id": "openrouter-credits-documented-fixture",
+      "kind": "fixture",
+      "date": "2026-12-25",
+      "ref": "replaydata/providers/openrouter/fixtures/credits-response.documented.json",
+      "note": "From the example on https://openrouter.ai/docs/api/api-reference/credits/get-credits."
+    },
+    {
+      "id": "openrouter-parser-source",
+      "kind": "source",
+      "date": "2026-12-25",
+      "ref": "core/adapters/outbound/openrouteraccountapi/parser.go",
+      "note": "The allowlist decode, the three bounds, the arrangement and the refusals."
+    }
+  ]
+}

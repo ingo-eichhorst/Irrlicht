@@ -39,6 +39,9 @@ type routedReading struct {
 	// establishes for this key's requests. It is read only for a snapshot
 	// carrying Credits, and "" there attaches nothing (session.BalanceCovers).
 	arrangement string
+	// notCovered says, for the log, why arrangement is not the provider's own
+	// credits. Optional; without it the log names the arrangement.
+	notCovered string
 }
 
 // routedDestination is one of a provider's reviewed destinations with the
@@ -55,10 +58,11 @@ type routedDestination struct {
 //
 // Not session-scoped: two sessions sending the same key are billed alike and
 // share one poll and one reading. Never provider-wide: two different keys
-// never share, even when they belong to one account, because neither Z.ai's
-// response (#2010 probe comment §1) nor DeepSeek's documented one carries an
-// account identifier, so nothing could show that they do. This is #1977
-// §3.2's credential identity, not an account identity.
+// never share, even when they belong to one account. Neither Z.ai's response
+// (#2010 probe comment §1) nor DeepSeek's documented one carries an account
+// identifier, so nothing could show that they do. OpenRouter's does, but it is
+// dropped at the parser, and two OpenRouter keys have limits of their own.
+// This is #1977 §3.2's credential identity, not an account identity.
 // tools/lib/zai-coding-plan-mutations_test.sh (S1) and
 // tools/lib/deepseek-balance-sweep-mutations_test.sh (D2) collapse this to a
 // fixed Account and require each provider's different-keys test to go red.
@@ -98,9 +102,12 @@ type routedPoll struct {
 }
 
 // observe polls d, or reads its cached observation. A failure with no earlier
-// success is an error and a zero Observation. A failure after an earlier
-// success returns that observation, marked Stale, with the error on the
-// attempt that failed and nil while the poller backs off.
+// success is an error and an Observation without a value, which still says how
+// and when the poll failed. Without the permission it is an
+// error and a zero Observation, also when the permission goes away while the
+// request runs. A failure after an earlier success returns that observation,
+// marked Stale, with the error on the attempt that failed and nil while the
+// poller backs off.
 func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observation, error) {
 	if p.cred.Fingerprint == "" || p.cred.Key.IsZero() {
 		return Observation{}, fmt.Errorf("services: polling the %s needs a resolved credential", p.account.label)
@@ -118,14 +125,17 @@ func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observati
 		DestinationKey: d.key,
 		Auth:           d.auth,
 	})
+	if errors.Is(err, errNotGranted) || errors.Is(err, errRevokedBeforePublish) {
+		obs = Observation{}
+	}
 	if err != nil && !(obs.HasValue && obs.Stale) {
-		return Observation{}, fmt.Errorf("services: polling the %s: %w", p.account.label, err)
+		return Observation{FailureReason: obs.FailureReason, LastAttempt: obs.LastAttempt, RefusedAt: obs.RefusedAt}, fmt.Errorf("services: polling the %s: %w", p.account.label, err)
 	}
 	if !obs.HasValue {
 		if obs.FailureReason != "" {
-			return Observation{}, fmt.Errorf("services: %s not available: %s", p.account.label, obs.FailureReason)
+			return obs, fmt.Errorf("services: %s not available: %s", p.account.label, obs.FailureReason)
 		}
-		return Observation{}, fmt.Errorf("services: %s not available yet", p.account.label)
+		return obs, fmt.Errorf("services: %s not available yet", p.account.label)
 	}
 	return obs, err
 }

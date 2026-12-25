@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents"
+	"irrlicht/core/application/services"
 )
 
 // TestDaemonStartupSmoke boots real irrlichd daemons in child processes and
@@ -70,9 +71,32 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(d.homeDir, ".claude", "settings.json")); !os.IsNotExist(err) {
 			t.Errorf("~/.claude/settings.json exists on a fresh consent-first install (stat err = %v)", err)
 		}
+		assertEveryRoutedSweepStarted(t, d)
 
 		d.shutdown(t)
 	})
+}
+
+// assertEveryRoutedSweepStarted waits until the booted daemon's own log says
+// that the sweep of every declared routed provider runs. Nothing else shows
+// it: a provider whose sweep main.go did not start is offered in the wizard,
+// can be granted, and then never shows a reading.
+func assertEveryRoutedSweepStarted(t *testing.T, d *smokeDaemon) {
+	t.Helper()
+	if len(routedAccountProviders) == 0 {
+		t.Fatal("no routed provider is declared; there is nothing to check")
+	}
+	for _, provider := range routedAccountProviders {
+		want := services.SweepStartedMessage(provider.key.Host)
+		var log []byte
+		var err error
+		if !pollUntil(t, 10*time.Second, 20*time.Millisecond, func() bool {
+			log, err = os.ReadFile(d.eventsLog())
+			return bytes.Contains(log, []byte(want))
+		}) {
+			t.Errorf("the daemon did not log %q within 10s (reading its log: %v, %d bytes): the %s consent row is offered, but no sweep runs", want, err, len(log), provider.permission)
+		}
+	}
 }
 
 // smokeDaemon is one booted child daemon plus its teardown handles.
@@ -128,7 +152,7 @@ func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...
 			<-d.exited
 		}
 	})
-	dumpLogsOnFail(t, d.homeDir)
+	dumpLogsOnFail(t, d.eventsLog())
 
 	// The daemon writes its resolved address here once listening. 15s (not
 	// 5s) gives waitForAddr's poll enough headroom on a heavily loaded
@@ -138,6 +162,12 @@ func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...
 	d.addrPath = filepath.Join(d.stateDir, "irrlichd.addr")
 	d.addr = waitForAddr(t, d.addrPath, 15*time.Second)
 	return d
+}
+
+// eventsLog is where the booted daemon logs, on every platform
+// (logging.appSupportDir under HOME).
+func (d *smokeDaemon) eventsLog() string {
+	return filepath.Join(d.homeDir, "Library", "Application Support", "Irrlicht", "logs", "events.log")
 }
 
 // shutdown SIGTERMs the daemon, asserts a clean exit, and checks the addr
@@ -419,15 +449,16 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	if snap.Mode != "ask" {
 		t.Fatalf("permission mode = %q, want ask", snap.Mode)
 	}
-	// Every agent adapter with declared permissions, plus the ten daemon-
+	// Every agent adapter with declared permissions, plus the eleven daemon-
 	// wide entries consentCatalog appends outside agents.All(): the Gas Town
 	// orchestrator, launcher-identity capture, the kitty config patch,
 	// endpoint-route observation (#2002), Muse's account-quota
 	// permission (issue #2007), Claude Code's account-identity read
 	// (issue #2095), the worker-list orchestrator (issue #2148), Z.ai's
-	// coding-plan quota (issue #2010), DeepSeek's prepaid balance (issue
-	// #2009), and Mistral Vibe's browser-session permission (issue #2012).
-	if want := 10 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// coding-plan quota (issue #2010), DeepSeek's prepaid balance and
+	// OpenRouter's credits (issue #2009), and Mistral Vibe's browser-session
+	// permission (issue #2012).
+	if want := 11 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)
@@ -435,13 +466,12 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 
 // dumpLogsOnFail registers a cleanup that prints the daemon's event log when
 // the test fails, so CI failures aren't silent.
-func dumpLogsOnFail(t *testing.T, homeDir string) {
+func dumpLogsOnFail(t *testing.T, logPath string) {
 	t.Helper()
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
 		}
-		logPath := filepath.Join(homeDir, "Library", "Application Support", "Irrlicht", "logs", "events.log")
 		if b, err := os.ReadFile(logPath); err == nil {
 			t.Logf("daemon events.log:\n%s", b)
 		}

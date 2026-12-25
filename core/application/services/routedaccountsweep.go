@@ -69,7 +69,7 @@ type RoutedAccountSweeper struct {
 	listFailing bool
 }
 
-// failureKind tells the two failure streaks apart that are logged once each.
+// failureKind tells the failure streaks apart that are logged once each.
 type failureKind string
 
 const (
@@ -81,14 +81,26 @@ const (
 	// would otherwise never be told that their balance is held in two
 	// currencies.
 	failureRefused failureKind = "refused"
+	// failureIncomplete: like failureRefused, but the session still shows a
+	// reading, one that says less than it could. A refusal that then takes
+	// the reading away is news and is logged.
+	failureIncomplete failureKind = "incomplete"
 )
 
 func newRoutedAccountSweeper(account *routedAccount, deps RoutedAccountSweeperDeps) *RoutedAccountSweeper {
 	return &RoutedAccountSweeper{account: account, deps: deps, keys: map[AccountQuotaKey]bool{}, failing: map[string]failureKind{}}
 }
 
+// SweepStartedMessage is what Run logs, once, before its first sweep of the
+// sessions routed to host. The daemon's startup smoke test reads it to know
+// that the sweep really runs.
+func SweepStartedMessage(host string) string {
+	return "started the account sweep for sessions routed to " + host
+}
+
 // Run sweeps once immediately, then every Interval, until ctx is done.
 func (s *RoutedAccountSweeper) Run(ctx context.Context) {
+	s.deps.Log.LogInfo(s.account.logComponent, "", SweepStartedMessage(s.account.key.Host))
 	ticker := time.NewTicker(s.deps.Interval)
 	defer ticker.Stop()
 	for {
@@ -154,13 +166,13 @@ func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
 func (s *RoutedAccountSweeper) reconcile(ctx context.Context, st *session.SessionState, listed *session.RateLimitSnapshot) {
 	cred, err := s.deps.Credentials.Read(st.Route)
 	if err != nil {
-		s.logFailure(st.SessionID, err)
+		s.logFailure(st.SessionID, err, false)
 		s.clear(st.SessionID, listed)
 		return
 	}
 	snap, err := s.reading(ctx, st.SessionID, cred)
 	if err != nil {
-		s.logFailure(st.SessionID, err)
+		s.logFailure(st.SessionID, err, snap != nil)
 	} else {
 		delete(s.failing, st.SessionID)
 	}
@@ -187,7 +199,8 @@ func (s *RoutedAccountSweeper) reconcile(ctx context.Context, st *session.Sessio
 // A snapshot carrying Credits is a balance, and a balance is attached only
 // when session.BalanceCovers says it covers this session. The two sides come
 // from different places: the snapshot's QuotaID names the key its body was
-// fetched with (routedPoll.snapshot), and the use's ScopeRef names cred.
+// fetched with (routedPoll.snapshot, or readOpenRouter for its two bodies),
+// and the use's ScopeRef names cred.
 func (s *RoutedAccountSweeper) reading(ctx context.Context, sessionID string, cred routedkey.Credential) (*session.RateLimitSnapshot, error) {
 	r, err := s.account.read(ctx, routedPoll{
 		account:   s.account,
@@ -208,7 +221,11 @@ func (s *RoutedAccountSweeper) reading(ctx context.Context, sessionID string, cr
 		ScopeRef:    cred.Ref(),
 	}
 	if !session.BalanceCovers(r.snapshot, use) {
-		return nil, refusal(fmt.Errorf("services: the %s does not cover this session's key (billing arrangement %q)", s.account.label, r.arrangement))
+		why := r.notCovered
+		if why == "" {
+			why = fmt.Sprintf("billing arrangement %q", r.arrangement)
+		}
+		return nil, refusal(fmt.Errorf("services: the %s does not cover this session's key: %s", s.account.label, why))
 	}
 	return r.snapshot, err
 }
@@ -221,9 +238,14 @@ func (s *RoutedAccountSweeper) clear(sessionID string, listed *session.RateLimit
 	}
 }
 
-func (s *RoutedAccountSweeper) logFailure(sessionID string, err error) {
+// logFailure logs err unless the session's streak of that kind already was.
+// shown is whether the session has a reading all the same.
+func (s *RoutedAccountSweeper) logFailure(sessionID string, err error, shown bool) {
 	kind := failureUnavailable
-	if errors.Is(err, errResponseRefused) {
+	switch {
+	case errors.Is(err, errResponseRefused) && shown:
+		kind = failureIncomplete
+	case errors.Is(err, errResponseRefused):
 		kind = failureRefused
 	}
 	if s.failing[sessionID] == kind {

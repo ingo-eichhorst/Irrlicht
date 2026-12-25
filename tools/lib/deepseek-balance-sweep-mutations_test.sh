@@ -208,8 +208,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "D8 folding a refusal into the failure streak before it reddens the refusal-is-named test" \
   "$SWEEP_GO" \
-  $'\tif errors.Is(err, errResponseRefused) {' \
-  $'\tif false && errors.Is(err, errResponseRefused) { // mutated: one streak for every cause (#2009 fixture)' \
+  $'\tcase errors.Is(err, errResponseRefused):' \
+  $'\tcase false && errors.Is(err, errResponseRefused): // mutated: one streak for every cause (#2009 fixture)' \
   "$SERVICES_PKG" \
   "TestDeepSeekAccountSweep_RefusalIsNamedInsideAFailureStreak" \
   'the refusal was logged 0 time(s) after a network failure, want 1'
@@ -226,11 +226,11 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "D10a wiring the DeepSeek row's revoke to Z.ai reddens the own-provider-only test" \
   "$CATALOG_GO" \
-  $'StopDeepSeekAccountAPI: deepSeek.Stop,' \
-  $'StopDeepSeekAccountAPI: zai.Stop, // mutated: another provider revoked (#2009 fixture)' \
+  $'\t\tcatalog = append(catalog, api.provider.declaration(api.Start, api.Stop))' \
+  $'\t\tcatalog = append(catalog, api.provider.declaration(api.Start, fx.RoutedAccounts[0].Stop)) // mutated: Z.ai\'s revoke on every row (#2009 fixture)' \
   "$DAEMON_PKG" \
   "TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly" \
-  'after revoking deepseek, deepseek: fetches = 1, want 2'
+  'after revoking deepseek-account-api, deepseek-account-api: fetches = 1, want 2'
 
 # Host and Package stay DeepSeek's, so only the revoke can tell.
 assert_go_test_goes_red \
@@ -240,7 +240,7 @@ assert_go_test_goes_red \
   $'\tkey:          routedkey.Provider{ID: "zai", Package: "deepseekaccountapi", Host: deepseekaccountapi.Host}, // mutated (#2009 fixture)' \
   "$DAEMON_PKG" \
   "TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly" \
-  'after revoking deepseek, deepseek: fetches = 1, want 2'
+  'after revoking deepseek-account-api, deepseek-account-api: fetches = 1, want 2'
 
 if [[ $fails -gt 0 ]]; then
   echo "deepseek-balance-sweep-mutations: $fails mutation(s) did not behave as required" >&2

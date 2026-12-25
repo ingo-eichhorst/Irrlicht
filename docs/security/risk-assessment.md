@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
 | A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
-| A3 | Provider credentials | The Muse OAuth token, and the Z.ai or DeepSeek key, read to fetch a quota or balance reading. |
+| A3 | Provider credentials | The Muse OAuth token, and the Z.ai, DeepSeek or OpenRouter key, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
 | A6 | Agent configuration files | Irrlicht writes hook entries into them. A wrong write can break an agent or change what it runs. |
@@ -185,9 +185,10 @@ L low, I high.
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
   | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:174`) | Sent to `api.z.ai` |
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
+  | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
 
-- The last four each have their own permission. The Mistral one can only be
+- The last five each have their own permission. The Mistral one can only be
   granted by a person (`core/adapters/outbound/mistralvibe/permission.go:65`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
   `core/cmd/irrlichd/mistralvibe_effects_test.go:173`), and its text asks the
@@ -404,9 +405,16 @@ for such documentation:
 | Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
 | Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
 
-DeepSeek is not in the table: its balance address,
-`api.deepseek.com/user/balance`, is documented for this use
-(`core/adapters/outbound/deepseekaccountapi/destination.go:45`).
+DeepSeek and OpenRouter are not in the table, because their addresses are
+documented for this use: `api.deepseek.com/user/balance`
+(`core/adapters/outbound/deepseekaccountapi/destination.go:45`), and
+`openrouter.ai/api/v1/key` and `openrouter.ai/api/v1/credits`
+(`core/adapters/outbound/openrouteraccountapi/destination.go:47`, line 56).
+OpenRouter's `/key` answer also carries a shortened form of the key and names
+who created it and the organization and workspace it belongs to. Those fields
+are dropped when the answer is read (`core/adapters/outbound/openrouteraccountapi/parser.go`;
+`TestOpenRouterAccountAPI_ReadingReachesTheSessionJSON`,
+`core/cmd/irrlichd/openrouteraccountapi_effects_test.go`).
 
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. No review of these terms is

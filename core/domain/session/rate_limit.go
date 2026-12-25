@@ -39,6 +39,12 @@ const (
 	// transcript then still names the requested Claude model (#2010 probe
 	// §2), so neither the adapter nor the model is evidence for it.
 	ProviderZai = "zai"
+	// ProviderOpenRouter is OpenRouter's prepaid credits (issue #2009, epic
+	// #1977 §10 work package D), attributed to a session only by an observed
+	// route to openrouter.ai and only for a key whose requests OpenRouter
+	// itself bills: OpenRouter also forwards requests billed to the user's
+	// own key at another provider. No adapter is named "openrouter".
+	ProviderOpenRouter = "openrouter"
 )
 
 // AttributionQualityConfirmed is the only AttributionQuality value that
@@ -103,12 +109,11 @@ type RateLimitSnapshot struct {
 	// LastSuccessAt, LastAttemptAt and RetrievalFailure are populated only on
 	// a snapshot polled from an account API or a browser session, and
 	// QuotaScope and QuotaID only on a balance the routed-account sweep polled
-	// (DeepSeek, #2009). Every
-	// field here is additive and omitempty, so a legacy row (or one written
-	// before the corresponding stamp existed) decodes with the unpopulated
-	// ones at their zero value — which means "not recorded", never
-	// "confirmed empty" or "confirmed unknown". No stored row is rewritten
-	// and no migration runs.
+	// (DeepSeek and OpenRouter, #2009). Every field here is additive and
+	// omitempty, so a legacy row (or one written before the corresponding
+	// stamp existed) decodes with the unpopulated ones at their zero value —
+	// which means "not recorded", never "confirmed empty" or "confirmed
+	// unknown". No stored row is rewritten and no migration runs.
 	//
 	// Deliberately kept as separate fields rather than one mutually
 	// exclusive enum: ObservationSource and AttributionQuality answer
@@ -170,9 +175,10 @@ type RateLimitSnapshot struct {
 	// and session.BalanceCovers matches sessions on it (issue #2009).
 	//
 	// It is not provider-issued. DeepSeek's documented balance response names
-	// no key, so Irrlicht makes the reference itself: the first 16 hex digits
-	// of an HMAC-SHA256 of the key under a random salt drawn at daemon start
-	// (routedkey.Credential.Ref). So it is not stable across a daemon restart,
+	// no key, and OpenRouter's names it by a shortened form of the key, which
+	// must not be kept. So Irrlicht makes the reference itself: the first 16
+	// hex digits of an HMAC-SHA256 of the key under a random salt drawn at
+	// daemon start (routedkey.Credential.Ref). So it is not stable across a daemon restart,
 	// and it is never the key, a part of the key, or a masked key label. A
 	// producer with no such reference leaves it empty, which binds a balance
 	// to no session.

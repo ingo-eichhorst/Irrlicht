@@ -73,7 +73,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
-| No current Meta, Z.ai or DeepSeek reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/routedaccountsweep.go:233` |
+| No current Meta, Z.ai, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/routedaccountsweep.go:255` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
 | **A credential read that succeeds** | **Not logged** | — |
@@ -96,7 +96,7 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
 | **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:727` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:854` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:850` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup.go:564`, line 556 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
 | **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/handlers.go:1783`, `core/cmd/irrlichd/hostcheck.go:88` |

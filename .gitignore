@@ -178,3 +178,6 @@ core/adapters/outbound/museaccountapi/museaccountapi_live_probe_result.json
 
 # Default output of deepseekaccountapi's go:build live_probe test (#2009).
 core/adapters/outbound/deepseekaccountapi/deepseekaccountapi_live_probe_result.json
+
+# Default output of openrouteraccountapi's go:build live_probe test (#2009).
+core/adapters/outbound/openrouteraccountapi/openrouteraccountapi_live_probe_result.json

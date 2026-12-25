@@ -11,15 +11,25 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
-// routedAccountProvider declares one provider whose account reading is bound
-// to a session by its observed route: what the daemon needs, beyond the
-// services sweep, to run it. Z.ai's is zaiaccountapi_effects.go and
-// DeepSeek's deepseekaccountapi_effects.go.
+// routedAccountProviders is every provider whose account reading is bound to
+// a session by its observed route. The daemon builds their effects, consent
+// rows and sweeps from this one list, in this order, so adding a provider is
+// one entry here and its declaration in <provider>accountapi_effects.go.
+var routedAccountProviders = []routedAccountProvider{
+	zaiAccountProvider,
+	deepSeekAccountProvider,
+	openRouterAccountProvider,
+}
+
+// routedAccountProvider declares one entry of routedAccountProviders: what
+// the daemon needs, beyond the services sweep, to run it.
 type routedAccountProvider struct {
 	key routedkey.Provider
 	// permission is the pseudo-adapter the provider's
 	// agent.AccountAPIPermissionKey permission is declared on.
 	permission string
+	// declaration builds that permission's consent row.
+	declaration func(apply, remove func() error) agent.Agent
 	// destinations are every reviewed address the transport may reach.
 	destinations []outbound.FixedDestination
 	newReader    func(routedkey.EnvFileReader) (services.RoutedCredentialReader, error)
@@ -36,6 +46,26 @@ type routedAccountAPI struct {
 	poller      *services.AccountPoller
 	credentials services.RoutedCredentialReader
 	transport   outbound.AccountQuotaTransport
+}
+
+// routedAccountAPIs builds the production parts of every routed provider over
+// the daemon's one poller.
+func routedAccountAPIs(logger outbound.Logger, poller *services.AccountPoller) []routedAccountAPI {
+	apis := make([]routedAccountAPI, 0, len(routedAccountProviders))
+	for _, provider := range routedAccountProviders {
+		apis = append(apis, routedAccountAPIEffects(provider, logger, poller))
+	}
+	return apis
+}
+
+// routedAccountSweepers builds the sweep of every one of apis; an entry is
+// nil when that provider's parts could not be built.
+func routedAccountSweepers(apis []routedAccountAPI, detector services.ProviderRateLimitWriter, repo outbound.SessionRepository, perms *services.PermissionService, logger outbound.Logger) []*services.RoutedAccountSweeper {
+	sweepers := make([]*services.RoutedAccountSweeper, 0, len(apis))
+	for _, api := range apis {
+		sweepers = append(sweepers, api.sweeper(detector, repo, perms, logger))
+	}
+	return sweepers
 }
 
 // routedAccountAPIEffects builds the production parts over the daemon's
@@ -92,8 +122,8 @@ func newRoutedAccountAPI(provider routedAccountProvider, poller *services.Accoun
 
 // routedAccountSweepInterval is museAccountSweepInterval: it bounds how long a
 // revoke or a lost write takes to settle, not the account-API call rate,
-// which AccountPoller's fresh window bounds. Both permission texts promise it
-// as "once a minute".
+// which AccountPoller's fresh window bounds. Every routed permission text
+// promises it as "once a minute".
 const routedAccountSweepInterval = museAccountSweepInterval
 
 // sweeper builds the per-session sweep, gated on the provider's own

@@ -1280,8 +1280,9 @@ type startBackgroundLoopsDeps struct {
 	// sessions (#2012); nil when its transport could not be built.
 	MistralVibeSweeper *services.MistralVibeSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
-	// provider by their observed route: Z.ai's quota (#2010) and DeepSeek's
-	// balance (#2009). An entry is nil when its parts could not be built.
+	// provider by their observed route, one per routedAccountProviders entry
+	// (Z.ai's quota, #2010; DeepSeek's and OpenRouter's balances, #2009). An
+	// entry is nil when its parts could not be built.
 	RoutedAccountSweepers []*services.RoutedAccountSweeper
 }
 

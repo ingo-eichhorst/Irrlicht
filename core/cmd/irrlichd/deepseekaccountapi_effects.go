@@ -12,13 +12,10 @@ import (
 var deepSeekAccountProvider = routedAccountProvider{
 	key:          deepseekaccountapi.KeyProvider,
 	permission:   deepseekaccountapi.Name,
+	declaration:  deepseekaccountapi.PermissionDeclaration,
 	destinations: []outbound.FixedDestination{deepseekaccountapi.Destination()},
 	newReader: func(read routedkey.EnvFileReader) (services.RoutedCredentialReader, error) {
 		return routedkey.NewReader(deepseekaccountapi.KeyProvider, read)
 	},
 	newSweeper: services.NewDeepSeekAccountSweeper,
-}
-
-func deepSeekAccountAPIEffects(logger outbound.Logger, poller *services.AccountPoller) routedAccountAPI {
-	return routedAccountAPIEffects(deepSeekAccountProvider, logger, poller)
 }

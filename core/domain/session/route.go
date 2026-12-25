@@ -61,8 +61,8 @@ type RouteObservation struct {
 
 	// SettingsFile is the settings file Source names, when Source is a
 	// settings layer backed by a file (issue #2010). routedkey.Reader reads
-	// the credential of a session routed to Z.ai or DeepSeek from this exact
-	// file, never from another layer.
+	// the credential of a session routed to Z.ai, DeepSeek or OpenRouter from
+	// this exact file, never from another layer.
 	SettingsFile string `json:"settings_file,omitempty"`
 
 	// Local reports that Endpoint's host is a loopback or private-network

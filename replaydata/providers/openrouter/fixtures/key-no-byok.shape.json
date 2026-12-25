@@ -1,0 +1,14 @@
+{
+  "data": {
+    "limit": 100,
+    "limit_remaining": 74.5,
+    "usage": 25.5,
+    "byok_usage": 0,
+    "include_byok_in_limit": false,
+    "is_management_key": false,
+    "effective_budget": {
+      "scope": "member",
+      "remaining_usd": 17.5
+    }
+  }
+}

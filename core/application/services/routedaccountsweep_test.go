@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/domain/session"
@@ -65,6 +66,37 @@ func TestRoutedAccountSweep_AttachesOnlyTheProvidersOwnCredits(t *testing.T) {
 		if got := r.reading("a") != nil; got != attached {
 			t.Errorf("arrangement %q: balance attached = %v, want %v", arrangement, got, attached)
 		}
+	}
+}
+
+// Target of O16 in tools/lib/openrouter-balance-mutations_test.sh. A
+// permission that goes away while a request runs takes an earlier balance
+// with it in the same sweep, also one that is only held because the last poll
+// failed.
+func TestRoutedAccountSweep_RevokeDuringTheRequestShowsNoStaleBalance(t *testing.T) {
+	r := newDeepSeekRig(t)
+	r.add("a", "k")
+	r.answer = alwaysAnswer(cnyBalance("5.00"))
+	r.tick(0)
+	r.answer = networkDown
+	r.tick(6 * time.Minute)
+	if snap := r.requireBalance("a", 5); snap.RetrievalFailure == "" {
+		t.Fatal("setup: the balance is not marked stale after the failed poll")
+	}
+	revoked := false
+	r.granted = func() bool { return !revoked }
+	r.answer = func(string) (string, error) {
+		revoked = true
+		return cnyBalance("4.00"), nil
+	}
+
+	r.tick(time.Minute)
+
+	if !revoked {
+		t.Fatal("setup: no request was running when the permission went away")
+	}
+	if got := r.reading("a"); got != nil {
+		t.Fatalf("a balance of %v is still shown after the permission went away", got.Credits.Balance)
 	}
 }
 

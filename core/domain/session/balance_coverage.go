@@ -5,9 +5,10 @@
 // Its one caller is the routed-account sweep
 // (core/application/services/routedaccountsweep.go, reading), which every
 // balance fetched from a provider's account API goes through before it is
-// attached to a session: DeepSeek's prepaid balance today. Codex's Credits do
-// not: they are read from the session's own transcript, and quotainherit.go
-// passes them on only between sessions of one confirmed account.
+// attached to a session: DeepSeek's prepaid balance and OpenRouter's credits
+// today. Codex's Credits do not: they are read from the session's own
+// transcript, and quotainherit.go passes them on only between sessions of one
+// confirmed account.
 //
 // # Why a balance needs a binding rule at all
 //

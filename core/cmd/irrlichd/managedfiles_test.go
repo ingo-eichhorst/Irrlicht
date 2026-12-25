@@ -457,6 +457,8 @@ var applyWritesNoUserFile = map[string]string{
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"deepseek-account-api/account-api": "Apply does nothing: a DeepSeek key is read per session by the sweep, " +
 		"from the settings file that routed it, never by Apply; nothing is written (issue #2009)",
+	"openrouter-account-api/account-api": "Apply does nothing: an OpenRouter key is read per session by the " +
+		"sweep, from the settings file that routed it, never by Apply; nothing is written (issue #2009)",
 }
 
 // TestPrintManagedFilesNamesTheFilesTheIssueFound is the concrete arm of the
