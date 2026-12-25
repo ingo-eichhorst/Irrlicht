@@ -906,11 +906,15 @@ struct SessionListView: View {
     }
 
     /// The tooltip's note for a reading whose last retrieval failed, or nil.
-    /// Mirrors the web's `retrievalFailureLine`: `failure` is a word the
+    /// Mirrors the web's `retrievalFailureLine`: `retrievalFailure` is a word the
     /// provider's adapter chose, not an enum, so it is matched by pattern and an
     /// unknown one still reads as "failed".
-    static func retrievalFailureLine(_ failure: String?) -> String? {
-        guard let failure, !failure.isEmpty else { return nil }
+    ///
+    /// An API key's "failed" line does not call the reading old (#2009).
+    /// OpenRouter answers for a key in two requests, so the amount can be fresh
+    /// while the request that might have shown a tighter bound failed.
+    static func retrievalFailureLine(_ snapshot: RateLimitInfo) -> String? {
+        guard let failure = snapshot.retrievalFailure, !failure.isEmpty else { return nil }
         func matches(_ pattern: String) -> Bool {
             failure.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }
@@ -919,6 +923,9 @@ struct SessionListView: View {
         }
         if matches("auth|denied|permission|expired") {
             return "⚠️ permission denied (\(failure)) — reconnect this provider account"
+        }
+        if snapshot.quotaScope == RateLimitInfo.quotaScopeAPIKey {
+            return "⚠️ last refresh failed (\(failure)) — this may be out of date or incomplete"
         }
         return "⚠️ retrieval failed (\(failure)) — showing the last known reading"
     }
@@ -1148,7 +1155,7 @@ struct SessionListView: View {
         if Self.snapshotIsStale(d.snapshot, now: now) {
             lines.append("⚠️ snapshot pre-dates current window — waiting for next statusline tick")
         }
-        if let failure = Self.retrievalFailureLine(d.snapshot.retrievalFailure) { lines.append(failure) }
+        if let failure = Self.retrievalFailureLine(d.snapshot) { lines.append(failure) }
         switch d.mode {
         case .subscription:
             for w in d.snapshot.windows {

@@ -153,7 +153,8 @@ final class QuotaBalanceTests: XCTestCase {
 
     /// The popover decoded `retrieval_failure` and showed it nowhere. Every kind
     /// of reading carries the note, a window quota included, and nothing else in
-    /// its tooltip changes.
+    /// its tooltip changes. An API key's note is worded for a reading that may be
+    /// old or only half refreshed; the others keep the dashboard's older words.
     func testAFailedRetrievalAddsItsNoteToEveryKindOfReading() throws {
         let failures = try XCTUnwrap(loadTable()["failures"] as? [[String: String]])
         XCTAssertGreaterThanOrEqual(failures.count, 6, "quotaBalanceCases.json lost its failures")
@@ -169,13 +170,14 @@ final class QuotaBalanceTests: XCTestCase {
             return tooltip(try XCTUnwrap(SessionListView.quotaChipData(
                 sessions: [session(snapshot, cost: 3)], hiddenAccounts: [], now: now).first))
         }
-        for (windows, scope) in [([window], nil), ([expired], nil), ([], nil), ([], "api_key")] as [([RateLimitWindowInfo], String?)] {
+        for (windows, scope) in [([window], nil), ([expired], nil), ([], nil), ([], "account"), ([], "api_key")] as [([RateLimitWindowInfo], String?)] {
             let without = try lines(windows: windows, scope: scope, failure: nil)
             XCTAssertEqual(try lines(windows: windows, scope: scope, failure: ""), without)
             for failure in failures {
                 let word = try XCTUnwrap(failure["retrieval_failure"])
                 let got = try lines(windows: windows, scope: scope, failure: word)
-                XCTAssertEqual(got.filter { !without.contains($0) }, [try XCTUnwrap(failure["line"])], "\(word), \(windows.count) windows")
+                XCTAssertEqual(got.filter { !without.contains($0) }, [try XCTUnwrap(failure[scope == "api_key" ? "key_line" : "line"])],
+                               "\(word), \(windows.count) windows, \(scope ?? "no") scope")
                 XCTAssertEqual(got.filter { without.contains($0) }, without, word)
             }
         }

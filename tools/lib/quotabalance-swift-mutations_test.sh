@@ -115,7 +115,7 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "removing the note of a failed retrieval is noticed" \
   "$LIST" \
-  'if let failure = Self.retrievalFailureLine(d.snapshot.retrievalFailure) { lines.append(failure) }' \
+  'if let failure = Self.retrievalFailureLine(d.snapshot) { lines.append(failure) }' \
   '' \
   "QuotaBalanceTests/testAFailedRetrievalAddsItsNoteToEveryKindOfReading" \
   'http_status, 1 windows'
@@ -123,7 +123,7 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "removing the dimming of a failed reading is noticed" \
   "$PARTS" \
-  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil { return Self.failedOpacity }' \
+  'if SessionListView.retrievalFailureLine(snapshot) != nil { return Self.failedOpacity }' \
   '' \
   "QuotaBalanceTests/testAFailedReadingIsDrawnDimmer" \
   'a failed balance is not dimmed'
@@ -131,10 +131,18 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "staleness deciding the strength of a failed chip is noticed" \
   "$PARTS" \
-  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil { return Self.failedOpacity }' \
-  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil, !SessionListView.snapshotIsStale(snapshot, now: formatNow()) { return Self.failedOpacity }' \
+  'if SessionListView.retrievalFailureLine(snapshot) != nil { return Self.failedOpacity }' \
+  'if SessionListView.retrievalFailureLine(snapshot) != nil, !SessionListView.snapshotIsStale(snapshot, now: formatNow()) { return Self.failedOpacity }' \
   "QuotaBalanceTests/testAFailedReadingIsDrawnDimmer" \
   'a stale failed chip is drawn as merely stale'
+
+assert_swift_test_goes_red \
+  "calling a key's amount old again after a failed refresh is noticed" \
+  "$LIST" \
+  'return "⚠️ last refresh failed (\(failure)) — this may be out of date or incomplete"' \
+  'return "⚠️ retrieval failed (\(failure)) — showing the last known reading"' \
+  "QuotaBalanceTests/testTheTooltip" \
+  ' - a fresh OpenRouter key limit whose second request failed'
 
 assert_swift_test_goes_red \
   "calling what a key has left a balance is noticed" \

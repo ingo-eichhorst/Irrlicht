@@ -603,13 +603,21 @@ function usageFrameSuffix() {
 // (core/domain/session/rate_limit.go), so this is pattern matching rather
 // than an exhaustive switch — an unrecognized value still renders as
 // "failed" rather than being silently dropped.
-function retrievalFailureLine(failure) {
+//
+// An API key's "failed" line does not call the reading old (#2009). OpenRouter
+// answers for a key in two requests, so the amount can be fresh while the
+// request that might have shown a tighter bound failed.
+function retrievalFailureLine(snapshot) {
+  const failure = snapshot.retrieval_failure;
   if (!failure) return null;
   if (/unsupported|not_supported|no_quota/i.test(failure)) {
     return "⚠️ this provider doesn't expose a quota irrlicht can read";
   }
   if (/auth|denied|permission|expired/i.test(failure)) {
     return '⚠️ permission denied (' + failure + ') — reconnect this provider account';
+  }
+  if (snapshot.quota_scope === QUOTA_SCOPE_API_KEY) {
+    return '⚠️ last refresh failed (' + failure + ') — this may be out of date or incomplete';
   }
   return '⚠️ retrieval failed (' + failure + ') — showing the last known reading';
 }
@@ -647,7 +655,7 @@ export function quotaTooltip(chip, nowMs) {
     lines.push('⚠️ billing identity not confirmed for this session');
   }
   if (chip.isStale) lines.push('⚠️ snapshot pre-dates current window — waiting for next statusline tick');
-  const failureLine = retrievalFailureLine(chip.snapshot.retrieval_failure);
+  const failureLine = retrievalFailureLine(chip.snapshot);
   if (failureLine) lines.push(failureLine);
   if (chip.mode === 'subscription') {
     for (const w of (chip.snapshot.windows || [])) {

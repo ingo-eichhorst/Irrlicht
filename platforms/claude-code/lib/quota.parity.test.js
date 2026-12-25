@@ -27,6 +27,8 @@ import {
 } from '../../web/quotaChips.js';
 import balanceTable from '../../web/snapshots/quotaBalanceCases.json';
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, test } from 'vitest';
 import { bucketChips, bucketKeyFor, bucketTitle, makeBucketChips, providerKeyFor, quotaView, selectBucket } from './quota.js';
@@ -180,15 +182,34 @@ describe("an API key's bucket reads as the dashboard's (#2009)", () => {
     });
   }
 
-  for (const { retrieval_failure, line } of balanceTable.failures) {
+  for (const { retrieval_failure, key_line } of balanceTable.failures) {
     test('a failed retrieval: ' + retrieval_failure, () => {
       const [reading] = balanceSessions(balanceTable.cases.find(c => c.name === 'CNY with components'));
       reading.metrics.rate_limit.retrieval_failure = retrieval_failure;
       const view = quotaView(bucketChips([reading], NOW_MS)[0], NOW_MS);
-      expect(view.failureNote).toBe(line);
+      expect(view.failureNote).toBe(key_line);
       expect(view.creditsLine).toBe('Left to spend: 110.00 CNY');
     });
   }
+
+  // The committed mutation: lib/quota.js with the dashboard's older words put
+  // back for a key. The table has to notice, in a fresh reading as in an old one.
+  test('a note that calls the amount old again is not the table\'s', () => {
+    const source = readFileSync(join(import.meta.dirname, 'quota.js'), 'utf8');
+    const now = "'⚠️ last refresh failed (' + failure + ') — this may be out of date or incomplete'";
+    const before = "'⚠️ retrieval failed (' + failure + ') — showing the last known reading'";
+    if (source.split(now).length !== 2 || /^import\b/m.test(source)) throw new Error('stale mutation: lib/quota.js changed shape');
+    const notes = text => {
+      const load = new Function(text.replace(/^export /gm, '') + '\nreturn { bucketChips, quotaView };');
+      const impl = load();
+      return balanceTable.cases.filter(c => c.readings[0].rate_limit.retrieval_failure === 'http_status')
+        .map(c => impl.quotaView(impl.bucketChips(balanceSessions(c), NOW_MS)[0], NOW_MS).failureNote);
+    };
+    const { key_line, line } = balanceTable.failures.find(f => f.retrieval_failure === 'http_status');
+    expect(notes(source)).toEqual([key_line, key_line]); // positive control
+    expect(notes(source.replace(now, () => before))).toEqual([line, line]);
+    expect(line).not.toBe(key_line);
+  });
 
   test('LOCK: every other bucket keeps its note, and has none beside its bars', () => {
     const note = rate_limit => quotaView(bucketChips([session(rate_limit)], NOW_MS)[0], NOW_MS).failureNote;

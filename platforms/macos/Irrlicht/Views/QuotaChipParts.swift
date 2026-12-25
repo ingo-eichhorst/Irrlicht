@@ -136,10 +136,11 @@ struct QuotaWindowRow: View {
 
 /// Dims a quota chip whose snapshot pre-dates the current window, or whose last
 /// retrieval failed (#2009). The second needs no clock: a balance has no window
-/// that could expire, so without it the last amount would stand at full
-/// strength for as long as the retrieval keeps failing. As on the dashboard,
-/// where `.quota-chip--attention` follows `.quota-stale`, it decides the
-/// strength when both hold.
+/// that could expire, so without it an old amount would stand at full strength
+/// for as long as the retrieval keeps failing. It also dims a fresh amount that
+/// may not be the tightest bound (see `SessionListView.retrievalFailureLine`).
+/// As on the dashboard, where `.quota-chip--attention` follows `.quota-stale`,
+/// it decides the strength when both hold.
 ///
 /// The chip's staleness test is a **discrete** function of the clock, which is
 /// what makes it the worse of #1675's two pixel-visible reads: a reference
@@ -186,7 +187,7 @@ struct QuotaStaleDimmed<Content: View>: View {
     static var failedOpacity: Double { 0.6 }
 
     private var opacity: Double {
-        if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil { return Self.failedOpacity }
+        if SessionListView.retrievalFailureLine(snapshot) != nil { return Self.failedOpacity }
         return SessionListView.snapshotIsStale(snapshot, now: formatNow()) ? Self.staleOpacity : 1.0
     }
 

@@ -88,6 +88,7 @@ describe('the shared table (#2009)', () => {
       'CNY with components', 'USD', 'a credit unit that is not a currency', 'zero', 'unknown',
       'unlimited', 'missing', 'two keys of one provider', 'OpenRouter key limit', 'OpenRouter budget',
       'OpenRouter credits', 'OpenRouter credits below zero', 'a failed refresh keeps the last amount',
+      'a fresh OpenRouter key limit whose second request failed',
     ]));
     expect(table.failures.length).toBeGreaterThanOrEqual(6);
   });
@@ -204,8 +205,9 @@ describe('hiding a key (#2163, #2009)', () => {
 });
 
 // A failed retrieval is a note and a dimmer chip, whatever the reading holds.
-// The dashboard had both before #2009, so these pass by construction. They are
-// the reference QuotaBalanceTests.swift holds the macOS app to.
+// The dashboard had both before #2009, so every reading but an API key's is a
+// lock here: it keeps the words it had. They are the reference
+// QuotaBalanceTests.swift holds the macOS app to.
 describe('a failed retrieval (#1995, #2009)', () => {
   const chipFor = (rateLimit) => shipped.bucketChips([{
     session_id: 's1', adapter: 'codex', state: 'ready', metrics: { estimated_cost_usd: 3, rate_limit: rateLimit },
@@ -214,8 +216,9 @@ describe('a failed retrieval (#1995, #2009)', () => {
   // A quota whose window has reset while its refresh kept failing: stale too.
   const stale = { ...LOCK_WINDOWS, windows: LOCK_WINDOWS.windows.map((w) => ({ ...w, resets_at: NOW_MS / 1000 - 60 })) };
 
-  test.each(table.failures.map((f) => [f.retrieval_failure, f.line]))('%s', (failure, line) => {
-    for (const reading of [balance, LOCK_WINDOWS, LOCK_CREDITS, stale]) {
+  test.each(table.failures.map((f) => [f.retrieval_failure, f]))('%s', (failure, want) => {
+    for (const reading of [balance, { ...balance, quota_scope: 'account' }, LOCK_WINDOWS, LOCK_CREDITS, stale]) {
+      const line = reading.quota_scope === 'api_key' ? want.key_line : want.line;
       const without = shipped.quotaTooltip(chipFor(reading), NOW_MS).split('\n');
       const lines = shipped.quotaTooltip(chipFor({ ...reading, retrieval_failure: failure }), NOW_MS).split('\n');
       expect(lines.filter((l) => !without.includes(l))).toEqual([line]);
@@ -318,6 +321,10 @@ describe('mutations of quotaChips.js the table must catch', () => {
     ['the note of a failed retrieval removed',
       '  if (failureLine) lines.push(failureLine);\n', '',
       ['a failed refresh keeps the last amount', 'a rejected key with no earlier reading']],
+    ["the note of a key's failed refresh calling the amount old again",
+      "    return '⚠️ last refresh failed (' + failure + ') — this may be out of date or incomplete';\n",
+      "    return '⚠️ retrieval failed (' + failure + ') — showing the last known reading';\n",
+      ['a failed refresh keeps the last amount', 'a fresh OpenRouter key limit whose second request failed']],
   ])('%s', (_, from, to, caught) => {
     expect(wrongCases(loadQuotaChips(mutate(source, from, to)))).toEqual(expect.arrayContaining(caught));
   });

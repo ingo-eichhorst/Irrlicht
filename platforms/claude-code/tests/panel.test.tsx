@@ -168,7 +168,7 @@ test("a prepaid API key's amount is drawn in its own unit, with the note of a fa
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: PANE, props: PANE_PROPS })
     expect(await ui.find({ type: 'Text', text: 'DeepSeek · API key #d3b8f6' }), surface).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Left to spend: 110.00 CNY' }), surface).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '⚠️ retrieval failed (http_status) — showing the last known reading' }), surface).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '⚠️ last refresh failed (http_status) — this may be out of date or incomplete' }), surface).toBeDefined()
     await ui.unmount()
   }
 })

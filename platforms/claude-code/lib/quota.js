@@ -389,25 +389,27 @@ function creditsLine(bucket) {
 
 // failureNote is the line under a bucket whose last refresh failed, or ''. An
 // API key's bucket gets the dashboard's note, because it can show an amount
-// next to it. Any other bucket has a note only when it has no
-// bars to draw, as before #2009.
+// next to it. Any other bucket has a note only when it has no bars to draw, as
+// before #2009.
 function failureNote(bucket) {
   const failure = bucket.snapshot.retrieval_failure;
   if (!failure) return '';
-  if (bucket.keyQuotaId) return retrievalFailureLine(failure);
+  if (bucket.keyQuotaId) return keyFailureLine(failure);
   return hasWindows(bucket.snapshot) ? '' : 'quota unavailable: ' + failure;
 }
 
-// retrievalFailureLine mirrors quotaChips.js retrievalFailureLine: the daemon's
-// failure word sorted into unsupported, denied and failed, in that order.
-function retrievalFailureLine(failure) {
+// keyFailureLine mirrors what quotaChips.js retrievalFailureLine says for an API
+// key: the daemon's failure word sorted into unsupported, denied and failed, in
+// that order. "Failed" does not call the amount old, because one of OpenRouter's
+// two requests can fail while the other has just answered.
+function keyFailureLine(failure) {
   if (/unsupported|not_supported|no_quota/i.test(failure)) {
     return "⚠️ this provider doesn't expose a quota irrlicht can read";
   }
   if (/auth|denied|permission|expired/i.test(failure)) {
     return '⚠️ permission denied (' + failure + ') — reconnect this provider account';
   }
-  return '⚠️ retrieval failed (' + failure + ') — showing the last known reading';
+  return '⚠️ last refresh failed (' + failure + ') — this may be out of date or incomplete';
 }
 
 // withUnit mirrors quotaChips.js withUnit: the snapshot's own unit, and "$"
