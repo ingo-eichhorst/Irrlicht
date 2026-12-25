@@ -265,7 +265,8 @@ struct RateLimitInfo: Codable, Hashable {
     let confirmedAccountRef: String?
 
     /// Product/tier the account is on (Claude Code: `organizationType`, e.g.
-    /// "claude_team"). Wire: `product`; only ever set with a non-empty ref.
+    /// "claude_team"), or, on an OpenRouter reading, which limit is the tightest
+    /// ("OpenRouter key limit"). Wire: `product`.
     let product: String?
 
     /// What a balance covers: `quotaScopeAPIKey` for one API key, "account"
@@ -275,7 +276,7 @@ struct RateLimitInfo: Codable, Hashable {
 
     /// Which key or account `quotaScope` means. For an API key it is the
     /// daemon's own salted fingerprint, which changes with every daemon start.
-    /// Wire: `quota_id`; `apiKeyRef` is the one reader.
+    /// Wire: `quota_id`; `keyQuotaID` is the one reader.
     let quotaID: String?
 
     enum CodingKeys: String, CodingKey {
@@ -422,7 +423,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// bucket per confirmed account (#2095), plus one shared bucket per
     /// provider while unconfirmed (#2136).
     var accountRef: String {
-        guard providerKey(adapter: nil) != nil, apiKeyRef.isEmpty else { return "" }
+        guard providerKey(adapter: nil) != nil, keyQuotaID.isEmpty else { return "" }
         return confirmedAccountRef ?? ""
     }
 
@@ -432,12 +433,12 @@ struct RateLimitInfo: Codable, Hashable {
     /// Before the quota id in the ref half of an API key's bucket key.
     /// `HiddenQuotaAccounts` reads it back, because such a key does not outlive
     /// the daemon.
-    static let apiKeyRefPrefix = "api_key:"
+    static let keyQuotaPrefix = "api_key:"
 
-    /// The id of the API key this snapshot reports on, or "" when it reports
-    /// on something else. Only counts under a confirmed provider, like
+    /// The quota id of a snapshot that reports on one API key, or "" for any
+    /// other snapshot. Only counts under a confirmed provider, like
     /// `accountRef`.
-    var apiKeyRef: String {
+    var keyQuotaID: String {
         guard quotaScope == Self.quotaScopeAPIKey, providerKey(adapter: nil) != nil else { return "" }
         return quotaID ?? ""
     }
@@ -445,7 +446,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// The ref half of `accountBucketKey`: the API key's, else the account's,
     /// else "" (unconfirmed).
     var bucketRef: String {
-        apiKeyRef.isEmpty ? accountRef : Self.apiKeyRefPrefix + apiKeyRef
+        keyQuotaID.isEmpty ? accountRef : Self.keyQuotaPrefix + keyQuotaID
     }
 
     /// The quota-chip bucket key shared by the popover (`mergeIntoBuckets`)
@@ -514,7 +515,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// own dashboard masks a key; the id is Irrlicht's, not the key's
     /// characters.
     static func accountLine(ref: String) -> String {
-        if ref.hasPrefix(apiKeyRefPrefix) { return "API key #" + String(ref.suffix(6)) }
+        if ref.hasPrefix(keyQuotaPrefix) { return "API key #" + String(ref.suffix(6)) }
         return ref.isEmpty ? "Account unconfirmed" : "Account …" + String(ref.suffix(4))
     }
 }

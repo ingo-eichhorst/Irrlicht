@@ -42,9 +42,9 @@ export function providerKeyFor(snap) {
 // (core/domain/session/balance_coverage.go).
 const QUOTA_SCOPE_API_KEY = 'api_key';
 
-// apiKeyRefFor mirrors quotaChips.js apiKeyRefFor: the id of the one API key a
-// snapshot reports on, or ''.
-function apiKeyRefFor(snap) {
+// keyQuotaIdFor mirrors quotaChips.js keyQuotaIdFor: the quota id of a snapshot
+// that reports on one API key, or ''.
+function keyQuotaIdFor(snap) {
   if (snap.quota_scope !== QUOTA_SCOPE_API_KEY || !providerKeyFor(snap)) return '';
   return snap.quota_id || '';
 }
@@ -54,10 +54,10 @@ function apiKeyRefFor(snap) {
 export function bucketKeyFor(session, snap) {
   const confirmedProvider = providerKeyFor(snap);
   const providerKey = confirmedProvider || ('unknown:' + (session.adapter || ''));
-  const apiKeyRef = apiKeyRefFor(snap);
-  if (apiKeyRef) return { providerKey, accountRef: '', apiKeyRef, key: providerKey + '|api_key:' + apiKeyRef };
+  const keyQuotaId = keyQuotaIdFor(snap);
+  if (keyQuotaId) return { providerKey, accountRef: '', keyQuotaId, key: providerKey + '|api_key:' + keyQuotaId };
   const accountRef = (confirmedProvider && snap.confirmed_account_ref) || '';
-  return { providerKey, accountRef, apiKeyRef, key: providerKey + '|' + (accountRef || 'unconfirmed') };
+  return { providerKey, accountRef, keyQuotaId, key: providerKey + '|' + (accountRef || 'unconfirmed') };
 }
 
 // hasWindows is the "this snapshot carries quota windows" test that
@@ -171,14 +171,14 @@ function chipFor(s, nowMs, keyFor) {
   const snap = s?.metrics?.rate_limit;
   if (!snap) return null;
   const isStale = isStaleSnapshot(snap, nowMs);
-  const { providerKey, accountRef, apiKeyRef, key } = keyFor(s, snap);
+  const { providerKey, accountRef, keyQuotaId, key } = keyFor(s, snap);
   const mode = chipModeFor(snap);
   if (isBlankSubscription(snap, mode)) return null;
   return {
     key,
     providerKey,
     accountRef,
-    apiKeyRef,
+    keyQuotaId,
     snapshot: snap,
     session: s,
     imminent: imminentWindow(snap),
@@ -220,7 +220,7 @@ function addChip(buckets, chip) {
     key: chip.key,
     providerKey: chip.providerKey,
     accountRef: chip.accountRef,
-    apiKeyRef: chip.apiKeyRef,
+    keyQuotaId: chip.keyQuotaId,
     snapshot: chip.snapshot,
     session: chip.session,
     imminent: chip.imminent,
@@ -370,7 +370,7 @@ export function bucketTitle(bucket) {
 }
 
 function bucketOwner(bucket) {
-  if (bucket.apiKeyRef) return 'API key #' + bucket.apiKeyRef.slice(-6);
+  if (bucket.keyQuotaId) return 'API key #' + bucket.keyQuotaId.slice(-6);
   return bucket.accountRef ? '…' + bucket.accountRef.slice(-4) : 'unconfirmed';
 }
 
@@ -379,7 +379,7 @@ function bucketOwner(bucket) {
 // those (#2009 leaves that as it was).
 function creditsLine(bucket) {
   const c = bucket.snapshot.credits;
-  if (!bucket.apiKeyRef || !c) return '';
+  if (!bucket.keyQuotaId || !c) return '';
   if (c.unlimited === true) return 'Credits: unlimited';
   if (typeof c.balance === 'number' || c.balance_observed === true) {
     return 'Left to spend: ' + withUnit((c.balance || 0).toFixed(2), c.currency);
@@ -394,7 +394,7 @@ function creditsLine(bucket) {
 function failureNote(bucket) {
   const failure = bucket.snapshot.retrieval_failure;
   if (!failure) return '';
-  if (bucket.apiKeyRef) return retrievalFailureLine(failure);
+  if (bucket.keyQuotaId) return retrievalFailureLine(failure);
   return hasWindows(bucket.snapshot) ? '' : 'quota unavailable: ' + failure;
 }
 

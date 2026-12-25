@@ -70,16 +70,20 @@ enum HiddenQuotaAccounts {
     /// True for the bucket of one API key (#2009). Its id changes with every
     /// daemon start, so a hidden entry for one can never match a chip again
     /// after a restart: Settings lists no "no data" row for it, and
-    /// `withoutUnlistedAPIKeys` drops it.
-    static func isAPIKeyBucket(_ key: String) -> Bool {
-        RateLimitInfo.bucketKeyParts(key).accountRef.hasPrefix(RateLimitInfo.apiKeyRefPrefix)
+    /// `hiddenBucketsToStore` drops it.
+    static func isKeyQuotaBucket(_ key: String) -> Bool {
+        RateLimitInfo.bucketKeyParts(key).accountRef.hasPrefix(RateLimitInfo.keyQuotaPrefix)
     }
 
-    /// The map to store after a toggle: the API keys that no Settings row
-    /// lists are dropped, because nothing else would ever remove them. So a
-    /// hidden key that is idle during a toggle shows its chip again when it
+    /// The map to store after a toggle: the API keys' buckets that no Settings
+    /// row lists are dropped, because nothing else would ever remove them. So a
+    /// hidden bucket that is idle during a toggle shows its chip again when it
     /// next reports.
-    static func withoutUnlistedAPIKeys(_ hidden: [String: String], listed: Set<String>) -> [String: String] {
-        hidden.filter { listed.contains($0.key) || !isAPIKeyBucket($0.key) }
+    ///
+    /// For such a bucket the stored id is the snapshot's `quota_id`: a salted
+    /// fingerprint the daemon makes at each start (`Credential.Ref` in
+    /// core/adapters/outbound/routedkey), never the key or a part of it.
+    static func hiddenBucketsToStore(_ hidden: [String: String], listed: Set<String>) -> [String: String] {
+        hidden.filter { listed.contains($0.key) || !isKeyQuotaBucket($0.key) }
     }
 }

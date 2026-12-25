@@ -91,7 +91,7 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "leaving the quota id out of the bucket key merges two keys" \
   "$STATE" \
-  'apiKeyRef.isEmpty ? accountRef : Self.apiKeyRefPrefix + apiKeyRef' \
+  'keyQuotaID.isEmpty ? accountRef : Self.keyQuotaPrefix + keyQuotaID' \
   'accountRef' \
   "QuotaBalanceTests/testEachKeyHasItsOwnChip" \
   ' - two keys of one provider'
@@ -99,7 +99,7 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "listing a hidden key that is gone brings the permanent \"no data\" row back" \
   "$SETTINGS" \
-  ' && !HiddenQuotaAccounts.isAPIKeyBucket(key) {' \
+  ' && !HiddenQuotaAccounts.isKeyQuotaBucket(key) {' \
   ' {' \
   "QuotaBalanceTests/testAHiddenKeyThatStoppedReportingGetsNoRowButAnAccountDoes" \
   'deepseek|api_key:000000dead'

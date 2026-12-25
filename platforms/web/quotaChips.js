@@ -130,7 +130,7 @@ function providerFallbackLabel(providerKey) {
 // one API key names no account: the daemon knows the key, not who owns it
 // (#2009).
 function accountSuffix(chip) {
-  if (chip.apiKeyRef) return apiKeyLabel(chip.apiKeyRef);
+  if (chip.keyQuotaId) return keyQuotaLabel(chip.keyQuotaId);
   return chip.accountRef ? 'Account …' + chip.accountRef.slice(-4) : 'Account unconfirmed';
 }
 
@@ -139,11 +139,11 @@ function accountSuffix(chip) {
 const QUOTA_SCOPE_API_KEY = 'api_key';
 // The ref half of such a bucket's key, before the quota id. The hide control
 // reads it back: an API key's bucket key does not outlive the daemon.
-const API_KEY_REF_PREFIX = 'api_key:';
+const KEY_QUOTA_PREFIX = 'api_key:';
 
-// The id of the API key a snapshot reports on, or '' when it reports on
-// something else. Only counts under a confirmed provider, like an account ref.
-function apiKeyRefFor(snap) {
+// The quota id of a snapshot that reports on one API key, or '' for any other
+// snapshot. Only counts under a confirmed provider, like an account ref.
+function keyQuotaIdFor(snap) {
   if (snap.quota_scope !== QUOTA_SCOPE_API_KEY || !providerKeyFor(snap)) return '';
   return snap.quota_id || '';
 }
@@ -151,8 +151,8 @@ function apiKeyRefFor(snap) {
 // "API key #<last 6 of the quota id>". The id is the daemon's own salted
 // fingerprint, so it is written with a '#' and never as "…abcd": that is how
 // a provider's own dashboard masks a key, and these are not its characters.
-function apiKeyLabel(apiKeyRef) {
-  return 'API key #' + apiKeyRef.slice(-6);
+function keyQuotaLabel(keyQuotaId) {
+  return 'API key #' + keyQuotaId.slice(-6);
 }
 
 function providerModeStorageKey(providerKey) {
@@ -206,6 +206,9 @@ export function hiddenQuotaAccounts() {
 }
 function setHiddenQuotaAccounts(hidden) {
   try {
+    // For an API key's bucket the stored id is the snapshot's quota_id: a
+    // salted fingerprint the daemon makes at each start (Credential.Ref in
+    // core/adapters/outbound/routedkey), never the key or a part of it.
     if (Object.keys(hidden).length === 0) localStorage.removeItem(HIDDEN_ACCOUNTS_KEY);
     else localStorage.setItem(HIDDEN_ACCOUNTS_KEY, JSON.stringify(hidden));
   } catch (e) {
@@ -234,23 +237,23 @@ export function accountRows(chips, hidden) {
   const rows = new Map();
   for (const c of chips) rows.set(c.key, liveAccountRow(c, hidden));
   for (const [key, stored] of Object.entries(hidden)) {
-    if (!rows.has(key) && !isApiKeyBucket(key)) rows.set(key, idleHiddenAccountRow(key, stored));
+    if (!rows.has(key) && !isKeyQuotaBucket(key)) rows.set(key, idleHiddenAccountRow(key, stored));
   }
   return Array.from(rows.values()).sort((a, b) => a.key.localeCompare(b.key));
 }
 
-function isApiKeyBucket(key) {
-  return key.slice(key.indexOf('|') + 1).startsWith(API_KEY_REF_PREFIX);
+function isKeyQuotaBucket(key) {
+  return key.slice(key.indexOf('|') + 1).startsWith(KEY_QUOTA_PREFIX);
 }
 
-// The hidden map to store after a toggle: an API key that is not in `live` is
-// dropped, because nothing else would ever remove it. So a hidden key that is
-// idle during a toggle shows its chip again when it next reports. `live` holds
-// the chips at the moment of the toggle, not when Settings was drawn, plus the
+// The hidden map to store after a toggle: an API key's bucket that is not in
+// `live` is dropped, because nothing else would ever remove it. So a hidden
+// bucket that is idle during a toggle shows its chip again when it next
+// reports. `live` holds the chips at the moment of the toggle, not when Settings was drawn, plus the
 // row toggled. Exported for quotaBalance.test.js.
-export function withoutIdleApiKeys(hidden, live) {
+export function hiddenBucketsToStore(hidden, live) {
   const keep = new Set(live.map((c) => c.key));
-  return Object.fromEntries(Object.entries(hidden).filter(([key]) => keep.has(key) || !isApiKeyBucket(key)));
+  return Object.fromEntries(Object.entries(hidden).filter(([key]) => keep.has(key) || !isKeyQuotaBucket(key)));
 }
 
 function liveAccountRow(chip, hidden) {
@@ -426,9 +429,9 @@ export function bucketChips(sessions, nowMs) {
     // A reading scoped to one API key is that key's alone: two keys of one
     // provider are two buckets, so one key's balance never stands for a
     // session on another (#2009).
-    const apiKeyRef = apiKeyRefFor(snap);
-    const accountRef = (!apiKeyRef && confirmedProvider && snap.confirmed_account_ref) || '';
-    const key = providerKey + '|' + ((apiKeyRef && API_KEY_REF_PREFIX + apiKeyRef) || accountRef || 'unconfirmed');
+    const keyQuotaId = keyQuotaIdFor(snap);
+    const accountRef = (!keyQuotaId && confirmedProvider && snap.confirmed_account_ref) || '';
+    const key = providerKey + '|' + ((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || accountRef || 'unconfirmed');
     const mode = chipModeFor(snap, providerKey);
     const hasWindows = Array.isArray(snap.windows) && snap.windows.length > 0;
     // A subscription-mode snapshot with nothing to show — no windows, no
@@ -447,7 +450,7 @@ export function bucketChips(sessions, nowMs) {
         key: key,
         providerKey: providerKey,
         accountRef: accountRef,
-        apiKeyRef: apiKeyRef,
+        keyQuotaId: keyQuotaId,
         snapshot: snap,
         session: s,
         imminent: imm,
@@ -549,7 +552,7 @@ function balanceComponentsLine(c) {
 // observed.
 function chipBalance(chip) {
   const c = chip.snapshot.credits;
-  if (chip.mode !== 'usage' || !chip.apiKeyRef || !c || c.unlimited === true) return null;
+  if (chip.mode !== 'usage' || !chip.keyQuotaId || !c || c.unlimited === true) return null;
   return observedBalance(c);
 }
 
@@ -632,9 +635,9 @@ function usageLines(chip) {
 export function quotaTooltip(chip, nowMs) {
   const lines = [];
   // An API key has no plan to lead with, so its chip leads with the provider.
-  const tier = chipTierLabel(chip, !!chip.apiKeyRef);
+  const tier = chipTierLabel(chip, !!chip.keyQuotaId);
   if (tier) lines.push(tier);
-  lines.push(accountSuffix(chip) + (chip.apiKeyRef ? " (Irrlicht's own label, not part of the key)" : ''));
+  lines.push(accountSuffix(chip) + (chip.keyQuotaId ? " (Irrlicht's own label, not part of the key)" : ''));
   // Same idiom as the stale line below (a one-line ⚠️ note rather than a
   // new visual language, per #1995's "extend the one idiom" design): an
   // unconfirmed identity is shown explicitly instead of silently branding
@@ -960,7 +963,7 @@ function appendAccountRows(host, rows) {
   const heading = document.createElement('div');
   heading.className = 'provider-accounts-heading';
   heading.textContent = 'Quota accounts — turn one off to hide its chip; its sessions are still monitored.'
-    + (rows.some(r => isApiKeyBucket(r.key)) ? ' A hidden API key shows again after the Irrlicht daemon restarts.' : '');
+    + (rows.some(r => isKeyQuotaBucket(r.key)) ? ' A hidden API key shows again after the Irrlicht daemon restarts.' : '');
   host.appendChild(heading);
   for (const r of rows) {
     const label = document.createElement('label');
@@ -980,7 +983,7 @@ function appendAccountRows(host, rows) {
       const hidden = hiddenQuotaAccounts();
       if (this.checked) delete hidden[r.key];
       else hidden[r.key] = r.tierLabel;
-      setHiddenQuotaAccounts(withoutIdleApiKeys(hidden, [...bucketChips(collectFlatSessions(), Date.now()), r]));
+      setHiddenQuotaAccounts(hiddenBucketsToStore(hidden, [...bucketChips(collectFlatSessions(), Date.now()), r]));
       renderHeaderTitle();
       refreshProviderSettings();
     });

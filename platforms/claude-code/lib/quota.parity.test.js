@@ -139,7 +139,7 @@ describe('lib/quota.js buckets exactly as the dashboard does', () => {
     const keyOnBindingRef = (s, snap) => {
       const providerKey = providerKeyFor(snap) || ('unknown:' + (s.adapter || ''));
       const accountRef = s.account_binding?.ref || '';
-      return { providerKey, accountRef, apiKeyRef: '', key: providerKey + '|' + (accountRef || 'unconfirmed') };
+      return { providerKey, accountRef, keyQuotaId: '', key: providerKey + '|' + (accountRef || 'unconfirmed') };
     };
     const diff = parityDiff(makeBucketChips(keyOnBindingRef));
     expect(diff).toContain('two confirmed accounts on one provider');

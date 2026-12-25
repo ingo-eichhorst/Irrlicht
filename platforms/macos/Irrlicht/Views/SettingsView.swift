@@ -910,7 +910,7 @@ struct SettingsView: View {
             rows[chip.id] = QuotaAccountRow(key: chip.id, tierLabel: chip.snapshot.tierLabel ?? "",
                                             hasLiveData: true, isHidden: hidden[chip.id] != nil)
         }
-        for (key, storedTier) in hidden where rows[key] == nil && !HiddenQuotaAccounts.isAPIKeyBucket(key) {
+        for (key, storedTier) in hidden where rows[key] == nil && !HiddenQuotaAccounts.isKeyQuotaBucket(key) {
             rows[key] = QuotaAccountRow(key: key, tierLabel: storedTier, hasLiveData: false, isHidden: true)
         }
         return rows.values.sorted { $0.key < $1.key }
@@ -931,7 +931,7 @@ struct SettingsView: View {
 
     /// The stored value after one toggle, as a pure function of the old one.
     /// `listed` holds the keys Settings lists at the moment of the toggle, for
-    /// `HiddenQuotaAccounts.withoutUnlistedAPIKeys`; the toggled row always
+    /// `HiddenQuotaAccounts.hiddenBucketsToStore`; the toggled row always
     /// counts as listed.
     static func settingQuotaAccount(_ row: QuotaAccountRow, shown: Bool, listed: Set<String>, in raw: String) -> String {
         var hidden = HiddenQuotaAccounts.decode(raw)
@@ -940,14 +940,14 @@ struct SettingsView: View {
         } else {
             hidden[row.key] = row.tierLabel
         }
-        return HiddenQuotaAccounts.encode(HiddenQuotaAccounts.withoutUnlistedAPIKeys(hidden, listed: listed.union([row.key])))
+        return HiddenQuotaAccounts.encode(HiddenQuotaAccounts.hiddenBucketsToStore(hidden, listed: listed.union([row.key])))
     }
 
     /// The "Quota accounts" help text. The last sentence shows only when a row
     /// it is about does.
     static func quotaAccountsInfo(_ rows: [QuotaAccountRow]) -> String {
         let text = "Turn an account off to hide its quota chip and keep it out of the menu bar. Irrlicht still monitors its sessions. A hidden account stays listed after it stops reporting, so you can turn it back on."
-        guard rows.contains(where: { HiddenQuotaAccounts.isAPIKeyBucket($0.key) }) else { return text }
+        guard rows.contains(where: { HiddenQuotaAccounts.isKeyQuotaBucket($0.key) }) else { return text }
         return text + " A hidden API key shows again after the Irrlicht daemon restarts."
     }
 

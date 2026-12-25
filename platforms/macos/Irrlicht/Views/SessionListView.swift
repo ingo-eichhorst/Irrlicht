@@ -638,7 +638,7 @@ struct SessionListView: View {
     /// key's line also names the key, because two keys share a provider.
     static func quotaOverflowSummary(_ d: QuotaWidgetData) -> String {
         var label = d.snapshot.tierLabel ?? RateLimitInfo.providerDisplayName(d.providerKey)
-        if !d.snapshot.apiKeyRef.isEmpty {
+        if !d.snapshot.keyQuotaID.isEmpty {
             label += " · " + RateLimitInfo.accountLine(ref: d.snapshot.bucketRef)
         }
         switch d.mode {
@@ -931,7 +931,7 @@ struct SessionListView: View {
     static func usageTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe) -> [String] {
         let spend = "\(formatUsageCost(d.totalCostUSD)) · cumulative spend across active sessions"
         let credits = usageCreditsLine(d.snapshot.credits, scope: d.snapshot.quotaScope)
-        guard QuotaBalance.ofAPIKey(d.snapshot) != nil else { return [spend, credits].compactMap { $0 } }
+        guard QuotaBalance.amountLeft(d.snapshot) != nil else { return [spend, credits].compactMap { $0 } }
         return [
             credits,
             QuotaBalance.componentsLine(d.snapshot.credits),
@@ -945,7 +945,7 @@ struct SessionListView: View {
     /// key has no plan to lead with, so its chip leads with the provider.
     static func quotaTooltipHeading(_ d: QuotaWidgetData) -> [String] {
         let who = RateLimitInfo.accountLine(ref: d.snapshot.bucketRef)
-        guard d.snapshot.apiKeyRef.isEmpty else {
+        guard d.snapshot.keyQuotaID.isEmpty else {
             return [d.snapshot.tierLabel ?? RateLimitInfo.providerDisplayName(d.providerKey),
                     who + " (Irrlicht's own label, not part of the key)"]
         }

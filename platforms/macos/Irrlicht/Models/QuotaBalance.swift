@@ -17,8 +17,8 @@ enum QuotaBalance {
     /// The balance `snapshot`'s chip shows, or nil when the chip keeps the
     /// spend body: any scope but one API key, and a key whose balance is
     /// unlimited or was not observed.
-    static func ofAPIKey(_ snapshot: RateLimitInfo) -> Double? {
-        guard !snapshot.apiKeyRef.isEmpty, let credits = snapshot.credits, credits.unlimited != true else { return nil }
+    static func amountLeft(_ snapshot: RateLimitInfo) -> Double? {
+        guard !snapshot.keyQuotaID.isEmpty, let credits = snapshot.credits, credits.unlimited != true else { return nil }
         return credits.observedBalance
     }
 
@@ -27,7 +27,7 @@ enum QuotaBalance {
     /// would be cut off, and the unit always has a place. nil when the chip
     /// shows no balance.
     static func bodyLines(_ snapshot: RateLimitInfo, density: QuotaChipDensity) -> BodyLines? {
-        guard let balance = ofAPIKey(snapshot) else { return nil }
+        guard let balance = amountLeft(snapshot) else { return nil }
         let limit = density.balanceCharacters
         let amount = shortAmount(balance, limit: limit)
         let currency = snapshot.credits?.currency ?? ""
@@ -69,7 +69,7 @@ enum QuotaBalance {
     /// The whole balance with its unit, "110.00 CNY", or nil when the chip
     /// shows none. For a line of text, where nothing needs shortening.
     static func fullText(_ snapshot: RateLimitInfo) -> String? {
-        ofAPIKey(snapshot).map { withUnit(cents($0), currency: snapshot.credits?.currency) }
+        amountLeft(snapshot).map { withUnit(cents($0), currency: snapshot.credits?.currency) }
     }
 
     /// An amount in the snapshot's own currency or credit unit rather than an

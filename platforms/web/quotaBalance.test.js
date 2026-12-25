@@ -199,7 +199,7 @@ describe('hiding a key (#2163, #2009)', () => {
 
   test('a toggle drops the keys with no live chip, and nothing else', () => {
     const hidden = { [a]: 'DeepSeek', [DEAD]: 'DeepSeek', [IDLE_ACCOUNT]: 'Max' };
-    expect(shipped.withoutIdleApiKeys(hidden, chips)).toEqual({ [a]: 'DeepSeek', [IDLE_ACCOUNT]: 'Max' });
+    expect(shipped.hiddenBucketsToStore(hidden, chips)).toEqual({ [a]: 'DeepSeek', [IDLE_ACCOUNT]: 'Max' });
   });
 });
 
@@ -301,10 +301,10 @@ describe('mutations of quotaChips.js the table must catch', () => {
       "  return 'Credits balance: not reported';", '  return null;',
       ['unknown']],
     ['the quota id left out of the bucket key',
-      "((apiKeyRef && API_KEY_REF_PREFIX + apiKeyRef) || accountRef || 'unconfirmed')", "(accountRef || 'unconfirmed')",
+      "((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || accountRef || 'unconfirmed')", "(accountRef || 'unconfirmed')",
       ['CNY with components', 'two keys of one provider']],
     ['the balance shown for every scope',
-      "chip.mode !== 'usage' || !chip.apiKeyRef || !c", "chip.mode !== 'usage' || !c",
+      "chip.mode !== 'usage' || !chip.keyQuotaId || !c", "chip.mode !== 'usage' || !c",
       ['lock: Codex credits keep the spend body and their tooltip']],
     ['the amount of a key called a balance',
       "scope === QUOTA_SCOPE_API_KEY ? 'Left to spend: ' : 'Credits balance: '", "'Credits balance: '",
