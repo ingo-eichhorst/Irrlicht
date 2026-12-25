@@ -110,6 +110,27 @@ Kimi's pay-as-you-go platform is a separate product on other hosts
 | What would settle it | A documented route for the plan key, an answer of the gateway to a plan key that its owner chose to send, or a decision to read the console through a browser session, as #2012 did for Mistral |
 | Terms | The [Coding Plan page](https://www.alibabacloud.com/help/en/model-studio/coding-plan) says "API calls are strictly prohibited: The plan can only be used in coding tools". So the plan key was not to be tried on undocumented routes |
 
+## GitHub Copilot, for #2011, 2026-12-25
+
+Built. The evidence is in its manifest,
+[`github-copilot`](../../replaydata/providers/github-copilot/manifest.json). Its
+three census rows below stay `unassessed`, like those of the other built
+providers: the table repeats what the pinned sources listed.
+
+| | |
+|---|---|
+| Route | `GET https://api.github.com/copilot_internal/user`, bearer token of a GitHub login. GitHub does not document it |
+| Source, with version | Two published clients of GitHub and Microsoft type the answer, read on 2026-12-25: [`microsoft/vscode`](https://github.com/microsoft/vscode) at `6fe227983f68a2701f50dec21349805b388c7958` (`src/vs/base/common/defaultAccount.ts`, `src/vs/workbench/services/chat/common/chatEntitlementService.ts`) and [`github/copilot-sdk`](https://github.com/github/copilot-sdk) at `a2431e0a31acfc89785111a7027234228e41f463` (`nodejs/src/generated/rpc.ts`) |
+| Probe | One answer for **Copilot Free**, 2026-12-25 11:38 UTC, by the maintainer with `gh api` and their own login. [The record](../../core/adapters/outbound/copilotaccountapi/testdata/live_probe_2026-12-25_copilot_free.json) names its gaps: the list of all field names is missing, one part of the paste was cut, and nothing had been used. `live-verified` therefore means Copilot Free. Every paid plan is `fixture-verified`, from the published types |
+| Product | From `access_type_sku` and `copilot_plan` together. `copilot_plan` alone said `individual` for Copilot Free, and VS Code reads the same word as Copilot Pro. The skus of the paid plans come from a table of answers that VS Code makes up for its own testing. That table has `free` as the `copilot_plan` of Copilot Free, where the recorded answer had `individual`, so it can be wrong about the others too. An unknown pair shows nothing |
+| Unit | From `token_based_billing`: AI credits, or premium requests, which GitHub's documentation keeps for older yearly plans. The bucket `premium_interactions` keeps its name when it counts AI credits, so the name says nothing |
+| Payer | Shown only for a plan the user bought, or Copilot Free. A Business or Enterprise allowance is pooled, so its figure can be about colleagues. Whether to show one is the maintainer's to decide |
+| Session | Shown only while the session's transcript has Copilot's own cost counter (`totalNanoAiu`) rise after the last model change, with no subagent at work since the reading before: the counter is the whole session's, and a subagent can run on another model. A session on the user's own model key leaves it at 0. A plan billed in premium requests may not raise it either; it would then show nothing |
+| Account | Not proven. Irrlicht reads the login the GitHub CLI stores. The Copilot CLI uses that login only when it has nothing before it: [its order](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) is `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, its own stored login, then `gh auth token`. No transcript says which one a session used. So the link is the user's word, given with the grant, and recorded as `user-asserted` |
+| What can stop it | VS Code's source asks for a login with `read:user` or `user:email`, and says that the route answers 404 to one without. The probe's login worked, but its scopes were not recorded. A login that lacks them shows no quota, and the log says `status 404` |
+| Not used | GitHub's [documented billing API](https://docs.github.com/en/rest/billing/usage) returns usage only: no allowance, no plan and no reset. The Copilot SDK documents a quota call, `account.getQuota`, marked experimental, that keeps the login inside the CLI. It needs a running `copilot` process, and names no plan and no payer |
+| Terms | GitHub's [Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service), section H, allow API use through a third party's product and forbid excessive requests. No clause that names this route was found. The terms for Business and Enterprise were not read |
+
 ## Why `docs/`, not `replaydata/providers/`
 
 Issue #2006 §9 raised this as an open question; the triage comment settled

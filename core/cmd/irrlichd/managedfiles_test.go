@@ -453,6 +453,9 @@ var applyWritesNoUserFile = map[string]string{
 	"mistral-vibe-browser-session/browser-session": "Apply only resets the Keychain key cache: it reads " +
 		"nothing and writes no shared user file. The sweep, while a vibe session is live, reads Chrome's " +
 		"Local State, one profile's Cookies database and the Chrome Safe Storage Keychain item (issue #2012)",
+	"github-copilot-account-api/account-api": "Apply only drops the login an earlier grant kept: it runs nothing " +
+		"and writes no shared user file. The sweep, while a session that Copilot charged is live, runs " +
+		"`gh auth token` (issue #2011)",
 	"zai-account-api/account-api": "Apply does nothing: a Z.ai key is read per session by the sweep, from " +
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"minimax-account-api/account-api": "Apply does nothing: a MiniMax key is read per session by the sweep, " +

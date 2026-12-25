@@ -373,6 +373,47 @@ final class QuotaBalanceTests: XCTestCase {
                        ["Mistral-Vibe", "Claude Free", "Muse Code Everyday Usage"])
     }
 
+    // MARK: - The plan a chip names (#2011)
+
+    private struct TierCase {
+        let name: String
+        let info: RateLimitInfo
+        let label: String?
+        let was: String?
+    }
+
+    private func loadTierCases() throws -> [TierCase] {
+        try XCTUnwrap(loadTable()["tier_labels"] as? [[String: Any]]).map { raw in
+            var reading = try XCTUnwrap(raw["rate_limit"] as? [String: Any])
+            reading["windows"] = [[String: Any]]()
+            reading["sampled_at"] = 1_900_000_000
+            let wire = try JSONSerialization.data(withJSONObject: reading)
+            return TierCase(name: try XCTUnwrap(raw["name"] as? String),
+                            info: try JSONDecoder().decode(RateLimitInfo.self, from: wire),
+                            label: raw["label"] as? String, was: raw["was"] as? String)
+        }
+    }
+
+    /// Red-first (#2011): "pro" and "max" named Claude's plans, and "plus"
+    /// ChatGPT's, on every provider's chip.
+    func testAPlanIsNamedByTheProviderThatSellsIt() throws {
+        let cases = try loadTierCases()
+        XCTAssertGreaterThanOrEqual(cases.filter { $0.was != nil }.count, 8, "the table lost its red-first rows")
+        for c in cases {
+            XCTAssertEqual(c.info.tierLabel, c.label, c.name)
+        }
+    }
+
+    /// The History view labels a plan by `planTypeLabel` alone, so that one may
+    /// not name another provider's plan either.
+    func testTheHistoryViewsPlanLabelNeverNamesAnotherProvidersPlan() throws {
+        for c in try loadTierCases() {
+            guard let was = c.was else { continue }
+            XCTAssertNotNil(c.info.planTypeLabel, c.name)
+            XCTAssertNotEqual(c.info.planTypeLabel, was, c.name)
+        }
+    }
+
     // MARK: - Locks: the chips that were there before
 
     /// The two chips #2009 must not touch keep their heading, their body and

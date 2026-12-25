@@ -13,6 +13,7 @@ import (
 // differs only in the shape of data.
 const (
 	evSessionStart     = "session.start"
+	evSessionResume    = "session.resume"
 	evModelChange      = "session.model_change"
 	evAutoModeResolved = "session.auto_mode_resolved"
 	evUserMessage      = "user.message"
@@ -81,6 +82,9 @@ type Parser struct {
 	// directory of their own, so this parser-side count is the only source
 	// for SessionMetrics.OpenSubagents.
 	openSubagents map[string]struct{}
+	// billing is whether the transcript shows Copilot charging the current
+	// model (billing.go). Nothing else in this parser reads it.
+	billing billingEvidence
 }
 
 // eventHandler maps one Copilot event type onto a ParsedEvent. Handlers take
@@ -184,6 +188,7 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 		return &tailer.ParsedEvent{Skip: true}
 	}
 	data, _ := raw["data"].(map[string]any)
+	p.billing.observe(typ, str(raw, "agentId"), data)
 	ev := &tailer.ParsedEvent{Timestamp: tailer.ParseTimestamp(raw)}
 
 	if h, ok := eventHandlers[typ]; ok {
@@ -410,7 +415,8 @@ func parsePermissionCompleted(data map[string]any, ev *tailer.ParsedEvent) {
 // other adapter. Copilot's own billing units (totalNanoAiu — AI credits — and
 // the legacy totalPremiumRequests) are deliberately NOT turned into dollars
 // here; reconstructing vendor billing from a multiplier is what that decision
-// ruled out.
+// ruled out. billing.go reads totalNanoAiu for a different question: whether
+// Copilot charged the session at all (#2011).
 //
 // The event is Skip=true: a usage checkpoint is bookkeeping, not agent
 // activity, and a shutdown that flipped a finished session back to `working`

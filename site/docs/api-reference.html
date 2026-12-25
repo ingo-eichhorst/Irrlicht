@@ -1037,6 +1037,11 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
             <td>Most recent subscription quota snapshot for this session, including <code>windows</code> (each with <code>used_percent</code>, <code>window_minutes</code>, <code>resets_at</code>), <code>plan_type</code>, <code>credits</code>, <code>reached_type</code>, <code>sampled_at</code> and <code>confirmed_account_ref</code> (the account the reading is attributed to, from <code>account_binding</code>; absent when unconfirmed); absent when the provider surfaces no quota or none has arrived yet</td>
           </tr>
           <tr>
+            <td><code>billing_arrangement</code></td>
+            <td>string</td>
+            <td><code>plan-allowance</code> while the transcript shows that the provider charged its plan for the model in use. Copilot CLI sessions only, and only there does the Copilot plan appear in <code>rate_limit</code>. Absent when nothing shows it, which does not mean that somebody else paid</td>
+          </tr>
+          <tr>
             <td><code>rate_limit_forecast_eta</code></td>
             <td>int64</td>
             <td>Projected unix-seconds time at which the most imminent rate-limit window reaches 100%; absent when no forecast is possible</td>

@@ -367,6 +367,23 @@ func TestVerifyRejectsAnUnimplementedResolverNamingALocation(t *testing.T) {
 	})
 }
 
+// A program that prints a credential (#2011) is a resolver kind of its own, and
+// its location, the command, has to be stated.
+func TestVerifyWantsTheCommandOfAProgramResolver(t *testing.T) {
+	validate := func(r CredentialResolver) []Finding {
+		root := t.TempDir()
+		m := loadFixtureManifest(t, "no-quota")
+		m.CredentialResolvers = []CredentialResolver{r}
+		writeTree(t, root, m, map[string]any{"plan": "acme-pro", "active": true})
+		return ValidateRepo(root)
+	}
+	if f := validate(CredentialResolver{Kind: ResolverProgram, Location: "acme auth token", Format: "plain"}); len(f) != 0 {
+		t.Fatalf("a program resolver with its command should validate, got:\n%s", messages(f))
+	}
+	wantFindings(t, "program-without-command", validate(CredentialResolver{Kind: ResolverProgram}),
+		`credential resolver "program" names no location`)
+}
+
 // A path that escapes the tree is a finding rather than an empty read. The
 // filesystem readers elsewhere in the factory answer a "..'-bearing path with
 // an EMPTY result, which would read here as a fixture that checked out clean.

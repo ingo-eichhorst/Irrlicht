@@ -81,16 +81,21 @@ export function providerKeyFor(snap, adapter) {
   return null;
 }
 
-function planTypeLabel(planType) {
-  if (!planType) return null;
-  switch (planType) {
-    case 'max':        return 'Claude Max';
-    case 'pro':        return 'Claude Pro';
-    case 'plus':       return 'ChatGPT Plus';
-    case 'team':       return 'Team';
-    case 'enterprise': return 'Enterprise';
-    default:           return planType.charAt(0).toUpperCase() + planType.slice(1);
-  }
+// Tier words that are a brand name at the provider that sells the plan. The
+// same words are plan names elsewhere (Copilot Pro and Max, Z.ai's levels), so
+// a word is looked up under the CONFIRMED provider only (#2011). Maps, so a
+// provider or tier called "constructor" finds nothing.
+const BRANDED_TIERS = new Map([
+  ['anthropic', new Map([['max', 'Claude Max'], ['pro', 'Claude Pro']])],
+  ['openai', new Map([['plus', 'ChatGPT Plus'], ['pro', 'ChatGPT Pro']])],
+]);
+function brandedTierLabel(snap) {
+  return BRANDED_TIERS.get(providerKeyFor(snap))?.get(snap.plan_type) || null;
+}
+
+// The tier word itself, for a plan with no brand name and no product.
+function plainTierLabel(planType) {
+  return planType ? planType.charAt(0).toUpperCase() + planType.slice(1) : null;
 }
 
 const PRODUCT_LABELS = {
@@ -107,12 +112,14 @@ export function productLabel(product) {
     .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
-// Tier label for a chip: plan_type, then product, then the capitalised
-// provider key (today's overflow/settings fallback). Callers that had no
-// fallback before pass `fallback = false`.
+// Tier label for a chip: the provider's own name for the plan, then the
+// product, then the plain tier word, then the provider's name (the overflow
+// and settings fallback). Callers that had no fallback before pass
+// `fallback = false`.
 function chipTierLabel(chip, fallback) {
-  return planTypeLabel(chip.snapshot.plan_type)
+  return brandedTierLabel(chip.snapshot)
       || productLabel(chip.snapshot.product)
+      || plainTierLabel(chip.snapshot.plan_type)
       || (fallback ? providerFallbackLabel(chip.providerKey) : null);
 }
 // Providers whose name is not their capitalised key. Mirrors

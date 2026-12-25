@@ -46,6 +46,12 @@ const (
 	// same hosts serve MiniMax's pay-as-you-go API. No adapter is named
 	// "minimax".
 	ProviderMinimax = "minimax"
+	// ProviderGitHubCopilot is a GitHub Copilot plan (issue #2011, epic #1977
+	// §10 work package F), the BILLED product, distinct from the "copilot"
+	// coding-agent adapter: that CLI can also run on the user's own model key,
+	// which the plan does not pay for. A session gets this provider only on
+	// evidence that Copilot billed it (AllowanceCovers), never by its adapter.
+	ProviderGitHubCopilot = "github-copilot"
 	// ProviderOpenRouter is OpenRouter's prepaid credits (issue #2009, epic
 	// #1977 §10 work package D), attributed to a session only by an observed
 	// route to openrouter.ai and only for a key whose requests OpenRouter
@@ -250,10 +256,11 @@ type RateLimitWindow struct {
 	ResetsAt int64 `json:"resets_at"`
 
 	// Measure names the explicit unit this window's usage is counted in
-	// when a provider exposes one (e.g. "requests", "tokens", "credits").
-	// Additive (issue #1994 / epic #1977 §7); empty for every window
-	// observed today, since UsedPercent is reported pre-normalized to a
-	// percentage regardless of the underlying counter.
+	// when a provider exposes one. Additive (issue #1994 / epic #1977 §7).
+	// Copilot's windows carry one of the Measure* constants (issue #2011),
+	// because the same plan can be counted in either of two units; Z.ai's
+	// carry zaiaccountapi's own "credits". An empty Measure means that no unit
+	// was named: UsedPercent is a percentage whatever the counter behind it.
 	Measure string `json:"measure,omitempty"`
 
 	// LimitKind says whether this window is a SUBSCRIPTION ALLOWANCE (what
@@ -282,6 +289,17 @@ type RateLimitWindow struct {
 	// every allowance window that predates this field.
 	LimitKind string `json:"limit_kind,omitempty"`
 }
+
+// Units for RateLimitWindow.Measure (issue #2011). They are different
+// counters: a number of one is never comparable with a number of the other,
+// nor with a token count.
+const (
+	// MeasureAICredits: GitHub AI credits, what a Copilot plan includes since
+	// 2026-06-01.
+	MeasureAICredits = "ai_credits"
+	// MeasurePremiumRequests: Copilot premium requests, the unit before that.
+	MeasurePremiumRequests = "premium_requests"
+)
 
 // Limit kinds for RateLimitWindow.LimitKind (issue #2013).
 const (

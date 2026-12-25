@@ -37,6 +37,8 @@ func TestBalanceCovers(t *testing.T) {
 
 		{"a credits balance never covers a BYOK request", keyA,
 			BalanceUse{Provider: "openrouter", Arrangement: BillingArrangementBYOK, Scope: BalanceScopeAPIKey, ScopeRef: "key-a"}, false},
+		{"a plan's allowance is not the prepaid balance", keyA,
+			BalanceUse{Provider: "openrouter", Arrangement: BillingArrangementPlanAllowance, Scope: BalanceScopeAPIKey, ScopeRef: "key-a"}, false},
 		{"an unestablished arrangement is not credits", keyA,
 			BalanceUse{Provider: "openrouter", Scope: BalanceScopeAPIKey, ScopeRef: "key-a"}, false},
 
@@ -61,8 +63,8 @@ func TestBalanceCovers(t *testing.T) {
 // TestBillingArrangementsIsClosed pins the vocabulary: "" is not a member,
 // and is what an unestablished arrangement reads as.
 func TestBillingArrangementsIsClosed(t *testing.T) {
-	if len(BillingArrangements) != 2 {
-		t.Fatalf("BillingArrangements = %v, want exactly provider-credits and byok", BillingArrangements)
+	if len(BillingArrangements) != 3 {
+		t.Fatalf("BillingArrangements = %v, want exactly provider-credits, byok and plan-allowance", BillingArrangements)
 	}
 	for _, a := range BillingArrangements {
 		if a == "" {

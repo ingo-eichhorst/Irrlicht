@@ -1,0 +1,21 @@
+{
+  "access_type_sku": "monthly_subscriber_quota",
+  "copilot_plan": "individual",
+  "token_based_billing": true,
+  "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
+  "quota_reset_date": "2027-01-01",
+  "quota_snapshots": {
+    "chat": {
+      "entitlement": "0",
+      "quota_remaining": 0,
+      "unlimited": true
+    },
+    "premium_interactions": {
+      "entitlement": "1000",
+      "quota_remaining": 750,
+      "quota_reset_at": 1798761600,
+      "token_based_billing": true,
+      "unlimited": false
+    }
+  }
+}

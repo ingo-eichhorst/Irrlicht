@@ -90,3 +90,13 @@ type PendingContributor interface {
 type SubagentCounter interface {
 	OpenSubagents(m *tailer.SessionMetrics) int
 }
+
+// BillingEvidencer is an optional refinement on LineParser. An adapter whose
+// transcript shows who was charged for the session's current model implements
+// it (GitHub Copilot, issue #2011). The answer is one of the
+// session.BillingArrangement* constants, or "" when nothing shows it. It lands
+// on SessionMetrics.BillingArrangement and on no other signal: state, tokens
+// and cost never read it.
+type BillingEvidencer interface {
+	BillingArrangement() string
+}

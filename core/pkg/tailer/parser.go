@@ -829,6 +829,28 @@ type ParserLedger struct {
 	// UnsupportedFormatVersion keeps a parser's terminal format refusal active
 	// when the tailer resumes after the rejected header.
 	UnsupportedFormatVersion string `json:"unsupported_format_version,omitempty"`
+	// Billing is what the Copilot parser knows about who was charged for the
+	// session (issue #2011). A ledger written before this field restores as nil,
+	// which reads as "not established" until the transcript shows it again.
+	Billing *BillingEvidence `json:"billing,omitempty"`
+}
+
+// BillingEvidence is a session-wide charge counter as last read, and what has
+// happened since (issue #2011). See copilot's billing.go for the rules.
+type BillingEvidence struct {
+	// Total is the counter's last reading; Known says that there is one to
+	// compare the next reading with.
+	Total int64 `json:"total,omitempty"`
+	Known bool  `json:"known,omitempty"`
+	// Used says that a model call may have been made since that reading.
+	Used bool `json:"used,omitempty"`
+	// Charged says that the counter rose since the last model change, with no
+	// subagent that may have caused it.
+	Charged bool `json:"charged,omitempty"`
+	// Subagent says that a subagent was at work since that reading, and
+	// RunningSubagents how many have started and not reported their end.
+	Subagent         bool `json:"subagent,omitempty"`
+	RunningSubagents int  `json:"running_subagents,omitempty"`
 }
 
 // ParserStateProvider is an optional interface for stateful parsers that can

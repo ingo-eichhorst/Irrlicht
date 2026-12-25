@@ -186,7 +186,7 @@ func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
 			}
 
 			revoked := false
-			for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, apis, mistralVibeAPI{})) {
+			for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, apis, mistralVibeAPI{}, copilotAccountAPI{})) {
 				if row.Identity.Name == stopped.permission {
 					if err := row.Permissions[0].Remove(); err != nil {
 						t.Fatal(err)

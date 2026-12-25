@@ -9,7 +9,25 @@
     "product names which of OpenRouter's three bounds a reading is (openrouteraccountapi/parser.go); DeepSeek sends none. The clients show it unchanged.",
     "failures[] is the note for each retrieval_failure: key_line on a reading scoped to one API key, line on every other reading, window quotas included. A key's note does not call the amount old: one of OpenRouter's two requests can fail while the other has just answered. The first three words are the daemon's (QuotaFailureReason in core/ports/outbound/accountquota.go); the other three are made up, to reach the rest of the classification. failed_opacity is how strongly a chip with such a note is drawn.",
     "label is the Settings row and the prefix of the overflow line; it is left out where the two clients already named the provider differently before #2009.",
-    "The quota ids are made up. A real one is a salted fingerprint that changes with every daemon start."
+    "The quota ids are made up. A real one is a salted fingerprint that changes with every daemon start.",
+    "tier_labels[] is the plan a chip names for a reading (#2011), null for none. A tier word that several providers use (pro, max, plus) is a brand name only on a reading whose confirmed provider sells that brand; every other reading gets its product, then the plain word. was is what every client said before #2011, on the rows where that was something else."
+  ],
+  "tier_labels": [
+    { "name": "Claude Max", "rate_limit": { "provider": "anthropic", "attribution_quality": "confirmed", "plan_type": "max" }, "label": "Claude Max" },
+    { "name": "Claude Pro", "rate_limit": { "provider": "anthropic", "attribution_quality": "confirmed", "plan_type": "pro" }, "label": "Claude Pro" },
+    { "name": "ChatGPT Plus", "rate_limit": { "provider": "openai", "attribution_quality": "confirmed", "plan_type": "plus" }, "label": "ChatGPT Plus" },
+    { "name": "a team plan with no product", "rate_limit": { "provider": "openai", "attribution_quality": "confirmed", "plan_type": "team" }, "label": "Team" },
+    { "name": "a Claude product and no plan type", "rate_limit": { "provider": "anthropic", "attribution_quality": "confirmed", "product": "claude_max" }, "label": "Claude Max" },
+    { "name": "no plan type and no product", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed" }, "label": null },
+    { "name": "Copilot by its product", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "product": "Copilot Free" }, "label": "Copilot Free" },
+    { "name": "Copilot Pro is not Claude Pro", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "plan_type": "pro", "product": "Copilot Pro" }, "label": "Copilot Pro", "was": "Claude Pro" },
+    { "name": "Copilot Max is not Claude Max", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "plan_type": "max" }, "label": "Max", "was": "Claude Max" },
+    { "name": "Z.ai's level pro", "rate_limit": { "provider": "zai", "attribution_quality": "confirmed", "plan_type": "pro", "product": "GLM Coding Plan" }, "label": "GLM Coding Plan", "was": "Claude Pro" },
+    { "name": "Z.ai's level max", "rate_limit": { "provider": "zai", "attribution_quality": "confirmed", "plan_type": "max", "product": "GLM Coding Plan" }, "label": "GLM Coding Plan", "was": "Claude Max" },
+    { "name": "ChatGPT Pro is not Claude Pro", "rate_limit": { "provider": "openai", "attribution_quality": "confirmed", "plan_type": "pro" }, "label": "ChatGPT Pro", "was": "Claude Pro" },
+    { "name": "Anthropic sells no Plus", "rate_limit": { "provider": "anthropic", "attribution_quality": "confirmed", "plan_type": "plus" }, "label": "Plus", "was": "ChatGPT Plus" },
+    { "name": "a provider nobody confirmed", "rate_limit": { "provider": "anthropic", "plan_type": "max" }, "label": "Max", "was": "Claude Max" },
+    { "name": "no provider at all", "rate_limit": { "plan_type": "plus" }, "label": "Plus", "was": "ChatGPT Plus" }
   ],
   "failed_opacity": 0.6,
   "failures": [

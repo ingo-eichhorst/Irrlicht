@@ -20,14 +20,14 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 |---|---|---|---|
 | Listening address | `127.0.0.1:7837`. `IRRLICHT_BIND_ADDR` changes it. | `core/pkg/daemonaddr/daemonaddr.go:93` | `TestDefaultBindAddrIsLoopback` (`core/pkg/daemonaddr/daemonaddr_test.go:41`) |
 | Malformed `IRRLICHT_BIND_ADDR` | Falls back to the default address | `core/pkg/daemonaddr/daemonaddr.go:99` | `TestResolveBindAddr` (`core/pkg/daemonaddr/daemonaddr_test.go:48`) |
-| Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup.go:555` | None |
+| Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup.go:556` | None |
 | WebSocket stream | Loopback peers with a loopback `Origin`, or none | `core/adapters/outbound/websocket/hub.go:25` | `TestLoopbackCheckOrigin` (`core/adapters/outbound/websocket/hub_test.go:14`), `TestGate_WebSocketRejectsForeignOrigin` (`core/cmd/irrlichd/main_test.go:205`) |
 | Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/cmd/irrlichd/hostcheck.go:66`; applied in `core/cmd/irrlichd/main.go:710` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/cmd/irrlichd/hostcheck_test.go:12`) |
-| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/handlers.go:1780`; applied in `core/cmd/irrlichd/startup.go:1112`, line 1121, line 1173 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:31`) |
-| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup.go:455`, lines 458–469 and 1128 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
+| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/handlers.go:1780`; applied in `core/cmd/irrlichd/startup.go:1116`, line 1125, line 1177 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:31`) |
+| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup.go:456`, lines 459–470 and 1132 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
-| Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup.go:509` | None |
-| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup.go:703`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup.go:510` | None |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup.go:704`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -35,7 +35,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
 | Every permission | Pending: no agent file is read or changed. The daemon only looks for running agent processes, to know which agents to ask about (`core/application/services/permission_service.go:24`). | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestPermissionStoreMissingFileIsEmptySet` (`core/adapters/outbound/filesystem/permission_store_test.go:11`) |
-| Permission mode | `ask` | `core/domain/config/config.go:188` | `TestDaemonStartupSmoke` (`core/cmd/irrlichd/daemon_smoke_test.go:39`) starts a real daemon and checks it |
+| Permission mode | `ask` | `core/domain/config/config.go:188` | `TestDaemonStartupSmoke` (`core/cmd/irrlichd/daemon_smoke_test.go:40`) starts a real daemon and checks it |
 | Permissions that need a person, in grant-all mode | Stay pending | `core/application/services/permission_service.go:412` | `TestGrantAll_LeavesAnExplicitGrantPermissionUnanswered` (`core/application/services/permission_explicit_grant_test.go:34`) |
 | Grant-all with an isolated state directory, writing to the user's real agent files | Refused. `IRRLICHT_ALLOW_SHARED_CONFIG_WRITES=1` allows it. | `core/domain/config/config.go:203` | `TestSharedConfigGate_RefusesTheUsersRealConfigAndNamesIt` (`core/application/services/permission_shared_config_gate_test.go:62`) |
 | Hook request without consent | Refused before the body is read | `core/adapters/inbound/agents/hookjson/decode.go:243` | `TestDecodeConfined_RefusesBeforeReadingAnything` (`core/adapters/inbound/agents/hookjson/consent_test.go:194`) |
@@ -48,7 +48,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:379` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
+| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:380` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
 | Quota requests with a credential | Off until their permission is granted | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestMistralVibeAPI_SweeperIsGatedOnTheDaemonsGrant` (`core/cmd/irrlichd/mistralvibe_effects_test.go:137`) |
 | Where such a request may go | A fixed list of HTTPS addresses | `core/adapters/outbound/accountquota/transport.go:137` | `TestHTTPTransport_UnknownDestinationRefusedBeforeAnyDial` (`core/adapters/outbound/accountquota/transport_test.go:313`), `TestNewHTTPTransport_RejectsNonHTTPS` (line 338) |
 | Redirects of such a request | All refused | `core/adapters/outbound/accountquota/transport.go:62` | `TestHTTPTransport_RefusesCrossHostRedirect` (`core/adapters/outbound/accountquota/transport_test.go:87`) |
@@ -61,7 +61,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Daemon log | Folder `0700`, file `0600` | `core/adapters/outbound/logging/logger.go:58`, line 66 | `TestLogger_FilePermissions` (`core/adapters/outbound/logging/logger_test.go:105`) |
 | Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
 | `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
-| Daemon socket folder | `0700` | `core/cmd/irrlichd/startup.go:519` | None |
+| Daemon socket folder | `0700` | `core/cmd/irrlichd/startup.go:520` | None |
 | Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
 
 ## macOS app

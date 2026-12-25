@@ -31,6 +31,7 @@ import (
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
 	permissionshandler "irrlicht/core/adapters/inbound/permissions"
 	sessionshandler "irrlicht/core/adapters/inbound/sessions"
+	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/git"
 	"irrlicht/core/adapters/outbound/mdns"
@@ -903,18 +904,21 @@ func herdrPaneRecorder(permService *services.PermissionService) services.HerdrPa
 
 // setAdapterLiveProbes registers the detection probes of the pseudo-adapters
 // whose rows are offered while their agent runs: Claude Code's
-// account-identity read, and Mistral Vibe's browser-session read (#2012),
+// account-identity read, Mistral Vibe's browser-session read (#2012),
 // offered while a vibe process runs and never keyed on Chrome's directory,
-// which would be a read before consent.
+// which would be a read before consent, and the GitHub Copilot plan quota
+// (#2011), which is offered while the Copilot CLI runs and not looked for in gh.
 func setAdapterLiveProbes(permService *services.PermissionService, allAgents []agent.Agent) {
 	permService.SetDetectionProbe(claudecode.AccountName, adapterLiveProbe(allAgents, claudecode.AdapterName))
 	permService.SetDetectionProbe(mistralvibe.Name, adapterLiveProbe(allAgents, vibe.AdapterName))
+	permService.SetDetectionProbe(copilotaccountapi.Name, adapterLiveProbe(allAgents, copilot.AdapterName))
 }
 
 // adapterLiveProbe is the detection probe for a pseudo-adapter whose
 // permission is relevant exactly when the named agent adapter is running
-// (Claude Code's account-identity read, Mistral Vibe's browser-session read),
-// so it is detected by that agent's live-process matcher.
+// (Claude Code's account-identity read, Mistral Vibe's browser-session read,
+// the GitHub Copilot plan quota), so it is detected by that agent's
+// live-process matcher.
 func adapterLiveProbe(allAgents []agent.Agent, adapterName string) func() bool {
 	var match agent.ProcessMatcher
 	for _, a := range allAgents {
@@ -1279,6 +1283,9 @@ type startBackgroundLoopsDeps struct {
 	// MistralVibeSweeper binds the Mistral Vibe plan reading to live vibe
 	// sessions (#2012); nil when its transport could not be built.
 	MistralVibeSweeper *services.MistralVibeSweeper
+	// CopilotAccountSweeper shows the GitHub Copilot plan on the sessions
+	// Copilot charged (#2011); nil when its transport could not be built.
+	CopilotAccountSweeper *services.CopilotAccountSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
 	// provider by their observed route, one per routedAccountProviders entry
 	// (Z.ai's and MiniMax's quotas, #2010; DeepSeek's and OpenRouter's
@@ -1320,6 +1327,9 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		}
 		if deps.MistralVibeSweeper != nil {
 			go deps.MistralVibeSweeper.Run(detectorCtx)
+		}
+		if deps.CopilotAccountSweeper != nil {
+			go deps.CopilotAccountSweeper.Run(detectorCtx)
 		}
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {

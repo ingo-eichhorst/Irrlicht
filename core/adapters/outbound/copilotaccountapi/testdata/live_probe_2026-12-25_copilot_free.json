@@ -1,0 +1,57 @@
+{
+  "about": [
+    "Issue #2011's one authenticated answer: Copilot Free, read by the maintainer on their own GitHub login.",
+    "Date: 2026-12-25, about 11:38 UTC, taken from the timestamps in the answer.",
+    "Command: gh api /copilot_internal/user --jq '{access_type_sku, copilot_plan, token_based_billing, quota_reset_date, quota_reset_date_utc, limited_user_reset_date, payer_type: .billable_owner.account_type, orgs: ((.organization_login_list // []) | length), quota_snapshots, keys: keys}'",
+    "printed is what that filter printed, not the body: payer_type and orgs are names the filter made up.",
+    "The HTTP status was not printed. gh exits with an error on anything but a 2xx, and this is a full answer."
+  ],
+  "gaps": [
+    "The filter's last field, keys (the names of all fields in the answer), is missing from what was pasted. So nothing here says which other fields the answer has.",
+    "What was pasted has a cut between chat and premium_interactions. VS Code's type names a third bucket, completions. Whether the answer had one is not known.",
+    "payer_type null means that billable_owner was null, or absent, or named no account_type. The filter cannot tell which.",
+    "The account had used nothing: every bucket is full. So this does not show which bucket a Copilot CLI turn on Copilot Free draws from."
+  ],
+  "printed": {
+    "access_type_sku": "free_limited_copilot",
+    "copilot_plan": "individual",
+    "limited_user_reset_date": null,
+    "orgs": 0,
+    "payer_type": null,
+    "quota_reset_date": "2027-01-01",
+    "quota_reset_date_utc": "2027-01-01T00:00:00.000Z",
+    "quota_snapshots": {
+      "chat": {
+        "credits_used": 0,
+        "entitlement": 200,
+        "has_quota": true,
+        "overage_count": 0,
+        "overage_permitted": false,
+        "percent_remaining": 100,
+        "quota_id": "chat",
+        "quota_remaining": 200,
+        "quota_reset_at": 0,
+        "remaining": 200,
+        "timestamp_utc": "2026-12-25T11:38:00.518Z",
+        "token_based_billing": true,
+        "unlimited": false
+      },
+      "premium_interactions": {
+        "credits_used": 0,
+        "entitlement": 0,
+        "has_quota": false,
+        "overage_count": 0,
+        "overage_permitted": false,
+        "percent_remaining": 0,
+        "quota_id": "premium_interactions",
+        "quota_remaining": 0,
+        "quota_reset_at": 0,
+        "remaining": 0,
+        "timestamp_utc": "2026-12-25T11:38:00.518Z",
+        "token_based_billing": true,
+        "unlimited": false
+      }
+    },
+    "token_based_billing": true
+  }
+}

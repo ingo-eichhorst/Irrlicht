@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
 | A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
-| A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, DeepSeek or OpenRouter key, read to fetch a quota or balance reading. |
+| A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
 | A6 | Agent configuration files | Irrlicht writes hook entries into them. A wrong write can break an agent or change what it runs. |
@@ -99,7 +99,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup.go:1112`, line 1173
+  only: `core/cmd/irrlichd/startup.go:1116`, line 1177
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:31`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -112,7 +112,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup.go:703`
+  `core/cmd/irrlichd/startup.go:704`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -129,7 +129,7 @@ L low, I high.
 
 - It takes an explicit setting, `IRRLICHT_BIND_ADDR`
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
-  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup.go:555`).
+  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup.go:556`).
 - The configuration page warns that the daemon has no authentication and
   belongs only on trusted networks (`site/docs/configuration.html:395`).
 
@@ -188,16 +188,30 @@ L low, I high.
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
+  | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:106`) | Sent to `api.github.com` |
 
-- The last six each have their own permission. The Mistral one can only be
-  granted by a person (`core/adapters/outbound/mistralvibe/permission.go:65`;
+- The last seven each have their own permission. Two of them can only be granted
+  by a person: the Copilot one
+  (`core/adapters/outbound/copilotaccountapi/permission.go:52`;
+  `TestCopilotPlan_GrantAllGrantsNothing`,
+  `core/cmd/irrlichd/copilotaccountapi_effects_test.go:334`) and the Mistral one
+  (`core/adapters/outbound/mistralvibe/permission.go:65`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
-  `core/cmd/irrlichd/mistralvibe_effects_test.go:173`), and its text asks the
+  `core/cmd/irrlichd/mistralvibe_effects_test.go:173`). The Mistral text asks the
   user to choose *Allow* and not *Always Allow* in the Keychain dialog
   (`core/adapters/outbound/mistralvibe/permission.go:38`).
 - The Keychain is read through Apple's `security` tool, found in fixed
   directories and not through `PATH`:
   `core/pkg/keychainlookup/keychainlookup_darwin.go:33`.
+- `gh` is found in fixed directories too, not through `PATH`
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:62`;
+  `TestInstalledGH_NeverSearchesPATH`,
+  `core/adapters/outbound/copilotaccountapi/ghlogin_test.go:183`). It runs
+  without `GH_TOKEN`, `GITHUB_TOKEN` and `COPILOT_GITHUB_TOKEN`, for at most
+  15 seconds, once per grant and per start of the daemon, and again after GitHub
+  refused the login. What
+  it writes to its error output is not read
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:92`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;
@@ -224,6 +238,11 @@ cookie (`core/adapters/outbound/mistralvibe/permission.go:28`). Other programs
 could then use the same grant. The Safe Storage key also stays in the daemon's
 memory while the permission is granted
 (`core/adapters/outbound/chromecookies/keycache.go:26`).
+
+The GitHub login is not a key for the quota alone. It can do whatever the user
+allowed `gh` to do, which usually includes writing to their repositories, and it
+stays in the daemon's memory while the permission is granted. The permission text
+says so (`core/adapters/outbound/copilotaccountapi/permission.go:31`).
 
 ### T5. Hostile content in transcripts, hooks or agent databases
 
@@ -284,7 +303,7 @@ does the Homebrew cask, which only quits the app
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:379`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:380`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:142`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
@@ -396,15 +415,16 @@ table would show wrong costs.
 
 L medium, I medium. This is a legal and account risk rather than an attack.
 
-Three quota readings call addresses that Irrlicht took from other open source
+Four quota readings call addresses that Irrlicht took from other open source
 tools and not from a provider's API documentation. This review did not search
-for such documentation:
+for such documentation, except for GitHub, where none was found:
 
 | Provider | Address | Where it is set |
 |---|---|---|
 | Mistral | `console.mistral.ai`, the web console's own query | `core/adapters/outbound/mistralvibe/destination.go:30` |
 | Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
 | Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
+| GitHub | `api.github.com/copilot_internal/user`, which VS Code calls itself | `core/adapters/outbound/copilotaccountapi/destination.go:26` |
 
 MiniMax, DeepSeek and OpenRouter are not in the table, because their addresses
 are documented for this use:
@@ -422,12 +442,14 @@ are dropped when the answer is read (`core/adapters/outbound/openrouteraccountap
 
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. No review of these terms is
-recorded in this repository.
+recorded in this repository, except a first reading of GitHub's
+(`docs/providers/catalog.md`, "GitHub Copilot, for #2011").
 
 Mitigation: each reading is off until the user grants a permission that names
 the address (`core/adapters/outbound/mistralvibe/permission.go:42`,
 `core/adapters/outbound/museaccountapi/permission.go:32`,
-`core/adapters/outbound/zaiaccountapi/permission.go:26`). Revoking it stops the
+`core/adapters/outbound/zaiaccountapi/permission.go:26`,
+`core/adapters/outbound/copilotaccountapi/permission.go:21`). Revoking it stops the
 calls. The permission texts do not mention the terms-of-use risk.
 
 ## Residual risks in short

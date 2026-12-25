@@ -187,6 +187,23 @@ describe('telling two keys apart (#2009)', () => {
   });
 });
 
+// Red-first (#2011): "pro" and "max" named Claude's plans, and "plus" ChatGPT's,
+// on every provider's chip. The rows with a `was` are the ones that were wrong.
+describe('the plan a chip names (#2011)', () => {
+  const tierOf = (impl, rate_limit) => impl.accountRows(
+    [{ snapshot: { windows: [], ...rate_limit }, providerKey: shipped.providerKeyFor(rate_limit) || 'unknown:x', key: 'k', accountRef: '' }],
+    {})[0].tierLabel || null;
+
+  test.each(table.tier_labels.map((c) => [c.name, c]))('%s', (_, c) => {
+    expect(tierOf(shipped, c.rate_limit)).toBe(c.label);
+  });
+
+  test('the table still holds rows of both kinds', () => {
+    expect(table.tier_labels.filter((c) => c.was).length).toBeGreaterThanOrEqual(8);
+    expect(table.tier_labels.filter((c) => !c.was).length).toBeGreaterThanOrEqual(6);
+  });
+});
+
 describe('hiding a key (#2163, #2009)', () => {
   const chips = chipsOf('two keys of one provider');
   const [a, b] = chips.map((c) => c.key);

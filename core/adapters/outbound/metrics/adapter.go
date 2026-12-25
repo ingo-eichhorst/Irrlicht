@@ -120,6 +120,16 @@ func (a *Adapter) countOpenSubagents(name string, m *tailer.SessionMetrics, p ta
 	return 0
 }
 
+// billingArrangement is what the live parser's transcript shows about who pays
+// for the session's current model (agent.BillingEvidencer, issue #2011), "" for
+// an adapter that reports nothing.
+func billingArrangement(p tailer.TranscriptParser) string {
+	if be, ok := p.(agent.BillingEvidencer); ok {
+		return be.BillingArrangement()
+	}
+	return ""
+}
+
 // ComputeMetrics analyses the transcript at transcriptPath and returns session metrics.
 // The adapter parameter selects the correct transcript parser.
 // Returns (nil, nil) when the transcript doesn't exist yet or yields no data.
@@ -170,6 +180,7 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	// replay paths. Everything below is a live-only enrichment.
 	result := a.converter.Convert(m)
 	result.OpenSubagents = a.countOpenSubagents(adapter, m, lt.p)
+	result.BillingArrangement = billingArrangement(lt.p)
 	if m.RateLimit != nil {
 		result.RateLimit = tailerRateLimitToDomain(m.RateLimit)
 		history := tailerRateLimitHistoryToDomain(m.RateLimitHistory)

@@ -376,18 +376,27 @@ struct RateLimitInfo: Codable, Hashable {
         return nonZero.max { $0.usedPercent < $1.usedPercent }
     }
 
-    /// Returns a friendly tier label for tooltip / display, e.g. "Claude
-    /// Max", "ChatGPT Plus", or nil when planType is empty/unset.
+    /// Tier words that are a brand name at the provider that sells the plan.
+    /// The same words are plan names elsewhere (Copilot Pro and Max, Z.ai's
+    /// levels), so a word is looked up under the confirmed provider only
+    /// (#2011). Mirrors `BRANDED_TIERS` in the web's quotaChips.js.
+    private static let brandedTiers = [
+        "anthropic": ["max": "Claude Max", "pro": "Claude Pro"],
+        "openai": ["plus": "ChatGPT Plus", "pro": "ChatGPT Pro"],
+    ]
+
+    /// The confirmed provider's own name for the plan, e.g. "Claude Max", or
+    /// nil when it has none for this tier word.
+    private var brandedTierLabel: String? {
+        guard let provider = providerKey(adapter: nil), let planType else { return nil }
+        return Self.brandedTiers[provider]?[planType]
+    }
+
+    /// A label for the plan type alone: the confirmed provider's own name for
+    /// it, else the tier word capitalised. nil when planType is empty/unset.
     var planTypeLabel: String? {
         guard let pt = planType, !pt.isEmpty else { return nil }
-        switch pt {
-        case "max": return "Claude Max"
-        case "pro": return "Claude Pro"
-        case "plus": return "ChatGPT Plus"
-        case "team": return "Team"
-        case "enterprise": return "Enterprise"
-        default: return pt.capitalized
-        }
+        return brandedTierLabel ?? pt.capitalized
     }
 
     /// Provider identity — the daemon's confirmed `provider` field is the
@@ -495,8 +504,9 @@ struct RateLimitInfo: Codable, Hashable {
         }
     }
 
-    /// Tier label for chips/tooltips: plan type first, then product.
-    var tierLabel: String? { planTypeLabel ?? productLabel }
+    /// Tier label for chips/tooltips: the confirmed provider's own name for the
+    /// plan, then the product, then the plain tier word.
+    var tierLabel: String? { brandedTierLabel ?? productLabel ?? planTypeLabel }
 
     /// The provider's name for a chip with no tier label: its own spelling
     /// where that is not the capitalised key. Mirrors the web's

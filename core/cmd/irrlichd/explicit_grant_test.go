@@ -20,7 +20,7 @@ import (
 // granted.
 func TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll(t *testing.T) {
 	copies, explicit := inertCatalogCopies()
-	if want := []string{"mistral-vibe-browser-session/browser-session"}; !slices.Equal(explicit, want) {
+	if want := []string{"mistral-vibe-browser-session/browser-session", "github-copilot-account-api/account-api"}; !slices.Equal(explicit, want) {
 		t.Fatalf("permissions requiring an explicit grant = %q, want %q", explicit, want)
 	}
 
