@@ -11,8 +11,10 @@
 - Merge the open PRs that are safe with `/ir:pr-merge [--dry-run]`. It is the one
   skill that merges other contributors' PRs (`/ir:release` merges only its own
   release PR). `tools/pr-merge-candidates.sh` decides whether a PR may merge, and
-  the LLM review can only veto. It holds only suspicious PRs for a human:
-  external authors, and content nobody can review.
+  the LLM review can only veto. It covers dependabot and external PRs only.
+- The daily pass never touches our own PRs, so mark finished work ready; a draft
+  or a label is not needed to keep it away. Check your own PR yourself, right
+  after the work, with `/ir:pr-merge <N>`, and tell the owner the result.
 - NEVER RUN: the Workflow tool (multi-agent orchestration) if not explicitly requested (too expensive)
 
 ## Process Rules

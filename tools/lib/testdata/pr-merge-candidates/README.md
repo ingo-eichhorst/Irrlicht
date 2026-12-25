@@ -5,7 +5,8 @@ Payloads served by `gh-stub.sh` to `tools/pr-merge-candidates.sh` under
 
 ## Worlds
 
-- `world/` — 65 PRs, one per decision row. `pr-list.json` answers
+- `world/` — 65 PRs, one per decision row. The rows run with `--pr all`; the
+  daily pass (no argument) must skip the 47 trusted ones as `own-work`. `pr-list.json` answers
   `gh pr list --json …`, `collaborators.json` answers
   `gh api repos/{owner}/{repo}/collaborators?permission=push`. Each `<N>/`
   holds `comments.json`, `files.json`, `tree.json`, `commits.json`

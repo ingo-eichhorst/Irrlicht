@@ -40,18 +40,23 @@ cp "$TD/gh-stub.sh" "$WORK/bin/gh"
 chmod +x "$WORK/bin/gh"
 LOG="$WORK/gh.log"
 
-# run_world <world> [ENV=value ...] — sets GOT (exit status); stdout lands in
-# $WORK/out, stderr in $WORK/err, every gh call in $LOG.
+# run_world <world> [ENV=value ...] — runs the script with the arguments in
+# ARGS and sets GOT (exit status); stdout lands in $WORK/out, stderr in
+# $WORK/err, every gh call in $LOG.
+ARGS=()
 run_world() {
   local world="$1"
   shift
   : >"$LOG"
   env "$@" PATH="$WORK/bin:$PATH" PRM_STUB_WORLD="$TD/$world" PRM_STUB_LOG="$LOG" \
-    bash "$SCRIPT" >"$WORK/out" 2>"$WORK/err"
+    bash "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"} >"$WORK/out" 2>"$WORK/err"
   GOT=$?
 }
 
 # ── 1. The fixture world ─────────────────────────────────────────────────────
+# `--pr all` classifies own PRs too, so every rule has its row here. What the
+# daily pass (no argument) does with them is section 1b.
+ARGS=(--pr all)
 run_world world
 if [ "$GOT" -ne 0 ]; then
   fail "the fixture world must exit 0 (PRs are actionable), got $GOT"
@@ -217,6 +222,43 @@ m112=$(jq -c '.prs[] | select(.number == 112) | .marker' "$WORK/world.json")
 grep -q -- '--paginate repos/{owner}/{repo}/collaborators' "$LOG" ||
   fail 'the collaborator list was not read with --paginate'
 
+# ── 1b. The daily pass leaves own PRs alone (owner decision 2026-12-25) ──────
+# Without an argument a trusted PR is `skip` with the one reason `own-work`,
+# whatever else is true of it: green, red, conflicting, held or draft. It must
+# not carry ci-failed or not-clean either, because Factory's PR steward picks
+# the PRs it repairs by those two reasons.
+cp "$LOG" "$WORK/all.log"
+ARGS=()
+run_world world
+cp "$WORK/out" "$WORK/daily.json"
+n_own=$(jq '[.prs[] | select(.tier == "trusted")] | length' "$WORK/world.json")
+[ "$n_own" -gt 0 ] || fail 'daily pass — the fixture world holds no trusted PR, so nothing below is tested'
+bad=$(jq -c '[.prs[] | select(.tier == "trusted") | select(.decision != "skip" or .reasons != ["own-work"] or .sensitive_hits != [] or .marker != null) | .number]' "$WORK/daily.json")
+got_own=$(jq '[.prs[] | select(.tier == "trusted")] | length' "$WORK/daily.json")
+if [ "$GOT" -eq 0 ] && [ "$bad" = '[]' ] && [ "$got_own" = "$n_own" ]; then
+  echo "  PASS: the daily pass skips all $n_own own PRs as own-work"
+else
+  fail "daily pass — wanted $n_own own PRs, each skip/own-work; got exit $GOT, $got_own own PRs, not left alone: $bad"
+fi
+# Nothing is read about an own PR beyond the one list call: #104 is trusted and
+# green, so any read below would be the start of a review.
+own_reads=$(grep -E '/(pulls|issues)/104/' "$LOG")
+all_reads=$(grep -cE '/(pulls|issues)/104/' "$WORK/all.log")
+if [ -z "$own_reads" ] && [ "$all_reads" -gt 0 ]; then
+  echo '  PASS: the daily pass reads nothing more about own PR #104'
+else
+  fail "daily pass — own PR #104 was read ($own_reads), or --pr all never read it ($all_reads calls)"
+fi
+# Every dependabot and external PR is decided exactly as `--pr all` decides it.
+others='[.prs[] | select(.tier != "trusted")]'
+if [ "$(jq -c "$others" "$WORK/daily.json")" = "$(jq -c "$others" "$WORK/world.json")" ] &&
+  [ "$(jq "$others | length" "$WORK/daily.json")" -gt 0 ]; then
+  echo '  PASS: the daily pass decides every dependabot and external PR as before'
+else
+  fail 'daily pass — a dependabot or external PR is decided differently from --pr all'
+fi
+cp "$WORK/all.log" "$LOG"
+
 # ── 2. Nothing attacker-controlled reaches the output ────────────────────────
 leaks=0
 # One jq pass: every title line, body line and non-required check name that
@@ -299,14 +341,17 @@ fi
 # step 2 reviews for the owner. Any other hold is labelled and marked from the
 # classifier's fields alone, so on its own it exits 1. Its row is still
 # printed and still counts as actionable, so a run that does start holds it.
-# One-PR runs of the fixture world: #116 a trusted PR's first hold and #110 a
+# One-PR runs of the fixture world, through `--pr <N>`, which is also how the
+# session that did the work checks its own PR: #116 a trusted PR's first hold and #110 a
 # held PR re-pushed after its marker (the two cases the gate was reported
 # for), and #106 a dependabot major, which no longer starts an agent either.
 # #108 only touches a sensitive location, so it is an ordinary review.
 alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent>
   local label="$1" num="$2" want_rc="$3" want="$4,$5" got
-  run_world world PRM_STUB_ONLY_PR="$num"
-  got=$(jq -r 'if (.prs | length) == 1 then "\(.prs[0].decision),\(.needs_agent)" else "wrong PR count" end' "$WORK/out" 2>/dev/null)
+  ARGS=(--pr "$num")
+  run_world world
+  ARGS=()
+  got=$(jq -r --argjson n "$num" 'if [.prs[].number] == [$n] then "\(.prs[0].decision),\(.needs_agent)" else "wrong PR list" end' "$WORK/out" 2>/dev/null)
   if [ "$GOT" -eq "$want_rc" ] && [ "$got" = "$want" ]; then
     echo "  PASS: #$num $label alone exits $want_rc (decision,needs_agent = $got)"
   else
@@ -319,6 +364,15 @@ alone 'sensitive path'         108 0 review 1
 alone 'unusual file name'      116 1 hold   0
 alone 're-pushed after a hold' 110 1 hold   0
 alone 'dependabot major'       106 1 hold   0
+# An own PR starts no agent on the daily pass, even when it is the only one
+# open: this is what keeps the Factory gate from starting on our own work.
+run_world world PRM_STUB_ONLY_PR=104
+got=$(jq -c '[.needs_agent, .actionable, (.prs[0] | .number, .decision)]' "$WORK/out" 2>/dev/null)
+if [ "$GOT" -eq 1 ] && [ "$got" = '[0,0,104,"skip"]' ]; then
+  echo '  PASS: an own PR alone starts no agent on the daily pass'
+else
+  fail "daily pass — own PR #104 alone must exit 1 with nothing actionable, got exit $GOT and $got"
+fi
 
 refuse() { # refuse <label> <world> [ENV=value ...]
   local label="$1" world="$2"
@@ -337,6 +391,11 @@ refuse 'gh failing'                    world PRM_STUB_FAIL=1
 refuse 'an HTTP error on the collaborator list' world PRM_STUB_FAIL_ON=collaborators
 refuse 'non-JSON from pr list'         world 'PRM_STUB_GARBAGE_ON=pr list'
 refuse 'an empty collaborator list'    nocollab
+# A PR that is not open has no verdict; an empty list with exit 1 would read as
+# "nothing stands in the way".
+ARGS=(--pr 999)
+refuse 'a --pr number that is not open' world
+ARGS=()
 
 # A check on both lists would let a required check be red. The lists are
 # constants, so the refusal is driven from a copy of the script.
@@ -357,7 +416,9 @@ fi
 # world is enough: rows #145-#148 already show the rest of a run continuing.
 # A trusted hold alone needs no review, so the answer is exit 1 with the row
 # printed, never the refusal's exit 2 with nothing.
-run_world world PRM_STUB_ONLY_PR=104 PRM_STUB_GARBAGE_ON=pulls/104/files
+ARGS=(--pr 104)
+run_world world PRM_STUB_GARBAGE_ON=pulls/104/files
+ARGS=()
 r104=$(jq -c 'if (.prs | length) == 1 then .prs[0] | [.decision, .reasons] else "wrong PR count" end' "$WORK/out" 2>/dev/null)
 if [ "$GOT" -eq 1 ] && [ "$r104" = '["hold",["unreadable:files"]]' ]; then
   echo '  PASS: non-JSON on one PR'"'"'s files holds that PR and the run continues'
@@ -369,6 +430,9 @@ fi
 . tools/lib/checker-assert.sh
 run_script() { PATH="$WORK/bin:$PATH" PRM_STUB_WORLD="$TD/world" bash "$SCRIPT" "$@"; }
 assert_checker_rc run_script 'an unknown argument refuses' 2 'unknown argument' --frobnicate
+assert_checker_rc run_script '--pr without a number refuses' 2 'wants an open PR number' --pr
+assert_checker_rc run_script '--pr with something else refuses' 2 'wants an open PR number' --pr 1x
+assert_checker_rc run_script 'a second PR number refuses' 2 'one PR at a time' --pr 104 105
 
 # ── 5. Vacuity guard — the real repository, through the real gh ─────────────
 # Every case above passes against payloads shaped like gh's. This one checks
