@@ -16,7 +16,10 @@ import (
 //
 // It only ever touches a snapshot stamped with provider: a write refuses to
 // replace another provider's snapshot, and a clear leaves any other
-// provider's snapshot alone. An id that is not in the repo when it loads
+// provider's snapshot alone. It also refuses a reading that does not fit what
+// the stored session's transcript says about who pays (session.ReadingFits): a
+// sweep decides on a session it listed before its request. An id that is not in
+// the repo when it loads
 // (reaped since the caller listed it) is a no-op. That does not cover a
 // delete landing between its Load and Save: PIDManager.deleteSession calls
 // repo.Delete without taking the session-state lock (pid_manager.go,
@@ -55,6 +58,13 @@ func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap 
 			current = state.Metrics.RateLimit
 		}
 		if current != nil && current.Provider != provider {
+			return
+		}
+		arrangement := ""
+		if state.Metrics != nil {
+			arrangement = state.Metrics.BillingArrangement
+		}
+		if !session.ReadingFits(snap, arrangement) {
 			return
 		}
 		switch {

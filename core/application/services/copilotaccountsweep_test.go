@@ -45,7 +45,7 @@ func newCopilotSweep(t *testing.T, answer func(n int) (string, error), sessions 
 	poller.now = func() time.Time { return s.clock }
 	s.CopilotAccountSweeper = NewCopilotAccountSweeper(CopilotAccountSweeperDeps{
 		Sessions: staticSessions(sessions), Writer: s.writer, Poller: poller, Resolver: s.logins,
-		Transport: s.transport, Granted: s.granted.Load, Adapter: "copilot", Log: s.log, Interval: time.Minute,
+		Transport: s.transport, Granted: s.granted.Load, Grants: func() int64 { return 1 }, Adapter: "copilot", Log: s.log, Interval: time.Minute,
 	})
 	return s
 }

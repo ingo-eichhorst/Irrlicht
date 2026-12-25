@@ -15,7 +15,8 @@ import (
 
 // CopilotAccountQuotaKey is the one key the Copilot plan is polled under, so a
 // daemon makes one poll however many sessions it watches. The account is "the
-// login gh stores": the credential is read once per grant and names no account,
+// login gh stores": the credential is read once per grant and daemon run
+// (again only after a refused login) and names no account,
 // and a revoke drops both it and the reading (copilotaccountapi_effects.go).
 func CopilotAccountQuotaKey() AccountQuotaKey {
 	return AccountQuotaKey{

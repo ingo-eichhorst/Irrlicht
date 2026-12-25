@@ -107,7 +107,8 @@ type plan struct {
 // getChatEntitlement, the other pairs from SIMULATED_PLANS, the answers it makes
 // up for its own testing. That table is weak evidence. It gives Copilot Free the
 // copilot_plan "free", and the recorded answer has "individual". A pair that is
-// not here is refused, so a wrong row shows nothing rather than another plan.
+// not here is refused, so a plan whose pair differs from its row shows nothing.
+// Nothing guards against a row whose pair GitHub uses for another product.
 // The yearly plans are not here: no source names their sku.
 var plans = []plan{
 	{"free_limited_copilot", []string{"individual"}, "Copilot Free", bucketChat},

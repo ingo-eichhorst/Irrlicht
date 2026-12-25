@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents/copilot"
@@ -25,16 +26,18 @@ func copilotAccountAPIEffects(logger outbound.Logger, poller *services.AccountPo
 // newCopilotAccountAPI is copilotAccountAPIEffects over a given login reader,
 // so a test never runs the real gh.
 //
-// The login is read once per grant (services.GrantCredentialCache). Start only
-// drops the read an earlier grant kept. It reads nothing itself, because the
-// daemon re-applies a persisted grant at every start: the first read is the
-// sweep's, when there is a session that Copilot charged.
+// The login is read once per grant and daemon run, and again after GitHub
+// refused it (services.GrantCredentialCache). Start only drops the read an
+// earlier grant kept. It reads nothing itself, because the daemon re-applies a
+// persisted grant at every start: the first read is the sweep's, when there is
+// a session that Copilot charged.
 //
 // Stop revokes the poller's Copilot entry, which cancels a request in flight
 // and a run of gh with it, and then drops the login. The sweep takes the
 // reading off the sessions on its next tick.
 func newCopilotAccountAPI(logger outbound.Logger, poller *services.AccountPoller, login outbound.CredentialResolver) copilotAccountAPI {
-	api := copilotAccountAPI{poller: poller, login: services.NewGrantCredentialCache(login, copilotaccountapi.KeepFailure)}
+	api := copilotAccountAPI{poller: poller, grants: new(atomic.Int64),
+		login: services.NewGrantCredentialCache(login, copilotaccountapi.KeepFailure)}
 	// The destination is a fixed literal, so an error here is a coding mistake.
 	// It is logged once and leaves no transport, so sweeper returns nil.
 	if t, err := accountquota.NewHTTPTransport([]outbound.FixedDestination{copilotaccountapi.Destination()}); err != nil {
@@ -44,6 +47,7 @@ func newCopilotAccountAPI(logger outbound.Logger, poller *services.AccountPoller
 	}
 	api.Start = func() error {
 		api.login.Reset()
+		api.grants.Add(1)
 		return nil
 	}
 	api.Stop = func() error {
@@ -60,6 +64,7 @@ type copilotAccountAPI struct {
 
 	poller    *services.AccountPoller
 	login     *services.GrantCredentialCache
+	grants    *atomic.Int64 // how often Start ran
 	transport outbound.AccountQuotaTransport
 }
 
@@ -83,6 +88,7 @@ func (c copilotAccountAPI) sweeper(detector *services.SessionDetector, repo outb
 		Granted: func() bool {
 			return perms.Granted(copilotaccountapi.Name, agent.AccountAPIPermissionKey)
 		},
+		Grants:   c.grants.Load,
 		Adapter:  copilot.AdapterName,
 		Log:      logger,
 		Interval: copilotAccountSweepInterval,

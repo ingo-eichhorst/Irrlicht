@@ -13,15 +13,19 @@ import (
 )
 
 // feedBilling runs events through a fresh parser. An event is its type, or for
-// a usage reading "checkpoint 5" / "shutdown 5" with the running total.
+// a usage reading "checkpoint 5" / "shutdown 5" with the running total. A "*"
+// before the type puts a subagent's agentId on it.
 func feedBilling(t *testing.T, p *Parser, events ...string) {
 	t.Helper()
 	short := map[string]string{
 		"start": evSessionStart, "resume": evSessionResume, "model": evModelChange, "auto": evAutoModeResolved,
 		"turn": evTurnStart, "message": evAssistantMessage, "compaction": evCompactionStart,
 		"checkpoint": evUsageCheckpoint, "shutdown": evShutdown, "user": evUserMessage,
+		"started": "subagent.started", "completed": "subagent.completed", "failed": "subagent.failed",
+		"selected": "subagent.selected", "deselected": "subagent.deselected",
 	}
 	for _, e := range events {
+		e, bySubagent := strings.CutPrefix(e, "*")
 		name, total, hasTotal := strings.Cut(e, " ")
 		typ, ok := short[name]
 		if !ok {
@@ -34,6 +38,9 @@ func feedBilling(t *testing.T, p *Parser, events ...string) {
 		var raw map[string]any
 		if err := json.Unmarshal([]byte(`{"type":"`+typ+`","timestamp":"2026-08-05T17:30:40Z","data":`+data+`}}`), &raw); err != nil {
 			t.Fatal(err)
+		}
+		if bySubagent {
+			raw["agentId"] = "call_1"
 		}
 		p.ParseLine(raw)
 	}
@@ -67,7 +74,23 @@ func TestBillingEvidence_NeedsARiseSinceTheLastModelChange(t *testing.T) {
 		{"a turn no message came back for, charged before the change",
 			[]string{"start", "model", "turn", "model", "checkpoint 5"}, ""},
 		{"a compaction charged before the change", []string{"start", "model", "compaction", "model", "checkpoint 5"}, ""},
+		{"a reply without a turn start, charged before the change", []string{"start", "model", "message", "model", "checkpoint 5"}, ""},
 		{"a turn that charged nothing", []string{"start", "model", "turn", "message", "checkpoint 5", "turn", "message", "checkpoint 5"}, ""},
+
+		{"a subagent's charge while the main model may be the user's own",
+			[]string{"start", "model", "turn", "message", "*started", "*message", "*completed", "turn", "message", "checkpoint 5"}, ""},
+		{"a subagent still at work when the user switched to their own model",
+			[]string{"start", "model", "turn", "message", "checkpoint 5", "turn", "*started", "message", "checkpoint 7", "model", "turn", "message", "checkpoint 9"}, ""},
+		{"a subagent still at work after the next reading",
+			[]string{"start", "model", "turn", "*started", "message", "checkpoint 5", "turn", "message", "checkpoint 9"}, ""},
+		{"a subagent known by its reply alone", []string{"start", "model", "turn", "message", "*message", "checkpoint 5"}, ""},
+		{"a turn after the subagent is done", []string{"start", "model", "turn", "*started", "*completed", "message", "checkpoint 5", "turn", "message", "checkpoint 9"}, charged},
+		{"a turn after the subagent failed", []string{"start", "model", "turn", "*started", "*failed", "message", "checkpoint 5", "turn", "message", "checkpoint 9"}, charged},
+		{"a resume after a subagent that never reported its end",
+			[]string{"start", "model", "turn", "*started", "message", "checkpoint 5", "resume", "turn", "message", "checkpoint 9", "turn", "message", "checkpoint 11"}, charged},
+		{"a subagent on a session Copilot charged before", []string{"start", "model", "turn", "message", "checkpoint 5", "turn", "*started", "*completed", "message", "checkpoint 9"}, charged},
+		{"right after a custom agent was selected", []string{"start", "model", "turn", "message", "checkpoint 5", "selected"}, ""},
+		{"right after a custom agent was deselected", []string{"start", "model", "turn", "message", "checkpoint 5", "deselected"}, ""},
 
 		{"the first reading of a transcript joined in the middle", []string{"turn", "message", "checkpoint 5"}, ""},
 		{"the second reading of a transcript joined in the middle", []string{"checkpoint 5", "turn", "message", "checkpoint 6"}, charged},
@@ -114,6 +137,15 @@ func TestBillingEvidence_SurvivesADaemonRestart(t *testing.T) {
 		t.Fatalf("a turn begun before the restart was charged to the model after it: arrangement = %q", got)
 	}
 
+	// A subagent that was at work before the restart still is after it.
+	p = &Parser{}
+	feedBilling(t, p, "start", "model", "turn", "*started", "message", "checkpoint 5")
+	p = restart(p)
+	feedBilling(t, p, "turn", "message", "checkpoint 9")
+	if got := p.BillingArrangement(); got != "" {
+		t.Fatalf("a subagent begun before the restart may have been charged: arrangement = %q", got)
+	}
+
 	// A ledger from before this evidence existed.
 	old := &Parser{}
 	old.SetParserLedger(tailer.ParserLedger{})
@@ -129,36 +161,41 @@ var userOwnModels = map[string]bool{"irrlicht-quota-model": true, "irrlicht-turn
 
 // TestBillingEvidence_OverTheCommittedRecordings checks the rule against what
 // the CLI wrote: at every reading that follows a model reply, the session is
-// charged if, and only if, the model is a Copilot-hosted one.
+// charged if, and only if, the model is a Copilot-hosted one. The two sessions
+// with subagents are the exception: the total does not say who raised it.
 func TestBillingEvidence_OverTheCommittedRecordings(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", "..", "..", "..", "..", "replaydata", "agents",
 		"copilot", "scenarios", "*", "recordings", "*", "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	charged, uncharged := 0, 0
+	charged, uncharged, shared := 0, 0, 0
 	for _, path := range files {
 		for _, r := range readingsAfterAReply(t, path) {
 			want := ""
-			if !userOwnModels[r.model] {
+			switch {
+			case r.subagents:
+				shared++
+			case userOwnModels[r.model]:
+				uncharged++
+			default:
 				want = session.BillingArrangementPlanAllowance
 				charged++
-			} else {
-				uncharged++
 			}
 			if r.arrangement != want {
 				t.Errorf("%s line %d, model %s: arrangement = %q, want %q", path, r.line, r.model, r.arrangement, want)
 			}
 		}
 	}
-	if charged < 40 || uncharged < 1 {
-		t.Fatalf("vacuity: %d charged and %d uncharged readings in %d recordings", charged, uncharged, len(files))
+	if charged < 40 || uncharged < 1 || shared < 2 {
+		t.Fatalf("vacuity: %d charged, %d uncharged and %d readings with subagents in %d recordings", charged, uncharged, shared, len(files))
 	}
 }
 
 type billingReading struct {
 	line               int
 	model, arrangement string
+	subagents          bool // one ran in the session before the reading
 }
 
 // readingsAfterAReply feeds a recording to one parser and returns what it says
@@ -170,7 +207,7 @@ func readingsAfterAReply(t *testing.T, path string) (out []billingReading) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	p, model := &Parser{}, ""
+	p, model, subagents := &Parser{}, "", false
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 1<<20), 1<<26)
 	for line := 1; sc.Scan(); line++ {
@@ -180,12 +217,13 @@ func readingsAfterAReply(t *testing.T, path string) (out []billingReading) {
 		}
 		p.ParseLine(raw)
 		data, _ := raw["data"].(map[string]any)
+		subagents = subagents || raw["agentId"] != nil
 		switch raw["type"] {
 		case evAssistantMessage:
 			model = str(data, "model")
 		case evUsageCheckpoint, evShutdown:
 			if model != "" {
-				out = append(out, billingReading{line, model, p.BillingArrangement()})
+				out = append(out, billingReading{line, model, p.BillingArrangement(), subagents})
 			}
 			model = ""
 		}

@@ -22,9 +22,12 @@ type CopilotAccountSweeperDeps struct {
 	Resolver  outbound.CredentialResolver
 	Transport outbound.AccountQuotaTransport
 	Granted   func() bool
-	Adapter   string
-	Log       outbound.Logger
-	Interval  time.Duration
+	// Grants counts the grants so far. The log line of a failure asks the user
+	// to grant again, so a failure after a new grant is logged anew.
+	Grants   func() int64
+	Adapter  string
+	Log      outbound.Logger
+	Interval time.Duration
 }
 
 // CopilotAccountSweeper reconciles every live top-level Copilot CLI session
@@ -41,10 +44,11 @@ type CopilotAccountSweeperDeps struct {
 // evidence. A tick with no charged session reads no login and sends nothing.
 type CopilotAccountSweeper struct {
 	deps CopilotAccountSweeperDeps
-	// failing is the kind of the current failure streak, listFailing marks a
-	// session-listing one; each streak is logged once. Both are touched only
-	// from the sweep goroutine.
+	// failing is the kind of the current failure streak and grants the grant it
+	// belongs to, listFailing marks a session-listing streak; each streak is
+	// logged once. All are touched only from the sweep goroutine.
 	failing     failureKind
+	grants      int64
 	listFailing bool
 }
 
@@ -157,10 +161,13 @@ func copilotUse(st *session.SessionState) session.AllowanceUse {
 	return use
 }
 
-// logOutcome logs err once per failure streak. An answer that was refused is
-// told apart from none at all, so a network failure first does not hide that
-// the plan is one Irrlicht does not show.
+// logOutcome logs err once per failure streak. A new grant starts a new streak.
+// An answer that was refused is told apart from none at all, so a network
+// failure first does not hide that the plan is one Irrlicht does not show.
 func (s *CopilotAccountSweeper) logOutcome(err error) {
+	if n := s.deps.Grants(); n != s.grants {
+		s.grants, s.failing = n, ""
+	}
 	kind := failureKind("")
 	switch {
 	case errors.Is(err, errResponseRefused):

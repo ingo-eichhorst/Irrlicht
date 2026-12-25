@@ -19,10 +19,13 @@
 # Phase 3 — which session
 #   B1 the plan covering a session on the user's own key
 #   B2 the plan covering a session with no evidence of who paid
-#   B3 the sweep not asking the rule; end to end
+#   B3 the sweep not asking the rule
 #   E1 any total above zero taken as evidence (agents/copilot/billing.go)
 #   E2 the evidence kept over a model change
 #   E3 a charge from before the model change counted for the model after it
+#   E4 a subagent's charge counted for the main model
+#   M1 the plan kept on the session by the pass that read the model change
+#   M2 the plan saved on a session that moved on during the request
 #   Z1 a failed poll shown as nothing used
 # Phase 4 — the login
 #   L1 a token from the environment used in place of the stored login
@@ -30,6 +33,7 @@
 #   L3 grant-all granting the permission; end to end
 #   L4 a failed read of the login repeated on the poll's schedule
 #   L5 the daemon offering the row and not starting the sweep
+#   L6 a new grant that fails like the last one logging nothing
 #
 # Shape follows tools/lib/minimax-coding-plan-mutations_test.sh: tools/mutate.sh
 # applies each mutation and restores byte-for-byte without touching git.
@@ -126,6 +130,8 @@ EVIDENCE_GO="core/adapters/inbound/agents/copilot/billing.go"
 POLL_GO="core/application/services/copilotaccountpoll.go"
 SWEEP_GO="core/application/services/copilotaccountsweep.go"
 STARTUP_GO="core/cmd/irrlichd/startup.go"
+METRICS_GO="core/domain/session/metrics.go"
+WRITER_GO="core/application/services/session_detector_ratelimit.go"
 ACCOUNT_PKG="./core/adapters/outbound/copilotaccountapi/"
 DOMAIN_PKG="./core/domain/session/"
 AGENT_PKG="./core/adapters/inbound/agents/copilot/"
@@ -253,15 +259,15 @@ assert_go_test_goes_red \
   "TestAllowanceCovers" \
   "the plan never covers a session with no evidence of who paid"
 
-# B3: from a recording of the CLI on a model of the user's own to the API.
+# B3: against a writer that takes everything. The real one refuses too (M2).
 assert_go_test_goes_red \
   "B3 a sweep that does not ask the rule shows the plan on the user's own model" \
   "$SWEEP_GO" \
   $'\tcase session.AllowanceCovers(snap, copilotUse(st)):' \
   $'\tcase snap != nil: // mutated: every Copilot session (#2011 fixture)' \
-  "$DAEMON_PKG" \
-  "TestCopilotPlan_EndToEnd" \
-  "granted: a session on the user's own model shows the Copilot plan"
+  "$SERVICES_PKG" \
+  "TestCopilotAccountSweep_ShowsThePlanOnChargedSessionsOnly" \
+  'the sweep wrote ["charged Copilot Free" "charged-too Copilot Free" "no-evidence Copilot Free"'
 
 assert_go_test_goes_red \
   "E1 a total above zero is taken as a charge for the model in use" \
@@ -289,6 +295,35 @@ assert_go_test_goes_red \
   "$AGENT_PKG" \
   "TestBillingEvidence_NeedsARiseSinceTheLastModelChange" \
   'a charge that belongs to the model before the change: arrangement = "plan-allowance", want ""'
+
+# E4: the total is the whole session's, subagents included.
+assert_go_test_goes_red \
+  "E4 a subagent's charge counts for the main model" \
+  "$EVIDENCE_GO" \
+  $'\t\tb.Charged = b.Charged || !b.Subagent\n' \
+  $'\t\tb.Charged = true // mutated: subagents ignored (#2011 fixture)\n' \
+  "$AGENT_PKG" \
+  "TestBillingEvidence_NeedsARiseSinceTheLastModelChange" \
+  "a subagent's charge while the main model may be the user's own: arrangement = \"plan-allowance\", want \"\""
+
+# M1: from a recording of the CLI, through the daemon's own metrics collector.
+assert_go_test_goes_red \
+  "M1 the plan outlives the switch to the user's own model until the next sweep" \
+  "$METRICS_GO" \
+  $'\tif ReadingFits(oldM.RateLimit, merged.BillingArrangement) {' \
+  $'\tif true { // mutated: reading always carried (#2011 fixture)' \
+  "$DAEMON_PKG" \
+  "TestCopilotPlan_EndToEnd" \
+  "the pass that read the switch left the Copilot plan on the session"
+
+assert_go_test_goes_red \
+  "M2 the plan is saved on a session that moved to the user's own model meanwhile" \
+  "$WRITER_GO" \
+  $'\t\tif !session.ReadingFits(snap, arrangement) {' \
+  $'\t\tif false && !session.ReadingFits(snap, arrangement) { // mutated (#2011 fixture)' \
+  "$SERVICES_PKG" \
+  "TestSetProviderRateLimit_CopilotNeedsTheStoredSessionsEvidence" \
+  "switched: the plan was written to a session without evidence"
 
 # Z1: the made-up reading passes every rule of AllowanceCovers, so only the
 # poll itself keeps a failure from reading as an unused plan.
@@ -350,6 +385,16 @@ assert_go_test_goes_red \
   "$DAEMON_PKG" \
   "TestDaemonStartupSmoke" \
   'the github-copilot-account-api consent row is offered, but no sweep runs'
+
+# L6: the logged line is what asks the user to grant again.
+assert_go_test_goes_red \
+  "L6 a second grant that fails like the first says nothing" \
+  "$SWEEP_GO" \
+  $'\tif n := s.deps.Grants(); n != s.grants {' \
+  $'\tif n := s.deps.Grants(); false && n != s.grants { // mutated (#2011 fixture)' \
+  "$DAEMON_PKG" \
+  "TestCopilotPlan_EveryGrantLogsItsOwnFailure" \
+  'after grant 2 and two ticks: 1 failures logged, want 2'
 
 if [[ $fails -gt 0 ]]; then
   echo "copilot-quota-mutations: $fails mutation(s) did not behave as required" >&2

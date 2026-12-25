@@ -256,11 +256,11 @@ type RateLimitWindow struct {
 	ResetsAt int64 `json:"resets_at"`
 
 	// Measure names the explicit unit this window's usage is counted in
-	// when a provider exposes one: one of the Measure* constants. Additive
-	// (issue #1994 / epic #1977 §7). Only Copilot's windows carry one (issue
-	// #2011), because the same plan can be counted in either of two units.
-	// Every other provider's window leaves it empty: UsedPercent is a
-	// percentage whatever the counter behind it.
+	// when a provider exposes one. Additive (issue #1994 / epic #1977 §7).
+	// Copilot's windows carry one of the Measure* constants (issue #2011),
+	// because the same plan can be counted in either of two units; Z.ai's
+	// carry zaiaccountapi's own "credits". An empty Measure means that no unit
+	// was named: UsedPercent is a percentage whatever the counter behind it.
 	Measure string `json:"measure,omitempty"`
 
 	// LimitKind says whether this window is a SUBSCRIPTION ALLOWANCE (what

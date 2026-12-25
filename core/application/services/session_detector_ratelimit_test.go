@@ -125,3 +125,24 @@ func TestSetProviderRateLimit_NeverClobbersOtherProviderOrCreatesSession(t *test
 		t.Fatal("a write created a session that did not exist")
 	}
 }
+
+// Issue #2011: the Copilot sweep decides on a session it listed before its
+// request. A session that moved to the user's own model while the request ran
+// must not get the plan after all.
+func TestSetProviderRateLimit_CopilotNeedsTheStoredSessionsEvidence(t *testing.T) {
+	det, repo, _ := newRateLimitDetector(t)
+	plan := &session.RateLimitSnapshot{Provider: session.ProviderGitHubCopilot, AttributionQuality: session.AttributionQualityConfirmed,
+		Windows: []session.RateLimitWindow{{UsedPercent: 25, Measure: session.MeasureAICredits}}}
+	for id, arrangement := range map[string]string{"switched": "", "charged": session.BillingArrangementPlanAllowance} {
+		_ = repo.Save(&session.SessionState{SessionID: id, Adapter: "copilot", Metrics: &session.SessionMetrics{BillingArrangement: arrangement}})
+	}
+	_ = repo.Save(&session.SessionState{SessionID: "no-metrics", Adapter: "copilot"})
+	for _, id := range []string{"switched", "no-metrics"} {
+		if det.SetProviderRateLimit(id, session.ProviderGitHubCopilot, plan) || rateLimitOf(t, repo, id) != nil {
+			t.Errorf("%s: the plan was written to a session without evidence", id)
+		}
+	}
+	if !det.SetProviderRateLimit("charged", session.ProviderGitHubCopilot, plan) {
+		t.Error("the plan was refused on a session Copilot charged")
+	}
+}

@@ -188,13 +188,13 @@ L low, I high.
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
-  | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:103`) | Sent to `api.github.com` |
+  | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:106`) | Sent to `api.github.com` |
 
 - The last seven each have their own permission. Two of them can only be granted
   by a person: the Copilot one
-  (`core/adapters/outbound/copilotaccountapi/permission.go:51`;
+  (`core/adapters/outbound/copilotaccountapi/permission.go:52`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
-  `core/cmd/irrlichd/copilotaccountapi_effects_test.go:330`) and the Mistral one
+  `core/cmd/irrlichd/copilotaccountapi_effects_test.go:334`) and the Mistral one
   (`core/adapters/outbound/mistralvibe/permission.go:65`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
   `core/cmd/irrlichd/mistralvibe_effects_test.go:173`). The Mistral text asks the
@@ -204,13 +204,14 @@ L low, I high.
   directories and not through `PATH`:
   `core/pkg/keychainlookup/keychainlookup_darwin.go:33`.
 - `gh` is found in fixed directories too, not through `PATH`
-  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:59`;
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:62`;
   `TestInstalledGH_NeverSearchesPATH`,
   `core/adapters/outbound/copilotaccountapi/ghlogin_test.go:183`). It runs
   without `GH_TOKEN`, `GITHUB_TOKEN` and `COPILOT_GITHUB_TOKEN`, for at most
-  15 seconds, once per grant and again only after GitHub refused the login. What
+  15 seconds, once per grant and per start of the daemon, and again after GitHub
+  refused the login. What
   it writes to its error output is not read
-  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:89`).
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:92`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;

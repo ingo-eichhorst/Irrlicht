@@ -313,6 +313,9 @@ func TestCopilotPlan_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.transcriptPass(charged, chargedTranscript)
+	if st, err := d.repo.Load(charged); err != nil || st.Metrics.RateLimit != nil {
+		t.Errorf("the pass that read the switch left the Copilot plan on the session: %+v, %v", st.Metrics.RateLimit, err)
+	}
 	expect("after a switch to another model", 1, false)
 
 	if err := d.repo.Save(unchanged); err != nil { // the state before the switch
@@ -388,6 +391,38 @@ func TestCopilotPlan_RevokeEndsARunningGH(t *testing.T) {
 	}
 }
 
+// TestCopilotPlan_EveryGrantLogsItsOwnFailure: the logged line asks the user to
+// grant again, so a grant that then fails the same way must say so again.
+func TestCopilotPlan_EveryGrantLogsItsOwnFailure(t *testing.T) {
+	guard := installLoopbackOnlyDials(t)
+	gh := newGHStandIn(t)
+	if err := os.WriteFile(gh.path, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := newCopilotDaemon(t, config.PermissionModeAsk, gh.login())
+	d.transcript("charged-session", "1-1_session-start")
+	failures := func() (n int) {
+		for _, line := range d.log.lines {
+			if strings.Contains(line, "no current Copilot plan reading") {
+				n++
+			}
+		}
+		return n
+	}
+	for grant := 1; grant <= 3; grant++ {
+		d.answer(false)
+		d.answer(true)
+		d.tick()
+		d.tick()
+		if got := failures(); got != grant {
+			t.Errorf("after grant %d and two ticks: %d failures logged, want %d: %q", grant, got, grant, d.log.lines)
+		}
+	}
+	if refused, _ := guard.snapshot(); len(refused) != 0 {
+		t.Errorf("a request without a login: %q", refused)
+	}
+}
+
 func TestCopilotAccountAPI_NoSweepWithoutATransport(t *testing.T) {
 	if (copilotAccountAPI{}).sweeper(nil, nil, nil, e2eLog{}) != nil {
 		t.Error("a sweeper without a transport")
@@ -418,7 +453,7 @@ func TestCopilotAccountPermission_GateContract(t *testing.T) {
 	var granted atomic.Bool
 	sweeper := services.NewCopilotAccountSweeper(services.CopilotAccountSweeperDeps{
 		Sessions: repo, Writer: repo, Poller: api.poller, Resolver: api.login, Transport: &fixedBodyTransport{body: body},
-		Granted: granted.Load, Adapter: copilot.AdapterName, Log: e2eLog{}, Interval: time.Minute,
+		Granted: granted.Load, Grants: api.grants.Load, Adapter: copilot.AdapterName, Log: e2eLog{}, Interval: time.Minute,
 	})
 	perm := copilotaccountapi.PermissionDeclaration(api.Start, api.Stop).Permissions[0]
 	contracttesting.AssertPermissionGated(t, contracttesting.PermissionGate{

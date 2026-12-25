@@ -3,7 +3,7 @@
   "id": "github-copilot",
   "display_name": "GitHub Copilot — individual plans",
   "_comment": [
-    "Issue #2011, epic #1977 work package G. The billing provider is",
+    "Issue #2011, epic #1977 work package F. The billing provider is",
     "'github-copilot'; the coding-agent adapter is 'copilot'; the pseudo-adapter",
     "holding the consent row is 'github-copilot-account-api'.",
     "",
@@ -44,7 +44,10 @@
     "- Whether the quota of a plan that an organization or enterprise pays for may",
     "  be shown. That is the maintainer's to decide (#2011 §9.2); it is refused.",
     "- Whether a plan billed in premium requests raises totalNanoAiu, the counter",
-    "  that shows a session was charged. If it does not, no session shows it."
+    "  that shows a session was charged. If it does not, no session shows it.",
+    "- Whether Copilot charges for anything the transcript has no event for. Such",
+    "  a charge on a session with the user's own model would be read as the main",
+    "  model's. A subagent's charge is told apart by its agentId."
   ],
   "products": [
     {
@@ -103,7 +106,7 @@
   "credential_resolvers": [
     {
       "kind": "program",
-      "location": "gh auth token --hostname github.com, with gh from a fixed list of directories and never from PATH, and without GH_TOKEN, GITHUB_TOKEN and COPILOT_GITHUB_TOKEN; run once per grant",
+      "location": "gh auth token --hostname github.com, with gh from a fixed list of directories and never from PATH, and without GH_TOKEN, GITHUB_TOKEN and COPILOT_GITHUB_TOKEN; run once per grant and per daemon run, and again after a refused login",
       "format": "plain"
     }
   ],

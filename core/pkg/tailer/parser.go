@@ -844,8 +844,13 @@ type BillingEvidence struct {
 	Known bool  `json:"known,omitempty"`
 	// Used says that a model call may have been made since that reading.
 	Used bool `json:"used,omitempty"`
-	// Charged says that the counter rose since the last model change.
+	// Charged says that the counter rose since the last model change, with no
+	// subagent that may have caused it.
 	Charged bool `json:"charged,omitempty"`
+	// Subagent says that a subagent was at work since that reading, and
+	// RunningSubagents how many have started and not reported their end.
+	Subagent         bool `json:"subagent,omitempty"`
+	RunningSubagents int  `json:"running_subagents,omitempty"`
 }
 
 // ParserStateProvider is an optional interface for stateful parsers that can

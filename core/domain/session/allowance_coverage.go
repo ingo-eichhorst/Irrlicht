@@ -28,8 +28,9 @@ type AllowanceUse struct {
 //     allowance that names the unit it is counted in. A percentage of an
 //     unnamed unit invites the comparison #2011 §1.4 warns of.
 //
-// Its caller is the Copilot sweep
-// (core/application/services/copilotaccountsweep.go). The mutations in
+// Its callers are the Copilot sweep
+// (core/application/services/copilotaccountsweep.go) and ReadingFits. The
+// mutations in
 // tools/lib/copilot-quota-mutations_test.sh remove the arrangement rule for a
 // user's own key, then for a session without evidence, then the unit rule, and
 // require TestAllowanceCovers to go red each time.
@@ -46,4 +47,18 @@ func AllowanceCovers(snap *RateLimitSnapshot, use AllowanceUse) bool {
 		}
 	}
 	return len(snap.Windows) > 0
+}
+
+// ReadingFits reports whether snap may be on a session whose transcript
+// established arrangement. A Copilot session can change who pays while it runs,
+// so a Copilot reading fits only while AllowanceCovers holds. Every other
+// provider's reading fits: its producer decides where it goes.
+//
+// MergeMetrics asks it before it carries a reading over a transcript pass, and
+// SessionDetector.SetProviderRateLimit before it saves one.
+func ReadingFits(snap *RateLimitSnapshot, arrangement string) bool {
+	if snap == nil || snap.Provider != ProviderGitHubCopilot {
+		return true
+	}
+	return AllowanceCovers(snap, AllowanceUse{Provider: ProviderGitHubCopilot, Arrangement: arrangement})
 }

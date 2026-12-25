@@ -56,7 +56,8 @@ type SessionMetrics struct {
 	// shows nothing (issue #2011). Only Copilot's parser reports one, and only
 	// BillingArrangementPlanAllowance: its transcript can show that Copilot
 	// charged a request, and cannot name a request it did not charge. So "" is
-	// "not established", never "the user's own key".
+	// "not established", never "the user's own key". MergeMetrics drops a Copilot
+	// reading in the pass that turns this to "".
 	BillingArrangement string `json:"billing_arrangement,omitempty"`
 
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count of
@@ -1140,12 +1141,15 @@ func carryForwardOverlayState(merged, oldM *SessionMetrics) {
 		merged.Tasks = oldM.Tasks
 	}
 	// Rate-limit snapshots arrive sporadically — preserve the previous one
-	// across passes that didn't observe a fresh sample.
-	if merged.RateLimit == nil && oldM.RateLimit != nil {
-		merged.RateLimit = oldM.RateLimit
-	}
-	if merged.RateLimitForecastEta == nil && oldM.RateLimitForecastEta != nil {
-		merged.RateLimitForecastEta = oldM.RateLimitForecastEta
+	// across passes that didn't observe a fresh sample. A Copilot reading goes,
+	// with its forecast, in the pass that no longer finds Copilot paying.
+	if ReadingFits(oldM.RateLimit, merged.BillingArrangement) {
+		if merged.RateLimit == nil && oldM.RateLimit != nil {
+			merged.RateLimit = oldM.RateLimit
+		}
+		if merged.RateLimitForecastEta == nil && oldM.RateLimitForecastEta != nil {
+			merged.RateLimitForecastEta = oldM.RateLimitForecastEta
+		}
 	}
 	// TaskEstimate/TaskCompletionEta deliberately get NO nil carry-over:
 	// the tailer itself persists the last-seen marker across markerless

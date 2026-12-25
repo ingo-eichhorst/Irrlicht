@@ -188,7 +188,7 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 		return &tailer.ParsedEvent{Skip: true}
 	}
 	data, _ := raw["data"].(map[string]any)
-	p.billing.observe(typ, data)
+	p.billing.observe(typ, str(raw, "agentId"), data)
 	ev := &tailer.ParsedEvent{Timestamp: tailer.ParseTimestamp(raw)}
 
 	if h, ok := eventHandlers[typ]; ok {

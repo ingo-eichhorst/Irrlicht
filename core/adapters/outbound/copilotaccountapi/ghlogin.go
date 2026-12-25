@@ -19,10 +19,13 @@ import (
 var (
 	ErrNoGH = errors.New("copilotaccountapi: credential unavailable: " +
 		"the GitHub CLI (gh) is in none of the places Irrlicht looks for it")
+	// gh answers a login it does not have and one it could not read from the
+	// Keychain alike, so the message names both.
 	ErrNoLogin = errors.New("copilotaccountapi: credential unavailable: " +
-		"the GitHub CLI has no login for github.com; after `gh auth login`, grant this permission again")
+		"the GitHub CLI gave no login for github.com: it has none, or it was not allowed to read it from the " +
+		"macOS Keychain; after `gh auth login`, or to be asked again, turn this permission off and on again")
 	ErrNoAnswer = errors.New("copilotaccountapi: credential unavailable: " +
-		"the GitHub CLI did not answer in time; to try again, grant this permission again")
+		"the GitHub CLI did not answer in time; to try again, turn this permission off and on again")
 	ErrNotAToken = errors.New("copilotaccountapi: credential unavailable: " +
 		"the GitHub CLI printed something that is not a token")
 )
