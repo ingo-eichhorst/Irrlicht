@@ -312,7 +312,7 @@ func TestParserSeamCensus(t *testing.T) {
 		{"pendingContributor", func(p any) bool { _, ok := p.(agent.PendingContributor); return ok },
 			[]string{claudecode.AdapterName}},
 		{"ParserStateProvider", func(p any) bool { _, ok := p.(tailer.ParserStateProvider); return ok },
-			[]string{claudecode.AdapterName, codex.AdapterName, dsh.AdapterName, vibe.AdapterName}},
+			[]string{claudecode.AdapterName, codex.AdapterName, copilot.AdapterName, dsh.AdapterName, vibe.AdapterName}},
 		{"TranscriptPathAware", func(p any) bool { _, ok := p.(tailer.TranscriptPathAware); return ok },
 			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName, kiroide.AdapterName}},
 		{"ReplayStoreStager", func(p any) bool { _, ok := p.(tailer.ReplayStoreStager); return ok },
@@ -324,6 +324,11 @@ func TestParserSeamCensus(t *testing.T) {
 		// changes SessionMetrics.OpenSubagents at runtime.
 		{"SubagentCounter", func(p any) bool { _, ok := p.(agent.SubagentCounter); return ok },
 			[]string{claudecode.AdapterName, copilot.AdapterName}},
+		// agent.BillingEvidencer — read off the live parser by the metrics
+		// adapter. An adapter gaining it can get a plan's allowance on its
+		// sessions, so gaining it is a decision, not a side effect (#2011).
+		{"BillingEvidencer", func(p any) bool { _, ok := p.(agent.BillingEvidencer); return ok },
+			[]string{copilot.AdapterName}},
 	}
 
 	all := agents.All()

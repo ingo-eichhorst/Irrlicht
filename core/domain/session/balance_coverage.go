@@ -25,9 +25,10 @@
 // It reads no credential, makes no request, and imports nothing.
 package session
 
-// Billing arrangements for BalanceUse.Arrangement. The set is closed; ""
-// (the zero value) means the arrangement was not established, and reads as
-// "not covered" — never as the provider's usual arrangement.
+// Billing arrangements for BalanceUse.Arrangement and AllowanceUse.Arrangement
+// (allowance_coverage.go). The set is closed; "" (the zero value) means the
+// arrangement was not established, and reads as "not covered" — never as the
+// provider's usual arrangement.
 const (
 	// BillingArrangementProviderCredits: the request was billed against the
 	// provider's own prepaid credits or balance — the only arrangement a
@@ -37,10 +38,13 @@ const (
 	// user's own upstream key, so the upstream provider billed it. The
 	// gateway's credits balance does not describe it.
 	BillingArrangementBYOK = "byok"
+	// BillingArrangementPlanAllowance: the request was drawn from what the
+	// user's plan with this provider includes (issue #2011).
+	BillingArrangementPlanAllowance = "plan-allowance"
 )
 
 // BillingArrangements is the closed set.
-var BillingArrangements = []string{BillingArrangementProviderCredits, BillingArrangementBYOK}
+var BillingArrangements = []string{BillingArrangementProviderCredits, BillingArrangementBYOK, BillingArrangementPlanAllowance}
 
 // Balance scopes for RateLimitSnapshot.QuotaScope on a snapshot carrying
 // Credits: what the balance is a balance OF.

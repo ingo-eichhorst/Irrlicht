@@ -51,6 +51,14 @@ type SessionMetrics struct {
 	// domain model is agnostic to how each adapter represents subagents.
 	OpenSubagents int `json:"open_subagents,omitempty"`
 
+	// BillingArrangement is who the transcript shows paying for the session's
+	// current model: one of the BillingArrangement* constants, or "" when it
+	// shows nothing (issue #2011). Only Copilot's parser reports one, and only
+	// BillingArrangementPlanAllowance: its transcript can show that Copilot
+	// charged a request, and cannot name a request it did not charge. So "" is
+	// "not established", never "the user's own key".
+	BillingArrangement string `json:"billing_arrangement,omitempty"`
+
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count of
 	// still-running background subagents (Agent-tool launches), read from the
 	// transcript's turn_duration system event. It is a second, independent
@@ -889,6 +897,9 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		HasOpenToolCall:      newM.HasOpenToolCall,
 		OpenToolCallCount:    newM.OpenToolCallCount,
 		OpenSubagents:        newM.OpenSubagents,
+		// Recomputed every pass, and "" is a real verdict (the evidence is gone
+		// after a model change), so it is copied verbatim too (#2011).
+		BillingArrangement: newM.BillingArrangement,
 		// PendingBackgroundAgentCount is already sticky one layer down (the
 		// tailer carries the last-observed value across passes with no fresh
 		// turn_duration event), and 0 is a legitimate, must-not-be-overridden
