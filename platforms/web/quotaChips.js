@@ -9,10 +9,11 @@ import {
 // bar coloring, and tooltip text are meant to mirror the Swift sources so
 // opening the popover and the dashboard side-by-side shows identical state
 // for the same `/api/v1/sessions` response — but this is a design INTENT,
-// not a static guarantee. One part is checked: an API key's prepaid balance
-// (#2009), whose cases in snapshots/quotaBalanceCases.json both suites run.
-// Nothing else here or in Swift asserts the two agree, so a change to one side's rule (chipModeFor's auto-detection here,
-// resolveChipMode's there) can silently diverge from the other, as #1995
+// not a static guarantee. Two parts are checked, by the cases in
+// snapshots/quotaBalanceCases.json that both suites run: an API key's prepaid
+// balance, and the note and dimming of a failed retrieval (#2009). Nothing
+// else here or in Swift asserts the two agree, so a change to one side's rule
+// (chipModeFor's auto-detection here, resolveChipMode's there) can silently diverge from the other, as #1995
 // did briefly before both sides were re-aligned on the same windows/credits
 // rule. Treat a change to either as a change to both, and grep the other
 // side before assuming a rule here has no Swift counterpart.

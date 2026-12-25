@@ -160,6 +160,8 @@ final class QuotaBalanceTests: XCTestCase {
         let balance = try XCTUnwrap(loadCases().first { $0.name == "CNY with components" }).sessions[0]
         let reading = try XCTUnwrap(balance.metrics?.rateLimit)
         let window = RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(3_600))
+        // Its window has reset while the refresh kept failing, so it is stale too.
+        let expired = RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(-60))
         func lines(windows: [RateLimitWindowInfo], scope: String?, failure: String?) throws -> [String] {
             let snapshot = RateLimitInfo(windows: windows, credits: reading.credits, sampledAt: now, provider: "openai",
                                          attributionQuality: "confirmed", retrievalFailure: failure,
@@ -167,7 +169,7 @@ final class QuotaBalanceTests: XCTestCase {
             return tooltip(try XCTUnwrap(SessionListView.quotaChipData(
                 sessions: [session(snapshot, cost: 3)], hiddenAccounts: [], now: now).first))
         }
-        for (windows, scope) in [([window], nil), ([], nil), ([], "api_key")] as [([RateLimitWindowInfo], String?)] {
+        for (windows, scope) in [([window], nil), ([expired], nil), ([], nil), ([], "api_key")] as [([RateLimitWindowInfo], String?)] {
             let without = try lines(windows: windows, scope: scope, failure: nil)
             XCTAssertEqual(try lines(windows: windows, scope: scope, failure: ""), without)
             for failure in failures {
@@ -247,11 +249,15 @@ final class QuotaBalanceTests: XCTestCase {
     func testAFailedReadingIsDrawnDimmer() throws {
         let credits = CreditsInfo(hasCredits: true, unlimited: nil, balance: 110, balanceObserved: true, currency: "CNY")
         XCTAssertNotEqual(try header(credits, failure: "http_status"), try header(credits), "a failed balance is not dimmed")
-        func windows(_ failure: String?) -> RateLimitInfo {
-            RateLimitInfo(windows: [RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(3_600))],
+        func windows(_ failure: String?, resetsIn: TimeInterval = 3_600) -> RateLimitInfo {
+            RateLimitInfo(windows: [RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(resetsIn))],
                           sampledAt: now, provider: "anthropic", attributionQuality: "confirmed", retrievalFailure: failure)
         }
         XCTAssertNotEqual(try header(windows("http_status")), try header(windows(nil)), "failed windows are not dimmed")
+        // A window that has reset is stale. When its refresh failed too, the
+        // failure decides the strength, as on the dashboard.
+        XCTAssertNotEqual(try header(windows("http_status", resetsIn: -60)), try header(windows(nil, resetsIn: -60)),
+                          "a stale failed chip is drawn as merely stale")
         // Lock: an empty failure word draws as none.
         XCTAssertEqual(try header(windows("")), try header(windows(nil)))
         XCTAssertEqual(QuotaStaleDimmed<EmptyView>.failedOpacity, try XCTUnwrap(loadTable()["failed_opacity"] as? Double))

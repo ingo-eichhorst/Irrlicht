@@ -388,8 +388,8 @@ function creditsLine(bucket) {
 }
 
 // failureNote is the line under a bucket whose last refresh failed, or ''. An
-// API key's bucket still shows its last amount then, so its note is the
-// dashboard's, which says so. Any other bucket has a note only when it has no
+// API key's bucket gets the dashboard's note, because it can show an amount
+// next to it. Any other bucket has a note only when it has no
 // bars to draw, as before #2009.
 function failureNote(bucket) {
   const failure = bucket.snapshot.retrieval_failure;

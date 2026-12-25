@@ -211,9 +211,11 @@ describe('a failed retrieval (#1995, #2009)', () => {
     session_id: 's1', adapter: 'codex', state: 'ready', metrics: { estimated_cost_usd: 3, rate_limit: rateLimit },
   }], NOW_MS)[0];
   const balance = caseNamed('CNY with components').readings[0].rate_limit;
+  // A quota whose window has reset while its refresh kept failing: stale too.
+  const stale = { ...LOCK_WINDOWS, windows: LOCK_WINDOWS.windows.map((w) => ({ ...w, resets_at: NOW_MS / 1000 - 60 })) };
 
   test.each(table.failures.map((f) => [f.retrieval_failure, f.line]))('%s', (failure, line) => {
-    for (const reading of [balance, LOCK_WINDOWS, LOCK_CREDITS]) {
+    for (const reading of [balance, LOCK_WINDOWS, LOCK_CREDITS, stale]) {
       const without = shipped.quotaTooltip(chipFor(reading), NOW_MS).split('\n');
       const lines = shipped.quotaTooltip(chipFor({ ...reading, retrieval_failure: failure }), NOW_MS).split('\n');
       expect(lines.filter((l) => !without.includes(l))).toEqual([line]);
@@ -226,10 +228,14 @@ describe('a failed retrieval (#1995, #2009)', () => {
     expect(css).toContain(`.quota-chip--attention { opacity: ${table.failed_opacity}; }`);
     const dimmed = (reading) => shipped.buildQuotaChipDOM(chipFor(reading), 'regular', NOW_MS)
       .classList.contains('quota-chip--attention');
-    for (const reading of [balance, LOCK_WINDOWS]) {
+    for (const reading of [balance, LOCK_WINDOWS, stale]) {
       expect(dimmed(reading)).toBe(false);
       expect(dimmed({ ...reading, retrieval_failure: 'http_status' })).toBe(true);
     }
+    // A chip that is both has both classes, so the later rule decides.
+    expect(chipFor(stale).isStale).toBe(true);
+    expect(css.indexOf('.quota-stale {')).toBeGreaterThan(-1);
+    expect(css.indexOf('.quota-chip--attention {')).toBeGreaterThan(css.indexOf('.quota-stale {'));
   });
 });
 

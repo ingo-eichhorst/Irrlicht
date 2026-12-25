@@ -7,7 +7,7 @@
     "tooltip is the whole tooltip, one entry per line; {frame} stands for the client's own suffix for the day time frame ('/d' on the web, ' / day' on macOS).",
     "The overflow line is label + ': ' + the amount as the tooltip's \"Left to spend\" line gives it.",
     "product names which of OpenRouter's three bounds a reading is (openrouteraccountapi/parser.go); DeepSeek sends none. The clients show it unchanged.",
-    "failures[] is the note for each retrieval_failure, whatever the reading holds. The words on the left are the daemon's (session.QuotaFailureReason) plus one per class it does not send today. failed_opacity is how strongly a chip with such a note is drawn.",
+    "failures[] is the note for each retrieval_failure, whatever the reading holds. The first three words are the daemon's (QuotaFailureReason in core/ports/outbound/accountquota.go); the other three are made up, to reach the rest of the classification. failed_opacity is how strongly a chip with such a note is drawn.",
     "label is the Settings row and the prefix of the overflow line; it is left out where the two clients already named the provider differently before #2009.",
     "The quota ids are made up. A real one is a salted fingerprint that changes with every daemon start."
   ],

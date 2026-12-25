@@ -129,6 +129,14 @@ assert_swift_test_goes_red \
   'a failed balance is not dimmed'
 
 assert_swift_test_goes_red \
+  "staleness deciding the strength of a failed chip is noticed" \
+  "$PARTS" \
+  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil { return Self.failedOpacity }' \
+  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil, !SessionListView.snapshotIsStale(snapshot, now: formatNow()) { return Self.failedOpacity }' \
+  "QuotaBalanceTests/testAFailedReadingIsDrawnDimmer" \
+  'a stale failed chip is drawn as merely stale'
+
+assert_swift_test_goes_red \
   "calling what a key has left a balance is noticed" \
   "$LIST" \
   '(scope == RateLimitInfo.quotaScopeAPIKey ? "Left to spend: " : "Credits balance: ")' \
