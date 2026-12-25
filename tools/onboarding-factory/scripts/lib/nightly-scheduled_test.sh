@@ -45,7 +45,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 STUBS="$TMP/stubs"; mkdir -p "$STUBS/bin" "$HOME"
 
 # of: `nightly due` gets the latest versions from $CTL/latest.<agent>; an agent
-# without one is looked up at an address where nothing answers.
+# without one is looked up at an address where nothing answers. $CTL/report-rc is
+# an exit status for `nightly report` instead of a report; $CTL/outcome is a jq
+# filter over what the real `nightly outcome` prints.
 cat > "$STUBS/of" <<'EOS'
 #!/usr/bin/env bash
 if [[ "$1 $2" == "nightly due" ]]; then
@@ -60,21 +62,23 @@ case "$1 $2" in
   "release latest") cat "$CTL/latest.$3"; exit ;;
   "record check") echo '{"verdict":"green"}'; exit 0 ;;
   "shape "*) exit 0 ;;
+  "nightly report") [[ ! -f "$CTL/report-rc" ]] || exit "$(cat "$CTL/report-rc")" ;;
+  "nightly outcome") if [[ -f "$CTL/outcome" && " $* " != *" --body "* ]]; then "$REAL_OF" "$@" | jq "$(cat "$CTL/outcome")"; exit; fi ;;
 esac
 exec "$REAL_OF" "$@"
 EOS
 
 # nightly.sh: refuses any call but the one the scheduled night may make, then
 # writes a night. $CTL/cell.<agent>.<cell> holds green (default), yellow, red,
-# flaky or not_run; $CTL/night.<kind> holds abort, halt or notready;
+# flaky or not_run; $CTL/night.<kind> holds abort, halt, notready or nocensus;
 # $CTL/login.<agent> what the end-of-night check of its login found.
 cat > "$STUBS/nightly.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "$*" >> "$CTL/nightly.calls"
 [[ "$1 $2 $3 $4 $6" == "--versions latest --shared-host --agents --cells" ]] || { echo "nightly stub: unexpected call: $*" >&2; exit 64; }
 agents="$5"; kind="$7"; dir="${9:-}"
-if [[ "$8" == --dry-run ]]; then echo "census of $agents $kind"; exit 0; fi
 beh="$(cat "$CTL/night.$kind" 2>/dev/null)"
+if [[ "$8" == --dry-run ]]; then echo "census of $agents $kind"; [[ "$beh" != nocensus ]]; exit; fi
 [[ "$beh" != abort ]] || exit 2
 mkdir -p "$dir"; : > "$dir/cells.jsonl"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; ref="$(git -C "$NIGHTLY_REPO_ROOT" rev-parse HEAD)"; halted=""
@@ -137,6 +141,7 @@ cat > "$SEED/tools/push-attested.sh" <<'EOS'
 echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset}" >> "$CTL/push.calls"
 [[ ! -f "$CTL/push-rc" ]] || { rc="$(cat "$CTL/push-rc")"; [[ "$rc" == 3 ]] || exit "$rc"; }
 git push -q origin HEAD || exit 1
+[[ ! -f "$CTL/push-locks" ]] || : > "$(git rev-parse --git-dir)/index.lock"
 exit "${rc:-0}"
 EOS
 jq -n '{meta: {min_versions: {codex: "0.1.0", pi: "0.1.0"}, verified_versions: {codex: "0.147.0", pi: "0.83.0"},
@@ -169,9 +174,10 @@ new_release() { echo 0.181.0 > "$CTL/latest.codex"; }
 await_free_name() { while [[ -e "$NIGHTS/$(date -u +%Y%m%dT%H%M%SZ)-scheduled" ]]; do sleep 0.1; done; }
 
 # sched <args...>: runs the script; sets RC, OUT, NIGHT and REC (the record).
+# CASE_OF= makes it build its own `of`.
 sched() {
   RC=0; await_free_name
-  OUT="$(IRRLICHT_ONBOARD_NIGHTS_DIR="$NIGHTS" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="$STUBS/of" NIGHTLY_SCRIPT="$STUBS/nightly.sh" \
+  OUT="$(IRRLICHT_ONBOARD_NIGHTS_DIR="$NIGHTS" NIGHTLY_REPO_ROOT="$NREPO" NIGHTLY_OF="${CASE_OF-$STUBS/of}" NIGHTLY_SCRIPT="$STUBS/nightly.sh" \
     PATH="$STUBS/bin:$PATH" "$BASH" "$SCHEDULED" "$@" 2>&1)" || RC=$?
   NIGHT="$(find "$NIGHTS" -mindepth 1 -maxdepth 1 -name '*-scheduled' 2>/dev/null | sort | tail -n1)"
   REC="$NIGHT/scheduled.json"
@@ -226,6 +232,11 @@ if section due "what runs, and what does not"; then
   told --agents codex
   assert_eq "a judge that does not answer is exit 2, recorded and told" "2 true 1" "$RC $(rec '.ended_at != ""') $(count notify)"
 
+  new_case nobuild # the scratch repository holds no Go code
+  CASE_OF="" told --agents codex
+  assert_eq "a judge that cannot be built is exit 2" "2 could_not_run" "$RC $(rec .outcome)"
+  assert_contains "and is told, with the reason" "\`of\` could not be built" "$(cat "$CTL/notify.text")"
+
   new_case noagents
   told
   assert_eq "no --agents is refused" "2" "$RC"
@@ -238,6 +249,10 @@ if section due "what runs, and what does not"; then
   assert_contains "it says what is due" "codex: core: no concluded core night on 0.181.0" "$OUT"
   assert_contains "and shows the census" "census of codex core" "$OUT"
   assert_eq "it writes nothing and tells nobody" "/0/0" "$(ls "$NIGHTS")/$(count notify)/$(creates)"
+  assert_lacks "and finds nothing missing" "nothing says how it ended" "$OUT"
+  echo nocensus > "$CTL/night.core"
+  told --agents codex,pi --dry-run
+  assert_eq "a dry run whose census fails is exit 2" "2" "$RC"
 fi
 
 # =============================================================================
@@ -303,6 +318,29 @@ if section red "red, halted and unfinished nights"; then
   assert_eq "an aborted night is exit 2, and nothing follows it" "2 1" "$RC $(count nightly)"
   assert_contains "an aborted night is told" "codex: the core night refused to start or aborted (nightly.sh exit 2)" "$(cat "$CTL/notify.text")"
 
+  # The ways in which a night that ran can end without a verdict.
+  unjudged() { # <label> <what somebody must be told>
+    told --agents codex
+    assert_eq "$1 is exit 2, never idle or green" "2 could_not_run" "$RC $(rec .outcome)"
+    assert_contains "$1 is told, with the reason" "$2" "$(cat "$CTL/notify.text")"
+    assert_eq "$1 is told once and opens no pull request" "1 0" "$(count notify) $(creates)"
+  }
+  new_case reportfails; new_release; echo 2 > "$CTL/report-rc"
+  unjudged "a night whose report fails" "codex: the core night could not be judged"
+  new_case outcomefails; new_release; echo '., error("boom")' > "$CTL/outcome"
+  unjudged "a night whose outcome fails" "codex: the core night could not be judged"
+  new_case outcomeempty; new_release; echo empty > "$CTL/outcome"
+  unjudged "a night whose outcome says nothing" "codex: the core night could not be judged"
+  new_case outcomenobody; new_release; echo '[]' > "$CTL/outcome"
+  unjudged "a night whose outcome names no agent" "codex: it was due a core run, and nothing says how it ended"
+
+  new_case outcomeone; new_release; echo 1.11.0 > "$CTL/latest.pi"; echo 'map(select(.agent != "codex"))' > "$CTL/outcome"
+  told --agents codex,pi
+  assert_eq "one agent without a verdict beside a green one is exit 2" "2 could_not_run" "$RC $(rec .outcome)"
+  assert_contains "and is told, by name" "codex: it was due a core run, and nothing says how it ended" "$(cat "$CTL/notify.text")"
+  assert_lacks "the green one is not" "pi: it was due" "$(cat "$CTL/notify.text")"
+  assert_eq "and gets its pull request" "pi opened" "$(rec '.prs[] | "\(.agent) \(.result)"')"
+
   new_case redandblocked; new_release; echo red > "$CTL/cell.codex.basic-turn"; rm "$CTL/latest.pi"
   told --agents codex,pi
   assert_eq "red wins over a blocked agent" "1" "$RC"
@@ -364,6 +402,16 @@ if section pr "the pull request that records a verified version"; then
   new_case notonmain; new_release; git -C "$NREPO" commit -q --allow-empty -m "not on main"
   sched --agents codex
   assert_eq "nor is a commit that is not on main" "2 0" "$RC $(creates)"
+  new_case dirty; new_release; echo "# an edit" >> "$NREPO/tools/lib/pr-exists.sh"
+  told --agents codex
+  assert_eq "nor is a checkout with a change nobody committed" "2 0 failed" "$RC $(creates) $(rec '.prs[].result')"
+  assert_contains "which is told" "no pull request for codex 0.181.0: this checkout is not a clean" "$(cat "$CTL/notify.text")"
+  assert_eq "the change is still there, and nothing was pushed" " M tools/lib/pr-exists.sh|0" "$(git -C "$NREPO" status --porcelain)|$(count push)"
+
+  new_case noreturn; new_release; : > "$CTL/push-locks"
+  told --agents codex
+  assert_eq "a checkout that cannot go back to the night's ref is exit 2" "2 opened" "$RC $(rec '.prs[].result')"
+  assert_contains "and is told" "the checkout could not go back from $B" "$(cat "$CTL/notify.text")"
 fi
 
 # =============================================================================

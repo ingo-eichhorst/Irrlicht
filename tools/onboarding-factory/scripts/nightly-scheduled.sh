@@ -26,7 +26,8 @@
 # WHAT HAPPENS
 #   1. `of nightly due` answers per agent: core, canary, skip or blocked. Blocked
 #      means the latest version could not be looked up. Only when every agent is
-#      a positive skip is the night idle.
+#      a positive skip is the night idle: a run that was due and left no verdict
+#      is a problem, never idle or green.
 #   2. nightly.sh runs at most twice: the core cells of the agents due one, then
 #      the canary cells. After a halt or an abort the second does not start: the
 #      host may be unsafe (nightly.sh, HALT).
@@ -185,7 +186,17 @@ fi
 # finish: decides the outcome, tells somebody when it matters, completes the
 # record and exits.
 finish() {
-  local rc=0 outcome
+  local rc=0 outcome line
+  # Idle and green need a positive answer: every agent is a skip, or has the
+  # verdict of the run it was due. Asked only when nothing else went wrong, for
+  # then a problem has said already why a verdict is missing.
+  if [[ "$DRY_RUN" == 0 && "$(ask_state '.problems == []')" == true ]]; then
+    while IFS= read -r line; do [[ -z "$line" ]] || problem "$line"; done < <(ask_state '.results as $r
+      | if .due == [] then "nothing says what was due" else .due[] end
+      | if type == "string" then . else
+          select(.decision != "skip") | . as $d | select(any($r[]; .agent == $d.agent and .night == $d.decision) | not)
+          | "\(.agent): it was due a \(.decision) run, and nothing says how it ended" end')
+  fi
   outcome="$(ask_state 'if (.reasons | length) > 0 then "red"
     elif (.problems | length) > 0 then "could_not_run"
     elif (.results | length) == 0 then "idle"

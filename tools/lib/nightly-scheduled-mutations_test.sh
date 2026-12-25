@@ -146,15 +146,40 @@ assert_sh_red "a home path in a format diff" "$NIGHTLY_SH" \
   "$NIGHTLY_TEST latest" "FAIL: a home path in a key is replaced"
 
 # ── the scheduled night ──────────────────────────────────────────────────────
-assert_sh_red "idle with one blocked agent" "$SCHED_SH" \
+assert_sh_red "a blocked agent not told by its reason" "$SCHED_SH" \
   $'select(.decision == "blocked")' $'select(false)' \
-  "$SCHED_TEST due" "FAIL: a failed lookup beside an idle agent is exit 2, never idle — expected [2 could_not_run] got [0 idle]"
+  "$SCHED_TEST due" "FAIL: a failed lookup is told, by name — expected [*codex: the latest version could not be looked up*]"
 assert_sh_red "something driven though nothing is due" "$SCHED_SH" \
   $'  [[ -n "$agents" ]] || return 0' $'  agents="${agents:-codex}"' \
   "$SCHED_TEST due" "FAIL: nothing due drives nothing"
 assert_sh_red "a run that was not concluded not told" "$SCHED_SH" \
   $'select(.concluded | not)' $'select(false)' \
   "$SCHED_TEST red" "FAIL: a night with a cell that could not run is exit 2 — expected [2] got [0]"
+assert_sh_red "a night that could not be judged not told" "$SCHED_SH" \
+  $'    problem "$agents: the $kind night could not be judged"' $'    true' \
+  "$SCHED_TEST red" "FAIL: a night whose report fails is told, with the reason" "FAIL: a night whose outcome fails is told, with the reason" \
+  "FAIL: a night whose outcome says nothing is told, with the reason"
+assert_sh_red "a report that failed used" "$SCHED_SH" \
+  $'  if [[ $rc -gt 1 ]] || ! outcome=' $'  if ! outcome=' \
+  "$SCHED_TEST red" "FAIL: a night whose report fails is exit 2, never idle or green"
+assert_sh_red "an outcome that failed used" "$SCHED_SH" \
+  $' --repo-root "$REPO_ROOT")" || [[ -z "$outcome" ]]' $' --repo-root "$REPO_ROOT" || true)" || [[ -z "$outcome" ]]' \
+  "$SCHED_TEST red" "FAIL: a night whose outcome fails is exit 2, never idle or green — expected [2 could_not_run] got [0 green]"
+assert_sh_red "an empty outcome used" "$SCHED_SH" \
+  $' || [[ -z "$outcome" ]]; then' $'; then' \
+  "$SCHED_TEST red" "FAIL: a night whose outcome says nothing is exit 2, never idle or green"
+assert_sh_red "idle without a positive answer" "$SCHED_SH" \
+  $'  if [[ "$DRY_RUN" == 0 && "$(ask_state \'.problems == []\')" == true ]]; then' $'  if false; then' \
+  "$SCHED_TEST red" "FAIL: a night whose outcome names no agent is exit 2, never idle or green — expected [2 could_not_run] got [0 idle]"
+assert_sh_red "one agent's verdict taken for another's" "$SCHED_SH" \
+  $'any($r[]; .agent == $d.agent and ' $'any($r[]; ' \
+  "$SCHED_TEST red" "FAIL: one agent without a verdict beside a green one is exit 2 — expected [2 could_not_run] got [0 green]"
+assert_sh_red "a judge that cannot be built not told" "$SCHED_SH" \
+  $'    problem "\\`of\\` could not be built' $'    echo "\\`of\\` could not be built' \
+  "$SCHED_TEST due" "FAIL: and is told, with the reason — expected [*\`of\` could not be built*]"
+assert_sh_red "a failed census silent" "$SCHED_SH" \
+  $' --dry-run || problem "$agents: the census' $' --dry-run || echo "$agents: the census' \
+  "$SCHED_TEST due" "FAIL: a dry run whose census fails is exit 2 — expected [2] got [0]"
 assert_sh_red "the canary driven after a halt" "$SCHED_SH" \
   $'|| STOP="the $kind night halted all live driving"' $'|| true' \
   "$SCHED_TEST red" "FAIL: after a halted core night no canary cell is driven"
@@ -191,6 +216,13 @@ assert_sh_red "an earlier pull request ignored" "$SCHED_SH" \
 assert_sh_red "a commit that is not on main used" "$SCHED_SH" \
   $'! git -C "$REPO_ROOT" merge-base --is-ancestor HEAD origin/main' $'false' \
   "$SCHED_TEST pr" "FAIL: nor is a commit that is not on main — expected [2 0] got [0 1]"
+assert_sh_red "a checkout with an uncommitted change used" "$SCHED_SH" \
+  $'[[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]' $'false' \
+  "$SCHED_TEST pr" "FAIL: nor is a checkout with a change nobody committed — expected [2 0 failed] got [0 1 opened]" \
+  "FAIL: the change is still there, and nothing was pushed"
+assert_sh_red "a checkout left on the branch silent" "$SCHED_SH" \
+  $'    problem "the checkout could not go back from $branch"' $'    true' \
+  "$SCHED_TEST pr" "FAIL: a checkout that cannot go back to the night's ref is exit 2 — expected [2 opened] got [0 opened]"
 assert_sh_red "a failed pull request silent" "$SCHED_SH" \
   $'  [[ "$PR_RESULT" != failed ]] || problem' $'  [[ "$PR_RESULT" != failed ]] || echo' \
   "$SCHED_TEST pr" "FAIL: a push that failed is exit 2 and opens none — expected [2 0] got [0 0]"
