@@ -374,18 +374,40 @@ function bucketOwner(bucket) {
   return bucket.accountRef ? '…' + bucket.accountRef.slice(-4) : 'unconfirmed';
 }
 
-// creditsLine is the balance line of an API key's bucket, worded as
-// quotaChips.js usageCreditsLine words it, or '' for a key with no credits
-// object. Every other bucket answers '': the panel has never drawn credits for
+// creditsLine is what an API key has left to spend, worded as quotaChips.js
+// usageCreditsLine words it, or '' for a key with no credits object. Every other bucket answers '': the panel has never drawn credits for
 // those (#2009 leaves that as it was).
 function creditsLine(bucket) {
   const c = bucket.snapshot.credits;
   if (!bucket.apiKeyRef || !c) return '';
   if (c.unlimited === true) return 'Credits: unlimited';
   if (typeof c.balance === 'number' || c.balance_observed === true) {
-    return 'Credits balance: ' + withUnit((c.balance || 0).toFixed(2), c.currency);
+    return 'Left to spend: ' + withUnit((c.balance || 0).toFixed(2), c.currency);
   }
   return c.has_credits ? 'Credits: available' : 'Credits balance: not reported';
+}
+
+// failureNote is the line under a bucket whose last refresh failed, or ''. An
+// API key's bucket still shows its last amount then, so its note is the
+// dashboard's, which says so. Any other bucket has a note only when it has no
+// bars to draw, as before #2009.
+function failureNote(bucket) {
+  const failure = bucket.snapshot.retrieval_failure;
+  if (!failure) return '';
+  if (bucket.apiKeyRef) return retrievalFailureLine(failure);
+  return hasWindows(bucket.snapshot) ? '' : 'quota unavailable: ' + failure;
+}
+
+// retrievalFailureLine mirrors quotaChips.js retrievalFailureLine: the daemon's
+// failure word sorted into unsupported, denied and failed, in that order.
+function retrievalFailureLine(failure) {
+  if (/unsupported|not_supported|no_quota/i.test(failure)) {
+    return "⚠️ this provider doesn't expose a quota irrlicht can read";
+  }
+  if (/auth|denied|permission|expired/i.test(failure)) {
+    return '⚠️ permission denied (' + failure + ') — reconnect this provider account';
+  }
+  return '⚠️ retrieval failed (' + failure + ') — showing the last known reading';
 }
 
 // withUnit mirrors quotaChips.js withUnit: the snapshot's own unit, and "$"
@@ -396,8 +418,8 @@ function withUnit(amount, currency) {
 }
 
 // quotaView is what the panel draws for one bucket: a title, one line per
-// window (label, percent used, tone, time to reset), an API key's balance
-// line, and whether the sample is stale.
+// window (label, percent used, tone, time to reset), what an API key has left,
+// the note of a failed refresh, and whether the sample is stale.
 export function quotaView(bucket, nowMs) {
   if (!bucket) return null;
   const windows = (bucket.snapshot.windows || []).filter(Boolean).map(w => windowView(w, nowMs));
@@ -405,8 +427,8 @@ export function quotaView(bucket, nowMs) {
     title: bucketTitle(bucket),
     windows,
     isStale: bucket.isStale,
-    retrievalFailure: bucket.snapshot.retrieval_failure || '',
     creditsLine: creditsLine(bucket),
+    failureNote: failureNote(bucket),
   };
 }
 

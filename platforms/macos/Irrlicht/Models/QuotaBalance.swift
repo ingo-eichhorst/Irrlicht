@@ -22,7 +22,7 @@ enum QuotaBalance {
         return credits.observedBalance
     }
 
-    /// "110.00 CNY" over "balance", or, where that is too wide (always in the
+    /// "110.00 CNY" over "left", or, where that is too wide (always in the
     /// dense tier), the amount over its unit. The amount is shortened before it
     /// would be cut off, and the unit always has a place. nil when the chip
     /// shows no balance.
@@ -33,7 +33,7 @@ enum QuotaBalance {
         let currency = snapshot.credits?.currency ?? ""
         let headline = withUnit(amount, currency: currency)
         if density != .dense && headline.count <= limit {
-            return BodyLines(headline: headline, sublabel: "balance")
+            return BodyLines(headline: headline, sublabel: "left")
         }
         return BodyLines(headline: amount, sublabel: currency.isEmpty ? "$" : currency)
     }

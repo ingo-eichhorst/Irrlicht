@@ -886,11 +886,16 @@ struct SessionListView: View {
     /// (#1995) so it's independently testable — mirrors `usageCreditsLine`
     /// in `quotaChips.js` exactly, including the currency and zero-balance
     /// handling.
-    static func usageCreditsLine(_ credits: CreditsInfo?) -> String? {
+    ///
+    /// What one API key has left is not always a balance: an OpenRouter reading
+    /// is the tightest of a key limit, a budget and the credits. So under that
+    /// `scope` the line says only that it is left to spend, and the chip's
+    /// product names which of them it is (#2009).
+    static func usageCreditsLine(_ credits: CreditsInfo?, scope: String? = nil) -> String? {
         guard let credits else { return nil }
         if credits.unlimited == true { return "Credits: unlimited" }
         if let balance = credits.observedBalance {
-            return "Credits balance: "
+            return (scope == RateLimitInfo.quotaScopeAPIKey ? "Left to spend: " : "Credits balance: ")
                 + QuotaBalance.withUnit(QuotaBalance.cents(balance), currency: credits.currency)
         }
         if credits.hasCredits { return "Credits: available" }
@@ -900,6 +905,24 @@ struct SessionListView: View {
         return "Credits balance: not reported"
     }
 
+    /// The tooltip's note for a reading whose last retrieval failed, or nil.
+    /// Mirrors the web's `retrievalFailureLine`: `failure` is a word the
+    /// provider's adapter chose, not an enum, so it is matched by pattern and an
+    /// unknown one still reads as "failed".
+    static func retrievalFailureLine(_ failure: String?) -> String? {
+        guard let failure, !failure.isEmpty else { return nil }
+        func matches(_ pattern: String) -> Bool {
+            failure.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        if matches("unsupported|not_supported|no_quota") {
+            return "⚠️ this provider doesn't expose a quota irrlicht can read"
+        }
+        if matches("auth|denied|permission|expired") {
+            return "⚠️ permission denied (\(failure)) — reconnect this provider account"
+        }
+        return "⚠️ retrieval failed (\(failure)) — showing the last known reading"
+    }
+
     /// The tooltip lines of a usage-mode chip: the spend and the credits line.
     /// A chip whose body is a balance (#2009) leads with the balance, and
     /// carries the windowed spend its body no longer shows. `providerSpend` is
@@ -907,7 +930,7 @@ struct SessionListView: View {
     /// provider.
     static func usageTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe) -> [String] {
         let spend = "\(formatUsageCost(d.totalCostUSD)) · cumulative spend across active sessions"
-        let credits = usageCreditsLine(d.snapshot.credits)
+        let credits = usageCreditsLine(d.snapshot.credits, scope: d.snapshot.quotaScope)
         guard QuotaBalance.ofAPIKey(d.snapshot) != nil else { return [spend, credits].compactMap { $0 } }
         return [
             credits,
@@ -943,7 +966,8 @@ struct SessionListView: View {
         // `\.formatNow`: this is the one pixel-visible consequence of the
         // chip's clock, and a wrapper is what lets a test rasterise it under
         // two pinned clocks. The modifier order is unchanged — the tooltip
-        // still applies outside the opacity.
+        // still applies outside the opacity. A reading whose last retrieval
+        // failed is dimmed there too (#2009).
         QuotaStaleDimmed(snapshot: d.snapshot) {
             HStack(spacing: density.iconSpacing) {
                 // Provider icon (Anthropic / OpenAI) when we can infer one;
@@ -1112,10 +1136,19 @@ struct SessionListView: View {
     /// makes, so "resets in 4h 12m", "26pt over pace" and the staleness note
     /// cannot describe three different instants.
     private func quotaTooltip(_ d: QuotaWidgetData, now: Date) -> String {
+        Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
+                               now: now, clock: formatClockTime).joined(separator: "\n")
+    }
+
+    /// The whole tooltip, as a function of its inputs so that a test can read
+    /// it. `clock` formats the projected cap in the view's own time zone.
+    static func quotaTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe,
+                                  now: Date, clock: (Date) -> String) -> [String] {
         var lines = Self.quotaTooltipHeading(d)
         if Self.snapshotIsStale(d.snapshot, now: now) {
             lines.append("⚠️ snapshot pre-dates current window — waiting for next statusline tick")
         }
+        if let failure = Self.retrievalFailureLine(d.snapshot.retrievalFailure) { lines.append(failure) }
         switch d.mode {
         case .subscription:
             for w in d.snapshot.windows {
@@ -1149,17 +1182,17 @@ struct SessionListView: View {
                 lines.append(line)
             }
             if let eta = d.session.metrics?.rateLimitForecastEta {
-                lines.append("Projected cap: \(formatClockTime(eta))")
+                lines.append("Projected cap: \(clock(eta))")
             } else if d.snapshot.windows.contains(where: { $0.usedPercent > 0 }) {
                 lines.append("Forecast: won't hit cap this window")
             }
         case .usage:
-            lines += Self.usageTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe)
+            lines += Self.usageTooltipLines(d, providerSpend: providerSpend, frame: frame)
         }
         if let reached = d.snapshot.reachedType, !reached.isEmpty {
             lines.append("⚠️ rate limit reached: \(reached)")
         }
-        return lines.joined(separator: "\n")
+        return lines
     }
 
     /// `static` + non-private since #1675 so the extracted `QuotaWindowRow`

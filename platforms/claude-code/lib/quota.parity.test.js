@@ -161,8 +161,8 @@ describe('lib/quota.js buckets exactly as the dashboard does', () => {
 // tooltip, for every case of the shared table.
 describe("an API key's bucket reads as the dashboard's (#2009)", () => {
   // The lines of the dashboard's tooltip the panel has a line for.
-  const webCreditsLine = chip =>
-    webTooltip(chip, NOW_MS).split('\n').find(l => l.startsWith('Credits')) ?? '';
+  const webLine = (chip, wanted) => webTooltip(chip, NOW_MS).split('\n').find(l => wanted.test(l)) ?? '';
+  const webCreditsLine = chip => webLine(chip, /^(Credits|Left to spend)/);
 
   test('the table reached this suite', () => {
     expect(balanceTable.cases.length).toBeGreaterThanOrEqual(8);
@@ -175,9 +175,28 @@ describe("an API key's bucket reads as the dashboard's (#2009)", () => {
       const views = bucketChips(sessions, NOW_MS).map(b => quotaView(b, NOW_MS));
       expect(views.map(v => v.title)).toEqual(webAccountRows(web, {}).map(r => r.label));
       expect(views.map(v => v.creditsLine)).toEqual(web.map(webCreditsLine));
+      expect(views.map(v => v.failureNote)).toEqual(web.map(chip => webLine(chip, /^⚠️/)));
       expect(views.map(v => v.windows)).toEqual(web.map(() => []));
     });
   }
+
+  for (const { retrieval_failure, line } of balanceTable.failures) {
+    test('a failed retrieval: ' + retrieval_failure, () => {
+      const [reading] = balanceSessions(balanceTable.cases.find(c => c.name === 'CNY with components'));
+      reading.metrics.rate_limit.retrieval_failure = retrieval_failure;
+      const view = quotaView(bucketChips([reading], NOW_MS)[0], NOW_MS);
+      expect(view.failureNote).toBe(line);
+      expect(view.creditsLine).toBe('Left to spend: 110.00 CNY');
+    });
+  }
+
+  test('LOCK: every other bucket keeps its note, and has none beside its bars', () => {
+    const note = rate_limit => quotaView(bucketChips([session(rate_limit)], NOW_MS)[0], NOW_MS).failureNote;
+    const reading = { provider: 'anthropic', attribution_quality: 'confirmed', sampled_at: NOW_S, retrieval_failure: 'http 429' };
+    expect(note({ ...reading, windows: [] })).toBe('quota unavailable: http 429');
+    expect(note({ ...reading, windows: windows(3, FRESH) })).toBe('');
+    expect(note({ ...reading, windows: windows(3, FRESH), retrieval_failure: undefined })).toBe('');
+  });
 
   test('LOCK: Codex credits draw nothing in the panel, as before', () => {
     const c = balanceTable.cases.find(x => x.name.startsWith('lock: Codex credits'));

@@ -16,9 +16,10 @@ export type IrrlichtPanelQuota = {
   title: string
   windows: IrrlichtPanelWindow[]
   isStale: boolean
-  retrievalFailure: string
-  /** An API key's balance ("Credits balance: 110.00 CNY"), or '' when the bucket has none to draw. */
+  /** What an API key has left ("Left to spend: 110.00 CNY"), or '' when the bucket has none to draw. */
   creditsLine: string
+  /** The note of a failed refresh, or '' when there is none to draw. */
+  failureNote: string
 }
 
 /** What pressing a session's row reveals. */

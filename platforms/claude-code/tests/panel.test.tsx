@@ -150,7 +150,7 @@ test('sessions render on both surfaces, and a row press shows its detail', async
 // An API key has no windows, so its balance is the one line under the title
 // (#2009). The reading is the payload's own here session with another
 // rate_limit; before #2009 the pane drew the title alone.
-test("a prepaid API key's balance is drawn in its own unit", async ($, on) => {
+test("a prepaid API key's amount is drawn in its own unit, with the note of a failed refresh", async ($, on) => {
   const payload = structuredClone(SESSIONS_PAYLOAD) as unknown as {
     groups: { agents: { session_id: string; metrics: { rate_limit?: unknown } }[] }[]
   }
@@ -159,6 +159,7 @@ test("a prepaid API key's balance is drawn in its own unit", async ($, on) => {
   here.metrics.rate_limit = {
     provider: 'deepseek', attribution_quality: 'confirmed', quota_scope: 'api_key', quota_id: '9c41e07a52d3b8f6',
     sampled_at: 1, windows: [], credits: { has_credits: true, balance: 110, balance_observed: true, currency: 'CNY' },
+    retrieval_failure: 'http_status',
   }
   const { clock } = world(on, { answer: () => ({ status: 200, ok: true, text: JSON.stringify(payload) }) })
   await $.session.start({ cwd: '/home/test/src/orchard', surface: 'terminal', isInteractive: true })
@@ -166,7 +167,8 @@ test("a prepaid API key's balance is drawn in its own unit", async ($, on) => {
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: PANE, props: PANE_PROPS })
     expect(await ui.find({ type: 'Text', text: 'DeepSeek · API key #d3b8f6' }), surface).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Credits balance: 110.00 CNY' }), surface).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Left to spend: 110.00 CNY' }), surface).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '⚠️ retrieval failed (http_status) — showing the last known reading' }), surface).toBeDefined()
     await ui.unmount()
   }
 })

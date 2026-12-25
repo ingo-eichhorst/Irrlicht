@@ -86,8 +86,10 @@ describe('the shared table (#2009)', () => {
     // Vacuity guard: a truncated table would make every loop below pass.
     expect(CASES.map((c) => c.name)).toEqual(expect.arrayContaining([
       'CNY with components', 'USD', 'a credit unit that is not a currency', 'zero', 'unknown',
-      'unlimited', 'missing', 'two keys of one provider',
+      'unlimited', 'missing', 'two keys of one provider', 'OpenRouter key limit', 'OpenRouter budget',
+      'OpenRouter credits', 'OpenRouter credits below zero', 'a failed refresh keeps the last amount',
     ]));
+    expect(table.failures.length).toBeGreaterThanOrEqual(6);
   });
 
   test.each(CASES.map((c) => [c.name, c]))('%s: one chip per key', (_, c) => {
@@ -162,7 +164,7 @@ describe('telling two keys apart (#2009)', () => {
   // The "+N more" tooltip has room for the whole amount, so it always carries
   // the unit, also where the chip body has to put it on a second line.
   test.each(CASES.filter((c) => c.chips.every((w) => w.body)).map((c) => [c.name, c]))('%s: the overflow line', (_, c) => {
-    const balance = (w) => w.tooltip.find((l) => l.startsWith('Credits balance: ')).slice('Credits balance: '.length);
+    const balance = (w) => w.tooltip.find((l) => l.startsWith('Left to spend: ')).slice('Left to spend: '.length);
     expect(shipped.buildOverflowChipDOM(shipped.bucketChips(sessionsOf(c), NOW_MS)).title.split('\n'))
       .toEqual(c.chips.map((w) => w.label + ': ' + balance(w)));
   });
@@ -198,6 +200,36 @@ describe('hiding a key (#2163, #2009)', () => {
   test('a toggle drops the keys with no live chip, and nothing else', () => {
     const hidden = { [a]: 'DeepSeek', [DEAD]: 'DeepSeek', [IDLE_ACCOUNT]: 'Max' };
     expect(shipped.withoutIdleApiKeys(hidden, chips)).toEqual({ [a]: 'DeepSeek', [IDLE_ACCOUNT]: 'Max' });
+  });
+});
+
+// A failed retrieval is a note and a dimmer chip, whatever the reading holds.
+// The dashboard had both before #2009, so these pass by construction. They are
+// the reference QuotaBalanceTests.swift holds the macOS app to.
+describe('a failed retrieval (#1995, #2009)', () => {
+  const chipFor = (rateLimit) => shipped.bucketChips([{
+    session_id: 's1', adapter: 'codex', state: 'ready', metrics: { estimated_cost_usd: 3, rate_limit: rateLimit },
+  }], NOW_MS)[0];
+  const balance = caseNamed('CNY with components').readings[0].rate_limit;
+
+  test.each(table.failures.map((f) => [f.retrieval_failure, f.line]))('%s', (failure, line) => {
+    for (const reading of [balance, LOCK_WINDOWS, LOCK_CREDITS]) {
+      const without = shipped.quotaTooltip(chipFor(reading), NOW_MS).split('\n');
+      const lines = shipped.quotaTooltip(chipFor({ ...reading, retrieval_failure: failure }), NOW_MS).split('\n');
+      expect(lines.filter((l) => !without.includes(l))).toEqual([line]);
+      expect(lines.filter((l) => l !== line)).toEqual(without);
+    }
+  });
+
+  test('the chip is dimmed, and only then', () => {
+    const css = readFileSync(join(WEB_DIR, 'irrlicht.css'), 'utf8');
+    expect(css).toContain(`.quota-chip--attention { opacity: ${table.failed_opacity}; }`);
+    const dimmed = (reading) => shipped.buildQuotaChipDOM(chipFor(reading), 'regular', NOW_MS)
+      .classList.contains('quota-chip--attention');
+    for (const reading of [balance, LOCK_WINDOWS]) {
+      expect(dimmed(reading)).toBe(false);
+      expect(dimmed({ ...reading, retrieval_failure: 'http_status' })).toBe(true);
+    }
   });
 });
 
@@ -274,6 +306,12 @@ describe('mutations of quotaChips.js the table must catch', () => {
     ['the balance shown for every scope',
       "chip.mode !== 'usage' || !chip.apiKeyRef || !c", "chip.mode !== 'usage' || !c",
       ['lock: Codex credits keep the spend body and their tooltip']],
+    ['the amount of a key called a balance',
+      "scope === QUOTA_SCOPE_API_KEY ? 'Left to spend: ' : 'Credits balance: '", "'Credits balance: '",
+      ['USD', 'OpenRouter key limit', 'OpenRouter budget']],
+    ['the note of a failed retrieval removed',
+      '  if (failureLine) lines.push(failureLine);\n', '',
+      ['a failed refresh keeps the last amount', 'a rejected key with no earlier reading']],
   ])('%s', (_, from, to, caught) => {
     expect(wrongCases(loadQuotaChips(mutate(source, from, to)))).toEqual(expect.arrayContaining(caught));
   });

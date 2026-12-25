@@ -494,12 +494,18 @@ function subscriptionForecastLine(chip) {
 }
 
 // usageCreditsLine returns the credits sub-line for usage-mode chips, or
-// null when there's nothing worth reporting.
-export function usageCreditsLine(c) {
+// null when there's nothing worth reporting. What one API key has left is not
+// always a balance: an OpenRouter reading is the tightest of a key limit, a
+// budget and the credits. So under that `scope` the line says only that it is
+// left to spend, and the chip's product names which of them it is (#2009).
+export function usageCreditsLine(c, scope) {
   if (!c) return null;
   if (c.unlimited === true) return 'Credits: unlimited';
   const balance = observedBalance(c);
-  if (balance !== null) return 'Credits balance: ' + withUnit(balance.toFixed(2), c.currency);
+  if (balance !== null) {
+    const name = scope === QUOTA_SCOPE_API_KEY ? 'Left to spend: ' : 'Credits balance: ';
+    return name + withUnit(balance.toFixed(2), c.currency);
+  }
   if (c.has_credits) return 'Credits: available';
   // A credits object with no figure in it: whoever filled it in named no
   // balance. Only an absent object (null above) has nothing to report (#2009).
@@ -552,7 +558,7 @@ function chipBalance(chip) {
 // shares them so the two show the same text.
 const BALANCE_CHARS = { regular: 18, compact: 18, tight: 11, dense: 5 };
 
-// The two lines of a balance chip: "110.00 CNY" over "balance", or, where that
+// The two lines of a balance chip: "110.00 CNY" over "left", or, where that
 // is too wide (always in the dense tier), the amount over its unit. The amount
 // is shortened before it would be cut off, and the unit always has a place.
 // null when the chip shows no balance. Exported for quotaBalance.test.js.
@@ -563,7 +569,7 @@ export function balanceBodyLines(chip, density) {
   const amount = shortAmount(balance, max);
   const currency = chip.snapshot.credits.currency;
   const headline = withUnit(amount, currency);
-  if (density !== 'dense' && headline.length <= max) return [headline, 'balance'];
+  if (density !== 'dense' && headline.length <= max) return [headline, 'left'];
   return [amount, currency || '$'];
 }
 
@@ -610,7 +616,7 @@ function retrievalFailureLine(failure) {
 // per-provider rollup, so it covers every key of the provider.
 function usageLines(chip) {
   const spend = formatUsageCost(chip.totalCostUSD) + ' · cumulative spend across active sessions';
-  const credits = usageCreditsLine(chip.snapshot.credits);
+  const credits = usageCreditsLine(chip.snapshot.credits, chip.snapshot.quota_scope);
   if (chipBalance(chip) === null) return credits ? [spend, credits] : [spend];
   const components = balanceComponentsLine(chip.snapshot.credits);
   return [

@@ -28,15 +28,18 @@ final class QuotaBalanceTests: XCTestCase {
         let chips: [ExpectedChip]
     }
 
-    private func loadCases() throws -> [Case] {
+    private func loadTable() throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath)  // …/platforms/macos/Tests/<this file>
             .deletingLastPathComponent()           // …/platforms/macos/Tests
             .deletingLastPathComponent()           // …/platforms/macos
             .deletingLastPathComponent()           // …/platforms
             .deletingLastPathComponent()           // repo root
             .appendingPathComponent("platforms/web/snapshots/quotaBalanceCases.json")
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        return try XCTUnwrap(root["cases"] as? [[String: Any]]).map { raw in
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    }
+
+    private func loadCases() throws -> [Case] {
+        try XCTUnwrap(loadTable()["cases"] as? [[String: Any]]).map { raw in
             let readings = try XCTUnwrap(raw["readings"] as? [[String: Any]])
             return Case(
                 name: try XCTUnwrap(raw["name"] as? String),
@@ -54,16 +57,22 @@ final class QuotaBalanceTests: XCTestCase {
     /// daemon would send.
     private func session(from reading: [String: Any]) throws -> SessionState {
         let wire = try JSONSerialization.data(withJSONObject: XCTUnwrap(reading["rate_limit"]))
-        return SessionState(
-            id: try XCTUnwrap(reading["session"] as? String), state: .ready, model: "claude-sonnet",
+        return session(try JSONDecoder().decode(RateLimitInfo.self, from: wire),
+                       cost: try XCTUnwrap(reading["cost"] as? Double), id: try XCTUnwrap(reading["session"] as? String),
+                       adapter: reading["adapter"] as? String ?? "claude-code")
+    }
+
+    private func session(_ rateLimit: RateLimitInfo, cost: Double, id: String = "s1",
+                         adapter: String = "claude-code") -> SessionState {
+        SessionState(
+            id: id, state: .ready, model: "claude-sonnet",
             cwd: "/tmp",  // NOSONAR (swift:S1075) — test fixture value, not a real endpoint
             firstSeen: now, updatedAt: now,
             metrics: SessionMetrics(
                 elapsedSeconds: 0, totalTokens: 0, modelName: "claude-sonnet", contextWindow: nil,
                 contextUtilization: 0, pressureLevel: "safe", contextWindowUnknown: nil,
-                estimatedCostUSD: try XCTUnwrap(reading["cost"] as? Double), lastAssistantText: nil, tasks: nil,
-                rateLimit: try JSONDecoder().decode(RateLimitInfo.self, from: wire)),
-            adapter: reading["adapter"] as? String ?? "claude-code")
+                estimatedCostUSD: cost, lastAssistantText: nil, tasks: nil, rateLimit: rateLimit),
+            adapter: adapter)
     }
 
     private func chips(_ c: Case) -> [SessionListView.QuotaWidgetData] {
@@ -74,7 +83,8 @@ final class QuotaBalanceTests: XCTestCase {
     func testTheTableHoldsTheCasesTheClientsOweAnAnswerFor() throws {
         let names = Set(try loadCases().map(\.name))
         for wanted in ["CNY with components", "USD", "a credit unit that is not a currency", "zero", "unknown",
-                       "unlimited", "missing", "two keys of one provider"] {
+                       "unlimited", "missing", "two keys of one provider", "OpenRouter key limit", "OpenRouter budget",
+                       "OpenRouter credits", "OpenRouter credits below zero", "a failed refresh keeps the last amount"] {
             XCTAssertTrue(names.contains(wanted), "quotaBalanceCases.json lost the case \"\(wanted)\"")
         }
     }
@@ -100,14 +110,14 @@ final class QuotaBalanceTests: XCTestCase {
         }
     }
 
-    /// The whole tooltip of a usage chip that is not stale, which none of these
-    /// is: `quotaTooltip` joins these two lists and adds nothing between them.
+    private func tooltip(_ chip: SessionListView.QuotaWidgetData, providerSpend: Double = 0) -> [String] {
+        SessionListView.quotaTooltipLines(chip, providerSpend: providerSpend, frame: .day, now: now, clock: { _ in "*" })
+    }
+
     func testTheTooltip() throws {
         for c in try loadCases() {
             for (chip, want) in zip(chips(c), c.chips) {
-                let got = SessionListView.quotaTooltipHeading(chip)
-                    + SessionListView.usageTooltipLines(chip, providerSpend: 0, frame: .day)
-                XCTAssertEqual(got, want.tooltip.map { $0.replacingOccurrences(of: "{frame}", with: " / day") }, c.name)
+                XCTAssertEqual(tooltip(chip), want.tooltip.map { $0.replacingOccurrences(of: "{frame}", with: " / day") }, c.name)
             }
         }
     }
@@ -124,8 +134,8 @@ final class QuotaBalanceTests: XCTestCase {
                 // The line has room for the whole amount, so it carries the
                 // unit also where the chip puts it on a second line.
                 if want.body != nil {
-                    let credits = try XCTUnwrap(want.tooltip.first { $0.hasPrefix("Credits balance: ") })
-                    XCTAssertEqual(overflow, "\(label): " + credits.dropFirst("Credits balance: ".count), c.name)
+                    let left = try XCTUnwrap(want.tooltip.first { $0.hasPrefix("Left to spend: ") })
+                    XCTAssertEqual(overflow, "\(label): " + left.dropFirst("Left to spend: ".count), c.name)
                 }
             }
         }
@@ -137,6 +147,36 @@ final class QuotaBalanceTests: XCTestCase {
         let unknown = CreditsInfo(hasCredits: false, unlimited: nil, balance: nil, balanceObserved: nil, currency: nil)
         XCTAssertEqual(SessionListView.usageCreditsLine(unknown), "Credits balance: not reported")
         XCTAssertNil(SessionListView.usageCreditsLine(nil))
+    }
+
+    // MARK: - red-first: a failed retrieval says so
+
+    /// The popover decoded `retrieval_failure` and showed it nowhere. Every kind
+    /// of reading carries the note, a window quota included, and nothing else in
+    /// its tooltip changes.
+    func testAFailedRetrievalAddsItsNoteToEveryKindOfReading() throws {
+        let failures = try XCTUnwrap(loadTable()["failures"] as? [[String: String]])
+        XCTAssertGreaterThanOrEqual(failures.count, 6, "quotaBalanceCases.json lost its failures")
+        let balance = try XCTUnwrap(loadCases().first { $0.name == "CNY with components" }).sessions[0]
+        let reading = try XCTUnwrap(balance.metrics?.rateLimit)
+        let window = RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(3_600))
+        func lines(windows: [RateLimitWindowInfo], scope: String?, failure: String?) throws -> [String] {
+            let snapshot = RateLimitInfo(windows: windows, credits: reading.credits, sampledAt: now, provider: "openai",
+                                         attributionQuality: "confirmed", retrievalFailure: failure,
+                                         quotaScope: scope, quotaID: scope.map { _ in "9c41e07a52d3b8f6" })
+            return tooltip(try XCTUnwrap(SessionListView.quotaChipData(
+                sessions: [session(snapshot, cost: 3)], hiddenAccounts: [], now: now).first))
+        }
+        for (windows, scope) in [([window], nil), ([], nil), ([], "api_key")] as [([RateLimitWindowInfo], String?)] {
+            let without = try lines(windows: windows, scope: scope, failure: nil)
+            XCTAssertEqual(try lines(windows: windows, scope: scope, failure: ""), without)
+            for failure in failures {
+                let word = try XCTUnwrap(failure["retrieval_failure"])
+                let got = try lines(windows: windows, scope: scope, failure: word)
+                XCTAssertEqual(got.filter { !without.contains($0) }, [try XCTUnwrap(failure["line"])], "\(word), \(windows.count) windows")
+                XCTAssertEqual(got.filter { without.contains($0) }, without, word)
+            }
+        }
     }
 
     // MARK: - Decoding
@@ -169,19 +209,15 @@ final class QuotaBalanceTests: XCTestCase {
 
     /// The popover's real header, as pixels. A balance and its unit reach the
     /// chip only if two readings that differ in nothing else draw differently.
-    private func header(_ credits: CreditsInfo) throws -> Data {
-        let snapshot = RateLimitInfo(windows: [], credits: credits, sampledAt: now, provider: "deepseek",
-                                     attributionQuality: "confirmed", quotaScope: "api_key", quotaID: "9c41e07a52d3b8f6")
+    private func header(_ credits: CreditsInfo, failure: String? = nil) throws -> Data {
+        try header(RateLimitInfo(windows: [], credits: credits, sampledAt: now, provider: "deepseek",
+                                 attributionQuality: "confirmed", retrievalFailure: failure,
+                                 quotaScope: "api_key", quotaID: "9c41e07a52d3b8f6"))
+    }
+
+    private func header(_ snapshot: RateLimitInfo) throws -> Data {
         let manager = SessionManager(defaults: InMemoryDefaults())
-        manager.sessions = [SessionState(
-            id: "s1", state: .ready, model: "claude-sonnet",
-            cwd: "/tmp",  // NOSONAR (swift:S1075) — test fixture value, not a real endpoint
-            firstSeen: now, updatedAt: now,
-            metrics: SessionMetrics(
-                elapsedSeconds: 0, totalTokens: 0, modelName: "claude-sonnet", contextWindow: nil,
-                contextUtilization: 0, pressureLevel: "safe", contextWindowUnknown: nil, estimatedCostUSD: 1,
-                lastAssistantText: nil, tasks: nil, rateLimit: snapshot),
-            adapter: "claude-code")]
+        manager.sessions = [session(snapshot, cost: 1)]
         let panel = SessionListView()
             .environmentObject(manager)
             .environmentObject(GasTownProvider())
@@ -204,6 +240,21 @@ final class QuotaBalanceTests: XCTestCase {
         XCTAssertNotEqual(try header(credits(110, "EUR")), drawn, "the chip does not draw the unit")
         // An unobserved balance keeps the spend body, whatever the unit says.
         XCTAssertEqual(try header(credits(nil, "CNY")), try header(credits(nil, "EUR")))
+    }
+
+    /// Red-first: the popover drew a reading whose refresh keeps failing at full
+    /// strength, for as long as it failed. It holds for a window quota too.
+    func testAFailedReadingIsDrawnDimmer() throws {
+        let credits = CreditsInfo(hasCredits: true, unlimited: nil, balance: 110, balanceObserved: true, currency: "CNY")
+        XCTAssertNotEqual(try header(credits, failure: "http_status"), try header(credits), "a failed balance is not dimmed")
+        func windows(_ failure: String?) -> RateLimitInfo {
+            RateLimitInfo(windows: [RateLimitWindowInfo(usedPercent: 40, windowMinutes: 300, resetsAt: now.addingTimeInterval(3_600))],
+                          sampledAt: now, provider: "anthropic", attributionQuality: "confirmed", retrievalFailure: failure)
+        }
+        XCTAssertNotEqual(try header(windows("http_status")), try header(windows(nil)), "failed windows are not dimmed")
+        // Lock: an empty failure word draws as none.
+        XCTAssertEqual(try header(windows("")), try header(windows(nil)))
+        XCTAssertEqual(QuotaStaleDimmed<EmptyView>.failedOpacity, try XCTUnwrap(loadTable()["failed_opacity"] as? Double))
     }
 
     /// Offered almost no width, a balance still takes all of its own: the
@@ -302,6 +353,18 @@ final class QuotaBalanceTests: XCTestCase {
         XCTAssertNotNil(ProviderIconRegistry.image(forKey: "openrouter"))
     }
 
+    /// A product that is already a name keeps its own capitals; an identifier is
+    /// still title-cased, as it was before OpenRouter's products (#2009).
+    func testAProductSpelledAsANameIsShownUnchanged() {
+        func label(_ product: String) -> String? {
+            RateLimitInfo(windows: [], sampledAt: now, product: product).productLabel
+        }
+        XCTAssertEqual(["OpenRouter key limit", "OpenRouter budget", "OpenRouter credits", "GLM Coding Plan"].map(label),
+                       ["OpenRouter key limit", "OpenRouter budget", "OpenRouter credits", "GLM Coding Plan"])
+        XCTAssertEqual(["mistral-vibe", "claude_free", "Muse Code Everyday Usage"].map(label),
+                       ["Mistral-Vibe", "Claude Free", "Muse Code Everyday Usage"])
+    }
+
     // MARK: - Locks: the chips that were there before
 
     /// The two chips #2009 must not touch keep their heading, their body and
@@ -313,27 +376,20 @@ final class QuotaBalanceTests: XCTestCase {
         func chip(_ windows: [RateLimitWindowInfo], planType: String?, ref: String?) throws -> SessionListView.QuotaWidgetData {
             let snapshot = RateLimitInfo(windows: windows, planType: planType, credits: credits, sampledAt: now,
                                          provider: "openai", attributionQuality: "confirmed", confirmedAccountRef: ref)
-            let base = try XCTUnwrap(loadCases().first).sessions[0]
-            let session = SessionState(
-                id: "s1", state: .ready, model: base.model, cwd: base.cwd, firstSeen: now, updatedAt: now,
-                metrics: SessionMetrics(
-                    elapsedSeconds: 0, totalTokens: 0, modelName: "gpt", contextWindow: nil, contextUtilization: 0,
-                    pressureLevel: "safe", contextWindowUnknown: nil, estimatedCostUSD: 3, lastAssistantText: nil,
-                    tasks: nil, rateLimit: snapshot),
-                adapter: "codex")
-            return try XCTUnwrap(SessionListView.quotaChipData(sessions: [session], hiddenAccounts: [], now: now).first)
+            return try XCTUnwrap(SessionListView.quotaChipData(
+                sessions: [session(snapshot, cost: 3, adapter: "codex")], hiddenAccounts: [], now: now).first)
         }
         let windows = try chip([window], planType: "plus", ref: "acct-1234abcd")
         XCTAssertEqual(windows.mode, .subscription)
-        XCTAssertEqual(SessionListView.quotaTooltipHeading(windows), ["ChatGPT Plus", "Account …abcd"])
+        XCTAssertEqual(tooltip(windows), ["ChatGPT Plus", "Account …abcd", "5h: 40% used · 40pt under pace · resets in 1h 0m",
+                                          "Forecast: won't hit cap this window"])
         XCTAssertEqual(SessionListView.quotaOverflowSummary(windows), "ChatGPT Plus: 40%")
 
         let codex = try chip([], planType: nil, ref: nil)
         XCTAssertEqual(codex.mode, .usage)
         XCTAssertNil(QuotaBalance.bodyLines(codex.snapshot, density: .regular), "the spend body stays")
-        XCTAssertEqual(SessionListView.quotaTooltipHeading(codex), ["Account unconfirmed"])
-        XCTAssertEqual(SessionListView.usageTooltipLines(codex, providerSpend: 9, frame: .day),
-                       ["$3.00 · cumulative spend across active sessions", "Credits balance: $42.50"])
+        XCTAssertEqual(tooltip(codex, providerSpend: 9),
+                       ["Account unconfirmed", "$3.00 · cumulative spend across active sessions", "Credits balance: $42.50"])
         XCTAssertEqual(SessionListView.quotaOverflowSummary(codex), "Openai: $3.00")
     }
 

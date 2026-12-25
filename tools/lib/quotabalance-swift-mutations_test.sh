@@ -62,7 +62,7 @@ assert_swift_test_goes_red \
   'if let currency, !currency.isEmpty, currency != "USD" {' \
   'if let currency, currency.isEmpty {' \
   "QuotaBalanceTests/testTheTooltip" \
-  'Credits balance: $110.00'
+  'Left to spend: $110.00'
 
 assert_swift_test_goes_red \
   "folding an observed zero into missing loses its credits line" \
@@ -111,6 +111,38 @@ assert_swift_test_goes_red \
   'if false, let balance = QuotaBalance.bodyLines(d.snapshot, density: density) {' \
   "QuotaBalanceTests/testTheChipDrawsTheBalanceAndItsUnit" \
   'the chip does not draw the balance'
+
+assert_swift_test_goes_red \
+  "removing the note of a failed retrieval is noticed" \
+  "$LIST" \
+  'if let failure = Self.retrievalFailureLine(d.snapshot.retrievalFailure) { lines.append(failure) }' \
+  '' \
+  "QuotaBalanceTests/testAFailedRetrievalAddsItsNoteToEveryKindOfReading" \
+  'http_status, 1 windows'
+
+assert_swift_test_goes_red \
+  "removing the dimming of a failed reading is noticed" \
+  "$PARTS" \
+  'if SessionListView.retrievalFailureLine(snapshot.retrievalFailure) != nil { return Self.failedOpacity }' \
+  '' \
+  "QuotaBalanceTests/testAFailedReadingIsDrawnDimmer" \
+  'a failed balance is not dimmed'
+
+assert_swift_test_goes_red \
+  "calling what a key has left a balance is noticed" \
+  "$LIST" \
+  '(scope == RateLimitInfo.quotaScopeAPIKey ? "Left to spend: " : "Credits balance: ")' \
+  '"Credits balance: "' \
+  "QuotaBalanceTests/testTheTooltip" \
+  ' - OpenRouter key limit'
+
+assert_swift_test_goes_red \
+  "title-casing a product that is already a name is noticed" \
+  "$STATE" \
+  'p.contains(where: \.isUppercase) ? p : p.replacing' \
+  'p.replacing' \
+  "QuotaBalanceTests/testTheSettingsRowAndTheOverflowLineNameTheKey" \
+  'Openrouter Key Limit'
 
 assert_swift_test_goes_red \
   "a headline that may be cut off gives its width back" \

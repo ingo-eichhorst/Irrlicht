@@ -5,9 +5,20 @@
     "readings[].rate_limit is metrics.rate_limit as the daemon marshals it (core/domain/session/rate_limit.go): omitempty drops a zero balance, so a zero is balance_observed with no balance.",
     "chips[] is what a client shows, in strip order. body holds the chip's two lines per density, null when the chip keeps the spend body it had before #2009.",
     "tooltip is the whole tooltip, one entry per line; {frame} stands for the client's own suffix for the day time frame ('/d' on the web, ' / day' on macOS).",
-    "The overflow line is label + ': ' + the balance as the tooltip's credits line gives it.",
+    "The overflow line is label + ': ' + the amount as the tooltip's \"Left to spend\" line gives it.",
+    "product names which of OpenRouter's three bounds a reading is (openrouteraccountapi/parser.go); DeepSeek sends none. The clients show it unchanged.",
+    "failures[] is the note for each retrieval_failure, whatever the reading holds. The words on the left are the daemon's (session.QuotaFailureReason) plus one per class it does not send today. failed_opacity is how strongly a chip with such a note is drawn.",
     "label is the Settings row and the prefix of the overflow line; it is left out where the two clients already named the provider differently before #2009.",
     "The quota ids are made up. A real one is a salted fingerprint that changes with every daemon start."
+  ],
+  "failed_opacity": 0.6,
+  "failures": [
+    { "retrieval_failure": "http_status", "line": "⚠️ retrieval failed (http_status) — showing the last known reading" },
+    { "retrieval_failure": "network", "line": "⚠️ retrieval failed (network) — showing the last known reading" },
+    { "retrieval_failure": "auth_rejected", "line": "⚠️ permission denied (auth_rejected) — reconnect this provider account" },
+    { "retrieval_failure": "Token Expired", "line": "⚠️ permission denied (Token Expired) — reconnect this provider account" },
+    { "retrieval_failure": "quota_not_supported", "line": "⚠️ this provider doesn't expose a quota irrlicht can read" },
+    { "retrieval_failure": "auth_unsupported", "line": "⚠️ this provider doesn't expose a quota irrlicht can read" }
   ],
   "cases": [
     {
@@ -18,8 +29,8 @@
       ],
       "chips": [
         { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
-          "body": { "regular": ["110.00 CNY", "balance"], "compact": ["110.00 CNY", "balance"], "tight": ["110.00 CNY", "balance"], "dense": ["110", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 110.00 CNY", "Granted: 10.00 CNY · topped up: 100.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+          "body": { "regular": ["110.00 CNY", "left"], "compact": ["110.00 CNY", "left"], "tight": ["110.00 CNY", "left"], "dense": ["110", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Left to spend: 110.00 CNY", "Granted: 10.00 CNY · topped up: 100.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
       ]
     },
     {
@@ -30,8 +41,8 @@
       ],
       "chips": [
         { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
-          "body": { "regular": ["$12.34", "balance"], "compact": ["$12.34", "balance"], "tight": ["$12.34", "balance"], "dense": ["12.34", "USD"] },
-          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: $12.34", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+          "body": { "regular": ["$12.34", "left"], "compact": ["$12.34", "left"], "tight": ["$12.34", "left"], "dense": ["12.34", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: $12.34", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
       ]
     },
     {
@@ -42,8 +53,8 @@
       ],
       "chips": [
         { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
-          "body": { "regular": ["1500.00 credits", "balance"], "compact": ["1500.00 credits", "balance"], "tight": ["1500.00", "credits"], "dense": ["1500", "credits"] },
-          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 1500.00 credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+          "body": { "regular": ["1500.00 credits", "left"], "compact": ["1500.00 credits", "left"], "tight": ["1500.00", "credits"], "dense": ["1500", "credits"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: 1500.00 credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
       ]
     },
     {
@@ -54,8 +65,8 @@
       ],
       "chips": [
         { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
-          "body": { "regular": ["0.00 CNY", "balance"], "compact": ["0.00 CNY", "balance"], "tight": ["0.00 CNY", "balance"], "dense": ["0.00", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 0.00 CNY", "Granted: 0.00 CNY · topped up: 0.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+          "body": { "regular": ["0.00 CNY", "left"], "compact": ["0.00 CNY", "left"], "tight": ["0.00 CNY", "left"], "dense": ["0.00", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Left to spend: 0.00 CNY", "Granted: 0.00 CNY · topped up: 0.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
       ]
     },
     {
@@ -111,11 +122,11 @@
       ],
       "chips": [
         { "key": "deepseek|api_key:1fd2630b8ae94c75", "label": "DeepSeek · API key #e94c75",
-          "body": { "regular": ["7.50 CNY", "balance"], "compact": ["7.50 CNY", "balance"], "tight": ["7.50 CNY", "balance"], "dense": ["7.50", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 7.50 CNY", "$2.00 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] },
+          "body": { "regular": ["7.50 CNY", "left"], "compact": ["7.50 CNY", "left"], "tight": ["7.50 CNY", "left"], "dense": ["7.50", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: 7.50 CNY", "$2.00 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] },
         { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
-          "body": { "regular": ["110.00 CNY", "balance"], "compact": ["110.00 CNY", "balance"], "tight": ["110.00 CNY", "balance"], "dense": ["110", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 110.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+          "body": { "regular": ["110.00 CNY", "left"], "compact": ["110.00 CNY", "left"], "tight": ["110.00 CNY", "left"], "dense": ["110", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Left to spend: 110.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
       ]
     },
     {
@@ -128,8 +139,8 @@
       ],
       "chips": [
         { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
-          "body": { "regular": ["109.50 CNY", "balance"], "compact": ["109.50 CNY", "balance"], "tight": ["109.50 CNY", "balance"], "dense": ["109", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 109.50 CNY", "$0.75 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+          "body": { "regular": ["109.50 CNY", "left"], "compact": ["109.50 CNY", "left"], "tight": ["109.50 CNY", "left"], "dense": ["109", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Left to spend: 109.50 CNY", "$0.75 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
       ]
     },
     {
@@ -140,8 +151,8 @@
       ],
       "chips": [
         { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
-          "body": { "regular": ["1299999.75 CNY", "balance"], "compact": ["1299999.75 CNY", "balance"], "tight": ["1299999.75", "CNY"], "dense": ["1.2M", "CNY"] },
-          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Credits balance: 1299999.75 CNY", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+          "body": { "regular": ["1299999.75 CNY", "left"], "compact": ["1299999.75 CNY", "left"], "tight": ["1299999.75", "CNY"], "dense": ["1.2M", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "Left to spend: 1299999.75 CNY", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
       ]
     },
     {
@@ -152,8 +163,8 @@
       ],
       "chips": [
         { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
-          "body": { "regular": ["-$12.50", "balance"], "compact": ["-$12.50", "balance"], "tight": ["-$12.50", "balance"], "dense": ["-13", "USD"] },
-          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: -$12.50", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+          "body": { "regular": ["-$12.50", "left"], "compact": ["-$12.50", "left"], "tight": ["-$12.50", "left"], "dense": ["-13", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: -$12.50", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
       ]
     },
     {
@@ -164,8 +175,8 @@
       ],
       "chips": [
         { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
-          "body": { "regular": ["$12.63", "balance"], "compact": ["$12.63", "balance"], "tight": ["$12.63", "balance"], "dense": ["12.63", "USD"] },
-          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: $12.63", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+          "body": { "regular": ["$12.63", "left"], "compact": ["$12.63", "left"], "tight": ["$12.63", "left"], "dense": ["12.63", "USD"] },
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: $12.63", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
       ]
     },
     {
@@ -177,7 +188,80 @@
       "chips": [
         { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter · API key #e94c75",
           "body": { "regular": ["42.50", "OpenRouter credits"], "compact": ["42.50", "OpenRouter credits"], "tight": ["42.50", "OpenRouter credits"], "dense": ["42.50", "OpenRouter credits"] },
-          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Credits balance: 42.50 OpenRouter credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+          "tooltip": ["OpenRouter", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: 42.50 OpenRouter credits", "$0 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "OpenRouter key limit",
+      "readings": [
+        { "session": "s1", "cost": 1.5, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "product": "OpenRouter key limit", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 8.5, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter key limit · API key #e94c75",
+          "body": { "regular": ["$8.50", "left"], "compact": ["$8.50", "left"], "tight": ["$8.50", "left"], "dense": ["8.50", "USD"] },
+          "tooltip": ["OpenRouter key limit", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: $8.50", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "OpenRouter budget",
+      "readings": [
+        { "session": "s1", "cost": 1.5, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "product": "OpenRouter budget", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 17.5, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter budget · API key #e94c75",
+          "body": { "regular": ["$17.50", "left"], "compact": ["$17.50", "left"], "tight": ["$17.50", "left"], "dense": ["17.50", "USD"] },
+          "tooltip": ["OpenRouter budget", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: $17.50", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "OpenRouter credits",
+      "readings": [
+        { "session": "s1", "cost": 1.5, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "product": "OpenRouter credits", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": true, "balance": 74.75, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter credits · API key #e94c75",
+          "body": { "regular": ["$74.75", "left"], "compact": ["$74.75", "left"], "tight": ["$74.75", "left"], "dense": ["74.75", "USD"] },
+          "tooltip": ["OpenRouter credits", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: $74.75", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "OpenRouter credits below zero",
+      "readings": [
+        { "session": "s1", "cost": 1.5, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "openrouter", "product": "OpenRouter credits", "quota_scope": "api_key", "quota_id": "1fd2630b8ae94c75", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "credits": { "has_credits": false, "balance": -0.4, "balance_observed": true, "currency": "USD" } } }
+      ],
+      "chips": [
+        { "key": "openrouter|api_key:1fd2630b8ae94c75", "label": "OpenRouter credits · API key #e94c75",
+          "body": { "regular": ["-$0.40", "left"], "compact": ["-$0.40", "left"], "tight": ["-$0.40", "left"], "dense": ["-0.40", "USD"] },
+          "tooltip": ["OpenRouter credits", "API key #e94c75 (Irrlicht's own label, not part of the key)", "Left to spend: -$0.40", "$1.50 · cumulative spend across active sessions", "$0{frame} · estimated spend on OpenRouter, all keys"] }
+      ]
+    },
+    {
+      "name": "a failed refresh keeps the last amount",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "last_success_at": 1900000000, "last_attempt_at": 1900000090, "retrieval_failure": "http_status",
+          "credits": { "has_credits": true, "balance": 110, "balance_observed": true, "currency": "CNY", "total": 110, "granted": 10, "topped_up": 100 } } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": { "regular": ["110.00 CNY", "left"], "compact": ["110.00 CNY", "left"], "tight": ["110.00 CNY", "left"], "dense": ["110", "CNY"] },
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "⚠️ retrieval failed (http_status) — showing the last known reading", "Left to spend: 110.00 CNY", "Granted: 10.00 CNY · topped up: 100.00 CNY", "$0.42 · cumulative spend across active sessions", "$0{frame} · estimated spend on DeepSeek, all keys"] }
+      ]
+    },
+    {
+      "name": "a rejected key with no earlier reading",
+      "readings": [
+        { "session": "s1", "cost": 0.42, "rate_limit": { "windows": [], "sampled_at": 1900000000, "provider": "deepseek", "quota_scope": "api_key", "quota_id": "9c41e07a52d3b8f6", "observation_source": "account_api", "attribution_quality": "confirmed",
+          "last_attempt_at": 1900000090, "retrieval_failure": "auth_rejected" } }
+      ],
+      "chips": [
+        { "key": "deepseek|api_key:9c41e07a52d3b8f6", "label": "DeepSeek · API key #d3b8f6",
+          "body": null,
+          "tooltip": ["DeepSeek", "API key #d3b8f6 (Irrlicht's own label, not part of the key)", "⚠️ permission denied (auth_rejected) — reconnect this provider account", "$0.42 · cumulative spend across active sessions"] }
       ]
     },
     {

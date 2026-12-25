@@ -479,7 +479,10 @@ struct RateLimitInfo: Codable, Hashable {
         return (String(key[..<bar]), ref == unconfirmedBucketRef ? "" : ref)
     }
 
-    /// Friendly label for `product`, mirroring the web's `productLabel`.
+    /// Friendly label for `product`, mirroring the web's `productLabel`. A
+    /// product spelled with a capital is already a name, "OpenRouter key limit"
+    /// or "GLM Coding Plan", and is shown as it is; only an identifier such as
+    /// "claude_free" is title-cased.
     var productLabel: String? {
         guard let p = product, !p.isEmpty else { return nil }
         switch p {
@@ -487,7 +490,7 @@ struct RateLimitInfo: Codable, Hashable {
         case "claude_max": return "Claude Max"
         case "claude_pro": return "Claude Pro"
         case "claude_enterprise": return "Claude Enterprise"
-        default: return p.replacingOccurrences(of: "_", with: " ").capitalized
+        default: return p.contains(where: \.isUppercase) ? p : p.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
