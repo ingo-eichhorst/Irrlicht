@@ -260,13 +260,31 @@ installs() { local n; n="$(grep -c "^${1:-}${2:+ $2}" "$CTL/install.calls" 2>/de
 report_rc() { RREP=0; "$REAL_OF" nightly report "$NIGHT" > "$CASE/report.out" 2>&1 || RREP=$?; }
 agent_field() { jq -r --arg a "$1" ".agents[] | select(.agent == \$a) | .$2" "$NIGHT/night.json"; }
 
-# The no-binary row needs an agent whose CLI is absent from THIS host's PATH:
-# the first of these that is. None absent means the row cannot be observed, and
-# that fails rather than passing.
-ABSENT=""
-for pair in hermes:hermes muse:muse kiro-cli:kiro-cli copilot:copilot deepseek-harness:dsh aider:aider; do
-  if ! command -v "${pair#*:}" >/dev/null 2>&1; then ABSENT="${pair%%:*}"; ABSENT_BIN="${pair#*:}"; break; fi
-done
+# path_without <bin>: PATH with no <bin> on it. A folder that holds one is replaced
+# by a folder of links to everything else in it: /opt/homebrew/bin has jq and bash
+# next to the agent CLIs, so it cannot just be dropped.
+path_without() {
+  local bin="$1" rest="$PATH:" out="" n=0 dir links
+  while [[ -n "$rest" ]]; do
+    dir="${rest%%:*}"; rest="${rest#*:}"
+    if [[ -e "${dir:-.}/$bin" || -L "${dir:-.}/$bin" ]]; then
+      n=$((n + 1)); links="$TMP/without-$bin/$n"
+      mkdir -p "$links" && ln -s "$(cd "${dir:-.}" && pwd)"/* "$links/" && rm "$links/$bin" || return 1
+      dir="$links"
+    fi
+    out="$out:$dir"
+  done
+  printf '%s\n' "${out#:}"
+}
+
+# Two rows need an agent whose CLI the host does not have. The test makes one
+# absent itself, so they say the same on every host: it puts an aider on PATH and
+# then takes every aider off it. No case may stub aider into $STUBS/bin.
+ABSENT=aider
+mkdir -p "$STUBS/host"
+printf '#!/bin/sh\necho "aider 0.86.0"\n' > "$STUBS/host/$ABSENT"; chmod +x "$STUBS/host/$ABSENT"
+ABSENT_PATH="$(PATH="$STUBS/host:$PATH"; path_without "$ABSENT")" ||
+  { echo "  FAIL: cannot take $ABSENT off PATH" >&2; exit 1; }
 
 latest() { night --versions latest "$@"; }
 ctl_red() { echo 1 > "$CTL/check.codex-basic-turn-1"; echo 1 > "$CTL/check.codex-basic-turn-2"; }
@@ -404,16 +422,12 @@ assert_eq "without the flag claudecode is ready" "ready" "$(agent_field claudeco
 assert_eq "without the flag claudecode is driven" "1" "$(calls claudecode basic-turn)"
 
 echo "== generic preflight: no binary, no driver =="
-if [[ -z "$ABSENT" ]]; then
-  fail "no-binary row" "an agent CLI absent from PATH" "every candidate is installed on this host"
-else
-  new_case generic
-  mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
-  git -C "$NREPO" add -A && git -C "$NREPO" -c user.email=t@t -c user.name=t commit -q -m absent
-  night --agents "$ABSENT"
-  assert_eq "an agent with no CLI on PATH is NOT RUN" "not_run" "$(agent_field "$ABSENT" status)"
-  assert_contains "the reason names the missing CLI" "$ABSENT_BIN CLI not on PATH" "$(agent_field "$ABSENT" reason)"
-fi
+new_case generic
+mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
+commit_case
+PATH="$ABSENT_PATH" night --agents "$ABSENT"
+assert_eq "an agent with no CLI on PATH is NOT RUN" "not_run" "$(agent_field "$ABSENT" status)"
+assert_contains "the reason names the missing CLI" "$ABSENT CLI not on PATH" "$(agent_field "$ABSENT" reason)"
 printf '#!/bin/sh\necho "Hermes Agent v0.19.0"\n' > "$STUBS/bin/hermes"; chmod +x "$STUBS/bin/hermes"
 new_case nodriver
 rm "$NREPO/replaydata/agents/hermes/driver.sh"
@@ -606,13 +620,12 @@ printf 'not_run\tnot logged in\n' > "$CTL/preflight.codex"
 latest --agents codex
 assert_eq "a preflight not_run still wins" "not logged in" "$(agent_field codex reason)"
 assert_eq "a preflight not_run is never driven" "0" "$(calls codex basic-turn)"
-if [[ -n "$ABSENT" ]]; then
-  new_case l_absent
-  mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
-  commit_case
-  latest --agents "$ABSENT"
-  assert_eq "an agent missing from the host can still be tested" "ready 0.180.0" "$(agent_field "$ABSENT" status) $(agent_field "$ABSENT" tested)"
-fi
+new_case l_absent
+mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
+commit_case
+PATH="$ABSENT_PATH" latest --agents "$ABSENT"
+assert_eq "an agent missing from the host has no installed version" "" "$(agent_field "$ABSENT" installed)"
+assert_eq "an agent missing from the host can still be tested" "ready 0.180.0" "$(agent_field "$ABSENT" status) $(agent_field "$ABSENT" tested)"
 
 echo "== latest: red twice, green on the control is drift, and stays red =="
 new_case l_drift
