@@ -31,8 +31,8 @@
 #   2. nightly.sh runs at most twice: the core cells of the agents due one, then
 #      the canary cells. After a halt or an abort the second does not start: the
 #      host may be unsafe (nightly.sh, HALT).
-#   3. For each agent whose core night held every spec on a version that is not
-#      the verified one: a DRAFT pull request that records it, from a branch
+#   3. For each agent whose core night verifies a version (`of nightly outcome`)
+#      that is not the verified one: a DRAFT pull request that records it, from a branch
 #      nightly/verified-<agent>-<version>. A draft, because tools/
 #      pr-merge-candidates.sh merges ready ones by itself and this needs a
 #      person. Nothing here merges, or marks one ready. When a pull request for
@@ -210,7 +210,7 @@ finish() {
       + [.prs[] | select(.result == "opened") | "New draft PR for \(.agent) \(.version): \(.url)"]
       + (.night as $n | [.results[] | select(.concluded and .verdict != "red") | "\(.agent) \(.version) (\(.night) cells)"]
           + [.prs[] | select(.night != $n) | "\(.agent) \(.version) (core cells of \(.night))"]
-          | if . == [] then [] else ["Held every spec: \(join(", "))."] end)
+          | if . == [] then [] else ["No red cell: \(join(", "))."] end)
       + [.problems[] | "- " + .] + [.reasons[] | "- " + .] | join("\n")' <<<"$STATE")" ||
       problem "the notifier failed"
     set_state '.notification = {result: $r, text: $t}' --arg r "$SENT" --arg t "$SENT_TEXT"
@@ -374,10 +374,11 @@ while IFS=$'\t' read -r agent version from <&3; do
   set_state '.prs += [{agent: $a, version: $v, night: $n, result: $r, url: $u, why: $w}]' --arg n "$from" --arg a "$agent" --arg v "$version" --arg r "$PR_RESULT" --arg u "$PR_URL" --arg w "$PR_WHY"
   [[ "$PR_RESULT" != failed ]] || problem "no pull request for $agent $version: $PR_WHY"
 done 3< <(ask_state '.night as $n | .results[] | select(.night == "core" and .record) | [.agent, .version, $n] | @tsv'; printf '%s' "$MISSING")
-# Cells that all held, and still no pull request: nobody would look for that.
+# No red cell, and still no pull request: nobody would look for that. It does not
+# say that every spec held, because a known failing cell is not red either.
 while IFS= read -r line; do [[ -z "$line" ]] || problem "$line"; done < <(ask_state '.results[]
   | select(.night == "core" and .concluded and .verdict != "red" and (.record | not) and .version != .verified)
-  | "\(.agent): \(.version) held every spec and is not recorded as verified: \(.why_not)"')
+  | "\(.agent): no cell was red on \(.version), and it is not recorded as verified: \(.why_not)"')
 
 # --- 4. somebody to read a red cell --------------------------------------------------
 if [[ "$(ask_state 'any(.results[]; .verdict == "red")')" == true ]]; then

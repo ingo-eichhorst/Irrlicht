@@ -259,6 +259,12 @@ the version under test and the control version per agent, and each red cell's
 attribution with the control's verdict and bundle. A selected cell that ends NOT RUN (a refusal before staging, for example a coexist bind failure) makes the night at least yellow; agents NOT RUN at preflight have no selected cells and do not. A report can carry the
 agent's own stderr; read it before sharing it.
 
+A cell that was accepted only because its spec is marked `known_failing` (read from
+`logs/<agent>-<cell>-<attempt>.check.json`) keeps its verdict and its place in the
+counts above, but the report and the pull request text below name it with the phases
+that passed. That text does not count it as held, and a version is not offered as
+verified when no core cell held or one of these files is lost.
+
 ## The scheduled night
 
 `tools/onboarding-factory/scripts/nightly-scheduled.sh --agents a,b` is the night
@@ -338,20 +344,20 @@ code.
 
 ### The pull request for a verified version
 
-When a core night held every spec of an agent (green or yellow, all core cells,
-concluded) on a version that is not the verified one, the script runs `of agent
+When a core night verifies an agent's version that is not the verified one (all core
+cells driven, none red, and at least one that held its spec), the script runs `of agent
 update --verified-version` on a branch `nightly/verified-<agent>-<version>`, runs
 the mutation suites that commit selects (`tools/preflight.sh --changed --chunk
 1/1`; the push looks for their pass and starts none), pushes the branch with
 `tools/push-attested.sh` and opens a **draft** pull request. Its text lists every
-format change and flaky cell, the host, the ref and the date (`of nightly outcome
+known failing cell, format change and flaky cell, the host, the ref and the date (`of nightly outcome
 <night-dir> --body <agent>`).
 
 It is a draft because `/ir:pr-merge` merges ready ones of trusted authors by
 itself, and this record needs a person. Nothing here merges, or marks one ready.
 When a pull request for the branch already exists, in any state, nothing is done.
-Cells that all held on a version that is still not recorded (a damaged login, a
-moved ref) are a problem, with the reason.
+A night without a red cell whose version is still not recorded (a damaged login, a
+moved ref, only known failing cells) is a problem, with the reason.
 
 A pull request that could not be opened is a problem too, and the next night tries
 again, from the directory of the night whose cells held. It drives no cell for
@@ -383,7 +389,7 @@ request, the next night records it as `exists` and tells nobody.
 line) that gets one argument, a text of at most 900 characters. It is called at
 most once a night: for a red night, a night that could not look or run, and a new
 pull request; not for an idle or a plain green or yellow one. The text names
-agents, cells, versions, what held every spec, and the judge's reasons. It holds no
+agents, cells, versions, which runs had no red cell, and the judge's reasons. It holds no
 agent output, and the home folder is replaced by `~`. Unset, nothing is sent and
 the output says so. A notifier that fails makes the run exit non-zero.
 

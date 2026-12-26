@@ -132,11 +132,32 @@ assert_go_red "one agent's login held against another" "$OUTCOME_GO" \
   $'\treturn loginReason(ag)\n' $'\tif r := loginReasons(m); len(r) > 0 {\n\t\treturn r[0]\n\t}\n\treturn ""\n' \
   '^(TestNightlyOutcome|TestNightlyDue)$' "${O}another_agent's_damaged_login_does_not" "${D}another_agent's_damaged_login_leaves_the_night_green_for_this_one"
 assert_go_red "the public text not redacted" "$OUTCOME_GO" \
-  $'code(redactPaths(c.Reason))' $'code(c.Reason)' \
+  $'code(redactPaths(text(c)))' $'code(text(c))' \
   '^TestNightlyOutcomeBody$' "--- FAIL: TestNightlyOutcomeBody"
 assert_go_red "a path outside the home folder in the public text" "$OUTCOME_GO" \
   $'return hostPathRe.ReplaceAllString(s, "<path>")' $'return s' \
   '^(TestNightlyOutcomeBody|TestRedactPaths)$' "--- FAIL: TestNightlyOutcomeBody" "--- FAIL: TestRedactPaths"
+
+BODY='^TestNightlyOutcomeBodyCountsKnownFailingCells$'
+B="--- FAIL: TestNightlyOutcomeBodyCountsKnownFailingCells/"
+assert_go_red "a known failing cell counted among those that held" "$OUTCOME_GO" \
+  $'\t\t\tknown++' $'\t\t\tknown += 0' \
+  "$BODY" "${B}one" "${B}all_but_one" "want a text that opens with"
+assert_go_red "a known failing cell not named in the public text" "$OUTCOME_GO" \
+  $'return c.KnownFailing != "" })' $'return false })' \
+  "$BODY" "${B}one" "${B}all_but_one" 'the text lacks "\n**Known failing, no evidence for this version**\n\n- `basic-turn`: `0/5 phases passed`'
+assert_go_red "a night of known failing cells verifies the version" "$OUTCOME_GO" \
+  $'\tif !held {' $'\tif false {' \
+  "$OUTCOME" "${O}only_known_failing_cells_do_not"
+assert_go_red "a cell outside the core counted as one that held" "$OUTCOME_GO" \
+  $'(c.KnownFailing == "" && slices.Contains(core, c.Cell))' $'c.KnownFailing == ""' \
+  "$OUTCOME" "${O}a_cell_outside_the_core_that_held_changes_nothing_about_that"
+assert_go_red "a cell that may be known failing verifies the version" "$OUTCOME_GO" \
+  $'\t\tif c.CheckUnread != "" {' $'\t\tif false {' \
+  "$OUTCOME" "${O}a_cell_that_may_be_known_failing_does_not"
+assert_go_red "only a core cell's lost check result counts" "$OUTCOME_GO" \
+  $'\t\tif c.CheckUnread != "" {' $'\t\tif c.CheckUnread != "" && slices.Contains(core, c.Cell) {' \
+  "$OUTCOME" "${O}neither_does_such_a_cell_outside_the_core,_which_the_text_would_count_as_held"
 
 # ── the agents' homes ────────────────────────────────────────────────────────
 assert_sh_red "the login copied, not linked" "$HOME_SH" \
@@ -265,14 +286,14 @@ assert_sh_red "a mutation suite that did not pass ignored" "$SCHED_SH" \
   $'  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites' $'  true || { PR_WHY="the mutation suites' \
   "$SCHED_TEST pr" "FAIL: a mutation suite that did not pass is exit 2, and nothing is pushed — expected [2 0 0] got [2 1 0]"
 assert_sh_red "what held not told" "$SCHED_SH" \
-  $'| if . == [] then [] else ["Held every spec' $'| if true then [] else ["Held every spec' \
+  $'| if . == [] then [] else ["No red cell' $'| if true then [] else ["No red cell' \
   "$SCHED_TEST pr" "FAIL: beside what held"
 assert_sh_red "a red agent told as held" "$SCHED_SH" \
   $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.concluded) |' \
-  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 Held every spec: pi 1.11.0 (core cells).] got [1 Held every spec: codex 0.181.0"
+  "$SCHED_TEST red" "FAIL: a red agent beside a green one is not told as held — expected [1 No red cell: pi 1.11.0 (core cells).] got [1 No red cell: codex 0.181.0"
 assert_sh_red "an agent whose run was not concluded told as held" "$SCHED_SH" \
   $'[.results[] | select(.concluded and .verdict != "red") |' $'[.results[] | select(.verdict != "red") |' \
-  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 Held every spec: pi 1.11.0 (core cells).] got [2 Held every spec: codex 0.181.0"
+  "$SCHED_TEST red" "FAIL: nor is one whose run was not concluded — expected [2 No red cell: pi 1.11.0 (core cells).] got [2 No red cell: codex 0.181.0"
 assert_sh_red "a missing pull request not tried again" "$SCHED_SH" \
   $'select((.held // "") != "")' $'select(false)' \
   "$SCHED_TEST retry" "FAIL: the next night opens it — expected [0 1 opened" "FAIL: a night that was killed between its cells and its pull request is made up for"

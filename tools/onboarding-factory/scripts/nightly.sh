@@ -621,6 +621,7 @@ run_attempt() {
   fi
   if [[ "$mver" == "STAGED" ]]; then
     svers="$(session_versions "$agent" "$bundle" "$tag")"
+    # The judge reads this file by its name (readCheckFacts in cmd/of/nightly.go).
     local checkj="$NIGHT_DIR/logs/$tag.check.json" checke="$NIGHT_DIR/logs/$tag.check.err"
     "$OF" record check "$bundle" --json --repo-root "$REPO_ROOT" > "$checkj" 2> "$checke"
     cexit=$?

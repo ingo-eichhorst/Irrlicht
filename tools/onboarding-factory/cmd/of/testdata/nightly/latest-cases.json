@@ -147,5 +147,17 @@
 
   {"name": "a control line alone does not stand in for an attempt",
    "attempts": [], "controls": [{"check_exit": 0, "shape_exit": 0}],
-   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "selected but no attempt was recorded"}
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_reason": "selected but no attempt was recorded"},
+
+  {"name": "a control accepted as known failing is named so",
+   "attempts": [{"manifest_verdict": "ERROR", "error": "transcript_missing"}, {"manifest_verdict": "ERROR", "error": "transcript_missing"}],
+   "controls": [{"check_exit": 0, "shape_exit": 0,
+     "check_json": "{\"verdict\":\"green\",\"axes\":[{\"axis\":\"state\",\"verdict\":\"known_failing\",\"summary\":\"0/5 phases passed\"}]}"}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "drift",
+   "want_attribution_reason": "red on 0.180.0, and the control 0.147.0 was accepted as known failing (0/5 phases passed): attributed to the agent version"},
+
+  {"name": "a control whose check result is lost is named so",
+   "attempts": [{"check_exit": 1}, {"check_exit": 1}], "controls": [{"check_exit": 0, "shape_exit": 0, "check_json": ""}],
+   "want_exit": 1, "want_verdict": "red", "want_cell": "red", "want_attribution": "drift",
+   "want_attribution_reason": "the control 0.147.0 was accepted, perhaps only as known failing (logs/codex-basic-turn-control.check.json: no such file or directory)"}
 ]

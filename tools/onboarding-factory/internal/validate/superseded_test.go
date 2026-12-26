@@ -176,8 +176,13 @@ func TestSameSessionAsStaysRedWhenNothingProvesTheReplacement(t *testing.T) {
 			if birth := report.Phases[0]; !birth.Pass {
 				t.Fatalf("session_birth must still match the placeholder, got %q", birth.Reason)
 			}
-			if start := report.Phases[1]; start.Phase != "turn_start" || start.Pass {
+			start := report.Phases[1]
+			if start.Phase != "turn_start" || start.Pass {
 				t.Fatalf("want turn_start red, got %+v", start)
+			}
+			// A reader must see that the replacement was looked at too.
+			if want := `for session "proc-80266" or its replacement "real" at`; name == "the replacement never works" && !strings.Contains(start.Reason, want) {
+				t.Errorf("the reason %q lacks %q", start.Reason, want)
 			}
 		})
 	}
@@ -204,6 +209,9 @@ func TestPiBasicTurnWantsThePIDAndTheExitOnTheSessionThatWorked(t *testing.T) {
 			`22:18:32.333798`: `22:18:32.265400`}), "teardown"},
 		{"it never gets a PID", edited(t, duringTheTurn, map[string]string{
 			`"proc-80266"`: `"real"`, `"kind":"pid_discovered"`: ""}), "pid_bind"},
+		{"only another session gets a PID", edited(t, edited(t, duringTheTurn, map[string]string{
+			`"proc-80266"`: `"real"`}), map[string]string{
+			`"kind":"pid_discovered","session_id":"real"`: `"kind":"pid_discovered","session_id":"another"`}), "pid_bind"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

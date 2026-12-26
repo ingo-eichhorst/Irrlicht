@@ -18,5 +18,18 @@
   {"name": "another agent's damaged login does not", "night": {"other_login": "broken"}, "verdict": "green", "concluded": true, "record": true},
   {"name": "a login nobody checked spoils the night", "night": {"login": "unchecked"}, "verdict": "green", "concluded": true,
    "why_not": "the end-of-night check of codex's login was not recorded"},
-  {"name": "a login that is fine does not", "night": {"login": "ok"}, "verdict": "green", "concluded": true, "record": true}
+  {"name": "a login that is fine does not", "night": {"login": "ok"}, "verdict": "green", "concluded": true, "record": true},
+  {"name": "known failing cells beside one that held verify the version",
+   "night": {"cells": {"session-start": "known_failing", "basic-turn": "flaky_known_failing"}}, "verdict": "yellow", "concluded": true, "record": true},
+  {"name": "only known failing cells do not", "night": {"cells": {"session-start": "known_failing", "basic-turn": "flaky_known_failing", "auto-executed-tool-call": "known_failing"}},
+   "verdict": "yellow", "concluded": true, "why_not": "every core cell is known failing, so none is evidence for 0.181.0"},
+  {"name": "a cell outside the core that held changes nothing about that",
+   "night": {"only": ["session-start", "basic-turn", "auto-executed-tool-call", "not-a-core-cell"],
+    "cells": {"session-start": "known_failing", "basic-turn": "known_failing", "auto-executed-tool-call": "known_failing"}},
+   "verdict": "green", "concluded": true, "why_not": "every core cell is known failing"},
+  {"name": "a cell that may be known failing does not", "night": {"cells": {"basic-turn": "check_lost"}}, "verdict": "green", "concluded": true,
+   "why_not": "cannot tell whether basic-turn is known failing: logs/codex-basic-turn-1.check.json: no such file or directory"},
+  {"name": "neither does such a cell outside the core, which the text would count as held",
+   "night": {"only": ["session-start", "basic-turn", "auto-executed-tool-call", "not-a-core-cell"], "cells": {"not-a-core-cell": "check_lost"}},
+   "verdict": "green", "concluded": true, "why_not": "cannot tell whether not-a-core-cell is known failing"}
 ]
