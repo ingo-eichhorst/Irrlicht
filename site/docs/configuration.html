@@ -176,7 +176,7 @@
             <td><code>KIRO_HOME</code></td>
             <td>Absolute path</td>
             <td><code>~/.kiro</code></td>
-            <td>Relocate the Kiro CLI adapter's transcript root (the daemon appends <code>/sessions/cli</code>). Non-absolute values are rejected with a log warning</td>
+            <td>Relocate Kiro's home directory for both Kiro adapters: the daemon appends <code>/sessions/cli</code> for Kiro CLI, and <code>/sessions</code> and <code>/session-leases</code> for Kiro IDE. Non-absolute values are rejected with a log warning</td>
           </tr>
           <tr>
             <td><code>VIBE_HOME</code></td>
@@ -464,6 +464,7 @@ launchctl setenv IRRLICHT_DEBUG 1
         <li><strong>Aider:</strong> <code>&lt;cwd&gt;/.aider.chat.history.md</code> (markdown, per-CWD)</li>
         <li><strong>OpenCode:</strong> <code>~/.local/share/opencode/opencode.db</code> (single SQLite WAL, watched via <code>opencode.db-wal</code>; <code>$OPENCODE_DB</code> or <code>$XDG_DATA_HOME</code> relocate it, as they do for OpenCode)</li>
         <li><strong>Kiro CLI:</strong> <code>~/.kiro/sessions/cli/&lt;uuid&gt;.jsonl</code> (plus a <code>&lt;uuid&gt;.json</code> metadata sidecar for cwd, model, and context metrics)</li>
+        <li><strong>Kiro IDE:</strong> <code>~/.kiro/sessions/&lt;workspace-hash&gt;/&lt;session-id&gt;/messages.jsonl</code> (plus a sibling <code>session.json</code> and the leases under <code>~/.kiro/session-leases/</code>)</li>
         <li><strong>Gemini CLI:</strong> <code>~/.gemini/tmp/&lt;project&gt;/chats/&lt;session-id&gt;.jsonl</code></li>
         <li><strong>Antigravity:</strong> <code>~/.gemini/antigravity-cli/brain/&lt;conv-id&gt;/.system_generated/logs/transcript.jsonl</code> (CLI) or <code>~/.gemini/antigravity/brain/&lt;conv-id&gt;/.system_generated/logs/transcript.jsonl</code> (IDE)</li>
         <li><strong>Mistral Vibe:</strong> <code>~/.vibe/logs/session/&lt;session-id&gt;/messages.jsonl</code> (plus a sibling <code>meta.json</code> sidecar for cwd, model, and context metrics)</li>

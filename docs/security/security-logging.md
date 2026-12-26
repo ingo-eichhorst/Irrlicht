@@ -100,8 +100,8 @@ Event types are the `event_type` field in `events.log`.
 | The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:853` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup.go:565`, line 557 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
-| **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/handlers.go:1783`, `core/cmd/irrlichd/hostcheck.go:88` |
-| An entry in `IRRLICHT_ALLOWED_HOSTS` cannot be read as a host name | `startup`, as an error that names the entry | `core/cmd/irrlichd/hostcheck.go:60` |
+| **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/handlers.go:1783`, `core/cmd/irrlichd/hostcheck.go:32` |
+| An entry in `IRRLICHT_ALLOWED_HOSTS` cannot be read as a host name | `startup`, as an error that names the entry | `core/cmd/irrlichd/hostcheck.go:25` |
 
 ## What is never logged
 

@@ -184,6 +184,15 @@
         <li><strong>Adapter name:</strong> <code>kiro-cli</code></li>
       </ul>
 
+      <h3>Kiro IDE</h3>
+
+      <ul>
+        <li><strong>Transcript location:</strong> <code>~/.kiro/sessions/&lt;workspace-hash&gt;/&lt;session-id&gt;/messages.jsonl</code>, with the model, working directory and status in the <code>session.json</code> beside it</li>
+        <li>Kiro CLI's V3 chat writes the same store, so a session is claimed only when a lease under <code>~/.kiro/session-leases/</code> names the IDE or, without a lease, when it carries an IDE system prompt</li>
+        <li>A lease also names the process: every chat of a Kiro window binds to that window's extension host</li>
+        <li><strong>Adapter name:</strong> <code>kiro-ide</code></li>
+      </ul>
+
       <h3>Gemini CLI</h3>
 
       <ul>
@@ -331,7 +340,7 @@
 
       <ul>
         <li><strong>File-based (UUID filename):</strong> UUID extracted from the filename (<code>&lt;uuid&gt;.jsonl</code>) &mdash; Claude Code, Kiro CLI. Codex reads the ID from the rollout&rsquo;s <code>session_meta</code> header, falling back to the UUID at the end of <code>rollout-&lt;timestamp&gt;-&lt;uuid&gt;.jsonl</code></li>
-        <li><strong>File-based (path-derived):</strong> Antigravity, Mistral Vibe, GitHub Copilot, Junie, Muse and DeepSeek Harness use constant (for DeepSeek Harness, generation-numbered) transcript filenames (e.g. Antigravity&rsquo;s <code>transcript.jsonl</code>, Junie&rsquo;s <code>events.jsonl</code>), so their session IDs come from directory paths. Gemini CLI's filename is <code>session-&lt;timestamp&gt;-&lt;hash&gt;</code>, not a bare UUID</li>
+        <li><strong>File-based (path-derived):</strong> Antigravity, Mistral Vibe, GitHub Copilot, Junie, Kiro IDE, Muse and DeepSeek Harness use constant (for DeepSeek Harness, generation-numbered) transcript filenames (e.g. Antigravity&rsquo;s <code>transcript.jsonl</code>, Junie&rsquo;s <code>events.jsonl</code>), so their session IDs come from directory paths. Gemini CLI's filename is <code>session-&lt;timestamp&gt;-&lt;hash&gt;</code>, not a bare UUID</li>
         <li><strong>Process-based:</strong> <code>proc-&lt;pid&gt;</code> format, used for pre-sessions before a transcript file is found</li>
       </ul>
 

@@ -180,6 +180,20 @@
         <li>Stage: <strong>alpha</strong> &mdash; closes #280</li>
       </ul>
 
+      <h3>Kiro IDE Adapter</h3>
+
+      <ul>
+        <li><strong>Package:</strong> <code>core/adapters/inbound/agents/kiroide/</code>; the store's row format, <code>session.json</code> and leases are read in <code>core/adapters/inbound/agents/kirov3/</code></li>
+        <li><strong>Watches:</strong> <code>messages.jsonl</code> under <code>~/.kiro/sessions/&lt;workspace-hash&gt;/&lt;session-id&gt;/</code>, the V3 session store of Kiro IDE 1.x</li>
+        <li>Kiro CLI's V3 chat writes the same store. A session counts as Kiro IDE only when a lease under <code>~/.kiro/session-leases/</code> names the IDE or, without a lease, when the session carries an IDE system prompt. Kiro CLI V3 sessions are not monitored</li>
+        <li>The model, working directory and status come from the <code>session.json</code> beside the transcript. Every chat of a Kiro window binds to that window's extension host process</li>
+        <li>An approval question shows the session as <code>waiting</code></li>
+        <li>The store reports Kiro credits and no token counts, so a session shows no tokens and no cost</li>
+        <li>Declares one read-only <code>transcripts</code> permission. Kiro IDE provides no hook or control path the daemon can use</li>
+        <li><strong>Adapter name:</strong> <code>"kiro-ide"</code></li>
+        <li>Stage: <strong>planned</strong> &mdash; the adapter exists, but recordings have not earned its maturity claims yet</li>
+      </ul>
+
       <h3>Gemini CLI Adapter</h3>
 
       <ul>

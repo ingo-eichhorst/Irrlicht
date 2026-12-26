@@ -260,12 +260,23 @@ installs() { local n; n="$(grep -c "^${1:-}${2:+ $2}" "$CTL/install.calls" 2>/de
 report_rc() { RREP=0; "$REAL_OF" nightly report "$NIGHT" > "$CASE/report.out" 2>&1 || RREP=$?; }
 agent_field() { jq -r --arg a "$1" ".agents[] | select(.agent == \$a) | .$2" "$NIGHT/night.json"; }
 
-# The no-binary row needs an agent whose CLI is absent from THIS host's PATH:
-# the first of these that is. None absent means the row cannot be observed, and
+# The no-binary rows need an agent whose CLI is absent. path_without prints PATH
+# without the directories that hold <bin>, so a host with every CLI installed
+# can run them too: ABSENT is the first agent whose CLI can be hidden with the
+# tools the run needs still found. None means the rows cannot be observed, and
 # that fails rather than passing.
-ABSENT=""
+path_without() {
+  local dir out="" IFS=:
+  for dir in $PATH; do [[ -x "${dir:-.}/$1" ]] || out="$out${out:+:}$dir"; done
+  printf '%s\n' "$out"
+}
+ABSENT="" ABSENT_BIN="" ABSENT_PATH=""
 for pair in hermes:hermes muse:muse kiro-cli:kiro-cli copilot:copilot deepseek-harness:dsh aider:aider; do
-  if ! command -v "${pair#*:}" >/dev/null 2>&1; then ABSENT="${pair%%:*}"; ABSENT_BIN="${pair#*:}"; break; fi
+  hidden="$(path_without "${pair#*:}")"
+  if ( PATH="$hidden"; hash -r; for t in bash git jq; do command -v "$t" >/dev/null 2>&1 || exit 1; done
+       ! command -v "${pair#*:}" >/dev/null 2>&1 ); then
+    ABSENT="${pair%%:*}" ABSENT_BIN="${pair#*:}" ABSENT_PATH="$hidden"; break
+  fi
 done
 
 latest() { night --versions latest "$@"; }
@@ -405,12 +416,12 @@ assert_eq "without the flag claudecode is driven" "1" "$(calls claudecode basic-
 
 echo "== generic preflight: no binary, no driver =="
 if [[ -z "$ABSENT" ]]; then
-  fail "no-binary row" "an agent CLI absent from PATH" "every candidate is installed on this host"
+  fail "no-binary row" "an agent CLI that can be hidden from PATH" "none of the candidates"
 else
   new_case generic
   mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
   git -C "$NREPO" add -A && git -C "$NREPO" -c user.email=t@t -c user.name=t commit -q -m absent
-  night --agents "$ABSENT"
+  PATH="$ABSENT_PATH" night --agents "$ABSENT"
   assert_eq "an agent with no CLI on PATH is NOT RUN" "not_run" "$(agent_field "$ABSENT" status)"
   assert_contains "the reason names the missing CLI" "$ABSENT_BIN CLI not on PATH" "$(agent_field "$ABSENT" reason)"
 fi
@@ -610,7 +621,7 @@ if [[ -n "$ABSENT" ]]; then
   new_case l_absent
   mkdir -p "$NREPO/replaydata/agents/$ABSENT" && : > "$NREPO/replaydata/agents/$ABSENT/driver.sh"
   commit_case
-  latest --agents "$ABSENT"
+  PATH="$ABSENT_PATH" latest --agents "$ABSENT"
   assert_eq "an agent missing from the host can still be tested" "ready 0.180.0" "$(agent_field "$ABSENT" status) $(agent_field "$ABSENT" tested)"
 fi
 

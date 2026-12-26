@@ -241,6 +241,7 @@ There is no in-memory session store: `ListAll` reads the instances directory thr
 | Aider | `<project-cwd>/.aider.chat.history.md` |
 | OpenCode | `~/.local/share/opencode/opencode.db` (SQLite, polled — not a JSONL glob) |
 | Kiro CLI | `~/.kiro/sessions/cli/*.jsonl` |
+| Kiro IDE | `~/.kiro/sessions/<workspace-hash>/<session-id>/messages.jsonl` (plus a sibling `session.json`; relocatable via `$KIRO_HOME`) |
 | Gemini CLI | `~/.gemini/tmp/**/chats/*.jsonl` |
 | Antigravity | `~/.gemini/antigravity-cli/brain/**/transcript.jsonl` (CLI) and `~/.gemini/antigravity/brain/**/transcript.jsonl` (IDE) |
 | Mistral Vibe | `~/.vibe/logs/session/<session-id>/messages.jsonl` (plus a sibling `meta.json`) |
