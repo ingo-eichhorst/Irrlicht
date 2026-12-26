@@ -221,7 +221,9 @@ func consumeProtoField(buf []byte, i int, tag protoTag, fn func(field, wire int,
 			return 0, false, false
 		}
 		i += n
-		if i+int(l) > len(buf) {
+		// Compared as uint64: a corrupt length above MaxInt turns negative as an
+		// int, passes `i+int(l) > len(buf)` and panics in the slice below.
+		if l > uint64(len(buf)-i) {
 			return 0, false, false
 		}
 		return i + int(l), fn(tag.field, tag.wire, buf[i:i+int(l)], 0), true
