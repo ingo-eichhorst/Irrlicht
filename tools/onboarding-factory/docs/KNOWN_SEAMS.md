@@ -23,14 +23,14 @@ Confirmed instances (#1018 retrospective on the mistral-vibe onboarding run):
 1. **Offline spec matcher** — #988 → #995
    (`tools/onboarding-factory/internal/validate/expected.go`,
    `session_id_prefix`).
-2. **`TerminalObserver` live state** — #997 → #1001
-   (`core/application/services/terminal_observer.go`) — a `lastUI` map keyed
+2. **`TerminalObserver` live state** — #997 → #1001 — a `lastUI` map keyed
    by session id that was never re-keyed. The textbook case of this shape.
 3. **Terminal write-back rule-engine live state** — #1002 → #1007 — same shape
-   as #997, per that PR's own description. Its service was removed wholesale
-   with the terminal write-back feature (#1846), so unlike the two above there
-   is no file left to point at; the instance still counts, because what recurred
-   three times is the SHAPE, not the file.
+   as #997, per that PR's own description. Its service and the
+   `TerminalObserver` of instance 2 were removed with the terminal write-back
+   feature (#1846, #1879), so unlike instance 1 neither has a file left to point
+   at; both still count, because what recurred three times is the SHAPE, not the
+   file.
 
 Each was discovered fresh, with no cross-reference until after the fact —
 the single biggest cost driver of that onboarding run (three full

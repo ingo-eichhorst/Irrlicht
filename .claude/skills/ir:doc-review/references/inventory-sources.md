@@ -115,11 +115,11 @@ grep -rhoE 'mux\.HandleFunc\("[A-Z]+ [^"]+"' core/cmd/irrlichd/*.go \
   | sed 's/mux.HandleFunc("//' | sort -u
 # method-agnostic routes (no leading HTTP verb) registered the same way:
 grep -n 'mux\.HandleFunc("/api' core/cmd/irrlichd/startup.go
-# per-adapter hook routes, registered via mux.Handle with the path held in an adapter-package
-# const or var (<pkg>.HookEndpointPath → /api/v1/hooks/<adapter name>, most via
+# per-adapter hook routes, registered through the post() helper of registerHookRoutes with the
+# path held in an adapter-package const or var (<pkg>.HookEndpointPath → /api/v1/hooks/<adapter name>, most via
 # hookbeacon.EndpointPath(AdapterName)); resolve each one in core/adapters/inbound/agents/<pkg>/:
-grep -oE 'mux\.Handle\("[A-Z]+ "\+[a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup.go \
-  | sed 's/mux.Handle("//; s/ "+/ /' | sort -u
+grep -oE 'post\([a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup.go \
+  | sed 's/post(/POST /' | sort -u
 ```
 
 Public API routes are the `/api/v1/*` set; `/debug/pprof/*` and `/state` are internal
