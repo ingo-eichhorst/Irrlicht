@@ -82,8 +82,9 @@ var knownEmbeddedHostBundleIDs = map[string]bool{
 // all. Like knownEmbeddedHostBundleIDs, and for the same reason, it backs the
 // session-identity check only and not focus routing.
 //
-// Each name is what `ps -o comm=` printed for that server on macOS 26; screen
-// and zellij were not looked at and are left out.
+// Each name is what `ps -o comm=` printed for that server on macOS 26. screen and
+// zellij are left out: a CLI the gate judges is still rejected in them, as before
+// this list (seen with a native `agy` in screen).
 var knownTerminalServers = map[string]bool{
 	"tmux":         true,
 	"herdr":        true,

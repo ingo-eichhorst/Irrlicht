@@ -17,6 +17,12 @@ type SharedPIDOwnerFunc func(cwd, transcriptPath string, pid int) bool
 // return false — "could not ask" is not "released".
 type ReleasedPIDFunc func(cwd, transcriptPath string, pid int) bool
 
+// SessionEndedFunc reports that the agent's own files show a process another
+// session holds cannot be this one's, because the process this one ran in has
+// ended (#2330). Files that do not decide it must return false: the answer only
+// ever stops the session from taking another one's process.
+type SessionEndedFunc func(transcriptPath string) bool
+
 // LauncherPIDFunc names the process whose environment and controlling
 // terminal should feed a session's launcher (terminal/IDE identity, used for
 // click-to-focus) when the session is bound to pid, for an agent whose

@@ -89,6 +89,20 @@ func ReleasedPIDs(agents []agent.Agent) map[string]agent.ReleasedPIDFunc {
 	return m
 }
 
+// SessionEndedProbes produces the adapter-name → Process.SessionEnded map that
+// makes a root keep its process against an older or ended root (#2330). Only
+// adapters that declare one appear (today: antigravity); for the rest every root
+// whose discovery names a held PID still takes it over.
+func SessionEndedProbes(agents []agent.Agent) map[string]agent.SessionEndedFunc {
+	m := make(map[string]agent.SessionEndedFunc)
+	for _, a := range agents {
+		if a.Process.SessionEnded != nil {
+			m[a.Identity.Name] = a.Process.SessionEnded
+		}
+	}
+	return m
+}
+
 // CurrentTranscripts projects opt-in rolling-segment resolvers (#2187): the
 // FilesUnderRoot adapters whose session transcript continues in newer sibling
 // files. Other adapters keep ending a session when its transcript is removed.
@@ -192,6 +206,19 @@ func RequireKnownHost(agents []agent.Agent) map[string]bool {
 	for _, a := range agents {
 		if a.Process.RequireKnownHost {
 			m[a.Identity.Name] = true
+		}
+	}
+	return m
+}
+
+// HostGatePIDs produces the adapter-name → Process.HostGatePID map: the
+// adapters whose host gate judges another process than the one binding finds
+// (#2330). Only adapters that declare one appear (today: antigravity).
+func HostGatePIDs(agents []agent.Agent) map[string]agent.PIDDiscoverFunc {
+	m := make(map[string]agent.PIDDiscoverFunc)
+	for _, a := range agents {
+		if a.Process.HostGatePID != nil {
+			m[a.Identity.Name] = a.Process.HostGatePID
 		}
 	}
 	return m

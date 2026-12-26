@@ -109,6 +109,9 @@ type PIDManager struct {
 	sharedPIDOwners map[string]agent.SharedPIDOwnerFunc
 	// releasedPIDs is opt-in too, behind the same consent gate (#2080).
 	releasedPIDs map[string]agent.ReleasedPIDFunc
+	// sessionEnded is opt-in too, behind the same consent gate: an adapter in it
+	// has holderKeepsPID decide a takeover (#2330).
+	sessionEnded map[string]agent.SessionEndedFunc
 	consentGate  func(adapter string) bool
 
 	// processNames maps adapter name → OS process name (the binary `pgrep -x`
@@ -162,8 +165,13 @@ type PIDManager struct {
 	// and this layer is the only place that knows the id the session is about
 	// to get, so a line that can name a phantom admission needs the id passed
 	// inward (#1525). Nothing here reads a verdict out of it beyond the bool.
+	//
+	// hostGatePIDs maps adapter name → its Process.HostGatePID, the lookup for
+	// the process the gate judges where that is not the one binding finds
+	// (#2330). Installed once at startup via SetHostGatePIDs.
 	requireKnownHost map[string]bool
 	isKnownHost      func(sessionID string, pid int) bool
+	hostGatePIDs     map[string]agent.PIDDiscoverFunc
 
 	// onSessionDeleted is called when a session is deleted so the caller can
 	// clean up its own tracking structures (e.g. projectSessions map).
@@ -298,6 +306,7 @@ type PIDManagerDeps struct {
 	PIDDiscovers     map[string]agent.PIDDiscoverFunc
 	SharedPIDOwners  map[string]agent.SharedPIDOwnerFunc
 	ReleasedPIDs     map[string]agent.ReleasedPIDFunc
+	SessionEnded     map[string]agent.SessionEndedFunc
 	ProcessNames     map[string]string
 	LiveCWDs         LiveCWDsFunc
 	OnSessionDeleted func(sessionID string)
@@ -317,6 +326,7 @@ func NewPIDManager(deps PIDManagerDeps) *PIDManager {
 		pidDiscovers:      deps.PIDDiscovers,
 		sharedPIDOwners:   deps.SharedPIDOwners,
 		releasedPIDs:      deps.ReleasedPIDs,
+		sessionEnded:      deps.SessionEnded,
 		processNames:      deps.ProcessNames,
 		liveCWDs:          deps.LiveCWDs,
 		onSessionDeleted:  deps.OnSessionDeleted,
@@ -444,6 +454,13 @@ func (pm *PIDManager) SetHostGate(requireKnownHost map[string]bool, isKnownHost 
 	pm.isKnownHost = isKnownHost
 }
 
+// SetHostGatePIDs installs the per-adapter lookup for the process the host gate
+// judges (Process.HostGatePID, #2330). Nil, or no entry for an adapter, judges
+// the process its PID discovery names. Called once at startup.
+func (pm *PIDManager) SetHostGatePIDs(pids map[string]agent.PIDDiscoverFunc) {
+	pm.hostGatePIDs = pids
+}
+
 // RequiresKnownHost reports whether adapter has opted into the host-ancestry
 // admission gate (Process.RequireKnownHost), so callers can decide whether
 // it's worth resolving a cwd before calling AllowsSession.
@@ -467,7 +484,9 @@ func (pm *PIDManager) RequiresKnownHost(adapter string) bool {
 // so this check and the real PID binding that follows always agree on which
 // PID they're looking at — a mismatch would let the gate ancestry-check a
 // stale/unrelated PID sharing the same cwd instead of the one that's actually
-// about to be bound.
+// about to be bound. An adapter that declares a HostGatePID gives that up on
+// purpose: the gate judges only what that lookup names, and binding may name
+// another process, which is then admitted unjudged (hostGateCandidate).
 //
 // Note what a `true` from here does and does not mean, because #1525 turned on
 // it: only the LAST return is a gate outcome. The four before it — the adapter
@@ -480,7 +499,7 @@ func (pm *PIDManager) AllowsSession(sessionID, adapter, cwd, transcriptPath stri
 	if !pm.requireKnownHost[adapter] {
 		return true
 	}
-	pid := pm.DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath)
+	pid := pm.hostGateCandidate(sessionID, adapter, cwd, transcriptPath)
 	if pid == 0 {
 		return true
 	}
@@ -488,6 +507,21 @@ func (pm *PIDManager) AllowsSession(sessionID, adapter, cwd, transcriptPath stri
 		return true
 	}
 	return pm.isKnownHost(sessionID, pid)
+}
+
+// hostGateCandidate returns the PID the host gate judges for a session, or 0
+// when there is none: the adapter's HostGatePID's answer when it declares one,
+// else the PID binding would name.
+func (pm *PIDManager) hostGateCandidate(sessionID, adapter, cwd, transcriptPath string) int {
+	discover := pm.hostGatePIDs[adapter]
+	if discover == nil {
+		return pm.DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath)
+	}
+	pid, err := discover(cwd, transcriptPath, pm.claimAwareDisambiguate(sessionID))
+	if err != nil {
+		return 0
+	}
+	return pid
 }
 
 // captureLauncher invokes the launcher-env reader if one is installed and
@@ -1281,13 +1315,20 @@ func (pm *PIDManager) assignPIDLocked(pid int, sessionID string, confirmed map[s
 	// still cleanly retired, in the correct direction, by
 	// sweepSupersededPreSessionsPeriodic's PID-match branch on the next
 	// SweepDeadPIDs tick (matchPID: "always safe, no grace period").
-	return state, stalePIDHolders(states, pid, state, confirmed)
+	return state, pm.stalePIDHolders(states, pid, state, confirmed)
 }
 
-func stalePIDHolders(states []*session.SessionState, pid int, winner *session.SessionState, confirmed map[string]sharedPIDClaim) []*session.SessionState {
+func (pm *PIDManager) stalePIDHolders(states []*session.SessionState, pid int, winner *session.SessionState, confirmed map[string]sharedPIDClaim) []*session.SessionState {
 	var stale []*session.SessionState
 	for _, old := range states {
 		if !isDedupDeleteCandidate(old, pid, winner) || confirmedSharedPIDHolder(old, winner, confirmed) {
+			continue
+		}
+		// holderKeepsPID was asked before this lock was taken, and not at all for
+		// a PID inherited from a pre-session, so a newer root can hold the PID
+		// here. It keeps its row; dedupeByPIDPeriodic then removes winner, the
+		// older of the two.
+		if pm.sessionEnded[winner.Adapter] != nil && newerSameAdapterRoot(old, winner) {
 			continue
 		}
 		stale = append(stale, old)
@@ -1298,6 +1339,56 @@ func stalePIDHolders(states []*session.SessionState, pid int, winner *session.Se
 func confirmedSharedPIDHolder(old, winner *session.SessionState, confirmed map[string]sharedPIDClaim) bool {
 	claim, ok := confirmed[old.SessionID]
 	return ok && old.Adapter == winner.Adapter && sharedPIDClaimStillMatches(old, claim)
+}
+
+// holderKeepsPID reports whether another root keeps pid against sessionID, for
+// an adapter that declares Process.SessionEnded (#2330): when that root was first
+// seen later, or when sessionID has ended. Without it, a session that ended
+// before its process was bound finds the process of a live one in the same
+// directory, takes it, and the live row is deleted as the replaced one.
+//
+// False for any other holder, so a new session in a running process still
+// replaces the old one, and for a subagent, which shares its parent's PID.
+func (pm *PIDManager) holderKeepsPID(sessionID, adapter, transcriptPath string, pid int) bool {
+	ended := pm.sessionEnded[adapter]
+	if ended == nil {
+		return false
+	}
+	held, newer := pm.otherRootHolds(sessionID, pid)
+	if !held || newer {
+		return newer
+	}
+	return pm.observeAllowed(adapter) && ended(transcriptPath)
+}
+
+// otherRootHolds reports whether a root of sessionID's adapter, other than
+// sessionID itself, holds pid and would be deleted if sessionID took it, and
+// whether such a root was first seen later than sessionID.
+func (pm *PIDManager) otherRootHolds(sessionID string, pid int) (held, newer bool) {
+	pm.assignMu.Lock()
+	defer pm.assignMu.Unlock()
+	claimant, _ := pm.repo.Load(sessionID)
+	if claimant == nil || claimant.ParentSessionID != "" {
+		return false, false
+	}
+	states, err := pm.repo.ListAll()
+	if err != nil {
+		return false, false
+	}
+	for _, holder := range states {
+		if holder.Adapter != claimant.Adapter || !isDedupDeleteCandidate(holder, pid, claimant) {
+			continue
+		}
+		held = true
+		newer = newer || newerSameAdapterRoot(holder, claimant)
+	}
+	return held, newer
+}
+
+// newerSameAdapterRoot reports whether a was first seen later than b, the order
+// trackNewestByPID keeps same-PID roots by, and both are of one adapter.
+func newerSameAdapterRoot(a, b *session.SessionState) bool {
+	return a.Adapter == b.Adapter && a.FirstSeen > b.FirstSeen
 }
 
 // ConsumePendingPID returns and removes a pending PID for the given session.
@@ -1349,7 +1440,8 @@ func (pm *PIDManager) claimedPIDs(excludeSessionID string) map[int]bool {
 // TryDiscoverPID finds the PID for a session using the adapter-specific
 // discovery function. Prefers unclaimed PIDs but falls back to already-
 // claimed PIDs when no unclaimed candidate exists (the /clear scenario where
-// the same process starts a new transcript). Returns true if a PID was found.
+// the same process starts a new transcript), unless that PID's holder keeps it
+// (holderKeepsPID). Returns true if a PID was found and assigned.
 func (pm *PIDManager) TryDiscoverPID(sessionID, cwd, transcriptPath, adapter string) bool {
 	state, _ := pm.repo.Load(sessionID)
 	if state != nil && state.PID > 0 {
@@ -1378,7 +1470,7 @@ func (pm *PIDManager) TryDiscoverPID(sessionID, cwd, transcriptPath, adapter str
 	if pm.pw == nil {
 		return false
 	}
-	if pid := pm.DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath); pid > 0 {
+	if pid := pm.DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath); pid > 0 && !pm.holderKeepsPID(sessionID, adapter, transcriptPath, pid) {
 		pm.log.LogInfo(logComponentSessionDetector, sessionID,
 			fmt.Sprintf("discovered pid %d for %s session", pid, adapter))
 		pm.HandlePIDAssigned(pid, sessionID)

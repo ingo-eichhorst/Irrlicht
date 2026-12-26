@@ -14,8 +14,9 @@
 // binary (1 process ↔ 1 conversation), so the ExactName matcher adds optional
 // liveness + terminal-jump enrichment for CLI sessions only. Homebrew installs
 // that binary under the name `antigravity`; DiscoverPID finds both (pid.go),
-// the matcher only `agy`. So a Homebrew CLI gets no row before its first prompt,
-// does not make the permission wizard list Antigravity as running, and does not
+// the host gate (#784) judges and the matcher finds only `agy`. So a Homebrew CLI
+// is not judged by what started it, gets no row before its first prompt, does
+// not make the permission wizard list Antigravity as running, and does not
 // keep an old transcript in its folder from being skipped as an orphan (#576).
 //
 // Two layout wrinkles drive the Source declaration (see agent.go):

@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -77,5 +78,115 @@ func TestDiscoverPID_LeavesOtherProcessesAlone(t *testing.T) {
 	})
 	if err != nil || pid != cli {
 		t.Errorf("DiscoverPID = (%d, %v), want the CLI %d", pid, err, cli)
+	}
+}
+
+// TestHostGatePID_NamesOnlyTheNativeCLI: the host gate goes on judging the CLI
+// called `agy` and no other. That DiscoverPID finds the Homebrew one in the same
+// folder shows that it was there to be found.
+func TestHostGatePID_NamesOnlyTheNativeCLI(t *testing.T) {
+	project := t.TempDir()
+	brew := startStandIn(t, project, filepath.Join(t.TempDir(), "Caskroom/antigravity-cli/1.6.4/antigravity"))
+	waitForPID(t, project, brew)
+	if pid, err := hostGatePID(project, "", nil); err != nil || pid != 0 {
+		t.Errorf("hostGatePID = (%d, %v) beside the Homebrew CLI %d, want none", pid, err, brew)
+	}
+	native := t.TempDir()
+	agy := startStandIn(t, native, filepath.Join(t.TempDir(), "bin/agy"))
+	waitForPID(t, native, agy)
+	if pid, err := hostGatePID(native, "", nil); err != nil || pid != agy {
+		t.Errorf("hostGatePID = (%d, %v), want the native CLI %d", pid, err, agy)
+	}
+}
+
+// TestConversationEnded runs on stores SQLite itself opened and closed, because
+// the rule is about what SQLite leaves beside a store.
+func TestConversationEnded(t *testing.T) {
+	const conv = "abc-123"
+	for _, tc := range []struct {
+		name     string
+		running  bool          // agy has the store open
+		typed    bool          // history.jsonl names the conversation
+		written  time.Duration // the store's last write, after the last line
+		readByUs bool          // the daemon read the closed store
+		want     bool
+	}{
+		{name: "running", running: true},
+		{name: "ended", want: true},
+		{name: "not typed, closed as late as an idle one", written: 30 * time.Second, want: true},
+		{name: "ended, then read by us", readByUs: true, want: true},
+		{name: "typed, running", typed: true, running: true},
+		{name: "typed, ended", typed: true, written: 2 * time.Second, want: true},
+		{name: "typed, ended a little before an idle one is closed", typed: true, written: 14 * time.Second, want: true},
+		{name: "typed, closed as late as an idle one: undecided", typed: true, written: 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tp := writeStore(t, t.TempDir(), conv, nil)
+			db, err := sql.Open("sqlite", "file:"+storePathForTranscript(tp)+"?_pragma=journal_mode(WAL)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if _, err := db.Exec(`CREATE TABLE t (x)`); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.running {
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.readByUs {
+				readStoreFolder(tp)
+				if wal, err := os.Stat(storePathForTranscript(tp) + "-wal"); err != nil || wal.Size() != 0 {
+					t.Fatalf("our own read left no empty -wal file (%v, %v): this row tests nothing", wal, err)
+				}
+			}
+			if tc.typed {
+				history := filepath.Join(filepath.Dir(filepath.Dir(storePathForTranscript(tp))), "history.jsonl")
+				mustWrite(t, history, `{"conversationId":"`+conv+`","workspace":"/work/repo"}`+"\n")
+			}
+			mustWrite(t, tp, "{}\n")
+			// An hour ago: the answer must not depend on when it is asked.
+			last := time.Now().Add(-time.Hour)
+			for path, at := range map[string]time.Time{tp: last, storePathForTranscript(tp): last.Add(tc.written)} {
+				if err := os.Chtimes(path, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := conversationEnded(tp); got != tc.want {
+				t.Errorf("conversationEnded = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("no store", func(t *testing.T) {
+		if conversationEnded(filepath.Join(t.TempDir(), "brain", conv, ".system_generated", "logs", transcriptFilename)) {
+			t.Error("a conversation without a store was called ended")
+		}
+	})
+	t.Run("not a transcript", func(t *testing.T) {
+		if conversationEnded("/elsewhere/notes.txt") {
+			t.Error("a file that is no transcript was called ended")
+		}
+	})
+	t.Run("a -wal file that cannot be looked at", func(t *testing.T) {
+		tp := writeStore(t, t.TempDir(), conv, nil)
+		// A link to itself: stat fails, and not because nothing is there.
+		wal := storePathForTranscript(tp) + "-wal"
+		if err := os.Symlink(wal, wal); err != nil {
+			t.Fatal(err)
+		}
+		if conversationEnded(tp) {
+			t.Error("a store whose -wal file cannot be looked at was called closed")
+		}
+	})
+}
+
+func mustWrite(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -51,6 +51,8 @@ func Agent() agent.Agent {
 			Match:            agent.ExactName{Name: ProcessName},
 			PIDForSession:    DiscoverPID,
 			RequireKnownHost: true,
+			HostGatePID:      hostGatePID,
+			SessionEnded:     conversationEnded,
 		},
 		Source: agent.FilesUnderRoot{
 			Dir:               cliBrainDir,
