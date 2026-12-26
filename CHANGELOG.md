@@ -12,6 +12,80 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
+## [0.6.12] — 2026-12-26
+
+### Sessions named by what they are about, more plan quotas and balances, and stricter network defaults
+
+### Highlights
+
+#### Session titles instead of branch names
+![The Irrlicht dashboard with sample data: four Claude Code sessions on the same branch, told apart by their titles, one of them waiting with its question shown below the row](assets/releases/v0.6.12/session-titles.png)
+
+A Claude Code session now shows its own title in its row: the one you gave it with `/rename`, else the one Claude Code wrote itself. This works in the web dashboard, the macOS app, the VS Code extension, the Claude Code panel and in notifications. The branch and the session id moved into the tooltip. A session without a title shows its branch, as before.
+
+**Why it matters:** several sessions on one branch no longer look the same.
+
+(#2221, #2210)
+
+#### Quota and balance for more providers
+![The Irrlicht dashboard with sample data: quota bars for a GitHub Copilot plan and a MiniMax plan, and the prepaid balance of a DeepSeek and an OpenRouter key](assets/releases/v0.6.12/quota-providers.png)
+
+Four providers join the quota display: the monthly allowance of a GitHub Copilot plan, the 5-hour and weekly quota of a MiniMax coding plan, and the prepaid balance of a DeepSeek or OpenRouter key, shown per key in its own currency. Each one is off until you grant its permission. So far only the Copilot Free plan was checked against a real account. The other Copilot plans, MiniMax, DeepSeek and OpenRouter are built from the providers' documentation or published source code, so please report a number that looks wrong.
+
+**Why it matters:** you see how much is left before an agent stops in the middle of a task.
+
+(#2009, #2010, #2011, #2314, #2316, #2320, #2322)
+
+### Also in this release
+
+**Changed: please read this before you upgrade**
+- The daemon only answers to host names it knows. If you open its dashboard from another device by name, set `IRRLICHT_ALLOWED_HOSTS=<name>`; `localhost`, the host in `IRRLICHT_BIND_ADDR` and the computer's IP address work without it (#2302)
+- Permission questions can only be answered on the computer that runs the daemon. Other devices still see them (#2302)
+- A relay without tokens (`--auth off`, the default) only answers to host names it knows. If you reach it by name, through a container port or a port forward, start it with `--origin-allowlist`, for example `--origin-allowlist relay.local:7839,localhost:7839`. A relay with tokens needs the option only for browsers that open its dashboard under a name other than `localhost` (#2302, #2309)
+- Clicking a session to bring its window to the front works only on the computer that runs the daemon (#2309)
+
+**Fixed**
+- A session shows `working` as soon as you reply, instead of a few seconds later (#2295)
+- A Codex session ends when you quit Codex, instead of staying in the list for about a minute (#2305)
+- Codex costs are no longer too high: cached input is priced at the cache rate (#2291)
+- A Mistral Vibe 3 session shows `working` while it compacts its context (#2318)
+- A Claude Code session no longer counts background tasks as running after you stopped them (#2245)
+- A Z.ai session gets its plan quota from the start, not only after a daemon restart (#2235)
+- Titles with emoji such as ✅ or ⚡ fit the Claude Code panel (#2281, #2286)
+- Price Kimi Code sessions once a price is known: added 2 new aliases synced from codeburn (`k3.1-pro`, `k3.1-pro-highspeed`); both still show $0 because our price source does not list them yet
+
+**Security**
+- The daemon logs every answer to a permission question, and the relay logs refused tokens, never the token itself (#2310)
+- New security documents: risk assessment, secure defaults, security logging and advisories (#2300)
+- Every download now carries the licences of the third-party components in it (#2303)
+- Built with Go 1.27.5, which fixes 21 known vulnerabilities in Go's standard library
+- Dependency updates: `klauspost/compress`, `golang.org/x/sys`, `golang.org/x/tools`, `minimatch`, `@vscode/test-electron` and npm minor/patch groups (#2254, #2256, #2258, #2288)
+
+**Website**
+- irrlicht.io has an imprint and a privacy notice and loads nothing from third parties until you agree. It counts visits with our own collector, which stores nothing on your device and which you can decline (#2301, #2329)
+
+**Docs / Tooling**
+- Codex 0.180.0 and Pi 1.12.0 are verified against the recorded scenarios, and a nightly run on our build host checks new agent versions (#2325, #2327, #2321, #2323, #2326)
+- The release build works with Xcode 27.3 (#2306)
+- `tools/push-attested.sh` runs the checks locally and pushes, and CI skips the macOS jobs those checks cover (#2264, #2272, #2284, #2304, #2307, #2308)
+- `pr-merge` holds only suspicious pull requests, reviews the rest, and leaves our own out of the daily pass (#2276, #2319)
+
+### Technical appendix
+
+- `metrics.session_title` in `GET /api/v1/sessions` carries the latest `custom-title` of a Claude Code transcript, else the latest `ai-title`; a custom title wins by kind, not by recency. The title is stored in the ledger, so it survives a daemon restart. A record that carries only a title does not change the session's state (#2221).
+- The balance and quota clients share `routedkey`: a key is read only from the settings file that set the route, only while that file still names the provider, and only under a live grant. A key that exists only in the process environment is never read. A prepaid reading has `quota_scope: "api_key"` and a `quota_id` that is an HMAC of the key under a salt drawn at daemon start (#2314, #2316, #2320).
+- An OpenRouter key that also spent through the user's own provider key (BYOK) shows no balance. The amount shown is the tightest known of key limit, budget and credits (#2314).
+- The Copilot plan comes from `access_type_sku` and `copilot_plan` together, in a closed table; an unknown pair shows nothing. Business and Enterprise plans and any named billable owner are refused. The plan shows only on a session whose transcript proves that Copilot charged for the model in use. The login comes from `gh auth token --hostname github.com` (#2322).
+- The host-name policy lives in `core/adapters/outbound/httputil` and is shared by daemon and relay. Ports are not compared, and the Unix socket is unchanged. `POST /api/v1/permissions/answer`, all hook receivers and `POST /api/v1/sessions/{id}/focus` accept local callers only; `GET /api/v1/permissions` stays readable from the network. With `--auth tokens-file` the relay's host-name check does not apply (#2302, #2309).
+- The 2 s debounce window of a session that is not `working` ends 2 s after its first event, a pass that read only skipped records leaves no window open on a `waiting` session, and a pass that read a new user message leaves `waiting` at once unless a permission prompt is still open (#2295).
+- `Process.ClientPIDs`, declared by codex only, ties a session in Codex's shared app-server to the terminal window that shows it. A session whose turn is still running ends on the first sweep after the turn (#2305).
+- The codex parser reads the flat `cached_input_tokens` and keeps the nested field as a fallback. 46 codex goldens change, 44 of them in cost. Costs already added up for a running session are not corrected (#2291).
+- A turn that had already ended when its session was first seen is recorded in the state the session settled in; it was always recorded as `ready` (#2292).
+- The Vibe parser treats `/compact` as work until Vibe writes that command's receipt (#2318). `agents_killed` ends background launches (#2245, #2184). A route is captured also when a pending PID binds the session (#2235).
+- Recording and replay: `of` gained `record check`, `timeline`, `ledger`, `shape`, `probe` and `explain`, and `--record` writes a per-pass decision trace (#2246, #2247, #2248, #2249, #2250, #2251, #2253). Agent versions are installed in isolation and checked nightly (#2231, #2268, #2270, #2271, #2289, #2299, #2312). New Vibe 3 recordings (#2190, #2287, #2315), and codex and pi scenarios that stay green on the latest versions (#2233, #2290, #2293, #2298, #2324).
+- Local checks and CI: gates whose exact inputs already passed are skipped, mutation suites run nightly on the build host, and several timing-dependent tests now wait for the condition itself (#2236, #2257, #2262, #2263, #2265, #2266, #2269, #2274, #2279, #2280, #2282, #2283, #2285, #2294, #2296, #2297, #2311, #2313, #2317). Skill and process documents (#2244, #2275, #2277, #2278).
+- `codex-auto-review`, `glm-5.2` and `glm-5.3` have new targets in codeburn's alias list. They are not taken over in this release.
+
 ## [0.6.11] — 2026-12-17
 
 ### Kiro IDE joins the watched agents, Vibe 3.x is understood, and long sessions survive rolling transcripts
@@ -2321,7 +2395,8 @@ Four distinct bugs caused long-running Claude Code sessions to bounce between
 - First bundled macOS installer `Irrlicht-0.2.0-mac-installer.pkg` containing
   the daemon, menu bar app, and auto-start LaunchAgent.
 
-[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.11...HEAD
+[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.12...HEAD
+[0.6.12]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.12
 [0.6.11]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.11
 [0.6.10]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.10
 [0.6.9]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.9
