@@ -78,13 +78,14 @@
     <div class="docs-content">
 
       <h1>Datenschutzerklärung <span class="h1-alt" lang="en">Privacy notice</span></h1>
-      <p class="page-subtitle">Für die Website irrlicht.io, die Update-Prüfung der App, die Installationsskripte und Sicherheitsmeldungen. Stand: 24. Dezember 2026. <a href="#english" lang="en">English summary</a></p>
+      <p class="page-subtitle">Für die Website irrlicht.io, die Update-Prüfung der App, die Installationsskripte und Sicherheitsmeldungen. Stand: 26. Dezember 2026. <a href="#english" lang="en">English summary</a></p>
 
       <h2>Das Wichtigste zuerst</h2>
 
       <ul>
         <li>Beim Aufruf dieser Website erhält unser Hoster GitHub Ihre IP-Adresse. Ohne sie lässt sich keine Seite ausliefern.</li>
-        <li>Die Besucherstatistik von counter.dev lädt erst, wenn Sie zustimmen. Das Video von YouTube lädt erst, wenn Sie darauf klicken.</li>
+        <li>Wir zählen Besuche auf unserem eigenen Server. In Ihrem Browser speichert diese Zählung nichts. Dauerhaft behalten wir nur Tagessummen, dazu eine Liste der letzten 30 Besuche ohne IP-Adresse. Sie können der Zählung jederzeit <a href="#widerspruch-statistik">widersprechen</a>.</li>
+        <li>Zum Vergleich zählt für eine Übergangszeit auch counter.dev, aber erst, wenn Sie zustimmen. Das Video von YouTube lädt erst, wenn Sie darauf klicken.</li>
         <li>Unsere Seiten setzen keine Cookies. Schriften und Bilder liefern wir selbst aus.</li>
         <li>Die App Irrlicht verarbeitet Ihre Agenten-Sitzungen auf Ihrem eigenen Rechner und sendet sie nicht an uns.</li>
       </ul>
@@ -119,9 +120,48 @@
 
       <p>GitHub verarbeitet Daten auch in den USA, also in einem Drittland außerhalb der EU. Für die USA gibt es einen Angemessenheitsbeschluss der Europäischen Kommission (<a href="https://eur-lex.europa.eu/eli/dec_impl/2023/1795/oj">Durchführungsbeschluss (EU) 2023/1795</a>, Art. 45 DSGVO). Er gilt für Unternehmen, die nach dem EU-US Data Privacy Framework zertifiziert sind. GitHub steht in der <a href="https://www.dataprivacyframework.gov/list">Teilnehmerliste des US-Handelsministeriums</a> als aktiver Teilnehmer (geprüft am 23. Dezember 2026). GitHub stützt Übermittlungen nach eigener Angabe zusätzlich auf die Standardvertragsklauseln der Europäischen Kommission (Durchführungsbeschluss (EU) 2021/914).</p>
 
-      <h2 id="statistik">Besucherstatistik mit counter.dev</h2>
+      <h2 id="statistik">Besucherstatistik auf unserem eigenen Server</h2>
 
-      <p>Wir möchten wissen, welche Seiten gelesen werden und woher Besucher kommen. Dafür nutzen wir counter.dev, aber <strong>nur mit Ihrer Einwilligung</strong>. Solange Sie im Hinweis nicht „Annehmen“ gewählt haben, lädt Ihr Browser nichts von counter.dev.</p>
+      <p>Wir möchten wissen, welche Seiten gelesen werden und woher Besucher kommen. Dafür zählen wir Aufrufe und Besuche selbst. In Ihrem Browser speichert diese Zählung nichts.</p>
+
+      <h3>Was Ihr Browser sendet</h3>
+
+      <p>Beim Aufruf jeder Seite sendet Ihr Browser an unseren Server:</p>
+
+      <ul>
+        <li>den Pfad der Seite, zum Beispiel <code>/docs/quickstart.html</code>,</li>
+        <li>den Namen der Website, von der Sie kommen, zum Beispiel <code>github.com</code>, aber nicht die genaue Adresse der Seite dort,</li>
+        <li>was er bei jedem Abruf mitsendet: Ihre IP-Adresse, die Browserkennung und die bevorzugte Sprache.</li>
+      </ul>
+
+      <p>Kommen Sie nicht von einer anderen Seite auf irrlicht.io, sendet er diese Angaben nach 4,5 Sekunden noch einmal. Erst dann zählen wir einen Besuch.</p>
+
+      <p>Empfänger ist unser eigener Server <code>app.aidevelopercards.com</code>. Ihn hostet die IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, in unserem Auftrag (Auftragsverarbeiter).</p>
+
+      <h3>Was unser Server daraus macht</h3>
+
+      <p>Aus der IP-Adresse bestimmt der Server das Land. Aus IP-Adresse und Browserkennung berechnet er einen Schlüsselwert, an dem er Sie bis Mitternacht wiedererkennt, damit er Sie nur einmal am Tag als Besucher zählt. Die Zählung hält IP-Adresse und Schlüsselwert nur im Arbeitsspeicher; die Schlüsselwerte verwirft sie um Mitternacht.</p>
+
+      <p>Dauerhaft speichern wir nur:</p>
+
+      <ul>
+        <li>Summen pro Tag: Aufrufe, Besuche und Besucher sowie Seite, Herkunft, Land, Sprache, Browser, Betriebssystem, Geräteart und Stunde,</li>
+        <li>eine Liste der letzten 30 Besuche mit Zeitpunkt, Land, Herkunft, Geräteart und Betriebssystem, ohne IP-Adresse.</li>
+      </ul>
+
+      <p>Solange wir unsere Zählung mit counter.dev vergleichen, kommt eine weitere Tagessumme dazu: die Besuche, bei denen counter.dev angenommen war. Haben Sie zugestimmt, sendet Ihr Browser bei einem solchen Besuch dieselben Angaben ein weiteres Mal an unseren Server, 4,5 Sekunden nachdem das Skript von counter.dev geladen ist.</p>
+
+      <h3 id="widerspruch-statistik">Rechtsgrundlage, Speicherdauer und Widerspruch</h3>
+
+      <ul>
+        <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, die Website an ihre Nutzung anzupassen.</li>
+        <li><strong>Speicherdauer:</strong> die IP-Adresse nur während der Verarbeitung, den Schlüsselwert höchstens bis Mitternacht. Die Summen enthalten keine Angaben zu einzelnen Personen; wir behalten sie dauerhaft. Die Liste enthält immer nur die letzten 30 Besuche.</li>
+        <li><strong>Widerspruch:</strong> Klicken Sie in der Fußzeile auf „Datenschutz-Einstellungen“ und dann auf „Ablehnen“. Oder schalten Sie in Ihrem Browser „Do Not Track“ oder „Global Privacy Control“ ein. Dann sendet Ihr Browser nichts mehr an unsere Zählung.</li>
+      </ul>
+
+      <h2 id="counter-dev">Vergleich mit counter.dev, übergangsweise</h2>
+
+      <p>Für eine Übergangszeit zählt auch counter.dev, bis wir beide Ergebnisse verglichen haben. Danach entfernen wir den Dienst. Er zählt <strong>nur mit Ihrer Einwilligung</strong>. Solange Sie im Hinweis nicht „Annehmen“ gewählt haben, lädt Ihr Browser nichts von counter.dev.</p>
 
       <h3>Was nach Ihrer Einwilligung geschieht</h3>
 
@@ -147,14 +187,16 @@
       <ul>
         <li><strong>Rechtsgrundlage:</strong> Ihre Einwilligung, Art. 6 Abs. 1 lit. a DSGVO. Für das Speichern von <code>_swa</code> und das Auslesen von Angaben Ihres Geräts gilt § 25 Abs. 1 TDDDG. Die Einwilligung ist freiwillig; ohne sie können Sie die Website genauso nutzen.</li>
         <li><strong>Speicherdauer:</strong> counter.dev speichert nach eigener Angabe keine einzelnen Besuche, sondern nur zusammengefasste Zahlen. Kurzfristige Auswertungen werden nach einer gewissen Zeit gelöscht, zusammengefasste Tageswerte bleiben dauerhaft gespeichert.</li>
-        <li><strong>Widerruf:</strong> Sie können Ihre Einwilligung jederzeit widerrufen. Klicken Sie in der Fußzeile auf „Datenschutz-Einstellungen“ und dann auf „Ablehnen“. Wir löschen dann die gespeicherte Einwilligung und den Eintrag <code>_swa</code> und laden counter.dev nicht mehr.</li>
+        <li><strong>Widerruf:</strong> Sie können Ihre Einwilligung jederzeit widerrufen. Klicken Sie in der Fußzeile auf „Datenschutz-Einstellungen“ und dann auf „Ablehnen“. Wir löschen dann die gespeicherte Einwilligung und den Eintrag <code>_swa</code> und laden counter.dev nicht mehr. Auch unsere eigene Zählung endet damit. „Do Not Track“ und „Global Privacy Control“ beenden nur unsere eigene Zählung; eine Einwilligung in counter.dev gilt, bis Sie sie widerrufen.</li>
       </ul>
 
       <h2 id="einstellungen">Ihre Datenschutz-Einstellungen</h2>
 
       <p><a href="#einstellungen" data-consent-settings>Auswahl zur Besucherstatistik öffnen</a></p>
 
-      <p>Damit wir nicht auf jeder Seite neu fragen, merkt sich Ihr Browser Ihre Auswahl im <code>localStorage</code> unter <code>irrlicht-consent</code>, mit dem Wert „accepted“ oder „declined“. Dieser Eintrag bleibt auf Ihrem Gerät, bis Sie ihn ändern oder die Websitedaten in Ihrem Browser löschen. Er ist unbedingt erforderlich, um Ihre Entscheidung zu beachten (§ 25 Abs. 2 Nr. 2 TDDDG).</p>
+      <p>„Annehmen“ erlaubt zusätzlich die Zählung mit counter.dev. „Ablehnen“ verhindert sie und beendet auch unsere eigene Zählung.</p>
+
+      <p>Damit wir nicht auf jeder Seite neu fragen, merkt sich Ihr Browser Ihre Auswahl im <code>localStorage</code> unter <code>irrlicht-consent</code>, mit dem Wert „accepted“ oder „declined“. Dieser Eintrag bleibt auf Ihrem Gerät, bis Sie ihn ändern oder die Websitedaten in Ihrem Browser löschen. Er ist unbedingt erforderlich, um Ihre Entscheidung zu beachten (§ 25 Abs. 2 Nr. 2 TDDDG). Lässt Ihr Browser diesen Eintrag nicht zu, gilt „Ablehnen“ nur für die geöffnete Seite. Nutzen Sie dann „Do Not Track“ oder „Global Privacy Control“.</p>
 
       <h2 id="youtube">Video von YouTube</h2>
 
@@ -211,10 +253,10 @@
 
       <div class="callout callout-info">
         <strong>Widerspruchsrecht nach Art. 21 DSGVO</strong>
-        Wo wir Daten auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO verarbeiten, können Sie aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jederzeit widersprechen. Eine E-Mail an <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a> genügt.
+        Wo wir Daten auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO verarbeiten, können Sie aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jederzeit widersprechen. Eine E-Mail an <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a> genügt. Unserer eigenen Besucherstatistik widersprechen Sie ohne Angabe von Gründen selbst: mit „Ablehnen“ unter „Datenschutz-Einstellungen“ in der Fußzeile, mit „Do Not Track“ oder mit „Global Privacy Control“.
       </div>
 
-      <p><strong>Einwilligung widerrufen (Art. 7 Abs. 3 DSGVO):</strong> Eine Einwilligung können Sie jederzeit für die Zukunft widerrufen. Was bis dahin verarbeitet wurde, bleibt rechtmäßig. Die Besucherstatistik schalten Sie über „Datenschutz-Einstellungen“ in der Fußzeile ab.</p>
+      <p><strong>Einwilligung widerrufen (Art. 7 Abs. 3 DSGVO):</strong> Eine Einwilligung können Sie jederzeit für die Zukunft widerrufen. Was bis dahin verarbeitet wurde, bleibt rechtmäßig. Die Einwilligung in counter.dev widerrufen Sie über „Datenschutz-Einstellungen“ in der Fußzeile mit „Ablehnen“.</p>
 
       <h2 id="beschwerde">Beschwerde bei der Aufsichtsbehörde</h2>
 
@@ -236,7 +278,8 @@
         <ul>
           <li><strong>Controller:</strong> Better Be Great, owner Ingo Eichhorst, Goethestraße 55h, 15566 Schöneiche, Germany, <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a>.</li>
           <li><strong>Hosting:</strong> GitHub Pages delivers this website, the app’s daily update check (<code>appcast.xml</code>) and the install scripts. GitHub logs the visitor’s IP address for security and states no fixed retention period. Legal basis: Art. 6(1)(f) GDPR. GitHub is certified under the EU-US Data Privacy Framework.</li>
-          <li><strong>Visitor statistics:</strong> counter.dev loads only after you accept. It then receives your IP address, the referring page, your screen size and the page path, and stores <code>_swa</code> in your browser’s session storage. Some of this may reach the USA through Cloudflare, which is certified under the EU-US Data Privacy Framework. Legal basis: your consent, Art. 6(1)(a) GDPR and § 25(1) TDDDG. To withdraw, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen” (decline).</li>
+          <li><strong>Our own visitor statistics:</strong> your browser sends the page path and the host of the site you came from to our own server, <code>app.aidevelopercards.com</code>, together with what it sends with every request (IP address, browser identification, preferred language). IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Germany, hosts the server on our behalf (processor). The server derives the country from the IP address, and from IP address and browser identification a key that recognises you until midnight. The count keeps both only in memory and discards the keys at midnight. We permanently store only daily totals, one of them for visits with counter.dev accepted, and a list of the last 30 visits without an IP address. This count stores nothing in your browser. Legal basis: our legitimate interest in fitting the website to its use, Art. 6(1)(f) GDPR. To object, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen” (decline), or switch on Do Not Track or Global Privacy Control.</li>
+          <li><strong>counter.dev:</strong> for a transition period, until we have compared both results, counter.dev counts as well. It loads only after you accept. It then receives your IP address, the referring page, your screen size and the page path, and stores <code>_swa</code> in your browser’s session storage. Some of this may reach the USA through Cloudflare, which is certified under the EU-US Data Privacy Framework. Legal basis: your consent, Art. 6(1)(a) GDPR and § 25(1) TDDDG. To withdraw, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen”; this also ends our own count. Do Not Track and Global Privacy Control end only our own count.</li>
           <li><strong>YouTube:</strong> the demo video loads only after you click it. Google then receives your IP address. Legal basis: your consent by clicking.</li>
           <li><strong>Security reports and messages:</strong> we use your contact details and your message to handle the matter, Art. 6(1)(f) GDPR, and delete them at the latest three years after the end of the year in which it was closed, unless the law requires us to keep them longer. If you write to us on LinkedIn, LinkedIn Ireland Unlimited Company also processes your message and account data.</li>
           <li><strong>Your rights:</strong> access, rectification, erasure, restriction, portability and objection (Art. 15 to 21 GDPR), withdrawal of consent at any time (Art. 7(3)) and a complaint to a supervisory authority (Art. 77), for example the one in Brandenburg named above.</li>

@@ -1,12 +1,16 @@
-// Consent for the visitor statistics on irrlicht.io (counter.dev).
+// Visitor statistics on irrlicht.io. Every page loads this file. Two counts:
 //
-// Every page loads this file. It asks once, keeps the answer in localStorage
-// and adds the counter.dev script only after "Annehmen". Any link with
-// data-consent-settings (the footer's "Datenschutz-Einstellungen") reopens the
-// question; without JavaScript that link leads to the privacy notice instead.
+// 1. Our own, on every page: it sends the page's path and the host the visitor
+//    came from to our server and stores nothing in the browser. An objection
+//    stops it: "Ablehnen", Do Not Track or Global Privacy Control.
+// 2. counter.dev, until both have been compared (#2328): only after "Annehmen".
+//    The banner asks once and keeps the answer in localStorage. Any link with
+//    data-consent-settings (the footer's "Datenschutz-Einstellungen") reopens
+//    the question; without JavaScript that link leads to the privacy notice.
 //
-// Tested by platforms/web/siteConsent.test.js, which also runs a version that
-// loads counter.dev unconditionally and requires the checks to fail on it.
+// Tested by platforms/web/siteConsent.test.js, which also runs versions that
+// load counter.dev unconditionally or ignore an objection, and requires the
+// checks to fail on them.
 (function () {
   'use strict';
 
@@ -19,9 +23,10 @@
   var banner = null;
   var opener = null;
   var statisticsLoaded = false;
+  var declinedHere = false; // for a browser that blocks storage
 
   // Storage can be blocked. Then there is no stored choice: the banner shows on
-  // every page and nothing loads without a click.
+  // every page and counter.dev does not load without a click.
   function storedChoice() {
     try {
       var value = localStorage.getItem(KEY);
@@ -35,6 +40,46 @@
     try { localStorage.setItem(KEY, value); } catch (e) { /* this page only */ }
   }
 
+  // ---- Our own count -----------------------------------------------------------
+
+  function objects() {
+    return navigator.doNotTrack === '1' || !!navigator.globalPrivacyControl ||
+      declinedHere || storedChoice() === DECLINED;
+  }
+
+  // The host the visitor came from; empty when the browser names none.
+  function referringHost() {
+    try { return new URL(document.referrer).host; } catch (e) { return ''; }
+  }
+
+  // The collector and what it keeps: examples/web-analysis in
+  // ingo-eichhorst/factory. The page must not notice when it is unreachable.
+  function report(kind) {
+    if (objects()) return;
+    try {
+      fetch('https://app.aidevelopercards.com/stats/hit', {
+        method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'origin',
+        body: new URLSearchParams({ kind: kind, page: location.pathname, from: referringHost() })
+      }).catch(function () {});
+    } catch (e) { /* a browser without fetch is not counted */ }
+  }
+
+  // An arrival from another site, or from none, counts once it has stayed 4.5
+  // seconds, as counter.dev counts it. report() checks for an objection again.
+  function reportArrival(kind) {
+    if (referringHost() === location.host) return;
+    setTimeout(function () { report(kind); }, 4500);
+  }
+
+  // ---- counter.dev, for the comparison -----------------------------------------
+  //
+  // When counter.dev is switched off, remove loadStatistics() with its call in
+  // start() and the hit "compare", accept(), withdraw() with `_swa`, the reload
+  // in decline(), the banner's question, and the section "counter-dev" of
+  // datenschutz.html with what the notice says about counter.dev elsewhere.
+  // Our own count stays, and so must a way to object to it, including the
+  // "declined" that earlier visitors have stored.
+
   function loadStatistics() {
     if (statisticsLoaded) return;
     statisticsLoaded = true;
@@ -43,6 +88,9 @@
     script.src = 'https://cdn.counter.dev/script.js';
     script.setAttribute('data-id', '2d845c2a-ed61-4410-8850-e6339766176f');
     script.setAttribute('data-utcoffset', '1');
+    // Counted apart: only visitors who accepted can be in counter.dev's number.
+    // From `load`, so that a browser that blocks the script is in neither.
+    script.addEventListener('load', function () { reportArrival('compare'); });
     document.body.appendChild(script);
   }
 
@@ -53,6 +101,7 @@
   }
 
   function accept() {
+    declinedHere = false;
     store(ACCEPTED);
     close();
     loadStatistics();
@@ -60,7 +109,8 @@
 
   function decline() {
     withdraw();
-    store(DECLINED); // so that the next page does not ask again
+    declinedHere = true;
+    store(DECLINED); // so that the next page neither counts nor asks again
     close();
     // counter.dev's script reports the visit and writes _swa 4.5 seconds after
     // it loads. A reload is the only way to stop that once it is running.
@@ -101,13 +151,15 @@
     box.setAttribute('role', 'region');
     box.setAttribute('aria-labelledby', 'consent-title');
     box.innerHTML =
-      '<p class="consent-title" id="consent-title">Besucherstatistik erlauben?</p>' +
-      '<p>Dürfen wir mit counter.dev zählen, welche Seiten gelesen werden? Der Dienst erhält dann Ihre IP-Adresse, ' +
-      'die verweisende Seite, Bildschirmgröße und Seitenpfad und merkt sich im Browser, dass Ihr Besuch gezählt ' +
-      'ist. Widerruf jederzeit unter „Datenschutz-Einstellungen“ in der Fußzeile.</p>' +
-      '<p class="consent-en" lang="en">May we count page views with counter.dev? It then receives your IP address, ' +
-      'the referring page, screen size and page path, and notes in your browser that your visit was counted. ' +
-      'Withdraw any time via “Datenschutz-Einstellungen” (privacy settings) in the footer.</p>' +
+      '<p class="consent-title" id="consent-title">Besucherstatistik</p>' +
+      '<p>Wir zählen Besuche auf unserem eigenen Server, ohne etwas auf Ihrem Gerät zu speichern. Dürfen wir zum ' +
+      'Vergleich auch mit counter.dev zählen? Der Dienst erhält dann Ihre IP-Adresse, die verweisende Seite, ' +
+      'Bildschirmgröße und Seitenpfad und merkt sich im Browser, dass Ihr Besuch gezählt ist. „Ablehnen“ beendet ' +
+      'auch unsere eigene Zählung. Ändern jederzeit unter „Datenschutz-Einstellungen“ in der Fußzeile.</p>' +
+      '<p class="consent-en" lang="en">We count visits on our own server without storing anything on your device. ' +
+      'May we also count with counter.dev, to compare? It then receives your IP address, the referring page, screen ' +
+      'size and page path, and notes in your browser that your visit was counted. “Ablehnen” (decline) also ends our ' +
+      'own count. Change this any time via “Datenschutz-Einstellungen” (privacy settings) in the footer.</p>' +
       '<p class="consent-state" hidden></p>' +
       '<p class="consent-links"><a class="consent-privacy">Datenschutz</a>' +
       '<a class="consent-imprint">Impressum</a></p>' +
@@ -163,6 +215,8 @@
     document.querySelectorAll('[data-consent-settings]').forEach(function (link) {
       link.addEventListener('click', open);
     });
+    report('view');
+    reportArrival('visit');
     var choice = storedChoice();
     if (choice === ACCEPTED) loadStatistics();
     if (!choice) show();
