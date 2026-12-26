@@ -62,12 +62,14 @@ function pageClock(window) {
 }
 
 // visit opens one page the way a browser does. `local` and `session` are what
-// the browser kept from earlier pages, `signals` what navigator says. counter.dev
+// the browser kept from earlier pages, `historyState` what it kept of this one
+// through a reload, `signals` what navigator says. counter.dev
 // is answered by a stand-in that writes the marker the real script writes, and
 // jsdom has no fetch, so the page gets one that records; nothing here reaches
 // the network. `answer` is what that fetch does after recording.
 async function visit(path, {
-  local = {}, session = {}, consentJs = CONSENT_JS, html, referrer, signals = {}, storageBlocked = false,
+  local = {}, session = {}, consentJs = CONSENT_JS, html, query = '', referrer, signals = {},
+  historyState = null, storageBlocked = false,
   counterFails = false, fetchStandIn = true, answer = () => Promise.resolve(new Response(null, { status: 204 })),
 } = {}) {
   const requests = []
@@ -84,7 +86,7 @@ async function visit(path, {
     if (e.type === 'not-implemented' && /navigation/i.test(e.message)) reloads.push(e.message)
   })
   const dom = new JSDOM(html ?? readFileSync(join(SITE, path), 'utf8'), {
-    url: `${ORIGIN}/${path}`,
+    url: `${ORIGIN}/${path}${query}`,
     referrer,
     runScripts: 'dangerously',
     pretendToBeVisual: true,
@@ -110,6 +112,7 @@ async function visit(path, {
       if (storageBlocked) {
         Object.defineProperty(window, 'localStorage', { get() { throw new window.DOMException('denied', 'SecurityError') } })
       }
+      if (historyState) window.history.replaceState(historyState, '')
       if (fetchStandIn) window.fetch = recordingFetch
       clock = pageClock(window)
     },
@@ -254,6 +257,11 @@ describe('our own count', () => {
     ])
   })
 
+  test('leaves the query and the fragment of the address out', async () => {
+    const page = await visit(PAGE, { query: '?email=a@b.example#part' })
+    expect(page.hits[0].body.page).toBe(`/${PAGE}`)
+  })
+
   test('sends no visit for a click within irrlicht.io', async () => {
     const page = await visit(PAGE, { referrer: `${ORIGIN}/docs/index.html` })
     page.clock.advance(VISIT_MS)
@@ -269,6 +277,16 @@ describe('our own count', () => {
   test('sends no visit when "Ablehnen" comes within the 4.5 s', () => assertQuickRefusalHolds())
 
   test('takes "Ablehnen" also where the browser blocks storage', () => assertQuickRefusalHolds({ storageBlocked: true }))
+
+  test('keeps that refusal through the reload that stops counter.dev', async () => {
+    const page = await visit(PAGE, { storageBlocked: true, referrer: ELSEWHERE })
+    page.click('[data-choice="accept"]')
+    page.click('footer [data-consent-settings]')
+    page.click('[data-choice="decline"]')
+    expect(page.reloads).toHaveLength(1)
+    // jsdom does not reload; a browser hands the page its history.state again.
+    await assertObjectionHolds({ storageBlocked: true, historyState: page.window.history.state })
+  })
 
   test.each([
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
@@ -296,6 +314,16 @@ describe('the hit that is compared with counter.dev', () => {
     page.clock.advance(1)
     expect(kinds(page)).toEqual(['view', 'visit', 'compare'])
     expect(page.hits[2].body).toEqual({ kind: 'compare', page: `/${PAGE}`, from: 'news.example' })
+  })
+
+  test('is sent after "Annehmen" on a page that was declined before', async () => {
+    const page = await visit(PAGE)
+    page.click('[data-choice="decline"]')
+    page.click('footer [data-consent-settings]')
+    page.click('[data-choice="accept"]')
+    await counterScriptFires(page, 'load')
+    page.clock.advance(VISIT_MS)
+    expect(kinds(page)).toContain('compare')
   })
 
   test('is not sent when the script fails to load', async () => {

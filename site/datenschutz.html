@@ -140,12 +140,12 @@
 
       <h3>Was unser Server daraus macht</h3>
 
-      <p>Aus der IP-Adresse bestimmt der Server das Land. Aus IP-Adresse und Browserkennung berechnet er einen Schlüsselwert, an dem er Sie bis Mitternacht wiedererkennt, damit er Sie nur einmal am Tag als Besucher zählt. Die Zählung hält IP-Adresse und Schlüsselwert nur im Arbeitsspeicher; die Schlüsselwerte verwirft sie um Mitternacht.</p>
+      <p>Aus der IP-Adresse bestimmt der Server das Land. Aus IP-Adresse und Browserkennung berechnet er einen Schlüsselwert, an dem er Sie bis Mitternacht wiedererkennt. So fasst er Ihre Aufrufe zu einem Besuch zusammen und zählt Sie nur einmal am Tag als Besucher. Die Zählung hält IP-Adresse und Schlüsselwert nur im Arbeitsspeicher. Ab Mitternacht gelten neue Schlüssel; die alten Schlüsselwerte verwirft sie spätestens mit dem ersten Aufruf, den sie danach zählt.</p>
 
       <p>Dauerhaft speichern wir nur:</p>
 
       <ul>
-        <li>Summen pro Tag: Aufrufe, Besuche und Besucher sowie Seite, Herkunft, Land, Sprache, Browser, Betriebssystem, Geräteart und Stunde,</li>
+        <li>Summen pro Tag: Aufrufe, Besuche und Besucher sowie Seite, Herkunft, Land, Sprache, Browser, Betriebssystem, Geräteart und Stunde, außerdem die Zahl der Anfragen, die wir nicht mitzählen, weil sie von einem Bot oder einem widersprechenden Browser kommen,</li>
         <li>eine Liste der letzten 30 Besuche mit Zeitpunkt, Land, Herkunft, Geräteart und Betriebssystem, ohne IP-Adresse.</li>
       </ul>
 
@@ -155,7 +155,7 @@
 
       <ul>
         <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, die Website an ihre Nutzung anzupassen.</li>
-        <li><strong>Speicherdauer:</strong> die IP-Adresse nur während der Verarbeitung, den Schlüsselwert höchstens bis Mitternacht. Die Summen enthalten keine Angaben zu einzelnen Personen; wir behalten sie dauerhaft. Die Liste enthält immer nur die letzten 30 Besuche.</li>
+        <li><strong>Speicherdauer:</strong> die IP-Adresse nur während der Verarbeitung, den Schlüsselwert bis Mitternacht, spätestens bis zum ersten Aufruf, den wir danach zählen. Die Summen enthalten keine Angaben zu einzelnen Personen; wir behalten sie dauerhaft. Die Liste enthält immer nur die letzten 30 Besuche.</li>
         <li><strong>Widerspruch:</strong> Klicken Sie in der Fußzeile auf „Datenschutz-Einstellungen“ und dann auf „Ablehnen“. Oder schalten Sie in Ihrem Browser „Do Not Track“ oder „Global Privacy Control“ ein. Dann sendet Ihr Browser nichts mehr an unsere Zählung.</li>
       </ul>
 
@@ -278,7 +278,7 @@
         <ul>
           <li><strong>Controller:</strong> Better Be Great, owner Ingo Eichhorst, Goethestraße 55h, 15566 Schöneiche, Germany, <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a>.</li>
           <li><strong>Hosting:</strong> GitHub Pages delivers this website, the app’s daily update check (<code>appcast.xml</code>) and the install scripts. GitHub logs the visitor’s IP address for security and states no fixed retention period. Legal basis: Art. 6(1)(f) GDPR. GitHub is certified under the EU-US Data Privacy Framework.</li>
-          <li><strong>Our own visitor statistics:</strong> your browser sends the page path and the host of the site you came from to our own server, <code>app.aidevelopercards.com</code>, together with what it sends with every request (IP address, browser identification, preferred language). IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Germany, hosts the server on our behalf (processor). The server derives the country from the IP address, and from IP address and browser identification a key that recognises you until midnight. The count keeps both only in memory and discards the keys at midnight. We permanently store only daily totals, one of them for visits with counter.dev accepted, and a list of the last 30 visits without an IP address. This count stores nothing in your browser. Legal basis: our legitimate interest in fitting the website to its use, Art. 6(1)(f) GDPR. To object, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen” (decline), or switch on Do Not Track or Global Privacy Control.</li>
+          <li><strong>Our own visitor statistics:</strong> your browser sends the page path and the host of the site you came from to our own server, <code>app.aidevelopercards.com</code>, together with what it sends with every request (IP address, browser identification, preferred language). IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Germany, hosts the server on our behalf (processor). The server derives the country from the IP address, and from IP address and browser identification a key that recognises you until midnight. The count keeps both only in memory. New keys apply from midnight, and the old ones are discarded at the latest with the first page view counted after it. We permanently store only daily totals, one of them for visits with counter.dev accepted, and a list of the last 30 visits without an IP address. This count stores nothing in your browser. Legal basis: our legitimate interest in fitting the website to its use, Art. 6(1)(f) GDPR. To object, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen” (decline), or switch on Do Not Track or Global Privacy Control.</li>
           <li><strong>counter.dev:</strong> for a transition period, until we have compared both results, counter.dev counts as well. It loads only after you accept. It then receives your IP address, the referring page, your screen size and the page path, and stores <code>_swa</code> in your browser’s session storage. Some of this may reach the USA through Cloudflare, which is certified under the EU-US Data Privacy Framework. Legal basis: your consent, Art. 6(1)(a) GDPR and § 25(1) TDDDG. To withdraw, choose “Datenschutz-Einstellungen” in the footer, then “Ablehnen”; this also ends our own count. Do Not Track and Global Privacy Control end only our own count.</li>
           <li><strong>YouTube:</strong> the demo video loads only after you click it. Google then receives your IP address. Legal basis: your consent by clicking.</li>
           <li><strong>Security reports and messages:</strong> we use your contact details and your message to handle the matter, Art. 6(1)(f) GDPR, and delete them at the latest three years after the end of the year in which it was closed, unless the law requires us to keep them longer. If you write to us on LinkedIn, LinkedIn Ireland Unlimited Company also processes your message and account data.</li>

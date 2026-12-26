@@ -23,7 +23,8 @@
   var banner = null;
   var opener = null;
   var statisticsLoaded = false;
-  var declinedHere = false; // for a browser that blocks storage
+  // The refusal of this page, for a browser that blocks storage.
+  var declinedHere = !!(history.state && history.state.irrlichtDeclined);
 
   // Storage can be blocked. Then there is no stored choice: the banner shows on
   // every page and counter.dev does not load without a click.
@@ -100,17 +101,24 @@
     try { sessionStorage.removeItem('_swa'); } catch (e) { /* nothing was stored */ }
   }
 
+  // Where nothing could be stored, history.state carries the refusal through a
+  // reload of this page, such as the one in decline().
+  function refuseHere(refused) {
+    declinedHere = refused;
+    if (!storedChoice()) history.replaceState(refused ? { irrlichtDeclined: true } : null, '');
+  }
+
   function accept() {
-    declinedHere = false;
     store(ACCEPTED);
+    refuseHere(false);
     close();
     loadStatistics();
   }
 
   function decline() {
     withdraw();
-    declinedHere = true;
     store(DECLINED); // so that the next page neither counts nor asks again
+    refuseHere(true);
     close();
     // counter.dev's script reports the visit and writes _swa 4.5 seconds after
     // it loads. A reload is the only way to stop that once it is running.
