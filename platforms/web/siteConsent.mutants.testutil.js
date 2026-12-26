@@ -24,3 +24,9 @@ export function loadsUnconditionally(source) {
 export function ignoresWithdrawal(source) {
   return edit(edit(source, '    withdraw();\n', ''), '    store(DECLINED);', '    ');
 }
+
+// Our own count goes on after "Ablehnen", with Do Not Track and with Global
+// Privacy Control.
+export function ignoresObjection(source) {
+  return edit(source, '    if (objects()) return;\n', '');
+}
