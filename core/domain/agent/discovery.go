@@ -17,11 +17,11 @@ type SharedPIDOwnerFunc func(cwd, transcriptPath string, pid int) bool
 // return false — "could not ask" is not "released".
 type ReleasedPIDFunc func(cwd, transcriptPath string, pid int) bool
 
-// SessionEndedFunc reports that the agent's own files show a process another
-// session holds cannot be this one's, because the process this one ran in has
-// ended (#2330). Files that do not decide it must return false: the answer only
-// ever stops the session from taking another one's process.
-type SessionEndedFunc func(transcriptPath string) bool
+// PIDClaimFunc reports whether a session may have the process PIDForSession named
+// for it, judged by the agent's own files (#2330). holderPath is the transcript of
+// a root of the same agent that holds the process now, and is replaced on a yes;
+// it is empty when none does. Files that do not decide it must return true.
+type PIDClaimFunc func(transcriptPath, holderPath string) bool
 
 // LauncherPIDFunc names the process whose environment and controlling
 // terminal should feed a session's launcher (terminal/IDE identity, used for

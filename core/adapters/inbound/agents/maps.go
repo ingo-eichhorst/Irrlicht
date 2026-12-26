@@ -89,15 +89,14 @@ func ReleasedPIDs(agents []agent.Agent) map[string]agent.ReleasedPIDFunc {
 	return m
 }
 
-// SessionEndedProbes produces the adapter-name → Process.SessionEnded map that
-// makes a root keep its process against an older or ended root (#2330). Only
-// adapters that declare one appear (today: antigravity); for the rest every root
-// whose discovery names a held PID still takes it over.
-func SessionEndedProbes(agents []agent.Agent) map[string]agent.SessionEndedFunc {
-	m := make(map[string]agent.SessionEndedFunc)
+// PIDClaims produces the adapter-name → Process.MayClaimPID map that decides
+// whether a root gets the process its discovery named (#2330). Only adapters that
+// declare one appear (today: antigravity); every root of the rest gets it.
+func PIDClaims(agents []agent.Agent) map[string]agent.PIDClaimFunc {
+	m := make(map[string]agent.PIDClaimFunc)
 	for _, a := range agents {
-		if a.Process.SessionEnded != nil {
-			m[a.Identity.Name] = a.Process.SessionEnded
+		if a.Process.MayClaimPID != nil {
+			m[a.Identity.Name] = a.Process.MayClaimPID
 		}
 	}
 	return m

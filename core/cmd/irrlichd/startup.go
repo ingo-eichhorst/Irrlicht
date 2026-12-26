@@ -781,7 +781,7 @@ func buildDetector(deps buildDetectorDeps) (*services.SessionDetector, map[strin
 		PIDDiscovers:       pidDiscovers,
 		SharedPIDOwners:    sharedPIDOwners,
 		ReleasedPIDs:       releasedPIDs,
-		SessionEnded:       agents.SessionEndedProbes(deps.AllAgents),
+		PIDClaims:          agents.PIDClaims(deps.AllAgents),
 		CurrentTranscripts: currentTranscripts,
 		ProcessNames:       processNames,
 		LiveCWDs:           processlifecycle.LiveCWDs,

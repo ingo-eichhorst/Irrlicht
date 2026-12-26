@@ -343,7 +343,7 @@ type SessionDetectorDeps struct {
 	PIDDiscovers    map[string]agent.PIDDiscoverFunc
 	SharedPIDOwners map[string]agent.SharedPIDOwnerFunc
 	ReleasedPIDs    map[string]agent.ReleasedPIDFunc
-	SessionEnded    map[string]agent.SessionEndedFunc
+	PIDClaims       map[string]agent.PIDClaimFunc
 	// CurrentTranscripts maps an adapter name to its rolling-segment
 	// resolver (#2187). Only adapters whose FilesUnderRoot declares one
 	// appear; nil means none did.
@@ -432,7 +432,7 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 		PIDDiscovers:      deps.PIDDiscovers,
 		SharedPIDOwners:   deps.SharedPIDOwners,
 		ReleasedPIDs:      deps.ReleasedPIDs,
-		SessionEnded:      deps.SessionEnded,
+		PIDClaims:         deps.PIDClaims,
 		ProcessNames:      deps.ProcessNames,
 		LiveCWDs:          deps.LiveCWDs,
 		OnSessionDeleted:  det.removeFromProjectSessions,

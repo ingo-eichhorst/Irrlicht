@@ -3,7 +3,6 @@ package antigravity
 import (
 	"net/url"
 	"path/filepath"
-	"strings"
 
 	"irrlicht/core/pkg/sqlitero"
 )
@@ -35,11 +34,10 @@ const (
 // so asking again later can help; ("", true) means the store holds no folder.
 //
 // An IDE conversation is never read: what the IDE keeps in this table has not
-// been looked at, and a folder would let DiscoverPID bind the conversation to a
-// CLI process that happens to run in it.
+// been looked at.
 func readStoreFolder(transcriptPath string) (string, bool) {
 	dbPath := storePathForTranscript(transcriptPath)
-	if dbPath == "" || strings.Contains(transcriptPath, "/"+ideBrainDir+"/") {
+	if dbPath == "" || isIDEConversation(transcriptPath) {
 		return "", false
 	}
 	db, err := sqlitero.Open(dbPath)

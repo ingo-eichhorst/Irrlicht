@@ -52,7 +52,7 @@ func Agent() agent.Agent {
 			PIDForSession:    DiscoverPID,
 			RequireKnownHost: true,
 			HostGatePID:      hostGatePID,
-			SessionEnded:     conversationEnded,
+			MayClaimPID:      mayClaimPID,
 		},
 		Source: agent.FilesUnderRoot{
 			Dir:               cliBrainDir,

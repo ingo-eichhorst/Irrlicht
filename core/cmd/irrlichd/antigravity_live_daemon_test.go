@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -41,11 +42,11 @@ type agyConversation struct {
 	store                   *sql.DB // open while the conversation is
 }
 
-// startConversation writes what agy has on disk once a prompt was sent: the
-// store, in WAL mode and held open as the running CLI holds it, and the prompt
-// line. typed adds the history entry agy writes only for a prompt typed in its
-// TUI, and like agy writes it before the transcript.
-func startConversation(t *testing.T, home, project, id string, typed bool) *agyConversation {
+// startConversation writes what agy has on disk once a prompt was sent, age ago:
+// the store, in WAL mode and held open as the running CLI holds it, with the
+// folder in it, and the prompt line. typed adds the history entry agy writes only
+// for a prompt typed in its TUI, and like agy writes it before the transcript.
+func startConversation(t *testing.T, home, project, id string, typed bool, age time.Duration) *agyConversation {
 	t.Helper()
 	root := filepath.Join(home, ".gemini", "antigravity-cli")
 	logs := filepath.Join(root, "brain", id, ".system_generated", "logs")
@@ -60,7 +61,12 @@ func startConversation(t *testing.T, home, project, id string, typed bool) *agyC
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`CREATE TABLE gen_metadata (idx integer primary key, data blob, size integer)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE gen_metadata (idx integer primary key, data blob, size integer);
+		CREATE TABLE trajectory_metadata_blob (id text primary key, data blob)`); err != nil {
+		t.Fatal(err)
+	}
+	folder := protoField1(protoField1([]byte("file://" + project))) // see storefolder.go
+	if _, err := db.Exec(`INSERT INTO trajectory_metadata_blob VALUES ('main', ?)`, folder); err != nil {
 		t.Fatal(err)
 	}
 	if typed {
@@ -70,8 +76,13 @@ func startConversation(t *testing.T, home, project, id string, typed bool) *agyC
 	c := &agyConversation{id: id, project: project, transcript: filepath.Join(logs, "transcript.jsonl"), store: db}
 	appendLine(t, c.transcript, fmt.Sprintf(
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":%q,"content":"<USER_REQUEST>\nhi\n</USER_REQUEST>"}`,
-		time.Now().UTC().Format(time.RFC3339)))
+		time.Now().Add(-age).UTC().Format(time.RFC3339)))
 	return c
+}
+
+// protoField1 encodes data as protobuf field 1, length-delimited.
+func protoField1(data []byte) []byte {
+	return append(binary.AppendUvarint([]byte{0x0a}, uint64(len(data))), data...)
 }
 
 // end closes the store as agy does when it ends by itself or by a signal it can
@@ -80,6 +91,20 @@ func (c *agyConversation) end(t *testing.T) {
 	t.Helper()
 	if err := c.store.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// endAfterIdling is end for a conversation that sat idle first: agy had closed
+// the store by itself, 30 s after the last transcript line.
+func (c *agyConversation) endAfterIdling(t *testing.T) {
+	t.Helper()
+	c.end(t)
+	closed := time.Now()
+	db := filepath.Join(filepath.Dir(c.transcript), "../../../../conversations", c.id+".db")
+	for path, at := range map[string]time.Time{db: closed, c.transcript: closed.Add(-30 * time.Second)} {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -186,10 +211,10 @@ func TestAgyInAnUnlistedTerminal(t *testing.T) {
 
 	native := t.TempDir()
 	startOrphanedAgy(t, native, nativeAgy)
-	rejected := startConversation(t, home, native, "11111111-2330-4000-8000-000000000001", true)
+	rejected := startConversation(t, home, native, "11111111-2330-4000-8000-000000000001", true, 0)
 	brew := t.TempDir()
 	pid := startOrphanedAgy(t, brew, brewAgy)
-	shown := startConversation(t, home, brew, "11111111-2330-4000-8000-000000000002", true)
+	shown := startConversation(t, home, brew, "11111111-2330-4000-8000-000000000002", true, 0)
 
 	t.Run("LOCK: a native agy is rejected", func(t *testing.T) {
 		// The gate's own line, so that an absent row cannot come from a daemon
@@ -258,8 +283,8 @@ func TestEndedAgyConversationLeavesTheLiveOne(t *testing.T) {
 		project := t.TempDir()
 		p := pair{
 			name:  tc.name,
-			ended: startConversation(t, home, project, fmt.Sprintf("22222222-2330-4000-8000-00000000000%d", i), tc.typed),
-			live:  startConversation(t, home, project, fmt.Sprintf("33333333-2330-4000-8000-00000000000%d", i), false),
+			ended: startConversation(t, home, project, fmt.Sprintf("22222222-2330-4000-8000-00000000000%d", i), tc.typed, tc.endedAge),
+			live:  startConversation(t, home, project, fmt.Sprintf("33333333-2330-4000-8000-00000000000%d", i), false, tc.liveAge),
 			pid:   startAgy(t, project, tc.bin),
 		}
 		p.ended.end(t)
@@ -269,9 +294,9 @@ func TestEndedAgyConversationLeavesTheLiveOne(t *testing.T) {
 	}
 
 	project := t.TempDir()
-	before := startConversation(t, home, project, "44444444-2330-4000-8000-000000000000", false)
-	after := startConversation(t, home, project, "55555555-2330-4000-8000-000000000000", true)
-	pid := startAgy(t, project, brewAgy)
+	before := startConversation(t, home, project, "44444444-2330-4000-8000-000000000000", false, older)
+	after := startConversation(t, home, project, "55555555-2330-4000-8000-000000000000", true, newer)
+	pid := startAgy(t, project, nativeAgy) // the name main finds too, so that this holds there as well
 	seed(before, session.StateReady, pid, older)
 	seed(after, session.StateWorking, 0, newer)
 
@@ -287,12 +312,86 @@ func TestEndedAgyConversationLeavesTheLiveOne(t *testing.T) {
 	})
 	// The refresh that looks a process up for a working session runs every 5s.
 	deadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(deadline) && !t.Failed() {
+	reported := map[string]bool{}
+	for time.Now().Before(deadline) && len(reported) < len(pairs) {
 		for _, p := range pairs {
-			if live, ended := rowPID(t, d.addr, p.live.id), rowPID(t, d.addr, p.ended.id); live != p.pid || ended != 0 {
+			live, ended := rowPID(t, d.addr, p.live.id), rowPID(t, d.addr, p.ended.id)
+			if (live != p.pid || ended != 0) && !reported[p.name] {
+				reported[p.name] = true
 				t.Errorf("%s: pids live %d, ended %d; want %d and 0 (-1: no row)", p.name, live, ended, p.pid)
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// TestEndedAgyConversationAfterAColdStart is the same defect without rows of an
+// earlier daemon: at its first start, or when Antigravity is first allowed. The
+// daemon then sees both conversations of a pair for the first time at about the
+// same moment, the newest first, and looks them up in no fixed order. Hence
+// several pairs of each kind; a rule that goes by who was seen first, or that
+// is not asked again when the process is assigned, fails some of them.
+func TestEndedAgyConversationAfterAColdStart(t *testing.T) {
+	home, stateDir := agyDaemonDirs(t)
+	const older, newer = time.Minute, 30 * time.Second
+	type pair struct {
+		name        string
+		ended, live *agyConversation
+		pid         int
+		seen, gone  bool // the live row
+	}
+	var pairs []*pair
+	for i, tc := range []struct {
+		name              string
+		typed, idled      bool // the ended one
+		endedAge, liveAge time.Duration
+	}{
+		{"an older conversation that ended", false, false, older, newer},
+		{"an older conversation that ended after idling", true, true, older, newer},
+		{"a newer conversation that ended", false, false, newer, older},
+	} {
+		for n := range 4 {
+			project := t.TempDir()
+			p := &pair{
+				name:  fmt.Sprintf("%s, pair %d", tc.name, n),
+				ended: startConversation(t, home, project, fmt.Sprintf("66666666-2330-4000-8000-0000000000%d%d", i, n), tc.typed, tc.endedAge),
+				live:  startConversation(t, home, project, fmt.Sprintf("77777777-2330-4000-8000-0000000000%d%d", i, n), true, tc.liveAge),
+				pid:   startAgy(t, project, brewAgy),
+			}
+			if tc.idled {
+				p.ended.endAfterIdling(t)
+			} else {
+				p.ended.end(t)
+			}
+			pairs = append(pairs, p)
+		}
+	}
+	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
+	defer d.shutdown(t)
+
+	bound := 0
+	look := func() {
+		bound = 0
+		for _, p := range pairs {
+			switch rowPID(t, d.addr, p.live.id) {
+			case -1:
+				p.gone = p.gone || p.seen
+			case p.pid:
+				p.seen = true
+				bound++
+			default:
+				p.seen = true
+			}
+		}
+	}
+	// The refresh that looks a process up for a working session runs every 5s.
+	pollUntil(t, 20*time.Second, 100*time.Millisecond, func() bool { look(); return bound == len(pairs) })
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		look()
+	}
+	for _, p := range pairs {
+		if pid := rowPID(t, d.addr, p.live.id); p.gone || pid != p.pid {
+			t.Errorf("%s: live row deleted: %v, pid %d; want it kept with pid %d (ended row: pid %d)", p.name, p.gone, pid, p.pid, rowPID(t, d.addr, p.ended.id))
+		}
 	}
 }

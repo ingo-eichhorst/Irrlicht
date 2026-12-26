@@ -1,6 +1,7 @@
 package antigravity
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
-	"irrlicht/core/pkg/transcript"
 )
 
 // DiscoverPID finds the `agy` CLI process owning a session by matching the
@@ -28,9 +28,8 @@ import (
 // caller's claimed-aware disambiguator picks the highest unclaimed PID; with no
 // disambiguator (nil caller) we fall back to the lowest PID.
 //
-// The answer may be a process another conversation in the folder holds: a new
-// conversation in a running agy (/new) replaces the old one that way. The PID
-// manager refuses it to an older conversation and to one conversationEnded names.
+// The answer may be a process another conversation in the folder holds; mayClaimPID
+// then decides which one has it.
 func DiscoverPID(cwd, transcriptPath string, disambiguate func([]int) int) (int, error) {
 	if disambiguate == nil {
 		disambiguate = lowestPID
@@ -46,42 +45,53 @@ func hostGatePID(cwd, _ string, disambiguate func([]int) int) (int, error) {
 	return processlifecycle.DiscoverPIDByCWD(ProcessName, cwd, disambiguate)
 }
 
-// conversationEnded reports that a conversation cannot be the one a running agy
-// moved on to, so a process another conversation holds is not its own. Its store
-// must be closed, and closed because agy ended. The running CLI keeps the store
-// open in WAL mode, and the last one to close it removes the -wal file. Looked at
-// with agy 1.6.4: the file was there with the first transcript line and was gone
-// after agy ended by SIGHUP, SIGTERM, SIGINT or its window's closing.
+// mayClaimPID decides whether a conversation may have the process DiscoverPID
+// found in its folder, which can be another conversation's. holderPath is the
+// transcript of the conversation that has the process, "" when none does.
+//
+//   - An IDE conversation has no process of its own, so it gets none.
+//   - A free process is refused to a conversation whose agy ended.
+//   - A held one goes only to a conversation that is open and not older than the
+//     holder: the one a running agy moved on to (/new) is both when its first line
+//     is written. An idle one can be refused here, because its store is closed
+//     like that of one that ended; its next prompt opens the store again.
+//
+// A store that is not there or cannot be looked at decides nothing.
+func mayClaimPID(transcriptPath, holderPath string) bool {
+	if isIDEConversation(transcriptPath) {
+		return false
+	}
+	closed, ended := storeClosed(transcriptPath)
+	if holderPath == "" {
+		return !ended
+	}
+	return !closed && !startedBefore(transcriptPath, holderPath)
+}
+
+// storeClosed reports that no agy has the conversation's store open, and whether
+// that is because agy ended. The running CLI keeps the store open in WAL mode, and
+// the last one to close it removes the -wal file. Looked at with agy 1.6.4: the
+// file was there with the first transcript line and was gone after agy ended by
+// SIGHUP, SIGTERM, SIGINT or its window's closing. A killed agy (SIGKILL) leaves
+// the file, so its conversation counts as open.
 //
 // A running agy closes the store of an idle conversation too, 30 s after the last
-// transcript line. So a closed store decides only in two cases:
-//   - history.jsonl does not name the conversation. It names each one that was
-//     typed (the entry was there before the transcript), as every one started
-//     with /new is; the others got their prompt on the command line, together
-//     with a process of their own;
-//   - the store was last written less than idleClose after the last transcript
-//     line, so it was closed earlier than an idle one is.
-//
-// Any other answer is "not ended": also for a killed agy (SIGKILL), which leaves
-// the file.
+// transcript line. idleClose tells the two apart.
 //
 // An empty -wal file counts as none, because opening a closed store read-only,
 // as dbmetrics.go and storefolder.go do, leaves one behind.
-func conversationEnded(transcriptPath string) bool {
+func storeClosed(transcriptPath string) (closed, ended bool) {
 	dbPath := storePathForTranscript(transcriptPath) // "" fails the first Stat
 	store, err := os.Stat(dbPath)
 	if err != nil {
-		return false
+		return false, false
 	}
 	wal, err := os.Stat(dbPath + "-wal")
-	if closed := errors.Is(err, fs.ErrNotExist) || err == nil && wal.Size() == 0; !closed {
-		return false
-	}
-	if transcript.ExtractCWDFromAntigravityHistory(transcriptPath) == "" {
-		return true
+	if gone := errors.Is(err, fs.ErrNotExist) || err == nil && wal.Size() == 0; !gone {
+		return false, false
 	}
 	lines, err := os.Stat(transcriptPath)
-	return err == nil && store.ModTime().Sub(lines.ModTime()) < idleClose
+	return true, err == nil && store.ModTime().Sub(lines.ModTime()) < idleClose
 }
 
 // idleClose separates the last write to the store of a conversation whose agy
@@ -90,6 +100,35 @@ func conversationEnded(transcriptPath string) bool {
 // running agy closed while no daemon read them. While one did it also came
 // sooner, 0.1 s in one case; such a conversation was looked up long before.
 const idleClose = 15 * time.Second
+
+// startedBefore reports whether conversation a began before b, by the created_at
+// of their first lines, which agy writes to the second. False when either cannot
+// be read. The daemon's own FirstSeen is no substitute: at a daemon start it
+// follows the order the transcripts are scanned in, newest first.
+func startedBefore(a, b string) bool {
+	begunA, begunB := firstLineTime(a), firstLineTime(b)
+	return !begunA.IsZero() && !begunB.IsZero() && begunA.Before(begunB)
+}
+
+func firstLineTime(transcriptPath string) time.Time {
+	f, err := os.Open(transcriptPath)
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	var line struct {
+		CreatedAt time.Time `json:"created_at"`
+	}
+	if json.NewDecoder(f).Decode(&line) != nil {
+		return time.Time{}
+	}
+	return line.CreatedAt
+}
+
+// isIDEConversation reports whether the transcript is from the IDE's store.
+func isIDEConversation(transcriptPath string) bool {
+	return strings.Contains(transcriptPath, "/"+ideBrainDir+"/")
+}
 
 // processCmdPattern lists the processes isOtherProcess then judges. It reads the
 // whole command line, so it also lists the IDE and an editor with a file called

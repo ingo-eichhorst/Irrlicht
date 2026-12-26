@@ -185,8 +185,8 @@ func TestAntigravityOnlyOptIns(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(agents.HostGatePIDs(agents.All()))); !reflect.DeepEqual(got, want) {
 		t.Errorf("host gate PIDs = %v, want %v", got, want)
 	}
-	if got := slices.Sorted(maps.Keys(agents.SessionEndedProbes(agents.All()))); !reflect.DeepEqual(got, want) {
-		t.Errorf("session-ended probes = %v, want %v", got, want)
+	if got := slices.Sorted(maps.Keys(agents.PIDClaims(agents.All()))); !reflect.DeepEqual(got, want) {
+		t.Errorf("PID claims = %v, want %v", got, want)
 	}
 }
 

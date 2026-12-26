@@ -4,6 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,10 +15,9 @@ import (
 	"irrlicht/core/domain/session"
 )
 
-// These tests pin who gets a process that a session's cwd lookup names while
-// another session holds it, for an adapter that declares Process.SessionEnded
-// (#2330), and which process the host gate judges for one that declares a
-// HostGatePID. The daemon-level tests are in
+// These tests pin who gets a process that a session's cwd lookup names, for an
+// adapter that declares Process.MayClaimPID (#2330), and which process the host
+// gate judges for one that declares a HostGatePID. The daemon-level tests are in
 // core/cmd/irrlichd/antigravity_live_daemon_test.go.
 
 const takeoverAdapter = "antigravity"
@@ -24,27 +26,31 @@ const takeoverAdapter = "antigravity"
 // holder has.
 type takeover struct {
 	claimant, holder *session.SessionState
-	ended            bool // what SessionEnded answers for the claimant
-	noProbe          bool // the adapter declares no SessionEnded
+	allowed          bool // what MayClaimPID answers for the claimant
+	noRule           bool // the adapter declares no MayClaimPID
 	noConsent        bool
+	// toldFree, when set: the claimant may have a free process, and the holder's
+	// lookup returns once it was told so.
+	toldFree chan struct{}
 
-	probed int // how often SessionEnded was asked
+	mu    sync.Mutex
+	asked []string // the holder of each question about the claimant, "" for none
 }
 
-// newTakeover returns the defect of #2330: the claimant is the older session,
-// has ended, and finds the process of the newer one. Each row below changes one
-// fact of it, so a rule that stops reading that fact answers a row wrongly.
+// newTakeover returns the defect of #2330: the claimant may not have the process
+// its lookup names, because it is the holder's. Each row below changes one fact of
+// it, so a rule that stops reading that fact answers a row wrongly.
 func newTakeover(t *testing.T) *takeover {
 	t.Helper()
-	row := func(id string, firstSeen int64, pid int) *session.SessionState {
-		transcript := filepath.Join(t.TempDir(), "transcript.jsonl")
+	row := func(id string, pid int) *session.SessionState {
+		transcript := filepath.Join(t.TempDir(), id+".jsonl")
 		writeTranscript(t, transcript, time.Now())
 		return &session.SessionState{
 			SessionID: id, Adapter: takeoverAdapter, State: session.StateWorking, PID: pid,
-			CWD: "/work/repo", TranscriptPath: transcript, FirstSeen: firstSeen, UpdatedAt: time.Now().Unix(),
+			CWD: "/work/repo", TranscriptPath: transcript, FirstSeen: 100, UpdatedAt: time.Now().Unix(),
 		}
 	}
-	return &takeover{claimant: row("claimant", 100, 0), holder: row("holder", 200, os.Getpid()), ended: true}
+	return &takeover{claimant: row("claimant", 0), holder: row("holder", os.Getpid())}
 }
 
 func (c *takeover) manager(repo *mockRepo) *services.PIDManager {
@@ -53,43 +59,62 @@ func (c *takeover) manager(repo *mockRepo) *services.PIDManager {
 	deps := services.PIDManagerDeps{
 		PW: newMockProcessWatcher(), Repo: repo, Log: &mockLogger{}, ReadyTTL: 10 * time.Minute,
 		PIDDiscovers: map[string]agent.PIDDiscoverFunc{
-			takeoverAdapter: func(string, string, func([]int) int) (int, error) { return os.Getpid(), nil },
+			takeoverAdapter: func(_, path string, _ func([]int) int) (int, error) {
+				if c.toldFree != nil && path == c.holder.TranscriptPath {
+					select {
+					case <-c.toldFree:
+					case <-time.After(2 * time.Second):
+						return 0, errors.New("the claimant was not told within 2s that the process is free")
+					}
+				}
+				return os.Getpid(), nil
+			},
 		},
-		SessionEnded: map[string]agent.SessionEndedFunc{takeoverAdapter: func(path string) bool {
-			c.probed++
-			return c.ended && path == c.claimant.TranscriptPath
+		PIDClaims: map[string]agent.PIDClaimFunc{takeoverAdapter: func(path, holderPath string) bool {
+			if path != c.claimant.TranscriptPath {
+				return true
+			}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.asked = append(c.asked, strings.TrimSuffix(filepath.Base(holderPath), ".jsonl"))
+			if c.toldFree != nil && holderPath == "" && len(c.asked) == 1 {
+				close(c.toldFree)
+				time.Sleep(20 * time.Millisecond) // time in which the holder must not get it
+				return true
+			}
+			return c.allowed
 		}},
 	}
-	if c.noProbe {
-		deps.SessionEnded = nil
+	if c.noRule {
+		deps.PIDClaims = nil
 	}
 	pm := services.NewPIDManager(deps)
 	pm.SetConsentGate(func(string) bool { return !c.noConsent })
 	return pm
 }
 
-// TestTryDiscoverPID_WhoGetsAHeldPID holds the rule and, as rows, the mutations
-// of what it protects. A LOCK row pins what happened before the rule too.
-func TestTryDiscoverPID_WhoGetsAHeldPID(t *testing.T) {
+// TestTryDiscoverPID_WhoGetsThePID holds the rule and, as rows, the mutations of
+// what it protects. A LOCK row pins what happened before the rule too.
+func TestTryDiscoverPID_WhoGetsThePID(t *testing.T) {
+	const nobody = "." // filepath.Base("")
 	tests := []struct {
 		name       string
 		change     func(*takeover)
-		taken      bool // the claimant gets the process
-		holderGone bool // and the holder's row is deleted
-		probed     int
+		taken      bool     // the claimant gets the process
+		holderGone bool     // and the holder's row is deleted
+		asked      []string // the holders MayClaimPID was asked about
 	}{
-		{"an older session leaves it", func(*takeover) {}, false, false, 0},
-		{"an older session leaves it although it may still run", func(c *takeover) { c.ended = false }, false, false, 0},
-		{"a newer session that ended leaves it", func(c *takeover) { c.claimant.FirstSeen = 300 }, false, false, 1},
-		{"LOCK: a newer session that runs takes it", func(c *takeover) { c.claimant.FirstSeen, c.ended = 300, false }, true, true, 1},
-		{"LOCK: so does one first seen in the same second", func(c *takeover) { c.claimant.FirstSeen, c.ended = 200, false }, true, true, 1},
-		{"LOCK: without SessionEnded even an older one takes it", func(c *takeover) { c.noProbe = true }, true, true, 0},
-		{"LOCK: from another adapter's session", func(c *takeover) { c.holder.Adapter = "gemini-cli" }, true, true, 0},
-		{"LOCK: a subagent shares it", func(c *takeover) { c.claimant.ParentSessionID = "holder" }, true, false, 0},
-		{"LOCK: a placeholder does not hold it", func(c *takeover) { c.holder.SessionID = "proc-1" }, true, false, 0},
-		{"LOCK: a subagent does not hold it", func(c *takeover) { c.holder.ParentSessionID = "root" }, true, false, 0},
-		{"LOCK: a free process goes to an ended session too", func(c *takeover) { c.holder.PID = 0 }, true, false, 0},
-		{"without consent the files are not read", func(c *takeover) { c.claimant.FirstSeen, c.noConsent = 300, true }, true, true, 0},
+		{"it may not have the holder's", func(*takeover) {}, false, false, []string{"holder"}},
+		{"it may not have a free one", func(c *takeover) { c.holder.PID = 0 }, false, false, []string{nobody}},
+		{"LOCK: it may have the holder's", func(c *takeover) { c.allowed = true }, true, true, []string{"holder"}},
+		{"LOCK: it may have a free one", func(c *takeover) { c.allowed, c.holder.PID = true, 0 }, true, false, []string{nobody}},
+		{"LOCK: without MayClaimPID it takes the holder's", func(c *takeover) { c.noRule = true }, true, true, nil},
+		{"LOCK: without MayClaimPID it takes a free one", func(c *takeover) { c.noRule, c.holder.PID = true, 0 }, true, false, nil},
+		{"LOCK: a subagent shares it", func(c *takeover) { c.claimant.ParentSessionID = "holder" }, true, false, nil},
+		{"another adapter's session is no holder", func(c *takeover) { c.holder.Adapter = "gemini-cli" }, false, false, []string{nobody}},
+		{"a placeholder is no holder", func(c *takeover) { c.holder.SessionID = "proc-1" }, false, false, []string{nobody}},
+		{"a subagent is no holder", func(c *takeover) { c.holder.ParentSessionID = "root" }, false, false, []string{nobody}},
+		{"without consent the files are not read", func(c *takeover) { c.noConsent = true }, true, true, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,47 +128,49 @@ func TestTryDiscoverPID_WhoGetsAHeldPID(t *testing.T) {
 			if got := repo.states["claimant"].PID == os.Getpid(); got != tc.taken {
 				t.Errorf("claimant has the process: %v, want %v", got, tc.taken)
 			}
+			// The event loop would bind a pending PID without asking again.
+			if _, got := pm.ConsumePendingPID("claimant"); got != tc.taken {
+				t.Errorf("a PID is pending for the claimant: %v, want %v", got, tc.taken)
+			}
 			if got := repo.states[c.holder.SessionID] == nil; got != tc.holderGone {
 				t.Errorf("holder's row deleted: %v, want %v", got, tc.holderGone)
 			}
-			if c.probed != tc.probed {
-				t.Errorf("SessionEnded asked %d times, want %d", c.probed, tc.probed)
+			if !slices.Equal(c.asked, tc.asked) {
+				t.Errorf("MayClaimPID asked about holders %q, want %q", c.asked, tc.asked)
 			}
 		})
 	}
 }
 
-// TestHandlePIDAssigned_AnOlderSessionNeverDeletesANewerHolder is the race the
-// lookup cannot see: the newer session binds the process after the older one
-// was told it is free. The newer row stays, and the next sweep removes the older.
-func TestHandlePIDAssigned_AnOlderSessionNeverDeletesANewerHolder(t *testing.T) {
+// TestTryDiscoverPID_TwoLookupsAtOnce: the claimant may only have a free process,
+// and while it is told that this one is, the holder looks it up too. The holder
+// ends up with it, because the claim is judged in the same step that assigns the
+// process. The daemon does this at a start, when it looks up every working session.
+func TestTryDiscoverPID_TwoLookupsAtOnce(t *testing.T) {
+	c, repo := newTakeover(t), newMockRepo()
+	c.holder.PID, c.toldFree = 0, make(chan struct{})
+	pm := c.manager(repo)
+	var done sync.WaitGroup
+	for _, s := range []*session.SessionState{c.holder, c.claimant} {
+		id, path := s.SessionID, s.TranscriptPath
+		done.Go(func() { pm.TryDiscoverPID(id, "/work/repo", path, takeoverAdapter) })
+	}
+	done.Wait()
+	if holder := repo.states["holder"]; holder == nil || holder.PID != os.Getpid() {
+		t.Fatalf("holder %+v; want its row, with the process", holder)
+	}
+}
+
+// TestDiscoverPIDWithRetry_APreSessionsPIDIsJudgedToo: a process inherited from a
+// retired pre-session was matched by folder as well.
+func TestDiscoverPIDWithRetry_APreSessionsPIDIsJudgedToo(t *testing.T) {
 	c, repo := newTakeover(t), newMockRepo()
 	pm := c.manager(repo)
-	pm.HandlePIDAssigned(os.Getpid(), "claimant")
-	if repo.states["holder"] == nil {
-		t.Fatal("the newer holder's row was deleted")
+	pm.OfferPreSessionPID("claimant", os.Getpid())
+	pm.DiscoverPIDWithRetry("claimant", c.claimant.CWD, c.claimant.TranscriptPath, takeoverAdapter)
+	if repo.states["holder"] == nil || repo.states["claimant"].PID != 0 {
+		t.Errorf("holder %v, claimant pid %d; want the holder's row and no process for the claimant", repo.states["holder"], repo.states["claimant"].PID)
 	}
-	pm.CheckPIDLiveness()
-	if repo.states["holder"] == nil || repo.states["claimant"] != nil {
-		t.Errorf("after a sweep: holder %v, claimant %v; want only the holder", repo.states["holder"], repo.states["claimant"])
-	}
-
-	t.Run("LOCK: it does for an adapter without SessionEnded", func(t *testing.T) {
-		c, repo := newTakeover(t), newMockRepo()
-		c.noProbe = true
-		c.manager(repo).HandlePIDAssigned(os.Getpid(), "claimant")
-		if repo.states["holder"] != nil {
-			t.Error("the holder's row was kept")
-		}
-	})
-	t.Run("LOCK: it does for another adapter's holder", func(t *testing.T) {
-		c, repo := newTakeover(t), newMockRepo()
-		c.holder.Adapter = "gemini-cli"
-		c.manager(repo).HandlePIDAssigned(os.Getpid(), "claimant")
-		if repo.states["holder"] != nil {
-			t.Error("the holder's row was kept")
-		}
-	})
 }
 
 // TestAllowsSession_JudgesTheHostGatePID: with a HostGatePID the gate judges
