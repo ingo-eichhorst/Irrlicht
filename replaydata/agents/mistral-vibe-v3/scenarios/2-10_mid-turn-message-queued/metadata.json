@@ -20,7 +20,7 @@
       "confidence": 0.85,
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\nVibe 3.2.9 holds a prompt typed during a turn and starts it as a new turn when the running one ends. The canonical acceptance is met: no flicker when the message lands, and the cycle ends ready. The late working state of the queued turn is a caveat, not a failed observable.",
       "caveats": [
-        "The queued turn shows ready for its first ~3 s. Vibe's journal has the turn running 8.74 s after the first event; the daemon shows working at 11.69 s. The likely cause (a debounce window still open from turn 1) is read from the code, not tested. The 3.1.5 attempt was held back for the same symptom (#2201).",
+        "The queued turn shows ready for its first ~3 s. Vibe's journal has the turn running 8.74 s after the first event; the daemon shows working at 11.69 s. The cause is #2334: the debounce window of turn 1 was still open. The recording daemon did not have the fix, PR #2336, which measured 0.2 s in two runs. The 3.1.5 attempt was held back for the same symptom (#2201).",
         "The replay golden shows one long turn: the replay's last read before each hook falls inside a tool call, and it judges the hook on that read, while the daemon rereads the journal. The live states are pinned by this spec, not by the golden."
       ],
       "sources": [
