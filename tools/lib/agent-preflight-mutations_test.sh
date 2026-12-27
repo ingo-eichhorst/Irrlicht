@@ -16,6 +16,7 @@
 #   8. errexit not suspended around the arm → a set -e caller dies on NOT RUN;
 #   7. a column in the list with no matching scenarios.json column → the
 #      coverage tripwire names the difference.
+#   9. kiro-ide's sign-in taken for good without a refresh token (#2192).
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous anchor guards and the
 # byte-for-byte restore.
@@ -132,6 +133,12 @@ assert_sh_red "errexit left on around the arm" "$LIBSH" \
   $'  case $- in *e*) had_e=1; set +e ;; esac' \
   $'  case $- in *e*) had_e=1 ;; esac' \
   "FAIL: a set -e caller survives a NOT RUN arm"
+
+# 9. kiro-ide without a refresh token.
+assert_sh_red "kiro-ide without a refresh token" "$LIBSH" \
+  $'  jq -e \'.refreshToken? | type == "string" and length > 0\' "$f" >/dev/null 2>&1 && return 0' \
+  '  return 0' \
+  "FAIL: kiro-ide:"
 
 echo
 if [[ "$fails" -gt 0 ]]; then echo "$NAME: $fails FAILED"; exit 1; fi

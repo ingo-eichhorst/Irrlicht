@@ -47,7 +47,7 @@ _outside_scope_and_new() {
     [[ -n "$line" ]] || continue
     [[ "$line" == "$scope"/* ]] && continue          # mine — keep it
     # already dirty before I ran — not mine to undo
-    if [[ -n "$before" ]] && printf '%s\n' "$before" | grep -Fxq -- "$line"; then
+    if [[ -n "$before" ]] && grep -Fxq -- "$line" <<<"$before"; then
       continue
     fi
     printf '%s\n' "$line"

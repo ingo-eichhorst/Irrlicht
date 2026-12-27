@@ -127,8 +127,8 @@ defects() {
   v=$(vtool -show-build "$BIN" | awk '$1 == "sdk" || $1 == "minos" { print $1, $2 }' | sort | uniq -c | xargs)
   [[ "$v" == "2 minos 13.0 2 sdk $SDK" ]] || echo "versions: $v"
   for v in arm64 x86_64; do
-    otool -arch "$v" -l "$BIN" | grep -q "path $DEV_DIR/" && echo "$v keeps the toolchain rpath"
-    otool -arch "$v" -l "$BIN" | grep -q "path /usr/lib/swift " || echo "$v lost /usr/lib/swift"
+    grep -q "path $DEV_DIR/" <<<"$(otool -arch "$v" -l "$BIN")" && echo "$v keeps the toolchain rpath"
+    grep -q "path /usr/lib/swift " <<<"$(otool -arch "$v" -l "$BIN")" || echo "$v lost /usr/lib/swift"
   done
   [[ "$OUT" == *"SPARKLE=$TMP/root/.build/swift/"*Sparkle.framework* || "$OUT" == *"SPARKLE=/private$TMP/root/.build/swift/"*Sparkle.framework* ]] \
     || echo "no Sparkle.framework"

@@ -37,7 +37,7 @@ boot_codex() {
   # Accept the one-time "Do you trust the contents of this directory?" prompt
   # (poll the LIVE pane — it can render before pipe-pane flushes to the log).
   for _ in $(seq 1 60); do
-    if tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null | grep -q 'Do you trust'; then
+    if grep -q 'Do you trust' <<<"$(tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null)"; then
       tmux send-keys -t "$SESSION" "1"
       sleep 0.3
       tmux send-keys -t "$SESSION" Enter
@@ -51,7 +51,7 @@ boot_codex() {
   # (keystrokes typed during boot have their Enter silently swallowed).
   for _ in $(seq 1 120); do grep -aq 'OpenAI Codex' "$LOG" 2>/dev/null && break; sleep 1; done
   for _ in $(seq 1 60); do
-    tmux capture-pane -t "$SESSION" -p -S -20 2>/dev/null | grep -q 'Booting MCP' || break
+    grep -q 'Booting MCP' <<<"$(tmux capture-pane -t "$SESSION" -p -S -20 2>/dev/null)" || break
     sleep 1
   done
   echo "[drive] codex booted — starting task loop" >&2

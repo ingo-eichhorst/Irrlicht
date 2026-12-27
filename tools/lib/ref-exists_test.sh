@@ -58,12 +58,12 @@ fi
 # because the difference is the whole reason ir:exec section 2 keeps its
 # pattern search while the push-landed check does not.
 naive_w=$(PATH="$STUB_BIN:$PATH" git ls-remote --heads origin | grep -w 2005)
-if printf '%s\n' "$naive_w" | grep -q '8d9e2005'; then
+if grep -q '8d9e2005' <<<"$naive_w"; then
   fail 'grep -w matched the object-id row; the claim that a hex neighbour blocks it is wrong'
 else
   echo '  PASS: `grep -w 2005` does NOT match the object-id row — a hex digit is a word character'
 fi
-if printf '%s\n' "$naive_w" | grep -q '1999-backport-2005-fix'; then
+if grep -q '1999-backport-2005-fix' <<<"$naive_w"; then
   echo '  PASS: `grep -w 2005` DOES match a foreign branch whose name carries the digits between hyphens'
 else
   fail 'grep -w no longer matches the hyphenated branch row; the "-w is not enough" claim would go unchecked'

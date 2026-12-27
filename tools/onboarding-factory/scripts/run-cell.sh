@@ -558,9 +558,9 @@ export IRRLICHT_BIND_ADDR="$ONBOARD_BIND"
 # and `--print-managed-files` — which is what the snapshot protects — resolves
 # under the isolated home rather than the operator's real one.
 #
-# The staging default is spelled "<adapter>-home" so copilot — the one adapter
-# on the `default` policy — keeps resolving to exactly the "$STAGING/copilot-home"
-# its own driver falls back to when run standalone. Two spellings of one default
+# The staging default is spelled "<adapter>-home" so copilot — on the `default`
+# policy — keeps resolving to exactly the "$STAGING/copilot-home" its own driver
+# falls back to when run standalone. Two spellings of one default
 # is how the daemon and the driver end up on different stores.
 agent_home_isolate "$ADAPTER" "$STAGING/$ADAPTER-home" || exit 1
 
@@ -1210,6 +1210,21 @@ IRRLICHT_RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" "$REPO_ROOT/tools/curat
 if [[ -f "$STAGING/session_updates.jsonl" ]]; then
   cp "$STAGING/session_updates.jsonl" "$STAGING/replaydata/agents/$ADAPTER/scenarios/$FOLDER/session_updates.jsonl"
 fi
+
+# BEGIN scrub_recording
+# A column whose store holds text that must not be published brings a cleaner.
+# It runs here, before the replay and the check, so that what is graded is what
+# is committed (#2192: kiro-ide).
+SCRUBBER="$REPO_ROOT/replaydata/agents/$ADAPTER/scrub-recording.mjs"
+if [[ -f "$SCRUBBER" ]]; then
+  node "$SCRUBBER" "$STAGING/replaydata/agents/$ADAPTER/scenarios/$FOLDER" \
+    "${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}" || {
+      write_error_manifest "scrub_refused" '{}'
+      echo "ERROR: $SCRUBBER refused the staged recording; its reasons are above" >&2
+      exit 1
+    }
+fi
+# END scrub_recording
 
 if [[ "$EXECUTION_PROFILE" == "desktop-local" ]]; then
   DESKTOP_STAGED_DIR="$STAGING/replaydata/agents/$ADAPTER/scenarios/$FOLDER"

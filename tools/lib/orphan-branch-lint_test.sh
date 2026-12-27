@@ -101,22 +101,22 @@ if [ "$got" -ne 1 ]; then
 else
   echo '  PASS: an orphan older than 24h exits 1'
 fi
-printf '%s\n' "$err" | grep -q 'ahead=1  feat/old-orphan' &&
+grep -q 'ahead=1  feat/old-orphan' <<<"$err" &&
   echo '  PASS: the old orphan is named with its ahead count' ||
   { fail 'the old orphan is not named on stderr'; show; }
-printf '%s\n' "$all" | grep -q 'feat/merged' &&
+grep -q 'feat/merged' <<<"$all" &&
   { fail 'a branch that has a PR was named'; show; } ||
   echo '  PASS: a branch with a PR is not named'
-printf '%s\n' "$all" | grep -q 'feat/level' &&
+grep -q 'feat/level' <<<"$all" &&
   { fail 'a branch level with main was named'; show; } ||
   echo '  PASS: a branch level with main is not named'
-printf '%s\n' "$out" | grep -q '^INFO:' && printf '%s\n' "$out" | grep -q 'feat/fresh-orphan' &&
+grep -q '^INFO:' <<<"$out" && grep -q 'feat/fresh-orphan' <<<"$out" &&
   echo '  PASS: a fresh orphan is reported as INFO' ||
   { fail 'the fresh orphan is not reported as INFO'; show; }
-printf '%s\n' "$err" | grep -q 'feat/fresh-orphan' &&
+grep -q 'feat/fresh-orphan' <<<"$err" &&
   { fail 'a fresh orphan was reported as a failure'; show; } ||
   echo '  PASS: a fresh orphan is not a failure'
-printf '%s\n' "$all" | grep -q '^OK:' &&
+grep -q '^OK:' <<<"$all" &&
   { fail 'the OK line printed on a failing run'; show; } ||
   echo '  PASS: no OK line on a failing run'
 
@@ -140,35 +140,35 @@ cp "$WORK/pr-heads" "$WORK/pr-heads-small"
 cp "$WORK/pr-heads-big" "$WORK/pr-heads"
 run_lint --waivers "$WORK/empty.waivers"
 cp "$WORK/pr-heads-small" "$WORK/pr-heads"
-printf '%s\n' "$err" | grep -q 'feat/merged' &&
+grep -q 'feat/merged' <<<"$err" &&
   { fail 'with 20001 PRs listed, a branch whose PR is listed FIRST was named as an orphan'; show; } ||
   echo '  PASS: a large listing still finds a PR listed first'
-printf '%s\n' "$err" | grep -q 'ahead=1  feat/old-orphan' &&
+grep -q 'ahead=1  feat/old-orphan' <<<"$err" &&
   echo '  PASS: a large listing still names the real orphan' ||
   { fail 'with 20001 PRs listed, the real orphan was not named'; show; }
 
 # ── 2. Only fresh orphans left → exit 0, with the OK line ───────────────────
 printf 'feat/old-orphan  kept on purpose for this fixture\n' >"$WORK/live.waivers"
 run_lint --waivers "$WORK/live.waivers"
-if [ "$got" -eq 0 ] && printf '%s\n' "$out" | grep -q '^OK:'; then
+if [ "$got" -eq 0 ] && grep -q '^OK:' <<<"$out"; then
   echo '  PASS: with the old orphan waived, the run is clean and says so'
 else
   fail "a waived orphan plus a fresh one must exit 0 with an OK line, got $got"; show
 fi
-printf '%s\n' "$out" | grep -q 'feat/fresh-orphan' &&
+grep -q 'feat/fresh-orphan' <<<"$out" &&
   echo '  PASS: the fresh orphan is still listed as INFO on a clean run' ||
   { fail 'the fresh orphan vanished from a clean run'; show; }
 
 # ── 3. The threshold is honoured ────────────────────────────────────────────
 run_lint --waivers "$WORK/live.waivers" --max-age-hours 08
-if [ "$got" -eq 0 ] && printf '%s\n' "$out" | grep -q '^OK:'; then
+if [ "$got" -eq 0 ] && grep -q '^OK:' <<<"$out"; then
   echo '  PASS: a leading-zero --max-age-hours is read as decimal'
 else
   fail "--max-age-hours 08 must be read as 8 hours and exit 0, got $got"; show
 fi
 
 run_lint --waivers "$WORK/live.waivers" --max-age-hours 0
-if [ "$got" -eq 1 ] && printf '%s\n' "$err" | grep -q 'feat/fresh-orphan'; then
+if [ "$got" -eq 1 ] && grep -q 'feat/fresh-orphan' <<<"$err"; then
   echo '  PASS: --max-age-hours 0 turns the fresh orphan into a failure'
 else
   fail "--max-age-hours 0 must fail on the fresh orphan, got $got"; show
@@ -177,7 +177,7 @@ fi
 # ── 4. A stale waiver fails ─────────────────────────────────────────────────
 printf 'feat/old-orphan  kept on purpose\nfeat/long-gone  deleted months ago\n' >"$WORK/stale.waivers"
 run_lint --waivers "$WORK/stale.waivers"
-if [ "$got" -eq 1 ] && printf '%s\n' "$err" | grep -q 'feat/long-gone'; then
+if [ "$got" -eq 1 ] && grep -q 'feat/long-gone' <<<"$err"; then
   echo '  PASS: a waiver naming no branch fails and is named'
 else
   fail "a stale waiver must exit 1 and be named, got $got"; show
@@ -186,7 +186,7 @@ fi
 # A waiver on a branch that has caught up with main is stale too.
 printf 'feat/level  used to carry work\nfeat/old-orphan  kept on purpose\n' >"$WORK/level.waivers"
 run_lint --waivers "$WORK/level.waivers"
-if [ "$got" -eq 1 ] && printf '%s\n' "$err" | grep -q 'feat/level'; then
+if [ "$got" -eq 1 ] && grep -q 'feat/level' <<<"$err"; then
   echo '  PASS: a waiver on a branch no longer ahead of main fails'
 else
   fail "a waiver on a level branch must exit 1 and be named, got $got"; show
@@ -201,7 +201,7 @@ if [ "$got" -eq 2 ]; then
 else
   fail "gh failing must exit 2, got $got"; show
 fi
-printf '%s\n' "$all" | grep -q '^OK:' &&
+grep -q '^OK:' <<<"$all" &&
   { fail 'the OK line printed although the PR listing failed'; show; } ||
   echo '  PASS: no OK line when the PR listing failed'
 
@@ -210,12 +210,12 @@ printf '%s\n' "$all" | grep -q '^OK:' &&
 LINT_ENV=(ORPHAN_BRANCH_LINT_LIST_LIMIT=2)
 run_lint --waivers "$WORK/live.waivers"
 LINT_ENV=()
-if [ "$got" -eq 2 ] && printf '%s\n' "$err" | grep -q 'may be truncated'; then
+if [ "$got" -eq 2 ] && grep -q 'may be truncated' <<<"$err"; then
   echo '  PASS: a listing that fills its --limit is refused as possibly truncated (exit 2)'
 else
   fail "a listing that fills its --limit must exit 2 as truncated, got $got"; show
 fi
-printf '%s\n' "$all" | grep -q '^OK:' &&
+grep -q '^OK:' <<<"$all" &&
   { fail 'the OK line printed on a possibly truncated listing'; show; } ||
   echo '  PASS: no OK line on a possibly truncated listing'
 

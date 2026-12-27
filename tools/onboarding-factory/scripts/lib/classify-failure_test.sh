@@ -265,7 +265,7 @@ unmatched_codes() {
     reasons="$(writer_reasons "$script")" || { echo refused; return 1; }
     while IFS= read -r r; do
       [[ -n "$r" ]] || continue
-      printf '%s\n' "$arms" | grep -qx -- "$r" || missing="${missing:+$missing }$r"
+      grep -qx -- "$r" <<<"$arms" || missing="${missing:+$missing }$r"
     done <<< "$reasons"
   done
   printf '%s\n' "$missing"
@@ -284,7 +284,7 @@ dead_arms() {
   done
   while IFS= read -r a; do
     [[ -n "$a" ]] || continue
-    printf '%s\n' "$all" | grep -qx -- "$a" || dead="${dead:+$dead }$a"
+    grep -qx -- "$a" <<<"$all" || dead="${dead:+$dead }$a"
   done <<< "$arms"
   printf '%s\n' "$dead"
   return 0
@@ -307,7 +307,7 @@ REAL_ARMS="$(classifier_arms "$SCRIPT")"
 # fixture: run-cell.sh:559 and run-cell-multi.sh pass "$TMUX_GATE_ERROR" /
 # "$TMUX_MULTI_ERROR", so if the resolver stopped following those the two #1825
 # codes would silently drop out of the list above.
-printf '%s\n' "$REAL_REASONS" | grep -qx driver_tmux_session_survived \
+grep -qx driver_tmux_session_survived <<<"$REAL_REASONS" \
   && pass "a code held in a variable is still followed (driver_tmux_session_survived)" \
   || fail "a code held in a variable is still followed" "driver_tmux_session_survived in list" "$REAL_REASONS"
 

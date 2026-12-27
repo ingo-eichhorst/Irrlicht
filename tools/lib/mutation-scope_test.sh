@@ -317,7 +317,7 @@ if section workflow "test.yml's shell-lib step, extracted and run"; then
   [[ "$(sed -n '/^permissions:/,/^$/p' <<<"$nwf")" == $'permissions:\n  contents: read' && "$(grep -c 'permissions:' <<<"$nwf")" == 1 ]] \
     && pass "$NWF may only read the contents" || fail "$NWF's permissions are not exactly 'contents: read'"
   others=$(grep -lE 'nightly-mutation-suites|mutations_test\.sh' .github/workflows/*.yml | while IFS= read -r f; do
-    grep -vE '^[[:space:]]*#' "$f" | grep -qE 'nightly-mutation-suites|mutations_test\.sh' && echo "$f"; done)
+    grep -qE 'nightly-mutation-suites|mutations_test\.sh' <<<"$(grep -vE '^[[:space:]]*#' "$f")" && echo "$f"; done)
   [[ "$others" == "$NWF" ]] && pass "no other workflow runs a mutation suite" || { fail "workflows that run mutation suites"; echo "$others" | indent; }
 fi
 
@@ -705,7 +705,7 @@ if section budget "what a NOT RUN under --budget advises"; then
   else
     fail "a spent budget (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -25 | indent
   fi
-  unfinished_names "$OUT" | grep -qF "tools/lib mutation suites" \
+  grep -qF "tools/lib mutation suites" <<<"$(unfinished_names "$OUT")" \
     && fail "...and the 'larger budget' list names the mutation-suite gate" \
     || pass "...and the 'larger budget' list names only the gates a budget can finish"
 

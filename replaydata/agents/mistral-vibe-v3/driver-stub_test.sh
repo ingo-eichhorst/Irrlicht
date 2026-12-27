@@ -482,10 +482,10 @@ if want_section slash-lint; then
   # semantic_gap — the slash step is the one refuse_unstaged_slashes reads.
   # shellcheck source=../../../tools/onboarding-factory/scripts/lib/recipe-lint.sh
   . "$ROOT/tools/onboarding-factory/scripts/lib/recipe-lint.sh"
-  driver_elicits_from_file "$DRIVER" | grep -qx slash \
+  grep -qx slash <<<"$(driver_elicits_from_file "$DRIVER")" \
     && pass "slash: recipe-lint reads slash as a step type the driver elicits" \
     || fail "slash: recipe-lint reads slash as a step type the driver elicits — got: $(driver_elicits_from_file "$DRIVER" | tr '\n' ' ')"
-  driver_step_types_from_file "$DRIVER" | grep -qx slash \
+  grep -qx slash <<<"$(driver_step_types_from_file "$DRIVER")" \
     && pass "slash: recipe-lint reads slash as a dispatched arm, not a stub" \
     || fail "slash: recipe-lint reads slash as a dispatched arm, not a stub — got: $(driver_step_types_from_file "$DRIVER" | tr '\n' ' ')"
   check "slash: recipe-lint requires a slash to use the slash step, not a send" \

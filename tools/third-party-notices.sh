@@ -277,7 +277,7 @@ put_text() {
   # notices repeats the licences of parts that are not compiled in, so none of
   # them says what the component itself is licensed under. A component with
   # nothing else ends up without an id, and render() refuses it.
-  if ! printf '%s\n' "${shown##*/}" | grep -qiE '^(notice|copyright)|(3rd|third)[-_.]?party'; then
+  if ! grep -qiE '^(notice|copyright)|(3rd|third)[-_.]?party' <<<"${shown##*/}"; then
     ids=$(spdx_ids "$file")
     [[ -n "$ids" ]] || die "$component: no known licence in $shown. Read it, then teach spdx_ids() the text or not_a_licence() the file."
     ! grep -qx COPYLEFT <<<"$ids" || die "$component: $shown holds a copyleft licence. Its terms ask for more than a notice, so a person decides."
