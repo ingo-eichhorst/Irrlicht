@@ -227,6 +227,8 @@ assert_says "…and says nothing was checked" "nothing was checked" "$out"
 KIRO="$TMP/kiro-home"
 S8="$(staging_with s8 "$(printf 'absent\t0\t%s' "$KIRO/agents/irrlicht.json")")"
 kiro_wait() { # <the daemon's answer> sets rc and out
+  # shellcheck disable=SC2034  # hook-install-wait.sh reads it
+  local HOOK_INSTALL_WAIT_TICKS=1   # nothing writes the file here, so one look is enough
   DAEMON_SAYS="$1"
   curl() { [[ -n "$DAEMON_SAYS" ]] && printf '%s' "$DAEMON_SAYS"; }
   out="$(KIRO_HOME="$KIRO" wait_for_hook_install kiro-ide "$S8" 127.0.0.1:7999 2>&1)"; rc=$?

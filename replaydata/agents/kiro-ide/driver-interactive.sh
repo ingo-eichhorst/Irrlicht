@@ -84,6 +84,7 @@ now() { date +%s; }
 DEADLINE=$(( $(now) + TIMEOUT_S ))
 log() { echo "[driver] $*" | tee -a "$DRIVER_LOG" >&2; }
 refuse() { log "REFUSED: $*"; EXIT_REASON="$NONZERO_2"; exit 2; }
+fault() { log "ERROR: $*"; EXIT_REASON="$NONZERO_2"; }   # the run failed; the caller leaves
 
 # own_pids prints the pid of every process of the instance this run started. A
 # process belongs to it when its command line carries the run's user-data-dir as
@@ -165,7 +166,8 @@ mkdir -p "$KIRO_HOME"
 if [[ "$KIRO_HOME" -ef "$HOME/.kiro" ]]; then
   refuse "KIRO_HOME is the real ~/.kiro. A recording needs a store of its own."
 fi
-command -v node >/dev/null || refuse "node is not on PATH, and chat.mjs needs it."
+node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)' 2>/dev/null ||
+  refuse "chat.mjs needs a node with a WebSocket of its own (22 or later) on PATH."
 
 # The app is the one the `kiro` command on PATH belongs to, wherever it is
 # installed: precheck.sh reads the recorded version from that command, so a
@@ -185,22 +187,16 @@ RUN_CWD="$(cd "$RUN_CWD" && pwd -P)"
 
 # --- Start -----------------------------------------------------------------
 
-# The app gets only what it needs: an agent with a shell has no business with
-# the caller's tokens, KIRO_API_KEY would sign it in to another account, and
-# ELECTRON_RUN_AS_NODE would start it as a bare Node. VSCODE_CLI=1 keeps it that
-# way: without it the app runs the login shell once at start and hands its
-# environment to the extensions (seen on 1.7.76 with a SHELL that logs its calls).
-app_env() {
-  local v
-  for v in HOME PATH USER LOGNAME SHELL TMPDIR LANG $SERVICE_ENV_VARS; do
-    [[ -z "${!v:-}" ]] || printf '%s=%s\0' "$v" "${!v}"
-  done
-  printf 'VSCODE_CLI=1\0'
-}
-
 start_app() {
-  local env_args=() kv
-  while IFS= read -r -d '' kv; do env_args+=("$kv"); done < <(app_env)
+  # The app gets only what it needs: an agent with a shell has no business with
+  # the caller's tokens, KIRO_API_KEY would sign it in to another account, and
+  # ELECTRON_RUN_AS_NODE would start it as a bare Node. VSCODE_CLI=1 keeps it
+  # that way: without it the app runs the login shell once at start and hands its
+  # environment to the extensions.
+  local v env_args=(VSCODE_CLI=1)
+  for v in HOME PATH USER LOGNAME SHELL TMPDIR LANG $SERVICE_ENV_VARS; do
+    [[ -z "${!v:-}" ]] || env_args+=("$v=${!v}")
+  done
   # Short on purpose: Kiro puts a unix socket in this directory, and a socket
   # path may have about 100 characters.
   APP_DATA="$(mktemp -d /tmp/irr-kiro.XXXXXX)"
@@ -239,7 +235,6 @@ wait_for() {
 }
 
 PORT=""
-CHAT_STATE=""
 port_answers() {
   [[ -s "$APP_DATA/DevToolsActivePort" ]] || return 1
   PORT="$(head -n1 "$APP_DATA/DevToolsActivePort")"
@@ -247,8 +242,8 @@ port_answers() {
 }
 # While the app is still opening, not being able to look is the normal answer.
 chat_state() { node "$_HERE/chat.mjs" state "$PORT" 2>> "$DRIVER_LOG" || true; }
-chat_is_there() { CHAT_STATE="$(chat_state)"; [[ "$CHAT_STATE" == "ready" || "$CHAT_STATE" == "no-model-menu" ]]; }
-model_menu_is_there() { CHAT_STATE="$(chat_state)"; [[ "$CHAT_STATE" == "ready" ]]; }
+chat_is_there() { [[ "$(chat_state)" =~ ^(ready|no-model-menu)$ ]]; }
+model_menu_is_there() { [[ "$(chat_state)" == "ready" ]]; }
 
 list_transcripts() { find "$KIRO_HOME/sessions" -mindepth 3 -maxdepth 3 -name messages.jsonl 2>/dev/null | sort || true; }
 BEFORE="$(list_transcripts)"
@@ -280,8 +275,7 @@ turn_ends() {
 
 step_send() { # <text>
   if ! printf '%s' "$1" | chat send; then
-    log "ERROR: the prompt was not sent; chat.mjs says why"
-    EXIT_REASON="$NONZERO_2"
+    fault "the prompt was not sent; chat.mjs says why"
     return 1
   fi
   SENT=$((SENT + 1))
@@ -290,7 +284,8 @@ step_send() { # <text>
 step_wait_turn() {
   local ends="" last
   if (( SENT == 0 )); then
-    log "ERROR: wait_turn before any send"; EXIT_REASON="$NONZERO_2"; return 1
+    fault "wait_turn before any send"
+    return 1
   fi
   while :; do
     if [[ -n "$TRANSCRIPT" ]] || find_transcript; then
@@ -308,8 +303,7 @@ step_wait_turn() {
   # A turn that Kiro broke off (no credits left, a server error) also ends, and
   # would pass for an answered one in the recording.
   if [[ "$last" != "end_turn" ]]; then
-    log "ERROR: the turn ended with \"$last\", not with an answer"
-    EXIT_REASON="$NONZERO_2"
+    fault "the turn ended with \"$last\", not with an answer"
     return 1
   fi
 }
@@ -327,7 +321,7 @@ while IFS= read -r step; do
     send)      step_send "$(jq -r '.text' <<<"$step")" || break ;;
     wait_turn) step_wait_turn || break ;;
     sleep)     bounded_sleep "$(jq -r '.seconds // 1' <<<"$step")" || break ;;
-    *)         log "unknown step type: $type"; EXIT_REASON="$NONZERO_2"; break ;;
+    *)         fault "unknown step type: $type"; break ;;
   esac
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 
@@ -335,8 +329,7 @@ done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 
 [[ -n "$TRANSCRIPT" ]] || find_transcript || true
 if [[ -z "$TRANSCRIPT" && "$EXIT_REASON" == "ok" ]]; then
-  log "ERROR: Kiro wrote no session file under KIRO_HOME"
-  EXIT_REASON="$NONZERO_2"
+  fault "Kiro wrote no session file under KIRO_HOME"
 fi
 SESSION_ID=""
 [[ -z "$TRANSCRIPT" ]] || SESSION_ID="$(basename "$(dirname "$TRANSCRIPT")")"
@@ -348,6 +341,5 @@ if ! stop_app && [[ "$EXIT_REASON" == "ok" ]]; then
 fi
 log "session ${SESSION_ID:-none}, $SENT prompt(s); exit reason: $EXIT_REASON"
 
-REACHED_EPILOGUE=1
-echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
+REACHED_EPILOGUE=1   # cleanup writes driver.exit-reason
 drive_exit

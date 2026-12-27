@@ -328,11 +328,10 @@ _ap_arm_junie() {
 # the column: what counts is the refresh token beside it
 # (docs/onboarding-unattended-auth.md has the measurement).
 _ap_arm_kiro_ide() {
-  local f="$HOME/.aws/sso/cache/kiro-auth-token.json" verdict
+  local f="$HOME/.aws/sso/cache/kiro-auth-token.json"
   _ap_have_jq || return 2
   if [ ! -r "$f" ]; then _AP_REASON="no ~/.aws/sso/cache/kiro-auth-token.json (nobody is signed in to Kiro IDE)"; return 1; fi
-  verdict="$(jq -r 'if type == "object" and ((.refreshToken // "") | type == "string" and length > 0) then "renewable" else "none" end' "$f" 2>/dev/null)" || verdict="none"
-  [ "$verdict" = "renewable" ] && return 0
+  jq -e '.refreshToken? | type == "string" and length > 0' "$f" >/dev/null 2>&1 && return 0
   _AP_REASON="the sign-in file ~/.aws/sso/cache/kiro-auth-token.json holds no refresh token, so Kiro IDE cannot renew the sign-in"
   return 1
 }

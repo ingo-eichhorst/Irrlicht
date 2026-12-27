@@ -136,7 +136,7 @@ assert_sh_red "errexit left on around the arm" "$LIBSH" \
 
 # 9. kiro-ide without a refresh token.
 assert_sh_red "kiro-ide without a refresh token" "$LIBSH" \
-  '  [ "$verdict" = "renewable" ] && return 0' \
+  $'  jq -e \'.refreshToken? | type == "string" and length > 0\' "$f" >/dev/null 2>&1 && return 0' \
   '  return 0' \
   "FAIL: kiro-ide:"
 

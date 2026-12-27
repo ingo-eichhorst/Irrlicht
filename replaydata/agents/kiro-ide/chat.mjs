@@ -20,9 +20,10 @@
 // missing — so `no-model-menu` is what "nobody is signed in" looks like, and an
 // editor alone proves nothing about the account.
 
-const CALL_LIMIT_MS = 10_000;
-const EDITOR = ".ProseMirror";
-const MENU_BUTTON = "button.model-selector-trigger";
+const CALL_LIMIT_MS = Number(process.env.KIRO_CALL_LIMIT_MS ?? 10_000); // shortened by the test only
+// Both as expressions the page evaluates.
+const EDITOR = 'document.querySelector(".ProseMirror")';
+const MENU_BUTTON = 'document.querySelector("button.model-selector-trigger")';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Refusal extends Error {}
@@ -31,10 +32,6 @@ const [command, port] = process.argv.slice(2);
 if (!["state", "pick-model", "send"].includes(command) || !/^[0-9]+$/.test(port ?? "")) {
   console.error("usage: node chat.mjs state|pick-model|send <port>");
   process.exit(2);
-}
-if (typeof WebSocket !== "function") {
-  console.error(`chat.mjs needs a Node with its own WebSocket (22 or later), this is ${process.version}`);
-  process.exit(1);
 }
 setTimeout(() => {
   console.error(`chat.mjs ${command}: no answer within ${CALL_LIMIT_MS / 1000}s`);
@@ -84,7 +81,7 @@ async function connect(url) {
   // Runtime.enable reports every context that exists before it answers.
   await call("Runtime.enable");
   for (const id of contexts) {
-    if (await evaluate(`!!document.querySelector(${JSON.stringify(EDITOR)})`, id)) {
+    if (await evaluate(`!!${EDITOR}`, id)) {
       return { call, page: (expression) => evaluate(expression, id) };
     }
   }
@@ -101,7 +98,7 @@ async function until(limitMs, probe) {
   }
 }
 
-const buttonText = `(document.querySelector(${JSON.stringify(MENU_BUTTON)})?.innerText ?? "").trim()`;
+const buttonText = `(${MENU_BUTTON}?.innerText ?? "").trim()`;
 
 async function pickModel(chat) {
   const readMenu = () =>
@@ -110,7 +107,7 @@ async function pickModel(chat) {
       name: (o.querySelector(".chat-input-popup-option-name")?.innerText ?? "").trim(),
       rate: (o.querySelector(".kiro-model-panel-option-rate")?.innerText ?? "").trim(),
     }))`);
-  await chat.page(`document.querySelector(${JSON.stringify(MENU_BUTTON)})?.click()`);
+  await chat.page(`${MENU_BUTTON}?.click()`);
   const menu = (await until(3000, async () => {
     const m = await readMenu();
     return m?.length ? m : null;
@@ -134,8 +131,8 @@ async function pickModel(chat) {
 }
 
 async function send(chat, text) {
-  const editorText = () => chat.page(`document.querySelector(${JSON.stringify(EDITOR)}).innerText.trim()`);
-  await chat.page(`document.querySelector(${JSON.stringify(EDITOR)}).focus()`);
+  const editorText = () => chat.page(`${EDITOR}.innerText.trim()`);
+  await chat.page(`${EDITOR}.focus()`);
   await chat.call("Input.insertText", { text });
   if (!(await until(2000, async () => (await editorText()) === text))) {
     throw new Refusal("the prompt did not arrive in the chat editor as it was typed");

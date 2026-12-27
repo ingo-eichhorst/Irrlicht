@@ -266,7 +266,7 @@ done
 
 # ─── cases ───────────────────────────────────────────────────────────────────
 section ok "a run of two turns"
-run_case ok '{}' 60 '[{"type":"send","text":"Reply with ok"},{"type":"wait_turn"},{"type":"send","text":"Once more"},{"type":"wait_turn"},{"type":"sleep","seconds":1}]' \
+run_case ok '{}' 60 '[{"type":"send","text":"Reply with ok"},{"type":"wait_turn"},{"type":"send","text":"Once more"},{"type":"wait_turn"}]' \
   IRRLICHT_ONBOARD_CWD="$TMP/ok/project"
 if (( ! SKIPPING )); then
   T="$(cat "$CASE/staging/transcript.path" 2>/dev/null)"
@@ -299,18 +299,21 @@ refused "a kiro that is no app" "not inside a Kiro.app"; nothing_started "a kiro
 (( SKIPPING )) || { make_app "$TMP/half-app"; rm "$TMP/half-app/Kiro.app/Contents/MacOS/Kiro"; mkdir -p "$TMP/half-kiro"; ln -s "$TMP/half-app/Kiro.app/Contents/Resources/app/bin/code" "$TMP/half-kiro/kiro"; }
 run_case half-app-case '{}' 30 "$TURN" PATH="$TMP/half-kiro:$TOOLS:/usr/bin:/bin"
 refused "an app without its program" "no executable at"; nothing_started "an app without its program"
+run_case old-node '{}' 30 "$TURN" NODE_OPTIONS=--no-experimental-websocket
+refused "a node without a WebSocket" "with a WebSocket of its own"; nothing_started "a node without a WebSocket"
 run_case no-home '{}' 30 "$TURN" KIRO_HOME=
 refused "no KIRO_HOME" "KIRO_HOME is not set"; nothing_started "no KIRO_HOME"
 run_case real-home '{}' 30 "$TURN" KIRO_HOME="$TMP/real-home/home/.kiro"
 refused "the operator's own store" "KIRO_HOME is the real ~/.kiro"; nothing_started "the operator's own store"
 
 section start "refused when the app does not get ready"
-start_case dies '{"start":"dies"}' 30 "$TURN"
-start_case silent '{"port":"silent"}' 40 "$TURN" KIRO_PORT_WAIT_S=4
-start_case no-chat '{"chat":"missing"}' 40 "$TURN" KIRO_CHAT_WAIT_S=3
+# Each case also shortens the wait it falls into once its guard is taken away.
+start_case dies '{"start":"dies"}' 30 "$TURN" KIRO_PORT_WAIT_S=8
+start_case silent '{"port":"silent"}' 40 "$TURN" KIRO_PORT_WAIT_S=4 KIRO_CHAT_WAIT_S=2
+start_case no-chat '{"chat":"missing"}' 40 "$TURN" KIRO_CHAT_WAIT_S=3 KIRO_MODEL_WAIT_S=1
 start_case signed-out '{"signedIn":false}' 40 "$TURN" KIRO_MODEL_WAIT_S=2
 start_case run-deadline '{"port":"silent"}' 3 "$TURN" KIRO_PORT_WAIT_S=999
-start_case no-list '{"port":"no list"}' 40 "$TURN" KIRO_CHAT_WAIT_S=3
+start_case no-list '{"port":"no list"}' 40 "$TURN" KIRO_CHAT_WAIT_S=3 KIRO_CALL_LIMIT_MS=2000
 end_case run-deadline; refused "the run's own deadline ends a longer wait" "DevTools port of Kiro did not answer"
 end_case no-list;    refused "a page list that never comes" "the chat editor was not found"; app_is_gone "a page list that never comes"
 end_case dies;       refused "the app ends at once" "Kiro ended during start"
@@ -382,15 +385,15 @@ end_case sigterm; (( SKIPPING )) || assert_eq "TERM: exit reason" "nonzero(143)"
 end_case sigint;  (( SKIPPING )) || assert_eq "INT: exit reason" "nonzero(130)" "$REASON"; app_is_gone "INT"
 
 section quit "an app that does not quit by itself"
-start_case stubborn '{"quit":"never"}' 40 "$TURN"
-start_case leaves-helpers '{"quit":"main only"}' 40 "$TURN"
+start_case stubborn '{"quit":"never"}' 40 "$TURN" KIRO_QUIT_WAIT_S=1
+start_case leaves-helpers '{"quit":"main only"}' 40 "$TURN" KIRO_QUIT_WAIT_S=1
 end_case stubborn; (( SKIPPING )) || assert_eq "it ignores TERM: the run is still good" ok "$REASON"; app_is_gone "it ignores TERM"
 end_case leaves-helpers; app_is_gone "it leaves its helpers behind"
 
 section foreign "the operator's own Kiro"
 if (( ! SKIPPING )); then
   # On its own this section still needs a run to survive.
-  [[ -z "$ONLY" ]] || run_case beside-foreign '{"quit":"main only"}' 40 "$TURN"
+  [[ -z "$ONLY" ]] || run_case beside-foreign '{"quit":"main only"}' 40 "$TURN" KIRO_QUIT_WAIT_S=1
   alive=0
   while IFS= read -r p; do is_stand_in "$p" && alive=$((alive + 1)); done < "$TMP/foreign/home/stand-in.pids"
   assert_eq "it and both its helpers still run after every case" 3 "$alive"

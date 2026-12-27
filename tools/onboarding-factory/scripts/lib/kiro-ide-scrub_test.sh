@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # kiro-ide-scrub_test.sh — scrub-recording.mjs, and every committed kiro-ide
 # recording held to its --check (#2192).
-#
-#   KIRO_IDE_SCRUB_TEST_ONLY=<section>   run one section (the mutation suite's)
 
 set -uo pipefail
 
@@ -10,20 +8,15 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../../../.." && pwd)"
 COLUMN="$ROOT/replaydata/agents/kiro-ide"
 SCRUB="$COLUMN/scrub-recording.mjs"
-ONLY="${KIRO_IDE_SCRUB_TEST_ONLY:-}"
 for tool in node jq; do
   command -v "$tool" >/dev/null || { echo "kiro-ide-scrub_test: $tool is not on PATH, so this test cannot run" >&2; exit 1; }
 done
 TMP="$(mktemp -d)"; TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 
-fails=0; SECTIONS_RUN=0; SKIPPING=0
-section() {
-  if [[ -n "$ONLY" && "$1" != "$ONLY" ]]; then SKIPPING=1; return 0; fi
-  SKIPPING=0; SECTIONS_RUN=$((SECTIONS_RUN + 1)); echo "== $2 =="
-}
-pass() { (( SKIPPING )) || echo "  PASS: $1"; return 0; }
-fail() { (( SKIPPING )) && return 0; echo "  FAIL: $1 — $2"; fails=$((fails + 1)); return 0; }
+fails=0
+pass() { echo "  PASS: $1"; }
+fail() { echo "  FAIL: $1 — $2"; fails=$((fails + 1)); }
 assert_eq() { if [[ "$3" == "$2" ]]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }   # label want got
 assert_has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1" "wanted to find [$2] in: ${3:0:700}" ;; esac; }
 
@@ -52,7 +45,7 @@ line_sizes() { LC_ALL=C awk '{ print length($0) }' "$1"; }
 scrub() { OUT="$(KIRO_HOME="$STORE" node "$SCRUB" "$TMP/$1" "$WORK" 2>&1)"; RC=$?; }
 check() { OUT="$(node "$SCRUB" --check "$1" 2>&1)"; RC=$?; }
 
-section clean "a raw recording is cleaned"
+echo "== a raw recording is cleaned =="
 recording good
 scrub good
 ALL="$(cat "$TMP/good"/*)"
@@ -69,7 +62,7 @@ assert_eq "the store and the workspace get fixed names" "/kiro-home/sessions/h/s
 check "$TMP/good"
 assert_eq "and it passes its own check" "0:" "$RC:$OUT"
 
-section unknown "what nobody has looked at is refused, and nothing is written"
+echo "== what nobody has looked at is refused, and nothing is written =="
 refused() { # <name> <label> <reason>
   scrub "$1"
   assert_eq "$2: refused" 1 "$RC"
@@ -85,7 +78,7 @@ refused new-number "a number" "field payload.account of a turn_start row"
 recording broken-line '{"id":"x","timestamp"'
 refused broken-line "a broken line" "is not JSON"
 
-section personal "personal text in a field that is kept is refused"
+echo "== personal text in a field that is kept is refused =="
 recording mail '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"write to someone@example.com"}}'
 refused mail "a mail address" "a mail address"
 recording name "{\"id\":\"x\",\"timestamp\":\"t\",\"payload\":{\"type\":\"assistant\",\"content\":\"hello $ME, ok\"}}"
@@ -98,13 +91,13 @@ echo 'const os = require("os"); os.userInfo = () => ({ username: "first.last" })
 recording dotted '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"hello first.last."}}'
 NODE_OPTIONS="--require=$TMP/dotted.cjs" refused dotted "a user name with a dot" "still holds the user name"
 
-section grown "a row that would get longer is refused"
+echo "== a row that would get longer is refused =="
 recording grown '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"see /w1/x"}}'
 WORK_BEFORE="$WORK"; WORK=/w1
 refused grown "a short workspace path" "grew by 7 bytes"
 WORK="$WORK_BEFORE"
 
-section rig "run-cell.sh cleans before it grades"
+echo "== run-cell.sh cleans before it grades =="
 RUN_CELL="$DIR/../run-cell.sh"
 BLOCK="$(sed -n '/^# BEGIN scrub_recording$/,/^# END scrub_recording$/p' "$RUN_CELL")"
 assert_has "the block is there" 'node "$SCRUBBER"' "$BLOCK"
@@ -130,7 +123,7 @@ assert_has "a refused one is written down" "manifest: scrub_refused" "$OUT"
 rig 1 other
 assert_eq "a column without a cleaner is left alone" "went on" "$OUT"
 
-section promote "promote-recording.sh asks again"
+echo "== promote-recording.sh asks again =="
 PROMOTE="$ROOT/tools/promote-recording.sh"
 BLOCK="$(sed -n '/^# BEGIN scrub_check$/,/^# END scrub_check$/p' "$PROMOTE")"
 assert_has "the block is there" 'node "$SCRUBBER" --check' "$BLOCK"
@@ -152,7 +145,7 @@ assert_eq "a cleaned one is" "0:went on" "$RC:$OUT"
 promote kiro-cli "$TMP/staged.raw"
 assert_eq "a column without a cleaner is not asked" "0:went on" "$RC:$OUT"
 
-section check "--check finds each kind of trace in a recording that has one"
+echo "== --check finds each kind of trace in a recording that has one =="
 plant() { # <label> <text for the reply> <want>
   recording planted; scrub planted
   printf '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"%s"}}\n' "$2" >> "$TMP/planted/transcript.jsonl"
@@ -172,7 +165,7 @@ assert_has "a trace id put back: red" "still holds text that is to be removed" "
 mkdir -p "$TMP/empty"; check "$TMP/empty"
 assert_has "a directory without a transcript is no pass" "nothing was checked" "$OUT"
 
-section committed "every committed kiro-ide recording"
+echo "== every committed kiro-ide recording =="
 n=0
 for rec in "$COLUMN"/scenarios/*/recordings/*/; do
   [[ -d "$rec" ]] || continue
@@ -182,6 +175,5 @@ for rec in "$COLUMN"/scenarios/*/recordings/*/; do
 done
 if (( n > 0 )); then pass "$n looked at"; else fail "there is a recording to look at" "found none under $COLUMN/scenarios"; fi
 
-if (( SECTIONS_RUN == 0 )); then echo "kiro-ide-scrub_test: no section named '$ONLY'"; exit 1; fi
 if (( fails > 0 )); then echo "kiro-ide-scrub_test: $fails FAILED"; exit 1; fi
 echo "kiro-ide-scrub_test: ALL PASS"

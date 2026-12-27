@@ -166,10 +166,12 @@ function pathReplacer(workspace) {
 
 function scrub(dir, workspace) {
   const replacePaths = pathReplacer(workspace);
+  const files = recordingFiles(dir);
+  if (!files.some(isTranscript)) return [`${dir} has no transcript.jsonl: nothing to clean`];
   const problems = [];
   const cleaned = [];
   const personal = [["user name", userInfo().username], ["host name", hostname().replace(/\.local$/, "")]];
-  for (const name of recordingFiles(dir)) {
+  for (const name of files) {
     const before = readFileSync(join(dir, name), "utf8");
     let after = replacePaths(before);
     if (isTranscript(name)) {
@@ -182,9 +184,6 @@ function scrub(dir, workspace) {
       if (holdsWord(after, word)) problems.push(`${name} still holds the ${what}`);
     }
     cleaned.push([join(dir, name), after]);
-  }
-  if (!cleaned.some(([path]) => isTranscript(path.slice(dir.length + 1)))) {
-    problems.push(`${dir} has no transcript.jsonl: nothing to clean`);
   }
   if (problems.length === 0) cleaned.forEach(([path, text]) => writeFileSync(path, text));
   return problems;
