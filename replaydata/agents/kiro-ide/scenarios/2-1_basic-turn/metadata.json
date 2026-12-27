@@ -22,7 +22,7 @@
       "caveats": [
         "The scenario's first `ready` is not observable: the chat has a folder, a session.json and a lease before the first prompt, but the adapter reads messages.jsonl, which appears with the prompt. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
         "The scenario's TotalTokens > 0 criterion is not observable: Kiro IDE writes no token counts. usage_summary has credits only, which the parser does not read. The observations therefore assert tokens_nonzero=false and cost_nonzero=false, as the kiro-cli cell does.",
-        "The model name is not asserted. The live daemon reads it from session.json beside the transcript, which a recording does not carry, so the replay cannot know it.",
+        "The model name is not asserted: the live daemon reads it from session.json, which a recording carries only since the second part of #2192, and this one is older. 1-8 and 5-2 assert it.",
         "The recorded transcript is cleaned before it is graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every row keeps its byte length."
       ],
       "sources": [
