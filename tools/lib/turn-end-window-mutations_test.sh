@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # turn-end-window-mutations_test.sh — committed mutation fixtures for issue
 # #2334: what the debounce window does once a hook has ended the turn it was
-# opened in, and the answer text Vibe 3's hook carries.
+# opened in, the answer text Vibe 3's hook carries, and the record that sets a
+# Vibe 3 session's title after its turn.
 #
 # The defect tests were seen red before the fix. What they cannot show is that
 # the locks beside them guard anything, because those pass before and after it.
 # Each mutation below breaks one part of the change and requires the named test
 # to go red. noteHookPass's early return for events that are no hook's has no
 # row: removing it turned no test red.
-#
 #
 #   1. no rule at all → the queued turn, the question in the tail and the
 #      steady writes wait for the old window again.
@@ -23,6 +23,18 @@
 #      while the agent is still writing.
 #   8. Vibe's receiver without the answer text, and 9. without the verdict on
 #      it → the target gets less than the hook's body said.
+#  10. the title record read as a turn end → it ends the wait for an answer, and
+#      a plain answer flips through working.
+#  11. each condition of isTitleRecord dropped → a record that differs from a
+#      title record in that one respect is skipped too.
+#  12. the title record skipped without its tokens or its model.
+#  13. the finished turn not kept over the title record → the question's text is
+#      gone; kept for every adapter, or for a running turn → stale fields.
+#  14. a turn end that no pass has judged left alone → the session stays working
+#      longer than the test waits; judged again in a session that is not
+#      working → the flip is back.
+#  15. the segments between two rolls not read → a turn that ended in one of them
+#      never ends.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise. Modeled
 # on vibe-hook-folder-mutations_test.sh.
@@ -68,8 +80,13 @@ fails=0
 WINDOW="core/application/services/session_detector_activity.go"
 CONSTS="core/application/services/session_detector.go"
 RECEIVER="core/adapters/inbound/agents/vibe/hooks.go"
+PARSER="core/adapters/inbound/agents/vibe/parser_unified.go"
+ENRICHER="core/application/services/metadata_enricher.go"
+SEGMENTS="core/application/services/session_detector_segments.go"
+METRICS="core/domain/session/metrics.go"
 SERVICES_PKG="./core/application/services/"
 VIBE_PKG="./core/adapters/inbound/agents/vibe/"
+SESSION_PKG="./core/domain/session/"
 
 # assert_go_test_goes_red <label> <file> <anchor> <replacement> <pkgs> <run> <want>...
 #
@@ -196,6 +213,105 @@ assert_go_test_goes_red \
   $'\t\t\tsession.ProseIndicatesWaiting(""))\n' \
   "$VIBE_PKG" 'TestPostAgentHook_3xAnswerTextReachesTheTarget$' \
   '--- FAIL: TestPostAgentHook_3xAnswerTextReachesTheTarget/a_question'
+
+# ── 10. the title record is no turn end ──
+assert_go_test_goes_red \
+  "the title record reads as a turn end" \
+  "$PARSER" \
+  $'\t\tif isTitleRecord(payload, env) {\n' \
+  $'\t\tif isTitleRecord(payload, env) && false {\n' \
+  "$SERVICES_PKG $VIBE_PKG" 'TestVibeTitleRecord_(QuestionStaysWaiting|PlainAnswerStaysReady|QuestionSurvivesADaemonRestart)$|TestTitleRecord_InEveryRecording$' \
+  'state transitions = [waiting ready], want [waiting]' \
+  'state transitions = [ready working ready], want [ready]' \
+  '--- FAIL: TestVibeTitleRecord_QuestionSurvivesADaemonRestart' \
+  '--- FAIL: TestTitleRecord_InEveryRecording'
+
+# ── 11. what tells it from a turn end, one condition at a time ──
+NEAR_MISS='TestTitleRecord_WhatStaysATurnEnd$'
+NEAR_FAIL='--- FAIL: TestTitleRecord_WhatStaysATurnEnd/'
+assert_go_test_goes_red \
+  "the turn may end with the record" \
+  "$PARSER" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
+  'ended > 0 && ended <= jsonInt(sess, "updatedAt")' \
+  "$VIBE_PKG" "$NEAR_MISS|TestTitleRecord_InEveryRecording\$" \
+  "${NEAR_FAIL}the_turn_ends_with_it"
+assert_go_test_goes_red \
+  "the turn need not have ended" \
+  "$PARSER" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
+  'ended < jsonInt(sess, "updatedAt")' \
+  "$VIBE_PKG" "$NEAR_MISS" \
+  "${NEAR_FAIL}the_turn's_end_is_not_dated" "${NEAR_FAIL}no_turn_yet"
+assert_go_test_goes_red \
+  "the session may have any status" \
+  "$PARSER" $'\t\tjsonString(jsonObject(sess, "status"), "type") == "idle" &&\n' '' \
+  "$VIBE_PKG" "$NEAR_MISS" \
+  "${NEAR_FAIL}a_failed_session" "${NEAR_FAIL}an_archived_session" "${NEAR_FAIL}a_running_session"
+assert_go_test_goes_red \
+  "the session need not have a title" \
+  "$PARSER" $'\t\tjsonString(sess, "title") != "" &&\n' '' \
+  "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}no_title"
+assert_go_test_goes_red \
+  "the turn may have failed" \
+  "$PARSER" $'\t\tjsonString(turn, "status") != "failed" &&\n' '' \
+  "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}the_turn_failed"
+assert_go_test_goes_red \
+  "the record may change the history too" \
+  "$PARSER" 'len(jsonObjects(payload, "delta")) == 1 &&' \
+  'len(jsonObjects(payload, "delta")) >= 1 &&' \
+  "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}a_history_entry_with_it"
+
+# ── 12. what the skipped record still carries ──
+assert_go_test_goes_red \
+  "the title record's tokens are dropped" \
+  "$PARSER" $'\t\t\tp.applyUsage(jsonObject(env, "session"), ev)\n' '' \
+  "$VIBE_PKG" 'TestTitleRecord_InEveryRecording$' \
+  'a skipped title record still carries both'
+assert_go_test_goes_red \
+  "the title record's tokens are priced under no model" \
+  "$PARSER" $'\t\t\tp.applyUnifiedSidecar(ev)\n\t\t\tev.Skip = true\n' $'\t\t\tev.Skip = true\n' \
+  "$VIBE_PKG" 'TestTitleRecord_KeepsTheSessionsModel$' \
+  '--- FAIL: TestTitleRecord_KeepsTheSessionsModel'
+
+# ── 13. the finished turn is kept until the new segment has an event ──
+KEEP=$'\tif e.rollsSegments != nil && e.rollsSegments(state.Adapter) {\n'
+assert_go_test_goes_red \
+  "the title record erases the question's text" \
+  "$ENRICHER" "$KEEP" \
+  $'\tif e.rollsSegments != nil && e.rollsSegments(state.Adapter) && false {\n' \
+  "$SERVICES_PKG" 'TestVibeTitleRecord_QuestionStaysWaiting$' \
+  'text ""; want waiting and "Which file should I change?"'
+assert_go_test_goes_red \
+  "an adapter with one transcript keeps it too" \
+  "$ENRICHER" "$KEEP" $'\tif e.rollsSegments != nil {\n' \
+  "$SERVICES_PKG" 'TestEnricher_KeepsAFinishedTurnOnlyAcrossSegments$' \
+  'single file, activity: text = "Which file?", want ""'
+assert_go_test_goes_red \
+  "a running turn is kept too" \
+  "$METRICS" ' || old.LastEventType != "turn_done" {' ' {' \
+  "$SESSION_PKG" 'TestKeepFinishedTurn$' \
+  '--- FAIL: TestKeepFinishedTurn/no_event_read_in_a_running_turn'
+
+# ── 14. a turn end read while following the session to its next segment ──
+JUDGE='state.State == session.StateWorking && state.Metrics.IsAgentDone()'
+assert_go_test_goes_red \
+  "no pass judges the turn end" \
+  "$SEGMENTS" "$JUDGE" "false && $JUDGE" \
+  "$SERVICES_PKG" 'TestVibeTitleRecord_InTheTurnEndsOwnWindow$' \
+  'state transitions = [], want [ready]' 'state transitions = [], want [waiting]'
+assert_go_test_goes_red \
+  "every pass judges the turn end again" \
+  "$SEGMENTS" "$JUDGE" 'state.Metrics.IsAgentDone()' \
+  "$SERVICES_PKG" 'TestVibeTitleRecord_PlainAnswerStaysReady$' \
+  'state transitions = [ready working ready], want [ready]'
+
+# ── 15. a turn end in a segment no event led to ──
+assert_go_test_goes_red \
+  "the segments between two rolls are not read" \
+  "$SEGMENTS" 'append([]string{state.TranscriptPath}, d.segmentsBetween(state, next)...)' \
+  'append([]string{state.TranscriptPath}, d.segmentsBetween(state, state.TranscriptPath)...)' \
+  "$SERVICES_PKG" 'TestVibeTitleRecord_TurnEndedInASegmentBetween$' \
+  '--- FAIL: TestVibeTitleRecord_TurnEndedInASegmentBetween/a_plain_answer' \
+  '--- FAIL: TestVibeTitleRecord_TurnEndedInASegmentBetween/a_question'
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

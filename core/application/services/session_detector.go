@@ -37,9 +37,10 @@ const activityDebounceWindow = 2 * time.Second
 // to finish writing the turn the hook ended. Vibe 3 writes several records
 // after its hook, the first of which still says the turn is running. In the
 // committed mistral-vibe-v3 recordings the one that sets the session idle is
-// dated at most 16 ms after the hook (#2334). A record that only adds the
-// session's title follows in 6 of the 15, 0.6 to 1.3 s after the hook; this
-// window does not wait for it.
+// dated at most 16 ms after the hook (#2334). A record that only sets the
+// session's title follows in 6 of the 15, 0.6 to 1.3 s after the hook. This
+// window does not wait for it, and need not: Vibe's parser skips it, so it
+// changes no state.
 const turnEndSettleWindow = 250 * time.Millisecond
 
 // staleWorkingRefreshInterval is how often the event loop checks for working
@@ -434,6 +435,7 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 	det.broadcaster = deps.Broadcaster
 	det.version = deps.Version
 	det.enricher = newMetadataEnricher(deps.Git, deps.Metrics)
+	det.enricher.rollsSegments = det.rollsSegments
 	det.metrics = deps.Metrics
 	det.currentTranscripts = deps.CurrentTranscripts
 	det.pidMgr = NewPIDManager(PIDManagerDeps{

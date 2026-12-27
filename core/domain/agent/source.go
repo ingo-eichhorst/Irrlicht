@@ -103,6 +103,11 @@ type FilesUnderRoot struct {
 // watcher events, so it answers the same whether the agent creates the new
 // segment before or after it unlinks the old one.
 //
+// A session's segments lie in one folder, and their names sort in the order
+// the agent opened them: when a session rolled more than once before the
+// detector followed it, the detector reads the segments in between in that
+// order.
+//
 // The session detector asks it in two places. On a Remove, a non-empty answer
 // means the session continues there: the detector re-points the session and
 // keeps its state, PID and the metrics it holds instead of ending it. On a

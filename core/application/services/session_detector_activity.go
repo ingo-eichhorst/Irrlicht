@@ -950,7 +950,8 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// force-bounce below would otherwise see the stale LastEventType from
 	// the prior turn_done and flip a ready session back to working
 	// (issue #329).
-	skipClassification := state.Metrics != nil && state.Metrics.NoSubstantiveActivity
+	skipClassification := state.Metrics != nil && state.Metrics.NoSubstantiveActivity &&
+		!d.turnEndedUnjudged(state)
 	if skipClassification {
 		pass.skip(lifecycle.SkipNoSubstantiveActivity)
 	}

@@ -115,6 +115,12 @@ func (d *SessionDetector) isCurrentSegment(state *session.SessionState, candidat
 //     helps while the old segment is still on disk with bytes in it, so it is
 //     skipped otherwise — on the Remove path the old segment is already
 //     unlinked, and its unread tail is lost.
+//   - It reads the segments in between the same way, when the agent rolled more
+//     than once before a pass followed it, or while no daemon ran. The turn can
+//     have ended in one of them, and the current segment does not say so: Vibe's
+//     title record is skipped (#2334;
+//     TestVibeTitleRecord_TurnEndedInASegmentBetween, and that test's mutation
+//     is in turn-end-window-mutations_test.sh).
 //   - It resets LastTranscriptSize, which measured the file the session
 //     leaves. Compared against the new segment's size it read as growth and
 //     bounced a ready session to working
@@ -122,13 +128,49 @@ func (d *SessionDetector) isCurrentSegment(state *session.SessionState, candidat
 func (d *SessionDetector) switchSegment(state *session.SessionState, next string) {
 	d.log.LogInfo(logComponentSessionDetector, state.SessionID,
 		fmt.Sprintf("transcript continued in segment %s — following it", filepath.Base(next)))
-	if fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {
-		d.enricher.RefreshMetrics(state)
-		d.stashEventTypes(state) // the old segment's tail, for the next pass line (#2222)
+	for _, segment := range append([]string{state.TranscriptPath}, d.segmentsBetween(state, next)...) {
+		state.TranscriptPath = segment
+		if fi, err := os.Stat(segment); err == nil && fi.Size() > 0 {
+			d.enricher.RefreshMetrics(state)
+			d.stashEventTypes(state) // the old segment's tail, for the next pass line (#2222)
+		}
+		d.enricher.PruneMetrics(segment)
 	}
-	d.enricher.PruneMetrics(state.TranscriptPath)
 	state.TranscriptPath = next
 	state.LastTranscriptSize = 0
+}
+
+// segmentsBetween lists the segments on disk that the session rolled through
+// between the one it is on and next, oldest first.
+func (d *SessionDetector) segmentsBetween(state *session.SessionState, next string) []string {
+	dir, last := filepath.Split(next)
+	if filepath.Dir(state.TranscriptPath) != filepath.Clean(dir) {
+		return nil
+	}
+	entries, err := os.ReadDir(dir) // sorted by name
+	if err != nil {
+		return nil
+	}
+	var between []string
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if e.Name() > filepath.Base(state.TranscriptPath) && e.Name() < last &&
+			d.currentSegment(state.Adapter, path) == next {
+			between = append(between, path)
+		}
+	}
+	return between
+}
+
+// turnEndedUnjudged reports whether a session still counted as working is known
+// to have finished its turn, for an adapter whose transcript rolls. The turn
+// end was then read by switchSegment, which judges nothing, and the next pass
+// has to, even when all it reads itself is a skipped record. Without this a
+// session with no turn-end hook stayed working until the refresh of stale
+// working sessions got to it, 10 s later in one measured run
+// (TestVibeTitleRecord_InTheTurnEndsOwnWindow is red without it).
+func (d *SessionDetector) turnEndedUnjudged(state *session.SessionState) bool {
+	return d.rollsSegments(state.Adapter) && state.State == session.StateWorking && state.Metrics.IsAgentDone()
 }
 
 // unwrittenSegment reports whether path is a zero-byte segment of an adapter
@@ -143,9 +185,13 @@ func (d *SessionDetector) switchSegment(state *session.SessionState, next string
 //
 // Zero bytes approximates "the tailer has read no complete line" from
 // outside the tailer. It misses a segment whose first line is still partly
-// written, or whose first lines the parser all skips: a pass over either
-// erases the same fields. Whether an agent writes such a segment is for the
-// adapter that opts in to check.
+// written, or whose first lines the parser all skips. A pass over either keeps
+// what is known of a finished turn (SessionMetrics.KeepFinishedTurn, #2334) and
+// erases the fields of one that is still running. The first kind reads as
+// growth with a finished turn, so it bounces a ready session through working
+// when no hook ended that turn. Vibe hands each record to one unbuffered write
+// (source-read, 3.2.9 _storage.py _append_journal_record), so a pass should not
+// meet that kind there; another adapter that opts in has to check both.
 func (d *SessionDetector) unwrittenSegment(adapter, path string) bool {
 	if !d.rollsSegments(adapter) {
 		return false

@@ -636,16 +636,24 @@ func TestSessionDetector_SegmentRotation_NoBounceAfterRotation(t *testing.T) {
 // yet written leaves the session's metrics alone. A fresh tailer on a
 // zero-byte file returns zero-valued metrics, not nil, and MergeMetrics copies
 // the per-pass fields — LastEventType among them — verbatim, so before the
-// rule this test pins, such a pass erased the turn end the session's state
-// was classified from. Both places that read a session's current segment are
-// covered: the startup re-evaluation, and an activity pass.
+// rule this test pins, such a pass erased the event the session's state was
+// classified from. Both places that read a session's current segment are
+// covered: the startup re-evaluation, and an activity pass. A finished turn is
+// kept a second way since #2334 (SessionMetrics.KeepFinishedTurn), so only a
+// running one shows the rule gone.
 func TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics(t *testing.T) {
-	for _, path := range []string{"startup", "activity"} {
-		t.Run(path, func(t *testing.T) {
-			f := newSegmentFixture(t, "unwritten-"+path)
+	for _, tc := range []struct{ path, state, lastEvent string }{
+		{"startup", session.StateReady, "turn_done"},
+		{"activity", session.StateReady, "turn_done"},
+		{"startup", session.StateWorking, "assistant_message"},
+		{"activity", session.StateWorking, "assistant_message"},
+	} {
+		path := tc.path
+		t.Run(path+" "+tc.state, func(t *testing.T) {
+			f := newSegmentFixture(t, "unwritten-"+path+"-"+tc.state)
 			next := f.write(2, "")
-			f.seed(session.StateReady, 2)
-			f.repo.states[f.id].Metrics = &session.SessionMetrics{LastEventType: "turn_done", CumInputTokens: 100}
+			f.seed(tc.state, 2)
+			f.repo.states[f.id].Metrics = &session.SessionMetrics{LastEventType: tc.lastEvent, CumInputTokens: 100}
 			f.start(realSegmentMetrics(t), optedIn())
 
 			if path == "activity" {
@@ -657,8 +665,8 @@ func TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics(t *testing
 			if m == nil {
 				t.Fatal("metrics after a pass over the unwritten segment = nil, want them kept")
 			}
-			if m.LastEventType != "turn_done" {
-				t.Errorf("LastEventType after a pass over the unwritten segment = %q, want LastEventType turn_done kept", m.LastEventType)
+			if m.LastEventType != tc.lastEvent {
+				t.Errorf("LastEventType after a pass over the unwritten segment = %q, want %s kept", m.LastEventType, tc.lastEvent)
 			}
 			if m.CumInputTokens != 100 {
 				t.Errorf("CumInputTokens after a pass over the unwritten segment = %d, want 100 kept", m.CumInputTokens)

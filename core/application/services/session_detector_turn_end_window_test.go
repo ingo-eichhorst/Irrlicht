@@ -22,13 +22,18 @@ import (
 // back whatever came next: the turn's own last records and the start of the
 // next turn.
 //
-// The records are Vibe 3.2.9's own, from the committed 2-10 recording, in which
-// a message queued during the turn starts the next one 51 ms after the hook.
-const queuedMessageRecording = "../../../replaydata/agents/mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings/2026-12-25-00-43-12_irrlichd-0.6.11+8bcb342/transcript.jsonl"
+// The records are Vibe 3.2.9's own, from two committed recordings whose first
+// turn has the same 27 records: one tool call and a one-word answer. In 2-10 a
+// message queued during the turn starts the next one 51 ms after the hook. In
+// 2-11 the only record after the turn sets the session's title.
+const (
+	queuedMessageRecording = "../../../replaydata/agents/mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings/2026-12-25-00-43-12_irrlichd-0.6.11+8bcb342/transcript.jsonl"
+	titleRecording         = "../../../replaydata/agents/mistral-vibe-v3/scenarios/2-11_auto-classified-permission/recordings/2026-12-25-00-40-06_irrlichd-0.6.11+8bcb342/transcript.jsonl"
+)
 
 const (
 	queuedSeg1  vibeSegment = "0000000000000001" // records 1..27, the first turn
-	queuedSeg28 vibeSegment = "0000000000000028" // records 28.., the queued turn
+	queuedSeg28 vibeSegment = "0000000000000028" // records 28.., the queued turn or the title record
 
 	// turnEndDeadline is how long after a record its state may take to show.
 	// The issue asks for 0.5 s, which the live runs in the PR measure. Here it
@@ -47,19 +52,29 @@ type queuedFixture struct {
 
 func newQueuedFixture(t *testing.T) *queuedFixture {
 	t.Helper()
-	raw, err := os.ReadFile(queuedMessageRecording)
+	q := newRecordedTurn(t, queuedMessageRecording, 36)
+	q.start()
+	return q
+}
+
+// newRecordedTurn lays out a recording of at least want records as queuedFixture
+// describes, without starting the detector.
+func newRecordedTurn(t *testing.T, recording string, want int) *queuedFixture {
+	t.Helper()
+	raw, err := os.ReadFile(recording)
 	if err != nil {
 		t.Fatal(err)
 	}
 	records := strings.SplitAfter(string(raw), "\n")
 	q := &queuedFixture{vibeFixture: newVibeFixture(t), trace: &traceSink{}, records: records[:len(records)-1]}
-	if len(q.records) < 36 {
-		t.Fatalf("the recording holds %d records, want at least 36", len(q.records))
+	if len(q.records) < want {
+		t.Fatalf("the recording holds %d records, want at least %d", len(q.records), want)
 	}
 	q.tracer = q.trace
+	// The daemon's own store: UserTurns and PendingWaitingCue do not survive it.
+	q.repo.viaJSON = true
 	q.write(queuedSeg1, q.records[:17]...)
 	q.seed(session.StateWorking, queuedSeg1, nil)
-	q.start()
 	return q
 }
 
@@ -184,9 +199,8 @@ func TestHookTurnEnd_QuestionInTheTailShowsWaiting(t *testing.T) {
 // Red-first (#2334): Vibe 3's hook body carries the answer, so a turn that
 // ends on a question goes from working to waiting at the hook, with no ready in
 // between, through Vibe's own receiver. The finished turn's last records keep
-// it waiting. The title record that can follow a second later is not written
-// here: it still turns waiting into ready, as it did before #2334. Seen red on
-// 02329b6df: working → ready → waiting.
+// it waiting; TestVibeTitleRecord_QuestionStaysWaiting has the title record
+// that can follow. Seen red on 02329b6df: working → ready → waiting.
 func TestHookTurnEnd_VibeQuestionGoesStraightToWaiting(t *testing.T) {
 	q := newQueuedFixture(t)
 	question := q.endOnQuestion()

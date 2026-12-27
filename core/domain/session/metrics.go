@@ -1001,6 +1001,35 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 	}
 }
 
+// KeepFinishedTurn puts back what old knows of the session's last turn when m
+// is a merge of old with a reading that holds no event at all, and does nothing
+// otherwise. MergeMetrics copies these fields from the reading as they are,
+// because "empty" is an answer when the reader has followed the session. A
+// reader that has just been opened on the session's next transcript segment has
+// not, so its "empty" would erase the question the user still has to answer
+// (#2334).
+//
+// Only a finished turn is kept. A segment that begins in the middle of a turn
+// is read as it always was.
+func (m *SessionMetrics) KeepFinishedTurn(old *SessionMetrics) {
+	if m == nil || old == nil || m.LastEventType != "" || old.LastEventType != "turn_done" {
+		return
+	}
+	m.LastEventType = old.LastEventType
+	m.LastAssistantText = old.LastAssistantText
+	m.QuestionHeadline = old.QuestionHeadline
+	m.PendingQuestionMarker = old.PendingQuestionMarker
+	m.PendingWaitingCue = old.PendingWaitingCue
+	m.SessionError = old.SessionError
+	m.TaskSummary = old.TaskSummary
+	m.IntentHeadline = old.IntentHeadline
+	m.TaskEstimate = old.TaskEstimate
+	m.TaskCompletionEta = old.TaskCompletionEta
+	m.ExecutionConfidence = old.ExecutionConfidence
+	m.ExecutionConfidenceLow = old.ExecutionConfidenceLow
+	m.ExecutionConfidenceTooltip = old.ExecutionConfidenceTooltip
+}
+
 // carryForwardScalarFields preserves single-value measurements from oldM
 // when merged's copy of newM reads as "not observed this pass" (zero,
 // empty, or "unknown") rather than a real freshly computed value.

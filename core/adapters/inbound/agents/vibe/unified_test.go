@@ -544,14 +544,16 @@ func TestUnifiedParser_MidTurnSegment(t *testing.T) {
 	}
 }
 
-// Lock (#2188, second capture): the segment Vibe opens at a turn end is not
-// always empty. In a plain session (3c53f235…) its first record, written
-// about 1 s after the roll, was the idle/completed envelope itself, which a
-// fresh parser reads as the turn's end with the session's totals.
-func TestUnifiedParser_PostTurnSegmentOpensWithTheIdleEnvelope(t *testing.T) {
+// The segment Vibe opens at a turn end is not always empty (#2188, second
+// capture). In a plain session (3c53f235…) its first record, written about 1 s
+// after the roll, is an idle envelope that only sets the session's title. A
+// fresh parser skips it (#2334; it read as a second turn end before) and still
+// counts its totals.
+func TestUnifiedParser_PostTurnSegmentOpensWithTheTitleRecord(t *testing.T) {
 	m := tail(t, tailer.NewTranscriptTailer(
 		subagentSegment("3c53f235-2558-1fcc-5cb8-2061bf37a916", "0000000000000015"), &Parser{}, AdapterName))
-	if m.LastEventType != "turn_done" || sessionTotal(m) != 10841 {
-		t.Fatalf("LastEventType %q, total %d; want turn_done and the session's 10841", m.LastEventType, sessionTotal(m))
+	if m.LastEventType != "" || !m.NoSubstantiveActivity || sessionTotal(m) != 10841 {
+		t.Fatalf("LastEventType %q (nothing but skipped records: %v), total %d; want none, true and the session's 10841",
+			m.LastEventType, m.NoSubstantiveActivity, sessionTotal(m))
 	}
 }
