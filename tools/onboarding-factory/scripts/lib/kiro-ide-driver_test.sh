@@ -51,7 +51,7 @@ cleanup() {
   done
   rm -rf "$TMP"
 }
-is_stand_in() { ps -ww -o command= -p "$1" 2>/dev/null | grep -qF -- "$TMP/stand-in.mjs"; }
+is_stand_in() { [[ "$(ps -ww -o command= -p "$1" 2>/dev/null)" == *"$TMP/stand-in.mjs"* ]]; }
 trap cleanup EXIT
 
 # ─── the stand-in app ────────────────────────────────────────────────────────

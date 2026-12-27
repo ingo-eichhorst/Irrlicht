@@ -124,7 +124,7 @@ stop_app() {
   while [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null && [[ -z "$(own_pids)" ]] && (( n < 20 )); do
     sleep 0.1; n=$((n + 1))
   done
-  if [[ -n "$APP_PID" ]] && own_pids | grep -qx "$APP_PID"; then
+  if [[ -n "$APP_PID" && $'\n'"$(own_pids)"$'\n' == *$'\n'"$APP_PID"$'\n'* ]]; then
     kill -TERM "$APP_PID" 2>/dev/null || true
   else
     signal_own TERM   # the main process is gone and left helpers behind
