@@ -1,0 +1,81 @@
+{
+  "scenario_id": "turn-end-terminal-text",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "turn-end-terminal-text",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** A plain answer ends with a turn_end row, stopReason end_turn, right after the assistant row.\n\n**daemon: full.** The parser makes every turn_end the end of the turn, whatever its stopReason. The answer is a statement, so nothing makes the row wait.\n\n**driver: ready.** One prompt.",
+      "caveats": [
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Vacuous-pass check: the arc is the one of 2-1. What differs is the answer, a full sentence ending in a full stop, so a classifier that takes a statement for a question fails turn_end_terminal's invariant.",
+        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/parser.go",
+          "note": "user and turn_start open the turn, turn_end closes it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/lease.go",
+          "note": "the lease names the owning program and its process id"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "DRIVE_ELICITS=\"send wait_turn sleep\", all this recipe needs"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly this sentence and nothing else: The capital of France is Paris."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
+      "verify": [
+        "the transcript has one assistant row with the sentence and a turn_end row with stopReason end_turn",
+        "the session goes from working to ready and never waits"
+      ],
+      "settings": {},
+      "timeout_seconds": 120
+    }
+  }
+}

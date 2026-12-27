@@ -1,0 +1,82 @@
+{
+  "scenario_id": "user-blocking-question",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "user-blocking-question",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Asked for one short question, Kiro writes it as an assistant row and ends the turn (stopReason end_turn).\n\n**daemon: full.** The parser passes the assistant text on, and the classifier puts a finished turn whose text ends in a question to waiting (IsWaitingForUserInput). This is the text path; Kiro's own pending_interaction row belongs to a tool approval and is not part of this scenario.\n\n**driver: ready.** One prompt; it ends without an answer.",
+      "caveats": [
+        "As the scenario says, the recipe stops at the waiting episode. `waiting → working → ready` after an answer is not shown.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Vacuous-pass check: a daemon that settles the turn in ready fails turn_end_waiting and waiting_dwell. If the model does not ask a question, the run fails there too and says nothing about the daemon: read the assistant row first.",
+        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/parser.go",
+          "note": "user and turn_start open the turn, turn_end closes it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/domain/session/waiting_cue.go",
+          "note": "IsWaitingForUserInput reads the last assistant text"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "DRIVE_ELICITS=\"send wait_turn sleep\", all this recipe needs"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "I want to add a feature to my project but I'm not sure which file it should go in. Ask me exactly ONE short clarifying question to scope it, ending in a question mark, and then stop and wait for my answer. Output only that one question and nothing else."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 8
+        }
+      ],
+      "verify": [
+        "the transcript's assistant row ends in a question mark and turn_end follows it",
+        "the session goes from working to waiting and stays there for at least 4 s"
+      ],
+      "settings": {},
+      "timeout_seconds": 120
+    }
+  }
+}
