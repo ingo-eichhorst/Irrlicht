@@ -73,7 +73,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
 | Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
-| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:637` | None |
+| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:648` | None |
 
 ## Relay
 
@@ -81,11 +81,11 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Listening address | `127.0.0.1:7839` | `core/cmd/irrlichtrelay/main.go:142` | `TestServeFlagDefaults` (`core/cmd/irrlichtrelay/serve_defaults_test.go:9`) |
-| Tokens (`--auth`) | **Off.** Always turn them on with `--auth tokens-file`. | `core/cmd/irrlichtrelay/main.go:145` | `TestServeFlagDefaults` |
-| Allowed browser origins (`--origin-allowlist`) | Loopback origins only, on any port. A list replaces them: to open the dashboard under another host name, put that name in it. Clients that send no `Origin`, such as the daemon, are not checked. | `core/cmd/irrlichtrelay/main.go:147`; applied in `core/cmd/irrlichtrelay/hub.go:177` | `TestOriginChecker` (`core/cmd/irrlichtrelay/hub_test.go:547`), `TestDefaultFlagsAcceptLoopbackOriginsOnly` (line 586) |
-| TLS | **Off.** Use a TLS proxy, or `--tls-cert` and `--tls-key`. | `core/cmd/irrlichtrelay/main.go:143` | `TestServeFlagDefaults` |
-| Listening beyond loopback without tokens | Allowed, with a warning in the log | `core/cmd/irrlichtrelay/main.go:220` | None |
+| Listening address | `127.0.0.1:7839` | `core/cmd/irrlichtrelay/main.go:147` | `TestServeFlagDefaults` (`core/cmd/irrlichtrelay/serve_defaults_test.go:9`) |
+| Tokens (`--auth`) | **Off.** Always turn them on with `--auth tokens-file`. | `core/cmd/irrlichtrelay/main.go:150` | `TestServeFlagDefaults` |
+| Allowed browser origins (`--origin-allowlist`) | Loopback origins only, on any port. A list replaces them: to open the dashboard under another host name, put that name in it. Clients that send no `Origin`, such as the daemon, are not checked. | `core/cmd/irrlichtrelay/main.go:153`; applied in `core/cmd/irrlichtrelay/hub.go:177` | `TestOriginChecker` (`core/cmd/irrlichtrelay/hub_test.go:547`), `TestDefaultFlagsAcceptLoopbackOriginsOnly` (line 586) |
+| TLS | **Off.** Use a TLS proxy, or `--tls-cert` and `--tls-key`. | `core/cmd/irrlichtrelay/main.go:148` | `TestServeFlagDefaults` |
+| Listening beyond loopback without tokens | Refused. `--allow-unauthenticated` permits it, with a warning in the log. | `core/cmd/irrlichtrelay/main.go:231` | `TestRelayRefusesNetworkBindWithoutTokens` (`core/cmd/irrlichtrelay/exposure_live_test.go:15`), `TestRefuseExposureWithoutAuth` (line 63) |
 | Connections | 256 in total, 32 per address | `core/cmd/irrlichtrelay/hub.go:44` | `TestRelayRejectsOverGlobalCap` (`core/cmd/irrlichtrelay/caps_test.go:56`) and `TestRelayRejectsOverPerIPCap` (line 68) pin the behaviour, `TestServeFlagDefaults` the numbers |
 | Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub.go:44` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, `TestServeFlagDefaults` the number |
 | Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:85` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |

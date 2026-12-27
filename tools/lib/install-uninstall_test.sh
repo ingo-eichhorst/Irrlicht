@@ -379,6 +379,9 @@ fi
 # run_daemon_install <root> <with|without> — serve a release tarball through a
 # curl stub and run the real `--daemon-only` path. An unexpected URL fails, so
 # nothing here can reach the network.
+# It poses as v0.6.12, the last release whose standalone daemon was unsigned: on
+# macOS the installer refuses this unsigned stand-in under a newer version
+# (install-verify_test.sh).
 run_daemon_install() {
     local root="$1" notices="$2" asset
     rm -rf "$root/payload" "$root/release"
@@ -406,7 +409,7 @@ while [ "\$#" -gt 0 ]; do
     esac
 done
 case "\$url" in
-    https://github.com/*/releases/download/v9.9.9/*) cp "$root/release/\${url##*/}" "\$output" ;;
+    https://github.com/*/releases/download/v0.6.12/*) cp "$root/release/\${url##*/}" "\$output" ;;
     *) echo "curl stub: unexpected URL \$url" >&2; exit 92 ;;
 esac
 CURL
@@ -415,7 +418,7 @@ CURL
         HOME="$root/home" \
         PATH="$root/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
         IRRLICHT_TEST_APP_PATH="$root/app/Irrlicht.app" \
-        "$INSTALL_RUNNER" "$INSTALL_SH" --daemon-only --version 9.9.9 2>&1
+        "$INSTALL_RUNNER" "$INSTALL_SH" --daemon-only --version 0.6.12 2>&1
 }
 
 root="$(new_env notices)"
