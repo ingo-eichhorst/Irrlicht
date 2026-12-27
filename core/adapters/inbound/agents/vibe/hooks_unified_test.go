@@ -12,6 +12,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/hookjson"
 	"irrlicht/core/internal/contracttesting"
+	"irrlicht/core/pkg/tailer"
 )
 
 // Vibe 3.x's post_agent hook names the session's FOLDER, <save_dir>/unified/<id>,
@@ -124,8 +125,9 @@ func (h receiverUnderTest) assertDroppedQuietly(t *testing.T) {
 // and is removed by this change: the measured
 // 3.1.5 parent body, whose transcript_path is unified/<id>, reaches
 // HandleStopHook exactly once, under <id>, with the session's newest journal
-// segment as the transcript, no text and no cue. Seen red before the fix: the
-// receiver refused the folder as wrong_suffix and dispatched nothing.
+// segment as the transcript. Seen red before the fix: the receiver refused the
+// folder as wrong_suffix and dispatched nothing. What it hands on of the
+// answer is TestPostAgentHook_3xAnswerTextReachesTheTarget's.
 func TestPostAgentHook_A3xSessionFolderDispatchesUnderItsID(t *testing.T) {
 	root := vibeSessionRoot(t)
 	folder, newest := writeUnifiedStore(t, filepath.Join(root, "unified"), measuredParentID,
@@ -137,11 +139,64 @@ func TestPostAgentHook_A3xSessionFolderDispatchesUnderItsID(t *testing.T) {
 	if len(stops) != 1 {
 		t.Fatalf("HandleStopHook called %d times, want 1 (errors logged: %v)", len(stops), h.log.Errors())
 	}
-	if want := (stopCall{sessionID: measuredParentID, transcriptPath: newest}); stops[0] != want {
-		t.Errorf("dispatch = %+v, want %+v: the session, its newest segment, no text and no cue", stops[0], want)
+	if got := stops[0]; got.sessionID != measuredParentID || got.transcriptPath != newest {
+		t.Errorf("dispatch = %+v, want session %s on its newest segment %s", got, measuredParentID, newest)
 	}
 	if errs := h.log.Errors(); len(errs) != 0 {
 		t.Errorf("a 3.x session folder logged %d error(s): %v", len(errs), errs)
+	}
+}
+
+// TestPostAgentHook_3xAnswerTextReachesTheTarget is a defect test (#2334): Vibe
+// 3's body carries the turn's answer as response_text, and the target gets it
+// with the verdict whether it asks the user something. Without it a turn that
+// ended on a question showed ready until the journal's record of the answer was
+// read, which Vibe writes only after the hook. The first case is the measured
+// body unchanged; the others replace its answer. Seen red before the fix: no
+// text and no cue in any case.
+func TestPostAgentHook_3xAnswerTextReachesTheTarget(t *testing.T) {
+	root := vibeSessionRoot(t)
+	folder, _ := writeUnifiedStore(t, filepath.Join(root, "unified"), measuredParentID, "0000000000000001")
+	long := strings.Repeat("One more line of the answer. ", 100) + "Which file should I change?"
+
+	for _, tc := range []struct {
+		name    string
+		answer  string // empty leaves the measured answer
+		wantCue bool
+	}{
+		{name: "the measured answer"},
+		{name: "a question", answer: "Which file should I change?", wantCue: true},
+		{name: "a question after a long answer", answer: long, wantCue: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body map[string]any
+			if err := json.Unmarshal([]byte(measuredHookBody(t, parentBody, folder)), &body); err != nil {
+				t.Fatal(err)
+			}
+			if tc.answer != "" {
+				body["response_text"] = tc.answer
+			}
+			answer, _ := body["response_text"].(string)
+			if answer == "" {
+				t.Fatal("the measured body holds no response_text")
+			}
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h, target := newReceiver(t)
+			if rec := post(t, h, string(raw)); rec.Code != http.StatusOK {
+				t.Errorf("status = %d, want 200", rec.Code)
+			}
+			stops := target.stops()
+			if len(stops) != 1 {
+				t.Fatalf("HandleStopHook called %d times, want 1", len(stops))
+			}
+			want := tailer.TruncateAssistantText(answer)
+			if got := stops[0]; got.lastAssistantText != want || got.waitingCue != tc.wantCue {
+				t.Errorf("text = %q, cue = %v; want %q, %v", got.lastAssistantText, got.waitingCue, want, tc.wantCue)
+			}
+		})
 	}
 }
 

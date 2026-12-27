@@ -4,7 +4,8 @@
 // Exactly one event is installed: post_agent_turn on Vibe 2.19.1 up to
 // 2.21.0, and the same turn-end event under its newer name, post_agent, from
 // 2.21.0 on (#2171, see hookinstaller.go). Both are dispatched to
-// HandleStopHook with an empty text and a false waitingCue.
+// HandleStopHook, with the turn's answer when the body carries it: Vibe 3.x's
+// does, 2.x's does not.
 //
 // Live-fired on 2.21.0 in #2171 (one turn against an isolated dev daemon).
 // The post_agent body carried hook_event_name "post_agent" and a
@@ -21,9 +22,12 @@
 // messages.jsonl; the session lives in unified/<id>/journal/<16 digits>.jsonl
 // segments (#2188, unified.go). Since #2189 the confiner accepts such a folder
 // (WithDirectories) and the receiver dispatches under <id> with the session's
-// current segment (hookTranscript). The body's other fields — agent_name,
-// turn_id, response_text — are not read; the dispatch keeps the empty text and
-// false cue of the 2.x path.
+// current segment (hookTranscript). Its response_text is the turn's final
+// answer (measured in the 3.1.5 capture of 2026-11-30), handed on since #2334.
+// Vibe 3 writes the journal record the parser takes the answer from only after
+// the hook has returned (measured on 3.2.9 in #2334), so without the body's
+// copy the hook's own pass cannot see that the turn ended on a question.
+// agent_name and turn_id are not read.
 //
 // In the 2026-11-30 capture a subagent's turn fired post_agent too, naming its
 // own store, unified/child-<24 hex>, with the parent as parent_session_id,
@@ -76,6 +80,8 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/hookjson"
 	"irrlicht/core/domain/agent"
+	"irrlicht/core/domain/session"
+	"irrlicht/core/pkg/tailer"
 	"irrlicht/core/pkg/transcript"
 	"irrlicht/core/ports/outbound"
 )
@@ -115,6 +121,10 @@ type vibeHookPayload struct {
 	// SessionID is Vibe's own session id, logged only. Never used to derive
 	// the id this adapter dispatches under.
 	SessionID string `json:"session_id"`
+
+	// ResponseText is the turn's final answer. Vibe 3.x sends it; a 2.x body
+	// has no such field, which leaves it empty.
+	ResponseText string `json:"response_text"`
 }
 
 // HookTarget is the interface the handler calls into. Satisfied by
@@ -235,7 +245,9 @@ func serveHookRequest(target HookTarget, consent hookjson.Consent, log outbound.
 	switch payload.HookEventName {
 	case hookEventPostAgentTurn, hookEventPostAgent:
 		log.LogInfo(logComponentHookReceiver, sessionID, "received "+payload.HookEventName)
-		target.HandleStopHook(sessionID, transcriptPath, "", false)
+		target.HandleStopHook(sessionID, transcriptPath,
+			tailer.TruncateAssistantText(payload.ResponseText),
+			session.ProseIndicatesWaiting(tailer.WaitingScanWindow(payload.ResponseText)))
 	default:
 		// Unrecognized hook event — accept but ignore, counted per name and
 		// reported once, in the one place that behaviour is decided for

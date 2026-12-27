@@ -662,6 +662,14 @@ func (d *SessionDetector) isLiveStaleSession(adapter string, ev agent.Event) (st
 // session kept its old state although a turn was running (#2233). A working
 // session keeps the extension because it hides unfinished replies: capped too,
 // the replays of claudecode 2-1, 2-2 and 2-4 showed ready before the Stop hook.
+//
+// A turn-end hook leaves the window of the turn it ended open. The first event
+// after it does not extend that window but ends it turnEndSettleWindow later,
+// however many follow: held for the whole window, the next turn showed
+// working only 2 seconds after its last write (#2334). That event does not get
+// a pass at once, because it can be the first of several records that finish
+// the old turn, and a pass that reads only that one starts a false working.
+//
 // Identity is forwarded to processActivity (only needed for the rare
 // startup-race fallback where state is nil and we want to bootstrap a
 // session with a non-empty Adapter). Coalesced events lose identity at the
@@ -716,7 +724,10 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 	// Coalesce.
 	entry.latest = ev
 	entry.pending = true
-	if !entry.capped {
+	if entry.turnEnded {
+		entry.turnEnded, entry.capped = false, true
+		entry.timer.Reset(turnEndSettleWindow)
+	} else if !entry.capped {
 		entry.timer.Reset(activityDebounceWindow)
 	}
 	d.debounceMu.Unlock()
@@ -724,8 +735,8 @@ func (d *SessionDetector) onActivity(id agent.Identity, ev agent.Event) {
 	d.record(lifecycle.Event{Kind: lifecycle.KindDebounceCoalesced, SessionID: ev.SessionID})
 }
 
-// passResult is what onActivity needs to know about a pass it just ran. The
-// zero value means the pass did not reach a tracked session.
+// passResult is what the debounce window needs to know about a pass that just
+// ran. The zero value means the pass did not reach a tracked session.
 type passResult struct {
 	state string // the session's state after the pass
 	noOp  bool   // the pass read only skipped records
@@ -750,11 +761,31 @@ func (d *SessionDetector) settleDebounceWindow(sid string, entry *debounceEntry,
 	}
 }
 
+// noteHookPass tells the session's open debounce window, if there is one, what
+// the pass of a hook's synthetic event left behind: whether a turn-end hook
+// ended the turn the window was opened in. The window stays an ordinary one
+// when the turn-end hook left the session working (a subagent or a background
+// process still runs), and when another hook runs before the next record, for
+// example because it began new work: a working session has unfinished replies
+// to hide. A hook that comes after that record changes nothing, so the window
+// still ends turnEndSettleWindow after the record. No committed recording has a
+// hook in that time.
+func (d *SessionDetector) noteHookPass(ev agent.Event, res passResult) {
+	if !ev.Synthetic {
+		return
+	}
+	d.debounceMu.Lock()
+	defer d.debounceMu.Unlock()
+	if entry, ok := d.debounce[ev.SessionID]; ok {
+		entry.turnEnded = ev.Terminal && res.state != session.StateWorking
+	}
+}
+
 // processActivityWithoutIdentity is the entry point for paths where no
 // watcher identity is available — debounce-coalesced events and synthetic
 // refresh events. See processActivity for what "no identity" implies.
-func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event, o passOrigin) {
-	d.processActivity(agent.Identity{}, ev, o)
+func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event, o passOrigin) passResult {
+	return d.processActivity(agent.Identity{}, ev, o)
 }
 
 // processActivity handles a (possibly debounced) transcript activity
@@ -767,7 +798,7 @@ func (d *SessionDetector) processActivityWithoutIdentity(ev agent.Event, o passO
 // processActivityWithoutIdentity instead. o says which entry point this pass
 // came from, for the decision trace only.
 //
-// The result describes the pass for onActivity's debounce window.
+// The result describes the pass for the session's debounce window.
 func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o passOrigin) (res passResult) {
 	// Load an existing session and run its load-modify-save under ONE hold of
 	// the PIDManager's state lock. processActivity spawns a PID-discovery
@@ -919,7 +950,8 @@ func (d *SessionDetector) processActivityLocked(id agent.Identity, state *sessio
 	// force-bounce below would otherwise see the stale LastEventType from
 	// the prior turn_done and flip a ready session back to working
 	// (issue #329).
-	skipClassification := state.Metrics != nil && state.Metrics.NoSubstantiveActivity
+	skipClassification := state.Metrics != nil && state.Metrics.NoSubstantiveActivity &&
+		!d.turnEndedUnjudged(state)
 	if skipClassification {
 		pass.skip(lifecycle.SkipNoSubstantiveActivity)
 	}

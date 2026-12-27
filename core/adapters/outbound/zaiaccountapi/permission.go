@@ -32,7 +32,10 @@ func PermissionDeclaration(apply, remove func() error) agent.Agent {
 				"~/.claude/settings.json — and only while that same file still names api.z.ai. A key " +
 				"that exists only in the process environment is not read. The key is never stored, " +
 				"logged or shown; sessions using the same key share one poll, matched by a salted " +
-				"fingerprint that exists only in memory. Toggling off stops every further key read " +
+				"fingerprint that exists only in memory. Z.ai's own usage plugin for Claude Code reads this " +
+				"address too, but Z.ai's documentation does not list it, and its terms limit the GLM Coding " +
+				"Plan to supported tools, so Z.ai may block this read or act against your account. " +
+				"Toggling off stops every further key read " +
 				"and every further request to api.z.ai immediately and discards cached readings; " +
 				"a reading already shown on a session is removed at the next sweep, which runs " +
 				"once a minute.",

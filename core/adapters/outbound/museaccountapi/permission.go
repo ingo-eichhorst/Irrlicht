@@ -36,7 +36,10 @@ func PermissionDeclaration(apply, remove func() error) agent.Agent {
 				"itself calls at startup and for its own /usage panel.",
 			Detail: "Covers both the credential read and the one outbound destination " +
 				"together as one consent row, per issue #2003's own reviewed shape " +
-				"(core/domain/agent.AccountAPIPermissionKey). Toggling off stops every " +
+				"(core/domain/agent.AccountAPIPermissionKey). Meta does not document this address. " +
+				"Its terms say that the key of a coding subscription is for use only with the coding tool, " +
+				"so Meta may see this read as a breach, block it or act against your account. " +
+				"Toggling off stops every " +
 				"further credential read and every further request to " +
 				"api.meta.ai immediately, and discards any cached quota reading.",
 			Apply:  apply,

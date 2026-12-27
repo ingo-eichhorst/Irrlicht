@@ -774,4 +774,18 @@ type Process struct {
 	// the background for quota polling, with no distinguishing argv or cwd
 	// signal, so identity has to come from who launched the process instead.
 	RequireKnownHost bool
+	// HostGatePID is optional and read only with RequireKnownHost. It finds the
+	// process that gate judges, in place of PIDForSession, for an agent whose
+	// PIDForSession also finds processes the gate must leave alone: a session
+	// for which HostGatePID names none is admitted unjudged, and PIDForSession
+	// still binds it (#2330).
+	HostGatePID PIDDiscoverFunc
+
+	// MayClaimPID is optional. It is for an agent whose PIDForSession may name a
+	// process that belongs to another session: one matched by working directory,
+	// or one that has gone on to another session. With it declared, a root is
+	// given a process only when MayClaimPID agrees, also when another root holds
+	// it (#2330). Without it every root is given the process PIDForSession names,
+	// and a root that held it is removed as the replaced one.
+	MayClaimPID PIDClaimFunc
 }

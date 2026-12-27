@@ -20,6 +20,7 @@ import (
 	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
 	"irrlicht/core/ports/inbound"
+	"irrlicht/core/ports/outbound"
 )
 
 // Issue #2188: Vibe 3.x sessions, driven through the session detector with the
@@ -68,13 +69,17 @@ func vibeAgents() []agent.Agent { return []agent.Agent{vibe.Agent()} }
 // root, with the capture's meta.json beside its journal/ — its working
 // directory pointed at a folder that exists, since the capture's does not.
 type vibeFixture struct {
-	t       *testing.T
-	journal string
-	cwd     string
-	pid     int
-	tw      *mockAgentWatcher
-	repo    *mockRepo
-	rec     *mockRecorder
+	t        *testing.T
+	vibeHome string // what VIBE_HOME would be for this session's folder
+	journal  string
+	cwd      string
+	pid      int
+	tw       *mockAgentWatcher
+	repo     *mockRepo
+	rec      *mockRecorder
+	det      *services.SessionDetector // set by start
+	// tracer, when a test sets it, records a line for every pass.
+	tracer outbound.DecisionTracer
 	// listDelay makes the detector's ListAll calls slow, and the startup
 	// re-evaluation, which begins with one, late. Zero except in start's own
 	// test.
@@ -94,13 +99,19 @@ func (r slowListRepo) ListAll() ([]*session.SessionState, error) {
 
 func newVibeFixture(t *testing.T) *vibeFixture {
 	t.Helper()
-	sessionDir := filepath.Join(t.TempDir(), "unified", vibeFixtureID)
+	// Resolved, because the hook receiver hands on resolved paths and macOS's
+	// temp directory sits behind a symlink.
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionDir := filepath.Join(home, "logs", "session", "unified", vibeFixtureID)
 	journal := filepath.Join(sessionDir, "journal")
 	if err := os.MkdirAll(journal, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f := &vibeFixture{
-		t: t, journal: journal, cwd: t.TempDir(), pid: os.Getpid(),
+		t: t, vibeHome: home, journal: journal, cwd: t.TempDir(), pid: os.Getpid(),
 		tw:   newMockAgentWatcher().withIdentity(agent.Identity{Name: vibe.AdapterName}),
 		repo: newMockRepo(),
 		rec:  &mockRecorder{},
@@ -233,6 +244,10 @@ func (f *vibeFixture) start() {
 		CurrentTranscripts: agents.CurrentTranscripts(vibeAgents()),
 	})
 	det.SetRecorder(f.rec)
+	if f.tracer != nil {
+		det.SetDecisionTracer(f.tracer)
+	}
+	f.det = det
 	runDetector(f.t, det)
 	f.barrier()
 }

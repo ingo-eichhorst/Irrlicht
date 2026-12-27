@@ -299,6 +299,17 @@ TARBALL_STAGING="$BUILD_DIR/tarball-staging"
 rm -rf "$TARBALL_STAGING"
 mkdir -p "$TARBALL_STAGING/web"
 cp "$BUILD_DIR/${DAEMON_NAME}-darwin-universal" "$TARBALL_STAGING/${DAEMON_NAME}"
+# site/install.sh --daemon-only refuses a daemon after v0.6.12 without this
+# signature. The identifier is spelled out because the installer asks for it.
+if [[ -n "${DEVELOPER_ID:-}" ]]; then
+    codesign --force --sign "Developer ID Application: ${DEVELOPER_ID}" --options runtime --timestamp \
+        --identifier "$DAEMON_NAME" "$TARBALL_STAGING/${DAEMON_NAME}"
+    echo "  Signed the standalone daemon (Developer ID)"
+else
+    codesign --force --sign - --identifier "$DAEMON_NAME" "$TARBALL_STAGING/${DAEMON_NAME}"
+    echo "  Ad-hoc signed the standalone daemon: site/install.sh will refuse this tarball"
+fi
+codesign --verify --strict "$TARBALL_STAGING/${DAEMON_NAME}"
 copy_web_files "$TARBALL_STAGING/web"
 copy_notices "$TARBALL_STAGING"
 tar -czf "$BUILD_DIR/${DAEMON_NAME}-darwin-universal.tar.gz" -C "$TARBALL_STAGING" .

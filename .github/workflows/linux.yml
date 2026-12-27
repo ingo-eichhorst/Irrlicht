@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # POSIX-sh gate (#1423). This job is the host because ubuntu is the only
       # runner where the property can actually be tested: `/bin/sh` here is
@@ -146,7 +146,7 @@ jobs:
         run: bash tools/lib/site-lint_test.sh
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
           cache: false

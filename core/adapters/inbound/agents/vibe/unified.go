@@ -23,10 +23,11 @@ import (
 // mid-turn: a turn that delegated to a subagent rolled the parent's journal
 // five times in 3 s (0001 → 0027 → 0030 → 0040 → 0042 → 0060, only the last
 // at the turn end). So a segment is not a turn: it may start with any record.
-// A segment opened at a turn end was empty in one session and held the idle
-// envelope a second later in another. Two segments were on disk at a time,
-// the older one unlinked when the next one appeared. A subagent's store,
-// unified/child-*/, is not a session (transcript.VibeUnifiedSessionDir).
+// A segment opened at a turn end was empty in one session and held, a second
+// later, a record that only set the session's title in another
+// (isTitleRecord). Two segments were on disk at a time, the older one unlinked
+// when the next one appeared. A subagent's store, unified/child-*/, is not a
+// session (transcript.VibeUnifiedSessionDir).
 //
 // Some 2.25 and 2.26 installs run the same backend behind the server-assigned
 // experiment vibe_cli_unified_harness_rollout (2.26.1

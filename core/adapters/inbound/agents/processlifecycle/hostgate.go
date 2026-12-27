@@ -82,7 +82,7 @@ type hostGateOutcome string
 const (
 	// hostGateHostMatched is a completed walk that found a curated terminal or
 	// IDE (termProgramByAppName) or an allow-listed embedded host
-	// (knownEmbeddedHostBundleIDs). The ordinary admission.
+	// (knownEmbeddedHostBundleIDs, knownTerminalServers). The ordinary admission.
 	hostGateHostMatched hostGateOutcome = "admitted.host_matched"
 	// hostGateWalkAborted is a walk that could not be completed — a `ps` or
 	// `plutil` that did not ANSWER — so "" says nothing about the host. Admits

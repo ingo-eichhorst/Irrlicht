@@ -36,8 +36,8 @@ IRRLICHT_RELAY_URL=ws://localhost:7839 irrlichd
     irrlichtrelay token issue --label laptop      # secret shown once
   ```
 
-  then uncomment the `--auth tokens-file` block in `docker-compose.yml` and put
-  a TLS-terminating proxy in front. Full recipes (auth, TLS, systemd, the
+  then replace the `command` in `docker-compose.yml` with the commented
+  `--auth tokens-file` block and put a TLS-terminating proxy in front. Full recipes (auth, TLS, systemd, the
   cloned-VM identity gotcha) → **[DEPLOY.md](./DEPLOY.md)**.
 - For a non-container deploy, a system unit ships at
   [`irrlichtrelay.service`](./irrlichtrelay.service).

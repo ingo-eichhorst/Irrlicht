@@ -12,6 +12,19 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
+**Changed: please read this before you upgrade**
+- A relay without tokens no longer starts on an address that other computers can reach. Start it with `--auth tokens-file`, or, if only trusted computers can reach the address, with the new `--allow-unauthenticated`. The default address `127.0.0.1` and installations made with `relay.sh` work as before
+- The `curl` installer for macOS refuses an app that is not signed by Irrlicht's developer, and it checks before it removes the installed one. Versions up to 0.4.6 are unsigned, so `--version` no longer installs them
+
+**Added**
+- `brew uninstall --zap --cask irrlicht` also takes Irrlicht's entries out of the settings of your coding agents
+
+**Security**
+- The standalone macOS daemon (`install.sh --daemon-only`) is signed by the developer, and the installer checks it. For 0.6.12 and older it says that there is no signature
+- The permission texts for the plan quotas of Mistral, Meta, Z.ai and GitHub Copilot say that the provider does not document the address and may object to the read
+- The readers for transcripts, hooks, settings files and quota answers are tested every night with random input
+- The build uses GitHub Actions by commit instead of by tag, so a moved tag cannot change it
+
 ## [0.6.12] — 2026-12-26
 
 ### Sessions named by what they are about, more plan quotas and balances, and stricter network defaults

@@ -76,6 +76,36 @@ var knownEmbeddedHostBundleIDs = map[string]bool{
 	"md.obsidian": true,
 }
 
+// knownTerminalServers names the programs that run terminals without being a
+// terminal app: a CLI in one of their panes or logins has a terminal, but its
+// parent chain leads through the server to launchd, and so names no `.app` at
+// all. Like knownEmbeddedHostBundleIDs, and for the same reason, it backs the
+// session-identity check only and not focus routing.
+//
+// Each name is what `ps -o comm=` printed for that server on macOS 26. screen and
+// zellij are left out: a CLI the gate judges is still rejected in them, as before
+// this list (seen with a native `agy` in screen).
+var knownTerminalServers = map[string]bool{
+	"tmux":         true,
+	"herdr":        true,
+	"sshd-session": true, // only with a tty, see terminalServerName
+}
+
+// terminalServerName returns the knownTerminalServers entry cmdPath runs, or "".
+//
+// sshd-session names its login's terminal in its title: "sshd-session:
+// user@ttys026". Without one it is a command a script may run over SSH
+// ("user@notty") or the login's privileged parent ("user [priv]"), and neither
+// says that a user is there.
+func terminalServerName(cmdPath string) string {
+	program, title, _ := strings.Cut(cmdPath, ": ")
+	name := filepath.Base(program)
+	if !knownTerminalServers[name] || (name == "sshd-session" && !strings.Contains(title, "@ttys")) {
+		return ""
+	}
+	return name
+}
+
 // topLevelAppPath returns the path of the top-level application bundle whose
 // main executable is cmdPath, or "" when cmdPath is not the main executable of
 // a real top-level `.app`. It backs the generic host fallback (for embedded
