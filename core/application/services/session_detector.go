@@ -32,6 +32,16 @@ const orphanTranscriptAge = 2 * time.Minute
 // window are coalesced into a single processing when the timer expires.
 const activityDebounceWindow = 2 * time.Second
 
+// turnEndSettleWindow replaces activityDebounceWindow for the first transcript
+// events after a turn-end hook (see onActivity). It is long enough for an agent
+// to finish writing the turn the hook ended. Vibe 3 writes several records
+// after its hook, the first of which still says the turn is running. In the
+// committed mistral-vibe-v3 recordings the one that sets the session idle is
+// dated at most 16 ms after the hook (#2334). A record that only adds the
+// session's title follows in 6 of the 15, 0.6 to 1.3 s after the hook; this
+// window does not wait for it.
+const turnEndSettleWindow = 250 * time.Millisecond
+
 // staleWorkingRefreshInterval is how often the event loop checks for working
 // sessions that haven't received a transcript activity event recently. When
 // all file-system watcher events for a session are dropped (e.g. subscriber
@@ -97,6 +107,9 @@ type debounceEntry struct {
 	latest  agent.Event
 	pending bool // true when timer is running with a coalesced event
 	capped  bool // true when further events must not extend the window; see onActivity
+	// turnEnded is true when a hook ended the turn this window was opened in,
+	// and no event has arrived since; see noteHookPass.
+	turnEnded bool
 }
 
 // identifiedEvent is the merge-channel element produced by Run(): each
@@ -948,7 +961,8 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 		case ev := <-d.debouncedEvents:
 			// Coalesced events from debounce timers — process in the event
 			// loop goroutine so processActivity never runs concurrently.
-			d.processActivityWithoutIdentity(ev, debouncedOrigin(ev))
+			res := d.processActivityWithoutIdentity(ev, debouncedOrigin(ev))
+			d.noteHookPass(ev, res)
 		case <-refreshTicker.C:
 			d.refreshStaleSessions()
 		case <-pruneTicker.C:
