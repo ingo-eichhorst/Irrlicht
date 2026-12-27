@@ -38,11 +38,20 @@ func (s *PermissionService) hookVersionRefusal(agentName string, p agent.Permiss
 	if probeErr != nil {
 		// A probe that could not run is the state most likely to be misread
 		// later as "the gate checked and approved", so it is said out loud. What
-		// follows from it differs by shape: a single artifact fails open, and a
-		// variant declaration cannot pick its artifact without a version.
-		consequence := "installing anyway — an unreadable version is not an old one"
-		if len(p.Writes.Variants) > 0 {
+		// follows from it depends first on whether the passive signal answered:
+		// resolveInstalledVersion then returns that answer, and the gate grades
+		// it — refusing it, possibly, which is why a promise to install would be
+		// wrong here (#2340 logged exactly that, then the refusal). Without one,
+		// it differs by shape: a single artifact fails open, and a variant
+		// declaration cannot pick its artifact without a version.
+		var consequence string
+		switch _, known := cliversion.Parse(installed); {
+		case known:
+			consequence = fmt.Sprintf("deciding on the version the agent last reported (%s) instead", installed)
+		case len(p.Writes.Variants) > 0:
 			consequence = "the artifact is chosen by the version, so an unreadable one writes nothing new"
+		default:
+			consequence = "installing anyway — an unreadable version is not an old one"
 		}
 		s.log.LogInfo("permissions", "", fmt.Sprintf(
 			"%s: version probe failed (%v); %s", p.Key, probeErr, consequence))

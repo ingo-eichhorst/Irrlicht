@@ -95,6 +95,18 @@
 // deliberately not the word for "checked, nothing to do" ("up_to_date").
 // Absence of a finding and inability to look produce different bytes on disk,
 // which is what TestRefreshVerdicts_UnknownVersionIsNotUpToDate pins.
+//
+// # A logged-out kiro-cli is not refreshed either (#2340)
+//
+// kiro-cli 3.6.2 refuses every `agent` subcommand without a login, so a refresh
+// due while logged out could only fail, after removing the config. That failure
+// then became the hooks permission's effect error for an install whose entries
+// and default agent were in place, and it repeated on every apply. The rule
+// above holds here too: a refresh that cannot be performed is not attempted.
+// kiroReportsLoggedOut decides it, answering yes only to kiro-cli's measured
+// logged-out reply, and the verdict is recorded as "logged_out". That verdict
+// does not move the baseline, so the first apply after a login performs the
+// refresh (TestRefresh_LoggedOutKiroIsNotRegenerated).
 package kirocli
 
 import (
@@ -176,6 +188,10 @@ const (
 	// refreshFailed: a regeneration was due, was attempted, and failed. The
 	// previous config was restored.
 	refreshFailed refreshVerdict = "refresh_failed"
+	// refreshLoggedOut: a regeneration was due, but kiro-cli says nobody is
+	// logged in (kiroReportsLoggedOut), and kiro-cli 3.6.2 refuses `agent
+	// create` then. Not attempted, so the config was never removed (#2340).
+	refreshLoggedOut refreshVerdict = "logged_out"
 )
 
 // rebaselines reports whether this verdict means the recorded baseline should
@@ -245,6 +261,12 @@ func reconcileAgentSnapshot(ctx context.Context, configPath string, justCreated 
 	verdict = decideRefresh(version, rec, fingerprint)
 	if verdict != refreshDue {
 		return version, verdict, false, nil
+	}
+	// Asked only once a refresh is due, and before regenerateFromBuiltinDefault
+	// removes anything: it costs a process, and it is the one question whose
+	// answer can stop the rebuild before the config is taken away.
+	if kiroReportsLoggedOut(ctx) {
+		return version, refreshLoggedOut, false, nil
 	}
 
 	if err := regenerateFromBuiltinDefault(ctx, configPath); err != nil {

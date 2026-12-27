@@ -52,10 +52,34 @@ func installSteerableFakeKiroCLI(t *testing.T) *fakeKiro {
 	f := &fakeKiro{dir: dir}
 	f.setVersion("2.6.0")
 	f.setCreateFails(false)
+	f.setWhoami(whoamiLoggedIn)
 
+	// whoami's logged-out answer is the one measured on kiro-cli 3.6.2
+	// (#2340): {"account":null} on stdout, exit 1, and `agent create` refusing.
+	// The logged-in answer is INVENTED — no login was available to measure it —
+	// so all it may stand for is "not the logged-out answer". "unsupported"
+	// stands for a CLI without `whoami --format json`.
 	script := fmt.Sprintf(`#!/bin/sh
 set -e
 STATE=%q
+echo "$*" >> "$STATE/calls"
+WHOAMI=$(cat "$STATE/whoami")
+if [ "$1" = "whoami" ]; then
+  if [ "$WHOAMI" = "out" ]; then
+    echo '{"account":null}'
+    exit 1
+  fi
+  if [ "$WHOAMI" = "unsupported" ]; then
+    echo "error: unrecognized subcommand 'whoami'" >&2
+    exit 2
+  fi
+  echo '{"account":{"kind":"fake"}}'
+  exit 0
+fi
+if [ "$1" = "agent" ] && [ "$WHOAMI" = "out" ]; then
+  echo "error: You are not logged in, please log in with kiro-cli login" >&2
+  exit 1
+fi
 if [ "$1" = "--version" ]; then
   v=$(cat "$STATE/version")
   if [ "$v" = "__FAIL__" ]; then
@@ -128,6 +152,46 @@ func (f *fakeKiro) setCreateFails(fails bool) {
 	if err := os.WriteFile(filepath.Join(f.dir, "create_fails"), []byte(value), 0o600); err != nil {
 		panic(err)
 	}
+}
+
+// The three answers the steerable stand-in gives to `kiro-cli whoami`.
+const (
+	whoamiLoggedIn    = "in"
+	whoamiLoggedOut   = "out"
+	whoamiUnsupported = "unsupported"
+)
+
+func (f *fakeKiro) setWhoami(mode string) {
+	if err := os.WriteFile(filepath.Join(f.dir, "whoami"), []byte(mode), 0o600); err != nil {
+		panic(err)
+	}
+}
+
+// resetCalls forgets every invocation recorded so far, so calls() reports only
+// what the next pass ran.
+func (f *fakeKiro) resetCalls() {
+	if err := os.WriteFile(filepath.Join(f.dir, "calls"), nil, 0o600); err != nil {
+		panic(err)
+	}
+}
+
+// calls returns one entry per kiro-cli invocation since the last resetCalls,
+// each its argv joined by spaces.
+func (f *fakeKiro) calls() []string {
+	data, err := os.ReadFile(filepath.Join(f.dir, "calls"))
+	if err != nil {
+		panic(err)
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+func ranCall(calls []string, prefix string) bool {
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // steerableKiroHome is kiroInstallerHome's counterpart for the tests that need
@@ -750,6 +814,129 @@ func TestRefresh_FailedRegenerationRestoresTheConfig(t *testing.T) {
 	if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.7.0" {
 		t.Errorf("prompt after recovery = %v, want the 2.7.0 built-in — a failed refresh "+
 			"latched the trigger off", got)
+	}
+}
+
+// TestRefresh_LoggedOutKiroIsNotRegenerated is #2340. kiro-cli 3.6.2 refuses
+// every `agent` subcommand without a login, so a refresh due after an upgrade
+// could only fail: it removed the config, failed `agent create`, restored the
+// old bytes, and returned the failure as the hooks permission's effect error —
+// for an install whose hook entries and default agent were in place — and did
+// all of that again on every apply. A refresh kiro-cli has said it cannot
+// perform is not attempted, the way an unreadable version is not.
+func TestRefresh_LoggedOutKiroIsNotRegenerated(t *testing.T) {
+	_, fake := steerableKiroHome(t)
+	if _, err := EnsureHooksInstalled(); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	configPath := mustAgentConfigPath(t)
+	before, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fake.setVersion("3.6.2")
+	fake.setWhoami(whoamiLoggedOut)
+	fake.resetCalls()
+	if _, err := EnsureHooksInstalled(); err != nil {
+		t.Errorf("a refresh kiro-cli cannot perform while logged out failed the install: %v", err)
+	}
+
+	calls := fake.calls()
+	if !ranCall(calls, "whoami") {
+		t.Fatalf("kiro-cli was never asked whether anyone is logged in (calls: %q); the "+
+			"assertions below would pass for a refresh that was simply not due", calls)
+	}
+	if ranCall(calls, "agent create") {
+		t.Errorf("agent create ran while logged out (calls: %q); the regeneration removes "+
+			"the config before it, so every apply reopened that window", calls)
+	}
+	// LOCK, not red-first proof: the restore made this hold before #2340 too.
+	if after, _ := os.ReadFile(configPath); string(after) != string(before) {
+		t.Errorf("the agent config changed although nothing was regenerated:\nbefore: %s\nafter:  %s",
+			before, after)
+	}
+	if got := readAgentSnapshotState().LastVerdict; got != string(refreshLoggedOut) {
+		t.Errorf("last verdict = %q, want %q", got, refreshLoggedOut)
+	}
+
+	// And it recovers: logged back in, the next pass performs the refresh the
+	// logged-out ones deferred, because the deferral did not move the baseline.
+	fake.setWhoami(whoamiLoggedIn)
+	if _, err := EnsureHooksInstalled(); err != nil {
+		t.Fatalf("install after logging back in: %v", err)
+	}
+	if got := readAgentConfig(t)["prompt"]; got != "built-in as of 3.6.2" {
+		t.Errorf("prompt after logging back in = %v, want the 3.6.2 built-in — the "+
+			"logged-out verdict latched the refresh off", got)
+	}
+}
+
+// TestRefresh_UnrecognisedWhoamiStillRefreshes pins the direction of the
+// login check: only kiro-cli's measured logged-out answer skips a refresh.
+// A CLI that has no `whoami --format json` (or answers something else) gets
+// exactly the refresh it got before #2340, rather than having it latched off by
+// a check that could not read the answer.
+func TestRefresh_UnrecognisedWhoamiStillRefreshes(t *testing.T) {
+	_, fake := steerableKiroHome(t)
+	if _, err := EnsureHooksInstalled(); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+
+	fake.setVersion("2.7.0")
+	fake.setWhoami(whoamiUnsupported)
+	fake.resetCalls()
+	if _, err := EnsureHooksInstalled(); err != nil {
+		t.Fatalf("install after upgrade: %v", err)
+	}
+
+	if calls := fake.calls(); !ranCall(calls, "whoami") {
+		t.Fatalf("kiro-cli was never asked whether anyone is logged in (calls: %q); this "+
+			"test would pass without the check it exists to bound", calls)
+	}
+	if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.7.0" {
+		t.Errorf("prompt = %v, want the 2.7.0 built-in: an unrecognised whoami answer "+
+			"skipped the refresh", got)
+	}
+}
+
+// TestWhoamiSaysLoggedOut is the committed mutation corpus for the login
+// check's reading of `kiro-cli whoami --format json`. Each rejecting row is the
+// input a plausible wrong reading gets wrong: a substring match on "null", a
+// missing key read as a null one, the plain-text reply treated as JSON's.
+func TestWhoamiSaysLoggedOut(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{"measured 3.6.2 logged-out reply, verbatim", "{\"account\":null}\n", true},
+		{"same reply, spaced", `{ "account" : null }`, true},
+		{"an account object (logged-in shape, not measured)", `{"account":{"kind":"fake"}}`, false},
+		{"a null nested under the account", `{"account":{"expires":null}}`, false},
+		{"no account key at all", `{}`, false},
+		{"the plain-format logged-out reply", "Not logged in\n", false},
+		{"a bare null", `null`, false},
+		{"nothing", ``, false},
+		{"a CLI without the subcommand", `error: unrecognized subcommand 'whoami'`, false},
+	} {
+		if got := whoamiSaysLoggedOut(tc.out); got != tc.want {
+			t.Errorf("%s: whoamiSaysLoggedOut(%q) = %v, want %v", tc.name, tc.out, got, tc.want)
+		}
+	}
+}
+
+// TestInstall_LoggedOutFirstGrantStillFails is a LOCK: it passed before #2340
+// and pins what the login check must NOT reach. With no agent config there is
+// no install to keep, so the first `agent create` failing is a real failure to
+// apply and stays one.
+func TestInstall_LoggedOutFirstGrantStillFails(t *testing.T) {
+	_, fake := steerableKiroHome(t)
+	fake.setWhoami(whoamiLoggedOut)
+
+	if _, err := EnsureHooksInstalled(); err == nil {
+		t.Error("a first grant with no agent config and a logged-out kiro-cli reported " +
+			"success; nothing was installed")
 	}
 }
 

@@ -24,7 +24,9 @@
 package kirocli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -102,6 +104,10 @@ func runKiroCLI(ctx context.Context, args ...string) error {
 // bound, which goes through kiroCLILimit. Split out for kiroCLIVersion, which
 // needs the output and wants the tighter budget a read-only probe deserves;
 // every write verb keeps kiroCLITimeout by going through runKiroCLI.
+//
+// The stdout is returned on a non-zero exit too, because one answer arrives
+// that way: `kiro-cli whoami --format json` exits 1 when nobody is logged in
+// (kiroReportsLoggedOut).
 func runKiroCLIOutput(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, kiroCLILimit(timeout))
 	defer cancel()
@@ -124,9 +130,42 @@ func runKiroCLIOutput(ctx context.Context, timeout time.Duration, args ...string
 
 	if err := cmd.Run(); err != nil {
 		combined := strings.TrimSpace(strings.Join([]string{out.String(), errOut.String()}, " "))
-		return "", fmt.Errorf("kirocli: %s %s: %w: %s", kiroCLIBinary, strings.Join(args, " "), err, combined)
+		return out.String(), fmt.Errorf("kirocli: %s %s: %w: %s", kiroCLIBinary, strings.Join(args, " "), err, combined)
 	}
 	return out.String(), nil
+}
+
+// kiroReportsLoggedOut reports whether kiro-cli POSITIVELY says nobody is
+// logged in: `kiro-cli whoami --format json` printing an object whose
+// "account" is null.
+//
+// Measured live on kiro-cli 3.6.2 (2026-12-27, #2340), logged out, against
+// the real ~/.kiro and an empty isolated KIRO_HOME alike: whoami prints
+// {"account":null} on stdout and exits 1, and `agent create`, `agent list` and
+// `agent validate` all refuse with "You are not logged in, please log in with
+// kiro-cli login". The logged-in answer was not measured — no login was
+// available on that machine.
+//
+// Only that answer counts. Anything else — exit 0, a CLI without
+// `whoami --format json`, a hang, output that does not parse — reports false,
+// and the caller proceeds exactly as it did before this check existed: a
+// check that could not read its answer must not latch the refresh off.
+func kiroReportsLoggedOut(ctx context.Context) bool {
+	out, _ := runKiroCLIOutput(ctx, kiroVersionTimeout, "whoami", "--format", "json")
+	return whoamiSaysLoggedOut(out)
+}
+
+// whoamiSaysLoggedOut is kiroReportsLoggedOut's reading of the reply, split out
+// so the replies it must and must not accept are a committed table
+// (TestWhoamiSaysLoggedOut) rather than a claim: an "account" key present and
+// null, nothing else. A missing key is not a null one.
+func whoamiSaysLoggedOut(out string) bool {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		return false
+	}
+	account, ok := doc["account"]
+	return ok && string(bytes.TrimSpace(account)) == "null"
 }
 
 // kiroVersionTimeout bounds `kiro-cli --version`. Shorter than kiroCLITimeout

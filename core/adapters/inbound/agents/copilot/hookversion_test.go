@@ -109,6 +109,23 @@ func TestHooksGate_BelowFloorSaysWhy(t *testing.T) {
 // written copilotVersion, and the zero-transcripts fallback to ""), which the
 // shared contract never reaches at all.
 
+// TestHooksGate_PlaceholderVersionIsUnknown pins #2340: VS Code's embedded
+// Copilot runtime writes its sessions into the same session-state tree, and the
+// one such session seen carried "copilotVersion":"0.0.0". That is an unstamped
+// build, not a release older than the floor, so it has to read as unknown —
+// fall through to the probe, and fail open when that cannot answer — rather
+// than refuse an install that runtime was seen to load.
+func TestHooksGate_PlaceholderVersionIsUnknown(t *testing.T) {
+	writeCopilotSessionWithVersion(t, "0.0.0")
+	gate := hooksVersionGate(t)
+
+	if got := gate.Observed(); got != "" {
+		t.Fatalf("Observed() = %q for a transcript stamped 0.0.0, want empty: a placeholder "+
+			"is an unknown version, and the gate refuses a known 0.0.0 as older than %s",
+			got, minCLIVersion)
+	}
+}
+
 // TestHooksGate_NoTranscriptFallsThroughToProbe pins that a machine with no
 // Copilot sessions yet resolves to "unknown", not to "version 0" — an unread
 // version is not an old one, and refusing here would disable hooks on a fresh
