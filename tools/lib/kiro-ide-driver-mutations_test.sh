@@ -222,6 +222,12 @@ scrub_red "--check blind for an account id" \
 scrub_red "--check blind for text to remove" \
   '      if (after !== text) problems.push' '      if (false) problems.push' \
   "a trace id put back: red"
+scrub_red "an unknown empty list passed on" \
+  ' && Object.keys(value).length > 0;' ';' \
+  "an empty list: refused"
+scrub_red "a session.json that is a list passed on" \
+  ' || Array.isArray(doc)) return' ') return' \
+  "a session.json that is a list: refused"
 scrub_red "session.json passed on unseen" \
   ', "transcript.json": cleanSession };' ' };' \
   "a field of session.json: refused"

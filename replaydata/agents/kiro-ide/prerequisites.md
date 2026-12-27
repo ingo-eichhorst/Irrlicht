@@ -65,8 +65,8 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   two execution contexts, the one with a `.ProseMirror` element. The panel is
   open at once in a new `<D>`. `chat.mjs` does the rest.
 - **The end of a turn** is the `turn_end` row in the session's `messages.jsonl`.
-  In the committed recording it came 5 ms after the answer and 0.9 s after the
-  prompt. The page is never the evidence.
+  In 2-1's recording it came 5 ms after the answer and 0.9 s after the prompt.
+  The page is never the evidence.
 
 ## What the store has, and when
 
@@ -87,8 +87,11 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
 - The lease goes when Kiro quits, and 1.7.76's system prompt no longer has the
   sentence the adapter takes as its second sign of an IDE session. So a daemon
   that starts after Kiro was closed does not list its sessions; with the sentence
-  put back into a copy of the same store it did. No other field was found that
-  names the IDE.
+  put back into a copy of the same store it did. The prompt does have another
+  line that names the IDE, in all ten 1.7.76 sessions looked at; it is not in a
+  recording, because the prompt is replaced. Whether a session of today's kiro-cli
+  can be told apart by it is not checked. No other field names the program:
+  `agentMode` is the same in both, `agentType` changed between IDE versions.
 
 ## What is isolated, and what is not
 

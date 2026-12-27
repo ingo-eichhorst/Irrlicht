@@ -23,7 +23,7 @@
         "The criterion `ready within 1 s of agent launch` cannot be met or measured: a chat without a prompt has no messages.jsonl and no row. Looked at on 2026-12-27 by starting Kiro 1.7.76 without a prompt: the session directory held session.json only. The spec holds the row and the process id to 1 s from the transcript's creation instead.",
         "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
         "Vacuous-pass check: the two limits are what this cell adds to 2-1. A daemon that binds no process id, or binds it late, fails pid_bind.",
-        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
         "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
       ],
       "sources": [

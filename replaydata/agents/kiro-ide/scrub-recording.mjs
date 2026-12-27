@@ -40,8 +40,9 @@ const COMMON = {
 };
 const ROWS = {
   agent_note: { "payload.content": "[session context removed]" },
+  // The lists named here have only been seen empty. An entry in one is refused.
   user: {
-    "payload.content": KEEP,
+    "payload.content": KEEP, "payload.documents": KEEP, "payload.images": KEEP,
     "payload._meta.traceparent": ZERO_TRACE,
     "payload._meta.kiro.userMessageTag": KEEP,
     "payload._meta.kiro.peerPromptGeneration": KEEP,
@@ -74,6 +75,7 @@ const ROWS = {
     "payload.content": "[vendor system prompt removed]",
     "payload.messageId": KEEP, "payload.forcedRole": KEEP,
     "payload.composition.schema": KEEP, "payload.composition.contentChars": KEEP,
+    "payload.composition.steeringFiles": KEEP,
   },
 };
 
@@ -113,7 +115,9 @@ function cleanFields(doc, known, where) {
     for (const key of Object.keys(node)) {
       const at = Array.isArray(node) ? `${path}[]` : path ? `${path}.${key}` : key;
       const value = node[key];
-      if (value !== null && typeof value === "object") walk(value, at);
+      // An empty list or object has no field to look at, so its own name is judged.
+      const nested = value !== null && typeof value === "object" && Object.keys(value).length > 0;
+      if (nested) walk(value, at);
       else if (!Object.hasOwn(known, at)) unknown.push(`field ${at} of ${where}`);
       else if (known[at] !== KEEP) node[key] = known[at];
     }
@@ -157,7 +161,7 @@ function cleanSession(before, replacePaths) {
   } catch {
     doc = null;
   }
-  if (doc === null || typeof doc !== "object") return { after: before, problems: ["session.json is no JSON object"] };
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) return { after: before, problems: ["session.json is no JSON object"] };
   const problems = cleanFields(doc, SESSION, "session.json");
   return { after: `${replacePaths(JSON.stringify(doc, null, 2))}\n`, problems };
 }

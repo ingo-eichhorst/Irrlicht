@@ -21,10 +21,10 @@
       "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** A chat stays open in its window; the next prompt goes into the same session.\n\n**daemon: full.** The session is bound to the process id its lease names, the extension host of the window, and a ready session with a live process is not swept when it is older than the TTL.\n\n**driver: ready.** Two prompts with a sleep between them.",
       "caveats": [
         "The daemon needs IRRLICHT_READY_SESSION_TTL=15s. With the default of 30 min the idle window would prove nothing.",
-        "The recipe idles about 20 s in ready, a real session for hours. idle_window is a lower limit, so a longer idle passes as well.",
+        "The idle has to outlast the TTL (15 s) and one gap between two sweeps, which is 15 s once nothing has died for a while (SweepDeadPIDs). A shorter one could end before any sweep has judged the row. So the recipe sleeps 38 s, about 36 s of it in ready, and idle_window asks for 31 s.",
         "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
         "Vacuous-pass check: idle_window fails on a removal and on any change of state in the window. second_turn_start fails when the row comes back as another session.",
-        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
         "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
       ],
       "sources": [
@@ -75,7 +75,7 @@
         },
         {
           "type": "sleep",
-          "seconds": 22
+          "seconds": 38
         },
         {
           "type": "send",
@@ -91,7 +91,7 @@
       ],
       "verify": [
         "events.jsonl has the same sess_<id> through both turns",
-        "at least 15 s in ready between them, without transcript_removed",
+        "at least 31 s in ready between them, without transcript_removed",
         "the second prompt gives ready → working → ready"
       ],
       "settings": {},

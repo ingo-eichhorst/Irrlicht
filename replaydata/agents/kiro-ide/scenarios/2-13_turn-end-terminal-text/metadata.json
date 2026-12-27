@@ -22,7 +22,7 @@
       "caveats": [
         "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
         "Vacuous-pass check: the arc is the one of 2-1. What differs is the answer, a full sentence ending in a full stop, so a classifier that takes a statement for a question fails turn_start's invariant and turn_end_terminal.",
-        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
         "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
       ],
       "sources": [

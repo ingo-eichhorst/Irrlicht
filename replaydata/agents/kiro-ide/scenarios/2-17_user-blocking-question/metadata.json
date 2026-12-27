@@ -23,7 +23,7 @@
         "As the scenario says, the recipe stops at the waiting episode. `waiting → working → ready` after an answer is not shown.",
         "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
         "Vacuous-pass check: a daemon that settles the turn in ready fails turn_end_waiting and waiting_dwell. If the model does not ask a question, the run fails there too and says nothing about the daemon: read the assistant row first.",
-        "Kiro IDE writes no token counts (usage_summary has credits only), so tokens_nonzero=false and cost_nonzero=false are asserted, as in 2-1.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
         "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
       ],
       "sources": [

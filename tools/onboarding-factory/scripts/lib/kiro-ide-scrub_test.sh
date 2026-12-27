@@ -83,6 +83,10 @@ recording new-field '{"id":"x","timestamp":"t","payload":{"type":"turn_start","e
 refused new-field "a field" "field payload.region of a turn_start row"
 recording new-number '{"id":"x","timestamp":"t","payload":{"type":"turn_start","account":123456789012}}'
 refused new-number "a number" "field payload.account of a turn_start row"
+recording new-list '{"id":"x","timestamp":"t","payload":{"type":"turn_start","accounts":[]}}'
+refused new-list "an empty list" "field payload.accounts of a turn_start row"
+recording filled-list '{"id":"x","timestamp":"t","payload":{"type":"user","content":"ok","documents":[{"name":"client.pdf"}]}}'
+refused filled-list "an entry in a list seen empty so far" "field payload.documents[].name of a user row"
 recording broken-line '{"id":"x","timestamp"'
 refused broken-line "a broken line" "is not JSON"
 # session <name> <jq program> stages a recording whose session.json that program changed.
@@ -95,6 +99,10 @@ session session-field '.accountId = "123456789012"'
 refused session-field "a field of session.json" "field accountId of session.json"
 session session-switch '._meta.kiro.settings.sync = {enabled: false}'
 refused session-switch "a switch of session.json that is off" "field _meta.kiro.settings.sync.enabled of session.json"
+session session-empty '.trust = {"client-project": {}}'
+refused session-empty "an empty object in session.json" "field trust.client-project of session.json"
+session session-list '[]'
+refused session-list "a session.json that is a list" "session.json is no JSON object"
 recording session-broken; printf '{"id":' | tee "$TMP/session-broken/transcript.json" > "$TMP/session-broken.raw/transcript.json"
 refused session-broken "a broken session.json" "session.json is no JSON object"
 

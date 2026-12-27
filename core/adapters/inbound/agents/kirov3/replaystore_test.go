@@ -63,7 +63,8 @@ func TestReplay_ReadsTheRecordedSessionJSON(t *testing.T) {
 }
 
 // TestStageReplayStore_UnreadableSidecar: a sidecar that is there and cannot be
-// read is an error, not a recording without one.
+// read is reported to the caller. The replay engine drops the error and replays
+// without the sidecar, as ReplayStoreStager's contract says.
 func TestStageReplayStore_UnreadableSidecar(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "transcript.json"), 0o755); err != nil {

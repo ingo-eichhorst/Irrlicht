@@ -885,7 +885,9 @@ type TranscriptPathAware interface {
 // next to the recorded transcript (recordingDir/store/…), and to return the
 // transcript path the tailer should open instead of the flat default.
 // Returning "" (or any error) means "no relocation — use the flat path", so a
-// recording without a captured store replays exactly as before.
+// recording without a captured store replays exactly as before. Kiro's parser
+// uses it for a sibling: a recording holds its session.json under another name
+// (#2192).
 type ReplayStoreStager interface {
 	StageReplayStore(tmpDir, recordingDir string) (transcriptPath string, err error)
 }
