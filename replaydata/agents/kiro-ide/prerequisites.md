@@ -84,6 +84,11 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
 - There is no token count per turn or per session, in the transcript,
   `session.json`, the logs or `memories.db`: `usage_summary` has credits and a
   time. So `token_usage` is declared `untraced` for this column.
+- The lease goes when Kiro quits, and 1.7.76's system prompt no longer has the
+  sentence the adapter takes as its second sign of an IDE session. So a daemon
+  that starts after Kiro was closed does not list its sessions; with the sentence
+  put back into a copy of the same store it did. No other field was found that
+  names the IDE.
 
 ## What is isolated, and what is not
 
