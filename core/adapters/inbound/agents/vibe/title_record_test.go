@@ -11,7 +11,8 @@ import (
 	"irrlicht/core/pkg/tailer"
 )
 
-// Issue #2334: the record that only sets a session's title.
+// Issue #2334: records that change a session's envelope after its turn has
+// ended, first of all the one that sets its title.
 
 const (
 	vibe3Recordings  = "../../../../../replaydata/agents/mistral-vibe-v3/scenarios/*/recordings/*/transcript.jsonl"
@@ -34,32 +35,40 @@ func decodeLine(t *testing.T, line string) map[string]any {
 	return raw
 }
 
-// withoutTitle is an envelope less what a rename changes.
-func withoutTitle(t *testing.T, env map[string]any) map[string]any {
-	t.Helper()
-	b, err := json.Marshal(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := decodeLine(t, string(b))
-	sess := jsonObject(out, "session")
-	for _, key := range []string{"title", "titleSource", "updatedAt"} {
-		delete(sess, key)
-	}
-	return out
+// turnState is what an envelope says of the session's latest turn. When it
+// differs from the envelope before, a turn began, went on or ended.
+type turnState struct {
+	id, status  string
+	completedAt int64
 }
 
-// Red-first (#2334), over every committed Vibe 3 recording: an idle record is
-// skipped when it differs from the envelope before it in nothing but the title,
-// and is read as a turn end otherwise. The comparison knows the record before
-// it, which the parser does not. Seen red on origin/main (83e996743): each of
-// the six title records read as turn_done.
+func turnOf(env map[string]any) turnState {
+	turn := jsonObject(env, "latestTurn")
+	return turnState{jsonString(turn, "id"), jsonString(turn, "status"), jsonInt(turn, "completedAt")}
+}
+
+// Red-first (#2334), over every committed Vibe 3 recording: an idle record in
+// which a turn ended is read as a turn end, and one in which none did is
+// skipped. The test compares the latest turn with the envelope before, which
+// the parser cannot. Seen red on origin/main (83e996743): each of the six title
+// records read as turn_done. It also holds each turn end to the dates that
+// isTitleRecord goes by.
+//
+// Two kinds of record in which no turn ended still read as turn ends, as they
+// did before #2334, because the rule leaves them out on purpose. One is from a
+// session without a title. The other brings a history entry: that is how a
+// compaction settles, and a daemon started in the middle of one has nothing else
+// to end it by (unifiedState.compacting). In 2-12's compaction, which has all
+// the recorded ones without a title, this costs nothing: a parser that has read
+// the /compact takes them for activity. After a `!` command, whose output joins
+// the history of the idle session, it has a price: the ready session flips
+// through working (2-15 on Vibe 3.2.9, within 0.2 ms).
 func TestTitleRecord_InEveryRecording(t *testing.T) {
 	files, err := filepath.Glob(vibe3Recordings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	titles, turnEnds := 0, 0
+	skips, turnEnds := 0, 0
 	for _, file := range files {
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -68,37 +77,67 @@ func TestTitleRecord_InEveryRecording(t *testing.T) {
 		var before map[string]any
 		for line := range strings.Lines(string(b)) {
 			raw := decodeLine(t, line)
-			env := envelopeOf(jsonString(raw, "type"), jsonObject(raw, "payload"))
+			payload := jsonObject(raw, "payload")
+			env := envelopeOf(jsonString(raw, "type"), payload)
 			if env == nil {
 				continue
 			}
-			titled := jsonString(jsonObject(env, "session"), "title") != jsonString(jsonObject(before, "session"), "title") &&
-				reflect.DeepEqual(withoutTitle(t, env), withoutTitle(t, before))
+			ended, sess := turnOf(env) != turnOf(before), jsonObject(env, "session")
 			before = env
-			if jsonString(jsonObject(jsonObject(env, "session"), "status"), "type") != "idle" {
+			if jsonString(jsonObject(sess, "status"), "type") != "idle" {
 				continue
 			}
 
 			ev, where := parseLine(t, line), filepath.Base(filepath.Dir(file))+" record "+jsonNumber(raw, "sequence")
-			switch {
-			case !titled:
-				turnEnds++
+			if ended || jsonString(sess, "title") == "" || len(jsonObjects(payload, "delta")) != 1 {
+				if ended {
+					turnEnds++
+					if end, last := turnOf(env).completedAt, jsonInt(sess, "updatedAt"); end < last {
+						t.Errorf("%s: the turn ended %d ms before the session's last change; isTitleRecord relies on 0", where, last-end)
+					}
+				}
 				if ev.Skip || ev.EventType != "turn_done" {
 					t.Errorf("%s: %q (skip %v), want a turn end", where, ev.EventType, ev.Skip)
 				}
-			default:
-				titles++
-				if !ev.Skip {
-					t.Errorf("%s only sets the title and reads as %q, want it skipped", where, ev.EventType)
-				}
-				if ev.Tokens == nil || ev.Contribution == nil {
-					t.Errorf("%s: tokens %v, contribution %v; a skipped title record still carries both", where, ev.Tokens, ev.Contribution)
-				}
+				continue
+			}
+			skips++
+			if !ev.Skip {
+				t.Errorf("%s: no turn ended and it reads as %q, want it skipped", where, ev.EventType)
+			}
+			if ev.Tokens == nil || ev.Contribution == nil {
+				t.Errorf("%s: tokens %v, contribution %v; a skipped record still carries both", where, ev.Tokens, ev.Contribution)
 			}
 		}
 	}
-	if titles < 6 || turnEnds < 15 {
-		t.Fatalf("saw %d title records and %d turn ends in %d recordings, want at least 6 and 15", titles, turnEnds, len(files))
+	if skips < 6 || turnEnds < 15 {
+		t.Fatalf("saw %d records to skip and %d turn ends in %d recordings, want at least 6 and 15", skips, turnEnds, len(files))
+	}
+	t.Logf("%d records to skip and %d turn ends in %d recordings", skips, turnEnds, len(files))
+}
+
+// Red-first (#2334): the skipped record need not set a title. After /goal, Vibe
+// injects a note into the idle session and writes an envelope in which only
+// updatedAt has moved (measured on 3.2.9). Nothing ended there, whether or not
+// the parser has read the turn end before it. Seen red on origin/main
+// (83e996743): it read as turn_done both times.
+func TestTitleRecord_OnlyTheTimeMoved(t *testing.T) {
+	const ended = 1795962690000
+	at := func(updated int) map[string]any {
+		env := envelope(map[string]any{"type": "idle"}, map[string]any{"id": "t1", "status": "completed", "completedAt": ended})
+		session := env["session"].(map[string]any)
+		session["title"], session["updatedAt"] = "Echo hello command", updated
+		return record(t, "projection_delta", delta(setEnvelope(env)))
+	}
+	p := &Parser{}
+	if ev := parse(p, at(ended)); ev.Skip || ev.EventType != "turn_done" {
+		t.Fatalf("the turn end reads as %q (skip %v), so what follows shows nothing", ev.EventType, ev.Skip)
+	}
+	parse(p, record(t, recordCommandReserved, map[string]any{"client_command_id": "c1", "method": "session/context/inject"}))
+	for name, reader := range map[string]*Parser{"the turn's own parser": p, "a fresh parser": {}} {
+		if ev := parse(reader, at(ended+6212)); !ev.Skip {
+			t.Errorf("%s reads it as %q, want it skipped", name, ev.EventType)
+		}
 	}
 }
 
@@ -107,8 +146,8 @@ func jsonNumber(m map[string]any, key string) string {
 	return string(b)
 }
 
-// Locks (#2334), except the two title records at the top: a record that is like
-// one in all but one respect keeps the meaning it had.
+// Locks (#2334), except the two records at the top, which are skipped: a record
+// that is like them in all but one respect keeps the meaning it had.
 func TestTitleRecord_WhatStaysATurnEnd(t *testing.T) {
 	const ended, later = 1795962690000, 1795962700000 // later is envelope's updatedAt
 	for _, tc := range []struct {
@@ -117,7 +156,7 @@ func TestTitleRecord_WhatStaysATurnEnd(t *testing.T) {
 		ops  []map[string]any
 		want string // "" is skipped
 	}{
-		{name: "the title record itself"},
+		{name: "the title record itself"}, // to the parser, any record in which only the envelope moved
 		{name: "after an interrupted turn", edit: func(_, _, turn map[string]any) { turn["status"] = "interrupted" }},
 		{name: "the turn ends with it", want: "turn_done",
 			edit: func(_, _, turn map[string]any) { turn["completedAt"] = later }},

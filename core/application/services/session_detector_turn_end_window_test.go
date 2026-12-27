@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -293,16 +294,29 @@ func TestHookTurnEnd_WorkingSessionKeepsExtendingTheWindow(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newHookTailFixture(t, busy)
-			f.activity("the write that opens the window", false, false)
-			tc.hook(f)
-			f.requireState(session.StateWorking, "after the hook")
+			untilTheWritesKeepUp(t, func() bool {
+				f := newHookTailFixture(t, busy)
+				opened := time.Now()
+				f.activity("the write that opens the window", false, false)
+				tc.hook(f)
+				f.requireState(session.StateWorking, "after the hook")
 
-			f.set(done)
-			f.writeSteadily(func() { f.requireState(session.StateWorking, "during steady writes") })
-			// The pause closes the window. Without this the loop above would
-			// also pass on a detector that never reads the transcript again.
-			f.await("ready after the writes stopped", func() bool { return f.state() == session.StateReady })
+				f.set(done)
+				keptUp := f.writeSteadily(opened, func() string {
+					if got := f.state(); got != session.StateWorking {
+						return fmt.Sprintf("during steady writes: state = %q, want %q", got, session.StateWorking)
+					}
+					return ""
+				})
+				if !keptUp {
+					return false
+				}
+				// The pause closes the window. Without this the writes above
+				// would also pass on a detector that never reads the transcript
+				// again.
+				f.await("ready after the writes stopped", func() bool { return f.state() == session.StateReady })
+				return true
+			})
 		})
 	}
 }
@@ -311,33 +325,67 @@ func TestHookTurnEnd_WorkingSessionKeepsExtendingTheWindow(t *testing.T) {
 // hook shortens the window. After a hook that says the turn is waiting for an
 // approval, no pass runs while the agent keeps writing, as before.
 func TestHookTurnEnd_OtherHooksLeaveTheWindowAlone(t *testing.T) {
-	f := newHookTailFixture(t, session.SessionMetrics{LastEventType: "user_message", UserTurns: 1})
-	f.activity("the write that opens the window", false, false)
-	f.pass("the approval hook's pass", func() {
-		f.det.HandlePermissionHook(hookTailSID, hookTailPath, session.HookPermissionRequest)
-	})
-	f.requireState(session.StateWaiting, "after the approval hook")
+	untilTheWritesKeepUp(t, func() bool {
+		f := newHookTailFixture(t, session.SessionMetrics{LastEventType: "user_message", UserTurns: 1})
+		opened := time.Now()
+		f.activity("the write that opens the window", false, false)
+		f.pass("the approval hook's pass", func() {
+			f.det.HandlePermissionHook(hookTailSID, hookTailPath, session.HookPermissionRequest)
+		})
+		f.requireState(session.StateWaiting, "after the approval hook")
 
-	passes := f.repo.savesCount()
-	f.writeSteadily(func() {
-		if got := f.repo.savesCount(); got != passes {
-			t.Fatalf("a pass ran during steady writes (%d saves, want %d)", got, passes)
+		passes := f.repo.savesCount()
+		keptUp := f.writeSteadily(opened, func() string {
+			if got := f.repo.savesCount(); got != passes {
+				return fmt.Sprintf("a pass ran during steady writes (%d saves, want %d)", got, passes)
+			}
+			return ""
+		})
+		if !keptUp {
+			return false
 		}
+		f.await("the pass after the writes stopped", func() bool { return f.repo.savesCount() > passes })
+		return true
 	})
-	f.await("the pass after the writes stopped", func() bool { return f.repo.savesCount() > passes })
 }
 
+// maxWriteGap is how far apart two writes may be for writeSteadily to judge
+// anything: the 2 s window has then not closed on its own.
+const maxWriteGap = 1500 * time.Millisecond
+
 // writeSteadily sends a write every 100 ms for 1.2 s, well past
-// turnEndSettleWindow and short of the 2 s window, and runs check after each.
-func (f *hookTailFixture) writeSteadily(check func()) {
+// turnEndSettleWindow and short of the 2 s window, and fails the test on the
+// first complaint. It reports false, and judges nothing, once a reading was
+// taken more than maxWriteGap after the write before: the host was too loaded,
+// and the window may have closed on its own. opened is when the window opened.
+func (f *hookTailFixture) writeSteadily(opened time.Time, complaint func() string) bool {
 	f.t.Helper()
-	last := time.Now()
-	for start := last; time.Since(start) < 1200*time.Millisecond; time.Sleep(100 * time.Millisecond) {
+	last := opened
+	for start := time.Now(); time.Since(start) < 1200*time.Millisecond; time.Sleep(100 * time.Millisecond) {
+		sent := time.Now()
 		f.tw.ch <- agent.Event{Type: agent.EventActivity, SessionID: hookTailSID, TranscriptPath: hookTailPath}
-		if gap := time.Since(last); gap > 1500*time.Millisecond {
-			f.t.Skipf("host too loaded: %v between writes, so the window may have closed on its own", gap)
+		wrong := complaint()
+		if time.Since(last) > maxWriteGap {
+			return false
 		}
-		last = time.Now()
-		check()
+		if wrong != "" {
+			f.t.Fatal(wrong)
+		}
+		last = sent
+	}
+	return true
+}
+
+// untilTheWritesKeepUp runs scenario, each time on a session of its own, until
+// one run was fast enough to judge (writeSteadily). A host that never manages
+// one fails the test: a skip shows only under -v, so the lock would be off
+// without anyone knowing.
+func untilTheWritesKeepUp(t *testing.T, scenario func() bool) {
+	t.Helper()
+	start := time.Now()
+	for runs := 1; !scenario(); runs++ {
+		if elapsed := time.Since(start); elapsed > 30*time.Second {
+			t.Fatalf("host too loaded: in each of %d runs over %v some write came more than %v after the one before", runs, elapsed, maxWriteGap)
+		}
 	}
 }
