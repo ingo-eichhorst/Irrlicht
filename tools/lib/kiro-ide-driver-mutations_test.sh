@@ -186,7 +186,7 @@ scrub_red "rows not filled up" \
   'return clean + " ".repeat(Math.max(spare, 0));' 'return clean;' \
   "every row keeps its byte length"
 scrub_red "an unknown row type passed on" \
-  '  if (!Object.hasOwn(ROWS, type)) return [`row type "${type}"`];' '  if (!Object.hasOwn(ROWS, type)) return [];' \
+  'return [notListed(`row type "${type}"`)];' 'return [];' \
   "a row type: refused"
 scrub_red "an unknown field passed on" \
   'unknown.push(`field ${at} of ${where}`);' '{}' \

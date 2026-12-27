@@ -185,7 +185,7 @@ sed "s/00-0\{32\}-0\{16\}-00/$TRACE/" "$TMP/traced/transcript.jsonl" > "$TMP/t" 
 check "$TMP/traced"
 assert_has "a trace id put back: red" "still holds text that is to be removed" "$OUT"
 recording rooted; scrub rooted
-jq '.workspacePaths = ["/srv/client"]' "$TMP/rooted.raw/transcript.json" > "$TMP/rooted/transcript.json"
+jq '.workspacePaths = ["/srv/client"]' "$TMP/good/transcript.json" > "$TMP/rooted/transcript.json"
 check "$TMP/rooted"
 assert_has "another workspace put back into session.json: red" "transcript.json still holds text that is to be removed" "$OUT"
 jq '.region = "eu"' "$TMP/good/transcript.json" > "$TMP/rooted/transcript.json"
