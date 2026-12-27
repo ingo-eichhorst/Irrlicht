@@ -1345,8 +1345,9 @@ if want go; then
   # counter, and the per-column suites smoke-test.sh runs (codex's boot gates,
   # deepseek-harness's child-turn and parent-ready, mistral-vibe-v3's archive
   # and stub driver) test files beside them; plus the vibe adapter's committed
-  # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay.
-  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.(sh|mjs)$|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
+  # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay, and every
+  # kiro-ide file: kiro-ide-scrub_test.sh reads the committed recordings (#2192).
+  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.(sh|mjs)$|^replaydata/agents/kiro-ide/|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
                   "recording-rig smoke test" bash tools/onboarding-factory/scripts/smoke-test.sh
   # linux.yml's replay-fixtures step, run natively — see the header. Scoped to
   # everything a golden is derived from: the recordings themselves, the replay

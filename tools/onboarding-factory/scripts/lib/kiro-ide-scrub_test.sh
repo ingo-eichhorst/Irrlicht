@@ -91,6 +91,13 @@ refused mail "a mail address" "a mail address"
 recording name "{\"id\":\"x\",\"timestamp\":\"t\",\"payload\":{\"type\":\"assistant\",\"content\":\"hello $ME, ok\"}}"
 refused name "the user name" "still holds the user name"
 
+recording elsewhere "{\"id\":\"x\",\"timestamp\":\"t\",\"payload\":{\"type\":\"assistant\",\"content\":\"see $HOME/clients/x.md\"}}"
+refused elsewhere "a file outside the workspace" "a home directory: $HOME"
+# A user name with a dot, which this host's may not have.
+echo 'const os = require("os"); os.userInfo = () => ({ username: "first.last" }); require("module").syncBuiltinESMExports();' > "$TMP/dotted.cjs"
+recording dotted '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"hello first.last."}}'
+NODE_OPTIONS="--require=$TMP/dotted.cjs" refused dotted "a user name with a dot" "still holds the user name"
+
 section grown "a row that would get longer is refused"
 recording grown '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"see /w1/x"}}'
 WORK_BEFORE="$WORK"; WORK=/w1
@@ -122,6 +129,28 @@ assert_eq "a refused one stops the run" 1 "$RC"
 assert_has "a refused one is written down" "manifest: scrub_refused" "$OUT"
 rig 1 other
 assert_eq "a column without a cleaner is left alone" "went on" "$OUT"
+
+section promote "promote-recording.sh asks again"
+PROMOTE="$ROOT/tools/promote-recording.sh"
+BLOCK="$(sed -n '/^# BEGIN scrub_check$/,/^# END scrub_check$/p' "$PROMOTE")"
+assert_has "the block is there" 'node "$SCRUBBER" --check' "$BLOCK"
+if (( $(grep -n 'BEGIN scrub_check' "$PROMOTE" | cut -d: -f1) < $(grep -n 'cp "$STAGED_DIR/' "$PROMOTE" | head -n1 | cut -d: -f1) )); then
+  pass "before anything is copied"
+else
+  fail "before anything is copied" "the block comes after the first cp"
+fi
+promote() { # <agent> <staged dir>
+  OUT="$(REPO_ROOT="$ROOT" AGENT="$1" STAGED_DIR="$2" bash -c "$BLOCK"$'\n''echo "went on"' 2>&1)"; RC=$?
+}
+recording staged
+promote kiro-ide "$TMP/staged"
+assert_eq "a raw recording is not promoted" 1 "$RC"
+assert_has "a raw recording: says what is left" "still holds text that is to be removed" "$OUT"
+scrub staged
+promote kiro-ide "$TMP/staged"
+assert_eq "a cleaned one is" "0:went on" "$RC:$OUT"
+promote kiro-cli "$TMP/staged.raw"
+assert_eq "a column without a cleaner is not asked" "0:went on" "$RC:$OUT"
 
 section check "--check finds each kind of trace in a recording that has one"
 plant() { # <label> <text for the reply> <want>

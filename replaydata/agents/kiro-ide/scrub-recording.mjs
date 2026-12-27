@@ -11,8 +11,9 @@
 //
 // WHAT GOES. Kiro's store holds more than a turn: its system prompt
 // (session_start), a session context (agent_note), the request ids of the
-// account's calls, and host paths with the user's name. The replay needs none
-// of them (core/adapters/inbound/agents/kirov3/parser.go reads none).
+// account's calls, and host paths with the user's name. The run's own store and
+// workspace get fixed names; any other path of the host is refused. The replay
+// needs none of them (core/adapters/inbound/agents/kirov3/parser.go reads none).
 //
 // KNOWN FIELDS ONLY. Every field of every row type is listed below, to keep or
 // to replace. A type or field that is not listed is refused, not passed on and
@@ -23,7 +24,7 @@
 // with spaces to its old byte length, which JSON allows.
 
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
 const KEEP = true;
@@ -74,7 +75,7 @@ const ROWS = {
 };
 
 const HOST_TRACES = [
-  ["a home directory", /\/(?:Users|home)\/(?!user\b)[^/"\s]+/],
+  ["a home directory", /\/(?:Users|home)\/[^/"\s]+/],
   ["a temp directory of the host", /\/(?:private|tmp|var\/folders)\//],
   ["a mail address", /[\w.+-]+@[\w-]+\.[a-z]{2,}/i],
   ["an AWS account or profile id", /\barn:aws/],
@@ -120,6 +121,13 @@ function cleanTranscript(before, replacePaths) {
   return { after: lines.join("\n"), problems };
 }
 
+// holdsWord finds a name that stands on its own, dots in it included: "ingo" in
+// "by ingo." but not in "ingots".
+function holdsWord(text, word) {
+  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}_-])${literal}(?![\\p{L}\\p{N}_-])`, "u").test(text);
+}
+
 const isTranscript = (name) => name === "transcript.jsonl";
 const recordingFiles = (dir) => readdirSync(dir).filter((n) => /\.(jsonl|json|golden)$/.test(n));
 
@@ -150,9 +158,8 @@ function pathReplacer(workspace) {
   const real = (p) => {
     try { return realpathSync(p); } catch { return p; }
   };
-  const pairs = [
-    [process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"], [homedir(), "/home/user"],
-  ].flatMap(([from, to]) => [[from, to], [real(from), to]])
+  const pairs = [[process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"]]
+    .flatMap(([from, to]) => [[from, to], [real(from), to]])
     .sort((a, b) => b[0].length - a[0].length);
   return (text) => pairs.reduce((t, [from, to]) => t.replaceAll(from, to), text);
 }
@@ -172,7 +179,7 @@ function scrub(dir, workspace) {
     }
     problems.push(...hostTraces(name, after));
     for (const [what, word] of personal) {
-      if (after.split(/[^\p{L}\p{N}_-]+/u).includes(word)) problems.push(`${name} still holds the ${what}`);
+      if (holdsWord(after, word)) problems.push(`${name} still holds the ${what}`);
     }
     cleaned.push([join(dir, name), after]);
   }

@@ -158,6 +158,16 @@ if [[ ! -f "$STAGED_DIR/events.jsonl" ]]; then
   echo "promote: no staged events.jsonl at $STAGED_DIR" >&2
   exit 1
 fi
+# BEGIN scrub_check
+# A column with a cleaner (run-cell.sh's scrub_recording block) promotes only
+# what passes its check. The run alone does not settle that: a refused one leaves
+# the raw files staged, and run-cell-multi.sh does not clean (#2192).
+SCRUBBER="$REPO_ROOT/replaydata/agents/$AGENT/scrub-recording.mjs"
+if [[ -f "$SCRUBBER" ]] && ! node "$SCRUBBER" --check "$STAGED_DIR"; then
+  echo "promote: $STAGED_DIR is not cleaned; $SCRUBBER names what is left" >&2
+  exit 1
+fi
+# END scrub_check
 if [[ "$EXECUTION_PROFILE" == "$PROFILE_DESKTOP_LOCAL" ]]; then
   DESKTOP_SESSION_ID="$(jq -r '.cliSessionId // empty' "$STAGED_DIR/desktop-registry.json" 2>/dev/null || true)"
   DESKTOP_WORKSPACE="$(jq -r '.cwd // empty' "$STAGED_DIR/desktop-registry.json" 2>/dev/null || true)"

@@ -219,7 +219,7 @@ start_case() {
   env -i HOME="$CASE/home" PATH="$WITH_KIRO:$TOOLS:/usr/bin:/bin" TMPDIR="$TMP" USER="${USER:-u}" \
     KIRO_HOME="$CASE/kiro-home" FACTORY_TOKEN=stand-in-secret KIRO_API_KEY=stand-in-secret ELECTRON_RUN_AS_NODE=1 \
     KIRO_QUIT_WAIT_S=4 "$@" \
-    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$DRIVER" "$CASE/staging" unused "$timeout" /nonexistent "$script" > "$CASE/out" 2>&1 &
+perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "${CASE_DRIVER:-$DRIVER}" "$CASE/staging" unused "$timeout" /nonexistent "$script" > "$CASE/out" 2>&1 &
   echo $! > "$CASE/driver.pid"
 }
 # end_case <name> waits for it and sets CASE, RC, REASON and OUT.
@@ -281,6 +281,7 @@ if (( ! SKIPPING )); then
   DATA="$(sed -n 's/^--user-data-dir=//p' <<< "$ARGV")"
   assert_has "the app got the isolated store" "KIRO_HOME=$CASE/kiro-home" "$ENVIRON"
   assert_eq "the app got no token, no API key, no Electron switch" "" "$(grep -E 'stand-in-secret|ELECTRON' <<< "$ENVIRON")"
+  assert_has "the app does not fetch the login shell's environment" "VSCODE_CLI=1" "$ENVIRON"
   assert_has "the recently-opened list is the run's own" "--shared-data-dir=$DATA/" "$ARGV"
   assert_has "the extensions are the run's own" "--extensions-dir=$DATA/" "$ARGV"
   assert_has "the app may not update itself" "--disable-updates" "$ARGV"
@@ -365,6 +366,18 @@ start_case sigterm '{"turn":"never ends"}' 55 "$TURN"
 start_case sigint '{"turn":"never ends"}' 55 "$TURN"
 signal_when_running sigterm TERM
 signal_when_running sigint INT
+# The same signal at its worst moment: the app is forked, and the driver has not
+# noted its pid yet. A copy of the driver sends it to itself there.
+if (( ! SKIPPING )); then
+  mkdir -p "$TMP/tree/agents/kiro-ide"
+  ln -s "$ROOT/replaydata/_lib" "$TMP/tree/_lib"
+  cp "$ROOT/replaydata/agents/kiro-ide/chat.mjs" "$TMP/tree/agents/kiro-ide/"
+  awk '/^  APP_PID=\$!$/ { print "  kill -TERM $$"; n++ } { print } END { exit n != 1 }' "$DRIVER" > "$TMP/tree/agents/kiro-ide/driver-interactive.sh" ||
+    fail "TERM right after the fork" "the line that notes the pid was not found, so nothing was tested"
+  chmod +x "$TMP/tree/agents/kiro-ide/driver-interactive.sh"
+fi
+CASE_DRIVER="$TMP/tree/agents/kiro-ide/driver-interactive.sh" start_case at-the-fork '{}' 40 "$TURN"
+end_case at-the-fork; (( SKIPPING )) || assert_eq "TERM right after the fork: exit reason" "nonzero(143)" "$REASON"; app_is_gone "TERM right after the fork"
 end_case sigterm; (( SKIPPING )) || assert_eq "TERM: exit reason" "nonzero(143)" "$REASON"; app_is_gone "TERM"
 end_case sigint;  (( SKIPPING )) || assert_eq "INT: exit reason" "nonzero(130)" "$REASON"; app_is_gone "INT"
 

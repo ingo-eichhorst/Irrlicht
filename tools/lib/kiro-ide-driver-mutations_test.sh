@@ -10,8 +10,9 @@
 #                           prompt that arrived and was sent, its own time limit
 #   scrub-recording.mjs     unknown types and fields, row length, host traces,
 #                           personal words, all-or-nothing writing, --check
-#   the shared rig          run-cell's cleaning step, the home row, the hook
-#                           wait's shortcut, righome's NoHooks
+#   the shared rig          run-cell's cleaning step and promote-recording's
+#                           check, the home row, the hook wait's shortcut,
+#                           righome's NoHooks
 #
 # The rows for agent_preflight's kiro-ide arm are in
 # agent-preflight-mutations_test.sh.
@@ -119,6 +120,9 @@ driver_red "an app without its program started" preconditions \
 driver_red "the caller's environment handed on" ok \
   '  env -i "${env_args[@]}" "$APP_BIN"' '  env "${env_args[@]}" "$APP_BIN"' \
   "the app got no token, no API key, no Electron switch"
+driver_red "the login shell's environment fetched" ok \
+  $'  printf \'VSCODE_CLI=1\\0\'\n' '' \
+  "the app does not fetch the login shell's environment"
 driver_red "the operator's recently-opened list" ok \
   $'    --shared-data-dir="$APP_DATA/shared" \\\n' '' \
   "the recently-opened list is the run's own"
@@ -173,6 +177,9 @@ driver_red "an unknown step passed over" script \
 driver_red "a refused run leaves the app" start \
   $'  echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"\n  stop_app || true' $'  echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"' \
   "signed out: the app and its helpers are gone"
+driver_red "an app without a noted pid left running" signals \
+  $'  [[ -n "$APP_DATA" ]] || return 0\n  local n=0' $'  [[ -n "$APP_PID" ]] || return 0\n  local n=0' \
+  "TERM right after the fork: the app and its helpers are gone"
 driver_red "TERM without its trap" signals \
   $'trap \'EXIT_REASON="nonzero(143)"; exit 143\' TERM' ':' \
   "TERM: exit reason"
@@ -240,13 +247,20 @@ scrub_red "a mail address passed on" personal \
   '    problems.push(...hostTraces(name, after));' '    ;' \
   "a mail address: refused"
 scrub_red "the user name passed on" personal \
-  '      if (after.split(/[^\p{L}\p{N}_-]+/u).includes(word))' '      if (false)' \
+  '      if (holdsWord(after, word))' '      if (false)' \
   "the user name: refused"
+scrub_red "a name with a dot never found" personal \
+  '  return new RegExp(' '  if (word.includes(".")) return false;
+  return new RegExp(' \
+  "a user name with a dot: refused"
+scrub_red "a home path outside the workspace passed on" personal \
+  '  const pairs = [[process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"]]' '  const pairs = [[process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"], [process.env.HOME, "/h"]]' \
+  "a file outside the workspace: refused"
 scrub_red "a row that grew" grown \
   '    if (spare < 0) problems.add' '    if (false) problems.add' \
   "a short workspace path: says what"
 scrub_red "--check blind for a home directory" check \
-  '  ["a home directory", /\/(?:Users|home)\/(?!user\b)[^/"\s]+/],' '' \
+  '  ["a home directory", /\/(?:Users|home)\/[^/"\s]+/],' '' \
   "a home directory: red"
 scrub_red "--check blind for a temp directory" check \
   '  ["a temp directory of the host", /\/(?:private|tmp|var\/folders)\//],' '' \
@@ -265,6 +279,9 @@ scrub_red "--check of nothing passes" check \
 assert_red "run-cell: a refused recording is graded" "$SCRIPTS/run-cell.sh" \
   $'refused the staged recording; its reasons are above" >&2\n      exit 1' $'refused the staged recording; its reasons are above" >&2' \
   "FAIL: a refused one stops the run" "KIRO_IDE_SCRUB_TEST_ONLY=rig bash $SCRUB_TEST"
+assert_red "promote: a raw recording let through" tools/promote-recording.sh \
+  $'names what is left" >&2\n  exit 1' $'names what is left" >&2' \
+  "FAIL: a raw recording is not promoted" "KIRO_IDE_SCRUB_TEST_ONLY=promote bash $SCRUB_TEST"
 assert_red "agent-home: kiro-ide on the operator's store" "$SCRIPTS/lib/agent-home.sh" \
   $'\nkiro-ide KIRO_HOME default\n' $'\nkiro-ide KIRO_HOME optin\n' \
   "FAIL: kiro-ide unset → exported to the staging default" "bash $SCRIPTS/lib/agent-home_test.sh"

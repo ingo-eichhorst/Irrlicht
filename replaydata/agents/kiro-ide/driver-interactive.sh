@@ -114,14 +114,16 @@ own_gone_within() { # <seconds>
 # saves and quits, then KILL to whatever is left. Returns 1 if something
 # survived both.
 stop_app() {
-  [[ -n "$APP_PID" ]] || return 0
+  [[ -n "$APP_DATA" ]] || return 0
   local n=0
-  # A signal can arrive between the fork and the app's exec, when the child does
-  # not carry the directory yet: give it a moment to become recognisable.
-  while kill -0 "$APP_PID" 2>/dev/null && [[ -z "$(own_pids)" ]] && (( n < 20 )); do
+  # A signal can arrive right after the fork: before APP_PID is set, and before
+  # the child is the app and carries the directory. bash knows the pid already;
+  # give the child a moment to become recognisable.
+  [[ -n "$APP_PID" ]] || APP_PID="${!:-}"
+  while [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null && [[ -z "$(own_pids)" ]] && (( n < 20 )); do
     sleep 0.1; n=$((n + 1))
   done
-  if own_pids | grep -qx "$APP_PID"; then
+  if [[ -n "$APP_PID" ]] && own_pids | grep -qx "$APP_PID"; then
     kill -TERM "$APP_PID" 2>/dev/null || true
   else
     signal_own TERM   # the main process is gone and left helpers behind
@@ -134,8 +136,8 @@ stop_app() {
       return 1
     fi
   fi
-  APP_PID=""
   rm -rf "$APP_DATA"
+  APP_PID=""; APP_DATA=""
 }
 
 # Runs on ANY exit. An abort that never reached the epilogue never formed a
@@ -185,12 +187,15 @@ RUN_CWD="$(cd "$RUN_CWD" && pwd -P)"
 
 # The app gets only what it needs: an agent with a shell has no business with
 # the caller's tokens, KIRO_API_KEY would sign it in to another account, and
-# ELECTRON_RUN_AS_NODE would start it as a bare Node.
+# ELECTRON_RUN_AS_NODE would start it as a bare Node. VSCODE_CLI=1 keeps it that
+# way: without it the app runs the login shell once at start and hands its
+# environment to the extensions (seen on 1.7.76 with a SHELL that logs its calls).
 app_env() {
   local v
   for v in HOME PATH USER LOGNAME SHELL TMPDIR LANG $SERVICE_ENV_VARS; do
     [[ -z "${!v:-}" ]] || printf '%s=%s\0' "$v" "${!v}"
   done
+  printf 'VSCODE_CLI=1\0'
 }
 
 start_app() {
