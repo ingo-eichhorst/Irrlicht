@@ -31,8 +31,15 @@ import (
 // replayengine stages a transcript's <base>.json as a parser sidecar.
 const segmentLayoutName = "segments.json"
 
-// segmentLayoutSchemaVersion is the only schema_version this replay reads.
-const segmentLayoutSchemaVersion = 1
+// The two schema_versions this replay reads. Version 1 is journal_merge's: the
+// transcript is one session's. Version 2 is what
+// tools/curate-lifecycle-fixture.sh writes for a recording of several sessions,
+// whose transcript is theirs one after the other: every record also names its
+// session (#2190).
+const (
+	segmentLayoutOneSession      = 1
+	segmentLayoutSeveralSessions = 2
+)
 
 // segmentLayout is segments.json: the segments in merged order, each with the
 // byte offset of its first line in the merged transcript.
@@ -44,30 +51,38 @@ type segmentLayout struct {
 type layoutRecord struct {
 	Name   string `json:"name"`
 	Offset int64  `json:"offset"`
+	// Session is the session the segment belongs to: required in version 2,
+	// refused in version 1.
+	Session string `json:"session,omitempty"`
 }
 
-// loadSegmentLayout reads segments.json from the transcript's own directory
-// and checks it against the transcript's bytes. It returns (nil, nil) only
-// when the file does not exist, which is every recording made before #2199 and
-// every adapter but mistral-vibe-v3; anything else it cannot read or trust is
-// an error, never a silent fall-through to the single-file reading. No error
-// names a path: the reason can land in a committed golden.
-func loadSegmentLayout(transcriptPath string, src []byte) (*segmentLayout, error) {
+// loadSegmentLayout reads segments.json from the transcript's own directory,
+// checks it against the transcript's bytes, and returns sessionID's part of
+// both: its bytes, and its segments with offsets into those bytes. A version 1
+// layout has only the one part. It returns (src, nil, nil) only when the file
+// does not exist, which is every recording made before #2199 and every adapter
+// but mistral-vibe-v3; anything else it cannot read or trust is an error, never
+// a silent fall-through to the single-file reading. No error names a path: the
+// reason can land in a committed golden.
+func loadSegmentLayout(transcriptPath string, src []byte, sessionID string) ([]byte, *segmentLayout, error) {
 	body, err := os.ReadFile(filepath.Join(filepath.Dir(transcriptPath), segmentLayoutName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return src, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: cannot be read: %v", segmentLayoutName, withoutPath(err))
+		return nil, nil, fmt.Errorf("%s: cannot be read: %v", segmentLayoutName, withoutPath(err))
 	}
 	layout, err := decodeSegmentLayout(body)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v", segmentLayoutName, err)
+		return nil, nil, fmt.Errorf("%s: %v", segmentLayoutName, err)
 	}
-	if err := layout.check(src); err != nil {
-		return nil, err
+	if err := layout.checkVersion(); err != nil {
+		return nil, nil, err
 	}
-	return layout, nil
+	if layout.SchemaVersion == segmentLayoutOneSession {
+		return src, layout, layout.check(src)
+	}
+	return layout.sessionPart(src, sessionID)
 }
 
 // withoutPath drops the path an *fs.PathError carries, keeping its cause.
@@ -95,18 +110,91 @@ func decodeSegmentLayout(body []byte) (*segmentLayout, error) {
 	return &layout, nil
 }
 
+// checkVersion refuses a schema_version this reader does not know, a layout
+// with no segments, and a record whose session contradicts the version.
+func (l *segmentLayout) checkVersion() error {
+	if l.SchemaVersion != segmentLayoutOneSession && l.SchemaVersion != segmentLayoutSeveralSessions {
+		return fmt.Errorf("%s: schema_version %d, want %d or %d", segmentLayoutName, l.SchemaVersion,
+			segmentLayoutOneSession, segmentLayoutSeveralSessions)
+	}
+	if len(l.Segments) == 0 {
+		return fmt.Errorf("%s lists no segments", segmentLayoutName)
+	}
+	for _, s := range l.Segments {
+		if named := s.Session != ""; named != (l.SchemaVersion == segmentLayoutSeveralSessions) {
+			return fmt.Errorf("%s: segment %s names session %q, which schema_version %d does not allow",
+				segmentLayoutName, s.Name, s.Session, l.SchemaVersion)
+		}
+	}
+	return nil
+}
+
+// sessionPart cuts a version 2 layout and src into one part per session, checks
+// every part as a layout of its own, and returns sessionID's. A part ends where
+// the next session's first segment starts, so the empty segment a session ended
+// on lies at that part's end, as it does at the end of a transcript of one
+// session. A session listed in two places is refused: its bytes are not one
+// range.
+func (l *segmentLayout) sessionPart(src []byte, sessionID string) ([]byte, *segmentLayout, error) {
+	var bytesOf []byte
+	var layoutOf *segmentLayout
+	seen := map[string]bool{}
+	for from := 0; from < len(l.Segments); {
+		id := l.Segments[from].Session
+		if seen[id] {
+			return nil, nil, fmt.Errorf("%s lists session %s in two places", segmentLayoutName, id)
+		}
+		seen[id] = true
+		to := from + 1
+		for to < len(l.Segments) && l.Segments[to].Session == id {
+			to++
+		}
+		part, layout, err := l.cut(src, from, to)
+		if err != nil {
+			return nil, nil, err
+		}
+		if id == sessionID {
+			bytesOf, layoutOf = part, layout
+		}
+		from = to
+	}
+	if layoutOf == nil {
+		return nil, nil, fmt.Errorf("%s lists no segments for session %s", segmentLayoutName, sessionID)
+	}
+	return bytesOf, layoutOf, nil
+}
+
+// cut returns segments [from, to), one session's, as a checked layout of its
+// own bytes. The first part must start at byte 0, or the bytes before it would
+// belong to no session; every later one starts where the part before it ended.
+func (l *segmentLayout) cut(src []byte, from, to int) ([]byte, *segmentLayout, error) {
+	start, end := l.Segments[from].Offset, int64(len(src))
+	if to < len(l.Segments) {
+		end = l.Segments[to].Offset
+	}
+	if from == 0 && start != 0 {
+		return nil, nil, fmt.Errorf("%s: the first segment starts at byte %d, not 0", segmentLayoutName, start)
+	}
+	if end < start || end > int64(len(src)) {
+		return nil, nil, fmt.Errorf("%s: session %s spans bytes %d to %d of a %d-byte transcript",
+			segmentLayoutName, l.Segments[from].Session, start, end, len(src))
+	}
+	if err := l.Segments[from].checkWithin(src); err != nil {
+		return nil, nil, err
+	}
+	part := &segmentLayout{SchemaVersion: l.SchemaVersion, Segments: slices.Clone(l.Segments[from:to])}
+	for i := range part.Segments {
+		part.Segments[i].Offset -= start
+	}
+	return src[start:end], part, part.check(src[start:end])
+}
+
 // check refuses a layout that cannot describe src (checkOrder and
 // checkWithin list how). An offset AT EOF is accepted: it is a last segment
 // with no kept lines yet, the empty segment Vibe opens at a turn end. A middle
 // segment cannot be empty in a driver-accepted archive (journal_gaps would
 // report the hole), so strict ascent costs no valid layout.
 func (l *segmentLayout) check(src []byte) error {
-	if l.SchemaVersion != segmentLayoutSchemaVersion {
-		return fmt.Errorf("%s: schema_version %d, want %d", segmentLayoutName, l.SchemaVersion, segmentLayoutSchemaVersion)
-	}
-	if len(l.Segments) == 0 {
-		return fmt.Errorf("%s lists no segments", segmentLayoutName)
-	}
 	for i := range l.Segments {
 		if err := l.checkSegment(i, src); err != nil {
 			return err

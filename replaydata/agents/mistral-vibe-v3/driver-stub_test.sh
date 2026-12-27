@@ -42,7 +42,12 @@
 #     compaction, and fails the run with exit 2 when it never does, when Vibe
 #     records that it failed, and when the only one there is from before the
 #     slash. The compaction records are this file's own (the lay-compact stub),
-#     written to the shape read in Vibe's source, not captured from a run.
+#     written to the shape read in Vibe's source, not captured from a run;
+#   - the session lifetimes (exit_clean, restart, resume, sigkill,
+#     start_session) against a second stub, vibe-live, that keeps a session
+#     per process and does what the 2026-12-27 probes saw Vibe 3.2.9 do: each
+#     session reaches the staging contract with its own turns, and a step whose
+#     effect did not happen fails the run.
 #
 # Every driver run gets HOME=$TMP/home, so a driver that fell back to
 # $HOME/.vibe would write into the test's directory, never the operator's.
@@ -77,7 +82,8 @@ cleanup_test() {
   for p in "$TMP"/tmux/*.pid; do
     [[ -f "$p" ]] && kill "$(cat "$p")" 2>/dev/null
   done
-  rm -rf "$TMP"
+  # A stub killed above can still be writing its last file.
+  rm -rf "$TMP" 2>/dev/null || { sleep 1; rm -rf "$TMP"; }
   return 0
 }
 trap cleanup_test EXIT
@@ -98,6 +104,7 @@ mkdir -p "$TMP/bin" "$TMP/server-bin" "$TMP/tmux"
 cat > "$TMP/bin/vibe" <<'STUB'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--version" ]]; then echo "vibe ${FAKE_VIBE_VERSION:-3.1.5}"; exit 0; fi
+[[ -n "${FAKE_VIBE_LIVE:-}" ]] && exec vibe-live "$@"
 printf '%s\n' "$0" "$@" > "$FAKE_STATE/vibe.argv"
 env > "$FAKE_STATE/vibe.env"
 u="$VIBE_HOME/logs/session/unified"
@@ -139,6 +146,86 @@ while IFS= read -r seg; do
 done < <(find "$FAKE_CORPUS" -maxdepth 1 -name '*.jsonl' | sort)
 echo done > "$FAKE_STATE/vibe.laid"
 exec sleep 600
+STUB
+# vibe-live — the stub the lifetime sections launch (FAKE_VIBE_LIVE): it takes
+# prompts from the keys the driver sends its pane, one store per session.
+# Modelled on what the 2026-12-27 probes saw 3.2.9 do (driver-interactive.sh,
+# "session lifetimes"): no store before the first prompt; one segment per turn,
+# an empty one opened at its end, two on disk; --resume goes on in that store
+# and finishes a turn a kill cut short; /exit ends the process. Not modelled on
+# anything seen: keys sent while the pane says "Initializing" are dropped, so a
+# driver that does not wait loses its prompt; and a prompt with "slow" in it
+# does not complete its turn in the process that took it.
+#   FAKE_VIBE_NO_EXIT      /exit does nothing
+#   FAKE_VIBE_STUCK        a launch with no prompt never leaves "Initializing"
+#   FAKE_VIBE_RESUME_FRESH --resume starts a new session instead
+cat > "$TMP/bin/vibe-live" <<'STUB'
+#!/usr/bin/env bash
+d="$FAKE_STATE/tmux" u="$VIBE_HOME/logs/session/unified"
+screen="$d/$FAKE_PANE.screen" keys="$d/$FAKE_PANE.keys"
+sid="" prompt="" seen=0 typed=""
+printf '%s|%s\n' "$PWD" "$*" >> "$FAKE_STATE/live.launches"
+trap 'echo "$FAKE_PANE" >> "$FAKE_STATE/live.signalled"; exit 0' TERM HUP
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --resume) sid="$2"; shift 2 ;;
+    --approval-policy) shift 2 ;;
+    --*) shift ;;
+    *) prompt="$1"; shift ;;
+  esac
+done
+[[ -n "${FAKE_VIBE_RESUME_FRESH:-}" ]] && sid=""
+turn() { # <text>
+  local text="$1" j last name seq seg
+  if [[ -z "$sid" ]]; then
+    mkdir -p "$u"
+    sid="$(printf '%08d-live-0000-0000-%012d' "$(( $(ls "$u" | wc -l) + 1 ))" "$$")"
+  fi
+  j="$u/$sid/journal"; mkdir -p "$j"
+  last="$(find "$j" -name '*.jsonl' | sort | tail -1)"
+  if [[ -z "$last" ]]; then seq=1; else
+    name="${last##*/}"; name="${name%.jsonl}"; seq=$(( 10#$name + $(wc -l < "$last") ))
+  fi
+  seg="${last:-$j/$(printf '%016d' 1).jsonl}"
+  rec() { # <status>
+    jq -nc --argjson s "$seq" --arg id "turn-$seq" --arg st "$1" --arg t "$text" \
+      '{type: "projection_delta", sequence: $s, payload: {prompt: $t, state: {session: {latestTurn: {id: $id, status: $st}}}}}' >> "$seg"
+  }
+  rec in_progress
+  [[ "$text" == *slow* ]] || finish
+}
+finish() { # complete the turn the newest segment ends in, if it is running
+  local j="$u/$sid/journal" seg name seq id
+  seg="$(find "$j" -name '*.jsonl' | sort | tail -1)"
+  id="$(tail -1 "$seg" | jq -r '.payload.state.session.latestTurn | select(.status == "in_progress") | .id')"
+  [[ -n "$id" ]] || return 0
+  name="${seg##*/}"; name="${name%.jsonl}"; seq=$(( 10#$name + $(wc -l < "$seg") ))
+  jq -nc --argjson s "$seq" --arg id "$id" \
+    '{type: "projection_delta", sequence: $s, payload: {state: {session: {latestTurn: {id: $id, status: "completed"}}}}}' >> "$seg"
+  : > "$j/$(printf '%016d' "$((seq + 1))").jsonl"
+  find "$j" -name '*.jsonl' | sort -r | tail -n +3 | while IFS= read -r f; do rm -f "$f"; done
+}
+printf 'Type /help for more information\nInitializing\n' > "$screen"
+while [[ -z "$prompt" && -n "${FAKE_VIBE_STUCK:-}" ]]; do sleep 0.2; done
+sleep 0.4
+{ echo 'Type /help for more information'; [[ -n "$sid" ]] && echo "Resumed session ${sid: -8}."; } > "$screen"
+[[ -f "$keys" ]] && seen="$(wc -l < "$keys")"
+[[ -n "$sid" ]] && finish
+[[ -n "$prompt" ]] && turn "$prompt"
+while :; do
+  while [[ -f "$keys" ]] && (( seen < $(wc -l < "$keys") )); do
+    seen=$((seen + 1))
+    line="$(sed -n "${seen}p" "$keys")"
+    case "$line" in
+      "-l -- "*) typed="${line#-l -- }" ;;
+      Enter)
+        if [[ "$typed" == /exit ]]; then
+          [[ -n "${FAKE_VIBE_NO_EXIT:-}" ]] || { echo "$FAKE_PANE" >> "$FAKE_STATE/live.exited"; exit 0; }
+        else turn "$typed"; fi ;;
+    esac
+  done
+  sleep 0.1
+done
 STUB
 # lay-compact <n> <landed|failed|relist> — append what a manual compaction
 # writes to the session's journal, as the n-th one. No 3.x journal holding one
@@ -220,7 +307,7 @@ case "$sub" in
       esac
     done
     printf '%s\n' "$@" > "$d/$name.argv"
-    ( cd "$cwd" && PATH="$FAKE_SERVER_PATH" exec "$@" ) </dev/null >/dev/null 2>&1 &
+    ( cd "$cwd" && FAKE_PANE="$name" PATH="$FAKE_SERVER_PATH" exec "$@" ) </dev/null >/dev/null 2>&1 &
     echo $! > "$d/$name.pid"
     echo $! >> "$d/panes.pids"
     exit 0 ;;
@@ -235,14 +322,17 @@ alive() { [[ -f "$pidf" ]] && kill -0 "$(cat "$pidf")" 2>/dev/null; }
 case "$sub" in
   kill-session) alive && kill "$(cat "$pidf")" 2>/dev/null; rm -f "$pidf"; exit 0 ;;
   has-session)  alive ;;
-  pipe-pane)    exit 0 ;;
-  # FAKE_TMUX_PANE: what capture-pane prints, nothing by default. Not a 3.x
-  # observation: only the slash-refuse section's bare-launch and
-  # unparseable-script cases set it, to the 2.x driver's "Type /help" marker,
-  # so a mutation that removes their refusal bare-launches past
-  # boot_vibe_active's marker poll at once rather than after all 120 of its
-  # 0.5 s polls, which is what a pane printing nothing costs.
-  capture-pane) [[ -n "${FAKE_TMUX_PANE:-}" ]] && printf '%s\n' "$FAKE_TMUX_PANE"; exit 0 ;;
+  # One line per pipe-pane, through the command the driver gave it.
+  pipe-pane)    [[ "${1:-}" == -o ]] && echo "pane $target" | sh -c "$2"; exit 0 ;;
+  # What capture-pane prints: the pane's screen, which only vibe-live writes,
+  # or FAKE_TMUX_PANE, or nothing. The slash-refuse section's bare-launch and
+  # unparseable-script cases set FAKE_TMUX_PANE to the banner's "Type /help",
+  # so a mutation that removes their refusal bare-launches past wait_tui_ready
+  # at once rather than waiting out the deadline.
+  capture-pane)
+    if [[ -f "$d/$target.screen" ]]; then cat "$d/$target.screen"
+    elif [[ -n "${FAKE_TMUX_PANE:-}" ]]; then printf '%s\n' "$FAKE_TMUX_PANE"; fi
+    exit 0 ;;
   send-keys)
     prev="$(tail -1 "$d/$target.keys" 2>/dev/null)"
     printf '%s\n' "$*" >> "$d/$target.keys"
@@ -260,10 +350,14 @@ case "$sub" in
       lay-compact 9 landed
     fi
     exit 0 ;;
-  list-panes)   alive && cat "$pidf"; exit 0 ;;
+  # FAKE_TMUX_PANE_PID: the pane pid to answer with instead ("none": none).
+  list-panes)
+    if [[ "${FAKE_TMUX_PANE_PID:-}" == none ]]; then exit 0; fi
+    alive && { [[ -n "${FAKE_TMUX_PANE_PID:-}" ]] && echo "$FAKE_TMUX_PANE_PID" || cat "$pidf"; }
+    exit 0 ;;
 esac
 STUB
-chmod +x "$TMP/bin/vibe" "$TMP/server-bin/vibe" "$TMP/bin/tmux" "$TMP/bin/lay-compact"
+chmod +x "$TMP/bin/vibe" "$TMP/bin/vibe-live" "$TMP/server-bin/vibe" "$TMP/bin/tmux" "$TMP/bin/lay-compact"
 
 export FAKE_STATE="$TMP" FAKE_SID="$SID" FAKE_CORPUS="$CORPUS"
 export FAKE_SERVER_PATH="$TMP/server-bin:/usr/bin:/bin"
@@ -317,20 +411,24 @@ refused_before_launch() {
   return 0
 }
 
-# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-landing|slash-refuse
+# DRIVER_STUB_ONLY=e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-landing|slash-refuse|life-lint|life-end|life-killed|life-resume|life-beside|life-exit|life-kill|life-ready|life-unbound
 # runs one section, so the mutation fixture can exercise the section a
 # mutation targets instead of the whole file (`time bash tools/lib/vibe3-column-mutations_test.sh`: about 45 s
 # for its first 20 mutations on 2026-12-01, against 1m47s when every mutation
 # ran the whole file; 1m27s for 29, with the three slash sections' nine, on
 # 2026-12-02 at a load average of about 6; 3m31s for 38 on 2026-12-22, when
-# slash-landing's four each ran about half a minute). Unset runs all eight. An unknown
+# slash-landing's four each ran about half a minute). Unset runs them all. An unknown
 # name is refused: a typo that ran nothing would pass.
 ONLY="${DRIVER_STUB_ONLY:-}"
 case "$ONLY" in
   ''|e2e|refusals|gap|twostores|slash-lint|slash-typed|slash-landing|slash-refuse) ;;
-  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed, slash-landing or slash-refuse)" >&2; exit 2 ;;
+  life-lint|life-end|life-killed|life-resume|life-beside|life-exit|life-kill|life-ready|life-unbound) ;;
+  *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed, slash-landing, slash-refuse, life-lint, life-end, life-killed, life-resume, life-beside, life-exit, life-kill, life-ready or life-unbound)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+# The lifetime sections mostly wait, so a whole run does them together at its
+# end, each in a process of its own.
+LIFE_SECTIONS=(life-lint life-end life-killed life-resume life-beside life-exit life-kill life-ready life-unbound)
 
 # --- 1. the end-to-end run -------------------------------------------------------
 if want_section e2e; then
@@ -560,11 +658,11 @@ if want_section slash-refuse; then
   # Only the probed slashes are staged; the rest are refused whatever they do.
   # /clear chains a second session (probed), /new is its alias, and /rewind,
   # /branch and /loop are 3.1.5 commands nothing typed on 3.x. Every refusal
-  # names chained sessions, so the /clear case is covered by the same pattern.
+  # names the chained session, so the /clear case is covered by the same pattern.
   for cmd in /clear /new /rewind /branch /loop; do
     refused_before_launch "slash: $cmd is refused before launch" 3 "nonzero(3)" \
       '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"'"$cmd"'"},{"type":"send","text":"Reply with exactly the word: fresh"},{"type":"wait_turn"}]' \
-      "slash '$cmd' is not staged for mistral-vibe-v3.*chained sessions are not staged yet" \
+      "slash '$cmd' is not staged for mistral-vibe-v3.*binds no slot for a chained session yet" \
       VIBE_HOME="$TMP/vh-slash-$RANDOM"
   done
   refused_before_launch "slash: a slash with an argument is refused by its command word" 3 "nonzero(3)" \
@@ -599,6 +697,11 @@ if want_section slash-refuse; then
     '[{"type":"send","text":"!true"},{"type":"slash","text":"/help"},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"}]'
   bare_launch_refused "a slash after a send that a leading sleep keeps off the launch is refused" \
     '[{"type":"sleep","seconds":0},{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/help"}]'
+  for step in restart resume start_session; do
+    refused_before_launch "slash: a slash in a recipe with a $step is refused before launch" 3 "nonzero(3)" \
+      "[$S1,{\"type\":\"slash\",\"text\":\"/help\"},{\"type\":\"$step\"}]" \
+      "slash '/help' in a recipe that relaunches vibe" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  done
 
   echo "== slash: a script jq cannot parse aborts before launch =="
   # refuse_unstaged_slashes reads the script before the launch; a script it
@@ -606,6 +709,165 @@ if want_section slash-refuse; then
   refused_before_launch "slash: a script jq cannot parse aborts before launch, as a driver fault" nonzero "nonzero(2)" \
     'not json [' "aborted before the epilogue" \
     VIBE_HOME="$TMP/vh-slash-$RANDOM" FAKE_TMUX_PANE="Type /help for more information"
+fi
+
+# --- session lifetimes, against vibe-live ------------------------------------------
+if [[ "$ONLY" == life-lint ]]; then
+  echo "== lifetimes: recipe-lint's reading of the driver =="
+  # shellcheck source=../../../tools/onboarding-factory/scripts/lib/recipe-lint.sh
+  . "$ROOT/tools/onboarding-factory/scripts/lib/recipe-lint.sh"
+  LIFE="exit_clean restart resume sigkill start_session"
+  in_order() { grep -xE "${LIFE// /|}" | sort | paste -sd' ' -; }
+  check "lifetimes: recipe-lint reads all five steps as elicited" "$LIFE" "$(driver_elicits_from_file "$DRIVER" | in_order)"
+  check "lifetimes: recipe-lint reads all five steps as dispatched, not stubs" "$LIFE" "$(driver_step_types_from_file "$DRIVER" | in_order)"
+  grep -qx reset_session <<<"$(driver_elicits_from_file "$DRIVER")" \
+    && fail "lifetimes: reset_session, still a stub, is not elicited" \
+    || pass "lifetimes: reset_session, still a stub, is not elicited"
+fi
+
+# live_run <name> <script-json> [NAME=value…] — run the driver on vibe-live in
+# a VIBE_HOME and a run cwd of its own, with a budget of LIFE_BUDGET_S. Sets LST (staging), LRC (exit code) and
+# LCWD (the run cwd, resolved as the driver resolves it).
+live_run() {
+  local name="$1" script="$2" DRIVER_STUB_TIMEOUT_S="${LIFE_BUDGET_S:-30}"; shift 2
+  LST="$TMP/$name"; mkdir -p "$LST-cwd"
+  LCWD="$(cd "$LST-cwd" && pwd -P)"
+  rm -f "$TMP"/live.*
+  LRC="$(run_driver "$LST" "$script" VIBE_HOME="$TMP/vh-$name" IRRLICHT_ONBOARD_CWD="$LST-cwd" FAKE_VIBE_LIVE=1 "$@")"
+}
+# live_prompts — per line of session.uuids, the prompts in the transcript that
+# transcript.paths names on the same line: "a,b|c|".
+live_prompts() {
+  local p
+  while IFS= read -r p; do
+    printf '%s|' "$(jq -r '.payload.prompt // empty' "$p" 2>/dev/null | paste -sd, -)"
+  done < "$LST/transcript.paths"
+}
+live_ids_match() { # every id is its transcript's directory, and no two are equal
+  paste -d'|' "$LST/session.uuids" "$LST/transcript.paths" | while IFS='|' read -r id p; do
+    [[ -n "$id" && "$(basename "$(dirname "$p")")" == "$id" ]] && echo "$id"
+  done | sort -u | grep -c .
+}
+lines_in() { cat "$1" 2>/dev/null | grep -c . || true; }   # 0 for a missing file
+LP='{"type":"send","text":"one"},{"type":"wait_turn"}'
+
+if [[ "$ONLY" == life-end ]]; then
+  echo "== lifetimes: a clean exit, a SIGKILL when idle, a SIGKILL mid-turn =="
+  live_run life-end "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"},{\"type\":\"sigkill\"},{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"slow three\"},{\"type\":\"sleep\",\"seconds\":1},{\"type\":\"sigkill\"}]"
+  check "life-end: driver exits 0" "0" "$LRC"
+  check "life-end: three sessions, each beside its own transcript" "3" "$(live_ids_match)"
+  check "life-end: each session's transcript holds its own prompt, in run order" "one|two|slow three|" "$(live_prompts)"
+  check "life-end: each restart ran in a cwd of its own" "$LCWD $LCWD-2 $LCWD-3" "$(cut -d'|' -f1 "$TMP/live.launches" | paste -sd' ' -)"
+  check "life-end: one vibe quit by itself, on /exit" "1" "$(lines_in "$TMP/live.exited")"
+  check "life-end: the other two died without a signal they could catch" "0" "$(lines_in "$TMP/live.signalled")"
+  check "life-end: the segment layout is beside every transcript" "3" \
+    "$(while IFS= read -r p; do [[ -s "$(dirname "$p")/segments.json" ]] && echo x; done < "$LST/transcript.paths" | grep -c x)"
+fi
+
+if [[ "$ONLY" == life-killed ]]; then
+  echo "== lifetimes: --resume after a turn that a sigkill cut short =="
+  live_run life-killed "[$LP,{\"type\":\"send\",\"text\":\"slow two\"},{\"type\":\"sleep\",\"seconds\":1},{\"type\":\"sigkill\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"three\"},{\"type\":\"wait_turn\"}]"
+  check "life-killed: driver exits 0" "0" "$LRC"
+  check "life-killed: the last wait counts the killed turn, which the resume finished" "1" "$(grep -c 'count=3 (expected >= 3)' "$LST/run.err")"
+  check "life-killed: one session, with all three prompts" "1 one,slow two,three|" "$(lines_in "$LST/session.uuids") $(live_prompts)"
+fi
+
+if [[ "$ONLY" == life-resume ]]; then
+  echo "== lifetimes: --resume goes on in the same session =="
+  live_run life-resume "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"}]"
+  check "life-resume: driver exits 0" "0" "$LRC"
+  check "life-resume: one session, with both turns in one gapless transcript" "1 one,two|" "$(lines_in "$LST/session.uuids") $(live_prompts)"
+  check "life-resume: the second launch named that session, in the same cwd" \
+    "$LCWD|--trust --approval-policy ask --resume $(cat "$LST/session.uuid" 2>/dev/null)" "$(sed -n 2p "$TMP/live.launches")"
+  grep -q 'wait_turn\[s1\]: count=2 (expected >= 2)' "$LST/run.err" \
+    && pass "life-resume: the turn after it is the session's second" \
+    || fail "life-resume: the turn after it is the session's second — $(grep 'wait_turn' "$LST/run.err" | tail -1)"
+  check "life-resume: the slot's pane log keeps both lifetimes" "2" "$(lines_in "$LST/driver.log.stdout.1")"
+fi
+
+if [[ "$ONLY" == life-beside ]]; then
+  echo "== lifetimes: a second session beside the first, in one cwd =="
+  live_run life-beside "[$LP,{\"type\":\"start_session\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"},{\"type\":\"send\",\"text\":\"three\",\"session\":1},{\"type\":\"wait_turn\",\"session\":1}]"
+  check "life-beside: driver exits 0" "0" "$LRC"
+  check "life-beside: two sessions, each beside its own transcript" "2" "$(live_ids_match)"
+  check "life-beside: session 1 took the third prompt, session 2 the second" "one,three|two|" "$(live_prompts)"
+  check "life-beside: both ran in the run's cwd" "$LCWD $LCWD" "$(cut -d'|' -f1 "$TMP/live.launches" | paste -sd' ' -)"
+fi
+
+# life_fails <label> <want-rc> <want-exit-reason> <stderr-pattern> <budget-s>
+#            <script-json> [NAME=value…]
+# Those cases wait their whole <budget seconds> out, and the launches before the
+# failure must fit in it too: with 4 to 8 s they failed on a loaded host.
+life_fails() {
+  local label="$1" want_rc="$2" want_reason="$3" pat="$4" LIFE_BUDGET_S="$5" script="$6"
+  shift 6
+  live_run "life-fail-$RANDOM" "$script" "$@"
+  if [[ "$LRC" == "$want_rc" && "$(cat "$LST/driver.exit-reason" 2>/dev/null)" == "$want_reason" ]] && grep -q -- "$pat" "$LST/run.err"; then
+    pass "$label"
+  else
+    fail "$label — rc=$LRC, exit-reason=$(cat "$LST/driver.exit-reason" 2>/dev/null), stderr: $(grep -v 'archiver' "$LST/run.err" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+  fi
+  return 0
+}
+
+if [[ "$ONLY" == life-exit ]]; then
+  echo "== lifetimes: an /exit vibe ignores fails the run =="
+  # 15 s: DRIVE_EXIT_CLEAN_CAP_S, which the driver waits out.
+  life_fails "life-fail: a vibe that ignores /exit" 2 "nonzero(2)" "exit_clean\[s1\]: FAILED" 40 \
+    "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"restart\"}]" FAKE_VIBE_NO_EXIT=1
+  check "life-fail: no step ran after it" "1" "$(lines_in "$TMP/live.launches")"
+  life_fails "life-fail: an exit_clean on a vibe that is already gone" 2 "nonzero(2)" "exit_clean\[s1\]: FAILED .* was gone before /exit" 20 \
+    "[$LP,{\"type\":\"sigkill\"},{\"type\":\"exit_clean\"}]"
+fi
+
+if [[ "$ONLY" == life-kill ]]; then
+  echo "== lifetimes: a sigkill that killed nothing fails the run =="
+  life_fails "life-fail: a sigkill with no pane to kill" 2 "nonzero(2)" "sigkill\[s1\]: FAILED .* has no pane" 20 \
+    "[$LP,{\"type\":\"sigkill\"}]" FAKE_TMUX_PANE_PID=none
+  # A zombie answers kill -0 until its parent reaps it: a pid that outlives a
+  # kill -9.
+  perl -e '$| = 1; my $p = fork; exit 0 unless $p; print "$p\n"; sleep 60' > "$TMP/zombie.pid" &
+  zparent=$!
+  for (( i = 0; i < 100; i++ )); do [[ -s "$TMP/zombie.pid" ]] && break; sleep 0.05; done
+  life_fails "life-fail: a pid that outlives kill -9" 2 "nonzero(2)" "sigkill\[s1\]: FAILED .* is still there" 20 \
+    "[$LP,{\"type\":\"sigkill\"}]" FAKE_TMUX_PANE_PID="$(cat "$TMP/zombie.pid")"
+  kill "$zparent" 2>/dev/null; wait "$zparent" 2>/dev/null
+fi
+
+if [[ "$ONLY" == life-ready ]]; then
+  echo "== lifetimes: a relaunch that never got ready fails the run =="
+  life_fails "life-fail: a restarted vibe that never takes keys" 1 "readiness_timeout" "launch\[s2\]: the pane never showed 'Type /help' without 'Initializing'" 15 \
+    "[$LP,{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"two\"}]" FAKE_VIBE_STUCK=1
+  life_fails "life-fail: a --resume that did not reopen the session" 1 "readiness_timeout" "launch\[s1\]: the pane never showed 'Resumed session" 15 \
+    "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"}]" FAKE_VIBE_RESUME_FRESH=1
+fi
+
+if [[ "$ONLY" == life-unbound ]]; then
+  echo "== lifetimes: a session the run could not name fails it =="
+  # Every step binds its slot first, through one bind_before; two stand for all.
+  for step in exit_clean restart; do
+    life_fails "life-fail: $step on a session that had no prompt" 2 "nonzero(2)" "$step\[s1\]: no session store to bind" 10 \
+      "[{\"type\":\"sleep\",\"seconds\":0},{\"type\":\"$step\"}]"
+  done
+  life_fails "life-fail: a last session that had no prompt" 2 "nonzero(2)" "slot 2 of 2 has no session store" 15 \
+    "[$LP,{\"type\":\"start_session\"}]"
+fi
+
+if [[ -z "$ONLY" ]]; then
+  life_pids=()
+  for section in "${LIFE_SECTIONS[@]}"; do
+    DRIVER_STUB_ONLY="$section" "$BASH" "$HERE/driver-stub_test.sh" > "$TMP/$section.out" 2>&1 &
+    life_pids+=("$!")
+  done
+  for i in "${!LIFE_SECTIONS[@]}"; do
+    section="${LIFE_SECTIONS[$i]}"
+    rc=0; wait "${life_pids[$i]}" || rc=$?
+    grep -v '^driver-stub_test: ' "$TMP/$section.out"
+    # No PASS line means it checked nothing, whatever it exited with.
+    if [[ "$rc" != 0 ]] || ! grep -q '^  PASS: ' "$TMP/$section.out"; then
+      fail "section $section — exit $rc, last line: $(tail -1 "$TMP/$section.out")"
+    fi
+  done
 fi
 
 echo ""

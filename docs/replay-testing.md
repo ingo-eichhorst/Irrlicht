@@ -160,11 +160,19 @@ the `replaydata/agents/adapters.json` maturity + capability model.
   `check` and `place` in `segment_layout.go`: among others an unknown field
   or schema_version, offsets out of order, past EOF or inside a line, and an
   event on an unlisted segment or past the next segment's offset. A last segment has no next offset, so an
-  event past EOF there is clamped as in any single-file recording. Not
+  event past EOF there is clamped as in any single-file recording. A recording of
+  several sessions (#2190) has their merged journals one after the other in
+  `transcript.jsonl`; `curate-lifecycle-fixture.sh` joins their layouts into
+  one with `"schema_version":2`, in which every segment also names its
+  `"session"`. Replay follows the first session the recording names, so it
+  cuts out that session's bytes and segments (`sessionPart`) and replays them
+  as above, after checking every session's part the same way. Not
   guarded: a multi-segment recording promoted WITHOUT a layout still replays
   every size against one file. Proof:
   `cmd/replay/issue2199_segments_test.go` (the committed 3.1.5 journal's four
-  segments, red before the change), `tools/lib/segment-layout-mutations_test.sh`.
+  segments, red before the change), `cmd/replay/issue2190_sessions_test.go` (two
+  sessions), `tools/lib/curate-segment-layout_test.sh`,
+  `tools/lib/segment-layout-mutations_test.sh`.
 - Replay's hook channel: replay grades a recorded hook through exactly two
   shared things — `session.hookSignalEffects`, which decides whether a hook
   NAME does anything at all, and `applyHookEvent`, which decides whether the

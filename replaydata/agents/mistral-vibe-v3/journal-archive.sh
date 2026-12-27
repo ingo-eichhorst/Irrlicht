@@ -165,7 +165,8 @@ journal_merge() {
 # segment was captured (6fa8ed43, b82ca26f and 3c53f235 in #2188's polls) and
 # the 2-1 recording's start at 0000000000000001; child-* stores start later
 # (0009 in the subagent capture), and the driver never binds one, nor a store
-# that existed at launch (resume is not elicited).
+# from before the run: a resume step reopens a store this run made, whose first
+# segments are archived already.
 #
 # wc -l counts newlines, so a line cut off mid-copy is a missing record here
 # too — as it is in the merged journal, which drops it.

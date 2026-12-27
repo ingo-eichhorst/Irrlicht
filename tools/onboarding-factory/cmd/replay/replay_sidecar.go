@@ -105,7 +105,8 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 		return nil, notDrivable("no transcript_new event names a real session")
 	}
 	buckets := bucketSidecarEvents(sidecarEvents, primarySessionID)
-	if err := placeFSWatches(transcriptPath, srcBytes, buckets.fswatches, primarySessionID); err != nil {
+	srcBytes, err = placeFSWatches(transcriptPath, srcBytes, buckets.fswatches, primarySessionID)
+	if err != nil {
 		return nil, notDrivable(err.Error())
 	}
 
@@ -131,17 +132,19 @@ func replayWithSidecar(transcriptPath, sidecarPath string, cfg reportSettings) (
 // placeFSWatches readies the primary session's sized transcript_activity
 // events for the replay: there must be at least one, and when the recording
 // has a segments.json their segment-relative sizes are mapped into the merged
-// transcript before anything reads them (#2199, segment_layout.go). A non-nil
+// transcript before anything reads them (#2199, segment_layout.go). It returns
+// the bytes those sizes now index: src, or the primary session's part of it
+// when the layout says several sessions' transcripts were joined. A non-nil
 // error is a not-drivable reason.
-func placeFSWatches(transcriptPath string, src []byte, fswatches []lifecycle.Event, primarySessionID string) error {
+func placeFSWatches(transcriptPath string, src []byte, fswatches []lifecycle.Event, primarySessionID string) ([]byte, error) {
 	if len(fswatches) == 0 {
-		return fmt.Errorf("no transcript_activity events with file_size for primary session %s", primarySessionID)
+		return nil, fmt.Errorf("no transcript_activity events with file_size for primary session %s", primarySessionID)
 	}
-	layout, err := loadSegmentLayout(transcriptPath, src)
+	src, layout, err := loadSegmentLayout(transcriptPath, src, primarySessionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return layout.mapToTranscript(fswatches)
+	return src, layout.mapToTranscript(fswatches)
 }
 
 // summaryMetrics returns the token/cost/model vector for the report summary,

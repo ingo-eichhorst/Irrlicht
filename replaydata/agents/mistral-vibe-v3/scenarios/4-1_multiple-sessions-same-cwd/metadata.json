@@ -1,0 +1,118 @@
+{
+  "scenario_id": "multiple-sessions-same-cwd",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "multiple-sessions-same-cwd",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** Two Vibe TUIs in one directory each write a unified/<id> store of their own. Seen on 3.2.9 in the 2026-12-27 probes and in the recording; the second launch says nothing about the first.\n\n2. **daemon_capability = full.** The daemon's session id is the store's folder name, so the rows cannot merge. The pid binds by cwd, which both processes share; the daemon then prefers a pid no other session holds (claimAwareDisambiguate in pid_manager.go). In the recording session 1 held pid 61558 and session 2 got 65962, and neither changed when session 1 was driven again.\n\n3. **driver_capability = ready.** start_session is ported: it launches a second Vibe in the same cwd, waits until it takes keys, and leaves the first alive. Steps with {\"session\": 1} go back to the first.\n\n## Segments and sessions\n\nThe transcript is the two sessions' merged journals, one after the other, and segments.json names each segment's session (schema_version 2). The sidecar replay follows session 1 only, both of its turns.",
+      "caveats": [
+        "The golden covers session 1 only: the sidecar replay follows one session. Session 2 is held by the spec against events.jsonl.",
+        "Vacuous-pass check: session 1's pid is bound (0.3 s) long before session 2's process appears (5.9 s), so this shows that a binding stays, not that two sessions starting at once would each get the right pid.",
+        "That the two pids differ is not asserted. The spec has no form for comparing two sessions' pids, and the placeholder row's pid_discovered would satisfy a count of distinct pids by itself. The spec asserts that each session binds a pid.",
+        "The spec asserts that session 1 gets no new pid from its second turn on. A rebind earlier, when session 2 starts, would pass: an invariant looks only past its own phase, and session 1 has no event there to put one on. In the recording session 1 is bound to 61558 only, before session 2's process appears.",
+        "The replay adds a debounce-coalesced ready → working → ready about 2 s after each turn of the session it follows, which the live daemon did not show in this recording: the 2-1 cell's documented caveat.",
+        "tokens_nonzero reads a parse of the joined transcript, so it holds if either session carried tokens."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "\"session lifetimes\": what Vibe 3.2.9 did in the 2026-12-27 probes, and the steps built on it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "a 3.x session is its unified/<id> folder, so its id outlives a process"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/pid.go",
+          "note": "the pid binds by command line and cwd; nothing in the store names it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/application/services/pid_manager.go",
+          "note": "claimAwareDisambiguate: among pids sharing a cwd, one no other session holds comes first"
+        },
+        {
+          "kind": "file",
+          "ref": "tools/onboarding-factory/cmd/replay/segment_layout.go",
+          "note": "schema_version 2: one layout for several sessions, and how the replay cuts out the one it follows"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Session 1 starts in <staging>/cwd with the first prompt as Vibe's positional argument. start_session launches a second Vibe in the same cwd without a prompt; its send is typed",
+        "Steps with {\"session\": 1} go to session 1's pane while session 2 is alive"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: alpha"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "start_session"
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: bravo"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: alpha2",
+          "session": 1
+        },
+        {
+          "type": "wait_turn",
+          "session": 1
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "two unified/<id> sessions in one cwd, each bound to a pid",
+        "session 1: two working → ready arcs, the second while session 2 is alive; session 2: one",
+        "during session 1's second turn: no transition on session 2, and no new pid for session 1"
+      ],
+      "settings": {},
+      "timeout_seconds": 240
+    }
+  }
+}
