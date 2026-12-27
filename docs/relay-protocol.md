@@ -299,7 +299,8 @@ irrlichtrelay serve                               # the relay on 127.0.0.1:7839
 
 > **Bind:** the relay listens on **`127.0.0.1:7839`** by default. With no
 > `--auth` and no TLS it must stay loopback-only — anyone who can reach an
-> exposed address can read every session and inject as a daemon. To expose it,
+> exposed address can read every session and inject as a daemon, so the relay
+> refuses to start there (`--allow-unauthenticated` overrides that). To expose it,
 > bind a routable address *and* enable auth + TLS (or front it with a
 > TLS-terminating reverse proxy), e.g. `irrlichtrelay serve --addr 0.0.0.0:7839
 > --tls-cert cert.pem --tls-key key.pem --auth tokens-file --origin-allowlist

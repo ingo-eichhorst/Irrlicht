@@ -1794,6 +1794,19 @@ the named `--only <group>` unbounded and in the foreground, then push with
 directly rather than through a pipe, and confirm `git status -sb` shows a
 tracking branch afterwards.
 
+### Fuzzing — every night, on GitHub
+
+`.github/workflows/fuzz.yml` runs `tools/fuzz.sh 240` at 02:41 UTC: every Go fuzz
+target in `core/`, four minutes each, on Linux. The script finds the targets
+with `go test -list`, and a run that finds none fails. It is not a PR gate. A
+pull request runs the same targets on their seeds only, inside
+`go test ./core/...`.
+
+A red run names the target and keeps the failing input as the artifact
+`fuzz-failures`. Put the file under `testdata/fuzz/<target>/` of the target's
+package, fix the code, and commit both. By hand: `tools/fuzz.sh 60`.
+`tools/lib/fuzz_test.sh` drives the script on a throwaway module.
+
 ### Orphan branches — a pushed branch with no PR (#2029)
 
 A branch can be pushed and never turned into a pull request, and no PR-gating

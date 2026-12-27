@@ -73,8 +73,9 @@ ENV IRRLICHT_UI_DIR=/web
 USER relay
 EXPOSE 7839
 # Bind 0.0.0.0 (NOT the loopback default) so the published port is reachable
-# from outside the container; the compose file publishes it on the host
-# loopback. Auth/TLS are OFF here — fine for a trusted host. Before exposing on
-# a LAN/the internet, add `--auth tokens-file` and front it with TLS (or
-# `--tls-cert`/`--tls-key`); see DEPLOY.md.
+# from outside the container. Tokens are off here, so started with this command
+# alone the relay stops and says so: the image cannot know who reaches the
+# published port. Start it with `--auth tokens-file`, and TLS in front or
+# `--tls-cert`/`--tls-key`; see DEPLOY.md. docker-compose.yml publishes the port
+# on the host's loopback only and adds `--allow-unauthenticated` for that.
 CMD ["irrlichtrelay", "serve", "--addr", "0.0.0.0:7839"]

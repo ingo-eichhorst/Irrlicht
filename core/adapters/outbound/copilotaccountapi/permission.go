@@ -24,7 +24,8 @@ const (
 		"The answer names no account Irrlicht could check that with, so granting is your word for it: the " +
 		"reading is recorded as user-asserted. Irrlicht reads the plan and the quota of that account and " +
 		"drops everything else in the answer, your login name and your organizations included. The address " +
-		"is one GitHub does not document. " +
+		"is one GitHub does not document. GitHub's terms do not name it either: GitHub may block this read, " +
+		"or treat it as misuse of your account. " +
 		"The quota is shown on a session only while its transcript shows that Copilot charged the model in " +
 		"use, so a session on your own model key shows none, and neither does a new session before its first " +
 		"answer, or while its first answers come with subagents. A plan that an organization or enterprise pays for is not shown at all. " +
