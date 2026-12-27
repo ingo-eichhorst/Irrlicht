@@ -175,7 +175,7 @@ for want in "state=success" "context=local-preflight" "description=$want_desc"; 
     fail "green: the POST does not carry $want: $POSTS"
   fi
 done
-if printf '%s\n' "$want_desc" | grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" && [[ ${#want_desc} -le 140 ]]; then
+if grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" <<<"$want_desc" && [[ ${#want_desc} -le 140 ]]; then
   pass "green: the description matches LOCAL_PREFLIGHT_DESC_RE and fits 140 characters"
 else
   fail "green: '$want_desc' does not match LOCAL_PREFLIGHT_DESC_RE or is over 140 characters"
@@ -363,7 +363,7 @@ blocks=$(awk '
 bad_rows=0
 while IFS=$'\t' read -r kind h check group gate _; do
   [[ "$kind" == gate ]] || continue
-  if ! awk -F '\t' -v g="$group" '$1 == g { print $2 }' <<<"$blocks" | grep -qF "\"$gate\""; then
+  if ! grep -qF "\"$gate\"" <<<"$(awk -F '\t' -v g="$group" '$1 == g { print $2 }' <<<"$blocks")"; then
     fail "row $h / $check: preflight.sh runs no gate \"$gate\" in group $group"
     bad_rows=1
   fi

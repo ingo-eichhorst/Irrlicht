@@ -20,15 +20,17 @@ const PermissionKey = "browser-session"
 
 // Permission text. Title, Touches and Detail name the browser, the profile,
 // the cookies and the one destination (#2012 §1.3), and Detail states the
-// account assertion the grant makes (#2012's binding decision). Each claim
-// is backed by code: the profile rule by chromecookies.LastUsedProfile, the
+// account assertion the grant makes (#2012's binding decision). Each claim is
+// backed by code: the profile rule by chromecookies.LastUsedProfile, the
 // cookies by CookieSelector, the destination by Destination, the immediate
 // stop by the daemon's Stop effect (AccountPoller.Revoke plus a key-cache
-// reset), and the chip removal by the sweep's not-granted branch. The
-// "Always Allow" warning is the review of #2012's finding 2: the Keychain is
-// read by /usr/bin/security (core/pkg/keychainlookup), so the access an
-// "Always Allow" grants belongs to that tool, not to irrlichd, and the item
-// is the key to every Chrome cookie, not only Mistral's.
+// reset), and the chip removal by the sweep's not-granted branch. The sentence
+// on Mistral's terms rests on docs/providers/catalog.md, "Terms of the
+// undocumented addresses". The "Always Allow" warning is the review of #2012's
+// finding 2: the Keychain is read by /usr/bin/security
+// (core/pkg/keychainlookup), so the access an "Always Allow" grants belongs to
+// that tool, not to irrlichd, and the item is the key to every Chrome cookie,
+// not only Mistral's.
 const (
 	permissionTitle   = "Read Mistral Vibe usage from your Chrome session"
 	permissionFeature = "Mistral Vibe plan usage in the quota chip on Mistral Vibe sessions"
@@ -43,7 +45,9 @@ const (
 	permissionDetail = "Granting this confirms that the Mistral account signed in to this Chrome profile " +
 		"is the account your vibe CLI uses. Mistral's answer names no account, so Irrlicht cannot check " +
 		"that itself: the link is recorded as user-asserted, never as provider-issued, and every Mistral " +
-		"Vibe session shows the one reading. Turning this off stops every further cookie and Keychain read " +
+		"Vibe session shows the one reading. Mistral does not document this address. Its terms do not name " +
+		"this read, but they forbid extracting content from its products in ways the products do not provide, " +
+		"so Mistral may block it or act against your account. Turning this off stops every further cookie and Keychain read " +
 		"and every further request to console.mistral.ai at once, cancels a request in flight, and removes " +
 		"the reading from your sessions within a minute."
 )

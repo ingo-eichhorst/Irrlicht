@@ -859,6 +859,7 @@ row 'swift-suite.sh::_swift_suite_witness_domain_verdict' '_swift_suite_witness_
 # function is drivable here, in which case its recipe runs normally.
 TW_EXEMPT_KEYS='swift-suite.sh::swift_suite_run mutation-assert.sh::assert_mutation_is_red swift-mutation-assert.sh::assert_swift_test_goes_red
  nightly-mutation-rig.sh::judge
+ kiro-ide-mutations.sh::bad kiro-ide-mutations.sh::assert_red kiro-ide-mutations.sh::finish
  local-preflight-verify.sh::lpv_check_of
  local-preflight-verify.sh::lpv_safe
  local-preflight-verify.sh::lpv_usage
@@ -881,6 +882,10 @@ tw_exempt_reason() {
       ;;
     'nightly-mutation-rig.sh::judge')
       echo "sourcing its file is a run, not a definition (#2231): it exits in a dirty worktree, which tools/mutate.sh needs clean, and builds the \`of\` binary. Its two callers (nightly-mutations_test.sh, nightly-scheduled-mutations_test.sh) drive it on every row, under 'set -uo pipefail', never '-e'."
+      return 0
+      ;;
+    'kiro-ide-mutations.sh::'*)
+      echo "sourcing its file is a run, not a definition (#2192): it exits in a dirty worktree, which tools/mutate.sh needs clean, and assert_red mutates a REAL tracked file. Its two callers, kiro-ide-driver-mutations_test.sh and kiro-ide-rig-mutations_test.sh, source it under 'set -uo pipefail', without -e."
       return 0
       ;;
     'local-preflight-verify.sh::'*)

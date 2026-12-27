@@ -152,7 +152,7 @@ else
 fi
 
 echo "== swift_suite_last_test =="
-swift_suite_last_test "$DATA/hung.log" | grep -aq 'testRoleOrchestratorRow' \
+grep -aq 'testRoleOrchestratorRow' <<<"$(swift_suite_last_test "$DATA/hung.log")" \
   && pass "names the test a hung run stopped in" || fail "should name the last started test"
 
 echo "== swift_suite_run =="

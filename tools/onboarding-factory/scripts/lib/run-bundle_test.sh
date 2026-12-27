@@ -386,7 +386,7 @@ if want pipe; then
     assert_eq "$disp: the bundle manifest parses, with the fallback verdict" "ERROR exited_without_verdict" \
       "$(jq -r '"\(.verdict) \(.error)"' "$b/run-manifest.json" 2>/dev/null || echo "<unparseable or missing>")"
     assert_eq "$disp: no stray stdout text inside failed_at" "clean" \
-      "$(jq -r '.failed_at | tostring' "$b/run-manifest.json" 2>/dev/null | grep -Eq 'run bundle: |line [0-9]+ of a run' && echo polluted || echo clean)"
+      "$(grep -Eq 'run bundle: |line [0-9]+ of a run' <<<"$(jq -r '.failed_at | tostring' "$b/run-manifest.json" 2>/dev/null)" && echo polluted || echo clean)"
     # The stale bytes are flushed into the handler's log, not into a capture:
     # BASH_COMMAND is the unexpanded `echo "line $i …"`, the expanded text is
     # what a leak looks like.

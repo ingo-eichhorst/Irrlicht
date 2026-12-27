@@ -243,11 +243,25 @@ expect_not_run "antigravity: expiry undeterminable is named, never assumed ok" a
 echo 'garbage' > "$H/.gemini/oauth_creds.json"
 expect_not_run "antigravity: unparsable" antigravity "unparsable"
 
-echo "== always NOT RUN: muse, junie, kiro-ide =="
+echo "== kiro-ide =="
+IDE_TOKEN="$H/.aws/sso/cache/kiro-auth-token.json"
+reset_home; mkdir -p "$H/.aws/sso/cache"
+echo "{\"accessToken\":\"t\",\"refreshToken\":\"r\",\"expiresAt\":\"$(now_plus 3600)\"}" > "$H/.aws/sso/cache/kiro-auth-token-cli.json"
+expect_not_run "kiro-ide: another program's token is not its sign-in" kiro-ide "nobody is signed in"
+echo "{\"accessToken\":\"SECRET-A\",\"refreshToken\":\"SECRET-R\",\"expiresAt\":\"$(now_plus 3600)\"}" > "$IDE_TOKEN"
+expect_ok "kiro-ide: signed in" kiro-ide
+echo "{\"accessToken\":\"SECRET-A\",\"refreshToken\":\"SECRET-R\",\"expiresAt\":\"$(now_plus -86400)\"}" > "$IDE_TOKEN"
+expect_ok "kiro-ide: an old access token that can be renewed is signed in" kiro-ide
+echo "{\"accessToken\":\"SECRET-A\",\"refreshToken\":\"\",\"expiresAt\":\"$(now_plus 3600)\"}" > "$IDE_TOKEN"
+expect_not_run "kiro-ide: no refresh token" kiro-ide "holds no refresh token"
+assert_eq "kiro-ide: no token text in the answer" "0" "$(printf '%s%s' "$OUT" "$ERR" | grep -c SECRET)"
+echo 'garbage' > "$IDE_TOKEN"
+expect_not_run "kiro-ide: unreadable file" kiro-ide "holds no refresh token"
+
+echo "== always NOT RUN: muse, junie =="
 reset_home
 expect_not_run "muse" muse "#2062" MISTRAL_API_KEY=x STUB_SECURITY_RC=0
 expect_not_run "junie" junie "no driver"
-expect_not_run "kiro-ide" kiro-ide "no driver"
 
 echo "== a hung probe is cut off within its bound and comes out not_run =="
 reset_home; mkdir -p "$H/.hermes"

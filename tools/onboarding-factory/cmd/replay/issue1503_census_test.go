@@ -320,6 +320,11 @@ type catalogCensus struct {
 // diverges only by that same ready → working → ready after each of the two
 // turns.
 //
+// #2192 adds the first kiro-ide recording (2-1), one to each of the same three
+// fields. It diverges the way mistral-vibe-v3's 2-16 does: Kiro creates the
+// transcript with the prompt in it, so the live session is born working, while
+// the replay starts every session ready.
+//
 // #2190's lifetimes, 1-2, 1-4 and 4-1 on Vibe 3.2.9, add three to each of the
 // same three fields. Two of those recordings hold several sessions, and the
 // comparison is of the first one, the one the replay follows. All three have
@@ -336,11 +341,11 @@ type catalogCensus struct {
 // sees an open tool and stays in working (issue1695_stop_hook_test.go), and
 // it has none of the settle and re-open the daemon logged at the /goal.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                453,
+	Recordings:                454,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 205,
-	DivergentByCountsAndKinds: 204,
+	Divergent:                 206,
+	DivergentByCountsAndKinds: 205,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

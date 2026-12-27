@@ -1224,9 +1224,14 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # and dry-run bound, and a commit editing only the SKILL.md is exactly the one
   # that could drop a rule. It sits before ir:test-mac/ so
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
-  # workflow list after it, still matches.
+  # workflow entry after it, still matches.
+  # Every workflow file triggers it since workflow-action-pins_test.sh, which
+  # reads all of them: a new `uses:` with a tag instead of a commit can appear in
+  # any one. The entries above name what else is lost for some of them.
+  # tools/homebrew-tap/ is in it because cask-zap_test.sh runs the cask's own
+  # clean-up script.
   tools_skip_log_open
-  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/workflows/(ars|codescene-badge|coverage|macos-swift|mutation-suites|replaydata-deletion-guard|test)\.yml$' \
+  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/(workflows|actions)/|^tools/homebrew-tap/' \
                   "tools/lib shell-lib tests" shell_lib_tests
   tools_skip_log_close
 
@@ -1340,8 +1345,9 @@ if want go; then
   # counter, and the per-column suites smoke-test.sh runs (codex's boot gates,
   # deepseek-harness's child-turn and parent-ready, mistral-vibe-v3's archive
   # and stub driver) test files beside them; plus the vibe adapter's committed
-  # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay.
-  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.sh$|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
+  # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay, and every
+  # kiro-ide file: kiro-ide-scrub_test.sh reads the committed recordings (#2192).
+  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.(sh|mjs)$|^replaydata/agents/kiro-ide/|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
                   "recording-rig smoke test" bash tools/onboarding-factory/scripts/smoke-test.sh
   # linux.yml's replay-fixtures step, run natively — see the header. Scoped to
   # everything a golden is derived from: the recordings themselves, the replay

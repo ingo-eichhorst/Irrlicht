@@ -133,7 +133,7 @@ jobs:
       swift_test: ${{ steps.verify.outputs.swift_test }}
     steps:
       - name: Check out the base ref's verifier
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           persist-credentials: false
@@ -194,7 +194,7 @@ jobs:
         working-directory: platforms/macos
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Recorded in the log on purpose: when a snapshot reference legitimately
       # has to be regenerated, the toolchain that produced it is the first
@@ -238,7 +238,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Report toolchain
         run: |
@@ -400,7 +400,7 @@ jobs:
       # step output.
       - name: Upload the run log
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-test-log
           path: ${{ runner.temp }}/swift-test.log
@@ -431,7 +431,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Which toolchain drew these pixels is the first question anyone asks of
       # them, so it is in the same log. `ls /Applications` because #1615's
@@ -634,7 +634,7 @@ jobs:
 
       - name: Upload the pixels
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-snapshot-evidence
           path: ${{ runner.temp }}/snapshot-artifacts
@@ -643,7 +643,7 @@ jobs:
 
       - name: Upload the run log
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-snapshot-evidence-log
           path: ${{ runner.temp }}/swift-snapshot-evidence.log

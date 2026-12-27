@@ -297,6 +297,11 @@ on a classified `cli_not_found` / `cli_too_old` / `auth_failed` /
 daemon-not-running, return `status: infra_fail` (don't loop, don't mark the cell
 un-doable — the environment is the problem).
 
+**Never retry `scrub_refused` (#2192).** The column's `scrub-recording.mjs`
+found personal text, or a row or field nobody has looked at, and a second run
+writes the same. Read the reasons in the run's log, look at the raw session in
+staging, then list the field in the script, to keep or to replace.
+
 **Never retry `driver_session_leaked` blind (#1825).** The driver returned while
 its agent was still running, so a retry starts a SECOND live agent in the same
 workspace beside the first. Both write into the recording, and the fixture that

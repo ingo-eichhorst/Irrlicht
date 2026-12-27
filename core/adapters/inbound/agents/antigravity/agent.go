@@ -37,7 +37,7 @@ const iconSVGDark = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="
 // the `agy` CLI and the Antigravity IDE: the Source watches both brain stores
 // (CLI via Dir, IDE via ExtraDirs) and derives each session's ID from the
 // <conv-id> directory (SessionIDFromPath) since the transcript filename is
-// constant. The ExactName matcher binds CLI processes for liveness; IDE
+// constant. DiscoverPID binds CLI processes for liveness; IDE
 // sessions have no per-conversation process and stay transcript-only.
 func Agent() agent.Agent {
 	return agent.Agent{
@@ -51,6 +51,8 @@ func Agent() agent.Agent {
 			Match:            agent.ExactName{Name: ProcessName},
 			PIDForSession:    DiscoverPID,
 			RequireKnownHost: true,
+			HostGatePID:      hostGatePID,
+			MayClaimPID:      mayClaimPID,
 		},
 		Source: agent.FilesUnderRoot{
 			Dir:               cliBrainDir,
@@ -67,16 +69,22 @@ func Agent() agent.Agent {
 				Title:           "Read session transcripts",
 				FeatureUnlocked: "Session list, timeline, state, and context-window usage",
 				Touches: "Reads session transcripts and conversation stores under " +
-					"~/.gemini/antigravity-cli/ and ~/.gemini/antigravity/ and the " +
-					"working directory of running agy processes",
+					"~/.gemini/antigravity-cli/ and ~/.gemini/antigravity/, which process " +
+					"has a CLI conversation's store or lock file open, and the command " +
+					"line and working directory of running agy processes",
 				Detail: "Tails transcript.jsonl files under " +
 					"~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/ " +
 					"to derive session state, model, and timeline, and reads the sibling " +
 					"conversation store ~/.gemini/antigravity{,-cli}/conversations/<conversation>.db " +
-					"for token counts and the canonical model name (context-window usage). " +
-					"Also scans for running agy CLI processes and reads their working " +
-					"directory to bind a session to its process. Read-only — no file is " +
-					"ever modified. Toggling off stops all reading immediately.",
+					"for token counts, the canonical model name (context-window usage) and " +
+					"the folder the conversation was started in. The folder is also looked up in " +
+					"the prompt history ~/.gemini/antigravity{,-cli}/history.jsonl. " +
+					"To bind a CLI session to its process, looks up which process has that " +
+					"store or the lock file " +
+					"~/.gemini/antigravity-cli/presence/<conversation>.lock open, and " +
+					"scans for running agy CLI processes and reads their command line and " +
+					"working directory. Read-only — no file is ever modified. Toggling " +
+					"off stops all reading immediately.",
 			},
 			{
 				Key:             PermissionKeyHooks,

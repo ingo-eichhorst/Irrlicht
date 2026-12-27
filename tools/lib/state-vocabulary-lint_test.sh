@@ -310,6 +310,46 @@ corpus_has() { grep -qxF -- "$2" <<<"$1"; }
   echo "  PASS: membership survives an early match in a stream larger than the pipe buffer"
 ) || rc=1
 
+# The same for the gate's own two membership checks, a site among the waivers
+# and a waiver among the sites. Every site below is waived, so the only right
+# answer is a pass. With `printf … | grep -q` in the gate, both checks lost the
+# matches near the start of a list longer than the pipe buffer: the gate of
+# d0bc0682f reports waived sites as unwaived and live waivers as stale here. It
+# is what CI saw now and then as "line 568: printf: write error: Broken pipe".
+# The paths are long so that a few hundred files make a list several times the
+# buffer: at 100 KB, bash 5.3 lost no match in three runs.
+(
+  # shellcheck source=../state-vocabulary-lint.sh
+  . "$GATE"
+  STATE_VOCAB_SOURCE_PATH="$PWD/$STATE_VOCAB_SOURCE"
+  export STATE_VOCAB_SOURCE_PATH
+  WORK=$(mktemp -d) || { echo "FAIL: mktemp" >&2; exit 1; }
+  trap 'rm -rf "$WORK"' EXIT
+  # All names but the last, so this line is not itself a finding.
+  some=$(state_vocab_read "$STATE_VOCAB_SOURCE_PATH" | sed '$d' | paste -sd, -)
+  part=$(printf 'd%.0s' {1..200})
+  dir="$part/$part/$part/$part"
+  mkdir -p "$WORK/$dir" && cd "$WORK" || { echo "FAIL: cannot make the long paths" >&2; exit 1; }
+  files=()
+  for i in {1..300}; do
+    files+=("$dir/f$i.md")
+    echo "states: $some" >"$dir/f$i.md"
+    echo "$dir/f$i.md a site of this test" >>waivers
+  done
+  bytes=$(wc -c <waivers | tr -d ' ')
+  if (( bytes < 3 * 65536 )); then
+    echo "FAIL: the waiver list is only $bytes bytes, too short to overfill the pipe buffer, so this case proves nothing" >&2
+    exit 1
+  fi
+  out=$(state_vocab_lint waivers check "${files[@]}" 2>&1)
+  st=$?
+  if [[ "$st" -ne 0 || "$out" != *"300 site(s), all waived"* ]]; then
+    echo "FAIL: 300 waived sites, listed in $bytes bytes, did not pass (exit $st): $(cut -c1-160 <<<"$out" | grep -E '^(FAIL|OK|REFUSE)' | tr '\n' ' ')" >&2
+    exit 1
+  fi
+  echo "  PASS: the gate finds every waived site and every live waiver in lists longer than the pipe buffer"
+) || rc=1
+
 # --- vacuity guards: the gate must be looking at the real repo ---------------
 real_out=$("$GATE" 2>&1)
 real_rc=$?

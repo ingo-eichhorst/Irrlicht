@@ -214,12 +214,12 @@ assert_sh_red "a not-run first attempt retried" "$NIGHTLY_SH" \
 
 # ── 18. --shared-host no longer skips claudecode ──
 assert_sh_red "--shared-host no longer skips claudecode" "$NIGHTLY_SH" \
-  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE" | grep -qxF -- "$agent"; then' $'  if false; then' \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && grep -qxF -- "$agent" <<<"$UNISOLATABLE"; then' $'  if false; then' \
   "$NIGHTLY_SH_TEST" "FAIL: claudecode not run — expected [not_run] got [ready]"
 
 # ── 18b. --shared-host skipping claudecode only, not the whole Unisolatable set ──
 assert_sh_red "--shared-host skipping only claudecode" "$NIGHTLY_SH" \
-  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE" | grep -qxF -- "$agent"; then' \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && grep -qxF -- "$agent" <<<"$UNISOLATABLE"; then' \
   $'  if [[ "$SHARED_HOST" == 1 && "$agent" == "claudecode" ]]; then' \
   "$NIGHTLY_SH_TEST" "FAIL: opencode (righome.Unisolatable) not run too — expected [not_run] got [ready]"
 
@@ -236,7 +236,7 @@ assert_sh_red "a host-dirtying failure no longer halts" "$NIGHTLY_SH" \
 
 # ── 18e. a timeout not treated as a halt ──
 assert_sh_red "a timeout not treated as a halt" "$NIGHTLY_SH" \
-  $'if [[ "$ATTEMPT_RC" == 124 ]]; then why=timeout; else' $'if false; then why=timeout; else' \
+  $'if [[ "$ATTEMPT_RC" == 124 ]]; then why="timeout"; else' $'if false; then why="timeout"; else' \
   "$NIGHTLY_SH_TEST" "FAIL: no retry after a timeout — expected [1] got [2]"
 
 # ── 18f. cells left undriven by a halt no longer NOT RUN ──
@@ -372,8 +372,8 @@ assert_sh_red "a control's halt ignored" "$NIGHTLY_SH" \
 
 # ── 38. an agent --shared-host refuses is installed ──
 assert_sh_red "a shared-host agent installed" "$NIGHTLY_SH" \
-  $'  if [[ "$SHARED_HOST" == 1 ]] && printf \'%s\\n\' "$UNISOLATABLE"' \
-  $'  if [[ "$SHARED_HOST" == 1 && "$VERSIONS" == installed ]] && printf \'%s\\n\' "$UNISOLATABLE"' \
+  $'  if [[ "$SHARED_HOST" == 1 ]] && grep -qxF -- "$agent" <<<"$UNISOLATABLE"' \
+  $'  if [[ "$SHARED_HOST" == 1 && "$VERSIONS" == installed ]] && grep -qxF -- "$agent" <<<"$UNISOLATABLE"' \
   "$NIGHTLY_SH_LATEST" "FAIL: only codex was installed"
 
 # ── 39. the prefix last on PATH ──
@@ -438,7 +438,7 @@ assert_sh_red "a claudecode cell loses the host's folder too" "$NIGHTLY_SH" \
 if type -P timeout >/dev/null; then
   echo "ok  a host without timeout: not judged here, this host has $(type -P timeout)"
 else
-  RUN_BUNDLE_E2E_ONLY=timeout assert_sh_red "a host without timeout left without one" "$RUN_CELL_SH" \
+  RUN_BUNDLE_E2E_ONLY="timeout" assert_sh_red "a host without timeout left without one" "$RUN_CELL_SH" \
     $'\ntimeout_fallback_path\n' $'\n: timeout_fallback_path\n' \
     "tools/onboarding-factory/scripts/lib/run-cell-bundle_test.sh" "FAIL: the driver's timeout ran its command — expected [0] got [127]"
 fi

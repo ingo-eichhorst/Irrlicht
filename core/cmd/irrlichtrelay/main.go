@@ -78,6 +78,10 @@ const tokenReloadInterval = 2 * time.Second
 // against a stripped prefix to detect the bare (no-path) form.
 const tokensFileFlag = "tokens-file"
 
+// allowUnauthenticatedFlag is the name of the flag that lets a relay without
+// tokens listen beyond loopback.
+const allowUnauthenticatedFlag = "allow-unauthenticated"
+
 func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && (args[0] == "--version" || args[0] == "-v") {
@@ -121,15 +125,16 @@ func dataDir() string {
 
 // serveConfig holds the parsed `serve` flags.
 type serveConfig struct {
-	addr            string
-	tlsCert         string
-	tlsKey          string
-	auth            string
-	publicURL       string
-	originAllowlist string
-	dataDirFlag     string
-	vapidSubject    string
-	lim             limits
+	addr                 string
+	tlsCert              string
+	tlsKey               string
+	auth                 string
+	allowUnauthenticated bool
+	publicURL            string
+	originAllowlist      string
+	dataDirFlag          string
+	vapidSubject         string
+	lim                  limits
 }
 
 // parseServeFlags parses the `serve` flag set, seeding the connection-cap
@@ -137,12 +142,13 @@ type serveConfig struct {
 func parseServeFlags(args []string) serveConfig {
 	fs := flag.NewFlagSet("irrlichtrelay serve", flag.ExitOnError)
 	// Loopback by default: a no-auth relay must not be reachable from the LAN
-	// unless explicitly asked. Pass --addr 0.0.0.0:7839 to expose it — and only
-	// with --auth or behind a TLS-terminating reverse proxy. Mirrors irrlichd.
+	// unless explicitly asked. Pass --addr 0.0.0.0:7839 to expose it, together
+	// with --auth: refuseExposureWithoutAuth stops the start otherwise.
 	addr := fs.String("addr", "127.0.0.1:7839", "TCP address to listen on; defaults to loopback (use 0.0.0.0:7839 to expose on the LAN)")
 	tlsCert := fs.String("tls-cert", "", "PEM certificate file for native TLS (wss://); pair with --tls-key")
 	tlsKey := fs.String("tls-key", "", "PEM private-key file for native TLS (wss://); pair with --tls-cert")
 	auth := fs.String("auth", "off", "authentication: 'off' (trusted LAN, accept any hello) or 'tokens-file[:PATH]' (verify a hashed bearer token; PATH defaults to <data-dir>/tokens.json)")
+	allowUnauthenticated := fs.Bool(allowUnauthenticatedFlag, false, "start on an address beyond loopback with --auth off: anyone who can reach it reads every session and can send sessions as a daemon")
 	publicURL := fs.String("public-url", "", "phone-reachable HTTPS origin used for Elfdans QR pairing (for example https://relay.example.com)")
 	originAllowlist := fs.String("origin-allowlist", "", "comma-separated hosts the relay is reached under: allowed as Origin of browser WS clients (empty = loopback origins only) and, with --auth off, as Host of any request")
 	dataDirFlag := fs.String("data-dir", "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
@@ -156,15 +162,16 @@ func parseServeFlags(args []string) serveConfig {
 	maxConnsPerIP := fs.Int("max-conns-per-ip", envInt(envMaxConnsPerIP, def.maxConnsPerIP), "max concurrent connections per remote IP (0 disables; meaningless behind a proxy/NAT — see --max-conns)")
 	_ = fs.Parse(args)
 	return serveConfig{
-		addr:            *addr,
-		tlsCert:         *tlsCert,
-		tlsKey:          *tlsKey,
-		auth:            *auth,
-		publicURL:       *publicURL,
-		originAllowlist: *originAllowlist,
-		dataDirFlag:     *dataDirFlag,
-		vapidSubject:    *vapidSubject,
-		lim:             limits{maxMsgBytes: *maxMsgBytes, maxConns: *maxConns, maxConnsPerIP: *maxConnsPerIP},
+		addr:                 *addr,
+		tlsCert:              *tlsCert,
+		tlsKey:               *tlsKey,
+		auth:                 *auth,
+		allowUnauthenticated: *allowUnauthenticated,
+		publicURL:            *publicURL,
+		originAllowlist:      *originAllowlist,
+		dataDirFlag:          *dataDirFlag,
+		vapidSubject:         *vapidSubject,
+		lim:                  limits{maxMsgBytes: *maxMsgBytes, maxConns: *maxConns, maxConnsPerIP: *maxConnsPerIP},
 	}
 }
 
@@ -211,16 +218,27 @@ func buildAuthStore(auth, ddir string) *authStore {
 	}
 }
 
-// warnIfExposedWithoutAuth loudly logs when a non-loopback bind has no
-// bearer-token auth. TLS encrypts the wire but does NOT authenticate the
-// peer, so a non-loopback bind without --auth is wide open regardless of TLS
+// refuseExposureWithoutAuth returns an error when addr is reachable from
+// another machine and the relay has no bearer tokens. TLS encrypts the wire but
+// does NOT authenticate the peer, so such a bind is wide open regardless of TLS
 // — anyone who can reach it reads every session and can inject as a daemon.
 // (A reverse proxy that terminates TLS still binds the relay on loopback, so
 // this only fires on a real exposure.)
-func warnIfExposedWithoutAuth(addr string, store *authStore) {
-	if !isLoopback(addr) && store == nil {
-		log.Printf("WARNING: binding %s with no --auth — anyone who can reach this address can read every session and inject as a daemon. Enable --auth (TLS alone does not authenticate), or restrict access at the network layer.", addr)
+//
+// It used to be a warning in the log, which nobody reads on a relay that works.
+// allowed is --allow-unauthenticated, for an address that only trusted machines
+// reach, such as a container port published on loopback: the warning stays then.
+func refuseExposureWithoutAuth(addr string, store *authStore, allowed bool) error {
+	if store != nil || isLoopback(addr) {
+		return nil
 	}
+	if !allowed {
+		return fmt.Errorf("refusing to listen on %s without tokens: anyone who can reach this address could read every session and send sessions as a daemon. "+
+			"Start with --auth tokens-file (TLS alone does not authenticate), or listen on 127.0.0.1. "+
+			"If only trusted machines can reach this address, add --%s", addr, allowUnauthenticatedFlag)
+	}
+	log.Printf("WARNING: binding %s with no --auth — anyone who can reach this address can read every session and inject as a daemon. Enable --auth (TLS alone does not authenticate), or restrict access at the network layer.", addr)
+	return nil
 }
 
 // relayServices groups the optional services used by the relay's HTTP surface.
@@ -350,7 +368,9 @@ func runServe(args []string) {
 
 	ddir := resolveDataDir(cfg.dataDirFlag)
 	store := buildAuthStore(cfg.auth, ddir)
-	warnIfExposedWithoutAuth(cfg.addr, store)
+	if err := refuseExposureWithoutAuth(cfg.addr, store, cfg.allowUnauthenticated); err != nil {
+		log.Fatal(err)
+	}
 	pushSvc := buildPushService(store, ddir)
 	enrollMgr := buildEnrollManager(store, ddir)
 	pairing := resolvePairingHandoff(cfg.publicURL)
@@ -594,7 +614,7 @@ func splitCSV(s string) []string {
 }
 
 // isLoopback reports whether a listen address binds only the loopback
-// interface, so the exposure warning fires only on a LAN/public bind.
+// interface, so the exposure check fires only on a LAN/public bind.
 func isLoopback(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {

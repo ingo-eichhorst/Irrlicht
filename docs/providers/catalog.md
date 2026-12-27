@@ -131,6 +131,20 @@ providers: the table repeats what the pinned sources listed.
 | Not used | GitHub's [documented billing API](https://docs.github.com/en/rest/billing/usage) returns usage only: no allowance, no plan and no reset. The Copilot SDK documents a quota call, `account.getQuota`, marked experimental, that keeps the login inside the CLI. It needs a running `copilot` process, and names no plan and no payer |
 | Terms | GitHub's [Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service), section H, allow API use through a third party's product and forbid excessive requests. No clause that names this route was found. The terms for Business and Enterprise were not read |
 
+## Terms of the undocumented addresses, 2026-12-27
+
+Four quota readings use an address that the provider's documentation does not
+list. This is what the providers' terms say about it, read by a coding agent and
+not by a lawyer. No passage names the read itself. The permission text of each
+reading tells the user that the provider may block it or act against the account.
+
+| Provider | What its terms say | Documentation searched |
+|---|---|---|
+| Mistral | Forbidden is to "use any method to extract any content from the Mistral AI Products other than as permitted through the Mistral AI Products" (the [consumer terms for the EU](https://legal.mistral.ai/terms/eu-consumers-terms-of-service), item (f); the consumer terms for other countries and the commercial terms have the same item) | `docs.mistral.ai/llms-full.txt`: no `api-ui`, no `vibeUsage` |
+| Meta | The key of a coding subscription "is for use only with the coding harness" and "may not be used to access the Services outside the coding harness or to circumvent your subscription's usage limits or billing" ([Meta Model API terms](https://dev.meta.ai/legal/terms-of-service), section 3.2, last updated 2026-12-02). Irrlicht sends the login that Muse Code stores, and the answer it reads holds that key, which it drops | The 204 pages in `dev.meta.ai/llms.txt`: no `muse-code/key` |
+| Z.ai | Forbidden are "automated means to access this service [...] for the purpose of accessing, obtaining, or monitoring any unauthorized data" ([terms of use](https://docs.z.ai/legal-agreement/terms-of-use)). The quota of the GLM Coding Plan is for use in supported tools. In favour of the read: Z.ai's [usage plugin for Claude Code](https://docs.z.ai/devpack/extension/usage-query-plugin) calls the same address (`zai-org/zai-coding-plugins` at `0446d0bb0bc5`, `query-usage.mjs`), and its coding agent describes it with an API key as the login (`zai-org/ZCode` at `82a618d43999`, `docs/coding-plan-quota-remaining-api.md`) | `docs.z.ai/llms-full.txt`: no `quota/limit` |
+| GitHub | See "GitHub Copilot, for #2011" above | As above |
+
 ## Why `docs/`, not `replaydata/providers/`
 
 Issue #2006 §9 raised this as an open question; the triage comment settled

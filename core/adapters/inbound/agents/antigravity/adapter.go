@@ -11,8 +11,13 @@
 // IDE hosts N conversations in one Electron process (no per-conversation PID),
 // which is fine — sessions with PID==0 are first-class, with state derived
 // entirely from transcript activity. The `agy` CLI is a standalone native
-// binary (1 process ↔ 1 conversation), so the ExactName matcher adds optional
-// liveness + terminal-jump enrichment for CLI sessions only.
+// binary with one conversation on its screen, so DiscoverPID (pid.go) adds
+// optional liveness + terminal-jump enrichment for CLI sessions only. Homebrew
+// installs that binary under the name `antigravity`; DiscoverPID finds both,
+// the host gate (#784) judges and the matcher finds only `agy`. So a Homebrew CLI
+// is not judged by what started it, gets no row before its first prompt, does
+// not make the permission wizard list Antigravity as running, and does not
+// keep an old transcript in its folder from being skipped as an orphan (#576).
 //
 // Two layout wrinkles drive the Source declaration (see agent.go):
 //   - the CLI and IDE brain stores are sibling-but-separate, so the Source
@@ -28,11 +33,21 @@ import "path/filepath"
 // AdapterName identifies sessions originating from Antigravity (CLI or IDE).
 const AdapterName = "antigravity"
 
-// ProcessName is the OS-level executable name of the CLI. Antigravity's `agy`
-// is a standalone native binary, so ExactName{agy} matches it directly (no Node
-// wrapper, unlike Gemini CLI). The IDE has no per-conversation process and is
-// covered transcript-only.
+// ProcessName is the CLI's command name. Antigravity's `agy` is a standalone
+// native binary, so ExactName{agy} matches it directly (no Node wrapper, unlike
+// Gemini CLI). The IDE has no per-conversation process and is covered
+// transcript-only.
 const ProcessName = "agy"
+
+// brewProcessName is the CLI's process name when Homebrew's antigravity-cli cask
+// installed it: `agy` is then a script that execs
+// <prefix>/Caskroom/antigravity-cli/<version>/antigravity (seen with 1.6.4).
+// brewCaskDir is the directory in that path that tells the CLI from the IDE,
+// whose own binary may be called `antigravity` too.
+const (
+	brewProcessName = "antigravity"
+	brewCaskDir     = "antigravity-cli"
+)
 
 // transcriptFilename is the constant basename of the filtered transcript view.
 // The sibling transcript_full.jsonl (unfiltered) is ignored — see

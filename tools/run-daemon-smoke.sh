@@ -84,7 +84,7 @@ echo "daemon listening on $ADDR"
 # anywhere in the local API), hence the annotations rather than an https:// swap.
 echo -n "GET /api/v1/agents over TCP… "
 TCP_BODY="$(curl -fsS "http://$ADDR/api/v1/agents")" || fail "TCP request failed"   # NOSONAR (shell:S5332) — loopback-only daemon API
-echo "$TCP_BODY" | grep -q '"name"' || fail "TCP response has no agents: $TCP_BODY" # NOSONAR (shell:S5332) — reads the loopback response above
+grep -q '"name"' <<<"$TCP_BODY" || fail "TCP response has no agents: $TCP_BODY" # NOSONAR (shell:S5332) — reads the loopback response above
 echo "ok"
 
 # 2. Unix socket round-trip.
@@ -93,7 +93,7 @@ SOCK="$STATE_DIR/irrlichd.sock"
 # No TCP at all here: --unix-socket carries the request and "unix" is only the
 # Host placeholder curl requires, so there is no clear-text network hop to secure.
 UNIX_BODY="$(curl -fsS --unix-socket "$SOCK" "http://unix/api/v1/agents")" || fail "unix socket request failed" # NOSONAR (shell:S5332) — unix-socket transport
-echo "$UNIX_BODY" | grep -q '"name"' || fail "unix response has no agents: $UNIX_BODY" # NOSONAR (shell:S5332) — reads the unix-socket response above
+grep -q '"name"' <<<"$UNIX_BODY" || fail "unix response has no agents: $UNIX_BODY" # NOSONAR (shell:S5332) — reads the unix-socket response above
 echo "ok"
 
 # 3. Clean shutdown on SIGTERM.

@@ -1048,14 +1048,14 @@ case_preflight_trigger() {
     return
   fi
   for probe in "$SCRIPT" ".claude/skills/ir:test-mac/restore-prod.sh" "tools/lib/$NAME.sh"; do
-    if ! printf '%s\n' "$probe" | grep -qE "$tools_re"; then
+    if ! grep -qE "$tools_re" <<<"$probe"; then
       fail "preflight-trigger: the tools gate does NOT fire on a diff touching $probe — this file would be skipped on the very push that changes its subject. Regex: $tools_re"
       probe_fails=1
     fi
   done
   # Vacuity guard: a trigger matching everything would satisfy every probe
   # above while scoping nothing.
-  if printf '%s\n' core/domain/session.go | grep -qE "$tools_re"; then
+  if grep -qE "$tools_re" <<<core/domain/session.go; then
     fail "preflight-trigger: the tools-gate regex matches core/domain/session.go too — it has stopped scoping: $tools_re"
   elif [[ $probe_fails -eq 0 ]]; then
     pass "preflight-trigger: the tools gate fires on the script, its teardown half and this test, and still scopes"

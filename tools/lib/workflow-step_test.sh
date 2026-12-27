@@ -465,13 +465,13 @@ else
     for probe in tools/lib/workflow-step.sh tools/lib/workflow-step_test.sh \
                  "$DATA/no-shell.yml" .github/workflows/macos-swift.yml \
                  site/install.sh site/relay.sh; do
-      if printf '%s\n' "$probe" | grep -qE "$tools_re"; then
+      if grep -qE "$tools_re" <<<"$probe"; then
         pass "...it fires on a diff touching $probe"
       else
         fail "the tools gate fires on a diff touching $probe" "a match" "no match against: $tools_re"
       fi
     done
-    if printf '%s\n' core/domain/session.go | grep -qE "$tools_re"; then
+    if grep -qE "$tools_re" <<<core/domain/session.go; then
       fail "the tools-gate trigger still scopes" "no match for core/domain/session.go" "it matches everything: $tools_re"
     else
       pass "...and still does not fire on an unrelated core/ file"

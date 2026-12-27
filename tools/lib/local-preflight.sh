@@ -135,7 +135,7 @@ local_preflight_hash() {
 # 2 when it does not match LOCAL_PREFLIGHT_DESC_RE or is too long.
 local_preflight_description() {
   local d="$LOCAL_PREFLIGHT_FORMAT host=${1:-} covered=${2:-} gates=${3:-}"
-  if ! printf '%s\n' "$d" | grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" || [ "${#d}" -gt "$LOCAL_PREFLIGHT_DESC_MAX" ]; then
+  if ! grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" <<<"$d" || [ "${#d}" -gt "$LOCAL_PREFLIGHT_DESC_MAX" ]; then
     _local_preflight_loud "the description '$d' does not match the v1 grammar."
     return 2
   fi

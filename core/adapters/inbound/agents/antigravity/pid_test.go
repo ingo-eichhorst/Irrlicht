@@ -2,13 +2,13 @@ package antigravity
 
 import "testing"
 
-// stubDiscover swaps the OS-level process-name+cwd match for a fixed candidate
+// stubDiscover swaps the OS-level command-line+cwd match for a fixed candidate
 // set and returns whatever the disambiguator selects. Restores the original on
 // cleanup.
 func stubDiscover(t *testing.T, candidates []int) {
 	t.Helper()
 	orig := discoverByCWD
-	discoverByCWD = func(_, _ string, disambiguate func([]int) int) (int, error) {
+	discoverByCWD = func(_, _ string, disambiguate func([]int) int, _ func([]string) bool) (int, error) {
 		if disambiguate == nil {
 			return 0, nil
 		}

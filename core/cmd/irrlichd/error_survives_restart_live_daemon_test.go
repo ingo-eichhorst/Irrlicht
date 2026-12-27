@@ -166,6 +166,18 @@ func holdSessionState(t *testing.T, addr, sessionID, want string, d time.Duratio
 // survived and the verdict did not.
 func liveSessionState(t *testing.T, addr, sessionID string) string {
 	t.Helper()
+	row := liveSessionRow(t, addr, sessionID)
+	if row == nil {
+		return "<absent>"
+	}
+	st, _ := row["state"].(string)
+	return st
+}
+
+// liveSessionRow is what the RUNNING daemon reports for one session, or nil
+// when the session is not in the list at all.
+func liveSessionRow(t *testing.T, addr, sessionID string) map[string]any {
+	t.Helper()
 	// Its own client rather than http.DefaultClient, for the timeout: this is
 	// polled in a loop against a daemon that is being started and stopped, and
 	// DefaultClient has no deadline at all, so a single hung dial would take the
@@ -191,34 +203,30 @@ func liveSessionState(t *testing.T, addr, sessionID string) string {
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode /api/v1/sessions: %v", err)
 	}
-	if st, found := findSessionState(payload, sessionID); found {
-		return st
-	}
-	return "<absent>"
+	return findSessionRow(payload, sessionID)
 }
 
-// findSessionState walks an arbitrarily nested decoded JSON payload for the
-// object carrying session_id == want, and returns its `state`.
-func findSessionState(node any, want string) (string, bool) {
+// findSessionRow walks an arbitrarily nested decoded JSON payload for the
+// object carrying session_id == want, and returns it, or nil.
+func findSessionRow(node any, want string) map[string]any {
 	switch n := node.(type) {
 	case map[string]any:
 		if id, _ := n["session_id"].(string); id == want {
-			st, _ := n["state"].(string)
-			return st, true
+			return n
 		}
 		for _, v := range n {
-			if st, ok := findSessionState(v, want); ok {
-				return st, true
+			if row := findSessionRow(v, want); row != nil {
+				return row
 			}
 		}
 	case []any:
 		for _, v := range n {
-			if st, ok := findSessionState(v, want); ok {
-				return st, true
+			if row := findSessionRow(v, want); row != nil {
+				return row
 			}
 		}
 	}
-	return "", false
+	return nil
 }
 
 // seedGrantedTranscriptsConsent grants Claude Code's observe-kind permission, so

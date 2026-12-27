@@ -544,7 +544,7 @@ boot_session() {
 
   waited=0
   while [[ $waited -lt 60 ]]; do
-    if ! tmux capture-pane -t "$sess" -p -S -20 2>/dev/null | grep -q 'Booting MCP'; then
+    if ! grep -q 'Booting MCP' <<<"$(tmux capture-pane -t "$sess" -p -S -20 2>/dev/null)"; then
       break
     fi
     sleep 0.5
