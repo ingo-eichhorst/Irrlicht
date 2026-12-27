@@ -406,7 +406,7 @@ func TestIssue2199_JournalMergeWritesWhatReplayReads(t *testing.T) {
 	if !bytes.Equal(got, merged) {
 		t.Fatalf("journal_merge wrote %d bytes, the oracle merges %d", len(got), len(merged))
 	}
-	layout, err := loadSegmentLayout(transcriptPath, got)
+	_, layout, err := loadSegmentLayout(transcriptPath, got, issue2199SessionID)
 	if err != nil {
 		t.Fatalf("replay refuses the layout journal_merge wrote: %v", err)
 	}

@@ -187,31 +187,55 @@ if [[ "$EVENT_COUNT" -eq 0 ]]; then
   exit 1
 fi
 
-# Segment layout (#2199; format: tools/onboarding-factory/cmd/replay/
-# segment_layout.go): a transcript merged from rolling segments has a
-# segments.json beside it. It describes one merged transcript, so a
-# multi-session run, whose transcript below is a concatenation, is refused
-# rather than given a layout that no longer matches it or none at all.
-SEGMENTS_SRC="$(dirname "$TRANSCRIPT")/segments.json"
-if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then
-  echo "$SEGMENTS_SRC describes one merged transcript, but this multi-session run concatenates several (IRRLICHT_EXTRA_TRANSCRIPTS); a layout for the concatenation is not implemented" >&2
-  exit 1
-fi
-
 # Transcript: single-session is a straight copy. Multi-session
 # (IRRLICHT_EXTRA_TRANSCRIPTS set by run-cell.sh) concatenates all
 # transcripts in the order the driver chained the sessions. Plain JSONL
 # records and concatenated zstd frames are both valid replay inputs.
+#
+# Segment layout (#2199; format: tools/onboarding-factory/cmd/replay/
+# segment_layout.go): a transcript merged from rolling segments has a
+# segments.json beside it, which goes with it. A concatenation of several gets
+# one layout for all (schema_version 2): each transcript's segments, moved to
+# where that transcript starts in the concatenation, and named by session — the
+# transcript's directory, which must be a session this fixture keeps. One
+# transcript with a layout beside one without is refused, since the bytes of the
+# second would be nobody's.
+SEGMENTS_NAME="segments.json"
 if [[ -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then
   : > "$OUT_TRANSCRIPT"
+  JOINED_LAYOUT="" WITH_LAYOUT=0 WITHOUT_LAYOUT=0
   while IFS= read -r tpath; do
-    [[ -z "$tpath" ]] && continue
-    if [[ -f "$tpath" ]]; then
-      cat "$tpath" >> "$OUT_TRANSCRIPT"
+    [[ -f "$tpath" ]] || continue
+    if [[ -f "$(dirname "$tpath")/$SEGMENTS_NAME" ]]; then
+      WITH_LAYOUT=$((WITH_LAYOUT + 1))
+      tsession="$(basename "$(dirname "$tpath")")"
+      if ! grep -qxF -- "$tsession" <<<"$SESSION_SET"; then
+        echo "$tpath has a $SEGMENTS_NAME, but its directory names no session of this run ($tsession)" >&2
+        exit 1
+      fi
+      JOINED_LAYOUT+="$(jq -ce --arg session "$tsession" --argjson base "$(wc -c < "$OUT_TRANSCRIPT")" '
+        if .schema_version != 1 then error("schema_version \(.schema_version), want 1") else . end
+        | .segments[] | {name, offset: (.offset + $base), session: $session}
+      ' "$(dirname "$tpath")/$SEGMENTS_NAME")"$'\n'
+    else
+      WITHOUT_LAYOUT=$((WITHOUT_LAYOUT + 1))
     fi
+    cat "$tpath" >> "$OUT_TRANSCRIPT"
   done <<< "$IRRLICHT_EXTRA_TRANSCRIPTS"
+  if (( WITH_LAYOUT > 0 && WITHOUT_LAYOUT > 0 )); then
+    echo "$WITHOUT_LAYOUT of this run's transcripts have no $SEGMENTS_NAME and $WITH_LAYOUT do; a layout for only some of the concatenation would misplace the rest" >&2
+    exit 1
+  fi
+  if (( WITH_LAYOUT > 0 )); then
+    jq -sc '{schema_version: 2, segments: .}' <<<"$JOINED_LAYOUT" > "$SCENARIO_DIR/$SEGMENTS_NAME"
+    echo "wrote $SCENARIO_DIR/$SEGMENTS_NAME (segment layout of $WITH_LAYOUT transcripts)"
+  fi
 else
   cp "$TRANSCRIPT" "$OUT_TRANSCRIPT"
+  if [[ -f "$(dirname "$TRANSCRIPT")/$SEGMENTS_NAME" ]]; then
+    cp "$(dirname "$TRANSCRIPT")/$SEGMENTS_NAME" "$SCENARIO_DIR/$SEGMENTS_NAME"
+    echo "wrote $SCENARIO_DIR/$SEGMENTS_NAME (segment layout)"
+  fi
 fi
 
 # Metadata sidecar: some agents (kiro-cli) keep model/context metrics in a
@@ -222,10 +246,6 @@ SIDECAR_SRC="${TRANSCRIPT%.jsonl}.json"
 if [[ "$TRANSCRIPT" == *.jsonl && -f "$SIDECAR_SRC" ]]; then
   cp "$SIDECAR_SRC" "$SCENARIO_DIR/transcript.json"
   echo "wrote $SCENARIO_DIR/transcript.json (metadata sidecar)"
-fi
-if [[ -f "$SEGMENTS_SRC" ]]; then
-  cp "$SEGMENTS_SRC" "$SCENARIO_DIR/segments.json"
-  echo "wrote $SCENARIO_DIR/segments.json (segment layout)"
 fi
 
 # Antigravity conversation store: token usage and the canonical model id live in

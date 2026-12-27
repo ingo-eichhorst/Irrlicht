@@ -30,13 +30,31 @@
 #      loses the staged layout (recording-profile-manifest_test.sh)
 #  10. curate-lifecycle-fixture.sh never copies it → the staged cell has none
 #      (curate-segment-layout_test.sh)
-#  11. curate without the multi-session refusal → a layout is carried into a
-#      concatenated transcript it does not describe
+#  11. curate joins several sessions' layouts without moving their offsets →
+#      the second session's segments point into the first one's bytes
 #  12. no strict decoding → a layout with a field this reader does not know
 #      replays with the field ignored
 #  13. no end-of-input check → content after the layout object is ignored
 #  14. journal_merge writing string offsets → the reader refuses the layout
 #      the real producer wrote (the producer/reader contract test)
+#
+# and, for a recording of several sessions (#2190; issue2190_sessions_test.go
+# and curate-segment-layout_test.sh):
+#
+#  15. curate accepts a layout for only some of the transcripts
+#  16. curate accepts a transcript in a directory that names no session of the
+#      run
+#  17. curate joins a layout of another schema_version
+#  18. the followed session's bytes run to the end of the transcript → its last
+#      event reads the next session's turns
+#  19. its offsets stay relative to the whole transcript → a session that is not
+#      the first is refused
+#  20. a session listed in two places replays one of them
+#  21. a record's session is not checked against the version
+#  22. a fault in another session's part is ignored
+#  23. a followed session the layout does not list replays without one
+#  24. bytes before the first session are accepted
+#  25. a session may start inside a line
 #
 # The driver's layout writer has its own mutations in
 # vibe3-column-mutations_test.sh (18, 19 and 20), beside the rest of that column's.
@@ -137,13 +155,14 @@ PROMOTE="tools/promote-recording.sh"
 CURATE="tools/curate-lifecycle-fixture.sh"
 ARCHIVE="replaydata/agents/mistral-vibe-v3/journal-archive.sh"
 FAILS_LOUDLY='^TestReplayWithSidecar_Issue2199_LayoutFailsLoudly$'
+SESSIONS_LOUDLY='^TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly$'
 
 # ── 1. the layout is never applied ──
 assert_goes_red \
   "sidecar replay not applying the segment layout" \
   "$SIDECAR" \
-  '	return layout.mapToTranscript(fswatches)' \
-  $'\t_ = layout\n\treturn nil' \
+  '	return src, layout.mapToTranscript(fswatches)' \
+  $'\t_ = layout\n\treturn src, nil' \
   "diverges from the transcript-only replay of the same merged file" \
   go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2199_SegmentedJournalReachesEveryTurn$' -count=1 -v
 
@@ -223,18 +242,18 @@ assert_goes_red \
 assert_goes_red \
   "curate-lifecycle-fixture.sh never copying segments.json" \
   "$CURATE" \
-  '  cp "$SEGMENTS_SRC" "$SCENARIO_DIR/segments.json"' \
-  '  :' \
+  '    cp "$(dirname "$TRANSCRIPT")/$SEGMENTS_NAME" "$SCENARIO_DIR/$SEGMENTS_NAME"' \
+  '    :' \
   "FAIL: the staged cell carries segments.json, byte for byte" \
   bash tools/lib/curate-segment-layout_test.sh
 
-# ── 11. curate carries a layout into a concatenation ──
+# ── 11. curate joins layouts without moving their offsets ──
 assert_goes_red \
-  "curate-lifecycle-fixture.sh carrying a layout into a multi-session transcript" \
+  "curate-lifecycle-fixture.sh joining layouts without moving their offsets" \
   "$CURATE" \
-  'if [[ -f "$SEGMENTS_SRC" && -n "${IRRLICHT_EXTRA_TRANSCRIPTS:-}" ]]; then' \
-  'if false; then' \
-  "FAIL: curate refuses to carry a layout into a concatenated transcript" \
+  'offset: (.offset + $base)' \
+  'offset: .offset' \
+  "FAIL: one layout for the concatenation" \
   bash tools/lib/curate-segment-layout_test.sh
 
 # ── 12. a field this reader does not know is ignored ──
@@ -263,6 +282,107 @@ assert_goes_red \
   '.[1]' \
   "replay refuses the layout journal_merge wrote" \
   go test "$REPLAY" -run '^TestIssue2199_JournalMergeWritesWhatReplayReads$' -count=1 -v
+
+# ── 15. a layout for only some transcripts ──
+assert_goes_red \
+  "a layout for only some transcripts" \
+  "$CURATE" \
+  '  if (( WITH_LAYOUT > 0 && WITHOUT_LAYOUT > 0 )); then' \
+  '  if false; then' \
+  "FAIL: a layout for only one of two transcripts is refused" \
+  bash tools/lib/curate-segment-layout_test.sh
+
+# ── 16. a transcript whose directory names no session of the run ──
+assert_goes_red \
+  "a transcript whose directory names no session of the run" \
+  "$CURATE" \
+  '      if ! grep -qxF -- "$tsession" <<<"$SESSION_SET"; then' \
+  '      if false; then' \
+  "FAIL: a transcript in a directory that names no session of the run is refused" \
+  bash tools/lib/curate-segment-layout_test.sh
+
+# ── 17. a layout of another schema_version joined ──
+assert_goes_red \
+  "a layout of another schema_version joined" \
+  "$CURATE" \
+  'if .schema_version != 1 then error' \
+  'if false then error' \
+  "FAIL: a layout of another schema_version is refused" \
+  bash tools/lib/curate-segment-layout_test.sh
+
+# ── 18. the followed session's bytes running to the end of the transcript ──
+assert_goes_red \
+  "the followed session's bytes running to the end of the transcript" \
+  "$LAYOUT" \
+  '		end = l.Segments[to].Offset' \
+  '		_ = to' \
+  "state path is not the primary session's own" \
+  go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2190_ReadsOneSessionOfSeveral$' -count=1 -v
+
+# ── 19. the followed session's offsets left relative to the whole transcript ──
+assert_goes_red \
+  "the followed session's offsets left relative to the whole transcript" \
+  "$LAYOUT" \
+  '		part.Segments[i].Offset -= start' \
+  '		part.Segments[i].Offset -= 0' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_ReadsOneSessionOfSeveral/the_primary_session's_part_is_last" \
+  go test "$REPLAY" -run '^TestReplayWithSidecar_Issue2190_ReadsOneSessionOfSeveral$' -count=1 -v
+
+# ── 20. a session listed in two places being replayed ──
+assert_goes_red \
+  "a session listed in two places being replayed" \
+  "$LAYOUT" \
+  '		if seen[id] {' \
+  '		if false && seen[id] {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/a_session_listed_in_two_places" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
+
+# ── 21. a record's session not checked against the version ──
+assert_goes_red \
+  "a record's session not checked against the version" \
+  "$LAYOUT" \
+  'named != (l.SchemaVersion == segmentLayoutSeveralSessions) {' \
+  'false && named {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/a_segment_without_a_session" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
+
+# ── 22. a fault in another session's part being ignored ──
+assert_goes_red \
+  "a fault in another session's part being ignored" \
+  "$LAYOUT" \
+  '		part, layout, err := l.cut(src, from, to)
+		if err != nil {' \
+  '		part, layout, err := l.cut(src, from, to)
+		if err != nil && id == sessionID {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/another_session's_offsets_do_not_ascend" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
+
+# ── 23. a followed session the layout does not list ──
+assert_goes_red \
+  "a followed session the layout does not list" \
+  "$LAYOUT" \
+  '	if layoutOf == nil {' \
+  '	if false {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/the_primary_session_is_not_listed" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
+
+# ── 24. bytes before the first session being accepted ──
+assert_goes_red \
+  "bytes before the first session being accepted" \
+  "$LAYOUT" \
+  '	if from == 0 && start != 0 {' \
+  '	if false {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/bytes_before_the_first_session" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
+
+# ── 25. a session starting inside a line being accepted ──
+assert_goes_red \
+  "a session starting inside a line being accepted" \
+  "$LAYOUT" \
+  '	if err := l.Segments[from].checkWithin(src); err != nil {' \
+  '	if err := l.Segments[from].checkWithin(src); false && err != nil {' \
+  "--- FAIL: TestReplayWithSidecar_Issue2190_SessionLayoutFailsLoudly/another_session_starts_inside_a_line" \
+  go test "$REPLAY" -run "$SESSIONS_LOUDLY" -count=1 -v
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then
