@@ -99,10 +99,10 @@
 # future shellcheck are enforced the day the runner's image bumps.
 #
 # What the floor has to survive is a VERSION SPLIT: CI's ubuntu image ships
-# 0.9.0, a developer's brew ships 0.11.0. Measured per-file over the whole
-# in-scope corpus (81 files / 18,304 lines at the commit this landed on), with
-# 0.9.0 and 0.10.0 binaries fetched from koalaman's releases and run beside the
-# local 0.11.0:
+# 0.9.0, a developer's brew shipped 0.11.0 when this was written. Measured
+# per-file over the whole in-scope corpus (81 files / 18,304 lines at the commit
+# this landed on), with 0.9.0 and 0.10.0 binaries fetched from koalaman's
+# releases and run beside the local 0.11.0:
 #
 #     -S warning   0.9.0 → 26   0.10.0 → 26   0.11.0 → 26   BYTE-IDENTICAL
 #     -S style     0.9.0 → 312  0.10.0 → 312  0.11.0 → 199  163 disagreements
@@ -117,8 +117,22 @@
 # 138 findings their own shellcheck does not implement — the round-trip that
 # posix-lint.sh's monotonicity argument exists to prevent, running in the worse
 # of the two directions. So `style` is out of scope on evidence rather than on a
-# guess about noise, and the floor is the band where three versions provably
-# agree.
+# guess about noise, and the floor is the band where those three versions agree.
+#
+# 0.12.0 ended that agreement at `warning` too. On d0bc0682f (388 files) 0.11.0
+# reports nothing and 0.12.0 reports 95 findings in 40 files:
+#
+#     SC2337 ×86 `producer | grep -q` under pipefail. grep leaves at the first
+#                match, the producer dies of SIGPIPE, and the match counts as a
+#                miss. Measured on macOS with both bash 3.2 and 5.3: `otool -l`
+#                of the app binary lost about 90 of 100 matches that way, and
+#                `grep -q ... <<<"$(producer)"` none.
+#     SC2115 ×7  `rm -f "$SRV"/*`, now `"${SRV:?}"/*`.
+#     SC2209 ×2  `why=timeout`, which reads like a forgotten `$(timeout)`.
+#
+# The split runs in the direction that costs less: the developer's shellcheck is
+# the stricter one, so what CI's 0.9.0 misses is caught before the push. It does
+# mean that a push from a host with an older shellcheck can bring SC2337 back.
 #
 # `--external-sources` (`-x`) is OFF, also measured: these libraries are
 # sourced through variable paths (`. "$DIR/await-gone.sh"`), which shellcheck

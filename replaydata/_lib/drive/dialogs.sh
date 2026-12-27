@@ -30,7 +30,7 @@
 #   this helper doesn't have.
 dismiss_dialog_if_visible() { # <session> <marker-regex>
   local session="$1" regex="$2"
-  tmux capture-pane -t "$session" -p -S -50 2>/dev/null | grep -qiE "$regex" || return 1
+  grep -qiE "$regex" <<<"$(tmux capture-pane -t "$session" -p -S -50 2>/dev/null)" || return 1
   tmux send-keys -t "$session" Enter
   return 0
 }

@@ -82,7 +82,7 @@ if_eval() {
     -e "s/'([^']*)'/\"\\1\"/g" \
     -e 's/&&/ and /g' \
     -e 's/[|][|]/ or /g')
-  if printf '%s' "$j" | grep -q '![^=]'; then
+  if grep -q '![^=]' <<<"$j"; then
     echo "a '!' this evaluator does not model in: $1"
     return 2
   fi

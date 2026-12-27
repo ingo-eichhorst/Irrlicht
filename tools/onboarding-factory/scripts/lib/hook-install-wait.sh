@@ -143,6 +143,19 @@ hook_install_declared_under() {
   return 0
 }
 
+# hook_install_has_none <adapter> <bind-addr> succeeds only when the daemon
+# lists this adapter's permissions and none of them is `hooks`: then nothing is
+# ever installed for it. The manifest cannot say so, because a home can be
+# shared — KIRO_HOME is kiro-ide's, which has no hooks, and kiro-cli's, whose
+# files under it would be waited for in vain (#2192). No answer is not a yes.
+hook_install_has_none() {
+  local bind="${2:-}" name
+  local filter='any(.agents[]; .name == $a and (.permissions | length > 0 and all(.[]; .key != "hooks")))'
+  [[ -n "$bind" ]] || return 1
+  name="$(adapter_slug_to_daemon_name "$1")"
+  curl -fsS --max-time 2 "http://$bind/api/v1/permissions" 2>/dev/null | jq -e --arg a "$name" "$filter" >/dev/null 2>&1 # NOSONAR (shell:S5332) — loopback-only daemon API, no TLS listener exists
+}
+
 # wait_for_hook_install <adapter> <staging> [<bind-addr>] blocks until every
 # managed file this adapter's install is expected to create exists, or the
 # deadline passes. Returns non-zero only in the case that is certain to produce
@@ -182,6 +195,9 @@ wait_for_hook_install() {
       declared=$((declared + 1))
     done <<< "$explicit"
     subject="the $declared operator-named path(s)"
+  elif hook_install_has_none "$adapter" "$bind"; then
+    echo "hook-install-wait: $adapter — the daemon declares no hooks permission for it: nothing is installed, nothing to wait for."
+    return 0
   else
     # Every home the DAEMON reads for this column (agent_home_daemon_vars): one
     # for most rows; XDG_CONFIG_HOME and XDG_DATA_HOME for opencode-v2's

@@ -172,7 +172,7 @@ lpv_judge() {
   fi
 
   # 4. the description: format v1, host, hash
-  if ! printf '%s\n' "$desc" | grep -Eq "$LOCAL_PREFLIGHT_DESC_RE"; then
+  if ! grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" <<<"$desc"; then
     lpv_all "$jobs" not-covered "the newest $LOCAL_PREFLIGHT_CONTEXT status's description does not match the $LOCAL_PREFLIGHT_FORMAT grammar"
     return 0
   fi

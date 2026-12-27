@@ -96,7 +96,7 @@ if [[ -n "$PRESERVED" ]]; then
   printf '%s\n' "$PRESERVED" | sed 's/^/  /' >&2
 fi
 
-if git status --porcelain -- "$SCEN" | grep -q '\.replay\.json\.golden$'; then
+if grep -q '\.replay\.json\.golden$' <<<"$(git status --porcelain -- "$SCEN")"; then
   echo "refresh-golden: refreshed golden(s) under ${SCEN}:" >&2
   git status --porcelain -- "$SCEN" | grep '\.replay\.json\.golden$' >&2
 else

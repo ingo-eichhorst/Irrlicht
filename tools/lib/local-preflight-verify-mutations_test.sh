@@ -99,7 +99,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the description grammar (format version) check dropped" \
   "$VERIFY" \
-  "  if ! printf '%s\\n' \"\$desc\" | grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\"; then" \
+  "  if ! grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" <<<\"\$desc\"; then" \
   '  if false; then' \
   "a wrong format version: go-test is"
 

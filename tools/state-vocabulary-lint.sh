@@ -550,7 +550,7 @@ state_vocab_lint() {
   while IFS= read -r site; do
     [[ -n "$site" ]] || continue
     path="${site%%:*}"
-    printf '%s\n' "$waived" | grep -qxF -- "$path" || unwaived+="$site"$'\n'
+    grep -qxF -- "$path" <<<"$waived" || unwaived+="$site"$'\n'
   done <<<"$sites"
 
   if [[ -n "$unwaived" ]]; then
@@ -565,7 +565,7 @@ state_vocab_lint() {
   local stale="" wp
   while IFS= read -r wp; do
     [[ -n "$wp" ]] || continue
-    printf '%s\n' "$flagged_paths" | grep -qxF -- "$wp" || stale+="$wp"$'\n'
+    grep -qxF -- "$wp" <<<"$flagged_paths" || stale+="$wp"$'\n'
   done <<<"$waived"
 
   if [[ -n "$stale" ]]; then

@@ -247,8 +247,8 @@ cmd_check() {
 
     step "push/info advertises push on an auth-enabled relay"
     [[ "$(api GET /api/v1/push/info)" = "200" ]] || die "push/info did not answer 200"
-    echo "$(body)" | grep -q '"enabled":true' || die "push/info: enabled is not true — $(body)"
-    echo "$(body)" | grep -q '"vapid_public_key":"[A-Za-z0-9_-]\{80,\}"' \
+    grep -q '"enabled":true' <<<"$(body)" || die "push/info: enabled is not true — $(body)"
+    grep -q '"vapid_public_key":"[A-Za-z0-9_-]\{80,\}"' <<<"$(body)" \
         || die "push/info carries no plausible VAPID public key — $(body)"
     ok "enabled:true with a VAPID key"
 
@@ -288,11 +288,11 @@ cmd_check() {
     [[ "$(api POST /api/v1/push/subscriptions "$device" "$sub")" = "204" ]] \
         || die "subscribe failed: $(body)"
     [[ "$(api GET /api/v1/push/subscriptions "$device")" = "200" ]] || die "health read failed"
-    echo "$(body)" | grep -q '"registered":true' || die "health says not registered — $(body)"
+    grep -q '"registered":true' <<<"$(body)" || die "health says not registered — $(body)"
     ok "registered, and readable by its own device token"
 
     step "the health endpoint never repeats the endpoint path (RFC 8030 §8.3)"
-    echo "$(body)" | grep -q 'rig-capability-path' \
+    grep -q 'rig-capability-path' <<<"$(body)" \
         && die "health response leaks the subscription path — $(body)"
     ok "endpoint path is not echoed"
 
@@ -348,7 +348,7 @@ cmd_check_guard() {
     # binary to exec, and the rig blamed the §8.1 guard for it.
     [[ -n "$ready" ]] || die "the --auth off guard relay never answered on $gbase — $(tail -n 1 "$RIG_DIR/guard.log" 2>/dev/null || echo 'no guard.log')"
 
-    curl -sS "$gbase/api/v1/push/info" | grep -q '"enabled":false' \
+    grep -q '"enabled":false' <<<"$(curl -sS "$gbase/api/v1/push/info")" \
         || die "an anonymous relay advertises push as enabled"
     local status
     status=$(curl -sS -o "$RIG_DIR/.gbody" -w '%{http_code}' -X POST "$gbase/api/v1/push/pairings")
