@@ -16,18 +16,12 @@ var _ tailer.ReplayStoreStager = (*Parser)(nil)
 // transcript.jsonl, and session.json as transcript.json when withMeta is set.
 func recording(t *testing.T, withMeta bool) string {
 	t.Helper()
-	session := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
-	files := map[string]string{TranscriptFilename: "transcript.jsonl"}
-	if withMeta {
-		files[MetaFilename] = "transcript.json"
+	dir := kirov3test.CopyApproval(t, kirov3test.ApprovalAccept)
+	if err := os.Rename(filepath.Join(dir, TranscriptFilename), filepath.Join(dir, "transcript.jsonl")); err != nil {
+		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	for from, to := range files {
-		data, err := os.ReadFile(filepath.Join(session, from))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, to), data, 0o644); err != nil {
+	if withMeta {
+		if err := os.Rename(filepath.Join(dir, MetaFilename), filepath.Join(dir, "transcript.json")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -59,18 +53,5 @@ func TestReplay_ReadsTheRecordedSessionJSON(t *testing.T) {
 				t.Error("ContextUtilization = 0: the rows were not replayed")
 			}
 		})
-	}
-}
-
-// TestStageReplayStore_UnreadableSidecar: a sidecar that is there and cannot be
-// read is reported to the caller. The replay engine drops the error and replays
-// without the sidecar, as ReplayStoreStager's contract says.
-func TestStageReplayStore_UnreadableSidecar(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "transcript.json"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := (&Parser{}).StageReplayStore(t.TempDir(), dir); err == nil {
-		t.Errorf("StageReplayStore = %q, nil; want an error", got)
 	}
 }

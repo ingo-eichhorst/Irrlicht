@@ -68,30 +68,21 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   In 2-1's recording it came 5 ms after the answer and 0.9 s after the prompt.
   The page is never the evidence.
 
-## What the store has, and when
+## What the store does not have
 
-- Before the first prompt a chat has a session directory with a `session.json`
-  and nothing else. `messages.jsonl` comes with the prompt already in it, so a
-  session is born working and no scenario can show a `ready` before that.
-- The model is in `session.json` (`modelId`), not in the transcript. A recording
-  carries that file as `transcript.json`; the parser puts it back beside the
-  transcript for the replay (`replaystore.go` in `kirov3`). The committed 2-1 is
-  older and has none.
-- The context fill is in the transcript (`session_metadata`, `contextUsage`), as a
-  percentage. The size of the window is in `session.json`
-  (`skillCatalogueContextWindow.tokens`), which the adapter does not read. 1-8
-  and 5-2 record that gap: their verdict for the daemon is `bug`.
-- There is no token count per turn or per session, in the transcript,
-  `session.json`, the logs or `memories.db`: `usage_summary` has credits and a
-  time. So `token_usage` is declared `untraced` for this column.
-- The lease goes when Kiro quits, and 1.7.76's system prompt no longer has the
-  sentence the adapter takes as its second sign of an IDE session. So a daemon
-  that starts after Kiro was closed does not list its sessions; with the sentence
-  put back into a copy of the same store it did. The prompt does have another
-  line that names the IDE, in all ten 1.7.76 sessions looked at; it is not in a
-  recording, because the prompt is replaced. Whether a session of today's kiro-cli
-  can be told apart by it is not checked. No other field names the program:
-  `agentMode` is the same in both, `agentType` changed between IDE versions.
+What a single scenario cannot show is in its cell's `metadata.json`. For the
+whole column:
+
+- **A token count**, per turn or per session: none in the transcript,
+  `session.json`, the logs or `memories.db`. So `token_usage` is `untraced`.
+- **A sign of the IDE once Kiro has quit.** The lease goes, and 1.7.76's system
+  prompt no longer has the sentence the adapter falls back to
+  (`promptMarkerIDE`). So a daemon that starts later does not list the session;
+  with the sentence put back into a copy of the same store it did. Another line
+  of the prompt names the IDE, in all ten 1.7.76 sessions looked at. Whether it
+  tells a kiro-cli session apart is not checked, and a recording cannot show it,
+  because the prompt is replaced. No other field names the program: `agentMode`
+  is the same in both, `agentType` changed between IDE versions.
 
 ## What is isolated, and what is not
 
@@ -110,6 +101,6 @@ is missing. That is what the driver goes by.
 ## What leaves the machine
 
 The raw session stays in staging, inside `KIRO_HOME`. `run-cell.sh` has
-`scrub-recording.mjs` clean the staged copy, `session.json` included, before it is
-graded; the head of that file says what goes and what it refuses. `promote-recording.sh` asks it again.
+`scrub-recording.mjs` clean the staged copy before it is graded; the head of that
+file says what goes and what it refuses. `promote-recording.sh` asks it again.
 Look at every file of a recording before you commit it all the same.

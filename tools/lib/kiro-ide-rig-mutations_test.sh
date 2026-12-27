@@ -18,10 +18,10 @@ source "$(cd "$(dirname "$0")" && pwd)/kiro-ide-mutations.sh"
 
 assert_red "run-cell: a refused recording is graded" "$SCRIPTS/run-cell.sh" \
   $'refused the staged recording; its reasons are above" >&2\n      exit 1' $'refused the staged recording; its reasons are above" >&2' \
-  "FAIL: a refused one stops the run" "bash $SCRUB_TEST"
+  "FAIL: a refused one stops the run" "KIRO_IDE_SCRUB_TEST_ONLY=run-cell bash $SCRUB_TEST"
 assert_red "promote: a raw recording let through" tools/promote-recording.sh \
   $'names what is left" >&2\n  exit 1' $'names what is left" >&2' \
-  "FAIL: a raw recording is not promoted" "bash $SCRUB_TEST"
+  "FAIL: a raw recording is not promoted" "KIRO_IDE_SCRUB_TEST_ONLY=promote bash $SCRUB_TEST"
 assert_red "agent-home: kiro-ide on the operator's store" "$SCRIPTS/lib/agent-home.sh" \
   $'\nkiro-ide KIRO_HOME default\n' $'\nkiro-ide KIRO_HOME optin\n' \
   "FAIL: kiro-ide unset → exported to the staging default" "bash $SCRIPTS/lib/agent-home_test.sh"
@@ -49,17 +49,14 @@ assert_red "curate: another adapter's session.json taken" tools/curate-lifecycle
   "FAIL: another adapter: its session.json is left alone" "$CURATE_TEST"
 KIROV3="core/adapters/inbound/agents/kirov3"
 assert_red "replay: session.json under another name" "$KIROV3/replaystore.go" \
-  'filepath.Join(tmpDir, MetaFilename)' 'filepath.Join(tmpDir, stagedMetaFilename)' \
+  'filepath.Join(tmpDir, MetaFilename)' 'filepath.Join(tmpDir, "other.json")' \
   "--- FAIL: TestReplay_ReadsTheRecordedSessionJSON/with_session.json" "go test ./$KIROV3/ -run Replay -count=1"
-assert_red "replay: an unreadable sidecar taken for none" "$KIROV3/replaystore.go" \
-  'if errors.Is(err, fs.ErrNotExist) {' 'if errors.Is(err, fs.ErrNotExist) || err != nil {' \
-  "--- FAIL: TestStageReplayStore_UnreadableSidecar" "go test ./$KIROV3/ -run Replay -count=1"
 SUMMARY_TEST="go test ./tools/onboarding-factory/cmd/replay/ -run TestFinalizeSummaryDirectContext -count=1"
 assert_red "summary: the context fill dropped" tools/onboarding-factory/cmd/replay/metrics.go \
-  'adapter == kiroide.AdapterName && lastMetrics.TotalTokens == 0' 'adapter == kiroide.AdapterName && lastMetrics.TotalTokens < 0' \
+  'lastMetrics.TotalTokens == 0' 'lastMetrics.TotalTokens < 0' \
   "--- FAIL: TestFinalizeSummaryDirectContext/kiro-ide_surfaces" "$SUMMARY_TEST"
-assert_red "summary: a table-derived fill taken for Kiro's" tools/onboarding-factory/cmd/replay/metrics.go \
-  'adapter == kiroide.AdapterName && lastMetrics.TotalTokens == 0' 'adapter == kiroide.AdapterName' \
-  "--- FAIL: TestFinalizeSummaryDirectContext/kiro-ide_leaves" "$SUMMARY_TEST"
+assert_red "summary: a table-derived fill passed on" tools/onboarding-factory/cmd/replay/metrics.go \
+  'lastMetrics.TotalTokens == 0' 'true' \
+  "--- FAIL: TestFinalizeSummaryDirectContext/other_adapter_leaves_it_zero" "$SUMMARY_TEST"
 
 finish

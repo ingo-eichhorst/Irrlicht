@@ -169,6 +169,8 @@ function cleanSession(before, replacePaths) {
 // CLEANERS has the files of the recording that Kiro wrote. Every other one is
 // the daemon's or the rig's.
 const CLEANERS = { "transcript.jsonl": cleanTranscript, "transcript.json": cleanSession };
+const onlyPaths = (before, replacePaths) => ({ after: replacePaths(before), problems: [] });
+const cleanFile = (name, before, replacePaths) => (CLEANERS[name] ?? onlyPaths)(before, replacePaths);
 
 // holdsWord finds a name that stands on its own, dots in it included: "ingo" in
 // "by ingo." but not in "ingots".
@@ -177,7 +179,6 @@ function holdsWord(text, word) {
   return new RegExp(`(?<![\\p{L}\\p{N}_-])${literal}(?![\\p{L}\\p{N}_-])`, "u").test(text);
 }
 
-const isTranscript = (name) => name === "transcript.jsonl";
 const recordingFiles = (dir) => readdirSync(dir).filter((n) => /\.(jsonl|json|golden)$/.test(n));
 
 function hostTraces(name, text) {
@@ -189,16 +190,12 @@ function hostTraces(name, text) {
 
 function check(dir) {
   const files = recordingFiles(dir);
-  if (!files.some(isTranscript)) return [`${dir} has no transcript.jsonl: nothing was checked`];
+  if (!files.includes("transcript.jsonl")) return [`${dir} has no transcript.jsonl: nothing was checked`];
   return files.flatMap((name) => {
     const text = readFileSync(join(dir, name), "utf8");
-    const problems = hostTraces(name, text);
-    if (CLEANERS[name]) {
-      const { after, problems: more } = CLEANERS[name](text, (s) => s);
-      problems.push(...more);
-      if (after !== text) problems.push(`${name} still holds text that is to be removed`);
-    }
-    return problems;
+    const { after, problems } = cleanFile(name, text, (s) => s);
+    const left = after === text ? [] : [`${name} still holds text that is to be removed`];
+    return [...hostTraces(name, text), ...problems, ...left];
   });
 }
 
@@ -216,19 +213,14 @@ function pathReplacer(workspace) {
 function scrub(dir, workspace) {
   const replacePaths = pathReplacer(workspace);
   const files = recordingFiles(dir);
-  if (!files.some(isTranscript)) return [`${dir} has no transcript.jsonl: nothing to clean`];
+  if (!files.includes("transcript.jsonl")) return [`${dir} has no transcript.jsonl: nothing to clean`];
   const problems = [];
   const cleaned = [];
   const personal = [["user name", userInfo().username], ["host name", hostname().replace(/\.local$/, "")]];
   for (const name of files) {
     const before = readFileSync(join(dir, name), "utf8");
-    let after = replacePaths(before);
-    if (CLEANERS[name]) {
-      const r = CLEANERS[name](before, replacePaths);
-      after = r.after;
-      problems.push(...r.problems);
-    }
-    problems.push(...hostTraces(name, after));
+    const { after, problems: found } = cleanFile(name, before, replacePaths);
+    problems.push(...found, ...hostTraces(name, after));
     for (const [what, word] of personal) {
       if (holdsWord(after, word)) problems.push(`${name} still holds the ${what}`);
     }
