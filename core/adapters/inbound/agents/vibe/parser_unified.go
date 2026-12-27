@@ -132,6 +132,12 @@ func (p *Parser) parseUnifiedRecord(raw map[string]any) *tailer.ParsedEvent {
 	case recordCommandReserved:
 		p.parseCommandReserved(payload, ev)
 	case recordProjectionDelta:
+		if isTitleRecord(payload, env) {
+			p.applyUsage(jsonObject(env, "session"), ev)
+			p.applyUnifiedSidecar(ev)
+			ev.Skip = true
+			return ev
+		}
 		p.applyEnvelope(env, p.applyEntries(payload, ev), ev)
 	case recordProjectionAdvanced:
 		p.applyEnvelope(env, false, ev)
@@ -202,6 +208,44 @@ func envelopeOf(typ string, payload map[string]any) map[string]any {
 		return env
 	}
 	return nil
+}
+
+// isTitleRecord reports whether a projection_delta only gave a titled session a
+// new title, or changed something else in its envelope after the last turn had
+// ended (#2334). Vibe writes one within a few seconds of a session's first turn,
+// when a model has named it. Its status is idle, so it would read as one more
+// turn end, and without the answer: it is the first record of a new segment. It
+// is skipped instead, which leaves the session's state alone. Its tokens and its
+// model still count (tailer.applySkippedEvent).
+//
+// The time tells it from the envelope that ends a turn. At a turn end Vibe sets
+// the turn's completedAt and the session's updatedAt from one clock reading; a
+// new title moves only updatedAt (source-read, 3.2.9 vibe/_projection.py,
+// renamed_session_state). TestTitleRecord_InEveryRecording holds every
+// committed recording to that.
+//
+// Vibe has more writers of such a record: a rename, a second automatic title, a
+// title when a compaction lands (vibe/app_server/_session_titles.py,
+// TitleCadence), a settings change that voids the context reading
+// (clear_context_measurement), and the note that /goal or a `!` command injects
+// (TestTitleRecord_OnlyTheTimeMoved). None of them ends anything, so skipping
+// them is right too, during a compaction as well
+// (TestTitleRecord_CompactionInATitledSession). One from a session without a
+// title still reads as a turn end; the only one recorded, 2-12's record 18, came
+// during a compaction, where an idle envelope is activity.
+//
+// Everything else stays a turn end: a failed or archived session, a turn that
+// failed, an envelope that names no title or no finished turn, and a record that
+// brings a history entry too. The last is not always right: the output of a `!`
+// command joins the history of an idle session that way, and no turn ends.
+func isTitleRecord(payload, env map[string]any) bool {
+	sess, turn := jsonObject(env, "session"), jsonObject(env, "latestTurn")
+	ended := jsonInt(turn, "completedAt")
+	return len(jsonObjects(payload, "delta")) == 1 &&
+		jsonString(jsonObject(sess, "status"), "type") == "idle" &&
+		jsonString(sess, "title") != "" &&
+		jsonString(turn, "status") != "failed" &&
+		ended > 0 && ended < jsonInt(sess, "updatedAt")
 }
 
 // parseCommandReserved reads a reserved client command. Two are events:

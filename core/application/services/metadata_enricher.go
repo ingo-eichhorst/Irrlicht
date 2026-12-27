@@ -21,6 +21,9 @@ type metadataEnricher struct {
 	// confirmed against (#2095). It runs AFTER every ComputeMetrics because
 	// the metrics adapter rebuilds the snapshot without the ref on each pass.
 	binder *AccountBinder
+	// rollsSegments reports whether an adapter's transcript rolls into new
+	// segments (#2187). Nil means none does.
+	rollsSegments func(adapter string) bool
 }
 
 // baseNameOf is the non-git project-name fallback: the directory's own name,
@@ -161,6 +164,17 @@ func (e *metadataEnricher) adoptGitMetadata(state *session.SessionState, cwd str
 	adoptIfAnswered(&state.ProjectName, name, nameAnswered)
 }
 
+// merge folds a fresh reading into the session's metrics. A rolled segment has
+// a reader of its own that starts out knowing nothing, so until it has read an
+// event the session keeps what it knows of the turn that ended before it.
+func (e *metadataEnricher) merge(state *session.SessionState, m *session.SessionMetrics) {
+	before := state.Metrics
+	state.Metrics = session.MergeMetrics(m, before)
+	if e.rollsSegments != nil && e.rollsSegments(state.Adapter) {
+		state.Metrics.KeepFinishedTurn(before)
+	}
+}
+
 // RefreshOnActivity refreshes CWD/branch/project from the latest transcript
 // content and recomputes metrics. A single transcript read serves both metrics
 // and CWD extraction, eliminating the redundant 32KB read that
@@ -175,7 +189,7 @@ func (e *metadataEnricher) RefreshOnActivity(state *session.SessionState, transc
 	var metricsCWD string
 	if m, _ := e.metrics.ComputeMetrics(transcriptPath, state.Adapter); m != nil {
 		metricsCWD = m.LastCWD
-		state.Metrics = session.MergeMetrics(m, state.Metrics)
+		e.merge(state, m)
 	}
 
 	// Update CWD from metrics (preferred) or fallback to dedicated read.
@@ -252,7 +266,7 @@ func (e *metadataEnricher) RefreshMetrics(state *session.SessionState) {
 		return
 	}
 	if m, _ := e.metrics.ComputeMetrics(state.TranscriptPath, state.Adapter); m != nil {
-		state.Metrics = session.MergeMetrics(m, state.Metrics)
+		e.merge(state, m)
 	}
 }
 

@@ -175,8 +175,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "switchSegment drops the old segment's tailer without reading its tail" \
   "$SEGMENTS" \
-  $'\tif fi, err := os.Stat(state.TranscriptPath); err == nil && fi.Size() > 0 {\n\t\td.enricher.RefreshMetrics(state)\n\t\td.stashEventTypes(state) // the old segment\'s tail, for the next pass line (#2222)\n\t}' \
-  $'\t_ = os.Stat' \
+  $'\t\tif fi, err := os.Stat(segment); err == nil && fi.Size() > 0 {\n\t\t\td.enricher.RefreshMetrics(state)\n\t\t\td.stashEventTypes(state) // the old segment\'s tail, for the next pass line (#2222)\n\t\t}' \
+  $'\t\t_ = os.Stat' \
   'TestSessionDetector_SegmentRotation_OldSegmentTailIsRead$' \
   'want "ready"'
 
@@ -200,21 +200,21 @@ assert_go_test_goes_red \
 
 # ── 7. no activity pass over an unwritten segment ──
 assert_go_test_goes_red \
-  "an activity pass reads the unwritten segment and erases the turn end" \
+  "an activity pass reads the unwritten segment and erases the last event of a running turn" \
   "$ACTIVITY" \
   $'\tif !d.unwrittenSegment(state.Adapter, ev.TranscriptPath) {\n\t\td.enricher.RefreshOnActivity(state, ev.TranscriptPath)\n\t}' \
   $'\td.enricher.RefreshOnActivity(state, ev.TranscriptPath)' \
-  'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^activity$' \
-  'want LastEventType turn_done'
+  'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^activity_working$' \
+  'want assistant_message kept'
 
 # ── 8. no startup re-read of an unwritten segment ──
 assert_go_test_goes_red \
-  "the startup re-evaluation reads the unwritten segment and erases the turn end" \
+  "the startup re-evaluation reads the unwritten segment and erases the last event of a running turn" \
   "$LIFECYCLE" \
   $'\tif !d.unwrittenSegment(state.Adapter, state.TranscriptPath) {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
   $'\td.enricher.RefreshMetrics(state)' \
-  'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^startup$' \
-  'want LastEventType turn_done'
+  'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^startup_working$' \
+  'want assistant_message kept'
 
 # ── 9. the rotation loads the session inside the state lock (#2161 shape) ──
 assert_go_test_goes_red \
