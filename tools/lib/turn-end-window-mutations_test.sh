@@ -24,7 +24,8 @@
 #   8. Vibe's receiver without the answer text, and 9. without the verdict on
 #      it → the target gets less than the hook's body said.
 #  10. the title record read as a turn end → it ends the wait for an answer, and
-#      a plain answer flips through working.
+#      a plain answer flips through working. Every idle record skipped → no
+#      turn end is left.
 #  11. each condition of isTitleRecord dropped → a record that differs from a
 #      title record in that one respect is skipped too.
 #  12. the title record skipped without its tokens or its model.
@@ -220,20 +221,31 @@ assert_go_test_goes_red \
   "$PARSER" \
   $'\t\tif isTitleRecord(payload, env) {\n' \
   $'\t\tif isTitleRecord(payload, env) && false {\n' \
-  "$SERVICES_PKG $VIBE_PKG" 'TestVibeTitleRecord_(QuestionStaysWaiting|PlainAnswerStaysReady|QuestionSurvivesADaemonRestart)$|TestTitleRecord_InEveryRecording$' \
+  "$SERVICES_PKG $VIBE_PKG" 'TestVibeTitleRecord_(QuestionStaysWaiting|PlainAnswerStaysReady|QuestionSurvivesADaemonRestart)$|TestTitleRecord_(InEveryRecording|OnlyTheTimeMoved)$' \
   'state transitions = [waiting ready], want [waiting]' \
   'state transitions = [ready working ready], want [ready]' \
   '--- FAIL: TestVibeTitleRecord_QuestionSurvivesADaemonRestart' \
-  '--- FAIL: TestTitleRecord_InEveryRecording'
+  '--- FAIL: TestTitleRecord_InEveryRecording' \
+  '--- FAIL: TestTitleRecord_OnlyTheTimeMoved'
+
+assert_go_test_goes_red \
+  "every idle record is skipped" \
+  "$PARSER" \
+  $'\t\tif isTitleRecord(payload, env) {\n' \
+  $'\t\tif jsonString(jsonObject(jsonObject(env, "session"), "status"), "type") == "idle" {\n' \
+  "$VIBE_PKG" 'TestTitleRecord_InEveryRecording$' \
+  '"" (skip true), want a turn end'
 
 # ── 11. what tells it from a turn end, one condition at a time ──
+# The first row needs a hand-written record. Every recorded turn end also brings
+# history entries, so TestTitleRecord_InEveryRecording stays green under it.
 NEAR_MISS='TestTitleRecord_WhatStaysATurnEnd$'
 NEAR_FAIL='--- FAIL: TestTitleRecord_WhatStaysATurnEnd/'
 assert_go_test_goes_red \
   "the turn may end with the record" \
   "$PARSER" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
   'ended > 0 && ended <= jsonInt(sess, "updatedAt")' \
-  "$VIBE_PKG" "$NEAR_MISS|TestTitleRecord_InEveryRecording\$" \
+  "$VIBE_PKG" "$NEAR_MISS" \
   "${NEAR_FAIL}the_turn_ends_with_it"
 assert_go_test_goes_red \
   "the turn need not have ended" \
@@ -265,7 +277,7 @@ assert_go_test_goes_red \
   "the title record's tokens are dropped" \
   "$PARSER" $'\t\t\tp.applyUsage(jsonObject(env, "session"), ev)\n' '' \
   "$VIBE_PKG" 'TestTitleRecord_InEveryRecording$' \
-  'a skipped title record still carries both'
+  'a skipped record still carries both'
 assert_go_test_goes_red \
   "the title record's tokens are priced under no model" \
   "$PARSER" $'\t\t\tp.applyUnifiedSidecar(ev)\n\t\t\tev.Skip = true\n' $'\t\t\tev.Skip = true\n' \

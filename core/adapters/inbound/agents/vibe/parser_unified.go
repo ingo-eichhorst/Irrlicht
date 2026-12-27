@@ -226,15 +226,18 @@ func envelopeOf(typ string, payload map[string]any) map[string]any {
 //
 // Vibe has more writers of such a record: a rename, a second automatic title, a
 // title when a compaction lands (vibe/app_server/_session_titles.py,
-// TitleCadence), and a settings change that voids the context reading
-// (clear_context_measurement). None of them ends anything, so skipping them is
-// right too, during a compaction as well
+// TitleCadence), a settings change that voids the context reading
+// (clear_context_measurement), and the note that /goal or a `!` command injects
+// (TestTitleRecord_OnlyTheTimeMoved). None of them ends anything, so skipping
+// them is right too, during a compaction as well
 // (TestTitleRecord_CompactionInATitledSession). One from a session without a
 // title still reads as a turn end; the only one recorded, 2-12's record 18, came
 // during a compaction, where an idle envelope is activity.
 //
 // Everything else stays a turn end: a failed or archived session, a turn that
-// failed, and an envelope that names no title or no finished turn.
+// failed, an envelope that names no title or no finished turn, and a record that
+// brings a history entry too. The last is not always right: the output of a `!`
+// command joins the history of an idle session that way, and no turn ends.
 func isTitleRecord(payload, env map[string]any) bool {
 	sess, turn := jsonObject(env, "session"), jsonObject(env, "latestTurn")
 	ended := jsonInt(turn, "completedAt")
