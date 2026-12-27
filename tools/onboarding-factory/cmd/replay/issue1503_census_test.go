@@ -340,12 +340,17 @@ type catalogCensus struct {
 // 2 s window is older than the end of the turn's shell command, so it still
 // sees an open tool and stays in working (issue1695_stop_hook_test.go), and
 // it has none of the settle and re-open the daemon logged at the /goal.
+//
+// #2192's first half of the core scenarios, 1-1, 1-3, 1-8, 2-13, 2-17 and 5-2 on
+// Kiro IDE 1.7.76, adds six to each of the same three fields. All six diverge
+// for the reason 2-1 does: each golden has one transition more than the
+// daemon's log, that first ready → working. No other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                454,
+	Recordings:                460,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 206,
-	DivergentByCountsAndKinds: 205,
+	Divergent:                 212,
+	DivergentByCountsAndKinds: 211,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

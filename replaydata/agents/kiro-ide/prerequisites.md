@@ -33,6 +33,9 @@ turn 5 s late, after it was over, and the run came out `suspect`; with it the
 first state came 40 ms after the prompt. Read the `completeness:` line of a run
 before you promote it.
 
+`long-idle-live-session` also needs `IRRLICHT_READY_SESSION_TTL=15s`; with the
+default of 30 minutes its idle window proves nothing.
+
 Every turn costs credits of the signed-in account. The driver takes the entry
 with the lowest credit factor from the app's own model menu; a one-word answer
 on a 0.05x model cost 0.013 credits.
@@ -65,6 +68,23 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   In the committed recording it came 5 ms after the answer and 0.9 s after the
   prompt. The page is never the evidence.
 
+## What the store has, and when
+
+- Before the first prompt a chat has a session directory with a `session.json`
+  and nothing else. `messages.jsonl` comes with the prompt already in it, so a
+  session is born working and no scenario can show a `ready` before that.
+- The model is in `session.json` (`modelId`), not in the transcript. A recording
+  carries that file as `transcript.json`; the parser puts it back beside the
+  transcript for the replay (`replaystore.go` in `kirov3`). The committed 2-1 is
+  older and has none.
+- The context fill is in the transcript (`session_metadata`, `contextUsage`), as a
+  percentage. The size of the window is in `session.json`
+  (`skillCatalogueContextWindow.tokens`), which the adapter does not read; 1-8 and
+  5-2 are known failures for that one figure.
+- There is no token count per turn or per session, in the transcript,
+  `session.json`, the logs or `memories.db`: `usage_summary` has credits and a
+  time. So `token_usage` is declared `untraced` for this column.
+
 ## What is isolated, and what is not
 
 | Kiro keeps | where | in a recording |
@@ -82,6 +102,6 @@ is missing. That is what the driver goes by.
 ## What leaves the machine
 
 The raw session stays in staging, inside `KIRO_HOME`. `run-cell.sh` has
-`scrub-recording.mjs` clean the staged copy before it is graded; the head of that
-file says what goes and what it refuses. `promote-recording.sh` asks it again.
+`scrub-recording.mjs` clean the staged copy, `session.json` included, before it is
+graded; the head of that file says what goes and what it refuses. `promote-recording.sh` asks it again.
 Look at every file of a recording before you commit it all the same.
