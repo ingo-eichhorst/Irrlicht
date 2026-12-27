@@ -36,6 +36,7 @@
 #    17. a not-run first attempt is retried too;
 #    18. --shared-host stops skipping claudecode;
 #    19. a preflight `not_run` is read as ready;
+#    19b. an agent with no CLI on PATH goes on to the preflight;
 #    20. a missing preflight lib no longer refuses by name;
 #    21. a dirty replaydata/agents/ no longer refuses;
 #    22. the coexist env is set but not exported to run-cell;
@@ -57,6 +58,7 @@
 #   The driver's --versions latest half (N2; scripts/lib/nightly_test.sh):
 #    34. a failed install falls back to the installed version;
 #    35. a failed lookup falls back to the installed version;
+#    35b. an agent with no CLI on PATH is refused on a latest night too;
 #    36. a control that was due is driven after a halt;
 #    37. a control that dirties the host does not halt the night;
 #    38. an agent --shared-host refuses is installed;
@@ -258,6 +260,12 @@ assert_sh_red "a preflight not_run read as ready" "$NIGHTLY_SH" \
   $'    ok) PF_STATUS="ready" ;;' $'    ok|not_run*) PF_STATUS="ready" ;;' \
   "$NIGHTLY_SH_TEST" "FAIL: run-cell never called — expected [0] got [1]"
 
+# ── 19b. an agent with no CLI on PATH goes on to the preflight ──
+assert_sh_red "a missing CLI no longer NOT RUN" "$NIGHTLY_SH" \
+  $'    if [[ "$VERSIONS" == installed ]]; then\n      PF_REASON=' $'    if false; then\n      PF_REASON=' \
+  "$NIGHTLY_SH_TEST" "FAIL: an agent with no CLI on PATH is NOT RUN — expected [not_run] got [ready]" \
+  "FAIL: the reason names the missing CLI"
+
 # ── 20. a missing preflight lib no longer refuses by name ──
 assert_sh_red "a missing preflight lib no longer refused by name" "$NIGHTLY_SH" \
   $'[[ -f "$PREFLIGHT_LIB" ]] || die' $'[[ -f "$PREFLIGHT_LIB" ]] || true die' \
@@ -345,6 +353,11 @@ assert_sh_red "a failed lookup falls back to the installed version" "$NIGHTLY_SH
   $'  if [[ -z "$latest" ]]; then' $'  latest="${latest:-$PF_INSTALLED}"\n  if [[ -z "$latest" ]]; then' \
   "$NIGHTLY_SH_LATEST" "FAIL: a failed lookup installs nothing — expected [0] got [1]" \
   "FAIL: a failed lookup is never driven — expected [0] got [1]"
+
+# ── 35b. an agent missing from the host is not tested on the latest version ──
+assert_sh_red "a missing CLI refused on a latest night too" "$NIGHTLY_SH" \
+  $'    if [[ "$VERSIONS" == installed ]]; then\n      PF_REASON=' $'    if true; then\n      PF_REASON=' \
+  "$NIGHTLY_SH_LATEST" "FAIL: an agent missing from the host can still be tested — expected [ready 0.180.0] got [not_run ]"
 
 # ── 36. a control that was due driven after a halt ──
 assert_sh_red "a control driven after a halt" "$NIGHTLY_SH" \
