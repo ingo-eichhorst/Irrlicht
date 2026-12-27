@@ -145,7 +145,7 @@ func (c *agyConversation) end(t *testing.T) {
 }
 
 // onScreen is what an agy has open for the conversation it shows, and offScreen
-// for one it showed until less than 30 s ago (see antigravity.DiscoverPID).
+// for one it showed until less than 30 s ago (see runsIn in the adapter).
 func (c *agyConversation) onScreen() []string  { return []string{c.lock, c.store} }
 func (c *agyConversation) offScreen() []string { return []string{c.store} }
 
@@ -536,7 +536,8 @@ func TestResumedAgyConversationTakesTheProcessBack(t *testing.T) {
 // the same second. Each row gets its own process and none is ever deleted. While
 // the process was looked up by folder alone, both lookups named the same one and
 // the second deleted the first one's row. Several pairs, because the lookups run
-// in no fixed order.
+// in no fixed order. All under Homebrew's name: the host gate would judge a native
+// one by whoever runs this test, and reject it where that is no terminal, as in CI.
 func TestTwoAgyStartedTogetherKeepTheirProcesses(t *testing.T) {
 	home, stateDir := agyDaemonDirs(t)
 	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
@@ -551,7 +552,7 @@ func TestTwoAgyStartedTogetherKeepTheirProcesses(t *testing.T) {
 		project := t.TempDir()
 		for n := range 2 {
 			c := newConversation(t, home, project, fmt.Sprintf("aaaaaaaa-2330-4000-8000-0000000000%d%d", i, n))
-			all = append(all, &started{c: c, pid: startAgy(t, project, []string{nativeAgy, brewAgy}[i%2], c.onScreen()...)})
+			all = append(all, &started{c: c, pid: startAgy(t, project, brewAgy, c.onScreen()...)})
 		}
 	}
 	for _, s := range all {

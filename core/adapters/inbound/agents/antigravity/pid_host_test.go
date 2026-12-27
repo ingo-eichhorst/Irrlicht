@@ -156,9 +156,8 @@ const (
 
 // conversation is one in a fresh HOME, and which process has its files open.
 type conversation struct {
-	lock, store     proc
-	noLock, noStore bool // the file does not exist
-	ide             bool
+	lock, store proc
+	ide         bool
 }
 
 // write lays the conversation out and returns its transcript.
@@ -169,12 +168,7 @@ func (c conversation) write(t *testing.T) string {
 		root = filepath.Join(t.TempDir(), ".gemini", "antigravity")
 	}
 	transcript := filepath.Join(root, "brain", "abc-123", systemGeneratedDirName, logsDirName, transcriptFilename)
-	for path, absent := range map[string]bool{
-		presenceLockPath(transcript): c.noLock, storePathForTranscript(transcript): c.noStore, transcript: false,
-	} {
-		if absent {
-			continue
-		}
+	for _, path := range []string{presenceLockPath(transcript), storePathForTranscript(transcript), transcript} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -193,25 +187,21 @@ type whoRow struct {
 	free, held bool // whether it may have a free process, and that of one that is on no screen
 }
 
-// whoRows are the facts agy 1.6.4 was seen in (see DiscoverPID). It may never have
-// the process of a conversation that is on a screen.
+// whoRows are the states a conversation can be in (see runsIn). It may never have
+// a process another one is on the screen of.
 var whoRows = []whoRow{
 	{"on its screen", conversation{lock: asked, store: asked}, asked, true, true},
 	{"on its screen, idle", conversation{lock: asked}, asked, true, true},
-	{"opened by a second agy too, whose first one ended", conversation{store: asked}, asked, true, true},
-	{"a subagent", conversation{store: asked, noLock: true}, asked, true, true},
-	{"ended", conversation{}, nobody, false, false},
+	{"a subagent, or in a second agy that got no lock", conversation{store: asked}, asked, true, true},
+	{"that no process has open", conversation{}, folder, true, false},
 	{"on another agy's screen", conversation{lock: second, store: second}, second, false, false},
 	{"open in another agy", conversation{store: second}, second, false, false},
 	{"on the screen of a shared server's terminal", conversation{lock: server, store: server}, folder, true, true},
 	{"left open in a shared server", conversation{store: server}, folder, false, false},
-	{"in the IDE, without a lock file", conversation{noLock: true, ide: true}, nobody, false, false},
-	{"of an agy before 1.1.10", conversation{noLock: true}, folder, true, false},
-	{"without any file", conversation{noLock: true, noStore: true}, folder, true, false},
 	{"in the IDE", conversation{lock: asked, store: asked, ide: true}, nobody, false, false},
+	{"in the IDE, that no process has open", conversation{ide: true}, nobody, false, false},
 	{"whose lock cannot be looked up", conversation{lock: failed, store: asked}, failed, false, false},
 	{"whose store cannot be looked up", conversation{store: failed}, failed, false, false},
-	{"without a lock file, whose store cannot be looked up", conversation{store: failed, noLock: true}, failed, false, false},
 }
 
 type (
@@ -267,6 +257,8 @@ func (f *whoFixture) wrong(t *testing.T, discover discoverFunc, mayClaim claimFu
 	t.Helper()
 	offScreen := f.write(t, conversation{store: asked})
 	onScreen := f.write(t, conversation{lock: asked})
+	elsewhere := f.write(t, conversation{lock: second})
+	inServer := f.write(t, conversation{lock: server})
 	unknown := f.write(t, conversation{lock: failed})
 	for _, row := range whoRows {
 		transcript := f.write(t, row.c)
@@ -280,7 +272,9 @@ func (f *whoFixture) wrong(t *testing.T, discover discoverFunc, mayClaim claimFu
 		}{
 			{"a free process", "", row.free},
 			{"that of one that is on no screen", offScreen, row.held},
-			{"that of one that is on a screen", onScreen, false},
+			{"that of one that is on its screen", onScreen, false},
+			{"that of one that is on another agy's screen", elsewhere, row.found == asked},
+			{"that of one on the screen of a shared server's terminal", inServer, row.found == asked},
 			{"that of one whose lock cannot be looked up", unknown, false},
 		} {
 			if got := mayClaim(f.pids[asked], transcript, q.holder); got != q.want {
@@ -305,14 +299,14 @@ func TestWhoGetsTheProcess_Mutations(t *testing.T) {
 	if wrong := f.wrong(t, discoverWithout(""), claimWithout("")); len(wrong) != 0 {
 		t.Fatalf("the copy is not the rule:\n%s", strings.Join(wrong, "\n"))
 	}
-	for _, guard := range []string{"IDE", "error", "server", "no lock file", "asks the lock", "asks the store"} {
+	for _, guard := range []string{"IDE", "error", "server", "asks the lock", "asks the store"} {
 		if len(f.wrong(t, discoverWithout(guard), mayClaimPID)) == 0 {
 			t.Errorf("no row reports DiscoverPID without the guard %q", guard)
 		}
 	}
 	for _, guard := range []string{
-		"IDE", "holder's error", "holder on a screen", "error", "free", "no lock file",
-		"runs in pid", "server", "on the server's screen", "asks the lock", "asks the store",
+		"IDE", "holder's error", "holder on pid's screen", "error", "runs in pid", "runs nowhere", "free",
+		"holder on no screen", "on the server's screen", "server", "asks the lock", "asks the store",
 	} {
 		if len(f.wrong(t, DiscoverPID, claimWithout(guard))) == 0 {
 			t.Errorf("no row reports mayClaimPID without the guard %q", guard)
@@ -342,9 +336,6 @@ func discoverWithout(guard string) discoverFunc {
 		if guard != "error" && err != nil || pid != 0 && !server {
 			return pid, err
 		}
-		if guard != "no lock file" && pid == 0 && hasLock(transcript) {
-			return 0, nil
-		}
 		return discoverByCWD(processCmdPattern, cwd, lowestPID, isOtherProcess)
 	}
 }
@@ -354,21 +345,22 @@ func claimWithout(guard string) claimFunc {
 		if guard != "IDE" && isIDEConversation(transcript) {
 			return false
 		}
-		if holder != "" {
-			shownBy, err := writerOf(presenceLockPath(holder))
-			if guard != "holder's error" && err != nil || guard != "holder on a screen" && shownBy != 0 {
-				return false
-			}
+		holderShownBy, err := writerOf(presenceLockPath(holder))
+		if guard != "holder's error" && err != nil || guard != "holder on pid's screen" && holderShownBy == pid {
+			return false
 		}
 		runs, onScreen, err := runsInWithout(guard, transcript)
 		switch {
 		case guard != "error" && err != nil:
 			return false
-		case runs == 0:
-			return (guard == "free" || holder == "") && (guard == "no lock file" || !hasLock(transcript))
+		case guard != "runs in pid" && runs == pid:
+			return true
+		case guard != "runs nowhere" && runs == 0:
+			return guard == "free" || holder == ""
 		}
-		return guard == "runs in pid" || runs == pid ||
-			(guard == "on the server's screen" || onScreen) && guard != "server" && isServer(processlifecycle.ReadArgv(runs))
+		return (guard == "holder on no screen" || holderShownBy == 0) &&
+			(guard == "on the server's screen" || onScreen) &&
+			(guard == "server" || isServer(processlifecycle.ReadArgv(runs)))
 	}
 }
 

@@ -1,7 +1,6 @@
 package antigravity
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -9,13 +8,12 @@ import (
 )
 
 // DiscoverPID finds the `agy` CLI process a conversation runs in (runsIn). The
-// working directory decides only where that cannot: without a lock file (an agy
-// before 1.1.10), and when a shared server has the files open (isServer), which
-// does not tell whose terminal it is. It is the directory a run_command tool call,
-// history.jsonl or the conversation store names (see Parser.launchFolder). When
-// two processes share it the caller's claimed-aware disambiguator picks the
-// highest unclaimed PID; with no disambiguator (nil caller) we fall back to the
-// lowest PID.
+// working directory decides only where that cannot: when no process has the files
+// open, and when a shared server has them (isServer), which does not tell whose
+// terminal it is. It is the directory a run_command tool call, history.jsonl or
+// the conversation store names (see Parser.launchFolder). When several processes
+// share it the caller's claimed-aware disambiguator picks the highest unclaimed
+// PID; with no disambiguator (nil caller) we fall back to the lowest PID.
 //
 // PID binding is optional enrichment for the CLI surface only — it adds process
 // liveness and terminal-jump. IDE sessions have no per-conversation process and
@@ -31,9 +29,6 @@ func DiscoverPID(cwd, transcriptPath string, disambiguate func([]int) int) (int,
 	pid, _, err := runsIn(transcriptPath)
 	if err != nil || pid != 0 && !isServer(processlifecycle.ReadArgv(pid)) {
 		return pid, err
-	}
-	if pid == 0 && hasLock(transcriptPath) {
-		return 0, nil // it runs in no process
 	}
 	if disambiguate == nil {
 		disambiguate = lowestPID
@@ -73,31 +68,33 @@ func hostGatePID(cwd, _ string, disambiguate func([]int) int) (int, error) {
 // holderPath is the transcript of the conversation that has the process now, and
 // whose row goes if this one gets it; "" when none does.
 //
-//   - A conversation that is on a screen keeps its process.
-//   - Otherwise the one that runs in pid gets it. One that runs in no process or in
-//     another one gets none. Nor does an IDE conversation, which could take that of
-//     a CLI in its folder.
+//   - A conversation that is on pid's screen keeps pid.
+//   - Otherwise one that runs in pid gets it, and one that runs in another process
+//     does not.
 //   - Where only the folder named pid, it is a guess: it is given when it is free,
-//     and to a conversation on the screen of a shared server's terminal.
+//     and by a holder that is on no screen to a conversation on the screen of a
+//     shared server's terminal.
+//   - An IDE conversation gets none. It could take that of a CLI in its folder.
 //
 // When it cannot be looked up, the answer is no.
 func mayClaimPID(pid int, transcriptPath, holderPath string) bool {
 	if isIDEConversation(transcriptPath) {
 		return false
 	}
-	if holderPath != "" {
-		if shownBy, err := writerOf(presenceLockPath(holderPath)); err != nil || shownBy != 0 {
-			return false
-		}
+	holderShownBy, err := writerOf(presenceLockPath(holderPath))
+	if err != nil || holderShownBy == pid {
+		return false
 	}
 	runs, onScreen, err := runsIn(transcriptPath)
 	switch {
 	case err != nil:
 		return false
+	case runs == pid:
+		return true
 	case runs == 0:
-		return holderPath == "" && !hasLock(transcriptPath)
+		return holderPath == ""
 	}
-	return runs == pid || onScreen && isServer(processlifecycle.ReadArgv(runs))
+	return holderShownBy == 0 && onScreen && isServer(processlifecycle.ReadArgv(runs))
 }
 
 // presenceLockPath is the file an agy has open while the conversation is on its
@@ -108,11 +105,6 @@ func presenceLockPath(transcriptPath string) string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(storePathForTranscript(transcriptPath)), "..", "presence", conv+".lock")
-}
-
-func hasLock(transcriptPath string) bool {
-	_, err := os.Stat(presenceLockPath(transcriptPath))
-	return err == nil
 }
 
 // isIDEConversation reports whether the transcript is from the IDE's store.
