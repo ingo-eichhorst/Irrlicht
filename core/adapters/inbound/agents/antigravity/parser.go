@@ -8,6 +8,7 @@ import (
 
 	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
+	"irrlicht/core/pkg/transcript"
 )
 
 // Parser implements tailer.TranscriptParser for Antigravity session transcripts
@@ -41,6 +42,8 @@ import (
 // Statefulness:
 //   - cwd: harvested from a run_command tool call's Cwd arg and attached to
 //     every emitted event so PID discovery can match the owning agy process.
+//   - launchCWD: the folder history.jsonl or the conversation store names,
+//     attached instead while no tool call has named one (see launchFolder).
 //   - model: harvested from the first <USER_SETTINGS_CHANGE> and attached to
 //     subsequent assistant events; replaced by the store's canonical id once
 //     read so the model stays resolvable and the context bar doesn't flicker.
@@ -51,6 +54,8 @@ import (
 //   - db: memoizes the last store read by (mtime, size).
 type Parser struct {
 	cwd        string
+	launchCWD  string
+	storeAsked bool // the store answered; it is not asked again
 	model      string
 	openToolID string
 	path       string
@@ -91,8 +96,33 @@ func (p *Parser) ParseLine(raw map[string]any) *tailer.ParsedEvent {
 	// it in state.CWD for PID binding (mirrors the Gemini CLI adapter).
 	if p.cwd != "" {
 		ev.CWD = p.cwd
+	} else {
+		ev.CWD = p.launchFolder(ev.EventType)
 	}
 	return ev
+}
+
+// launchFolder returns the folder of a session whose tool calls have named none
+// (#2330): history.jsonl's, else the one the conversation store names. Both are
+// looked at when a prompt or a turn's end is read; the store until it has
+// answered once, history.jsonl each time, because it follows a conversation
+// resumed elsewhere, where the store keeps the first folder.
+//
+// The parser does this, not the git adapter's fallback, which knows only
+// history.jsonl, because session admission reads that fallback: with a folder it
+// would look for the process and apply the host gate (#784), and turn away
+// sessions it admits today.
+func (p *Parser) launchFolder(eventType string) string {
+	if eventType != "user_message" && eventType != "turn_done" {
+		return p.launchCWD
+	}
+	if !p.storeAsked {
+		p.launchCWD, p.storeAsked = readStoreFolder(p.path)
+	}
+	if folder := transcript.ExtractCWDFromAntigravityHistory(p.path); folder != "" {
+		p.launchCWD = folder
+	}
+	return p.launchCWD
 }
 
 // parseUserInput opens a turn and harvests the model name from a

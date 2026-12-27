@@ -494,6 +494,9 @@ lipo -create /tmp/irrlichd-arm64 /tmp/irrlichd-amd64 -output /tmp/irrlichd-darwi
 # Tarball for the curl --daemon-only installer
 rm -rf /tmp/irrlichd-tarball && mkdir -p /tmp/irrlichd-tarball/web
 cp /tmp/irrlichd-darwin-universal /tmp/irrlichd-tarball/irrlichd
+# site/install.sh --daemon-only refuses a daemon without this signature.
+codesign --force --sign "Developer ID Application: Ingo Eichhorst (93Y3GMJAMV)" \
+  --options runtime --timestamp --identifier irrlichd /tmp/irrlichd-tarball/irrlichd
 ( cd "$(git rev-parse --show-toplevel)" && \
   sed -n '/^WEB_FILES=(/,/^)/p' tools/build-release.sh | grep -v '[()]' | tr -d ' ' | \
   while read -r f; do cp "platforms/web/$f" /tmp/irrlichd-tarball/web/; done

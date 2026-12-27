@@ -89,6 +89,19 @@ func ReleasedPIDs(agents []agent.Agent) map[string]agent.ReleasedPIDFunc {
 	return m
 }
 
+// PIDClaims produces the adapter-name → Process.MayClaimPID map that decides
+// whether a root gets the process its discovery named (#2330). Only adapters that
+// declare one appear (today: antigravity); every root of the rest gets it.
+func PIDClaims(agents []agent.Agent) map[string]agent.PIDClaimFunc {
+	m := make(map[string]agent.PIDClaimFunc)
+	for _, a := range agents {
+		if a.Process.MayClaimPID != nil {
+			m[a.Identity.Name] = a.Process.MayClaimPID
+		}
+	}
+	return m
+}
+
 // CurrentTranscripts projects opt-in rolling-segment resolvers (#2187): the
 // FilesUnderRoot adapters whose session transcript continues in newer sibling
 // files. Other adapters keep ending a session when its transcript is removed.
@@ -192,6 +205,19 @@ func RequireKnownHost(agents []agent.Agent) map[string]bool {
 	for _, a := range agents {
 		if a.Process.RequireKnownHost {
 			m[a.Identity.Name] = true
+		}
+	}
+	return m
+}
+
+// HostGatePIDs produces the adapter-name → Process.HostGatePID map: the
+// adapters whose host gate judges another process than the one binding finds
+// (#2330). Only adapters that declare one appear (today: antigravity).
+func HostGatePIDs(agents []agent.Agent) map[string]agent.PIDDiscoverFunc {
+	m := make(map[string]agent.PIDDiscoverFunc)
+	for _, a := range agents {
+		if a.Process.HostGatePID != nil {
+			m[a.Identity.Name] = a.Process.HostGatePID
 		}
 	}
 	return m

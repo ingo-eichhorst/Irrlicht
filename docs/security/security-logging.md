@@ -35,8 +35,8 @@ is the only record of that daemon.
 - `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`)
   and `TestLogger_KeepsFiveRotatedFiles` (line 83) pin the size and the number
   of files.
-- `install.sh --uninstall` keeps the logs (`site/install.sh:335`). The Homebrew
-  cask removes them with `zap` (`tools/homebrew-tap/Casks/irrlicht.rb:25`).
+- `install.sh --uninstall` keeps the logs (`site/install.sh:361`). The Homebrew
+  cask removes them with `zap` (`tools/homebrew-tap/Casks/irrlicht.rb:52`).
 - The unified log and systemd have their own retention, which Irrlicht does not
   set.
 
@@ -86,10 +86,10 @@ Event types are the `event_type` field in `events.log`.
 | Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
 | A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:304` |
-| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:206` |
-| The relay listens beyond loopback without tokens | Relay log, as a warning | `core/cmd/irrlichtrelay/main.go:222` |
+| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:213` |
+| The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/main.go:240`, line 372 |
 | Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:339` |
-| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:567` and `core/cmd/irrlichtrelay/hub.go:253` |
+| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:587` and `core/cmd/irrlichtrelay/hub.go:253` |
 
 ### Updates and access to the daemon
 

@@ -96,7 +96,8 @@ irrlichtrelay serve --addr 127.0.0.1:7839 --auth tokens-file \
 
 > ⚠️ A non-loopback bind **without `--auth` is wide open** — anyone who can reach it reads every session
 > and can inject as a daemon. **TLS encrypts the wire but does not authenticate the peer**, so always pair
-> exposure with `--auth`. The relay logs a loud warning if you bind a routable address with no auth.
+> exposure with `--auth`. The relay refuses to start on a routable address with no auth, unless you add
+> `--allow-unauthenticated`; it then logs a warning.
 
 ## Bearer tokens
 
@@ -195,10 +196,11 @@ So a relay without tokens needs the flag when it is reached
   port or a router's port forward.
 
 Turn tokens on for any relay that other machines reach. If it has to stay without them on a trusted network,
-name the host:
+say so and name the host:
 
 ```bash
-irrlichtrelay serve --addr 0.0.0.0:7839 --origin-allowlist relay-box.local:7839,localhost:7839
+irrlichtrelay serve --addr 0.0.0.0:7839 --allow-unauthenticated \
+  --origin-allowlist relay-box.local:7839,localhost:7839
 ```
 
 ## systemd

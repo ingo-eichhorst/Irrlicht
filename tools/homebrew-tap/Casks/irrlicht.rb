@@ -21,8 +21,42 @@ cask "irrlicht" do
   # optional plist by hand can rm it themselves.
   uninstall quit: "io.irrlicht.app"
 
-  zap trash: [
-    "~/Library/Application Support/Irrlicht",
-    "~/Library/Preferences/io.irrlicht.app.plist",
-  ]
+  # Only `brew uninstall --zap` takes Irrlicht's entries out of the coding agents'
+  # settings and CLAUDE.md. It cannot be an `uninstall script:`, because Homebrew runs
+  # that on every upgrade too, and --uninstall-hooks also records the hooks as
+  # denied: each upgrade would switch them off (tried with Homebrew 7.0.22).
+  # The wait is bounded because macOS holds back a program from an app that was
+  # never opened until somebody approves it, and `brew` would hang with it.
+  zap script: {
+        executable:   "/bin/sh",
+        args:         ["-c", <<~SH, "irrlicht-zap", "#{appdir}/Irrlicht.app/Contents/MacOS/irrlichd"],
+          [ -x "$1" ] || exit 0
+          for flag in --uninstall-hooks --uninstall-task-eta; do
+            "$1" "$flag" </dev/null &
+            pid=$!
+            waited=0
+            while kill -0 "$pid" 2>/dev/null; do
+              if [ "$waited" -ge 30 ]; then
+                kill "$pid"
+                echo "irrlichd $flag did not finish, entries in your agents' settings may be left"
+                exit 0
+              fi
+              sleep 1
+              waited=$((waited + 1))
+            done
+          done
+        SH
+        must_succeed: false,
+      },
+      trash:  [
+        "~/Library/Application Support/Irrlicht",
+        "~/Library/Preferences/io.irrlicht.app.plist",
+      ]
+
+  caveats <<~EOS
+    Uninstalling the app leaves its entries in the settings of your coding
+    agents. To remove them as well, together with Irrlicht's own settings and
+    history, uninstall with:
+      brew uninstall --zap --cask irrlicht
+  EOS
 end

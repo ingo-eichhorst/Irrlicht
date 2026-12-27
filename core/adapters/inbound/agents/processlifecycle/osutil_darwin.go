@@ -164,14 +164,21 @@ func resolveHostFromAncestry(ctx context.Context, pid int, reads *ancestryReads)
 // needed here for the same reason: no arrangement of live processes can drive a
 // read into a chosen failure, or be counted, on purpose.
 func resolveHostFromAncestryVia(ctx context.Context, pid int, procInfo procInfoProbe) (termProgram string, hostPID int, complete bool) {
+	return nearestNamedAncestor(ctx, pid, procInfo, termProgramForAppPath)
+}
+
+// nearestNamedAncestor walks the parent-process chain of pid, itself included,
+// to the first process whose command nameOf has a name for. complete is
+// resolveHostFromAncestry's.
+func nearestNamedAncestor(ctx context.Context, pid int, procInfo procInfoProbe, nameOf func(cmd string) string) (name string, foundPID int, complete bool) {
 	cur := pid
 	for i := 0; i < maxAncestry && cur > 1; i++ {
 		ppid, cmd, err := procInfo(ctx, cur)
 		if err != nil {
 			return "", 0, false
 		}
-		if term := termProgramForAppPath(cmd); term != "" {
-			return term, cur, true
+		if name := nameOf(cmd); name != "" {
+			return name, cur, true
 		}
 		if ppid == cur || ppid <= 1 {
 			return "", 0, true
@@ -501,8 +508,9 @@ func resolveHostBundleIDVia(ctx context.Context, pid int, procInfo procInfoProbe
 // IsKnownInteractiveHost reports whether pid's process ancestry traces back to
 // a recognized terminal emulator or IDE (the curated termProgramByAppName map,
 // via resolveHostFromAncestry), or to another host known to embed a real
-// terminal (knownEmbeddedHostBundleIDs, e.g. Obsidian). It gates session
-// admission for adapters whose process can be spawned non-interactively by
+// terminal (knownEmbeddedHostBundleIDs, e.g. Obsidian), or to a server whose
+// terminals have no app above them (knownTerminalServers, e.g. tmux, #2330). It
+// gates session admission for adapters whose process can be spawned non-interactively by
 // unrelated tooling — issue #784, where a third-party menu-bar app (CodexBar)
 // kept an Antigravity `agy` CLI process running in the background for quota
 // polling, with no distinguishing argv or cwd.
@@ -600,8 +608,14 @@ func hostGateOutcomeSharingReads(ctx context.Context, pid int, reads *ancestryRe
 			return term, hostPID, walkEndOf(complete, reads)
 		},
 		func(ctx context.Context, pid int) (string, int, walkEnd) {
-			bid, hostPID, complete := resolveHostBundleIDVia(ctx, pid, reads.probe, bundleID)
-			return bid, hostPID, walkEndOf(complete, reads)
+			host, hostPID, complete := resolveHostBundleIDVia(ctx, pid, reads.probe, bundleID)
+			if host == "" && complete {
+				// No app the walk could name: the chain may hold a terminal server
+				// (#2330). An app it did name keeps deciding, so a listed server
+				// below a background app does not admit it.
+				host, hostPID, complete = nearestNamedAncestor(ctx, pid, reads.probe, terminalServerName)
+			}
+			return host, hostPID, walkEndOf(complete, reads)
 		})
 }
 
@@ -668,8 +682,8 @@ type ancestryWalk func(ctx context.Context, pid int) (host string, hostPID int, 
 // The `complete` half of the short-circuit is load-bearing, not an
 // optimization, and the asymmetry between the two allow-lists is why: walk 1
 // recognizes every curated terminal and IDE by app name (termProgramByAppName),
-// while walk 2 recognizes exactly the hosts in knownEmbeddedHostBundleIDs —
-// today one entry, md.obsidian. So walk 2 can CONFIRM an embedded host and can
+// while walk 2 recognizes exactly the hosts in knownEmbeddedHostBundleIDs and
+// knownTerminalServers. So walk 2 can CONFIRM an embedded host and can
 // never rule out a curated one. Letting it answer alone after walk 1 aborted
 // would reject every iTerm, VS Code, kitty and JetBrains session whose first
 // walk timed out — #1513 again, one walk over, and the very sessions this gate
@@ -725,7 +739,8 @@ func isKnownInteractiveHostFrom(termProgram, bundleID string, end walkEnd) bool 
 // which of the outcomes in hostgate.go this walk reached.
 //
 // How the walk ENDED is checked first and on its own: when it did not reach a
-// verdict, termProgram and bundleID are "" for a reason that says nothing about
+// verdict, termProgram and embeddedHost (a bundle id or a terminal server's
+// name) are "" for a reason that says nothing about
 // the host, so reading the allow-list at all would be reading a value that was
 // never observed. That ordering is also what keeps the two admitted-on-no-
 // evidence arms distinguishable from the completed-miss arm — all three carry
@@ -745,10 +760,10 @@ func isKnownInteractiveHostFrom(termProgram, bundleID string, end walkEnd) bool 
 //
 // Pure, and deliberately does not count: it is reached by a table test with
 // synthetic inputs and no walk behind it. hostGateOutcomeVia counts.
-func hostGateOutcomeFrom(termProgram, bundleID string, end walkEnd) hostGateOutcome {
+func hostGateOutcomeFrom(termProgram, embeddedHost string, end walkEnd) hostGateOutcome {
 	switch end {
 	case walkCompleted:
-		if termProgram != "" || knownEmbeddedHostBundleIDs[bundleID] {
+		if termProgram != "" || knownEmbeddedHostBundleIDs[embeddedHost] || knownTerminalServers[embeddedHost] {
 			return hostGateHostMatched
 		}
 		return hostGateNoKnownHost

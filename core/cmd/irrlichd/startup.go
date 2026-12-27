@@ -781,6 +781,7 @@ func buildDetector(deps buildDetectorDeps) (*services.SessionDetector, map[strin
 		PIDDiscovers:       pidDiscovers,
 		SharedPIDOwners:    sharedPIDOwners,
 		ReleasedPIDs:       releasedPIDs,
+		PIDClaims:          agents.PIDClaims(deps.AllAgents),
 		CurrentTranscripts: currentTranscripts,
 		ProcessNames:       processNames,
 		LiveCWDs:           processlifecycle.LiveCWDs,
@@ -1089,6 +1090,10 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 		// through one hostGateFor), plus the aborted-walk line and the outcome
 		// counters probes.json publishes (#1525).
 		detector.SetHostGate(agents.RequireKnownHost(allAgents), processlifecycle.HostGate(logger))
+		// The gate judges only the Antigravity CLI that is called `agy`: a
+		// Homebrew one was never judged, and starting to would hide its sessions
+		// in every terminal the gate does not know (#2330).
+		detector.SetHostGatePIDs(agents.HostGatePIDs(allAgents))
 		// Consent gate for the detector's own transcript reads (startup seed +
 		// stale-working refresh of PERSISTED sessions) — the watcher pipeline
 		// is gated by construction, but these two paths read repo-listed

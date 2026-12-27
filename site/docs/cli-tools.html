@@ -258,10 +258,11 @@ irrlichtrelay --version</code></pre>
       <h3>serve Flags</h3>
 
       <ul>
-        <li><code>--addr</code> &mdash; TCP address to listen on (default <code>127.0.0.1:7839</code>; pass <code>0.0.0.0:7839</code> to expose on the LAN, and only with <code>--auth</code> or behind a TLS-terminating proxy)</li>
+        <li><code>--addr</code> &mdash; TCP address to listen on (default <code>127.0.0.1:7839</code>; pass <code>0.0.0.0:7839</code> to expose on the LAN, together with <code>--auth tokens-file</code>: without tokens the relay refuses to start on an address beyond loopback)</li>
         <li><code>--tls-cert</code> &mdash; PEM certificate file for native TLS (<code>wss://</code>); pair with <code>--tls-key</code> (default empty)</li>
         <li><code>--tls-key</code> &mdash; PEM private-key file for native TLS (<code>wss://</code>); pair with <code>--tls-cert</code> (default empty)</li>
         <li><code>--auth</code> &mdash; Authentication mode: <code>off</code> (trusted LAN, accept any hello) or <code>tokens-file[:PATH]</code> (verify a hashed bearer token; PATH defaults to <code>&lt;data-dir&gt;/tokens.json</code>) (default <code>off</code>)</li>
+        <li><code>--allow-unauthenticated</code> &mdash; Start on an address beyond loopback although <code>--auth</code> is <code>off</code> (default off). Anyone who can reach the address can then read every session and send sessions as a daemon, so use it only where trusted machines alone reach it, such as a container port published on loopback. The relay logs a warning</li>
         <li><code>--origin-allowlist</code> &mdash; Comma-separated <code>Origin</code> hosts allowed for browser WS clients (default empty &rarr; loopback origins only). Set it to the host name in the browser&rsquo;s address bar, with the port if there is one, when the dashboard is opened under any other name; the list replaces the default. With <code>--auth off</code> it also names the hosts the relay answers to, see <a href="#relay-host-names">Host names without tokens</a></li>
         <li><code>--data-dir</code> &mdash; State directory for the tokens file (default empty &rarr; <code>$IRRLICHT_HOME</code> or <code>~/.local/share/irrlicht</code>)</li>
         <li><code>--max-msg-bytes</code> &mdash; Max inbound WebSocket message size in bytes; <code>0</code> disables (default <code>1048576</code>)</li>

@@ -1,0 +1,53 @@
+name: Fuzz
+
+# Mutates the inputs of every Go fuzz target in core/: what a coding agent wrote
+# into a transcript, what a local program posts as a hook, a user's settings
+# file and a provider's answer about a quota. The same targets run in every
+# `go test ./core/...`, but only on their seeds. This run looks for an input
+# nobody thought of, so it belongs to no pull request and blocks none.
+#
+# A red run leaves the input that failed as an artifact. Put it under
+# testdata/fuzz/ of the target's package and fix the code: `go test` replays it
+# from then on. By hand: tools/fuzz.sh 60, or
+#
+#   gh workflow run fuzz.yml --ref <branch>
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    # Four minutes for each target, and there are five; the rest is for building
+    # and for targets to come.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 'stable'
+
+      - name: Fuzz every target
+        run: tools/fuzz.sh 240
+
+      - name: Keep the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: core/**/testdata/fuzz/**
+          if-no-files-found: ignore
