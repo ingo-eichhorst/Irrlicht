@@ -90,10 +90,10 @@ L medium, I high.
 - Over TCP, the daemon answers only requests whose `Host` names it: a loopback
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
-  `core/cmd/irrlichd/hostcheck.go:66`, applied to every route in
+  `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
   `core/cmd/irrlichd/main.go:710` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
-  `core/cmd/irrlichd/hostcheck_test.go:12`).
+  `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
   none: `core/adapters/outbound/websocket/hub.go:25`
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
@@ -101,7 +101,7 @@ L medium, I high.
 - Answering a permission prompt and sending a hook event work from loopback
   only: `core/cmd/irrlichd/startup.go:1116`, line 1177
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
-  `core/cmd/irrlichd/loopback_routes_test.go:31`). An answer is also refused when
+  `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
   `core/adapters/inbound/permissions/handlers.go:54`
   (`TestAnswerHandlerRejectsCrossSiteRequests`,
@@ -135,7 +135,7 @@ L low, I high.
 
 - A daemon on a network address answers to its IP address. It answers to a host
   name other than `localhost` only when `IRRLICHT_ALLOWED_HOSTS` lists it
-  (`core/cmd/irrlichd/hostcheck.go:18`).
+  (`core/cmd/irrlichd/hostcheck.go:17`).
 - Permission answers and hook events stay limited to loopback, see T1.
 
 Residual risk: there is no login and no TLS on that listener, and the `Host`

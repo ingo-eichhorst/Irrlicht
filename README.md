@@ -59,7 +59,7 @@ curl -fsSL https://irrlicht.io/install.sh | sh
 
 Stages: `stable` production-ready · `beta` feature-complete, edge cases remain · `alpha` core detection works (state only, metrics not claimed) · `planned` on the roadmap.
 
-The **14 onboarded coding agents** below declare their stage in [`replaydata/agents/adapters.json`](replaydata/agents/adapters.json) (OpenCode twice: `opencode` for 1.x, `opencode-v2` for 2.x), and the onboarding factory's `of validate` check ([`tools/onboarding-factory`](tools/onboarding-factory)) fails if a stage claims more than a core set of 12 recorded test scenarios earns. Junie has an adapter (the daemon-side integration that reads one agent's sessions — see the [Adapters reference](https://ingo-eichhorst.github.io/Irrlicht/docs/adapters.html)) but remains `planned` until recordings earn its maturity claims. Other orchestrator, platform, and `planned` rows are editorial and have no adapter.
+The **14 onboarded coding agents** below declare their stage in [`replaydata/agents/adapters.json`](replaydata/agents/adapters.json) (OpenCode twice: `opencode` for 1.x, `opencode-v2` for 2.x), and the onboarding factory's `of validate` check ([`tools/onboarding-factory`](tools/onboarding-factory)) fails if a stage claims more than a core set of 12 recorded test scenarios earns. Junie and Kiro IDE each have an adapter (the daemon-side integration that reads one agent's sessions — see the [Adapters reference](https://ingo-eichhorst.github.io/Irrlicht/docs/adapters.html)) but remain `planned` until recordings earn their maturity claims. Other orchestrator, platform, and `planned` rows are editorial and have no adapter.
 
 **Coding agents**
 
@@ -79,6 +79,7 @@ The **14 onboarded coding agents** below declare their stage in [`replaydata/age
 | Muse           | alpha   |
 | DeepSeek Harness | alpha |
 | Junie          | planned |
+| Kiro IDE       | planned |
 | Cursor Agent   | planned |
 | Amp            | planned |
 
@@ -169,7 +170,7 @@ Local-first · no telemetry · MIT · ~5 MB RAM · signed Homebrew cask · trans
 - **Observability stacks** ([Langfuse](https://langfuse.com/integrations/frameworks/claude-agent-sdk), [SigNoz](https://signoz.io/blog/claude-code-monitoring-with-opentelemetry/)) need SDK instrumentation and a dashboard tab.
 - **Single-agent monitors** ([Claude Status](https://github.com/gmr/claude-status), [Agent Sessions](https://github.com/jazzyalex/agent-sessions)) lock you to one CLI or one terminal.
 
-Irrlicht is ambient (menu bar, not a window), multi-agent (Claude / Codex / Pi / Aider / OpenCode / Kiro CLI / Gemini CLI / Antigravity / Mistral Vibe / GitHub Copilot / Hermes Agent / Muse / Junie / DeepSeek Harness, plus the Gas Town and worker-list orchestrators, in one vocabulary), and transcript-driven — no SDK wrappers, no OpenTelemetry collectors, no dashboard tab to keep open.
+Irrlicht is ambient (menu bar, not a window), multi-agent (Claude / Codex / Pi / Aider / OpenCode / Kiro CLI / Gemini CLI / Antigravity / Mistral Vibe / GitHub Copilot / Hermes Agent / Muse / Junie / Kiro IDE / DeepSeek Harness, plus the Gas Town and worker-list orchestrators, in one vocabulary), and transcript-driven — no SDK wrappers, no OpenTelemetry collectors, no dashboard tab to keep open.
 
 ## The problem (why this exists)
 

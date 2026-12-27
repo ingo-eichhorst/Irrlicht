@@ -171,6 +171,11 @@ var modelAliases = map[string]string{
 	// treatment: "kimi-k2.7-code-highspeed" is not in the LiteLLM snapshot
 	// (capacity cache, 2026-10-10).
 	"kimi-for-coding-highspeed": "kimi-k2.7-code-highspeed",
+	// Kimi Code's K3.1 Pro (codeburn sync for v0.6.12): same verbatim
+	// treatment, neither canonical is in the LiteLLM snapshot (capacity cache,
+	// 2026-12-26).
+	"k3.1-pro":           "kimi-k3.1-pro",
+	"k3.1-pro-highspeed": "kimi-k3.1-pro-highspeed",
 
 	// Antigravity Gemini IDs resolve to preview-priced entries. The conversation
 	// store also emits ids the transcript never shows: "gemini-pro-default" (the

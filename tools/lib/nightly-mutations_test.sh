@@ -36,6 +36,7 @@
 #    17. a not-run first attempt is retried too;
 #    18. --shared-host stops skipping claudecode;
 #    19. a preflight `not_run` is read as ready;
+#    19b. an agent with no CLI on PATH goes on to the preflight;
 #    20. a missing preflight lib no longer refuses by name;
 #    21. a dirty replaydata/agents/ no longer refuses;
 #    22. the coexist env is set but not exported to run-cell;
@@ -57,6 +58,7 @@
 #   The driver's --versions latest half (N2; scripts/lib/nightly_test.sh):
 #    34. a failed install falls back to the installed version;
 #    35. a failed lookup falls back to the installed version;
+#    35b. an agent with no CLI on PATH is refused on a latest night too;
 #    36. a control that was due is driven after a halt;
 #    37. a control that dirties the host does not halt the night;
 #    38. an agent --shared-host refuses is installed;

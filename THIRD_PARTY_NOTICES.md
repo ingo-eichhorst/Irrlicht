@@ -20,7 +20,7 @@ follows in full.
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| Go standard library | go1.27.1 | BSD-3-Clause |
+| Go standard library | go1.27.5 | BSD-3-Clause |
 | github.com/cenkalti/backoff | v2.2.1+incompatible | MIT |
 | github.com/dustin/go-humanize | v1.1.0 | MIT |
 | github.com/fsnotify/fsnotify | v1.10.1 | BSD-3-Clause |
@@ -44,7 +44,7 @@ follows in full.
 
 ### Go standard library
 
-- Version: go1.27.1
+- Version: go1.27.5
 - Licence: BSD-3-Clause
 
 From `LICENSE`:
