@@ -77,6 +77,27 @@
 #  37. a slash with no wait_turn since the last send is not refused
 #  38. a later send does not count as unwaited-for (only the first step's
 #      does) → a slash behind it is typed mid-turn
+#  39. a slash in a recipe that relaunches vibe is not refused (driver-stub_test.sh,
+#      slash-refuse section)
+#  40. a bare launch that never took keys is not a failure → the run goes on,
+#      and ends for another reason (life-ready section)
+#  41. "Initializing" on the pane does not count as not ready → ditto
+#  42. a --resume's pane is read like a bare launch's → a resume that opened
+#      a new session is not named; the next wait_turn times out instead
+#  43. an /exit that did not end vibe is not a failure → the restart after it
+#      runs (life-exit section)
+#  44. a sigkill that finds no pane is not a failure (life-kill section)
+#  45. a pid that outlives kill -9 is not a failure
+#  46. sigkill sends TERM → vibe could end cleanly (life-end section)
+#  47. a restart reuses the run's cwd
+#  48. a resume starts the slot's pane log anew (life-resume section)
+#  49. a step goes on with an unbound slot (life-unbound section)
+#  50. an unbound slot beside bound ones does not fail the run → its session
+#      is missing from session.uuids without a word
+#  51. an exit_clean on a vibe that is already gone is not a failure → a crash
+#      reads as a clean exit (life-exit section)
+#  52. a sigkill takes the turn it cut short off the count → the wait after a
+#      --resume ends a turn early (life-killed section)
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
@@ -87,13 +108,16 @@
 # slash sections (as run 2026-12-02, load average about 6): mutation 22 turns
 # slash-refuse's six refused slashes into launches under its 3 s bound
 # (measured 13 s), and mutation 24 bare-launches its four bare-launch cases
-# through the stub tmux's FAKE_TMUX_PANE marker and boot_vibe_active's 2 s
-# settle (measured 12 s); mutations 21, 23 and 25-29 took 3 s or less. Every
-# other stub mutation finishes within about 5 s (most stop sooner: the
-# refusals, gap, two-store and slash sections run alone, and mutations 2 and 9
-# are refused on two stores). resolve_transcript's default wait is clamped to
-# what is left of the deadline, so the driver's epilogue adds no wait on top
-# of it.
+# through the stub tmux's FAKE_TMUX_PANE marker and wait_tui_ready's 2 s
+# settle (measured 12 s); mutations 21, 23 and 25-29 took 3 s or less. The
+# lifetime sections (39-52) are the slow ones, since several cases run their
+# budget out; unmutated, as run 2026-12-27 at a load average of about 10:
+# life-unbound 35 s, life-ready 31 s, life-exit 20 s, life-end 12 s, life-killed
+# and life-resume 8 s, life-kill 4 s. Every other stub mutation finishes within
+# about 5 s (most stop sooner: the refusals, gap, two-store and slash sections
+# run alone, and mutations 2 and 9 are refused on two stores).
+# resolve_transcript's default wait is clamped to what is left of the deadline,
+# so the driver's epilogue adds no wait on top of it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise.
 
@@ -145,8 +169,8 @@ ARCHIVE_TEST="$V3/journal-archive_test.sh"
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
 # [section] is driver-stub_test.sh's DRIVER_STUB_ONLY (e2e, refusals, gap,
-# twostores, slash-lint, slash-typed, slash-landing or slash-refuse):
-# the stub test runs only the section the mutation targets.
+# twostores, slash-*, life-* …): the stub test runs only the section the
+# mutation targets.
 #
 # Applies one mutation and requires the named bash test to FAIL under it with
 # <want> in its output — an assertion naming the rule, not a syntax error.
@@ -433,7 +457,7 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "slash dropped from DRIVE_ELICITS" \
   "$DRIVER" \
-  'DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"' \
+  'DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt exit_clean resume restart sigkill start_session"' \
   'DRIVE_ELICITS="send sleep wait_turn keys session interrupt"' \
   "$STUB_TEST" \
   "FAIL: slash: recipe-lint reads slash as a step type the driver elicits" \
@@ -570,6 +594,155 @@ assert_bash_test_goes_red \
   "$STUB_TEST" \
   "FAIL: slash: a slash after a later unwaited send is refused before launch" \
   slash-refuse
+
+# ── 39. a slash in a relaunching recipe is typed ──
+assert_bash_test_goes_red \
+  "the relaunch refusal never firing" \
+  "$DRIVER" \
+  '  if jq -e '\''any(.[]; .type == "restart"' \
+  '  if false && jq -e '\''any(.[]; .type == "restart"' \
+  "$STUB_TEST" \
+  "FAIL: slash: a slash in a recipe with a restart is refused before launch" \
+  slash-refuse
+
+# ── 40. a launch that never takes keys goes on ──
+assert_bash_test_goes_red \
+  "a launch that never took keys passing as ready" \
+  "$DRIVER" \
+  'without '\''Initializing'\'' — vibe is not taking keys" >&2' \
+  'without '\''Initializing'\'' — vibe is not taking keys" >&2; return 0' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a restarted vibe that never takes keys" \
+  life-ready
+
+# ── 41. Initializing reads as ready ──
+assert_bash_test_goes_red \
+  "Initializing on the pane read as ready" \
+  "$DRIVER" \
+  ' && "$pane" != *Initializing* ]]' \
+  ' ]]' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a restarted vibe that never takes keys" \
+  life-ready
+
+# ── 42. a resume is read like a bare launch ──
+assert_bash_test_goes_red \
+  "a --resume that opened a new session read as ready" \
+  "$DRIVER" \
+  '    wait_tui_ready "Resumed session ${resume_id: -8}"' \
+  '    wait_tui_ready "Type /help"' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a --resume that did not reopen the session" \
+  life-ready
+
+# ── 43. an ignored /exit passes ──
+assert_bash_test_goes_red \
+  "an /exit that did not end vibe passing" \
+  "$DRIVER" \
+  '  if require_tmux_session_gone "$SESSION" "$DRIVE_EXIT_CLEAN_CAP_S"; then' \
+  '  if require_tmux_session_gone "$SESSION" "$DRIVE_EXIT_CLEAN_CAP_S" || true; then' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a vibe that ignores /exit" \
+  life-exit
+
+# ── 44. a sigkill with no pane passes ──
+assert_bash_test_goes_red \
+  "a sigkill that found no pane passing" \
+  "$DRIVER" \
+  '  if [[ -z "$pid" ]]; then
+    echo "[driver] sigkill' \
+  '  if false; then
+    echo "[driver] sigkill' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a sigkill with no pane to kill" \
+  life-kill
+
+# ── 45. a surviving pid passes ──
+assert_bash_test_goes_red \
+  "a pid that outlived kill -9 passing" \
+  "$DRIVER" \
+  '  if kill -0 "$pid" 2>/dev/null; then' \
+  '  if false; then' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a pid that outlives kill -9" \
+  life-kill
+
+# ── 46. sigkill sends TERM ──
+assert_bash_test_goes_red \
+  "a sigkill that sends TERM" \
+  "$DRIVER" \
+  '  sigkill_and_wait "$pid" 2' \
+  '  kill -TERM "$pid"; sleep 1' \
+  "$STUB_TEST" \
+  "FAIL: life-end: the other two died without a signal they could catch" \
+  life-end
+
+# ── 47. a restart reuses the run's cwd ──
+assert_bash_test_goes_red \
+  "a restart in the run's own cwd" \
+  "$DRIVER" \
+  '  launch_slot "${RUN_CWD}-$((N_SLOTS + 1))"' \
+  '  launch_slot "$RUN_CWD"' \
+  "$STUB_TEST" \
+  "FAIL: life-end: each restart ran in a cwd of its own" \
+  life-end
+
+# ── 48. a resume truncates the pane log ──
+assert_bash_test_goes_red \
+  "a resume that starts the pane log anew" \
+  "$DRIVER" \
+  '  [[ -n "$resume_id" ]] || : > "$DRIVER_LOG.stdout.$ACTIVE"' \
+  '  : > "$DRIVER_LOG.stdout.$ACTIVE"' \
+  "$STUB_TEST" \
+  "FAIL: life-resume: the slot's pane log keeps both lifetimes" \
+  life-resume
+
+# ── 49. a step goes on unbound ──
+assert_bash_test_goes_red \
+  "a step going on with an unbound slot" \
+  "$DRIVER" \
+  '  resolve_transcript && return 0
+  echo "[driver] $1[s$ACTIVE]: no session store' \
+  '  resolve_transcript || true; return 0
+  echo "[driver] $1[s$ACTIVE]: no session store' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: exit_clean on a session that had no prompt" \
+  life-unbound
+
+# ── 50. an unbound slot among several passes ──
+assert_bash_test_goes_red \
+  "an unbound slot beside bound ones passing" \
+  "$DRIVER" \
+  '    if (( N_SLOTS > 1 )); then' \
+  '    if false; then' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: a last session that had no prompt" \
+  life-unbound
+
+# ── 51. an exit_clean with no vibe passes ──
+assert_bash_test_goes_red \
+  "an exit_clean on a vibe that is already gone passing" \
+  "$DRIVER" \
+  '  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    echo "[driver] exit_clean' \
+  '  if false; then
+    echo "[driver] exit_clean' \
+  "$STUB_TEST" \
+  "FAIL: life-fail: an exit_clean on a vibe that is already gone" \
+  life-exit
+
+# ── 52. a sigkill uncounts the turn it cut short ──
+# As step_interrupt does. A killed turn is not an interrupted one: --resume
+# completes it.
+assert_bash_test_goes_red \
+  "a sigkill taking the turn it cut short off the count" \
+  "$DRIVER" \
+  '  echo "[driver] sigkill[s$ACTIVE]: killed pid' \
+  '  EXPECTED_TURNS=$((EXPECTED_TURNS - 1))
+  echo "[driver] sigkill[s$ACTIVE]: killed pid' \
+  "$STUB_TEST" \
+  "FAIL: life-killed: the last wait counts the killed turn" \
+  life-killed
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then

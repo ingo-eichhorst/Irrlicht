@@ -28,6 +28,10 @@
 #   - The interrupt key is Escape: the 2026-11-29 capture interrupted its
 #     fourth turn with Esc, and that turn's journal (0000000000000071.jsonl in
 #     the testdata above) records latestTurn.status "interrupted".
+#   - A session's lifetimes, measured on Vibe 3.2.9 in five tmux probes on
+#     2026-12-27 (#2190); the step functions below say what each one showed:
+#     /exit, --resume, SIGKILL idle and mid-turn, a bare launch, and a second
+#     session in the same cwd.
 #
 # VIBE_HOME IS REQUIRED HERE, unlike the 2.x column. Vibe 3 reads its API key
 # from the macOS Keychain, so it runs with the operator's real HOME, and the
@@ -180,30 +184,22 @@ SES_PRE_DIRS=()
 # recipe-lint contract (#508 #4): the step types this driver ELICITS, read from
 # this file's source by tools/onboarding-factory/scripts/lib/recipe-lint.sh. A
 # step type whose 3.x behaviour nothing has shown yet is left out, so a recipe
-# needing it is a semantic_gap before any recording is spent on it:
-#   reset_session        — /clear in Vibe 3.1.5 chains a second session onto
-#                          the process (the 2026-12-01 probe; see the slash
-#                          section), which no slot here stages; /new is its
-#                          alias in 3.1.5
-#   resume               — which id `vibe --resume` takes in 3.x is not known
-#   exit_clean           — /exit is a string in the 3.1.5 binary; a 3.x
-#                          shutdown through it was never run
-#   restart, start_session — their bare launch waits on TUI markers no 3.x
-#                          pane was seen rendering
-#   sigkill              — that the pane's pid is vibe-rs is inferred from two
-#                          execs (env's and the vibe script's), not observed
-# Those arms fail as not_implemented; the 2.x driver's
-# (replaydata/agents/mistral-vibe/driver-interactive.sh) are where porting one
-# starts, for the recording that first observes it. What is listed:
+# needing it is a semantic_gap before any recording is spent on it. One is:
+#   reset_session — /clear in Vibe 3.1.5 chains a second session onto the
+#                   process (the 2026-12-01 probe; see the slash section),
+#                   which no slot here stages; /new is its alias in 3.1.5.
+# Its arm fails as not_implemented. What is listed:
 # send/wait_turn/sleep, the recorded 2-1 recipe;
 # interrupt, Escape, which the 2026-11-29 capture sent through tmux and saw
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
 # and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
 # the TUI with no turn expected, for the slashes the 2026-12-01 probe typed
 # (PROBED_SLASHES, slash_cmd) — any other slash, or a probed one typed where it
-# would not run, is refused before launch (refuse_unstaged_slashes).
+# would not run, is refused before launch (refuse_unstaged_slashes);
+# exit_clean, resume, restart, sigkill and start_session, each seen on Vibe
+# 3.2.9 in the 2026-12-27 probes (see "session lifetimes").
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
-DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt"
+DRIVE_ELICITS="send slash sleep wait_turn keys session interrupt exit_clean resume restart sigkill start_session"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:113 (sed), never expanded in shell
 DRIVE_SLASH_REQUIRES_STEP_TYPE=true
 RUN_CWD="${IRRLICHT_ONBOARD_CWD:-$STAGING/cwd}"
@@ -325,9 +321,9 @@ trap cleanup EXIT
 FIRST_PROMPT="$(jq -r '.[0] | select(.type=="send" and ((.text // "") | startswith("!") | not)) | .text // empty' <<<"$SCRIPT_JSON" 2>/dev/null || true)"
 FIRST_SEND_PENDING=0
 
-# boot_vibe_active <positional-prompt> — launch vibe in the active slot's tmux
-# session + cwd. The env prefix and the flags are the 2.x driver's, for the
-# reasons it gives, with three 3.x differences:
+# boot_vibe_active <positional-prompt> [<resume-id>] — launch vibe in the active
+# slot's tmux session + cwd. The env prefix and the flags are the 2.x driver's,
+# for the reasons it gives, with these 3.x differences:
 #   "$VIBE_BIN" — the absolute path probed above, never a bare `vibe`.
 #   PATH=$PATH — this process's PATH, the one the probe ran on, rather than
 #     the tmux server's. vibe-rs starts vibe-app-server and vibe-background
@@ -337,13 +333,16 @@ FIRST_SEND_PENDING=0
 #   --approval-policy ask — the policy the captures ran with, named rather than
 #     left to the home's default_approval_policy, so a tool-gate cell sees the
 #     approval prompt. bypass_tool_permissions swaps it for --auto-approve.
-#   no --resume — see DRIVE_ELICITS.
+#   --resume <resume-id> — the unified/<id> folder's name (step_resume).
+# With no prompt it returns only once the TUI takes keys (wait_tui_ready), and
+# returns 1, with EXIT_REASON set, when it never does.
 boot_vibe_active() {
-  local prompt="$1"
+  local prompt="$1" resume_id="${2:-}"
   command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   SES_PRE_DIRS[$ACTIVE]="$(find "$UNIFIED_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)"
   tmux kill-session -t "$SESSION" 2>/dev/null || true
-  : > "$DRIVER_LOG.stdout.$ACTIVE"
+  # A resumed slot keeps the pane output of its earlier lifetime.
+  [[ -n "$resume_id" ]] || : > "$DRIVER_LOG.stdout.$ACTIVE"
   mkdir -p "${SES_CWD[$ACTIVE]}"
   local -a vibe_args=(--trust)
   if [[ -f "$SETTINGS_PATH" ]] && jq -e '.bypass_tool_permissions == true' "$SETTINGS_PATH" >/dev/null 2>&1; then
@@ -351,6 +350,9 @@ boot_vibe_active() {
     echo "[driver] bypass_tool_permissions: launching vibe with --auto-approve" >&2
   else
     vibe_args+=(--approval-policy ask)
+  fi
+  if [[ -n "$resume_id" ]]; then
+    vibe_args+=(--resume "$resume_id")
   fi
   if [[ -n "$prompt" ]]; then
     vibe_args+=("$prompt")
@@ -363,23 +365,36 @@ boot_vibe_active() {
   tmux pipe-pane -t "$SESSION" -o "cat >> '$DRIVER_LOG.stdout.$ACTIVE'"
   echo "[driver] tmux started: $SESSION (slot=$ACTIVE, cwd=${SES_CWD[$ACTIVE]})" >&2
   start_archiver
-  # Bare launch (no positional prompt): wait for the TUI before a later send
-  # types into it. The two markers are the 2.x driver's; both strings are in
-  # the 3.1.5 vibe-rs binary ("Type /help for more information",
-  # "Initializing"), but a 3.x pane rendering them was not observed.
-  if [[ -z "$prompt" ]]; then
-    local waited=0
-    while [[ $waited -lt 120 ]]; do
-      tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null | grep -q 'Type /help' && break
-      sleep 0.5; waited=$((waited + 1))
-    done
-    waited=0
-    while [[ $waited -lt 120 ]]; do
-      tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null | grep -q 'Initializing' || break
-      sleep 0.5; waited=$((waited + 1))
-    done
-    sleep 2
+  [[ -z "$prompt" ]] || return 0
+  if [[ -n "$resume_id" ]]; then
+    wait_tui_ready "Resumed session ${resume_id: -8}"
+  else
+    wait_tui_ready 'Type /help'
   fi
+}
+
+# wait_tui_ready <text> — wait until the pane of a launch without a prompt shows
+# <text> and no "Initializing", so that the next send lands in the TUI. What
+# Vibe 3.2.9 rendered in the 2026-12-27 probes: the banner's "Type /help for
+# more information" and "Initializing…" together from the first frame on;
+# "Initializing…" gone 3.5 to 9 s after the launch; and, for a --resume,
+# "Resumed session <last 8 of the id>" in the frame that dropped it. The 2 s
+# after that are the 2.x driver's margin; whether 3.x needs them was not tried.
+# A pane that does not get there by the deadline ends the run as
+# readiness_timeout, rather than typing a prompt into a TUI that may not take it.
+wait_tui_ready() {
+  local text="$1" pane=""
+  while [[ $(date +%s) -lt $DEADLINE ]]; do
+    pane="$(tmux capture-pane -t "$SESSION" -p 2>/dev/null || true)"
+    if [[ "$pane" == *"$text"* && "$pane" != *Initializing* ]]; then
+      sleep 2
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "[driver] launch[s$ACTIVE]: the pane never showed '$text' without 'Initializing' — vibe is not taking keys" >&2
+  EXIT_REASON="readiness_timeout"
+  return 1
 }
 
 launch_repl() {
@@ -463,6 +478,119 @@ step_interrupt() {
   sleep 1
 }
 
+# --- session lifetimes ------------------------------------------------------------
+# What Vibe 3.2.9 did in the 2026-12-27 probes (tmux, one VIBE_HOME):
+#   /exit         — typed, 0.3 s, Enter: the process and its vibe-app-server
+#                   were gone about a second later, with no dialog. Ctrl-D
+#                   instead answers "Press Ctrl+D again to quit". The store
+#                   keeps its last two segments, and the farewell names
+#                   `vibe --resume <the unified/<id> folder's name>`.
+#   --resume <id> — reopens that store. After an /exit nothing is journaled
+#                   until the next prompt, which then goes on in the empty
+#                   segment the last turn end had opened, at the next sequence
+#                   number. After a kill mid-turn Vibe takes the cut turn up
+#                   again by itself and completes it, so turn_count answered 3
+#                   for three prompts of which the second was killed. No second
+#                   store appears either way.
+#   SIGKILL       — the pane's pid is vibe-rs (lsof: the wheel's
+#                   vibe/_bin/vibe-rs); killed idle or mid-turn, it took
+#                   vibe-app-server with it. Mid-turn the store is already
+#                   there, with latestTurn "in_progress" and whole records.
+#   a bare launch — makes no store until its first prompt.
+#   a second session in the same cwd — its own store; each session's turns went
+#                   to its own store.
+#
+# bind_before <step> — bind the active slot to its store before the step ends
+# or leaves it. A slot left unbound would be missing from session.uuids, and
+# its store would be a second candidate for the next slot. So a step on a slot
+# that has had no prompt fails the run.
+bind_before() {
+  resolve_transcript && return 0
+  echo "[driver] $1[s$ACTIVE]: no session store to bind this slot to — its session would be missing from the run" >&2
+  EXIT_REASON="$EXIT_DRIVER_FAULT"
+  return 1
+}
+
+# step_exit_clean — quit through /exit, and require the session OBSERVED gone
+# (require_tmux_session_gone, #1825). A Vibe still there at the cap is killed
+# and fails the run: its process_exited would not be a clean exit's. So does one
+# that was gone before the /exit, which nothing in events.jsonl would show.
+step_exit_clean() {
+  bind_before exit_clean || return 1
+  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    echo "[driver] exit_clean[s$ACTIVE]: FAILED — $SESSION was gone before /exit. This run has no clean exit." >&2
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
+    return 1
+  fi
+  type_enter "/exit"
+  if require_tmux_session_gone "$SESSION" "$DRIVE_EXIT_CLEAN_CAP_S"; then
+    echo "[driver] exit_clean[s$ACTIVE]: /exit; process gone after ${TMUX_SESSION_GONE_ELAPSED_S}s (sid=$UUID)" >&2
+    return 0
+  fi
+  echo "[driver] exit_clean[s$ACTIVE]: FAILED — $SESSION still alive ${DRIVE_EXIT_CLEAN_CAP_S}s after /exit; killing it. This run has no clean exit." >&2
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  EXIT_REASON="$EXIT_DRIVER_FAULT"
+  return 1
+}
+
+# step_sigkill — kill -9 the active slot's vibe-rs, and require it gone.
+step_sigkill() {
+  local pid
+  bind_before sigkill || return 1
+  pid="$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -1 || true)"
+  if [[ -z "$pid" ]]; then
+    echo "[driver] sigkill[s$ACTIVE]: FAILED — $SESSION has no pane, so there is no vibe to kill" >&2
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
+    return 1
+  fi
+  sigkill_and_wait "$pid" 2
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "[driver] sigkill[s$ACTIVE]: FAILED — pid $pid is still there 2 s after kill -9" >&2
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
+    return 1
+  fi
+  echo "[driver] sigkill[s$ACTIVE]: killed pid $pid (sid=$UUID)" >&2
+}
+
+# launch_slot <cwd> — bare-launch Vibe in a new slot.
+launch_slot() {
+  alloc_slot "mistral-vibe-v3drv-$$-$(date +%s)-$((N_SLOTS + 1))" "$1"
+  boot_vibe_active ""
+}
+
+# step_restart — end the active session, if an exit_clean or sigkill has not
+# yet, and start a fresh one in a cwd of its own, so the PID, which binds by
+# cwd, can only be the new session's.
+step_restart() {
+  bind_before restart || return 1
+  save_active
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  sleep 1
+  launch_slot "${RUN_CWD}-$((N_SLOTS + 1))"
+}
+
+# step_start_session [<cwd>] — start a session beside the active one, by
+# default in session 1's cwd.
+step_start_session() {
+  bind_before start_session || return 1
+  save_active
+  launch_slot "${1:-$RUN_CWD}"
+}
+
+# step_resume — reopen the active slot's session in a new process, in the same
+# slot and cwd. TRANSCRIPT, UUID and EXPECTED_TURNS stay: the store is the
+# same, and a turn a sigkill cut short still completes (above), so the next
+# send is the turn after the last one.
+step_resume() {
+  bind_before resume || return 1
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  sleep 1
+  SESSION="mistral-vibe-v3drv-$$-$(date +%s)-resume$ACTIVE"
+  SES_SESSION[$ACTIVE]="$SESSION"
+  echo "[driver] resume[s$ACTIVE]: vibe --resume $UUID" >&2
+  boot_vibe_active "" "$UUID"
+}
+
 # --- slash ----------------------------------------------------------------------
 # What Vibe 3.1.5 did with each slash the 2026-12-01 probe (#2190) typed into a
 # live TUI after a launch turn — literal text, 0.5 s, Enter — read from the
@@ -499,8 +627,7 @@ step_interrupt() {
 #     model (source: input_modes.rs submitted_value, classify_submitted).
 #   - a slash whose first word is not in PROBED_SLASHES, the ones seen to stay
 #     in the session without a turn, so a "/clear <prompt>" is /clear. /clear
-#     and /new chain a second session, which this driver binds no slot for and
-#     tools/curate-lifecycle-fixture.sh refuses a segment layout for (#2199);
+#     and /new chain a second session, which this driver binds no slot for;
 #     the rest are unprobed on 3.x, and an allowed slash that ran a turn or
 #     switched the session would leave wait_turn counting the wrong turns.
 #   - an argument to a slash not in ARGUMENT_SLASHES. Of the four, only
@@ -511,9 +638,10 @@ step_interrupt() {
 #     running, and then /compact and /model are rejected (source:
 #     commands/submission.rs command_hint). /help and /status do run mid-turn,
 #     but the probe typed them only after a turn, so the rule is one for all.
-#   - any slash when FIRST_PROMPT is empty: vibe then starts bare, and the
-#     slash would be typed into that TUI — the launch that keeps restart and
-#     start_session out of DRIVE_ELICITS.
+#   - any slash when FIRST_PROMPT is empty, or in a recipe that relaunches Vibe
+#     (restart, resume, start_session): no probe typed a slash but /exit into a
+#     bare or a resumed launch, and the turn rule above reads one session's
+#     steps.
 # A slash typed through a send step is recipe-lint's to refuse, as a
 # semantic_gap, since DRIVE_SLASH_REQUIRES_STEP_TYPE is true. The script is
 # read in one plain assignment so that, under set -e, a script jq cannot parse
@@ -535,7 +663,10 @@ refuse_unstaged_slashes() {
         | @tsv)' <<<"$SCRIPT_JSON")"
   [[ -n "$rows" ]] || return 0
   if [[ -z "$FIRST_PROMPT" ]]; then
-    refuse_slash "slash '${rows%%$'\t'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no 3.x pane was seen through that launch; put a send first"
+    refuse_slash "slash '${rows%%$'\t'*}' would be typed into a bare-launched TUI — the first step is not a plain send, so vibe starts with no positional prompt, and no slash but /exit was seen typed into that; put a send first"
+  fi
+  if jq -e 'any(.[]; .type == "restart" or .type == "resume" or .type == "start_session")' <<<"$SCRIPT_JSON" >/dev/null; then
+    refuse_slash "slash '${rows%%$'\t'*}' in a recipe that relaunches vibe (restart, resume or start_session) — no slash but /exit was seen typed into such a launch"
   fi
   while IFS=$'\t' read -r cmd args turn text; do
     # The brackets keep read from trimming the text's own leading whitespace.
@@ -544,7 +675,7 @@ refuse_unstaged_slashes() {
       refuse_slash "slash text '$text' does not start with '/' — Vibe 3.1.5 sends it to the model as a prompt"
     fi
     if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
-      refuse_slash "slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and chained sessions are not staged yet: tools/curate-lifecycle-fixture.sh refuses a segment layout for a multi-session run (#2199)"
+      refuse_slash "slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and this driver binds no slot for a chained session yet"
     fi
     if [[ "$args" == args && " $ARGUMENT_SLASHES " != *" $cmd "* ]]; then
       refuse_slash "slash '$cmd' takes no argument in Vibe 3.1.5, which ignores one: '$text'"
@@ -652,7 +783,7 @@ slash_cmd() { # <text>
 
 # --- Step dispatch: every standard arm present; unported ones fail loudly -----
 refuse_unstaged_slashes
-launch_repl
+launch_repl || drive_exit
 EXPECTED_TURNS=0
 while IFS= read -r step; do
   type="$(jq -r '.type' <<<"$step")"
@@ -680,11 +811,11 @@ while IFS= read -r step; do
                      echo "[driver] keys[s$ACTIVE]: $ks" >&2
                      sleep 0.5 ;;
     reset_session)   not_implemented reset_session || break ;;
-    restart)         not_implemented restart || break ;;
-    resume)          not_implemented resume || break ;;
-    sigkill)         not_implemented sigkill || break ;;
-    exit_clean)      not_implemented exit_clean || break ;;
-    start_session)   not_implemented start_session || break ;;
+    restart)         step_restart || break ;;
+    resume)          step_resume || break ;;
+    sigkill)         step_sigkill || break ;;
+    exit_clean)      step_exit_clean || break ;;
+    start_session)   step_start_session "$(jq -r '.cwd // empty' <<<"$step")" || break ;;
     session)         : ;;
     *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
@@ -696,13 +827,22 @@ done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 # the segments still on disk are archived at their final size, and merge every
 # slot's journal before the contract names it. A hole in a merged journal fails
 # the run (EXIT_JOURNAL_GAP) rather than handing the rig a transcript with
-# records missing; a verdict already formed (a timeout, say) is kept.
+# records missing; a verdict already formed (a timeout, say) is kept. A slot
+# still unbound in a run of several fails it too: its line in session.uuids
+# would be empty, and the rig would curate the others without a word. (A single
+# unbound slot names no transcript at all, which the rig reports.)
 resolve_transcript || true
 save_active
 stop_archiver
 archive_once
 for (( i = 1; i <= N_SLOTS; i++ )); do
-  [[ -n "${SES_UUID[$i]:-}" ]] || continue
+  if [[ -z "${SES_UUID[$i]:-}" ]]; then
+    if (( N_SLOTS > 1 )); then
+      echo "[driver] slot $i of $N_SLOTS has no session store — its session is missing from this run" >&2
+      [[ "$EXIT_REASON" == "ok" ]] && EXIT_REASON="$EXIT_DRIVER_FAULT"
+    fi
+    continue
+  fi
   journal_merge "${SES_UUID[$i]}"
   gaps="$(journal_gaps "${SES_UUID[$i]}")"
   if [[ -n "$gaps" ]]; then
