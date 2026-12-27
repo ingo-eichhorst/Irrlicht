@@ -24,7 +24,7 @@ set -euo pipefail
 IDENTITY="Irrlicht Dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
-if security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "$IDENTITY"; then
+if grep -q "$IDENTITY" <<<"$(security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null)"; then
     echo "Identity \"$IDENTITY\" already present in login keychain — nothing to do."
     exit 0
 fi

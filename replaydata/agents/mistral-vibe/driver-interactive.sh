@@ -452,12 +452,12 @@ boot_vibe_active() {
   if [[ -z "$prompt" ]]; then
     local waited=0
     while [[ $waited -lt 120 ]]; do
-      tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null | grep -q 'Type /help' && break
+      grep -q 'Type /help' <<<"$(tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null)" && break
       sleep 0.5; waited=$((waited + 1))
     done
     waited=0
     while [[ $waited -lt 120 ]]; do
-      tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null | grep -q 'Initializing' || break
+      grep -q 'Initializing' <<<"$(tmux capture-pane -t "$SESSION" -p -S -40 2>/dev/null)" || break
       sleep 0.5; waited=$((waited + 1))
     done
     sleep 2  # extra grace for the input prompt to settle

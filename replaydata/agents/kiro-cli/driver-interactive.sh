@@ -327,7 +327,7 @@ boot_session() {
   # TUI is ready to accept keystrokes before the first send.
   local waited=0
   while (( waited < 60 )); do
-    if tmux capture-pane -t "$sess" -p -S -40 2>/dev/null | grep -q 'ask a question or describe a task'; then
+    if grep -q 'ask a question or describe a task' <<<"$(tmux capture-pane -t "$sess" -p -S -40 2>/dev/null)"; then
       break
     fi
     sleep 0.5; waited=$((waited + 1))
@@ -509,7 +509,7 @@ step_rewind_fork() {
       # The sidecar appears before the TUI finishes loading the fork. Do not
       # deliver the next recipe prompt into that transition screen.
       for _ in $(seq 1 60); do
-        if tmux capture-pane -t "$SESSION" -p -S -20 2>/dev/null | grep -q 'ask a question or describe a task'; then
+        if grep -q 'ask a question or describe a task' <<<"$(tmux capture-pane -t "$SESSION" -p -S -20 2>/dev/null)"; then
           sleep 1
           fork_ready=true
           break

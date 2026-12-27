@@ -448,7 +448,7 @@ preflight_agent() {
     PF_REASON="no driver: replaydata/agents/$agent has neither driver-interactive.sh nor driver.sh"
     return 0
   fi
-  if [[ "$SHARED_HOST" == 1 ]] && printf '%s\n' "$UNISOLATABLE" | grep -qxF -- "$agent"; then
+  if [[ "$SHARED_HOST" == 1 ]] && grep -qxF -- "$agent" <<<"$UNISOLATABLE"; then
     PF_REASON="shared config host: a live $agent cell writes the recording daemon's hook or plugin config into the real home (righome.Unisolatable: it cannot be isolated), so every other session here would post to the recording daemon"
     return 0
   fi
@@ -705,7 +705,7 @@ shape_cell() {
 # the host unsafe to drive another live cell on.
 check_halt() {
   local why=""
-  if [[ "$ATTEMPT_RC" == 124 ]]; then why=timeout; else
+  if [[ "$ATTEMPT_RC" == 124 ]]; then why="timeout"; else
     case "$ATTEMPT_FCODE" in
       managed_file_restore_failed | driver_session_leaked | driver_teardown_unverifiable | working_tree_dirty) why="$ATTEMPT_FCODE" ;;
     esac

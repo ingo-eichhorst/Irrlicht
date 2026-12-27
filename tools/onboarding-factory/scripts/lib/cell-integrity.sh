@@ -77,7 +77,7 @@ ci_missing_artifacts() {
   local problems=() recname
 
   # recipe row — the folder must be a live cell (holds a metadata.json).
-  if ! ci_recipe_dir_names "$agent" | grep -qxF "$name"; then
+  if ! grep -qxF "$name" <<<"$(ci_recipe_dir_names "$agent")"; then
     problems+=("recipe-row [orphan: no $agent cell maps to '$name']")
   fi
 

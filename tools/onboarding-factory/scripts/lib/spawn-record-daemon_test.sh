@@ -258,7 +258,7 @@ assert_eq "real child shutdown succeeds" "0" "$rc"
 assert_eq "$SHUTDOWN_REASON" "sigkill" "$(cat "$STAGING/daemon.shutdown")"
 if kill -0 "$RECORD_DAEMON_PID" 2>/dev/null; then got=alive; else got=dead; fi
 assert_eq "real child is dead after the observed KILL" "dead" "$got"
-if jobs -pr | grep -qx "$RECORD_DAEMON_PID"; then got=unreaped; else got=reaped; fi
+if grep -qx "$RECORD_DAEMON_PID" <<<"$(jobs -pr)"; then got=unreaped; else got=reaped; fi
 assert_eq "real child is reaped" "reaped" "$got"
 # shellcheck disable=SC2034  # not read by this file: these restore the SOURCED
 #                               spawn-record-daemon.sh timing state after the real-child fixture.
