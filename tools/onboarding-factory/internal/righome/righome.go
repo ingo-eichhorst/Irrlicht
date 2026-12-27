@@ -413,6 +413,7 @@ type Resolved struct {
 	Home     string   // the scratch directory every set variable points under
 	Sessions []string // every session root the daemon would watch
 	Hooks    []string // every file the hooks install would write
+	NoHooks  bool     // the adapter declares no hooks permission, so Hooks is empty by design
 }
 
 // RelocationProbe sets exactly the named variables of a row under a scratch
@@ -427,6 +428,8 @@ type RelocationProbe func(set []string) (Resolved, error)
 //     hook write move? A row that moves one half and not the other is the
 //     worst shape there is, because it looks isolated: the store stays the
 //     operator's while the install lands in the scratch home, or the reverse.
+//     An adapter that declares no hooks has the first half only, and says so
+//     through NoHooks, so an install that could not be resolved is no pass.
 //  2. Does each daemon-read variable, set ALONE, move something? A variable
 //     the daemon does not read is a promise nothing keeps — mark it driver-only
 //     if only the driver reads it, or drop it.
@@ -445,7 +448,7 @@ func GradeRelocation(row Row, probe RelocationProbe) []string {
 	if err != nil {
 		return []string{fmt.Sprintf("column %q: resolving its paths with %s set: %v", row.Adapter, row.VarsField(), err)}
 	}
-	if len(all.Sessions) == 0 || len(all.Hooks) == 0 {
+	if len(all.Sessions) == 0 || (len(all.Hooks) == 0) != all.NoHooks {
 		// A broken measurement, reported alone: every check below would grade
 		// the missing side as "moved nothing" and bury the cause.
 		return []string{fmt.Sprintf(

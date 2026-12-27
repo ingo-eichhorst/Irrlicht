@@ -193,6 +193,9 @@ CLEAN
 === driver/kiro-cli ===
 CLEAN
 
+=== driver/kiro-ide ===
+CLEAN
+
 === driver/mistral-vibe ===
 CLEAN
 
