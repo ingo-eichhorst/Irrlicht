@@ -426,6 +426,9 @@ case "$ONLY" in
   *) echo "driver-stub_test: unknown DRIVER_STUB_ONLY='$ONLY' (e2e, refusals, gap, twostores, slash-lint, slash-typed, slash-landing, slash-refuse, life-lint, life-end, life-killed, life-resume, life-beside, life-exit, life-kill, life-ready or life-unbound)" >&2; exit 2 ;;
 esac
 want_section() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+# The lifetime sections mostly wait, so a whole run does them together at its
+# end, each in a process of its own.
+LIFE_SECTIONS=(life-lint life-end life-killed life-resume life-beside life-exit life-kill life-ready life-unbound)
 
 # --- 1. the end-to-end run -------------------------------------------------------
 if want_section e2e; then
@@ -709,7 +712,7 @@ if want_section slash-refuse; then
 fi
 
 # --- session lifetimes, against vibe-live ------------------------------------------
-if want_section life-lint; then
+if [[ "$ONLY" == life-lint ]]; then
   echo "== lifetimes: recipe-lint's reading of the driver =="
   # shellcheck source=../../../tools/onboarding-factory/scripts/lib/recipe-lint.sh
   . "$ROOT/tools/onboarding-factory/scripts/lib/recipe-lint.sh"
@@ -748,7 +751,7 @@ live_ids_match() { # every id is its transcript's directory, and no two are equa
 lines_in() { cat "$1" 2>/dev/null | grep -c . || true; }   # 0 for a missing file
 LP='{"type":"send","text":"one"},{"type":"wait_turn"}'
 
-if want_section life-end; then
+if [[ "$ONLY" == life-end ]]; then
   echo "== lifetimes: a clean exit, a SIGKILL when idle, a SIGKILL mid-turn =="
   live_run life-end "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"},{\"type\":\"sigkill\"},{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"slow three\"},{\"type\":\"sleep\",\"seconds\":1},{\"type\":\"sigkill\"}]"
   check "life-end: driver exits 0" "0" "$LRC"
@@ -761,7 +764,7 @@ if want_section life-end; then
     "$(while IFS= read -r p; do [[ -s "$(dirname "$p")/segments.json" ]] && echo x; done < "$LST/transcript.paths" | grep -c x)"
 fi
 
-if want_section life-killed; then
+if [[ "$ONLY" == life-killed ]]; then
   echo "== lifetimes: --resume after a turn that a sigkill cut short =="
   live_run life-killed "[$LP,{\"type\":\"send\",\"text\":\"slow two\"},{\"type\":\"sleep\",\"seconds\":1},{\"type\":\"sigkill\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"three\"},{\"type\":\"wait_turn\"}]"
   check "life-killed: driver exits 0" "0" "$LRC"
@@ -769,7 +772,7 @@ if want_section life-killed; then
   check "life-killed: one session, with all three prompts" "1 one,slow two,three|" "$(lines_in "$LST/session.uuids") $(live_prompts)"
 fi
 
-if want_section life-resume; then
+if [[ "$ONLY" == life-resume ]]; then
   echo "== lifetimes: --resume goes on in the same session =="
   live_run life-resume "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"}]"
   check "life-resume: driver exits 0" "0" "$LRC"
@@ -782,7 +785,7 @@ if want_section life-resume; then
   check "life-resume: the slot's pane log keeps both lifetimes" "2" "$(lines_in "$LST/driver.log.stdout.1")"
 fi
 
-if want_section life-beside; then
+if [[ "$ONLY" == life-beside ]]; then
   echo "== lifetimes: a second session beside the first, in one cwd =="
   live_run life-beside "[$LP,{\"type\":\"start_session\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"},{\"type\":\"send\",\"text\":\"three\",\"session\":1},{\"type\":\"wait_turn\",\"session\":1}]"
   check "life-beside: driver exits 0" "0" "$LRC"
@@ -807,7 +810,7 @@ life_fails() {
   return 0
 }
 
-if want_section life-exit; then
+if [[ "$ONLY" == life-exit ]]; then
   echo "== lifetimes: an /exit vibe ignores fails the run =="
   # 15 s: DRIVE_EXIT_CLEAN_CAP_S, which the driver waits out.
   life_fails "life-fail: a vibe that ignores /exit" 2 "nonzero(2)" "exit_clean\[s1\]: FAILED" 40 \
@@ -817,7 +820,7 @@ if want_section life-exit; then
     "[$LP,{\"type\":\"sigkill\"},{\"type\":\"exit_clean\"}]"
 fi
 
-if want_section life-kill; then
+if [[ "$ONLY" == life-kill ]]; then
   echo "== lifetimes: a sigkill that killed nothing fails the run =="
   life_fails "life-fail: a sigkill with no pane to kill" 2 "nonzero(2)" "sigkill\[s1\]: FAILED .* has no pane" 20 \
     "[$LP,{\"type\":\"sigkill\"}]" FAKE_TMUX_PANE_PID=none
@@ -831,7 +834,7 @@ if want_section life-kill; then
   kill "$zparent" 2>/dev/null; wait "$zparent" 2>/dev/null
 fi
 
-if want_section life-ready; then
+if [[ "$ONLY" == life-ready ]]; then
   echo "== lifetimes: a relaunch that never got ready fails the run =="
   life_fails "life-fail: a restarted vibe that never takes keys" 1 "readiness_timeout" "launch\[s2\]: the pane never showed 'Type /help' without 'Initializing'" 15 \
     "[$LP,{\"type\":\"restart\"},{\"type\":\"send\",\"text\":\"two\"}]" FAKE_VIBE_STUCK=1
@@ -839,7 +842,7 @@ if want_section life-ready; then
     "[$LP,{\"type\":\"exit_clean\"},{\"type\":\"resume\"},{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"wait_turn\"}]" FAKE_VIBE_RESUME_FRESH=1
 fi
 
-if want_section life-unbound; then
+if [[ "$ONLY" == life-unbound ]]; then
   echo "== lifetimes: a session the run could not name fails it =="
   # Every step binds its slot first, through one bind_before; two stand for all.
   for step in exit_clean restart; do
@@ -848,6 +851,23 @@ if want_section life-unbound; then
   done
   life_fails "life-fail: a last session that had no prompt" 2 "nonzero(2)" "slot 2 of 2 has no session store" 15 \
     "[$LP,{\"type\":\"start_session\"}]"
+fi
+
+if [[ -z "$ONLY" ]]; then
+  life_pids=()
+  for section in "${LIFE_SECTIONS[@]}"; do
+    DRIVER_STUB_ONLY="$section" "$BASH" "$HERE/driver-stub_test.sh" > "$TMP/$section.out" 2>&1 &
+    life_pids+=("$!")
+  done
+  for i in "${!LIFE_SECTIONS[@]}"; do
+    section="${LIFE_SECTIONS[$i]}"
+    rc=0; wait "${life_pids[$i]}" || rc=$?
+    grep -v '^driver-stub_test: ' "$TMP/$section.out"
+    # No PASS line means it checked nothing, whatever it exited with.
+    if [[ "$rc" != 0 ]] || ! grep -q '^  PASS: ' "$TMP/$section.out"; then
+      fail "section $section — exit $rc, last line: $(tail -1 "$TMP/$section.out")"
+    fi
+  done
 fi
 
 echo ""
