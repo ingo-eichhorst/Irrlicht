@@ -79,8 +79,8 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   older and has none.
 - The context fill is in the transcript (`session_metadata`, `contextUsage`), as a
   percentage. The size of the window is in `session.json`
-  (`skillCatalogueContextWindow.tokens`), which the adapter does not read; 1-8 and
-  5-2 are known failures for that one figure.
+  (`skillCatalogueContextWindow.tokens`), which the adapter does not read. 1-8
+  and 5-2 record that gap: their verdict for the daemon is `bug`.
 - There is no token count per turn or per session, in the transcript,
   `session.json`, the logs or `memories.db`: `usage_summary` has credits and a
   time. So `token_usage` is declared `untraced` for this column.
