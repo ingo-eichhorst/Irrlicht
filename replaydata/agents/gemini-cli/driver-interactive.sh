@@ -229,7 +229,7 @@ boot_session() {
   else
     local waited=0
     while (( waited < 20 )); do
-      if tmux capture-pane -t "$sess" -p -S -40 2>/dev/null | grep -qiE 'trust|do you trust'; then
+      if grep -qiE 'trust|do you trust' <<<"$(tmux capture-pane -t "$sess" -p -S -40 2>/dev/null)"; then
         tmux send-keys -t "$sess" Enter   # default highlighted option trusts the folder
         echo "[driver] accepted trust-folder prompt" >&2
         break
@@ -423,7 +423,7 @@ launcher_pid() {
     pcwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1)"
     [[ "$pcwd" == "$cwd" ]] || continue
     # Skip the heap-bump worker (re-exec carries --max-old-space-size in argv).
-    ps -o command= -p "$p" 2>/dev/null | grep -q -- '--max-old-space-size' && continue
+    grep -q -- '--max-old-space-size' <<<"$(ps -o command= -p "$p" 2>/dev/null)" && continue
     if [[ -z "$best" || "$p" -lt "$best" ]]; then best="$p"; fi
   done
   echo "$best"

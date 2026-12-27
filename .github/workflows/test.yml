@@ -58,7 +58,7 @@ jobs:
       go_test: ${{ steps.verify.outputs.go_test }}
     steps:
       - name: Check out the base ref's verifier
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           persist-credentials: false
@@ -122,7 +122,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Reads .claude/skills/**/*.md (and any other SKILL.md), which no gate
       # read until #1209 — see the header of tools/skill-lint.sh for why.
@@ -133,7 +133,7 @@ jobs:
         run: tools/skill-lint.sh
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 'stable'
 
@@ -145,7 +145,7 @@ jobs:
       # as web-test.yml pins it, rather than left to whatever node the runner
       # image happens to carry.
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 

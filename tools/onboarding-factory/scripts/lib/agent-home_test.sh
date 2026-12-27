@@ -105,6 +105,10 @@ assert_eq "unset → exported to the staging default" "$TMP/cop" "$RUN_VALUE"
 run_isolate copilot "$TMP/cop-default" COPILOT_HOME="$TMP/cop-explicit"
 assert_eq "explicit value wins over the staging default" "$TMP/cop-explicit" "$RUN_VALUE"
 
+echo "== kiro-ide (policy=default): never the real ~/.kiro =="
+run_isolate kiro-ide "$TMP/kiro" -u KIRO_HOME
+assert_eq "kiro-ide unset → exported to the staging default" "$TMP/kiro" "$RUN_VALUE"
+
 echo "== predecessor's cases: codex (policy=optin) =="
 run_isolate codex "$TMP/unused" -u CODEX_HOME
 assert_eq "unset → exit 0" "0" "$RUN_STATUS"

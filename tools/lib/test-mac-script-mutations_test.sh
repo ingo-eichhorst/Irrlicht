@@ -325,8 +325,8 @@ red_case "abort-hint" \
 red_case "preflight-trigger" \
   "preflight trigger: the tools gate stops covering .claude/skills/ir:test-mac/" \
   "tools/preflight.sh" \
-  $'|^\\.claude/skills/ir:test-mac/|^\\.github/workflows/(ars|codescene-badge' \
-  $'|^\\.github/workflows/(ars|codescene-badge' \
+  $'|^\\.claude/skills/ir:test-mac/|^\\.github/(workflows|actions)/' \
+  $'|^\\.github/(workflows|actions)/' \
   'the tools gate does NOT fire on a diff touching .claude/skills/ir:test-mac/test-mac.sh'
 
 # ── 23-38. Developer-ID dev signing ───────────────────────────────────────

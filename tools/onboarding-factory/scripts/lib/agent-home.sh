@@ -66,10 +66,13 @@
 # POLICY — the distinction is load-bearing and predates this file:
 #
 #   default  The var is set to a staging directory when the caller leaves it
-#            unset. Only copilot. Safe to default because Copilot's credentials
-#            live in the OS keychain, not in COPILOT_HOME, so a scratch home
-#            needs no re-login (verified on CLI 1.0.77 — see the copilot
-#            driver's seed_copilot_home).
+#            unset. copilot and kiro-ide. Safe to default because Copilot's
+#            credentials live in the OS keychain, not in COPILOT_HOME, so a
+#            scratch home needs no re-login (verified on CLI 1.0.77 — see the
+#            copilot driver's seed_copilot_home). Kiro IDE's sign-in is under
+#            ~/.aws/sso/cache, which follows HOME and not KIRO_HOME, and its
+#            driver starts a Kiro of its own, which needs nothing seeded
+#            (measured on 1.7.76, #2192).
 #
 #   optin    Nothing happens unless the caller exports an absolute path, which
 #            the operator is expected to have SEEDED first. Everything else.
@@ -233,6 +236,7 @@ agent_home_table() {
 copilot COPILOT_HOME default
 codex CODEX_HOME optin
 kiro-cli KIRO_HOME optin
+kiro-ide KIRO_HOME default
 mistral-vibe VIBE_HOME optin
 mistral-vibe-v3 VIBE_HOME optin
 pi PI_CODING_AGENT_DIR optin

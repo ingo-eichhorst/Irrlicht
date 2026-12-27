@@ -301,7 +301,7 @@ launch_repl() {
 wait_for_prompt() {
   local waited=0
   while (( waited < 60 )); do
-    if tmux capture-pane -t "$SESSION" -p 2>/dev/null | grep -q "Type your message or /help"; then
+    if grep -q "Type your message or /help" <<<"$(tmux capture-pane -t "$SESSION" -p 2>/dev/null)"; then
       # The banner is painted just before the input loop starts accepting.
       sleep 1
       return 0

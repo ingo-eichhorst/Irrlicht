@@ -140,15 +140,17 @@ brew install --cask irrlicht</code></pre>
       <!-- ── Curl Install ── -->
       <h2>Install via curl</h2>
 
-      <p>One command. No Gatekeeper prompts. The script downloads the Developer-ID signed and Apple-notarized app, verifies the SHA-256 checksum, and launches it.</p>
+      <p>One command. No Gatekeeper prompts. The script downloads the Developer-ID signed and Apple-notarized app, verifies the SHA-256 checksum and the signature of Irrlicht's developer, and launches it. If either check fails, it stops and leaves an installed app as it was.</p>
 
       <pre><code>curl -fsSL https://irrlicht.io/install.sh | sh</code></pre>
 
       <p>Options:</p>
       <ul>
         <li><code>--daemon-only</code> &mdash; install just <code>irrlichd</code> to <code>~/.local/bin/</code> (no menu bar app)</li>
-        <li><code>--version X.Y.Z</code> &mdash; pin a specific version instead of latest</li>
+        <li><code>--version X.Y.Z</code> &mdash; pin a specific version instead of latest. The app needs v0.4.7 or later, because older releases are not signed</li>
       </ul>
+
+      <p>The standalone daemon of <code>--daemon-only</code> is signed on macOS in releases after v0.6.12. For v0.6.12 and older the script says so and checks the SHA-256 checksum only, and the Linux downloads are covered by the checksum alone.</p>
 
       <pre><code># Daemon only
 curl -fsSL https://irrlicht.io/install.sh | sh -s -- --daemon-only
@@ -347,6 +349,12 @@ cd Irrlicht
 
       <pre><code>curl -fsSL https://irrlicht.io/install.sh | sh -s -- --uninstall</code></pre>
 
+      <p>If you installed with Homebrew, add <code>--zap</code>:</p>
+
+      <pre><code>brew uninstall --zap --cask irrlicht</code></pre>
+
+      <p>That also removes Irrlicht's hook entries and its block in <code>~/.claude/CLAUDE.md</code>, and moves <code>~/Library/Application Support/Irrlicht</code> to the Trash. Without <code>--zap</code> they stay, because Homebrew cannot tell an uninstall from an upgrade. This works from the release after v0.6.12 on, so upgrade first if yours is older.</p>
+
       <p>Your session history and configuration in <code>~/Library/Application Support/Irrlicht/</code> and <code>~/.local/share/irrlicht/</code> are kept. To remove those too:</p>
 
       <pre><code>rm -rf ~/Library/Application\ Support/Irrlicht/ ~/.local/share/irrlicht/</code></pre>
@@ -358,7 +366,7 @@ cd Irrlicht
 
       <div class="callout callout-info">
         <strong>Deleting the app by hand leaves hooks behind</strong>
-        If you remove Irrlicht by dragging it to the Trash or with <code>rm -rf /Applications/Irrlicht.app</code>, the hook entries stay in your agent configs and keep firing at a port nothing is listening on. Run <code>--uninstall</code> above instead &mdash; or, if the binary is already gone, clean up by hand. At their default locations: remove Irrlicht's hook entries from <code>~/.claude/settings.json</code>, <code>~/.codex/hooks.json</code>, <code>~/.gemini/settings.json</code> (Gemini CLI), <code>~/.gemini/config/hooks.json</code> (Antigravity), <code>~/.hermes/config.yaml</code> and <code>~/.hermes/shell-hooks-allowlist.json</code>, and <code>~/.vibe/hooks.toml</code> (plus the <code>enable_experimental_hooks</code> line in <code>~/.vibe/config.toml</code>, if present); remove the marked Irrlicht blocks from <code>~/.claude/CLAUDE.md</code> and <code>~/.config/kitty/kitty.conf</code>; delete <code>~/.copilot/hooks/irrlicht.json</code>, <code>~/.kiro/agents/irrlicht.json</code>, <code>~/.pi/agent/extensions/irrlicht.js</code> and <code>~/.config/opencode/plugin/irrlicht.js</code>; and for Kiro CLI, restore <code>chat.defaultAgent</code> in <code>~/.kiro/settings/cli.json</code> (its previous value is in <code>~/.kiro/.irrlicht-prior-default.json</code>), then delete that file and <code>~/.kiro/.irrlicht-agent-snapshot.json</code>. While the binary still exists, <code>irrlichd --print-managed-files</code> prints the exact resolved list.
+        If you remove Irrlicht by dragging it to the Trash or with <code>rm -rf /Applications/Irrlicht.app</code>, the hook entries stay in your agent configs and keep firing at a port nothing is listening on. Run <code>--uninstall</code> above instead, or, before you delete the app, <code>/Applications/Irrlicht.app/Contents/MacOS/irrlichd --uninstall-hooks</code>. If the binary is already gone, clean up by hand. At their default locations: remove Irrlicht's hook entries from <code>~/.claude/settings.json</code>, <code>~/.codex/hooks.json</code>, <code>~/.gemini/settings.json</code> (Gemini CLI), <code>~/.gemini/config/hooks.json</code> (Antigravity), <code>~/.hermes/config.yaml</code> and <code>~/.hermes/shell-hooks-allowlist.json</code>, and <code>~/.vibe/hooks.toml</code> (plus the <code>enable_experimental_hooks</code> line in <code>~/.vibe/config.toml</code>, if present); remove the marked Irrlicht blocks from <code>~/.claude/CLAUDE.md</code> and <code>~/.config/kitty/kitty.conf</code>; delete <code>~/.copilot/hooks/irrlicht.json</code>, <code>~/.kiro/agents/irrlicht.json</code>, <code>~/.pi/agent/extensions/irrlicht.js</code> and <code>~/.config/opencode/plugin/irrlicht.js</code>; and for Kiro CLI, restore <code>chat.defaultAgent</code> in <code>~/.kiro/settings/cli.json</code> (its previous value is in <code>~/.kiro/.irrlicht-prior-default.json</code>), then delete that file and <code>~/.kiro/.irrlicht-agent-snapshot.json</code>. While the binary still exists, <code>irrlichd --print-managed-files</code> prints the exact resolved list.
       </div>
 
       <!-- ── Bottom nav ── -->

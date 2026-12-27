@@ -111,7 +111,7 @@ else
       # A PR with exactly the prefix as its head is possible in principle, so
       # say which one before calling it a defect.
       exact=$(gh pr list --state all --head "$prefix" --json headRefName --jq '.[].headRefName' 2>/dev/null)
-      if printf '%s\n' "$exact" | grep -qxF "$prefix"; then
+      if grep -qxF "$prefix" <<<"$exact"; then
         echo "  SKIP: '$prefix' really has its own PR; the prefix check needs another head"
       else
         fail "real gh matched the prefix '$prefix' to '$real_head' — --head is not exact"

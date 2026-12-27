@@ -343,6 +343,7 @@ type SessionDetectorDeps struct {
 	PIDDiscovers    map[string]agent.PIDDiscoverFunc
 	SharedPIDOwners map[string]agent.SharedPIDOwnerFunc
 	ReleasedPIDs    map[string]agent.ReleasedPIDFunc
+	PIDClaims       map[string]agent.PIDClaimFunc
 	// CurrentTranscripts maps an adapter name to its rolling-segment
 	// resolver (#2187). Only adapters whose FilesUnderRoot declares one
 	// appear; nil means none did.
@@ -431,6 +432,7 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 		PIDDiscovers:      deps.PIDDiscovers,
 		SharedPIDOwners:   deps.SharedPIDOwners,
 		ReleasedPIDs:      deps.ReleasedPIDs,
+		PIDClaims:         deps.PIDClaims,
 		ProcessNames:      deps.ProcessNames,
 		LiveCWDs:          deps.LiveCWDs,
 		OnSessionDeleted:  det.removeFromProjectSessions,
@@ -769,6 +771,13 @@ func (d *SessionDetector) SetLauncherReadGate(fn func() bool) {
 // outcome travelling out.
 func (d *SessionDetector) SetHostGate(requireKnownHost map[string]bool, isKnownHost func(sessionID string, pid int) bool) {
 	d.pidMgr.SetHostGate(requireKnownHost, isKnownHost)
+}
+
+// SetHostGatePIDs installs, per adapter, the lookup for the process the host
+// gate judges where that is not the one binding finds (#2330). Nil judges the
+// bound one for every adapter. Call before Run.
+func (d *SessionDetector) SetHostGatePIDs(pids map[string]agent.PIDDiscoverFunc) {
+	d.pidMgr.SetHostGatePIDs(pids)
 }
 
 // SetConsentGate installs the per-adapter observe-consent check (#570).

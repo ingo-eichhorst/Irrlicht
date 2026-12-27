@@ -144,7 +144,7 @@ func liveRelocationProbe(t *testing.T, row Row) RelocationProbe {
 		if err != nil {
 			return Resolved{}, fmt.Errorf("adapter %q: %w", a.Identity.Name, err)
 		}
-		return Resolved{Home: home, Sessions: sessions, Hooks: hooks}, nil
+		return Resolved{Home: home, Sessions: sessions, Hooks: hooks, NoHooks: hookcov.HooksPermission(a) == nil}, nil
 	}
 }
 
@@ -277,15 +277,13 @@ func TestSessionRootsOfCoversEveryAgentSourceVariant(t *testing.T) {
 }
 
 // hookWritesOf resolves every file an adapter's hooks install writes:
-// Writes.Path plus every Writes.Also. An adapter with a rig-home row that
-// declares no hooks permission is refused rather than graded as "moved
-// nothing": the row's promise would only be half checked.
+// Writes.Path plus every Writes.Also, and none when the adapter declares no
+// hooks permission. The probe passes that on as Resolved.NoHooks, so
+// GradeRelocation can tell "installs nothing" from "could not be resolved".
 func hookWritesOf(a agent.Agent) ([]string, error) {
 	hooks := hookcov.HooksPermission(a)
 	if hooks == nil {
-		return nil, fmt.Errorf("has a rig home row but declares no hooks permission — the row's second " +
-			"half has nothing to grade, so its promise is only half checked; say so in the table " +
-			"rather than leaving it implied")
+		return nil, nil
 	}
 	if hooks.Writes == nil || hooks.Writes.Path == nil {
 		return nil, fmt.Errorf("its hooks permission declares no Writes.Path")
@@ -376,7 +374,9 @@ func TestEveryRigHomeRowsDriverPassesTheHomeThroughTmux(t *testing.T) {
 // anything. opencode-v2's driver is the one (#2109): the 2.x service hosts
 // every session over HTTP, so there is no pane to hand a home to — the
 // service's environment was fixed when it started, and the only honest
-// promise is to refuse when it differs from the row's.
+// promise is to refuse when it differs from the row's. kiro-ide's driver
+// starts its app itself, without tmux, and names here what it hands to it
+// (#2192).
 const serviceEnvVarsDecl = "SERVICE_ENV_VARS="
 
 // assertServiceDriverChecksTheRow is the no-launch arm of the test above: the

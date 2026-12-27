@@ -323,8 +323,16 @@ _ap_arm_junie() {
   return 1
 }
 
+# The IDE keeps its sign-in in this one file. Its access token lives about an
+# hour and Kiro renews it by itself, so an old access token is no reason to skip
+# the column: what counts is the refresh token beside it
+# (docs/onboarding-unattended-auth.md has the measurement).
 _ap_arm_kiro_ide() {
-  _AP_REASON="no driver for kiro-ide yet (#2192)"
+  local f="$HOME/.aws/sso/cache/kiro-auth-token.json"
+  _ap_have_jq || return 2
+  if [ ! -r "$f" ]; then _AP_REASON="no ~/.aws/sso/cache/kiro-auth-token.json (nobody is signed in to Kiro IDE)"; return 1; fi
+  jq -e '.refreshToken? | type == "string" and length > 0' "$f" >/dev/null 2>&1 && return 0
+  _AP_REASON="the sign-in file ~/.aws/sso/cache/kiro-auth-token.json holds no refresh token, so Kiro IDE cannot renew the sign-in"
   return 1
 }
 

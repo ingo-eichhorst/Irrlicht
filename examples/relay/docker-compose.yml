@@ -11,6 +11,10 @@ services:
       context: ../..                       # repo root: compiles from ./core
       dockerfile: examples/relay/Dockerfile
     image: irrlicht-relay
+    # Without tokens the relay refuses to listen beyond the container's own
+    # loopback unless it is told to. That is right here only because the port
+    # below is published on the host's loopback.
+    command: ["irrlichtrelay", "serve", "--addr", "0.0.0.0:7839", "--allow-unauthenticated"]
     ports:
       # Loopback-only by default: auth/TLS are off, so don't expose this on the
       # LAN as-is. To expose it, enable auth (below) + front it with TLS and
@@ -20,8 +24,8 @@ services:
       - "127.0.0.1:7839:7839"
     restart: unless-stopped
     # --- Optional: bearer-token auth ---------------------------------------
-    # Persist tokens across rebuilds and turn on auth, then issue a token into
-    # the same volume the relay reads:
+    # Persist tokens across rebuilds and turn on auth: replace the command above
+    # with the one below, then issue a token into the same volume the relay reads:
     #   docker compose -f examples/relay/docker-compose.yml exec relay \
     #     irrlichtrelay token issue --label laptop      # prints the secret once
     # Daemons present it via IRRLICHT_RELAY_TOKEN; clients in Settings → Sources.

@@ -4,11 +4,12 @@
 # Usage:
 #   curl -fsSL https://irrlicht.io/install.sh | sh
 #   curl -fsSL https://irrlicht.io/install.sh | sh -s -- --daemon-only
-#   curl -fsSL https://irrlicht.io/install.sh | sh -s -- --version 0.3.4
+#   curl -fsSL https://irrlicht.io/install.sh | sh -s -- --version 0.6.12
 #
 # This script installs Irrlicht without going through macOS Gatekeeper
 # approval. It downloads the release archive from GitHub, verifies the
-# SHA-256 checksum, strips the quarantine attribute, and launches the app.
+# SHA-256 checksum and, on macOS, the developer's code signature, strips the
+# quarantine attribute, and launches the app.
 
 set -eu
 
@@ -32,6 +33,15 @@ LAUNCHAGENT_PATH="$HOME/Library/LaunchAgents/io.irrlicht.app.daemon.plist"
 # in ~/.local/bin, which other programs share.
 NOTICE_DIR="$HOME/.local/share/irrlicht"
 NOTICE_FILES="THIRD_PARTY_NOTICES.md LICENSE"
+
+# The Apple developer team every Irrlicht release for macOS is signed by. It is
+# written here, not read from the download: the checksums come from the same
+# GitHub release as the files, so whoever can replace a file there can replace
+# its checksum too, but not sign with this team's certificate.
+SIGNING_TEAM="93Y3GMJAMV"
+
+# A test must not register its stand-in app with this Mac's LaunchServices.
+LSREGISTER="${IRRLICHT_TEST_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister}"
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -80,6 +90,7 @@ then installs fresh — no leftover processes or stale files.
 What a normal install does:
   • Downloads the signed .zip from the GitHub release
   • Verifies the SHA-256 checksum
+  • Verifies the developer's code signature (macOS)
   • Strips the quarantine attribute (no Gatekeeper prompts)
   • Installs to /Applications/Irrlicht.app and launches it
 EOF
@@ -320,6 +331,21 @@ sha256_verify() {
     fi
 }
 
+# signed_by_irrlicht <path> <identifier>: true when macOS confirms that <path>
+# is unchanged since it was signed, by Irrlicht's developer team, as
+# <identifier>. A foreign or an ad-hoc signature is false, and so is a Mac
+# without codesign: a check that cannot run must not pass.
+signed_by_irrlicht() {
+    codesign --verify --deep --strict \
+        -R="anchor apple generic and certificate leaf[subject.OU] = \"$SIGNING_TEAM\" and identifier \"$2\"" \
+        "$1" 2>/dev/null
+}
+
+# version_at_most <a> <b>: true when version a is b or older.
+version_at_most() {
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "$1" ]
+}
+
 say ""
 say "  ${BOLD}Irrlicht installer${RESET}"
 say ""
@@ -399,6 +425,21 @@ if [ "$DAEMON_ONLY" -eq 1 ]; then
     mkdir -p "$TMPDIR/extract"
     tar -xzf "$TMPDIR/$ASSET" -C "$TMPDIR/extract" || fail "Extraction failed"
     ok
+
+    # The Linux tarballs carry no signature, so only the checksum covers them.
+    if [ "$PLATFORM" = "darwin" ]; then
+        step "Verifying signature"
+        if signed_by_irrlicht "$TMPDIR/extract/irrlichd" irrlichd; then
+            ok
+        elif version_at_most "$VERSION" 0.6.12; then
+            # Up to v0.6.12 only the daemon inside the app was signed.
+            printf '%snone%s\n' "$YELLOW" "$RESET"
+            warn "The standalone daemon of v$VERSION is not signed by its developer."
+            warn "  Only its checksum was verified. Releases after v0.6.12 are signed."
+        else
+            fail "This daemon is not signed by Irrlicht's developer — nothing was installed"
+        fi
+    fi
 
     step "Installing to $DEST"
     mkdir -p "$(dirname "$DEST")"
@@ -482,26 +523,42 @@ step "Verifying checksum"
 sha256_verify "$TMPDIR" "$ASSET" || fail "Checksum mismatch — aborting"
 ok
 
+step "Extracting $ASSET"
+mkdir -p "$TMPDIR/extract"
+# ditto preserves macOS metadata including code signatures
+ditto -xk "$TMPDIR/$ASSET" "$TMPDIR/extract" || fail "Extract failed"
+NEW_APP="$TMPDIR/extract/Irrlicht.app"
+[ -d "$NEW_APP" ] || fail "The download carries no Irrlicht.app"
+ok
+
+# Gatekeeper never sees this app, because the quarantine mark is stripped below.
+# So the question it would ask is asked here: is this the developer's build?
+step "Verifying signature"
+if ! signed_by_irrlicht "$NEW_APP" io.irrlicht.app; then
+    version_at_most "$VERSION" 0.4.6 \
+        && fail "Irrlicht v$VERSION predates signed releases (v0.4.7) — nothing was changed. Download it from https://github.com/$REPO/releases if you need that version"
+    fail "This app is not signed by Irrlicht's developer — nothing was changed. Please report it: https://github.com/$REPO/security"
+fi
+ok
+
 # Only now that we hold verified bytes do we remove the previous install —
 # a failed download above can never leave the user without a working app.
 step "Removing any existing install"
 uninstall_previous
 ok
 
-step "Installing to /Applications"
-# ditto preserves macOS metadata including code signatures
-ditto -xk "$TMPDIR/$ASSET" /Applications/ || fail "Extract failed"
+step "Installing to $(dirname "$APP_PATH")"
+ditto "$NEW_APP" "$APP_PATH" || fail "Could not copy the app to $APP_PATH"
 # Strip any quarantine attribute so Gatekeeper never prompts on first launch.
-xattr -dr com.apple.quarantine /Applications/Irrlicht.app 2>/dev/null || true
+xattr -dr com.apple.quarantine "$APP_PATH" 2>/dev/null || true
 ok
 
 step "Registering with LaunchServices"
-"/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister" \
-    -f /Applications/Irrlicht.app 2>/dev/null || true
+"$LSREGISTER" -f "$APP_PATH" 2>/dev/null || true
 # Warm Gatekeeper now: the first notarization check on a freshly downloaded
 # app can take 10–20s. Doing it here (instead of silently during `open`) means
 # the app — and the daemon it spawns — start promptly inside the wait window.
-spctl -a -t exec /Applications/Irrlicht.app 2>/dev/null || true
+spctl -a -t exec "$APP_PATH" 2>/dev/null || true
 ok
 
 # Put the irrlicht-ls CLI on PATH (#608). Runs as the invoking user — no
@@ -510,19 +567,19 @@ ok
 # Settings panel offers the same install for drag-install users.
 step "Linking irrlicht-ls CLI"
 if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
-    ln -sf /Applications/Irrlicht.app/Contents/MacOS/irrlicht-ls /usr/local/bin/irrlicht-ls
+    ln -sf "$APP_PATH/Contents/MacOS/irrlicht-ls" /usr/local/bin/irrlicht-ls
     ok
 elif [ -d /opt/homebrew/bin ] && [ -w /opt/homebrew/bin ]; then
-    ln -sf /Applications/Irrlicht.app/Contents/MacOS/irrlicht-ls /opt/homebrew/bin/irrlicht-ls
+    ln -sf "$APP_PATH/Contents/MacOS/irrlicht-ls" /opt/homebrew/bin/irrlicht-ls
     ok
 else
     printf '%sskipped%s\n' "$YELLOW" "$RESET"
     warn "No user-writable bin dir found for the irrlicht-ls CLI. Add it with:"
-    warn "  sudo ln -sf /Applications/Irrlicht.app/Contents/MacOS/irrlicht-ls /usr/local/bin/irrlicht-ls"
+    warn "  sudo ln -sf $APP_PATH/Contents/MacOS/irrlicht-ls /usr/local/bin/irrlicht-ls"
 fi
 
 step "Launching Irrlicht"
-open /Applications/Irrlicht.app
+open "$APP_PATH"
 ok
 
 # ─── Verify ────────────────────────────────────────────────────────────────
@@ -549,5 +606,5 @@ say ""
 warn "Installed. The daemon hadn't responded on port 7837 within 15s —"
 warn "macOS may still be verifying the app on this first launch. It should"
 warn "come up on its own shortly; the menu bar indicator will appear."
-warn "If not, run: open /Applications/Irrlicht.app"
+warn "If not, run: open $APP_PATH"
 exit 0

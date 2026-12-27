@@ -55,7 +55,7 @@ and that list differ in either direction, and fails when any column comes out
 | antigravity | `~/.gemini/oauth_creds.json` has an `access_token` and a numeric `expiry_date` in the future | `agy` first-run browser login | **maintainer-only: Google OAuth re-auth.** Its real lifetime is **not measured** here (the file is absent on `factory`); an expiry that cannot be read is NOT RUN, never assumed ok. Record the observed lifetime here once measured |
 | muse | **never** (always NOT RUN) | none can help | **maintainer decision.** muse prompts for the keychain on every new daemon (#2062) and the rig starts one daemon per cell, so an unattended run would block. This stands until a separate decision changes the rig |
 | junie | **never** (always NOT RUN) | none | no driver and no precheck arm |
-| kiro-ide | **never** (always NOT RUN) | none | no driver (#2192); needs a **maintainer-only kiro-ide account** before one can exist |
+| kiro-ide | `~/.aws/sso/cache/kiro-auth-token.json` has a non-empty `refreshToken` | sign in inside Kiro IDE itself (a browser login) | maintainer. The file's own expiry is not asked, because the access token lives one hour and the app renews it in place: measured with 1.7.76 on 2026-12-27, a running Kiro moved the expiry on by an hour, 2.5 minutes before it was due. **Not measured:** a first start with an access token that has already expired; the app's own code renews it then too, and if that fails the driver refuses with "nobody is signed in". An API key in `KIRO_API_KEY` is not used |
 
 A key in the environment reaches a night started by hand. The scheduled night
 (`tools/nightly-agents-run.sh`) passes none on, so gemini-cli, and aider without a

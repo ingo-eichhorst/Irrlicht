@@ -192,14 +192,14 @@ L low, I high.
 
 - The last seven each have their own permission. Two of them can only be granted
   by a person: the Copilot one
-  (`core/adapters/outbound/copilotaccountapi/permission.go:52`;
+  (`core/adapters/outbound/copilotaccountapi/permission.go:53`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/copilotaccountapi_effects_test.go:334`) and the Mistral one
-  (`core/adapters/outbound/mistralvibe/permission.go:65`;
+  (`core/adapters/outbound/mistralvibe/permission.go:69`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
   `core/cmd/irrlichd/mistralvibe_effects_test.go:173`). The Mistral text asks the
   user to choose *Allow* and not *Always Allow* in the Keychain dialog
-  (`core/adapters/outbound/mistralvibe/permission.go:38`).
+  (`core/adapters/outbound/mistralvibe/permission.go:40`).
 - The Keychain is read through Apple's `security` tool, found in fixed
   directories and not through `PATH`:
   `core/pkg/keychainlookup/keychainlookup_darwin.go:33`.
@@ -234,7 +234,7 @@ L low, I high.
 
 Residual risk: if the user picks *Always Allow*, macOS remembers it for the
 `security` tool and not for Irrlicht, and the item is the key to every Chrome
-cookie (`core/adapters/outbound/mistralvibe/permission.go:28`). Other programs
+cookie (`core/adapters/outbound/mistralvibe/permission.go:29`). Other programs
 could then use the same grant. The Safe Storage key also stays in the daemon's
 memory while the permission is granted
 (`core/adapters/outbound/chromecookies/keycache.go:26`).
@@ -242,7 +242,7 @@ memory while the permission is granted
 The GitHub login is not a key for the quota alone. It can do whatever the user
 allowed `gh` to do, which usually includes writing to their repositories, and it
 stays in the daemon's memory while the permission is granted. The permission text
-says so (`core/adapters/outbound/copilotaccountapi/permission.go:31`).
+says so (`core/adapters/outbound/copilotaccountapi/permission.go:32`).
 
 ### T5. Hostile content in transcripts, hooks or agent databases
 
@@ -275,10 +275,23 @@ L medium, I medium.
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
 
-Residual risk: the parsers have no fuzz tests (`grep -rn "func Fuzz" core tools`
-finds none). The dashboard has no content security policy of its own
-(`git grep -il content-security-policy -- core platforms/web` finds none), and
-not every place that shows agent text has a test like the banner's.
+- Five fuzz targets look for input that breaks a reader: the transcript parsers
+  of every adapter, compressed transcripts, hook bodies, the installer that
+  edits a user's settings file, and the providers' quota answers
+  (`FuzzTranscript`,
+  `core/adapters/inbound/agents/transcript_fuzz_test.go:73`;
+  `FuzzDecodeConfined`,
+  `core/adapters/inbound/agents/hookjson/fuzz_test.go:20`; `FuzzQuotaResponse`,
+  `core/adapters/outbound/accountquota/responses_fuzz_test.go:44`). Their seeds
+  run in every `go test`; `.github/workflows/fuzz.yml` mutates them every night
+  for four minutes each. An adapter without a seed fails the test. The first runs
+  on 2026-12-27, between 20 and 70 seconds per target, found nothing.
+
+Residual risk: a few minutes a night find shallow defects, not every one, and
+the readers of the agents' databases are not fuzzed. The dashboard has no
+content security policy of its own (`git grep -il content-security-policy --
+core platforms/web` finds none), and not every place that shows agent text has a
+test like the banner's.
 
 ### T6. Irrlicht damages an agent's configuration
 
@@ -288,15 +301,21 @@ L low, I medium.
   (`TestSharedConfigGate_RefusesTheUsersRealConfigAndNamesIt`,
   `core/application/services/permission_shared_config_gate_test.go:62`).
 - Uninstalling with `install.sh --uninstall` removes the hook entries before it
-  deletes the program (`site/install.sh:255`;
+  deletes the program (`site/install.sh:266`;
   `tools/lib/install-uninstall_test.sh:208`).
 - Which files each permission manages, and the tests behind it, are described
   in [testing-contracts.md](../testing-contracts.md).
 
-Residual risk: dragging the app to the Trash runs none of this, and neither
-does the Homebrew cask, which only quits the app
-(`tools/homebrew-tap/Casks/irrlicht.rb:22`). The hook entries then stay behind.
-`irrlichd --uninstall-hooks` removes them if it is run first.
+- `brew uninstall --zap` removes the hook entries and the block in `CLAUDE.md`
+  while the app is still there (`tools/homebrew-tap/Casks/irrlicht.rb:30`;
+  `tools/lib/cask-zap_test.sh`). The cask says so when it is installed.
+
+Residual risk: dragging the app to the Trash runs none of this, and neither does
+`brew uninstall` without `--zap`. Homebrew runs the same steps for an uninstall
+and for an upgrade, so a clean-up there would switch the hooks off at every
+upgrade. The hook entries then stay behind. `irrlichd --uninstall-hooks` removes
+them if it is run first, and the
+[installation page](../../site/docs/installation.html) says so.
 
 ### T7. The relay
 
@@ -305,10 +324,13 @@ L low with tokens on and medium without, I high.
 - Nothing is published until the user sets a relay address
   (`core/cmd/irrlichd/startup.go:380`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
-- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:142`
+- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:147`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
-  It logs a warning when it listens elsewhere without tokens
-  (`core/cmd/irrlichtrelay/main.go:222`).
+- Without tokens it refuses to start on any other address, unless it is given
+  `--allow-unauthenticated` (`core/cmd/irrlichtrelay/main.go:231`;
+  `TestRelayRefusesNetworkBindWithoutTokens`,
+  `core/cmd/irrlichtrelay/exposure_live_test.go:15`). With that flag it starts
+  and logs a warning.
 - Browser pages may connect from loopback origins only, or from the hosts in
   `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub.go:177`
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
@@ -341,13 +363,16 @@ L low with tokens on and medium without, I high.
   its token in the Keychain
   (`platforms/macos/Irrlicht/Managers/KeychainStore.swift:242`).
 
-Residual risk: a relay started by hand has tokens and TLS off, so always start
-it with `--auth tokens-file`. An address without a scheme becomes unencrypted
-`ws://` (`core/adapters/outbound/relay/forwarder.go:60`). Whoever runs the relay
-sees full session state, with an excerpt of about 200 characters from the
-agent's latest message ([SECURITY.md](../../SECURITY.md)). The phone vendor's
-push service cannot read a notification, but it sees when one is sent, which
-kind it is and a stable key per session
+Residual risk: a relay started by hand has tokens and TLS off. On loopback that
+lets every program on the machine read it, and `--allow-unauthenticated` lets
+everyone who can reach the address do so. The container examples in `examples/`
+use that flag behind a port that is published on loopback only. Start a relay
+that others reach with `--auth tokens-file`. An address without a scheme becomes
+unencrypted `ws://` (`core/adapters/outbound/relay/forwarder.go:60`). Whoever
+runs the relay sees full session state, with an excerpt of about 200 characters
+from the agent's latest message ([SECURITY.md](../../SECURITY.md)). The phone
+vendor's push service cannot read a notification, but it sees when one is sent,
+which kind it is and a stable key per session
 (`docs/mobile-notifications-arc42.md:375`).
 
 ### T8. A malicious or broken update
@@ -361,26 +386,39 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:693`, line 760).
+  is notarized (`tools/build-release.sh:704`, line 771).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
-  (`site/install.sh:61`, `site/relay.sh:59`), and stop when a SHA-256 checksum
-  does not match (`site/install.sh:482`, `site/relay.sh:437`). The mismatch case
-  is tested for `relay.sh` (`tools/lib/relay-install_test.sh:219`) and has no
-  test for `install.sh`.
+  (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
+  does not match (`site/install.sh:523`, `site/relay.sh:437`;
+  `tools/lib/install-verify_test.sh`, `tools/lib/relay-install_test.sh:219`).
+- On a Mac, `install.sh` also checks that the app is signed by Irrlicht's
+  developer and unchanged (`site/install.sh:338`, line 537). It does so before it
+  removes the installed app, and stops if the check fails
+  (`tools/lib/install-verify_test.sh`). A hijacked GitHub account can replace a
+  file and its checksum, but cannot make this signature. Releases up to v0.4.6
+  are unsigned, so it refuses them.
 - The Homebrew cask pins the checksum of the signed disk image
   (`tools/homebrew-tap/Casks/irrlicht.rb:3`).
 
 Residual risk:
 
 - The checksums come from the same GitHub release as the files. They catch a
-  damaged download, not a hijacked GitHub account.
+  damaged download, not a hijacked GitHub account. For Linux downloads there is
+  nothing else, and neither for the standalone Mac daemon up to v0.6.12, which is
+  unsigned: `install.sh` says so and goes on (`site/install.sh:434`).
 - `curl … | sh` trusts `irrlicht.io` and GitHub Pages. The scripts themselves
-  are not signed.
+  are not signed, so whoever controls the domain or the repository can leave the
+  signature check out. Only the settings of the accounts help against that.
+  Still for the maintainer to do: two-factor login with a hardware key or passkey
+  for every account with write access, and GitHub's immutable releases, which
+  keep a published file from being replaced.
 - `install.sh` removes the quarantine mark, so Gatekeeper does not ask at the
-  first start (`site/install.sh:495`), and it does not stop on a failed
-  signature check (line 504).
+  first start (`site/install.sh:553`). It does not check that the app is
+  notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:859`). The app inside it is signed.
+  (`tools/build-release.sh:870`). The app inside it is signed.
+- An old release is validly signed too. Whoever controls the GitHub account could
+  present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,
   but could not sign one.
 
@@ -389,7 +427,7 @@ Residual risk:
 L medium, I high.
 
 - Dependabot proposes updates every week for npm, Go modules and GitHub Actions
-  (`.github/dependabot.yml:31`, line 67, line 94).
+  (`.github/dependabot.yml:31`, line 67, line 95).
 - `tools/security-scan.sh` runs before every release. It checks Dependabot and
   CodeQL alerts, `govulncheck`, `gosec` and `npm audit`, and high or critical
   findings stop the release (`.claude/skills/ir:release/SKILL.md:352`,
@@ -400,14 +438,17 @@ L medium, I high.
 - CodeQL scans Go, JavaScript/TypeScript and the workflows on `main`. The last
   results were from 2026-12-23
   (`gh api repos/ingo-eichhorst/Irrlicht/code-scanning/analyses`).
+- Every GitHub Action is pinned to the commit of a released version, so moving a
+  tag changes nothing here (`tools/lib/workflow-action-pins_test.sh`). Dependabot
+  proposes the next version.
 - The VS Code extension is packaged without running install scripts of its
   dependencies (`tools/build-release.sh:113`).
 
-Residual risk: GitHub Actions are pinned to major version tags, not to commits
-(for example `.github/workflows/test.yml:125`), so a hijacked tag would run in
-CI. The local scan runs before a push and before a release, and is not part of
-CI (`tools/preflight.sh:42`). Swift code is not covered by CodeQL. The daemon
-also downloads a public price table from the LiteLLM project on GitHub
+Residual risk: a new version of an action or a dependency can be malicious when
+its Dependabot pull request is merged, and the actions can load further code
+themselves. The local scan runs before a push and before a release, and is not
+part of CI (`tools/preflight.sh:42`). Swift code is not covered by CodeQL. The
+daemon also downloads a public price table from the LiteLLM project on GitHub
 (`core/pkg/capacity/remote.go:21`). It sends nothing personal, but a tampered
 table would show wrong costs.
 
@@ -416,14 +457,15 @@ table would show wrong costs.
 L medium, I medium. This is a legal and account risk rather than an attack.
 
 Four quota readings call addresses that Irrlicht took from other open source
-tools and not from a provider's API documentation. This review did not search
-for such documentation, except for GitHub, where none was found:
+tools and not from a provider's API documentation. Their documentation was
+searched on 2026-12-25 (GitHub) and 2026-12-27 (the others), and none lists the
+address:
 
 | Provider | Address | Where it is set |
 |---|---|---|
 | Mistral | `console.mistral.ai`, the web console's own query | `core/adapters/outbound/mistralvibe/destination.go:30` |
 | Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
-| Z.ai | `api.z.ai/api/monitor/usage/quota/limit` | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
+| Z.ai | `api.z.ai/api/monitor/usage/quota/limit`, which Z.ai's own plugin for Claude Code calls itself | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
 | GitHub | `api.github.com/copilot_internal/user`, which VS Code calls itself | `core/adapters/outbound/copilotaccountapi/destination.go:26` |
 
 MiniMax, DeepSeek and OpenRouter are not in the table, because their addresses
@@ -441,16 +483,20 @@ are dropped when the answer is read (`core/adapters/outbound/openrouteraccountap
 `core/cmd/irrlichd/openrouteraccountapi_effects_test.go`).
 
 A provider could change or block the address, or treat the call as a breach of
-its terms and act against the user's account. No review of these terms is
-recorded in this repository, except a first reading of GitHub's
-(`docs/providers/catalog.md`, "GitHub Copilot, for #2011").
+its terms and act against the user's account. The terms were read on the same
+days, by a coding agent and not by a lawyer. None names these reads. Meta's come
+closest to forbidding one: the key of a coding subscription is for use only with
+the coding tool. The passages are in the
+[provider catalog](../providers/catalog.md), "Terms of the undocumented
+addresses".
 
 Mitigation: each reading is off until the user grants a permission that names
-the address (`core/adapters/outbound/mistralvibe/permission.go:42`,
-`core/adapters/outbound/museaccountapi/permission.go:32`,
-`core/adapters/outbound/zaiaccountapi/permission.go:26`,
-`core/adapters/outbound/copilotaccountapi/permission.go:21`). Revoking it stops the
-calls. The permission texts do not mention the terms-of-use risk.
+the address and says that the provider may block the read or act against the
+account (`core/adapters/outbound/mistralvibe/permission.go:49`,
+`core/adapters/outbound/museaccountapi/permission.go:39`,
+`core/adapters/outbound/zaiaccountapi/permission.go:35`,
+`core/adapters/outbound/copilotaccountapi/permission.go:27`). Revoking it stops the
+calls. Whoever granted one before this text was added is not asked again.
 
 ## Residual risks in short
 
@@ -462,12 +508,12 @@ it.
 | Local programs can read the API without a login (T1) | Accept for a single-user machine |
 | No login or TLS on a network bind (T2) | Accept: off by default, with a warning in the documentation |
 | *Always Allow* in the Keychain dialog reaches further than Irrlicht (T4) | Accept: the permission text warns |
-| Parsers are not fuzzed (T5) | Decide |
-| Hook entries stay behind when the app is only deleted (T6) | Decide |
-| A hand-started relay has tokens off (T7) | Decide |
-| A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Decide |
-| GitHub Actions pinned to tags (T9) | Decide |
-| Provider terms not reviewed (T10) | Decide |
+| A fuzz run finds shallow defects only, and database readers are not fuzzed (T5) | Accept: it runs every night |
+| Hook entries stay behind when the app is only deleted (T6) | Accept: `brew uninstall --zap`, `install.sh --uninstall` and `irrlichd --uninstall-hooks` remove them, and the documentation says so |
+| A hand-started relay has tokens off (T7) | Accept on loopback. Beyond it the relay refuses to start unless told otherwise |
+| A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Reduce: Mac downloads must carry the developer's signature. Open: account settings and immutable releases |
+| An update of an action or a dependency could be malicious (T9) | Accept: actions are pinned to commits, and updates come as pull requests |
+| A provider may object to a quota read it does not document (T10) | Accept: off until granted, and the permission text says so. No lawyer has read the terms |
 
 ## Next review
 

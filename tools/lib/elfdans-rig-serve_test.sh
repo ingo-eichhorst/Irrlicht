@@ -181,8 +181,8 @@ else
         && ok "relay starts carry the persisted public URL" \
         || bad "relay starts omit the persisted public URL"
     # Without its host in the allowlist the relay refuses the phone's stream.
-    grep -A1 -x -- '--origin-allowlist' "$WORK/relay-args" \
-        | grep -qx 'stub.example.ts.net,localhost:7839,127.0.0.1:7839' \
+    grep -qx 'stub.example.ts.net,localhost:7839,127.0.0.1:7839' \
+        <<<"$(grep -A1 -x -- '--origin-allowlist' "$WORK/relay-args")" \
         && ok "relay starts admit the public host and the local dashboard" \
         || bad "relay starts do not admit the public host and the local dashboard"
     grep -q 'relay_command_args' "$RIG" \
