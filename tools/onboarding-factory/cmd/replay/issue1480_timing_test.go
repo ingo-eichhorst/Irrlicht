@@ -375,8 +375,17 @@ var knownFirstTransitionDrift = map[string]string{
 // every replayed transition of 2-7 has one of the daemon's within 9 ms, and
 // every transition the daemon logged after admitting 1-6 has a replayed one
 // within 51 ms.
+//
+// #2190's 2-6 and 2-17 move the first one 126 -> 128, measured by the same
+// command; the second stays. Here the pairs do match, and the replay is late:
+// in 2-6 the first three turns end 2.0 s after the daemon's, in 2-17 the
+// waiting comes 3.6 s after. The replay still has the turn's last shell command
+// open at those hooks (the Stop census in issue1695_stop_hook_test.go) and so
+// waits for its 2 s window to close; in 2-17 the record that sets the title
+// starts that window again. The daemon reads the file at the hook. 2-15 has no
+// measured pair, because its two lists of transitions do not line up.
 const (
-	maxRecordingsDriftingOverThreshold = 126
+	maxRecordingsDriftingOverThreshold = 128
 	maxRecordingsDriftingOver5s        = 65
 )
 

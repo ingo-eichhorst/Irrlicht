@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "source_transcript": "",
+  "generated_at": "0001-01-01T00:00:00Z",
+  "settings": {
+    "adapter": "mistral-vibe",
+    "debounce_window": 2000000000,
+    "flicker_max_duration": 10000000000
+  },
+  "summary": {
+    "total_events": 36,
+    "consumed_events": 36,
+    "total_transitions": 7,
+    "first_event_time": "2026-12-27T17:45:00.262166+01:00",
+    "last_event_time": "2026-12-27T17:45:23.727286+01:00",
+    "wall_clock_session_duration": 23465120000,
+    "state_durations": {
+      "ready": 20343491000,
+      "working": 3121629000
+    },
+    "flicker_count": 3,
+    "flickers_by_category": {
+      "ready_between_working": 1,
+      "working_between_ready": 2
+    },
+    "flickers_by_reason": {
+      "agent finished turn → ready": 1,
+      "force ready→working on first activity": 2
+    },
+    "cum_input_tokens": 9826,
+    "cum_output_tokens": 628,
+    "cum_cache_read_tokens": 12672,
+    "execution_confidence": 100
+  },
+  "transitions": [
+    {
+      "index": 0,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T17:45:00.262166+01:00",
+      "cause": "init",
+      "prev_state": "",
+      "new_state": "ready",
+      "reason": "initial state",
+      "last_event_type": "",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 1,
+      "event_index": 0,
+      "virtual_time": "2026-12-27T17:45:00.262166+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 2,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T17:45:02.675955+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "user_message",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 3,
+      "event_index": 21,
+      "virtual_time": "2026-12-27T17:45:21.004323+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Rain whispers low,  \nDrops on the roof,  \nPuddles hold the sky,  \nClouds drift b…"
+    },
+    {
+      "index": 4,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T17:45:21.712163+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Rain whispers low,  \nDrops on the roof,  \nPuddles hold the sky,  \nClouds drift b…"
+    },
+    {
+      "index": 5,
+      "event_index": 35,
+      "virtual_time": "2026-12-27T17:45:23.727286+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "alive"
+    },
+    {
+      "index": 6,
+      "event_index": 35,
+      "virtual_time": "2026-12-27T17:45:23.727286+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "alive"
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "bb8be437-6514-922b-de79-d377b4dd3737",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-27T17:45:00.230945+01:00",
+      "last_seen": "2026-12-27T17:45:21.727288+01:00",
+      "duration_ms": 21496,
+      "event_count": 80,
+      "state_changes": 6,
+      "final_state": "ready",
+      "pid": 20567,
+      "pid_discovery_lag_ms": 186,
+      "debounce_coalesced_events": 31,
+      "state_durations_ms": {
+        "ready": 18341,
+        "working": 3124
+      }
+    }
+  ],
+  "extended_check": {
+    "sidecar_path": "",
+    "recorded_transition_count": 5,
+    "replayed_transition_count": 6,
+    "ordered_matches": 0,
+    "ordered_mismatches": [
+      {
+        "index": 0,
+        "kind": "state_differs",
+        "recorded": "working→ready",
+        "replayed": "ready→working"
+      },
+      {
+        "index": 1,
+        "kind": "state_differs",
+        "recorded": "ready→working",
+        "replayed": "working→ready"
+      },
+      {
+        "index": 2,
+        "kind": "state_differs",
+        "recorded": "working→ready",
+        "replayed": "ready→working"
+      },
+      {
+        "index": 3,
+        "kind": "state_differs",
+        "recorded": "ready→working",
+        "replayed": "working→ready"
+      },
+      {
+        "index": 4,
+        "kind": "state_differs",
+        "recorded": "working→ready",
+        "replayed": "ready→working"
+      },
+      {
+        "index": 5,
+        "kind": "extra_in_replay",
+        "replayed": "working→ready"
+      }
+    ],
+    "recorded_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ],
+    "replayed_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ]
+  }
+}

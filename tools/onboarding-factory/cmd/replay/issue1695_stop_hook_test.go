@@ -200,8 +200,18 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/2-13_turn-end-terminal-text/recordings/2026-12-01-21-14-40_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
+	"mistral-vibe-v3/scenarios/2-15_shell-escape-command/recordings/2026-12-27-17-45-00_irrlichd-0.6.12+806cd69/transcript.jsonl": {
+		Stops: 2, Reproduced: 2,
+	},
 	"mistral-vibe-v3/scenarios/2-16_oversized-transcript-line/recordings/2026-12-01-21-19-30_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-17_user-blocking-question/recordings/2026-12-27-17-41-49_irrlichd-0.6.12+806cd69/transcript.jsonl": {
+		Stops: 1, Reproduced: 0,
+		// Written by hand, as for 2-7, and checked the same way: the hook names
+		// the driven session, and the replay still had a tool open at it. The shell
+		// command had ended 0.54 s before.
+		Why: "at the hook the replay's last metrics still have the turn's shell command open",
 	},
 	"mistral-vibe-v3/scenarios/2-1_basic-turn/recordings/2026-11-30-22-43-10_irrlichd-0.6.10+4030afc/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
@@ -217,6 +227,14 @@ var stopHookCensus = map[string]stopRecording{
 	},
 	"mistral-vibe-v3/scenarios/2-5_synchronous-slash-command/recordings/2026-12-25-00-39-35_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-6_long-agentic-session-stress/recordings/2026-12-27-17-43-59_irrlichd-0.6.12+806cd69/transcript.jsonl": {
+		Stops: 4, Reproduced: 1,
+		// Written by hand, as for 2-7, and checked the same way: all four hooks
+		// name the driven session, and the replay still had a tool open at the
+		// first three. Their last shell commands had ended 0.54, 0.83 and 0.40 s
+		// before. The fourth turn uses no tool.
+		Why: "at three hooks the replay's last metrics still have the turn's last shell command open",
 	},
 	"mistral-vibe-v3/scenarios/2-7_autonomous-loop/recordings/2026-12-27-16-01-23_irrlichd-0.6.12+6505197/transcript.jsonl": {
 		Stops: 4, Reproduced: 2,
