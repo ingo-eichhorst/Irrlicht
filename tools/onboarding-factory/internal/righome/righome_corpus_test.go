@@ -578,6 +578,16 @@ func fakeProbe(reads map[string]string) RelocationProbe {
 	}
 }
 
+// withoutHooks is probe for an adapter that resolves no hook write; declared
+// says whether the adapter states that it has none.
+func withoutHooks(probe RelocationProbe, declared bool) RelocationProbe {
+	return func(set []string) (Resolved, error) {
+		r, err := probe(set)
+		r.Hooks, r.NoHooks = nil, declared
+		return r, err
+	}
+}
+
 // TestGradeRelocationNamesEveryWrongShape is the committed mutation evidence
 // for #2109's relocation grade, in the record's three named shapes plus the
 // honest row and the measurement-broke case. opencode reads XDG_CONFIG_HOME
@@ -603,6 +613,23 @@ func TestGradeRelocationNamesEveryWrongShape(t *testing.T) {
 			name:  "the honest row reports nothing",
 			row:   row("XDG_CONFIG_HOME,XDG_DATA_HOME,XDG_STATE_HOME:driver"),
 			probe: fakeProbe(opencodeReads),
+		},
+		{
+			name:  "an adapter without hooks, whose store moves",
+			row:   row("XDG_DATA_HOME"),
+			probe: withoutHooks(fakeProbe(opencodeReads), true),
+		},
+		{
+			name:    "an adapter without hooks, whose store stays",
+			row:     row("XDG_CONFIG_HOME"),
+			probe:   withoutHooks(fakeProbe(opencodeReads), true),
+			reports: []string{"the session root still resolves", "setting it alone moves nothing"},
+		},
+		{
+			name:    "no hook write resolved, and nothing says the adapter has none",
+			row:     row("XDG_DATA_HOME"),
+			probe:   withoutHooks(fakeProbe(opencodeReads), false),
+			reports: []string{"was not measured"},
 		},
 		{
 			// Half a relocation: the plugin moves, the store does not.

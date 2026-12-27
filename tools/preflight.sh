@@ -1346,7 +1346,7 @@ if want go; then
   # deepseek-harness's child-turn and parent-ready, mistral-vibe-v3's archive
   # and stub driver) test files beside them; plus the vibe adapter's committed
   # 3.1.5 journals, which turn-count_test.sh and the v3 suites replay.
-  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.sh$|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
+  run_gate_scoped '^tools/onboarding-factory/|^tools/promote-recording\.sh$|^replaydata/agents/[^/]+/[^/]+\.(sh|mjs)$|^core/adapters/inbound/agents/vibe/testdata/vibe-3\.1\.5|^replaydata/_lib/drive/' \
                   "recording-rig smoke test" bash tools/onboarding-factory/scripts/smoke-test.sh
   # linux.yml's replay-fixtures step, run natively — see the header. Scoped to
   # everything a golden is derived from: the recordings themselves, the replay

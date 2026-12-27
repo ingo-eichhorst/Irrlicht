@@ -319,12 +319,17 @@ type catalogCensus struct {
 // The replay places the compaction within 3 ms of the daemon's own log and
 // diverges only by that same ready → working → ready after each of the two
 // turns.
+//
+// #2192 adds the first kiro-ide recording (2-1), one to each of the same three
+// fields. It diverges the way mistral-vibe-v3's 2-16 does: Kiro creates the
+// transcript with the prompt in it, so the live session is born working, while
+// the replay starts every session ready.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                448,
+	Recordings:                449,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 200,
-	DivergentByCountsAndKinds: 199,
+	Divergent:                 201,
+	DivergentByCountsAndKinds: 200,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

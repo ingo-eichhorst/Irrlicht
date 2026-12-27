@@ -3,9 +3,9 @@
   "name": "Kiro IDE",
   "provider": "aws",
   "prerequisites": [
-    "Kiro IDE >=1.5.49 installed as /Applications/Kiro.app (brew install --cask kiro); the shell launcher /usr/local/bin/kiro links to its bundled code script",
-    "Signed in to a Kiro account inside the IDE; no chat can run without it, and none was signed in when this column was added (#513)",
-    "Observe-only adapter: no hooks. Sessions are read from Kiro's unified V3 store, ~/.kiro/sessions/<workspace-hash>/sess_<id>/messages.jsonl, shared with kiro-cli V3; a session is attributed to the IDE by its ~/.kiro/session-leases/<id>.lease (clientName kiro-ide) or its session_start prompt",
-    "Driving the IDE for recordings (CDP) is tracked in #2192"
+    "Kiro IDE >=1.5.49 installed as Kiro.app in /Applications or ~/Applications (brew install --cask kiro), with its `kiro` command on PATH",
+    "Signed in to a Kiro account inside the IDE, once, by the maintainer. The sign-in is ~/.aws/sso/cache/kiro-auth-token.json; every recorded turn costs credits of that account",
+    "Observe-only adapter: no hooks. Sessions are read from Kiro's unified V3 store, $KIRO_HOME/sessions/<workspace-hash>/sess_<id>/messages.jsonl (default ~/.kiro), shared with kiro-cli V3; a session is attributed to the IDE by its session-leases/<id>.lease (clientName kiro-ide) or its session_start prompt",
+    "The driver starts a Kiro of its own, beside a running one, and drives its chat over the DevTools protocol. Node 22 or later is needed. Recipe: prerequisites.md beside this file"
   ]
 }

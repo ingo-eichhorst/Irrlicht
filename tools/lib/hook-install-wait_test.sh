@@ -221,6 +221,29 @@ out="$(XDG_CONFIG_HOME="$OC2/config" XDG_DATA_HOME="$OC2/data" XDG_STATE_HOME="$
 assert_eq "opencode-v2: nothing is polled under the driver-only XDG_STATE_HOME" 0 "$rc"
 assert_says "…and says nothing was checked" "nothing was checked" "$out"
 
+# kiro-ide declares no hooks and shares KIRO_HOME with kiro-cli, whose hook file
+# the manifest names under it. Only the daemon can say that nobody writes that
+# file for this column, and only a clear answer counts (#2192).
+KIRO="$TMP/kiro-home"
+S8="$(staging_with s8 "$(printf 'absent\t0\t%s' "$KIRO/agents/irrlicht.json")")"
+kiro_wait() { # <the daemon's answer> sets rc and out
+  DAEMON_SAYS="$1"
+  curl() { [[ -n "$DAEMON_SAYS" ]] && printf '%s' "$DAEMON_SAYS"; }
+  out="$(KIRO_HOME="$KIRO" wait_for_hook_install kiro-ide "$S8" 127.0.0.1:7999 2>&1)"; rc=$?
+  unset -f curl
+}
+kiro_wait '{"agents":[{"name":"kiro-ide","permissions":[{"key":"transcripts"}]},{"name":"kiro-cli","permissions":[{"key":"hooks"}]}]}'
+assert_eq "kiro-ide: an adapter without hooks waits for nothing" 0 "$rc"
+assert_says "…and says why" "the daemon declares no hooks permission for it" "$out"
+kiro_wait '{"agents":[{"name":"kiro-ide","permissions":[{"key":"transcripts"},{"key":"hooks"}]}]}'
+assert_eq "kiro-ide: with a hooks permission it waits, and refuses" 1 "$rc"
+kiro_wait '{"agents":[{"name":"kiro-cli","permissions":[{"key":"transcripts"}]}]}'
+assert_eq "kiro-ide: another adapter's answer does not count" 1 "$rc"
+kiro_wait '{"agents":[{"name":"kiro-ide","permissions":[]}]}'
+assert_eq "kiro-ide: a list without any permission does not count" 1 "$rc"
+kiro_wait ''
+assert_eq "kiro-ide: no answer does not count" 1 "$rc"
+
 if (( fails > 0 )); then
   echo "hook-install-wait_test: $fails failure(s)"
   exit 1
