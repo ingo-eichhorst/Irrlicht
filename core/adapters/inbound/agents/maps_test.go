@@ -176,6 +176,20 @@ func TestClientPIDs_OptInSet(t *testing.T) {
 	}
 }
 
+// TestAntigravityOnlyOptIns pins the two opt-ins of #2330 to antigravity. It is
+// the lock for every other agent: without an entry here the host gate judges the
+// process binding finds, and a root whose lookup names a held PID takes it over,
+// as before the two existed (the LOCK rows of services' takeover tests).
+func TestAntigravityOnlyOptIns(t *testing.T) {
+	want := []string{antigravity.AdapterName}
+	if got := slices.Sorted(maps.Keys(agents.HostGatePIDs(agents.All()))); !reflect.DeepEqual(got, want) {
+		t.Errorf("host gate PIDs = %v, want %v", got, want)
+	}
+	if got := slices.Sorted(maps.Keys(agents.PIDClaims(agents.All()))); !reflect.DeepEqual(got, want) {
+		t.Errorf("PID claims = %v, want %v", got, want)
+	}
+}
+
 func TestProcessNames_matchesConfigShape(t *testing.T) {
 	got := agents.ProcessNames(testAgents())
 	want := map[string]string{

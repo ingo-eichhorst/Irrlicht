@@ -1047,8 +1047,8 @@ func TestIsKnownInteractiveHostVia_AbortedFirstWalkDoesNotDeferToTheSecond(t *te
 // The two rows leave the walk by different exits, so neither can stand in for
 // the other: launchd never enters the loop at all (`cur > 1` is false
 // immediately), while a reparented orphan enters it and leaves through the
-// `ppid <= 1` verdict — the arm every reparented and every tmux-hosted
-// candidate takes.
+// `ppid <= 1` verdict — the arm every reparented candidate takes. A tmux-hosted
+// one took it too until #2330 (knownTerminalServers).
 func TestIsKnownInteractiveHost_ReadVerdictStillExcludes(t *testing.T) {
 	if IsKnownInteractiveHost(1) {
 		t.Error("launchd is readable and is not an interactive host — a completed walk that found nothing must still exclude (#784)")
