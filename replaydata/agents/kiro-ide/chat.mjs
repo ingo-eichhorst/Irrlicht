@@ -61,9 +61,10 @@ async function connect(url) {
   const contexts = new Set();
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
-    if (d.id) {
-      waiting.get(d.id)?.(d);
+    const answered = waiting.get(d.id);
+    if (typeof answered === "function") {
       waiting.delete(d.id);
+      answered(d);
     } else if (d.method === "Runtime.executionContextCreated") {
       contexts.add(d.params.context.id);
     }
