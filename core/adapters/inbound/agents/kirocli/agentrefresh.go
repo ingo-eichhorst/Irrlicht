@@ -98,8 +98,9 @@
 //
 // # A logged-out kiro-cli is not refreshed either (#2340)
 //
-// kiro-cli 3.6.2 refuses every `agent` subcommand without a login, so a refresh
-// due while logged out could only fail, after removing the config. That failure
+// kiro-cli 3.6.2 refuses `agent create` without a login (as it does `agent
+// list`, `validate` and `set-default`, the other subcommands measured), so a
+// refresh due while logged out could only fail, after removing the config. That failure
 // then became the hooks permission's effect error for an install whose entries
 // and default agent were in place, and it repeated on every apply. The rule
 // above holds here too: a refresh that cannot be performed is not attempted.

@@ -381,9 +381,10 @@ func sessionStartVersion(path string) string {
 // seen (2026-11-23; its workspace.yaml says client_name: vscode-agent-host)
 // carried "producer":"copilot-agent","copilotVersion":"0.0.0", while the CLI's
 // own sessions on that machine carried 1.0.77. Whether every agent-host
-// session stamps 0.0.0 is not established. That same transcript records
-// hook.start for agentStop sourced from ~/.copilot/hooks/irrlicht.json, so the
-// runtime the placeholder refused was itself a consumer of this install.
+// session stamps 0.0.0 is not established. That same transcript records an
+// agentStop hook run (hook.start, then a hook.end whose source is
+// ~/.copilot/hooks/irrlicht.json), so the runtime the placeholder refused was
+// itself a consumer of this install.
 //
 // Read as unknown, the gate asks the probe and fails open when the probe
 // cannot answer — cliversion.AtLeast's rule for any version it cannot read.

@@ -141,10 +141,10 @@ func runKiroCLIOutput(ctx context.Context, timeout time.Duration, args ...string
 //
 // Measured live on kiro-cli 3.6.2 (2026-12-27, #2340), logged out, against
 // the real ~/.kiro and an empty isolated KIRO_HOME alike: whoami prints
-// {"account":null} on stdout and exits 1, and `agent create`, `agent list` and
-// `agent validate` all refuse with "You are not logged in, please log in with
-// kiro-cli login". The logged-in answer was not measured — no login was
-// available on that machine.
+// {"account":null} on stdout (stderr empty) and exits 1, and `agent create`,
+// `list`, `validate` and `set-default` all refuse with "You are not logged in,
+// please log in with kiro-cli login". The logged-in answer was not measured —
+// no login was available on that machine.
 //
 // Only that answer counts. Anything else — exit 0, a CLI without
 // `whoami --format json`, a hang, output that does not parse — reports false,
