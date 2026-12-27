@@ -367,9 +367,17 @@ var knownFirstTransitionDrift = map[string]string{
 // issue1503_census_test.go describes it) pairs with the daemon's compaction 5.3 s
 // later, and the compaction with the next turn. Compared by time, the replay's
 // compaction starts and ends within 3 ms of the daemon's.
+//
+// #2190's 1-6 and 2-7 move them 124 -> 126 and 63 -> 65, measured by the same
+// command, and again by position. In 1-6 the replay's extra ready → working →
+// ready after a turn pairs with the daemon's next turn; in 2-7 the replay's six
+// transitions pair with the first six of the daemon's twelve. Compared by time,
+// every replayed transition of 2-7 has one of the daemon's within 9 ms, and
+// every transition the daemon logged after admitting 1-6 has a replayed one
+// within 51 ms.
 const (
-	maxRecordingsDriftingOverThreshold = 124
-	maxRecordingsDriftingOver5s        = 63
+	maxRecordingsDriftingOverThreshold = 126
+	maxRecordingsDriftingOver5s        = 65
 )
 
 // Lower bounds on HOW MUCH is measured. Every ratchet above is an upper bound,

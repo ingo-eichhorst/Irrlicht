@@ -1,0 +1,119 @@
+{
+  "scenario_id": "model-switch-midsession",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "model-switch-midsession",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `/model` opens a picker, then a second one for the thinking level, and the choice applies from the next turn. In the probe a second name for the same model was set up in the directory's own .vibe/config.toml, picked with Down, `s` (this session only) and Enter, and Vibe answered \"Applied: model nano-second, thinking low\". meta.json's active_model changed with the next turn.\n\n2. **daemon_capability = full.** The live row said mistral-5-0-nano after the first turn and nano-second after the second.\n\n3. **driver_capability = ready.** slash /model and keys are there.\n\n## Why it is blocked\n\nThe recording account has one model it may use. On 3.2.9 the picker offers \"Default (currently Mistral 5 Nano)\" and \"Mistral 5 Nano\", and lists Mistral Large 4, Mistral 5 Flash, GLM 5.3 and DeepSeek V4.1 Flash under \"Upgrade to use\". So there is no second model to switch to. The probe's second name is no substitute, because it is the same model. (A recording with it would need a directory prepared with that config file and passed as IRRLICHT_ONBOARD_CWD; not tried.) What would unblock the cell: an account whose plan has a second model.",
+      "caveats": [
+        "The probe switched between two names of one model. That the daemon follows a switch to a different model is assumed from that: the name comes from the same field.",
+        "The new name shows after the next turn, not at the switch, because Vibe writes meta.json then.",
+        "The key steps pick by position. Read the picker again before recording: with an account that has more models its order will differ, and Down may land on another one.",
+        "Vacuous-pass check: two turns with no switch pass the phases. The model per turn has to be read from the live rows, because the replay stages no meta.json.",
+        "Not recorded: the assessment rests on probes and on the code it names."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go:526",
+          "note": "applyUnifiedSidecar: the model name from meta.json at each event"
+        },
+        {
+          "kind": "event",
+          "ref": "2026-12-27 probes on Vibe 3.2.9 with a recording daemon beside it (grant-all, own IRRLICHT_HOME, its sessions API read every 0.5 s)",
+          "note": "probes A and H2: the picker, the switch, and model_name in the live row"
+        }
+      ],
+      "record_blocked": "infra"
+    },
+    "recipe": {
+      "applicable": false,
+      "preconditions": [
+        "Vibe 3.x (written for on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "an account with a second selectable model: /model must list one above \"Upgrade to use\""
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --approval-policy ask; the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "slash",
+          "text": "/model"
+        },
+        {
+          "type": "sleep",
+          "seconds": 2
+        },
+        {
+          "type": "keys",
+          "keys": "Down"
+        },
+        {
+          "type": "sleep",
+          "seconds": 1
+        },
+        {
+          "type": "keys",
+          "keys": "s"
+        },
+        {
+          "type": "sleep",
+          "seconds": 2
+        },
+        {
+          "type": "keys",
+          "keys": "Enter"
+        },
+        {
+          "type": "sleep",
+          "seconds": 3
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 10
+        }
+      ],
+      "verify": [
+        "model_name is model A after turn 1 and model B after turn 2",
+        "total_tokens grows across the switch",
+        "the row stays in ready while the picker is open"
+      ],
+      "settings": {},
+      "timeout_seconds": 240
+    }
+  }
+}

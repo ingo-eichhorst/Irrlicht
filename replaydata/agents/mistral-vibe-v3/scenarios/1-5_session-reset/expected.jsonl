@@ -1,0 +1,12 @@
+{"notes":"Vibe 3.x session reset (#2190): written from a live probe on 3.2.9, not recorded, because the driver has no reset_session step. The new session appears with the first prompt after /clear, and the old row goes when the shared pid binds to the new one. ORDER-AGNOSTIC BIRTH: a session is anchored on its first working transition, which only a real unified/<id> session makes, because the proc-<PID> presession can be admitted before or after it. The model is in meta.json only, which the replay does not stage, so neither the model nor a cost is asserted.","observations":{"tokens_nonzero":true},"scenario_id":"session-reset","schema_version":1}
+{"phase": "t1_work", "expected_state": "working", "invariants": ["no state_transition to waiting"], "relative_to": "start", "text": "The first prompt drives session 1 to working"}
+{"phase": "session_birth", "kind": "transcript_new", "same_session_as": "t1_work", "relative_to": "start", "text": "The unified/<id> session is admitted from its first journal segment"}
+{"phase": "pid_bind", "kind": "pid_discovered", "same_session_as": "t1_work", "relative_to": "start", "text": "The vibe-rs pid binds to it by cwd"}
+{"phase": "t1_hook", "kind": "hook_received", "same_session_as": "t1_work", "relative_to": "t1_work", "text": "Turn 1's post_agent hook"}
+{"phase": "t1_end", "expected_state": "ready", "same_session_as": "t1_work", "invariants": ["no process_exited for session 1"], "relative_to": "t1_hook", "text": "Turn 1 ends -> ready; the process that runs it does not exit later on"}
+{"phase": "new_work", "expected_state": "working", "new_session": true, "relative_to": "t1_end", "text": "The prompt after /clear runs on a session with a new id"}
+{"phase": "new_birth", "kind": "transcript_new", "same_session_as": "new_work", "relative_to": "t1_end", "text": "That session came into view after turn 1, not beside it"}
+{"phase": "new_pid", "kind": "pid_discovered", "same_session_as": "new_work", "relative_to": "new_birth", "text": "The same vibe process binds to it"}
+{"phase": "old_gone", "kind": "transcript_removed", "same_session_as": "t1_work", "max_delay_ms": 5000, "relative_to": "new_birth", "text": "Session 1's row is removed once the pid has moved to the new session"}
+{"phase": "new_hook", "kind": "hook_received", "same_session_as": "new_work", "relative_to": "new_work", "text": "The new session's post_agent hook"}
+{"phase": "new_end", "expected_state": "ready", "same_session_as": "new_work", "relative_to": "new_hook", "text": "It ends -> ready"}

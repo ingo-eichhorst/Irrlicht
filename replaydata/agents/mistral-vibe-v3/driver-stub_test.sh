@@ -32,12 +32,13 @@
 #     guessed between;
 #   - a slash step: recipe-lint reads `slash` as elicited and dispatched, a
 #     non-chaining slash reaches the pane as its literal keystrokes and Enter
-#     without raising the turn count, and an unprobed slash (/clear, /new,
-#     /rewind, /branch, /loop) or a slash before the first plain send is
-#     refused with exit 3 before any pane is launched or any key is typed, and
-#     so are a slash with no wait_turn since the last send, one whose text does
-#     not start with "/", and an argument Vibe would ignore; a script jq cannot
-#     parse aborts before launch as a driver fault;
+#     without raising the turn count, and an unstaged slash (/clear, /new,
+#     /branch, /loop) or a slash before the first plain send is refused with
+#     exit 3 before any pane is launched or any key is typed, and so are a
+#     slash with no wait_turn since the last send, one whose text does not
+#     start with "/", an argument Vibe would ignore, and a step after a /goal
+#     whose turn count or timing the goal's own turns would spoil; a script jq
+#     cannot parse aborts before launch as a driver fault;
 #   - /compact's landing: the driver goes on once the journal records the
 #     compaction, and fails the run with exit 2 when it never does, when Vibe
 #     records that it failed, and when the only one there is from before the
@@ -615,8 +616,19 @@ if want_section slash-typed; then
     "(expected >= 1)|(expected >= 1)|" "$(grep -o '(expected >= [0-9]*)' <<<"$waits" | tr '\n' '|')"
   check "slash: /compact is waited for — it landed before the next slash was typed" \
     "landed,/model" "$(sed -n -e 's/.*\/compact landed.*/landed/p' -e 's/.*slash\[s1\]: \(\/model\) .*/\1/p' "$SST/run.err" | paste -sd, -)"
-  check "slash: the driver says the other three slashes' landing is not verified" \
+  check "slash: the driver says that the landing of the other three is not verified" \
     "/help /status /model " "$(sed -n 's/.*slash\[s1\]: \(\/[a-z]*\) .*landing not verified.*/\1/p' "$SST/run.err" | tr '\n' ' ')"
+  # The 1-6 and 2-7 recipes in one: /rewind's picker driven by keys, and a
+  # /goal with its objective as the last step but a sleep.
+  SST="$TMP/slash-rewind-staging"
+  rc="$(run_driver "$SST" '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"/rewind"},{"type":"keys","keys":"Enter"},{"type":"keys","keys":"C-c"},{"type":"send","text":"Reply with exactly the word: three"},{"type":"wait_turn"},{"type":"slash","text":"/goal say three numbers"},{"type":"sleep","seconds":0},{"type":"slash","text":"/goal clear"}]' VIBE_HOME="$TMP/vh-slash-rewind")"
+  check "slash: a /rewind and a /goal are staged" "0,ok" "$rc,$(cat "$SST/driver.exit-reason" 2>/dev/null)"
+  sname="$(sed -n 's/.*tmux started: \([^ ]*\) .*/\1/p' "$SST/run.err" | head -1)"
+  check "slash: /rewind, its keys, the next send and /goal reach the pane in order" \
+    "-l -- /rewind|Enter|Enter|C-c|-l -- Reply with exactly the word: three|Enter|-l -- /goal say three numbers|Enter|-l -- /goal clear|Enter|" "$(tr '\n' '|' 2>/dev/null < "$TMP/tmux/${sname:-none}.keys")"
+  check "slash: the driver does not say of a /goal that no turn is expected" \
+    "/rewind (no turn expected)|/goal say three numbers (Vibe runs turns of its own)|/goal clear (Vibe runs turns of its own)|" \
+    "$(sed -n 's/.*slash\[s1\]: \(.*)\); landing not verified.*/\1/p' "$SST/run.err" | tr '\n' '|')"
 fi
 
 if want_section slash-landing; then
@@ -656,13 +668,13 @@ fi
 if want_section slash-refuse; then
   echo "== slash: refused before launch, nothing typed =="
   # Only the probed slashes are staged; the rest are refused whatever they do.
-  # /clear chains a second session (probed), /new is its alias, and /rewind,
-  # /branch and /loop are 3.1.5 commands nothing typed on 3.x. Every refusal
-  # names the chained session, so the /clear case is covered by the same pattern.
-  for cmd in /clear /new /rewind /branch /loop; do
+  # /clear chains a second session (probed), /new is its alias, /branch was
+  # never typed on 3.x, and /loop's turns come on a timer. Every refusal names
+  # both reasons, so one pattern covers the four.
+  for cmd in /clear /new /branch /loop; do
     refused_before_launch "slash: $cmd is refused before launch" 3 "nonzero(3)" \
       '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"wait_turn"},{"type":"slash","text":"'"$cmd"'"},{"type":"send","text":"Reply with exactly the word: fresh"},{"type":"wait_turn"}]' \
-      "slash '$cmd' is not staged for mistral-vibe-v3.*binds no slot for a chained session yet" \
+      "slash '$cmd' is not staged for mistral-vibe-v3.*binds no slot for a chained session yet; /loop's turns come on a timer" \
       VIBE_HOME="$TMP/vh-slash-$RANDOM"
   done
   refused_before_launch "slash: a slash with an argument is refused by its command word" 3 "nonzero(3)" \
@@ -675,13 +687,27 @@ if want_section slash-refuse; then
     "slash text ' /help' does not start with '/'" VIBE_HOME="$TMP/vh-slash-$RANDOM"
   refused_before_launch "slash: an argument Vibe would ignore is refused before launch" 3 "nonzero(3)" \
     "[$S1,{\"type\":\"slash\",\"text\":\"/model some-other-model\"}]" \
-    "slash '/model' takes no argument" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+    "slash '/model' was not seen to take an argument" VIBE_HOME="$TMP/vh-slash-$RANDOM"
   refused_before_launch "slash: a slash right after the launch send is refused before launch" 3 "nonzero(3)" \
     '[{"type":"send","text":"Reply with exactly the word: ok"},{"type":"slash","text":"/compact"},{"type":"wait_turn"}]' \
     "slash '/compact' has no wait_turn since the last send" VIBE_HOME="$TMP/vh-slash-$RANDOM"
   refused_before_launch "slash: a slash after a later unwaited send is refused before launch" 3 "nonzero(3)" \
     "[$S1,{\"type\":\"send\",\"text\":\"two\"},{\"type\":\"sleep\",\"seconds\":0},{\"type\":\"slash\",\"text\":\"/compact\"},{\"type\":\"wait_turn\"}]" \
     "slash '/compact' has no wait_turn since the last send" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  # A /goal's turns complete without a send and one may be running at any
+  # moment, so only a sleep or another /goal may stand behind one.
+  while IFS='|' read -r what step; do
+    refused_before_launch "slash: after a /goal, $what is refused before launch" 3 "nonzero(3)" \
+      "[$S1,{\"type\":\"slash\",\"text\":\"/goal say three numbers\"},{\"type\":\"sleep\",\"seconds\":0},$step]" \
+      "after a /goal, whose own turns complete without a send" VIBE_HOME="$TMP/vh-slash-$RANDOM"
+  done <<'ROWS'
+send|{"type":"send","text":"two"}
+wait_turn|{"type":"wait_turn"}
+interrupt|{"type":"interrupt"}
+slash|{"type":"slash","text":"/compact"}
+keys|{"type":"keys","keys":"C-c"}
+exit_clean|{"type":"exit_clean"}
+ROWS
   # A probed slash is still refused when the first step is not a plain send,
   # which is what makes the launch bare. FAKE_TMUX_PANE: see the stub tmux.
   bare_launch_refused() { # <label> <script-json>

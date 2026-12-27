@@ -247,15 +247,23 @@ func TestSyntheticReasonsNamesEveryConstant(t *testing.T) {
 // map literal to paste when the set legitimately changes. It is not maintained
 // by hand and must not be.
 //
-// The single entry is #1707's one genuine finding, and reading it is what
+// The copilot entry is #1707's one genuine finding, and reading it is what
 // closed that issue: the pair is one index behind a state_differs, so the two
 // sequences are shifted and everything after the shift is suspect by
 // construction. That recording is already the most-reported in the catalog —
 // it is divergenceWitness, the named witness for Diverges in
 // issue1503_census_test.go, and a named entry in knownFirstTransitionDrift
 // carrying this exact pair's delta ("-18.621s at pair 1").
+//
+// The mistral-vibe-v3 entry is #2190's /goal loop. Vibe writes an idle record
+// for the /goal and starts the next turn 6 ms later, so the daemon reads both
+// in one pass and logs a synthetic settle and re-open. The replay has no such
+// pair and has already missed two transitions by then, so its last one is
+// compared with that settle by position alone, 43 s apart. The recording is one
+// of the Divergent ones in issue1503_census_test.go.
 var knownCrossMechanismPairs = map[string]string{
-	"copilot/scenarios/1-4_session-resume/recordings/2026-08-05-19-02-01_irrlichd-0.5.9+4b58365/transcript.jsonl": "pair 1 (working→ready) -18.621s: daemon \"turn already complete at first discovery → synthetic catch-up\" vs replay \"agent finished turn → ready\"",
+	"copilot/scenarios/1-4_session-resume/recordings/2026-08-05-19-02-01_irrlichd-0.5.9+4b58365/transcript.jsonl":           "pair 1 (working→ready) -18.621s: daemon \"turn already complete at first discovery → synthetic catch-up\" vs replay \"agent finished turn → ready\"",
+	"mistral-vibe-v3/scenarios/2-7_autonomous-loop/recordings/2026-12-27-16-01-23_irrlichd-0.6.12+6505197/transcript.jsonl": "pair 5 (working→ready) +43.156s: daemon \"turn completed, queued follow-up began in the same pass → synthetic settle\" vs replay \"agent finished turn → ready\"",
 }
 
 // TestCrossMechanismPairsAreAlreadyReported is the assertion #1707 was closed

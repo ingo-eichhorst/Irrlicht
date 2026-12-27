@@ -193,9 +193,10 @@ SES_PRE_DIRS=()
 # interrupt, Escape, which the 2026-11-29 capture sent through tmux and saw
 # end the turn as "interrupted"; keys and session, which are tmux keystrokes
 # and slot bookkeeping with no 3.x behaviour of their own; slash, typed into
-# the TUI with no turn expected, for the slashes the 2026-12-01 probe typed
-# (PROBED_SLASHES, slash_cmd) — any other slash, or a probed one typed where it
-# would not run, is refused before launch (refuse_unstaged_slashes);
+# the TUI with no turn expected, for the slashes the 2026-12-01 and 2026-12-27
+# probes typed (PROBED_SLASHES, slash_cmd) — any other slash, or a probed one
+# typed where it would not run, is refused before launch
+# (refuse_unstaged_slashes);
 # exit_clean, resume, restart, sigkill and start_session, each seen on Vibe
 # 3.2.9 in the 2026-12-27 probes (see "session lifetimes").
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by tools/onboarding-factory/scripts/lib/recipe-lint.sh:97 (sed), never expanded in shell
@@ -606,14 +607,34 @@ step_resume() {
 #   /clear         — printed "New conversation started. Previous session:
 #                    <8 hex>", and the NEXT prompt created a second
 #                    unified/<id> store: a chained session.
+# What Vibe 3.2.9 did with the slashes of the 2026-12-27 probes (#2190), typed
+# the same way after a launch turn:
+#   /clear         — as above; the old store's meta.json names the new session
+#                    in "cleared_into", and the new store came with the next
+#                    prompt. Typed while a turn ran, it waited for it, and a
+#                    prompt typed behind it still ran in the old session.
+#   /rewind        — opened a picker, no journal record. Enter on "Edit message
+#                    from here" and Enter on "Keep in current session" took the
+#                    last turn off the screen and put its prompt back into the
+#                    composer (C-c empties it). The next prompt was journaled in
+#                    the SAME store, its sequence numbers running on, and the
+#                    rewound turn's records stay in the archived journal, so
+#                    turn_count goes on counting it. "Fork to a new session",
+#                    the picker's other choice, was not taken.
+#   /goal <text>   — journaled a session/context/inject command and then ran one
+#                    turn after another with no send (turn/start, "injected":
+#                    true) until the model marked the goal complete: 4 turns in
+#                    one probe, 3 in the other. Each is a completed latestTurn,
+#                    so turn_count counts it.
+#   /loop 30s <p>  — ran a turn, in which the model scheduled the prompt; the
+#                    scheduled turn started 30 s later with no send. Not staged.
 # Not typed on 3.x, but in 3.1.5's own command list — the vibe-rs command
 # table (`strings` on the 3.1.5 vibe-rs binary) and the "Built-in Slash
 # Commands" of the skills/vibe/SKILL.md Vibe installs into VIBE_HOME, both read
 # 2026-12-02: /new is /clear's alias ("Start a new conversation. Optionally
 # pass a prompt to seed it"); /branch (/fork) forks into a new resumable
-# session; /resume, /continue and /sessions open the Sessions page; /rewind
-# rewinds to a previous message (in 2.x it forks); /loop with arguments,
-# /retry and /goal send to the model.
+# session; /resume, /continue and /sessions open the Sessions page; /retry
+# sends to the model.
 #
 # refuse_unstaged_slashes — before launch, end the run with EXIT_NOT_PORTED on
 # a recipe with a slash this column cannot drive, so it spends no model turn
@@ -625,15 +646,20 @@ step_resume() {
 #     (recipe_send_slash_texts). Vibe does not trim it into a slash: typed
 #     behind whitespace, a "/" is message text, and " /help" is a prompt to the
 #     model (source: input_modes.rs submitted_value, classify_submitted).
-#   - a slash whose first word is not in PROBED_SLASHES, the ones seen to stay
-#     in the session without a turn, so a "/clear <prompt>" is /clear. /clear
-#     and /new chain a second session, which this driver binds no slot for;
-#     the rest are unprobed on 3.x, and an allowed slash that ran a turn or
-#     switched the session would leave wait_turn counting the wrong turns.
-#   - an argument to a slash not in ARGUMENT_SLASHES. Of the four, only
-#     /compact is declared with one (source: commands/commands.rs COMMANDS);
-#     /model opens the same picker whatever follows it (commands/dispatch.rs
-#     run_command), so "/model <name>" reads as a model switch and is none.
+#   - a slash whose first word is not in PROBED_SLASHES, so a "/clear
+#     <prompt>" is /clear. /clear and /new chain a second session, which this
+#     driver binds no slot for; /loop's turns come on a timer; the rest are
+#     unprobed on 3.x, and an allowed slash that ran a turn or switched the
+#     session would leave wait_turn counting the wrong turns.
+#   - any step but a sleep or another /goal ("/goal clear") after a /goal. The
+#     goal's turns complete without a send, so a wait_turn behind it would be
+#     met by one of them, and anything typed may land while one runs.
+#   - an argument to a slash not in ARGUMENT_SLASHES. In 3.1.5 /compact is
+#     declared with one and /help, /status and /model are not (source:
+#     commands/commands.rs COMMANDS); /goal takes its objective, as probed on
+#     3.2.9; /rewind was probed without one. /model opens the same picker
+#     whatever follows it (commands/dispatch.rs run_command), so "/model
+#     <name>" reads as a model switch and is none.
 #   - a slash with no wait_turn since the last send. The turn may still be
 #     running, and then /compact and /model are rejected (source:
 #     commands/submission.rs command_hint). /help and /status do run mid-turn,
@@ -646,14 +672,14 @@ step_resume() {
 # semantic_gap, since DRIVE_SLASH_REQUIRES_STEP_TYPE is true. The script is
 # read in one plain assignment so that, under set -e, a script jq cannot parse
 # aborts the driver rather than reading as a recipe with no slashes.
-PROBED_SLASHES="/help /status /compact /model"
-ARGUMENT_SLASHES="/compact"
+PROBED_SLASHES="/help /status /compact /model /rewind /goal"
+ARGUMENT_SLASHES="/compact /goal"
 refuse_slash() { # <reason>
   echo "[driver] REFUSED: $1" >&2
   EXIT_REASON="$EXIT_NOT_PORTED"; drive_exit
 }
 refuse_unstaged_slashes() {
-  local rows cmd args turn text
+  local rows cmd args turn text late
   # One row per slash step: the text's first word ("-" when it has none),
   # whether more words follow, whether a send is still unwaited-for, the text.
   rows="$(jq -r 'foreach .[] as $s ("idle";
@@ -675,15 +701,23 @@ refuse_unstaged_slashes() {
       refuse_slash "slash text '$text' does not start with '/' — Vibe 3.1.5 sends it to the model as a prompt"
     fi
     if [[ " $PROBED_SLASHES " != *" $cmd "* ]]; then
-      refuse_slash "slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES were seen on 3.x to stay in the session without a turn. /clear and /new chain a second session (a new unified/<id> store), and this driver binds no slot for a chained session yet"
+      refuse_slash "slash '$cmd' is not staged for mistral-vibe-v3 — only $PROBED_SLASHES are. /clear and /new chain a second session (a new unified/<id> store), and this driver binds no slot for a chained session yet; /loop's turns come on a timer"
     fi
     if [[ "$args" == args && " $ARGUMENT_SLASHES " != *" $cmd "* ]]; then
-      refuse_slash "slash '$cmd' takes no argument in Vibe 3.1.5, which ignores one: '$text'"
+      refuse_slash "slash '$cmd' was not seen to take an argument (Vibe 3.1.5 ignores /model's): '$text'"
     fi
     if [[ "$turn" == sent ]]; then
       refuse_slash "slash '$cmd' has no wait_turn since the last send — a turn may still be running when it is typed; put a wait_turn before it"
     fi
   done <<<"$rows"
+  late="$(jq -r 'reduce .[] as $s ({goal: false};
+      ($s.type == "slash" and (($s.text // "") | test("^/goal(\\s|$)"))) as $is_goal
+      | if .goal and ($is_goal | not) and .late == null and $s.type != "sleep"
+        then .late = $s.type else . end
+      | .goal = (.goal or $is_goal)) | .late // empty' <<<"$SCRIPT_JSON")"
+  if [[ -n "$late" ]]; then
+    refuse_slash "a $late step after a /goal, whose own turns complete without a send — only a sleep or another /goal may follow it"
+  fi
   return 0
 }
 
@@ -764,15 +798,18 @@ wait_compact() {
 }
 
 # slash_cmd — type a slash the refusal let through, with the probe's 0.5 s
-# before Enter (a send's 0.3 s was not tried for a slash). No turn is
-# expected, so EXPECTED_TURNS is left alone. /compact is waited for. The other
-# three journal nothing (the probe), so whether they landed is NOT verified,
-# and the log says so: a recipe that needs it must show it another way.
+# before Enter (a send's 0.3 s was not tried for a slash). EXPECTED_TURNS is
+# left alone: no slash but /goal runs a turn, and nothing that waits for one
+# may follow a /goal (refuse_unstaged_slashes). /compact is waited for. Whether
+# any other landed is NOT verified, and the log says so: /help, /status, /model
+# and /rewind journal nothing (the probes), and a /goal's records are left for
+# the recipe's spec to check.
 slash_cmd() { # <text>
-  local text="$1" before
+  local text="$1" before turns="no turn expected"
   if [[ "${text%%[[:space:]]*}" != /compact ]]; then
+    [[ "${text%%[[:space:]]*}" == /goal ]] && turns="Vibe runs turns of its own"
     type_enter "$text" 0.5
-    echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified, Vibe journals nothing for it" >&2
+    echo "[driver] slash[s$ACTIVE]: $text ($turns); landing not verified" >&2
     return 0
   fi
   before="$(journaled_compactions)"

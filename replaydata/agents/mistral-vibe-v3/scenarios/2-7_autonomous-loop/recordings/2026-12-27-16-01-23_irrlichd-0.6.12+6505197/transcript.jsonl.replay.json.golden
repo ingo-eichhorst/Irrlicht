@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "source_transcript": "",
+  "generated_at": "0001-01-01T00:00:00Z",
+  "settings": {
+    "adapter": "mistral-vibe",
+    "debounce_window": 2000000000,
+    "flicker_max_duration": 10000000000
+  },
+  "summary": {
+    "total_events": 122,
+    "consumed_events": 122,
+    "total_transitions": 7,
+    "first_event_time": "2026-12-27T16:01:23.655157+01:00",
+    "last_event_time": "2026-12-27T16:02:21.652294+01:00",
+    "wall_clock_session_duration": 57997137000,
+    "state_durations": {
+      "ready": 9084761000,
+      "working": 48912376000
+    },
+    "flicker_count": 2,
+    "flickers_by_category": {
+      "ready_between_working": 2
+    },
+    "flickers_by_reason": {
+      "agent finished turn → ready": 2
+    },
+    "cum_input_tokens": 17355,
+    "cum_output_tokens": 7280,
+    "cum_cache_read_tokens": 122496,
+    "execution_confidence": 100
+  },
+  "transitions": [
+    {
+      "index": 0,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T16:01:23.655157+01:00",
+      "cause": "init",
+      "prev_state": "",
+      "new_state": "ready",
+      "reason": "initial state",
+      "last_event_type": "",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 1,
+      "event_index": 0,
+      "virtual_time": "2026-12-27T16:01:23.655157+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 2,
+      "event_index": 27,
+      "virtual_time": "2026-12-27T16:01:33.9151+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "ok"
+    },
+    {
+      "index": 3,
+      "event_index": 35,
+      "virtual_time": "2026-12-27T16:01:38.485141+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "assistant_message",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "ok"
+    },
+    {
+      "index": 4,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T16:01:59.618983+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "assistant_message",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "ok"
+    },
+    {
+      "index": 5,
+      "event_index": 65,
+      "virtual_time": "2026-12-27T16:02:04.114939+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "assistant_message",
+      "has_open_tool": true,
+      "open_tool_names": [
+        "file_system.bash"
+      ],
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Ran `sleep 5` once; continuing toward the three-turn goal."
+    },
+    {
+      "index": 6,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T16:02:21.63353+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "assistant_message",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Ran `sleep 5` once; completed goal turn 2 of 3, with one turn remaining."
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "77df6009-7e1f-8ecc-8ac8-67e7389a1843",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-27T16:01:23.644366+01:00",
+      "last_seen": "2026-12-27T16:02:21.652295+01:00",
+      "duration_ms": 58007,
+      "event_count": 257,
+      "state_changes": 13,
+      "final_state": "ready",
+      "pid": 52518,
+      "pid_discovery_lag_ms": 626,
+      "debounce_coalesced_events": 112,
+      "state_durations_ms": {
+        "ready": 16694,
+        "working": 41313
+      }
+    },
+    {
+      "session_id": "proc-52518",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-27T16:01:24.571235+01:00",
+      "last_seen": "2026-12-27T16:01:26.710494+01:00",
+      "duration_ms": 2139,
+      "event_count": 5,
+      "state_changes": 1,
+      "final_state": "ready",
+      "pid": 52518,
+      "pid_discovery_lag_ms": 30,
+      "debounce_coalesced_events": 0,
+      "state_durations_ms": {
+        "ready": 2109
+      }
+    }
+  ],
+  "extended_check": {
+    "sidecar_path": "",
+    "recorded_transition_count": 12,
+    "replayed_transition_count": 6,
+    "ordered_matches": 6,
+    "ordered_mismatches": [
+      {
+        "index": 6,
+        "kind": "missing_in_replay",
+        "recorded": "ready→working"
+      },
+      {
+        "index": 7,
+        "kind": "missing_in_replay",
+        "recorded": "working→ready"
+      },
+      {
+        "index": 8,
+        "kind": "missing_in_replay",
+        "recorded": "ready→working"
+      },
+      {
+        "index": 9,
+        "kind": "missing_in_replay",
+        "recorded": "working→ready"
+      },
+      {
+        "index": 10,
+        "kind": "missing_in_replay",
+        "recorded": "ready→working"
+      },
+      {
+        "index": 11,
+        "kind": "missing_in_replay",
+        "recorded": "working→ready"
+      }
+    ],
+    "recorded_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ],
+    "replayed_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ]
+  }
+}

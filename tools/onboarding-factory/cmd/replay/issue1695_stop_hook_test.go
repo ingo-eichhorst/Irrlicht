@@ -179,6 +179,9 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/1-4_session-resume/recordings/2026-12-27-12-51-30_irrlichd-0.6.12+5d1a7dc/transcript.jsonl": {
 		Stops: 2, Reproduced: 2,
 	},
+	"mistral-vibe-v3/scenarios/1-6_checkpoint-rewind/recordings/2026-12-27-15-52-35_irrlichd-0.6.12+03d0c93/transcript.jsonl": {
+		Stops: 3, Reproduced: 3,
+	},
 	"mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings/2026-12-25-00-43-12_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
 		Stops: 2, Reproduced: 0,
 		// Written by hand: the generated text ("every Stop names a session the
@@ -214,6 +217,15 @@ var stopHookCensus = map[string]stopRecording{
 	},
 	"mistral-vibe-v3/scenarios/2-5_synchronous-slash-command/recordings/2026-12-25-00-39-35_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/2-7_autonomous-loop/recordings/2026-12-27-16-01-23_irrlichd-0.6.12+6505197/transcript.jsonl": {
+		Stops: 4, Reproduced: 2,
+		// Written by hand, as for 2-10: all four hooks name the driven session.
+		// Printing r.lastMetrics in applyHookEvent showed an open tool at the
+		// first and the third. The shell command had ended 0.7 s and 2.0 s
+		// before them, inside the 2 s window that had not closed yet; the
+		// daemon reads the file again at the hook.
+		Why: "at two hooks the replay's last metrics still have the turn's shell command open",
 	},
 	"mistral-vibe-v3/scenarios/4-1_multiple-sessions-same-cwd/recordings/2026-12-27-12-52-31_irrlichd-0.6.12+5d1a7dc/transcript.jsonl": {
 		Stops: 3, Reproduced: 2,

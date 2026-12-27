@@ -1,0 +1,126 @@
+{
+  "scenario_id": "checkpoint-rewind",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "checkpoint-rewind",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `/rewind` opens a picker. \"Edit message from here\" and then \"Keep in current session\" take the last turn off the screen and put its prompt back into the composer. The session goes on in the same store with the same id. The picker's other choice, \"Fork to a new session\", was not taken. (Vibe 2.x always forks.)\n\n2. **daemon_capability = full.** Vibe journals nothing for the rewind, so the row stays in ready, and the next prompt runs on the same session with a clean ready → working → ready.\n\n3. **driver_capability = ready.** The slash step types /rewind and keys steps drive the picker, clear the composer (C-c) and leave the driver's turn count alone: the rewound turn's records stay in the archived journal.\n\n## How the recording shows that the rewind happened\n\nThe events cannot show it, but the journal does. The third turn's context holds 10,963 input tokens, as many as the second's, although the second had 44 more than the first: the second turn is no longer in it. The harness also starts its input count again (input_id 1) at the third prompt.",
+      "caveats": [
+        "Vacuous-pass check: three plain turns with no rewind would pass the phases, because Vibe journals nothing for the rewind and the daemon sees nothing. The transcript assertion is what needs the rewind: input_id 1 twice. Every other 3.2.9 recording of one process with one session has it once.",
+        "The recipe picks menu entries by position (Enter twice). A Vibe that reorders the picker would fork or summarize instead; a fork gives the third turn a new session id and fails t3_work.",
+        "The replay follows the journal, in which all three turns stand; it does not know that the second was taken back."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "the slash section: what /rewind did in the 2026-12-27 probe"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "a 3.x session is its unified/<id> folder, so a rewind in place keeps the row"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --approval-policy ask; the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: one"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: two"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "slash",
+          "text": "/rewind"
+        },
+        {
+          "type": "sleep",
+          "seconds": 2
+        },
+        {
+          "type": "keys",
+          "keys": "Enter"
+        },
+        {
+          "type": "sleep",
+          "seconds": 2
+        },
+        {
+          "type": "keys",
+          "keys": "Enter"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "keys",
+          "keys": "C-c"
+        },
+        {
+          "type": "sleep",
+          "seconds": 1
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: three"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "one unified/<id> session with three turns",
+        "the row stays in ready from the end of turn 2 through the rewind",
+        "turn 3 runs on the same session id"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}
