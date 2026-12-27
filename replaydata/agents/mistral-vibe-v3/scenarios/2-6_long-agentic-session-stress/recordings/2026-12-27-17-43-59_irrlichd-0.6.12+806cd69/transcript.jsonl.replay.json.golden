@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "source_transcript": "",
+  "generated_at": "0001-01-01T00:00:00Z",
+  "settings": {
+    "adapter": "mistral-vibe",
+    "debounce_window": 2000000000,
+    "flicker_max_duration": 10000000000
+  },
+  "summary": {
+    "total_events": 205,
+    "consumed_events": 205,
+    "total_transitions": 11,
+    "first_event_time": "2026-12-27T17:43:59.012181+01:00",
+    "last_event_time": "2026-12-27T17:44:39.695034+01:00",
+    "wall_clock_session_duration": 40682853000,
+    "state_durations": {
+      "ready": 13878119000,
+      "working": 26804734000
+    },
+    "flicker_count": 8,
+    "flickers_by_category": {
+      "ready_between_working": 4,
+      "working_between_ready": 4
+    },
+    "flickers_by_reason": {
+      "agent finished turn → ready": 4,
+      "force ready→working on first activity": 4
+    },
+    "cum_input_tokens": 20016,
+    "cum_output_tokens": 1342,
+    "cum_cache_read_tokens": 170368,
+    "execution_confidence": 100
+  },
+  "transitions": [
+    {
+      "index": 0,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T17:43:59.012181+01:00",
+      "cause": "init",
+      "prev_state": "",
+      "new_state": "ready",
+      "reason": "initial state",
+      "last_event_type": "",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 1,
+      "event_index": 0,
+      "virtual_time": "2026-12-27T17:43:59.012181+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false
+    },
+    {
+      "index": 2,
+      "event_index": 63,
+      "virtual_time": "2026-12-27T17:44:07.928894+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "There are **2 files**: `one.txt` and `two.txt`."
+    },
+    {
+      "index": 3,
+      "event_index": 64,
+      "virtual_time": "2026-12-27T17:44:12.094366+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "There are **2 files**: `one.txt` and `two.txt`."
+    },
+    {
+      "index": 4,
+      "event_index": 126,
+      "virtual_time": "2026-12-27T17:44:20.64507+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Both files contain one line each:\n\n- `one.txt`: `alpha`\n- `two.txt`: `beta`"
+    },
+    {
+      "index": 5,
+      "event_index": 127,
+      "virtual_time": "2026-12-27T17:44:24.765073+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "Both files contain one line each:\n\n- `one.txt`: `alpha`\n- `two.txt`: `beta`"
+    },
+    {
+      "index": 6,
+      "event_index": 189,
+      "virtual_time": "2026-12-27T17:44:32.8465+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "The file contained `gamma`."
+    },
+    {
+      "index": 7,
+      "event_index": 190,
+      "virtual_time": "2026-12-27T17:44:36.420818+01:00",
+      "cause": "event",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": false,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "The file contained `gamma`."
+    },
+    {
+      "index": 8,
+      "event_index": -1,
+      "virtual_time": "2026-12-27T17:44:37.676708+01:00",
+      "cause": "hook",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_start",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "The file contained `gamma`."
+    },
+    {
+      "index": 9,
+      "event_index": 204,
+      "virtual_time": "2026-12-27T17:44:39.695034+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "ready",
+      "new_state": "working",
+      "reason": "force ready→working on first activity",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "I created and listed `one.txt` (`alpha`) and `two.txt` (`beta`), then read and l…"
+    },
+    {
+      "index": 10,
+      "event_index": 204,
+      "virtual_time": "2026-12-27T17:44:39.695034+01:00",
+      "cause": "debounce_coalesce",
+      "prev_state": "working",
+      "new_state": "ready",
+      "reason": "agent finished turn → ready",
+      "last_event_type": "turn_done",
+      "has_open_tool": false,
+      "is_agent_done": true,
+      "needs_user_attention": false,
+      "waiting_for_user_input": false,
+      "last_assistant_text_head": "I created and listed `one.txt` (`alpha`) and `two.txt` (`beta`), then read and l…"
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "b9f1d0d7-d939-084d-91c1-e3c9396776d9",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-27T17:43:59.000817+01:00",
+      "last_seen": "2026-12-27T17:44:37.695036+01:00",
+      "duration_ms": 38694,
+      "event_count": 422,
+      "state_changes": 9,
+      "final_state": "ready",
+      "pid": 93305,
+      "pid_discovery_lag_ms": 623,
+      "debounce_coalesced_events": 198,
+      "state_durations_ms": {
+        "ready": 17949,
+        "working": 20744
+      }
+    },
+    {
+      "session_id": "proc-93305",
+      "adapter": "mistral-vibe",
+      "first_seen": "2026-12-27T17:44:02.102916+01:00",
+      "last_seen": "2026-12-27T17:44:05.226989+01:00",
+      "duration_ms": 3124,
+      "event_count": 5,
+      "state_changes": 1,
+      "final_state": "ready",
+      "pid": 93305,
+      "pid_discovery_lag_ms": 27,
+      "debounce_coalesced_events": 0,
+      "state_durations_ms": {
+        "ready": 3097
+      }
+    }
+  ],
+  "extended_check": {
+    "sidecar_path": "",
+    "recorded_transition_count": 8,
+    "replayed_transition_count": 10,
+    "ordered_matches": 8,
+    "ordered_mismatches": [
+      {
+        "index": 8,
+        "kind": "extra_in_replay",
+        "replayed": "ready→working"
+      },
+      {
+        "index": 9,
+        "kind": "extra_in_replay",
+        "replayed": "working→ready"
+      }
+    ],
+    "recorded_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ],
+    "replayed_unique_kinds": [
+      "ready→working",
+      "working→ready"
+    ]
+  }
+}

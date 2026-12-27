@@ -1,0 +1,103 @@
+{
+  "scenario_id": "shell-escape-command",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "shell-escape-command",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `!echo hello` runs the command at once, without the model. When it has finished, Vibe journals the command and its output as context for the next turn: a `command_reserved` record with method `session/context/inject`, then an idle envelope and an entry with the output. While the command runs there is nothing in the journal: a `!sleep 5` in a probe left its first record 5 s after it was typed. No post_agent hook fires for it.\n\n2. **daemon_capability = full, with one fault that this spec names.** The row does not stick in working, and the next prompt runs as a normal turn. But 2.0 s after the command's records the row goes ready → working → ready within the same millisecond, although nothing runs. The Vibe 2.x and claudecode cells forbid any working here. So this spec does too, in an assertion of its own that is marked known_failing: a re-recording turns it red once the daemon stops doing this.\n\n3. **driver_capability = ready.** The send step types a leading `!` and expects no turn for it. As the first step of a recipe it is typed into the running TUI and is not used as the launch prompt.\n\n## Why it was not recorded before\n\nThe 3.1.5 recording broke two limits of the replay tests (PR #2201).\n\n- **A \"queued follow-up\" pair** (TestCrossMechanismPairsAreAlreadyReported). Without PR #2336 the daemon still logs such a pair at a `!` command: ready → working → ready → working → ready in one instant, for both commands of one run. With #2336 there is one flip and no pair, for all four commands typed after a turn (one probe, two recordings). The reason: the command brings two idle envelopes, and two turn ends in one pass make the pair. The first envelope looks like a record that only sets the title, which #2336 skips. Run through the parser, it is skipped as recorded and read as a turn end when its title is taken out.\n- **A drift of 2.0 s on the first transition.** This recording adds no entry to that list, but the test measures none of its pairs either, because the replay's transitions and the daemon's do not line up. The replay misses the flip after the command and has one after the second turn instead.",
+      "caveats": [
+        "The false working is not the flip PR #2201 reported for five other cells of this column. That one came from the record that sets the title, which #2336 now skips. Here the trigger is the entry with the command's output, which comes with an idle envelope and is read as one more turn end. No issue tracks this one.",
+        "A `!` command as the very first input was probed and not recorded: Vibe creates the session with it, and the daemon logged two flips in the same instant, 2.0 s after it, also with #2336.",
+        "Vacuous-pass check: two plain turns would pass the phases. The transcript assertion is what needs the command: one session/context/inject with `echo hello` in it.",
+        "A second false working fails the spec; the flag waives exactly one assertion, not the limit of one flip. One flip needs a session that already has a title, because #2336 skips the command's first envelope only then. If the title record has not come before the `!`, there are two flips and the queued follow-up pair, and the spec fails: record again."
+      ],
+      "sources": [
+        {
+          "kind": "observation",
+          "ref": "PR #2201, \"Recorded but held back\"",
+          "note": "why the 3.1.5 recording of this cell was not kept"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "send_text and FIRST_PROMPT: what a leading ! does"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go",
+          "note": "which command_reserved methods are events; session/context/inject is not one"
+        },
+        {
+          "kind": "observation",
+          "ref": "2026-12-27 probes on Vibe 3.2.9",
+          "note": "!echo hello and !sleep 5 after a turn, with and without #2336, and !echo hello as the first input"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "CLAUDE_CONFIG_DIR at an empty folder on a host with a large Claude Code history, as nightly.sh sets it: otherwise the recording daemon works through that history first and handles Vibe's writes seconds late"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --approval-policy ask; the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Write a poem of eight short lines about rain. Use no tool."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        },
+        {
+          "type": "send",
+          "text": "!echo hello"
+        },
+        {
+          "type": "sleep",
+          "seconds": 12
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: alive"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "the row is in ready when the next prompt is typed",
+        "the next prompt runs as a normal turn",
+        "one post_agent hook for each of the two turns, none for the ! command"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}

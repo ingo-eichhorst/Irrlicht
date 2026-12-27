@@ -1,0 +1,86 @@
+{
+  "scenario_id": "user-blocking-question",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "user-blocking-question",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The turn runs one shell command and then answers with a single question. That is the scenario's trailing question mark, as in the claudecode and Vibe 2.x cells.\n\n2. **daemon_capability = full, with PR #2336 (#2334).** The hook's body carries the answer, so the row goes to waiting 1 ms after the post_agent hook, with no ready between. 1.6 s after the hook Vibe writes one more record, the first of a new journal file, which only sets the session's title. The row stays in waiting through it and until the recording ends, 15.6 s after the hook.\n\n3. **driver_capability = ready.** send, wait_turn and sleep.\n\n## Why it was not recorded before\n\nOn Vibe 3.1.5 the row went working → ready → waiting, with 2 s of ready (PR #2201). That no longer holds: in three runs on 3.2.9 with a daemon that has #2336, waiting came about 1 ms after the hook, and the title record 1.2 to 1.6 s after the hook changed nothing. The same recipe on a daemon without #2336 (one run) lost the question: waiting at the hook, the title record 1.8 s after it, ready 2.0 s after that and to the end of the run. This spec fails on that run.\n\n## After the reply\n\nThe recipe stops in waiting, as the scenario asks. In two probes a reply was typed. One that kept Vibe busy for 7 s took the row to working 2.0 s after its first record, then to ready. One that was answered in 0.6 s went from waiting to ready without a working. The daemon's trace shows why: the first record's verdict is held by the grace timer, and the next pass runs only when the 2 s window ends. That code is on main and #2336 does not touch the timer.",
+      "caveats": [
+        "The title record does not come in every run: #2336 reports one run of five without it. Without the record the cell says nothing about that half of the fix, so the spec fails when it is missing, and a re-recording may have to be repeated.",
+        "Vacuous-pass check: a row that passes through ready for a millisecond before the waiting, or loses the waiting at the title record, fails t1_work, which allows no ready to the end of the recording.",
+        "The replay golden shows the waiting 3.6 s late. The replay models the detector's old window on purpose, and at the hook it still has the shell command open. The live states are pinned by this spec, not by the golden.",
+        "Vibe also has a structured question tool. This cell covers the plain-text question."
+      ],
+      "sources": [
+        {
+          "kind": "observation",
+          "ref": "PR #2201, \"Recorded but held back\"",
+          "note": "why the 3.1.5 recording of this cell was not kept"
+        },
+        {
+          "kind": "observation",
+          "ref": "PR #2336",
+          "note": "the fix, and its own runs of a question and of the title record"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go",
+          "note": "the post_agent receiver hands on response_text"
+        },
+        {
+          "kind": "observation",
+          "ref": "2026-12-27 probes on Vibe 3.2.9",
+          "note": "two runs with #2336 and a typed reply, one run without it; each with its own IRRLICHT_HOME, the sessions API read every 0.5 s"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "CLAUDE_CONFIG_DIR at an empty folder on a host with a large Claude Code history, as nightly.sh sets it: otherwise the recording daemon works through that history first and handles Vibe's writes seconds late"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --auto-approve (bypass_tool_permissions); the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Run the shell command 'sleep 4' once. When it has finished, reply with exactly one short clarifying question that ends in a question mark, and nothing else."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 15
+        }
+      ],
+      "verify": [
+        "working → waiting right after the post_agent hook, with no ready between",
+        "the record that sets the session title comes after the hook, and the row stays in waiting",
+        "the session ends the run in waiting"
+      ],
+      "settings": {
+        "bypass_tool_permissions": true
+      },
+      "timeout_seconds": 180
+    }
+  }
+}

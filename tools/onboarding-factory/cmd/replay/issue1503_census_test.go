@@ -335,12 +335,20 @@ type catalogCensus struct {
 // 2 s window is older than the end of the turn's shell command, so it still
 // sees an open tool and stays in working (issue1695_stop_hook_test.go), and
 // it has none of the settle and re-open the daemon logged at the /goal.
+//
+// #2190's retried cells, 2-6, 2-15 and 2-17 on Vibe 3.2.9 with the daemon of
+// #2336, add three to Recordings and two to each of the other two fields. 2-17
+// does not diverge: the replay shows its waiting 3.6 s late, but in order. In
+// 2-6 the replay has the extra ready → working → ready, after the fourth turn
+// only. In 2-15 it has one after the second turn, misses the one the daemon
+// logged 2.0 s after the ! command's records, and starts from ready where the
+// daemon admitted the session as working. No other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                453,
+	Recordings:                456,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 205,
-	DivergentByCountsAndKinds: 204,
+	Divergent:                 207,
+	DivergentByCountsAndKinds: 206,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }
