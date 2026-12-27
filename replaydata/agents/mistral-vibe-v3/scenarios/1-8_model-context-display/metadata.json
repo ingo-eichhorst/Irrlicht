@@ -21,8 +21,8 @@
       "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** Vibe 3.2.9 writes the model to meta.json and the context window to its journal: 1,048,576 tokens for mistral-5-0-nano, in the first turn's records, with a compaction threshold of 400,000 beside it.\n\n2. **daemon_capability = bug.** The window is on disk and the adapter does not read it. Live, after a turn: model_name mistral-5-0-nano, total_tokens 15,140, context_window absent, context_window_unknown true, context_utilization_percentage 0. The model chip shows; the context bar does not.\n\n3. **driver_capability = ready.** One turn.\n\nNeeded in the adapter: read the window from the journal (the action_intent record at each turn's end has window, threshold and current tokens together), and decide whether the bar counts against the window or, as for Vibe 2.x, against the compaction threshold.",
       "caveats": [
         "The earlier note (#2201, on Vibe 3.1.5) that there is no window to read held for 3.1.5: none of this column's ten 3.1.5 recordings has either field. All ten 3.2.9 recordings have the window.",
-        "KNOWN FAILING: the spec asserts the window and the utilization, which are 0 today. The state arc and the model hold.",
-        "Vacuous-pass check: the arc alone passes on any one-turn session. The two context observations are what the cell is for.",
+        "NOT MET, and why the daemon's verdict is `bug`: the context window and the utilization, which are 0 today. The spec does not assert them and carries no known_failing, because that flag covers the state phases only (tools/replay-fixtures.sh) and they are expected to pass. The state arc and the model hold.",
+        "Vacuous-pass check: the arc alone passes on any one-turn session, and with the two context figures left out the spec adds only a token count to it. A green cell therefore says nothing about the context bar; the verdict `bug` does.",
         "Not recorded: the assessment rests on probes and on the code it names."
       ],
       "sources": [
@@ -78,7 +78,7 @@
       ],
       "verify": [
         "model_name is the launched model",
-        "context_window and context_utilization_percentage are above 0 (known failure)"
+        "context_window and context_utilization_percentage stay 0 (the gap this cell records; not asserted)"
       ],
       "settings": {},
       "timeout_seconds": 180

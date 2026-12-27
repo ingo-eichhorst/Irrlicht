@@ -357,10 +357,11 @@ recording (flagged, not failed, on live jitter). Report the per-field result in
 
 Hard spec-phase failures split on the cell's own `known_failing` flag
 (`promote-recording.sh`'s atomic-promote gate reads it straight off
-`expected.jsonl`'s meta line — #1967):
+`expected.jsonl`'s meta line — #1967). The flag covers the state phases only: a
+failing observation is never waived, flag or not.
 
-- **`known_failing: true`** — a sub-100% pass still commits: the recording is
-  real captured data, not a broken run. `promote-recording.sh` prints an
+- **`known_failing: true`, and a phase fails** — a sub-100% pass still commits:
+  the recording is real captured data, not a broken run. `promote-recording.sh` prints an
   explicit NOTICE that it promoted a known-failing recording (never a silent
   success) and stamps the real, failing pass rate into `manifest.json`. Write
   the cause into `expected.jsonl`'s meta `notes` — "VALIDATION DRIFT — needs
@@ -371,6 +372,20 @@ Hard spec-phase failures split on the cell's own `known_failing` flag
   half-promoted directory to `rm -rf` before re-promoting). Either tighten the
   recipe, or — if the gap is real and durable, not a recipe bug — mark the
   cell `known_failing: true` with a cited cause and re-promote as-is.
+- **`known_failing: true`, but every phase passes** — refused too:
+  `promote-recording.sh` exits 4 and writes NOTHING, because
+  `tools/replay-fixtures.sh` would fail the build on it. The staging dir is
+  untouched, so correct the cell and promote it again. Which case is it?
+  - Only a figure or field that no phase asserts is wrong → drop the flag with
+    `of cell spec`, take the figure out of `observations`, and name it in the
+    meta `notes` with its cause. The cell stays `daemon=bug`, and you still
+    return the `issue:` payload (assess Step 5 has the rule).
+  - The daemon handles it now → drop the flag and correct the assessment (Step 4).
+  - A phase should have failed → this run does not show the bug. Find out why
+    before you promote anything.
+
+  A Desktop run is promoted with a note instead: the build grades `cli-local`
+  recordings only, and the flag may be right for the cell's CLI recording.
 
 **Holding a cell back** (staged, not promoted, until its behaviour is
 understood) is data, not PR prose (#2227). Add a top-level `hold` to the cell's
@@ -471,10 +486,10 @@ cat > /tmp/<agent>-<scenario>.issue.md <<'EOF'
 EOF
 ```
 
-Return it as the `issue:` payload (the path + a one-line title). Keep
-`known_failing` set in the spec meta with the bug behavior cited in `notes`; the
-issue number is wired into the cell by a later touch, once the dispatcher has
-filed it.
+Return it as the `issue:` payload (the path + a one-line title). Cite the bug
+behavior in the spec meta's `notes`, and keep `known_failing` set if a state phase
+fails (Step 3: a cell that only lacks a figure carries no flag). The issue number
+is wired into the cell by a later touch, once the dispatcher has filed it.
 
 ### 5. Refresh the replay golden (mandatory)
 

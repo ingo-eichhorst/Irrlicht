@@ -25,7 +25,7 @@
 # filesystem), so the final `mv` is a rename, not a copy. It is dot-prefixed so
 # `recordings/*/` globs and Go's NewestRecordingDir can never see a candidate.
 #
-# atomic_promote <cell_dir> <rec_name> <populate_fn> [<validate_fn>]
+# atomic_promote <cell_dir> <rec_name> <populate_fn> [<validate_fn> [keep-passing-flagged]]
 #   populate_fn <dir>             fills the candidate recording dir; non-zero aborts
 #   validate_fn <cell_dir> <name> echoes a summary; non-zero rejects the
 #                                  candidate. A summary of EXACTLY
@@ -33,6 +33,8 @@
 #                                  "never reached a single phase" — see the
 #                                  known_failing exception below, which
 #                                  refuses on that value unconditionally.
+#   keep-passing-flagged          promote, with a note on stderr, what return 4
+#                                  below refuses
 #
 # Echoes the validator's summary on stdout (the caller stamps it into
 # manifest.json) for EVERY outcome that reaches the validator — a rejected or
@@ -97,11 +99,20 @@
 # check fails safe on a string, a number, null, or an object — see
 # atomic-promote_test.sh's "non-boolean known_failing" cases.
 #
+# known_failing with every phase passing is refused too. The flag covers the
+# state phases only (expected-validate grades nothing else), so
+# tools/replay-fixtures.sh fails the build on such a cell: "PASS (was
+# known_failing — drop the flag from expected.jsonl)". Promoting it without a
+# word left that to be found after the commit. The gate grades the newest
+# cli-local recording and CI runs no other profile, so a caller promoting for
+# another profile passes keep-passing-flagged: there the flag can be right for
+# the CLI's recording while this one passes.
+#
 # Returns: 0 promoted · 1 populate/move failed · 2 promoted despite failing
 # validation (expected.jsonl declares known_failing:true AND the validator
-# actually graded it) · 3 rejected by the validator. On a 1 or 3 return
-# nothing is added to <cell_dir> and no scratch remains. A 2 return promotes
-# exactly like 0 (the caller still gets the failing summary as the pass rate
+# actually graded it) · 3 rejected by the validator · 4 refused: known_failing
+# is declared and every phase passes. On a 1, 3 or 4 return nothing is added to
+# <cell_dir> and no scratch remains. A 2 return promotes exactly like 0 (the caller still gets the failing summary as the pass rate
 # to stamp into manifest.json) — callers MUST print something distinct for 2
 # so a deliberate known-failing promote never reads the same as a clean pass.
 
@@ -112,8 +123,20 @@
 # copies of the same string silently drifting apart.
 readonly VALIDATE_FAILED_SENTINEL="validate-failed"
 
+# declares_known_failing <cell_dir> — the cell's own meta line says so. This MUST
+# be `jq -e '... == true'` (type-strict equality on jq's exit status), never
+# `jq -r` compared against the bash string "true": a JSON STRING "true" satisfies
+# that just as well as the JSON boolean, and only the boolean is what the Go
+# validator's ExpectedMeta.KnownFailing bool field accepts. An unreadable or
+# missing jq, a malformed line and any non-boolean value all read as false. After
+# a failed validation false is the strict answer. After a passed one it is the
+# lenient one, but the validator has then parsed the same line itself.
+declares_known_failing() {
+  head -n1 "$1/expected.jsonl" | jq -e '.known_failing == true' >/dev/null 2>&1
+}
+
 atomic_promote() {
-  local cell_dir="$1" rec_name="$2" populate_fn="$3" validate_fn="${4:-}"
+  local cell_dir="$1" rec_name="$2" populate_fn="$3" validate_fn="${4:-}" passing_flagged="${5:-}"
   local scratch candidate final summary
   # promote_rc carries the known_failing exception (#1967) through to the
   # final return: the branch below sets it to 2 and falls through to the SAME
@@ -149,6 +172,12 @@ atomic_promote() {
     # would abort a SUCCESSFUL promote right before the mv.
     if summary="$("$validate_fn" "$scratch" "$rec_name")"; then
       if [[ -n "$summary" ]]; then echo "$summary"; fi
+      if declares_known_failing "$cell_dir"; then
+        if [[ "$passing_flagged" != "keep-passing-flagged" ]]; then
+          return 4
+        fi
+        echo "atomic_promote: expected.jsonl declares known_failing, but every phase passes; promoted because the caller keeps such a recording" >&2
+      fi
     else
       if [[ -n "$summary" ]]; then echo "$summary"; fi
       # #1967 QA (second finding): a validate_fn reporting EXACTLY the
@@ -164,20 +193,13 @@ atomic_promote() {
         return 3
       fi
       # #1967: known_failing:true is a deliberate, narrow exception to B2 —
-      # see the header comment, in particular the paragraph on why this MUST
-      # be `jq -e '... == true'` (type-strict equality on jq's exit status),
-      # never `jq -r` compared against the bash string "true" (which a JSON
-      # STRING "true" satisfies just as well as the JSON boolean, and only
-      # the boolean is what the Go validator's ExpectedMeta.KnownFailing
-      # bool field accepts). An unreadable/missing jq, malformed
-      # expected.jsonl, or any non-boolean value all make `-e` exit non-zero,
-      # so "cannot look" (or "looked and it wasn't a real boolean") both
-      # default to the STRICT refusal below, never to the lenient bypass.
-      # Falls through to the SAME mv logic a clean pass uses (setting
-      # promote_rc rather than returning) — a non-known_failing candidate
-      # still hits the unconditional `return 3` and never reaches the mv at
-      # all.
-      if head -n1 "$cell_dir/expected.jsonl" | jq -e '.known_failing == true' >/dev/null 2>&1; then
+      # see the header comment. "Cannot look" and "looked and it wasn't a real
+      # boolean" both make declares_known_failing false here, which is the
+      # STRICT refusal below, never the lenient bypass. Falls through to the
+      # SAME mv logic a clean pass uses (setting promote_rc rather than
+      # returning) — a non-known_failing candidate still hits the
+      # unconditional `return 3` and never reaches the mv at all.
+      if declares_known_failing "$cell_dir"; then
         promote_rc=2
       else
         return 3
