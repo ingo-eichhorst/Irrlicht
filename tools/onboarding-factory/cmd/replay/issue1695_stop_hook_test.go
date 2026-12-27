@@ -169,7 +169,14 @@ var stopHookCensus = map[string]stopRecording{
 	"mistral-vibe-v3/scenarios/1-1_session-start/recordings/2026-12-01-21-14-11_irrlichd-0.6.10+e610ec3/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
 	},
+	"mistral-vibe-v3/scenarios/1-2_session-end/recordings/2026-12-27-12-46-38_irrlichd-0.6.12+5d1a7dc/transcript.jsonl": {
+		Stops: 2, Reproduced: 1,
+		Why: "some Stops name a session the replay does not drive",
+	},
 	"mistral-vibe-v3/scenarios/1-3_long-idle-live-session/recordings/2026-12-01-22-11-40_irrlichd-0.6.10+d423ad5/transcript.jsonl": {
+		Stops: 2, Reproduced: 2,
+	},
+	"mistral-vibe-v3/scenarios/1-4_session-resume/recordings/2026-12-27-12-51-30_irrlichd-0.6.12+5d1a7dc/transcript.jsonl": {
 		Stops: 2, Reproduced: 2,
 	},
 	"mistral-vibe-v3/scenarios/2-10_mid-turn-message-queued/recordings/2026-12-25-00-43-12_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
@@ -207,6 +214,10 @@ var stopHookCensus = map[string]stopRecording{
 	},
 	"mistral-vibe-v3/scenarios/2-5_synchronous-slash-command/recordings/2026-12-25-00-39-35_irrlichd-0.6.11+8bcb342/transcript.jsonl": {
 		Stops: 1, Reproduced: 1,
+	},
+	"mistral-vibe-v3/scenarios/4-1_multiple-sessions-same-cwd/recordings/2026-12-27-12-52-31_irrlichd-0.6.12+5d1a7dc/transcript.jsonl": {
+		Stops: 3, Reproduced: 2,
+		Why: "some Stops name a session the replay does not drive",
 	},
 	"mistral-vibe-v3/scenarios/5-1_token-accounting/recordings/2026-12-01-21-08-29_irrlichd-0.6.10+75b6f7e/transcript.jsonl": {
 		Stops: 3, Reproduced: 3,

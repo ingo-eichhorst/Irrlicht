@@ -1,0 +1,105 @@
+{
+  "scenario_id": "session-resume",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "session-resume",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `vibe --resume <id>` reopens a session by the name of its unified/<id> folder; Vibe prints that command when it quits. Seen on 3.2.9 in the 2026-12-27 probes: the TUI says \"Resumed session <last 8 of the id>\" and shows the earlier turn, and no second store appears.\n\n2. **daemon_capability = full.** The daemon's session id is that folder's name, so it is the same in both processes. In the recording the row goes with the first process and comes back under the same id, bound to the second pid, when the next prompt is journaled.\n\n3. **driver_capability = ready.** exit_clean and resume are ported. resume waits for the \"Resumed session\" line with the right id, so a Vibe that opened something else fails the run.\n\n## Between the resume and the next prompt\n\nAfter an `/exit`, `--resume` writes nothing to the journal. Until the next prompt (8.6 s in the recording) the daemon shows the resumed Vibe as a proc-<PID> placeholder in ready. The prompt replaces the placeholder with the session's own row, which starts in working.\n\nAfter a kill in mid-turn it is different: in a 2026-12-27 probe on 3.2.9 the resumed Vibe took the cut turn up again and completed it by itself. This cell does not record that.\n\n## Segments\n\nThe journal goes on in the empty segment that the first turn's end had opened, with the next sequence number, so the merged transcript has no gap and the sidecar replay covers both processes.",
+      "caveats": [
+        "\"State ready initially\" is met by the placeholder row, not by the session's own: see \"Between the resume and the next prompt\".",
+        "Vacuous-pass check: the spec shows that the session id and its row come back, not that Vibe still knows the earlier conversation. The driver's check for the \"Resumed session\" line is what ties the second process to a resume.",
+        "The 12 s sleep after exit_clean is longer than the 10 s in which the daemon ignores a session it has just deleted (deletedCooldown in session_detector.go). Here the first write after the resume came 23.8 s after the exit.",
+        "That the second pid differs from the first is not asserted: the spec has no form for comparing two pids, and in \"two processes were seen\" the placeholder's own pid_discovered can be the second one. In the recording the session is bound to 39149, then to 47751.",
+        "The replay adds a debounce-coalesced ready → working → ready about 2 s after the second turn, which the live daemon did not show in this recording: the 2-1 cell's documented caveat."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "\"session lifetimes\": what Vibe 3.2.9 did in the 2026-12-27 probes, and the steps built on it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/unified.go",
+          "note": "a 3.x session is its unified/<id> folder, so its id outlives a process"
+        },
+        {
+          "kind": "file",
+          "ref": "core/application/services/pid_manager.go",
+          "note": "HandleProcessExit: a bound pid that goes away is process_exited, and the session row goes with it"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd with the first prompt as its positional argument",
+        "The resume step launches `vibe --resume <the unified/<id> folder's name>` in the same cwd and waits for \"Resumed session\"; the next send is typed"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "exit_clean"
+        },
+        {
+          "type": "sleep",
+          "seconds": 12
+        },
+        {
+          "type": "resume"
+        },
+        {
+          "type": "sleep",
+          "seconds": 6
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: again"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "one unified/<id> session with a working → ready arc in each of two processes",
+        "process_exited and transcript_removed between them, then a proc-<PID> placeholder in ready",
+        "the second arc on the same session id, with a pid bound to it again"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}

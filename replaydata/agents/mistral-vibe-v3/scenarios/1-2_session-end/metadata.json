@@ -1,0 +1,136 @@
+{
+  "scenario_id": "session-end",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "session-end",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `/exit` ends Vibe with no dialog, and it can be killed like any process. Seen on 3.2.9 in the 2026-12-27 probes and in the recording: gone 0.4 s after `/exit`.\n\n2. **daemon_capability = full.** vibe-rs is the pane's own process, and the daemon binds its pid by cwd. When that pid goes, the daemon records process_exited and removes the row in the same step (1 ms or less in the recording), whether the session was ready or working. The third session was killed 4.0 s into a turn and did not stay in working: its row went.\n\n3. **driver_capability = ready.** exit_clean, restart and sigkill are ported. Each checks its own effect: /exit must end the process within 15 s, kill -9 must leave no pid, and a relaunch must reach a TUI that takes keys.\n\n## Why three variants, when the 2.x cell has two\n\nVibe 2.x writes a turn only when it completes, so a kill in mid-turn left no session to look at. Vibe 3.x journals the turn from its start, so the third variant can be recorded.\n\n## Segments and sessions\n\nThe transcript is the three sessions' merged journals, one after the other, and segments.json names each segment's session (schema_version 2). The sidecar replay follows the first session only.",
+      "caveats": [
+        "The golden covers variant 1 only: the sidecar replay follows one session. Variants 2 and 3 are held by the spec against events.jsonl.",
+        "Vacuous-pass check: nothing in events.jsonl tells an /exit from a kill (both are process_exited with the same reason), so the spec would also pass on three kills. That the first was an /exit rests on the driver, which fails the run unless Vibe was there before the /exit and gone after it.",
+        "In the third session the proc-<PID> placeholder stayed beside the session's own row for the 4.0 s until the kill: two rows for one Vibe. In the second it went after 1.1 s. The spec asserts nothing about the placeholder.",
+        "Variant 3 depends on the prompt still running when the kill comes, 4 s after it. A model that finishes the list sooner fails v3_work, which allows no ready.",
+        "The scenario's \"state moves to ready first if it was working\" is not what happens: the row is removed from working, with no transition. Its codex sibling's spec says the same of its recording.",
+        "v1_end and v2_end allow no later working. Some 3.x recordings of this column show a sub-millisecond ready → working → ready flip seconds after a turn; this one does not. A new recording that has the flip would fail there.",
+        "The replay adds a debounce-coalesced ready → working → ready about 2 s after each turn of the session it follows, which the live daemon did not show in this recording: the 2-1 cell's documented caveat.",
+        "tokens_nonzero reads a parse of the joined transcript, so it holds if any one of the three sessions carried tokens."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "\"session lifetimes\": what Vibe 3.2.9 did in the 2026-12-27 probes, and the steps built on it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/application/services/pid_manager.go",
+          "note": "HandleProcessExit: a bound pid that goes away is process_exited, and the session row goes with it"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/pid.go",
+          "note": "the pid binds by command line and cwd; nothing in the store names it"
+        },
+        {
+          "kind": "file",
+          "ref": "tools/onboarding-factory/cmd/replay/segment_layout.go",
+          "note": "schema_version 2: one layout for several sessions, and how the replay cuts out the one it follows"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "a model that needs more than 4 s to write the numbers from 1 to 600 in words"
+      ],
+      "setup": [
+        "Session 1 starts in <staging>/cwd with the first prompt as Vibe's positional argument. Each restart step launches Vibe without a prompt in <staging>/cwd-2 and cwd-3, waits until it takes keys, and the next send is typed",
+        "Every session's journal segments are archived under <staging>/vibe3-journal/<id>/ and merged into one transcript per session, which the rig joins in run order"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "exit_clean"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        },
+        {
+          "type": "restart"
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "sigkill"
+        },
+        {
+          "type": "sleep",
+          "seconds": 6
+        },
+        {
+          "type": "restart"
+        },
+        {
+          "type": "send",
+          "text": "Write the numbers from 1 to 600 in words, one per line. Output only the list."
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "sigkill"
+        },
+        {
+          "type": "sleep",
+          "seconds": 8
+        }
+      ],
+      "verify": [
+        "three unified/<id> sessions, one after the other, each with its own pid",
+        "sessions 1 and 2 end their turn in ready and stay ready until process_exited",
+        "session 3 goes from working to process_exited with no ready between them",
+        "each session's transcript_removed within 1 s of its process_exited"
+      ],
+      "settings": {},
+      "timeout_seconds": 240
+    }
+  }
+}

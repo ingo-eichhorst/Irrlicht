@@ -319,12 +319,20 @@ type catalogCensus struct {
 // The replay places the compaction within 3 ms of the daemon's own log and
 // diverges only by that same ready → working → ready after each of the two
 // turns.
+//
+// #2190's lifetimes, 1-2, 1-4 and 4-1 on Vibe 3.2.9, add three to each of the
+// same three fields. Two of those recordings hold several sessions, and the
+// comparison is of the first one, the one the replay follows. All three have
+// the same ready → working → ready after a turn (in 1-4 only after the second,
+// in 4-1 after both), and a session the daemon admitted as working where the
+// replay starts it from ready: the first in 1-2 and 4-1, and in 1-4 the resumed
+// one, whose row returns in working. No other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                448,
+	Recordings:                451,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 200,
-	DivergentByCountsAndKinds: 199,
+	Divergent:                 203,
+	DivergentByCountsAndKinds: 202,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }
