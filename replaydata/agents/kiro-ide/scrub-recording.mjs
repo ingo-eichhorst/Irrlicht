@@ -13,15 +13,18 @@
 // (session_start), a session context (agent_note), the request ids of the
 // account's calls, and host paths with the user's name. The run's own store and
 // workspace get fixed names; any other path of the host is refused. The replay
-// needs none of them (core/adapters/inbound/agents/kirov3/parser.go reads none).
+// reads one of them, the workspace, as the session's directory, and a fixed name
+// does for that.
 //
-// KNOWN FIELDS ONLY. Every field of every row type is listed below, to keep or
-// to replace. A type or field that is not listed is refused, not passed on and
-// not blanked: a new Kiro version has to be looked at once.
+// KNOWN FIELDS ONLY. Every field of every row type is listed below, and every
+// field of session.json (transcript.json in a recording), to keep or to replace.
+// A type or field that is not listed is refused, not passed on and not blanked:
+// a new Kiro version has to be looked at once.
 //
 // SAME LENGTH. The daemon's events carry the transcript's size at each look,
 // and the replay cuts the file at those sizes. So a cleaned row is filled up
-// with spaces to its old byte length, which JSON allows.
+// with spaces to its old byte length, which JSON allows. session.json has no
+// recorded size and is simply written again.
 
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
@@ -74,6 +77,27 @@ const ROWS = {
   },
 };
 
+const SESSION = {
+  schemaVersion: KEEP, dataModelVersion: KEEP, id: KEEP, title: KEEP, status: KEEP,
+  createdAt: KEEP, lastModifiedAt: KEEP,
+  "workspacePaths[]": "/workspace", "rootPaths[]": "/workspace",
+  modelId: KEEP, "modelNamedBy.modelId": KEEP, "modelNamedBy.by": KEEP,
+  "contextSnapshotModelDisplay.modelId": KEEP, "contextSnapshotModelDisplay.display": KEEP,
+  "skillCatalogueContextWindow.modelId": KEEP, "skillCatalogueContextWindow.tokens": KEEP,
+  agentMode: KEEP, autopilot: KEEP, workflowLaunch: KEEP, workflowsEnabled: KEEP,
+  semanticReviewEnabled: KEEP, codeReviewEnabled: KEEP, ftaEnabled: KEEP,
+  specPlanEnabled: KEEP, specWorkflow: KEEP, specSkipClarificationEnabled: KEEP,
+  disableAutoCompaction: KEEP,
+  "memoryConfig.mode": KEEP, "memoryConfig.reflection": KEEP,
+  memoryConfigSource: KEEP, memoryToolProfile: KEEP,
+  "_meta.kiro.policyPreset[]": KEEP, "_meta.kiro.shellType": KEEP,
+  "_meta.kiro.settings.compaction.enabled": KEEP,
+  "_meta.kiro.settings.compaction.autoCompactionThreshold": KEEP,
+  "_meta.kiro.settings.codeReview.enabled": KEEP,
+  "_meta.kiro.settings.goal.enabled": KEEP,
+  "_meta.kiro.settings.workflows.enabled": KEEP,
+};
+
 const HOST_TRACES = [
   ["a home directory", /\/(?:Users|home)\/[^/"\s]+/],
   ["a temp directory of the host", /\/(?:private|tmp|var\/folders)\//],
@@ -81,24 +105,29 @@ const HOST_TRACES = [
   ["an AWS account or profile id", /\barn:aws/],
 ];
 
-// cleanRow replaces the listed fields of one parsed row and returns the names
-// of the fields nobody has looked at yet.
-function cleanRow(row) {
-  const type = row?.payload?.type;
-  if (!Object.hasOwn(ROWS, type)) return [`row type "${type}"`];
-  const known = { ...COMMON, ...ROWS[type] };
+// cleanFields replaces the listed fields of a parsed document and returns the
+// names of the fields nobody has looked at yet.
+function cleanFields(doc, known, where) {
   const unknown = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {
       const at = Array.isArray(node) ? `${path}[]` : path ? `${path}.${key}` : key;
       const value = node[key];
       if (value !== null && typeof value === "object") walk(value, at);
-      else if (!Object.hasOwn(known, at)) unknown.push(`field ${at} of a ${type} row`);
+      else if (!Object.hasOwn(known, at)) unknown.push(`field ${at} of ${where}`);
       else if (known[at] !== KEEP) node[key] = known[at];
     }
   };
-  walk(row, "");
-  return unknown;
+  walk(doc, "");
+  return unknown.map(notListed);
+}
+
+const notListed = (what) => `${what} is not in scrub-recording.mjs: look at it, then list it`;
+
+function cleanRow(row) {
+  const type = row?.payload?.type;
+  if (!Object.hasOwn(ROWS, type)) return [notListed(`row type "${type}"`)];
+  return cleanFields(row, { ...COMMON, ...ROWS[type] }, `a ${type} row`);
 }
 
 function cleanTranscript(before, replacePaths) {
@@ -112,7 +141,7 @@ function cleanTranscript(before, replacePaths) {
       problems.add(`transcript line ${i + 1} is not JSON`);
       return line;
     }
-    cleanRow(row).forEach((u) => problems.add(`${u} is not in scrub-recording.mjs: look at it, then list it`));
+    cleanRow(row).forEach((p) => problems.add(p));
     const clean = replacePaths(JSON.stringify(row));
     const spare = Buffer.byteLength(line) - Buffer.byteLength(clean);
     if (spare < 0) problems.add(`transcript line ${i + 1} grew by ${-spare} bytes, so the recorded sizes would no longer fit`);
@@ -120,6 +149,22 @@ function cleanTranscript(before, replacePaths) {
   });
   return { after: lines.join("\n"), problems };
 }
+
+function cleanSession(before, replacePaths) {
+  let doc;
+  try {
+    doc = JSON.parse(before);
+  } catch {
+    doc = null;
+  }
+  if (doc === null || typeof doc !== "object") return { after: before, problems: ["session.json is no JSON object"] };
+  const problems = cleanFields(doc, SESSION, "session.json");
+  return { after: `${replacePaths(JSON.stringify(doc, null, 2))}\n`, problems };
+}
+
+// CLEANERS has the files of the recording that Kiro wrote. Every other one is
+// the daemon's or the rig's.
+const CLEANERS = { "transcript.jsonl": cleanTranscript, "transcript.json": cleanSession };
 
 // holdsWord finds a name that stands on its own, dots in it included: "ingo" in
 // "by ingo." but not in "ingots".
@@ -144,8 +189,8 @@ function check(dir) {
   return files.flatMap((name) => {
     const text = readFileSync(join(dir, name), "utf8");
     const problems = hostTraces(name, text);
-    if (isTranscript(name)) {
-      const { after, problems: more } = cleanTranscript(text, (s) => s);
+    if (CLEANERS[name]) {
+      const { after, problems: more } = CLEANERS[name](text, (s) => s);
       problems.push(...more);
       if (after !== text) problems.push(`${name} still holds text that is to be removed`);
     }
@@ -174,8 +219,8 @@ function scrub(dir, workspace) {
   for (const name of files) {
     const before = readFileSync(join(dir, name), "utf8");
     let after = replacePaths(before);
-    if (isTranscript(name)) {
-      const r = cleanTranscript(before, replacePaths);
+    if (CLEANERS[name]) {
+      const r = CLEANERS[name](before, replacePaths);
       after = r.after;
       problems.push(...r.problems);
     }

@@ -5,6 +5,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/antigravity"
 	"irrlicht/core/adapters/inbound/agents/dsh"
+	"irrlicht/core/adapters/inbound/agents/kiroide"
 	"irrlicht/core/application/replayengine"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
@@ -58,6 +59,11 @@ func finalizeSummary(report *replayReport, consumed int, stateDurations map[stri
 		if (adapter == antigravity.AdapterName || adapter == dsh.AdapterName) && lastMetrics.TotalTokens > 0 {
 			report.Summary.TotalTokens = lastMetrics.TotalTokens
 			report.Summary.ContextWindow = lastMetrics.ContextWindow
+			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
+		}
+		// Kiro IDE writes its fill as a percentage and no token count (#513), and
+		// without a count the tailer passes that percentage on (#2192).
+		if adapter == kiroide.AdapterName && lastMetrics.TotalTokens == 0 {
 			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
 		}
 		report.Summary.ExecutionConfidence = replayengine.TailerToDomain(lastMetrics).ExecutionConfidence

@@ -189,7 +189,7 @@ scrub_red "an unknown row type passed on" \
   '  if (!Object.hasOwn(ROWS, type)) return [`row type "${type}"`];' '  if (!Object.hasOwn(ROWS, type)) return [];' \
   "a row type: refused"
 scrub_red "an unknown field passed on" \
-  'unknown.push(`field ${at} of a ${type} row`);' '{}' \
+  'unknown.push(`field ${at} of ${where}`);' '{}' \
   "a number: refused"
 scrub_red "a refused recording written all the same" \
   '  if (problems.length === 0) cleaned.forEach' '  cleaned.forEach' \
@@ -222,6 +222,15 @@ scrub_red "--check blind for an account id" \
 scrub_red "--check blind for text to remove" \
   '      if (after !== text) problems.push' '      if (false) problems.push' \
   "a trace id put back: red"
+scrub_red "session.json passed on unseen" \
+  ', "transcript.json": cleanSession };' ' };' \
+  "a field of session.json: refused"
+scrub_red "the workspace of session.json kept" \
+  '"workspacePaths[]": "/workspace"' '"workspacePaths[]": KEEP' \
+  "another workspace put back into session.json: red"
+scrub_red "a broken session.json passed on" \
+  'problems: ["session.json is no JSON object"] };' 'problems: [] };' \
+  "a broken session.json: refused"
 scrub_red "--check of nothing passes" \
   $'  const files = recordingFiles(dir);\n  if (!files.some(isTranscript)) return [`${dir} has no transcript.jsonl: nothing was checked`];' '  const files = recordingFiles(dir);' \
   "a directory without a transcript is no pass"

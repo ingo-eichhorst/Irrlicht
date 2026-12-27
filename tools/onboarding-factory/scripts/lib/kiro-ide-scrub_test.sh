@@ -26,7 +26,7 @@ TRACE="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 REQUEST="7b1f6cf4-0000-4000-8000-00000000abcd"
 
 # recording <name> [extra transcript row] stages a raw recording: Kiro's row
-# types as 1.7.76 writes them, with made-up personal values.
+# types and its session.json as 1.7.76 writes them, with made-up personal values.
 recording() {
   local d="$TMP/$1"
   mkdir -p "$d"
@@ -38,6 +38,10 @@ recording() {
     printf '{"id":"d","timestamp":"t","payload":{"type":"turn_end","stopReason":"end_turn","executionId":"e","turnId":"e"}}\n'
     printf '{"id":"e","timestamp":"t","payload":{"type":"session_start","agentType":"default-v2","content":"# Kiro - System Prompt. Home Directory: %s, and much more vendor text","messageId":"m"}}\n' "$HOME"
   } > "$d/transcript.jsonl"
+  jq -n --arg w "$WORK" '{schemaVersion:"1.0.0",id:"sess_1",title:"Ok",agentMode:"vibe",workspacePaths:[$w],rootPaths:[$w],
+    modelId:"qwen3-coder-next",modelNamedBy:{modelId:"qwen3-coder-next",by:"client"},ftaEnabled:false,
+    skillCatalogueContextWindow:{modelId:"qwen3-coder-next",tokens:256000},status:"idle",
+    _meta:{kiro:{policyPreset:["edit-workspace"],settings:{goal:{enabled:false}}}}}' > "$d/transcript.json"
   printf '{"seq":1,"kind":"transcript_new","transcript_path":"%s/sessions/h/sess_1/messages.jsonl","cwd":"%s"}\n' "$STORE" "$WORK" > "$d/events.jsonl"
   cp -R "$d" "$d.raw"
 }
@@ -59,6 +63,10 @@ assert_eq "the rows the replay reads are untouched" \
   "$(jq -c 'select(.payload.type == "turn_end")' "$TMP/good.raw/transcript.jsonl")" "$(jq -c 'select(.payload.type == "turn_end")' "$TMP/good/transcript.jsonl")"
 assert_eq "the prompt is kept" "Say ok, grüße" "$(jq -r 'select(.payload.type == "user") | .payload.content' "$TMP/good/transcript.jsonl")"
 assert_eq "the store and the workspace get fixed names" "/kiro-home/sessions/h/sess_1/messages.jsonl /workspace" "$(jq -r '"\(.transcript_path) \(.cwd)"' "$TMP/good/events.jsonl")"
+assert_eq "session.json: the paths get the fixed name, the model stays" '["/workspace"] ["/workspace"] qwen3-coder-next' \
+  "$(jq -r '"\(.workspacePaths) \(.rootPaths) \(.modelId)"' "$TMP/good/transcript.json")"
+assert_eq "session.json: nothing else changed" "$(jq -S 'del(.workspacePaths, .rootPaths)' "$TMP/good.raw/transcript.json")" \
+  "$(jq -S 'del(.workspacePaths, .rootPaths)' "$TMP/good/transcript.json")"
 check "$TMP/good"
 assert_eq "and it passes its own check" "0:" "$RC:$OUT"
 
@@ -77,8 +85,22 @@ recording new-number '{"id":"x","timestamp":"t","payload":{"type":"turn_start","
 refused new-number "a number" "field payload.account of a turn_start row"
 recording broken-line '{"id":"x","timestamp"'
 refused broken-line "a broken line" "is not JSON"
+# session <name> <jq program> stages a recording whose session.json that program changed.
+session() {
+  recording "$1"
+  jq "$2" "$TMP/$1.raw/transcript.json" > "$TMP/$1/transcript.json"
+  cp "$TMP/$1/transcript.json" "$TMP/$1.raw/transcript.json"
+}
+session session-field '.accountId = "123456789012"'
+refused session-field "a field of session.json" "field accountId of session.json"
+session session-switch '._meta.kiro.settings.sync = {enabled: false}'
+refused session-switch "a switch of session.json that is off" "field _meta.kiro.settings.sync.enabled of session.json"
+recording session-broken; printf '{"id":' | tee "$TMP/session-broken/transcript.json" > "$TMP/session-broken.raw/transcript.json"
+refused session-broken "a broken session.json" "session.json is no JSON object"
 
 echo "== personal text in a field that is kept is refused =="
+session session-title '.title = "Write to someone@example.com"'
+refused session-title "a mail address in the title of session.json" "a mail address"
 recording mail '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"write to someone@example.com"}}'
 refused mail "a mail address" "a mail address"
 recording name "{\"id\":\"x\",\"timestamp\":\"t\",\"payload\":{\"type\":\"assistant\",\"content\":\"hello $ME, ok\"}}"
@@ -162,6 +184,13 @@ recording traced; scrub traced
 sed "s/00-0\{32\}-0\{16\}-00/$TRACE/" "$TMP/traced/transcript.jsonl" > "$TMP/t" && mv "$TMP/t" "$TMP/traced/transcript.jsonl"
 check "$TMP/traced"
 assert_has "a trace id put back: red" "still holds text that is to be removed" "$OUT"
+recording rooted; scrub rooted
+jq '.workspacePaths = ["/srv/client"]' "$TMP/rooted.raw/transcript.json" > "$TMP/rooted/transcript.json"
+check "$TMP/rooted"
+assert_has "another workspace put back into session.json: red" "transcript.json still holds text that is to be removed" "$OUT"
+jq '.region = "eu"' "$TMP/good/transcript.json" > "$TMP/rooted/transcript.json"
+check "$TMP/rooted"
+assert_has "an unknown field in session.json: red" "field region of session.json" "$OUT"
 mkdir -p "$TMP/empty"; check "$TMP/empty"
 assert_has "a directory without a transcript is no pass" "nothing was checked" "$OUT"
 

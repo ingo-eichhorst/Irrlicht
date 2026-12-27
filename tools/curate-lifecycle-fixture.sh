@@ -242,7 +242,9 @@ fi
 # <base>.json sidecar next to the <base>.jsonl transcript, which the parser
 # reads at turn_done and the replay engine stages next to its scratch copy
 # (#599). Capture it as transcript.json so replay reproduces the metrics.
+# Kiro IDE's is the session.json beside messages.jsonl (#2192).
 SIDECAR_SRC="${TRANSCRIPT%.jsonl}.json"
+[[ "$ADAPTER" != "kiro-ide" ]] || SIDECAR_SRC="$(dirname "$TRANSCRIPT")/session.json"
 if [[ "$TRANSCRIPT" == *.jsonl && -f "$SIDECAR_SRC" ]]; then
   cp "$SIDECAR_SRC" "$SCENARIO_DIR/transcript.json"
   echo "wrote $SCENARIO_DIR/transcript.json (metadata sidecar)"

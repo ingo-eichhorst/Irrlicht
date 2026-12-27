@@ -289,7 +289,7 @@ func (b *bundle) drovesOneSession() bool {
 
 // untimedPatterns are the bundle files known to carry no per-line time.
 var untimedPatterns = []struct{ pattern, note string }{
-	{scenarioDir + "transcript.json", "kiro-cli metadata sidecar, not a transcript"},
+	{scenarioDir + "transcript.json", "Kiro metadata sidecar, not a transcript"},
 	{"driver.log", "driver stderr, no per-line time"},
 	{"*/driver.log", "driver stderr, no per-line time"},
 	{"driver.log.stdout*", "tmux pipe-pane stream, no per-line time"},
