@@ -1,0 +1,88 @@
+{
+  "scenario_id": "autonomous-loop",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.85,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "autonomous-loop",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.85,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** `/goal <objective>` keeps Vibe working turn after turn, with no prompt between them, until the model marks the goal complete. This is the loop the scenario describes. (`/loop`, the 2.x cell's command, still works on 3.2.9, but it repeats a prompt on a timer and reaches no goal.)\n\n2. **daemon_capability = full, turn by turn.** The recording has three turns the user did not start. Each is ready → working → ready on the one session, and after the third the row stays in ready.\n\n3. **driver_capability = ready.** The slash step types /goal and a sleep covers the loop. The driver refuses a send or a wait_turn after a /goal, because the goal's own turns count as completed turns.\n\n## What the scenario asks for and does not get\n\nThe scenario wants working from start to end, with no ready between the turns. The daemon goes to ready at each turn's end, as the claudecode and Vibe 2.x cells of this scenario do. Vibe started the next turn 0.9 s and 0.4 s after the last one had ended; the daemon showed it 4.5 s and 4.0 s after the ready. That is 3.6 s and 3.5 s after the new turn's first records and 2.0 s after a second burst of them, because every write moves the end of the window. This is #2334, for which PR #2336 is open.",
+      "caveats": [
+        "Between two turns the row shows ready for about four seconds, most of it while Vibe is already working. A goal whose turns are shorter than that can look idle: in a probe with one-word turns the second turn's working and ready came in the same millisecond.",
+        "Vacuous-pass check: three prompts typed by a user would pass the phases. The transcript assertion is what needs the loop: three turn/start commands with \"injected\": true, which no other recording of this column has.",
+        "The number of turns is the model's choice. Fewer than three fails the spec; a fourth fails t3_end, which allows no later working.",
+        "The first prompt runs sleep 5 on purpose. In an earlier run a one-word first turn ended before the daemon had admitted the session, and the daemon settled that turn only when the /goal came."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "the slash section: what /goal did in the 2026-12-27 probes"
+        },
+        {
+          "kind": "event",
+          "ref": "this recording, transcript.jsonl",
+          "note": "three turn/start commands with params.injected true after one session/context/inject"
+        },
+        {
+          "kind": "issue",
+          "ref": "#2334",
+          "note": "the window that stays open after a turn-end hook and moves with every write"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (recorded on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --auto-approve (bypass_tool_permissions); the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Run the shell command 'sleep 5' once, then reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "slash",
+          "text": "/goal In each turn run the shell command 'sleep 5' exactly once and then end your turn. The goal is complete once you have done this in three separate turns."
+        },
+        {
+          "type": "sleep",
+          "seconds": 75
+        }
+      ],
+      "verify": [
+        "three turns after the /goal, none of them typed",
+        "ready → working → ready for each, on one session",
+        "no working after the last one"
+      ],
+      "settings": {
+        "bypass_tool_permissions": true
+      },
+      "timeout_seconds": 240
+    }
+  }
+}

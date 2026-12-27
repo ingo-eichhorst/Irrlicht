@@ -1,0 +1,89 @@
+{
+  "scenario_id": "subagent-orphan-cleanup",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "bug",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "subagent-orphan-cleanup",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "bug",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** Killed with SIGKILL while its subagent runs, Vibe leaves the child's store with a running turn that never ends.\n\n2. **daemon_capability = bug, but no orphan shows.** The daemon never tracks the child (3-1), so there is nothing to clean up: in the probe the parent's row went with its process and nothing was left behind. The scenario wants a child row that is linked and then cleaned up, and that row does not exist.\n\n3. **driver_capability = ready.** sigkill is a step of this driver since the lifecycle slice.\n\nNeeded: admit a child-* store as a child session, linked by its envelope's parentSessionId, without letting it take the parent's pid, and end it with its own idle envelope. This cell is then the check that a killed Vibe leaves no child in working.",
+      "caveats": [
+        "KNOWN FAILING: the child phases have nothing to match today. parent_exit and parent_gone hold.",
+        "Vacuous-pass check: with no child tracked, \"no orphan is left in working\" is true of an empty set. The child phases keep the cell from passing on that.",
+        "The kill comes a fixed 12 s after the prompt. The child must be running by then and must not be done: in the probe its store came 4 s after the parent's, and its turn was still running when the kill came 4 s later.",
+        "Seen once and not explained: when Vibe was started within seconds of the daemon and killed before the daemon had read its store, the session was admitted 1.4 s after the process had ended, in ready and with no pid. It went to working 2.0 s later and was still there when the probe ended after another 11 s. With a settled daemon it did not happen.",
+        "Not recorded: the assessment rests on probes and on the code it names."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/pkg/transcript/vibe_cwd.go:38",
+          "note": "VibeUnifiedSessionDir answers \"\" for unified/child-*/: subagents are not tracked, by decision (#2188)"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/hooks.go:28",
+          "note": "a subagent's own post_agent hook is dropped"
+        },
+        {
+          "kind": "event",
+          "ref": "Vibe 3.2.9 session store",
+          "note": "unified/child-<24 hex>/ with its own journal; its envelope's session has parentSessionId and rootSessionId; the parent journals agents.spawn and self.wait effects"
+        },
+        {
+          "kind": "event",
+          "ref": "2026-12-27 probes on Vibe 3.2.9 with a recording daemon beside it (grant-all, own IRRLICHT_HOME, its sessions API read every 0.5 s)",
+          "note": "probe F2: child running, kill -9, the parent row gone at the next reading, no row left; probe F: the late admission in the caveat"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (written for on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --auto-approve (bypass_tool_permissions); the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Start one explore subagent and give it only this task: write the numbers from 1 to 800 in words, one per line. Wait for it to finish, then reply with exactly: done"
+        },
+        {
+          "type": "sleep",
+          "seconds": 12
+        },
+        {
+          "type": "sigkill"
+        },
+        {
+          "type": "sleep",
+          "seconds": 15
+        }
+      ],
+      "verify": [
+        "the parent's row goes with its process",
+        "the child was linked and is gone too, with no working or waiting after the kill (known failure)"
+      ],
+      "settings": {
+        "bypass_tool_permissions": true
+      },
+      "timeout_seconds": 240
+    }
+  }
+}

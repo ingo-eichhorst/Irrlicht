@@ -1,0 +1,80 @@
+{
+  "scenario_id": "task-list",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "bug",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.95,
+    "notes": "agent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "task-list",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "bug",
+      "driver_capability": "ready",
+      "confidence": 0.95,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** The `vibe.todo` tool replaces the whole list on each call. In both probes the model made seven calls: one that created the three items, then two for each of them, in_progress and completed.\n\n2. **daemon_capability = bug.** The list is on disk and the adapter does not read it. Every call is an effect entry in the journal whose `detail.input.todos` holds id, content and status. applyEffectEntry takes the tool's id and name only. The live row's `tasks` was empty in all 25 readings, 10 during the turn and 15 after it.\n\n3. **driver_capability = ready.** One turn with a long prompt.\n\nNeeded in the adapter: turn the todos of a completed vibe.todo effect into the task list (the whole list each time).",
+      "caveats": [
+        "KNOWN FAILING: every phase holds today, so the marker alone carries the verdict. The items can be asserted (session_update_assertions on session.metrics.tasks, as the deepseek-harness cell does) once a recording has a session_updates.jsonl. This driver has no capture_session_updates step yet, and the test suite takes no such assertion on a cell without a recording.",
+        "The phases check the first 4 s of the turn for a ready; it lasted 7.2 s in probe I. A ready later in the turn would pass until a recording allows an event assertion on their number.",
+        "Vacuous-pass check: any turn with a tool call passes the phases. The three items in the sessions API are what the cell is for, and only a look at the live row shows them.",
+        "The model decides how it walks the list. An item set straight to completed would still be three items.",
+        "Not recorded: the assessment rests on probes and on the code it names."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go:296",
+          "note": "applyEffectEntry: ToolUse{ID, Name}, nothing from detail.input"
+        },
+        {
+          "kind": "event",
+          "ref": "Vibe 3.2.9 journal",
+          "note": "projection_delta append_entry/replace_entry, entry.detail.toolName \"vibe.todo\", entry.detail.input {action: write, todos: [{id, content, status, priority}]}"
+        },
+        {
+          "kind": "event",
+          "ref": "2026-12-27 probes on Vibe 3.2.9 with a recording daemon beside it (grant-all, own IRRLICHT_HOME, its sessions API read every 0.5 s)",
+          "note": "probe I, on a settled daemon: seven todo calls, tasks null in every reading; probe D the same after its turn"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (written for on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --auto-approve (bypass_tool_permissions); the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Use your todo tool to create exactly three todo items, in this order: 'read README', 'summarize README', 'reply done'. Then work them one at a time: for each item, call the todo tool with action 'write' to set that item to in_progress, then call todo again to set it to completed, before moving to the next item. Do not start a subagent. When all three are completed, reply with exactly: done"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 6
+        }
+      ],
+      "verify": [
+        "three items in the sessions API tasks field, ending completed (known failure)",
+        "the session stays working across the todo calls"
+      ],
+      "settings": {
+        "bypass_tool_permissions": true
+      },
+      "timeout_seconds": 240
+    }
+  }
+}

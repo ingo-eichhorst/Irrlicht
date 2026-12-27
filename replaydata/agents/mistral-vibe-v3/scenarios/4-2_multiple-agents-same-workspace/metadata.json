@@ -1,0 +1,88 @@
+{
+  "scenario_id": "multiple-agents-same-workspace",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.7,
+    "notes": "agent_supports: yes\ndaemon_capability: full\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "multiple-agents-same-workspace",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.7,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: full\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** Vibe 3.x runs beside anything else in its directory. Two Vibe sessions in one directory are recorded in 4-1.\n\n2. **daemon_capability = full, by the code and not by a recording.** A row's adapter comes from the session root it was found under and from the process pattern, and neither overlaps with another agent's: `<VIBE_HOME>/logs/session` and a `vibe` or `vibe-rs` command. The same adapter's 2.x cell of this scenario is recorded and passes.\n\n3. **driver_capability = ready.** The steps exist and the driver takes the shared directory (IRRLICHT_ONBOARD_CWD). run-cell-multi.sh itself was not run on this column. The curation it calls (tools/curate-lifecycle-fixture.sh) was tried on the raw recording of 1-6 with a codex session that happened to be in it: both sessions and the journal's segment layout were kept.\n\n## Why it is not recorded\n\nIt needs a second agent that is signed in. With claudecode the recording daemon writes into the operator's own ~/.claude/settings.json (and hands it back), and with codex it needs a CODEX_HOME with a login. Both are the operator's to give. Then: `run-cell-multi.sh multiple-agents-same-workspace mistral-vibe-v3`.",
+      "caveats": [
+        "Not observed: Vibe 3.x and another agent in one directory at the same time.",
+        "The replay follows the first session in events.jsonl, whatever its agent. In the trial that was the codex session, and the Vibe journal was then replayed without the daemon's log. The phases do not depend on the replay, the golden does.",
+        "Vacuous-pass check: the phases know the codex session by its id, but a Vibe row that carried the label codex would pass them. Whoever records the cell has to add the two label assertions the spec's notes name; the test suite takes an event assertion only for a cell with a recording."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe-v3/driver-interactive.sh",
+          "note": "RUN_CWD: IRRLICHT_ONBOARD_CWD before <staging>/cwd"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/adapter.go:105",
+          "note": "processCmdPattern"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/mistral-vibe/scenarios/4-2_multiple-agents-same-workspace",
+          "note": "the 2.x column of the same adapter, recorded with claudecode"
+        },
+        {
+          "kind": "file",
+          "ref": "tools/onboarding-factory/cmd/replay/lifecycle.go:106",
+          "note": "findPrimarySessionID"
+        },
+        {
+          "kind": "file",
+          "ref": "tools/onboarding-factory/scripts/lib/agent-home.sh",
+          "note": "why a claudecode partner cannot be isolated and a codex one is opt-in"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (written for on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)",
+        "codex signed in under the CODEX_HOME the run is given (partner_adapter), or claudecode as the partner on a machine where the rig may write ~/.claude/settings.json"
+      ],
+      "setup": [
+        "run-cell-multi.sh starts one recording daemon and both drivers in one shared directory"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: alpha"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 15
+        }
+      ],
+      "verify": [
+        "two sessions in one directory, one labeled mistral-vibe and one labeled codex",
+        "each with its own arc"
+      ],
+      "settings": {},
+      "timeout_seconds": 240,
+      "partner_adapter": "codex"
+    }
+  }
+}

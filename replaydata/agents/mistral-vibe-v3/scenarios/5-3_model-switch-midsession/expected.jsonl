@@ -1,0 +1,9 @@
+{"notes":"Vibe 3.x model switch (#2190): two turns with /model between them. Not recorded: the account has one model it may use. The model per turn is not asserted, because the replay stages no meta.json. Written from a live probe on 3.2.9 that switched between two names of one model. ORDER-AGNOSTIC BIRTH: a session is anchored on its first working transition, which only a real unified/<id> session makes, because the proc-<PID> presession can be admitted before or after it.","observations":{"tokens_nonzero":true},"scenario_id":"model-switch-midsession","schema_version":1}
+{"phase": "t1_work", "expected_state": "working", "invariants": ["no state_transition to waiting"], "relative_to": "start", "text": "Turn 1 on model A -> working"}
+{"phase": "session_birth", "kind": "transcript_new", "same_session_as": "t1_work", "relative_to": "start", "text": "The unified/<id> session is admitted from its first journal segment"}
+{"phase": "pid_bind", "kind": "pid_discovered", "same_session_as": "t1_work", "relative_to": "start", "text": "The vibe-rs pid binds to it by cwd"}
+{"phase": "t1_hook", "kind": "hook_received", "same_session_as": "t1_work", "relative_to": "t1_work", "text": "Turn 1's post_agent hook"}
+{"phase": "t1_end", "expected_state": "ready", "same_session_as": "t1_work", "duration_at_least_ms": 6000, "invariants": ["no state_transition to working", "no state_transition to waiting"], "relative_to": "t1_hook", "text": "Turn 1 ends -> ready, and the row stays there while the picker is driven"}
+{"phase": "t2_work", "expected_state": "working", "same_session_as": "t1_work", "relative_to": "t1_end", "text": "Turn 2 on model B -> working on the same session"}
+{"phase": "t2_hook", "kind": "hook_received", "same_session_as": "t1_work", "relative_to": "t2_work", "text": "Turn 2's post_agent hook"}
+{"phase": "t2_end", "expected_state": "ready", "same_session_as": "t1_work", "relative_to": "t2_hook", "text": "Turn 2 ends -> ready"}

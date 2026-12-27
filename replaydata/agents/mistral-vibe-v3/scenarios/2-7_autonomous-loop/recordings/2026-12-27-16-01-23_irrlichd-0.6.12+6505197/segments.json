@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "segments": [
+    {
+      "name": "0000000000000001.jsonl",
+      "offset": 0
+    },
+    {
+      "name": "0000000000000028.jsonl",
+      "offset": 108499
+    },
+    {
+      "name": "0000000000000059.jsonl",
+      "offset": 224138
+    },
+    {
+      "name": "0000000000000085.jsonl",
+      "offset": 273221
+    },
+    {
+      "name": "0000000000000123.jsonl",
+      "offset": 357987
+    }
+  ]
+}

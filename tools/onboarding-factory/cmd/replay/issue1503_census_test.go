@@ -327,12 +327,20 @@ type catalogCensus struct {
 // in 4-1 after both), and a session the daemon admitted as working where the
 // replay starts it from ready: the first in 1-2 and 4-1, and in 1-4 the resumed
 // one, whose row returns in working. No other field moved.
+//
+// #2190's rewind and loop, 1-6 and 2-7 on Vibe 3.2.9, add two to each of the
+// same three fields. In 1-6 the replay has the extra ready → working → ready
+// after each of the three turns, as in 1-4. In 2-7 it has six transitions and
+// the daemon twelve: at the first and third turn-end hook the replay's last
+// 2 s window is older than the end of the turn's shell command, so it still
+// sees an open tool and stays in working (issue1695_stop_hook_test.go), and
+// it has none of the settle and re-open the daemon logged at the /goal.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                451,
+	Recordings:                453,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 203,
-	DivergentByCountsAndKinds: 202,
+	Divergent:                 205,
+	DivergentByCountsAndKinds: 204,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

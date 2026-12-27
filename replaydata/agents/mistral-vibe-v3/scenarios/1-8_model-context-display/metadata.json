@@ -1,0 +1,87 @@
+{
+  "scenario_id": "model-context-display",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "bug",
+    "driver_capability": "ready",
+    "agent_cli_version": "3.2.9",
+    "confidence": 0.95,
+    "notes": "agent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "model-context-display",
+      "agent": "mistral-vibe-v3",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "bug",
+      "driver_capability": "ready",
+      "confidence": 0.95,
+      "body": "## Verdict\n\nagent_supports: yes\ndaemon_capability: bug\ndriver_capability: ready\n\n## Reasoning\n\n1. **agent_supports = yes.** Vibe 3.2.9 writes the model to meta.json and the context window to its journal: 1,048,576 tokens for mistral-5-0-nano, in the first turn's records, with a compaction threshold of 400,000 beside it.\n\n2. **daemon_capability = bug.** The window is on disk and the adapter does not read it. Live, after a turn: model_name mistral-5-0-nano, total_tokens 15,140, context_window absent, context_window_unknown true, context_utilization_percentage 0. The model chip shows; the context bar does not.\n\n3. **driver_capability = ready.** One turn.\n\nNeeded in the adapter: read the window from the journal (the action_intent record at each turn's end has window, threshold and current tokens together), and decide whether the bar counts against the window or, as for Vibe 2.x, against the compaction threshold.",
+      "caveats": [
+        "The earlier note (#2201, on Vibe 3.1.5) that there is no window to read held for 3.1.5: none of this column's ten 3.1.5 recordings has either field. All ten 3.2.9 recordings have the window.",
+        "KNOWN FAILING: the spec asserts the window and the utilization, which are 0 today. The state arc and the model hold.",
+        "Vacuous-pass check: the arc alone passes on any one-turn session. The two context observations are what the cell is for.",
+        "Not recorded: the assessment rests on probes and on the code it names."
+      ],
+      "sources": [
+        {
+          "kind": "event",
+          "ref": "Vibe 3.2.9 session store",
+          "note": "the window is in three journal records: core_input payload.checkpoint_settings.context.model_facts, projection_delta payload.session_api.agent_config.completion, and, for each ended turn, action_intent payload.request.input.context, which has context_window, compaction_threshold and the current tokens together. It is also in listing-summary.json and in generations/. It is not in meta.json, context-breakdown.json or the envelope, whose contextUsage holds token totals only"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/parser_unified.go:469",
+          "note": "applyUsage takes contextUsage.totalTokens and nothing else; no line of the adapter reads either journal field"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/vibe/sidecar.go:118",
+          "note": "the 2.x window comes from config.auto_compact_threshold in meta.json, which a 3.x meta.json does not have (config: active_model, model_name)"
+        },
+        {
+          "kind": "file",
+          "ref": "core/pkg/capacity",
+          "note": "no entry for mistral-5-0-nano, so the price list cannot supply the window either: the live row had unpriced_models [\"mistral-5-0-nano\"]"
+        },
+        {
+          "kind": "event",
+          "ref": "2026-12-27 probes on Vibe 3.2.9 with a recording daemon beside it (grant-all, own IRRLICHT_HOME, its sessions API read every 0.5 s)",
+          "note": "probe D: the row quoted above"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Vibe 3.x (written for on 3.2.9) first on PATH, an absolute isolated VIBE_HOME that is signed in, UV_TOOL_DIR pointing at the 3.x install for the recording daemon, and HOOK_INSTALL_WAIT_PATHS=$VIBE_HOME/hooks.toml — replaydata/agents/mistral-vibe-v3/metadata.json's prerequisites",
+        "coexist mode: IRRLICHT_ONBOARD_HOME and a non-7837 IRRLICHT_ONBOARD_BIND_ADDR",
+        "no other vibe session in the staging cwd (the PID binds by cwd)"
+      ],
+      "setup": [
+        "Vibe is launched in <staging>/cwd under tmux with the first prompt as its positional argument, --trust and --approval-policy ask; the session's journal segments are archived and merged into the transcript the rig curates"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "What is 6 times 7? Reply with exactly the number."
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 10
+        }
+      ],
+      "verify": [
+        "model_name is the launched model",
+        "context_window and context_utilization_percentage are above 0 (known failure)"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}
