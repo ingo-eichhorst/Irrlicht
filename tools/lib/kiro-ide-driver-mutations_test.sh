@@ -130,7 +130,7 @@ driver_red "a refused run leaves the app" start \
   "signed out: the app and its helpers are gone"
 driver_red "an app without a noted pid left running" signals \
   $'  [[ -n "$APP_DATA" ]] || return 0\n  local n=0' $'  [[ -n "$APP_PID" ]] || return 0\n  local n=0' \
-  "TERM right after the fork: the app and its helpers are gone"
+  "TERM right after the fork: the app is gone"
 driver_red "TERM without its trap" signals \
   $'trap \'EXIT_REASON="nonzero(143)"; exit 143\' TERM' ':' \
   "TERM: exit reason"

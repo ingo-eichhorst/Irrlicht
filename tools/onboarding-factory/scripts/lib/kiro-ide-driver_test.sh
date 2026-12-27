@@ -375,12 +375,27 @@ if (( ! SKIPPING )); then
   mkdir -p "$TMP/tree/agents/kiro-ide"
   ln -s "$ROOT/replaydata/_lib" "$TMP/tree/_lib"
   cp "$ROOT/replaydata/agents/kiro-ide/chat.mjs" "$TMP/tree/agents/kiro-ide/"
-  awk '/^  APP_PID=\$!$/ { print "  kill -TERM $$"; n++ } { print } END { exit n != 1 }' "$DRIVER" > "$TMP/tree/agents/kiro-ide/driver-interactive.sh" ||
+  awk '/^  APP_PID=\$!$/ { print "  echo \"$! $APP_DATA\" > \"$STAGING/forked\"; kill -TERM $$"; n++ } { print } END { exit n != 1 }' "$DRIVER" > "$TMP/tree/agents/kiro-ide/driver-interactive.sh" ||
     fail "TERM right after the fork" "the line that notes the pid was not found, so nothing was tested"
   chmod +x "$TMP/tree/agents/kiro-ide/driver-interactive.sh"
 fi
 CASE_DRIVER="$TMP/tree/agents/kiro-ide/driver-interactive.sh" start_case at-the-fork '{}' 40 "$TURN"
-end_case at-the-fork; (( SKIPPING )) || assert_eq "TERM right after the fork: exit reason" "nonzero(143)" "$REASON"; app_is_gone "TERM right after the fork"
+end_case at-the-fork
+if (( ! SKIPPING )); then
+  assert_eq "TERM right after the fork: exit reason" "nonzero(143)" "$REASON"
+  # The app may have been ended before it wrote its pid down, so the pid the
+  # driver forked is asked, not stand-in.pids.
+  forked=""; data=""; read -r forked data < "$CASE/staging/forked" || true
+  if [[ -z "$forked" || "$data" != /tmp/irr-kiro.* ]]; then
+    fail "TERM right after the fork" "the driver noted no app, so nothing was tested"
+  elif kill -0 "$forked" 2>/dev/null; then
+    fail "TERM right after the fork: the app is gone" "pid $forked still runs"
+    kill -9 "$forked"; rm -rf "$data"
+  else
+    pass "TERM right after the fork: the app is gone"
+    if [[ -e "$data" ]]; then fail "TERM right after the fork: its directory is gone" "$data"; rm -rf "$data"; fi
+  fi
+fi
 end_case sigterm; (( SKIPPING )) || assert_eq "TERM: exit reason" "nonzero(143)" "$REASON"; app_is_gone "TERM"
 end_case sigint;  (( SKIPPING )) || assert_eq "INT: exit reason" "nonzero(130)" "$REASON"; app_is_gone "INT"
 
