@@ -98,6 +98,10 @@
 #      reads as a clean exit (life-exit section)
 #  52. a sigkill takes the turn it cut short off the count → the wait after a
 #      --resume ends a turn early (life-killed section)
+#  53. a step after a /goal is not refused → a wait_turn is met by one of the
+#      goal's own turns (slash-refuse section)
+#  54. the /goal rule does not see a send → ditto for a send
+#  55. /goal takes no argument → its objective is refused (slash-typed section)
 #
 # Each stub-test mutation runs only the section of driver-stub_test.sh it
 # targets (DRIVER_STUB_ONLY). As run (each alone through tools/mutate.sh):
@@ -106,15 +110,15 @@
 # measured 13 s); mutation 8 launches and waits for a store under the
 # unconfined save_dir until the refusals section's own 3 s bound. In the
 # slash sections (as run 2026-12-02, load average about 6): mutation 22 turns
-# slash-refuse's six refused slashes into launches under its 3 s bound
-# (measured 13 s), and mutation 24 bare-launches its four bare-launch cases
-# through the stub tmux's FAKE_TMUX_PANE marker and wait_tui_ready's 2 s
-# settle (measured 12 s); mutations 21, 23 and 25-29 took 3 s or less. The
-# lifetime sections (39-52) are the slow ones, since several cases run their
-# budget out; unmutated, as run 2026-12-27 at a load average of about 10:
-# life-unbound 35 s, life-ready 31 s, life-exit 20 s, life-end 12 s, life-killed
-# and life-resume 8 s, life-kill 4 s. Every other stub mutation finishes within
-# about 5 s (most stop sooner: the refusals, gap, two-store and slash sections
+# slash-refuse's refused slashes into launches under its 3 s bound (measured
+# 13 s with six of them; there are five now), and mutation 24 bare-launches
+# its four bare-launch cases through the stub tmux's FAKE_TMUX_PANE marker and
+# wait_tui_ready's 2 s settle (measured 12 s); mutations 21, 23 and 25-29 took
+# 3 s or less. The lifetime sections (39-52) are the slow ones, since several
+# cases run their budget out; unmutated, as run 2026-12-27 at a load average of
+# about 10: life-unbound 35 s, life-ready 31 s, life-exit 20 s, life-end 12 s,
+# life-killed and life-resume 8 s, life-kill 4 s. Every other stub mutation
+# finishes within about 5 s (most stop sooner: the refusals, gap, two-store and slash sections
 # run alone, and mutations 2 and 9 are refused on two stores).
 # resolve_transcript's default wait is clamped to what is left of the deadline,
 # so the driver's epilogue adds no wait on top of it.
@@ -417,8 +421,8 @@ assert_bash_test_goes_red \
 assert_bash_test_goes_red \
   "a slash raising EXPECTED_TURNS" \
   "$DRIVER" \
-  '    echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified' \
-  '    EXPECTED_TURNS=$((EXPECTED_TURNS + 1)); echo "[driver] slash[s$ACTIVE]: $text (no turn expected); landing not verified' \
+  '    echo "[driver] slash[s$ACTIVE]: $text ($turns); landing not verified' \
+  '    EXPECTED_TURNS=$((EXPECTED_TURNS + 1)); echo "[driver] slash[s$ACTIVE]: $text ($turns); landing not verified' \
   "$STUB_TEST" \
   "FAIL: slash: the turn count is unaffected" \
   slash-typed
@@ -743,6 +747,36 @@ assert_bash_test_goes_red \
   "$STUB_TEST" \
   "FAIL: life-killed: the last wait counts the killed turn" \
   life-killed
+
+# ── 53. a step after a /goal is let through ──
+assert_bash_test_goes_red \
+  "the refusal of a step after a /goal never firing" \
+  "$DRIVER" \
+  '  if [[ -n "$late" ]]; then' \
+  '  if false; then' \
+  "$STUB_TEST" \
+  "FAIL: slash: after a /goal, wait_turn is refused before launch" \
+  slash-refuse
+
+# ── 54. a send after a /goal is let through ──
+assert_bash_test_goes_red \
+  "the /goal rule not seeing a send" \
+  "$DRIVER" \
+  '$s.type != "sleep"' \
+  '($s.type | IN("sleep", "send") | not)' \
+  "$STUB_TEST" \
+  "FAIL: slash: after a /goal, send is refused before launch" \
+  slash-refuse
+
+# ── 55. a /goal's objective is refused as an argument ──
+assert_bash_test_goes_red \
+  "/goal refused for its objective" \
+  "$DRIVER" \
+  'ARGUMENT_SLASHES="/compact /goal"' \
+  'ARGUMENT_SLASHES="/compact"' \
+  "$STUB_TEST" \
+  "FAIL: slash: a /rewind and a /goal are staged" \
+  slash-typed
 
 echo ""
 if [[ "$fails" -eq 0 ]]; then
