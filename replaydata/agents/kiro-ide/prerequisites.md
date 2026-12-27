@@ -39,13 +39,9 @@ on a 0.05x model cost 0.013 credits.
 
 ## How the driver starts Kiro
 
-```
-env -i HOME PATH USER LOGNAME SHELL TMPDIR LANG KIRO_HOME VSCODE_CLI=1
-  Kiro.app/Contents/MacOS/Kiro
-  --remote-debugging-port=0  --user-data-dir=<D>  --shared-data-dir=<D>/shared
-  --extensions-dir=<D>/extensions  --no-first-run  --skip-welcome
-  --skip-release-notes  --disable-workspace-trust  --disable-updates  <workspace>
-```
+It runs the app's own binary, `Kiro.app/Contents/MacOS/Kiro`, on the run's
+workspace. The full command line, with a reason for each switch, is `start_app` in
+`driver-interactive.sh`; it is not repeated here.
 
 - **Its own instance.** Kiro is single-instance per user-data-dir. With one of
   its own (`<D>`, a new `/tmp/irr-kiro.*`) it runs beside the maintainer's Kiro
@@ -53,11 +49,11 @@ env -i HOME PATH USER LOGNAME SHELL TMPDIR LANG KIRO_HOME VSCODE_CLI=1
   its command line, and that is the only thing the driver goes by when it ends
   it: TERM to the main process (it quits in 7 to 17 s), then KILL to what is
   left. `<D>` is removed afterwards.
-- **Its environment.** It gets those variables and no others, so no token of the
-  caller and no `KIRO_API_KEY`. `VSCODE_CLI=1` is part of that: without it the app
-  runs the login shell once at start (`$SHELL -i -l -c`) and hands what the
-  profile exports to its extensions; with it, it did not. Whether a terminal that
-  the agent opens reads the profile is not measured.
+- **Its environment.** It gets a short list of variables and no others, so no
+  token of the caller and no `KIRO_API_KEY`. `VSCODE_CLI=1` is part of that:
+  without it the app runs the login shell once at start (`$SHELL -i -l -c`) and
+  hands what the profile exports to its extensions; with it, it did not. Whether
+  a terminal that the agent opens reads the profile is not measured.
 - **The port.** With port 0 the app takes a free one and writes it to
   `<D>/DevToolsActivePort`. It listens on 127.0.0.1 only. While a run lasts, any
   program of this user can reach it.
@@ -86,9 +82,6 @@ is missing. That is what the driver goes by.
 ## What leaves the machine
 
 The raw session stays in staging, inside `KIRO_HOME`. `run-cell.sh` has
-`scrub-recording.mjs` clean the staged copy before it is graded. It removes
-Kiro's system prompt, the session context, and the request and trace ids, gives
-the run's own store and workspace fixed names, and refuses any other path of the
-host, the user's name, and a row type or field it does not know.
-`promote-recording.sh` asks it again. Look at every file of a recording before
-you commit it all the same.
+`scrub-recording.mjs` clean the staged copy before it is graded; the head of that
+file says what goes and what it refuses. `promote-recording.sh` asks it again.
+Look at every file of a recording before you commit it all the same.
