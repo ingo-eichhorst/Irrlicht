@@ -301,7 +301,7 @@ run_live() {
   # for the input affordance to render before the first send, then a margin.
   local waited=0 ready=0
   while (( $(remaining_seconds) > 0 )) && (( waited < 40 )); do
-    if tmux capture-pane -t "$session" -p 2>/dev/null | grep -q "Ask anything"; then
+    if grep -q "Ask anything" <<<"$(tmux capture-pane -t "$session" -p 2>/dev/null)"; then
       ready=1; break
     fi
     sleep 1; waited=$((waited + 1))
@@ -324,8 +324,7 @@ run_live() {
   # 24-char prefix never wraps; the prompt may carry a leading glyph so we match
   # the prefix substring, not a line anchor.
   oc_composer_holds() {
-    tmux capture-pane -t "$session" -p 2>/dev/null | tail -12 \
-      | grep -qF "${1:0:24}"
+    grep -qF "${1:0:24}" <<<"$(tmux capture-pane -t "$session" -p 2>/dev/null | tail -12)"
   }
 
   # oc_flush <prefix> → press Enter and confirm the composer actually FLUSHED
@@ -361,7 +360,7 @@ run_live() {
       # mid-pane, not in the bottom box), so a bottom-only match would miss it
       # and retype. The input box is 200 cols wide so a 24-char prefix never
       # wraps.
-      if tmux capture-pane -t "$session" -p 2>/dev/null | grep -qF "${text:0:24}"; then
+      if grep -qF "${text:0:24}" <<<"$(tmux capture-pane -t "$session" -p 2>/dev/null)"; then
         break
       fi
       tries=$((tries + 1))
@@ -430,7 +429,7 @@ run_live() {
     while (( tries < 3 )); do
       tmux send-keys -t "$session" -l -- "$text"
       sleep 0.5
-      if tmux capture-pane -t "$session" -p 2>/dev/null | grep -qF "${text:0:24}"; then
+      if grep -qF "${text:0:24}" <<<"$(tmux capture-pane -t "$session" -p 2>/dev/null)"; then
         break
       fi
       tries=$((tries + 1))
@@ -556,7 +555,7 @@ run_live() {
     # (never the wrapper shell), so a miss yields empty and oc_sigkill no-ops
     # rather than kill -9'ing the pane shell and leaving opencode alive.
     for p in $(pgrep -x opencode 2>/dev/null); do
-      if lsof -a -p "$p" -d cwd -Fn 2>/dev/null | grep -qxF "n$RUN_CWD"; then
+      if grep -qxF "n$RUN_CWD" <<<"$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null)"; then
         pid="$p"; break
       fi
     done
@@ -619,7 +618,7 @@ run_live() {
     # gate as the initial launch; opencode swallows keystrokes during boot).
     local waited=0
     while (( $(remaining_seconds) > 0 )) && (( waited < 40 )); do
-      if tmux capture-pane -t "$session" -p 2>/dev/null | grep -q "Ask anything"; then
+      if grep -q "Ask anything" <<<"$(tmux capture-pane -t "$session" -p 2>/dev/null)"; then
         break
       fi
       sleep 1; waited=$((waited + 1))

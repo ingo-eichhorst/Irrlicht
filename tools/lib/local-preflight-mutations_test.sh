@@ -191,7 +191,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the description grammar no longer checked" \
   "$POSTER" \
-  "  if ! printf '%s\\n' \"\$d\" | grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" || [ \"\${#d}\" -gt \"\$LOCAL_PREFLIGHT_DESC_MAX\" ]; then" \
+  "  if ! grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" <<<\"\$d\" || [ \"\${#d}\" -gt \"\$LOCAL_PREFLIGHT_DESC_MAX\" ]; then" \
   '  if false; then' \
   "a description over 140 characters was accepted"
 

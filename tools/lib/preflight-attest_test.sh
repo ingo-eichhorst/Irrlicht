@@ -466,7 +466,7 @@ grep -qx "sitelinttest strict=1" <<<"$RAN" && pass "a file attested on another t
   { fail "a file attested on another tree answered for this one: exit $ST, row '$(row "tools/lib shell-lib tests")'"; show; }
 ATT_REC="attest:tools/lib/site-lint_test.sh"
 # has_record <id>: the ledger holds a record under exactly this id.
-has_record() { cut -f1 "$LEDGER" 2>/dev/null | grep -qxF -- "$1"; }
+has_record() { grep -qxF -- "$1" <<<"$(cut -f1 "$LEDGER" 2>/dev/null)"; }
 has_record "$ATT_REC" || fail "10: the attest run left no $ATT_REC record, so the absences below prove nothing"
 rm -f "$LEDGER"
 pf STUB_LOGIN=suite-login STUB_RC=1 --attest --only tools

@@ -673,7 +673,7 @@ else
   else
     pass "read the tools-gate trigger regex from $PF"
     for probe in .github/workflows/codescene-badge.yml .github/workflows/coverage.yml tools/lib/gist-badge-guards_test.sh; do
-      if printf '%s\n' "$probe" | grep -qE "$tools_re"; then
+      if grep -qE "$tools_re" <<<"$probe"; then
         pass "...it fires on a diff touching $probe"
       else
         fail "the tools gate fires on a diff touching $probe" "a match" "no match against: $tools_re"
@@ -681,7 +681,7 @@ else
     done
     # The vacuity guard: a trigger that matched everything would satisfy every
     # probe above and scope nothing.
-    if printf '%s\n' core/domain/session.go | grep -qE "$tools_re"; then
+    if grep -qE "$tools_re" <<<core/domain/session.go; then
       fail "the tools-gate trigger still scopes" "no match for core/domain/session.go" "it matches everything: $tools_re"
     else
       pass "...and still does not fire on an unrelated core/ file"

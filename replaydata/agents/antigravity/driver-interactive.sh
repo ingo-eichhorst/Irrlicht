@@ -264,13 +264,13 @@ launch_repl() {
       break
     fi
     # The footer can also appear directly (already-trusted cwd) — stop waiting then.
-    tmux capture-pane -t "$SESSION" -p -S -50 2>/dev/null | grep -q '? for shortcuts' && break
+    grep -q '? for shortcuts' <<<"$(tmux capture-pane -t "$SESSION" -p -S -50 2>/dev/null)" && break
     sleep 0.5; waited=$((waited + 1))
   done
 
   waited=0; local ready=0
   while (( waited < 60 )); do
-    if tmux capture-pane -t "$SESSION" -p -S -50 2>/dev/null | grep -q '? for shortcuts'; then
+    if grep -q '? for shortcuts' <<<"$(tmux capture-pane -t "$SESSION" -p -S -50 2>/dev/null)"; then
       ready=1; break
     fi
     sleep 0.5; waited=$((waited + 1))
@@ -394,7 +394,7 @@ send_text() { # <text>
   local probe; probe="${1:0:20}"
   tmux send-keys -t "$SESSION" -l -- "$text"
   sleep 0.5   # let agy's input render
-  if ! tmux capture-pane -t "$SESSION" -p -S -10 2>/dev/null | grep -qF -- "$probe"; then
+  if ! grep -qF -- "$probe" <<<"$(tmux capture-pane -t "$SESSION" -p -S -10 2>/dev/null)"; then
     echo "[driver] send_text: input not echoed, re-typing once" >&2
     tmux send-keys -t "$SESSION" -l -- "$text"
     sleep 0.5

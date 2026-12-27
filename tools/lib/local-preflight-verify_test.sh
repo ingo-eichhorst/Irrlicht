@@ -258,7 +258,7 @@ decide() {
 }
 PR=(--event pull_request --sha "$SHA" --author not-ingo --head-repo "$REPO")
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses.1"
 statuses "$SRV/statuses.2"
 statuses "$SRV/statuses" "$(status success not-ingo "$GOOD_DESC" 2026-12-21T10:00:00Z 5)"
@@ -271,7 +271,7 @@ else
 fi
 grep -q -- '-X\|--method\|POST' "$GHLOG" && fail "decide made a write call: $(cat "$GHLOG")" || pass "every gh call was a GET"
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses"
 decide "${PR[@]}" --jobs "go-test" --deadline 3 --interval 1
 if [[ "$ST" == 0 && "$GOT" == "go_test=not-covered" && "$TOOK" -lt 15 ]] && grep -qF "no local-preflight status" <<<"$OUT"; then
@@ -280,7 +280,7 @@ else
   fail "a status that never arrives: exit $ST after ${TOOK}s (deadline 3s, watchdog ${WATCH}s), output '$GOT'; stdout: $OUT"
 fi
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses" "$(status success not-ingo "$GOOD_DESC" 2026-12-21T10:00:00Z 5)"
 touch "$SRV/statuses.fail"
 decide "${PR[@]}" --jobs "go-test" --deadline 0 --interval 1
@@ -290,7 +290,7 @@ else
   fail "a failed GET: exit $ST, output '$GOT'; stdout: $OUT"
 fi
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 decide "${PR[@]}" --jobs "swift-test" --deadline 6 --interval 1
 if [[ "$ST" == 0 && "$GOT" == "swift_test=not-covered" && "$CALLS" == 0 && "$TOOK" -lt 5 ]] &&
   grep -qF "no host in the base ref's covered-gate list covers every gate of it" <<<"$OUT"; then
@@ -299,7 +299,7 @@ else
   fail "an uncoverable job: exit $ST, output '$GOT', $CALLS call(s), ${TOOK}s; stdout: $OUT"
 fi
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses"
 decide --event pull_request --sha "$SHA" --author someone --head-repo "$REPO" --jobs "go-test" --deadline 6 --interval 1
 if [[ "$GOT" == "go_test=not-covered" && "$CALLS" == 1 ]] && grep -qF "someone is not on the allowlist" <<<"$OUT"; then
@@ -308,7 +308,7 @@ else
   fail "an untrusted author: output '$GOT', $CALLS call(s); stdout: $OUT"
 fi
 
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses" "$(status success not-ingo "$GOOD_DESC" 2026-12-21T10:00:00Z 5)"
 decide "${PR[@]}" --jobs "swift-build swift-test" --deadline 0 --interval 1
 if [[ "$GOT" == $'swift_build=covered\nswift_test=not-covered' ]]; then
@@ -319,7 +319,7 @@ fi
 
 echo "== decide on a push =="
 HEAD_SHA=fedcba9876543210fedcba9876543210fedcba98
-rm -f "$SRV"/*
+rm -f "${SRV:?}"/*
 jq -n --arg s "$SHA" --arg h "$HEAD_SHA" '[{number: 7, merged_at: "2026-12-21T12:00:00Z", merge_commit_sha: $s,
   user: {login: "not-ingo"}, head: {sha: $h, repo: {full_name: "owner/repo"}}}]' >"$SRV/pulls"
 echo '{"tree":{"sha":"tree1"}}' >"$SRV/commit-$SHA"
