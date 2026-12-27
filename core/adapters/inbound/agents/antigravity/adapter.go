@@ -11,9 +11,9 @@
 // IDE hosts N conversations in one Electron process (no per-conversation PID),
 // which is fine — sessions with PID==0 are first-class, with state derived
 // entirely from transcript activity. The `agy` CLI is a standalone native
-// binary (1 process ↔ 1 conversation), so the ExactName matcher adds optional
-// liveness + terminal-jump enrichment for CLI sessions only. Homebrew installs
-// that binary under the name `antigravity`; DiscoverPID finds both (pid.go),
+// binary with one conversation on its screen, so DiscoverPID (pid.go) adds
+// optional liveness + terminal-jump enrichment for CLI sessions only. Homebrew
+// installs that binary under the name `antigravity`; DiscoverPID finds both,
 // the host gate (#784) judges and the matcher finds only `agy`. So a Homebrew CLI
 // is not judged by what started it, gets no row before its first prompt, does
 // not make the permission wizard list Antigravity as running, and does not

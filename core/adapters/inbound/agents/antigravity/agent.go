@@ -69,8 +69,9 @@ func Agent() agent.Agent {
 				Title:           "Read session transcripts",
 				FeatureUnlocked: "Session list, timeline, state, and context-window usage",
 				Touches: "Reads session transcripts and conversation stores under " +
-					"~/.gemini/antigravity-cli/ and ~/.gemini/antigravity/ and the " +
-					"working directory of running agy processes",
+					"~/.gemini/antigravity-cli/ and ~/.gemini/antigravity/, which process " +
+					"has a CLI conversation's store or lock file open, and the command " +
+					"line and working directory of running agy processes",
 				Detail: "Tails transcript.jsonl files under " +
 					"~/.gemini/antigravity{,-cli}/brain/<conversation>/.system_generated/logs/ " +
 					"to derive session state, model, and timeline, and reads the sibling " +
@@ -78,9 +79,12 @@ func Agent() agent.Agent {
 					"for token counts, the canonical model name (context-window usage) and " +
 					"the folder the conversation was started in. The folder is also looked up in " +
 					"the prompt history ~/.gemini/antigravity{,-cli}/history.jsonl. " +
-					"Also scans for running agy CLI processes and reads their working " +
-					"directory to bind a session to its process. Read-only — no file is " +
-					"ever modified. Toggling off stops all reading immediately.",
+					"To bind a CLI session to its process, looks up which process has that " +
+					"store or the lock file " +
+					"~/.gemini/antigravity-cli/presence/<conversation>.lock open, and " +
+					"scans for running agy CLI processes and reads their command line and " +
+					"working directory. Read-only — no file is ever modified. Toggling " +
+					"off stops all reading immediately.",
 			},
 			{
 				Key:             PermissionKeyHooks,

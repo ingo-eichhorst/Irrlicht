@@ -53,7 +53,7 @@ func newTakeover(t *testing.T) *takeover {
 	return &takeover{claimant: row("claimant", 0), holder: row("holder", os.Getpid())}
 }
 
-func (c *takeover) manager(repo *mockRepo) *services.PIDManager {
+func (c *takeover) manager(t *testing.T, repo *mockRepo) *services.PIDManager {
 	repo.states[c.claimant.SessionID] = c.claimant
 	repo.states[c.holder.SessionID] = c.holder
 	deps := services.PIDManagerDeps{
@@ -70,7 +70,10 @@ func (c *takeover) manager(repo *mockRepo) *services.PIDManager {
 				return os.Getpid(), nil
 			},
 		},
-		PIDClaims: map[string]agent.PIDClaimFunc{takeoverAdapter: func(path, holderPath string) bool {
+		PIDClaims: map[string]agent.PIDClaimFunc{takeoverAdapter: func(pid int, path, holderPath string) bool {
+			if pid != os.Getpid() {
+				t.Errorf("MayClaimPID asked about pid %d, want the one the lookup named", pid)
+			}
 			if path != c.claimant.TranscriptPath {
 				return true
 			}
@@ -120,7 +123,7 @@ func TestTryDiscoverPID_WhoGetsThePID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, repo := newTakeover(t), newMockRepo()
 			tc.change(c)
-			pm := c.manager(repo)
+			pm := c.manager(t, repo)
 
 			if got := pm.TryDiscoverPID("claimant", c.claimant.CWD, c.claimant.TranscriptPath, takeoverAdapter); got != tc.taken {
 				t.Errorf("TryDiscoverPID = %v, want %v", got, tc.taken)
@@ -149,7 +152,7 @@ func TestTryDiscoverPID_WhoGetsThePID(t *testing.T) {
 func TestTryDiscoverPID_TwoLookupsAtOnce(t *testing.T) {
 	c, repo := newTakeover(t), newMockRepo()
 	c.holder.PID, c.toldFree = 0, make(chan struct{})
-	pm := c.manager(repo)
+	pm := c.manager(t, repo)
 	var done sync.WaitGroup
 	for _, s := range []*session.SessionState{c.holder, c.claimant} {
 		id, path := s.SessionID, s.TranscriptPath
@@ -165,7 +168,7 @@ func TestTryDiscoverPID_TwoLookupsAtOnce(t *testing.T) {
 // retired pre-session was matched by folder as well.
 func TestDiscoverPIDWithRetry_APreSessionsPIDIsJudgedToo(t *testing.T) {
 	c, repo := newTakeover(t), newMockRepo()
-	pm := c.manager(repo)
+	pm := c.manager(t, repo)
 	pm.OfferPreSessionPID("claimant", os.Getpid())
 	pm.DiscoverPIDWithRetry("claimant", c.claimant.CWD, c.claimant.TranscriptPath, takeoverAdapter)
 	if repo.states["holder"] == nil || repo.states["claimant"].PID != 0 {

@@ -1370,10 +1370,10 @@ func (pm *PIDManager) claimRefused(pid int, sessionID string) bool {
 		return false
 	}
 	if len(holders) == 0 {
-		return !mayClaim(transcriptPath, "")
+		return !mayClaim(pid, transcriptPath, "")
 	}
 	for _, holderPath := range holders {
-		if !mayClaim(transcriptPath, holderPath) {
+		if !mayClaim(pid, transcriptPath, holderPath) {
 			return true
 		}
 	}

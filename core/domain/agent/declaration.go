@@ -781,11 +781,11 @@ type Process struct {
 	// still binds it (#2330).
 	HostGatePID PIDDiscoverFunc
 
-	// MayClaimPID is optional. It is for an agent whose PIDForSession matches by
-	// working directory, and so may name a process that belongs to another
-	// session in the same directory. With it declared, a root is given a process
-	// only when MayClaimPID agrees, also when another root holds it (#2330).
-	// Without it every root is given the process PIDForSession names, and a root
-	// that held it is removed as the replaced one.
+	// MayClaimPID is optional. It is for an agent whose PIDForSession may name a
+	// process that belongs to another session: one matched by working directory,
+	// or one that has gone on to another session. With it declared, a root is
+	// given a process only when MayClaimPID agrees, also when another root holds
+	// it (#2330). Without it every root is given the process PIDForSession names,
+	// and a root that held it is removed as the replaced one.
 	MayClaimPID PIDClaimFunc
 }

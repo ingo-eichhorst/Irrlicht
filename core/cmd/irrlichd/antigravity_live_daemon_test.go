@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,9 +28,10 @@ import (
 )
 
 // These tests run a real irrlichd over a HOME laid out as agy 1.6.4 lays it
-// out, with live stand-ins for the CLI process, and read what the sessions API
-// answers. They use no seam of the fix, so they also run on the commit before
-// it. Darwin only: the host gate (#784) exists only there.
+// out, with live stand-ins for the CLI process that have the files open which it
+// has open, and read what the sessions API answers. They use no seam of the fix,
+// so they also run on the commit before it. Darwin only: the host gate (#784)
+// exists only there.
 
 // The CLI's two names (#2330): its own, and the one Homebrew's cask gives it.
 const (
@@ -39,28 +42,39 @@ const (
 // agyConversation is one conversation in the test's HOME.
 type agyConversation struct {
 	id, project, transcript string
-	store                   *sql.DB // open while the conversation is
+	store, lock             string
 }
 
-// startConversation writes what agy has on disk once a prompt was sent, age ago:
-// the store, in WAL mode and held open as the running CLI holds it, with the
-// folder in it, and the prompt line. typed adds the history entry agy writes only
-// for a prompt typed in its TUI, and like agy writes it before the transcript.
+// startConversation is a conversation whose first prompt was sent age ago. Which
+// process has its files open is startAgy's to say.
 func startConversation(t *testing.T, home, project, id string, typed bool, age time.Duration) *agyConversation {
+	t.Helper()
+	c := newConversation(t, home, project, id)
+	c.prompt(t, typed, age)
+	return c
+}
+
+// newConversation writes what agy has on disk before the first transcript line:
+// the presence lock, and the store with the folder in it and with a -wal file, as
+// while the CLI runs.
+func newConversation(t *testing.T, home, project, id string) *agyConversation {
 	t.Helper()
 	root := filepath.Join(home, ".gemini", "antigravity-cli")
 	logs := filepath.Join(root, "brain", id, ".system_generated", "logs")
-	stores := filepath.Join(root, "conversations")
-	for _, dir := range []string{logs, stores} {
+	c := &agyConversation{
+		id: id, project: project, transcript: filepath.Join(logs, "transcript.jsonl"),
+		store: filepath.Join(root, "conversations", id+".db"),
+		lock:  filepath.Join(root, "presence", id+".lock"),
+	}
+	for _, dir := range []string{logs, filepath.Dir(c.store), filepath.Dir(c.lock)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(stores, id+".db")+"?_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	// Written elsewhere and copied while it is open: the -wal file is there then,
+	// and this test's process is not one that has the store open.
+	written := filepath.Join(t.TempDir(), "store.db")
+	db := openStore(t, written)
 	if _, err := db.Exec(`CREATE TABLE gen_metadata (idx integer primary key, data blob, size integer);
 		CREATE TABLE trajectory_metadata_blob (id text primary key, data blob)`); err != nil {
 		t.Fatal(err)
@@ -69,15 +83,44 @@ func startConversation(t *testing.T, home, project, id string, typed bool, age t
 	if _, err := db.Exec(`INSERT INTO trajectory_metadata_blob VALUES ('main', ?)`, folder); err != nil {
 		t.Fatal(err)
 	}
-	if typed {
-		appendLine(t, filepath.Join(root, "history.jsonl"),
-			fmt.Sprintf(`{"display":"hi","workspace":%q,"conversationId":%q}`, project, id))
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(written + suffix)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("store%s: %d bytes, %v; a running agy's is not empty", suffix, len(data), err)
+		}
+		if err := os.WriteFile(c.store+suffix, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	c := &agyConversation{id: id, project: project, transcript: filepath.Join(logs, "transcript.jsonl"), store: db}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// prompt writes the line of a prompt sent age ago. typed adds the history entry
+// agy writes only for a prompt typed in its TUI, and like agy writes it first.
+func (c *agyConversation) prompt(t *testing.T, typed bool, age time.Duration) {
+	t.Helper()
+	if typed {
+		appendLine(t, filepath.Join(filepath.Dir(c.store), "..", "history.jsonl"),
+			fmt.Sprintf(`{"display":"hi","workspace":%q,"conversationId":%q}`, c.project, c.id))
+	}
 	appendLine(t, c.transcript, fmt.Sprintf(
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":%q,"content":"<USER_REQUEST>\nhi\n</USER_REQUEST>"}`,
 		time.Now().Add(-age).UTC().Format(time.RFC3339)))
-	return c
+}
+
+func openStore(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 // protoField1 encodes data as protobuf field 1, length-delimited.
@@ -89,10 +132,22 @@ func protoField1(data []byte) []byte {
 // handle: SQLite then removes the -wal file.
 func (c *agyConversation) end(t *testing.T) {
 	t.Helper()
-	if err := c.store.Close(); err != nil {
+	db := openStore(t, c.store)
+	if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.store + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the closed store still has a -wal file (%v)", err)
+	}
 }
+
+// onScreen is what an agy has open for the conversation it shows, and offScreen
+// for one it showed until less than 30 s ago (see antigravity.DiscoverPID).
+func (c *agyConversation) onScreen() []string  { return []string{c.lock, c.store} }
+func (c *agyConversation) offScreen() []string { return []string{c.store} }
 
 // endAfterIdling is end for a conversation that sat idle first: agy had closed
 // the store by itself, 30 s after the last transcript line.
@@ -100,8 +155,7 @@ func (c *agyConversation) endAfterIdling(t *testing.T) {
 	t.Helper()
 	c.end(t)
 	closed := time.Now()
-	db := filepath.Join(filepath.Dir(c.transcript), "../../../../conversations", c.id+".db")
-	for path, at := range map[string]time.Time{db: closed, c.transcript: closed.Add(-30 * time.Second)} {
+	for path, at := range map[string]time.Time{c.store: closed, c.transcript: closed.Add(-30 * time.Second)} {
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
@@ -120,13 +174,15 @@ func appendLine(t *testing.T, path, line string) {
 	}
 }
 
-// startAgy runs a stand-in for the CLI in project and returns its pid.
-func startAgy(t *testing.T, project, name string) int {
+// startAgy runs a stand-in for the CLI in project, with the files it has open for
+// reading and writing, and returns its pid.
+func startAgy(t *testing.T, project, name string, open ...string) int {
 	t.Helper()
-	cmd := agyCommand(t, project, name)
+	cmd := agyCommand(t, project, name, open)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	closeOwn(cmd)
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	return cmd.Process.Pid
 }
@@ -135,12 +191,13 @@ func startAgy(t *testing.T, project, name string) int {
 // parent chain ends at launchd and names no terminal: what the host gate sees
 // below zellij, screen or any program it does not know. As a child of this test
 // it would have the chain of whoever runs the test.
-func startOrphanedAgy(t *testing.T, project, name string) int {
+func startOrphanedAgy(t *testing.T, project, name string, open ...string) int {
 	t.Helper()
-	cmd := agyCommand(t, project, name)
+	cmd := agyCommand(t, project, name, open)
 	sh := exec.Command("/bin/sh", append([]string{"-c", `"$@" >/dev/null 2>&1 & echo $!`, "sh"}, cmd.Args...)...)
-	sh.Env, sh.Dir = cmd.Env, project
+	sh.Env, sh.Dir, sh.ExtraFiles = cmd.Env, project, cmd.ExtraFiles
 	out, err := sh.Output()
+	closeOwn(cmd)
 	if err != nil {
 		t.Fatalf("start an orphan: %v", err)
 	}
@@ -158,7 +215,14 @@ func startOrphanedAgy(t *testing.T, project, name string) int {
 	return pid
 }
 
-func agyCommand(t *testing.T, project, name string) *exec.Cmd {
+// closeOwn closes this process's copies of the files a started stand-in has open.
+func closeOwn(cmd *exec.Cmd) {
+	for _, f := range cmd.ExtraFiles {
+		_ = f.Close()
+	}
+}
+
+func agyCommand(t *testing.T, project, name string, open []string) *exec.Cmd {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), name)
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
@@ -166,6 +230,13 @@ func agyCommand(t *testing.T, project, name string) *exec.Cmd {
 	}
 	cmd := fakeproc.Command(t, bin)
 	cmd.Dir = project
+	for _, path := range open {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.ExtraFiles = append(cmd.ExtraFiles, f)
+	}
 	return cmd
 }
 
@@ -209,12 +280,12 @@ func TestAgyInAnUnlistedTerminal(t *testing.T) {
 	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
 	defer d.shutdown(t)
 
-	native := t.TempDir()
-	startOrphanedAgy(t, native, nativeAgy)
-	rejected := startConversation(t, home, native, "11111111-2330-4000-8000-000000000001", true, 0)
-	brew := t.TempDir()
-	pid := startOrphanedAgy(t, brew, brewAgy)
-	shown := startConversation(t, home, brew, "11111111-2330-4000-8000-000000000002", true, 0)
+	rejected := newConversation(t, home, t.TempDir(), "11111111-2330-4000-8000-000000000001")
+	startOrphanedAgy(t, rejected.project, nativeAgy, rejected.onScreen()...)
+	rejected.prompt(t, true, 0)
+	shown := newConversation(t, home, t.TempDir(), "11111111-2330-4000-8000-000000000002")
+	pid := startOrphanedAgy(t, shown.project, brewAgy, shown.onScreen()...)
+	shown.prompt(t, true, 0)
 
 	t.Run("LOCK: a native agy is rejected", func(t *testing.T) {
 		// The gate's own line, so that an absent row cannot come from a daemon
@@ -274,20 +345,23 @@ func TestEndedAgyConversationLeavesTheLiveOne(t *testing.T) {
 	for i, tc := range []struct {
 		name, bin         string
 		endedAge, liveAge time.Duration
-		typed             bool // the ended one
+		typed, killed     bool // the ended one
 	}{
-		{"an older conversation that ended", brewAgy, older, newer, false},
-		{"a newer conversation that ended", nativeAgy, newer, older, false},
-		{"a newer typed conversation that ended", brewAgy, newer, older, true},
+		{"an older conversation that ended", brewAgy, older, newer, false, false},
+		{"a newer conversation that ended", nativeAgy, newer, older, false, false},
+		{"a newer typed conversation that ended", brewAgy, newer, older, true, false},
+		{"a newer conversation that was killed", brewAgy, newer, older, false, true}, // its -wal file stays
 	} {
 		project := t.TempDir()
 		p := pair{
 			name:  tc.name,
 			ended: startConversation(t, home, project, fmt.Sprintf("22222222-2330-4000-8000-00000000000%d", i), tc.typed, tc.endedAge),
 			live:  startConversation(t, home, project, fmt.Sprintf("33333333-2330-4000-8000-00000000000%d", i), false, tc.liveAge),
-			pid:   startAgy(t, project, tc.bin),
 		}
-		p.ended.end(t)
+		p.pid = startAgy(t, project, tc.bin, p.live.onScreen()...)
+		if !tc.killed {
+			p.ended.end(t)
+		}
 		seed(p.ended, session.StateWorking, 0, tc.endedAge)
 		seed(p.live, session.StateReady, p.pid, tc.liveAge)
 		pairs = append(pairs, p)
@@ -296,7 +370,8 @@ func TestEndedAgyConversationLeavesTheLiveOne(t *testing.T) {
 	project := t.TempDir()
 	before := startConversation(t, home, project, "44444444-2330-4000-8000-000000000000", false, older)
 	after := startConversation(t, home, project, "55555555-2330-4000-8000-000000000000", true, newer)
-	pid := startAgy(t, project, nativeAgy) // the name main finds too, so that this holds there as well
+	// The name main finds too, so that this holds there as well.
+	pid := startAgy(t, project, nativeAgy, append(after.onScreen(), before.offScreen()...)...)
 	seed(before, session.StateReady, pid, older)
 	seed(after, session.StateWorking, 0, newer)
 
@@ -356,8 +431,8 @@ func TestEndedAgyConversationAfterAColdStart(t *testing.T) {
 				name:  fmt.Sprintf("%s, pair %d", tc.name, n),
 				ended: startConversation(t, home, project, fmt.Sprintf("66666666-2330-4000-8000-0000000000%d%d", i, n), tc.typed, tc.endedAge),
 				live:  startConversation(t, home, project, fmt.Sprintf("77777777-2330-4000-8000-0000000000%d%d", i, n), true, tc.liveAge),
-				pid:   startAgy(t, project, brewAgy),
 			}
+			p.pid = startAgy(t, project, brewAgy, p.live.onScreen()...)
 			if tc.idled {
 				p.ended.endAfterIdling(t)
 			} else {
@@ -392,6 +467,118 @@ func TestEndedAgyConversationAfterAColdStart(t *testing.T) {
 	for _, p := range pairs {
 		if pid := rowPID(t, d.addr, p.live.id); p.gone || pid != p.pid {
 			t.Errorf("%s: live row deleted: %v, pid %d; want it kept with pid %d (ended row: pid %d)", p.name, p.gone, pid, p.pid, rowPID(t, d.addr, p.ended.id))
+		}
+	}
+}
+
+// TestResumedAgyConversationTakesTheProcessBack: in one running agy, conversation
+// A, /new, conversation B, /resume A and a prompt. A is on the screen again and
+// takes the process, and B's row goes, although A is the older one. The rows are
+// those from before A's lookup. While a claim was judged by the conversations'
+// first lines, A got no process and B kept it.
+func TestResumedAgyConversationTakesTheProcessBack(t *testing.T) {
+	home, stateDir := agyDaemonDirs(t)
+	now := time.Now()
+	type resumed struct {
+		name string
+		a, b *agyConversation
+		pid  int
+	}
+	var all []resumed
+	for i, tc := range []struct {
+		name, bin string
+		leftOpen  bool // B's store: /resume came less than 30 s after its last line
+	}{
+		{"native, soon after", nativeAgy, true},
+		{"native, later", nativeAgy, false},
+		{"Homebrew, soon after", brewAgy, true},
+		{"Homebrew, later", brewAgy, false},
+	} {
+		project := t.TempDir()
+		r := resumed{
+			name: tc.name,
+			a:    startConversation(t, home, project, fmt.Sprintf("88888888-2330-4000-8000-00000000000%d", i), true, time.Minute),
+			b:    startConversation(t, home, project, fmt.Sprintf("99999999-2330-4000-8000-00000000000%d", i), true, 40*time.Second),
+		}
+		r.a.prompt(t, true, 0)
+		open := r.a.onScreen()
+		if tc.leftOpen {
+			open = append(open, r.b.offScreen()...)
+		} else {
+			r.b.end(t)
+		}
+		r.pid = startAgy(t, project, tc.bin, open...)
+		seedPersistedSession(t, stateDir, &session.SessionState{
+			SessionID: r.a.id, Adapter: antigravity.AdapterName, State: session.StateWorking,
+			TranscriptPath: r.a.transcript, CWD: project, FirstSeen: now.Unix(), UpdatedAt: now.Unix(),
+		})
+		seedPersistedSession(t, stateDir, &session.SessionState{
+			SessionID: r.b.id, Adapter: antigravity.AdapterName, State: session.StateReady, PID: r.pid,
+			TranscriptPath: r.b.transcript, CWD: project, FirstSeen: now.Unix() - 40, UpdatedAt: now.Unix(),
+		})
+		all = append(all, r)
+	}
+	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
+	defer d.shutdown(t)
+
+	// The refresh that looks a process up for a working session runs every 5s.
+	deadline := time.Now().Add(20 * time.Second)
+	for _, r := range all {
+		if !pollUntil(t, time.Until(deadline), 50*time.Millisecond, func() bool {
+			return rowPID(t, d.addr, r.a.id) == r.pid && rowPID(t, d.addr, r.b.id) == -1
+		}) {
+			t.Errorf("%s: pids resumed %d, left %d; want %d and no row (-1)", r.name, rowPID(t, d.addr, r.a.id), rowPID(t, d.addr, r.b.id), r.pid)
+		}
+	}
+}
+
+// TestTwoAgyStartedTogetherKeepTheirProcesses: two agy in one folder, started in
+// the same second. Each row gets its own process and none is ever deleted. While
+// the process was looked up by folder alone, both lookups named the same one and
+// the second deleted the first one's row. Several pairs, because the lookups run
+// in no fixed order.
+func TestTwoAgyStartedTogetherKeepTheirProcesses(t *testing.T) {
+	home, stateDir := agyDaemonDirs(t)
+	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
+	defer d.shutdown(t)
+	type started struct {
+		c          *agyConversation
+		pid        int
+		seen, gone bool
+	}
+	var all []*started
+	for i := range 4 {
+		project := t.TempDir()
+		for n := range 2 {
+			c := newConversation(t, home, project, fmt.Sprintf("aaaaaaaa-2330-4000-8000-0000000000%d%d", i, n))
+			all = append(all, &started{c: c, pid: startAgy(t, project, []string{nativeAgy, brewAgy}[i%2], c.onScreen()...)})
+		}
+	}
+	for _, s := range all {
+		s.c.prompt(t, true, 0)
+	}
+	right := 0
+	look := func() {
+		right = 0
+		for _, s := range all {
+			switch rowPID(t, d.addr, s.c.id) {
+			case -1:
+				s.gone = s.gone || s.seen
+			case s.pid:
+				right++
+				fallthrough
+			default:
+				s.seen = true
+			}
+		}
+	}
+	pollUntil(t, 15*time.Second, 50*time.Millisecond, func() bool { look(); return right == len(all) })
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		look()
+	}
+	for i, s := range all {
+		if pid := rowPID(t, d.addr, s.c.id); s.gone || pid != s.pid {
+			t.Errorf("pair %d: row deleted: %v, pid %d; want it kept with its own process %d", i/2, s.gone, pid, s.pid)
 		}
 	}
 }
