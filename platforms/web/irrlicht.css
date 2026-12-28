@@ -1982,7 +1982,8 @@
     .history-chart-wrap.autonomy #history-chart { height: 220px; }
     .history-autonomy-panels { position: static; overflow: visible; }
     .history-autonomy-panels[hidden] { display: none; }
-    .history-autonomy-panel { margin-bottom: 7px; }
+    /* Positioned, so that .history-autonomy-tip is placed inside its panel. */
+    .history-autonomy-panel { position: relative; margin-bottom: 7px; }
     /* The header gets a ROW OF ITS OWN, above the plot and clear of it (QA-1).
        It shared a line with the topmost y-axis tick when the ticks were on the
        left: the tick was drawn centred on the plot's top edge, so half of it
@@ -2026,7 +2027,6 @@
        when that would overflow the panel's foot, and holds its right edge clear
        of the gutter both y axes label themselves in. No `bottom` here, so the
        panel's box can no longer be escaped upwards by a stale rule. */
-    .history-autonomy-panel { position: relative; }
     .history-autonomy-tip {
       position: absolute; top: 0; left: 0; transform: translateX(-50%);
       pointer-events: none; white-space: nowrap; z-index: 3;
