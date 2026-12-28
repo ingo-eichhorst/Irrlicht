@@ -100,7 +100,7 @@ PRM_REQUIRED_CHECKS='["go-test","build-test"]'
 # 2026-12-01 that a PR whose only red checks are these may merge (precedent:
 # #2169, #2173, #2191 and #2195 merged with CodeScene red). Matched by the
 # whole name, so a look-alike is an ordinary check. A pending advisory check
-# still waits. Every check on NEITHER list must be green, SonarCloud, CodeQL,
+# still waits. Every check on NEITHER list must be green, CodeQL and
 # the Swift and web tests included. A name on both lists is a refusal.
 PRM_ADVISORY_CHECKS='["ars-gate","CodeScene Code Health Review (main)"]'
 # The macOS jobs CI skips when a `local-preflight` status covers them

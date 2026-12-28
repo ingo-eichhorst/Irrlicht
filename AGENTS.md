@@ -123,7 +123,8 @@ Before marking a ticket done, run the full suite — every layer must pass:
   Readiness Score (composite or any category) vs `origin/main`.
 - Code health (advisory): CodeScene posts a "CodeScene Code Health Review"
   check on every PR automatically. For concrete file:line findings, run
-  `/ir:sonarqube-report`.
+  `/ir:sonarqube-report`. SonarQube Cloud is no CI check: `tools/sonar-scan.sh`
+  scans `main` from the build host ([docs/ci-gates.md](docs/ci-gates.md)).
 - Merging with an advisory check red (owner decision 2026-12-01): a PR whose
   only red checks are the two advisory ones above, `ars-gate` and
   `CodeScene Code Health Review (main)`, may merge. GitHub reports such a PR

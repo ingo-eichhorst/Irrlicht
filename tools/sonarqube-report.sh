@@ -17,10 +17,9 @@
 #                                                  # under /api/ (with its
 #                                                  # own querystring)
 #
-# Note: SonarQube Cloud has no equivalent of CodeScene's `run-analysis` —
-# fresh data depends on a scanner (sonar-scanner / CI action) having run
-# against this project already. This script only reads whatever the last
-# scan uploaded.
+# This script only reads what the last scan uploaded. No CI job scans this
+# repo and automatic analysis is off, so that is the last run of
+# tools/sonar-scan.sh, which scans origin/main from this machine.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
