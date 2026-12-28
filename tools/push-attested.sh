@@ -14,7 +14,8 @@
 # It adds no check and skips none. Each step is a command that exists:
 #   1. tools/preflight.sh --attest --budget <left>        every covered gate
 #   2. git push, with the pre-push hook on (PREPUSH_BUDGET=<left>); where no
-#      hook is installed, tools/preflight.sh --changed first. PUSH_ATTESTED
+#      hook is installed, tools/preflight.sh --changed first. Either answers a
+#      keyed gate step 1 passed as CACHED and runs the rest. PUSH_ATTESTED
 #      names the commit step 1 passed on: on a host that attests, the hook
 #      refuses a branch push without it
 #   3. tools/preflight.sh --attest --post                 answers from step 1

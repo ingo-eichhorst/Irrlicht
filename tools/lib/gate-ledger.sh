@@ -27,11 +27,14 @@
 # exit-0 branch alone.
 #
 #   id         the gate's name in preflight's summary table, or a tools/lib
-#              file's repo-relative path.
+#              file's repo-relative path. `attest:` before either marks a pass
+#              an attest run (tools/preflight.sh --attest) made; its input is
+#              the whole tree.
 #   scope      `full`, or `changed:<digest>` for a gate whose command narrows
 #              itself under --changed (preflight decides which). Preflight's
 #              gate_cache_lookup lets a full record answer a --changed lookup
-#              too; a changed record never answers a full lookup.
+#              too; a changed record never answers a full lookup. When neither
+#              answers, it asks for the gate's attest record.
 #   strict     `strict` for a tools/lib file, and for a gate gate-inputs.sh
 #              marks GATE_INPUT_STRICT (today the recording-rig smoke test,
 #              which runs shell test files); `any` for every other gate. A
@@ -858,9 +861,11 @@ gate_ledger_suite_record() {
 
 # The attest run's per-file records: id `attest:<repo-relative path>`, and the
 # whole tree as the input. Only an attest run (tools/preflight.sh --attest)
-# reads or writes them, so one can only mean that this file passed in an
-# attest run on this exact tree: a record from any other run, or one keyed on
-# a derived input set, never answers an attestation.
+# writes them, so one can only mean that this file passed in an attest run on
+# this exact tree: a record from any other run, or one keyed on a derived
+# input set, never answers an attestation. Only an attest run reads them too:
+# shell-lib-suite.sh records an attest run's pass under the file's plain key
+# as well, and that is the record any other run finds.
 _GATE_LEDGER_SA_FILE=""
 _GATE_LEDGER_SA_ID=""
 _GATE_LEDGER_SA_TREE=""

@@ -14,7 +14,8 @@
 #   tools/preflight.sh attest mode  (lock: preflight-attest_test.sh)
 #     the `attest:` ledger id, the whole-tree key, no per-file CACHED but
 #     from an attest run's own pass on this exact tree, and a covered suite's
-#     self-skips reaching the attestation.
+#     self-skips reaching the attestation. Then the other direction: when a
+#     run without --attest may answer a gate from an attest pass.
 #
 # The decision jobs and the merge tooling have their own file,
 # tools/lib/macos-skip-decision-mutations_test.sh: together the rows would
@@ -225,6 +226,56 @@ assert_mutation_is_red \
   'attest*) gate_ledger_suite_attest_record || : ;;' \
   'attest*) ;;' \
   "10: a second attest run did not answer from the first one's record"
+
+# ---- a run without --attest answered from an attest pass (the same lock) -----
+assert_mutation_is_red \
+  "catches an attest pass no longer answering a run without --attest" \
+  "$PREFLIGHT" \
+  '  [[ "$rc" -eq 1 && "$ATTEST" != 1 ]] || return 1' \
+  '  return 1' \
+  "an attest pass did not answer a later --changed run on the same tree"
+
+assert_mutation_is_red \
+  "catches the attest record asked for by HEAD's tree, not the one on disk" \
+  "$PREFLIGHT" \
+  '  tree=$(gate_ledger_snapshot) && input=$(gate_cache_origin "$tree") || return 1' \
+  "  tree=\$(git rev-parse 'HEAD^{tree}') && input=\$(gate_cache_origin \"\$tree\") || return 1" \
+  "an attest pass on another tree answered a --changed run"
+
+assert_mutation_is_red \
+  "catches the attest record read whatever toolchain it names" \
+  "$PREFLIGHT" \
+  '  when=$(gate_ledger_lookup "attest:$1" full strict "$input" "$GK_TC") || return 1' \
+  $'  when=$(gate_ledger_lookup "attest:$1" full strict "$input" "$(awk -F \'\\t\' -v i="attest:$1" \'$1 == i { print $5 }\' "$GATE_LEDGER_FILE")") || return 1' \
+  "an attest pass made with another toolchain answered a --changed run"
+
+assert_mutation_is_red \
+  "catches the attest record asked for under the --changed scope" \
+  "$PREFLIGHT" \
+  '"attest:$1" full strict "$input"' \
+  '"attest:$1" "$GK_SCOPE" strict "$input"' \
+  "the attested core module tests did not answer the narrowed --changed run"
+
+assert_mutation_is_red \
+  "catches origin/main dropped from the ARS gate's key" \
+  "$PREFLIGHT" \
+  '  if [[ "$GATE_INPUT_ORIGIN" == 1 ]]; then' \
+  '  if false; then' \
+  "an ARS pass against another origin/main answered"
+
+assert_mutation_is_red \
+  "catches --no-cache answering a gate from an attest record" \
+  "$PREFLIGHT" \
+  '    if [[ "$NO_CACHE" != 1 ]] && hit=' \
+  '    if hit=' \
+  "--no-cache answered a gate from an attest record"
+
+assert_mutation_is_red \
+  "catches the CACHED line no longer naming the attest run" \
+  "$PREFLIGHT" \
+  '(attested $when)"' \
+  '(passed $when)"' \
+  "no 'CACHED <hash> (attested <timestamp>)' line"
 
 if [[ $fails -gt 0 ]]; then
   echo "local-preflight-verify-mutations: $fails FAILED"
