@@ -154,7 +154,8 @@ final class NoticeWashLintTests: XCTestCase {
     /// The first offset at or after `start` that is neither a space nor a
     /// newline — SwiftUI puts either between `.background` and what follows.
     private static func skippingBlanks(in text: NSString, from start: Int) -> Int {
-        let space: unichar = 32, newline: unichar = 10
+        let space: unichar = 32
+        let newline: unichar = 10
         var index = start
         while index < text.length, text.character(at: index) == space || text.character(at: index) == newline {
             index += 1
@@ -221,7 +222,8 @@ final class NoticeWashLintTests: XCTestCase {
         /// Consumes `char` and reports whether it is structural code rather
         /// than literal text.
         mutating func isCode(_ char: unichar) -> Bool {
-            let quote: unichar = 34, backslash: unichar = 92
+            let quote: unichar = 34
+            let backslash: unichar = 92
             guard open else {
                 if char == quote { open = true; return false }
                 return true

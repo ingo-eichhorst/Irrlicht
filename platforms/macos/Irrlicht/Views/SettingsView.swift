@@ -976,12 +976,12 @@ struct SettingsView: View {
         var keys = Set<String>()
         for session in sessions {
             guard let snap = session.metrics?.rateLimit, QuotaMenuBarRenderer.hasDrawableWindow(snap) else { continue }
-            keys.insert(snap.providerKey(adapter: session.adapter) ?? "unknown:\(session.adapter ?? "")")
+            keys.insert(snap.bucketProviderKey(adapter: session.adapter))
         }
         return keys.sorted()
     }
 
-    /// `providerKey(adapter:)` returns nil for plan types/adapters it
+    /// `providerKey` returns nil for plan types/adapters it
     /// doesn't recognize (e.g. Team/Enterprise plans, or a wrapper adapter
     /// like Pi/OpenCode whose inherited snapshot carries no plan type) —
     /// `knownQuotaProviderKeys` then falls back to a raw `"unknown:<adapter>"`

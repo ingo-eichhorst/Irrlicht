@@ -66,7 +66,7 @@ final class HistoryBarColorTests: XCTestCase {
 
     /// Defensive branch — see the type comment: not reachable in production
     /// today, pinned for when the wire encoding widens.
-    func testUnrecognizedStatePaintsNeutralNotGreen_defensive() {
+    func testUnrecognizedStatePaintsNeutralNotGreen() {
         let color = HistoryBarView.barColor(for: "zzz-unknown")
         XCTAssertNotNil(color, "an unrecognized state should still render, just not as ready")
         XCTAssertNotEqual(color, IrrColors.ready, "an unrecognized state must never paint ready-green")

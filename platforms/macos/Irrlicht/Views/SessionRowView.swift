@@ -230,7 +230,7 @@ struct SessionRowView: View {
     private func errorTooltip(_ detail: SessionError?, message: String, suffix: String) -> String {
         var lines = [message]
         if !suffix.isEmpty { lines.append(suffix) }
-        if let cls = detail?.class, !cls.isEmpty, cls != message {
+        if let cls = detail?.errorClass, !cls.isEmpty, cls != message {
             lines.append("class: \(cls)")
         }
         return lines.joined(separator: "\n")

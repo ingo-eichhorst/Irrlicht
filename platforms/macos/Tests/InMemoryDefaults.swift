@@ -254,11 +254,11 @@ final class InMemoryDefaults: UserDefaults {
     /// observed to schedule a write-back. Forwarding any of these to the
     /// superclass would reach the daemon and could create a file — the exact
     /// outcome this type exists to make impossible.
-    override func removePersistentDomain(forName domainName: String) {
+    override func removePersistentDomain(forName _: String) {
         // Deliberately not forwarded, see above.
     }
 
-    override func setPersistentDomain(_ domain: [String: Any], forName domainName: String) {
+    override func setPersistentDomain(_: [String: Any], forName _: String) {
         // Deliberately not forwarded, as above: this object has no persistent domain.
     }
 
@@ -266,15 +266,15 @@ final class InMemoryDefaults: UserDefaults {
     /// answering with the dictionary would say the opposite — that the values a
     /// test wrote are sitting in one. Reading a real domain here is not the
     /// alternative, since that is the daemon call the type exists to avoid.
-    override func persistentDomain(forName domainName: String) -> [String: Any]? {
+    override func persistentDomain(forName _: String) -> [String: Any]? {
         nil
     }
 
-    override func addSuite(named suiteName: String) {
+    override func addSuite(named _: String) {
         // Deliberately not forwarded: a suite would make reads leave this store.
     }
 
-    override func removeSuite(named suiteName: String) {
+    override func removeSuite(named _: String) {
         // Nothing to remove: `addSuite` adds none.
     }
 

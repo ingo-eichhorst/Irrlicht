@@ -337,7 +337,7 @@ final class QuotaMenuBarRendererTests: XCTestCase {
     /// instead — see `core/domain/session/rate_limit.go`.
     func testDoesNotBrandANonAnthropicProTierSnapshotAsAnthropic() {
         let info = RateLimitInfo(windows: [], planType: "pro", sampledAt: now)
-        XCTAssertNotEqual(info.providerKey(adapter: "copilot"), "anthropic",
+        XCTAssertNotEqual(info.providerKey, "anthropic",
                           "a copilot session with plan_type \"pro\" must not brand as Anthropic")
     }
 
@@ -461,7 +461,7 @@ final class QuotaMenuBarRendererTests: XCTestCase {
     ///
     /// Stamps a confirmed `provider` matching what `claudecode/statusline.go`
     /// / `codex/parser.go` actually stamp for these two adapters (#1995) —
-    /// `providerKey(adapter:)` no longer infers identity from the adapter
+    /// `providerKey` no longer infers identity from the adapter
     /// name, so a test that filters by provider key needs the fixture to
     /// carry it explicitly.
     private func makeSession(

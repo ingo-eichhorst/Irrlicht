@@ -420,7 +420,7 @@ enum MenuBarQuotaProvider {
 /// The delimiter is a comma, and the limit that choice carries is stated
 /// rather than implied: a provider key containing a comma would split into
 /// two. Read at `a680d5ea`, the keys this list can hold are
-/// `RateLimitInfo.providerKey(adapter:)`'s `"anthropic"` / `"openai"` and
+/// `RateLimitInfo.providerKey`'s `"anthropic"` / `"openai"` and
 /// `SettingsView.knownQuotaProviderKeys`' `"unknown:<adapter>"` fallback,
 /// whose tail is a daemon-supplied adapter name — so the *shipped* keys carry
 /// no comma, but a future adapter name is not something this type can enforce.
@@ -501,7 +501,7 @@ enum MenuBarQuotaProviders {
     /// renders empty.
     ///
     /// This rewrites a user's saved preference. It is not provider inference:
-    /// `RateLimitInfo.providerKey(adapter:)` still never reads the adapter.
+    /// `RateLimitInfo.providerKey` still never reads the adapter.
     static let legacyUnattributedKeys: [String: String] = [
         "unknown:claude-code": "anthropic",
         "unknown:codex": "openai",

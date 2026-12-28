@@ -233,9 +233,9 @@ struct RateLimitInfo: Codable, Hashable {
     // which reads as "not recorded" rather than "confirmed empty".
 
     /// The confirmed billing provider this snapshot is evidence for
-    /// ("anthropic"/"openai"), or nil when unstamped. `providerKey(adapter:)`
+    /// ("anthropic"/"openai"), or nil when unstamped. `providerKey`
     /// below is the only thing that should read this directly — everything
-    /// else asks that method instead of switching on this field itself.
+    /// else asks that property instead of switching on this field itself.
     let provider: String?
 
     /// Confidence in `provider` above — see `AttributionQuality.confirmed`'s
@@ -388,7 +388,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// The confirmed provider's own name for the plan, e.g. "Claude Max", or
     /// nil when it has none for this tier word.
     private var brandedTierLabel: String? {
-        guard let provider = providerKey(adapter: nil), let planType else { return nil }
+        guard let provider = providerKey, let planType else { return nil }
         return Self.brandedTiers[provider]?[planType]
     }
 
@@ -407,13 +407,10 @@ struct RateLimitInfo: Codable, Hashable {
     /// more than one billing relationship (Bedrock/Vertex vs. a Claude Pro
     /// OAuth account) that only the daemon can tell apart.
     ///
-    /// `adapter` is accepted but unused — kept so every call site (several
-    /// of which sit outside this ticket's file boundary) needs no change.
-    ///
     /// Returns "anthropic" / "openai" (or a future provider key) only when
     /// `attributionQuality` is confirmed, or nil otherwise. Callers fall
     /// back to `"unknown:<adapter>"` and the adapter icon when nil.
-    func providerKey(adapter: String?) -> String? {
+    var providerKey: String? {
         guard attributionQuality == Self.attributionQualityConfirmed,
               let provider, !provider.isEmpty else {
             return nil
@@ -424,7 +421,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// The bucket's provider key: the confirmed provider, else
     /// `"unknown:<adapter>"` (an inferred provider never names a bucket).
     func bucketProviderKey(adapter: String?) -> String {
-        providerKey(adapter: adapter) ?? "unknown:\(adapter ?? "")"
+        providerKey ?? "unknown:\(adapter ?? "")"
     }
 
     /// The confirmed account ref, or "" when the provider is unconfirmed, the
@@ -432,7 +429,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// bucket per confirmed account (#2095), plus one shared bucket per
     /// provider while unconfirmed (#2136).
     var accountRef: String {
-        guard providerKey(adapter: nil) != nil, keyQuotaID.isEmpty else { return "" }
+        guard providerKey != nil, keyQuotaID.isEmpty else { return "" }
         return confirmedAccountRef ?? ""
     }
 
@@ -448,7 +445,7 @@ struct RateLimitInfo: Codable, Hashable {
     /// other snapshot. Only counts under a confirmed provider, like
     /// `accountRef`.
     var keyQuotaID: String {
-        guard quotaScope == Self.quotaScopeAPIKey, providerKey(adapter: nil) != nil else { return "" }
+        guard quotaScope == Self.quotaScopeAPIKey, providerKey != nil else { return "" }
         return quotaID ?? ""
     }
 
@@ -1107,7 +1104,7 @@ struct SessionError: Codable, Equatable {
     /// "process_death" is NOT in that list any more — #1860 removed the daemon
     /// producer that emitted it — but `classLabel` below still knows the string
     /// on purpose. See its comment.
-    let `class`: String?
+    let errorClass: String?
     /// The agent's own failure text, verbatim. This is what the user reads.
     let message: String?
     let httpStatus: Int?
@@ -1124,7 +1121,7 @@ struct SessionError: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case phase, message, attempt
-        case `class`
+        case errorClass = "class"
         case httpStatus = "http_status"
         case maxAttempts = "max_attempts"
         case retryInMs = "retry_in_ms"
@@ -1141,7 +1138,7 @@ struct SessionError: Codable, Equatable {
     /// error at all, which is the failure this whole feature exists to end.
     var displayMessage: String {
         if let message, !message.isEmpty { return message }
-        if let cls = self.class, !cls.isEmpty { return Self.classLabel(cls) }
+        if let errorClass, !errorClass.isEmpty { return Self.classLabel(errorClass) }
         return "The session failed"
     }
 

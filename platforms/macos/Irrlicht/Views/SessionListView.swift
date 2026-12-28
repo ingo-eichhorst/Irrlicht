@@ -862,7 +862,7 @@ struct SessionListView: View {
     /// credits balance with no windows means the API-key / usage path.
     /// Previously keyed off `planType` being empty — a generic tier-name
     /// field with no bearing on which shape a snapshot actually carries,
-    /// same reasoning `RateLimitInfo.providerKey(adapter:)` no longer reads
+    /// same reasoning `RateLimitInfo.providerKey` no longer reads
     /// it — which also brings this back in step with `quotaChips.js`'s
     /// `chipModeFor` (see that file's header comment: the two clients are
     /// meant to agree on this verdict for the same snapshot, and briefly
@@ -989,7 +989,7 @@ struct SessionListView: View {
                 // decoded at viewBox-native 24×24, dominating the chip and
                 // pushing the body out of view. Forcing the SwiftUI frame
                 // normalises both regardless of underlying decode quirks.
-                if let icon = ProviderIconRegistry.image(forKey: d.snapshot.providerKey(adapter: d.session.adapter))
+                if let icon = ProviderIconRegistry.image(forKey: d.snapshot.providerKey)
                     ?? d.session.adapterIcon(isDark: colorScheme == .dark) {
                     Image(nsImage: icon)
                         .resizable()
