@@ -82,9 +82,9 @@ const waitingPermissionID = "kiro-v3-waiting-on-user"
 //     per-turn elapsedTime, and no token count; neither has a metric to land
 //     in (see the kiroide adapter's usageCoverage).
 //
-// session.json, read beside the transcript, supplies the model, the working
-// directory, a waiting_on_user flag that has never been observed, and a
-// failure (see applySessionMeta).
+// session.json, read beside the transcript, supplies the model, its context
+// window, the working directory, a waiting_on_user flag that has never been
+// observed, and a failure (see applySessionMeta).
 type Parser struct {
 	// meta reads session.json next to the transcript, memoized on (mtime,
 	// size). Zero value: no path injected, nothing is read.
@@ -296,10 +296,9 @@ func (p *Parser) drainOpenInteractions() []string {
 }
 
 // parseSessionMetadata maps the contextUsage key; every other key is skipped.
-// Kiro reports the fill only as a percentage, with no token count and no
-// window, so it is passed through as one (ParsedEvent.ContextUtilizationPct)
-// rather than turned into invented token and window figures that the
-// dashboards would show as real.
+// Kiro reports the fill only as a percentage, with no token count, so it is
+// passed through as one (ParsedEvent.ContextUtilizationPct) rather than turned
+// into a token figure. The window comes from session.json (applySessionMeta).
 func parseSessionMetadata(payload map[string]any, ev *tailer.ParsedEvent) {
 	ev.Skip = true
 	if str(payload, "key") != metadataKeyContextUsage {
@@ -311,8 +310,9 @@ func parseSessionMetadata(payload map[string]any, ev *tailer.ParsedEvent) {
 	}
 }
 
-// applySessionMeta folds session.json into the event: model and working
-// directory on every row, and the waiting and failed status transitions.
+// applySessionMeta folds session.json into the event: model, context window
+// and working directory on every row, and the waiting and failed status
+// transitions.
 //
 // A transition is carried by a non-skipped event, because the tailer applies
 // permission deltas only there (tailer.processParsedEvent). A bookkeeping row
@@ -326,6 +326,7 @@ func (p *Parser) applySessionMeta(ev *tailer.ParsedEvent) {
 	if m.ModelID != "" {
 		ev.ModelName = tailer.NormalizeModelName(m.ModelID)
 	}
+	ev.ContextWindow = m.ContextWindow()
 	if len(m.WorkspacePaths) > 0 {
 		ev.CWD = m.WorkspacePaths[0]
 	}

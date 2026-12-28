@@ -839,10 +839,11 @@ func ComputeContextUtilization(modelName string, totalTokens int64, capacityMgr 
 
 func (t *TranscriptTailer) computeContextUtilization() {
 	// An agent that reports its fill only as a percentage (Kiro V3, #513)
-	// has no tokens and no window to divide; its own figure is the answer.
-	// The window stays unset rather than invented, and ContextWindowUnknown
-	// is left alone, as the early return below does.
+	// has no tokens to divide; its own figure is the answer. The window is
+	// the one the agent reported (#2192), never one from the capacity table,
+	// and ContextWindowUnknown is left alone, as the early return below does.
 	if t.metrics.TotalTokens == 0 && t.reportedContextPct > 0 {
+		t.metrics.ContextWindow = t.contextWindowOverride
 		t.metrics.ContextUtilization = t.reportedContextPct
 		t.metrics.PressureLevel = pressureLevelFor(t.reportedContextPct)
 		return

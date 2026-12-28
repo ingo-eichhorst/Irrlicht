@@ -7,13 +7,16 @@ import (
 
 // pctParser reports each line's "pct" as ContextUtilizationPct and its
 // "tokens" as a token snapshot, the two ways an adapter can describe context
-// fill.
+// fill, and its "window" as the context window.
 type pctParser struct{}
 
 func (pctParser) ParseLine(raw map[string]interface{}) *ParsedEvent {
 	ev := &ParsedEvent{Timestamp: ParseTimestamp(raw), EventType: "assistant_message", ModelName: "claude-sonnet-4-5"}
 	if pct, ok := raw["pct"].(float64); ok {
 		ev.ContextUtilizationPct = pct
+	}
+	if window, ok := raw["window"].(float64); ok {
+		ev.ContextWindow = int64(window)
 	}
 	if tok, ok := raw["tokens"].(float64); ok {
 		ev.Tokens = &TokenSnapshot{Total: int64(tok)}
@@ -40,6 +43,22 @@ func TestReportedContextPct_IsTheUtilization(t *testing.T) {
 	}
 	if m.TotalTokens != 0 || m.ContextWindow != 0 {
 		t.Fatalf("TotalTokens=%d ContextWindow=%d, want neither invented", m.TotalTokens, m.ContextWindow)
+	}
+}
+
+// TestReportedContextPct_KeepsTheReportedWindow: a window the agent reports
+// beside the percentage is passed on, and the percentage stays the agent's.
+func TestReportedContextPct_KeepsTheReportedWindow(t *testing.T) {
+	path := writeTranscriptLines(t, []map[string]interface{}{
+		{"timestamp": ts(0), "pct": 12.5, "window": 256000.0},
+	})
+	m, err := NewTranscriptTailer(path, pctParser{}, "test").TailAndProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ContextWindow != 256000 || math.Abs(m.ContextUtilization-12.5) > 1e-9 || m.TotalTokens != 0 {
+		t.Fatalf("ContextWindow=%d ContextUtilization=%v TotalTokens=%d, want 256000 / 12.5 / 0",
+			m.ContextWindow, m.ContextUtilization, m.TotalTokens)
 	}
 }
 

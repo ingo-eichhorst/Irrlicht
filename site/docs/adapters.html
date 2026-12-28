@@ -185,8 +185,8 @@
       <ul>
         <li><strong>Package:</strong> <code>core/adapters/inbound/agents/kiroide/</code>; the store's row format, <code>session.json</code> and leases are read in <code>core/adapters/inbound/agents/kirov3/</code></li>
         <li><strong>Watches:</strong> <code>messages.jsonl</code> under <code>~/.kiro/sessions/&lt;workspace-hash&gt;/&lt;session-id&gt;/</code>, the V3 session store of Kiro IDE 1.x</li>
-        <li>Kiro CLI's V3 chat writes the same store. A session counts as Kiro IDE only when a lease under <code>~/.kiro/session-leases/</code> names the IDE or, without a lease, when the session carries an IDE system prompt. Kiro CLI V3 sessions are not monitored</li>
-        <li>The model, working directory and status come from the <code>session.json</code> beside the transcript. Every chat of a Kiro window binds to that window's extension host process</li>
+        <li>Kiro CLI's V3 chat writes the same store. A session counts as Kiro IDE only when a lease under <code>~/.kiro/session-leases/</code> names the IDE or, without a lease, when the session&rsquo;s system prompt names the IDE as the client. Kiro CLI V3 sessions are not monitored</li>
+        <li>The model, its context window, the working directory and status come from the <code>session.json</code> beside the transcript. Every chat of a Kiro window binds to that window's extension host process</li>
         <li>An approval question shows the session as <code>waiting</code></li>
         <li>The store reports Kiro credits and no token counts, so a session shows no tokens and no cost</li>
         <li>Declares one read-only <code>transcripts</code> permission. Kiro IDE provides no hook or control path the daemon can use</li>

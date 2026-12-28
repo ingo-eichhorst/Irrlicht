@@ -84,11 +84,13 @@ func TestAttribution_LeaseIsPrimary(t *testing.T) {
 		t.Fatalf("IDE lease, no session_start: Client = %v, want ClientIDE", got)
 	}
 
-	home = kirov3test.CopyHome(t)
-	dir = filepath.Join(home, ideSessionRel)
-	writeLease(t, home, dir, "kiro-cli")
-	if got := NewAttributor().Client(filepath.Join(home, LeaseDirName), dir); got != ClientOther {
-		t.Fatalf("non-IDE lease over an IDE prompt: Client = %v, want ClientOther", got)
+	for name, want := range map[string]Client{ClientNameCLI: ClientCLI, "another-client": ClientOther} {
+		home = kirov3test.CopyHome(t)
+		dir = filepath.Join(home, ideSessionRel)
+		writeLease(t, home, dir, name)
+		if got := NewAttributor().Client(filepath.Join(home, LeaseDirName), dir); got != want {
+			t.Errorf("%s lease over an IDE prompt: Client = %v, want %v", name, got, want)
+		}
 	}
 }
 
@@ -125,11 +127,21 @@ func TestAttribution_Sticky(t *testing.T) {
 	}
 }
 
+// sessionBlock is the end of a session_start row's prompt as Kiro IDE 1.7.76
+// and kiro-cli 3.14.0 write it, after a line that names both products in both.
+func sessionBlock(client string) string {
+	return "Products: Kiro CLI, Kiro IDE.\n\n## Session\n\nClient: " + client + "\nSession ID: sess_x\n"
+}
+
 func TestClientFromPrompt(t *testing.T) {
 	cases := map[string]Client{
 		"You are Kiro, an agentic AI software engineer working inside the Kiro IDE.":       ClientIDE,
 		"You are Kiro CLI, an agentic AI software engineer that runs in the command line.": ClientCLI,
-		"You are a helpful assistant.": ClientOther,
+		"You are a helpful assistant.":  ClientOther,
+		sessionBlock("Kiro IDE"):        ClientIDE,
+		sessionBlock("Kiro CLI"):        ClientCLI,
+		sessionBlock("Kiro IDEAL"):      ClientOther,
+		"Ask for Client: Kiro IDE here": ClientOther,
 	}
 	for prompt, want := range cases {
 		if got := clientFromPrompt(prompt); got != want {

@@ -60,9 +60,10 @@ func finalizeSummary(report *replayReport, consumed int, stateDurations map[stri
 			report.Summary.ContextWindow = lastMetrics.ContextWindow
 			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
 		}
-		// With no token count, the only fill the tailer passes on is a percentage
-		// the agent reported itself (Kiro, #513), never one from the capacity table.
+		// With no token count, the only fill and window the tailer passes on are
+		// those the agent reported itself (Kiro, #513), never the capacity table's.
 		if lastMetrics.TotalTokens == 0 {
+			report.Summary.ContextWindow = lastMetrics.ContextWindow
 			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
 		}
 		report.Summary.ExecutionConfidence = replayengine.TailerToDomain(lastMetrics).ExecutionConfidence

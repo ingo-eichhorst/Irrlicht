@@ -28,13 +28,23 @@ const (
 	ClientOther
 )
 
-// System-prompt markers carried by a session_start row's content. The CLI
-// sentence is observed (the real kiro-cli V3 session begins "You are Kiro
-// CLI, an agentic AI software engineer that runs in the command line."). The
-// IDE sentence is read statically from the 1.5.49 extension bundle ("You are
+// System-prompt markers carried by a session_start row's content.
+//
+// The client lines are what current versions write: Kiro IDE 1.7.76 and
+// kiro-cli 3.14.0 end the prompt with a session block that has a line of its
+// own for the client. Every session of the two looked at on 2026-12-28 has it,
+// kiro-cli's with a custom agent included. The product names alone do not
+// tell them apart: the default prompt of either client names both.
+//
+// The sentences are what older versions wrote, and the 1.7.76 IDE no longer
+// does. The CLI one is observed (the real kiro-cli V3 session begins "You are
+// Kiro CLI, an agentic AI software engineer that runs in the command line.").
+// The IDE one is read statically from the 1.5.49 extension bundle ("You are
 // Kiro, an agentic AI software engineer working inside the Kiro IDE …") and
 // has not been seen in a written session.
 const (
+	clientLineIDE   = "\nClient: Kiro IDE\n"
+	clientLineCLI   = "\nClient: Kiro CLI\n"
 	promptMarkerIDE = "working inside the Kiro IDE"
 	promptMarkerCLI = "You are Kiro CLI"
 )
@@ -74,13 +84,13 @@ func NewAttributor() *Attributor {
 // The rules, in order:
 //
 //  1. A decided session keeps its client.
-//  2. A lease with a clientName decides: kiro-ide is the IDE, any other
-//     name is ClientOther. Only the IDE's name has been observed; kiro-cli's
-//     is not known, so no other name is read as kiro-cli. The lease is the
-//     primary evidence, so a leased session never falls back to the prompt —
-//     a non-IDE lease must not be overruled by prompt text.
+//  2. A lease with a clientName decides: kiro-ide is the IDE, kiro-cli is
+//     kiro-cli, any other name is ClientOther. The lease is the primary
+//     evidence, so a leased session never falls back to the prompt — a
+//     non-IDE lease must not be overruled by prompt text.
 //  3. Without a usable lease, the session_start row's system prompt decides
-//     (the IDE marker, else the CLI marker, else ClientOther).
+//     (clientFromPrompt). Kiro IDE removes its leases when it quits, so this
+//     is all that is left for a daemon that starts later.
 //  4. Otherwise the session stays ClientUnknown and is asked again on the
 //     next event.
 func (a *Attributor) Client(leaseDir, sessionDir string) Client {
@@ -104,16 +114,25 @@ func (a *Attributor) Client(leaseDir, sessionDir string) Client {
 
 // clientFromLeaseName maps a lease's clientName onto a Client.
 func clientFromLeaseName(name string) Client {
-	if name == ClientNameIDE {
+	switch name {
+	case ClientNameIDE:
 		return ClientIDE
+	case ClientNameCLI:
+		return ClientCLI
+	default:
+		return ClientOther
 	}
-	return ClientOther
 }
 
 // clientFromPrompt maps a session_start row's content onto a Client, or
-// ClientOther when it names neither client.
+// ClientOther when it names neither client. The client line comes before the
+// older sentences.
 func clientFromPrompt(content string) Client {
 	switch {
+	case strings.Contains(content, clientLineIDE):
+		return ClientIDE
+	case strings.Contains(content, clientLineCLI):
+		return ClientCLI
 	case strings.Contains(content, promptMarkerIDE):
 		return ClientIDE
 	case strings.Contains(content, promptMarkerCLI):

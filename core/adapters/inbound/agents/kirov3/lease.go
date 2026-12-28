@@ -15,8 +15,12 @@ const LeaseDirName = "session-leases"
 // leaseSuffix is the lease file's extension.
 const leaseSuffix = ".lease"
 
-// ClientNameIDE is the clientName a Kiro IDE lease carries (observed live).
-const ClientNameIDE = "kiro-ide"
+// The clientName a lease carries, observed in leases of Kiro IDE 1.5.49 to
+// 1.7.76 and of kiro-cli 3.14.0.
+const (
+	ClientNameIDE = "kiro-ide"
+	ClientNameCLI = "kiro-cli"
+)
 
 // Lease is the part of a lease file the monitor reads. The observed file is
 //
