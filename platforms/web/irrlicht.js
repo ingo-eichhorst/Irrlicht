@@ -2299,6 +2299,25 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       return out;
     }
 
+    // isStaleSource reports whether a source that is still wanted has to be
+    // replaced: a relay source whose token changed / is parked in
+    // 'unauthorized'. The source id is keyed by URL only, so without this a
+    // corrected token would never reconnect (the id still matches) and an
+    // auth-failed relay would stay stuck. Tearing it down lets rebuildSources
+    // recreate it with the new credential.
+    function isStaleSource(src, want) {
+      return src.kind === 'relay' && (src.token !== want.token || src.state === 'unauthorized');
+    }
+
+    // dropSource closes one source's connection and forgets it. It reports
+    // whether rows or daemon labels went with it, so a render is due.
+    function dropSource(id, src) {
+      src.closing = true;
+      try { if (src.ws) src.ws.close(); } catch (e) { console.debug('irrlicht: failed to close stale source socket', e); }
+      sources.delete(id);
+      return dropSourceRows(src) || src.daemons.size > 0;
+    }
+
     // rebuildSources reconciles the live connections with the configured
     // sources, closing dropped ones and opening new ones. Called on load and
     // whenever a Sources setting changes, so toggling reconnects without a
@@ -2309,18 +2328,8 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       let dropped = false;
       for (const [id, src] of sources) {
         const want = desiredById.get(id);
-        // Drop a source that's no longer desired, OR a relay source whose token
-        // changed / is parked in 'unauthorized'. The source id is keyed by URL
-        // only, so without this a corrected token would never reconnect (the id
-        // still matches) and an auth-failed relay would stay stuck. Tearing it
-        // down here lets the loop below recreate it with the new credential.
-        const stale = want && src.kind === 'relay' && (src.token !== want.token || src.state === 'unauthorized');
-        if (!want || stale) {
-          src.closing = true;
-          try { if (src.ws) src.ws.close(); } catch (e) { console.debug('irrlicht: failed to close stale source socket', e); }
-          sources.delete(id);
-          if (dropSourceRows(src) || src.daemons.size) dropped = true;
-        }
+        if (want && !isStaleSource(src, want)) continue;
+        if (dropSource(id, src)) dropped = true;
       }
       // Its rows and labels went with it (#2149).
       if (dropped) render();

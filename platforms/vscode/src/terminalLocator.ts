@@ -347,24 +347,10 @@ export class TerminalLocator<Tab, Term> {
     }
   }
 
-  /**
-   * Forgets closed tabs and closed terminals. A tab outliving its learned terminal becomes orphaned; a terminal
-   * outliving its tab is released for a transfer.
-   */
+  /** Forgets closed tabs and closed terminals. */
   private prune(tabs: Map<Tab, string>, terminals: Set<Term>, now: number): void {
-    for (const [tab, t] of this.bound) {
-      if (!tabs.has(tab)) {
-        this.bound.delete(tab);
-        if (terminals.has(t)) this.released.push({ terminal: t, label: this.labels.get(tab) ?? '', at: now });
-      } else if (!terminals.has(t)) { this.bound.delete(tab); this.orphaned.add(tab); }
-    }
-    for (const [t, name] of [...this.names]) {
-      if (terminals.has(t)) continue;
-      this.names.delete(t);
-      for (const [tab, label] of tabs) {
-        if (!this.bound.has(tab) && !this.orphaned.has(tab) && (label === name || label === '')) this.suspect.add(tab);
-      }
-    }
+    this.pruneBound(tabs, terminals, now);
+    this.pruneNames(tabs, terminals);
     for (const [tab, label] of [...this.labels]) {
       if (tabs.has(tab)) continue;
       this.labels.delete(tab);
@@ -374,6 +360,30 @@ export class TerminalLocator<Tab, Term> {
     for (const tab of this.suspect) if (!tabs.has(tab) || this.bound.has(tab)) this.suspect.delete(tab);
     if (this.pending !== undefined && !tabs.has(this.pending.tab)) this.pending = undefined;
     if (this.lastActive !== undefined && !terminals.has(this.lastActive)) this.lastActive = undefined;
+  }
+
+  /**
+   * Forgets the bindings a closed tab or terminal breaks. A tab outliving its learned terminal becomes orphaned; a
+   * terminal outliving its tab is released for a transfer.
+   */
+  private pruneBound(tabs: Map<Tab, string>, terminals: Set<Term>, now: number): void {
+    for (const [tab, t] of this.bound) {
+      if (!tabs.has(tab)) {
+        this.bound.delete(tab);
+        if (terminals.has(t)) this.released.push({ terminal: t, label: this.labels.get(tab) ?? '', at: now });
+      } else if (!terminals.has(t)) { this.bound.delete(tab); this.orphaned.add(tab); }
+    }
+  }
+
+  /** Forgets closed terminals' names. A tab no evidence places that may have shown one of them becomes suspect. */
+  private pruneNames(tabs: Map<Tab, string>, terminals: Set<Term>): void {
+    for (const [t, name] of [...this.names]) {
+      if (terminals.has(t)) continue;
+      this.names.delete(t);
+      for (const [tab, label] of tabs) {
+        if (!this.bound.has(tab) && !this.orphaned.has(tab) && (label === name || label === '')) this.suspect.add(tab);
+      }
+    }
   }
 }
 
