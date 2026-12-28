@@ -28,7 +28,7 @@ import (
 func (w *Watcher) reconcileTicker() (<-chan time.Time, func()) {
 	interval := w.effectiveReconcileInterval()
 	if interval <= 0 {
-		return nil, func() {}
+		return nil, func() { /* no ticker was started, so there is nothing to stop */ }
 	}
 	ticker := time.NewTicker(interval)
 	return ticker.C, ticker.Stop
