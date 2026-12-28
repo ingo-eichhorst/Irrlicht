@@ -1082,8 +1082,10 @@ the Factory host reported (2026-12-28) 681 s for
 for each kind of gate:
 
 - **The two core gates** test or vet a list of packages under `--changed`. Each
-  is a package of `./core/...`, which the attest run covers. (Go leaves
-  `testdata` directories out of `...`; `core/` keeps no `.go` file in one.)
+  is a package of `./core/...`, which the attest run covers. Go leaves
+  `testdata` directories out of `...`, and `core/` holds no `.go` file in one
+  today (`git ls-files 'core/*.go' | grep -c /testdata/` prints 0). Nothing
+  enforces that, and the `full` record's rule below rests on it too.
 - **The ARS gate** also compares against `origin/main`, so its attest record
   carries that SHA as well, and a moved `origin/main` runs it again.
 - **A gate that is one tools/lib file** (`static-site lint tests`) is looked up
