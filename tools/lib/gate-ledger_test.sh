@@ -620,6 +620,7 @@ declared_checks() {
         case "$w" in "$d" | "$d"/*)
           wholeseen=$((wholeseen + 1))
           grep -qx '\.' <<<"$GATE_INPUT_PATHS" || wholebad="$wholebad [$name tests $w]" ;;
+          *) ;; # not under $d
         esac
       done
     done

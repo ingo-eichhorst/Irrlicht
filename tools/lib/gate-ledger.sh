@@ -247,7 +247,7 @@ gate_ledger_input_hash() {
     if [[ "$p" = . ]]; then whole=1; continue; fi
     covered=0
     for k in ${want[@]+"${want[@]}"}; do
-      case "$p" in "$k"/*) covered=1 ;; esac
+      case "$p" in "$k"/*) covered=1 ;; *) ;; esac  # outside $k
     done
     if [[ "$covered" = 0 ]]; then want+=("$p"); fi
   done <<<"$sorted"
@@ -372,6 +372,7 @@ gate_ledger_toolchain() {
     case "$t" in '' | *[!a-z]*)
       _gate_ledger_loud "unknown toolchain name '$t'."
       return 2 ;;
+      *) ;; # a plain word
     esac
     eval "v=\${_GATE_LEDGER_TC_$t-}"
     if [[ -z "$v" ]]; then
@@ -540,6 +541,7 @@ _gate_ledger_package_reads() {
       tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
       .github/workflows/macos-swift.yml platforms/web/snapshots/quotaBalanceCases.json ;;
+    *) ;; # the tests of any other package read only their own tree
   esac
   return 0
 }
@@ -593,6 +595,7 @@ gate_ledger_workspace_modfiles() {
       /*)
         _gate_ledger_loud "$root/go.work uses $m, an absolute path; only a module inside the repository can be keyed."
         return 2 ;;
+      *) ;; # relative: checked against the root next
     esac
     # Lexically, as Go joins it to go.work's directory: `..` past the root
     # leaves the repository.
@@ -627,6 +630,7 @@ gate_ledger_suite_inputs() {
     /*)
       _gate_ledger_loud "$suite is outside $root"
       return 3 ;;
+    *) ;; # already relative to the root
   esac
   suite=${suite#./}
   if [[ ! -f "$root/$suite" ]]; then
@@ -649,7 +653,7 @@ gate_ledger_suite_inputs() {
   while [[ ${#queue[@]} -gt 0 ]]; do
     f=${queue[0]}
     queue=(${queue[@]+"${queue[@]:1}"})
-    case "$scanned" in *$'\n'"$f"$'\n'*) continue ;; esac
+    case "$scanned" in *$'\n'"$f"$'\n'*) continue ;; *) ;; esac  # not scanned yet
     scanned="$scanned$f"$'\n'
     n=$((n + 1))
     if [[ "$n" -gt "$GATE_LEDGER_SUITE_SCAN_LIMIT" ]]; then
@@ -676,9 +680,9 @@ gate_ledger_suite_inputs() {
         fi
         continue
       fi
-      case "$set" in *$'\n'"$p"$'\n'*) continue ;; esac
+      case "$set" in *$'\n'"$p"$'\n'*) continue ;; *) ;; esac  # not in the set yet
       set="$set$p"$'\n'
-      case "$p" in *.go) go_pats+=("./${p%/*}") ;; esac
+      case "$p" in *.go) go_pats+=("./${p%/*}") ;; *) ;; esac  # no Go file, no package to list
       [[ -f "$root/$p" ]] || continue
       case "$p" in
         *.sh | *.bash | *.yml | *.yaml) queue+=("$p") ;;
@@ -686,7 +690,7 @@ gate_ledger_suite_inputs() {
         *)
           first=""
           IFS= read -r first <"$root/$p" 2>/dev/null || true
-          case "$first" in '#!'*sh*) queue+=("$p") ;; esac ;;
+          case "$first" in '#!'*sh*) queue+=("$p") ;; *) ;; esac ;;  # no shell script, so nothing to follow
       esac
     done <<<"$toks"
   done
@@ -714,6 +718,7 @@ gate_ledger_suite_inputs() {
       case "$h" in "$gd" | "$gd"/*)
         echo "gate-ledger: $suite tests $h, whose tests walk the whole repository; keyed on the whole tree" >&2
         return 3 ;;
+        *) ;; # not under $gd
       esac
     done
     visible_pats+=("$gp")
@@ -727,12 +732,13 @@ gate_ledger_suite_inputs() {
       return 3
     fi
     while IFS=$'\t' read -r dir mod; do
-      case "$dir" in "$root"/*) set="$set${dir#"$root"/}"$'\n' ;; esac
+      case "$dir" in "$root"/*) set="$set${dir#"$root"/}"$'\n' ;; *) ;; esac  # outside the repository: nothing here to hash
       case "$mod" in
         "$root"/*)
           mod=${mod#"$root"/}
           set="$set$mod/go.mod"$'\n'
           if [[ -e "$root/$mod/go.sum" ]]; then set="$set$mod/go.sum"$'\n'; fi ;;
+        *) ;; # empty, or a module outside the repository
       esac
     done <<<"$golist"
     for h in $GATE_LEDGER_GO_TEST_READS; do

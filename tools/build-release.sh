@@ -527,6 +527,7 @@ SWIFT_DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 while IFS= read -r rp; do
     case "$rp" in
         "$SWIFT_DEV_DIR"/*) install_name_tool -delete_rpath "$rp" "$SWIFT_BIN" ;;
+        *) ;; # an rpath that is not the toolchain's stays
     esac
 done < <(otool -l "$SWIFT_BIN" | sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | sort -u)
 

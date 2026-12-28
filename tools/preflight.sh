@@ -1711,6 +1711,7 @@ for i in "${!NAMES[@]}"; do
       if [[ "${NAMES[$i]}" != "tools/lib mutation suites" || -z "$MUTATION_CHUNK_CMDS" ]]; then
         unfinished+=("${NAMES[$i]} (${RESULTS[$i]})")
       fi ;;
+    *) ;; # finished, whatever its result
   esac
 done
 if [[ ${#unfinished[@]} -gt 0 ]]; then

@@ -166,7 +166,7 @@ tw_discover() {
   local dir="$1" f base names alt
   for f in "$dir"/*.sh; do
     [[ -e "$f" ]] || continue
-    case "$f" in *_test.sh) continue ;; esac
+    case "$f" in *_test.sh) continue ;; *) ;; esac  # a library
     base=$(basename "$f")
     alt=$(grep -acE '^[[:space:]]*function[[:space:]]+[A-Za-z_]' "$f")
     if [[ "$alt" -gt 0 ]]; then
@@ -193,18 +193,18 @@ tw_bijection() {
   local discovered="$1" recipes="$2" exempt="$3" k
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$recipes"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
-    case $'\n'"$exempt"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$recipes"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # no recipe
+    case $'\n'"$exempt"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not exempt
     echo "UNDRIVEN $k — no driving recipe and no entry in TW_EXEMPT_KEYS"
   done <<<"$discovered"
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not found by the walk
     echo "ORPHAN-RECIPE $k — a recipe naming no function the walk found"
   done <<<"$recipes"
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not found by the walk
     echo "ORPHAN-EXEMPTION $k — an exemption naming no function the walk found"
   done <<<"$exempt"
 }
@@ -896,6 +896,7 @@ tw_exempt_reason() {
       echo "drives tools/mutate.sh against a REAL tracked Swift file and a full 'swift test' build — the same fixture dependency as assert_mutation_is_red (#1823), and minutes per call. Its caller (workerlist-waiting-swift-mutations_test.sh) exercises it directly under CI's macOS job, under 'set -uo pipefail', never '-e', so the errexit contract this tripwire checks is not live for it in production use either."
       return 0
       ;;
+    *) ;; # not exempt, answered below
   esac
   return 1
 }

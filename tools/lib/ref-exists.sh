@@ -73,6 +73,7 @@ ref_exists() {
       echo "REFUSE: ref-exists — '$branch' carries a glob character; this check answers one exact ref, never a pattern" >&2
       return 2
       ;;
+    *) ;; # one exact name
   esac
 
   local out status

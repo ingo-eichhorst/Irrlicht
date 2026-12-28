@@ -126,6 +126,7 @@ local_preflight_hash() {
   h=${h%% *}
   case "$h" in
     *[!0-9a-f]* | '') _local_preflight_loud "the sha256 tool printed '$h', not a digest."; return 2 ;;
+    *) ;; # hex digits; their number is checked next
   esac
   [[ "${#h}" -eq 64 ]] || { _local_preflight_loud "the sha256 tool printed '$h', not a digest."; return 2; }
   printf '%s\n' "${h:0:12}"

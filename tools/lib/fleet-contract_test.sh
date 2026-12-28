@@ -118,6 +118,7 @@ for file in "$FLEET" "$EXEC"; do
     [[ -n "$line" ]] || continue
     case "$line" in
       *'grep -w "<N>"'*) continue ;;
+      *) ;; # any other piped form fails below
     esac
     fail "$file pipes git ls-remote into a grep that is not section 2's \`grep -w \"<N>\"\` pattern search: $line"
   done < <(grep -E 'ls-remote[^|]*\|[[:space:]]*grep' "$file")

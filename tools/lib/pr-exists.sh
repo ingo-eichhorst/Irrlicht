@@ -75,6 +75,7 @@ pr_exists() {
       echo "REFUSE: pr-exists — '$branch' carries a glob character; this check answers one exact head, never a pattern" >&2
       return 2
       ;;
+    *) ;; # one exact name
   esac
 
   local out status count

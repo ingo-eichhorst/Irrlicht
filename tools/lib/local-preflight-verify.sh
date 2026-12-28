@@ -252,7 +252,7 @@ lpv_decide() {
   done
   [[ -n "$repo" ]] && [[ -n "$sha" ]] && [[ -n "$list" ]] && [[ -n "$jobs" ]] && [[ -n "$output" ]] ||
     lpv_usage "decide needs --repo, --sha, --list, --jobs and --output"
-  case "$deadline$interval" in *[!0-9]* | '') lpv_usage "decide: --deadline and --interval are whole seconds" ;; esac
+  case "$deadline$interval" in *[!0-9]* | '') lpv_usage "decide: --deadline and --interval are whole seconds" ;; *) ;; esac  # digits only
   # As decimal: `[[` reads a leading zero as octal, and one of the two can
   # still be empty here. Empty is 0: no wait, and no valid interval.
   deadline=$((10#${deadline:-0}))

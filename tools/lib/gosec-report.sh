@@ -64,6 +64,7 @@ gosec_report_check() {
       echo "gosec-report: $label — report at '$json' carries no .Stats.files count; refusing to read it as a clean scan" >&2
       return 2
       ;;
+    *) ;; # a count
   esac
   if [[ "$files" -eq 0 ]]; then
     echo "gosec-report: $label — the scan covered 0 files. A scan that read nothing is not a clean scan." >&2
@@ -83,6 +84,7 @@ gosec_report_check() {
       echo "gosec-report: $label — could not count High/High findings in '$json'" >&2
       return 2
       ;;
+    *) ;; # a count
   esac
   if [[ "$blocking" -gt 0 ]]; then
     jq -r '(.Issues // [])[] | select(.severity == "HIGH" and .confidence == "HIGH") | "  - \(.rule_id) \(.file):\(.line) — \(.details)"' "$json" >&2

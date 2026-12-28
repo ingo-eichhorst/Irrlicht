@@ -193,6 +193,7 @@ tmux_teardown_look() {
     [[ -z "$name" ]] && continue
     case "-${name}-" in
       *-"$TMUX_TEARDOWN_PID"-*) survivors="${survivors:+$survivors }$name" ;;
+      *) ;; # another run's session
     esac
   done <<< "$out"
 
@@ -304,6 +305,7 @@ check_tmux_teardown() {
       printf '%s\n' "$TMUX_TEARDOWN_REASON" >&2
       return 2
       ;;
+    *) ;; # a pid
   esac
 
   TMUX_TEARDOWN_PID="$pid"

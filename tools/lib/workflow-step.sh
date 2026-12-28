@@ -371,6 +371,7 @@ workflow_step_shell() {
     '')     printf '%s\n' "$WORKFLOW_STEP_SHELL_DEFAULT"; return 0 ;;
     bash)   printf '%s\n' "$WORKFLOW_STEP_SHELL_BASH";    return 0 ;;
     sh)     printf '%s\n' "$WORKFLOW_STEP_SHELL_SH";      return 0 ;;
+    *) ;; # a shell this library does not model, refused below
   esac
   printf 'workflow-step: refusing — %s: step "%s" declares `shell: %s` (via %s), which this library does not model. Add it here rather than letting a harness grade the body under the wrong shell.\n' \
     "$wf" "$name" "$want" "$src" >&2

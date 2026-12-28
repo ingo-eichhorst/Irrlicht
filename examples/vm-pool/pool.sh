@@ -94,6 +94,7 @@ backend_last_run() {
       # FinishedAt carries nanoseconds; the worker list takes whole seconds.
       sed -E 's/^([0-9-]+T[0-9:]+)(\.[0-9]+)?Z /\1Z /' <<<"$out"
       ;;
+    *) ;; # container: it cannot tell, see above
   esac
 }
 
@@ -104,6 +105,7 @@ backend_remove() {
       "$CONTAINER" stop "$2" >/dev/null 2>&1 || true
       "$CONTAINER" delete "$2" >/dev/null 2>&1 || true
       ;;
+    *) ;; # the guest can write the file with the name: a damaged one must not keep the slot
   esac
 }
 

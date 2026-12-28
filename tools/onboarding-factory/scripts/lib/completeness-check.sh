@@ -248,6 +248,7 @@ case "$LAST_KIND" in
   transcript_activity|debounce_coalesced)
     REASONS+=("trailing_unresolved_activity: recording ends on $LAST_KIND — the daemon saw activity it never resolved into a transition (likely torn down inside the debounce window)")
     ;;
+  *) ;; # no activity left open at the end
 esac
 
 # "waived" is bookkeeping, not a fault: a run whose ONLY reason is the waiver is

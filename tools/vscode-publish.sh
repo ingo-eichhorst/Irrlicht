@@ -96,6 +96,7 @@ case "${1:-}" in
     -h|--help)
         awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"
         exit 0 ;;
+    *) ;; # --check or the version, read below
 esac
 
 usage() {
@@ -141,10 +142,17 @@ refuse() {
     exit 1
 }
 
+# no_registry <name>: a name outside REGISTRIES, which nothing here passes.
+no_registry() {
+    echo "$NAME: no registry '$1'" >&2
+    return 1
+}
+
 label() {
     case "$1" in
         marketplace) echo "Marketplace" ;;
         openvsx) echo "Open VSX" ;;
+        *) no_registry "$1" ;;
     esac
 }
 
@@ -325,6 +333,7 @@ config_vars() { # <reg>: the release.env names it needs
     case "$1" in
         marketplace) echo "VSCE_AZURE_TENANT_ID VSCE_AZURE_CLIENT_ID VSCE_AZURE_SECRET_ITEM" ;;
         openvsx) echo "OVSX_PAT_ITEM" ;;
+        *) no_registry "$1" ;;
     esac
 }
 
@@ -399,7 +408,7 @@ unexport_prefixed() { # <prefix>...: unset every exported variable whose name st
     local name prefix
     for name in $(compgen -e); do
         for prefix in "$@"; do
-            case "$name" in "$prefix"*) unset "$name" ;; esac
+            case "$name" in "$prefix"*) unset "$name" ;; *) ;; esac  # another variable stays
         done
     done
 }
@@ -430,6 +439,7 @@ tool_for() {
     case "$1" in
         marketplace) echo vsce ;;
         openvsx) echo ovsx ;;
+        *) no_registry "$1" ;;
     esac
 }
 

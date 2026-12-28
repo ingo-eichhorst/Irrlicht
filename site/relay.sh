@@ -121,6 +121,7 @@ read_tailscale_origin() {
     _tailscale_name=${_tailscale_name%.}
     case "$_tailscale_name" in
         ""|*[!A-Za-z0-9.-]*) fail "tailscale status returned no valid Self.DNSName." ;;
+        *) ;; # a host name
     esac
     printf 'https://%s' "$_tailscale_name"
 }
@@ -246,6 +247,7 @@ configure_tailscale_serve() {
     _tailscale_ticks="${IRRLICHT_RELAY_TAILSCALE_TICKS:-30}"
     case "$_tailscale_ticks" in
         ""|*[!0-9]*) fail "IRRLICHT_RELAY_TAILSCALE_TICKS must be a whole number." ;;
+        *) ;; # a whole number
     esac
     if [ "$IRRLICHT_RELAY_TEST_ROOT" != "/" ] || [ "$(id -u)" -eq 0 ]; then
         tailscale serve --bg 7839 >"$_tailscale_log" 2>&1 &
@@ -416,6 +418,7 @@ fi
 
 case "$VERSION" in
     *[!0-9A-Za-z.+-]*|"") fail "Invalid version: $VERSION" ;;
+    *) ;; # a version
 esac
 
 TMPDIR=$(mktemp -d)
@@ -567,6 +570,7 @@ if [ ! -f "$STATE_DIR/tokens.json" ]; then
         | sed -n '/^token [^ ]* issued /{n;s/^[[:space:]]*//;p;q;}')
     case "$TOKEN" in
         ""|*[!A-Za-z0-9_-]*) fail "The token command returned an invalid bearer token." ;;
+        *) ;; # a token
     esac
     ok
 fi

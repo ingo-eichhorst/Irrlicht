@@ -242,6 +242,7 @@ desktop_report_recipe_gaps() {
       return 0
       ;;
     2) echo "desktop-local: refusing $adapter/$scenario — the recipe lint could not run." >&2; return 2 ;;
+    *) ;; # the gaps, reported below
   esac
   {
     echo "not runnable through Desktop: $adapter/$scenario needs Desktop controls the driver cannot elicit:"

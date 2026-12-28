@@ -146,7 +146,7 @@ mutation_scope_table_check() {
     fi
   done <<<"$suites"
   while IFS= read -r row; do
-    case "$row" in '' | '#'*) continue ;; esac
+    case "$row" in '' | '#'*) continue ;; *) ;; esac  # a row
     base=${row%%"$tab"*}
     paths=${row#*"$tab"}
     if [[ "$paths" = "$row" ]] || [[ -z "${paths// /}" ]]; then

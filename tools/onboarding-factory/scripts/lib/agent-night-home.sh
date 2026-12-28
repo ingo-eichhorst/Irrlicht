@@ -67,6 +67,7 @@ night_home_create() {
   case "$1" in
     codex) echo 'check_for_update_on_startup = false' > "$2/config.toml" ;;
     pi)    echo '{"defaultProvider": "openai-codex"}' > "$2/settings.json" ;;
+    *) false ;; # night_home_login above answers for no other agent
   esac || { echo "could not write the settings of $1's home"; return 1; }
 }
 

@@ -56,7 +56,7 @@ _AP_REASON=""
 
 _ap_timeout() {
   local t="${AGENT_PREFLIGHT_TIMEOUT:-10}"
-  case "$t" in ''|*[!0-9]*) t=10 ;; esac
+  case "$t" in ''|*[!0-9]*) t=10 ;; *) ;; esac  # a whole number
   t=$((10#$t))   # as decimal: a leading zero would make it octal
   [[ "$t" -ge 1 ]] || t=1
   printf '%s' "$t"
@@ -175,7 +175,7 @@ _ap_arm_opencode_v2() {
   _ap_have_jq || return 2
   if [[ ! -r "$sj" ]]; then _AP_REASON="no 2.x service.json under \$XDG_STATE_HOME or ~/.local/state (no service running)"; return 1; fi
   pid="$(jq -r '.pid // empty' "$sj" 2>/dev/null)"
-  case "$pid" in ''|*[!0-9]*) _AP_REASON="service.json names no usable pid"; return 1 ;; esac
+  case "$pid" in ''|*[!0-9]*) _AP_REASON="service.json names no usable pid"; return 1 ;; *) ;; esac  # a pid
   if ! kill -0 "$pid" 2>/dev/null; then _AP_REASON="the 2.x service pid in service.json is not running"; return 1; fi
   tmp="$(_ap_tmp)" || { _AP_REASON="mktemp failed"; return 2; }
   _ap_http_get "$url" "$tmp"; rc=$?
@@ -286,11 +286,13 @@ _ap_arm_kiro_cli() {
       valid) return 0 ;;
       expired) seen=1 ;;
       unknown) _AP_REASON="a ~/.aws/sso/cache token has no parseable expiresAt, so its expiry is undeterminable"; [[ "$seen" -eq 1 ]] || seen=2 ;;
+      *) ;; # skip: the file is no login
     esac
   done
   case "$seen" in
     1) _AP_REASON="the ~/.aws/sso/cache token is expired (kiro-cli login needed)"; return 1 ;;
     2) return 1 ;;
+    *) ;; # 0: no login file at all, said below
   esac
   _AP_REASON="no SSO token under ~/.aws/sso/cache (kiro-cli login not done)"
   return 1
@@ -367,7 +369,7 @@ _ap_dispatch() {
 # suspended for the call and restored; the caller still sees 0 or 2.
 agent_preflight() {
   local had_e=0 rc
-  case $- in *e*) had_e=1; set +e ;; esac
+  case $- in *e*) had_e=1; set +e ;; *) ;; esac  # errexit is off, so there is nothing to restore
   _ap_dispatch "$@"
   rc=$?
   if [[ "$had_e" -eq 1 ]]; then set -e; fi

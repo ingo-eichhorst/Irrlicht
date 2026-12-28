@@ -176,6 +176,7 @@ fleet_scope_overlap() {
           fi
           continue
           ;;
+        *) ;; # no disclaimer: its tokens are read below
       esac
 
       while IFS= read -r token; do
@@ -187,6 +188,7 @@ fleet_scope_overlap() {
           *:[0-9] | *:[0-9][0-9] | *:[0-9][0-9][0-9] | *:[0-9][0-9][0-9][0-9])
             token=${token%:*}
             ;;
+          *) ;; # no line reference to strip
         esac
         [[ -n "$token" ]] || continue
 
@@ -283,9 +285,11 @@ fleet_scope_overlap() {
           # derived from a file contains nothing.
           case "$ka" in
             */) [[ "${kb_base#"$ka_base"/}" != "$kb_base" ]] && shared="$shared $ka_base/>$kb_base" ;;
+            *) ;; # no tree key: it contains nothing
           esac
           case "$kb" in
             */) [[ "${ka_base#"$kb_base"/}" != "$ka_base" ]] && shared="$shared $kb_base/>$ka_base" ;;
+            *) ;; # no tree key: it contains nothing
           esac
         done <<<"$b_lines"
       done <<<"${a_keys// /$'\n'}"

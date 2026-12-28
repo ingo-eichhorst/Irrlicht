@@ -131,8 +131,8 @@ assert_sh_red "column list drifting from meta.min_versions" "$LIBSH" \
 
 # 8. errexit suspension.
 assert_sh_red "errexit left on around the arm" "$LIBSH" \
-  $'  case $- in *e*) had_e=1; set +e ;; esac' \
-  $'  case $- in *e*) had_e=1 ;; esac' \
+  $'  case $- in *e*) had_e=1; set +e ;; *) ;; esac' \
+  $'  case $- in *e*) had_e=1 ;; *) ;; esac' \
   "FAIL: a set -e caller survives a NOT RUN arm"
 
 # 9. kiro-ide without a refresh token.

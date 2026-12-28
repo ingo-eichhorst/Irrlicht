@@ -70,6 +70,7 @@ new_cell() {
     # below, which fakes exactly that outcome via validate_ungradeable.
     with-known-failing-corrupt-phase)
       printf '{"schema_version":1,"known_failing":true}\n{"phase":"foo" bad}\n' > "$d/expected.jsonl" ;;
+    *) ;; # none named: a cell without expected.jsonl
   esac
   echo "$d"
 }

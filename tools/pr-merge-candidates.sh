@@ -136,6 +136,7 @@ case "${1:-}" in
     case "$only" in
       all) ;;
       '' | 0* | *[!0-9]*) echo "REFUSE: pr-merge-candidates — --pr wants an open PR number, or 'all'" >&2; exit 2 ;;
+      *) ;; # a PR number
     esac
     [[ "$#" -le 2 ]] || { echo "REFUSE: pr-merge-candidates — --pr takes one PR at a time" >&2; exit 2; }
     ;;
@@ -174,6 +175,7 @@ gh_get() {
         echo "REFUSE: pr-merge-candidates — refusing gh argument '$arg' while reading $label: this script never writes" >&2
         return 2
         ;;
+      *) ;; # no write flag
     esac
   done
   gh "$@" >"$TMP/gh.out" 2>"$TMP/gh.err"

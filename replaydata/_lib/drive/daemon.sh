@@ -72,6 +72,7 @@ daemon_sessions_snapshot() {
 daemon_is_state() {
   case "$1" in
     ready|working|waiting|error) return 0 ;;
+    *) ;; # any other word is no state, answered below
   esac
   return 1
 }

@@ -184,11 +184,13 @@ await_gone_bound() {
     '' | *[!0-9]*)
       _await_gone_refuse "the deadline must be a whole number of seconds, got '$deadline'"
       return 2 ;;
+    *) ;; # a whole number
   esac
   case "$lifetime" in
     '' | *[!0-9]*)
       _await_gone_refuse "$what must be a whole number of seconds, got '$lifetime'"
       return 2 ;;
+    *) ;; # a whole number
   esac
   # Read as decimal: a leading zero would make the arithmetic below octal.
   deadline=$((10#$deadline))

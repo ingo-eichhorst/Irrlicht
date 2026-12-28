@@ -266,6 +266,7 @@ shell_lib_suite_exec() {
       SHELL_LIB_SUITE_EXEC_REFUSED=1
       return 2
       ;;
+    *) ;; # not run yet
   esac
   # The note file for the self-skip status (header). Created before the ledger
   # records the file, so a refusal here leaves the file runnable later: it was
@@ -370,6 +371,7 @@ shell_lib_suite_run() {
         $SHELL_LIB_SUITE_EXCLUDE)
           excluded=$((excluded + 1))
           continue ;;
+        *) ;; # not excluded
       esac
     fi
     files+=("$f")
@@ -395,6 +397,7 @@ shell_lib_suite_run() {
       */*)
         printf 'shell-lib-suite: refusing — the skip %s is a path; name a bare file name so the match is unambiguous.\n' "$skip" >&2
         return 2 ;;
+      *) ;; # a bare file name
     esac
     matched=0
     for f in "${files[@]}"; do
@@ -425,6 +428,7 @@ shell_lib_suite_run() {
         */*)
           printf 'shell-lib-suite: refusing — the skip table names %s, a path; name a bare file name so the match is unambiguous.\n' "$tbl_name" >&2
           return 2 ;;
+        *) ;; # a bare file name
       esac
       matched=0
       for f in "${files[@]}"; do
@@ -456,6 +460,7 @@ shell_lib_suite_run() {
     is_skip=0
     case "$skiplist" in
       *$'\n'"$base"$'\n'*) is_skip=1 ;;
+      *) ;; # not on the skip list
     esac
     if [[ "$is_skip" -eq 1 ]]; then
       skipped=$((skipped + 1))
@@ -473,6 +478,7 @@ shell_lib_suite_run() {
         reasoned_names="$reasoned_names $base"
         printf '== %s == SKIPPED: %s\n' "$f" "$tbl_reason"
         continue ;;
+      *) ;; # not in the skip table
     esac
     if _shell_lib_suite_cache_lookup "$f"; then
       cached=$((cached + 1))
@@ -491,7 +497,7 @@ shell_lib_suite_run() {
       # arm and are never recorded.
       if [[ -n "${SHELL_LIB_SUITE_CACHE:-}" ]]; then
         gate_ledger_suite_record || :
-        case "$SHELL_LIB_SUITE_CACHE" in attest*) gate_ledger_suite_attest_record || : ;; esac
+        case "$SHELL_LIB_SUITE_CACHE" in attest*) gate_ledger_suite_attest_record || : ;; *) ;; esac  # on and record: no attest record
       fi
     else
       # In an `else` arm `$?` is still the condition's status: the file's own.

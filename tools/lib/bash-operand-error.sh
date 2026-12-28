@@ -17,6 +17,7 @@ set -uo pipefail
 bash_operand_error() {
   case "$1" in
     *'integer expression expected'* | *'integer expected'*) return 0 ;;
+    *) ;; # no complaint, answered below
   esac
   return 1
 }

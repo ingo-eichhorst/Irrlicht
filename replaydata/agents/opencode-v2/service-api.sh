@@ -76,7 +76,7 @@ oc2_is_service_args() {
   done
   [[ "$sub" == "serve" ]] || return 1
   for a in "$@"; do
-    case "$a" in --) return 1 ;; --service) return 0 ;; esac
+    case "$a" in --) return 1 ;; --service) return 0 ;; *) ;; esac  # any other argument decides nothing yet
   done
   return 1
 }

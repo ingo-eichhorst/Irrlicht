@@ -85,9 +85,11 @@ done
 
 case "$LIST_LIMIT" in
   '' | *[!0-9]* | 0*) refuse "ORPHAN_BRANCH_LINT_LIST_LIMIT must be a positive whole number, got '$LIST_LIMIT'" ;;
+  *) ;; # a positive whole number
 esac
 case "$MAX_AGE_HOURS" in
   '' | *[!0-9]*) refuse "--max-age-hours must be a whole number of hours, got '$MAX_AGE_HOURS'" ;;
+  *) ;; # a whole number
 esac
 [[ -n "$REMOTE" ]] || refuse "--remote is empty"
 [[ -r "$WAIVERS" ]] || refuse "cannot read the waiver file $WAIVERS"
@@ -149,7 +151,7 @@ fresh=""
 while IFS= read -r ref; do
   [[ -n "$ref" ]] || continue
   short=${ref#"refs/remotes/$REMOTE/"}
-  case "$short" in HEAD | main) continue ;; esac
+  case "$short" in HEAD | main) continue ;; *) ;; esac  # a branch to judge
 
   ahead=$(git rev-list --count "$base..$ref") || refuse "git rev-list $base..$ref failed"
   [[ "$ahead" -gt 0 ]] || continue

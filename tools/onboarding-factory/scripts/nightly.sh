@@ -258,7 +258,7 @@ write_night_json() {
 redact_home() {
   local s="$1" tilde='~'
   # Not when HOME is empty or "/": replacing it would shred every path.
-  case "${HOME:-}" in "" | /) printf '%s' "$s"; return 0 ;; esac
+  case "${HOME:-}" in "" | /) printf '%s' "$s"; return 0 ;; *) ;; esac  # a home directory to redact
   printf '%s' "${s//"$HOME"/$tilde}"
 }
 
@@ -345,7 +345,7 @@ prepare_version() {
   fi
   printf 'PATH=%s:%s\n' "$bindir" "$PATH" > "$envf" || die "cannot write $envf"
   while IFS= read -r kv; do
-    case "$kv" in "none known:"*) continue ;; esac
+    case "$kv" in "none known:"*) continue ;; *) ;; esac  # a KEY=VALUE line, checked next
     if [[ ! "$kv" =~ ^[A-Z_][A-Z0-9_]*= ]]; then
       PV_REASON="agent-install.sh --env printed a line that is no KEY=VALUE: $(first_line "$kv")"
       return 1
@@ -708,6 +708,7 @@ check_halt() {
   if [[ "$ATTEMPT_RC" == 124 ]]; then why="timeout"; else
     case "$ATTEMPT_FCODE" in
       managed_file_restore_failed | driver_session_leaked | driver_teardown_unverifiable | working_tree_dirty) why="$ATTEMPT_FCODE" ;;
+      *) ;; # any other failure leaves the host usable
     esac
   fi
   [[ -z "$why" ]] || { HALT_REASON="halted after $1/$2: $why"; echo "nightly: $HALT_REASON; no further live cell will be driven" >&2; }

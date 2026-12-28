@@ -84,6 +84,7 @@ budget_open() {
       echo "gate-budget: budget must be a non-negative whole number of seconds, got '$secs'" >&2
       return 2
       ;;
+    *) ;; # a whole number
   esac
   BUDGET_TOTAL_SECONDS="$secs"
   # bash's own second counter, so the poll loop below costs no fork per tick.
@@ -227,6 +228,7 @@ budget_run() {
       echo "gate-budget: budget_run needs a non-negative whole number of seconds, got '$secs'" >&2
       return 2
       ;;
+    *) ;; # a whole number
   esac
   if [[ $# -eq 0 ]]; then
     echo "gate-budget: budget_run needs a command to run" >&2
