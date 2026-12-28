@@ -13,6 +13,7 @@ import (
 	// not affect the hexagonal import direction core/architecture_test.go
 	// enforces (that walks non-test package imports).
 	"irrlicht/core/adapters/inbound/agents/codex"
+	"irrlicht/core/adapters/inbound/agents/copilot"
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/permission"
 )
@@ -294,6 +295,92 @@ func TestHookVersionGate_ProbeFailureInstallsAndSaysSo(t *testing.T) {
 	if len(log.infos) == 0 {
 		t.Error("a probe that could not run left no trace; an unchecked gate must not be " +
 			"indistinguishable from a passed one")
+	}
+}
+
+// TestHookVersionGate_ProbeFailureWithAKnownVersionSaysWhatFollows pins the
+// log line #2340 caught contradicting itself 52µs apart: "version probe failed
+// …; installing anyway" followed by "failed to apply … installed CLI is 0.0.0".
+// When the probe cannot run, resolveInstalledVersion keeps the passive answer,
+// and a passive answer that parses is graded — refused here. The line has to
+// say that, not promise an install that does not happen.
+//
+// The refusal itself is a LOCK: it passed before this change and pins that the
+// decision did not move, only what is said about it.
+func TestHookVersionGate_ProbeFailureWithAKnownVersionSaysWhatFollows(t *testing.T) {
+	applied := false
+	svc, log := newGateService()
+	p := gatedHooksPermission("2.1.122", "2.1.121", &applied)
+	p.Writes.Version.Probe = []string{"irrlicht-no-such-binary-2340"}
+
+	grant(svc, p)
+
+	if applied {
+		t.Fatal("Apply ran: a failed probe turned a known below-floor version into an install")
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	var probeLine string
+	for _, m := range log.infos {
+		if strings.Contains(m, "version probe failed") {
+			probeLine = m
+		}
+	}
+	if probeLine == "" {
+		t.Fatalf("no probe-failure line was logged, so the wording below asserts nothing; infos: %v", log.infos)
+	}
+	if strings.Contains(probeLine, "installing anyway") {
+		t.Errorf("probe-failure line promises an install the gate then refuses: %q", probeLine)
+	}
+	if !strings.Contains(probeLine, "2.1.121") {
+		t.Errorf("probe-failure line does not name the version that is graded instead: %q", probeLine)
+	}
+}
+
+// TestHookVersionGate_RealCopilotDeclarationInstallsOnPlaceholderVersion is the
+// #2340 composition test: the real Copilot declaration and the real service,
+// against a session-state tree whose newest transcript carries the 0.0.0 VS
+// Code's embedded runtime stamps, with no Copilot CLI the probe could ask. It
+// was refused as "installed CLI is 0.0.0, which is older than the 1.0.26"
+// before the adapter read the placeholder as unknown.
+func TestHookVersionGate_RealCopilotDeclarationInstallsOnPlaceholderVersion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COPILOT_HOME", home)
+	session := filepath.Join(home, "session-state", "s1")
+	if err := os.MkdirAll(session, 0o755); err != nil {
+		t.Fatalf("mkdir session: %v", err)
+	}
+	start := `{"type":"session.start","data":{"producer":"copilot-agent","copilotVersion":"0.0.0"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(session, "events.jsonl"), []byte(start), 0o600); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+
+	var hooks agent.Permission
+	for _, p := range copilot.Agent().Permissions {
+		if p.Key == copilot.PermissionKeyHooks {
+			hooks = p
+			break
+		}
+	}
+	if hooks.Key == "" || hooks.Writes == nil || hooks.Writes.Version == nil {
+		t.Fatal("copilot declares no version-gated hooks permission")
+	}
+	if len(hooks.Writes.Version.Probe) == 0 {
+		t.Fatal("copilot declares no probe; the line below would be hiding its absence")
+	}
+	// A probe that cannot run, whatever `copilot` this host happens to have —
+	// the case #2340 hit: no CLI installed, only VS Code's shim.
+	hooks.Writes.Version.Probe = []string{"irrlicht-no-such-binary-2340"}
+
+	svc, log := newGateService()
+	svc.runClosureEffect(pendingEffect{"copilot", hooks, permission.StateGranted})
+
+	if _, err := os.Stat(filepath.Join(home, "hooks", "irrlicht.json")); err != nil {
+		t.Errorf("hooks/irrlicht.json was not written for a session stamped 0.0.0: %v; errors: %v",
+			err, log.errors)
+	}
+	if log.errorMentioning("0.0.0") {
+		t.Errorf("the placeholder was graded as a version; errors: %v", log.errors)
 	}
 }
 

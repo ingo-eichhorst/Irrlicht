@@ -24,6 +24,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/hookjson"
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/pkg/atomicfile"
+	"irrlicht/core/pkg/cliversion"
 	"irrlicht/core/pkg/daemonaddr"
 )
 
@@ -366,9 +367,32 @@ func sessionStartVersion(path string) string {
 		if line.Type != evSessionStart {
 			continue
 		}
-		return str(line.Data, "copilotVersion")
+		return knownCLIVersion(str(line.Data, "copilotVersion"))
 	}
 	return ""
+}
+
+// knownCLIVersion returns v, or "" when v is the 0.0.0 an unstamped build
+// writes, so the version gate reads a placeholder as unknown rather than as a
+// release older than its floor (#2340).
+//
+// Where 0.0.0 came from: VS Code's embedded Copilot runtime writes its
+// sessions into the same session-state tree as the CLI. The one such session
+// seen (2026-11-23; its workspace.yaml says client_name: vscode-agent-host)
+// carried "producer":"copilot-agent","copilotVersion":"0.0.0", while the CLI's
+// own sessions on that machine carried 1.0.77. Whether every agent-host
+// session stamps 0.0.0 is not established. That same transcript records an
+// agentStop hook run (hook.start, then a hook.end whose source is
+// ~/.copilot/hooks/irrlicht.json), so the runtime the placeholder refused was
+// itself a consumer of this install.
+//
+// Read as unknown, the gate asks the probe and fails open when the probe
+// cannot answer — cliversion.AtLeast's rule for any version it cannot read.
+func knownCLIVersion(v string) string {
+	if parsed, ok := cliversion.Parse(v); ok && parsed == (cliversion.Version{}) {
+		return ""
+	}
+	return v
 }
 
 const (
