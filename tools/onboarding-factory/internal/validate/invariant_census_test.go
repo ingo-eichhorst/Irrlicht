@@ -54,35 +54,20 @@ func TestNoCellCarriesAnUnevaluableInvariant(t *testing.T) {
 		t.Fatalf("no expected.jsonl files found under %s — the census cannot run, which is not the same as finding nothing", root)
 	}
 
-	type site struct{ cell, inv string }
-	var dead []site
+	var dead []unevaluableInvariant
 	total := 0
 
 	for _, path := range matches {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
 		rel := strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(root)+"/")
 		cell := strings.TrimSuffix(rel, "/expected.jsonl")
-		for _, line := range strings.Split(string(raw), "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			var p ExpectedPhase
-			if json.Unmarshal([]byte(line), &p) != nil {
-				continue // meta line, or a shape this test does not own
-			}
-			for _, inv := range p.Invariants {
-				total++
-				// Ask the evaluator itself rather than re-implementing its
-				// grammar here — a second copy of the regexes would drift from
-				// the one that actually runs, and this test would then be
-				// measuring something nobody uses.
-				if _, _, known := checkInvariant(inv, nil, &recordedEvent{}, time.Time{}); !known {
-					dead = append(dead, site{cell, strings.TrimSpace(inv)})
-				}
+		for _, inv := range committedInvariants(t, path) {
+			total++
+			// Ask the evaluator itself rather than re-implementing its
+			// grammar here — a second copy of the regexes would drift from
+			// the one that actually runs, and this test would then be
+			// measuring something nobody uses.
+			if _, _, known := checkInvariant(inv, nil, &recordedEvent{}, time.Time{}); !known {
+				dead = append(dead, unevaluableInvariant{cell, strings.TrimSpace(inv)})
 			}
 		}
 	}
@@ -92,30 +77,64 @@ func TestNoCellCarriesAnUnevaluableInvariant(t *testing.T) {
 	}
 
 	if len(dead) > unevaluableInvariantRatchet {
-		sort.Slice(dead, func(i, j int) bool {
-			if dead[i].cell != dead[j].cell {
-				return dead[i].cell < dead[j].cell
-			}
-			return dead[i].inv < dead[j].inv
-		})
-		var b strings.Builder
-		fmt.Fprintf(&b, "%d of %d committed invariants cannot be evaluated by the DSL (ratchet: %d).\n\n",
-			len(dead), total, unevaluableInvariantRatchet)
-		b.WriteString("An invariant the DSL cannot parse is never checked. It is recorded as\n")
-		b.WriteString("SKIPPED rather than failing its phase, so nothing else will tell you it\n")
-		b.WriteString("is there. Either express it in an accepted form, or delete it — a\n")
-		b.WriteString("decorative invariant is worse than none, because it reads as coverage.\n\n")
-		b.WriteString("Accepted forms:\n")
-		b.WriteString("  no <kind> for <session-noun>     (kind must be a real events.jsonl kind)\n")
-		b.WriteString("  no state_transition to <state>\n\n")
-		for _, d := range dead {
-			fmt.Fprintf(&b, "  %s\n      %s\n", d.cell, d.inv)
-		}
-		t.Error(b.String())
+		reportUnevaluable(t, dead, total)
 	}
 
 	if len(dead) < unevaluableInvariantRatchet {
 		t.Errorf("only %d of %d invariants are unevaluable, below the ratchet of %d — lower unevaluableInvariantRatchet to %d so the gain is locked in",
 			len(dead), total, unevaluableInvariantRatchet, len(dead))
 	}
+}
+
+// unevaluableInvariant is one committed invariant the DSL cannot parse, and the
+// cell it stands in.
+type unevaluableInvariant struct{ cell, inv string }
+
+// committedInvariants returns the invariants of every phase in one
+// expected.jsonl, as written.
+func committedInvariants(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var invariants []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var p ExpectedPhase
+		if json.Unmarshal([]byte(line), &p) != nil {
+			continue // meta line, or a shape this test does not own
+		}
+		invariants = append(invariants, p.Invariants...)
+	}
+	return invariants
+}
+
+// reportUnevaluable fails the test with every invariant the DSL cannot parse,
+// by cell, and the forms it accepts.
+func reportUnevaluable(t *testing.T, dead []unevaluableInvariant, total int) {
+	t.Helper()
+	sort.Slice(dead, func(i, j int) bool {
+		if dead[i].cell != dead[j].cell {
+			return dead[i].cell < dead[j].cell
+		}
+		return dead[i].inv < dead[j].inv
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d of %d committed invariants cannot be evaluated by the DSL (ratchet: %d).\n\n",
+		len(dead), total, unevaluableInvariantRatchet)
+	b.WriteString("An invariant the DSL cannot parse is never checked. It is recorded as\n")
+	b.WriteString("SKIPPED rather than failing its phase, so nothing else will tell you it\n")
+	b.WriteString("is there. Either express it in an accepted form, or delete it — a\n")
+	b.WriteString("decorative invariant is worse than none, because it reads as coverage.\n\n")
+	b.WriteString("Accepted forms:\n")
+	b.WriteString("  no <kind> for <session-noun>     (kind must be a real events.jsonl kind)\n")
+	b.WriteString("  no state_transition to <state>\n\n")
+	for _, d := range dead {
+		fmt.Fprintf(&b, "  %s\n      %s\n", d.cell, d.inv)
+	}
+	t.Error(b.String())
 }

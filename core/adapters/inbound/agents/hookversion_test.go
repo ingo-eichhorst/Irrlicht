@@ -7,6 +7,41 @@ import (
 	"irrlicht/core/pkg/cliversion"
 )
 
+// assertDeclaresVersionFloor checks that a hook install declares a floor the
+// version gate can apply, for every artifact it writes.
+func assertDeclaresVersionFloor(t *testing.T, adapter string, p agent.Permission) {
+	t.Helper()
+	if p.Writes.Version == nil || p.Writes.Version.Min == "" {
+		t.Errorf("%s/%s installs hooks into the user's config but declares no "+
+			"minimum CLI version (#1365) — an older CLI is written entries it may "+
+			"reject or ignore, and the user sees a granted permission whose channel "+
+			"never fires. Add Version: &agent.VersionGate{Min: \"x.y.z\", Probe: "+
+			"[]string{\"<cli>\", \"--version\"}}",
+			adapter, p.Key)
+		return
+	}
+	if _, ok := cliversion.Parse(p.Writes.Version.Min); !ok {
+		t.Errorf("%s/%s declares minimum version %q, which is not a "+
+			"major.minor.patch triple; an unparseable floor permits every version",
+			adapter, p.Key, p.Writes.Version.Min)
+	}
+	if p.Writes.Version.Observed == nil && len(p.Writes.Version.Probe) == 0 {
+		t.Errorf("%s/%s declares a floor but no version source (neither Observed "+
+			"nor Probe), so the gate can never refuse anything",
+			adapter, p.Key)
+	}
+	// A permission writing one artifact per upstream major (#2108)
+	// declares a floor per artifact: each must parse, or that artifact
+	// is selected at every version below its ceiling.
+	for _, v := range p.Writes.Variants {
+		if _, ok := cliversion.Parse(v.Min); !ok {
+			t.Errorf("%s/%s declares a hook artifact with floor %q, which is not a "+
+				"major.minor.patch triple; an unparseable floor selects it at every "+
+				"version below its ceiling", adapter, p.Key, v.Min)
+		}
+	}
+}
+
 // TestEveryHookInstallDeclaresAVersionFloor is the registry-wide tripwire for
 // issue #1365, and the reason scope item 4 says "declaring a version string,
 // not copying a function": it fails for a NEW adapter that installs hooks
@@ -35,35 +70,7 @@ func TestEveryHookInstallDeclaresAVersionFloor(t *testing.T) {
 			if p.Writes == nil || p.Key != agent.HooksPermissionKey {
 				continue
 			}
-			if p.Writes.Version == nil || p.Writes.Version.Min == "" {
-				t.Errorf("%s/%s installs hooks into the user's config but declares no "+
-					"minimum CLI version (#1365) — an older CLI is written entries it may "+
-					"reject or ignore, and the user sees a granted permission whose channel "+
-					"never fires. Add Version: &agent.VersionGate{Min: \"x.y.z\", Probe: "+
-					"[]string{\"<cli>\", \"--version\"}}",
-					a.Identity.Name, p.Key)
-				continue
-			}
-			if _, ok := cliversion.Parse(p.Writes.Version.Min); !ok {
-				t.Errorf("%s/%s declares minimum version %q, which is not a "+
-					"major.minor.patch triple; an unparseable floor permits every version",
-					a.Identity.Name, p.Key, p.Writes.Version.Min)
-			}
-			if p.Writes.Version.Observed == nil && len(p.Writes.Version.Probe) == 0 {
-				t.Errorf("%s/%s declares a floor but no version source (neither Observed "+
-					"nor Probe), so the gate can never refuse anything",
-					a.Identity.Name, p.Key)
-			}
-			// A permission writing one artifact per upstream major (#2108)
-			// declares a floor per artifact: each must parse, or that artifact
-			// is selected at every version below its ceiling.
-			for _, v := range p.Writes.Variants {
-				if _, ok := cliversion.Parse(v.Min); !ok {
-					t.Errorf("%s/%s declares a hook artifact with floor %q, which is not a "+
-						"major.minor.patch triple; an unparseable floor selects it at every "+
-						"version below its ceiling", a.Identity.Name, p.Key, v.Min)
-				}
-			}
+			assertDeclaresVersionFloor(t, a.Identity.Name, p)
 		}
 	}
 }

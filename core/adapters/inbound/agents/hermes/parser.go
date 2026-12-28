@@ -90,44 +90,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 		ev.EventType = "user_message"
 		ev.ClearToolNames = true
 	case "assistant":
-		ev.EventType = "assistant_message"
-		if text, ok := raw[keyContent].(string); ok && text != "" {
-			// Order matters: the waiting cue is computed from the FULL text
-			// before truncation, because TruncateAssistantText keeps only a
-			// bounded tail and a cue sitting further back would be dropped.
-			// Both rules are the shared ones every adapter uses, not local
-			// reimplementations.
-			ev.PendingWaitingCue = session.ProseIndicatesWaiting(tailer.WaitingScanWindow(text))
-			// Markers are scanned from the FULL text, per
-			// TruncateAssistantText's own contract: the head it drops is
-			// exactly where a mid-prose estimate marker sits.
-			if est := tailer.ScanTaskEstimate(text, ev.Timestamp); est != nil {
-				ev.TaskEstimate = est
-			}
-			if s := tailer.ScanTaskSummary(text, ev.Timestamp); s != nil {
-				ev.TaskSummary = s
-			}
-			ev.AssistantText = tailer.TruncateAssistantText(text)
-			// Execution-confidence sample (#737) from the FULL text, never the display tail.
-			ev.Hedge = session.MeasureHedgingCached(text) // re-parsed every poll by the store fold
-		}
-		calls := decodeToolCalls(raw[keyToolCalls])
-		ev.ToolUses = toolUses(calls)
-		// The todo call is reported as a tool use AND mined for the plan it
-		// carries: dropping the use would leave a tool open that never closes.
-		todos, merged := todosFromCalls(calls)
-		p.todos.Reconcile(todos, ev)
-		if merged {
-			// merge=true carries only the items that CHANGED, so the call is
-			// not a whole-list snapshot. TaskSnapshot is authoritative for
-			// pruning, so publishing a partial one would delete every task the
-			// call omits. Drop it and keep the Create/Update deltas, which are
-			// exactly what a merge means.
-			ev.TaskSnapshot = nil
-		}
-		if finish, _ := raw[keyFinish].(string); finishReasonEndsTurn(finish) {
-			ev.EventType = "turn_done"
-		}
+		p.applyAssistantRow(raw, ev)
 	case "tool":
 		ev.EventType = "tool_result"
 		if id, ok := raw[keyToolCallID].(string); ok && id != "" {
@@ -139,6 +102,54 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	}
 
 	return ev
+}
+
+// applyAssistantRow fills ev from an assistant row: its text, its tool calls
+// and whether it ends the turn.
+func (p *Parser) applyAssistantRow(raw map[string]interface{}, ev *tailer.ParsedEvent) {
+	ev.EventType = "assistant_message"
+	if text, ok := raw[keyContent].(string); ok && text != "" {
+		applyAssistantText(text, ev)
+	}
+	calls := decodeToolCalls(raw[keyToolCalls])
+	ev.ToolUses = toolUses(calls)
+	// The todo call is reported as a tool use AND mined for the plan it
+	// carries: dropping the use would leave a tool open that never closes.
+	todos, merged := todosFromCalls(calls)
+	p.todos.Reconcile(todos, ev)
+	if merged {
+		// merge=true carries only the items that CHANGED, so the call is
+		// not a whole-list snapshot. TaskSnapshot is authoritative for
+		// pruning, so publishing a partial one would delete every task the
+		// call omits. Drop it and keep the Create/Update deltas, which are
+		// exactly what a merge means.
+		ev.TaskSnapshot = nil
+	}
+	if finish, _ := raw[keyFinish].(string); finishReasonEndsTurn(finish) {
+		ev.EventType = "turn_done"
+	}
+}
+
+// applyAssistantText fills ev with what an assistant row's text says.
+func applyAssistantText(text string, ev *tailer.ParsedEvent) {
+	// Order matters: the waiting cue is computed from the FULL text
+	// before truncation, because TruncateAssistantText keeps only a
+	// bounded tail and a cue sitting further back would be dropped.
+	// Both rules are the shared ones every adapter uses, not local
+	// reimplementations.
+	ev.PendingWaitingCue = session.ProseIndicatesWaiting(tailer.WaitingScanWindow(text))
+	// Markers are scanned from the FULL text, per
+	// TruncateAssistantText's own contract: the head it drops is
+	// exactly where a mid-prose estimate marker sits.
+	if est := tailer.ScanTaskEstimate(text, ev.Timestamp); est != nil {
+		ev.TaskEstimate = est
+	}
+	if s := tailer.ScanTaskSummary(text, ev.Timestamp); s != nil {
+		ev.TaskSummary = s
+	}
+	ev.AssistantText = tailer.TruncateAssistantText(text)
+	// Execution-confidence sample (#737) from the FULL text, never the display tail.
+	ev.Hedge = session.MeasureHedgingCached(text) // re-parsed every poll by the store fold
 }
 
 // finishReasonContinues is the ONE finish_reason that means the agent is still

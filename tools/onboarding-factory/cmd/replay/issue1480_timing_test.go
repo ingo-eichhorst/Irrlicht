@@ -550,60 +550,81 @@ func describeDrift(d timeDelta) string {
 // their daemon, and a gate that failed on all of them would be reverted within
 // the day and would protect nothing.
 func TestSidecarReplayTransitionTimesMatchTheDaemonsOwnLog(t *testing.T) {
-	var allDeltas []timeDelta
-	drifted := map[string]timeDelta{}
-	unmeasured := map[string]bool{}
-	overThreshold, over5s := 0, 0
-
-	checked := forEachSidecarRecording(t, func(name string, ec *extendedCheck) {
-		allDeltas = append(allDeltas, ec.TimeDeltas...)
-		if len(ec.TimeDeltas) == 0 {
-			unmeasured[name] = true
-		}
-		if first, ok := firstDrift(ec.TimeDeltas); ok {
-			drifted[name] = first
-		}
-		var anyOver, anyOver5 bool
-		for _, dd := range ec.TimeDeltas {
-			if dd.Abs() > driftThreshold {
-				anyOver = true
-			}
-			if dd.Abs() > 5*time.Second {
-				anyOver5 = true
-			}
-		}
-		if anyOver {
-			overThreshold++
-		}
-		if anyOver5 {
-			over5s++
-		}
-	})
-	measured := checked - len(unmeasured)
+	m := catalogTiming{drifted: map[string]timeDelta{}, unmeasured: map[string]bool{}}
+	m.checked = forEachSidecarRecording(t, m.add)
 	// The measurement's own fail-loudly guard (AGENTS.md): a run that reached
 	// every recording but produced no comparable pair is not a clean result,
 	// it is a broken one, and without this it reads as a pass.
-	if len(allDeltas) == 0 {
+	if len(m.allDeltas) == 0 {
 		t.Fatalf("walked %d sidecar-driven recordings and produced ZERO kind-matched pairs — "+
-			"nothing was compared, which is the exact failure #1480 exists to close", checked)
+			"nothing was compared, which is the exact failure #1480 exists to close", m.checked)
 	}
 
-	dist := newDriftDistribution(allDeltas)
-	t.Logf("#1480 transition-timing drift, %d sidecar-driven recordings\n%s", checked, dist)
+	dist := newDriftDistribution(m.allDeltas)
+	t.Logf("#1480 transition-timing drift, %d sidecar-driven recordings\n%s", m.checked, dist)
 
-	names := reportDriftEnumeration(t, drifted)
+	names := reportDriftEnumeration(t, m.drifted)
 
 	// A catalog where nothing drifts means the comparison stopped comparing —
 	// 20 recordings are known-drifted by #1476's own measurement, and this
 	// check exists because reporting zero is the failure mode, not the goal.
-	if len(drifted) == 0 {
+	if len(m.drifted) == 0 {
 		t.Fatal("no recording drifts at all — #1476 documents 20 that do, so the measurement is not reaching them")
 	}
 
+	m.assertNoNewDrift(t, names)
+	m.assertNoStaleDriftEntry(t)
+	m.assertAggregateRatchets(t)
+}
+
+// catalogTiming is one catalog walk's timing measurement.
+type catalogTiming struct {
+	checked   int
+	allDeltas []timeDelta
+	// drifted holds each drifting recording's first drifted transition.
+	drifted map[string]timeDelta
+	// unmeasured holds the recordings that produced no kind-matched pair.
+	unmeasured map[string]bool
+	// overThreshold and over5s count the recordings with at least one
+	// transition past driftThreshold and past 5s.
+	overThreshold, over5s int
+}
+
+// add folds one recording into the measurement.
+func (m *catalogTiming) add(name string, ec *extendedCheck) {
+	m.allDeltas = append(m.allDeltas, ec.TimeDeltas...)
+	if len(ec.TimeDeltas) == 0 {
+		m.unmeasured[name] = true
+	}
+	if first, ok := firstDrift(ec.TimeDeltas); ok {
+		m.drifted[name] = first
+	}
+	if anyDeltaOver(ec.TimeDeltas, driftThreshold) {
+		m.overThreshold++
+	}
+	if anyDeltaOver(ec.TimeDeltas, 5*time.Second) {
+		m.over5s++
+	}
+}
+
+// anyDeltaOver reports whether any delta is further than limit from zero.
+func anyDeltaOver(deltas []timeDelta, limit time.Duration) bool {
+	for _, dd := range deltas {
+		if dd.Abs() > limit {
+			return true
+		}
+	}
+	return false
+}
+
+// assertNoNewDrift fails when a recording drifts that knownFirstTransitionDrift
+// does not list. names is every drifted recording, sorted.
+func (m *catalogTiming) assertNoNewDrift(t *testing.T, names []string) {
+	t.Helper()
 	var appeared []string
 	for _, n := range names {
 		if _, known := knownFirstTransitionDrift[n]; !known {
-			appeared = append(appeared, fmt.Sprintf("%s (%s)", n, describeDrift(drifted[n])))
+			appeared = append(appeared, fmt.Sprintf("%s (%s)", n, describeDrift(m.drifted[n])))
 		}
 	}
 	if len(appeared) > 0 {
@@ -613,9 +634,15 @@ func TestSidecarReplayTransitionTimesMatchTheDaemonsOwnLog(t *testing.T) {
 			"knownFirstTransitionDrift only with a reason per entry.",
 			len(appeared), driftThreshold, strings.Join(appeared, "\n  "))
 	}
-	// Stale entries rot the list into a permanent excuse.
+}
+
+// assertNoStaleDriftEntry fails for every knownFirstTransitionDrift entry whose
+// recording no longer drifts. Stale entries rot the list into a permanent
+// excuse.
+func (m *catalogTiming) assertNoStaleDriftEntry(t *testing.T) {
+	t.Helper()
 	for n := range knownFirstTransitionDrift {
-		if _, still := drifted[n]; still {
+		if _, still := m.drifted[n]; still {
 			continue
 		}
 		// firstDrift returns false for two opposite reasons, and reporting
@@ -624,7 +651,7 @@ func TestSidecarReplayTransitionTimesMatchTheDaemonsOwnLog(t *testing.T) {
 		// stopped producing kind-matched pairs at all, which means replay no
 		// longer reproduces that transition and the entry is the last thing
 		// that should be removed.
-		if unmeasured[n] {
+		if m.unmeasured[n] {
 			t.Errorf("knownFirstTransitionDrift entry %q stopped producing kind-matched pairs — "+
 				"replay no longer reproduces its transitions at all. Do NOT delete the entry; "+
 				"this is a regression, not a fix", n)
@@ -632,30 +659,36 @@ func TestSidecarReplayTransitionTimesMatchTheDaemonsOwnLog(t *testing.T) {
 		}
 		t.Errorf("knownFirstTransitionDrift entry %q no longer drifts — delete it", n)
 	}
+}
 
-	if len(allDeltas) < minKindMatchedPairs {
+// assertAggregateRatchets holds the two population floors and the two drift
+// ceilings, and prints what was measured against them.
+func (m *catalogTiming) assertAggregateRatchets(t *testing.T) {
+	t.Helper()
+	measured := m.checked - len(m.unmeasured)
+	if len(m.allDeltas) < minKindMatchedPairs {
 		t.Errorf("only %d kind-matched pairs measured (floor: %d) — the measurement SHRANK. "+
 			"Every other assertion here is an upper bound and passes when it does, so this is "+
 			"the one that catches a pairing shift draining the population",
-			len(allDeltas), minKindMatchedPairs)
+			len(m.allDeltas), minKindMatchedPairs)
 	}
 	if measured < minMeasuredRecordings {
 		t.Errorf("only %d of %d recordings produced any kind-matched pair (floor: %d)",
-			measured, checked, minMeasuredRecordings)
+			measured, m.checked, minMeasuredRecordings)
 	}
-	if overThreshold > maxRecordingsDriftingOverThreshold {
+	if m.overThreshold > maxRecordingsDriftingOverThreshold {
 		t.Errorf("%d recordings have at least one transition drifting >%v (ratchet: %d) — "+
 			"the named list above keys on the FIRST transition only, so this is what catches a "+
-			"change that moved a later one", overThreshold, driftThreshold, maxRecordingsDriftingOverThreshold)
+			"change that moved a later one", m.overThreshold, driftThreshold, maxRecordingsDriftingOverThreshold)
 	}
-	if over5s > maxRecordingsDriftingOver5s {
+	if m.over5s > maxRecordingsDriftingOver5s {
 		t.Errorf("%d recordings have at least one transition drifting >5s (ratchet: %d)",
-			over5s, maxRecordingsDriftingOver5s)
+			m.over5s, maxRecordingsDriftingOver5s)
 	}
 	t.Logf("aggregate: %d/%d recordings drift >%v somewhere, %d >5s; "+
 		"%d pairs measured across %d recordings (%d produced none)",
-		overThreshold, checked, driftThreshold, over5s,
-		len(allDeltas), measured, len(unmeasured))
+		m.overThreshold, m.checked, driftThreshold, m.over5s,
+		len(m.allDeltas), measured, len(m.unmeasured))
 }
 
 // ---------------------------------------------------------------------------

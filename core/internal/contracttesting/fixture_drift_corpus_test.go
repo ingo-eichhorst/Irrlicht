@@ -325,21 +325,7 @@ func TestStatementComparisonCatchesEveryKnownDrift(t *testing.T) {
 			fam := f.families[0]
 			entry := obligationsOfEntryPoint(f.funcs[fam.entryPoint], f.shared)
 			self := obligationsOfBuilderTable(f.funcs[fam.builders], f.shared)
-			got := strings.Join(compareStatements(fam.varName, entry, self), "\n")
-
-			if row.want == "" {
-				if got != "" {
-					t.Fatalf("the comparator reported against a pair it must pass:\n%s\n\nthis row is evidence for: %s", got, row.why)
-				}
-				return
-			}
-			if got == "" {
-				t.Fatalf("the comparator said nothing about a pair that has drifted — this row is evidence for: %s", row.why)
-			}
-			if !strings.Contains(got, row.want) {
-				t.Fatalf("the comparator reported, but NOT on the drift under test: wanted a message containing %q, got:\n%s\n\nthis row is evidence for: %s",
-					row.want, got, row.why)
-			}
+			assertComparatorVerdict(t, row, strings.Join(compareStatements(fam.varName, entry, self), "\n"))
 		})
 		if row.want == "" {
 			silent++
@@ -352,6 +338,25 @@ func TestStatementComparisonCatchesEveryKnownDrift(t *testing.T) {
 	// certifies one that fires on nothing.
 	if reported == 0 || silent == 0 {
 		t.Fatalf("the corpus has %d must-report and %d must-stay-silent rows — it needs both, or it grades a comparator that is constant", reported, silent)
+	}
+}
+
+// assertComparatorVerdict grades what rule 1's comparator said about one row,
+// where got is every message it returned, joined.
+func assertComparatorVerdict(t *testing.T, row statementRow, got string) {
+	t.Helper()
+	if row.want == "" {
+		if got != "" {
+			t.Fatalf("the comparator reported against a pair it must pass:\n%s\n\nthis row is evidence for: %s", got, row.why)
+		}
+		return
+	}
+	if got == "" {
+		t.Fatalf("the comparator said nothing about a pair that has drifted — this row is evidence for: %s", row.why)
+	}
+	if !strings.Contains(got, row.want) {
+		t.Fatalf("the comparator reported, but NOT on the drift under test: wanted a message containing %q, got:\n%s\n\nthis row is evidence for: %s",
+			row.want, got, row.why)
 	}
 }
 
@@ -545,20 +550,7 @@ func TestKnobViolationsCatchesEveryKnownShape(t *testing.T) {
 	var reported, silent int
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			got := strings.Join(knobViolations(row.facts, row.exempt), "\n")
-			if row.want == "" {
-				if got != "" {
-					t.Fatalf("the rule reported against a knob set it must pass:\n%s\n\nthis row is evidence for: %s", got, row.why)
-				}
-				return
-			}
-			if got == "" {
-				t.Fatalf("the rule said nothing about a dead knob — this row is evidence for: %s", row.why)
-			}
-			if !strings.Contains(got, row.want) {
-				t.Fatalf("the rule reported, but NOT on the shape under test: wanted a message containing %q, got:\n%s\n\nthis row is evidence for: %s",
-					row.want, got, row.why)
-			}
+			assertKnobVerdict(t, row, strings.Join(knobViolations(row.facts, row.exempt), "\n"))
 		})
 		if row.want == "" {
 			silent++
@@ -568,5 +560,24 @@ func TestKnobViolationsCatchesEveryKnownShape(t *testing.T) {
 	}
 	if reported == 0 || silent == 0 {
 		t.Fatalf("the corpus has %d must-report and %d must-stay-silent rows — it needs both, or it grades a rule that is constant", reported, silent)
+	}
+}
+
+// assertKnobVerdict grades what rule 2 said about one row, where got is every
+// message it returned, joined.
+func assertKnobVerdict(t *testing.T, row knobRow, got string) {
+	t.Helper()
+	if row.want == "" {
+		if got != "" {
+			t.Fatalf("the rule reported against a knob set it must pass:\n%s\n\nthis row is evidence for: %s", got, row.why)
+		}
+		return
+	}
+	if got == "" {
+		t.Fatalf("the rule said nothing about a dead knob — this row is evidence for: %s", row.why)
+	}
+	if !strings.Contains(got, row.want) {
+		t.Fatalf("the rule reported, but NOT on the shape under test: wanted a message containing %q, got:\n%s\n\nthis row is evidence for: %s",
+			row.want, got, row.why)
 	}
 }

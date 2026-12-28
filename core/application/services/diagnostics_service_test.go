@@ -567,11 +567,9 @@ func TestHooksBundleReportsEntryReverification(t *testing.T) {
 	if note == "" {
 		t.Fatal("repaired entries must carry an explanation; hooks.json is what a bug reporter pastes")
 	}
-	for _, want := range []string{"claude-code", "#1372", "#1368", "#1362", "effect_error", "watched:false"} {
-		if !strings.Contains(note, want) {
-			t.Errorf("entry_reverification_note must mention %q so the reader is not sent to the "+
-				"wrong fix; got:\n%s", want, note)
-		}
+	for _, want := range notMentioned(note, "claude-code", "#1372", "#1368", "#1362", "effect_error", "watched:false") {
+		t.Errorf("entry_reverification_note must mention %q so the reader is not sent to the "+
+			"wrong fix; got:\n%s", want, note)
 	}
 	// The fixture row is a SUCCESSFUL repair that still carries Missing:[Stop]
 	// — the residue every repair leaves until the next intact pass clears it,

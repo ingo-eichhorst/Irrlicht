@@ -156,18 +156,7 @@ func referenceFlatUninstall() (bool, error) {
 		if !ok {
 			continue
 		}
-		var kept []interface{}
-		removed := false
-		for _, e := range arr {
-			entry, ok := e.(map[string]interface{})
-			if ok {
-				if c, _ := entry["command"].(string); strings.Contains(c, sentinel) {
-					removed = true
-					continue
-				}
-			}
-			kept = append(kept, e)
-		}
+		kept, removed := dropFlatEntriesForTest(arr, sentinel)
 		if removed {
 			modified = true
 			if len(kept) == 0 {
@@ -181,6 +170,22 @@ func referenceFlatUninstall() (bool, error) {
 		return false, nil
 	}
 	return true, hookjson.WriteSettings(path, settings, referenceFlatWriteFile)
+}
+
+// dropFlatEntriesForTest returns one event's array without its sentinel-bearing
+// flat entries, and whether there was any.
+func dropFlatEntriesForTest(arr []interface{}, sentinel string) (kept []interface{}, removed bool) {
+	for _, e := range arr {
+		entry, ok := e.(map[string]interface{})
+		if ok {
+			if c, _ := entry["command"].(string); strings.Contains(c, sentinel) {
+				removed = true
+				continue
+			}
+		}
+		kept = append(kept, e)
+	}
+	return kept, removed
 }
 
 // referenceFlatForeignInstall seeds an entry naming a different, nonexistent

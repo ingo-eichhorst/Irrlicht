@@ -30,7 +30,7 @@ final class UnappliedGrantsBannerRenderTests: XCTestCase {
         // regardless of appearance, and the reference then shows contrast
         // the user never sees. The first recording of this test did exactly
         // that and made the reason text unreadable.
-        let root = UnappliedGrantsBanner(summary: summary, onReview: {})
+        let root = UnappliedGrantsBanner(summary: summary, onReview: { /* a render never clicks it */ })
             .background(Color(NSColor.windowBackgroundColor))
         return PinnedSnapshotHost(root, width: SessionListView.panelWidth, height: 120)
     }

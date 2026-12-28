@@ -82,6 +82,15 @@ func (f *codexClientFixture) tui() int {
 	return pid
 }
 
+// openTUIs starts n live TUIs in the cwd.
+func (f *codexClientFixture) openTUIs(n int) []int {
+	var pids []int
+	for range n {
+		pids = append(pids, f.tui())
+	}
+	return pids
+}
+
 // root adds a ready root bound to the app-server, first seen age ago, that
 // retired the pre-session of offered (0 for none).
 func (f *codexClientFixture) root(id string, age time.Duration, offered int) {
@@ -297,10 +306,7 @@ func TestDiscoverPIDWithRetry_RecordsAHostedCodexRootsTUI(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCodexClientFixture(t)
-			var tuis []int
-			for range tc.tuis {
-				tuis = append(tuis, f.tui())
-			}
+			tuis := f.openTUIs(tc.tuis)
 			if tc.setup != nil {
 				tc.setup(f)
 			}

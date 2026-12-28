@@ -349,22 +349,12 @@ func TestAgentUpdate(t *testing.T) {
 		t.Fatal("a failed update must not create the column")
 	}
 
-	read := func() agentMeta {
-		t.Helper()
-		var am agentMeta
-		b, err := os.ReadFile(filepath.Join(root, "replaydata", "agents", "newcli", "metadata.json"))
-		if err != nil || json.Unmarshal(b, &am) != nil {
-			t.Fatalf("unreadable agent metadata: %v %s", err, b)
-		}
-		return am
-	}
-
 	// --add-prereq appends without disturbing what is already there …
 	if code, _, errs := runOf("agent", "update", "--id", "newcli",
 		"--add-prereq", "roster: only skills_list and skill_view are callable", "--repo-root", root); code != exitOK {
 		t.Fatalf("agent update failed: %d %s", code, errs)
 	}
-	am := read()
+	am := readAgentMeta(t, root, "newcli")
 	if len(am.Prerequisites) != 2 || am.Prerequisites[0] != "install acme" {
 		t.Fatalf("add-prereq did not append: %v", am.Prerequisites)
 	}
@@ -377,14 +367,24 @@ func TestAgentUpdate(t *testing.T) {
 		"--add-prereq", "roster: only skills_list and skill_view are callable", "--repo-root", root); code != exitOK {
 		t.Fatalf("second agent update failed: %d %s", code, errs)
 	}
-	if got := read().Prerequisites; len(got) != 2 {
+	if got := readAgentMeta(t, root, "newcli").Prerequisites; len(got) != 2 {
 		t.Fatalf("add-prereq is not idempotent: %v", got)
 	}
 	// --prereq replaces the whole list.
 	if code, _, errs := runOf("agent", "update", "--id", "newcli", "--prereq", "only this", "--repo-root", root); code != exitOK {
 		t.Fatalf("prereq replace failed: %d %s", code, errs)
 	}
-	if got := read().Prerequisites; len(got) != 1 || got[0] != "only this" {
+	if got := readAgentMeta(t, root, "newcli").Prerequisites; len(got) != 1 || got[0] != "only this" {
 		t.Fatalf("--prereq did not replace: %v", got)
 	}
+}
+
+func readAgentMeta(t *testing.T, root, id string) agentMeta {
+	t.Helper()
+	var am agentMeta
+	b, err := os.ReadFile(filepath.Join(root, "replaydata", "agents", id, "metadata.json"))
+	if err != nil || json.Unmarshal(b, &am) != nil {
+		t.Fatalf("unreadable agent metadata: %v %s", err, b)
+	}
+	return am
 }

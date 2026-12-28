@@ -255,6 +255,10 @@ const hookMatcherNotification = "elicitation_dialog|elicitation_url_dialog|idle_
 // handful of versions of reach it costs.
 const minCLIVersion = "2.1.122"
 
+// hooksReleaseVersion is the Claude Code version that released hooks (provenance
+// on hookEventSince).
+const hooksReleaseVersion = "1.0.38"
+
 // hookEventSince records, per installed event, the Claude Code version at
 // which that event is PROVEN to exist — not necessarily the version that
 // introduced it. minCLIVersion must be >= every value (AssertHookVersionGate
@@ -265,6 +269,7 @@ const minCLIVersion = "2.1.122"
 // ~/.claude/cache/changelog.md and re-checkable there:
 //
 //   - 1.0.38 "Released hooks" — the four original events.
+//   - 1.0.48 "Hooks: Added a PreCompact hook".
 //   - 2.0.45 "Added PermissionRequest hook to automatically approve or deny
 //     tool permission requests with custom logic".
 //   - 2.1.119 "Hooks: PostToolUse and PostToolUseFailure hook inputs now
@@ -279,12 +284,12 @@ const minCLIVersion = "2.1.122"
 // it constrains minCLIVersion directly rather than appearing in this map.
 var hookEventSince = map[string]string{
 	HookPermissionRequest:  "2.0.45",
-	HookPreToolUse:         "1.0.38",
-	HookPostToolUse:        "1.0.38",
+	HookPreToolUse:         hooksReleaseVersion,
+	HookPostToolUse:        hooksReleaseVersion,
 	HookPostToolUseFailure: "2.1.119",
-	HookPreCompact:         "1.0.38",
-	HookStop:               "1.0.38",
-	HookNotification:       "1.0.38",
+	HookPreCompact:         "1.0.48",
+	HookStop:               hooksReleaseVersion,
+	HookNotification:       hooksReleaseVersion,
 }
 
 // installedHookEvents are the Claude Code hook events we install handlers for.

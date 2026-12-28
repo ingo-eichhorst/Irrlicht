@@ -141,10 +141,7 @@ func settleProbeStub(dir string) error {
 	deadline := start.Add(probeStubSettle)
 	killed, released := false, false
 	for {
-		pid := 0
-		if b, err := os.ReadFile(filepath.Join(state, "pane.pid")); err == nil {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		}
+		pid := stubPID(state, "pane.pid")
 		_, err := os.Stat(filepath.Join(state, "pane.status"))
 		recorded := err == nil
 		// The monitor reaps the pane and only then writes pane.signal (for a
@@ -162,16 +159,7 @@ func settleProbeStub(dir string) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			var left []string
-			switch {
-			case pid <= 1:
-				left = append(left, "the stub never wrote a pid to state/pane.pid")
-			case !recorded:
-				left = append(left, fmt.Sprintf("the monitor of pane %d has not written state/pane.status, its last write", pid))
-			}
-			if pid > 1 && !emptied {
-				left = append(left, fmt.Sprintf("process group %d still has members", pid))
-			}
+			left := unsettledPane(pid, recorded, emptied)
 			return fmt.Errorf("the stub tmux's pane had not settled %s after the test ended: %s; t.TempDir's RemoveAll would race what is still running (#2260)",
 				time.Since(start).Round(time.Millisecond), strings.Join(left, "; "))
 		}
@@ -184,6 +172,36 @@ func settleProbeStub(dir string) error {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// stubPID returns the pid a stub script wrote to name in state, or 0 when there
+// is none to read yet.
+func stubPID(state, name string) int {
+	b, err := os.ReadFile(filepath.Join(state, name))
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return 0
+	}
+	return pid
+}
+
+// unsettledPane names what settleProbeStub still waits for: the record of the
+// pane's end (recorded) and an empty process group (emptied).
+func unsettledPane(pid int, recorded, emptied bool) []string {
+	var left []string
+	switch {
+	case pid <= 1:
+		left = append(left, "the stub never wrote a pid to state/pane.pid")
+	case !recorded:
+		left = append(left, fmt.Sprintf("the monitor of pane %d has not written state/pane.status, its last write", pid))
+	}
+	if pid > 1 && !emptied {
+		left = append(left, fmt.Sprintf("process group %d still has members", pid))
+	}
+	return left
 }
 
 func readProbeReport(t *testing.T, out string) probeReportT {
@@ -253,163 +271,191 @@ func TestProbeFakeAgent(t *testing.T) {
 	if !strings.Contains(string(calls), "new-session") {
 		t.Fatalf("the probe never asked the stub tmux for a session; calls.log=%q", calls)
 	}
-	r := readProbeReport(t, out)
+	f := fakeAgentProbe{stub: stub, calls: string(calls), stderr: stderr, report: readProbeReport(t, out)}
 
-	t.Run("actions", func(t *testing.T) {
-		var names []string
-		for _, a := range r.Actions {
-			names = append(names, a.Name)
-		}
-		want := []string{"start", "prompt", "approve", "interrupt", "exit"}
-		if !slices.Equal(names, want) {
-			t.Fatalf("actions = %v; want %v", names, want)
-		}
-		keys, _ := os.ReadFile(filepath.Join(stub, "state", "keys"))
-		wantKeys := "PROBE-PROMPT\nEnter\ny\nINTERRUPT-PROMPT\nEnter\nC-c\n/exit\nEnter\n"
-		if string(keys) != wantKeys {
-			t.Fatalf("keys the agent received:\n%s\nwant:\n%s", keys, wantKeys)
-		}
-	})
+	t.Run("actions", f.testActions)
+	t.Run("writes", f.testWrites)
+	t.Run("latency", f.testLatency)
+	t.Run("process tree", f.testProcessTree)
+	t.Run("environment", f.testEnvironment)
+	t.Run("log", f.testLog)
+	t.Run("leftovers", f.testLeftovers)
+	t.Run("exit", f.testExit)
+}
 
-	t.Run("writes", func(t *testing.T) {
-		want := map[string][]writeKey{
-			"start":     {{"home", "b", "created"}},
-			"prompt":    {{"cwd", "a", "created"}},
-			"approve":   {},
-			"interrupt": {},
-			"exit":      {{"home", "b", "deleted"}},
-		}
-		for _, a := range r.Actions {
-			got := writeKeys(a.Writes)
-			if !slices.Equal(got, want[a.Name]) {
-				t.Errorf("action %s: writes = %+v; want exactly %+v", a.Name, got, want[a.Name])
-			}
-		}
-	})
+// fakeAgentProbe is what TestProbeFakeAgent's one probe run left behind; its
+// methods are that test's subtests.
+type fakeAgentProbe struct {
+	stub   string // the stub scripts' directory
+	calls  string // the stub tmux's log of its calls
+	stderr string
+	report probeReportT
+}
 
-	t.Run("latency", func(t *testing.T) {
-		prompt := probeAction(t, r, "prompt")
-		if len(prompt.Writes) != 1 {
-			t.Fatalf("prompt writes = %+v; want one", prompt.Writes)
-		}
-		w := prompt.Writes[0]
-		start, err := time.Parse(time.RFC3339Nano, prompt.StartedAt)
-		if err != nil {
-			t.Fatalf("prompt started_at %q: %v", prompt.StartedAt, err)
-		}
-		st, err := os.Stat(filepath.Join(stub, "state", "a.marker"))
-		if err != nil {
-			t.Fatalf("the fake agent never stamped its write: %v", err)
-		}
-		wrote := st.ModTime().Sub(start).Milliseconds()
-		// The write happened between the last poll that missed it and the
-		// poll that saw it; the report's bracket must hold the real time.
-		const slack = 15
-		if wrote < w.EarliestMS-slack || wrote > w.LatencyMS+slack {
-			t.Fatalf("a was written at +%dms; the report brackets it in [%d, %d]ms", wrote, w.EarliestMS, w.LatencyMS)
-		}
-		if wrote < 150 {
-			t.Fatalf("a was written at +%dms; the fake agent waits 200ms after the prompt, so this is not its prompt write", wrote)
-		}
-		// The probe pauses 300ms between typing the prompt and submitting it.
-		// Polls must keep running through that pause; a gap that long means
-		// the keys were sent before polling began, which widens the bracket
-		// of exactly the write that answers the prompt.
-		if prompt.MaxPollGapMS >= 300 {
-			t.Fatalf("prompt max_poll_gap_ms = %d; the polls stopped while the keys were sent", prompt.MaxPollGapMS)
-		}
-		if width := w.LatencyMS - w.EarliestMS; width > 2*prompt.MaxPollGapMS+1 {
-			t.Fatalf("bracket [%d, %d]ms is wider than two poll gaps (%dms each)", w.EarliestMS, w.LatencyMS, prompt.MaxPollGapMS)
-		}
-		if r.PollIntervalMS != 100 {
-			t.Fatalf("poll_interval_ms = %d; want the 100ms default", r.PollIntervalMS)
-		}
-	})
+// testActions: the probe ran its five actions in order and sent their keys.
+func (f fakeAgentProbe) testActions(t *testing.T) {
+	var names []string
+	for _, a := range f.report.Actions {
+		names = append(names, a.Name)
+	}
+	want := []string{"start", "prompt", "approve", "interrupt", "exit"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("actions = %v; want %v", names, want)
+	}
+	keys, _ := os.ReadFile(filepath.Join(f.stub, "state", "keys"))
+	wantKeys := "PROBE-PROMPT\nEnter\ny\nINTERRUPT-PROMPT\nEnter\nC-c\n/exit\nEnter\n"
+	if string(keys) != wantKeys {
+		t.Fatalf("keys the agent received:\n%s\nwant:\n%s", keys, wantKeys)
+	}
+}
 
-	t.Run("process tree", func(t *testing.T) {
-		if r.AgentPID <= 0 {
-			t.Fatalf("agent_pid = %d", r.AgentPID)
+// testWrites: each action lists exactly the writes the agent made in it.
+func (f fakeAgentProbe) testWrites(t *testing.T) {
+	want := map[string][]writeKey{
+		"start":     {{"home", "b", "created"}},
+		"prompt":    {{"cwd", "a", "created"}},
+		"approve":   {},
+		"interrupt": {},
+		"exit":      {{"home", "b", "deleted"}},
+	}
+	for _, a := range f.report.Actions {
+		got := writeKeys(a.Writes)
+		if !slices.Equal(got, want[a.Name]) {
+			t.Errorf("action %s: writes = %+v; want exactly %+v", a.Name, got, want[a.Name])
 		}
-		start := probeAction(t, r, "start")
-		if !slices.ContainsFunc(start.Processes, func(p probeProcessT) bool {
-			return p.PID == r.AgentPID && strings.Contains(p.Args, "fake-agent.sh")
-		}) {
-			t.Fatalf("start processes %+v do not include the agent (pid %d)", start.Processes, r.AgentPID)
-		}
-		prompt := probeAction(t, r, "prompt")
-		if !slices.ContainsFunc(prompt.Processes, func(p probeProcessT) bool {
-			return p.PPID == r.AgentPID && strings.Contains(p.Args, "fake-child.sh")
-		}) {
-			t.Fatalf("prompt processes %+v do not include the child the agent forked (ppid %d)", prompt.Processes, r.AgentPID)
-		}
-	})
+	}
+}
 
-	t.Run("environment", func(t *testing.T) {
-		// A --pass-env value goes to the agent through the environment, never
-		// on a command line, where every user's `ps` can read it.
-		if strings.Contains(string(calls), "pass-marker-2226") {
-			t.Fatalf("a --pass-env value is on a tmux command line:\n%s", calls)
-		}
-		env, err := os.ReadFile(filepath.Join(stub, "state", "agent.env"))
-		if err != nil {
-			t.Fatalf("the fake agent never dumped its environment: %v", err)
-		}
-		if !strings.Contains(string(env), "OFP_PROBE_PASS=pass-marker-2226") {
-			t.Fatalf("the agent did not receive the --pass-env variable:\n%s", env)
-		}
-		if strings.Contains(string(env), "unpassed-marker-2226") {
-			t.Fatalf("a caller variable not named by --pass-env reached the agent:\n%s", env)
-		}
-	})
+// testLatency: the report brackets the time of the agent's prompt write.
+func (f fakeAgentProbe) testLatency(t *testing.T) {
+	prompt := probeAction(t, f.report, "prompt")
+	if len(prompt.Writes) != 1 {
+		t.Fatalf("prompt writes = %+v; want one", prompt.Writes)
+	}
+	w := prompt.Writes[0]
+	start, err := time.Parse(time.RFC3339Nano, prompt.StartedAt)
+	if err != nil {
+		t.Fatalf("prompt started_at %q: %v", prompt.StartedAt, err)
+	}
+	st, err := os.Stat(filepath.Join(f.stub, "state", "a.marker"))
+	if err != nil {
+		t.Fatalf("the fake agent never stamped its write: %v", err)
+	}
+	wrote := st.ModTime().Sub(start).Milliseconds()
+	// The write happened between the last poll that missed it and the
+	// poll that saw it; the report's bracket must hold the real time.
+	const slack = 15
+	if wrote < w.EarliestMS-slack || wrote > w.LatencyMS+slack {
+		t.Fatalf("a was written at +%dms; the report brackets it in [%d, %d]ms", wrote, w.EarliestMS, w.LatencyMS)
+	}
+	if wrote < 150 {
+		t.Fatalf("a was written at +%dms; the fake agent waits 200ms after the prompt, so this is not its prompt write", wrote)
+	}
+	// The probe pauses 300ms between typing the prompt and submitting it.
+	// Polls must keep running through that pause; a gap that long means
+	// the keys were sent before polling began, which widens the bracket
+	// of exactly the write that answers the prompt.
+	if prompt.MaxPollGapMS >= 300 {
+		t.Fatalf("prompt max_poll_gap_ms = %d; the polls stopped while the keys were sent", prompt.MaxPollGapMS)
+	}
+	if width := w.LatencyMS - w.EarliestMS; width > 2*prompt.MaxPollGapMS+1 {
+		t.Fatalf("bracket [%d, %d]ms is wider than two poll gaps (%dms each)", w.EarliestMS, w.LatencyMS, prompt.MaxPollGapMS)
+	}
+	if f.report.PollIntervalMS != 100 {
+		t.Fatalf("poll_interval_ms = %d; want the 100ms default", f.report.PollIntervalMS)
+	}
+}
 
-	t.Run("log", func(t *testing.T) {
-		// The probe narrates each action on stderr, teardown's "left pid
-		// running" line among them, only if of probe hands it a log.
-		if !strings.Contains(stderr, "[probe] prompt: typed") {
-			t.Fatalf("stderr carries no [probe] progress lines:\n%s", stderr)
-		}
-	})
+// testProcessTree: the agent and the child it forked are both listed.
+func (f fakeAgentProbe) testProcessTree(t *testing.T) {
+	if f.report.AgentPID <= 0 {
+		t.Fatalf("agent_pid = %d", f.report.AgentPID)
+	}
+	start := probeAction(t, f.report, "start")
+	if !slices.ContainsFunc(start.Processes, func(p probeProcessT) bool {
+		return p.PID == f.report.AgentPID && strings.Contains(p.Args, "fake-agent.sh")
+	}) {
+		t.Fatalf("start processes %+v do not include the agent (pid %d)", start.Processes, f.report.AgentPID)
+	}
+	prompt := probeAction(t, f.report, "prompt")
+	if !slices.ContainsFunc(prompt.Processes, func(p probeProcessT) bool {
+		return p.PPID == f.report.AgentPID && strings.Contains(p.Args, "fake-child.sh")
+	}) {
+		t.Fatalf("prompt processes %+v do not include the child the agent forked (ppid %d)", prompt.Processes, f.report.AgentPID)
+	}
+}
 
-	t.Run("leftovers", func(t *testing.T) {
-		b, err := os.ReadFile(filepath.Join(stub, "state", "daemon.pid"))
-		if err != nil {
-			t.Fatalf("the fake agent never started its daemon: %v", err)
-		}
-		daemon, err := strconv.Atoi(strings.TrimSpace(string(b)))
-		if err != nil || daemon <= 1 {
-			t.Fatalf("daemon.pid holds %q", b)
-		}
-		if !slices.ContainsFunc(r.Leftover, func(l probeLeftoverT) bool { return l.PID == daemon && l.Killed }) {
-			t.Fatalf("leftover_processes = %+v; want the daemon (pid %d) listed as killed", r.Leftover, daemon)
-		}
-		for _, l := range r.Leftover {
-			if !l.Killed {
-				t.Errorf("leftover %d %q not killed: %s", l.PID, l.Args, l.NotKilled)
-			}
-		}
-		gone := false
-		for deadline := time.Now().Add(2 * time.Second); !gone && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-			gone = errors.Is(syscall.Kill(daemon, 0), syscall.ESRCH)
-		}
-		if !gone {
-			t.Fatalf("the daemon (pid %d) is still running after the probe", daemon)
-		}
-	})
+// testEnvironment: of two variables this test sets, the agent gets the one
+// --pass-env names and not the other. What it always gets besides (PATH, HOME
+// and the like) is not checked here.
+func (f fakeAgentProbe) testEnvironment(t *testing.T) {
+	// A --pass-env value goes to the agent through the environment, never
+	// on a command line, where every user's `ps` can read it.
+	if strings.Contains(f.calls, "pass-marker-2226") {
+		t.Fatalf("a --pass-env value is on a tmux command line:\n%s", f.calls)
+	}
+	env, err := os.ReadFile(filepath.Join(f.stub, "state", "agent.env"))
+	if err != nil {
+		t.Fatalf("the fake agent never dumped its environment: %v", err)
+	}
+	if !strings.Contains(string(env), "OFP_PROBE_PASS=pass-marker-2226") {
+		t.Fatalf("the agent did not receive the --pass-env variable:\n%s", env)
+	}
+	if strings.Contains(string(env), "unpassed-marker-2226") {
+		t.Fatalf("a caller variable not named by --pass-env reached the agent:\n%s", env)
+	}
+}
 
-	t.Run("exit", func(t *testing.T) {
-		if r.AgentExitedMS == nil {
-			t.Fatal("agent_exited_ms is null; the fake agent exits on /exit")
+// testLog: stderr carries the probe's progress lines.
+func (f fakeAgentProbe) testLog(t *testing.T) {
+	// The probe narrates each action on stderr, teardown's "left pid
+	// running" line among them, only if of probe hands it a log.
+	if !strings.Contains(f.stderr, "[probe] prompt: typed") {
+		t.Fatalf("stderr carries no [probe] progress lines:\n%s", f.stderr)
+	}
+}
+
+// testLeftovers: teardown killed the daemon the agent left behind.
+func (f fakeAgentProbe) testLeftovers(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(f.stub, "state", "daemon.pid"))
+	if err != nil {
+		t.Fatalf("the fake agent never started its daemon: %v", err)
+	}
+	daemon, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || daemon <= 1 {
+		t.Fatalf("daemon.pid holds %q", b)
+	}
+	if !slices.ContainsFunc(f.report.Leftover, func(l probeLeftoverT) bool { return l.PID == daemon && l.Killed }) {
+		t.Fatalf("leftover_processes = %+v; want the daemon (pid %d) listed as killed", f.report.Leftover, daemon)
+	}
+	for _, l := range f.report.Leftover {
+		if !l.Killed {
+			t.Errorf("leftover %d %q not killed: %s", l.PID, l.Args, l.NotKilled)
 		}
-		if !probeAction(t, r, "interrupt").AgentAliveAtEnd {
-			t.Fatal("agent_alive_at_end is false before the exit action")
-		}
-		if probeAction(t, r, "exit").AgentAliveAtEnd {
-			t.Fatal("agent_alive_at_end is true after the agent exited")
-		}
-		if r.Smoke == nil || r.Smoke.Skipped == "" {
-			t.Fatalf("smoke = %+v; --skip-smoke must say it was skipped", r.Smoke)
-		}
-	})
+	}
+	gone := false
+	for deadline := time.Now().Add(2 * time.Second); !gone && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		gone = errors.Is(syscall.Kill(daemon, 0), syscall.ESRCH)
+	}
+	if !gone {
+		t.Fatalf("the daemon (pid %d) is still running after the probe", daemon)
+	}
+}
+
+// testExit: the agent's exit is recorded, and in the exit action.
+func (f fakeAgentProbe) testExit(t *testing.T) {
+	if f.report.AgentExitedMS == nil {
+		t.Fatal("agent_exited_ms is null; the fake agent exits on /exit")
+	}
+	if !probeAction(t, f.report, "interrupt").AgentAliveAtEnd {
+		t.Fatal("agent_alive_at_end is false before the exit action")
+	}
+	if probeAction(t, f.report, "exit").AgentAliveAtEnd {
+		t.Fatal("agent_alive_at_end is true after the agent exited")
+	}
+	if f.report.Smoke == nil || f.report.Smoke.Skipped == "" {
+		t.Fatalf("smoke = %+v; --skip-smoke must say it was skipped", f.report.Smoke)
+	}
 }
 
 // TestProbeFailsLoudlyWhenThePaneNeverStarts: a probe that never found the
@@ -498,7 +544,15 @@ func TestProbeSmokeClassifiesEachPrimitive(t *testing.T) {
 	if len(r.Actions) != 0 {
 		t.Fatalf("--smoke-only ran %d probe actions", len(r.Actions))
 	}
+	assertSmokePrimitives(t, r.Smoke.Primitives)
+	assertStubDriverRuns(t, driverDir)
+}
 
+// assertSmokePrimitives requires one result per primitive, in the probe's order:
+// for one the stub driver declares, what its run gave; for the two it does not,
+// not_implemented without a run.
+func assertSmokePrimitives(t *testing.T, primitives []probePrimitiveT) {
+	t.Helper()
 	type want struct {
 		result string
 		ran    bool
@@ -512,7 +566,7 @@ func TestProbeSmokeClassifiesEachPrimitive(t *testing.T) {
 		"start_session": {"not_implemented", false},
 	}
 	var order []string
-	for _, p := range r.Smoke.Primitives {
+	for _, p := range primitives {
 		order = append(order, p.Name)
 		w, ok := wants[p.Name]
 		if !ok {
@@ -527,12 +581,17 @@ func TestProbeSmokeClassifiesEachPrimitive(t *testing.T) {
 	if wantOrder := []string{"slash", "resume", "restart", "sigkill", "exit_clean", "start_session"}; !slices.Equal(order, wantOrder) {
 		t.Fatalf("primitives = %v; want %v", order, wantOrder)
 	}
-	for _, p := range r.Smoke.Primitives {
+	for _, p := range primitives {
 		if p.Name == "resume" && !strings.Contains(p.LogExcerpt, "STUB") {
 			t.Errorf("resume log excerpt does not carry the driver's STUB line: %q", p.LogExcerpt)
 		}
 	}
+}
 
+// assertStubDriverRuns reads the log the stub driver keeps in driverDir and
+// requires one run per primitive it declares, each under an isolated HOME.
+func assertStubDriverRuns(t *testing.T, driverDir string) {
+	t.Helper()
 	log, err := os.ReadFile(filepath.Join(driverDir, "invocations.log"))
 	if err != nil {
 		t.Fatalf("the stub driver never ran: %v", err)
@@ -669,28 +728,10 @@ func TestProbeTearsDownOnAHangup(t *testing.T) {
 	// its agent and daemon, and remove the base named in the stub's call log.
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
-		for _, name := range []string{"pane.pid", "daemon.pid"} {
-			if b, err := os.ReadFile(filepath.Join(state, name)); err == nil {
-				if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
-					_ = syscall.Kill(pid, syscall.SIGKILL)
-				}
-			}
-		}
-		if calls, err := os.ReadFile(filepath.Join(state, "calls.log")); err == nil {
-			if f := strings.Fields(string(calls)); len(f) > 1 && f[0] == "-S" && strings.HasPrefix(f[1], "/tmp/ofp-") {
-				_ = os.RemoveAll(filepath.Dir(f[1]))
-			}
-		}
+		removeProbeLeftovers(state)
 	})
 	daemonFile := filepath.Join(state, "daemon.pid")
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if _, err := os.Stat(daemonFile); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the fake agent never started its daemon within 30s\n%s", stderr.String())
-		}
-	}
+	awaitDaemonFile(t, daemonFile, &stderr)
 	if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
@@ -713,5 +754,36 @@ func TestProbeTearsDownOnAHangup(t *testing.T) {
 	}
 	if _, err := os.Stat(r.Base); r.Base == "" || !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the isolated base %q is still there (stat: %v)", r.Base, err)
+	}
+}
+
+// removeProbeLeftovers kills the agent and the daemon whose pids the stub scripts
+// wrote to state, and removes the isolated base named in the stub's call log.
+func removeProbeLeftovers(state string) {
+	for _, name := range []string{"pane.pid", "daemon.pid"} {
+		if pid := stubPID(state, name); pid > 1 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(state, "calls.log"))
+	if err != nil {
+		return
+	}
+	if f := strings.Fields(string(calls)); len(f) > 1 && f[0] == "-S" && strings.HasPrefix(f[1], "/tmp/ofp-") {
+		_ = os.RemoveAll(filepath.Dir(f[1]))
+	}
+}
+
+// awaitDaemonFile waits for the fake agent to write its daemon's pid file, and
+// fails with the probe's output when it does not.
+func awaitDaemonFile(t *testing.T, daemonFile string, output *bytes.Buffer) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(daemonFile); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the fake agent never started its daemon within 30s\n%s", output.String())
+		}
 	}
 }

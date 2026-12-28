@@ -204,43 +204,42 @@ func extractLineTime(raw map[string]any) (time.Time, bool) {
 // extractLineRole returns "user" / "assistant" / "" based on whichever
 // adapter-specific role field is populated.
 func extractLineRole(raw map[string]any) string {
-	for _, key := range []string{"_role"} {
-		if v, ok := raw[key].(string); ok {
-			switch v {
-			case "user":
-				return "user"
-			case "assistant":
-				return "assistant"
-			}
-		}
+	if role := conversationRole(raw["_role"]); role != "" {
+		return role
 	}
-	if v, ok := raw["type"].(string); ok {
-		switch v {
-		case "user":
-			return "user"
-		case "assistant":
-			return "assistant"
-		case "user/message":
-			data, _ := raw["data"].(map[string]any)
-			source, _ := data["source"].(map[string]any)
-			if kind, _ := source["kind"].(string); kind == "user" {
-				return "user"
-			}
-		case "assistant/message":
-			return "assistant"
-		}
+	if role := roleFromRecordType(raw); role != "" {
+		return role
 	}
-	if msg, ok := raw["message"].(map[string]any); ok {
-		if r, ok := msg["role"].(string); ok {
-			switch r {
-			case "user":
-				return "user"
-			case "assistant":
-				return "assistant"
-			}
-		}
+	msg, _ := raw["message"].(map[string]any)
+	return conversationRole(msg["role"])
+}
+
+// conversationRole returns v when it is one of the two roles a turn marker
+// can have, and "" for anything else.
+func conversationRole(v any) string {
+	switch role, _ := v.(string); role {
+	case "user", "assistant":
+		return role
 	}
 	return ""
+}
+
+// roleFromRecordType reads the role off a line's type field. A "user/message"
+// record counts as the user's only when its source is the user.
+func roleFromRecordType(raw map[string]any) string {
+	recordType, _ := raw["type"].(string)
+	switch recordType {
+	case "user/message":
+		data, _ := raw["data"].(map[string]any)
+		source, _ := data["source"].(map[string]any)
+		if kind, _ := source["kind"].(string); kind == "user" {
+			return "user"
+		}
+		return ""
+	case "assistant/message":
+		return "assistant"
+	}
+	return conversationRole(recordType)
 }
 
 // extractLineText returns the user-visible text content of a transcript
@@ -442,32 +441,14 @@ func loadTurnsFromJSONL(path string, anchor time.Time) []TurnMarker {
 				currentSessionID = id
 			}
 		}
-		role := extractLineRole(raw)
-		if role != "user" && role != "assistant" {
-			return nil
-		}
-		ts, ok := extractLineTime(raw)
+		marker, ok := turnMarkerFromLine(raw, anchor)
 		if !ok {
 			return nil
 		}
-		text := extractLineText(raw)
-		if text == "" {
-			return nil
+		if marker.SessionID == "" {
+			marker.SessionID = currentSessionID
 		}
-		offset := ts.Sub(anchor).Milliseconds()
-		if offset < 0 {
-			offset = 0
-		}
-		sessionID := extractLineSession(raw)
-		if sessionID == "" {
-			sessionID = currentSessionID
-		}
-		out = append(out, TurnMarker{
-			OffsetMs:  offset,
-			Role:      role,
-			Text:      truncateForTooltip(text, turnTextMax),
-			SessionID: sessionID,
-		})
+		out = append(out, marker)
 		return nil
 	})
 	if err != nil {
@@ -475,6 +456,30 @@ func loadTurnsFromJSONL(path string, anchor time.Time) []TurnMarker {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].OffsetMs < out[j].OffsetMs })
 	return out
+}
+
+// turnMarkerFromLine builds the marker of one transcript line. It reports
+// false for a line that is no user or assistant turn, or that carries no time
+// or no text. SessionID is empty when the line itself names no session.
+func turnMarkerFromLine(raw map[string]any, anchor time.Time) (TurnMarker, bool) {
+	role := extractLineRole(raw)
+	if role != "user" && role != "assistant" {
+		return TurnMarker{}, false
+	}
+	ts, ok := extractLineTime(raw)
+	if !ok {
+		return TurnMarker{}, false
+	}
+	text := extractLineText(raw)
+	if text == "" {
+		return TurnMarker{}, false
+	}
+	return TurnMarker{
+		OffsetMs:  max(ts.Sub(anchor).Milliseconds(), 0),
+		Role:      role,
+		Text:      truncateForTooltip(text, turnTextMax),
+		SessionID: extractLineSession(raw),
+	}, true
 }
 
 // truncateForTooltip caps text length and folds whitespace so a long

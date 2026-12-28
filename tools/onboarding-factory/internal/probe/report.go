@@ -66,6 +66,15 @@ func Markdown(rep *Report) string {
 
 func writeActions(b *strings.Builder, rep *Report) {
 	b.WriteString("\n## Actions\n")
+	writeAgentExit(b, rep)
+	for _, a := range rep.Actions {
+		writeAction(b, a)
+	}
+}
+
+// writeAgentExit says how the agent's process ended, or that phase A stopped
+// before it did.
+func writeAgentExit(b *strings.Builder, rep *Report) {
 	switch {
 	case rep.AgentExitedMS != nil:
 		how := ""
@@ -83,38 +92,39 @@ func writeActions(b *strings.Builder, rep *Report) {
 		// ERROR line above names it.
 		b.WriteString("\nThe agent's process was still alive when the probe ended it.\n")
 	}
-	for _, a := range rep.Actions {
-		fmt.Fprintf(b, "\n### %s\n\n", a.Name)
-		if a.Skipped != "" {
-			fmt.Fprintf(b, "Not sent (%s): %s.\n", a.Sent, a.Skipped)
-			continue
+}
+
+func writeAction(b *strings.Builder, a Action) {
+	fmt.Fprintf(b, "\n### %s\n\n", a.Name)
+	if a.Skipped != "" {
+		fmt.Fprintf(b, "Not sent (%s): %s.\n", a.Sent, a.Skipped)
+		return
+	}
+	fmt.Fprintf(b, "Sent: %s. Window %d ms, %d polls, max poll gap %d ms. Agent alive at end: %v.\n",
+		a.Sent, a.WindowMS, a.Polls, a.MaxPollGapMS, a.AgentAliveAtEnd)
+	for _, e := range a.Errors {
+		fmt.Fprintf(b, "\n- error: %s\n", e)
+	}
+	if len(a.Writes) == 0 {
+		b.WriteString("\nNo writes under the watched roots.\n")
+	} else {
+		b.WriteString("\n| ms (bracket) | kind | type | path | events | size |\n|---|---|---|---|---|---|\n")
+		for _, w := range a.Writes {
+			fmt.Fprintf(b, "| %d..%d | %s | %s | `%s` | %d | %d |\n",
+				w.EarliestMS, w.LatencyMS, w.Kind, w.Type, rootLabel(w.Root, w.Path), w.Events, w.Size)
 		}
-		fmt.Fprintf(b, "Sent: %s. Window %d ms, %d polls, max poll gap %d ms. Agent alive at end: %v.\n",
-			a.Sent, a.WindowMS, a.Polls, a.MaxPollGapMS, a.AgentAliveAtEnd)
-		for _, e := range a.Errors {
-			fmt.Fprintf(b, "\n- error: %s\n", e)
+	}
+	for _, u := range a.Unreadable {
+		fmt.Fprintf(b, "\n- INCOMPLETE, could not read: %s\n", u)
+	}
+	if len(a.Processes) > 0 {
+		b.WriteString("\n| pid | ppid | pgid | first seen ms | alive at end | command |\n|---|---|---|---|---|---|\n")
+		for _, p := range a.Processes {
+			fmt.Fprintf(b, "| %d | %d | %d | %d | %v | `%s` |\n", p.PID, p.PPID, p.PGID, p.FirstSeenMS, p.AliveAtEnd, mdCell(command(p)))
 		}
-		if len(a.Writes) == 0 {
-			b.WriteString("\nNo writes under the watched roots.\n")
-		} else {
-			b.WriteString("\n| ms (bracket) | kind | type | path | events | size |\n|---|---|---|---|---|---|\n")
-			for _, w := range a.Writes {
-				fmt.Fprintf(b, "| %d..%d | %s | %s | `%s` | %d | %d |\n",
-					w.EarliestMS, w.LatencyMS, w.Kind, w.Type, rootLabel(w.Root, w.Path), w.Events, w.Size)
-			}
-		}
-		for _, u := range a.Unreadable {
-			fmt.Fprintf(b, "\n- INCOMPLETE, could not read: %s\n", u)
-		}
-		if len(a.Processes) > 0 {
-			b.WriteString("\n| pid | ppid | pgid | first seen ms | alive at end | command |\n|---|---|---|---|---|---|\n")
-			for _, p := range a.Processes {
-				fmt.Fprintf(b, "| %d | %d | %d | %d | %v | `%s` |\n", p.PID, p.PPID, p.PGID, p.FirstSeenMS, p.AliveAtEnd, mdCell(command(p)))
-			}
-		}
-		if a.PaneTail != "" {
-			fmt.Fprintf(b, "\nPane at the end of the window:\n\n```text\n%s\n```\n", a.PaneTail)
-		}
+	}
+	if a.PaneTail != "" {
+		fmt.Fprintf(b, "\nPane at the end of the window:\n\n```text\n%s\n```\n", a.PaneTail)
 	}
 }
 

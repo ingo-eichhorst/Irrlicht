@@ -9,6 +9,47 @@ import (
 	"irrlicht/core/domain/permission"
 )
 
+// assertVerifiableAndRepairable checks that a hook install can be verified, and
+// repaired behind modify consent, for every artifact it writes.
+func assertVerifiableAndRepairable(t *testing.T, adapter string, p agent.Permission) {
+	t.Helper()
+	if p.Writes.Verify == nil {
+		t.Errorf("%s/%s installs hooks into a user config but declares no Verify "+
+			"(#1372), so the re-verification loop skips it silently: the agent's own "+
+			"settings UI can delete our entries and the permission still reads granted "+
+			"with no error anywhere. Add Verify: VerifyHooksInstalled next to Uninstall.",
+			adapter, p.Key)
+		return
+	}
+	// A hooks permission must be modify-kind. The re-verification loop
+	// runs its repair through PermissionService's granted-effect path,
+	// which is the same #570 gate the original install passed; an
+	// observe-kind hooks permission would be a write behind a read
+	// consent, and there would be nothing in the loop to catch it.
+	if p.Kind != permission.KindModify {
+		t.Errorf("%s/%s declares a hook install but is kind %q, not %q — the #1372 "+
+			"repair writes to the user's config and must sit behind modify consent",
+			adapter, p.Key, p.Kind, permission.KindModify)
+	}
+	// Apply is what the repair re-runs. A hooks permission without one
+	// could be verified and found damaged forever with no way to fix it.
+	if p.Apply == nil {
+		t.Errorf("%s/%s declares a hook install and a Verify but no Apply, so a "+
+			"damaged install can be detected and never repaired (#1372)",
+			adapter, p.Key)
+	}
+	// A permission writing one artifact per upstream major (#2108) is
+	// installed through the selected variant's Apply and re-verified
+	// through its Verify, so each variant needs both.
+	for _, v := range p.Writes.Variants {
+		if v.Apply == nil || v.Verify == nil {
+			t.Errorf("%s/%s declares a hook artifact for %s up to %s with no Apply or "+
+				"no Verify — selected, it is either never written or never re-verified (#1372)",
+				adapter, p.Key, v.Min, v.Max)
+		}
+	}
+}
+
 // TestEveryHookInstallDeclaresAVerifier is the registry-wide tripwire for issue
 // #1372, and the third obligation to ride the projection #1357 added — after
 // #1365's version floor and #1357's own ConfigPath/Uninstall pair.
@@ -35,41 +76,7 @@ func TestEveryHookInstallDeclaresAVerifier(t *testing.T) {
 			if p.Writes == nil || p.Key != agent.HooksPermissionKey {
 				continue
 			}
-			if p.Writes.Verify == nil {
-				t.Errorf("%s/%s installs hooks into a user config but declares no Verify "+
-					"(#1372), so the re-verification loop skips it silently: the agent's own "+
-					"settings UI can delete our entries and the permission still reads granted "+
-					"with no error anywhere. Add Verify: VerifyHooksInstalled next to Uninstall.",
-					a.Identity.Name, p.Key)
-				continue
-			}
-			// A hooks permission must be modify-kind. The re-verification loop
-			// runs its repair through PermissionService's granted-effect path,
-			// which is the same #570 gate the original install passed; an
-			// observe-kind hooks permission would be a write behind a read
-			// consent, and there would be nothing in the loop to catch it.
-			if p.Kind != permission.KindModify {
-				t.Errorf("%s/%s declares a hook install but is kind %q, not %q — the #1372 "+
-					"repair writes to the user's config and must sit behind modify consent",
-					a.Identity.Name, p.Key, p.Kind, permission.KindModify)
-			}
-			// Apply is what the repair re-runs. A hooks permission without one
-			// could be verified and found damaged forever with no way to fix it.
-			if p.Apply == nil {
-				t.Errorf("%s/%s declares a hook install and a Verify but no Apply, so a "+
-					"damaged install can be detected and never repaired (#1372)",
-					a.Identity.Name, p.Key)
-			}
-			// A permission writing one artifact per upstream major (#2108) is
-			// installed through the selected variant's Apply and re-verified
-			// through its Verify, so each variant needs both.
-			for _, v := range p.Writes.Variants {
-				if v.Apply == nil || v.Verify == nil {
-					t.Errorf("%s/%s declares a hook artifact for %s up to %s with no Apply or "+
-						"no Verify — selected, it is either never written or never re-verified (#1372)",
-						a.Identity.Name, p.Key, v.Min, v.Max)
-				}
-			}
+			assertVerifiableAndRepairable(t, a.Identity.Name, p)
 		}
 	}
 }

@@ -118,89 +118,93 @@ func TestReloadAdoptsAnExternalGrant(t *testing.T) {
 // TestReloadNeverGrantsWhatTheStoreDoesNotSay is the #570 guard, in the three
 // ways the reload could otherwise open something the user never agreed to.
 func TestReloadNeverGrantsWhatTheStoreDoesNotSay(t *testing.T) {
-	t.Run("an emptied store revokes rather than opens", func(t *testing.T) {
-		c := &effectCounter{}
-		store := grantedStore("testagent", "config")
-		svc, _ := reloadService(t, store, c, config.PermissionModeAsk)
+	t.Run("an emptied store revokes rather than opens", testReloadOfAnEmptiedStoreRevokes)
+	t.Run("an undeclared key in the store grants nothing", testReloadIgnoresUndeclaredKeys)
+	t.Run("a store read failure leaves the in-memory state alone", testFailedReloadChangesNothing)
+}
 
-		// The whole file gone — what a truncation or a deleted
-		// permissions.json looks like from here.
-		store.writeExternally(permission.Set{})
+func testReloadOfAnEmptiedStoreRevokes(t *testing.T) {
+	c := &effectCounter{}
+	store := grantedStore("testagent", "config")
+	svc, _ := reloadService(t, store, c, config.PermissionModeAsk)
 
-		if _, err := svc.ReloadFromStore(); err != nil {
-			t.Fatalf("ReloadFromStore: %v", err)
-		}
-		if svc.Granted("testagent", "config") {
-			t.Error("an empty store left a permission granted — an absent entry must read as pending, not as consent")
-		}
-		if _, removed := c.counts(); removed != 1 {
-			t.Errorf("Remove ran %d times, want 1 — a permission that stopped saying yes must have its effect undone", removed)
-		}
+	// The whole file gone — what a truncation or a deleted
+	// permissions.json looks like from here.
+	store.writeExternally(permission.Set{})
+
+	if _, err := svc.ReloadFromStore(); err != nil {
+		t.Fatalf("ReloadFromStore: %v", err)
+	}
+	if svc.Granted("testagent", "config") {
+		t.Error("an empty store left a permission granted — an absent entry must read as pending, not as consent")
+	}
+	if _, removed := c.counts(); removed != 1 {
+		t.Errorf("Remove ran %d times, want 1 — a permission that stopped saying yes must have its effect undone", removed)
+	}
+}
+
+func testReloadIgnoresUndeclaredKeys(t *testing.T) {
+	c := &effectCounter{}
+	store := &mockPermStore{}
+	svc, _ := reloadService(t, store, c, config.PermissionModeAsk)
+
+	// A hand-edited or forward-dated permissions.json naming pairs this
+	// binary does not declare.
+	junk := permission.Set{}
+	junk.Put("testagent", "not-a-declared-key", permission.StateGranted)
+	junk.Put("not-an-agent", "config", permission.StateGranted)
+	store.writeExternally(junk)
+
+	changed, err := svc.ReloadFromStore()
+	if err != nil {
+		t.Fatalf("ReloadFromStore: %v", err)
+	}
+	if changed != 0 {
+		t.Errorf("reload adopted %d undeclared permission(s), want 0", changed)
+	}
+	if svc.Granted("testagent", "not-a-declared-key") || svc.Granted("not-an-agent", "config") {
+		t.Error("an undeclared pair was granted from the store")
+	}
+	if applied, _ := c.counts(); applied != 0 {
+		t.Errorf("Apply ran %d times for undeclared permissions, want 0", applied)
+	}
+}
+
+func testFailedReloadChangesNothing(t *testing.T) {
+	// An unparseable permissions.json must not be read as "nobody granted
+	// anything" — that would revoke silently — nor as consent. The state
+	// in memory stands and the caller is told.
+	c := &effectCounter{}
+	store := &failingLoadStore{
+		set: grantedStore("testagent", "config").set,
+		err: errors.New("permissions.json is not valid JSON"),
+	}
+	// NewPermissionService loads cleanly; the file goes bad afterwards, so
+	// the flip has to happen between construction and the reload. That is
+	// why this cannot use reloadService, which does both.
+	svc := services.NewPermissionService(services.PermissionServiceDeps{
+		Agents:    []agent.Agent{testAgentDecl(c)},
+		Store:     store,
+		Push:      &mockPush{},
+		Log:       &mockLogger{},
+		Mode:      config.PermissionModeAsk,
+		Registrar: &mockRegistrar{},
 	})
+	store.failing = true
+	svc.Start(context.Background())
 
-	t.Run("an undeclared key in the store grants nothing", func(t *testing.T) {
-		c := &effectCounter{}
-		store := &mockPermStore{}
-		svc, _ := reloadService(t, store, c, config.PermissionModeAsk)
-
-		// A hand-edited or forward-dated permissions.json naming pairs this
-		// binary does not declare.
-		junk := permission.Set{}
-		junk.Put("testagent", "not-a-declared-key", permission.StateGranted)
-		junk.Put("not-an-agent", "config", permission.StateGranted)
-		store.writeExternally(junk)
-
-		changed, err := svc.ReloadFromStore()
-		if err != nil {
-			t.Fatalf("ReloadFromStore: %v", err)
-		}
-		if changed != 0 {
-			t.Errorf("reload adopted %d undeclared permission(s), want 0", changed)
-		}
-		if svc.Granted("testagent", "not-a-declared-key") || svc.Granted("not-an-agent", "config") {
-			t.Error("an undeclared pair was granted from the store")
-		}
-		if applied, _ := c.counts(); applied != 0 {
-			t.Errorf("Apply ran %d times for undeclared permissions, want 0", applied)
-		}
-	})
-
-	t.Run("a store read failure leaves the in-memory state alone", func(t *testing.T) {
-		// An unparseable permissions.json must not be read as "nobody granted
-		// anything" — that would revoke silently — nor as consent. The state
-		// in memory stands and the caller is told.
-		c := &effectCounter{}
-		store := &failingLoadStore{
-			set: grantedStore("testagent", "config").set,
-			err: errors.New("permissions.json is not valid JSON"),
-		}
-		// NewPermissionService loads cleanly; the file goes bad afterwards, so
-		// the flip has to happen between construction and the reload. That is
-		// why this cannot use reloadService, which does both.
-		svc := services.NewPermissionService(services.PermissionServiceDeps{
-			Agents:    []agent.Agent{testAgentDecl(c)},
-			Store:     store,
-			Push:      &mockPush{},
-			Log:       &mockLogger{},
-			Mode:      config.PermissionModeAsk,
-			Registrar: &mockRegistrar{},
-		})
-		store.failing = true
-		svc.Start(context.Background())
-
-		if !svc.Granted("testagent", "config") {
-			t.Fatal("precondition: the stored grant was loaded at construction")
-		}
-		if _, err := svc.ReloadFromStore(); err == nil {
-			t.Error("an unreadable store reported success")
-		}
-		if !svc.Granted("testagent", "config") {
-			t.Error("an unreadable store revoked a grant — a failed read must change nothing")
-		}
-		if _, removed := c.counts(); removed != 0 {
-			t.Errorf("a failed reload ran Remove %d times, want 0", removed)
-		}
-	})
+	if !svc.Granted("testagent", "config") {
+		t.Fatal("precondition: the stored grant was loaded at construction")
+	}
+	if _, err := svc.ReloadFromStore(); err == nil {
+		t.Error("an unreadable store reported success")
+	}
+	if !svc.Granted("testagent", "config") {
+		t.Error("an unreadable store revoked a grant — a failed read must change nothing")
+	}
+	if _, removed := c.counts(); removed != 0 {
+		t.Errorf("a failed reload ran Remove %d times, want 0", removed)
+	}
 }
 
 // failingLoadStore serves a set until `failing` is flipped, then fails every

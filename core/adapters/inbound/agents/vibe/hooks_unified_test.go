@@ -169,23 +169,9 @@ func TestPostAgentHook_3xAnswerTextReachesTheTarget(t *testing.T) {
 		{name: "a question after a long answer", answer: long, wantCue: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var body map[string]any
-			if err := json.Unmarshal([]byte(measuredHookBody(t, parentBody, folder)), &body); err != nil {
-				t.Fatal(err)
-			}
-			if tc.answer != "" {
-				body["response_text"] = tc.answer
-			}
-			answer, _ := body["response_text"].(string)
-			if answer == "" {
-				t.Fatal("the measured body holds no response_text")
-			}
-			raw, err := json.Marshal(body)
-			if err != nil {
-				t.Fatal(err)
-			}
+			body, answer := parentBodyAnswering(t, folder, tc.answer)
 			h, target := newReceiver(t)
-			if rec := post(t, h, string(raw)); rec.Code != http.StatusOK {
+			if rec := post(t, h, body); rec.Code != http.StatusOK {
 				t.Errorf("status = %d, want 200", rec.Code)
 			}
 			stops := target.stops()
@@ -198,6 +184,29 @@ func TestPostAgentHook_3xAnswerTextReachesTheTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// parentBodyAnswering is the measured parent body naming folder, with answer in
+// place of its response_text unless answer is empty. It returns the body and the
+// response_text it carries.
+func parentBodyAnswering(t *testing.T, folder, answer string) (body, responseText string) {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(measuredHookBody(t, parentBody, folder)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if answer != "" {
+		fields["response_text"] = answer
+	}
+	responseText, _ = fields["response_text"].(string)
+	if responseText == "" {
+		t.Fatal("the measured body holds no response_text")
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw), responseText
 }
 
 // TestPostAgentHook_A3xSubagentFolderIsDroppedQuietly is a defect test for

@@ -104,17 +104,7 @@ func TestGeneratedCorpusStraddlesTheSampleFloor(t *testing.T) {
 	for _, s := range spans {
 		perDay[(now.Unix()-s.End)/86400]++
 	}
-	thin, thick := 0, 0
-	for day, n := range perDay {
-		if day >= recentDays {
-			continue
-		}
-		if n < sampleFloor {
-			thin++
-		} else {
-			thick++
-		}
-	}
+	thin, thick := countBuckets(perDay, recentDays, sampleFloor)
 	if thin == 0 || thick == 0 {
 		t.Errorf("the last %d days are %d thin / %d full buckets — a seeded screenshot must show BOTH "+
 			"the under-floor rendering and the normal one", recentDays, thin, thick)
@@ -127,21 +117,27 @@ func TestGeneratedCorpusStraddlesTheSampleFloor(t *testing.T) {
 	for _, s := range spans {
 		perWeek[(now.Unix()-s.End)/(7*86400)]++
 	}
-	weeklyThin, weeklyThick := 0, 0
-	for week, n := range perWeek {
-		if week >= 52 {
-			continue
-		}
-		if n < sampleFloor {
-			weeklyThin++
-		} else {
-			weeklyThick++
-		}
-	}
+	weeklyThin, weeklyThick := countBuckets(perWeek, 52, sampleFloor)
 	if weeklyThin == 0 || weeklyThick == 0 {
 		t.Errorf("the last 52 weeks are %d thin / %d full buckets — the Year range must show both too",
 			weeklyThin, weeklyThick)
 	}
+}
+
+// countBuckets counts the buckets younger than limit (runs per bucket, keyed by
+// age) that hold fewer than floor runs, and those that hold at least floor.
+func countBuckets(runs map[int64]int, limit int64, floor int) (thin, thick int) {
+	for age, n := range runs {
+		if age >= limit {
+			continue
+		}
+		if n < floor {
+			thin++
+		} else {
+			thick++
+		}
+	}
+	return thin, thick
 }
 
 func TestGeneratedCorpusCoversEveryEndReason(t *testing.T) {

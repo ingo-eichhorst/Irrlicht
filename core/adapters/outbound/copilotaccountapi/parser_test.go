@@ -364,6 +364,20 @@ func TestRedactUser_KeepsTheAllowlistOnly(t *testing.T) {
 	}
 }
 
+// entitlementsAsNumbers turns the entitlements an answer types as strings into
+// the numbers they spell.
+func entitlementsAsNumbers(t *testing.T, answer any) {
+	t.Helper()
+	for _, b := range []string{"chat", "premium_interactions"} {
+		bucket := answer.(map[string]any)["quota_snapshots"].(map[string]any)[b].(map[string]any)
+		var n float64
+		if json.Unmarshal([]byte(bucket["entitlement"].(string)), &n) != nil {
+			t.Fatal("the typed entitlement is not a number")
+		}
+		bucket["entitlement"] = n
+	}
+}
+
 // TestFixtures_SayWhatTheProbePrinted: the Free fixture is the redacted form of
 // the recorded answer, so neither can change alone, and no fixture holds a
 // field the redaction drops.
@@ -388,14 +402,7 @@ func TestFixtures_SayWhatTheProbePrinted(t *testing.T) {
 			t.Fatal("a fixture is not JSON")
 		}
 		if name == proFixture { // typed as a string, redacted to a number
-			for _, b := range []string{"chat", "premium_interactions"} {
-				bucket := got.(map[string]any)["quota_snapshots"].(map[string]any)[b].(map[string]any)
-				var n float64
-				if json.Unmarshal([]byte(bucket["entitlement"].(string)), &n) != nil {
-					t.Fatal("the typed entitlement is not a number")
-				}
-				bucket["entitlement"] = n
-			}
+			entitlementsAsNumbers(t, got)
 		}
 		w, _ := json.Marshal(want)
 		g, _ := json.Marshal(got)

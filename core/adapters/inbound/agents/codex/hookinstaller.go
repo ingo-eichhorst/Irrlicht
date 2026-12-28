@@ -68,6 +68,12 @@ const hookMatcher = ".*"
 // carry — the thing a third adapter would otherwise have copied.
 const minCLIVersion = "0.114.0"
 
+// hooksReleaseVersion is the Codex version that shipped hooks, provenance on
+// hookEventSince. It is not minCLIVersion, although the two are equal today: that
+// one is our choice, this one is a fact about Codex, and AssertHookVersionGate
+// compares them.
+const hooksReleaseVersion = "0.114.0"
+
 // hookEventSince records the Codex version each event we install arrived in.
 // It is the machine-checkable form of "do not write an entry the installed CLI
 // does not know" (#1365 scope item 2): minCLIVersion must be >= every value
@@ -80,9 +86,9 @@ const minCLIVersion = "0.114.0"
 // rust-v0.114.0 (~March 2026, issue #1171); Codex has no separately-dated hook
 // events yet.
 var hookEventSince = map[string]string{
-	HookPermissionRequest: "0.114.0",
-	HookPostToolUse:       "0.114.0",
-	HookStop:              "0.114.0",
+	HookPermissionRequest: hooksReleaseVersion,
+	HookPostToolUse:       hooksReleaseVersion,
+	HookStop:              hooksReleaseVersion,
 }
 
 // installedHookEvents are the Codex hook events we install handlers for. Codex

@@ -179,6 +179,12 @@ func Parse(body []byte, fetchedAt time.Time) (Quota, error) {
 	return q, nil
 }
 
+// hasLimit reports whether the status is one of the two documented ones under
+// which a limit applies.
+func (r reportedWindow) hasLimit() bool {
+	return r.status != nil && (*r.status == windowActive || *r.status == windowExhausted)
+}
+
 // window maps one interval. ok is false for one that is not published: no
 // limit applies to it, a field is missing, its reset is not in the future, or
 // its total is not 100 %. A missing figure is never filled in. err is set for
@@ -195,7 +201,7 @@ func (r reportedWindow) window(fetchedAt time.Time) (Window, bool, error) {
 			return Window{}, false, fmt.Errorf("minimaxaccountapi: the %s window reports a malformed percentage", r.id)
 		}
 	}
-	if r.status == nil || (*r.status != windowActive && *r.status != windowExhausted) {
+	if !r.hasLimit() {
 		return Window{}, false, nil
 	}
 	if r.used == nil || r.total == nil {

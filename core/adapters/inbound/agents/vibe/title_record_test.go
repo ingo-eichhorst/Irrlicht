@@ -68,52 +68,77 @@ func TestTitleRecord_InEveryRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skips, turnEnds := 0, 0
+	var seen idleRecordCount
 	for _, file := range files {
-		b, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var before map[string]any
-		for line := range strings.Lines(string(b)) {
-			raw := decodeLine(t, line)
-			payload := jsonObject(raw, "payload")
-			env := envelopeOf(jsonString(raw, "type"), payload)
-			if env == nil {
-				continue
-			}
-			ended, sess := turnOf(env) != turnOf(before), jsonObject(env, "session")
-			before = env
-			if jsonString(jsonObject(sess, "status"), "type") != "idle" {
-				continue
-			}
+		seen.checkRecording(t, file)
+	}
+	if seen.skips < 6 || seen.turnEnds < 15 {
+		t.Fatalf("saw %d records to skip and %d turn ends in %d recordings, want at least 6 and 15", seen.skips, seen.turnEnds, len(files))
+	}
+	t.Logf("%d records to skip and %d turn ends in %d recordings", seen.skips, seen.turnEnds, len(files))
+}
 
-			ev, where := parseLine(t, line), filepath.Base(filepath.Dir(file))+" record "+jsonNumber(raw, "sequence")
-			if ended || jsonString(sess, "title") == "" || len(jsonObjects(payload, "delta")) != 1 {
-				if ended {
-					turnEnds++
-					if end, last := turnOf(env).completedAt, jsonInt(sess, "updatedAt"); end < last {
-						t.Errorf("%s: the turn ended %d ms before the session's last change; isTitleRecord relies on 0", where, last-end)
-					}
-				}
-				if ev.Skip || ev.EventType != "turn_done" {
-					t.Errorf("%s: %q (skip %v), want a turn end", where, ev.EventType, ev.Skip)
-				}
-				continue
-			}
-			skips++
-			if !ev.Skip {
-				t.Errorf("%s: no turn ended and it reads as %q, want it skipped", where, ev.EventType)
-			}
-			if ev.Tokens == nil || ev.Contribution == nil {
-				t.Errorf("%s: tokens %v, contribution %v; a skipped record still carries both", where, ev.Tokens, ev.Contribution)
-			}
+// idleRecord is a journal record whose envelope shows the session idle.
+type idleRecord struct {
+	where        string // the recording and the record's number in it
+	line         string
+	payload, env map[string]any
+	turnEnded    bool // the latest turn differs from the envelope before
+}
+
+// idleRecordCount checks the idle records of recordings and counts those that
+// must be skipped and those in which a turn ended.
+type idleRecordCount struct{ skips, turnEnds int }
+
+// checkRecording checks every idle record of one transcript.
+func (n *idleRecordCount) checkRecording(t *testing.T, file string) {
+	t.Helper()
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before map[string]any
+	for line := range strings.Lines(string(b)) {
+		raw := decodeLine(t, line)
+		payload := jsonObject(raw, "payload")
+		env := envelopeOf(jsonString(raw, "type"), payload)
+		if env == nil {
+			continue
+		}
+		ended := turnOf(env) != turnOf(before)
+		before = env
+		if jsonString(jsonObject(jsonObject(env, "session"), "status"), "type") != "idle" {
+			continue
+		}
+		where := filepath.Base(filepath.Dir(file)) + " record " + jsonNumber(raw, "sequence")
+		n.checkRecord(t, idleRecord{where: where, line: line, payload: payload, env: env, turnEnded: ended})
+	}
+}
+
+// checkRecord checks how a fresh parser reads rec: as a turn end, or skipped
+// with its tokens when only the envelope of a titled session moved.
+func (n *idleRecordCount) checkRecord(t *testing.T, rec idleRecord) {
+	t.Helper()
+	ev, sess := parseLine(t, rec.line), jsonObject(rec.env, "session")
+	if rec.turnEnded {
+		n.turnEnds++
+		if end, last := turnOf(rec.env).completedAt, jsonInt(sess, "updatedAt"); end < last {
+			t.Errorf("%s: the turn ended %d ms before the session's last change; isTitleRecord relies on 0", rec.where, last-end)
 		}
 	}
-	if skips < 6 || turnEnds < 15 {
-		t.Fatalf("saw %d records to skip and %d turn ends in %d recordings, want at least 6 and 15", skips, turnEnds, len(files))
+	if rec.turnEnded || jsonString(sess, "title") == "" || len(jsonObjects(rec.payload, "delta")) != 1 {
+		if ev.Skip || ev.EventType != "turn_done" {
+			t.Errorf("%s: %q (skip %v), want a turn end", rec.where, ev.EventType, ev.Skip)
+		}
+		return
 	}
-	t.Logf("%d records to skip and %d turn ends in %d recordings", skips, turnEnds, len(files))
+	n.skips++
+	if !ev.Skip {
+		t.Errorf("%s: no turn ended and it reads as %q, want it skipped", rec.where, ev.EventType)
+	}
+	if ev.Tokens == nil || ev.Contribution == nil {
+		t.Errorf("%s: tokens %v, contribution %v; a skipped record still carries both", rec.where, ev.Tokens, ev.Contribution)
+	}
 }
 
 // Red-first (#2334): the skipped record need not set a title. After /goal, Vibe
@@ -227,21 +252,11 @@ func TestTitleRecord_CompactionInATitledSession(t *testing.T) {
 	compacting, ends := false, 0
 	for line := range strings.Lines(string(b)) {
 		want := parse(plain, decodeLine(t, line))
-		raw := decodeLine(t, line)
-		payload := jsonObject(raw, "payload")
-		if env := envelopeOf(jsonString(raw, "type"), payload); env != nil {
-			jsonObject(env, "session")["title"] = "Echo hello command"
-		}
+		raw := decodeTitledLine(t, line)
 		got, seq := parse(titled, raw), jsonNumber(raw, "sequence")
 		compacting = compacting || strings.Contains(line, methodCompact)
-		switch {
-		case got.Skip && !want.Skip:
+		if onlyTitledIsSkipped(t, seq, got, want, compacting) {
 			skipped = append(skipped, seq)
-			if !compacting || want.EventType == "turn_done" {
-				t.Errorf("record %s is skipped with a title and reads as %q without one", seq, want.EventType)
-			}
-		case got.EventType != want.EventType || got.Skip != want.Skip:
-			t.Errorf("record %s reads as %q with a title and as %q without one", seq, got.EventType, want.EventType)
 		}
 		if compacting && got.EventType == "turn_done" {
 			ends++
@@ -254,4 +269,33 @@ func TestTitleRecord_CompactionInATitledSession(t *testing.T) {
 	if !reflect.DeepEqual(skipped, []string{"18"}) || ends != 1 {
 		t.Fatalf("skipped records %v and %d compaction ends, want record 18 and one", skipped, ends)
 	}
+}
+
+// decodeTitledLine is decodeLine for a session that has a title: the record's
+// envelope, if it carries one, is given it.
+func decodeTitledLine(t *testing.T, line string) map[string]any {
+	t.Helper()
+	raw := decodeLine(t, line)
+	if env := envelopeOf(jsonString(raw, "type"), jsonObject(raw, "payload")); env != nil {
+		jsonObject(env, "session")["title"] = "Echo hello command"
+	}
+	return raw
+}
+
+// onlyTitledIsSkipped compares how one record reads with a title (got) and
+// without one (want). It reports whether only the titled one is skipped, which
+// is right for a record in the middle of a compaction that ends no turn; any
+// other difference fails t.
+func onlyTitledIsSkipped(t *testing.T, seq string, got, want *tailer.ParsedEvent, compacting bool) bool {
+	t.Helper()
+	if got.Skip && !want.Skip {
+		if !compacting || want.EventType == "turn_done" {
+			t.Errorf("record %s is skipped with a title and reads as %q without one", seq, want.EventType)
+		}
+		return true
+	}
+	if got.EventType != want.EventType || got.Skip != want.Skip {
+		t.Errorf("record %s reads as %q with a title and as %q without one", seq, got.EventType, want.EventType)
+	}
+	return false
 }

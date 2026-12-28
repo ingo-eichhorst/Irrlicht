@@ -297,7 +297,7 @@ func AssertHookPathConfined(t *testing.T, r HookReceiver) {
 	// deliberately wrong receiver and read back what it said (#1497).
 	t.Run("in_tree_path_accepted", func(t *testing.T) {
 		root := r.Root(t)
-		inTree := r.WriteTranscript(t, mkSubdir(t, root, "in-tree"))
+		inTree := r.WriteTranscript(t, mkSubdir(t, root, inTreeDir))
 		rut := r.New(t)
 		assertInTreeAccepted(realT(t), r, rut, inTree)
 	})

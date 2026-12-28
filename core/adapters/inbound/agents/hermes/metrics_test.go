@@ -334,6 +334,46 @@ func TestOpenReadOnly_CannotWriteOrCreate(t *testing.T) {
 	}
 }
 
+// assertPathRefused checks that openReadOnly answered with the refusal of an
+// unsupported path. It closes db when it did not.
+func assertPathRefused(t *testing.T, dirName string, db *sql.DB, err error) {
+	t.Helper()
+	if err == nil {
+		db.Close()
+		t.Errorf("openReadOnly accepted a %q path; it must refuse rather than let the driver write a stray database", dirName)
+	} else if !errors.Is(err, sqlitero.ErrUnsupportedPath) {
+		t.Errorf("openReadOnly error = %v, want sqlitero.ErrUnsupportedPath", err)
+	}
+}
+
+// assertReadsSeededSession checks that db reads the session
+// seedStoreCopiedInto put in the store.
+func assertReadsSeededSession(t *testing.T, dirName string, db *sql.DB) {
+	t.Helper()
+	var got string
+	if err := db.QueryRow(`SELECT id FROM sessions WHERE id='s1'`).Scan(&got); err != nil {
+		t.Fatalf("read store under %q: %v", dirName, err)
+	}
+	if got != "s1" {
+		t.Errorf("read back %q, want s1", got)
+	}
+}
+
+// assertOnlyEntry checks that root holds nothing but dirName: a truncated path
+// is how the read-only promise gets broken here.
+func assertOnlyEntry(t *testing.T, root, dirName string) {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("read %s: %v", root, err)
+	}
+	for _, e := range entries {
+		if e.Name() != dirName {
+			t.Errorf("openReadOnly created %q outside the store directory — the path was truncated and mode=ro lost", e.Name())
+		}
+	}
+}
+
 // $HERMES_HOME is user-controlled, and the DSN is a URI, so the store path
 // has to be escaped rather than concatenated in. The three characters that
 // matter are the ones a URI reads structurally:
@@ -379,36 +419,16 @@ func TestOpenReadOnly_URISpecialCharsInPath(t *testing.T) {
 			db, err := openReadOnly(path)
 			switch {
 			case tc.wantReject:
-				if err == nil {
-					db.Close()
-					t.Errorf("openReadOnly accepted a %q path; it must refuse rather than let the driver write a stray database", tc.dirName)
-				} else if !errors.Is(err, sqlitero.ErrUnsupportedPath) {
-					t.Errorf("openReadOnly error = %v, want sqlitero.ErrUnsupportedPath", err)
-				}
+				assertPathRefused(t, tc.dirName, db, err)
 			case err != nil:
 				t.Fatalf("openReadOnly: %v", err)
 			default:
 				defer db.Close()
-				var got string
-				if err := db.QueryRow(`SELECT id FROM sessions WHERE id='s1'`).Scan(&got); err != nil {
-					t.Fatalf("read store under %q: %v", tc.dirName, err)
-				}
-				if got != "s1" {
-					t.Errorf("read back %q, want s1", got)
-				}
+				assertReadsSeededSession(t, tc.dirName, db)
 			}
 
-			// Nothing may appear outside the store's own directory: a
-			// truncated path is how the read-only promise gets broken here.
-			entries, err := os.ReadDir(root)
-			if err != nil {
-				t.Fatalf("read %s: %v", root, err)
-			}
-			for _, e := range entries {
-				if e.Name() != tc.dirName {
-					t.Errorf("openReadOnly created %q outside the store directory — the path was truncated and mode=ro lost", e.Name())
-				}
-			}
+			// Nothing may appear outside the store's own directory.
+			assertOnlyEntry(t, root, tc.dirName)
 		})
 	}
 }

@@ -90,6 +90,46 @@ func installedBlockNames(t *testing.T) []string {
 	return names
 }
 
+// assertStatesBlockCount checks that the copy states a block count, and that
+// every count it states is want.
+func assertStatesBlockCount(t *testing.T, disclosure string, want int) {
+	t.Helper()
+	matches := blockCountPattern.FindAllStringSubmatch(disclosure, -1)
+	if len(matches) == 0 {
+		t.Fatalf("consent copy states no block count; want %q",
+			strconv.Itoa(want)+" managed blocks")
+	}
+	for _, m := range matches {
+		stated, err := strconv.Atoi(m[1])
+		if err != nil {
+			t.Fatalf("unparseable block count %q: %v", m[1], err)
+		}
+		if stated != want {
+			t.Errorf("consent copy declares %d managed blocks, Apply writes %d", stated, want)
+		}
+	}
+}
+
+// assertNamesNoUninstalledBlock checks that the copy names none of the declared
+// blocks that are not in installed.
+func assertNamesNoUninstalledBlock(t *testing.T, copyText string, installed []string) {
+	t.Helper()
+	written := map[string]bool{}
+	for _, name := range installed {
+		written[name] = true
+	}
+	for _, name := range declaredBlockNames(t) {
+		if written[name] {
+			continue
+		}
+		if namePattern(name).MatchString(copyText) {
+			t.Errorf("consent copy names the %q block, but Apply does not write it — "+
+				"the disclosure promises something the install never does; install it "+
+				"or drop it from the copy", name)
+		}
+	}
+}
+
 // TestInstructionsDisclosure_MatchesInstalledBlocks is the issue #1377 defect
 // test. The wizard's Touches/Detail text *is* the #570 consent contract for a
 // modify-kind permission, so it must name every block the install writes, state
@@ -118,20 +158,7 @@ func TestInstructionsDisclosure_MatchesInstalledBlocks(t *testing.T) {
 	})
 
 	t.Run("states_the_installed_count", func(t *testing.T) {
-		matches := blockCountPattern.FindAllStringSubmatch(disclosure, -1)
-		if len(matches) == 0 {
-			t.Fatalf("consent copy states no block count; want %q",
-				strconv.Itoa(len(installed))+" managed blocks")
-		}
-		for _, m := range matches {
-			stated, err := strconv.Atoi(m[1])
-			if err != nil {
-				t.Fatalf("unparseable block count %q: %v", m[1], err)
-			}
-			if stated != len(installed) {
-				t.Errorf("consent copy declares %d managed blocks, Apply writes %d", stated, len(installed))
-			}
-		}
+		assertStatesBlockCount(t, disclosure, len(installed))
 	})
 
 	t.Run("names_no_uninstalled_block", func(t *testing.T) {
@@ -143,20 +170,7 @@ func TestInstructionsDisclosure_MatchesInstalledBlocks(t *testing.T) {
 		// is the last hand-written string in this permission, which is exactly
 		// the shape of drift the rest of the change makes unrepresentable.
 		overPromise := strings.Join([]string{disclosure, perm.FeatureUnlocked, perm.Title}, "\n")
-		written := map[string]bool{}
-		for _, name := range installed {
-			written[name] = true
-		}
-		for _, name := range declaredBlockNames(t) {
-			if written[name] {
-				continue
-			}
-			if namePattern(name).MatchString(overPromise) {
-				t.Errorf("consent copy names the %q block, but Apply does not write it — "+
-					"the disclosure promises something the install never does; install it "+
-					"or drop it from the copy", name)
-			}
-		}
+		assertNamesNoUninstalledBlock(t, overPromise, installed)
 	})
 }
 

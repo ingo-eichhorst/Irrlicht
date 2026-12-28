@@ -170,31 +170,46 @@ func forwardedEvents(t *testing.T, template string) []string {
 // artifact must write it — without it every 2.x event is dispatched once per
 // plugin instance.
 func TestShippedPluginPayloadMatchesTheReceiversFields(t *testing.T) {
-	typ := reflect.TypeOf(openCodeHookPayload{})
+	fields := hookPayloadFields()
 	for _, a := range shippedArtifacts() {
 		t.Run(a.name, func(t *testing.T) {
-			checked := 0
-			for i := 0; i < typ.NumField(); i++ {
-				tag := typ.Field(i).Tag.Get("json")
-				if tag == "" || tag == "-" {
-					continue
-				}
-				name := strings.Split(tag, ",")[0]
-				writes := strings.Contains(*a.template, name+":")
-				switch {
-				case name == "event_id" && !a.eventID:
-					if writes {
-						t.Errorf("%s writes event_id, which only the 2.x artifact forwards", a.name)
-					}
-				case !writes:
-					t.Errorf("openCodeHookPayload decodes %q but %s never writes it — the receiver would see a zero value and drop the hook", name, a.name)
-				}
-				checked++
+			for _, name := range fields {
+				checkArtifactWritesField(t, a, name)
 			}
-			if checked == 0 {
+			if len(fields) == 0 {
 				t.Fatal("openCodeHookPayload has no json-tagged field — this guard checked nothing")
 			}
 		})
+	}
+}
+
+// hookPayloadFields is the JSON name of every field openCodeHookPayload
+// decodes.
+func hookPayloadFields() []string {
+	typ := reflect.TypeOf(openCodeHookPayload{})
+	var names []string
+	for i := 0; i < typ.NumField(); i++ {
+		tag := typ.Field(i).Tag.Get("json")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		names = append(names, strings.Split(tag, ",")[0])
+	}
+	return names
+}
+
+// checkArtifactWritesField checks one receiver field against the artifact:
+// written, or, for event_id where the artifact does not forward it, left out.
+func checkArtifactWritesField(t *testing.T, a shippedArtifact, name string) {
+	t.Helper()
+	writes := strings.Contains(*a.template, name+":")
+	switch {
+	case name == "event_id" && !a.eventID:
+		if writes {
+			t.Errorf("%s writes event_id, which only the 2.x artifact forwards", a.name)
+		}
+	case !writes:
+		t.Errorf("openCodeHookPayload decodes %q but %s never writes it — the receiver would see a zero value and drop the hook", name, a.name)
 	}
 }
 
@@ -263,12 +278,19 @@ func TestRenderedPluginCarriesTheCommandAndNothingAddressShaped(t *testing.T) {
 			if strings.Contains(string(rendered), beaconCommandPlaceholder) {
 				t.Error("the rendered plugin still contains the placeholder — substitution did not happen")
 			}
-			for _, addressShaped := range []string{"127.0.0.1", "localhost", "http://", ":7837"} {
-				if strings.Contains(string(rendered), addressShaped) {
-					t.Errorf("the rendered plugin contains %q — a DeliveryAddressFree artifact carries no address, which is what makes the #1178 stale-port class inexpressible", addressShaped)
-				}
-			}
+			checkNoDeliveryAddress(t, rendered)
 		})
+	}
+}
+
+// checkNoDeliveryAddress fails for every address-shaped string a rendered
+// plugin contains.
+func checkNoDeliveryAddress(t *testing.T, rendered []byte) {
+	t.Helper()
+	for _, addressShaped := range []string{"127.0.0.1", "localhost", "http://", ":7837"} {
+		if strings.Contains(string(rendered), addressShaped) {
+			t.Errorf("the rendered plugin contains %q — a DeliveryAddressFree artifact carries no address, which is what makes the #1178 stale-port class inexpressible", addressShaped)
+		}
 	}
 }
 
@@ -375,6 +397,18 @@ var v2ContextUseRE = regexp.MustCompile(`\bctx\b(?:\s*\.\s*([A-Za-z_$][A-Za-z0-9
 // and the one call that passes it from setup to the subscription loop.
 var v2AllowedContextHandOffs = []string{"function irrlichtSetup(ctx)", "function forward(ctx)", "forward(ctx);"}
 
+// isAllowedContextHandOff reports whether the context named at code[at:] is the
+// one in a v2AllowedContextHandOffs entry.
+func isAllowedContextHandOff(code string, at int) bool {
+	for _, handOff := range v2AllowedContextHandOffs {
+		start := at - strings.Index(handOff, "ctx")
+		if start >= 0 && strings.HasPrefix(code[start:], handOff) {
+			return true
+		}
+	}
+	return false
+}
+
 // jsLineCommentRE strips whole-line // comments, so prose naming a context
 // member is not read as a use of it. Only WHOLE-LINE comments: a "//" after
 // code could be inside a string literal, and stripping from there would hide
@@ -404,15 +438,7 @@ func TestShippedV2PluginUsesOnlyTheEventBus(t *testing.T) {
 			members[code[loc[2]:loc[3]]] = true
 			continue
 		}
-		allowed := false
-		for _, handOff := range v2AllowedContextHandOffs {
-			start := loc[0] - strings.Index(handOff, "ctx")
-			if start >= 0 && strings.HasPrefix(code[start:], handOff) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		if !isAllowedContextHandOff(code, loc[0]) {
 			t.Errorf("plugin_v2.js names the context outside the allowed hand-offs at %q — a context passed on or indexed is one this guard cannot follow",
 				code[loc[0]:min(len(code), loc[1]+24)])
 		}

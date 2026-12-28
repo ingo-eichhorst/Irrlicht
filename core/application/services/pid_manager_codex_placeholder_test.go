@@ -113,6 +113,19 @@ func (f *codexPlaceholderFixture) present(id string) bool {
 	return err == nil
 }
 
+// requireOldestRetired checks after sweep sweepN that the first retired of ids,
+// which run from the oldest placeholder to the newest, are gone and the rest are
+// still there.
+func (f *codexPlaceholderFixture) requireOldestRetired(ids []string, retired, sweepN int) {
+	f.t.Helper()
+	for i, id := range ids {
+		if want := i >= retired; f.present(id) != want {
+			f.t.Fatalf("after sweep %d placeholder #%d (oldest first) present = %t, want %t",
+				sweepN, i, f.present(id), want)
+		}
+	}
+}
+
 // Red-first (#2082): a TUI placeholder goes within one sweep once a codex root
 // in its cwd, newer than it, is bound to the app-server daemon — and the
 // retirement hands the placeholder's per-session state to that root.
@@ -185,12 +198,7 @@ func TestCheckPIDLiveness_CodexPlaceholdersRetiredAtMostOnePerRoot(t *testing.T)
 
 			for sweepN := 1; sweepN <= 2; sweepN++ {
 				pm.CheckPIDLiveness()
-				for i, id := range ids {
-					if want := i >= tc.roots; f.present(id) != want {
-						t.Fatalf("after sweep %d placeholder #%d (oldest first) present = %t, want %t",
-							sweepN, i, f.present(id), want)
-					}
-				}
+				f.requireOldestRetired(ids, tc.roots, sweepN)
 			}
 		})
 	}

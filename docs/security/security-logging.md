@@ -73,7 +73,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
-| No current Meta, Z.ai, MiniMax, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:148`, `core/application/services/routedaccountsweep.go:256` |
+| No current Meta, Z.ai, MiniMax, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:256` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | No current Copilot reading, for example no login in `gh`, or a plan that is not shown | Once per run of failures and per grant. A refused answer is logged even inside a run of failed requests. | `core/application/services/copilotaccountsweep.go:179` |
 | The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
@@ -86,10 +86,10 @@ Event types are the `event_type` field in `events.log`.
 | Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
 | A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:304` |
-| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:213` |
-| The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/main.go:240`, line 372 |
+| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:216` |
+| The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/main.go:243`, line 375 |
 | Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:339` |
-| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:587` and `core/cmd/irrlichtrelay/hub.go:253` |
+| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:590` and `core/cmd/irrlichtrelay/hub.go:253` |
 
 ### Updates and access to the daemon
 

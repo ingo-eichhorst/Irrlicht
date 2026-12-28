@@ -354,16 +354,7 @@ func TestTheRecorderObservesWhatAnArmReports(t *testing.T) {
 			at.Errorf("probe: %s", "one")
 			ran = true
 		})
-		if !rec.reported() {
-			t.Fatal("Errorf recorded nothing — the recorder is deaf, and every negative " +
-				"self-test in this package is being graded by it")
-		}
-		if !strings.Contains(rec.report(), "probe: one") {
-			t.Fatalf("Errorf lost the message it was handed: %s", rec.report())
-		}
-		if !ran {
-			t.Fatal("Errorf aborted the arm; only Fatal/Fatalf may")
-		}
+		assertErrorfWasRecorded(t, rec, "probe: one", ran)
 	})
 
 	t.Run("fatalf_is_recorded_and_aborts", func(t *testing.T) {
@@ -372,16 +363,7 @@ func TestTheRecorderObservesWhatAnArmReports(t *testing.T) {
 			at.Fatalf("probe: %s", "fatal")
 			past = true
 		})
-		if !rec.reported() {
-			t.Fatal("Fatalf recorded nothing")
-		}
-		if past {
-			t.Fatal("Fatalf did not abort the arm — an obligation whose fatal guards the " +
-				"assertions below it would then be graded on state its own guard rejected")
-		}
-		if !rec.aborted() {
-			t.Fatal("an aborted arm was not reported as aborted")
-		}
+		assertFatalfWasRecorded(t, rec, past)
 	})
 
 	t.Run("a_silent_arm_records_nothing", func(t *testing.T) {
@@ -409,4 +391,36 @@ func TestTheRecorderObservesWhatAnArmReports(t *testing.T) {
 				"would then be attributed to the harness instead of to the wiring")
 		}
 	})
+}
+
+// assertErrorfWasRecorded grades an arm that called Errorf with message. ran is
+// whether the arm got past that call.
+func assertErrorfWasRecorded(t *testing.T, rec *recordingT, message string, ran bool) {
+	t.Helper()
+	if !rec.reported() {
+		t.Fatal("Errorf recorded nothing — the recorder is deaf, and every negative " +
+			"self-test in this package is being graded by it")
+	}
+	if !strings.Contains(rec.report(), message) {
+		t.Fatalf("Errorf lost the message it was handed: %s", rec.report())
+	}
+	if !ran {
+		t.Fatal("Errorf aborted the arm; only Fatal/Fatalf may")
+	}
+}
+
+// assertFatalfWasRecorded grades an arm that called Fatalf. past is whether the
+// arm got past that call.
+func assertFatalfWasRecorded(t *testing.T, rec *recordingT, past bool) {
+	t.Helper()
+	if !rec.reported() {
+		t.Fatal("Fatalf recorded nothing")
+	}
+	if past {
+		t.Fatal("Fatalf did not abort the arm — an obligation whose fatal guards the " +
+			"assertions below it would then be graded on state its own guard rejected")
+	}
+	if !rec.aborted() {
+		t.Fatal("an aborted arm was not reported as aborted")
+	}
 }

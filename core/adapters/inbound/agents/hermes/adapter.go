@@ -177,24 +177,31 @@ func isServiceArgv(argv []string) bool {
 		if !isEntry {
 			continue
 		}
-		// The subcommand is the first following token that is neither a flag
-		// nor a flag's VALUE. Skipping the value matters: `--model gateway`
-		// would otherwise read as the gateway service and exclude a real
-		// session.
-		skipNext := false
-		for _, next := range argv[i+1:] {
-			if skipNext {
-				skipNext = false
-				continue
-			}
-			if strings.HasPrefix(next, "-") {
-				skipNext = valueTakingFlags[next]
-				continue
-			}
-			return serviceSubcommands[next]
+		if sub, ok := firstSubcommand(argv[i+1:]); ok {
+			return serviceSubcommands[sub]
 		}
 	}
 	return false
+}
+
+// firstSubcommand returns the first token of args that is neither a flag nor a
+// flag's VALUE, and false when there is none. Skipping the value matters:
+// `--model gateway` would otherwise read as the gateway service and exclude a
+// real session.
+func firstSubcommand(args []string) (string, bool) {
+	skipNext := false
+	for _, next := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if strings.HasPrefix(next, "-") {
+			skipNext = valueTakingFlags[next]
+			continue
+		}
+		return next, true
+	}
+	return "", false
 }
 
 // valueTakingFlags are the global flags whose NEXT argv entry is a value

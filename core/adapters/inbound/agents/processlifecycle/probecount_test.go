@@ -481,21 +481,8 @@ func declaredClientLoopKindIdents(t *testing.T, files map[string]*ast.File) map[
 	out := map[string]string{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range gen.Specs {
-				vs, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				if typ, ok := vs.Type.(*ast.Ident); !ok || typ.Name != "clientLoopKind" {
-					continue
-				}
-				for i, name := range vs.Names {
-					out[name.Name] = probeKindLiteral(vs, i)
-				}
+			if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.CONST {
+				collectConstsOfType(gen, "clientLoopKind", out)
 			}
 		}
 	}
@@ -643,7 +630,7 @@ func declaredProbeKindIdents(t *testing.T, files map[string]*ast.File) map[strin
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.CONST {
-				collectProbeKindConsts(gen, out)
+				collectConstsOfType(gen, "probeKind", out)
 			}
 		}
 	}
@@ -653,17 +640,17 @@ func declaredProbeKindIdents(t *testing.T, files map[string]*ast.File) map[strin
 	return out
 }
 
-// collectProbeKindConsts adds every `<name> probeKind = "<token>"` spec of one
+// collectConstsOfType adds every `<name> <typeName> = "<token>"` spec of one
 // const block to out. The type is required on each spec rather than inherited
 // from the first, which is how probecount.go spells them and what keeps a
 // neighbouring const of some other type out of the set.
-func collectProbeKindConsts(gen *ast.GenDecl, out map[string]string) {
+func collectConstsOfType(gen *ast.GenDecl, typeName string, out map[string]string) {
 	for _, spec := range gen.Specs {
 		vs, ok := spec.(*ast.ValueSpec)
 		if !ok {
 			continue
 		}
-		if typ, ok := vs.Type.(*ast.Ident); !ok || typ.Name != "probeKind" {
+		if typ, ok := vs.Type.(*ast.Ident); !ok || typ.Name != typeName {
 			continue
 		}
 		for i, name := range vs.Names {

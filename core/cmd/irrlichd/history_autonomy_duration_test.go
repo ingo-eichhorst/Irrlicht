@@ -144,14 +144,7 @@ func TestAutonomyDuration_SampleFloorMarksThinBuckets(t *testing.T) {
 		if len(resp.Buckets) == 0 {
 			t.Fatalf("n=%d produced no buckets at all — a thin bucket must be MARKED, never hidden", tc.n)
 		}
-		var thinFound bool
-		var total int
-		for _, b := range resp.Buckets {
-			total += b.Count
-			if b.Thin {
-				thinFound = true
-			}
-		}
+		total, thinFound := tallyBuckets(resp.Buckets)
 		if total != tc.n {
 			t.Errorf("n=%d: buckets hold %d spans in total, want %d — no sample may be dropped", tc.n, total, tc.n)
 		}
@@ -159,6 +152,16 @@ func TestAutonomyDuration_SampleFloorMarksThinBuckets(t *testing.T) {
 			t.Errorf("n=%d: thin=%v, want %v (floor is %d)", tc.n, thinFound, tc.wantThin, autonomySampleFloor)
 		}
 	}
+}
+
+// tallyBuckets returns how many spans the buckets hold and whether any of them is
+// marked thin.
+func tallyBuckets(buckets []historyAutonomyBucket) (spans int, anyThin bool) {
+	for _, b := range buckets {
+		spans += b.Count
+		anyThin = anyThin || b.Thin
+	}
+	return spans, anyThin
 }
 
 // TestAutonomyDuration_ThinBucketsOuterLinesAreItsExtremes states the reason

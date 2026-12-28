@@ -94,6 +94,17 @@ CI parity section (chunking, the budget, and what it makes visible).
   hotspot/trend view, run `/ir:sonarqube-report`, which reads SonarQube
   Cloud's issue list via `tools/sonarqube-report.sh` (needs `SONAR_TOKEN`
   in a local `.env` — see `.env.example`).
+- SonarQube Cloud is not a CI check (owner decision 2026-12-28, #2352): no
+  workflow scans, and the project's automatic analysis is off, because the
+  server refuses a local scan while it is on. `tools/sonar-scan.sh` scans a clean
+  copy of `origin/main` on the build host and publishes it, and findings are
+  fixed in batches. So a finding counts as gone only after the merge and the next
+  scan: on this project's plan the server answers 403 for the results of any
+  other branch. Exclusions, and the one rule that is off (`shell:S7679`), are in
+  `sonar-project.properties`; a commit without that file is refused.
+  `tools/sonar-scan.sh --trial` scans `HEAD` under a throwaway Sonar branch and
+  deletes it, which proves the scan and its server-side task and nothing about
+  findings. `tools/lib/sonar-scan_test.sh` drives each way a run can fail.
 
 - Skill files: `tools/skill-lint.sh` reads every `.md` under
   `.claude/skills/` plus any other tracked `SKILL.md` (there is one under

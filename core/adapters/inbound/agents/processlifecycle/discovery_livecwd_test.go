@@ -1,6 +1,9 @@
 package processlifecycle
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // LiveCWDsByCmdline is the CommandPattern counterpart of LiveCWDs and is the
 // real implementation behind hermes' project binding for CLI sessions, whose
@@ -48,15 +51,8 @@ func TestLiveCWDsByCmdline(t *testing.T) {
 				101: {"/venv/bin/hermes", "chat"},
 				102: {"/venv/bin/hermes", "gateway", "run"},
 			},
-			excludeArgv: func(argv []string) bool {
-				for _, a := range argv {
-					if a == "gateway" {
-						return true
-					}
-				}
-				return false
-			},
-			want: []string{"/work/a"},
+			excludeArgv: func(argv []string) bool { return slices.Contains(argv, "gateway") },
+			want:        []string{"/work/a"},
 		},
 	}
 

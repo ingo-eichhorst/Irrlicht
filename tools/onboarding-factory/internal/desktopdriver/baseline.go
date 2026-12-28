@@ -115,11 +115,11 @@ func skipDerivedConfigCache(entry fs.DirEntry) error {
 // guarded, and that is what a run installing or removing a plugin would move.
 var derivedConfigCachePaths = []string{
 	// The plugin content cache. Populated, swept and orphan-marked by the CLI.
-	filepath.Join(".claude", "plugins", "cache"),
+	filepath.Join(claudeConfigDir, "plugins", "cache"),
 	// The timestamp of the last in-use sweep. Its whole content is a clock read.
-	filepath.Join(".claude", "plugins", ".last_inuse_sweep"),
+	filepath.Join(claudeConfigDir, "plugins", ".last_inuse_sweep"),
 	// A cache of the marketplace catalog, refetched on the CLI's own schedule.
-	filepath.Join(".claude", "plugins", "plugin-catalog-cache.json"),
+	filepath.Join(claudeConfigDir, "plugins", "plugin-catalog-cache.json"),
 }
 
 // isDerivedConfigCache matches a full path SUFFIX, never a bare directory name:

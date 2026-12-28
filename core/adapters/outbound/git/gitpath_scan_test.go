@@ -69,21 +69,24 @@ func assignmentsToGitPath(fset *token.FileSet, file *ast.File) []string {
 		switch v := n.(type) {
 		case *ast.AssignStmt:
 			for _, lhs := range v.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok && id.Name == gitPathVar {
-					report(id.Pos(), "assignment")
+				if namesGitPath(lhs) {
+					report(lhs.Pos(), "assignment")
 				}
 			}
 		case *ast.UnaryExpr:
-			if v.Op != token.AND {
-				return true
-			}
-			if id, ok := v.X.(*ast.Ident); ok && id.Name == gitPathVar {
-				report(id.Pos(), "address taken")
+			if v.Op == token.AND && namesGitPath(v.X) {
+				report(v.X.Pos(), "address taken")
 			}
 		}
 		return true
 	})
 	return found
+}
+
+// namesGitPath reports whether e is the bare identifier gitPath.
+func namesGitPath(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == gitPathVar
 }
 
 // declaresGitPath reports whether file contains gitPath's own var declaration.

@@ -59,13 +59,9 @@ func TestDeepSeekAccountAPI_BalanceReachesTheSessionJSON(t *testing.T) {
 	if _, unlimited := credits["unlimited"]; unlimited {
 		t.Error("a prepaid balance reads as unlimited")
 	}
-	for field, want := range map[string]any{
+	assertReadingFields(t, rl, map[string]any{
 		"provider": "deepseek", "observation_source": "account_api", "attribution_quality": "confirmed", "quota_scope": "api_key",
-	} {
-		if rl[field] != want {
-			t.Errorf("%s = %v, want %v", field, rl[field], want)
-		}
-	}
+	})
 	if windows, ok := rl["windows"].([]any); !ok || len(windows) != 0 {
 		t.Errorf("windows = %v, want an empty list", rl["windows"])
 	}
@@ -88,6 +84,17 @@ func TestDeepSeekAccountAPI_BalanceReachesTheSessionJSON(t *testing.T) {
 	d.sweepUntil("no reading after the revoke", noReading)
 	if after, _ := standIn.seen(); len(after) != len(requests) {
 		t.Errorf("%d request(s) after the revoke", len(after)-len(requests))
+	}
+}
+
+// assertReadingFields checks that the reading rl, as the sessions API serves it,
+// has want's fields with want's values. It may have more.
+func assertReadingFields(t *testing.T, rl, want map[string]any) {
+	t.Helper()
+	for field, value := range want {
+		if rl[field] != value {
+			t.Errorf("%s = %v, want %v", field, rl[field], value)
+		}
 	}
 }
 

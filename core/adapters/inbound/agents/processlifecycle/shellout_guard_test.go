@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -323,10 +324,8 @@ func errBindingFor(body ast.Node, run *ast.CallExpr) (name string, kind errBindi
 				name, kind = lhsName(s.Names[len(s.Names)-1])
 			}
 		case *ast.ReturnStmt:
-			for _, r := range s.Results {
-				if containsNode(r, run) {
-					name, kind = "", errReturnedDirectly
-				}
+			if slices.ContainsFunc(s.Results, func(r ast.Expr) bool { return containsNode(r, run) }) {
+				name, kind = "", errReturnedDirectly
 			}
 		}
 		return true
@@ -388,19 +387,9 @@ func classifiedOrPropagated(body ast.Node, errName string, after token.Pos) bool
 		}
 		switch s := n.(type) {
 		case *ast.CallExpr:
-			if isShelloutClassifier(s.Fun) {
-				for _, arg := range s.Args {
-					if usesIdent(arg, errName) {
-						found = true
-					}
-				}
-			}
+			found = isShelloutClassifier(s.Fun) && anyUsesIdent(s.Args, errName)
 		case *ast.ReturnStmt:
-			for _, r := range s.Results {
-				if usesIdent(r, errName) {
-					found = true
-				}
-			}
+			found = anyUsesIdent(s.Results, errName)
 		}
 		return !found
 	})
@@ -462,6 +451,11 @@ func usesIdent(root ast.Node, name string) bool {
 		return !hit
 	})
 	return hit
+}
+
+// anyUsesIdent reports whether usesIdent holds for one of exprs.
+func anyUsesIdent(exprs []ast.Expr, name string) bool {
+	return slices.ContainsFunc(exprs, func(e ast.Expr) bool { return usesIdent(e, name) })
 }
 
 // parsePackageSources parses every non-test .go file in dir, ignoring build
@@ -538,12 +532,9 @@ func scanShelloutRouting(fset *token.FileSet, files map[string]*ast.File) (findi
 	for name, file := range files {
 		base := filepath.Base(name)
 		for _, decl := range file.Decls {
-			owner, node := "var initialiser", ast.Node(decl)
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				if fn.Body == nil {
-					continue
-				}
-				owner, node = fn.Name.Name, fn.Body
+			owner, node, ok := declScope(decl)
+			if !ok {
+				continue
 			}
 			ast.Inspect(node, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -563,6 +554,20 @@ func scanShelloutRouting(fset *token.FileSet, files map[string]*ast.File) (findi
 		}
 	}
 	return findings, insideRunProbe
+}
+
+// declScope returns the node of decl that can start a child process and the
+// name a finding there is reported under. ok is false for a function declared
+// without a body.
+func declScope(decl ast.Decl) (owner string, node ast.Node, ok bool) {
+	fn, isFunc := decl.(*ast.FuncDecl)
+	if !isFunc {
+		return "var initialiser", decl, true
+	}
+	if fn.Body == nil {
+		return "", nil, false
+	}
+	return fn.Name.Name, fn.Body, true
 }
 
 // TestEveryChildProcessRunsThroughRunProbe is #1547's rule, and it is the
@@ -721,22 +726,11 @@ func TestNoAggregateBudgetNeverReachesAChildProcess(t *testing.T) {
 	for name, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) == 0 {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "CommandContext" {
-				return true
-			}
-			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "exec" {
+			if !ok || !isExecCommandContext(call) {
 				return true
 			}
 			sites++
-			inner, ok := call.Args[0].(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			if id, ok := inner.Fun.(*ast.Ident); ok && id.Name == "noAggregateBudget" {
+			if isNoAggregateBudgetCall(call.Args[0]) {
 				t.Errorf("%s:%d: exec.CommandContext given noAggregateBudget() — that is a NAMED "+
 					"context.Background(), so this child has no ceiling at all. The repo-wide rule in "+
 					"core/architecture_shellout_test.go reports it too (#1559); this guard adds the "+
@@ -756,6 +750,28 @@ func TestNoAggregateBudgetNeverReachesAChildProcess(t *testing.T) {
 		t.Fatalf("found %d exec.CommandContext sites, expected at least %d: the scan is not looking where it thinks it is",
 			sites, knownCommandSites)
 	}
+}
+
+// isExecCommandContext reports whether call is exec.CommandContext with at least
+// one argument.
+func isExecCommandContext(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "CommandContext" || len(call.Args) == 0 {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == "exec"
+}
+
+// isNoAggregateBudgetCall reports whether e calls noAggregateBudget by its bare
+// name.
+func isNoAggregateBudgetCall(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	id, ok := call.Fun.(*ast.Ident)
+	return ok && id.Name == "noAggregateBudget"
 }
 
 // sortedNames renders a name set deterministically, so a failure message does

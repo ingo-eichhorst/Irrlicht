@@ -310,20 +310,7 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 			if tc.late {
 				assertNeverSampled(t, rep, printedFile)
 			}
-			b, err := os.ReadFile(pidFile)
-			if err != nil {
-				t.Fatalf("the agent never started its helper: %v", err)
-			}
-			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-			if err != nil || pid <= 1 {
-				t.Fatalf("daemon.pid holds %q", b)
-			}
-			if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == pid && l.Killed }) {
-				t.Errorf("leftover_processes = %+v; want the helper (pid %d) listed as killed", rep.Leftover, pid)
-			}
-			if !waitGone(pid) {
-				t.Errorf("the helper (pid %d) is still running after the probe", pid)
-			}
+			assertHelperReaped(t, rep, pidFile)
 		})
 	}
 	// A CLI that exits 130 on Ctrl-C exited: tmux records the status and no
@@ -337,22 +324,49 @@ func TestRunAgainstARealTmuxTearsDownWhatTheAgentLeft(t *testing.T) {
 	})
 	t.Run("killed by a signal", func(t *testing.T) {
 		rep := runRealTmux(t, tmux, t.TempDir(), "#!/bin/sh\necho 'about to die'\nkill -KILL $$\n")
-		if rep.AgentExitedDuring != "start" || rep.AgentExitedMS == nil {
-			t.Errorf("agent exited during %q at %v; want during start", rep.AgentExitedDuring, rep.AgentExitedMS)
-		}
-		if rep.AgentExitStatus != nil {
-			t.Errorf("agent_exit_status = %d; a signal death has no exit status", *rep.AgentExitStatus)
-		}
-		if md := Markdown(rep); !strings.Contains(md, "killed by signal") {
-			t.Errorf("probe.md does not say a signal killed the agent:\n%s", md)
-		}
-		// tmux 3.8a on macOS named it "kill" (measured). A tmux built where
-		// the system has no signal names may print a number instead; only the
-		// measured platform pins the spelling.
-		if rep.AgentExitSignal == "" || (runtime.GOOS == "darwin" && rep.AgentExitSignal != "kill") {
-			t.Errorf("agent_exit_signal = %q; want the signal tmux named (kill on macOS)", rep.AgentExitSignal)
-		}
+		assertKilledDuringStart(t, rep)
 	})
+}
+
+// assertHelperReaped checks that the helper whose pid the agent wrote to
+// pidFile is listed as killed and is gone.
+func assertHelperReaped(t *testing.T, rep *Report, pidFile string) {
+	t.Helper()
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the agent never started its helper: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 {
+		t.Fatalf("daemon.pid holds %q", b)
+	}
+	if !slices.ContainsFunc(rep.Leftover, func(l Leftover) bool { return l.PID == pid && l.Killed }) {
+		t.Errorf("leftover_processes = %+v; want the helper (pid %d) listed as killed", rep.Leftover, pid)
+	}
+	if !waitGone(pid) {
+		t.Errorf("the helper (pid %d) is still running after the probe", pid)
+	}
+}
+
+// assertKilledDuringStart checks the record of an agent that SIGKILL ended
+// during the start action, in the report and in its Markdown.
+func assertKilledDuringStart(t *testing.T, rep *Report) {
+	t.Helper()
+	if rep.AgentExitedDuring != "start" || rep.AgentExitedMS == nil {
+		t.Errorf("agent exited during %q at %v; want during start", rep.AgentExitedDuring, rep.AgentExitedMS)
+	}
+	if rep.AgentExitStatus != nil {
+		t.Errorf("agent_exit_status = %d; a signal death has no exit status", *rep.AgentExitStatus)
+	}
+	if md := Markdown(rep); !strings.Contains(md, "killed by signal") {
+		t.Errorf("probe.md does not say a signal killed the agent:\n%s", md)
+	}
+	// tmux 3.8a on macOS named it "kill" (measured). A tmux built where
+	// the system has no signal names may print a number instead; only the
+	// measured platform pins the spelling.
+	if rep.AgentExitSignal == "" || (runtime.GOOS == "darwin" && rep.AgentExitSignal != "kill") {
+		t.Errorf("agent_exit_signal = %q; want the signal tmux named (kill on macOS)", rep.AgentExitSignal)
+	}
 }
 
 // lateTmux writes a wrapper for the real tmux whose new-session returns only

@@ -9,6 +9,61 @@ import (
 	"irrlicht/core/domain/session"
 )
 
+// quietChildCase is a child whose transcript has been quiet for 3 minutes, and
+// what its parent says about background agents.
+type quietChildCase struct {
+	name        string
+	parentCount int
+	parentLast  string // the parent's LastEventType; "" means "turn_done"
+	thisTurn    bool   // the parent's BackgroundAgentLaunchedThisTurn
+	agentID     string
+	childState  string
+	deleteFile  bool
+	wantKept    bool
+	why         string
+}
+
+// sessions returns a repo with the parent and the child tc describes, their
+// transcripts written, and the child's id.
+func (tc quietChildCase) sessions(t *testing.T) (repo *mockRepo, childID string) {
+	t.Helper()
+	tmp := t.TempDir()
+	parentTranscript := filepath.Join(tmp, "parent.jsonl")
+	writeTranscript(t, parentTranscript, time.Now())
+	subagents := filepath.Join(tmp, "parent", "subagents")
+	if err := os.MkdirAll(subagents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	childTranscript := filepath.Join(subagents, "agent-"+tc.agentID+".jsonl")
+	if !tc.deleteFile {
+		writeTranscript(t, childTranscript, time.Now().Add(-3*time.Minute))
+	}
+
+	parentLast := tc.parentLast
+	if parentLast == "" {
+		parentLast = "turn_done"
+	}
+	repo = newMockRepo()
+	repo.states["parent"] = &session.SessionState{
+		SessionID: "parent", Adapter: "claude-code", State: session.StateWorking,
+		TranscriptPath: parentTranscript, UpdatedAt: time.Now().Unix(),
+		Metrics: &session.SessionMetrics{
+			LastEventType:                   parentLast,
+			PendingBackgroundAgentCount:     tc.parentCount,
+			BackgroundAgentLaunchedThisTurn: tc.thisTurn,
+			OpenBackgroundAgentIDs:          []string{"bg"},
+		},
+	}
+	childID = "agent-" + tc.agentID
+	repo.states[childID] = &session.SessionState{
+		SessionID: childID, Adapter: "claude-code", State: tc.childState,
+		ParentSessionID: "parent", TranscriptPath: childTranscript,
+		FirstSeen: time.Now().Add(-10 * time.Minute).Unix(), UpdatedAt: time.Now().Unix(),
+		Metrics: &session.SessionMetrics{LastEventType: "assistant_streaming"},
+	}
+	return repo, childID
+}
+
 // TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge covers the second
 // reap path of issue #2184: reapStaleChild deletes a non-ready child whose
 // transcript is older than orphanTranscriptAge (2 minutes). The quiet gaps in
@@ -26,17 +81,7 @@ import (
 // child, a zero count after the turn ended, a deleted transcript and a ready
 // child are all still reaped. Every row's parent has the one open launch "bg".
 func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
-	cases := []struct {
-		name        string
-		parentCount int
-		parentLast  string // the parent's LastEventType; "" means "turn_done"
-		thisTurn    bool   // the parent's BackgroundAgentLaunchedThisTurn
-		agentID     string
-		childState  string
-		deleteFile  bool
-		wantKept    bool
-		why         string
-	}{
+	cases := []quietChildCase{
 		{
 			name: "open background agent, count pending", parentCount: 1,
 			agentID: "bg", childState: session.StateWorking, wantKept: true,
@@ -80,40 +125,7 @@ func TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tmp := t.TempDir()
-			parentTranscript := filepath.Join(tmp, "parent.jsonl")
-			writeTranscript(t, parentTranscript, time.Now())
-			subagents := filepath.Join(tmp, "parent", "subagents")
-			if err := os.MkdirAll(subagents, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			childTranscript := filepath.Join(subagents, "agent-"+tc.agentID+".jsonl")
-			if !tc.deleteFile {
-				writeTranscript(t, childTranscript, time.Now().Add(-3*time.Minute))
-			}
-
-			parentLast := tc.parentLast
-			if parentLast == "" {
-				parentLast = "turn_done"
-			}
-			repo := newMockRepo()
-			repo.states["parent"] = &session.SessionState{
-				SessionID: "parent", Adapter: "claude-code", State: session.StateWorking,
-				TranscriptPath: parentTranscript, UpdatedAt: time.Now().Unix(),
-				Metrics: &session.SessionMetrics{
-					LastEventType:                   parentLast,
-					PendingBackgroundAgentCount:     tc.parentCount,
-					BackgroundAgentLaunchedThisTurn: tc.thisTurn,
-					OpenBackgroundAgentIDs:          []string{"bg"},
-				},
-			}
-			childID := "agent-" + tc.agentID
-			repo.states[childID] = &session.SessionState{
-				SessionID: childID, Adapter: "claude-code", State: tc.childState,
-				ParentSessionID: "parent", TranscriptPath: childTranscript,
-				FirstSeen: time.Now().Add(-10 * time.Minute).Unix(), UpdatedAt: time.Now().Unix(),
-				Metrics: &session.SessionMetrics{LastEventType: "assistant_streaming"},
-			}
+			repo, childID := tc.sessions(t)
 
 			newPIDManagerForTest(repo).CheckPIDLiveness()
 

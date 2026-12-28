@@ -27,6 +27,11 @@ import (
 // capModelRelPath names the capability model in finding messages.
 const capModelRelPath = "replaydata/agents/adapters.json"
 
+// vocabularyRelPath names the file that declares the core scenario set
+// (matrix.CoreScenarios) in finding messages, relative to
+// tools/onboarding-factory.
+const vocabularyRelPath = "internal/matrix/vocabulary.go"
+
 // validateMaturityModel runs the three gates — but only against a tree the
 // maturity model applies to.
 //
@@ -85,7 +90,7 @@ func catalogHasWholeCoreSet(names map[string]bool) bool {
 func validateCoreSet(names map[string]bool, add func(path, msg string)) {
 	core := matrix.CoreScenarios()
 	if len(core) != 12 {
-		add("internal/matrix/vocabulary.go",
+		add(vocabularyRelPath,
 			fmt.Sprintf("the core scenario set has %d members, expected 12 — "+
 				"resizing it changes what every maturity claim means, so it is a deliberate edit", len(core)))
 	}
@@ -96,12 +101,12 @@ func validateCoreSet(names map[string]bool, add func(path, msg string)) {
 			// put a metrics scenario in the alpha/beta floor and stop `alpha`
 			// meaning "state only" — CoreScenarios() concatenates them, so
 			// such a scenario necessarily appears twice here.
-			add("internal/matrix/vocabulary.go",
+			add(vocabularyRelPath,
 				fmt.Sprintf("core scenario %q is listed twice (a scenario in both the state and metrics halves lands here)", n))
 		}
 		seen[n] = true
 		if !names[n] {
-			add("internal/matrix/vocabulary.go",
+			add(vocabularyRelPath,
 				fmt.Sprintf("core scenario %q does not resolve to a catalog scenario name", n))
 		}
 	}

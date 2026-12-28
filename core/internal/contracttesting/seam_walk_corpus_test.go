@@ -102,39 +102,55 @@ func TestSeamWalkCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the corpus row does not parse, so it pins nothing: %v", err)
 			}
-			var got, gotRole string
-			var found bool
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Name.Name != c.fn {
-					continue
-				}
-				found, got, gotRole = true, firstParamType(fn), seamRole(fn)
-			}
+			fn := corpusFunc(file, c.fn)
 			if c.fn == "" {
-				// Every row asserts the construct it plants is actually there,
-				// because a corpus that quietly stops containing its own cases
-				// reads as a pass (core/architecture_hookbody_shapes_test.go).
-				if found {
-					t.Fatalf("this row is about a source that declares no function, but one was found")
-				}
-				if !declaresSomething(file) {
-					t.Fatal("the row planted nothing at all")
-				}
+				assertPlantsNoFunction(t, file, fn)
 				return
 			}
-			if !found {
+			if fn == nil {
 				t.Fatalf("the corpus row no longer declares %q — it pins nothing", c.fn)
 			}
-			if got != c.want {
-				t.Errorf("firstParamType = %q, want %q", got, c.want)
-			}
-			if gotRole != c.role {
-				t.Errorf("seamRole = %q, want %q — this is the verdict rule 1 and rule 2 consume, "+
-					"and pinning only the type render above is what hid testing.TB's absence from the case list",
-					gotRole, c.role)
-			}
+			assertSeamVerdict(t, fn, c.want, c.role)
 		})
+	}
+}
+
+// corpusFunc returns the function named name that file declares, or nil.
+func corpusFunc(file *ast.File, name string) *ast.FuncDecl {
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == name {
+			return fn
+		}
+	}
+	return nil
+}
+
+// assertSeamVerdict grades both things the walk reads off one function: the
+// rendered type of its first parameter, and the role that follows from it.
+func assertSeamVerdict(t *testing.T, fn *ast.FuncDecl, want, role string) {
+	t.Helper()
+	if got := firstParamType(fn); got != want {
+		t.Errorf("firstParamType = %q, want %q", got, want)
+	}
+	if gotRole := seamRole(fn); gotRole != role {
+		t.Errorf("seamRole = %q, want %q — this is the verdict rule 1 and rule 2 consume, "+
+			"and pinning only the type render above is what hid testing.TB's absence from the case list",
+			gotRole, role)
+	}
+}
+
+// assertPlantsNoFunction grades a row whose source declares no function: fn is
+// what corpusFunc found in file.
+func assertPlantsNoFunction(t *testing.T, file *ast.File, fn *ast.FuncDecl) {
+	t.Helper()
+	// Every row asserts the construct it plants is actually there,
+	// because a corpus that quietly stops containing its own cases
+	// reads as a pass (core/architecture_hookbody_shapes_test.go).
+	if fn != nil {
+		t.Fatalf("this row is about a source that declares no function, but one was found")
+	}
+	if !declaresSomething(file) {
+		t.Fatal("the row planted nothing at all")
 	}
 }
 

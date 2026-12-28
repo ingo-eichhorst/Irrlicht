@@ -559,6 +559,38 @@ func readHistoryFile(t *testing.T, dir string) string {
 	return string(b)
 }
 
+// loadHistoryWithMiddleBucket writes a history.json to dir whose session "s" has
+// three 1s buckets with state in the middle, and loads it into a new tracker.
+func loadHistoryWithMiddleBucket(t *testing.T, dir, state string) *HistoryTracker {
+	t.Helper()
+	payload := `{"version":1,"sessions":{"s":{"1":["working","` + state + `","waiting"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ht := NewHistoryTrackerWithDir(dir)
+	ht.Load()
+	return ht
+}
+
+// assertMiddleBucketPreserved checks that the middle bucket a load restored for
+// "s" is state itself.
+func assertMiddleBucketPreserved(t *testing.T, ht *HistoryTracker, state string) {
+	t.Helper()
+	snap, ok := ht.Snapshot("s", 1)
+	if !ok {
+		t.Fatal("snapshot missing after Load")
+	}
+	if len(snap) != 3 {
+		t.Fatalf("len(snap) = %d, want 3 (%v)", len(snap), snap)
+	}
+	if snap[1] == "ready" {
+		t.Errorf("bucket[1] = %q — an unencodable state must never restore as ready", snap[1])
+	}
+	if snap[1] != state {
+		t.Errorf("bucket[1] = %q, want %q preserved verbatim", snap[1], state)
+	}
+}
+
 // TestHistoryTracker_LoadUnencodableStateIsNotReady is #1807's defect test.
 // A history.json bucket holding a state this build cannot encode must (a) not
 // restore as `ready`, (b) not reach either client as the green `ready` code,
@@ -567,26 +599,8 @@ func TestHistoryTracker_LoadUnencodableStateIsNotReady(t *testing.T) {
 	for _, state := range unencodableStates {
 		t.Run(state, func(t *testing.T) {
 			dir := t.TempDir()
-			payload := `{"version":1,"sessions":{"s":{"1":["working","` + state + `","waiting"]}}}`
-			if err := os.WriteFile(filepath.Join(dir, "history.json"), []byte(payload), 0600); err != nil {
-				t.Fatal(err)
-			}
-			ht := NewHistoryTrackerWithDir(dir)
-			ht.Load()
-
-			snap, ok := ht.Snapshot("s", 1)
-			if !ok {
-				t.Fatal("snapshot missing after Load")
-			}
-			if len(snap) != 3 {
-				t.Fatalf("len(snap) = %d, want 3 (%v)", len(snap), snap)
-			}
-			if snap[1] == "ready" {
-				t.Errorf("bucket[1] = %q — an unencodable state must never restore as ready", snap[1])
-			}
-			if snap[1] != state {
-				t.Errorf("bucket[1] = %q, want %q preserved verbatim", snap[1], state)
-			}
+			ht := loadHistoryWithMiddleBucket(t, dir, state)
+			assertMiddleBucketPreserved(t, ht, state)
 
 			// On the wire it must be the no-data code, which both client
 			// decoders render as a blank slot — never the code that paints green.

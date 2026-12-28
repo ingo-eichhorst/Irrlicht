@@ -3,8 +3,18 @@ package dsh
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 )
+
+// withOverrides returns base with the entries of overrides put over it. base
+// stays as it is.
+func withOverrides[V any](base, overrides map[int]V) map[int]V {
+	merged := make(map[int]V)
+	maps.Copy(merged, base)
+	maps.Copy(merged, overrides)
+	return merged
+}
 
 // Mutation fixture: removing codexWrapperArgv from the Codex lineage check made
 // "wrapper changed" and "shell child" fail under go test ./core/adapters/inbound/agents/dsh
@@ -39,20 +49,8 @@ func TestOwnedProviderChildRequiresExactLineageAndVisibleDSH(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			argv := make(map[int][]string)
-			for pid, value := range baseArgv {
-				argv[pid] = value
-			}
-			for pid, value := range tc.argv {
-				argv[pid] = value
-			}
-			parents := make(map[int]int)
-			for pid, value := range baseParents {
-				parents[pid] = value
-			}
-			for pid, value := range tc.parents {
-				parents[pid] = value
-			}
+			argv := withOverrides(baseArgv, tc.argv)
+			parents := withOverrides(baseParents, tc.parents)
 			got := ownsProviderChildVia(context.Background(), tc.provider, childPID,
 				func(pid int) []string { return argv[pid] },
 				func(_ context.Context, pid int) (int, error) {

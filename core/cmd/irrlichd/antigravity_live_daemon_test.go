@@ -269,6 +269,57 @@ func rowPID(t *testing.T, addr, sessionID string) int {
 	return int(pid)
 }
 
+// watchedRow is the row of a session that must show the process pid and must not
+// go away.
+type watchedRow struct {
+	id         string
+	pid        int
+	seen, gone bool
+}
+
+// look reads the row once and reports whether it shows pid.
+func (r *watchedRow) look(t *testing.T, addr string) bool {
+	t.Helper()
+	got := rowPID(t, addr, r.id)
+	if got == -1 {
+		r.gone = r.gone || r.seen
+		return false
+	}
+	r.seen = true
+	return got == r.pid
+}
+
+// watchRows looks at the rows until all of them show their process, at most for
+// timeout, and then for another 6 s.
+func watchRows(t *testing.T, addr string, rows []*watchedRow, timeout, every time.Duration) {
+	t.Helper()
+	allBound := func() bool {
+		bound := 0
+		for _, r := range rows {
+			if r.look(t, addr) {
+				bound++
+			}
+		}
+		return bound == len(rows)
+	}
+	pollUntil(t, timeout, every, allBound)
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		allBound()
+	}
+}
+
+// hostGateRejected reports whether the daemon's log says that the host gate
+// rejected the session.
+func hostGateRejected(d *smokeDaemon, sessionID string) bool {
+	log, _ := os.ReadFile(d.eventsLog())
+	for _, line := range bytes.Split(log, []byte("\n")) {
+		if bytes.Contains(line, []byte(sessionID)) && bytes.Contains(line, []byte("non-interactive host")) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestAgyInAnUnlistedTerminal is the first defect of #2332's check. main finds
 // no process for a Homebrew CLI, so the host gate never judges one and its
 // session is shown in every terminal. The Homebrew row was red while the gate
@@ -290,16 +341,7 @@ func TestAgyInAnUnlistedTerminal(t *testing.T) {
 	t.Run("LOCK: a native agy is rejected", func(t *testing.T) {
 		// The gate's own line, so that an absent row cannot come from a daemon
 		// that has not looked yet.
-		var log []byte
-		if !pollUntil(t, 15*time.Second, 50*time.Millisecond, func() bool {
-			log, _ = os.ReadFile(d.eventsLog())
-			for _, line := range bytes.Split(log, []byte("\n")) {
-				if bytes.Contains(line, []byte(rejected.id)) && bytes.Contains(line, []byte("non-interactive host")) {
-					return true
-				}
-			}
-			return false
-		}) {
+		if !pollUntil(t, 15*time.Second, 50*time.Millisecond, func() bool { return hostGateRejected(d, rejected.id) }) {
 			t.Fatalf("the host gate did not reject %s within 15s", rejected.id)
 		}
 		if got := rowPID(t, d.addr, rejected.id); got != -1 {
@@ -410,12 +452,12 @@ func TestEndedAgyConversationAfterAColdStart(t *testing.T) {
 	home, stateDir := agyDaemonDirs(t)
 	const older, newer = time.Minute, 30 * time.Second
 	type pair struct {
-		name        string
-		ended, live *agyConversation
-		pid         int
-		seen, gone  bool // the live row
+		name  string
+		ended *agyConversation
+		live  *watchedRow
 	}
-	var pairs []*pair
+	var pairs []pair
+	var liveRows []*watchedRow
 	for i, tc := range []struct {
 		name              string
 		typed, idled      bool // the ended one
@@ -427,46 +469,26 @@ func TestEndedAgyConversationAfterAColdStart(t *testing.T) {
 	} {
 		for n := range 4 {
 			project := t.TempDir()
-			p := &pair{
-				name:  fmt.Sprintf("%s, pair %d", tc.name, n),
-				ended: startConversation(t, home, project, fmt.Sprintf("66666666-2330-4000-8000-0000000000%d%d", i, n), tc.typed, tc.endedAge),
-				live:  startConversation(t, home, project, fmt.Sprintf("77777777-2330-4000-8000-0000000000%d%d", i, n), true, tc.liveAge),
-			}
-			p.pid = startAgy(t, project, brewAgy, p.live.onScreen()...)
+			ended := startConversation(t, home, project, fmt.Sprintf("66666666-2330-4000-8000-0000000000%d%d", i, n), tc.typed, tc.endedAge)
+			live := startConversation(t, home, project, fmt.Sprintf("77777777-2330-4000-8000-0000000000%d%d", i, n), true, tc.liveAge)
+			liveRow := &watchedRow{id: live.id, pid: startAgy(t, project, brewAgy, live.onScreen()...)}
 			if tc.idled {
-				p.ended.endAfterIdling(t)
+				ended.endAfterIdling(t)
 			} else {
-				p.ended.end(t)
+				ended.end(t)
 			}
-			pairs = append(pairs, p)
+			pairs = append(pairs, pair{name: fmt.Sprintf("%s, pair %d", tc.name, n), ended: ended, live: liveRow})
+			liveRows = append(liveRows, liveRow)
 		}
 	}
 	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
 	defer d.shutdown(t)
 
-	bound := 0
-	look := func() {
-		bound = 0
-		for _, p := range pairs {
-			switch rowPID(t, d.addr, p.live.id) {
-			case -1:
-				p.gone = p.gone || p.seen
-			case p.pid:
-				p.seen = true
-				bound++
-			default:
-				p.seen = true
-			}
-		}
-	}
 	// The refresh that looks a process up for a working session runs every 5s.
-	pollUntil(t, 20*time.Second, 100*time.Millisecond, func() bool { look(); return bound == len(pairs) })
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		look()
-	}
+	watchRows(t, d.addr, liveRows, 20*time.Second, 100*time.Millisecond)
 	for _, p := range pairs {
-		if pid := rowPID(t, d.addr, p.live.id); p.gone || pid != p.pid {
-			t.Errorf("%s: live row deleted: %v, pid %d; want it kept with pid %d (ended row: pid %d)", p.name, p.gone, pid, p.pid, rowPID(t, d.addr, p.ended.id))
+		if pid := rowPID(t, d.addr, p.live.id); p.live.gone || pid != p.live.pid {
+			t.Errorf("%s: live row deleted: %v, pid %d; want it kept with pid %d (ended row: pid %d)", p.name, p.live.gone, pid, p.live.pid, rowPID(t, d.addr, p.ended.id))
 		}
 	}
 }
@@ -542,44 +564,23 @@ func TestTwoAgyStartedTogetherKeepTheirProcesses(t *testing.T) {
 	home, stateDir := agyDaemonDirs(t)
 	d := bootSmokeDaemonIn(t, buildIrrlichd(t), home, stateDir)
 	defer d.shutdown(t)
-	type started struct {
-		c          *agyConversation
-		pid        int
-		seen, gone bool
-	}
-	var all []*started
+	var conversations []*agyConversation
+	var rows []*watchedRow
 	for i := range 4 {
 		project := t.TempDir()
 		for n := range 2 {
 			c := newConversation(t, home, project, fmt.Sprintf("aaaaaaaa-2330-4000-8000-0000000000%d%d", i, n))
-			all = append(all, &started{c: c, pid: startAgy(t, project, brewAgy, c.onScreen()...)})
+			conversations = append(conversations, c)
+			rows = append(rows, &watchedRow{id: c.id, pid: startAgy(t, project, brewAgy, c.onScreen()...)})
 		}
 	}
-	for _, s := range all {
-		s.c.prompt(t, true, 0)
+	for _, c := range conversations {
+		c.prompt(t, true, 0)
 	}
-	right := 0
-	look := func() {
-		right = 0
-		for _, s := range all {
-			switch rowPID(t, d.addr, s.c.id) {
-			case -1:
-				s.gone = s.gone || s.seen
-			case s.pid:
-				right++
-				fallthrough
-			default:
-				s.seen = true
-			}
-		}
-	}
-	pollUntil(t, 15*time.Second, 50*time.Millisecond, func() bool { look(); return right == len(all) })
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		look()
-	}
-	for i, s := range all {
-		if pid := rowPID(t, d.addr, s.c.id); s.gone || pid != s.pid {
-			t.Errorf("pair %d: row deleted: %v, pid %d; want it kept with its own process %d", i/2, s.gone, pid, s.pid)
+	watchRows(t, d.addr, rows, 15*time.Second, 50*time.Millisecond)
+	for i, r := range rows {
+		if pid := rowPID(t, d.addr, r.id); r.gone || pid != r.pid {
+			t.Errorf("pair %d: row deleted: %v, pid %d; want it kept with its own process %d", i/2, r.gone, pid, r.pid)
 		}
 	}
 }

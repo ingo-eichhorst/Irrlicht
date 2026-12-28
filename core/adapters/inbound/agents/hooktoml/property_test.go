@@ -102,128 +102,197 @@ func TestEnsureAndUninstall_PropertyRandomMutations(t *testing.T) {
 	const iterations = 2000
 	const seed = int64(17180001)
 	rng := rand.New(rand.NewSource(seed))
-	arraysSeen, preambleArraysSeen := 0, 0
+	var axis arrayAxis
 
 	for i := 0; i < iterations; i++ {
-		unrelated, ourState, ourComment, doc := genHooksDoc(rng)
-		if total, preamble := countGeneratedArrays(doc); total > 0 {
-			arraysSeen++
-			if preamble > 0 {
-				preambleArraysSeen++
-			}
-		}
-		op := "ensure"
-		if rng.Intn(2) == 0 {
-			op = "uninstall"
-		}
-
-		dir := t.TempDir()
-		path := filepath.Join(dir, "hooks.toml")
-		if len(doc) > 0 {
-			if err := os.WriteFile(path, doc, 0o600); err != nil {
-				t.Fatalf("iter %d (seed %d): seed write: %v", i, seed, err)
-			}
-		}
-		cfg := testConfig(t, path, canonicalTestCommand)
-
-		fail := func(format string, args ...interface{}) {
-			t.Helper()
-			msg := fmt.Sprintf(format, args...)
-			t.Fatalf("iteration %d (seed %d), op=%s ourState=%s:\ndocument:\n%s\n%s",
-				i, seed, op, ourState, doc, msg)
-		}
-
-		var modified bool
-		var err error
-		switch op {
-		case "ensure":
-			modified, err = EnsureInstalled(cfg)
-		case "uninstall":
-			modified, err = Uninstall(cfg)
-		}
-		if err != nil {
-			fail("unexpected refusal: %v", err)
-		}
-
-		result, _ := os.ReadFile(path)
-
-		// Property: every unrelated block survives verbatim, always.
-		//
-		// Trimmed of ITS OWN trailing newline before the check: the
-		// generator itself may drop the whole document's final '\n' (one
-		// of the axes it varies), and when the last slot happens to be an
-		// unrelated block, that single byte is the document's own, not
-		// something hooktoml rewrote — asserting it survives would be
-		// testing the generator's own cosmetic trim, not hooktoml.
-		for _, snip := range unrelated {
-			if !strings.Contains(string(result), strings.TrimSuffix(snip, "\n")) {
-				fail("an unrelated block did not survive verbatim:\n%s", snip)
-			}
-		}
-
-		// Property: whether our own block's bytes/comment survive depends
-		// on state x op, per the doc comment's state table.
-		ourBytesShouldSurvive := op == "ensure" && ourState == "canonical"
-		if ourComment != "" {
-			commentSurvives := strings.Contains(string(result), ourComment)
-			if ourBytesShouldSurvive && !commentSurvives {
-				fail("a true no-op (ensure over an already-canonical entry) lost the existing comment")
-			}
-			if !ourBytesShouldSurvive && ourState != "absent" && commentSurvives {
-				fail("op=%s over ourState=%s should have removed the pre-existing block's own comment, but it survived", op, ourState)
-			}
-		}
-
-		// Property: modified reporting matches the state table.
-		wantModified := true
-		if op == "ensure" && ourState == "canonical" {
-			wantModified = false
-		}
-		if op == "uninstall" && ourState == "absent" {
-			wantModified = false
-		}
-		if modified != wantModified {
-			fail("modified=%v, want %v for op=%s ourState=%s", modified, wantModified, op, ourState)
-		}
-
-		// Property: after EnsureInstalled, Inspect reports present+canonical;
-		// after Uninstall, Inspect reports NOT present.
-		present, canonical, err := Inspect(cfg)
-		if err != nil {
-			fail("Inspect after %s: %v", op, err)
-		}
-		switch op {
-		case "ensure":
-			if !present || !canonical {
-				fail("Inspect after EnsureInstalled: present=%v canonical=%v, want true/true", present, canonical)
-			}
-		case "uninstall":
-			if present {
-				fail("Inspect after Uninstall: present=%v, want false", present)
-			}
-		}
-
-		// Property: idempotent. Re-running the SAME op changes nothing.
-		var modified2 bool
-		switch op {
-		case "ensure":
-			modified2, err = EnsureInstalled(cfg)
-		case "uninstall":
-			modified2, err = Uninstall(cfg)
-		}
-		if err != nil {
-			fail("second %s: %v", op, err)
-		}
-		if modified2 {
-			fail("second %s reported a modification — not idempotent", op)
-		}
-		result2, _ := os.ReadFile(path)
-		if string(result) != string(result2) {
-			fail("second %s changed bytes:\nfirst:\n%s\nsecond:\n%s", op, result, result2)
-		}
+		c := genHooksCase(rng)
+		c.iteration = iteration{number: i, seed: seed}
+		axis.add(c.doc)
+		gradeHooksCase(t, c)
 	}
 
-	assertArrayAxisWasExercised(t, iterations, arraysSeen, preambleArraysSeen)
+	assertArrayAxisWasExercised(t, iterations, axis.arrays, axis.preambleArrays)
+}
+
+// iteration says which round of a property run a generated document belongs to.
+type iteration struct {
+	number int
+	seed   int64
+}
+
+// writeDoc seeds path with the round's document. An empty document stays an
+// absent file.
+func (it iteration) writeDoc(t *testing.T, path string, doc []byte) {
+	t.Helper()
+	if len(doc) == 0 {
+		return
+	}
+	if err := os.WriteFile(path, doc, 0o600); err != nil {
+		t.Fatalf("iter %d (seed %d): seed write: %v", it.number, it.seed, err)
+	}
+}
+
+// hooksCase is one generated input of the [[hooks]] property: the document, the
+// blocks in it that are not ours, the state of the one that is and the comment
+// above it ("" when it has none), and the operation to run.
+type hooksCase struct {
+	iteration
+	unrelated  []string
+	ourState   string
+	ourComment string
+	doc        []byte
+	op         string
+}
+
+// genHooksCase draws a genHooksDoc document and the operation to run on it.
+func genHooksCase(rng *rand.Rand) hooksCase {
+	c := hooksCase{op: "ensure"}
+	c.unrelated, c.ourState, c.ourComment, c.doc = genHooksDoc(rng)
+	if rng.Intn(2) == 0 {
+		c.op = "uninstall"
+	}
+	return c
+}
+
+// fail ends the test on a broken property, with the case it broke on.
+func (c hooksCase) fail(t *testing.T, format string, args ...interface{}) {
+	t.Helper()
+	msg := fmt.Sprintf(format, args...)
+	t.Fatalf("iteration %d (seed %d), op=%s ourState=%s:\ndocument:\n%s\n%s",
+		c.number, c.seed, c.op, c.ourState, c.doc, msg)
+}
+
+// run performs the case's operation once.
+func (c hooksCase) run(cfg HookConfig) (modified bool, err error) {
+	switch c.op {
+	case "ensure":
+		modified, err = EnsureInstalled(cfg)
+	case "uninstall":
+		modified, err = Uninstall(cfg)
+	}
+	return modified, err
+}
+
+// isNoOp reports whether the operation has nothing to do in the case's state.
+func (c hooksCase) isNoOp() bool {
+	return c.op == "ensure" && c.ourState == "canonical" ||
+		c.op == "uninstall" && c.ourState == "absent"
+}
+
+// gradeHooksCase runs the case's operation and checks every property listed at
+// TestEnsureAndUninstall_PropertyRandomMutations on the result.
+func gradeHooksCase(t *testing.T, c hooksCase) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "hooks.toml")
+	c.writeDoc(t, path, c.doc)
+	cfg := testConfig(t, path, canonicalTestCommand)
+
+	modified, err := c.run(cfg)
+	if err != nil {
+		c.fail(t, "unexpected refusal: %v", err)
+	}
+	result, _ := os.ReadFile(path)
+
+	c.assertUnrelatedSurvive(t, string(result))
+	c.assertOurComment(t, string(result))
+
+	// Property: modified reporting matches the state table.
+	if wantModified := !c.isNoOp(); modified != wantModified {
+		c.fail(t, "modified=%v, want %v for op=%s ourState=%s", modified, wantModified, c.op, c.ourState)
+	}
+
+	c.assertInspected(t, cfg)
+	c.assertIdempotent(t, cfg, string(result))
+}
+
+// assertUnrelatedSurvive checks that every unrelated block survives verbatim,
+// always.
+//
+// Trimmed of ITS OWN trailing newline before the check: the
+// generator itself may drop the whole document's final '\n' (one
+// of the axes it varies), and when the last slot happens to be an
+// unrelated block, that single byte is the document's own, not
+// something hooktoml rewrote — asserting it survives would be
+// testing the generator's own cosmetic trim, not hooktoml.
+func (c hooksCase) assertUnrelatedSurvive(t *testing.T, result string) {
+	t.Helper()
+	for _, snip := range c.unrelated {
+		if !strings.Contains(result, strings.TrimSuffix(snip, "\n")) {
+			c.fail(t, "an unrelated block did not survive verbatim:\n%s", snip)
+		}
+	}
+}
+
+// assertOurComment checks that the comment above our own block survives
+// exactly when the block's bytes do: that depends on state x op, per the state
+// table in TestEnsureAndUninstall_PropertyRandomMutations' doc comment.
+func (c hooksCase) assertOurComment(t *testing.T, result string) {
+	t.Helper()
+	if c.ourComment == "" {
+		return
+	}
+	ourBytesShouldSurvive := c.op == "ensure" && c.ourState == "canonical"
+	commentSurvives := strings.Contains(result, c.ourComment)
+	if ourBytesShouldSurvive && !commentSurvives {
+		c.fail(t, "a true no-op (ensure over an already-canonical entry) lost the existing comment")
+	}
+	if !ourBytesShouldSurvive && c.ourState != "absent" && commentSurvives {
+		c.fail(t, "op=%s over ourState=%s should have removed the pre-existing block's own comment, but it survived", c.op, c.ourState)
+	}
+}
+
+// assertInspected checks that Inspect reports present+canonical after
+// EnsureInstalled and NOT present after Uninstall.
+func (c hooksCase) assertInspected(t *testing.T, cfg HookConfig) {
+	t.Helper()
+	present, canonical, err := Inspect(cfg)
+	if err != nil {
+		c.fail(t, "Inspect after %s: %v", c.op, err)
+	}
+	switch c.op {
+	case "ensure":
+		if !present || !canonical {
+			c.fail(t, "Inspect after EnsureInstalled: present=%v canonical=%v, want true/true", present, canonical)
+		}
+	case "uninstall":
+		if present {
+			c.fail(t, "Inspect after Uninstall: present=%v, want false", present)
+		}
+	}
+}
+
+// assertIdempotent checks that re-running the SAME op changes nothing in
+// result, which the first run left behind.
+func (c hooksCase) assertIdempotent(t *testing.T, cfg HookConfig, result string) {
+	t.Helper()
+	modified2, err := c.run(cfg)
+	if err != nil {
+		c.fail(t, "second %s: %v", c.op, err)
+	}
+	if modified2 {
+		c.fail(t, "second %s reported a modification — not idempotent", c.op)
+	}
+	result2, _ := os.ReadFile(cfg.Path)
+	if result != string(result2) {
+		c.fail(t, "second %s changed bytes:\nfirst:\n%s\nsecond:\n%s", c.op, result, result2)
+	}
+}
+
+// arrayAxis counts the generated documents that carried a multi-line array, and
+// those of them that had one in the preamble.
+type arrayAxis struct {
+	arrays, preambleArrays int
+}
+
+// add counts one generated document.
+func (a *arrayAxis) add(doc []byte) {
+	total, preamble := countGeneratedArrays(doc)
+	if total > 0 {
+		a.arrays++
+	}
+	if preamble > 0 {
+		a.preambleArrays++
+	}
 }
 
 // assertArrayAxisWasExercised fails when the generator produced too few
@@ -284,6 +353,28 @@ const canonicalTestCommand = "irrlichd hook-post mistral-vibe >/dev/null || true
 
 const staleTestCommand = "/old/irrlichd hook-post mistral-vibe >/dev/null || true"
 
+// randomOurBlock renders irrlicht's own block in the given state, "" when that
+// is absent, and one time in two puts a comment above it, which it also returns.
+func randomOurBlock(rng *rand.Rand, state string) (block, comment string) {
+	if state == "absent" {
+		return "", ""
+	}
+	command := canonicalTestCommand
+	if state == "stale" {
+		command = staleTestCommand
+	}
+	if rng.Intn(2) == 0 {
+		comment = fmt.Sprintf("# installed by an older irrlicht build %d", rng.Intn(100000))
+	}
+	var b strings.Builder
+	if comment != "" {
+		b.WriteString(comment)
+		b.WriteString("\n")
+	}
+	b.Write(testEntry(command))
+	return b.String(), comment
+}
+
 func genHooksDoc(rng *rand.Rand) (unrelated []string, ourState, ourComment string, doc []byte) {
 	n := rng.Intn(4)
 	unrelated = make([]string, n)
@@ -297,23 +388,7 @@ func genHooksDoc(rng *rand.Rand) (unrelated []string, ourState, ourComment strin
 
 	states := []string{"absent", "canonical", "stale"}
 	ourState = states[rng.Intn(len(states))]
-	var ourBlock string
-	if ourState != "absent" {
-		command := canonicalTestCommand
-		if ourState == "stale" {
-			command = staleTestCommand
-		}
-		if rng.Intn(2) == 0 {
-			ourComment = fmt.Sprintf("# installed by an older irrlicht build %d", rng.Intn(100000))
-		}
-		var b strings.Builder
-		if ourComment != "" {
-			b.WriteString(ourComment)
-			b.WriteString("\n")
-		}
-		b.Write(testEntry(command))
-		ourBlock = b.String()
-	}
+	ourBlock, ourComment := randomOurBlock(rng, ourState)
 
 	slots := append([]string{}, unrelated...)
 	if ourBlock != "" {
@@ -496,68 +571,75 @@ func TestSetTopLevelBool_PropertyRandomMutations(t *testing.T) {
 	rng := rand.New(rand.NewSource(seed))
 	const key = "enable_experimental_hooks"
 
-	arraysSeen, preambleArraysSeen := 0, 0
+	var axis arrayAxis
 	for i := 0; i < iterations; i++ {
-		unrelated, startState, doc := genScalarDoc(rng, key)
-		if total, preamble := countGeneratedArrays(doc); total > 0 {
-			arraysSeen++
-			if preamble > 0 {
-				preambleArraysSeen++
-			}
-		}
-		dir := t.TempDir()
-		path := filepath.Join(dir, "config.toml")
-		if len(doc) > 0 {
-			if err := os.WriteFile(path, doc, 0o600); err != nil {
-				t.Fatalf("iter %d (seed %d): seed write: %v", i, seed, err)
-			}
-		}
+		c := scalarCase{iteration: iteration{number: i, seed: seed}}
+		c.unrelated, c.startState, c.doc = genScalarDoc(rng, key)
+		axis.add(c.doc)
+		gradeEnsureBoolTrue(t, c, key)
+	}
 
-		fail := func(format string, args ...interface{}) {
-			t.Helper()
-			msg := fmt.Sprintf(format, args...)
-			t.Fatalf("iteration %d (seed %d), startState=%s:\ndocument:\n%s\n%s",
-				i, seed, startState, doc, msg)
-		}
+	assertArrayAxisWasExercised(t, iterations, axis.arrays, axis.preambleArrays)
+}
 
-		modified, err := EnsureBoolTrue(path, key, atomicfile.WriteFile)
-		if err != nil {
-			fail("unexpected refusal: %v", err)
-		}
+// scalarCase is one generated input of the scalar property: the document, the
+// content in it that is not the flag, and the flag's own state.
+type scalarCase struct {
+	iteration
+	unrelated  []string
+	startState string
+	doc        []byte
+}
 
-		result, _ := os.ReadFile(path)
-		for _, snip := range unrelated {
-			if !strings.Contains(string(result), snip) {
-				fail("unrelated content did not survive verbatim:\n%s", snip)
-			}
-		}
+// gradeEnsureBoolTrue runs EnsureBoolTrue twice on the case's document and fails
+// unless the first run sets the flag, reports a change exactly when the flag was
+// not true, and keeps all unrelated content, and the second changes nothing.
+func gradeEnsureBoolTrue(t *testing.T, c scalarCase, key string) {
+	t.Helper()
+	fail := func(format string, args ...interface{}) {
+		t.Helper()
+		msg := fmt.Sprintf(format, args...)
+		t.Fatalf("iteration %d (seed %d), startState=%s:\ndocument:\n%s\n%s",
+			c.number, c.seed, c.startState, c.doc, msg)
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	c.writeDoc(t, path, c.doc)
 
-		if wantModified := startState != "true"; modified != wantModified {
-			fail("modified=%v, want %v", modified, wantModified)
-		}
+	modified, err := EnsureBoolTrue(path, key, atomicfile.WriteFile)
+	if err != nil {
+		fail("unexpected refusal: %v", err)
+	}
 
-		value, found, err := TopLevelBool(path, key)
-		if err != nil {
-			fail("TopLevelBool after EnsureBoolTrue: %v", err)
-		}
-		if !found || !value {
-			fail("after EnsureBoolTrue: found=%v value=%v, want true/true", found, value)
-		}
-
-		modified2, err := EnsureBoolTrue(path, key, atomicfile.WriteFile)
-		if err != nil {
-			fail("second EnsureBoolTrue: %v", err)
-		}
-		if modified2 {
-			fail("second EnsureBoolTrue reported a modification — not idempotent")
-		}
-		result2, _ := os.ReadFile(path)
-		if string(result) != string(result2) {
-			fail("second EnsureBoolTrue changed bytes")
+	result, _ := os.ReadFile(path)
+	for _, snip := range c.unrelated {
+		if !strings.Contains(string(result), snip) {
+			fail("unrelated content did not survive verbatim:\n%s", snip)
 		}
 	}
 
-	assertArrayAxisWasExercised(t, iterations, arraysSeen, preambleArraysSeen)
+	if wantModified := c.startState != "true"; modified != wantModified {
+		fail("modified=%v, want %v", modified, wantModified)
+	}
+
+	value, found, err := TopLevelBool(path, key)
+	if err != nil {
+		fail("TopLevelBool after EnsureBoolTrue: %v", err)
+	}
+	if !found || !value {
+		fail("after EnsureBoolTrue: found=%v value=%v, want true/true", found, value)
+	}
+
+	modified2, err := EnsureBoolTrue(path, key, atomicfile.WriteFile)
+	if err != nil {
+		fail("second EnsureBoolTrue: %v", err)
+	}
+	if modified2 {
+		fail("second EnsureBoolTrue reported a modification — not idempotent")
+	}
+	result2, _ := os.ReadFile(path)
+	if string(result) != string(result2) {
+		fail("second EnsureBoolTrue changed bytes")
+	}
 }
 
 // TestDeleteTopLevelKey_PropertyRandomMutations grades
@@ -576,15 +658,11 @@ func TestDeleteTopLevelKey_PropertyRandomMutations(t *testing.T) {
 	rng := rand.New(rand.NewSource(seed))
 	const key = "enable_experimental_hooks"
 
-	arraysSeen, preambleArraysSeen, decorated, crlf := 0, 0, 0, 0
+	var axis arrayAxis
+	decorated, crlf := 0, 0
 	for i := 0; i < iterations; i++ {
 		c := genDeleteCase(rng, key)
-		if total, preamble := countGeneratedArrays(c.doc); total > 0 {
-			arraysSeen++
-			if preamble > 0 {
-				preambleArraysSeen++
-			}
-		}
+		axis.add(c.doc)
 		if c.decorated {
 			decorated++
 		}
@@ -594,7 +672,7 @@ func TestDeleteTopLevelKey_PropertyRandomMutations(t *testing.T) {
 		gradeDelete(t, c, key, fmt.Sprintf("iteration %d (seed %d)", i, seed))
 	}
 
-	assertArrayAxisWasExercised(t, iterations, arraysSeen, preambleArraysSeen)
+	assertArrayAxisWasExercised(t, iterations, axis.arrays, axis.preambleArrays)
 	// The decoration and CRLF axes are what this property adds over the
 	// scalar one above; a generator change that stopped producing them would
 	// leave the property green while grading neither.

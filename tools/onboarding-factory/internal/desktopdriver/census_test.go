@@ -169,10 +169,9 @@ func TestDesktopRecipeCensusHasNoUnparseableRecipe(t *testing.T) {
 	}
 }
 
-// The refusal has to be actionable: every not-runnable recipe names at least one
-// control, and every control it names is one the driver documents as missing (or
-// a keyboard key / recipe field, which carry their own suffix).
-func TestEveryDesktopRefusalNamesAKnownControl(t *testing.T) {
+// documentedRefusalNames collects every control name a refusal may carry
+// because one of the driver's own tables documents it.
+func documentedRefusalNames() map[string]bool {
 	documented := map[string]bool{}
 	for _, pair := range MissingControls() {
 		_, control, _ := strings.Cut(pair, ":")
@@ -194,6 +193,14 @@ func TestEveryDesktopRefusalNamesAKnownControl(t *testing.T) {
 	for _, limit := range ComposerLimits() {
 		documented[limit] = true
 	}
+	return documented
+}
+
+// The refusal has to be actionable: every not-runnable recipe names at least one
+// control, and every control it names is one the driver documents as missing (or
+// a keyboard key / recipe field, which carry their own suffix).
+func TestEveryDesktopRefusalNamesAKnownControl(t *testing.T) {
+	documented := documentedRefusalNames()
 	checked := 0
 	for scenario, script := range loadClaudecodeRecipes(t) {
 		verdict := planVerdict(script)

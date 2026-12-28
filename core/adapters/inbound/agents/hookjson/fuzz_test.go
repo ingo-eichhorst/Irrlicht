@@ -18,26 +18,7 @@ import (
 // Any local program can send one. It must not panic, and a path it accepts must
 // lie inside the declared root, also through a link.
 func FuzzDecodeConfined(f *testing.F) {
-	base, err := filepath.EvalSymlinks(f.TempDir())
-	if err != nil {
-		f.Fatal(err)
-	}
-	root, outside := filepath.Join(base, "root"), filepath.Join(base, "outside")
-	for _, dir := range []string{filepath.Join(root, "sub"), outside} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			f.Fatal(err)
-		}
-	}
-	for _, file := range []string{filepath.Join(root, "a.jsonl"), filepath.Join(root, "sub", "b.jsonl"), filepath.Join(outside, "c.jsonl")} {
-		if err := os.WriteFile(file, nil, 0o600); err != nil {
-			f.Fatal(err)
-		}
-	}
-	for link, target := range map[string]string{"file.jsonl": filepath.Join(outside, "c.jsonl"), "dir": outside, "gone.jsonl": filepath.Join(outside, "new.jsonl")} {
-		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
-			f.Fatal(err)
-		}
-	}
+	root := confinedRoot(f)
 
 	// ROOT stands for the folder, which has another name in every run.
 	const honest = `{"transcript_path":"ROOT/a.jsonl","hook_event_name":"Stop"}`
@@ -81,6 +62,33 @@ func FuzzDecodeConfined(f *testing.F) {
 			t.Fatalf("accepted %q, which is %q (%v), outside %s", p.TranscriptPath, real, err, root)
 		}
 	})
+}
+
+// confinedRoot makes a declared root with transcripts in it and links that lead
+// out of it, next to a folder that lies outside, and returns the root.
+func confinedRoot(f *testing.F) string {
+	f.Helper()
+	base, err := filepath.EvalSymlinks(f.TempDir())
+	if err != nil {
+		f.Fatal(err)
+	}
+	root, outside := filepath.Join(base, "root"), filepath.Join(base, "outside")
+	for _, dir := range []string{filepath.Join(root, "sub"), outside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			f.Fatal(err)
+		}
+	}
+	for _, file := range []string{filepath.Join(root, "a.jsonl"), filepath.Join(root, "sub", "b.jsonl"), filepath.Join(outside, "c.jsonl")} {
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			f.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"file.jsonl": filepath.Join(outside, "c.jsonl"), "dir": outside, "gone.jsonl": filepath.Join(outside, "new.jsonl")} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			f.Fatal(err)
+		}
+	}
+	return root
 }
 
 // FuzzSettingsRoundTrip installs our hook entries into an arbitrary settings

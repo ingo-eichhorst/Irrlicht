@@ -96,6 +96,19 @@ func (c *takeover) manager(t *testing.T, repo *mockRepo) *services.PIDManager {
 	return pm
 }
 
+// assertClaimantHasPID checks whether the claimant has the process, on its row
+// and as a PID pending for it.
+func assertClaimantHasPID(t *testing.T, pm *services.PIDManager, repo *mockRepo, want bool) {
+	t.Helper()
+	if got := repo.states["claimant"].PID == os.Getpid(); got != want {
+		t.Errorf("claimant has the process: %v, want %v", got, want)
+	}
+	// The event loop would bind a pending PID without asking again.
+	if _, got := pm.ConsumePendingPID("claimant"); got != want {
+		t.Errorf("a PID is pending for the claimant: %v, want %v", got, want)
+	}
+}
+
 // TestTryDiscoverPID_WhoGetsThePID holds the rule and, as rows, the mutations of
 // what it protects. A LOCK row pins what happened before the rule too.
 func TestTryDiscoverPID_WhoGetsThePID(t *testing.T) {
@@ -128,13 +141,7 @@ func TestTryDiscoverPID_WhoGetsThePID(t *testing.T) {
 			if got := pm.TryDiscoverPID("claimant", c.claimant.CWD, c.claimant.TranscriptPath, takeoverAdapter); got != tc.taken {
 				t.Errorf("TryDiscoverPID = %v, want %v", got, tc.taken)
 			}
-			if got := repo.states["claimant"].PID == os.Getpid(); got != tc.taken {
-				t.Errorf("claimant has the process: %v, want %v", got, tc.taken)
-			}
-			// The event loop would bind a pending PID without asking again.
-			if _, got := pm.ConsumePendingPID("claimant"); got != tc.taken {
-				t.Errorf("a PID is pending for the claimant: %v, want %v", got, tc.taken)
-			}
+			assertClaimantHasPID(t, pm, repo, tc.taken)
 			if got := repo.states[c.holder.SessionID] == nil; got != tc.holderGone {
 				t.Errorf("holder's row deleted: %v, want %v", got, tc.holderGone)
 			}

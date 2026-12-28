@@ -35,13 +35,13 @@ func receiptArmBuilders() []armBuilder {
 	return []armBuilder{
 		{"recognized_event_counts_one", func(t *testing.T, brk receiverBreak) func(armT) {
 			r := fakeReceiptReceiver(brk)
-			transcript := receiptTranscript(t, r, "in-tree")
+			transcript := receiptTranscript(t, r, inTreeDir)
 			h := r.New(t, &recordingLogger{})
 			return func(at armT) { assertReceiptCounted(at, r, h, transcript, r.KnownEvent) }
 		}},
 		{"unrecognized_event_counts_too", func(t *testing.T, brk receiverBreak) func(armT) {
 			r := fakeReceiptReceiver(brk)
-			transcript := receiptTranscript(t, r, "in-tree")
+			transcript := receiptTranscript(t, r, inTreeDir)
 			h := r.New(t, &recordingLogger{})
 			return func(at armT) { assertReceiptCounted(at, r, h, transcript, receiptUnknownEvent) }
 		}},
@@ -58,7 +58,7 @@ func receiptArmBuilders() []armBuilder {
 		}},
 		{"consent_denied_request_is_not_counted", func(t *testing.T, brk receiverBreak) func(armT) {
 			r := fakeReceiptReceiver(brk)
-			transcript := receiptTranscript(t, r, "in-tree")
+			transcript := receiptTranscript(t, r, inTreeDir)
 			h := r.NewDenied(t, &recordingLogger{})
 			return func(at armT) { assertDeniedNotCounted(at, r, h, transcript) }
 		}},

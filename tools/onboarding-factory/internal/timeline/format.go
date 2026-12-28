@@ -18,8 +18,18 @@ const maxSummary = 160
 func Format(w io.Writer, r *Report) error {
 	bw := bufio.NewWriter(w)
 	fmt.Fprintf(bw, "run bundle: %s — %s\n", r.Bundle, r.Run.describe())
+	writeLanes(bw, r.Lanes)
+	writeUntimedSources(bw, r.UntimedSources)
+	fmt.Fprintf(bw, "filter: %s\n\n", r.Filter.describe())
+	writeEntries(bw, r.Entries)
+	return bw.Flush()
+}
+
+// writeLanes writes the lane header: each lane's status and entry count, then
+// the sources it was read from, or where it was looked for when it has none.
+func writeLanes(bw *bufio.Writer, lanes []LaneReport) {
 	fmt.Fprintln(bw, "lanes, in tie-break order:")
-	for _, l := range r.Lanes {
+	for _, l := range lanes {
 		if l.Status == StatusPresent {
 			fmt.Fprintf(bw, "  %-10s  present  %s\n", l.Lane, plural(l.Entries, "entry", "entries"))
 		} else {
@@ -32,36 +42,41 @@ func Format(w io.Writer, r *Report) error {
 			fmt.Fprintf(bw, "              %s\n", s.describe())
 		}
 	}
-	if len(r.UntimedSources) == 0 {
-		fmt.Fprintln(bw, "untimed sources, listed and never interleaved: none")
-	} else {
-		fmt.Fprintln(bw, "untimed sources, listed and never interleaved:")
-		for _, u := range r.UntimedSources {
-			if u.Error != "" {
-				fmt.Fprintf(bw, "  %s: could not look: %s\n", u.Path, u.Error)
-				continue
-			}
-			fmt.Fprintf(bw, "  %s: %s\n", u.Path, u.Note)
-		}
-	}
-	fmt.Fprintf(bw, "filter: %s\n\n", r.Filter.describe())
+}
 
-	if len(r.Entries) == 0 {
+func writeUntimedSources(bw *bufio.Writer, sources []UntimedSource) {
+	if len(sources) == 0 {
+		fmt.Fprintln(bw, "untimed sources, listed and never interleaved: none")
+		return
+	}
+	fmt.Fprintln(bw, "untimed sources, listed and never interleaved:")
+	for _, u := range sources {
+		if u.Error != "" {
+			fmt.Fprintf(bw, "  %s: could not look: %s\n", u.Path, u.Error)
+			continue
+		}
+		fmt.Fprintf(bw, "  %s: %s\n", u.Path, u.Note)
+	}
+}
+
+// writeEntries writes one line per entry, the session column as wide as the
+// longest session id.
+func writeEntries(bw *bufio.Writer, entries []Entry) {
+	if len(entries) == 0 {
 		fmt.Fprintln(bw, "(no entry inside the filter)")
-		return bw.Flush()
+		return
 	}
 	width := 1
-	for _, e := range r.Entries {
+	for _, e := range entries {
 		width = max(width, len(e.Session))
 	}
-	for _, e := range r.Entries {
+	for _, e := range entries {
 		session := e.Session
 		if session == "" {
 			session = "-"
 		}
 		fmt.Fprintf(bw, "%s  %-10s  %-*s  %s\n", e.Time, e.Lane, width, session, oneLine(e.Summary))
 	}
-	return bw.Flush()
 }
 
 func (ri RunInfo) describe() string {

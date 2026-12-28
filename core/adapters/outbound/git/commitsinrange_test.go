@@ -153,21 +153,7 @@ func TestCommitsInRangeReturnsTheSameSetAsTheSingleCallForm(t *testing.T) {
 			if !answered {
 				t.Fatal("git did not answer")
 			}
-			// Vacuity guard: a fixture that produced no commits, or only one
-			// kind of commit, would satisfy every assertion below without
-			// discriminating anything.
-			if len(want) < len(awkwardCommits)-1 {
-				t.Fatalf("the oracle read %d commits from a fixture of %d; this range is not "+
-					"exercising the corpus", len(want), len(awkwardCommits))
-			}
-			// Vacuity guard on the corpus itself: a fixture with no revert
-			// candidates AND no unresolved cannot tell a body-fetch bug from a
-			// no-op, because both checks below would be comparing zero to zero.
-			cands, unresolved := detectRevertsOver(want)
-			if len(cands) == 0 || unresolved == 0 {
-				t.Fatalf("the fixture produced %d revert candidate(s) and %d unresolved; both "+
-					"must be non-zero", len(cands), unresolved)
-			}
+			requireDiscriminatingCorpus(t, want)
 			for _, finding := range diffCommitSets(got, want) {
 				t.Error(finding)
 			}
@@ -175,6 +161,27 @@ func TestCommitsInRangeReturnsTheSameSetAsTheSingleCallForm(t *testing.T) {
 				t.Error(finding)
 			}
 		})
+	}
+}
+
+// requireDiscriminatingCorpus stops t unless want, the oracle's reading of the
+// awkward repo, can tell a wrong result from a right one.
+func requireDiscriminatingCorpus(t *testing.T, want []dora.CommitInfo) {
+	t.Helper()
+	// Vacuity guard: a fixture that produced no commits, or only one kind of
+	// commit, would satisfy every comparison against it without discriminating
+	// anything.
+	if len(want) < len(awkwardCommits)-1 {
+		t.Fatalf("the oracle read %d commits from a fixture of %d; this range is not "+
+			"exercising the corpus", len(want), len(awkwardCommits))
+	}
+	// Vacuity guard on the corpus itself: a fixture with no revert
+	// candidates AND no unresolved cannot tell a body-fetch bug from a
+	// no-op, because both comparisons would be comparing zero to zero.
+	cands, unresolved := detectRevertsOver(want)
+	if len(cands) == 0 || unresolved == 0 {
+		t.Fatalf("the fixture produced %d revert candidate(s) and %d unresolved; both "+
+			"must be non-zero", len(cands), unresolved)
 	}
 }
 
@@ -376,16 +383,8 @@ func TestTheComparisonsCatchEveryWayTheSplitCanComeUpShort(t *testing.T) {
 			// Body is who that costs, which is exactly the failure a
 			// verdict-only check licenses — and the reason the filter here asks
 			// about the subject.
-			name: "bodiesFetchedByTrailer: the filter asks the wrong question",
-			break_: func(in []dora.CommitInfo) []dora.CommitInfo {
-				out := clone(in)
-				for i := range out {
-					if dora.HasRevertSubject(out[i].Body) && !strings.Contains(out[i].Body, "This reverts commit") {
-						out[i].Body, _, _ = strings.Cut(out[i].Body, "\n")
-					}
-				}
-				return out
-			},
+			name:   "bodiesFetchedByTrailer: the filter asks the wrong question",
+			break_: withBodiesFetchedByTrailer,
 			byBody: "not fetched in full",
 		},
 	}
@@ -405,6 +404,18 @@ func TestTheComparisonsCatchEveryWayTheSplitCanComeUpShort(t *testing.T) {
 			assertFinding(t, "body-contract comparison", diffBodyContract(broken, correct), tc.byBody)
 		})
 	}
+}
+
+// withBodiesFetchedByTrailer cuts every revert-shaped commit whose body has no
+// revert trailer down to its subject line.
+func withBodiesFetchedByTrailer(in []dora.CommitInfo) []dora.CommitInfo {
+	out := clone(in)
+	for i := range out {
+		if dora.HasRevertSubject(out[i].Body) && !strings.Contains(out[i].Body, "This reverts commit") {
+			out[i].Body, _, _ = strings.Cut(out[i].Body, "\n")
+		}
+	}
+	return out
 }
 
 // assertFinding requires the named comparison to report `fragment`, or — when
@@ -597,14 +608,7 @@ func TestBodyFetchPutsItsRevisionsOnStdinNotArgv(t *testing.T) {
 	if !slicesContains(argvs[1], "--stdin") || !slicesContains(argvs[1], "--no-walk") {
 		t.Errorf("the body fetch ran %v, want `log --no-walk --stdin`", argvs[1])
 	}
-	for _, c := range full {
-		for _, arg := range argvs[1] {
-			if arg == c.Hash {
-				t.Fatalf("hash %s was passed on ARGV; a revert-heavy range then dies at ARG_MAX "+
-					"with a non-answer, for a range the single-call form could read", c.Hash[:8])
-			}
-		}
-	}
+	checkNoHashOnArgv(t, argvs[1], full)
 
 	// The other half: absent from argv is only good news if the revisions
 	// reached git at all. This reads what the child actually received.
@@ -627,6 +631,19 @@ func TestBodyFetchPutsItsRevisionsOnStdinNotArgv(t *testing.T) {
 	}
 	if wanted == 0 {
 		t.Fatal("no commit in the fixture was revert-shaped, so the loop above asserted nothing")
+	}
+}
+
+// checkNoHashOnArgv stops t when argv carries the hash of one of commits.
+func checkNoHashOnArgv(t *testing.T, argv []string, commits []dora.CommitInfo) {
+	t.Helper()
+	for _, c := range commits {
+		for _, arg := range argv {
+			if arg == c.Hash {
+				t.Fatalf("hash %s was passed on ARGV; a revert-heavy range then dies at ARG_MAX "+
+					"with a non-answer, for a range the single-call form could read", c.Hash[:8])
+			}
+		}
 	}
 }
 

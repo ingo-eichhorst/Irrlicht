@@ -1399,18 +1399,7 @@ function drawAutonomyBand(ctx, { points, segments, xAt, yAt, fill, fillThin, edg
   ctx.save();
   for (const seg of segments) {
     if (seg.from === seg.to) {
-      // An isolated bucket has no neighbour to make an area with. Drawn as a
-      // whisker rather than dropped, or it would be the one bucket whose
-      // spread is invisible — and a lone bucket is exactly where the reader
-      // most needs to see how wide the range was.
-      const only = points[seg.from];
-      ctx.setLineDash(seg.thin ? [3, 3] : []);
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(xAt(seg.from), yAt(only.p95));
-      ctx.lineTo(xAt(seg.from), yAt(only.p5));
-      ctx.stroke();
+      drawAutonomyWhisker(ctx, { seg, points, xAt, yAt, edge });
       continue;
     }
     ctx.beginPath();
@@ -1424,6 +1413,21 @@ function drawAutonomyBand(ctx, { points, segments, xAt, yAt, fill, fillThin, edg
     ctx.fill();
   }
   ctx.restore();
+}
+
+// drawAutonomyWhisker draws the spread of an isolated bucket, which has no
+// neighbour to make an area with. Drawn as a whisker rather than dropped, or it
+// would be the one bucket whose spread is invisible — and a lone bucket is
+// exactly where the reader most needs to see how wide the range was.
+function drawAutonomyWhisker(ctx, { seg, points, xAt, yAt, edge }) {
+  const only = points[seg.from];
+  ctx.setLineDash(seg.thin ? [3, 3] : []);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(xAt(seg.from), yAt(only.p95));
+  ctx.lineTo(xAt(seg.from), yAt(only.p5));
+  ctx.stroke();
 }
 
 // drawAutonomySeries strokes one percentile line, breaking at every omitted
@@ -1450,8 +1454,13 @@ function drawAutonomySeries(ctx, { points, key, role, color, xAt, yAt }) {
     ctx.stroke();
     ctx.restore();
   }
-  // Hollow markers on thin buckets, and a solid dot on an isolated bucket that
-  // has no neighbour to draw a segment to (which would otherwise vanish).
+  drawAutonomyMarkers(ctx, { points, key, style, color, xAt, yAt });
+}
+
+// drawAutonomyMarkers draws hollow markers on thin buckets, and a solid dot on
+// an isolated bucket that has no neighbour to draw a segment to (which would
+// otherwise vanish).
+function drawAutonomyMarkers(ctx, { points, key, style, color, xAt, yAt }) {
   for (let i = 0; i < points.length; i++) {
     const b = points[i];
     if (!b) continue;
@@ -2117,66 +2126,17 @@ export function autonomyPanelRows(data, cs) {
 // renderAutonomySidePanel fills the shared side panel with the window's own
 // figures and every sentence that qualifies them.
 function renderAutonomySidePanel() {
-  const titleEl = document.getElementById('history-panel-title');
-  const totalEl = document.getElementById('history-total');
-  const fcEl = document.getElementById('history-forecast-line');
   const listEl = document.getElementById('history-contrib');
   const data = historyState.autonomyData;
   const projects = data?.projects;
-  const duration = data?.duration;
-  if (titleEl) titleEl.textContent = 'Autonomy · ' + (AUTONOMY_RANGE_LABELS[historyState.autonomyRange] || historyState.autonomyRange);
-  const s = projects?.summary || {};
-  const runs = Number(s.runs) || 0;
-  // The headline is the TYPICAL run, which is the aggregate chart's subject and
-  // the first thing on screen; the longest is a key row below it.
-  if (totalEl) totalEl.textContent = runs > 0 ? autonomyDuration(duration?.summary?.p50) : '—';
-  if (fcEl) {
-    fcEl.textContent = runs > 0
-      ? 'median run · ' + runs + ' runs across ' + (Number(s.projects) || 0) + ' projects'
-      : '';
-  }
+  const runs = Number(projects?.summary?.runs) || 0;
+  renderAutonomyHeadline(data, runs);
   if (!listEl) return;
   listEl.innerHTML = '';
-  if (!(runs > 0)) {
-    appendHistoryEmpty(listEl, autonomyEverRecorded() ? 'no runs in this range' : 'nothing recorded yet');
+  if (runs > 0) {
+    appendAutonomyRows(listEl, data);
   } else {
-    for (const row of autonomyPanelRows(data, getComputedStyle(document.documentElement))) {
-      const li = document.createElement('li');
-      // The key rows lay out differently from the figure rows below them: they
-      // carry a sentence AND a figure, which do not fit one 228px line.
-      if (row.kind) li.className = 'autonomy-key';
-      const dot = document.createElement('span');
-      // Each key swatch takes the SHAPE of what it stands for — a rule for a
-      // line, a bounded plane for the band, a pair of bars for the histogram.
-      // Four identical dots in one hue would be a key that says the same thing
-      // four times.
-      dot.className = row.kind ? 'dot autonomy-' + row.kind : 'dot';
-      if (row.kind === 'band') {
-        dot.style.background = row.fill;
-        dot.style.borderColor = row.swatch;
-      } else if (row.kind) {
-        dot.style.color = row.swatch;
-      } else {
-        dot.style.background = row.swatch;
-      }
-      const lbl = document.createElement('span');
-      lbl.className = 'label';
-      lbl.textContent = row.label;
-      const val = document.createElement('span');
-      val.className = 'val';
-      val.textContent = row.value;
-      li.appendChild(dot);
-      li.appendChild(lbl);
-      li.appendChild(val);
-      listEl.appendChild(li);
-    }
-    // The caveat belongs beside the number it qualifies, not in a tooltip: the
-    // `at once` figure is otherwise read as "N independent agents".
-    appendHistoryEmpty(listEl, AUTONOMY_CONCURRENCY_CAVEAT);
-    // …and the thin-bucket marking is explained in words, because a fainter
-    // plane means nothing on its own.
-    const thin = autonomyThinNote(duration);
-    if (thin) appendHistoryEmpty(listEl, thin);
+    appendHistoryEmpty(listEl, autonomyEverRecorded() ? 'no runs in this range' : 'nothing recorded yet');
   }
   // Which of the figures are floors rather than measurements (#1905 recording).
   // Silent when nothing is running, which is most of the time.
@@ -2188,6 +2148,70 @@ function renderAutonomySidePanel() {
   // replaced (the run census and the reconstruction paragraph) are gone (#1905
   // prose cut).
   appendHistoryEmpty(listEl, autonomyProvenanceLine(projects));
+}
+
+// renderAutonomyHeadline writes the side panel's title, its one large figure
+// and the line under it.
+function renderAutonomyHeadline(data, runs) {
+  const titleEl = document.getElementById('history-panel-title');
+  const totalEl = document.getElementById('history-total');
+  const fcEl = document.getElementById('history-forecast-line');
+  if (titleEl) titleEl.textContent = 'Autonomy · ' + (AUTONOMY_RANGE_LABELS[historyState.autonomyRange] || historyState.autonomyRange);
+  // The headline is the TYPICAL run, which is the aggregate chart's subject and
+  // the first thing on screen; the longest is a key row below it.
+  if (totalEl) totalEl.textContent = runs > 0 ? autonomyDuration(data?.duration?.summary?.p50) : '—';
+  if (fcEl) {
+    fcEl.textContent = runs > 0
+      ? 'median run · ' + runs + ' runs across ' + (Number(data?.projects?.summary?.projects) || 0) + ' projects'
+      : '';
+  }
+}
+
+// appendAutonomyRows appends the key and figure rows of a window that has runs,
+// then the sentences that qualify them.
+function appendAutonomyRows(listEl, data) {
+  for (const row of autonomyPanelRows(data, getComputedStyle(document.documentElement))) {
+    listEl.appendChild(autonomyRowElement(row));
+  }
+  // The caveat belongs beside the number it qualifies, not in a tooltip: the
+  // `at once` figure is otherwise read as "N independent agents".
+  appendHistoryEmpty(listEl, AUTONOMY_CONCURRENCY_CAVEAT);
+  // …and the thin-bucket marking is explained in words, because a fainter
+  // plane means nothing on its own.
+  const thin = autonomyThinNote(data?.duration);
+  if (thin) appendHistoryEmpty(listEl, thin);
+}
+
+// autonomyRowElement builds the list item of one autonomyPanelRows entry.
+function autonomyRowElement(row) {
+  const li = document.createElement('li');
+  // The key rows lay out differently from the figure rows below them: they
+  // carry a sentence AND a figure, which do not fit one 228px line.
+  if (row.kind) li.className = 'autonomy-key';
+  const dot = document.createElement('span');
+  // Each key swatch takes the SHAPE of what it stands for — a rule for a
+  // line, a bounded plane for the band, a pair of bars for the histogram.
+  // Four identical dots in one hue would be a key that says the same thing
+  // four times.
+  dot.className = row.kind ? 'dot autonomy-' + row.kind : 'dot';
+  if (row.kind === 'band') {
+    dot.style.background = row.fill;
+    dot.style.borderColor = row.swatch;
+  } else if (row.kind) {
+    dot.style.color = row.swatch;
+  } else {
+    dot.style.background = row.swatch;
+  }
+  const lbl = document.createElement('span');
+  lbl.className = 'label';
+  lbl.textContent = row.label;
+  const val = document.createElement('span');
+  val.className = 'val';
+  val.textContent = row.value;
+  li.appendChild(dot);
+  li.appendChild(lbl);
+  li.appendChild(val);
+  return li;
 }
 
 // --- Activity matrix (chart=state, issue #981) ---

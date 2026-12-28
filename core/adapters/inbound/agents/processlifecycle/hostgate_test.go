@@ -213,17 +213,7 @@ func TestUndeclaredHostGateOutcomeIsCountedNotDropped(t *testing.T) {
 func TestNonDarwinHostGateReportsOnlyNotEvaluated(t *testing.T) {
 	_, files := parsePackageSources(t, ".")
 
-	found := map[string][]string{} // file -> outcome identifiers named in hostGateFor
-	for name, file := range files {
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != "hostGateFor" || fn.Recv != nil {
-				continue
-			}
-			base := filepath.Base(name)
-			found[base] = append(found[base], hostGateOutcomeIdentsIn(fn))
-		}
-	}
+	found := hostGateOutcomesByFile(files)
 
 	// Vacuity floor: one per platform file. A scan that found none reports no
 	// violations and is indistinguishable from a clean package.
@@ -247,6 +237,23 @@ func TestNonDarwinHostGateReportsOnlyNotEvaluated(t *testing.T) {
 				file, named)
 		}
 	}
+}
+
+// hostGateOutcomesByFile maps the base name of every file that declares
+// hostGateFor to the outcome identifiers that function names.
+func hostGateOutcomesByFile(files map[string]*ast.File) map[string][]string {
+	found := map[string][]string{}
+	for name, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Name.Name != "hostGateFor" || fn.Recv != nil {
+				continue
+			}
+			base := filepath.Base(name)
+			found[base] = append(found[base], hostGateOutcomeIdentsIn(fn))
+		}
+	}
+	return found
 }
 
 // hostGateOutcomeIdentsIn returns the hostGate* outcome identifiers a function

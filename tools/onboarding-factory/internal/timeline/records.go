@@ -196,6 +196,29 @@ func uiEntry(line []byte) (Entry, lineResult) {
 // live check on 2026-12-17 left an empty daemon.log for a one-turn run.
 var goLogPrefix = regexp.MustCompile(`^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})(\.\d{1,9})? (.*)$`)
 
+// logLine is one daemon.log line that carries goLogPrefix's prefix.
+type logLine struct {
+	at          time.Time
+	wholeSecond bool // the stamp has no fraction
+	text        string
+}
+
+// parseLogLine reads the prefix in the zone the caller names, and reports
+// false for a line that carries none or whose stamp is not a time.
+func parseLogLine(line []byte, zone *time.Location) (logLine, bool) {
+	m := goLogPrefix.FindSubmatch(line)
+	if m == nil {
+		return logLine{}, false
+	}
+	// time.Parse accepts a fraction after the seconds the layout
+	// does not name, so one layout reads both shapes.
+	ts, err := time.ParseInLocation("2006/01/02 15:04:05", string(m[1])+string(m[2]), zone)
+	if err != nil {
+		return logLine{}, false
+	}
+	return logLine{at: ts, wholeSecond: len(m[2]) == 0, text: string(m[3])}, true
+}
+
 // readLog reads daemon.log. A line without the prefix (a panic's stack, a
 // continuation) is counted as untimed. The prefix carries no zone, so the
 // stamps are read in the zone the caller names, and the header says which.
@@ -206,21 +229,15 @@ func (b *bundle) readLog(rel string) laneRead {
 		var first time.Time
 		wholeSeconds := false
 		src := readSource(file, b.eachLine, func(_ int, line []byte) lineResult {
-			m := goLogPrefix.FindSubmatch(line)
-			if m == nil {
-				return lineUntimed
-			}
-			// time.Parse accepts a fraction after the seconds the layout
-			// does not name, so one layout reads both shapes.
-			ts, err := time.ParseInLocation("2006/01/02 15:04:05", string(m[1])+string(m[2]), b.logZone)
-			if err != nil {
+			l, ok := parseLogLine(line, b.logZone)
+			if !ok {
 				return lineUntimed
 			}
 			if first.IsZero() {
-				first = ts
+				first = l.at
 			}
-			wholeSeconds = wholeSeconds || len(m[2]) == 0
-			lr.entries = append(lr.entries, Entry{TS: ts.UnixMilli(), Lane: LaneLog, Source: file, Summary: string(m[3])})
+			wholeSeconds = wholeSeconds || l.wholeSecond
+			lr.entries = append(lr.entries, Entry{TS: l.at.UnixMilli(), Lane: LaneLog, Source: file, Summary: l.text})
 			return lineTimed
 		})
 		if src.Entries > 0 {

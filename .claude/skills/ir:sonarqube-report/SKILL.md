@@ -19,11 +19,22 @@ secret), so `tools/sonarqube-report.sh` runs directly.
 script fails fast with a clear message naming which one — report that
 directly rather than guessing values.
 
-Also: this skill cannot trigger a new analysis. Fresh data depends on a
-scanner (`sonar-scanner` / a CI action)
-having already run against this project — this skill only *reads*
-whatever the last scan uploaded. If no CI scan is wired up yet, say so
-rather than treating an empty/stale result as "no issues."
+The findings are as old as the last scan. No CI job and no automatic
+analysis scans this repo: `tools/sonar-scan.sh` does, run by hand on the
+build host. It scans a clean copy of `origin/main` and publishes the result
+(about two minutes, macOS arm64). Before you call a finding current or gone,
+read when that last happened and for which commit:
+
+```bash
+tools/sonarqube-report.sh "project_analyses/search?project=<key>&ps=1" | jq '.analyses[0] | {date, revision}'
+```
+
+where `<key>` is `SONAR_PROJECT_KEY` from `.env`. If `main` has moved on since
+that commit, say so in the report rather than treating a stale result as "no
+issues". Run the scan itself only when the user asks for fresh data: it replaces
+what everyone sees for `main`. `tools/sonar-scan.sh --trial` checks that a scan of
+`HEAD` works, but its findings cannot be read (HTTP 403 for every branch except
+`main` on this project's plan).
 
 ## Workflow
 
@@ -129,7 +140,8 @@ full writeup.
   look. If the user wants a finding turned into follow-up work, that's a
   separate, explicit ask.
 - **Read-only.** Never call an endpoint that would mutate issue state
-  (assign, resolve, add comment) — this skill only reads.
+  (assign, resolve, add comment) — this skill only reads. Publishing a scan is
+  the one write, and only on request (above).
 - **No local/offline fallback if `.env` is missing.** Don't invent or
   guess `SONAR_ORGANIZATION`/`SONAR_PROJECT_KEY` values — surface the
   script's `env var required` error directly.

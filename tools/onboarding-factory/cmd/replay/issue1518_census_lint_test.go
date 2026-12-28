@@ -489,20 +489,7 @@ func TestNoCommentRestatesALiveCensusFigure(t *testing.T) {
 
 	// Exemptions first, so the two existence checks can see which sites each
 	// entry actually claims.
-	claimed := make([][]censusFigureSite, len(coincidentalCensusFigures))
-	var unexplained []censusFigureSite
-	for _, s := range sites {
-		matched := false
-		for i, ex := range coincidentalCensusFigures {
-			if s.File == ex.File && strings.Contains(s.Text, ex.Marker) {
-				claimed[i] = append(claimed[i], s)
-				matched = true
-			}
-		}
-		if !matched {
-			unexplained = append(unexplained, s)
-		}
-	}
+	claimed, unexplained := claimByExemption(sites)
 
 	files := packageGoFiles(t)
 	for i, ex := range coincidentalCensusFigures {
@@ -532,6 +519,25 @@ func TestNoCommentRestatesALiveCensusFigure(t *testing.T) {
 			"censusFigureExemption naming the site and saying why.",
 			len(unexplained), b.String())
 	}
+}
+
+// claimByExemption splits sites into those each coincidentalCensusFigures entry
+// claims, indexed like that list, and those no entry claims.
+func claimByExemption(sites []censusFigureSite) (claimed [][]censusFigureSite, unexplained []censusFigureSite) {
+	claimed = make([][]censusFigureSite, len(coincidentalCensusFigures))
+	for _, s := range sites {
+		matched := false
+		for i, ex := range coincidentalCensusFigures {
+			if s.File == ex.File && strings.Contains(s.Text, ex.Marker) {
+				claimed[i] = append(claimed[i], s)
+				matched = true
+			}
+		}
+		if !matched {
+			unexplained = append(unexplained, s)
+		}
+	}
+	return claimed, unexplained
 }
 
 // corpusCensus is the synthetic census the corpus runs against.
@@ -711,22 +717,7 @@ func runCensusFigureLintCase(t *testing.T, wanted figureFielder, tc censusFigure
 // own reason: a number that documents behaviour but is not produced by it
 // drifts silently and is then quoted with full confidence.
 func TestCensusFigureFloorIsCalibrated(t *testing.T) {
-	files := packageGoFiles(t)
-
-	// collisions[v] is how many comment sites in this package carry a bare v.
-	// Measured by asking the detector for EVERY value, which is the floor
-	// lowered to nothing and widened to everything.
-	collisions := map[int]int{}
-	for name, src := range files {
-		sites, err := scanCommentsForFigures(name, src, everyInteger{})
-		if err != nil {
-			t.Fatalf("parsing %s: %v", name, err)
-		}
-		for _, s := range sites {
-			collisions[s.Value]++
-		}
-	}
-
+	collisions := commentSitesPerInteger(t)
 	wanted, skipped := checkedCensusFigures(censusOfTheCommittedCatalog, censusFigureFloor)
 
 	t.Log("census figures and whether censusFigureFloor lets them be checked:")
@@ -746,12 +737,7 @@ func TestCensusFigureFloorIsCalibrated(t *testing.T) {
 		{0, 9}, {10, 19}, {20, 49}, {50, 99}, {100, 199}, {200, 499}, {500, 999},
 	}
 	for _, b := range buckets {
-		occurrences := 0
-		for v, n := range collisions {
-			if v >= b.lo && v <= b.hi {
-				occurrences += n
-			}
-		}
+		occurrences := sitesBetween(collisions, b.lo, b.hi)
 		span := b.hi - b.lo + 1
 		t.Logf("  value %4d-%-4d  %4d occurrence(s) over %4d candidate value(s)  %.2f per value",
 			b.lo, b.hi, occurrences, span, float64(occurrences)/float64(span))
@@ -789,4 +775,33 @@ func TestCensusFigureFloorIsCalibrated(t *testing.T) {
 				censusFigureFloor, f.name, f.value, collisions[f.value], noisyEnough)
 		}
 	}
+}
+
+// commentSitesPerInteger returns, for every value v, how many comment sites in
+// this package carry a bare v. Measured by asking the detector for EVERY value,
+// which is the floor lowered to nothing and widened to everything.
+func commentSitesPerInteger(t *testing.T) map[int]int {
+	t.Helper()
+	collisions := map[int]int{}
+	for name, src := range packageGoFiles(t) {
+		sites, err := scanCommentsForFigures(name, src, everyInteger{})
+		if err != nil {
+			t.Fatalf("parsing %s: %v", name, err)
+		}
+		for _, s := range sites {
+			collisions[s.Value]++
+		}
+	}
+	return collisions
+}
+
+// sitesBetween sums the comment sites of every value from lo to hi, inclusive.
+func sitesBetween(collisions map[int]int, lo, hi int) int {
+	occurrences := 0
+	for v, n := range collisions {
+		if v >= lo && v <= hi {
+			occurrences += n
+		}
+	}
+	return occurrences
 }

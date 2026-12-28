@@ -489,13 +489,13 @@ final class DaemonHealthTests: XCTestCase {
                      "a healthy daemon must render no banner at all")
     }
 
-    func testStalledLocalDaemonProducesABanner() {
+    func testStalledLocalDaemonProducesABanner() throws {
         let items = faults(local: Self.stalled)
         XCTAssertEqual(items.count, 1)
         let summary = DaemonErrorSummary(items: items)
         XCTAssertEqual(summary?.count, 1)
         XCTAssertEqual(summary?.text, "Irrlicht has a problem")
-        XCTAssertFalse(try! XCTUnwrap(items.first).reason.isEmpty,
+        XCTAssertFalse(try XCTUnwrap(items.first).reason.isEmpty,
                        "the reason is what tells two faults sharing a title apart")
     }
 

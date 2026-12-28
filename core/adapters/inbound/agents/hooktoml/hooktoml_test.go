@@ -656,6 +656,53 @@ func TestEnsureInstalled_ModelsAMultiLineArray(t *testing.T) {
 	}
 }
 
+// scannerVerdictCase is one row of TestScannerRefusals_Corpus.
+type scannerVerdictCase struct {
+	name string
+	doc  string
+	// refuseNaming is the fragment the refusal must name; "" means the
+	// document must be ACCEPTED by both entry points.
+	refuseNaming string
+	// line, when non-zero, is the 1-based line the refusal must point at.
+	line int
+}
+
+// assertVerdict grades what the entry point named label answered for the row's
+// document, which lies at path: no error when it must be accepted, a refusal
+// naming the construct, the file and the line when it must not.
+func (tc scannerVerdictCase) assertVerdict(t *testing.T, label, path string, err error) {
+	t.Helper()
+	if tc.refuseNaming == "" {
+		if err != nil {
+			t.Errorf("%s refused a document it must accept: %v", label, err)
+		}
+		return
+	}
+	if err == nil {
+		t.Errorf("%s accepted a document it must refuse", label)
+		return
+	}
+	if !errors.Is(err, ErrUnsafe) {
+		t.Errorf("%s: error %v does not wrap ErrUnsafe", label, err)
+	}
+	var unsafe *UnsafeConstructError
+	if !errors.As(err, &unsafe) {
+		t.Fatalf("%s: error %v is not an *UnsafeConstructError", label, err)
+	}
+	if !strings.Contains(unsafe.Construct, tc.refuseNaming) {
+		t.Errorf("%s: refusal names %q, want it to mention %q", label, unsafe.Construct, tc.refuseNaming)
+	}
+	if unsafe.Path != path {
+		t.Errorf("%s: refusal names path %q, want %q", label, unsafe.Path, path)
+	}
+	if tc.line != 0 && unsafe.Line != tc.line {
+		t.Errorf("%s: refusal points at line %d, want %d", label, unsafe.Line, tc.line)
+	}
+	if !strings.Contains(err.Error(), path) {
+		t.Errorf("%s: rendered message %q does not name the file — it is what the wizard shows", label, err.Error())
+	}
+}
+
 // TestScannerRefusals_Corpus is the committed mutation evidence for every
 // construct the scanner still refuses after #1753 widened it, and — the half
 // that carries the value — for the documents it must NOT refuse. A scanner
@@ -669,15 +716,7 @@ func TestEnsureInstalled_ModelsAMultiLineArray(t *testing.T) {
 // topLevelKeyLine for the top-level scalar) and #1753 is the ticket where one
 // of them refusing while the other did not would have been invisible.
 func TestScannerRefusals_Corpus(t *testing.T) {
-	cases := []struct {
-		name string
-		doc  string
-		// refuseNaming is the fragment the refusal must name; "" means the
-		// document must be ACCEPTED by both entry points.
-		refuseNaming string
-		// line, when non-zero, is the 1-based line the refusal must point at.
-		line int
-	}{
+	cases := []scannerVerdictCase{
 		// --- still refused ---
 		{"triple-quoted basic string", "a = \"\"\"\nx\n\"\"\"\n", "triple-quoted", 1},
 		{"triple-quoted literal string", "k = 1\nb = '''\nx\n'''\n", "triple-quoted", 2},
@@ -719,35 +758,7 @@ func TestScannerRefusals_Corpus(t *testing.T) {
 			// NamesTheDelete.
 
 			for label, err := range map[string]error{"HookBlocks": blocksErr, "TopLevelBool": scalarErr} {
-				if tc.refuseNaming == "" {
-					if err != nil {
-						t.Errorf("%s refused a document it must accept: %v", label, err)
-					}
-					continue
-				}
-				if err == nil {
-					t.Errorf("%s accepted a document it must refuse", label)
-					continue
-				}
-				if !errors.Is(err, ErrUnsafe) {
-					t.Errorf("%s: error %v does not wrap ErrUnsafe", label, err)
-				}
-				var unsafe *UnsafeConstructError
-				if !errors.As(err, &unsafe) {
-					t.Fatalf("%s: error %v is not an *UnsafeConstructError", label, err)
-				}
-				if !strings.Contains(unsafe.Construct, tc.refuseNaming) {
-					t.Errorf("%s: refusal names %q, want it to mention %q", label, unsafe.Construct, tc.refuseNaming)
-				}
-				if unsafe.Path != path {
-					t.Errorf("%s: refusal names path %q, want %q", label, unsafe.Path, path)
-				}
-				if tc.line != 0 && unsafe.Line != tc.line {
-					t.Errorf("%s: refusal points at line %d, want %d", label, unsafe.Line, tc.line)
-				}
-				if !strings.Contains(err.Error(), path) {
-					t.Errorf("%s: rendered message %q does not name the file — it is what the wizard shows", label, err.Error())
-				}
+				tc.assertVerdict(t, label, path, err)
 			}
 		})
 	}
@@ -760,7 +771,7 @@ func TestScannerRefusals_Corpus(t *testing.T) {
 // inside a multi-line array, no line is a header, a comment or a key.
 //
 // They exist because the property test did NOT catch it. Deleting
-// scanDocument's `if depth == 0` guard left the entire suite — 4000 generated
+// scanDocument's `if array.depth == 0` guard left the entire suite — 4000 generated
 // documents included — green, because every adversarial array element the
 // generator emitted was a QUOTED string, and `"[[hooks]]"` starts with a
 // quote and is header-shaped to nobody. The shape that bites is a bare nested

@@ -254,9 +254,13 @@ final class InMemoryDefaults: UserDefaults {
     /// observed to schedule a write-back. Forwarding any of these to the
     /// superclass would reach the daemon and could create a file — the exact
     /// outcome this type exists to make impossible.
-    override func removePersistentDomain(forName domainName: String) {}
+    override func removePersistentDomain(forName domainName: String) {
+        // Deliberately not forwarded, see above.
+    }
 
-    override func setPersistentDomain(_ domain: [String: Any], forName domainName: String) {}
+    override func setPersistentDomain(_ domain: [String: Any], forName domainName: String) {
+        // Deliberately not forwarded, as above: this object has no persistent domain.
+    }
 
     /// `nil`, never the store: this object HAS no persistent domain, and
     /// answering with the dictionary would say the opposite — that the values a
@@ -266,9 +270,13 @@ final class InMemoryDefaults: UserDefaults {
         nil
     }
 
-    override func addSuite(named suiteName: String) {}
+    override func addSuite(named suiteName: String) {
+        // Deliberately not forwarded: a suite would make reads leave this store.
+    }
 
-    override func removeSuite(named suiteName: String) {}
+    override func removeSuite(named suiteName: String) {
+        // Nothing to remove: `addSuite` adds none.
+    }
 
     /// There is nothing to flush. Answering `true` keeps callers that check the
     /// result on the success path.

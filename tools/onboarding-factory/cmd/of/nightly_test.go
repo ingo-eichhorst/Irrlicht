@@ -16,8 +16,8 @@ import (
 )
 
 // nightlyCase is one row of testdata/nightly/cases.json, which holds the rows as
-// data (a table of this many same-shape rows in Go fails SonarCloud's
-// duplication gate). The row says what the driver recorded; the want_ fields say
+// data (SonarQube Cloud counts a table of this many same-shape rows in Go as
+// duplicated code). The row says what the driver recorded; the want_ fields say
 // what the judge must decide.
 type nightlyCase struct {
 	Name              string            `json:"name"`
@@ -179,37 +179,44 @@ func TestNightlyJudge(t *testing.T) {
 			for _, cv := range rep.Cells {
 				cells[cv.Agent+"/"+cv.Cell] = cv
 			}
-			for k, want := range c.WantCells {
-				if got := cells[k].Verdict; got != want {
-					t.Errorf("%s: verdict %q, want %q (%s)", k, got, want, cells[k].Reason)
-				}
-			}
-			for k, want := range c.WantCellReasons {
-				if got := cells[k].Reason; got != want {
-					t.Errorf("%s: reason %q, want %q", k, got, want)
-				}
-			}
-			for k, want := range c.WantAttribution {
-				if got := cells[k].Attribution; got != want {
-					t.Errorf("%s: attribution %q, want %q", k, got, want)
-				}
-			}
-			for k, want := range c.WantBundle {
-				if got := cells[k].Bundle; got != want {
-					t.Errorf("%s: bundle %q, want %q", k, got, want)
-				}
-			}
-			for _, k := range c.WantFlaky {
-				if !cells[k].Flaky {
-					t.Errorf("%s: not flagged flaky", k)
-				}
-			}
+			assertCells(t, cells, c)
 			for _, want := range c.WantReasons {
 				if !strings.Contains(strings.Join(rep.Reasons, "\n"), want) {
 					t.Errorf("night reasons %v lack %q", rep.Reasons, want)
 				}
 			}
 		})
+	}
+}
+
+// assertCells checks the judged cells, keyed by agent/cell, against what c wants
+// of them.
+func assertCells(t *testing.T, cells map[string]cellVerdict, c nightlyCase) {
+	t.Helper()
+	for k, want := range c.WantCells {
+		if got := cells[k].Verdict; got != want {
+			t.Errorf("%s: verdict %q, want %q (%s)", k, got, want, cells[k].Reason)
+		}
+	}
+	for k, want := range c.WantCellReasons {
+		if got := cells[k].Reason; got != want {
+			t.Errorf("%s: reason %q, want %q", k, got, want)
+		}
+	}
+	for k, want := range c.WantAttribution {
+		if got := cells[k].Attribution; got != want {
+			t.Errorf("%s: attribution %q, want %q", k, got, want)
+		}
+	}
+	for k, want := range c.WantBundle {
+		if got := cells[k].Bundle; got != want {
+			t.Errorf("%s: bundle %q, want %q", k, got, want)
+		}
+	}
+	for _, k := range c.WantFlaky {
+		if !cells[k].Flaky {
+			t.Errorf("%s: not flagged flaky", k)
+		}
 	}
 }
 
@@ -395,16 +402,7 @@ func TestNightlySelect(t *testing.T) {
 		}
 		total := 0
 		for _, a := range view.Agents {
-			got, err := selectNightlyCells(realRoot, a, "core")
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, n := range got {
-				if !matrix.IsCoreScenario(n) {
-					t.Errorf("%s: core selected %q, which is not a core scenario", a, n)
-				}
-			}
-			total += len(got)
+			total += assertCoreSelection(t, realRoot, a)
 		}
 		if total == 0 {
 			t.Fatal("core selected no cell for any agent: the selection is vacuous")
@@ -416,6 +414,22 @@ func TestNightlySelect(t *testing.T) {
 			t.Fatalf("exit %d, want 2", code)
 		}
 	})
+}
+
+// assertCoreSelection requires --cells core to select nothing but core scenarios
+// for agent, and returns how many it selected.
+func assertCoreSelection(t *testing.T, root, agent string) int {
+	t.Helper()
+	got, err := selectNightlyCells(root, agent, "core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range got {
+		if !matrix.IsCoreScenario(n) {
+			t.Errorf("%s: core selected %q, which is not a core scenario", agent, n)
+		}
+	}
+	return len(got)
 }
 
 func firstObservedCell(t *testing.T, root string) (agent, cell string) {

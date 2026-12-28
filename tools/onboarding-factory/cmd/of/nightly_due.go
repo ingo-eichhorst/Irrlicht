@@ -100,21 +100,27 @@ func (f dueFacts) history() dueHistory {
 			h.probe = r
 		}
 		if onLatest && len(missingCells(f.Core, r.Cells)) == 0 {
-			h.nights++
-			if r.Concluded {
-				h.core = r
-				if r.verdict() != verdictRed {
-					h.held = firstNonEmpty(r.Scheduled, h.held)
-				}
-			} else {
-				h.open = r
-			}
+			h.addCoreNight(r)
 		}
 		if r.Concluded {
 			h.last = r
 		}
 	}
 	return h
+}
+
+// addCoreNight takes in a core night on the latest version, the next one by
+// start time.
+func (h *dueHistory) addCoreNight(r *agentRun) {
+	h.nights++
+	if !r.Concluded {
+		h.open = r
+		return
+	}
+	h.core = r
+	if r.verdict() != verdictRed {
+		h.held = firstNonEmpty(r.Scheduled, h.held)
+	}
 }
 
 // decideDue is the due table (docs/onboarding-nightly.md, "The scheduled night").
@@ -149,7 +155,15 @@ func decideDue(f dueFacts, now time.Time) dueAnswer {
 	if age := calendarDays(h.last.Start, now); age >= canaryAfterDays {
 		return answer(dueCanary, "nothing new since %s, and the last concluded run is from %s, %d days ago", f.Latest, h.last.day(), age)
 	}
-	rests := fmt.Sprintf("%s is the verified version", f.Latest)
+	return answer(dueSkip, "%s", h.restsOn(f.Latest, unexplained))
+}
+
+// restsOn says why a skipped agent needs no run: its last concluded core night
+// on latest (unexplained: a red one that nothing attributes to the version), or
+// else that latest is the verified version, and the last concluded run when that
+// is another one. h.last must be set.
+func (h dueHistory) restsOn(latest string, unexplained bool) string {
+	rests := fmt.Sprintf("%s is the verified version", latest)
 	if h.core != nil {
 		rests = fmt.Sprintf("the core night of %s on %s was %s", h.core.day(), h.core.Version, h.core.verdict())
 		if unexplained {
@@ -161,7 +175,7 @@ func decideDue(f dueFacts, now time.Time) dueAnswer {
 	if h.last != h.core {
 		rests += fmt.Sprintf("; the last concluded run, on %s, was %s", h.last.day(), h.last.verdict())
 	}
-	return answer(dueSkip, "%s", rests)
+	return rests
 }
 
 // calendarDays counts the midnights (UTC) between two times.

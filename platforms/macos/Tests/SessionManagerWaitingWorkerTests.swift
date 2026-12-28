@@ -43,7 +43,7 @@ final class SessionManagerWaitingWorkerTests: XCTestCase {
     /// was asked for during the last install only, or nil having failed.
     private func keysAskedInstalling(_ prior: [[AgentGroup]], then last: [AgentGroup],
                                      enabling events: [NotificationEvent] = [.waiting],
-                                     before: (SessionManager) -> Void = { _ in }) -> Set<String>? {
+                                     before: (SessionManager) -> Void = { _ in /* nothing extra to set up */ }) -> Set<String>? {
         let store = InMemoryDefaults()
         for event in events { store.set(true, forKey: event.enabledKey) }
         let manager = SessionManager(defaults: store)

@@ -133,6 +133,85 @@ var routedAccountBodies = map[string]string{
 	openrouteraccountapi.Name: `{"data":{"byok_usage":0,"limit":5,"limit_remaining":4,"total_credits":9,"total_usage":1}}`,
 }
 
+// routedFleet is every routed provider's account API over one shared poller, each
+// with a transport of its own that answers from routedAccountBodies.
+type routedFleet struct {
+	apis       []routedAccountAPI
+	transports map[string]*fixedBodyTransport // by permission name
+}
+
+func newRoutedFleet(t *testing.T) *routedFleet {
+	t.Helper()
+	poller := services.NewAccountPoller()
+	fleet := &routedFleet{transports: map[string]*fixedBodyTransport{}}
+	for _, provider := range routedAccountProviders {
+		id := provider.permission
+		if routedAccountBodies[id] == "" {
+			t.Fatalf("routedAccountBodies has no answer for %s", id)
+		}
+		reader, err := provider.newReader(func(string, map[string]struct{}) (map[string]string, error) {
+			return map[string]string{"ANTHROPIC_BASE_URL": "https://" + provider.key.Host + "/anthropic", "ANTHROPIC_AUTH_TOKEN": provider.key.KeyPrefix + "k-" + id}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fleet.transports[id] = &fixedBodyTransport{body: routedAccountBodies[id]}
+		fleet.apis = append(fleet.apis, newRoutedAccountAPI(provider, poller, fleet.transports[id], reader))
+	}
+	return fleet
+}
+
+func (f *routedFleet) sweepAll(t *testing.T) {
+	t.Helper()
+	for _, api := range f.apis {
+		sweepOnce(t, api.provider.permission, api)
+	}
+}
+
+func (f *routedFleet) fetches(provider routedAccountProvider) int {
+	return int(f.transports[provider.permission].calls.Load())
+}
+
+// requireCachedSecondSweep checks after two sweeps that only the first one
+// fetched, once per destination.
+func (f *routedFleet) requireCachedSecondSweep(t *testing.T) {
+	t.Helper()
+	for _, provider := range routedAccountProviders {
+		if got, want := f.fetches(provider), polledDestinations(provider); got != want {
+			t.Fatalf("%s: fetches = %d before the revoke, want %d (the second sweep reads the cache)", provider.permission, got, want)
+		}
+	}
+}
+
+// revoke turns off the consent row called permission, as the daemon offers it.
+func (f *routedFleet) revoke(t *testing.T, permission string) {
+	t.Helper()
+	revoked := false
+	for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, f.apis, mistralVibeAPI{}, copilotAccountAPI{})) {
+		if row.Identity.Name == permission {
+			if err := row.Permissions[0].Remove(); err != nil {
+				t.Fatal(err)
+			}
+			revoked = true
+		}
+	}
+	if !revoked {
+		t.Fatalf("the consent catalog has no %s row", permission)
+	}
+}
+
+// polledDestinations is how many of the provider's destinations one session on
+// key.Host sends to: that host's only, and a provider with regions has more.
+func polledDestinations(provider routedAccountProvider) int {
+	n := 0
+	for _, d := range provider.destinations {
+		if strings.HasPrefix(d.URL, "https://"+provider.key.Host+"/") {
+			n++
+		}
+	}
+	return n
+}
+
 // TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly drives every routed
 // provider over the one shared poller, through the consent rows the daemon
 // offers: turning one row off drops that provider's cached readings at once
@@ -142,69 +221,19 @@ var routedAccountBodies = map[string]string{
 func TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly(t *testing.T) {
 	for _, stopped := range routedAccountProviders {
 		t.Run(stopped.permission, func(t *testing.T) {
-			poller := services.NewAccountPoller()
-			transports := map[string]*fixedBodyTransport{}
-			var apis []routedAccountAPI
-			for _, provider := range routedAccountProviders {
-				id := provider.permission
-				if routedAccountBodies[id] == "" {
-					t.Fatalf("routedAccountBodies has no answer for %s", id)
-				}
-				reader, err := provider.newReader(func(string, map[string]struct{}) (map[string]string, error) {
-					return map[string]string{"ANTHROPIC_BASE_URL": "https://" + provider.key.Host + "/anthropic", "ANTHROPIC_AUTH_TOKEN": provider.key.KeyPrefix + "k-" + id}, nil
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				transports[id] = &fixedBodyTransport{body: routedAccountBodies[id]}
-				apis = append(apis, newRoutedAccountAPI(provider, poller, transports[id], reader))
-			}
-			sweepAll := func() {
-				t.Helper()
-				for _, api := range apis {
-					sweepOnce(t, api.provider.permission, api)
-				}
-			}
+			fleet := newRoutedFleet(t)
+			fleet.sweepAll(t)
+			fleet.sweepAll(t)
+			fleet.requireCachedSecondSweep(t)
 
-			// One session on key.Host sends to that host's destinations only: a
-			// provider with regions has more.
-			polled := func(provider routedAccountProvider) int {
-				n := 0
-				for _, d := range provider.destinations {
-					if strings.HasPrefix(d.URL, "https://"+provider.key.Host+"/") {
-						n++
-					}
-				}
-				return n
-			}
-
-			sweepAll()
-			sweepAll()
+			fleet.revoke(t, stopped.permission)
+			fleet.sweepAll(t)
 			for _, provider := range routedAccountProviders {
-				if got, want := int(transports[provider.permission].calls.Load()), polled(provider); got != want {
-					t.Fatalf("%s: fetches = %d before the revoke, want %d (the second sweep reads the cache)", provider.permission, got, want)
-				}
-			}
-
-			revoked := false
-			for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, apis, mistralVibeAPI{}, copilotAccountAPI{})) {
-				if row.Identity.Name == stopped.permission {
-					if err := row.Permissions[0].Remove(); err != nil {
-						t.Fatal(err)
-					}
-					revoked = true
-				}
-			}
-			if !revoked {
-				t.Fatalf("the consent catalog has no %s row", stopped.permission)
-			}
-			sweepAll()
-			for _, provider := range routedAccountProviders {
-				want := polled(provider)
+				want := polledDestinations(provider)
 				if provider.permission == stopped.permission {
 					want *= 2
 				}
-				if got := int(transports[provider.permission].calls.Load()); got != want {
+				if got := fleet.fetches(provider); got != want {
 					t.Errorf("after revoking %s, %s: fetches = %d, want %d", stopped.permission, provider.permission, got, want)
 				}
 			}

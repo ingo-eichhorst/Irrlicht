@@ -212,6 +212,29 @@ func TestLedgerCountsTheFixture(t *testing.T) {
 	if got.Agent != "codex" || got.ExecutionProfile != "cli-local" {
 		t.Errorf("agent/profile = %q/%q; want codex/cli-local", got.Agent, got.ExecutionProfile)
 	}
+	assertFixtureSettled(t, got)
+
+	if got.Runs.Root != runs || got.Runs.Missing != "" {
+		t.Errorf("runs root=%q missing=%q; want root %q and nothing missing", got.Runs.Root, got.Runs.Missing, runs)
+	}
+	assertFixtureRunCounts(t, got)
+	assertFixtureRunList(t, got)
+	if got.Runs.Unmatched != 0 || len(got.Runs.Unreadable) != 0 {
+		t.Errorf("unmatched=%d unreadable=%v; want none", got.Runs.Unmatched, got.Runs.Unreadable)
+	}
+
+	if got.Holds.Held != 1 || got.Holds.NotExplained != 1 {
+		t.Errorf("holds = %d held, %d not explained; want 1 and 1", got.Holds.Held, got.Holds.NotExplained)
+	}
+	if len(got.Holds.ByReason) != 1 || got.Holds.ByReason[0].Reason != "post-turn flicker" ||
+		strings.Join(got.Holds.ByReason[0].Cells, ",") != "4-1_four" {
+		t.Errorf("holds by reason = %+v; want one group, post-turn flicker → 4-1_four", got.Holds.ByReason)
+	}
+}
+
+// assertFixtureSettled checks the settled cells and recordings ledgerRepo states.
+func assertFixtureSettled(t *testing.T, got ledgerOut) {
+	t.Helper()
 	if got.Settled.Cells != 3 || got.Settled.Recordings != 4 {
 		t.Errorf("settled = %d cells, %d recordings; want 3 cells, 4 recordings", got.Settled.Cells, got.Settled.Recordings)
 	}
@@ -227,10 +250,12 @@ func TestLedgerCountsTheFixture(t *testing.T) {
 	if len(got.Settled.List) != 3 {
 		t.Errorf("settled list has %d cells; want 3: %+v", len(got.Settled.List), got.Settled.List)
 	}
+}
 
-	if got.Runs.Root != runs || got.Runs.Missing != "" {
-		t.Errorf("runs root=%q missing=%q; want root %q and nothing missing", got.Runs.Root, got.Runs.Missing, runs)
-	}
+// assertFixtureRunCounts checks the run, retry and outcome counts ledgerBundles
+// states.
+func assertFixtureRunCounts(t *testing.T, got ledgerOut) {
+	t.Helper()
 	if intOr(got.Runs.Total, -1) != 4 {
 		t.Errorf("runs total = %d; want 4", intOr(got.Runs.Total, -1))
 	}
@@ -245,6 +270,12 @@ func TestLedgerCountsTheFixture(t *testing.T) {
 	if len(got.Runs.Outcomes) != 3 {
 		t.Errorf("outcomes = %v; want exactly promoted, STAGED, ERROR", got.Runs.Outcomes)
 	}
+}
+
+// assertFixtureRunList checks each of ledgerBundles' runs: its outcome, and
+// that b3 alone is a retry.
+func assertFixtureRunList(t *testing.T, got ledgerOut) {
+	t.Helper()
 	byRun := map[string]string{}
 	retry := map[string]bool{}
 	for _, r := range got.Runs.List {
@@ -258,17 +289,6 @@ func TestLedgerCountsTheFixture(t *testing.T) {
 	}
 	if !retry["b3"] || retry["b1"] || retry["b2"] || retry["b4"] {
 		t.Errorf("retry flags = %v; want only b3", retry)
-	}
-	if got.Runs.Unmatched != 0 || len(got.Runs.Unreadable) != 0 {
-		t.Errorf("unmatched=%d unreadable=%v; want none", got.Runs.Unmatched, got.Runs.Unreadable)
-	}
-
-	if got.Holds.Held != 1 || got.Holds.NotExplained != 1 {
-		t.Errorf("holds = %d held, %d not explained; want 1 and 1", got.Holds.Held, got.Holds.NotExplained)
-	}
-	if len(got.Holds.ByReason) != 1 || got.Holds.ByReason[0].Reason != "post-turn flicker" ||
-		strings.Join(got.Holds.ByReason[0].Cells, ",") != "4-1_four" {
-		t.Errorf("holds by reason = %+v; want one group, post-turn flicker → 4-1_four", got.Holds.ByReason)
 	}
 }
 

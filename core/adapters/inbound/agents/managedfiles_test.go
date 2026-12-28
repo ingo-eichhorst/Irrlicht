@@ -10,6 +10,27 @@ import (
 	"irrlicht/core/domain/permission"
 )
 
+// coveredPermissions checks each config HookConfigs returned and gives back the
+// set of the "adapter/key" ids they cover.
+func coveredPermissions(t *testing.T, configs []ManagedUserFile) map[string]bool {
+	t.Helper()
+	covered := make(map[string]bool, len(configs))
+	for _, c := range configs {
+		id := c.Adapter + "/" + c.Key
+		if covered[id] {
+			t.Errorf("%s is listed twice by HookConfigs()", id)
+		}
+		covered[id] = true
+		if !filepath.IsAbs(c.Path) {
+			t.Errorf("%s: hook config path %q is not absolute — the recorder backs up and restores exactly this path", id, c.Path)
+		}
+		if c.Uninstall == nil {
+			t.Errorf("%s: HookConfigs() returned a nil Uninstall", id)
+		}
+	}
+	return covered
+}
+
 // TestEveryHooksPermissionIsCoveredByHookConfigs is the coverage check #1357
 // asks for: an adapter that declares a hooks permission must also declare WHERE
 // those hooks go, so both of the places that have to enumerate agent config
@@ -30,21 +51,7 @@ func TestEveryHooksPermissionIsCoveredByHookConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HookConfigs(): %v", err)
 	}
-
-	covered := make(map[string]bool, len(configs))
-	for _, c := range configs {
-		id := c.Adapter + "/" + c.Key
-		if covered[id] {
-			t.Errorf("%s is listed twice by HookConfigs()", id)
-		}
-		covered[id] = true
-		if !filepath.IsAbs(c.Path) {
-			t.Errorf("%s: hook config path %q is not absolute — the recorder backs up and restores exactly this path", id, c.Path)
-		}
-		if c.Uninstall == nil {
-			t.Errorf("%s: HookConfigs() returned a nil Uninstall", id)
-		}
-	}
+	covered := coveredPermissions(t, configs)
 
 	declared := 0
 	for _, a := range All() {

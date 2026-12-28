@@ -272,20 +272,7 @@ func TestEveryProbeKindHasACostPlan(t *testing.T) {
 	planned := map[probeKind]int{}
 	for _, p := range plans {
 		planned[p.kind]++
-		if (p.call == nil) != (p.unavailable != "") {
-			t.Errorf("%s: a plan must either measure or say why it cannot, never both and never neither "+
-				"(call!=nil: %v, unavailable: %q)", p.kind, p.call != nil, p.unavailable)
-		}
-		if p.call == nil {
-			continue
-		}
-		if p.note == "" {
-			t.Errorf("%s: a measurable plan carries no note, so its figure would arrive without its subject", p.kind)
-		}
-		if p.samples <= 0 {
-			t.Errorf("%s: a measurable plan declares n=%d — a plan that samples nothing reports a refusal for a "+
-				"reason unrelated to the machine", p.kind, p.samples)
-		}
+		checkCostPlan(t, p)
 	}
 	for _, kind := range allProbeKinds {
 		switch planned[kind] {
@@ -306,6 +293,26 @@ func TestEveryProbeKindHasACostPlan(t *testing.T) {
 		if !declared[kind] {
 			t.Errorf("cost plan names %q, which allProbeKinds does not declare — the plan has outlived its probe", kind)
 		}
+	}
+}
+
+// checkCostPlan checks that one plan is complete: it measures with a note and a
+// sample count, or says why it cannot measure.
+func checkCostPlan(t *testing.T, p probeCostPlan) {
+	t.Helper()
+	if (p.call == nil) != (p.unavailable != "") {
+		t.Errorf("%s: a plan must either measure or say why it cannot, never both and never neither "+
+			"(call!=nil: %v, unavailable: %q)", p.kind, p.call != nil, p.unavailable)
+	}
+	if p.call == nil {
+		return
+	}
+	if p.note == "" {
+		t.Errorf("%s: a measurable plan carries no note, so its figure would arrive without its subject", p.kind)
+	}
+	if p.samples <= 0 {
+		t.Errorf("%s: a measurable plan declares n=%d — a plan that samples nothing reports a refusal for a "+
+			"reason unrelated to the machine", p.kind, p.samples)
 	}
 }
 
@@ -339,17 +346,7 @@ func TestMeasureOneProbeRefusesWhenTheProbeBinaryIsMissing(t *testing.T) {
 			},
 		})
 		line := row.Render(20)
-		if !strings.Contains(line, costreport.Marker) {
-			t.Fatalf("a probe whose binary is missing produced a figure instead of a refusal: %q", line)
-		}
-		for _, want := range []string{"3 call(s) failed to answer", "not the probe's cost"} {
-			if !strings.Contains(line, want) {
-				t.Errorf("the refusal does not say what it could not do (missing %q): %q", want, line)
-			}
-		}
-		if strings.Contains(line, "median") || strings.Contains(line, "n=") {
-			t.Errorf("the refusal carries figure-shaped text a reader could quote: %q", line)
-		}
+		checkRefusalWithoutFigure(t, line)
 	})
 
 	t.Run("the vacuity guard: a probe that DOES answer still produces a figure", func(t *testing.T) {
@@ -393,6 +390,23 @@ func TestMeasureOneProbeRefusesWhenTheProbeBinaryIsMissing(t *testing.T) {
 			t.Errorf("the row hides how much of its sample it discarded: %q", line)
 		}
 	})
+}
+
+// checkRefusalWithoutFigure checks the row of a probe that never answered: it
+// says what it could not do and carries nothing that reads as a measurement.
+func checkRefusalWithoutFigure(t *testing.T, line string) {
+	t.Helper()
+	if !strings.Contains(line, costreport.Marker) {
+		t.Fatalf("a probe whose binary is missing produced a figure instead of a refusal: %q", line)
+	}
+	for _, want := range []string{"3 call(s) failed to answer", "not the probe's cost"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the refusal does not say what it could not do (missing %q): %q", want, line)
+		}
+	}
+	if strings.Contains(line, "median") || strings.Contains(line, "n=") {
+		t.Errorf("the refusal carries figure-shaped text a reader could quote: %q", line)
+	}
 }
 
 // TestMeasureProbeCosts is the generator. Skipped unless asked for.

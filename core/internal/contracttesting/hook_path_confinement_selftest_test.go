@@ -54,7 +54,7 @@ func confinementArmBuilders() []armBuilder {
 	return []armBuilder{
 		{"in_tree_path_accepted", func(t *testing.T, brk receiverBreak) func(armT) {
 			r := fakePathReceiver(brk)
-			inTree := r.WriteTranscript(t, mkSubdir(t, r.Root(t), "in-tree"))
+			inTree := r.WriteTranscript(t, mkSubdir(t, r.Root(t), inTreeDir))
 			rut := r.New(t)
 			return func(at armT) { assertInTreeAccepted(at, r, rut, inTree) }
 		}},

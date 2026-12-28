@@ -51,28 +51,7 @@ func TestMinimaxAccountAPI_QuotaReachesTheSessionJSON(t *testing.T) {
 
 			d.answer(true)
 			rl := d.sweepUntil("the quota", func(rl map[string]any) bool { return rl != nil })
-			windows, _ := rl["windows"].([]any)
-			var got []string
-			for _, w := range windows {
-				w := w.(map[string]any)
-				got = append(got, fmt.Sprintf("%v min %v%% until %.0f", w["window_minutes"], w["used_percent"], w["resets_at"]))
-			}
-			want := fmt.Sprintf("300 min 8%% until %d, 10080 min 19%% until %d", now.Add(time.Hour).Unix(), now.Add(120*time.Hour).Unix())
-			if s := strings.Join(got, ", "); s != want {
-				t.Errorf("windows = %s, want %s", s, want)
-			}
-			for field, want := range map[string]any{
-				"provider": "minimax", "product": "MiniMax Coding Plan", "observation_source": "account_api", "attribution_quality": "confirmed",
-			} {
-				if rl[field] != want {
-					t.Errorf("%s = %v, want %v", field, rl[field], want)
-				}
-			}
-			for _, field := range []string{"plan_type", "confirmed_account_ref", "quota_id", "credits", "reached_type"} {
-				if v, present := rl[field]; present {
-					t.Errorf("%s = %v, but the response does not name one", field, v)
-				}
-			}
+			assertDocumentedQuota(t, rl, now)
 			requests, refused := standIn.seen()
 			if len(requests) != 1 || requests[0] != "GET "+host+minimaxPath+" Bearer "+minimaxTestKey {
 				t.Errorf("requests = %q, want one GET of the documented address with the settings file's key", requests)
@@ -88,6 +67,30 @@ func TestMinimaxAccountAPI_QuotaReachesTheSessionJSON(t *testing.T) {
 				t.Errorf("%d request(s) after the revoke", len(after)-len(requests))
 			}
 		})
+	}
+}
+
+// assertDocumentedQuota checks that rl is the reading of minimaxBodyFrom(t, now):
+// its two windows, its identity, and no field the response does not name.
+func assertDocumentedQuota(t *testing.T, rl map[string]any, now time.Time) {
+	t.Helper()
+	windows, _ := rl["windows"].([]any)
+	var got []string
+	for _, w := range windows {
+		w := w.(map[string]any)
+		got = append(got, fmt.Sprintf("%v min %v%% until %.0f", w["window_minutes"], w["used_percent"], w["resets_at"]))
+	}
+	want := fmt.Sprintf("300 min 8%% until %d, 10080 min 19%% until %d", now.Add(time.Hour).Unix(), now.Add(120*time.Hour).Unix())
+	if s := strings.Join(got, ", "); s != want {
+		t.Errorf("windows = %s, want %s", s, want)
+	}
+	assertReadingFields(t, rl, map[string]any{
+		"provider": "minimax", "product": "MiniMax Coding Plan", "observation_source": "account_api", "attribution_quality": "confirmed",
+	})
+	for _, field := range []string{"plan_type", "confirmed_account_ref", "quota_id", "credits", "reached_type"} {
+		if v, present := rl[field]; present {
+			t.Errorf("%s = %v, but the response does not name one", field, v)
+		}
 	}
 }
 

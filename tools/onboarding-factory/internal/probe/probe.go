@@ -205,13 +205,7 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 	// included: an agent that left a daemon behind leaves it whether or not
 	// the probe got to its last action. It runs before the base is removed.
 	defer func() {
-		if terr := p.teardown(rep); terr != nil {
-			if err == nil {
-				err, rep.Error = terr, terr.Error()
-			} else {
-				rep.Error += "; " + terr.Error()
-			}
-		}
+		err = p.concludeWithTeardown(rep, err)
 		rep.EndedAt = now()
 	}()
 	rep.Roots = []string{"home = the isolated HOME", "cwd = the agent's working directory", "tmp = the agent's TMPDIR"}
@@ -240,11 +234,25 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 	}
 	rep.AgentPID = pid
 	p.track = newTracker(pid)
-	steps := []struct {
-		name string
-		sent string
-		send func() []string
-	}{
+	if err := p.runScript(ctx, rep, t0); err != nil {
+		return fail(err)
+	}
+	return rep, nil
+}
+
+// scriptStep is one action of the phase-A script: what the report says was
+// sent, and the send itself, which returns the errors it met.
+type scriptStep struct {
+	name string
+	sent string
+	send func() []string
+}
+
+// script is phase A in order. The first step sends nothing: the launch it
+// names has already happened.
+func (p *prober) script(ctx context.Context) []scriptStep {
+	cfg := p.cfg
+	return []scriptStep{
 		{"start", "launched " + strings.Join(cfg.Argv, " "), func() []string { return nil }},
 		{"prompt", fmt.Sprintf("typed %q, then %s", cfg.Prompt, keyLabel(cfg.SubmitKey)), func() []string {
 			return p.typeAndSubmit(ctx, cfg.Prompt)
@@ -264,7 +272,14 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 			return p.typeAndSubmit(ctx, cfg.ExitText)
 		}},
 	}
-	for i, st := range steps {
+}
+
+// runScript observes the script's actions one after the other and adds each to
+// the report; one that comes after the agent has exited is added as skipped.
+// t0 is when the start action began, which is before its pane existed. It stops
+// at the first action that could not be observed and returns why.
+func (p *prober) runScript(ctx context.Context, rep *Report, t0 time.Time) error {
+	for i, st := range p.script(ctx) {
 		if p.exited != nil {
 			rep.Actions = append(rep.Actions, Action{
 				Name: st.name, Sent: st.sent, Writes: []Write{},
@@ -277,19 +292,35 @@ func Run(ctx context.Context, cfg Config) (rep *Report, err error) {
 			p.logf("%s: %s", st.name, st.sent)
 		}
 		a := Action{Name: st.name, StartedAt: t0.UTC().Format(time.RFC3339Nano), Sent: st.sent}
-		window := cfg.Window
+		window := p.cfg.Window
 		if i == 0 {
-			window = cfg.StartWindow
+			window = p.cfg.StartWindow
 		}
 		p.lastStart, p.lastName = t0, st.name
 		if err := p.observe(ctx, &a, t0, t0.Add(window), st.send); err != nil {
 			rep.Actions = append(rep.Actions, a)
 			rep.StoppedDuring = st.name
-			return fail(err)
+			return err
 		}
 		rep.Actions = append(rep.Actions, a)
 	}
-	return rep, nil
+	return nil
+}
+
+// concludeWithTeardown tears down and returns the error the probe ends with.
+// That is err, the probe's own, when it had one; a teardown failure is then
+// added to the report's Error, and otherwise becomes it.
+func (p *prober) concludeWithTeardown(rep *Report, err error) error {
+	terr := p.teardown(rep)
+	if terr == nil {
+		return err
+	}
+	if err == nil {
+		rep.Error = terr.Error()
+		return terr
+	}
+	rep.Error += "; " + terr.Error()
+	return err
 }
 
 // teardown ends the session and records how the agent ended, then lists what
@@ -379,72 +410,116 @@ func (p *prober) observe(ctx context.Context, a *Action, t0, until time.Time, se
 		}
 		a.WindowMS = ms(time.Since(t0))
 		a.Writes = writes.writes()
-		a.AgentAliveAtEnd = pidAlive(p.track.root)
-		a.PaneTail = p.sess.paneTail(40)
-		for u := range unreadable {
-			a.Unreadable = append(a.Unreadable, u)
-		}
-		if err != nil {
-			a.Errors = append(a.Errors, err.Error())
-		}
+		p.closeAction(a, unreadable, err)
 	}()
 	for {
-		gap, err := p.poll(writes, unreadable)
-		if err != nil {
+		if err := p.pollAction(a, t0, writes, unreadable); err != nil {
 			return err
 		}
-		a.Polls++
-		if g := ms(gap); g > a.MaxPollGapMS {
-			a.MaxPollGapMS = g
-		}
-		if !pidAlive(p.track.root) && p.exited == nil {
-			d := ms(time.Since(t0))
-			p.exited, p.during = &d, a.Name
-		}
 		if !sendDone {
-			select {
-			case a.Errors = <-sent:
-				sendDone = true
-				if settle := time.Now().Add(settleAfterSend); settle.After(until) {
-					until = settle
-				}
-			default:
-			}
+			sendDone, until = takeSent(a, sent, until)
 		}
-		last := (sendDone && !time.Now().Before(until)) || ctx.Err() != nil
-		if last {
-			if !sendDone {
-				// An interrupted action's send stops at its next pause, but a
-				// key it is already sending still lands: the last sample waits
-				// for it, so it sees what that key started.
-				a.Errors, sendDone = <-sent, true
-			}
-			rows, err := p.sample()
-			if err != nil {
-				return err
-			}
-			a.Processes = procs.final(rows, time.Now())
+		if lastPoll(ctx, sendDone, until) {
 			break
 		}
-		if a.Polls == 1 || p.polls%psEvery == 0 {
-			rows, err := p.sample()
-			if err != nil {
-				return err
-			}
-			procs.add(rows, time.Now())
+		if err := p.sampleIfDue(a, procs); err != nil {
+			return err
 		}
-		// The wait never shortens below the poll cadence once the window has
-		// passed: the loop is then waiting on the send, not on the window.
-		wait := time.Until(p.prev.start.Add(p.cfg.Poll))
-		if rem := time.Until(until); rem > 0 && rem < wait {
-			wait = rem
-		}
-		sleepCtx(ctx, wait)
+		sleepCtx(ctx, p.nextPollIn(until))
 	}
+	if !sendDone {
+		// An interrupted action's send stops at its next pause, but a
+		// key it is already sending still lands: the last sample waits
+		// for it, so it sees what that key started.
+		a.Errors, sendDone = <-sent, true
+	}
+	rows, err := p.sample()
+	if err != nil {
+		return err
+	}
+	a.Processes = procs.final(rows, time.Now())
 	if ctx.Err() != nil {
 		return fmt.Errorf("interrupted during %s: %w", a.Name, ctx.Err())
 	}
 	return nil
+}
+
+// closeAction records how the agent and its pane look as the action ends, what
+// could not be read during it, and the failure that ended it, if one did.
+func (p *prober) closeAction(a *Action, unreadable map[string]bool, err error) {
+	a.AgentAliveAtEnd = pidAlive(p.track.root)
+	a.PaneTail = p.sess.paneTail(40)
+	for u := range unreadable {
+		a.Unreadable = append(a.Unreadable, u)
+	}
+	if err != nil {
+		a.Errors = append(a.Errors, err.Error())
+	}
+}
+
+// pollAction polls the roots once for the action, and records the agent's exit
+// on the first poll that finds it gone.
+func (p *prober) pollAction(a *Action, t0 time.Time, writes *writeLog, unreadable map[string]bool) error {
+	gap, err := p.poll(writes, unreadable)
+	if err != nil {
+		return err
+	}
+	a.Polls++
+	if g := ms(gap); g > a.MaxPollGapMS {
+		a.MaxPollGapMS = g
+	}
+	if !pidAlive(p.track.root) && p.exited == nil {
+		d := ms(time.Since(t0))
+		p.exited, p.during = &d, a.Name
+	}
+	return nil
+}
+
+// takeSent records what the action's send returned, once it has. It reports
+// whether it has, and the end of the action's window: `until`, or
+// settleAfterSend from now when that is later.
+func takeSent(a *Action, sent <-chan []string, until time.Time) (bool, time.Time) {
+	select {
+	case a.Errors = <-sent:
+		if settle := time.Now().Add(settleAfterSend); settle.After(until) {
+			until = settle
+		}
+		return true, until
+	default:
+		return false, until
+	}
+}
+
+// lastPoll reports whether the poll just taken ends the action: its send has
+// returned and its window is over, or ctx is done.
+func lastPoll(ctx context.Context, sendDone bool, until time.Time) bool {
+	return (sendDone && !time.Now().Before(until)) || ctx.Err() != nil
+}
+
+// sampleIfDue samples the process tree on the action's first poll and on every
+// psEvery-th poll of the probe.
+func (p *prober) sampleIfDue(a *Action, procs *processLog) error {
+	if a.Polls != 1 && p.polls%psEvery != 0 {
+		return nil
+	}
+	rows, err := p.sample()
+	if err != nil {
+		return err
+	}
+	procs.add(rows, time.Now())
+	return nil
+}
+
+// nextPollIn is how long to wait before the next poll: until one is due, or
+// until the window ends if that is sooner. The wait never shortens below the
+// poll cadence once the window has passed: the loop is then waiting on the
+// send, not on the window.
+func (p *prober) nextPollIn(until time.Time) time.Duration {
+	wait := time.Until(p.prev.start.Add(p.cfg.Poll))
+	if rem := time.Until(until); rem > 0 && rem < wait {
+		wait = rem
+	}
+	return wait
 }
 
 func (p *prober) poll(writes *writeLog, unreadable map[string]bool) (time.Duration, error) {
@@ -520,17 +595,9 @@ func liveSystem(ps string) system {
 // means teardown could not read what was left, or refused to kill
 // it; the probe then exits non-zero.
 func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
-	var rows []psRow
-	for deadline := time.Now().Add(sys.grace); ; {
-		table, err := sys.table()
-		if err != nil {
-			return nil, fmt.Errorf("teardown could not read the process table, so what the agent left running is unknown: %w", err)
-		}
-		rows = t.update(table)
-		if len(rows) == 0 || !time.Now().Before(deadline) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	rows, err := outliving(t, sys)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Leftover, len(rows))
 	for i, r := range rows {
@@ -545,26 +612,66 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 	}
 	var sent []int
 	exited := make([]bool, len(rows))
-	for i, r := range rows {
-		if !killable(r.PID) {
-			out[i].NotKilled = "pid 1 or below, the probe itself or its parent: never signalled"
-			continue
+	for i := range out {
+		signalled, gone := sendKill(&out[i], sys)
+		if signalled {
+			sent = append(sent, i)
 		}
-		if err := sys.kill(r.PID); err != nil {
-			// No such process: it exited between the last sample and this
-			// kill. A process the samples above saw exit is not listed, so
-			// neither is this one, rather than read as one teardown failed to
-			// kill (#2260, a fake daemon's `sleep 1`).
-			if errors.Is(err, syscall.ESRCH) {
-				exited[i] = true
-				continue
-			}
-			out[i].NotKilled = "SIGKILL failed: " + err.Error()
-			continue
-		}
-		sent = append(sent, i)
+		exited[i] = gone
 	}
-	stillAlive := func(i int) bool { return sys.alive(rows[i].PID) }
+	recordKills(out, sent, sys)
+	listed := out[:0]
+	for i, l := range out {
+		if !exited[i] {
+			listed = append(listed, l)
+		}
+	}
+	return listed, nil
+}
+
+// outliving returns the agent's processes that are still alive once sys.grace
+// has passed, or none as soon as a sample finds none.
+func outliving(t *tracker, sys system) ([]psRow, error) {
+	for deadline := time.Now().Add(sys.grace); ; {
+		table, err := sys.table()
+		if err != nil {
+			return nil, fmt.Errorf("teardown could not read the process table, so what the agent left running is unknown: %w", err)
+		}
+		rows := t.update(table)
+		if len(rows) == 0 || !time.Now().Before(deadline) {
+			return rows, nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// sendKill sends one leftover its SIGKILL. It reports whether the signal was
+// sent and whether the process had already exited; when neither, NotKilled
+// says why.
+func sendKill(l *Leftover, sys system) (signalled, exited bool) {
+	if !killable(l.PID) {
+		l.NotKilled = "pid 1 or below, the probe itself or its parent: never signalled"
+		return false, false
+	}
+	err := sys.kill(l.PID)
+	if err == nil {
+		return true, false
+	}
+	// No such process: it exited between the last sample and this
+	// kill. A process outliving's samples saw exit is not listed, so
+	// neither is this one, rather than read as one teardown failed to
+	// kill (#2260, a fake daemon's `sleep 1`).
+	if errors.Is(err, syscall.ESRCH) {
+		return false, true
+	}
+	l.NotKilled = "SIGKILL failed: " + err.Error()
+	return false, false
+}
+
+// recordKills lets the kills take for up to sys.grace, then records for each
+// leftover that was signalled, by its index in sent, whether it is gone.
+func recordKills(out []Leftover, sent []int, sys system) {
+	stillAlive := func(i int) bool { return sys.alive(out[i].PID) }
 	for deadline := time.Now().Add(sys.grace); slices.ContainsFunc(sent, stillAlive) && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -575,13 +682,6 @@ func reap(t *tracker, sys system, rel func(string) string) ([]Leftover, error) {
 			out[i].Killed = true
 		}
 	}
-	listed := out[:0]
-	for i, l := range out {
-		if !exited[i] {
-			listed = append(listed, l)
-		}
-	}
-	return listed, nil
 }
 
 // killable rules out the pids teardown must never signal whatever the

@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,20 +34,7 @@ func TestWatch_AWriteInsideTheDebounceGapIsStillScanned(t *testing.T) {
 	ch := w.Subscribe()
 	defer w.Unsubscribe(ch)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = w.Watch(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
-
-	// Watch's initial scan first-sights the session; only a write after that
-	// is activity.
-	start := time.Now()
-	for !w.tracks(sesPermission) {
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Fatalf("Watch's initial scan never saw %s (%s)", sesPermission, elapsed)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	startWatch(t, w, sesPermission, 10*time.Millisecond)
 
 	// The step starts. Until it is admitted, poke the store every 200 ms
 	// with a write that changes a row — SQLite wrote no WAL frame, so
@@ -54,14 +42,8 @@ func TestWatch_AWriteInsideTheDebounceGapIsStillScanned(t *testing.T) {
 	// built — because Watch arms fsnotify only after its initial scan, and
 	// on the base a scan only followed a write landing outside the gap.
 	setToRunningTool(t, db, sesPermission)
-	start = time.Now()
-	for admitted := false; !admitted; {
-		for _, ev := range drainNow(ch) {
-			admitted = admitted || (ev.Type == agent.EventNewSession && ev.SessionID == sesPermission)
-		}
-		if admitted {
-			break
-		}
+	start := time.Now()
+	for !sawAdmission(drainNow(ch), sesPermission) {
 		if elapsed := time.Since(start); elapsed > 10*time.Second {
 			t.Fatalf("the step never admitted the session (%s); the watch loop is not scanning", elapsed)
 		}
@@ -74,17 +56,59 @@ func TestWatch_AWriteInsideTheDebounceGapIsStillScanned(t *testing.T) {
 	// the gap.
 	putBack(t, db, sesPermission, "seq > 5")
 	ended := time.Now()
-	for {
-		for _, ev := range drainNow(ch) {
-			if ev.Type == agent.EventActivity && ev.SessionID == sesPermission && ev.Terminal {
-				return
-			}
-		}
+	for !sawTurnEnd(drainNow(ch), sesPermission) {
 		if elapsed := time.Since(ended); elapsed > 3*gap {
 			t.Fatalf("the turn end written inside the %s debounce gap was never scanned (waited %s)", gap, elapsed)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// startWatch runs w's loop until the test ends. It returns once the initial scan
+// has first-sighted sessionID, looking every poll: only a write after that is
+// activity.
+func startWatch(t *testing.T, w *Watcher, sessionID string, poll time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = w.Watch(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	start := time.Now()
+	for !w.tracks(sessionID) {
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Fatalf("Watch's initial scan never saw %s (%s)", sessionID, elapsed)
+		}
+		time.Sleep(poll)
+	}
+}
+
+// sawAdmission reports whether evs announces sessionID as a new session.
+func sawAdmission(evs []agent.Event, sessionID string) bool {
+	return slices.ContainsFunc(evs, func(ev agent.Event) bool {
+		return ev.Type == agent.EventNewSession && ev.SessionID == sessionID
+	})
+}
+
+// sawTurnEnd reports whether evs carries sessionID's turn end.
+func sawTurnEnd(evs []agent.Event, sessionID string) bool {
+	return slices.ContainsFunc(evs, func(ev agent.Event) bool {
+		return ev.Type == agent.EventActivity && ev.SessionID == sessionID && ev.Terminal
+	})
+}
+
+// admittedWithin watches ch for up to d and returns the moment it saw
+// sessionID's admission, or the zero time when none came.
+func admittedWithin(ch <-chan agent.Event, sessionID string, d time.Duration) time.Time {
+	var admitted time.Time
+	until := time.Now().Add(d)
+	for time.Now().Before(until) && admitted.IsZero() {
+		if sawAdmission(drainNow(ch), sessionID) {
+			admitted = time.Now()
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return admitted
 }
 
 // tracks reports whether the watcher holds a cursor for sessionID.
@@ -121,37 +145,18 @@ func TestWatch_AWriteAfterAnImmediateScanIsStillScanned(t *testing.T) {
 	ch := w.Subscribe()
 	defer w.Unsubscribe(ch)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { _ = w.Watch(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
-
-	start := time.Now()
-	for !w.tracks(sesPermission) {
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Fatalf("Watch's initial scan never saw %s (%s)", sesPermission, elapsed)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	startWatch(t, w, sesPermission, 5*time.Millisecond)
 	setToRunningTool(t, db, sesPermission)
 	poke := `UPDATE session_v2 SET resume_attempts = resume_attempts + 1 WHERE id = '` + sesPermission + `'`
 
 	var s1 time.Time
-	start = time.Now()
+	start := time.Now()
 	for s1.IsZero() {
 		if elapsed := time.Since(start); elapsed > 10*time.Second {
 			t.Fatalf("the step never admitted the session (%s)", elapsed)
 		}
 		execAll(t, db, poke)
-		until := time.Now().Add(gap + 200*time.Millisecond)
-		for time.Now().Before(until) && s1.IsZero() {
-			for _, ev := range drainNow(ch) {
-				if ev.Type == agent.EventNewSession && ev.SessionID == sesPermission {
-					s1 = time.Now()
-				}
-			}
-			time.Sleep(2 * time.Millisecond)
-		}
+		s1 = admittedWithin(ch, sesPermission, gap+200*time.Millisecond)
 	}
 	drainNow(ch)
 
@@ -166,12 +171,7 @@ func TestWatch_AWriteAfterAnImmediateScanIsStillScanned(t *testing.T) {
 	at(2300 * time.Millisecond) // W3, the idle row, inside W2's scan's gap
 	putBack(t, db, sesPermission, "seq > 5")
 	ended := time.Now()
-	for {
-		for _, ev := range drainNow(ch) {
-			if ev.Type == agent.EventActivity && ev.SessionID == sesPermission && ev.Terminal {
-				return
-			}
-		}
+	for !sawTurnEnd(drainNow(ch), sesPermission) {
 		if elapsed := time.Since(ended); elapsed > 4*gap {
 			t.Fatalf("the idle row written after an immediate scan was never scanned (waited %s)", elapsed)
 		}

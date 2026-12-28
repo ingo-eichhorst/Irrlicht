@@ -468,6 +468,42 @@ var err = Command("git")
 	}
 }
 
+// assertShelloutShapePlanted is the anti-rot check of a row: one whose source
+// stopped containing the construct it plants would pass on a detector that
+// reports nothing, which is the "verification mechanism that cannot run"
+// failure inside the mechanism meant to catch it (AGENTS.md). Shared with the
+// hookbody corpus, which also refuses a row declaring NO needle — the case this
+// file's first draft let through silently.
+func assertShelloutShapePlanted(t *testing.T, sh shelloutShape) {
+	t.Helper()
+	assertPlantedShapePresent(t, sh.name, sh.src, sh.needle)
+	if sh.sibling != "" {
+		// A two-file row is two plantings, and the second is the half
+		// that carries the case — a sibling that stopped declaring the
+		// helper would leave the row grading the single-file shape
+		// under a two-file name.
+		assertPlantedShapePresent(t, sh.name+" (sibling)", sh.sibling, sh.siblingNeedle)
+	}
+}
+
+// parseShelloutShape parses a row's one or two files, keyed by file name.
+func parseShelloutShape(t *testing.T, fset *token.FileSet, sh shelloutShape) map[string]*ast.File {
+	t.Helper()
+	sources := map[string]string{sh.name + ".go": sh.src}
+	if sh.sibling != "" {
+		sources[sh.name+"_sibling.go"] = sh.sibling
+	}
+	pkg := map[string]*ast.File{}
+	for file, src := range sources {
+		f, err := parser.ParseFile(fset, file, src, parser.ParseComments)
+		if err != nil {
+			t.Fatalf("parse %s: %v", file, err)
+		}
+		pkg[file] = f
+	}
+	return pkg
+}
+
 // TestShelloutBoundScanCatchesEveryKnownShape drives the PRODUCTION detector
 // (scanShelloutBounds), not a copy of it — a corpus grading a reimplementation
 // grades the wrong thing.
@@ -482,47 +518,13 @@ func TestShelloutBoundScanCatchesEveryKnownShape(t *testing.T) {
 		seen[sh.name] = true
 
 		t.Run(sh.name, func(t *testing.T) {
-			// Anti-rot: a row whose source stopped containing the construct it
-			// plants would pass on a detector that reports nothing, which is
-			// the "verification mechanism that cannot run" failure inside the
-			// mechanism meant to catch it (AGENTS.md). Shared with the
-			// hookbody corpus, which also refuses a row declaring NO needle —
-			// the case this file's first draft let through silently.
-			assertPlantedShapePresent(t, sh.name, sh.src, sh.needle)
-			if sh.sibling != "" {
-				// A two-file row is two plantings, and the second is the half
-				// that carries the case — a sibling that stopped declaring the
-				// helper would leave the row grading the single-file shape
-				// under a two-file name.
-				assertPlantedShapePresent(t, sh.name+" (sibling)", sh.sibling, sh.siblingNeedle)
-			}
+			assertShelloutShapePlanted(t, sh)
 
+			// scanShelloutPackage is what the live rule runs per package.
+			// Scanning file by file here, each with its own helper set, would
+			// grade a weaker detector than the one that ships.
 			fset := token.NewFileSet()
-			pkg := map[string]*ast.File{}
-			parse := func(file, src string) {
-				f, err := parser.ParseFile(fset, file, src, parser.ParseComments)
-				if err != nil {
-					t.Fatalf("parse %s: %v", file, err)
-				}
-				pkg[file] = f
-			}
-			parse(sh.name+".go", sh.src)
-			if sh.sibling != "" {
-				parse(sh.name+"_sibling.go", sh.sibling)
-			}
-
-			// The production pipeline in the order the live rule runs it:
-			// collect the PACKAGE's root-context helpers first, then scan each
-			// file against that one set. Doing it per file here would grade a
-			// weaker detector than the one that ships.
-			helpers := rootContextHelpers(pkg)
-			var findings []shelloutBoundFinding
-			bounded := 0
-			for file, f := range pkg {
-				got, b := scanShelloutBounds(fset, f, file, helpers)
-				findings = append(findings, got...)
-				bounded += b
-			}
+			findings, bounded := scanShelloutPackage(fset, parseShelloutShape(t, fset, sh))
 
 			if len(findings) != sh.want {
 				t.Errorf("got %d finding(s), want %d — %s\nfindings: %v", len(findings), sh.want, sh.why, findings)
