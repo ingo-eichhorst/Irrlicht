@@ -48,7 +48,13 @@
 #  22. turn_end not closing the turn's open prompts → a turn that ends with
 #      an approval unresolved stays waiting;
 #  23. an interaction_resolved naming no open prompt not skipped → a
-#      resolution written after turn_end moves the finished turn to working.
+#      resolution written after turn_end moves the finished turn to working;
+#  24. the client line not read             → a session of Kiro IDE 1.7.76 is
+#      not listed by a daemon that starts after Kiro quit;
+#  25. the product name taken for the line  → a kiro-cli session, whose prompt
+#      names Kiro IDE too, is shown as Kiro IDE;
+#  26. the window of another model taken, and
+#  27. the tailer dropping a reported window → a wrong context window, or none.
 #
 # 9–15 were added for the review of #513; 9–12 were also seen red on the code
 # before those fixes (the review's own defect tests). 20–21 were added with
@@ -56,7 +62,8 @@
 # TestClassifyState_KiroIDE_ToolApprovalWait, was also seen red on the code
 # before that fix. 22–23 were added for that fix's review; the test they
 # break, TestClassifyState_KiroIDE_TurnEndClosesApproval, was seen red on the
-# code before those changes.
+# code before those changes. 24–27 were added with the fixes for #2192; the
+# tests 24 and 27 break were seen red on the code before them.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -144,6 +151,7 @@ ADAPTER="core/adapters/inbound/agents/kiroide/adapter.go"
 AGENT="core/adapters/inbound/agents/kiroide/agent.go"
 ATTR="core/adapters/inbound/agents/kirov3/attribution.go"
 PARSER="core/adapters/inbound/agents/kirov3/parser.go"
+META="core/adapters/inbound/agents/kirov3/meta.go"
 TAILER="core/pkg/tailer/tailer_metrics.go"
 KIROIDE_PKG="./core/adapters/inbound/agents/kiroide/"
 KIROV3_PKG="./core/adapters/inbound/agents/kirov3/"
@@ -355,6 +363,40 @@ assert_go_test_goes_red \
   $'\tif _, open := p.openInteractions[id]; false && !open {' \
   "$SERVICES_PKG" "^TestClassifyState_KiroIDE_TurnEndClosesApproval\$" \
   'interaction_resolved after the turn ended: state = "working"'
+
+# ── 24–25. the client of a session without a lease ──
+assert_go_test_goes_red \
+  "the IDE's client line not read" \
+  "$ATTR" \
+  $'\tcase strings.Contains(content, clientLineIDE):' \
+  $'\tcase false && strings.Contains(content, clientLineIDE):' \
+  "$KIROV3_PKG" "^TestClientFromPrompt\$" \
+  'Client: Kiro IDE\nSession ID: sess_x\n") = 3, want 1'
+
+assert_go_test_goes_red \
+  "the product name taken for the client line" \
+  "$ATTR" \
+  $'\tcase strings.Contains(content, clientLineIDE):' \
+  $'\tcase strings.Contains(content, "Kiro IDE"):' \
+  "$KIROV3_PKG" "^TestClientFromPrompt\$" \
+  'Client: Kiro CLI\nSession ID: sess_x\n") = 1, want 2'
+
+# ── 26–27. the context window ──
+assert_go_test_goes_red \
+  "the window of another model taken" \
+  "$META" \
+  $'\tif m.Window.ModelID != m.ModelID {' \
+  $'\tif false && m.Window.ModelID != m.ModelID {' \
+  "$KIROV3_PKG" "^TestParser_ContextWindow\$" \
+  'ContextWindow = 200000, want 0'
+
+assert_go_test_goes_red \
+  "the tailer dropping a reported window" \
+  "$TAILER" \
+  $'\t\tt.metrics.ContextWindow = t.contextWindowOverride\n' \
+  '' \
+  "./core/pkg/tailer/" "^TestReportedContextPct_KeepsTheReportedWindow\$" \
+  'ContextWindow=0 ContextUtilization=12.5'
 
 if [[ $fails -gt 0 ]]; then
   echo "kiroide-mutations: $fails FAILED"

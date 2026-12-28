@@ -2,25 +2,25 @@
   "scenario_id": "model-context-display",
   "metadata": {
     "agent_supports": "yes",
-    "daemon_capability": "bug",
+    "daemon_capability": "full",
     "driver_capability": "ready",
     "agent_cli_version": "1.7.76",
     "confidence": 0.95,
-    "notes": "agent_supports: yes; daemon_capability: bug; driver_capability: ready"
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
   },
   "details": {
     "assessment": {
       "schema_version": 1,
       "scenario_id": "model-context-display",
       "agent": "kiro-ide",
-      "assessed_at": "2026-12-27T00:00:00Z",
+      "assessed_at": "2026-12-28T00:00:00Z",
       "agent_supports": "yes",
-      "daemon_capability": "bug",
+      "daemon_capability": "full",
       "driver_capability": "ready",
       "confidence": 0.95,
-      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: bug; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Kiro writes the model to session.json (modelId), the fill to the transcript (session_metadata, contextUsage) and, in 1.7.76, the window to session.json too (skillCatalogueContextWindow.tokens).\n\n**daemon: bug, for one of three figures.** The live row has the model name and context_utilization_percentage. It has no context_window, because the adapter does not read that field. None of the committed session.json files of 1.5.49 and 1.6.2, which the adapter was written on, has it.\n\n**driver: ready.** One prompt.\n\nNeeded in the adapter: read the window from session.json. With it the tokens in the window follow from the percentage.",
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Kiro writes the model to session.json (modelId), the fill to the transcript (session_metadata, contextUsage) and, in 1.7.76, the window to session.json too (skillCatalogueContextWindow.tokens).\n\n**daemon: full.** The row has the model name, context_utilization_percentage and context_window. The adapter reads model and window from session.json and the fill from the transcript. A session of 1.5.49 or 1.6.2 shows no window: none of the committed session.json files of those versions has the field.\n\n**driver: ready.** One prompt.",
       "caveats": [
-        "NOT MET, and why the daemon's verdict is `bug`: the context window. Kiro 1.7.76 writes it to session.json (skillCatalogueContextWindow.tokens, 256000 for this model), and this recording's 3.0191407 % of it is 7729.0 tokens, a whole number, so it is what Kiro divides by. The adapter does not read it and the row has no context_window. The spec does not assert that figure: known_failing covers the state phases only (tools/replay-fixtures.sh), and those pass, so a missing metric cannot be marked as a known failure. When the adapter reads the window, add context_window_nonzero here.",
+        "The context window: Kiro 1.7.76 writes it to session.json (skillCatalogueContextWindow.tokens, 256000 for this model), and this recording's 3.0191407 % of it is 7729.0 tokens, a whole number, so it is what Kiro divides by. Kiro names the model it belongs to beside it; the adapter does not take a window of another model, and a session on Auto has none. The daemon that made this recording did not read it yet; the replay does. Seen live on 2026-12-28 too, on a daemon with the read in: one prompt of this recipe, and the row went to ready with context_window 256000 and 3.0164063 %.",
         "The model is asserted as not empty, not by name: the driver takes the cheapest model of the day.",
         "Vacuous-pass check: the state arc alone passes on any one-turn session. The model and the fill are what the spec adds to it.",
         "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
@@ -31,7 +31,7 @@
         {
           "kind": "file",
           "ref": "core/adapters/inbound/agents/kirov3/meta.go",
-          "note": "modelId is read from session.json beside the transcript; no field for the window"
+          "note": "modelId and the context window are read from session.json beside the transcript"
         },
         {
           "kind": "file",
@@ -80,7 +80,7 @@
       "verify": [
         "model_name is the model the driver chose",
         "context_utilization_percentage is above 0",
-        "context_window stays unknown (the gap this cell records)"
+        "context_window is the window of that model"
       ],
       "settings": {},
       "timeout_seconds": 120

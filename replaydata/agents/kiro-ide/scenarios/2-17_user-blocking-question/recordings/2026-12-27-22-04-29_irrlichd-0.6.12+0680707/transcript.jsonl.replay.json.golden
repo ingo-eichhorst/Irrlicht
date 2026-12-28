@@ -21,6 +21,7 @@
     "flickers_by_category": {},
     "flickers_by_reason": {},
     "model_name": "qwen3-coder-next",
+    "context_window": 256000,
     "context_utilization_percentage": 3.0378907,
     "execution_confidence": 100
   },
