@@ -158,6 +158,7 @@ jobs:
               echo "::error::the ARS badge URL carries a percent-escape this step does not decode, so the gist was NOT updated rather than publishing bytes the badge would render literally. Decoded as far as it got: label=[$LABEL] message=[$MESSAGE] color=[$COLOR]"
               exit 1
               ;;
+            *) ;; # fully decoded
           esac
 
           jq -n -c --arg label "$LABEL" --arg message "$MESSAGE" --arg color "$COLOR" \
