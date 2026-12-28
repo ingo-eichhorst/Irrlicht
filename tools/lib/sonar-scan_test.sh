@@ -102,6 +102,7 @@ printf 'scanner %s\n' "$*" >>"$STUB/calls"
 printf '%s' "$SONAR_TOKEN" >"$STUB/scanner-token"
 git rev-parse HEAD >"$STUB/scanned-commit"
 ls >"$STUB/scanned-files"
+pwd >"$STUB/scanned-in"
 if [ -f "$STUB/scanner-fails" ]; then
   echo "ERROR no analysis for you, token $SONAR_TOKEN"
   exit 3
@@ -169,11 +170,12 @@ check() {
     assert_has "$OUT" "$3" "$1: says so"
     assert_lacks "$OUT$CALLS" "$TOKEN" "$1: the token is in no output and on no command line"
     assert_lacks "$CALLS" UNMODELED "$1: no unexpected request"
-    assert_eq "$(ls "$W/tmp")" "" "$1: leaves no temporary files"
+    assert_eq "$(ls "$W/tmp"; ls -d "$W/$CACHE"/run.* 2>/dev/null)" "" "$1: leaves no temporary files"
 }
 SCANNED='scanner -D'
 DELETED='--data-urlencode branch=trial-'
-CACHED="home/.cache/irrlicht/sonar-scanner/$ARCHIVE_NAME"
+CACHE=home/.cache/irrlicht/sonar-scanner
+CACHED="$CACHE/$ARCHIVE_NAME"
 
 # ── A scan that works ────────────────────────────────────────────────────
 new_world
@@ -181,6 +183,7 @@ run
 check "publish" 0 "Open issues: 42"
 assert_eq "$(cat "$STUB/scanned-commit")" "$(g -C "$W/origin.git" rev-parse main)" "publish: scans the fetched tip of origin/main"
 assert_eq "$(cat "$STUB/scanned-files")" "$(printf 'only-on-origin\nsonar-project.properties\ntools')" "publish: scans a clean copy"
+assert_has "$(cat "$STUB/scanned-in")" "/$CACHE/run." "publish: scans outside TMPDIR"
 assert_eq "$(cat "$STUB/scanner-token")" "$TOKEN" "publish: the scanner gets the token through its environment"
 assert_has "$(cat "$STUB/config")" "Authorization: Bearer $TOKEN" "publish: curl gets the token on stdin"
 assert_has "$CALLS" "-Dsonar.host.url=https://sonarcloud.io -Dsonar.organization=org -Dsonar.projectKey=key -Dsonar.sources=." "publish: scanner arguments"

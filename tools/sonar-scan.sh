@@ -32,7 +32,7 @@
 #
 # The scanner is pinned by version and SHA-256 and brings its own Java. The
 # archive is downloaded once to ~/.cache/irrlicht/sonar-scanner; every run
-# checks its sum and unpacks it afresh into the temporary directory.
+# checks its sum and unpacks it afresh into its temporary directory there.
 #
 # Exit: 0 published (or the trial succeeded and its branch is gone), 1 something
 # failed on the way, 2 nothing was started: usage, a missing setting or tool, or
@@ -157,14 +157,17 @@ clean_up() {
 trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/sonar-scan.XXXXXX") || fail "could not make a temporary directory"
+# Not under $TMPDIR: for every file it scans, the scanner lists each directory
+# above it. With 360,400 entries in $TMPDIR it had not got past "Preprocessing
+# files" after ten minutes (measured 2026-12-28).
+CACHE="$HOME/.cache/irrlicht/sonar-scanner"
+mkdir -p "$CACHE" || fail "could not make $CACHE"
+TMP=$(mktemp -d "$CACHE/run.XXXXXX") || fail "could not make a temporary directory"
 
 # ── Scanner ──────────────────────────────────────────────────────────────
-CACHE="$HOME/.cache/irrlicht/sonar-scanner"
 ARCHIVE="$CACHE/$SCANNER_NAME"
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
-mkdir -p "$CACHE"
 if [[ ! -f "$ARCHIVE" ]]; then
   say "downloading $SCANNER_NAME"
   curl --fail --silent --show-error --location --proto '=https' --max-time 600 \
