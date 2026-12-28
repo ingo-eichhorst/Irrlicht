@@ -144,6 +144,9 @@ func BuildSnapshot(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot,
 		WindowMinutes: monthMinutes(u.ResetAt),
 		LimitKind:     session.LimitKindAllowance,
 	}
+	if session.ResetTooFarAhead(u.ResetAt.Unix(), fetchedAt) {
+		return session.RateLimitSnapshot{}, fmt.Errorf("%w: reset_at is more than a year ahead", ErrUnexpectedShape)
+	}
 	if !u.ResetAt.IsZero() {
 		w.ResetsAt = u.ResetAt.Unix()
 	}

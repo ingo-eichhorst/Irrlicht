@@ -169,7 +169,8 @@ func (p *Parser) harvestSet(raw map[string]interface{}) {
 // parseMessage dispatches a bare message by its "type". Returns false for
 // messages that carry no observable signal (unknown types, empty user turns).
 func (p *Parser) parseMessage(raw map[string]interface{}, ev *tailer.ParsedEvent) bool {
-	switch raw["type"].(string) {
+	kind, _ := raw["type"].(string) // "" for a type that is no text
+	switch kind {
 	case "user":
 		return p.parseUser(raw, ev)
 	case "gemini":
@@ -179,7 +180,7 @@ func (p *Parser) parseMessage(raw map[string]interface{}, ev *tailer.ParsedEvent
 	case "info":
 		return p.parseInfo(raw, ev)
 	default:
-		return false // system / compression / unknown
+		return false // system / compression / unknown / not text
 	}
 }
 

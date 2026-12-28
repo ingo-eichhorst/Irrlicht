@@ -212,6 +212,9 @@ func (u userJSON) window(name string, fetchedAt time.Time) (session.RateLimitWin
 	if !reset.After(fetchedAt) {
 		return none("has no reset to come")
 	}
+	if session.ResetTooFarAhead(reset.Unix(), fetchedAt) {
+		return none("has its reset more than a year ahead")
+	}
 	return session.RateLimitWindow{
 		UsedPercent:   usedPercent(float64(*b.Entitlement), float64(*b.QuotaRemaining)),
 		WindowMinutes: monthMinutes(reset),

@@ -213,8 +213,12 @@ func (r reportedWindow) window(fetchedAt time.Time) (Window, bool, error) {
 	if r.endMilli == nil || *r.endMilli <= fetchedAt.UnixMilli() {
 		return Window{}, false, nil
 	}
+	reset := time.UnixMilli(*r.endMilli)
+	if session.ResetTooFarAhead(reset.Unix(), fetchedAt) {
+		return Window{}, false, fmt.Errorf("minimaxaccountapi: the %s window reports a reset more than a year ahead", r.id)
+	}
 	return Window{ID: r.id, Minutes: r.minutes, UsedPercent: used,
-		Exhausted: *r.status == windowExhausted, ResetsAt: time.UnixMilli(*r.endMilli)}, true, nil
+		Exhausted: *r.status == windowExhausted, ResetsAt: reset}, true, nil
 }
 
 // percentRE is a percentage the way the page writes it: "8%". A fraction is

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,9 +127,9 @@ var routedAccountBodies = map[string]string{
 	zaiaccountapi.Name: `{"code":200,"success":true,"data":{"level":"lite","limits":[` +
 		`{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":2,"remaining":1997,"percentage":1,"nextResetTime":1795284966038}]}}`,
 	deepseekaccountapi.Name: `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"1.00","granted_balance":"0.00","topped_up_balance":"1.00"}]}`,
-	// Its reset is in 2100: a MiniMax window that has reset is not published.
+	// Its reset is still to come: a MiniMax window that has reset is not published.
 	minimaxaccountapi.Name: `{"model_remains":[{"model_name":"general","current_interval_used_percent":"8%","current_interval_total_percent":"100%",` +
-		`"current_interval_status":1,"end_time":4102444800000,"current_weekly_status":3}],"base_resp":{"status_code":0}}`,
+		`"current_interval_status":1,"end_time":` + strconv.FormatInt(time.Now().Add(time.Hour).UnixMilli(), 10) + `,"current_weekly_status":3}],"base_resp":{"status_code":0}}`,
 	openrouteraccountapi.Name: `{"data":{"byok_usage":0,"limit":5,"limit_remaining":4,"total_credits":9,"total_usage":1}}`,
 }
 
