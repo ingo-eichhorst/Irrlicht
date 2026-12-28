@@ -106,6 +106,7 @@ git cat-file -e "${COMMIT}:${PROPERTIES}" 2>/dev/null ||
 TMP=""
 SONAR_BRANCH=""   # the trial's Sonar branch, once a scan may have created it
 TASK=none         # the server-side task: none, open, failed or processed
+REPORT=""         # the file in which the scanner names that task
 
 # api_request <api path> [curl argument...]: the token goes in through curl's
 # config on stdin, written by a shell builtin, so no command line carries it.
@@ -121,6 +122,8 @@ api_request() {
 # server never processed a scan.
 delete_sonar_branch() {
   local http
+  # A scanner that fails or is interrupted can have uploaded its report before.
+  if [[ "$TASK" == none && -f "$REPORT" ]]; then TASK=open; fi
   http=$(api_request project_branches/delete --request POST --output /dev/null \
     --write-out '%{http_code}' --data-urlencode "project=${SONAR_PROJECT_KEY}" \
     --data-urlencode "branch=${SONAR_BRANCH}") || http="no answer"
@@ -130,7 +133,7 @@ delete_sonar_branch() {
       return 0
       ;;
     none:404 | failed:404)
-      say "the Sonar branch $SONAR_BRANCH was not created"
+      say "there is no Sonar branch $SONAR_BRANCH to delete"
       return 0
       ;;
     open:404)
@@ -188,6 +191,7 @@ SCANNER="$TMP/scanner/sonar-scanner-${SCANNER_VERSION}-${SCANNER_PLATFORM}/bin/s
 
 # ── Scan ─────────────────────────────────────────────────────────────────
 SOURCE="$TMP/source"
+REPORT="$SOURCE/.scannerwork/report-task.txt"
 git clone --quiet --no-checkout "$GIT_DIR_SHARED" "$SOURCE" || fail "could not clone the repository"
 git -C "$SOURCE" checkout --quiet --detach "$COMMIT" || fail "could not check out $WHAT in the clone"
 
@@ -221,7 +225,6 @@ fi
 
 # ── Server-side task ─────────────────────────────────────────────────────
 TASK=open
-REPORT="$SOURCE/.scannerwork/report-task.txt"
 TASK_ID=$(sed -n 's/^ceTaskId=//p' "$REPORT" 2>/dev/null) || TASK_ID=""
 [[ "$TASK_ID" =~ ^[A-Za-z0-9_-]+$ ]] ||
   fail "unreadable answer: the scanner reported success but named no server task"

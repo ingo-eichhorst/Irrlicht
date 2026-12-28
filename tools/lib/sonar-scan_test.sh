@@ -94,7 +94,8 @@ EOF
 
 # The scanner inside the stub archive: records what it was given and what it was
 # pointed at. $STUB/scanner-fails makes it fail, printing the token on purpose;
-# $STUB/no-report makes it succeed without naming a server task.
+# $STUB/fails-after-upload makes it fail with a server task named already;
+# $STUB/no-report makes it succeed without naming one.
 mkdir -p "$WORK/archive/$VERSION_DIR/bin"
 cat >"$WORK/archive/$VERSION_DIR/bin/sonar-scanner" <<'EOF'
 #!/bin/sh
@@ -109,6 +110,7 @@ if [ -f "$STUB/scanner-fails" ]; then
 fi
 mkdir .scannerwork
 [ -f "$STUB/no-report" ] || printf 'projectKey=k\nceTaskId=task-7\n' >.scannerwork/report-task.txt
+[ ! -f "$STUB/fails-after-upload" ] || exit 4
 EOF
 chmod +x "$BIN/curl" "$BIN/uname" "$WORK/archive/$VERSION_DIR/bin/sonar-scanner"
 (cd "$WORK/archive" && zip -qr "$WORK/scanner.zip" "$VERSION_DIR") || { echo "FAIL: zip failed"; exit 1; }
@@ -254,7 +256,15 @@ run --trial
 check "failed scan" 1 "ended with exit 3"
 assert_has "$OUT" "no analysis for you, token <token>" "failed scan: shows the scanner's words without the token"
 assert_has "$CALLS" "$DELETED" "failed scan: still asks for the deletion"
-assert_has "$OUT" "was not created" "failed scan: no branch is not an error of its own"
+assert_has "$OUT" "there is no Sonar branch trial-" "failed scan: no branch is not an error of its own"
+
+new_world
+: >"$STUB/fails-after-upload"
+printf 404 >"$STUB/delete-status"
+run --trial
+check "scan failed after its upload" 1 "ended with exit 4"
+assert_has "$OUT" "may still create the Sonar branch trial-" "scan failed after its upload: names the branch that may appear"
+assert_lacks "$OUT" "there is no Sonar branch" "scan failed after its upload: does not say there is none"
 
 new_world
 : >"$STUB/no-report"
