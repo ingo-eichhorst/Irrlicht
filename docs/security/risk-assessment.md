@@ -99,7 +99,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:246`, line 307
+  only: `core/cmd/irrlichd/startup_http.go:249`, line 310
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -337,7 +337,7 @@ L low with tokens on and medium without, I high.
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
-  `core/cmd/irrlichtrelay/refusal_log_test.go:45`).
+  `core/cmd/irrlichtrelay/refusal_log_test.go:49`).
 - `relay.sh` installs it with tokens on, on loopback, as its own restricted
   system user (`site/relay.sh:533`).
 - Without tokens it answers only to host names it knows: loopback, its own

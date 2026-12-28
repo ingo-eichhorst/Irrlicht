@@ -493,7 +493,7 @@ The relay is stateless-by-design in v0 (sessions in RAM, rebuilt from `daemon_sn
 | App icon | `beacon-icon.svg` → `elfdans-icon.svg` | shipped asset, named in the manifest and in `WEB_FILES` | none beyond the above |
 | Diagnostic push Topic | `beacon-test` → `elfdans-test` | RFC 8030 `Topic` header (`push_observer.go:522`) **and** the worker's `showNotification` tag (`sw.js:123`) | none, but the two must move together or the test push stops collapsing — see §8.7 |
 | Default device label | `beacon` → `elfdans` | `tokens.json` at rest (`push_handlers.go:39`) | cosmetic; existing records keep the old label in `token list` |
-| Ledger database | `beacon-ledger` → `elfdans-ledger` | IndexedDB on the phone (`sw.js:274`) | opens a **fresh empty** database at version 1; the old one is orphaned, so the home-screen badge resets to 0 and §8.5's R6 fallback has no last-known state left to name |
+| Ledger database | `beacon-ledger` → `elfdans-ledger` | IndexedDB on the phone (`sw.js:272`) | opens a **fresh empty** database at version 1; the old one is orphaned, so the home-screen badge resets to 0 and §8.5's R6 fallback has no last-known state left to name |
 
 What is deliberately *not* in the table, so the count is checkable rather than merely asserted: the three page↔worker message names and the `elfdans-session` URL-fragment key moved too, but they cross no boundary above — both copies ship in the same release and `sw-contract.test.js` pins them to each other, so the only exposure is the moments-long skew while a new worker activates.
 
