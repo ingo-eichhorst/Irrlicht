@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # sonar-scan_test.sh — drives tools/sonar-scan.sh (#2352) against a stub curl
 # and a stub scanner, without network. Each way a scan can fail is a case here:
-# it must end non-zero, say its own message, and leave nothing behind.
+# it must end non-zero, say its own message, and leave nothing behind. The last
+# case runs tools/sonarqube-report.sh, which has to keep the token off curl's
+# command line too.
 #
 # Every case runs a copy of the script in a throwaway clone with its own HOME,
 # under `env -i` and a pinned PATH, so the real .env, the real scanner cache and
@@ -10,11 +12,13 @@
 # stub's sum in its place; the two checksum cases keep the real pin.
 #
 # SONAR_SCAN_TEST_SCRIPT=<path> tests that script instead of tools/sonar-scan.sh,
-# for trying a mutation without touching the tree.
+# and SONAR_REPORT_TEST_SCRIPT=<path> that one instead of
+# tools/sonarqube-report.sh, for trying a mutation without touching the tree.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${SONAR_SCAN_TEST_SCRIPT:-$REPO_ROOT/tools/sonar-scan.sh}"
+REPORT_SCRIPT="${SONAR_REPORT_TEST_SCRIPT:-$REPO_ROOT/tools/sonarqube-report.sh}"
 TOKEN='stub-token-5d1f0c'
 VERSION_DIR=sonar-scanner-8.5.0.16571-macosx-aarch64
 ARCHIVE_NAME=sonar-scanner-cli-8.5.0.16571-macosx-aarch64.zip
@@ -43,7 +47,9 @@ assert_lacks() {
 for tool in git jq zip unzip shasum; do
     command -v "$tool" >/dev/null || { echo "FAIL: sonar-scan_test needs '$tool' on PATH"; exit 1; }
 done
-[[ -f "$SCRIPT" ]] || { echo "FAIL: $SCRIPT is missing"; exit 1; }
+for script in "$SCRIPT" "$REPORT_SCRIPT"; do
+    [[ -f "$script" ]] || { echo "FAIL: $script is missing"; exit 1; }
+done
 WORK="$(mktemp -d)" || { echo "FAIL: mktemp failed"; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
@@ -332,6 +338,17 @@ for status in 403 404; do
     run --trial
     check "branch deletion answers $status" 1 "could not delete the Sonar branch trial-"
 done
+
+# ── The report script ────────────────────────────────────────────────────
+new_world
+cp "$REPORT_SCRIPT" "$W/main/tools/sonarqube-report.sh"
+OUT=$(cd "$W/main" && env -i HOME="$W/home" PATH="$BIN:/usr/bin:/bin" STUB="$STUB" \
+    /bin/bash tools/sonarqube-report.sh 2>&1 </dev/null)
+RC=$?
+CALLS=$(cat "$STUB/calls")
+check "report" 0 '"total": 42'
+assert_has "$CALLS" "https://sonarcloud.io/api/issues/search?organization=org&componentKeys=key" "report: asks for the project's issues"
+assert_has "$(cat "$STUB/config")" "Authorization: Bearer $TOKEN" "report: curl gets the token on stdin"
 
 if [[ $fails -gt 0 ]]; then
     printf '%s assertion(s) failed\n' "$fails"
