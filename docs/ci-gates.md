@@ -1068,6 +1068,33 @@ and its two awk programs (`gate-ledger-scan.awk`, `gate-ledger-tokens.awk`).
 - `--no-cache` was not given;
 - a record matches all five key fields exactly.
 
+**An attest pass answers too.** When no record matches, a run without
+`--attest` looks for the gate's attest record: id `attest:<gate>`, the whole
+tree as input, the same toolchain. Its line then reads
+`CACHED <hash> (attested <timestamp>)`. An attest run runs the gate's own
+command, strict and unscoped, on that exact tree, so it covers whatever a
+plain or `--changed` run would have run. `tools/push-attested.sh` starts the
+pre-push hook straight after the attest run, on the same commit. Before this
+rule every slow gate the diff touched ran twice for one push. On the Factory
+host, 2026-12-28, PR #2347: 681 s for the go group with `--attest`, then 608 s
+with `--changed`. How the rule holds for each kind of gate:
+
+- **The two core gates** test or vet a list of packages under `--changed`. Each
+  is a package of `./core/...`, which the attest run covers. (Go leaves
+  `testdata` directories out of `...`; `core/` keeps no `.go` file in one.)
+- **The ARS gate** also compares against `origin/main`, so its attest record
+  carries that SHA as well, and a moved `origin/main` runs it again.
+- **A gate that is one tools/lib file** (`static-site lint tests`) is looked up
+  under its gate name, with the file's toolchain.
+- **Left out: every gate the table below says always runs.** They have no key,
+  so an attest pass does not answer them: `gofmt` and `skill-file lint` take
+  under a second, `security scan` and `linux parity` depend on the network, and
+  the two `tools/lib` gates are cached file by file.
+
+It works in this direction only. An attest run never reads a record another run
+wrote ("What #2264 changed in attest mode", below), and neither run writes a
+plain record for such an answer.
+
 The lookup happens before the budget check, so a cached gate is never NOT RUN.
 A scope SKIP is decided before the lookup and stays a SKIP. A gate that has no
 row and is not one tools/lib file always runs, and
@@ -1078,7 +1105,7 @@ always run.
 
 | field | what it is |
 |---|---|
-| id | the gate's name as the summary table prints it, or a tools/lib file's repo-relative path |
+| id | the gate's name as the summary table prints it, or a tools/lib file's repo-relative path. An attest run writes `attest:` before either, with the whole tree as the input |
 | scope | `full`, or `changed:<digest>` for the two core gates that narrow themselves under `--changed` (`go vet (core)` and `core module tests`). The digest is over the sorted directories of the changed core `.go` files, the list `changed_core_packages` scopes to. A changed `core/go.mod` or `go.sum` makes the run unscoped, so the scope is `full`. A `full` record also answers a `--changed` lookup, because the unscoped run covered more. A `changed:` record never answers an unscoped one. |
 | strict | `strict` for any tools/lib file and for a gate `gate-inputs.sh` marks strict (`GATE_INPUT_STRICT`; today the recording-rig smoke test, whose `smoke-test.sh` runs shell test files through `shell_lib_suite_run`), `any` for every other gate |
 | input | a digest of the declared paths' `git ls-tree` entries in a snapshot of the work tree. The snapshot includes tracked files with their uncommitted content and untracked files that are not ignored; deleted files are absent. The ARS gate's input also covers the local `origin/main` SHA. |
@@ -1134,6 +1161,8 @@ test.yml, smoke-test.sh and the nightly run do not, so CI never answers a file
 from a ledger.
 
 - A cached file prints `== <file> == CACHED <hash> (passed <timestamp>)`.
+- An attest run records a file's pass under its plain key as well as its attest
+  one, so a file attested once is not run again by the pre-push hook.
 - The census gains a `cached N` column, and the census must still add up.
 - The gate's row reads PASS even when every file was cached.
 
@@ -1406,7 +1435,9 @@ for a status either host posted.
 **Running it: `tools/push-attested.sh`.** One command attests, pushes and
 posts. It adds no check and skips none: the pre-push hook stays on, and where
 none is installed it runs `tools/preflight.sh --changed` itself. `--budget`
-(default 540 s) spans the attest run and the hook. When it runs out, run the
+(default 540 s) spans the attest run and the hook. The hook answers every keyed
+gate the attest run passed as CACHED, so it runs only what the attest run did
+not cover. When the budget runs out, run the
 command again: the ledger keeps the gates that passed on this commit. A diff
 that touches a mutation suite or its subject needs the `--chunk` commands the
 hook names run first. Exit
@@ -1497,7 +1528,9 @@ carried:
   keyed on the whole tree (`gate_ledger_snapshot`), never on #2238's
   hand-listed input sets. In attest mode CACHED therefore means a strict
   attest run passed on this exact tree; a commit anywhere re-runs the gate.
-  A record any other run wrote never answers an attest run.
+  A record any other run wrote never answers an attest run. An attest record
+  does answer other runs on the same tree ("An attest pass answers too",
+  above).
 - The equivalence probe is gone: under reading (a) the local run is the
   authority. What remains is the risk the maintainer accepted with it: a
   failure only CI's toolchain or runner image would show is not caught for
@@ -1512,6 +1545,8 @@ carried:
 `tools/lib/preflight-attest_test.sh` section 9 drives the first, and section
 10 the third, and `tools/lib/local-preflight-verify-mutations_test.sh` breaks
 each of those two. The second is a change to the list, which no test drives.
+Section 11 drives the other direction, an attest pass that answers a plain or
+`--changed` run, and the same suite breaks its rules in turn.
 
 ### Mutation suites — where they run (#2237)
 

@@ -144,7 +144,9 @@
 #
 # The pass ledger (#2238): a gate whose exact inputs already passed is not run
 # again. It reports CACHED <hash> (passed <timestamp>), a fourth status beside
-# SKIP, NOT RUN and TIMEOUT, and counts as a pass. The key is the gate, its
+# SKIP, NOT RUN and TIMEOUT, and counts as a pass. `(attested <timestamp>)`
+# instead means the pass came from an --attest run on this exact tree, which
+# answers every later run on it, --changed included. The key is the gate, its
 # scope, its strictness, a hash of the files it reads (tools/lib/gate-inputs.sh
 # declares them) and the toolchain versions it uses; the ledger is
 # .build/preflight-ledger.tsv, local to the worktree. PREFLIGHT_LEDGER=<path>
@@ -533,13 +535,14 @@ gate_cache_key() {
 }
 
 # attest_rekey <name> — in attest mode (#2264), key the gate for the
-# attestation alone: id `attest:<name>`, which only an attest run looks up
-# or writes, and the whole tree as its input instead of the paths
-# gate-inputs.sh lists. So a posting run answers CACHED only from a pass an
-# attest run recorded on this exact tree, never from a record another strict
-# run made (which carries no trace of a self-skip) or one keyed on a
-# hand-listed set (which misses an undeclared read). Outside attest mode it
-# changes nothing.
+# attestation: id `attest:<name>`, which only an attest run writes, and the
+# whole tree as its input instead of the paths gate-inputs.sh lists. So a
+# posting run answers CACHED only from a pass an attest run recorded on this
+# exact tree, never from a record another strict run made (which carries no
+# trace of a self-skip) or one keyed on a hand-listed set (which misses an
+# undeclared read). The other direction is allowed: a run without --attest may
+# read the attest record (gate_cache_lookup). Outside attest mode it changes
+# nothing.
 attest_rekey() {
   [[ "$ATTEST" == 1 ]] || return 0
   local tree
@@ -549,16 +552,22 @@ attest_rekey() {
 }
 
 # gate_cache_input <tree> — the declared paths' digest (in attest mode the
-# tree itself), plus the local origin/main ref for a gate that compares
-# against it.
+# tree itself), through gate_cache_origin.
 gate_cache_input() {
-  local h o
+  local h
   if [[ "$ATTEST" == 1 ]]; then
     h=$1   # the whole tree (attest_rekey)
   else
     # shellcheck disable=SC2086  # one path per line, none with whitespace
     h=$(IFS=$'\n'; gate_ledger_input_hash "$1" $GATE_INPUT_PATHS) || return 1
   fi
+  gate_cache_origin "$h"
+}
+
+# gate_cache_origin <digest> — print it, with the local origin/main ref added
+# for a gate that compares against it.
+gate_cache_origin() {
+  local h=$1 o
   if [[ "$GATE_INPUT_ORIGIN" == 1 ]]; then
     if ! o=$(git rev-parse --verify -q 'origin/main^{commit}'); then
       _gate_ledger_loud "no local origin/main to key this gate on — not cached."
@@ -569,12 +578,35 @@ gate_cache_input() {
   printf '%s\n' "$h"
 }
 
-# gate_cache_lookup — print the passed-at of a record matching GK_*. A full
-# record also answers a scoped lookup: the unscoped run covered more.
+# gate_cache_lookup <name> — print `<hash> (passed <timestamp>)` for a record
+# matching GK_*. A full record also answers a scoped lookup: the unscoped run
+# covered more.
+#
+# When neither is there, a run without --attest asks for the gate's attest
+# record and prints `<hash> (attested <timestamp>)`. An attest run ran the
+# gate's own command strictly, unscoped and on this exact tree, so it covered
+# whatever this run would have. tools/push-attested.sh runs the pre-push hook
+# straight after the attest run, on the same commit, and every slow gate the
+# diff touches ran twice. The gates gate_inputs says always run never get
+# here, so an attest pass does not answer them either. In attest mode the
+# first lookup already asked for that record.
 gate_cache_lookup() {
-  gate_ledger_lookup "$GK_ID" "$GK_SCOPE" "$GK_STRICT" "$GK_INPUT" "$GK_TC" && return 0
-  [[ "$GK_SCOPE" != full ]] || return 1
-  gate_ledger_lookup "$GK_ID" full "$GK_STRICT" "$GK_INPUT" "$GK_TC"
+  local when rc=0 tree input
+  when=$(gate_ledger_lookup "$GK_ID" "$GK_SCOPE" "$GK_STRICT" "$GK_INPUT" "$GK_TC") || rc=$?
+  if [[ "$rc" -eq 1 && "$GK_SCOPE" != full ]]; then
+    rc=0
+    when=$(gate_ledger_lookup "$GK_ID" full "$GK_STRICT" "$GK_INPUT" "$GK_TC") || rc=$?
+  fi
+  if [[ "$rc" -eq 0 ]]; then
+    echo "${GK_INPUT:0:12} (passed $when)"
+    return 0
+  fi
+  # 2 is a ledger that cannot be trusted, already said; asking again would
+  # only say it twice.
+  [[ "$rc" -eq 1 && "$ATTEST" != 1 ]] || return 1
+  tree=$(gate_ledger_snapshot) && input=$(gate_cache_origin "$tree") || return 1
+  when=$(gate_ledger_lookup "attest:$1" full strict "$input" "$GK_TC") || return 1
+  echo "${input:0:12} (attested $when)"
 }
 
 # gate_cache_record — after a PASS: record GK_* when the inputs are still what
@@ -608,13 +640,13 @@ run_gate() {
   # The ledger is asked BEFORE the budget (#2238): a CACHED gate costs a hash,
   # not a run, so it is a finished answer even when nothing is left to run
   # with. Only a gate that has to run can be NOT RUN.
-  local keyed=0 when
+  local keyed=0 hit
   if gate_cache_key "$name" "$@"; then
     keyed=1
-    if [[ "$NO_CACHE" != 1 ]] && when=$(gate_cache_lookup); then
+    if [[ "$NO_CACHE" != 1 ]] && hit=$(gate_cache_lookup "$name"); then
       echo
       echo "$SEPARATOR"
-      echo "  $name  — CACHED ${GK_INPUT:0:12} (passed $when)"
+      echo "  $name  — CACHED $hit"
       echo "$SEPARATOR"
       NAMES+=("$name"); RESULTS+=("CACHED")
       return 0

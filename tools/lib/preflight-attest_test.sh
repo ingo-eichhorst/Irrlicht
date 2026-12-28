@@ -8,7 +8,8 @@
 # groups (`skill-file lint`, run every time; `static-site lint`, which the
 # ledger can answer CACHED) and one excluded gate beside them, and host
 # `toolhost` the tools group's state-vocabulary lint, the one tools gate that
-# runs no shell-lib runner. `suitehost` covers the shell-lib tests.
+# runs no shell-lib runner. `suitehost` covers the shell-lib tests, and
+# `mixhost` one gate of each kind section 11 needs.
 # What it pins:
 #
 #   1. a chunk (`--attest --only <group>`) runs only covered gates, strict,
@@ -41,10 +42,17 @@
 #      suite SKIP and the run fail. A pass an attest run recorded on this
 #      exact tree does answer CACHED. A file that failed or changed the tree
 #      is not recorded, and a record made on another tree counts for nothing.
+#  11. the other direction: a run without --attest answers a gate CACHED from
+#      an attest run's pass on this whole tree, and its line says `attested`.
+#      It does not once any file changed, with another toolchain, under
+#      --no-cache, or (the ARS gate) once origin/main moved. The same holds
+#      for a core gate that narrows itself under --changed and for a gate that
+#      is one tools/lib file. Neither run writes a plain record for it.
 #
 # The poster's own preconditions are graded in local-preflight_test.sh. This
 # file tests checks the change ADDS, so its red is proven by committed
-# mutations: tools/lib/local-preflight-mutations_test.sh.
+# mutations: tools/lib/local-preflight-mutations_test.sh and
+# tools/lib/local-preflight-verify-mutations_test.sh.
 set -uo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
@@ -62,7 +70,10 @@ BIN="$TMP/bin"
 CALLS="$TMP/calls.log"
 SBTMP="$TMP/tmpdir"
 SWBIN="$TMP/swiftbin"
-mkdir -p "$SB/tools/lib" "$SB/site" "$SB/platforms/macos" "$BIN" "$SBTMP" "$SWBIN" "$TMP/clt" ||
+GOBIN_STUB="$TMP/gobin"
+JQBIN="$TMP/jqbin"
+mkdir -p "$SB/tools/lib" "$SB/site" "$SB/platforms/macos" "$BIN" "$SBTMP" "$SWBIN" "$TMP/clt" \
+  "$GOBIN_STUB" "$JQBIN" "$SB/core" "$SB/replaydata" "$SB/platforms/web" "$SB/platforms/herdr" ||
   { echo "FAIL: mkdir" >&2; exit 1; }
 
 # The real preflight.sh and every library it sources, as they are on disk now:
@@ -86,7 +97,11 @@ printf '%s\n' \
   'host	swifthost	swift-login' \
   'gate	swifthost	c/swift	swift	macOS Swift build	covered	probed' \
   'host	suitehost	suite-login' \
-  'gate	suitehost	c/suite	tools	tools/lib shell-lib tests	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
+  'gate	suitehost	c/suite	tools	tools/lib shell-lib tests	covered	probed' \
+  'host	mixhost	mix-login' \
+  'gate	mixhost	c/core	go	core module tests	covered	probed' \
+  'gate	mixhost	c/ars	arch	ARS architecture gate	covered	probed' \
+  'gate	mixhost	c/site-tests	site	static-site lint tests	covered	probed' >"$SB/tools/lib/local-preflight-covered.tsv"
 
 # stub <path> <label> — a gate command: logs `<label> strict=<value>`, then
 # honours STUB_RC, STUB_TOUCH (creates that file: dirties the tree),
@@ -121,6 +136,26 @@ stub "$SB/tools/lib/cli-version-mutations_test.sh" clifix
 stub "$SB/tools/lib/drive-daemon-mutations_test.sh" ddfix
 printf '<html></html>\n' >"$SB/site/index.html"
 printf 'placeholder\n' >"$SB/platforms/macos/README"
+# What section 11's core and ARS gates declare as input: a declared path with
+# no entry in the tree would leave the gate unkeyed.
+stub "$SB/tools/ars-gate.sh" ars
+printf 'package core\n' >"$SB/core/x.go"
+printf 'module irrlicht/core\n' >"$SB/core/go.mod"
+for f in replaydata/r.txt platforms/web/w.js platforms/herdr/h.txt tools/build-release.sh tools/replay-fixtures.sh; do
+  printf 'x\n' >"$SB/$f"
+done
+# go, for section 11 alone: logs what it is asked to test or vet, and passes.
+cat >"$GOBIN_STUB/go" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  version) echo "go version stub"; exit 0 ;;
+  list | env) exit 0 ;;
+esac
+echo "go $*" >>"$STUB_CALLS"
+STUB
+# Another version of one tool the site gates are keyed on.
+printf '#!/usr/bin/env bash\necho jq-another-version\n' >"$JQBIN/jq"
+chmod +x "$GOBIN_STUB/go" "$JQBIN/jq"
 
 # The swift group's host seams, as preflight-swift-no-xctest_test.sh stubs
 # them: uname -s answers STUB_UNAME (Darwin by default); xcode-select names a
@@ -464,6 +499,11 @@ commit_push ten.txt one
 pf STUB_LOGIN=suite-login --attest --only tools
 grep -qx "sitelinttest strict=1" <<<"$RAN" && pass "a file attested on another tree runs again on this one" ||
   { fail "a file attested on another tree answered for this one: exit $ST, row '$(row "tools/lib shell-lib tests")'"; show; }
+# This tree is new, so only that attest run can have recorded the file.
+pf --only tools
+grep -qE '^== tools/lib/site-lint_test\.sh == CACHED [0-9a-f]{12} \(passed ' <<<"$OUT" && ! grep -q "^sitelinttest" <<<"$RAN" &&
+  pass "a run without --attest finds the file's plain record of that attest pass" ||
+  { fail "an attest pass of a tools/lib file did not answer a run without --attest"; show; }
 ATT_REC="attest:tools/lib/site-lint_test.sh"
 # has_record <id>: the ledger holds a record under exactly this id.
 has_record() { grep -qxF -- "$1" <<<"$(cut -f1 "$LEDGER" 2>/dev/null)"; }
@@ -486,6 +526,81 @@ else
   fail "a file skipped itself inside the covered suite, and the suite read '$(row "tools/lib shell-lib tests")' (exit $ST)"
   show
 fi
+
+echo "== 11. a run without --attest answers from an attest run's pass on this whole tree =="
+# forget_plain — drop every record a run without --attest wrote, so that only
+# an attest record can answer the next run.
+forget_plain() {
+  awk -F '\t' '/^#/ || $1 ~ /^attest:/' "$LEDGER" >"$LEDGER.new" && mv "$LEDGER.new" "$LEDGER"
+}
+# lint_ran: the static-site lint command ran in the last pf, and its row is PASS.
+lint_ran() { grep -q '^sitelint ' <<<"$RAN" && [[ "$(row "static-site lint")" == PASS ]]; }
+rm -f "$LEDGER"
+commit_push eleven.txt one
+pf --attest --only site
+lint_ran || { fail "11: precondition: the attest run did not run static-site lint"; show; }
+pf --changed --only site
+if [[ "$ST" == 0 && "$(row "static-site lint")" == CACHED ]] && ! grep -q '^sitelint ' <<<"$RAN"; then
+  pass "a --changed run on the attested tree answers the gate CACHED"
+else
+  fail "an attest pass did not answer a later --changed run on the same tree: static-site lint '$(row "static-site lint")' (exit $ST)"
+  show
+fi
+grep -qE '^  static-site lint  — CACHED [0-9a-f]{12} \(attested [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\)$' <<<"$OUT" &&
+  pass "its line says the pass came from an attest run" || { fail "no 'CACHED <hash> (attested <timestamp>)' line"; show; }
+has_record "attest:static-site lint" && ! has_record "static-site lint" &&
+  pass "neither run wrote a record under the gate's plain id" ||
+  fail "11: ledger ids are $(cut -f1 "$LEDGER" 2>/dev/null | tr '\n' ';'), want attest:static-site lint and no plain static-site lint"
+pf --changed --no-cache --only site
+lint_ran && pass "--no-cache: the gate runs" || { fail "--no-cache answered a gate from an attest record"; show; }
+forget_plain
+pf "PATH=$JQBIN:$BIN:$PATH" --changed --only site
+lint_ran && pass "another toolchain: the gate runs" ||
+  { fail "an attest pass made with another toolchain answered a --changed run"; show; }
+forget_plain
+# Outside site/, all that static-site lint declares, and not committed: HEAD's
+# tree is still the attested one, and what is on disk is not.
+echo edited >"$SB/eleven.txt"
+pf --changed --only site
+lint_ran && pass "an uncommitted edit to a file the gate does not declare: the gate runs" ||
+  { fail "an attest pass on another tree answered a --changed run"; show; }
+forget_plain
+echo one >"$SB/eleven.txt"
+pf --changed --only site
+[[ "$(row "static-site lint")" == CACHED ]] && pass "the edit undone, the attest pass answers again" ||
+  { fail "11: the attest record stopped answering, so the three runs above prove nothing"; show; }
+
+# The core gate narrows itself to the changed packages under --changed, the
+# ARS gate is keyed on origin/main too, and static-site lint tests is keyed as
+# the tools/lib file it runs.
+commit_push core/x.go "package core // eleven"
+base=$(git -C "$SB" rev-parse refs/remotes/origin/main)
+pf "PATH=$GOBIN_STUB:$BIN:$PATH" STUB_LOGIN=mix-login --attest
+[[ "$ST" == 0 ]] && grep -qxF "go test ./core/... -race -count=1" <<<"$RAN" && grep -q '^ars ' <<<"$RAN" && grep -q '^sitelinttest ' <<<"$RAN" ||
+  { fail "11: precondition: mixhost's attest run did not run its three gates: exit $ST, calls '$(tr '\n' ';' <<<"$RAN")'"; show; }
+pf "PATH=$GOBIN_STUB:$BIN:$PATH" --changed --only go
+if [[ "$(row "core module tests")" == CACHED ]] && grep -q '^go vet irrlicht/core' <<<"$RAN" && ! grep -q '^go test' <<<"$RAN"; then
+  pass "core module tests, narrowed under --changed: answered by the attested full run"
+else
+  fail "the attested core module tests did not answer the narrowed --changed run: '$(row "core module tests")', calls '$(tr '\n' ';' <<<"$RAN")'"
+  show
+fi
+# The same go on PATH as the attest run's: it is part of a tools/lib file's
+# toolchain.
+pf "PATH=$GOBIN_STUB:$BIN:$PATH" --only site
+[[ "$(row "static-site lint tests")" == CACHED ]] && ! grep -q '^sitelinttest' <<<"$RAN" &&
+  pass "a gate that is one tools/lib file: answered, in a run without --changed too" ||
+  { fail "the attested one-file gate did not answer: '$(row "static-site lint tests")'"; show; }
+pf "PATH=$GOBIN_STUB:$BIN:$PATH" --changed --only arch
+[[ "$(row "ARS architecture gate")" == CACHED ]] && ! grep -q '^ars ' <<<"$RAN" &&
+  pass "the ARS gate: answered while origin/main is where it was" ||
+  { fail "the attested ARS gate did not answer: '$(row "ARS architecture gate")'"; show; }
+git -C "$SB" update-ref refs/remotes/origin/main HEAD~1
+pf "PATH=$GOBIN_STUB:$BIN:$PATH" --changed --only arch
+[[ "$(row "ARS architecture gate")" == PASS ]] && grep -q '^ars ' <<<"$RAN" &&
+  pass "the ARS gate: runs once origin/main moved" ||
+  { fail "an ARS pass against another origin/main answered: '$(row "ARS architecture gate")'"; show; }
+git -C "$SB" update-ref refs/remotes/origin/main "$base"
 
 if [[ "$rc" -eq 0 ]]; then echo "preflight-attest_test: ALL PASS"; else echo "preflight-attest_test: FAILURES" >&2; fi
 exit "$rc"
