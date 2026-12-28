@@ -43,10 +43,10 @@ const LEDGER_REPLY_TIMEOUT_MS = 2000;
 export function urlBase64ToUint8Array(base64url) {
   const s = String(base64url || '');
   const pad = '='.repeat((4 - (s.length % 4)) % 4);
-  const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const b64 = (s + pad).replaceAll('-', '+').replaceAll('_', '/');
   const raw = atob(b64);
   const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.codePointAt(i);
   return out;
 }
 
@@ -205,8 +205,8 @@ async function decodePairing(response) {
   try {
     const pairing = await response.json();
     return pairing?.code ? pairing : null;
-  } catch (e) {
-    return null;
+  } catch {
+    return null; // a body that is not JSON holds no code; the caller says so
   }
 }
 
@@ -556,7 +556,7 @@ async function selfHeal(info, deviceToken, relayRegistered) {
     // token proves happened).
     reg = await readyRegistration();
     existing = await reg.pushManager.getSubscription();
-  } catch (e) {
+  } catch {
     return HEAL_NONE; // leave it for the next open; the panel states the gap
   }
   if (existing && relayRegistered) return HEAL_NONE;
@@ -669,8 +669,8 @@ async function activeWorker() {
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     return reg?.active || null;
-  } catch (e) {
-    return null;
+  } catch {
+    return null; // a registration that cannot be read has no worker to message
   }
 }
 

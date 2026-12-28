@@ -247,17 +247,15 @@ self.badgeCount = function (entries) {
 // absence must cost nothing. A rejected promise is ignored for the same
 // reason a ledger write is — no badge is a worse outcome than a broken
 // notification chain, and the chain is the feature.
-self.applyBadge = function (count) {
-  if (count === null) return Promise.resolve();
+self.applyBadge = async function (count) {
+  if (count === null) return;
   const nav = self.navigator;
-  if (!nav) return Promise.resolve();
+  if (!nav) return;
   const fn = count > 0 ? nav.setAppBadge : nav.clearAppBadge;
-  if (typeof fn !== 'function') return Promise.resolve();
+  if (typeof fn !== 'function') return;
   try {
-    return Promise.resolve(count > 0 ? fn.call(nav, count) : fn.call(nav)).catch(function () {});
-  } catch (e) {
-    return Promise.resolve();
-  }
+    await (count > 0 ? fn.call(nav, count) : fn.call(nav));
+  } catch { /* thrown or rejected, the badge stays as it was */ }
 };
 
 self.refreshBadge = function (store) {
@@ -300,7 +298,8 @@ self.idbLedgerBackend = function () {
         try {
           tx = db.transaction(STORE, mode);
           read = run(tx.objectStore(STORE));
-        } catch (e) {
+        } catch {
+          // The store cannot be opened: null, like every other failed read.
           db.close();
           return resolve(null);
         }

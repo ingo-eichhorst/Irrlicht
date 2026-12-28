@@ -2,7 +2,7 @@
 // the installed app moves to the root dashboard; Safari stays on the page that
 // offers Add to Home Screen.
 export function pairingCodeFromPath(pathname) {
-  const match = String(pathname || '').match(/^\/pair\/([ABCDEFGHJKMNPQRSTVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTVWXYZ23456789]{4})\/$/);
+  const match = /^\/pair\/([ABCDEFGHJKMNPQRSTVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTVWXYZ23456789]{4})\/$/.exec(String(pathname || ''));
   return match ? match[1] : '';
 }
 
