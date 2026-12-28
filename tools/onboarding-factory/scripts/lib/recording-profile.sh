@@ -13,7 +13,7 @@ validate_execution_profile() {
 # Missing manifest/field is the legacy cli-local form. Present empty, null,
 # non-string, and unknown values fail loudly.
 recording_execution_profile() {
-  local recording_dir="$1" manifest="$1/manifest.json" profile
+  local manifest="$1/manifest.json" profile
   if [[ ! -f "$manifest" ]]; then
     printf '%s\n' cli-local
     return 0
