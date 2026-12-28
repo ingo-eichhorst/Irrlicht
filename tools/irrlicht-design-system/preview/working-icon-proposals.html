@@ -54,7 +54,7 @@
     font-family: inherit;
     font-size: 12px;
     cursor: pointer;
-    transition: 0.15s;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
   }
   .toolbar button:hover { color: var(--text-bright); border-color: var(--working); }
   .toolbar button.active {
@@ -261,6 +261,16 @@
   .ico-flame svg { animation: flicker 1.3s ease-in-out infinite; transform-origin: 50% 60%; }
   body.force-reduced-motion .ico-flame svg { animation: none; opacity: 1; transform: none; }
 
+  /* The reader's own setting shows the same fallbacks as the button above.
+     .bar:nth-child(n) is every bar: it has to outrank .bar:nth-child(1) to (4). */
+  @media (prefers-reduced-motion: reduce) {
+    .ico-spinner svg { animation: none; }
+    .ico-eq .bar:nth-child(n) { animation: none; transform: scaleY(0.65); }
+    .ico-dots .dot { animation: none; opacity: 1; }
+    .ico-breathe svg circle.core { animation: none; opacity: 1; }
+    .ico-flame svg { animation: none; opacity: 1; transform: none; }
+  }
+
   /* ===================================================================
      Footer + select buttons
      =================================================================== */
@@ -279,7 +289,7 @@
     font-size: 12px;
     cursor: pointer;
     flex: 1;
-    transition: 0.15s;
+    transition: background 0.15s, color 0.15s;
   }
   .select-row button:hover {
     background: var(--working);

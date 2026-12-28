@@ -227,7 +227,7 @@ nav {
   border-radius: 6px;
   color: var(--accent);
   font-weight: 400;
-  transition: all 0.3s;
+  transition: background 0.3s, border-color 0.3s, color 0.3s;
 }
 
 .nav-links .btn-nav:hover {
@@ -546,7 +546,7 @@ section {
   border-radius: 8px;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: transform 0.3s, box-shadow 0.3s;
   box-shadow: 0 4px 20px rgba(139,92,246,0.25);
 }
 
@@ -569,7 +569,7 @@ section {
   border-radius: 8px;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: border-color 0.3s, background 0.3s, transform 0.3s;
 }
 
 .btn-secondary:hover {
@@ -637,7 +637,9 @@ section {
   background: var(--bg-card);
   border: 1px solid var(--border);
   backdrop-filter: blur(12px);
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
 }
@@ -1486,6 +1488,27 @@ footer {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* ─── Reduced motion ─── */
+/* What a movement would have ended in, shown from the start. Colours still fade. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .nav-logo .sparkle,
+  .dot-working, .dot-waiting, .dot-ready,
+  .orb-working, .orb-waiting, .orb-ready { animation: none; }
+  .hero-subtitle-top,
+  .hero h1,
+  .hero-meaning,
+  .hero p.tagline,
+  .session-viz,
+  .hero-install,
+  .hero-cta { opacity: 1; animation: none; }
+  .btn-primary { transition: box-shadow 0.3s; }
+  .btn-secondary { transition: border-color 0.3s, background 0.3s; }
+  .feature-card { transition: border-color 0.4s, box-shadow 0.4s; }
+  .pain-card { transition: border-color 0.3s; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 720px) {
   .nav-hide-sm { display: none; }
@@ -2183,6 +2206,9 @@ function copyInstallCmd(btn) {
 <!-- ─── Scroll reveal ─── -->
 <script>
 (function() {
+  // The style sheet shows .reveal from the start for a reader who asked for less motion.
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
   function revealChild(child, i) {
     child.style.transitionDelay = `${i * 0.08}s`;
     child.style.opacity = '0';

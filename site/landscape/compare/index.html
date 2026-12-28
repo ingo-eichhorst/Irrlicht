@@ -31,6 +31,7 @@
   --border-subtle: rgba(200, 205, 216, 0.06);
 }
 html { scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgba(138,92,246,0.2) transparent; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; }
 
 /* Nav */

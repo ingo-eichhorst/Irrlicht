@@ -20,6 +20,7 @@ body{background:#080c16}
 .q{font-size:9px;color:#FF9500;opacity:0.85;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .spin{animation:spin 2.5s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
 .head{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.2em;text-transform:uppercase;color:#5a6480;padding:0 10px}
 </style></head><body><div class="card">
 <div class="head">Session row — the atomic unit</div>

@@ -521,6 +521,10 @@
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.45; transform: scale(0.85); }
     }
+    @media (prefers-reduced-motion: reduce) {
+      .ws-dot.connecting,
+      .ws-dot.reconnecting { animation: none; }
+    }
 
     main {
       position: relative;
@@ -553,6 +557,9 @@
     @keyframes empty-breathe {
       0%, 100% { opacity: 0.15; transform: scale(0.9); }
       50% { opacity: 0.5; transform: scale(1.1); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .empty-dot { animation: none; }
     }
 
     #empty-state p {
@@ -602,6 +609,9 @@
       width: 10px;
       text-align: center;
       transition: transform 0.15s;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .group-chevron { transition: none; }
     }
 
     .group-chevron.collapsed { transform: rotate(-90deg); }
@@ -859,6 +869,9 @@
       border-radius: 3px;
       background: var(--pressure-low);
       transition: width 0.4s ease, background 0.3s;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .row-ctx-fill { transition: background 0.3s; }
     }
 
     .row-ctx-fill.medium  { background: var(--pressure-medium); }
@@ -1478,6 +1491,9 @@
       font-size: 10px;
       transition: transform 0.15s;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .settings-modal details.settings-advanced > summary::before { transition: none; }
+    }
     .settings-modal details.settings-advanced[open] > summary::before { transform: rotate(90deg); }
     .settings-modal details.settings-advanced > summary .settings-advanced-title {
       font-family: var(--font-mono);
@@ -1521,6 +1537,9 @@
       border-radius: 50%;
       background: var(--text-bright);
       transition: left 0.15s, background 0.15s;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .settings-modal label input[type="checkbox"]::after { transition: background 0.15s; }
     }
     .settings-modal label input[type="checkbox"]:checked {
       background: var(--working);
@@ -2110,6 +2129,9 @@
       opacity: 0; pointer-events: none; transform: translateY(2px);
       transition: opacity 0.1s, transform 0.1s;
       min-width: 160px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hsm-tooltip { transition: opacity 0.1s; }
     }
     .hsm-tooltip.show { opacity: 1; transform: translateY(0); }
     .hsm-tooltip-title { font-weight: 600; color: var(--text-bright); font-family: var(--font-sans); font-size: 12px; margin-bottom: 2px; }
