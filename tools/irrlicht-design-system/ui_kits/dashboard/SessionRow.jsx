@@ -1,9 +1,9 @@
 // SessionRow.jsx — one agent row
 const stateIcons = {
-  working: <svg className="working" viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#8B5CF6" strokeWidth="1.5" strokeDasharray="4 3"/></svg>,
-  waiting: <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><rect x="4" y="3" width="2.5" height="10" rx="1" fill="#FF9500"/><rect x="9.5" y="3" width="2.5" height="10" rx="1" fill="#FF9500"/></svg>,
-  ready: <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#34C759" strokeWidth="1.5"/><path d="M5 8.2l2 2 4-4.4" stroke="#34C759" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>,
-  cancelled: <svg viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#8E8E93" strokeWidth="1.5"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#8E8E93" strokeWidth="1.5" strokeLinecap="round"/></svg>,
+  working: <svg role="img" aria-label="working" className="working" viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#8B5CF6" strokeWidth="1.5" strokeDasharray="4 3"/></svg>,
+  waiting: <svg role="img" aria-label="waiting" viewBox="0 0 16 16" fill="none" width="12" height="12"><rect x="4" y="3" width="2.5" height="10" rx="1" fill="#FF9500"/><rect x="9.5" y="3" width="2.5" height="10" rx="1" fill="#FF9500"/></svg>,
+  ready: <svg role="img" aria-label="ready" viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#34C759" strokeWidth="1.5"/><path d="M5 8.2l2 2 4-4.4" stroke="#34C759" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>,
+  cancelled: <svg role="img" aria-label="cancelled" viewBox="0 0 16 16" fill="none" width="12" height="12"><circle cx="8" cy="8" r="6.5" stroke="#8E8E93" strokeWidth="1.5"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#8E8E93" strokeWidth="1.5" strokeLinecap="round"/></svg>,
 };
 
 function pressureClass(p) {
