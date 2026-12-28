@@ -75,12 +75,10 @@ whole column:
 
 - **A token count**, per turn or per session: none in the transcript,
   `session.json`, the logs or `memories.db`. So `token_usage` is `untraced`.
-- **A sign of the IDE once Kiro has quit.** The lease goes, and 1.7.76's system
-  prompt no longer has the sentence the adapter falls back to
-  (`promptMarkerIDE`). So a daemon that starts later does not list the session;
-  with the sentence put back into a copy of the same store it did. Another line
-  of the prompt names the IDE, in all ten 1.7.76 sessions looked at. Whether it
-  tells a kiro-cli session apart is not checked, and a recording cannot show it,
+- **A field that names the IDE once Kiro has quit.** The lease goes with the
+  app. What is left is one line of the system prompt in the `session_start` row,
+  `Client: Kiro IDE`; kiro-cli 3.14.0 writes `Client: Kiro CLI` there
+  (`clientLineIDE` in `kirov3/attribution.go`). A recording cannot show it,
   because the prompt is replaced. No other field names the program: `agentMode`
   is the same in both, `agentType` changed between IDE versions.
 
