@@ -925,9 +925,19 @@ struct SessionMetrics: Codable {
         }
     }
     
-    // Check if context utilization data is available
+    // Check if context utilization data is available. Kiro reports how full the
+    // window is and no token count, so either figure is enough.
     var hasContextData: Bool {
-        return totalTokens > 0 && !modelName.isEmpty && pressureLevel != "unknown" && !pressureLevel.isEmpty
+        return (totalTokens > 0 || contextUtilization > 0)
+            && !modelName.isEmpty && pressureLevel != "unknown" && !pressureLevel.isEmpty
+    }
+
+    /// The text inside the context bar: the token count, or how full the window
+    /// is when the agent reports no tokens. nil when `percentBesideBar` already
+    /// shows that figure in the next column.
+    func contextBarLabel(percentBesideBar: Bool) -> String? {
+        if totalTokens > 0 { return formattedTokenCount }
+        return percentBesideBar ? nil : formattedContextUtilization
     }
 
     var formattedCost: String? {
