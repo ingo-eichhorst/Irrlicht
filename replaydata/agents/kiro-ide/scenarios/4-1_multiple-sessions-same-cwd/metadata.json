@@ -1,0 +1,111 @@
+{
+  "scenario_id": "multiple-sessions-same-cwd",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "multiple-sessions-same-cwd",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-28T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** \"New session\" opens a second chat beside the first. Each has a session id, a directory in the store and a lease of its own.\n\n**daemon: full.** Two rows, each following its own transcript. Both leases name the same process, the extension host of the window, and the adapter lets sessions share it (OwnsSharedPID), so neither row takes it from the other.\n\n**driver: ready.** `start_session` opens the second chat, and a step with `\"session\": 1` goes back to the first.",
+      "caveats": [
+        "The scenario asks for a process id of its own for each session. Two chats of one Kiro window cannot have that: all of a window's chats run in its one extension host. The spec asserts what does hold: two session ids, one shared process id that never changes, and states that do not touch each other.",
+        "Two windows on the same folder were not tried; two chats in one window is what a user does.",
+        "transcript.jsonl holds the two sessions one after the other. transcript.json is the session.json of the first. The replay follows the first session only.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, tool output, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/lease.go",
+          "note": "the lease names the owning program and its process id"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kiroide/pid.go",
+          "note": "OwnsSharedPID: each session keeps the shared pid while its own lease names it"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "step_start_session, use_chat"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor",
+        "Both chats are in one window of one Kiro, on one workspace"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: one"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "start_session"
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: two"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: three",
+          "session": 1
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        }
+      ],
+      "verify": [
+        "events.jsonl has two session ids and one pid",
+        "session 1 works twice, session 2 once",
+        "session 2 stays ready during session 1's second turn"
+      ],
+      "settings": {},
+      "timeout_seconds": 180
+    }
+  }
+}

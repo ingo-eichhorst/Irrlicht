@@ -2,8 +2,8 @@
 
 Maintainer-authored recipe for recording the `kiro-ide` column (#2192).
 `of record prereq-check --agent kiro-ide` prints the short form from
-`metadata.json`. Everything called measured was measured on 2026-12-27 with
-Kiro IDE 1.7.76 on macOS arm64.
+`metadata.json`. Everything called measured was measured on 2026-12-27 and
+2026-12-28 with Kiro IDE 1.7.76 on macOS arm64.
 
 ## Once, by the maintainer
 
@@ -50,7 +50,7 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   its own (`<D>`, a new `/tmp/irr-kiro.*`) it runs beside the maintainer's Kiro
   and neither notices the other. Every process of the instance carries `<D>` on
   its command line, and that is the only thing the driver goes by when it ends
-  it: TERM to the main process (it quits in 7 to 17 s), then KILL to what is
+  it: TERM to the main process (it quits in 0.6 to 17 s), then KILL to what is
   left. `<D>` is removed afterwards.
 - **Its environment.** It gets a short list of variables and no others, so no
   token of the caller and no `KIRO_API_KEY`. `VSCODE_CLI=1` is part of that:
@@ -67,6 +67,31 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
 - **The end of a turn** is the `turn_end` row in the session's `messages.jsonl`.
   In 2-1's recording it came 5 ms after the answer and 0.9 s after the prompt.
   The page is never the evidence.
+
+## What the steps do
+
+The head of `driver-interactive.sh` lists the step types. What was measured for
+them:
+
+- **Several chats** (`start_session`, `{"session": N}`). The chat panel has one
+  tab per chat and shows one chat at a time. A tab carries the session id, before
+  the first prompt too, and it is the name of the chat's directory in the store.
+  All chats of a window run in its one extension host, so their leases name the
+  same process id.
+- **Ends** (`exit_clean`, `sigkill`, `restart`). Kiro removes the lease of a chat
+  when it quits. After a KILL the lease stays and names a process that is gone,
+  and neither the next start nor the next quit of Kiro on that store removes it.
+  A new start opens a new chat.
+- **Permission.** A new `<D>` runs in the mode "Accept file changes"
+  (`policyPreset: ["edit-workspace"]` in `session.json`). It lets the agent read
+  and write files of the workspace unasked, and asks before a shell command. The
+  driver changes nothing about it.
+- **A failing model call** (`cut_network`). For a recipe with this step Kiro is
+  started with `--proxy-server` pointing at `tunnel.mjs`, a proxy on 127.0.0.1
+  that hands encrypted connections on and has no key to read them. The step drops
+  what is open and refuses the rest. The turn then ended within 2 s with
+  `turn_end` `error`, and `session.json` said `status: failed`. Nothing of the
+  host's network is changed, and the account is not involved.
 
 ## What the store does not have
 
@@ -87,7 +112,7 @@ whole column:
 | Kiro keeps | where | in a recording |
 |---|---|---|
 | sessions, leases, index, logs, settings | `KIRO_HOME`, default `~/.kiro` | the run's own: `run-cell.sh` sets it to `<staging>/kiro-ide-home` for the daemon and the driver |
-| windows, caches, state | user-data-dir | the run's own |
+| windows, caches, state, permission mode | user-data-dir | the run's own |
 | the "recently opened" list | `~/.kiro-shared` | the run's own, by `--shared-data-dir` |
 | extensions | `~/.kiro/extensions` | the run's own, by `--extensions-dir` |
 | the sign-in | `~/.aws/sso/cache/kiro-auth-token.json` | **the maintainer's own file**, under the real `HOME`. Kiro reads it and renews it in place. Never copy it: a renewal in a copy leaves the other one worthless |

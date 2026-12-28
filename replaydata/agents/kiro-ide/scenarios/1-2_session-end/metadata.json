@@ -1,0 +1,132 @@
+{
+  "scenario_id": "session-end",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "session-end",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-28T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Kiro can be quit, killed while its chat is idle and killed in the middle of a turn. Quitting removes the chat's lease; a KILL leaves it, naming a process that is gone.\n\n**daemon: full.** Every chat is bound to the extension host its lease names. When that process exits, the row is removed at once: from ready after a quit and after a KILL in the idle chat, from working after a KILL in mid-turn. None of the three came back while the daemon ran.\n\n**driver: ready.** `exit_clean` asks Kiro to quit and fails if it needs a KILL or leaves its lease; `sigkill` kills every process of this run's instance; `restart` starts a new one.",
+      "caveats": [
+        "The scenario wants a session killed in mid-turn to reach ready first. It does not: the row goes straight from working, because it is removed with its process. The user sees what the scenario is after, a row that does not stick in working.",
+        "All of this is about a daemon that was running when Kiro ended. An isolated daemon of 5c9f24969, started later on a copy of this run's store with the files' times set to now, lists all three chats without a process. The two whose turn had ended are ready and go after about 2 min. The one killed in mid-turn is working, and still was when the watch ended after 8 min: such a row does stick. That is a defect of the daemon side, described in the pull request and not fixed here.",
+        "A later daemon lists the chat of the clean quit although its lease is gone, because it reads the program from the session's system prompt (kirov3/attribution.go). No recording can show that: the prompt is removed from recordings.",
+        "transcript.jsonl holds the three sessions one after the other, in the order they were opened. transcript.json is the session.json of the first. The replay follows the first session only.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, tool output, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/lease.go",
+          "note": "the lease names the owning program and its process id"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kiroide/pid.go",
+          "note": "a pid from a lease counts only while a Kiro process has it"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "step_exit_clean, step_sigkill, step_restart"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor",
+        "Each of the three ends has a Kiro start of its own, on the same store and workspace"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: one"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "exit_clean"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        },
+        {
+          "type": "restart"
+        },
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: two"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "sigkill"
+        },
+        {
+          "type": "sleep",
+          "seconds": 5
+        },
+        {
+          "type": "restart"
+        },
+        {
+          "type": "send",
+          "text": "Use no tool. Write a story of about 1500 words about a lighthouse, as plain text in the chat."
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "sigkill"
+        },
+        {
+          "type": "sleep",
+          "seconds": 10
+        }
+      ],
+      "verify": [
+        "events.jsonl has three sessions, each with a process id of its own",
+        "each has process_exited, then transcript_removed within 1 s",
+        "the first two leave from ready, the third from working"
+      ],
+      "settings": {},
+      "timeout_seconds": 300
+    }
+  }
+}

@@ -353,12 +353,20 @@ type catalogCensus struct {
 // Kiro IDE 1.7.76, adds six to each of the same three fields. All six diverge
 // for the reason 2-1 does: each golden has one transition more than the
 // daemon's log, that first ready → working. No other field moved.
+//
+// #2192's second half, 1-2, 2-2, 2-14 and 4-1, adds four to each of the same
+// three fields. All four have that first ready → working; in 1-2 and 4-1, which
+// hold several sessions, the comparison is of the first. 2-14 also ends in ready
+// where the daemon logged error: the replay of the recorded events reads the
+// transcript without its session.json, and only that file says failed. (The
+// replay of a transcript alone puts it there, and ends in error.) No other field
+// moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                463,
+	Recordings:                467,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 214,
-	DivergentByCountsAndKinds: 213,
+	Divergent:                 218,
+	DivergentByCountsAndKinds: 217,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

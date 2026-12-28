@@ -1,0 +1,100 @@
+{
+  "scenario_id": "turn-aborted-by-error",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "turn-aborted-by-error",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-28T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** When its model call breaks off, Kiro ends the turn itself, within 2 s: it writes a displayError (ClientNetworkError), a usage_summary with status failed and a turn_end with stopReason error, and sets `status: failed` in session.json.\n\n**daemon: full.** The turn_end closes the turn, and the failed status raises a session error, so the row goes from working to error and stays there. It does not stick in working.\n\n**driver: ready.** `cut_network` drops the connections of this run's own Kiro while the turn runs, and `wait_turn` expects the turn to end with error.",
+      "caveats": [
+        "The scenario was written before there was an `error` state and asks for `ready`. Its point, that a failed turn does not stay working, holds; the state for it is error, as in deepseek-harness, muse and opencode-v2.",
+        "What is cut is the run's own connection, not the service: the error is a real one of the network kind. An error of the provider (a 5xx, no credits left) is not covered; provoking one would need a server that answers for the provider, or the maintainer's credits.",
+        "turn_end comes a few milliseconds before `status: failed`. The daemon reads session.json when the rows have been quiet for 2 s, so it sees both. The recording has the state change 2 s after the turn_end row.",
+        "The replay does not reach error, and the golden ends in ready: the replay of the recorded events reads the transcript without its session.json, and only that file says `failed`. The live daemon's log is the evidence, and the spec is graded on that.",
+        "The text the model had written before the cut is not in the transcript: Kiro stores an answer only when it is complete.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, tool output, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/parser.go",
+          "note": "turn_end is the end of the turn whatever its stopReason; applyFailed raises the session error"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/lease.go",
+          "note": "the lease names the owning program and its process id"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/tunnel.mjs",
+          "note": "the proxy that is cut"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "step_cut_network refuses a cut that did not fall into the turn; step_wait_turn takes the end the recipe names"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor",
+        "Kiro is started behind tunnel.mjs, a proxy on 127.0.0.1 that hands encrypted connections on and cannot read them"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Use no tool. Write a story of about 1500 words about a lighthouse, as plain text in the chat."
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        },
+        {
+          "type": "cut_network"
+        },
+        {
+          "type": "wait_turn",
+          "stop_reason": "error"
+        },
+        {
+          "type": "sleep",
+          "seconds": 20
+        }
+      ],
+      "verify": [
+        "transcript.jsonl ends its turn with a displayError and turn_end stopReason error",
+        "events.jsonl has working, then error, and nothing after it until Kiro is closed",
+        "no state_transition to ready or waiting occurs"
+      ],
+      "settings": {},
+      "timeout_seconds": 120
+    }
+  }
+}

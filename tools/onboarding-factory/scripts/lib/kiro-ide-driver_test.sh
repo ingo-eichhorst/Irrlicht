@@ -45,9 +45,8 @@ cleanup() {
   for f in "$TMP"/*/home/stand-in.pids; do
     [[ -f "$f" ]] || continue
     while IFS= read -r p; do is_stand_in "$p" && kill -9 "$p" 2>/dev/null; done < "$f"
-    # What a driver under mutation did not remove: its own directory in /tmp.
-    p="$(sed -n 's/^--user-data-dir=//p' "$(dirname "$f")/stand-in.argv")"
-    [[ "$p" != /tmp/irr-kiro.* ]] || rm -rf "$p"
+    # What a driver under mutation did not remove: its own directories in /tmp.
+    while IFS= read -r p; do [[ "$p" != /tmp/irr-kiro.* ]] || rm -rf "$p"; done < "$(dirname "$f")/stand-in.dirs"
   done
   rm -rf "$TMP"
 }
@@ -58,8 +57,8 @@ trap cleanup EXIT
 cat > "$TMP/stand-in.mjs" <<'MJS'
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
 import { join } from "node:path";
 import vm from "node:vm";
 
@@ -79,7 +78,9 @@ if (flag("type") || flag("database")) {
   note();
   writeFileSync(join(home, "stand-in.env"), Object.entries(process.env).map(([k, v]) => `${k}=${v}`).join("\n"));
   writeFileSync(join(home, "stand-in.argv"), process.argv.slice(2).join("\n"));
-  if (mode.start === "dies") process.exit(7);
+  appendFileSync(join(home, "stand-in.dirs"), `${flag("user-data-dir")}\n`); // one line per start
+  const starts = readFileSync(join(home, "stand-in.dirs"), "utf8").trim().split("\n").length;
+  if (mode.start === "dies" || (mode.start === "dies the second time" && starts === 2)) process.exit(7);
   const self = process.argv[1];
   const helpers = [
     spawn(process.execPath, [self, "--type=renderer", `--user-data-dir=${data}`], { stdio: "ignore" }),
@@ -91,7 +92,25 @@ if (flag("type") || flag("database")) {
     setTimeout(() => process.exit(0), 100);
   });
 
+  // The chats. Each has a tab with its session id, and a lease from the start on.
+  const store = process.env.KIRO_HOME;
+  const lease = (id) => join(store, "session-leases", `${id}.lease`);
+  const chats = [];
+  let shown;
+  const openChat = () => {
+    const id = `sess_${randomUUID()}`;
+    if (mode.lease !== "none") {
+      mkdirSync(join(store, "session-leases"), { recursive: true });
+      writeFileSync(lease(id), JSON.stringify({ pid: process.pid, clientName: "kiro-ide" }));
+    }
+    shown = { id, dir: "", turns: 0, dataset: mode.tab === "no id" ? {} : { sessionId: id }, click() { if (mode.tab !== "stuck") shown = this; } };
+    chats.push(shown);
+  };
+  openChat();
+  process.on("exit", () => { if (mode.lease !== "stays") chats.forEach((c) => rmSync(lease(c.id), { force: true })); });
+
   // The page. The driver's own expressions run against it.
+  const newSession = { click() { if (mode.newSession !== "ignored") openChat(); } };
   const editor = { innerText: "", focused: false, focus() { this.focused = true; } };
   let open = false;
   const button = { innerText: "Auto", click() { open = !open; } };
@@ -102,37 +121,51 @@ if (flag("type") || flag("database")) {
       click() { open = false; if (mode.click !== "ignored") button.innerText = name; },
     }));
   const chatDocument = {
-    querySelector: (s) => (s === ".ProseMirror" ? editor : s === "button.model-selector-trigger" && mode.signedIn !== false ? button : null),
+    querySelector: (s) => {
+      if (s === ".ProseMirror") return editor;
+      if (s === "button.model-selector-trigger") return mode.signedIn === false ? null : button;
+      if (s === 'button[aria-label="New session"]') return newSession;
+      if (s === "[role=tab][aria-selected=true]") return shown;
+      const id = /^\[role=tab\]\[data-session-id="(.*)"\]$/.exec(s)?.[1];
+      return chats.find((c) => c.id === id) ?? null;
+    },
     querySelectorAll: (s) => (s === "[role=option]" && open ? options : []),
     getElementById: (id) => options.find((o) => open && o.id === id) ?? null,
   };
   const emptyDocument = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
   const contexts = [emptyDocument, mode.chat === "missing" ? emptyDocument : chatDocument].map((document) => vm.createContext({ document }));
 
-  // The store, one session per app, as Kiro lays it out.
-  let session = "";
-  let turns = 0;
-  const row = (payload) => appendFileSync(join(session, "messages.jsonl"), JSON.stringify({ id: randomUUID(), timestamp: new Date().toISOString(), payload }) + "\n");
+  // The store, one directory per chat, as Kiro lays it out.
   const submit = () => {
     if (mode.enter === "ignored") return;
     const text = editor.innerText;
+    const chat = shown;
     editor.innerText = "";
-    turns += 1;
-    if (!session) {
-      session = join(process.env.KIRO_HOME, "sessions", "0123456789abcdef", `sess_${randomUUID()}`);
-      mkdirSync(session, { recursive: true });
-      if (mode.sessions === 2) {
-        mkdirSync(`${session}-second`);
-        writeFileSync(join(`${session}-second`, "messages.jsonl"), "");
-      }
+    chat.turns += 1;
+    if (!chat.dir) {
+      chat.dir = join(store, "sessions", "0123456789abcdef", chat.id);
+      mkdirSync(chat.dir, { recursive: true });
     }
+    const row = (payload) => appendFileSync(join(chat.dir, "messages.jsonl"), JSON.stringify({ id: randomUUID(), timestamp: new Date().toISOString(), payload }) + "\n");
     row({ type: "user", content: text });
     row({ type: "turn_start" });
     if (mode.turn === "never ends") return;
+    const end = (stopReason) => row({ type: "turn_end", stopReason });
+    if (mode.turn === "needs the network") { callModel(() => end("end_turn"), () => end("error")); return; }
     setTimeout(() => {
       row({ type: "assistant", content: "ok" });
-      row({ type: "turn_end", stopReason: mode.turn ?? "end_turn" });
-    }, turns * 700);
+      end(mode.turn ?? "end_turn");
+    }, chat.turns * 700);
+  };
+  // callModel holds a connection through the proxy the app was given, and tells
+  // how it ended. The other end of it is $HOME/upstream.
+  const callModel = (answered, failed) => {
+    const proxy = new URL(flag("proxy-server") ?? "http://127.0.0.1:1");
+    const call = request({ host: proxy.hostname, port: proxy.port, method: "CONNECT", path: readFileSync(join(home, "upstream"), "utf8").trim() });
+    call.on("connect", (_, socket) => {
+      socket.on("data", (d) => { if (String(d).includes("answer")) answered(); }).on("error", () => {}).on("close", failed);
+      socket.write("prompt\n");
+    }).on("error", failed).end();
   };
 
   const answer = (method, params, event) => {
@@ -246,6 +279,9 @@ app_is_gone() { # <label>
   while IFS= read -r p; do is_stand_in "$p" && alive+="$p "; done < "$CASE/home/stand-in.pids"
   assert_eq "$1: the app and its helpers are gone" "" "$alive"
 }
+# end_refused <case> <label> <reason fragment> is for a run that has to fail after
+# its app was started: the app must be gone too.
+end_refused() { end_case "$1"; refused "$2" "$3"; app_is_gone "$2"; }
 refused() { # <label> <reason fragment>
   assert_eq "$1: exit code" 2 "$RC"
   assert_eq "$1: exit reason" "nonzero(2)" "$REASON"
@@ -285,6 +321,7 @@ if (( ! SKIPPING )); then
   assert_has "the recently-opened list is the run's own" "--shared-data-dir=$DATA/" "$ARGV"
   assert_has "the extensions are the run's own" "--extensions-dir=$DATA/" "$ARGV"
   assert_has "the app may not update itself" "--disable-updates" "$ARGV"
+  assert_eq "a recipe that cuts nothing runs without a proxy" "" "$(grep proxy-server <<< "$ARGV")"
   assert_has "the app opened the run's workspace" "$TMP/ok/project" "$ARGV"
   if [[ -n "$DATA" && ! -e "$DATA" ]]; then pass "the user-data-dir is removed"; else fail "the user-data-dir is removed" "[$DATA] is still there"; fi
 fi
@@ -315,28 +352,26 @@ start_case signed-out '{"signedIn":false}' 40 "$TURN" KIRO_MODEL_WAIT_S=2
 start_case run-deadline '{"port":"silent"}' 3 "$TURN" KIRO_PORT_WAIT_S=999
 start_case no-list '{"port":"no list"}' 40 "$TURN" KIRO_CHAT_WAIT_S=3 KIRO_CALL_LIMIT_MS=2000
 end_case run-deadline; refused "the run's own deadline ends a longer wait" "DevTools port of Kiro did not answer"
-end_case no-list;    refused "a page list that never comes" "the chat editor was not found"; app_is_gone "a page list that never comes"
+end_refused no-list "a page list that never comes" "the chat editor was not found"
 end_case dies;       refused "the app ends at once" "Kiro ended during start"
-end_case silent;     refused "a port that does not answer" "DevTools port of Kiro did not answer"; app_is_gone "a port that does not answer"
-end_case no-chat;    refused "no chat editor" "the chat editor was not found"; app_is_gone "no chat editor"
-end_case signed-out; refused "signed out" "nobody is signed in to Kiro IDE"; app_is_gone "signed out"
+end_refused silent "a port that does not answer" "DevTools port of Kiro did not answer"
+end_refused no-chat "no chat editor" "the chat editor was not found"
+end_refused signed-out "signed out" "nobody is signed in to Kiro IDE"
 
 section model "refused when no model can be chosen"
 start_case no-prices '{"menu":[["Auto","free for now"],["Small",""]]}' 40 "$TURN"
 start_case click-ignored '{"click":"ignored"}' 40 "$TURN"
-end_case no-prices;     refused "a menu without prices" "none with a readable credit factor"; app_is_gone "a menu without prices"
-end_case click-ignored; refused "a choice that does not take" 'the menu button still says "Auto"'; app_is_gone "a choice that does not take"
+end_refused no-prices "a menu without prices" "none with a readable credit factor"
+end_refused click-ignored "a choice that does not take" 'the menu button still says "Auto"'
 
 section turn "a turn that goes wrong"
 start_case enter-ignored '{"enter":"ignored"}' 40 "$TURN"
 start_case endless '{"turn":"never ends"}' 9 "$TURN"
 start_case broken-off '{"turn":"error"}' 40 "$TURN"
 start_case cut-short '{"typing":"cut short"}' 40 "$TURN"
-start_case two-sessions '{"sessions":2}' 40 "$TURN"
-end_case cut-short;     refused "a prompt that arrives cut short" "did not arrive in the chat editor"; app_is_gone "a prompt that arrives cut short"
-end_case two-sessions;  refused "two new sessions" "more than one new session"; app_is_gone "two new sessions"
-end_case enter-ignored; refused "a prompt that is not sent" "Enter did not send the prompt"; app_is_gone "a prompt that is not sent"
-end_case broken-off;    refused "a turn that ended without an answer" 'the turn ended with "error"'; app_is_gone "a turn that ended without an answer"
+end_refused cut-short "a prompt that arrives cut short" "did not arrive in the chat editor"
+end_refused enter-ignored "a prompt that is not sent" "Enter did not send the prompt"
+end_refused broken-off "a turn that ended without an answer" 'the turn ended with "error"'
 end_case endless
 if (( ! SKIPPING )); then
   assert_eq "a turn that never ends: exit code" 124 "$RC"
@@ -344,6 +379,174 @@ if (( ! SKIPPING )); then
   assert_has "a turn that never ends: says why" "the turn did not end in time" "$OUT"
 fi
 app_is_gone "a turn that never ends"
+
+prompts() { jq -r 'select(.payload.type == "user") | .payload.content' "$1" 2>/dev/null | tr '\n' '|'; }
+nth() { sed -n "$1p" "$CASE/staging/$2" 2>/dev/null; }   # <line> <staging file>
+
+section chats "two chats in one window"
+SAY() { printf '{"type":"send","text":"%s"%s},{"type":"wait_turn"}' "$1" "${2:-}"; }
+TWO="[$(SAY one),{\"type\":\"start_session\"},$(SAY two),$(SAY three ',"session":1')]"
+start_case two-chats '{}' 15 "$TWO"
+start_case more-in-two '{}' 15 "[$(SAY one),{\"type\":\"start_session\"},$(SAY two),$(SAY three)]"
+start_case tab-stuck '{"tab":"stuck"}' 40 '[{"type":"start_session"},{"type":"send","text":"one","session":1}]'
+start_case new-ignored '{"newSession":"ignored"}' 40 '[{"type":"start_session"}]'
+start_case tab-without-id '{"tab":"no id"}' 40 "$TURN"
+start_case chat-two-of-one '{}' 40 "[$(SAY one),$(SAY two ',"session":2')]"
+end_case two-chats
+if (( ! SKIPPING )); then
+  assert_eq "two chats: exit code" 0 "$RC"
+  assert_eq "two chats: the first one got the first and the third prompt" "one|three|" "$(prompts "$(nth 1 transcript.paths)")"
+  assert_eq "two chats: the second one got its own" "two|" "$(prompts "$(nth 2 transcript.paths)")"
+  assert_eq "two chats: the third prompt waited for the second chat's answer" "true" "$(cat "$(nth 1 transcript.paths)" "$(nth 2 transcript.paths)" |
+    jq -s '(map(select(.payload.content == "three"))[0].timestamp) > (map(select(.payload.type == "turn_end"))[-1].timestamp)')"
+  assert_eq "two chats: the first is the run's primary one" "$(nth 1 session.uuids) $(nth 1 transcript.paths)" "$(nth 1 session.uuid) $(nth 1 transcript.path)"
+  assert_eq "two chats: both got the cheapest model" 2 "$(grep -c 'model: Small, credit factor 0.05' <<< "$OUT")"
+fi
+app_is_gone "two chats"
+end_case more-in-two
+if (( ! SKIPPING )); then
+  assert_eq "a second chat with more prompts than the first: both its turns ended" "0 2" "$RC $(jq -s 'map(select(.payload.type == "turn_end")) | length' "$(nth 2 transcript.paths)")"
+fi
+app_is_gone "a second chat with more prompts than the first"
+end_refused tab-stuck "a tab that does not come to the front" "cannot be brought to the front"
+end_refused new-ignored "a click on New session without effect" "no other chat came up"
+end_refused tab-without-id "a tab without a session id" "no tab with a session id"
+end_refused chat-two-of-one "a chat the run does not have" "there is no chat 2: this run has 1"
+
+section ends "Kiro is quit, killed and started again"
+AGAIN='{"type":"restart"}'
+start_case three-ends '{}' 55 "[$(SAY one),{\"type\":\"exit_clean\"},$AGAIN,$(SAY two),{\"type\":\"sigkill\"},$AGAIN,{\"type\":\"send\",\"text\":\"three\"},{\"type\":\"sigkill\"}]"
+start_case lease-stays '{"lease":"stays"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]"
+start_case lease-none '{"lease":"none"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]"
+start_case no-quit '{"quit":"never"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]" KIRO_QUIT_WAIT_S=1
+start_case restart-early '{}' 40 "[$(SAY one),$AGAIN]"
+start_case restart-dies '{"start":"dies the second time"}' 40 "[$(SAY one),{\"type\":\"sigkill\"},$AGAIN]"
+start_case wait-late '{"turn":"never ends"}' 15 '[{"type":"send","text":"one"},{"type":"sigkill"},{"type":"wait_turn"}]'
+start_case send-late '{}' 40 "[$(SAY one),{\"type\":\"sigkill\"},$(SAY two)]"
+end_case three-ends
+if (( ! SKIPPING )); then
+  assert_eq "three ends: exit code" 0 "$RC"
+  assert_eq "three ends: a chat of its own for each start" "one|two|three|" "$(for i in 1 2 3; do prompts "$(nth $i transcript.paths)"; done)"
+  assert_eq "three ends: the last turn was cut off by the kill" "1 1 0" "$(for i in 1 2 3; do grep -c '"turn_end"' "$(nth $i transcript.paths)"; done | xargs)"
+  assert_eq "three ends: the quit took its lease with it, the kills did not" "1 2" \
+    "$(grep -c 'quit and removed its lease' <<< "$OUT") $(grep -c 'its lease is still there' <<< "$OUT")"
+fi
+app_is_gone "three ends"
+end_refused lease-stays "a quit that leaves the lease" "its lease is not"
+end_refused lease-none "a quit without a lease to look at" "no lease before the quit"
+end_refused no-quit "a quit that needs a KILL" "did not quit by itself"
+end_refused restart-early "a restart beside a running Kiro" "still runs"
+end_refused send-late "a prompt after the kill" "send without a running Kiro"
+end_refused wait-late "a wait after the kill" "wait_turn without a running Kiro"
+end_refused restart-dies "a restart that fails" "Kiro ended during start"
+(( SKIPPING )) || assert_eq "a restart that fails: the chat before it is kept" "one|" "$(prompts "$(nth 1 transcript.paths)")"
+
+section network "the network is cut in the middle of a turn"
+# upstream <seconds> starts the far end of the model call: it answers a prompt
+# after that time and keeps the connection. Its address goes into the case's home.
+cat > "$TMP/upstream.mjs" <<'MJS'
+import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
+const [, , wait, file] = process.argv;
+const s = createServer((c) => c.on("error", () => {}).on("data", (d) => { if (String(d) === "prompt\n") setTimeout(() => c.write("answer\n"), wait * 1000); }));
+s.listen(0, "127.0.0.1", () => writeFileSync(file, `127.0.0.1:${s.address().port}\n`));
+setTimeout(() => process.exit(0), 120_000);
+MJS
+UPSTREAMS=""
+upstream() { # <case> <seconds>
+  (( SKIPPING )) && return 0
+  local t=0
+  mkdir -p "$TMP/$1/home"
+  node "$TMP/upstream.mjs" "$2" "$TMP/$1/home/upstream" & UPSTREAMS+=" $!"
+  until [[ -s "$TMP/$1/home/upstream" ]]; do
+    (( t < 100 )) || { fail "$1" "the far end did not start, so nothing was tested"; return 0; }
+    sleep 0.1; t=$((t + 1))
+  done
+}
+CUT='{"type":"cut_network"}'
+FAILS='{"type":"wait_turn","stop_reason":"error"}'
+upstream cut 60; upstream too-late 0
+start_case cut '{"turn":"needs the network"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},{\"type\":\"sleep\",\"seconds\":1},$CUT,$FAILS]"
+start_case too-late '{"turn":"needs the network"}' 40 "[$(SAY one),$CUT,$FAILS]"
+start_case failed-before '{"turn":"refused"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},{\"type\":\"sleep\",\"seconds\":2},$CUT,$FAILS]"
+start_case nothing-open '{"turn":"never ends"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},$CUT]"
+start_case no-turn '{}' 40 "[$CUT]"
+start_case no-failure '{}' 40 "[{\"type\":\"send\",\"text\":\"one\"},$FAILS]"
+end_case cut
+if (( ! SKIPPING )); then
+  assert_eq "cut: exit code" 0 "$RC"
+  assert_eq "cut: the turn ended with the error the recipe names" error "$(jq -r 'select(.payload.type == "turn_end") | .payload.stopReason' "$(nth 1 transcript.path)")"
+  assert_has "cut: the app was started behind the tunnel" "--proxy-server=http://127.0.0.1:$(cat "$CASE/staging/tunnel.port")" "$(cat "$CASE/home/stand-in.argv")"
+  assert_eq "cut: the tunnel left its port and a count, nothing else" "tunnel.cut tunnel.port 1" "$(cd "$CASE/staging" && echo tunnel*) $(cat "$CASE/staging/tunnel.cut")"
+  tunnels() { ps -axww -o command= | awk -v d="$CASE/staging/tunnel.port" 'index($0, d) && !/awk/ END { if (!NR) print "ps showed nothing" }'; }
+  for _ in {1..50}; do [[ -n "$(tunnels)" ]] || break; sleep 0.1; done
+  assert_eq "cut: the tunnel ends with the driver" "" "$(tunnels)"
+fi
+app_is_gone "cut"
+end_refused too-late "a cut after the answer" "the turn was over before the cut"
+end_refused failed-before "a cut after the turn had failed by itself" "the turn was over before the cut"
+end_refused nothing-open "a cut of nothing" "Kiro had no connection open"
+end_refused no-turn "a cut before any turn" "no turn has begun"
+end_refused no-failure "an answer where a failure is expected" 'ended with "end_turn", and this recipe expects "error"'
+# shellcheck disable=SC2086  # one pid per word
+[[ -z "$UPSTREAMS" ]] || { kill $UPSTREAMS; wait $UPSTREAMS; } 2>/dev/null
+
+section tunnel "tunnel.mjs on its own"
+if (( ! SKIPPING )); then
+  mkdir -p "$TMP/tunnel"
+  cat > "$TMP/tunnel/try.mjs" <<'MJS'
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+const until = async (what, probe) => { for (let i = 0; i < 100; i++) { const v = await probe(); if (v) return v; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`timed out: ${what}`); };
+const far = createServer((c) => c.on("error", () => {}).pipe(c)).listen(0, "127.0.0.1");
+await until("the far end", () => far.address());
+// The tunnel's parent is a process that can be ended without ending this test.
+const parent = spawn(process.execPath, ["-e", `
+  const t = require("node:child_process").spawn(process.execPath, [${JSON.stringify(process.argv[2])}, "t.port", "t.cut"], { stdio: ["ignore", "pipe", "pipe"] });
+  t.stdout.pipe(process.stdout); t.stderr.pipe(process.stdout); require("node:fs").writeFileSync("t.pid", String(t.pid)); setTimeout(() => process.exit(), 60000);`], { stdio: ["ignore", "pipe", "inherit"] });
+const end = (p) => { try { process.kill(p, "SIGKILL"); } catch {} };
+process.on("exit", () => { end(parent.pid); if (existsSync("t.pid")) end(Number(readFileSync("t.pid", "utf8"))); }); // whatever a mutated tunnel left
+let printed = ""; parent.stdout.on("data", (d) => { printed += d; });
+const port = Number(await until("the port file", () => existsSync("t.port") && readFileSync("t.port", "utf8")));
+const pid = Number(readFileSync("t.pid", "utf8"));
+const open = () => { const c = connect(port, "127.0.0.1"); const s = { c, got: "", closed: false }; c.on("data", (d) => { s.got += d; }).on("error", () => {}).on("close", () => { s.closed = true; }); return s; };
+const plain = open(); plain.c.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+await until("an answer to GET", () => plain.closed); console.log("GET:", plain.got.split("\r\n")[0]);
+const s = open(); s.c.write(`CONNECT 127.0.0.1:${far.address().port} HT`);
+await new Promise((r) => setTimeout(r, 100)); s.c.write("TP/1.1\r\nHost: x\r\n\r\nfirst");
+await until("the first bytes back", () => s.got.endsWith("first")); s.c.write("+more");
+await until("later bytes back", () => s.got.endsWith("first+more")); console.log("CONNECT:", s.got.split("\r\n")[0]);
+const half = open(); half.c.write(`CONNECT 127.0.0.1:${far.address().port} HTTP/1.1\r\n`);
+await new Promise((r) => setTimeout(r, 100)); process.kill(pid, "SIGUSR2");
+await until("the open connection dropped", () => s.closed);
+console.log("cut:", (await until("the count", () => existsSync("t.cut") && readFileSync("t.cut", "utf8"))).trim());
+const late = open(); late.c.write(`CONNECT 127.0.0.1:${far.address().port} HTTP/1.1\r\n\r\n`);
+await until("a later connection refused", () => late.closed); console.log("late:", JSON.stringify(late.got));
+half.c.write("\r\n"); await until("a half-sent request refused", () => half.closed); console.log("half:", JSON.stringify(half.got));
+console.log("printed:", JSON.stringify(printed));
+parent.kill("SIGKILL");
+await until("the end of the tunnel", () => { try { process.kill(pid, 0); return false; } catch { return true; } });
+console.log("ended with its parent"); process.exit(0);
+MJS
+  OUT="$(cd "$TMP/tunnel" && node try.mjs "$ROOT/replaydata/agents/kiro-ide/tunnel.mjs" 2>&1)"
+  assert_eq "it takes CONNECT only" "GET: HTTP/1.1 405 Method Not Allowed" "$(grep '^GET' <<< "$OUT")"
+  assert_eq "it hands bytes on, both ways, and a head in two parts" "CONNECT: HTTP/1.1 200 Connection Established" "$(grep '^CONNECT' <<< "$OUT")"
+  assert_eq "a cut drops what is open and counts it" "cut: 1" "$(grep '^cut' <<< "$OUT")"
+  assert_eq "after the cut nothing gets through" 'late: ""' "$(grep '^late' <<< "$OUT")"
+  assert_eq "nor does a request that was half sent" 'half: ""' "$(grep '^half' <<< "$OUT")"
+  assert_eq "it prints nothing" 'printed: ""' "$(grep '^printed' <<< "$OUT")"
+  assert_has "it ends with its parent" "ended with its parent" "$OUT"
+fi
+
+section seed "a file for the workspace"
+start_case seeded '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"note.txt\",\"text\":\"one\\ntwo\\n\"},$(SAY one)]"
+start_case seed-above '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"../note.txt\",\"text\":\"one\"},$(SAY one)]"
+start_case seed-no-dir '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"no/note.txt\",\"text\":\"one\"},$(SAY one)]"
+end_case seeded; (( SKIPPING )) || assert_eq "it is there as written" "0:one two" "$RC:$(xargs < "$CASE/staging/cwd/note.txt")"
+end_case seed-above;  refused "a file above the workspace" "only inside the workspace"
+if [[ -e "$TMP/seed-above/staging/note.txt" ]]; then fail "a file above the workspace: not written" "it is there"; fi
+end_case seed-no-dir; refused "a file that cannot be written" "could not write no/note.txt"
 
 section script "a script that cannot be driven"
 start_case unknown-step '{}' 40 '[{"type":"dance"}]'

@@ -39,7 +39,7 @@
         {
           "kind": "file",
           "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
-          "note": "DRIVE_ELICITS=\"send wait_turn sleep\", all this recipe needs"
+          "note": "send, wait_turn and sleep are all this recipe needs"
         },
         {
           "kind": "file",

@@ -7,9 +7,9 @@
 #
 # ITS OWN KIRO. The app is started directly (never through `kiro` or `open`,
 # which would hand the folder to a Kiro that already runs) with a throwaway
-# user-data-dir. That directory is the instance's identity: only a process that
-# carries it is ever signalled, never one found by name. The operator's own
-# Kiro may run beside it.
+# user-data-dir. That directory is the instance's identity: of Kiro, only a
+# process that carries it is ever signalled, never one found by name. The
+# operator's own Kiro may run beside it.
 #
 # ITS OWN STORE. KIRO_HOME holds the sessions and leases the daemon watches, so
 # the driver refuses without it and refuses the real ~/.kiro. HOME stays the
@@ -19,9 +19,18 @@
 # over when the session's messages.jsonl says turn_end.
 #
 # STEP TYPES (DRIVE_ELICITS below is what recipe-lint holds a recipe to):
-#   send       type the text into the chat, press Enter
-#   wait_turn  wait until every prompt sent so far has its turn_end
-#   sleep      pause N seconds (bounded by the deadline)
+#   send              type the text into the chat, press Enter
+#   wait_turn         wait until every prompt sent to this chat has its turn_end;
+#                     it must say end_turn, or the "stop_reason" the step names
+#   sleep             pause N seconds (bounded by the deadline)
+#   seed_instruction  write {"path", "text"} into the workspace
+#   start_session     open another chat in the same window; the first stays open
+#   exit_clean        quit Kiro, as a user does
+#   sigkill           KILL every process of this run's Kiro
+#   restart           after one of those two: a new Kiro on the same store and
+#                     workspace, with a new chat
+#   cut_network       cut this run's Kiro off from the network while a turn runs
+# A step with {"session": N} goes to the Nth chat of the run and stays there.
 #
 # Staging contract (identical across drivers): driver.log, driver.exit-reason
 # (ok | timeout | nonzero(N)), session.uuid[s], transcript.path[s]. The app's
@@ -56,7 +65,7 @@ source "$_HERE/../../_lib/drive/contracts.sh"
 source "$_HERE/../../_lib/drive/steps.sh"
 
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by recipe-lint.sh, never expanded in shell
-DRIVE_ELICITS="send wait_turn sleep"
+DRIVE_ELICITS="send wait_turn sleep seed_instruction start_session exit_clean sigkill restart cut_network"
 # shellcheck disable=SC2034  # scraped from this file's SOURCE by recipe-lint.sh
 DRIVE_SLASH_REQUIRES_STEP_TYPE=true
 
@@ -71,20 +80,34 @@ NONZERO_2='nonzero(2)'
 TIMEOUT_REASON='timeout'
 APP_PID=""     # the app's main process, once started
 APP_DATA=""    # its user-data-dir, which every process of the instance carries
-SENT=0         # prompts sent so far
-TRANSCRIPT=""  # the session's messages.jsonl, known after the first prompt
+TUNNEL_PID=""  # tunnel.mjs, only for a recipe that cuts the network
+# The run's chats, counted from 1. Kiro names a session before its first prompt
+# and writes its messages.jsonl with it.
+ACTIVE=0       # the chat the steps go to; drive_step_mark notes it too
+SES_ID=("")    # its session id
+SES_SENT=(0)   # prompts sent to it
 
 # Waits, in seconds. Overridable only so the stand-in test need not spend them.
 KIRO_PORT_WAIT_S="${KIRO_PORT_WAIT_S:-20}"    # start → the DevTools port answers
 KIRO_CHAT_WAIT_S="${KIRO_CHAT_WAIT_S:-45}"    # → the chat editor is there
 KIRO_MODEL_WAIT_S="${KIRO_MODEL_WAIT_S:-20}"  # → the model menu is there
-KIRO_QUIT_WAIT_S="${KIRO_QUIT_WAIT_S:-30}"    # TERM → every process gone; 7 to 17 s measured
+KIRO_QUIT_WAIT_S="${KIRO_QUIT_WAIT_S:-30}"    # TERM → every process gone; 0.6 to 17 s measured
 
 now() { date +%s; }
 DEADLINE=$(( $(now) + TIMEOUT_S ))
 log() { echo "[driver] $*" | tee -a "$DRIVER_LOG" >&2; }
 refuse() { log "REFUSED: $*"; EXIT_REASON="$NONZERO_2"; exit 2; }
 fault() { log "ERROR: $*"; EXIT_REASON="$NONZERO_2"; }   # the run failed; the caller leaves
+
+# poll <seconds> <command…> repeats a command until it succeeds, and returns 1
+# when the time is over.
+poll() {
+  local end=$(( $(now) + $1 )); shift
+  until "$@"; do
+    (( $(now) < end )) || return 1
+    sleep 0.2
+  done
+}
 
 # own_pids prints the pid of every process of the instance this run started. A
 # process belongs to it when its command line carries the run's user-data-dir as
@@ -103,19 +126,12 @@ signal_own() { # <signal>
   for p in $(own_pids); do kill "-$1" "$p" 2>/dev/null || true; done
 }
 
-own_gone_within() { # <seconds>
-  local end=$(( $(now) + $1 ))
-  while [[ -n "$(own_pids)" ]]; do
-    (( $(now) < end )) || return 1
-    sleep 0.2
-  done
-}
+own_gone() { [[ -z "$(own_pids)" ]]; }
+kill_app() { signal_own KILL; poll 5 own_gone; }
 
-# stop_app ends this run's Kiro and no other: TERM to the main process, which
-# saves and quits, then KILL to whatever is left. Returns 1 if something
-# survived both.
-stop_app() {
-  [[ -n "$APP_DATA" ]] || return 0
+# quit_app asks the main process to quit, which is what closing Kiro does, and
+# returns 1 if any process of the instance is still there after the wait.
+quit_app() {
   local n=0
   # A signal can arrive right after the fork: before APP_PID is set, and before
   # the child is the app and carries the directory. bash knows the pid already;
@@ -129,16 +145,23 @@ stop_app() {
   else
     signal_own TERM   # the main process is gone and left helpers behind
   fi
-  if ! own_gone_within "$KIRO_QUIT_WAIT_S"; then
+  poll "$KIRO_QUIT_WAIT_S" own_gone
+}
+
+forget_app() { rm -rf "$APP_DATA"; APP_PID=""; APP_DATA=""; }
+
+# stop_app ends this run's Kiro and no other: it is asked to quit, then whatever
+# is left gets KILL. Returns 1 if something survived both.
+stop_app() {
+  [[ -n "$APP_DATA" ]] || return 0
+  if ! quit_app; then
     log "Kiro did not quit within ${KIRO_QUIT_WAIT_S}s of TERM: killing what is left of this run's instance"
-    signal_own KILL
-    if ! own_gone_within 5; then
+    if ! kill_app; then
       log "ERROR: processes of this run's Kiro survived KILL: $(own_pids | tr '\n' ' ')(user-data-dir $APP_DATA)"
       return 1
     fi
   fi
-  rm -rf "$APP_DATA"
-  APP_PID=""; APP_DATA=""
+  forget_app
 }
 
 # Runs on ANY exit. An abort that never reached the epilogue never formed a
@@ -199,12 +222,16 @@ start_app() {
   done
   # Short on purpose: Kiro puts a unix socket in this directory, and a socket
   # path may have about 100 characters.
-  APP_DATA="$(mktemp -d /tmp/irr-kiro.XXXXXX)"
+  # Checked here, because errexit is off in a step: without a directory of its
+  # own the app would take the operator's.
+  APP_DATA="$(mktemp -d /tmp/irr-kiro.XXXXXX)" && [[ -d "$APP_DATA" ]] ||
+    { fault "no user-data-dir could be made under /tmp"; return 1; }
   # Port 0: the app takes a free port and writes it into its own directory, so
   # the port that is read back is this instance's and nobody else's.
   # shared-data-dir and extensions-dir: both default to the real home, and the
   # first holds the operator's "recently opened" list.
   # disable-updates: a recording must never upgrade the operator's app.
+  # proxy-server: only for a recipe that cuts the network (start_tunnel).
   env -i "${env_args[@]}" "$APP_BIN" \
     --remote-debugging-port=0 \
     --user-data-dir="$APP_DATA" \
@@ -212,24 +239,25 @@ start_app() {
     --extensions-dir="$APP_DATA/extensions" \
     --no-first-run --skip-welcome --skip-release-notes \
     --disable-workspace-trust --disable-updates \
-    "$RUN_CWD" > "$STAGING/kiro-app.log" 2>&1 < /dev/null &
+    ${PROXY_ARG:+"$PROXY_ARG"} \
+    "$RUN_CWD" >> "$STAGING/kiro-app.log" 2>&1 < /dev/null &
   APP_PID=$!
   log "started Kiro (pid $APP_PID, user-data-dir $APP_DATA)"
 }
 
 # Its reasons go to the log and to the screen, like the driver's own.
-chat() { node "$_HERE/chat.mjs" "$1" "$PORT" 2> >(tee -a "$DRIVER_LOG" >&2); }
+chat() { node "$_HERE/chat.mjs" "$1" "$PORT" "${@:2}" 2> >(tee -a "$DRIVER_LOG" >&2); }
 
 # wait_for <seconds> <reason> <command…> polls a command to a deadline, the
-# run's own at the latest, and refuses with the reason. An app that ended is
+# run's own at the latest, and faults with the reason. An app that ended is
 # reported as that, not as whatever it then failed to show.
 wait_for() {
   local end=$(( $(now) + $1 )) reason="$2"; shift 2
   (( end < DEADLINE )) || end="$DEADLINE"
   until "$@"; do
     kill -0 "$APP_PID" 2>/dev/null ||
-      refuse "Kiro ended during start. Its output is in kiro-app.log."
-    (( $(now) < end )) || refuse "$reason"
+      { fault "Kiro ended during start. Its output is in kiro-app.log."; return 1; }
+    (( $(now) < end )) || { fault "$reason"; return 1; }
     sleep 0.3
   done
 }
@@ -245,55 +273,91 @@ chat_state() { node "$_HERE/chat.mjs" state "$PORT" 2>> "$DRIVER_LOG" || true; }
 chat_is_there() { [[ "$(chat_state)" =~ ^(ready|no-model-menu)$ ]]; }
 model_menu_is_there() { [[ "$(chat_state)" == "ready" ]]; }
 
-list_transcripts() { find "$KIRO_HOME/sessions" -mindepth 3 -maxdepth 3 -name messages.jsonl 2>/dev/null | sort || true; }
-BEFORE="$(list_transcripts)"
+# A recipe that cuts the network gets its Kiro started behind tunnel.mjs. Every
+# other one runs without a proxy.
+PROXY_ARG=""
+start_tunnel() {
+  node "$_HERE/tunnel.mjs" "$STAGING/tunnel.port" "$STAGING/tunnel.cut" < /dev/null >> "$DRIVER_LOG" 2>&1 &
+  TUNNEL_PID=$!
+  poll 10 test -s "$STAGING/tunnel.port" || refuse "tunnel.mjs did not come up, so the network could not be cut"
+  PROXY_ARG="--proxy-server=http://127.0.0.1:$(< "$STAGING/tunnel.port")" # NOSONAR (shell:S5332) — loopback, and only encrypted connections go through
+}
 
-start_app
-wait_for "$KIRO_PORT_WAIT_S" "the DevTools port of Kiro did not answer within ${KIRO_PORT_WAIT_S}s" port_answers
-wait_for "$KIRO_CHAT_WAIT_S" "the chat editor was not found within ${KIRO_CHAT_WAIT_S}s: Kiro changed its chat panel, or did not open it" chat_is_there
-wait_for "$KIRO_MODEL_WAIT_S" "nobody is signed in to Kiro IDE: the chat shows no model menu after ${KIRO_MODEL_WAIT_S}s. Sign in once in the app itself (prerequisites.md)" model_menu_is_there
-MODEL="$(chat pick-model)" || refuse "no model can be chosen; chat.mjs says why"
-log "model: ${MODEL%%$'\t'*}, credit factor ${MODEL##*$'\t'}, the lowest in the menu"
+# take_chat <chat.mjs command> adds the chat that command names to the run's
+# list, makes it the active one and gives it the cheapest model.
+take_chat() {
+  local id model
+  id="$(chat "$1")" || { fault "no chat to drive; chat.mjs says why"; return 1; }
+  model="$(chat pick-model)" || { fault "no model can be chosen; chat.mjs says why"; return 1; }
+  SES_ID+=("$id"); SES_SENT+=(0)
+  ACTIVE=$(( ${#SES_ID[@]} - 1 ))
+  log "chat $ACTIVE: $id, model: ${model%%$'\t'*}, credit factor ${model##*$'\t'}, the lowest in the menu"
+}
+
+launch() {
+  start_app &&
+  wait_for "$KIRO_PORT_WAIT_S" "the DevTools port of Kiro did not answer within ${KIRO_PORT_WAIT_S}s" port_answers &&
+  wait_for "$KIRO_CHAT_WAIT_S" "the chat editor was not found within ${KIRO_CHAT_WAIT_S}s: Kiro changed its chat panel, or did not open it" chat_is_there &&
+  wait_for "$KIRO_MODEL_WAIT_S" "nobody is signed in to Kiro IDE: the chat shows no model menu after ${KIRO_MODEL_WAIT_S}s. Sign in once in the app itself (prerequisites.md)" model_menu_is_there &&
+  take_chat session
+}
+
+if jq -e 'any(.[]; .type == "cut_network")' <<<"$SCRIPT_JSON" >/dev/null; then start_tunnel; fi
+launch || exit 2
 
 # --- Steps -----------------------------------------------------------------
 
-# find_transcript sets TRANSCRIPT to the one session file this run created.
-find_transcript() {
-  local new
-  new="$(comm -13 <(printf '%s\n' "$BEFORE") <(list_transcripts))"
-  [[ -n "$new" ]] || return 1
-  [[ "$new" != *$'\n'* ]] ||
-    refuse "more than one new session under KIRO_HOME, so the driven one is unknown"
-  TRANSCRIPT="$new"
+# transcript_of prints the session file of a chat, or nothing before its first
+# prompt.
+transcript_of() { # <n>
+  find "$KIRO_HOME/sessions" -mindepth 3 -maxdepth 3 -path "*/${SES_ID[$1]}/messages.jsonl" 2>/dev/null || true
 }
 
-# turn_ends prints the stop reason of every finished turn, one per line. A line
-# still being written does not parse and is read on the next look.
-turn_ends() {
-  jq -Rr 'fromjson? | select(.payload.type == "turn_end") | .payload.stopReason // "unknown"' "$TRANSCRIPT"
+# rows <type> prints a line for every such row of the active chat: its stop
+# reason, or "unknown". A line still being written does not parse and is read on
+# the next look.
+rows() {
+  local file
+  file="$(transcript_of "$ACTIVE")"
+  [[ -z "$file" ]] || jq -Rr --arg type "$1" \
+    'fromjson? | select(.payload.type == $type) | .payload.stopReason // "unknown"' "$file"
+}
+count() { grep -c . || true; }
+
+app_runs() { # <step>
+  [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null && return 0
+  fault "$1 without a running Kiro: this recipe has ended it, or it ended by itself"
+  return 1
+}
+
+use_chat() { # <n>
+  if [[ ! "$1" =~ ^[1-9][0-9]*$ ]] || (( $1 >= ${#SES_ID[@]} )); then
+    fault "there is no chat $1: this run has $(( ${#SES_ID[@]} - 1 ))"
+    return 1
+  fi
+  ACTIVE="$1"
 }
 
 step_send() { # <text>
-  if ! printf '%s' "$1" | chat send; then
+  if ! printf '%s' "$1" | chat send "${SES_ID[$ACTIVE]}"; then
     fault "the prompt was not sent; chat.mjs says why"
     return 1
   fi
-  SENT=$((SENT + 1))
+  SES_SENT[ACTIVE]=$(( SES_SENT[ACTIVE] + 1 ))
 }
 
-step_wait_turn() {
-  local ends="" last
-  if (( SENT == 0 )); then
+step_wait_turn() { # <the stop reason it has to end with>
+  local ends="" last sent="${SES_SENT[$ACTIVE]}"
+  if (( sent == 0 )); then
     fault "wait_turn before any send"
     return 1
   fi
   while :; do
-    if [[ -n "$TRANSCRIPT" ]] || find_transcript; then
-      ends="$(turn_ends)"
-      [[ -n "$ends" ]] && (( $(wc -l <<< "$ends") >= SENT )) && break
-    fi
+    ends="$(rows turn_end)"
+    (( $(count <<< "$ends") >= sent )) && break
+    app_runs wait_turn || return 1
     if (( $(now) >= DEADLINE )); then
-      log "ERROR: the turn did not end in time (prompts sent: $SENT, session file: ${TRANSCRIPT:-none yet})"
+      log "ERROR: the turn did not end in time (chat $ACTIVE, prompts sent: $sent)"
       EXIT_REASON="$TIMEOUT_REASON"
       return 1
     fi
@@ -302,10 +366,87 @@ step_wait_turn() {
   last="$(tail -n1 <<< "$ends")"
   # A turn that Kiro broke off (no credits left, a server error) also ends, and
   # would pass for an answered one in the recording.
-  if [[ "$last" != "end_turn" ]]; then
-    fault "the turn ended with \"$last\", not with an answer"
+  if [[ "$last" != "$1" ]]; then
+    fault "the turn ended with \"$last\", and this recipe expects \"$1\""
     return 1
   fi
+}
+
+step_seed_instruction() { # <path> <text>
+  if [[ -z "$1" || "$1" == /* || "/$1/" == */../* ]]; then
+    fault "seed_instruction writes only inside the workspace, not to \"$1\""
+    return 1
+  fi
+  if ! printf '%s' "$2" > "$RUN_CWD/$1"; then
+    fault "seed_instruction could not write $1"
+    return 1
+  fi
+}
+
+step_start_session() { take_chat new-session; }
+
+has_lease() { [[ -e "$KIRO_HOME/session-leases/${SES_ID[$ACTIVE]}.lease" ]]; }
+
+# A clean quit is one that Kiro finishes by itself. It takes its lease with it,
+# and that is what tells it from a kill, because the daemon sees a process end
+# either way.
+step_exit_clean() {
+  if ! has_lease; then
+    fault "exit_clean: the chat has no lease before the quit, so its going would show nothing"
+    return 1
+  fi
+  if ! quit_app; then
+    fault "exit_clean: Kiro did not quit by itself within ${KIRO_QUIT_WAIT_S}s"
+    return 1
+  fi
+  if has_lease; then
+    fault "exit_clean: Kiro is gone and its lease is not, so it did not quit cleanly"
+    return 1
+  fi
+  log "exit_clean: Kiro quit and removed its lease"
+  forget_app
+}
+
+step_sigkill() {
+  if ! kill_app; then
+    fault "sigkill: processes of this run's Kiro survived: $(own_pids | tr '\n' ' ')"
+    return 1
+  fi
+  log "sigkill: Kiro is gone$(has_lease && echo ', and its lease is still there')"
+  forget_app
+}
+
+step_restart() {
+  if [[ -n "$APP_DATA" ]]; then
+    fault "restart while this run's Kiro still runs: end it first with exit_clean or sigkill"
+    return 1
+  fi
+  launch
+}
+
+# cut_network cuts in the middle of a turn or fails: the turn has begun and has
+# not ended, well or badly, and the app had a connection open that the cut
+# dropped.
+turn_has_begun() { (( $(rows turn_start | count) >= SES_SENT[ACTIVE] )); }
+step_cut_network() {
+  if (( SES_SENT[ACTIVE] == 0 )) || ! poll 5 turn_has_begun; then
+    fault "cut_network: no turn has begun"
+    return 1
+  fi
+  if (( $(rows turn_end | count) >= SES_SENT[ACTIVE] )); then
+    fault "cut_network: the turn was over before the cut"
+    return 1
+  fi
+  kill -USR2 "$TUNNEL_PID"
+  if ! poll 5 test -s "$STAGING/tunnel.cut"; then
+    fault "cut_network: tunnel.mjs did not cut"
+    return 1
+  fi
+  if (( $(< "$STAGING/tunnel.cut") == 0 )); then
+    fault "cut_network: Kiro had no connection open, so nothing was cut"
+    return 1
+  fi
+  log "cut_network: $(< "$STAGING/tunnel.cut") connection(s) dropped while the turn ran"
 }
 
 bounded_sleep() { # <seconds>
@@ -314,32 +455,51 @@ bounded_sleep() { # <seconds>
   sleep "$1"
 }
 
+NEEDS_APP='^(send|start_session|exit_clean|sigkill|cut_network)$'
 while IFS= read -r step; do
   type="$(jq -r '.type' <<<"$step")"
+  chat_n="$(jq -r '.session // empty' <<<"$step")"
+  [[ -z "$chat_n" ]] || use_chat "$chat_n" || break
+  [[ ! "$type" =~ $NEEDS_APP ]] || app_runs "$type" || break
   drive_step_mark "$type" ""
   case "$type" in
-    send)      step_send "$(jq -r '.text' <<<"$step")" || break ;;
-    wait_turn) step_wait_turn || break ;;
-    sleep)     bounded_sleep "$(jq -r '.seconds // 1' <<<"$step")" || break ;;
-    *)         fault "unknown step type: $type"; break ;;
+    send)             step_send "$(jq -r '.text' <<<"$step")" || break ;;
+    wait_turn)        step_wait_turn "$(jq -r '.stop_reason // "end_turn"' <<<"$step")" || break ;;
+    sleep)            bounded_sleep "$(jq -r '.seconds // 1' <<<"$step")" || break ;;
+    seed_instruction) step_seed_instruction "$(jq -r '.path // empty' <<<"$step")" "$(jq -r '.text' <<<"$step")" || break ;;
+    start_session)    step_start_session || break ;;
+    exit_clean)       step_exit_clean || break ;;
+    sigkill)          step_sigkill || break ;;
+    restart)          step_restart || break ;;
+    cut_network)      step_cut_network || break ;;
+    *)                fault "unknown step type: $type"; break ;;
   esac
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 
 # --- Epilogue --------------------------------------------------------------
 
-[[ -n "$TRANSCRIPT" ]] || find_transcript || true
-if [[ -z "$TRANSCRIPT" && "$EXIT_REASON" == "ok" ]]; then
-  fault "Kiro wrote no session file under KIRO_HOME"
-fi
-SESSION_ID=""
-[[ -z "$TRANSCRIPT" ]] || SESSION_ID="$(basename "$(dirname "$TRANSCRIPT")")"
-printf '%s\n' "$SESSION_ID" | tee "$STAGING/session.uuid" > "$STAGING/session.uuids"
-printf '%s\n' "$TRANSCRIPT" | tee "$STAGING/transcript.path" > "$STAGING/transcript.paths"
+# The staging contract: one line per chat, in the order they were opened. A chat
+# without a session file has nothing to record, and the rig would leave it out
+# without a word.
+: > "$STAGING/session.uuids"; : > "$STAGING/transcript.paths"
+for (( i = 1; i < ${#SES_ID[@]}; i++ )); do
+  file="$(transcript_of "$i")"
+  if [[ -z "$file" ]]; then
+    [[ "$EXIT_REASON" != "ok" ]] || fault "Kiro wrote no session file for chat $i under KIRO_HOME"
+    continue
+  fi
+  printf '%s\n' "${SES_ID[$i]}" >> "$STAGING/session.uuids"
+  printf '%s\n' "$file" >> "$STAGING/transcript.paths"
+done
+head -n1 "$STAGING/session.uuids" > "$STAGING/session.uuid"
+head -n1 "$STAGING/transcript.paths" > "$STAGING/transcript.path"
 
 if ! stop_app && [[ "$EXIT_REASON" == "ok" ]]; then
   EXIT_REASON="$NONZERO_2"
 fi
-log "session ${SESSION_ID:-none}, $SENT prompt(s); exit reason: $EXIT_REASON"
+sent=0
+for n in "${SES_SENT[@]}"; do sent=$((sent + n)); done
+log "session(s) $(tr '\n' ' ' < "$STAGING/session.uuids")- $sent prompt(s); exit reason: $EXIT_REASON"
 
 REACHED_EPILOGUE=1   # cleanup writes driver.exit-reason
 drive_exit
