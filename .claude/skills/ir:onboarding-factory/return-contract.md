@@ -56,8 +56,9 @@ appear:
   agent CLI perform the behavior at all?
 - **daemon** (`daemon_capability`) — `full` | `bug` | `incapable` | `n/a` |
   `unknown`. Given a recording + a working driver, can irrlichd observe it?
-  `bug` = a trace exists but the daemon mis-handles it (record it
-  `known_failing` and return an `issue:` payload); `incapable` = no trace
+  `bug` = a trace exists but the daemon mis-handles it (return an `issue:`
+  payload; the spec carries `known_failing` only if a state phase fails, never
+  for a missing figure alone: `assess` Step 5); `incapable` = no trace
   exists / the session-state model can't represent it.
 - **driver** (`driver_capability`) — `ready` | `gap:<primitive>`. Does the
   agent's interactive driver implement every step type the recipe needs?
@@ -67,7 +68,7 @@ Route is derived from the three (the dispatcher reads it off `of status`):
 | agent | daemon | driver | route | meaning |
 |---|---|---|---|---|
 | yes/partial | full | ready | **record** | proceed to `record` |
-| yes/partial | bug | ready | **record-known-failing** | record + return an `issue:` payload; spec `known_failing` |
+| yes/partial | bug | ready | **record-known-failing** | record + return an `issue:` payload; spec `known_failing` if a state phase fails, no flag if only a figure is missing |
 | yes/partial | full/bug | gap:* | **driver-gap** | `record` ports the step, then drives |
 | yes/partial | incapable | any | **frozen** | irrlicht fundamentally can't observe — no recording |
 | no | n/a | n/a | **frozen** | agent lacks the feature |

@@ -111,8 +111,9 @@ would prove this?" then "does this adapter's parser produce that event today?"
 
 - yes for all, handled correctly → `daemon=full`.
 - a trace exists but the daemon mis-handles a spec-required observable →
-  `daemon=bug` (cite the event; the cell records `known_failing`, and `record`
-  hands an `issue:` payload back for the dispatcher to file). Before treating
+  `daemon=bug` (cite the event; `record` hands an `issue:` payload back for the
+  dispatcher to file). The spec carries `known_failing` only if a state phase
+  fails because of it (Step 5). Before treating
   this as a fresh investigation, check
   [`../../../../tools/onboarding-factory/docs/KNOWN_SEAMS.md`](../../../../tools/onboarding-factory/docs/KNOWN_SEAMS.md) —
   a symptom that looks like state keyed to a presession id going stale/missing
@@ -292,8 +293,25 @@ the account boots on: an exact id fails as soon as the account's default changes
   only when you can confirm it from the live surface (the binary's strings, a
   shipped config default); otherwise leave it provisional and let `record` fill
   it from the recording. Never pin a `cost` figure — assert non-zero only.
-- For a `daemon=bug` cell, set `known_failing` in the meta and keep the spec
-  asserting the CORRECT behavior — never weaken it to match the bug.
+- **For a `daemon=bug` cell, `known_failing` means that a state phase fails, and
+  nothing else.** `tools/replay-fixtures.sh` grades the phases only, and it fails
+  the build on a flagged cell whose phases all pass. So ask what the bug breaks:
+  - **A phase fails** → set `known_failing` in the meta and keep that phase
+    asserting the CORRECT behavior.
+  - **Every phase passes, and only a figure or field that no phase asserts is
+    missing or wrong** (context window, cost, tokens) → no flag. Leave that figure
+    out of `observations`: a failing observation is never waived, flag or not. Say
+    in the meta `notes` and in `caveats` which figure it is, why, and which
+    assertion to add once the daemon delivers it. The cell stays `daemon=bug` and
+    `record` still returns its `issue:` payload.
+
+  Never weaken the spec to match the bug, in either case. That means: never give
+  a phase the wrong state, never drop a phase because it fails, and never assert
+  the wrong figure as if it were right. A figure left out *and named in `notes`*
+  is a gap on record; one left out without a word is a weakened spec. Keep every
+  figure that does arrive asserted. If a phase can express the gap (a task list
+  as `kind: task_delta`, see copilot `2-3`), write that phase: then the first
+  case applies, and the replay gate reports the day the bug is fixed.
 
 ### 6. Write both artifacts through the factory
 

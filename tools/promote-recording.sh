@@ -35,6 +35,11 @@
 # (#1754) — legitimate when the scenario genuinely produces no hook, so
 # answer non-interactively with IRRLICHT_PROMOTE_HOOKFREE_OK=1 rather than
 # retrying against an unanswerable prompt.
+#
+# Nothing is written on exit 3 (a state phase fails and the spec does not declare
+# known_failing, or the spec could not be graded at all) or on exit 4 (the spec
+# declares known_failing and every phase passes). Both leave the staging dir as
+# it was.
 
 set -euo pipefail
 
@@ -438,10 +443,17 @@ validate_recording() {
 
 echo "validating candidate recording against expected.jsonl..." >&2
 # An assignment inside an AND-OR list is not errexit-fatal, and `$?` in the ||
-# arm is the function's return code — so this captures rc 0/1/2/3 (#1967 added
+# arm is the function's return code — so this captures rc 0/1/2/3/4 (#1967 added
 # 2: promoted despite failing validation, known_failing:true) without turning
 # errexit off for a span of script.
-NEW_PASS_RATE="$(atomic_promote "$TARGET_DIR" "$REC_NAME" populate_recording validate_recording)" \
+#
+# CI's replay gate grades cli-local recordings only, so a Desktop run whose
+# phases pass is kept on a cell that is flagged for its CLI recording.
+PASSING_FLAGGED=""
+if [[ "$EXECUTION_PROFILE" == "$PROFILE_DESKTOP_LOCAL" ]]; then
+  PASSING_FLAGGED="keep-passing-flagged"
+fi
+NEW_PASS_RATE="$(atomic_promote "$TARGET_DIR" "$REC_NAME" populate_recording validate_recording "$PASSING_FLAGGED")" \
   && PROMOTE_RC=0 || PROMOTE_RC=$?
 
 if [[ "$PROMOTE_RC" == "3" ]]; then
@@ -451,6 +463,20 @@ if [[ "$PROMOTE_RC" == "3" ]]; then
   echo "         either the recipe needs tightening (likely) or the daemon drifted from spec (file an issue)" >&2
   echo "         re-run with the staged capture to see the full report." >&2
   exit 3
+fi
+if [[ "$PROMOTE_RC" == "4" ]]; then
+  echo "REFUSED: expected.jsonl declares known_failing, but every phase passes ($NEW_PASS_RATE)." >&2
+  echo "         NOTHING was written, and the staged capture is untouched." >&2
+  echo "         known_failing covers the state phases only, so tools/replay-fixtures.sh" >&2
+  echo "         would fail the build on this recording. Which of these is it?" >&2
+  echo "         - Only a figure or field that no phase asserts is wrong: drop the flag" >&2
+  echo "           (of cell spec), do not assert the figure, name it in the spec's notes," >&2
+  echo "           keep daemon=bug, and run this again on the same staging dir." >&2
+  echo "         - The daemon handles it now: drop the flag, correct the assessment, and" >&2
+  echo "           run this again." >&2
+  echo "         - A phase should have failed: this run does not show the bug. Find out" >&2
+  echo "           why before you promote anything." >&2
+  exit 4
 fi
 if [[ "$PROMOTE_RC" == "2" ]]; then
   # #1967: expected.jsonl declares known_failing:true, so atomic_promote let a

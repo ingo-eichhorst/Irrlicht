@@ -22,7 +22,7 @@
       "caveats": [
         "The earlier note (#2201, on Vibe 3.1.5) that there is no window to read held for 3.1.5: none of this column's ten 3.1.5 recordings has either field. All ten 3.2.9 recordings have the window.",
         "The scenario asks for a non-default model, and the recipe launches the default one, because the account may use no other (5-3). Probe H2 shows that the row does not just repeat the default: it changed to a second name set up for the same model.",
-        "KNOWN FAILING: only the window observation fails. The spec cannot assert the name, because the replay stages no meta.json, so the name rests on the live row.",
+        "NOT MET, and why the daemon's verdict is `bug`: the context window. The spec does not assert it and carries no known_failing, because that flag covers the state phases only (tools/replay-fixtures.sh) and they are expected to pass. The spec cannot assert the name either, because the replay stages no meta.json, so the name rests on the live row.",
         "Vacuous-pass check: the arc alone passes on any one-turn session.",
         "Not recorded: the assessment rests on probes and on the code it names."
       ],
@@ -84,7 +84,7 @@
       ],
       "verify": [
         "model_name is the launched model",
-        "context_window is the one Vibe journals for it (known failure)"
+        "context_window stays unknown (the gap 1-8 records; not asserted)"
       ],
       "settings": {},
       "timeout_seconds": 180

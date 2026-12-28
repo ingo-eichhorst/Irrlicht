@@ -109,6 +109,31 @@ assert_eq "still echoes the real (failing) pass rate" "3/4 phases" "$out"
   || fail "recording IS in place" "events.jsonl" "missing"
 assert_eq "no scratch dir left" "0" "$(scratch_count "$cell")"
 
+echo "== every phase passes but the cell declares known_failing:true: refused, nothing written =="
+# tools/replay-fixtures.sh fails the build on exactly this pair ("PASS (was
+# known_failing — drop the flag ...)"), because the flag covers the state phases
+# only. Promoted without a word, it surfaces after the commit.
+cell="$(new_cell staleflag with-known-failing)"
+out="$(atomic_promote "$cell" "2026-01-01-00-00-00_irrlichd-x" populate_ok validate_pass)"
+rc=$?
+assert_eq "flagged and passing: returns 4" "4" "$rc"
+assert_eq "flagged and passing: still reports the pass rate" "4/4 phases" "$out"
+[[ -e "$cell/recordings/2026-01-01-00-00-00_irrlichd-x" ]] \
+  && fail "flagged and passing: no recording left behind" "absent" "present" \
+  || pass "flagged and passing: no recording left behind"
+assert_eq "flagged and passing: no scratch dir left" "0" "$(scratch_count "$cell")"
+
+echo "== the same pair is kept, with a note, when the caller says no gate grades it =="
+cell="$(new_cell staleflag-ungated with-known-failing)"
+err="$TMP/staleflag-ungated.err"
+atomic_promote "$cell" "2026-01-01-00-00-00_irrlichd-x" populate_ok validate_pass keep-passing-flagged >/dev/null 2>"$err"
+rc=$?
+assert_eq "kept: returns 0" "0" "$rc"
+[[ -f "$cell/recordings/2026-01-01-00-00-00_irrlichd-x/events.jsonl" ]] \
+  && pass "kept: recording is in place" || fail "kept: recording is in place" "events.jsonl" "missing"
+grep -q 'known_failing' "$err" \
+  && pass "kept: stderr names known_failing" || fail "kept: stderr names known_failing" "a note" "$(cat "$err")"
+
 echo "== known_failing must be an actual JSON boolean — a same-shaped string/number/null still refuses (#1967 QA) =="
 # `jq -r '.known_failing // false'` compared against the bash string "true"
 # strips JSON quoting, so a JSON STRING "true" reads identically to the JSON
