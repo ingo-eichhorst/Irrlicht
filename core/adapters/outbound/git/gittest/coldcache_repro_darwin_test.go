@@ -81,11 +81,7 @@ func TestColdXcrunCacheRepro(t *testing.T) {
 		if len(failed) == 0 {
 			t.Fatal("both packages passed with a cold cache and no primer — the repro did not reproduce, so the primer's green proves nothing")
 		}
-		for _, name := range failed {
-			if !knownTimeoutVictims[name] {
-				t.Errorf("%s failed, which is not one of #2047's timeout victims — red for another reason", name)
-			}
-		}
+		checkOnlyKnownVictimsFailed(t, failed)
 		if !t.Failed() {
 			t.Logf("RED as expected; failed: %s", strings.Join(failed, ", "))
 		}
@@ -95,14 +91,32 @@ func TestColdXcrunCacheRepro(t *testing.T) {
 		results := runCold(t, cache, childPath, bins, false)
 		keep(t, outDir, "green", results)
 		for _, r := range results {
-			if r.exitErr != nil {
-				t.Errorf("%s failed with the primer on (%v); failed tests: %v", r.name, r.exitErr, r.failedTests)
-			}
-			if !strings.Contains(r.output, "gittest: primed ") {
-				t.Errorf("%s never printed the primer line — the primer did not run", r.name)
-			}
+			checkPrimedAndGreen(t, r)
 		}
 	})
+}
+
+// checkOnlyKnownVictimsFailed fails t for each failed test that is not a known
+// timeout victim.
+func checkOnlyKnownVictimsFailed(t *testing.T, failed []string) {
+	t.Helper()
+	for _, name := range failed {
+		if !knownTimeoutVictims[name] {
+			t.Errorf("%s failed, which is not one of #2047's timeout victims — red for another reason", name)
+		}
+	}
+}
+
+// checkPrimedAndGreen checks one package's run with the primer on: it passed,
+// and the primer did run.
+func checkPrimedAndGreen(t *testing.T, r reproResult) {
+	t.Helper()
+	if r.exitErr != nil {
+		t.Errorf("%s failed with the primer on (%v); failed tests: %v", r.name, r.exitErr, r.failedTests)
+	}
+	if !strings.Contains(r.output, "gittest: primed ") {
+		t.Errorf("%s never printed the primer line — the primer did not run", r.name)
+	}
 }
 
 type reproBinary struct{ name, path, dir string }

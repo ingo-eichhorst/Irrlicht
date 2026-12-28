@@ -261,17 +261,7 @@ func refreshMutations() []refreshMutation {
 			Why: "the whole skip clause is gone, so an upgrade regenerates over a config " +
 				"the user has edited — #1736's first open question, and the one failure " +
 				"here that destroys work rather than merely omitting some",
-			Broken: func(current string, rec agentSnapshotState, _ string) refreshVerdict {
-				switch {
-				case current == "":
-					return refreshUnknownVersion
-				case rec.CLIVersion == "":
-					return refreshAdopted
-				case rec.CLIVersion == current:
-					return refreshUpToDate
-				}
-				return refreshDue
-			},
+			Broken:      brokenNoUserEditGuard,
 			Current:     "2.7.0",
 			Recorded:    agentSnapshotState{CLIVersion: "2.6.0", ConfigFingerprint: ourFingerprint},
 			Fingerprint: editFingerprint,
@@ -282,19 +272,7 @@ func refreshMutations() []refreshMutation {
 			Why: "`rec.ConfigFingerprint == \"\"` dropped from the guard, so a baseline " +
 				"that never recorded a fingerprint compares equal to nothing and " +
 				"regenerates anyway — the shape a half-written sidecar produces",
-			Broken: func(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
-				switch {
-				case current == "":
-					return refreshUnknownVersion
-				case rec.CLIVersion == "":
-					return refreshAdopted
-				case rec.CLIVersion == current:
-					return refreshUpToDate
-				case rec.ConfigFingerprint != fingerprint:
-					return refreshUserEdited
-				}
-				return refreshDue
-			},
+			Broken:      brokenEmptyFingerprintMatches,
 			Current:     "2.7.0",
 			Recorded:    agentSnapshotState{CLIVersion: "2.6.0", ConfigFingerprint: ""},
 			Fingerprint: "",
@@ -306,17 +284,7 @@ func refreshMutations() []refreshMutation {
 				"right direction for #1365's version FLOOR and the wrong one here: the " +
 				"reading and the regeneration are the same binary, so a refresh that " +
 				"cannot read the version is one that cannot be performed",
-			Broken: func(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
-				switch {
-				case rec.CLIVersion == "":
-					return refreshAdopted
-				case rec.CLIVersion == current:
-					return refreshUpToDate
-				case rec.ConfigFingerprint == "" || rec.ConfigFingerprint != fingerprint:
-					return refreshUserEdited
-				}
-				return refreshDue
-			},
+			Broken:      brokenUnknownVersionFallsOpen,
 			Current:     "",
 			Recorded:    agentSnapshotState{CLIVersion: "2.6.0", ConfigFingerprint: ourFingerprint},
 			Fingerprint: ourFingerprint,
@@ -328,19 +296,7 @@ func refreshMutations() []refreshMutation {
 				"version against an empty baseline answers up_to_date — inability to " +
 				"look producing the same output as absence of a finding, which is the " +
 				"failure docs/testing-philosophy.md names as the most expensive one",
-			Broken: func(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
-				switch {
-				case rec.CLIVersion == current:
-					return refreshUpToDate
-				case current == "":
-					return refreshUnknownVersion
-				case rec.CLIVersion == "":
-					return refreshAdopted
-				case rec.ConfigFingerprint == "" || rec.ConfigFingerprint != fingerprint:
-					return refreshUserEdited
-				}
-				return refreshDue
-			},
+			Broken:      brokenUnknownVersionIsUpToDate,
 			Current:     "",
 			Recorded:    agentSnapshotState{},
 			Fingerprint: ourFingerprint,
@@ -351,17 +307,7 @@ func refreshMutations() []refreshMutation {
 			Why: "an install with nothing on record regenerates instead of adopting. " +
 				"Every install that predates #1736 is in that state, and its config may " +
 				"carry edits made before any baseline existed",
-			Broken: func(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
-				switch {
-				case current == "":
-					return refreshUnknownVersion
-				case rec.CLIVersion == current:
-					return refreshUpToDate
-				case rec.ConfigFingerprint != "" && rec.ConfigFingerprint != fingerprint:
-					return refreshUserEdited
-				}
-				return refreshDue
-			},
+			Broken:      brokenNoBaselineRegenerates,
 			Current:     "2.7.0",
 			Recorded:    agentSnapshotState{},
 			Fingerprint: ourFingerprint,
@@ -371,21 +317,96 @@ func refreshMutations() []refreshMutation {
 			Name: "never_due",
 			Why: "the trigger never fires — the state #1736 was filed about, reproduced " +
 				"as a mutation so the positive case is not the only thing holding it",
-			Broken: func(current string, rec agentSnapshotState, _ string) refreshVerdict {
-				if current == "" {
-					return refreshUnknownVersion
-				}
-				if rec.CLIVersion == "" {
-					return refreshAdopted
-				}
-				return refreshUpToDate
-			},
+			Broken:      brokenNeverDue,
 			Current:     "2.7.0",
 			Recorded:    agentSnapshotState{CLIVersion: "2.6.0", ConfigFingerprint: ourFingerprint},
 			Fingerprint: ourFingerprint,
 			Want:        refreshDue,
 		},
 	}
+}
+
+// brokenNoUserEditGuard never asks whether the config was edited since it was
+// written.
+func brokenNoUserEditGuard(current string, rec agentSnapshotState, _ string) refreshVerdict {
+	switch {
+	case current == "":
+		return refreshUnknownVersion
+	case rec.CLIVersion == "":
+		return refreshAdopted
+	case rec.CLIVersion == current:
+		return refreshUpToDate
+	}
+	return refreshDue
+}
+
+// brokenEmptyFingerprintMatches compares an empty recorded fingerprint like any
+// other.
+func brokenEmptyFingerprintMatches(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
+	switch {
+	case current == "":
+		return refreshUnknownVersion
+	case rec.CLIVersion == "":
+		return refreshAdopted
+	case rec.CLIVersion == current:
+		return refreshUpToDate
+	case rec.ConfigFingerprint != fingerprint:
+		return refreshUserEdited
+	}
+	return refreshDue
+}
+
+// brokenUnknownVersionFallsOpen never asks whether a version was read.
+func brokenUnknownVersionFallsOpen(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
+	switch {
+	case rec.CLIVersion == "":
+		return refreshAdopted
+	case rec.CLIVersion == current:
+		return refreshUpToDate
+	case rec.ConfigFingerprint == "" || rec.ConfigFingerprint != fingerprint:
+		return refreshUserEdited
+	}
+	return refreshDue
+}
+
+// brokenUnknownVersionIsUpToDate compares versions before asking whether one was
+// read.
+func brokenUnknownVersionIsUpToDate(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
+	switch {
+	case rec.CLIVersion == current:
+		return refreshUpToDate
+	case current == "":
+		return refreshUnknownVersion
+	case rec.CLIVersion == "":
+		return refreshAdopted
+	case rec.ConfigFingerprint == "" || rec.ConfigFingerprint != fingerprint:
+		return refreshUserEdited
+	}
+	return refreshDue
+}
+
+// brokenNoBaselineRegenerates never adopts an install that has nothing on record.
+func brokenNoBaselineRegenerates(current string, rec agentSnapshotState, fingerprint string) refreshVerdict {
+	switch {
+	case current == "":
+		return refreshUnknownVersion
+	case rec.CLIVersion == current:
+		return refreshUpToDate
+	case rec.ConfigFingerprint != "" && rec.ConfigFingerprint != fingerprint:
+		return refreshUserEdited
+	}
+	return refreshDue
+}
+
+// brokenNeverDue never answers refreshDue.
+func brokenNeverDue(current string, rec agentSnapshotState, _ string) refreshVerdict {
+	if current == "" {
+		return refreshUnknownVersion
+	}
+	if rec.CLIVersion == "" {
+		return refreshAdopted
+	}
+	return refreshUpToDate
 }
 
 // TestDecideRefresh_CatchesEveryCommittedMutation drives each committed

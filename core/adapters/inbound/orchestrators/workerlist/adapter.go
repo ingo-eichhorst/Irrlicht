@@ -147,27 +147,10 @@ func (a *Adapter) Watch(ctx context.Context) error {
 	ticker := time.NewTicker(a.reevaluate)
 	defer ticker.Stop()
 	events, errs := watcherChans(w)
-	base := filepath.Base(a.path)
+	src := wakeSource{file: filepath.Base(a.path), events: events, errs: errs, ticks: ticker.C}
 	for {
-		reread, tick := false, false
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case ev, ok := <-events:
-			if !ok {
-				events = nil
-			}
-			reread = ok && filepath.Base(ev.Name) == base
-		case _, ok := <-errs:
-			// An fsnotify error (e.g. a kqueue overflow) can lose an event;
-			// the next tick re-reads the file regardless.
-			if !ok {
-				errs = nil
-			}
-		case <-ticker.C:
-			reread, tick = true, true
-		}
-		// select picks at random among ready cases, so after a revoke a
+		reread, tick := src.wait(ctx)
+		// wait's select picks at random among ready cases, so after a revoke a
 		// pending event or tick could still win once; no read after that.
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -179,6 +162,38 @@ func (a *Adapter) Watch(ctx context.Context) error {
 			a.evaluate()
 		}
 	}
+}
+
+// wakeSource is what wakes Watch: events in the status file's directory, errors
+// of the watcher that sends them, and re-evaluation ticks.
+type wakeSource struct {
+	file   string // base name of the status file
+	events <-chan fsnotify.Event
+	errs   <-chan error
+	ticks  <-chan time.Time
+}
+
+// wait blocks until one source is ready or ctx is cancelled. It reports whether
+// the file is to be read again and whether a tick is the reason. A source that
+// was closed is not waited for again.
+func (s *wakeSource) wait(ctx context.Context) (reread, tick bool) {
+	select {
+	case <-ctx.Done():
+	case ev, ok := <-s.events:
+		if !ok {
+			s.events = nil
+		}
+		reread = ok && filepath.Base(ev.Name) == s.file
+	case _, ok := <-s.errs:
+		// An fsnotify error (e.g. a kqueue overflow) can lose an event;
+		// the next tick re-reads the file regardless.
+		if !ok {
+			s.errs = nil
+		}
+	case <-s.ticks:
+		reread, tick = true, true
+	}
+	return reread, tick
 }
 
 // watcherChans returns w's channels, or nil channels (never ready) when w is nil.

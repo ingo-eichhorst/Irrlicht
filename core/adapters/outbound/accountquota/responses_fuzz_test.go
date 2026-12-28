@@ -52,27 +52,8 @@ func FuzzQuotaResponse(f *testing.F) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	fixtures, err := filepath.Glob(filepath.Join("..", "..", "..", "..", "replaydata", "providers", "*", "fixtures", "*.json"))
-	if err != nil {
-		f.Fatal(err)
-	}
-	bodies := [][]byte{
-		// Two fixtures hold less than the answer their parser reads: Meta's has
-		// no usage, and Mistral's is without its envelope.
-		[]byte(`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":1796731215},"weekly":{"used_percent":2.5,"window_duration_mins":10080,"resets_at":1797274352}}}`),
-		[]byte(`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"2027-01-01T00:00:00Z"}}}}]`),
-		// Two finite numbers whose difference is not.
-		[]byte(`{"data":{"total_credits":1.7e308,"total_usage":-1.7e308}}`),
-	}
-	for _, path := range fixtures {
-		body, err := os.ReadFile(path)
-		if err != nil {
-			f.Fatal(err)
-		}
-		bodies = append(bodies, body)
-	}
 	accepted := map[string]bool{}
-	for _, body := range bodies {
+	for _, body := range quotaSeeds(f) {
 		for i, name := range names {
 			f.Add(uint8(i), body)
 			if _, err := quotaParsers[name](body); err == nil {
@@ -95,14 +76,48 @@ func FuzzQuotaResponse(f *testing.F) {
 		if _, err := json.Marshal(got); err != nil {
 			t.Fatalf("%s: accepted an answer that cannot be sent on: %v\n%s", name, err, body)
 		}
-		if snap, ok := got.(session.RateLimitSnapshot); ok {
-			for _, w := range snap.Windows {
-				if w.ResetsAt > fuzzNow.AddDate(1, 0, 1).Unix() {
-					t.Fatalf("%s: accepted a window that ends in the year %d\n%s", name, time.Unix(w.ResetsAt, 0).UTC().Year(), body)
-				}
-			}
-		}
+		checkWindowsEndWithinAYear(t, name, body, got)
 	})
+}
+
+// quotaSeeds are the provider fixtures and three answers written here.
+func quotaSeeds(f *testing.F) [][]byte {
+	f.Helper()
+	fixtures, err := filepath.Glob(filepath.Join("..", "..", "..", "..", "replaydata", "providers", "*", "fixtures", "*.json"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	bodies := [][]byte{
+		// Two fixtures hold less than the answer their parser reads: Meta's has
+		// no usage, and Mistral's is without its envelope.
+		[]byte(`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":1796731215},"weekly":{"used_percent":2.5,"window_duration_mins":10080,"resets_at":1797274352}}}`),
+		[]byte(`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"2027-01-01T00:00:00Z"}}}}]`),
+		// Two finite numbers whose difference is not.
+		[]byte(`{"data":{"total_credits":1.7e308,"total_usage":-1.7e308}}`),
+	}
+	for _, path := range fixtures {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			f.Fatal(err)
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies
+}
+
+// checkWindowsEndWithinAYear fails t when got, what name's parser made of body,
+// is a snapshot with a window that ends more than a year after fuzzNow.
+func checkWindowsEndWithinAYear(t *testing.T, name string, body []byte, got any) {
+	t.Helper()
+	snap, ok := got.(session.RateLimitSnapshot)
+	if !ok {
+		return
+	}
+	for _, w := range snap.Windows {
+		if w.ResetsAt > fuzzNow.AddDate(1, 0, 1).Unix() {
+			t.Fatalf("%s: accepted a window that ends in the year %d\n%s", name, time.Unix(w.ResetsAt, 0).UTC().Year(), body)
+		}
+	}
 }
 
 // TestQuotaParsers_RefuseAResetNobodyHas: no plan has a window that ends years

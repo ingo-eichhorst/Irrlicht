@@ -42,17 +42,24 @@ func TestParser_V2IdleOutcomes(t *testing.T) {
 			if ev == nil || ev.Skip || ev.EventType != "turn_done" {
 				t.Fatalf("idle %s parsed to %+v, want turn_done", c.name, ev)
 			}
-			if c.wantClass == "" {
-				if ev.SessionError != nil {
-					t.Errorf("SessionError = %+v, want nil", ev.SessionError)
-				}
-				return
-			}
-			if se := ev.SessionError; se == nil || se.Class != c.wantClass || se.Message != c.wantMsg ||
-				se.Phase != tailer.ErrorPhaseTerminal {
-				t.Errorf("SessionError = %+v, want class %q, message %q, terminal", se, c.wantClass, c.wantMsg)
-			}
+			checkIdleSessionError(t, ev.SessionError, c.wantClass, c.wantMsg)
 		})
+	}
+}
+
+// checkIdleSessionError compares the error an idle row reported with the wanted
+// terminal one; an empty wantClass wants none.
+func checkIdleSessionError(t *testing.T, se *tailer.SessionError, wantClass, wantMsg string) {
+	t.Helper()
+	if wantClass == "" {
+		if se != nil {
+			t.Errorf("SessionError = %+v, want nil", se)
+		}
+		return
+	}
+	if se == nil || se.Class != wantClass || se.Message != wantMsg ||
+		se.Phase != tailer.ErrorPhaseTerminal {
+		t.Errorf("SessionError = %+v, want class %q, message %q, terminal", se, wantClass, wantMsg)
 	}
 }
 

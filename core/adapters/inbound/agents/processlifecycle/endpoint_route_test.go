@@ -238,9 +238,7 @@ func TestRedactEndpoint(t *testing.T) {
 				t.Fatalf("ok = %v, want %v (endpoint=%q)", ok, tc.wantOK, endpoint)
 			}
 			if !ok {
-				if endpoint != "" {
-					t.Errorf("a malformed value must never return a non-empty endpoint (possible userinfo leak), got %q", endpoint)
-				}
+				checkMalformedLeaksNothing(t, endpoint)
 				return
 			}
 			if endpoint != tc.wantEndpoint {
@@ -250,5 +248,14 @@ func TestRedactEndpoint(t *testing.T) {
 				t.Errorf("local = %v, want %v", local, tc.wantLocal)
 			}
 		})
+	}
+}
+
+// checkMalformedLeaksNothing checks the endpoint redactEndpoint returned beside
+// ok = false.
+func checkMalformedLeaksNothing(t *testing.T, endpoint string) {
+	t.Helper()
+	if endpoint != "" {
+		t.Errorf("a malformed value must never return a non-empty endpoint (possible userinfo leak), got %q", endpoint)
 	}
 }

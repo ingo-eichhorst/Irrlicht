@@ -100,69 +100,76 @@ func serviceOverKiroCLI(t *testing.T, state permission.State) (*services.Permiss
 // TestRefreshReachesTheConfigOnlyThroughTheConsentGatedRepairPath is the
 // obligation itself.
 func TestRefreshReachesTheConfigOnlyThroughTheConsentGatedRepairPath(t *testing.T) {
-	t.Run("granted", func(t *testing.T) {
-		_, fake := steerableKiroHome(t)
-		svc, log := serviceOverKiroCLI(t, permission.StateGranted)
+	t.Run("granted", checkGrantedRepairRefreshesTheConfig)
+	t.Run("revoked", checkRevokedRepairLeavesTheConfigAlone)
+}
 
-		// Install through the same gate, so the arms differ in consent and
-		// nothing else.
-		if attempted, err := svc.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks); !attempted || err != nil {
-			t.Fatalf("initial install through the repair path: attempted=%v err=%v; service log:\n%s",
-				attempted, err, log.joined())
-		}
-		if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.6.0" {
-			t.Fatalf("prompt after install = %v, want the 2.6.0 built-in", got)
-		}
+// checkGrantedRepairRefreshesTheConfig: with consent, the repair entry point
+// brings the copy to the upgraded kiro-cli's built-in default.
+func checkGrantedRepairRefreshesTheConfig(t *testing.T) {
+	_, fake := steerableKiroHome(t)
+	svc, log := serviceOverKiroCLI(t, permission.StateGranted)
 
-		fake.setVersion("2.7.0")
-		attempted, err := svc.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks)
-		if !attempted {
-			t.Fatal("the repair path declined a granted permission, so this arm proves nothing")
-		}
-		if err != nil {
-			if strings.Contains(err.Error(), minCLIVersion) {
-				t.Fatalf("the declared version floor refused this install (%v) — the kiro-cli "+
-					"on this machine is below %s, so the refresh never ran and this test "+
-					"could not look", err, minCLIVersion)
-			}
-			t.Fatalf("repair after an upgrade: %v; service log:\n%s", err, log.joined())
-		}
+	// Install through the same gate, so the arms differ in consent and
+	// nothing else.
+	if attempted, err := svc.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks); !attempted || err != nil {
+		t.Fatalf("initial install through the repair path: attempted=%v err=%v; service log:\n%s",
+			attempted, err, log.joined())
+	}
+	if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.6.0" {
+		t.Fatalf("prompt after install = %v, want the 2.6.0 built-in", got)
+	}
 
-		if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.7.0" {
-			t.Errorf("prompt after the upgrade = %v, want the 2.7.0 built-in — the refresh "+
-				"does not reach the file through PermissionService.RepairGrantedHookInstall, "+
-				"which is the entry point #1372's loop uses", got)
+	fake.setVersion("2.7.0")
+	attempted, err := svc.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks)
+	if !attempted {
+		t.Fatal("the repair path declined a granted permission, so this arm proves nothing")
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), minCLIVersion) {
+			t.Fatalf("the declared version floor refused this install (%v) — the kiro-cli "+
+				"on this machine is below %s, so the refresh never ran and this test "+
+				"could not look", err, minCLIVersion)
 		}
-	})
+		t.Fatalf("repair after an upgrade: %v; service log:\n%s", err, log.joined())
+	}
 
-	t.Run("revoked", func(t *testing.T) {
-		_, fake := steerableKiroHome(t)
+	if got := readAgentConfig(t)["prompt"]; got != "built-in as of 2.7.0" {
+		t.Errorf("prompt after the upgrade = %v, want the 2.7.0 built-in — the refresh "+
+			"does not reach the file through PermissionService.RepairGrantedHookInstall, "+
+			"which is the entry point #1372's loop uses", got)
+	}
+}
 
-		// Install with consent, exactly as the granted arm does.
-		granted, _ := serviceOverKiroCLI(t, permission.StateGranted)
-		if attempted, err := granted.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks); !attempted || err != nil {
-			t.Fatalf("initial install: attempted=%v err=%v", attempted, err)
-		}
-		before := readAgentConfig(t)["prompt"]
-		if before != "built-in as of 2.6.0" {
-			t.Fatalf("prompt after install = %v, want the 2.6.0 built-in", before)
-		}
+// checkRevokedRepairLeavesTheConfigAlone: the same upgrade after the user
+// withdrew consent attempts no write and leaves the copy as it was installed.
+func checkRevokedRepairLeavesTheConfigAlone(t *testing.T) {
+	_, fake := steerableKiroHome(t)
 
-		// Now the user withdraws consent, and kiro-cli is upgraded.
-		revoked, _ := serviceOverKiroCLI(t, permission.StateDenied)
-		fake.setVersion("2.7.0")
+	// Install with consent, exactly as the granted arm does.
+	granted, _ := serviceOverKiroCLI(t, permission.StateGranted)
+	if attempted, err := granted.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks); !attempted || err != nil {
+		t.Fatalf("initial install: attempted=%v err=%v", attempted, err)
+	}
+	before := readAgentConfig(t)["prompt"]
+	if before != "built-in as of 2.6.0" {
+		t.Fatalf("prompt after install = %v, want the 2.6.0 built-in", before)
+	}
 
-		attempted, err := revoked.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks)
-		if err != nil {
-			t.Fatalf("repair with consent withdrawn returned an error: %v", err)
-		}
-		if attempted {
-			t.Error("the repair path reported a write ATTEMPTED for a denied permission")
-		}
-		if got := readAgentConfig(t)["prompt"]; got != before {
-			t.Errorf("the copy was rebuilt (%v -> %v) with the hooks permission denied — a "+
-				"refresh is a WRITE to a shared user config and has to pass the same #570 "+
-				"consent the install did", before, got)
-		}
-	})
+	// Now the user withdraws consent, and kiro-cli is upgraded.
+	revoked, _ := serviceOverKiroCLI(t, permission.StateDenied)
+	fake.setVersion("2.7.0")
+
+	attempted, err := revoked.RepairGrantedHookInstall(AdapterName, PermissionKeyHooks)
+	if err != nil {
+		t.Fatalf("repair with consent withdrawn returned an error: %v", err)
+	}
+	if attempted {
+		t.Error("the repair path reported a write ATTEMPTED for a denied permission")
+	}
+	if got := readAgentConfig(t)["prompt"]; got != before {
+		t.Errorf("the copy was rebuilt (%v -> %v) with the hooks permission denied — a "+
+			"refresh is a WRITE to a shared user config and has to pass the same #570 "+
+			"consent the install did", before, got)
+	}
 }

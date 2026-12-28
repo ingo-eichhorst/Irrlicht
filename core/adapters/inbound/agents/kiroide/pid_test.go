@@ -27,6 +27,52 @@ func TestIsLiveKiroProcess(t *testing.T) {
 	}
 }
 
+// ownerGoneCase is one chat of TestDiscoverPID_OwnerGone: what its lease, its
+// transcript and the process the lease names look like, and whether they prove
+// that its Kiro is gone.
+type ownerGoneCase struct {
+	name       string
+	lease      *kirov3test.Lease // nil: none
+	transcript time.Time         // mtime; zero: now
+	argv       func(int) []string
+	elsewhere  bool // not on macOS
+	unread     bool // the transcript is not there
+	want       bool
+}
+
+// setUp puts the chat in place, for the rest of t, and returns the path of its
+// transcript.
+func (tc ownerGoneCase) setUp(t *testing.T, now time.Time) string {
+	t.Helper()
+	origKnown, origArgv := kiroProcessesKnown, readArgv
+	t.Cleanup(func() { kiroProcessesKnown, readArgv = origKnown, origArgv })
+	kiroProcessesKnown = !tc.elsewhere
+	if tc.argv != nil {
+		readArgv = tc.argv
+	}
+	home := kiroHome(t)
+	dir := filepath.Join(home, ideSessionRel)
+	transcript := filepath.Join(dir, kirov3.TranscriptFilename)
+	if tc.transcript.IsZero() {
+		tc.transcript = now
+	}
+	if err := os.Chtimes(transcript, tc.transcript, tc.transcript); err != nil {
+		t.Fatal(err)
+	}
+	if tc.unread {
+		if err := os.Remove(transcript); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tc.lease != nil {
+		if tc.lease.ClientName == "" {
+			tc.lease.ClientName = kirov3.ClientNameIDE
+		}
+		writeLease(t, home, dir, *tc.lease)
+	}
+	return transcript
+}
+
 // TestDiscoverPID_OwnerGone pins when a lease proves that the chat's Kiro is
 // gone (#2192). The daemon removes the chat on that answer, so every row that
 // wants false is a chat that may be alive. Real processes and lease files; only
@@ -35,15 +81,7 @@ func TestDiscoverPID_OwnerGone(t *testing.T) {
 	dead, other := kirov3test.ExitedPID(t), kirov3test.StartOtherProgram(t)
 	argv := func(words ...string) func(int) []string { return func(int) []string { return words } }
 	now := time.Now()
-	for _, tc := range []struct {
-		name       string
-		lease      *kirov3test.Lease // nil: none
-		transcript time.Time         // mtime; zero: now
-		argv       func(int) []string
-		elsewhere  bool // not on macOS
-		unread     bool // the transcript is not there
-		want       bool
-	}{
+	for _, tc := range []ownerGoneCase{
 		{name: "the process has ended", lease: &kirov3test.Lease{PID: dead}, want: true},
 		{name: "its id is another program's", lease: &kirov3test.Lease{PID: other}, want: true},
 		{name: "written just within two beats", lease: &kirov3test.Lease{PID: dead, Beat: now.Add(-2*kirov3.BeatInterval + time.Second)}, want: true},
@@ -61,32 +99,7 @@ func TestDiscoverPID_OwnerGone(t *testing.T) {
 		{name: "another program, not on macOS", lease: &kirov3test.Lease{PID: other}, elsewhere: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			origKnown, origArgv := kiroProcessesKnown, readArgv
-			t.Cleanup(func() { kiroProcessesKnown, readArgv = origKnown, origArgv })
-			kiroProcessesKnown = !tc.elsewhere
-			if tc.argv != nil {
-				readArgv = tc.argv
-			}
-			home := kiroHome(t)
-			dir := filepath.Join(home, ideSessionRel)
-			transcript := filepath.Join(dir, kirov3.TranscriptFilename)
-			if tc.transcript.IsZero() {
-				tc.transcript = now
-			}
-			if err := os.Chtimes(transcript, tc.transcript, tc.transcript); err != nil {
-				t.Fatal(err)
-			}
-			if tc.unread {
-				if err := os.Remove(transcript); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.lease != nil {
-				if tc.lease.ClientName == "" {
-					tc.lease.ClientName = kirov3.ClientNameIDE
-				}
-				writeLease(t, home, dir, *tc.lease)
-			}
+			transcript := tc.setUp(t, now)
 
 			pid, err := DiscoverPID("", transcript, nil)
 			if got := errors.Is(err, agent.ErrOwnerGone); got != tc.want {

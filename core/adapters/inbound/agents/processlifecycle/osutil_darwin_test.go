@@ -670,17 +670,6 @@ func TestHerdrClientPIDs_ProbeTriState(t *testing.T) {
 // The third case is the vacuity guard: a cache that reported probed=false for
 // everything would satisfy the first two and destroy the tri-state.
 func TestHerdrClientLauncher_MemoizedNonAnswerIsStillANonAnswer(t *testing.T) {
-	memoized := func(t *testing.T, socketPath string) clientHostEntry {
-		t.Helper()
-		herdrClientHosts.mu.Lock()
-		defer herdrClientHosts.mu.Unlock()
-		entry, ok := herdrClientHosts.entries[socketPath]
-		if !ok {
-			t.Fatal("nothing was memoized: every pane sharing this socket re-pays the probe (#1514)")
-		}
-		return entry
-	}
-
 	t.Run("probe could not run", func(t *testing.T) {
 		socketPath := newHerdrSessionDir(t) // no client log: the probe cannot run
 		t.Cleanup(func() { forgetHerdrClientMemo(socketPath) })
@@ -688,7 +677,7 @@ func TestHerdrClientLauncher_MemoizedNonAnswerIsStillANonAnswer(t *testing.T) {
 		if _, probed := herdrClientLauncher(socketPath); probed {
 			t.Fatal("want a non-answer for a socket whose client log is absent")
 		}
-		if entry := memoized(t, socketPath); entry.probed {
+		if entry := memoizedClientHost(t, socketPath); entry.probed {
 			t.Error("the memo calls a probe that never ran an answer — #1485 re-entered through the cache")
 		}
 		if _, probed := herdrClientLauncher(socketPath); probed {
@@ -704,7 +693,7 @@ func TestHerdrClientLauncher_MemoizedNonAnswerIsStillANonAnswer(t *testing.T) {
 		if _, probed := herdrClientLauncher(socketPath); probed {
 			t.Fatal("want a non-answer for a socket whose only candidate is unreadable")
 		}
-		if entry := memoized(t, socketPath); entry.probed {
+		if entry := memoizedClientHost(t, socketPath); entry.probed {
 			t.Error("an unreadable candidate was memoized as an answer: AdoptHostIdentity would clear a live host")
 		}
 		if _, probed := herdrClientLauncher(socketPath); probed {
@@ -712,41 +701,60 @@ func TestHerdrClientLauncher_MemoizedNonAnswerIsStillANonAnswer(t *testing.T) {
 		}
 	})
 
-	t.Run("a hit returns what was memoized", func(t *testing.T) {
-		// Without this the whole family is satisfiable by a cache that returns
-		// the right tri-state and drops the launcher — measured: making
-		// clientHostMemo.get return a nil launcher leaves every other test in
-		// the package green, while panes 2..N of a herdr server silently lose
-		// their host. The socket has no client log, so a read that reached the
-		// prober instead of the memo would answer probed=false and fail here.
-		socketPath := newHerdrSessionDir(t)
-		want := &session.Launcher{TermProgram: "iTerm.app", HostBundleID: "com.googlecode.iterm2"}
-		herdrClientHosts.put(socketPath, want, true)
-		t.Cleanup(func() { forgetHerdrClientMemo(socketPath) })
+	t.Run("a hit returns what was memoized", checkMemoHitReturnsTheLauncher)
+	t.Run("detach is still an answer", checkDetachIsMemoizedAsAnAnswer)
+}
 
-		got, probed := herdrClientLauncher(socketPath)
-		if !probed {
-			t.Fatal("a memoized answer must read back as an answer")
-		}
-		if got != want {
-			t.Errorf("got %+v, want the memoized launcher %+v", got, want)
-		}
-	})
+// memoizedClientHost reads the client-host memo's entry for socketPath and
+// fails t when there is none.
+func memoizedClientHost(t *testing.T, socketPath string) clientHostEntry {
+	t.Helper()
+	herdrClientHosts.mu.Lock()
+	defer herdrClientHosts.mu.Unlock()
+	entry, ok := herdrClientHosts.entries[socketPath]
+	if !ok {
+		t.Fatal("nothing was memoized: every pane sharing this socket re-pays the probe (#1514)")
+	}
+	return entry
+}
 
-	t.Run("detach is still an answer", func(t *testing.T) {
-		socketPath := newHerdrSessionDir(t)
-		if err := os.WriteFile(herdrClientLogPath(socketPath), []byte("detached\n"), 0o600); err != nil {
-			t.Fatalf("seed client log: %v", err)
-		}
-		t.Cleanup(func() { forgetHerdrClientMemo(socketPath) })
+// checkMemoHitReturnsTheLauncher: a hit hands back the memoized launcher itself.
+func checkMemoHitReturnsTheLauncher(t *testing.T) {
+	// Without this the whole family is satisfiable by a cache that returns
+	// the right tri-state and drops the launcher — measured: making
+	// clientHostMemo.get return a nil launcher leaves every other test in
+	// the package green, while panes 2..N of a herdr server silently lose
+	// their host. The socket has no client log, so a read that reached the
+	// prober instead of the memo would answer probed=false and fail here.
+	socketPath := newHerdrSessionDir(t)
+	want := &session.Launcher{TermProgram: "iTerm.app", HostBundleID: "com.googlecode.iterm2"}
+	herdrClientHosts.put(socketPath, want, true)
+	t.Cleanup(func() { forgetHerdrClientMemo(socketPath) })
 
-		if _, probed := herdrClientLauncher(socketPath); !probed {
-			t.Fatal("a detach is an answer")
-		}
-		if entry := memoized(t, socketPath); !entry.probed {
-			t.Error("a real detach was memoized as a non-answer: the stored host can now never be cleared")
-		}
-	})
+	got, probed := herdrClientLauncher(socketPath)
+	if !probed {
+		t.Fatal("a memoized answer must read back as an answer")
+	}
+	if got != want {
+		t.Errorf("got %+v, want the memoized launcher %+v", got, want)
+	}
+}
+
+// checkDetachIsMemoizedAsAnAnswer: a detach read from the client log is an
+// answer, both to the caller and in the memo.
+func checkDetachIsMemoizedAsAnAnswer(t *testing.T) {
+	socketPath := newHerdrSessionDir(t)
+	if err := os.WriteFile(herdrClientLogPath(socketPath), []byte("detached\n"), 0o600); err != nil {
+		t.Fatalf("seed client log: %v", err)
+	}
+	t.Cleanup(func() { forgetHerdrClientMemo(socketPath) })
+
+	if _, probed := herdrClientLauncher(socketPath); !probed {
+		t.Fatal("a detach is an answer")
+	}
+	if entry := memoizedClientHost(t, socketPath); !entry.probed {
+		t.Error("a real detach was memoized as a non-answer: the stored host can now never be cleared")
+	}
 }
 
 // TestReadLauncherEnv_Herdr_UnprobableClientReportsHostUnknown is #1485 at the
@@ -1267,20 +1275,28 @@ func TestAwaitFixtureCondition(t *testing.T) {
 	})
 
 	t.Run("a condition that never holds fails, with the elapsed time", func(t *testing.T) {
-		w := awaitFixtureCondition(func() (bool, string) { return false, "ppid 4242" }, time.Millisecond, 20*time.Millisecond)
-		if w.OK {
-			t.Fatal("the condition never held; reporting otherwise would trade the hard-fail away")
-		}
-		if w.Attempts < 2 {
-			t.Errorf("gave up after %d attempt(s): a deadline that admits one read is a sleep", w.Attempts)
-		}
-		if w.Elapsed < 20*time.Millisecond {
-			t.Errorf("returned after %v, before the %v deadline", w.Elapsed, 20*time.Millisecond)
-		}
-		if w.Saw != "ppid 4242" {
-			t.Errorf("Saw %q: the failure must carry what was last read", w.Saw)
-		}
+		const deadline = 20 * time.Millisecond
+		w := awaitFixtureCondition(func() (bool, string) { return false, "ppid 4242" }, time.Millisecond, deadline)
+		checkGaveUpAtDeadline(t, w, deadline, "ppid 4242")
 	})
+}
+
+// checkGaveUpAtDeadline checks a wait whose condition never held: it kept
+// polling up to the deadline and reports what it last read.
+func checkGaveUpAtDeadline(t *testing.T, w fixtureWait, deadline time.Duration, lastRead string) {
+	t.Helper()
+	if w.OK {
+		t.Fatal("the condition never held; reporting otherwise would trade the hard-fail away")
+	}
+	if w.Attempts < 2 {
+		t.Errorf("gave up after %d attempt(s): a deadline that admits one read is a sleep", w.Attempts)
+	}
+	if w.Elapsed < deadline {
+		t.Errorf("returned after %v, before the %v deadline", w.Elapsed, deadline)
+	}
+	if w.Saw != lastRead {
+		t.Errorf("Saw %q: the failure must carry what was last read", w.Saw)
+	}
 }
 
 // TestWhitelistedEnvPairs pins the extraction waitForLauncherEnv's vacuity
