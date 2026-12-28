@@ -85,6 +85,9 @@ var (
 	soleVarRe = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*|[0-9]+)|\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:\[[^\]]*\])?(?::-[^}]*)?\})$`)
 )
 
+// cannotBeRead ends a refusal, after the words that name what cannot be read.
+const cannotBeRead = "cannot be read, and a check that cannot run must say so"
+
 // Parse lexes and structures one shell file. It returns an error rather than a
 // best-effort structure whenever an assumption it rests on does not hold.
 func Parse(path, src string) (*Source, error) {
@@ -164,21 +167,26 @@ func (s *Source) findFunctions(code []bool) error {
 			s.funcs = append(s.funcs, Region{Name: m[1], Start: i + 1, End: i + 1})
 			continue
 		}
-		end := -1
-		for j := i + 1; j < len(s.lines); j++ {
-			if code[j] && strings.HasPrefix(s.lines[j], "}") {
-				end = j + 1
-				break
-			}
-		}
-		if end < 0 {
+		end, closed := s.bodyEnd(code, i)
+		if !closed {
 			return fmt.Errorf("%s:%d: function %s() is never closed by a `}` at column 0 — "+
-				"this file's structure cannot be read, and a check that cannot run must say so",
+				"this file's structure "+cannotBeRead,
 				s.Path, i+1, m[1])
 		}
 		s.funcs = append(s.funcs, Region{Name: m[1], Start: i + 1, End: end})
 	}
 	return nil
+}
+
+// bodyEnd returns the 1-based line of the next code line after index i that
+// starts with a `}` at column 0, and false when the file has none.
+func (s *Source) bodyEnd(code []bool, i int) (int, bool) {
+	for j := i + 1; j < len(s.lines); j++ {
+		if code[j] && strings.HasPrefix(s.lines[j], "}") {
+			return j + 1, true
+		}
+	}
+	return 0, false
 }
 
 // funcAt names the top-level function containing line n, or "" for top level.
@@ -272,7 +280,7 @@ func (s *Source) joinLogicalLine(i int) (joined string, words []string, end int,
 	if open != 0 {
 		return "", nil, 0, fmt.Errorf("%s:%d: a %c quote opened on this line is never closed "+
 			"before the end of the file, so every statement after it is swallowed into one "+
-			"quoted word — this file cannot be read, and a check that cannot run must say so",
+			"quoted word — this file "+cannotBeRead,
 			s.Path, start+1, open)
 	}
 	return joined, words, i, nil
@@ -303,7 +311,7 @@ func (n *nesting) track(path string, line int, words []string) error {
 		}
 		if len(n.conds) == 0 {
 			return fmt.Errorf("%s:%d: `fi` with no open `if` — the if/fi structure "+
-				"cannot be read, and a check that cannot run must say so", path, line)
+				cannotBeRead, path, line)
 		}
 		n.conds = n.conds[:len(n.conds)-1]
 	case "esac", "done", "}":
@@ -320,8 +328,7 @@ func (n *nesting) track(path string, line int, words []string) error {
 func (n *nesting) popBlock(path string, line int, word string) error {
 	if len(n.blocks) == 0 {
 		return fmt.Errorf("%s:%d: `%s` closes a compound statement that was never "+
-			"opened — this file's block structure cannot be read, and a check that "+
-			"cannot run must say so", path, line, word)
+			"opened — this file's block structure "+cannotBeRead, path, line, word)
 	}
 	n.blocks = n.blocks[:len(n.blocks)-1]
 	return nil
@@ -343,11 +350,11 @@ func (n *nesting) stamp(st *Statement) {
 func (n *nesting) close(path string) error {
 	if len(n.conds) != 0 {
 		return fmt.Errorf("%s: %d `if` block(s) are never closed by `fi` — the if/fi structure "+
-			"cannot be read, and a check that cannot run must say so", path, len(n.conds))
+			cannotBeRead, path, len(n.conds))
 	}
 	if len(n.blocks) != 0 {
 		return fmt.Errorf("%s: %d compound statement(s) are never closed — the block structure "+
-			"cannot be read, and a check that cannot run must say so", path, len(n.blocks))
+			cannotBeRead, path, len(n.blocks))
 	}
 	return nil
 }
@@ -578,12 +585,7 @@ func scanExpansion(rs []rune, i int) int {
 		case rs[j] == '\\':
 			j++
 		case rs[j] == '\'' || rs[j] == '"':
-			q := rs[j]
-			for j++; j < len(rs) && rs[j] != q; j++ {
-				if rs[j] == '\\' {
-					j++
-				}
-			}
+			j = scanQuotedInExpansion(rs, j)
 		case rs[j] == opener:
 			depth++
 		case rs[j] == closer:
@@ -594,6 +596,19 @@ func scanExpansion(rs []rune, i int) int {
 		}
 	}
 	return len(rs) - 1
+}
+
+// scanQuotedInExpansion returns the index of the quote closing the one at i, or
+// an index past the end of rs when nothing closes it. Unlike scanSingleQuoted it
+// steps over a backslash escape in either kind of quote.
+func scanQuotedInExpansion(rs []rune, i int) int {
+	j := i + 1
+	for ; j < len(rs) && rs[j] != rs[i]; j++ {
+		if rs[j] == '\\' {
+			j++
+		}
+	}
+	return j
 }
 
 // unquote strips one layer of surrounding double or single quotes.

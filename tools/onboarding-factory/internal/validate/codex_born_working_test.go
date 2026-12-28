@@ -118,48 +118,15 @@ func TestCodexSpecsAcceptASessionCreatedWorking(t *testing.T) {
 			if sessions == 0 {
 				return
 			}
-			rec, ok, err := matrix.NewestRecording(dir, matrix.ProfileCLILocal)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !ok {
-				t.Skip("no cli-local recording to rewrite")
-			}
+			events := newestCLILocalEvents(t, dir)
 			graded++
-			events := filepath.Join(rec.Dir, "events.jsonl")
-			validate := func(events string) *ExpectedReport {
-				t.Helper()
-				rep, err := ValidateExpectedAgainstForProfile(spec, events, matrix.ProfileCLILocal)
-				if err != nil || rep == nil {
-					t.Fatalf("validate: %v (report %v)", err, rep)
-				}
-				return rep
-			}
-			if rep := validate(events); !rep.Pass {
+			if rep := validateCLILocal(t, spec, events); !rep.Pass {
 				t.Fatalf("the committed recording does not pass its own spec: %s", rep.Summary)
 			}
-
-			turned := 0
-			rep := validate(rewriteEvents(t, events, func(evs []map[string]any) (out []map[string]any) {
-				out, turned = bornWorking(evs, sessions)
-				return out
-			}))
-			if turned != sessions {
-				t.Fatalf("turned %d sessions, want %d: the recording has another shape than this test assumes", turned, sessions)
-			}
-			if !rep.Pass {
-				t.Errorf("a session created working fails the spec: %s", firstFailure(rep))
-			}
+			assertAcceptsBornWorking(t, spec, events, sessions)
 
 			// The accepted states are wider; the prompt still has to show.
-			if rep := validate(rewriteEvents(t, events, func(evs []map[string]any) (out []map[string]any) {
-				for _, e := range evs {
-					if e["new_state"] != "working" {
-						out = append(out, e)
-					}
-				}
-				return out
-			})); rep.Pass {
+			if rep := validateCLILocal(t, spec, rewriteEvents(t, events, neverWorking)); rep.Pass {
 				t.Error("a session that never works passes the spec")
 			}
 		})
@@ -167,6 +134,56 @@ func TestCodexSpecsAcceptASessionCreatedWorking(t *testing.T) {
 	if graded < 19 {
 		t.Errorf("graded %d recorded cells, want the 19 of 2026-12-23 or more", graded)
 	}
+}
+
+// newestCLILocalEvents names the events.jsonl of the cell's newest cli-local
+// recording, and skips the test of a cell that has none.
+func newestCLILocalEvents(t *testing.T, dir string) string {
+	t.Helper()
+	rec, ok, err := matrix.NewestRecording(dir, matrix.ProfileCLILocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Skip("no cli-local recording to rewrite")
+	}
+	return filepath.Join(rec.Dir, "events.jsonl")
+}
+
+func validateCLILocal(t *testing.T, spec, events string) *ExpectedReport {
+	t.Helper()
+	rep, err := ValidateExpectedAgainstForProfile(spec, events, matrix.ProfileCLILocal)
+	if err != nil || rep == nil {
+		t.Fatalf("validate: %v (report %v)", err, rep)
+	}
+	return rep
+}
+
+// assertAcceptsBornWorking rewrites the recording so that its first sessions
+// are created working, and requires the spec to accept that.
+func assertAcceptsBornWorking(t *testing.T, spec, events string, sessions int) {
+	t.Helper()
+	turned := 0
+	rep := validateCLILocal(t, spec, rewriteEvents(t, events, func(evs []map[string]any) (out []map[string]any) {
+		out, turned = bornWorking(evs, sessions)
+		return out
+	}))
+	if turned != sessions {
+		t.Fatalf("turned %d sessions, want %d: the recording has another shape than this test assumes", turned, sessions)
+	}
+	if !rep.Pass {
+		t.Errorf("a session created working fails the spec: %s", firstFailure(rep))
+	}
+}
+
+// neverWorking drops every event that moves a session to working.
+func neverWorking(evs []map[string]any) (out []map[string]any) {
+	for _, e := range evs {
+		if e["new_state"] != "working" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func firstFailure(rep *ExpectedReport) string {

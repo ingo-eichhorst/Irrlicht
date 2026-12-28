@@ -43,19 +43,27 @@ func TestDeriveDisplayStateNeverEmitsRetiredSpelling(t *testing.T) {
 	for _, s := range supports {
 		for _, d := range daemons {
 			for _, dr := range drivers {
-				for _, rec := range []bool{true, false} {
-					for _, appl := range []bool{true, false} {
-						got := DeriveDisplayState(s, d, dr, rec, appl)
-						if got == retired {
-							t.Fatalf("DeriveDisplayState(%q,%q,%q,rec=%v,applic=%v) = %q; #1367 retired the dotted spelling in favour of %q",
-								s, d, dr, rec, appl, got, "n/a")
-						}
-						if !canonicalDisplayStates[got] {
-							t.Fatalf("DeriveDisplayState(%q,%q,%q,rec=%v,applic=%v) = %q; not a member of the display-state vocabulary",
-								s, d, dr, rec, appl, got)
-						}
-					}
-				}
+				assertCanonicalDisplayStates(t, s, d, dr, retired)
+			}
+		}
+	}
+}
+
+// assertCanonicalDisplayStates derives the state of one combination of axis
+// values under all four settings of the two booleans, and requires each to be
+// in the canonical vocabulary and none to be the retired spelling.
+func assertCanonicalDisplayStates(t *testing.T, s, d, dr, retired string) {
+	t.Helper()
+	for _, rec := range []bool{true, false} {
+		for _, appl := range []bool{true, false} {
+			got := DeriveDisplayState(s, d, dr, rec, appl)
+			if got == retired {
+				t.Fatalf("DeriveDisplayState(%q,%q,%q,rec=%v,applic=%v) = %q; #1367 retired the dotted spelling in favour of %q",
+					s, d, dr, rec, appl, got, "n/a")
+			}
+			if !canonicalDisplayStates[got] {
+				t.Fatalf("DeriveDisplayState(%q,%q,%q,rec=%v,applic=%v) = %q; not a member of the display-state vocabulary",
+					s, d, dr, rec, appl, got)
 			}
 		}
 	}

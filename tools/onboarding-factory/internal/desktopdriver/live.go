@@ -20,6 +20,10 @@ const (
 	maxProcessCensusRows  = 100_000
 )
 
+// claudeConfigDir is the directory under the home directory that Claude Code
+// keeps its configuration, plugins, skills and transcripts in.
+const claudeConfigDir = ".claude"
+
 var errTranscriptPending = errors.New("Claude transcript has not appeared")
 
 type LiveOptions struct {
@@ -95,7 +99,7 @@ func NewLiveRuntime(options LiveOptions, stepLog string) (*LiveRuntime, error) {
 		options.DesktopSupportRoot = filepath.Join(options.Home, "Library", "Application Support", "Claude")
 	}
 	if options.ClaudeProjectsRoot == "" {
-		options.ClaudeProjectsRoot = filepath.Join(options.Home, ".claude", "projects")
+		options.ClaudeProjectsRoot = filepath.Join(options.Home, claudeConfigDir, "projects")
 	}
 	if len(options.ConfigurationRoots) == 0 {
 		options.ConfigurationRoots = defaultConfigurationRoots(options.Home, options.DesktopSupportRoot)
@@ -149,8 +153,8 @@ func defaultConfigurationRoots(home, desktopRoot string) []string {
 		// whenever any session on the machine acts — and a recording machine
 		// has one running by definition. verifyUserProjectEntries guards it
 		// structurally instead, for the losses the driver could actually cause.
-		filepath.Join(home, ".claude", "plugins"),
-		filepath.Join(home, ".claude", "skills"),
+		filepath.Join(home, claudeConfigDir, "plugins"),
+		filepath.Join(home, claudeConfigDir, "skills"),
 	}
 }
 

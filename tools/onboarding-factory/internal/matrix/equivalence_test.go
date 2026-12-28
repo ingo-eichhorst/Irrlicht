@@ -99,18 +99,7 @@ func assertApplicableCellsMatchShard(t *testing.T, m *Matrix, wantByAgent map[st
 		for _, cs := range m.ApplicableCells(agent) {
 			if cs.Derived {
 				derivedCensus = append(derivedCensus, agent+"/"+cs.CoverageID+" -> "+string(cs.DisplayState))
-				// Admissible only if the model really does declare it dead.
-				want, ok := m.Capabilities().StructuralState(agent, cs.CoverageID)
-				if !ok {
-					t.Errorf("agent %s: cell %s is marked derived but the capability model declares nothing for it",
-						agent, cs.CoverageID)
-				} else if cs.DisplayState != want {
-					t.Errorf("agent %s: derived cell %s is %q, model says %q",
-						agent, cs.CoverageID, cs.DisplayState, want)
-				}
-				if wantByAgent[agent][cs.CoverageID] {
-					t.Errorf("agent %s: cell %s is on disk and must not be reported as derived", agent, cs.CoverageID)
-				}
+				assertDerivedCellAdmissible(t, m, cs, wantByAgent[agent])
 				continue
 			}
 			got[cs.CoverageID] = true
@@ -120,6 +109,24 @@ func assertApplicableCellsMatchShard(t *testing.T, m *Matrix, wantByAgent map[st
 			t.Errorf("agent %s: non-derived ApplicableCells coverage_ids != shard agent-keys\n got:  %v\n want: %v",
 				agent, sortedKeys(got), sortedKeys(want))
 		}
+	}
+}
+
+// assertDerivedCellAdmissible checks one synthesized cell: admissible only if
+// the capability model really does declare it dead, and only if the cell is not
+// among its agent's cells on disk.
+func assertDerivedCellAdmissible(t *testing.T, m *Matrix, cs CellState, onDisk map[string]bool) {
+	t.Helper()
+	want, ok := m.Capabilities().StructuralState(cs.Agent, cs.CoverageID)
+	if !ok {
+		t.Errorf("agent %s: cell %s is marked derived but the capability model declares nothing for it",
+			cs.Agent, cs.CoverageID)
+	} else if cs.DisplayState != want {
+		t.Errorf("agent %s: derived cell %s is %q, model says %q",
+			cs.Agent, cs.CoverageID, cs.DisplayState, want)
+	}
+	if onDisk[cs.CoverageID] {
+		t.Errorf("agent %s: cell %s is on disk and must not be reported as derived", cs.Agent, cs.CoverageID)
 	}
 }
 

@@ -140,33 +140,36 @@ func (f *nameFlow) propagate(src *Source) bool {
 func (f *nameFlow) propagateAssignments(path string, st Statement) bool {
 	changed := false
 	for _, a := range st.Assignments() {
-		lhs, rhs := a[0], a[2]
-		v, positional, isVar := soleVar(rhs)
-		switch {
-		case !isVar:
-			continue
-		case positional == 0 && v == "":
-			// $0 names the current script. It is a positional expansion, but it
-			// is not a function argument and it is not a named shell variable.
-			continue
-		case positional > 0:
-			// Marked against THIS file's definition. Marking a definition no
-			// call resolves to is harmless — nothing reads that key — and
-			// keeping it unconditional keeps the fixpoint a single pass.
-			if !f.vars[lhs] || st.Func == "" {
-				continue
-			}
-			if f.markPos(funcRef{file: path, name: st.Func}, positional) {
-				changed = true
-			}
-		default:
-			if f.vars[lhs] && f.markVar(v) {
-				changed = true
-			}
-			if f.vars[v] && f.markVar(lhs) {
-				changed = true
-			}
+		if f.propagateAssignment(path, st, a[0], a[2]) {
+			changed = true
 		}
+	}
+	return changed
+}
+
+// propagateAssignment grades the one pair `lhs=rhs` of statement st, reporting
+// whether it learned anything new.
+func (f *nameFlow) propagateAssignment(path string, st Statement, lhs, rhs string) bool {
+	v, positional, isVar := soleVar(rhs)
+	switch {
+	case !isVar:
+		return false
+	case positional == 0 && v == "":
+		// $0 names the current script. It is a positional expansion, but it
+		// is not a function argument and it is not a named shell variable.
+		return false
+	case positional > 0:
+		// Marked against THIS file's definition. Marking a definition no
+		// call resolves to is harmless — nothing reads that key — and
+		// keeping it unconditional keeps the fixpoint a single pass.
+		if !f.vars[lhs] || st.Func == "" {
+			return false
+		}
+		return f.markPos(funcRef{file: path, name: st.Func}, positional)
+	}
+	changed := f.vars[lhs] && f.markVar(v)
+	if f.vars[v] && f.markVar(lhs) {
+		changed = true
 	}
 	return changed
 }

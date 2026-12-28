@@ -120,30 +120,43 @@ func TestCorpus_KeysAreFormatNotData(t *testing.T) {
 			censuses[i] = c
 			corpus.Merge(c)
 		}
-		for rt, keyPaths := range corpus.KeyPaths {
-			for p := range keyPaths {
-				for _, seg := range strings.Split(strings.ReplaceAll(p, "[]", ""), ".") {
-					if isValueLike(seg) {
-						t.Errorf("%s %s: key %q in %q looks like data, not a key name; add its parent to the agent's DataPaths",
-							agent, rt, seg, p)
-					}
-				}
-			}
-		}
-		changed := 0
-		for i := range paths {
-			rest := NewCensus()
-			for j, c := range censuses {
-				if j != i {
-					rest.Merge(c)
-				}
-			}
-			if Compare(censuses[i], rest, AgainstCorpus).Changed() {
-				changed++
-			}
-		}
-		t.Logf("leave-one-out: %-17s %3d of %3d recordings changed against the rest of the corpus", agent, changed, len(paths))
+		assertNoValueLikeKeys(t, agent, corpus)
+		t.Logf("leave-one-out: %-17s %3d of %3d recordings changed against the rest of the corpus", agent, changedAgainstTheRest(censuses), len(paths))
 	}
+}
+
+// assertNoValueLikeKeys checks every segment of every key path the agent's
+// census holds.
+func assertNoValueLikeKeys(t *testing.T, agent string, corpus *Census) {
+	t.Helper()
+	for rt, keyPaths := range corpus.KeyPaths {
+		for p := range keyPaths {
+			for _, seg := range strings.Split(strings.ReplaceAll(p, "[]", ""), ".") {
+				if isValueLike(seg) {
+					t.Errorf("%s %s: key %q in %q looks like data, not a key name; add its parent to the agent's DataPaths",
+						agent, rt, seg, p)
+				}
+			}
+		}
+	}
+}
+
+// changedAgainstTheRest counts the censuses that report "changed" against the
+// union of all the others.
+func changedAgainstTheRest(censuses []*Census) int {
+	changed := 0
+	for i := range censuses {
+		rest := NewCensus()
+		for j, c := range censuses {
+			if j != i {
+				rest.Merge(c)
+			}
+		}
+		if Compare(censuses[i], rest, AgainstCorpus).Changed() {
+			changed++
+		}
+	}
+	return changed
 }
 
 // TestCorpus_TakeCorpusReadsEveryCommittedRecording is a lock: TakeCorpus
@@ -201,14 +214,7 @@ func TestCorpus_EveryTableEntryMatchesItsAgentsRecordings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", agent, err)
 		}
-		for _, k := range d.TypeKeys {
-			if strings.Contains(k, "[]") {
-				t.Errorf("%s: TypeKeys entry %q crosses an array; a record has one type", agent, k)
-			}
-			if !hits.types[k] {
-				t.Errorf("%s: TypeKeys entry %q yields no record type in any committed recording", agent, k)
-			}
-		}
+		assertTypeKeysHit(t, agent, d.TypeKeys, hits)
 		for _, p := range d.ToolPaths {
 			if !hits.tools[p] {
 				t.Errorf("%s: ToolPaths entry %q yields no tool name in any committed recording", agent, p)
@@ -218,6 +224,18 @@ func TestCorpus_EveryTableEntryMatchesItsAgentsRecordings(t *testing.T) {
 			if _, ok := hits.keyPaths[p]; !ok {
 				t.Errorf("%s: DataPaths entry %q is not a key in any committed recording", agent, p)
 			}
+		}
+	}
+}
+
+func assertTypeKeysHit(t *testing.T, agent string, typeKeys []string, hits tableHits) {
+	t.Helper()
+	for _, k := range typeKeys {
+		if strings.Contains(k, "[]") {
+			t.Errorf("%s: TypeKeys entry %q crosses an array; a record has one type", agent, k)
+		}
+		if !hits.types[k] {
+			t.Errorf("%s: TypeKeys entry %q yields no record type in any committed recording", agent, k)
 		}
 	}
 }

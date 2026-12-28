@@ -212,6 +212,21 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 	if t.goneAt.IsZero() && (!ok || !t.stillOurs(r)) {
 		t.goneAt = t.now()
 	}
+	t.adoptRelated(table)
+	var out []psRow
+	for pid := range t.members {
+		if r, ok := table[pid]; ok && t.stillOurs(r) {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out
+}
+
+// adoptRelated makes a member of every process in table related to one,
+// going over the table again until no process joins: a member's child can
+// come before the member in the map's order.
+func (t *tracker) adoptRelated(table map[int]psRow) {
 	held := t.groupHeld(table)
 	for grew := true; grew; {
 		grew = false
@@ -225,14 +240,6 @@ func (t *tracker) update(table map[int]psRow) []psRow {
 			}
 		}
 	}
-	var out []psRow
-	for pid := range t.members {
-		if r, ok := table[pid]; ok && t.stillOurs(r) {
-			out = append(out, r)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
-	return out
 }
 
 // related reports whether r is the child of a member that is itself still

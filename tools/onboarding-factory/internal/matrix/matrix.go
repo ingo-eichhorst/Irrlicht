@@ -187,12 +187,22 @@ func Load(cfg Config) (*Matrix, error) {
 		m.agentCells[adapter] = shard.LoadAdapterCells(repoRoot, adapter)
 	}
 
-	// Fill the holes the capability model accounts for (#1369). A pair the
-	// model declares structurally dead needs no directory — that is the part
-	// that shortens onboarding — so its raw cell is synthesized here, BEFORE
-	// the assembly loop, and everything downstream (axes, route, disposition,
-	// applicable state, display state, the rollup) is produced by the same
-	// code path that serves a written cell.
+	m.synthesizeDeadCells(shards)
+	m.catalog = catalogOf(shards)
+
+	if err := m.buildCells(shards); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// synthesizeDeadCells fills the holes the capability model accounts for
+// (#1369). A pair the model declares structurally dead needs no directory —
+// that is the part that shortens onboarding — so its raw cell is synthesized
+// here, BEFORE buildCells assembles the matrix, and everything downstream
+// (axes, route, disposition, applicable state, display state, the rollup) is
+// produced by the same code path that serves a written cell.
+func (m *Matrix) synthesizeDeadCells(shards []shard.Shard) {
 	for _, adapter := range m.agents {
 		if m.agentCells[adapter] == nil {
 			m.agentCells[adapter] = map[string]*shard.ShardAgent{}
@@ -207,23 +217,22 @@ func Load(cfg Config) (*Matrix, error) {
 			}
 		}
 	}
+}
 
-	// catalog: one row per IN-CATALOG shard, in shard (section.index) order.
-	// LoadAll already sorts by stable id. Out-of-catalog shards carry a sentinel
-	// section id (>= 99, the migrator's marker for rows absent from the source
-	// catalog) and are excluded so the derived rollup matches the committed file
-	// row-for-row.
+// catalogOf returns one row per IN-CATALOG shard, in shard (section.index)
+// order. LoadAll already sorts by stable id. Out-of-catalog shards carry a
+// sentinel section id (>= 99, the migrator's marker for rows absent from the
+// source catalog) and are excluded so the derived rollup matches the committed
+// file row-for-row.
+func catalogOf(shards []shard.Shard) []catalogEntry {
+	var catalog []catalogEntry
 	for _, sh := range shards {
 		if !inCatalog(sh.ID) {
 			continue
 		}
-		m.catalog = append(m.catalog, catalogEntry{ID: sh.Name})
+		catalog = append(catalog, catalogEntry{ID: sh.Name})
 	}
-
-	if err := m.buildCells(shards); err != nil {
-		return nil, err
-	}
-	return m, nil
+	return catalog
 }
 
 func (m *Matrix) buildCells(shards []shard.Shard) error {

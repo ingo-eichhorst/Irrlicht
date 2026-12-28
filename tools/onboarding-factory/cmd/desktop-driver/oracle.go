@@ -330,7 +330,8 @@ func writeOracleState(
 	entries []managedFileEntry,
 	pairs map[string]string,
 ) error {
-	manifest, err := os.OpenFile(filepath.Join(outputDir, "manifest.tmp"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	unfinishedManifest := filepath.Join(outputDir, "manifest.tmp")
+	manifest, err := os.OpenFile(unfinishedManifest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -338,7 +339,7 @@ func writeOracleState(
 	defer func() {
 		_ = manifest.Close()
 		if !manifestComplete {
-			_ = os.Remove(filepath.Join(outputDir, "manifest.tmp"))
+			_ = os.Remove(unfinishedManifest)
 		}
 	}()
 	for _, entry := range entries {
@@ -349,7 +350,7 @@ func writeOracleState(
 	if err := manifest.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(filepath.Join(outputDir, "manifest.tmp"), filepath.Join(outputDir, "manifest")); err != nil {
+	if err := os.Rename(unfinishedManifest, filepath.Join(outputDir, "manifest")); err != nil {
 		return err
 	}
 	manifestComplete = true
