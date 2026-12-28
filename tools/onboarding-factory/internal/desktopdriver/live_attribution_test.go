@@ -18,7 +18,7 @@ import (
 
 // attributionServer serves the daemon's session list, handing out an
 // unattributed session first and the attributed one afterwards.
-func attributionServer(t *testing.T, sessionID, cwd string, hostAfter string) (*httptest.Server, *int) {
+func attributionServer(t *testing.T, sessionID, cwd, hostAfter string) (*httptest.Server, *int) {
 	t.Helper()
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

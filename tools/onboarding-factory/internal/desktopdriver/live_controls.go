@@ -210,8 +210,7 @@ func (runtime *LiveRuntime) PressKey(ctx context.Context, key string) error {
 
 func pressKey(
 	ctx context.Context,
-	key string,
-	workspace string,
+	key, workspace string,
 	activate func(context.Context) error,
 	inspect func(context.Context) ([]helperElement, error),
 	keyboard func(context.Context, helperSelector, uint16, []string, helperPostcondition) error,
@@ -294,8 +293,7 @@ func answerPermissionDialog(
 
 func resolveKeyPress(
 	ctx context.Context,
-	key string,
-	workspace string,
+	key, workspace string,
 	inspect func(context.Context) ([]helperElement, error),
 ) (helperSelector, helperPostcondition, error) {
 	switch key {
@@ -375,9 +373,7 @@ func modelReportsEntry(element helperElement, value string) bool {
 
 func selectFromPopup(
 	ctx context.Context,
-	workspace string,
-	control string,
-	value string,
+	workspace, control, value string,
 	reports func(helperElement, string) bool,
 	activate func(context.Context) error,
 	inspect func(context.Context) ([]helperElement, error),

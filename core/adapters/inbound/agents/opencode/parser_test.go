@@ -553,7 +553,7 @@ func TestParser_StepFinish_Stop_MissingCost(t *testing.T) {
 
 // todowritePart builds a "tool" part row in the shape OpenCode writes for the
 // todowrite tool: an `input.todos` snapshot nested under `state`.
-func todowritePart(callID string, status string, todos []map[string]interface{}) map[string]interface{} {
+func todowritePart(callID, status string, todos []map[string]interface{}) map[string]interface{} {
 	items := make([]interface{}, 0, len(todos))
 	for _, td := range todos {
 		items = append(items, td)

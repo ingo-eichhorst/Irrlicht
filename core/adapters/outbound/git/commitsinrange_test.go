@@ -462,7 +462,7 @@ func sameBodies(a, b []dora.CommitInfo) bool {
 // The three clauses are exactly what CommitInfo.Body guarantees, no more:
 // nothing here asserts that a non-revert commit's Body is its %B, because
 // #1564's whole subject is that it is not.
-func diffBodyContract(got []dora.CommitInfo, want []dora.CommitInfo) []string {
+func diffBodyContract(got, want []dora.CommitInfo) []string {
 	full := make(map[string]string, len(want))
 	for _, c := range want {
 		full[c.Hash] = c.Body

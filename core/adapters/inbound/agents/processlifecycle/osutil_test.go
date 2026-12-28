@@ -42,7 +42,7 @@ func TestHelperProcess(t *testing.T) {
 func TestParseProcargs2(t *testing.T) {
 	// Build a synthetic KERN_PROCARGS2 buffer:
 	//   argc (int32 LE) | exec_path\0 | argv[0]\0 argv[1]\0 | envp[0]\0 envp[1]\0 envp[2]\0
-	makeBuf := func(argc int32, execPath string, argv []string, envp []string) []byte {
+	makeBuf := func(argc int32, execPath string, argv, envp []string) []byte {
 		var b []byte
 		b = append(b, byte(argc), byte(argc>>8), byte(argc>>16), byte(argc>>24))
 		b = append(b, []byte(execPath)...)
@@ -131,7 +131,7 @@ func TestParseProcargs2(t *testing.T) {
 func TestParseProcargs2Argv(t *testing.T) {
 	// Same KERN_PROCARGS2 layout as TestParseProcargs2:
 	//   argc (int32 LE) | exec_path\0 | argv...\0 | envp...\0
-	makeBuf := func(argc int32, execPath string, argv []string, envp []string) []byte {
+	makeBuf := func(argc int32, execPath string, argv, envp []string) []byte {
 		var b []byte
 		b = append(b, byte(argc), byte(argc>>8), byte(argc>>16), byte(argc>>24))
 		b = append(b, []byte(execPath)...)

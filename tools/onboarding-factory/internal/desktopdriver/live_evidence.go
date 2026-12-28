@@ -272,8 +272,7 @@ func verifyBaselineFiles(expected, actual map[string][]byte) error {
 // somebody else's, and the run must not have left it behind or touched it.
 func verifyPostBaselineSessions(
 	sessions []RegistrySession,
-	baselineIDs map[string]struct{},
-	ownedIDs map[string]struct{},
+	baselineIDs, ownedIDs map[string]struct{},
 ) error {
 	for _, session := range sessions {
 		if _, existed := baselineIDs[session.SessionID]; existed {

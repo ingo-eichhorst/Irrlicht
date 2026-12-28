@@ -417,7 +417,7 @@ func rebindPos(body ast.Node, errName string, after token.Pos) token.Pos {
 	return best
 }
 
-func containsNode(root ast.Node, target ast.Node) bool {
+func containsNode(root, target ast.Node) bool {
 	hit := false
 	ast.Inspect(root, func(n ast.Node) bool {
 		if n == target {

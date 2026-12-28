@@ -345,7 +345,7 @@ func TestSessionDetector_ClearWithStaleMetadata_DeletesOldSessionImmediately(t *
 	restore := claudecode.ReplaceTestDeps(
 		sessionsDir,
 		func(pid int) bool { return pid == myPID },
-		func(_ string, _ string, disambiguate func([]int) int) (int, error) {
+		func(_, _ string, disambiguate func([]int) int) (int, error) {
 			return disambiguate([]int{myPID}), nil
 		},
 	)

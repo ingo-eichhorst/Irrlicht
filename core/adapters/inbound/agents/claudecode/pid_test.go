@@ -23,7 +23,7 @@ func withTestDeps(t *testing.T, alive map[int]bool, fallbackPids []int) string {
 
 	sessionsDir = dir
 	pidAlive = func(pid int) bool { return alive[pid] }
-	discoverByCWD = func(_ string, _ string, disambiguate func([]int) int) (int, error) {
+	discoverByCWD = func(_, _ string, disambiguate func([]int) int) (int, error) {
 		if len(fallbackPids) == 0 {
 			return 0, nil
 		}

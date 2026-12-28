@@ -295,7 +295,7 @@ func (g *ConsentGate) SetState(key string, state permission.State) {
 // Granted implements the receiver-side consent check. The agent name a call
 // site passes is ignored: a ConsentGate stands in for one adapter at a time,
 // so every question it is asked is about that adapter.
-func (g *ConsentGate) Granted(_ string, key string) bool {
+func (g *ConsentGate) Granted(_, key string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.set.Get(consentGateAgent, key) == permission.StateGranted

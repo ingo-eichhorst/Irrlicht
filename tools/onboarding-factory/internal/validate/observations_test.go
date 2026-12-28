@@ -507,9 +507,7 @@ func TestCommittedRecordAssertions(t *testing.T) {
 
 func checkCommittedRecordAssertions(
 	t *testing.T,
-	kind string,
-	expectedPath string,
-	scenarioDir string,
+	kind, expectedPath, scenarioDir string,
 	assertions []RecordAssertion,
 	validate func(string, matrix.ExecutionProfile) (*RecordReport, error),
 	passed func(*RecordReport) bool,
