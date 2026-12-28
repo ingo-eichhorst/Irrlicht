@@ -70,8 +70,8 @@ func (l *gateLog) errorMentioning(needles ...string) bool {
 
 // gatedHooksPermission builds a hooks permission whose Apply records whether it
 // ran, so a test can tell "refused" from "installed" the way the filesystem
-// would. min is the declared floor; observed is what the machine reports.
-func gatedHooksPermission(min, observed string, applied *bool) agent.Permission {
+// would. floor is the declared minimum; observed is what the machine reports.
+func gatedHooksPermission(floor, observed string, applied *bool) agent.Permission {
 	return agent.Permission{
 		Key:    "hooks",
 		Kind:   permission.KindModify,
@@ -82,7 +82,7 @@ func gatedHooksPermission(min, observed string, applied *bool) agent.Permission 
 			Path:      func() (string, error) { return "/tmp/irrlicht-1365-test.json", nil },
 			Uninstall: func() (bool, error) { return false, nil },
 			Version: &agent.VersionGate{
-				Min:      min,
+				Min:      floor,
 				Observed: func() string { return observed },
 			},
 		},

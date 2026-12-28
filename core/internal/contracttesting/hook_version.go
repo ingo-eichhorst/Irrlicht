@@ -320,24 +320,24 @@ func assertVersionSourceDeclared(t reporter, key string, gate *agent.VersionGate
 // assertFloorParses rejects a floor the comparison cannot read. An unparseable
 // floor fails open on every comparison, so the declaration would look like a
 // gate while gating nothing — the failure mode this whole family is about.
-func assertFloorParses(t reporter, min string) {
+func assertFloorParses(t reporter, floor string) {
 	t.Helper()
-	if _, ok := cliversion.Parse(min); !ok {
+	if _, ok := cliversion.Parse(floor); !ok {
 		t.Errorf("declared minimum version %q is not a major.minor.patch triple; "+
-			"an unparseable floor silently permits every version", min)
+			"an unparseable floor silently permits every version", floor)
 	}
 }
 
 // assertFloorCoversEveryEvent is the scope-item-2 arm: the floor must dominate
 // every installed event's own introduction, so that at any version where the
 // adapter installs at all, every entry it writes names an event the CLI knows.
-func assertFloorCoversEveryEvent(t reporter, min string, installed []string, since map[string]string) {
+func assertFloorCoversEveryEvent(t reporter, floor string, installed []string, since map[string]string) {
 	t.Helper()
 	if len(installed) == 0 {
 		t.Fatal("HookVersionGate.Installed is empty — pass the installer's event list")
 	}
 	for _, event := range installed {
-		assertFloorCoversEvent(t, min, event, since[event])
+		assertFloorCoversEvent(t, floor, event, since[event])
 	}
 	for event := range since {
 		if !slices.Contains(installed, event) {
@@ -351,7 +351,7 @@ func assertFloorCoversEveryEvent(t reporter, min string, installed []string, sin
 // A missing or unparseable Since is reported rather than skipped: an event
 // with no stated version is one nobody checked, which is the position
 // claudecode's seven-event install was in before #1365.
-func assertFloorCoversEvent(t reporter, min, event, since string) {
+func assertFloorCoversEvent(t reporter, floor, event, since string) {
 	t.Helper()
 	if since == "" {
 		t.Errorf("no Since entry for installed event %q — every event written into the "+
@@ -363,10 +363,10 @@ func assertFloorCoversEvent(t reporter, min, event, since string) {
 		t.Errorf("Since[%q] = %q is not a major.minor.patch triple", event, since)
 		return
 	}
-	if ok, known := cliversion.AtLeast(min, since); known && !ok {
+	if ok, known := cliversion.AtLeast(floor, since); known && !ok {
 		t.Errorf("declared floor %s is below %s, the version %q is known at — at a CLI "+
 			"between the two the install writes an entry naming an event that CLI does "+
-			"not have; raise the floor to at least %s", min, since, event, since)
+			"not have; raise the floor to at least %s", floor, since, event, since)
 	}
 }
 

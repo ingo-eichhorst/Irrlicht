@@ -210,13 +210,13 @@ func Default() Config {
 }
 
 // envDuration reads a Go duration env override, falling back to def when the
-// variable is unset, unparseable, non-positive, or below min. A min of 0 means
+// variable is unset, unparseable, non-positive, or below minimum. A minimum of 0 means
 // "any positive value".
 //
 // Rejecting rather than clamping a too-small value is the same choice envInt
 // makes for a negative: a value that cannot have been meant is a typo, and
 // honouring half of it is worse than ignoring it.
-func envDuration(key string, def, min time.Duration) time.Duration {
+func envDuration(key string, def, minimum time.Duration) time.Duration {
 	raw := os.Getenv(key)
 	if raw == "" {
 		return def
@@ -225,7 +225,7 @@ func envDuration(key string, def, min time.Duration) time.Duration {
 	if err != nil {
 		return def
 	}
-	if parsed <= 0 || parsed < min {
+	if parsed <= 0 || parsed < minimum {
 		return def
 	}
 	return parsed

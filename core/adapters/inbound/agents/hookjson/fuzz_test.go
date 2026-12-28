@@ -53,13 +53,13 @@ func FuzzDecodeConfined(f *testing.F) {
 			}
 			return
 		}
-		real, err := filepath.EvalSymlinks(p.TranscriptPath)
+		resolved, err := filepath.EvalSymlinks(p.TranscriptPath)
 		if os.IsNotExist(err) { // a transcript that is not written yet: its folder decides
-			real, err = filepath.EvalSymlinks(filepath.Dir(p.TranscriptPath))
-			real = filepath.Join(real, "x")
+			resolved, err = filepath.EvalSymlinks(filepath.Dir(p.TranscriptPath))
+			resolved = filepath.Join(resolved, "x")
 		}
-		if err != nil || !strings.HasPrefix(real, root+string(filepath.Separator)) {
-			t.Fatalf("accepted %q, which is %q (%v), outside %s", p.TranscriptPath, real, err, root)
+		if err != nil || !strings.HasPrefix(resolved, root+string(filepath.Separator)) {
+			t.Fatalf("accepted %q, which is %q (%v), outside %s", p.TranscriptPath, resolved, err, root)
 		}
 	})
 }

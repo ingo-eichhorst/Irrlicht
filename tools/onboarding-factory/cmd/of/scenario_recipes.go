@@ -574,14 +574,14 @@ func formatLandmarkSide(pairs []landmarkSleepPair, isAfterRow bool) string {
 }
 
 func printOtherAdapterLines(stdout io.Writer, adapters []adapterRecipeView) {
-	var any bool
+	var printed bool
 	for _, a := range adapters {
 		if a.Status == recipeStatusHasScript {
 			continue
 		}
-		if !any {
+		if !printed {
 			fmt.Fprintln(stdout, "\nother onboarded adapters (nothing to compare):")
-			any = true
+			printed = true
 		}
 		fmt.Fprintf(stdout, "  %-12s %s\n", a.Adapter, recipeStatusNote(a.Status))
 	}

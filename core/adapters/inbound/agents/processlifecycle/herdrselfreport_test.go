@@ -15,13 +15,13 @@ import (
 // this helper exists.
 func resetHerdrSelfReports(t *testing.T) {
 	t.Helper()
-	clear := func() {
+	forgetPanes := func() {
 		rememberedHerdrPanes.mu.Lock()
 		defer rememberedHerdrPanes.mu.Unlock()
 		rememberedHerdrPanes.entries = map[int]herdrSelfReport{}
 	}
-	clear()
-	t.Cleanup(clear)
+	forgetPanes()
+	t.Cleanup(forgetPanes)
 }
 
 // deadPID is above darwin's default pid ceiling (kern.maxproc caps pids at

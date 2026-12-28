@@ -110,15 +110,15 @@ func endsOnWordBoundary(rest string) bool {
 	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
-// CapRunes truncates s to at most max runes, trimming trailing spaces and
+// CapRunes truncates s to at most maxRunes runes, trimming trailing spaces and
 // appending an ellipsis on a rune boundary when it drops text (so the result
-// never exceeds max). The canonical one-line-headline rune bound: the
+// never exceeds maxRunes). The canonical one-line-headline rune bound: the
 // compaction adapter reuses it for its own cap (it already depends on this
 // package), so live and derived headlines share one truncation rule.
-func CapRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
+func CapRunes(s string, maxRunes int) string {
+	if utf8.RuneCountInString(s) <= maxRunes {
 		return s
 	}
 	runes := []rune(s)
-	return strings.TrimRight(string(runes[:max-1]), " ") + "…"
+	return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…"
 }

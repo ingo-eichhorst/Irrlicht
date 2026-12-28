@@ -54,12 +54,12 @@ func TestCache_RemovedFileReportsNoAccount(t *testing.T) {
 func TestCache_OtherStatErrorKeepsLastGood(t *testing.T) {
 	fail := false
 	fs := OSFS()
-	real := fs.Stat
+	osStat := fs.Stat
 	fs.Stat = func(p string) (int64, int64, error) {
 		if fail {
 			return 0, 0, errors.New("EIO")
 		}
-		return real(p)
+		return osStat(p)
 	}
 	p := filepath.Join(t.TempDir(), "auth.json")
 	if err := os.WriteFile(p, []byte("acct-X"), 0o600); err != nil {

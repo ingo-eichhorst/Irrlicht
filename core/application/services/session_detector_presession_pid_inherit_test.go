@@ -113,17 +113,17 @@ func TestSessionDetector_RealSessionInheritsRetiredPreSessionPID_Issue2042(t *te
 	pid := liveProcessForTest(t)
 	f.addPreSession(pid)
 
-	const real = "session_resumed_2042"
-	f.arriveRealSession(real)
+	const realID = "session_resumed_2042"
+	f.arriveRealSession(realID)
 
-	if !pollUntil(time.Second, func() bool { return f.pidOf(real) == pid }) {
-		t.Fatalf("real session pid = %d, want the retired pre-session's live pid %d", f.pidOf(real), pid)
+	if !pollUntil(time.Second, func() bool { return f.pidOf(realID) == pid }) {
+		t.Fatalf("real session pid = %d, want the retired pre-session's live pid %d", f.pidOf(realID), pid)
 	}
 	f.pw.mu.Lock()
 	watchedAs := f.pw.watched[pid]
 	f.pw.mu.Unlock()
-	if watchedAs != real {
-		t.Errorf("process watcher has pid %d as %q, want %q", pid, watchedAs, real)
+	if watchedAs != realID {
+		t.Errorf("process watcher has pid %d as %q, want %q", pid, watchedAs, realID)
 	}
 }
 
@@ -136,21 +136,21 @@ func TestSessionDetector_InheritedPreSessionPIDExitEndsRealSession_Issue2042(t *
 	pid := liveProcessForTest(t)
 	preID := f.addPreSession(pid)
 
-	const real = "session_resumed_exit_2042"
-	f.arriveRealSession(real)
+	const realID = "session_resumed_exit_2042"
+	f.arriveRealSession(realID)
 	// Wait for the handover, not for the pre-session row to disappear: the row
 	// is deleted first, and DiscoverPIDWithRetry binds the PID later, on another
 	// goroutine. An exit reported in between finds no session holding the PID.
-	if !pollUntil(time.Second, func() bool { return f.pidOf(real) == pid }) {
-		t.Fatalf("real session pid = %d, want the retired pre-session's live pid %d", f.pidOf(real), pid)
+	if !pollUntil(time.Second, func() bool { return f.pidOf(realID) == pid }) {
+		t.Fatalf("real session pid = %d, want the retired pre-session's live pid %d", f.pidOf(realID), pid)
 	}
 
 	// The watcher's exit hint names the pre-session, as the real watcher's
 	// entry did before the handover.
 	f.det.HandleProcessExit(pid, preID, "pid exited")
 
-	if !pollUntil(time.Second, func() bool { s, _ := f.repo.Load(real); return s == nil }) {
-		t.Fatalf("real session %s survived the exit of its process (pid on row: %d)", real, f.pidOf(real))
+	if !pollUntil(time.Second, func() bool { s, _ := f.repo.Load(realID); return s == nil }) {
+		t.Fatalf("real session %s survived the exit of its process (pid on row: %d)", realID, f.pidOf(realID))
 	}
 }
 
@@ -162,8 +162,8 @@ func TestSessionDetector_AmbiguousPreSessionsNotInherited_Issue2042(t *testing.T
 	pidA, pidB := liveProcessForTest(t), liveProcessForTest(t)
 	preA, preB := f.addPreSession(pidA), f.addPreSession(pidB)
 
-	const real = "session_ambiguous_2042"
-	f.arriveRealSession(real)
+	const realID = "session_ambiguous_2042"
+	f.arriveRealSession(realID)
 	if !pollUntil(time.Second, func() bool {
 		a, _ := f.repo.Load(preA)
 		b, _ := f.repo.Load(preB)
@@ -172,8 +172,8 @@ func TestSessionDetector_AmbiguousPreSessionsNotInherited_Issue2042(t *testing.T
 		t.Fatal("pre-sessions were never retired")
 	}
 
-	if pollUntil(300*time.Millisecond, func() bool { return f.pidOf(real) != 0 }) {
-		t.Fatalf("real session took pid %d from an ambiguous pre-session match (candidates %d, %d)", f.pidOf(real), pidA, pidB)
+	if pollUntil(300*time.Millisecond, func() bool { return f.pidOf(realID) != 0 }) {
+		t.Fatalf("real session took pid %d from an ambiguous pre-session match (candidates %d, %d)", f.pidOf(realID), pidA, pidB)
 	}
 }
 
@@ -184,14 +184,14 @@ func TestSessionDetector_DeadPreSessionPIDNotInherited_Issue2042(t *testing.T) {
 	pid := deadPIDForTest(t)
 	preID := f.addPreSession(pid)
 
-	const real = "session_dead_pre_2042"
-	f.arriveRealSession(real)
+	const realID = "session_dead_pre_2042"
+	f.arriveRealSession(realID)
 	if !pollUntil(time.Second, func() bool { s, _ := f.repo.Load(preID); return s == nil }) {
 		t.Fatalf("pre-session %s was never retired", preID)
 	}
 
-	if pollUntil(300*time.Millisecond, func() bool { return f.pidOf(real) != 0 }) {
-		t.Fatalf("real session took dead pid %d from its retired pre-session", f.pidOf(real))
+	if pollUntil(300*time.Millisecond, func() bool { return f.pidOf(realID) != 0 }) {
+		t.Fatalf("real session took dead pid %d from its retired pre-session", f.pidOf(realID))
 	}
 }
 
@@ -208,10 +208,10 @@ func TestSessionDetector_AdapterDiscoveryWinsOverPreSessionPID_Issue2042(t *test
 	bystander := liveProcessForTest(t)
 	f.addPreSession(bystander)
 
-	const real = "session_discovered_2042"
-	f.arriveRealSession(real)
+	const realID = "session_discovered_2042"
+	f.arriveRealSession(realID)
 
-	if !pollUntil(time.Second, func() bool { return f.pidOf(real) == owner }) {
-		t.Fatalf("real session pid = %d, want the adapter-discovered pid %d (pre-session pid %d must not win)", f.pidOf(real), owner, bystander)
+	if !pollUntil(time.Second, func() bool { return f.pidOf(realID) == owner }) {
+		t.Fatalf("real session pid = %d, want the adapter-discovered pid %d (pre-session pid %d must not win)", f.pidOf(realID), owner, bystander)
 	}
 }

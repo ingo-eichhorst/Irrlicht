@@ -696,7 +696,7 @@ func TestBodyFetchFailsClosedWhenACommitComesBackMissing(t *testing.T) {
 	var n int
 	var mu sync.Mutex
 	a := New()
-	real := a.execGitCmd
+	realGit := a.execGitCmd
 	a.cmd = func(ctx context.Context, d string, args ...string) *exec.Cmd {
 		mu.Lock()
 		n++
@@ -705,7 +705,7 @@ func TestBodyFetchFailsClosedWhenACommitComesBackMissing(t *testing.T) {
 		if second {
 			return exec.CommandContext(ctx, "/bin/sh", "-c", "exit 0")
 		}
-		return real(ctx, d, args...)
+		return realGit(ctx, d, args...)
 	}
 
 	if got, answered := a.CommitsInRange(noBudget(), dir, "", "v0.2.0"); answered {

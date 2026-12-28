@@ -188,11 +188,11 @@ func detailWithPath(detail, path string) string {
 // joinShort renders a missing-entry list as prose, capped so one pathological
 // config cannot push a banner past a readable length.
 func joinShort(items []string) string {
-	const max = 3
-	if len(items) <= max {
+	const maxItems = 3
+	if len(items) <= maxItems {
 		return joinComma(items)
 	}
-	return fmt.Sprintf("%s and %d more", joinComma(items[:max]), len(items)-max)
+	return fmt.Sprintf("%s and %d more", joinComma(items[:maxItems]), len(items)-maxItems)
 }
 
 func joinComma(items []string) string {

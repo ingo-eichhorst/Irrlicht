@@ -503,8 +503,8 @@ func (g *VersionGate) Bounded() bool {
 // unsupportedMajor renders " (N.x is not supported yet)" for a ceiling that is
 // a major boundary, which is the case a ceiling exists for — the user reads
 // "2.x" more readily than "2.0.0". Any other ceiling renders nothing extra.
-func unsupportedMajor(max string) string {
-	v, ok := cliversion.Parse(max)
+func unsupportedMajor(ceiling string) string {
+	v, ok := cliversion.Parse(ceiling)
 	if !ok || v.Minor != 0 || v.Patch != 0 {
 		return ""
 	}

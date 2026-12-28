@@ -106,11 +106,11 @@ bumped) to:
 // stop being "LedgerState + 1" — a hand-written copy would keep passing while
 // testing a shape the daemon stopped using.
 func TestLedgerFieldSignature_DetectsAnAddedField(t *testing.T) {
-	real := reflect.TypeOf(LedgerState{})
+	ledgerType := reflect.TypeOf(LedgerState{})
 
-	fields := make([]reflect.StructField, 0, real.NumField()+1)
-	for i := 0; i < real.NumField(); i++ {
-		fields = append(fields, real.Field(i))
+	fields := make([]reflect.StructField, 0, ledgerType.NumField()+1)
+	for i := 0; i < ledgerType.NumField(); i++ {
+		fields = append(fields, ledgerType.Field(i))
 	}
 	fields = append(fields, reflect.StructField{
 		Name: "SomeNewlyAddedField",
@@ -119,7 +119,7 @@ func TestLedgerFieldSignature_DetectsAnAddedField(t *testing.T) {
 	})
 	mutant := reflect.StructOf(fields)
 
-	baseline := ledgerFieldSignature(real)
+	baseline := ledgerFieldSignature(ledgerType)
 	mutated := ledgerFieldSignature(mutant)
 
 	if mutated == baseline {
@@ -141,12 +141,12 @@ func TestLedgerFieldSignature_DetectsAnAddedField(t *testing.T) {
 // count change at all, and it is exactly the shape most likely to be waved
 // through as a refactor.
 func TestLedgerFieldSignature_DetectsARetypedField(t *testing.T) {
-	real := reflect.TypeOf(LedgerState{})
+	ledgerType := reflect.TypeOf(LedgerState{})
 
-	fields := make([]reflect.StructField, 0, real.NumField())
+	fields := make([]reflect.StructField, 0, ledgerType.NumField())
 	retyped := false
-	for i := 0; i < real.NumField(); i++ {
-		f := real.Field(i)
+	for i := 0; i < ledgerType.NumField(); i++ {
+		f := ledgerType.Field(i)
 		if f.Name == "PendingWaitingCue" { // bool -> string
 			f.Type = reflect.TypeOf("")
 			retyped = true
@@ -160,7 +160,7 @@ func TestLedgerFieldSignature_DetectsARetypedField(t *testing.T) {
 			"silently stopped mutating anything; retarget it at another field")
 	}
 
-	if ledgerFieldSignature(reflect.StructOf(fields)) == ledgerFieldSignature(real) {
+	if ledgerFieldSignature(reflect.StructOf(fields)) == ledgerFieldSignature(ledgerType) {
 		t.Error("retyping a field left the signature unchanged — a same-name, " +
 			"different-type field would slip past the tripwire")
 	}

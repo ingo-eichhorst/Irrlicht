@@ -24,7 +24,7 @@ var (
 //
 // Outcomes:
 //   - (line, consumed, nil): full line read.
-//   - (nil, consumed, errLineTooLong): line exceeded max and ended with '\n';
+//   - (nil, consumed, errLineTooLong): line exceeded maxBytes and ended with '\n';
 //     bytes were discarded and consumed reflects the skip distance.
 //   - (nil, 0, io.EOF): clean EOF, no bytes read.
 //   - (nil, 0, errPartialAtEOF): EOF reached before '\n' with bytes pending —
@@ -34,7 +34,7 @@ var (
 //     when the line eventually completes it is reported as either a success
 //     or errLineTooLong with a single accurate consumed count.
 //   - (nil, 0, err): other I/O error.
-func readLineCapped(r *bufio.Reader, max int64) ([]byte, int64, error) {
+func readLineCapped(r *bufio.Reader, maxBytes int64) ([]byte, int64, error) {
 	var (
 		buf      []byte
 		consumed int64
@@ -48,7 +48,7 @@ func readLineCapped(r *bufio.Reader, max int64) ([]byte, int64, error) {
 		case nil:
 			return completeLine(chunk, buf, skipping, consumed)
 		case bufio.ErrBufferFull:
-			buf, skipping = accumulateChunk(chunk, buf, skipping, consumed, max)
+			buf, skipping = accumulateChunk(chunk, buf, skipping, consumed, maxBytes)
 		case io.EOF:
 			if consumed == 0 {
 				return nil, 0, io.EOF
@@ -63,7 +63,7 @@ func readLineCapped(r *bufio.Reader, max int64) ([]byte, int64, error) {
 // completeLine finishes a line read that ended in '\n' (the nil-error case
 // from ReadSlice): it trims the newline and any trailing '\r', and stitches
 // together any bytes already accumulated in buf from earlier
-// bufio.ErrBufferFull chunks. skipping means the line already exceeded max
+// bufio.ErrBufferFull chunks. skipping means the line already exceeded maxBytes
 // and its bytes were discarded, so the caller reports errLineTooLong instead
 // of returning content.
 func completeLine(chunk, buf []byte, skipping bool, consumed int64) ([]byte, int64, error) {
@@ -84,15 +84,15 @@ func completeLine(chunk, buf []byte, skipping bool, consumed int64) ([]byte, int
 }
 
 // accumulateChunk handles a bufio.ErrBufferFull chunk (the reader's internal
-// buffer filled before a '\n' was found): below max it appends the chunk to
-// buf; once consumed exceeds max it switches to skipping mode, releasing buf
+// buffer filled before a '\n' was found): below maxBytes it appends the chunk to
+// buf; once consumed exceeds maxBytes it switches to skipping mode, releasing buf
 // so the remaining oversized-line bytes are dropped without being retained
 // for GC. Once already skipping, buf is left untouched (nil).
-func accumulateChunk(chunk, buf []byte, skipping bool, consumed, max int64) ([]byte, bool) {
+func accumulateChunk(chunk, buf []byte, skipping bool, consumed, maxBytes int64) ([]byte, bool) {
 	if skipping {
 		return buf, skipping
 	}
-	if consumed > max {
+	if consumed > maxBytes {
 		return nil, true
 	}
 	return append(buf, chunk...), skipping

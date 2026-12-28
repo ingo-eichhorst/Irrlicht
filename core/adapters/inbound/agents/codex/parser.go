@@ -10,15 +10,15 @@ import (
 )
 
 // assistantContentContainsBlock returns true when a single `text` /
-// `output_text` content block contains both open and close markers, with
-// close appearing after open. Bypasses tailer.ExtractAssistantText's
+// `output_text` content block contains both openTag and closeTag, with
+// closeTag appearing after openTag. Bypasses tailer.ExtractAssistantText's
 // 200-rune tail truncation, which would drop the leading tag.
-func assistantContentContainsBlock(raw map[string]interface{}, open, close string) bool {
-	if arr, ok := raw["content"].([]interface{}); ok && codexBlockHasOpenClose(arr, open, close) {
+func assistantContentContainsBlock(raw map[string]interface{}, openTag, closeTag string) bool {
+	if arr, ok := raw["content"].([]interface{}); ok && codexBlockHasOpenClose(arr, openTag, closeTag) {
 		return true
 	}
 	if msg, ok := raw["message"].(map[string]interface{}); ok {
-		if arr, ok := msg["content"].([]interface{}); ok && codexBlockHasOpenClose(arr, open, close) {
+		if arr, ok := msg["content"].([]interface{}); ok && codexBlockHasOpenClose(arr, openTag, closeTag) {
 			return true
 		}
 	}
@@ -26,8 +26,8 @@ func assistantContentContainsBlock(raw map[string]interface{}, open, close strin
 }
 
 // codexBlockHasOpenClose reports whether any `text` / `output_text` content
-// block in arr contains open followed later (within the same block) by close.
-func codexBlockHasOpenClose(arr []interface{}, open, close string) bool {
+// block in arr contains openTag followed later (within the same block) by closeTag.
+func codexBlockHasOpenClose(arr []interface{}, openTag, closeTag string) bool {
 	for _, item := range arr {
 		block, ok := item.(map[string]interface{})
 		if !ok {
@@ -38,11 +38,11 @@ func codexBlockHasOpenClose(arr []interface{}, open, close string) bool {
 			continue
 		}
 		text, _ := block["text"].(string)
-		openIdx := strings.Index(text, open)
+		openIdx := strings.Index(text, openTag)
 		if openIdx < 0 {
 			continue
 		}
-		if strings.Contains(text[openIdx+len(open):], close) {
+		if strings.Contains(text[openIdx+len(openTag):], closeTag) {
 			return true
 		}
 	}

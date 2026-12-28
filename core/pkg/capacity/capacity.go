@@ -125,8 +125,8 @@ func (cm *CapacityManager) mergeRemoteModels(remote *capacityConfig) {
 	if cm.config == nil {
 		cm.config = &capacityConfig{Models: make(map[string]ModelCapacity)}
 	}
-	for name, cap := range remote.Models {
-		cm.config.Models[name] = cap
+	for name, capacity := range remote.Models {
+		cm.config.Models[name] = capacity
 	}
 }
 

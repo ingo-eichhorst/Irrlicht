@@ -154,9 +154,9 @@ func TestConfine_DanglingSymlinkIsNotAnUnflushedWrite(t *testing.T) {
 // symlink can spell ".jsonl" while pointing at something else.
 func TestConfine_SuffixIsRecheckedAfterResolution(t *testing.T) {
 	root := t.TempDir()
-	real := writeFile(t, filepath.Join(root, "sub", "store.db"))
+	target := writeFile(t, filepath.Join(root, "sub", "store.db"))
 	link := filepath.Join(root, "sub", "looks-like.jsonl")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(target, link); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
 

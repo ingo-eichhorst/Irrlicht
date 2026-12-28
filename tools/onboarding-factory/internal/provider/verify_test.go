@@ -164,9 +164,9 @@ func TestVerifyGoesRedOnAFixtureOutsideTheRedactionAllowlist(t *testing.T) {
 func TestVerifyRejectsAnUnevidencedSourceUnavailableClaim(t *testing.T) {
 	root := t.TempDir()
 	m := loadFixtureManifest(t, "no-quota")
-	cap := m.Capabilities["quota_windows"]
-	cap.Evidence = nil
-	m.Capabilities["quota_windows"] = cap
+	capability := m.Capabilities["quota_windows"]
+	capability.Evidence = nil
+	m.Capabilities["quota_windows"] = capability
 	writeTree(t, root, m, map[string]any{"plan": "acme-pro", "active": true})
 
 	wantFindings(t, "unevidenced-source-unavailable", ValidateRepo(root),
@@ -185,9 +185,9 @@ func TestVerifyRejectsASourceOnlySourceUnavailableClaim(t *testing.T) {
 		ID: "acme-parser", Kind: EvidenceSource, Date: "2026-09-22",
 		Ref: "replaydata/providers/acme/manifest.json",
 	})
-	cap := m.Capabilities["quota_windows"]
-	cap.Evidence = []string{"acme-parser"}
-	m.Capabilities["quota_windows"] = cap
+	capability := m.Capabilities["quota_windows"]
+	capability.Evidence = []string{"acme-parser"}
+	m.Capabilities["quota_windows"] = capability
 	writeTree(t, root, m, map[string]any{"plan": "acme-pro", "active": true})
 
 	wantFindings(t, "source-only-source-unavailable", ValidateRepo(root),
@@ -204,9 +204,9 @@ func TestVerifyRejectsAFixtureClaimBackedOnlyByASource(t *testing.T) {
 		ID: "acme-parser", Kind: EvidenceSource, Date: "2026-09-22",
 		Ref: "replaydata/providers/acme/manifest.json",
 	})
-	cap := m.Capabilities["billing_mode"]
-	cap.Evidence = []string{"acme-parser"}
-	m.Capabilities["billing_mode"] = cap
+	capability := m.Capabilities["billing_mode"]
+	capability.Evidence = []string{"acme-parser"}
+	m.Capabilities["billing_mode"] = capability
 	writeTree(t, root, m, map[string]any{"plan": "acme-pro", "active": true})
 
 	wantFindings(t, "source-only-fixture-claim", ValidateRepo(root),
@@ -224,10 +224,10 @@ func TestStatusDoesNotLetADeadCitationEarnAClaim(t *testing.T) {
 		ID: "acme-ghost", Kind: EvidenceLiveProbe, Date: "2026-09-22",
 		Ref: "replaydata/providers/acme/fixtures/deleted.json",
 	})
-	cap := m.Capabilities["account_identity"]
-	cap.Claim = ClaimLiveVerified
-	cap.Evidence = []string{"acme-ghost"}
-	m.Capabilities["account_identity"] = cap
+	capability := m.Capabilities["account_identity"]
+	capability.Claim = ClaimLiveVerified
+	capability.Evidence = []string{"acme-ghost"}
+	m.Capabilities["account_identity"] = capability
 	writeTree(t, root, m, map[string]any{"plan": "acme-pro", "active": true})
 
 	report := Status(root)
