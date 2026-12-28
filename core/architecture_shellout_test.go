@@ -144,57 +144,81 @@ func (f shelloutBoundFinding) String() string {
 // file-local collection would have resolved nothing and passed.
 func scanShelloutBounds(fset *token.FileSet, file *ast.File, name string, helpers map[string]bool) (findings []shelloutBoundFinding, bounded int) {
 	ast.Inspect(file, func(n ast.Node) bool {
-		// A composite literal is the one spelling that cannot be fixed by
-		// passing a context, because exec.Cmd has no exported context field —
-		// CommandContext sets an unexported one. So `&exec.Cmd{Path: …}`
-		// followed by .Run() is unbounded BY CONSTRUCTION, and it is the
-		// natural thing to reach for once exec.Command is banned. Flagged
-		// rather than merely declared, because unlike the two limits in the
-		// header this one needs no type information to see.
-		if lit, ok := n.(*ast.CompositeLit); ok {
-			if sel, ok := lit.Type.(*ast.SelectorExpr); ok {
-				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "exec" && sel.Sel.Name == "Cmd" {
-					findings = append(findings, shelloutBoundFinding{name, fset.Position(lit.Pos()).Line,
-						"an exec.Cmd built as a struct literal has no context field at all — " +
-							"exec.CommandContext sets an unexported one, so nothing can ever cancel " +
-							"this child. Build it with exec.CommandContext (#1543)"})
-				}
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			// A composite literal is the one spelling that cannot be fixed by
+			// passing a context, because exec.Cmd has no exported context field —
+			// CommandContext sets an unexported one. So `&exec.Cmd{Path: …}`
+			// followed by .Run() is unbounded BY CONSTRUCTION, and it is the
+			// natural thing to reach for once exec.Command is banned. Flagged
+			// rather than merely declared, because unlike the two limits in the
+			// header this one needs no type information to see.
+			if execMember(n.Type) == "Cmd" {
+				findings = append(findings, shelloutBoundFinding{name, fset.Position(n.Pos()).Line,
+					"an exec.Cmd built as a struct literal has no context field at all — " +
+						"exec.CommandContext sets an unexported one, so nothing can ever cancel " +
+						"this child. Build it with exec.CommandContext (#1543)"})
 			}
-			return true
-		}
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		pkg, ok := sel.X.(*ast.Ident)
-		if !ok || pkg.Name != "exec" {
-			return true
-		}
-		line := fset.Position(call.Pos()).Line
-		switch sel.Sel.Name {
-		case "Command":
-			findings = append(findings, shelloutBoundFinding{name, line,
-				"exec.Command starts a child no context can reach: it has no ceiling, and " +
-					"cmd.WaitDelay does nothing without one (measured — see " +
-					"core/adapters/outbound/git's TestOrphanHoldingStdoutIsANonAnswer). " +
-					"Use exec.CommandContext under a named per-package timeout (#1543)"})
-		case "CommandContext":
-			if len(call.Args) > 0 && isBareRootContext(call.Args[0], helpers) {
-				findings = append(findings, shelloutBoundFinding{name, line,
-					"exec.CommandContext given a bare context.Background()/TODO() — literally, or " +
-						"through a package-local helper that returns one (#1559) — is exec.Command " +
-						"wearing a context: nothing can ever cancel it. Derive a bounded context " +
-						"first (#1543)"})
-				return true
+		case *ast.CallExpr:
+			reason, boundable := childStartVerdict(n, helpers)
+			if reason != "" {
+				findings = append(findings, shelloutBoundFinding{name, fset.Position(n.Pos()).Line, reason})
 			}
-			bounded++
+			if boundable {
+				bounded++
+			}
 		}
 		return true
 	})
+	return findings, bounded
+}
+
+// childStartVerdict judges one call expression: reason says why the child it
+// starts cannot be bounded, and boundable reports a child a context can reach.
+// A call that starts no child through package exec gets neither.
+func childStartVerdict(call *ast.CallExpr, helpers map[string]bool) (reason string, boundable bool) {
+	switch execMember(call.Fun) {
+	case "Command":
+		return "exec.Command starts a child no context can reach: it has no ceiling, and " +
+			"cmd.WaitDelay does nothing without one (measured — see " +
+			"core/adapters/outbound/git's TestOrphanHoldingStdoutIsANonAnswer). " +
+			"Use exec.CommandContext under a named per-package timeout (#1543)", false
+	case "CommandContext":
+		if len(call.Args) > 0 && isBareRootContext(call.Args[0], helpers) {
+			return "exec.CommandContext given a bare context.Background()/TODO() — literally, or " +
+				"through a package-local helper that returns one (#1559) — is exec.Command " +
+				"wearing a context: nothing can ever cancel it. Derive a bounded context " +
+				"first (#1543)", false
+		}
+		return "", true
+	}
+	return "", false
+}
+
+// execMember returns the member e selects from an identifier spelled exec
+// ("Command" for exec.Command), or "" for any other expression.
+func execMember(e ast.Expr) string {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok || pkg.Name != "exec" {
+		return ""
+	}
+	return sel.Sel.Name
+}
+
+// scanShelloutPackage scans one PACKAGE's files: it collects the package's
+// root-context helpers first, then runs scanShelloutBounds on each file against
+// that one set.
+func scanShelloutPackage(fset *token.FileSet, files map[string]*ast.File) (findings []shelloutBoundFinding, bounded int) {
+	helpers := rootContextHelpers(files)
+	for name, f := range files {
+		got, b := scanShelloutBounds(fset, f, name, helpers)
+		findings = append(findings, got...)
+		bounded += b
+	}
 	return findings, bounded
 }
 
@@ -258,18 +282,9 @@ func rootContextHelpers(files map[string]*ast.File) map[string]bool {
 	returned := map[string]ast.Expr{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || fn.Body == nil || len(fn.Body.List) != 1 {
-				continue
+			if name, result, ok := singleReturnFunc(decl); ok {
+				returned[name] = result
 			}
-			if fn.Type.Results == nil || len(fn.Type.Results.List) != 1 {
-				continue
-			}
-			ret, ok := fn.Body.List[0].(*ast.ReturnStmt)
-			if !ok || len(ret.Results) != 1 {
-				continue
-			}
-			returned[fn.Name.Name] = ret.Results[0]
 		}
 	}
 
@@ -287,6 +302,24 @@ func rootContextHelpers(files map[string]*ast.File) map[string]bool {
 		}
 	}
 	return helpers
+}
+
+// singleReturnFunc returns the name and the returned expression of a function
+// declaration whose whole body is one `return <expr>`. A method, a body of any
+// other shape and a declaration of anything else are not ok.
+func singleReturnFunc(decl ast.Decl) (name string, result ast.Expr, ok bool) {
+	fn, isFunc := decl.(*ast.FuncDecl)
+	if !isFunc || fn.Recv != nil || fn.Body == nil || len(fn.Body.List) != 1 {
+		return "", nil, false
+	}
+	if fn.Type.Results == nil || len(fn.Type.Results.List) != 1 {
+		return "", nil, false
+	}
+	ret, isReturn := fn.Body.List[0].(*ast.ReturnStmt)
+	if !isReturn || len(ret.Results) != 1 {
+		return "", nil, false
+	}
+	return fn.Name.Name, ret.Results[0], true
 }
 
 // parseCoreSources parses every non-test .go file under core/, ignoring build
@@ -349,12 +382,9 @@ func TestEveryChildProcessInCoreCanBeBounded(t *testing.T) {
 	var findings []shelloutBoundFinding
 	total := 0
 	for _, pkg := range byPackage {
-		helpers := rootContextHelpers(pkg)
-		for name, f := range pkg {
-			got, bounded := scanShelloutBounds(fset, f, name, helpers)
-			findings = append(findings, got...)
-			total += bounded
-		}
+		got, bounded := scanShelloutPackage(fset, pkg)
+		findings = append(findings, got...)
+		total += bounded
 	}
 
 	// Vacuity guard. A rule reporting no violations because it found no

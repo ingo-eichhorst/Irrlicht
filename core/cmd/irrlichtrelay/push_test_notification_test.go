@@ -123,64 +123,68 @@ func TestTestNotificationWithoutASubscriptionIsRefused(t *testing.T) {
 // only fails on contact with a real one — must reach the person holding the
 // phone.
 func TestTestNotificationReportsTheSendOutcome(t *testing.T) {
-	t.Run("a successful send answers 200 delivered", func(t *testing.T) {
-		env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/ok"))
-		status, resp, body := env.sendTest("phone")
-		if status != http.StatusOK {
-			t.Fatalf("test notification = %d, want 200: %s", status, body)
-		}
-		if !resp.Delivered {
-			t.Fatalf("a successful send reported delivered=false: %s", body)
-		}
-		if resp.EndpointHost != "push.example" {
-			t.Fatalf("endpoint_host = %q, want push.example", resp.EndpointHost)
-		}
-		if resp.At != env.clk.now().Unix() {
-			t.Fatalf("at = %d, want the send time %d", resp.At, env.clk.now().Unix())
-		}
-		st, ok := env.svc.DeliveryStatus(env.tokenIDs["phone"])
-		if !ok || !st.OK {
-			t.Fatalf("delivery health after a test send = %+v ok=%v, want a recorded success", st, ok)
-		}
-	})
+	t.Run("a successful send answers 200 delivered", testSuccessfulSendIsDelivered)
+	t.Run("a push service failure is an error, never a 200", testPushServiceFailureIsAnError)
+	t.Run("a gone subscription is pruned and says so", testGoneSubscriptionIsPruned)
+}
 
-	t.Run("a push service failure is an error, never a 200", func(t *testing.T) {
-		env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/bad"))
-		env.sender.fail["https://push.example/v2/bad"] = &webpush.StatusError{Code: 403, Body: "VAPID token missing sub"}
+func testSuccessfulSendIsDelivered(t *testing.T) {
+	env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/ok"))
+	status, resp, body := env.sendTest("phone")
+	if status != http.StatusOK {
+		t.Fatalf("test notification = %d, want 200: %s", status, body)
+	}
+	if !resp.Delivered {
+		t.Fatalf("a successful send reported delivered=false: %s", body)
+	}
+	if resp.EndpointHost != "push.example" {
+		t.Fatalf("endpoint_host = %q, want push.example", resp.EndpointHost)
+	}
+	if resp.At != env.clk.now().Unix() {
+		t.Fatalf("at = %d, want the send time %d", resp.At, env.clk.now().Unix())
+	}
+	st, ok := env.svc.DeliveryStatus(env.tokenIDs["phone"])
+	if !ok || !st.OK {
+		t.Fatalf("delivery health after a test send = %+v ok=%v, want a recorded success", st, ok)
+	}
+}
 
-		status, resp, body := env.sendTest("phone")
-		if status == http.StatusOK {
-			t.Fatalf("a failed send answered 200 — the failure never reaches the person looking: %s", body)
-		}
-		if status != http.StatusBadGateway {
-			t.Fatalf("failed send = %d, want 502: %s", status, body)
-		}
-		if resp.Delivered {
-			t.Fatalf("a failed send reported delivered=true: %s", body)
-		}
-		if !strings.Contains(resp.Error, "403") || !strings.Contains(resp.Error, "sub") {
-			t.Fatalf("error %q does not carry what the push service said", resp.Error)
-		}
-		if entries := env.svc.Subscriptions(); len(entries) != 1 {
-			t.Fatalf("a transient failure pruned the subscription: %+v", entries)
-		}
-	})
+func testPushServiceFailureIsAnError(t *testing.T) {
+	env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/bad"))
+	env.sender.fail["https://push.example/v2/bad"] = &webpush.StatusError{Code: 403, Body: "VAPID token missing sub"}
 
-	t.Run("a gone subscription is pruned and says so", func(t *testing.T) {
-		env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/gone"))
-		env.sender.fail["https://push.example/v2/gone"] = fmt.Errorf("https://push.example answered 410: %w", webpush.ErrSubscriptionGone)
+	status, resp, body := env.sendTest("phone")
+	if status == http.StatusOK {
+		t.Fatalf("a failed send answered 200 — the failure never reaches the person looking: %s", body)
+	}
+	if status != http.StatusBadGateway {
+		t.Fatalf("failed send = %d, want 502: %s", status, body)
+	}
+	if resp.Delivered {
+		t.Fatalf("a failed send reported delivered=true: %s", body)
+	}
+	if !strings.Contains(resp.Error, "403") || !strings.Contains(resp.Error, "sub") {
+		t.Fatalf("error %q does not carry what the push service said", resp.Error)
+	}
+	if entries := env.svc.Subscriptions(); len(entries) != 1 {
+		t.Fatalf("a transient failure pruned the subscription: %+v", entries)
+	}
+}
 
-		status, resp, body := env.sendTest("phone")
-		if status != http.StatusBadGateway {
-			t.Fatalf("gone subscription = %d, want 502: %s", status, body)
-		}
-		if !resp.SubscriptionGone {
-			t.Fatalf("a pruned subscription is not reported as gone, so the app cannot advise a re-subscribe: %s", body)
-		}
-		if entries := env.svc.Subscriptions(); len(entries) != 0 {
-			t.Fatalf("gone subscription not pruned: %+v", entries)
-		}
-	})
+func testGoneSubscriptionIsPruned(t *testing.T) {
+	env := newTestNotifyEnv(t, phoneSeed("https://push.example/v2/gone"))
+	env.sender.fail["https://push.example/v2/gone"] = fmt.Errorf("https://push.example answered 410: %w", webpush.ErrSubscriptionGone)
+
+	status, resp, body := env.sendTest("phone")
+	if status != http.StatusBadGateway {
+		t.Fatalf("gone subscription = %d, want 502: %s", status, body)
+	}
+	if !resp.SubscriptionGone {
+		t.Fatalf("a pruned subscription is not reported as gone, so the app cannot advise a re-subscribe: %s", body)
+	}
+	if entries := env.svc.Subscriptions(); len(entries) != 0 {
+		t.Fatalf("gone subscription not pruned: %+v", entries)
+	}
 }
 
 // TestTestNotificationNeverEchoesTheEndpointPath: the endpoint's path is the

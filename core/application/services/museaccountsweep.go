@@ -87,22 +87,17 @@ func (s *MuseAccountSweeper) Run(ctx context.Context) {
 }
 
 func (s *MuseAccountSweeper) sweep(ctx context.Context) {
-	sessions, err := s.deps.Sessions.ListAll()
-	if err != nil {
-		if !s.listFailing {
-			s.listFailing = true
-			s.deps.Log.LogError(logComponentMuseAccountSweep, "", "listing sessions: "+err.Error())
-		}
+	sessions, ok := s.list()
+	if !ok {
 		return
 	}
-	s.listFailing = false
 	granted := s.deps.Granted()
 	seen := make(map[string]bool, len(sessions))
 	for _, st := range sessions {
 		if ctx.Err() != nil {
 			return
 		}
-		if st == nil || st.Adapter != s.deps.Adapter || st.ParentSessionID != "" {
+		if !s.isTopLevelMuse(st) {
 			continue
 		}
 		seen[st.SessionID] = true
@@ -111,9 +106,7 @@ func (s *MuseAccountSweeper) sweep(ctx context.Context) {
 		// nothing; SetProviderRateLimit re-checks against the stored row.
 		listed := listedProviderSnapshot(st, session.ProviderMeta)
 		if !granted {
-			if listed != nil {
-				s.deps.Writer.SetProviderRateLimit(st.SessionID, session.ProviderMeta, nil)
-			}
+			s.clear(st.SessionID, listed)
 			continue
 		}
 		s.polled[st.SessionID] = true
@@ -131,6 +124,39 @@ func (s *MuseAccountSweeper) sweep(ctx context.Context) {
 			s.deps.Writer.SetProviderRateLimit(st.SessionID, session.ProviderMeta, snap)
 		}
 	}
+	s.forgetEnded(seen)
+}
+
+// list is every session the daemon has. ok is false when they could not be
+// listed, which is logged once per streak.
+func (s *MuseAccountSweeper) list() (sessions []*session.SessionState, ok bool) {
+	sessions, err := s.deps.Sessions.ListAll()
+	if err != nil {
+		if !s.listFailing {
+			s.listFailing = true
+			s.deps.Log.LogError(logComponentMuseAccountSweep, "", "listing sessions: "+err.Error())
+		}
+		return nil, false
+	}
+	s.listFailing = false
+	return sessions, true
+}
+
+// isTopLevelMuse reports whether st is a Muse session that is no subagent.
+func (s *MuseAccountSweeper) isTopLevelMuse(st *session.SessionState) bool {
+	return st != nil && st.Adapter == s.deps.Adapter && st.ParentSessionID == ""
+}
+
+// clear removes the session's meta reading, if the listed copy holds one.
+func (s *MuseAccountSweeper) clear(sessionID string, listed *session.RateLimitSnapshot) {
+	if listed != nil {
+		s.deps.Writer.SetProviderRateLimit(sessionID, session.ProviderMeta, nil)
+	}
+}
+
+// forgetEnded drops the poller entry and the failure streak of every polled
+// session that is not in seen, the sessions of a completed sweep.
+func (s *MuseAccountSweeper) forgetEnded(seen map[string]bool) {
 	for id := range s.polled {
 		if !seen[id] {
 			s.deps.Poller.Forget(MuseAccountQuotaKey(id))

@@ -327,6 +327,17 @@ func TestProbesBundleReportsHostGateOutcomes(t *testing.T) {
 	}
 }
 
+// notMentioned returns the wants that text does not contain, in their order.
+func notMentioned(text string, wants ...string) []string {
+	var missing []string
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			missing = append(missing, want)
+		}
+	}
+	return missing
+}
+
 // TestProbesBundleReconcilesAbortedWalksWithProbeNonAnswers is the cross-check
 // #1525 asks for, and the reason both figures had to land in one artifact.
 //
@@ -346,10 +357,8 @@ func TestProbesBundleReconcilesAbortedWalksWithProbeNonAnswers(t *testing.T) {
 			}
 		}))
 		note, _ := got["host_gate_reconciliation_note"].(string)
-		for _, want := range []string{"6 aborted walk(s)", "0 unanswered", "#1574", "second look", "could not parse"} {
-			if !strings.Contains(note, want) {
-				t.Errorf("the reconciliation note does not mention %q: %q", want, note)
-			}
+		for _, want := range notMentioned(note, "6 aborted walk(s)", "0 unanswered", "#1574", "second look", "could not parse") {
+			t.Errorf("the reconciliation note does not mention %q: %q", want, note)
 		}
 		if strings.Contains(note, "NOT a broken counter") {
 			t.Errorf("the note still tells a reader that aborts beside zero non-answers are expected — that was true only while readProcInfo mis-classified an answered \"no such process\" (#1574), and a stale reassurance here is worse than none: %q", note)
@@ -364,10 +373,8 @@ func TestProbesBundleReconcilesAbortedWalksWithProbeNonAnswers(t *testing.T) {
 			}
 		}))
 		note, _ := got["host_gate_reconciliation_note"].(string)
-		for _, want := range []string{"4 admitted.process_gone", "NOT part of that comparison", "#1574"} {
-			if !strings.Contains(note, want) {
-				t.Errorf("a bundle whose gate admitted on gone processes and aborted on nothing must still explain the row it does carry — a reader seeing an admission row with zero non-answers underneath it and no note draws the #1574 conclusion the fix removed: %q", note)
-			}
+		for range notMentioned(note, "4 admitted.process_gone", "NOT part of that comparison", "#1574") {
+			t.Errorf("a bundle whose gate admitted on gone processes and aborted on nothing must still explain the row it does carry — a reader seeing an admission row with zero non-answers underneath it and no note draws the #1574 conclusion the fix removed: %q", note)
 		}
 	})
 

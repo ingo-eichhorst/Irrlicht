@@ -60,19 +60,9 @@ func buildAgentWatchers(
 	case agent.FilesUnderRoot:
 		// One fswatcher per root: most adapters watch a single Dir; an adapter
 		// whose sessions span sibling stores (Antigravity's CLI + IDE brain
-		// dirs) declares ExtraDirs and gets one watcher each. SessionIDFromPath,
-		// when set, overrides the default filename-stem session-ID derivation
-		// (Antigravity's constant transcript.jsonl filename).
+		// dirs) declares ExtraDirs and gets one watcher each.
 		for _, root := range s.AllRootsFor(runtime.GOOS) {
-			w := fswatcher.New(root, a.Identity.Name, maxSessionAge).
-				WithIdentity(a.Identity).
-				WithLogger(logger)
-			if s.SessionIDFromPath != nil {
-				w = w.WithSessionID(s.SessionIDFromPath)
-			}
-			if s.ParentSessionIDFromPath != nil {
-				w = w.WithParentSessionID(s.ParentSessionIDFromPath)
-			}
+			w := newRootWatcher(a.Identity, s, root, maxSessionAge, logger)
 			watchers = append(watchers, w)
 			labels = append(labels, fmt.Sprintf("%s (%s)", a.Identity.Name, w.Root()))
 		}
@@ -118,6 +108,22 @@ func buildAgentWatchers(
 	watchers = append(watchers, scanner)
 
 	return watchers, labels
+}
+
+// newRootWatcher builds the fswatcher for one root of a FilesUnderRoot source.
+// SessionIDFromPath, when set, overrides the default filename-stem session-ID
+// derivation (Antigravity's constant transcript.jsonl filename).
+func newRootWatcher(id agent.Identity, src agent.FilesUnderRoot, root string, maxSessionAge time.Duration, logger outbound.Logger) *fswatcher.Watcher {
+	w := fswatcher.New(root, id.Name, maxSessionAge).
+		WithIdentity(id).
+		WithLogger(logger)
+	if src.SessionIDFromPath != nil {
+		w = w.WithSessionID(src.SessionIDFromPath)
+	}
+	if src.ParentSessionIDFromPath != nil {
+		w = w.WithParentSessionID(src.ParentSessionIDFromPath)
+	}
+	return w
 }
 
 // processNameFor returns the OS process name suitable for pgrep -x. For

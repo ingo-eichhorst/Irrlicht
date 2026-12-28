@@ -146,14 +146,8 @@ func serveHistoryAutonomyDurationChart(w http.ResponseWriter, store outbound.Aut
 // Dropping those would re-create the under-count exactly — every long run that
 // crosses a restart is one of them.
 func buildAutonomyDurationResponse(window string, bucketSeconds, start, end int64, res *outbound.AutonomySpanResult) historyAutonomyDurationResponse {
-	n := 0
-	if bucketSeconds > 0 && end > start {
-		n = int((end - start + bucketSeconds - 1) / bucketSeconds)
-	}
-	bucketStarts := make([]int64, n)
-	for i := range bucketStarts {
-		bucketStarts[i] = start + int64(i)*bucketSeconds
-	}
+	bucketStarts := autonomyBucketStarts(bucketSeconds, start, end)
+	n := len(bucketStarts)
 
 	byBucket := make([][]float64, n)
 	all := make([]float64, 0, len(res.Spans))
@@ -201,6 +195,21 @@ func buildAutonomyDurationResponse(window string, bucketSeconds, start, end int6
 		Kinds:         autonomyKindsFrom(res.Kinds),
 		Measurement:   autonomyMeasurementFrom(res.Measurement),
 	}
+}
+
+// autonomyBucketStarts returns the start of every bucket the window needs, the
+// last one possibly reaching past end. It is empty, never nil, when the window
+// or the bucket width is not positive.
+func autonomyBucketStarts(bucketSeconds, start, end int64) []int64 {
+	n := 0
+	if bucketSeconds > 0 && end > start {
+		n = int((end - start + bucketSeconds - 1) / bucketSeconds)
+	}
+	starts := make([]int64, n)
+	for i := range starts {
+		starts[i] = start + int64(i)*bucketSeconds
+	}
+	return starts
 }
 
 // autonomyBucketFrom reduces one bucket's samples to its envelope. samples is

@@ -229,6 +229,47 @@ func TestHandlePIDAssigned_LauncherPIDHookIgnoredForOtherAdapters(t *testing.T) 
 	}
 }
 
+// codexSeedCase is a codex root as the daemon finds it at startup, and what the
+// backfill must leave on it.
+type codexSeedCase struct {
+	name                string
+	stored              *session.Launcher // nil: no launcher yet
+	daemonRead, tuiRead session.Launcher
+	unique              bool     // the hook names the TUI; else it cannot decide
+	boundArgv           []string // the bound PID's argv; nil keeps the managed daemon's
+	noConsent           bool     // codex's observe consent is withheld
+	want                session.Launcher
+	noReads             bool // the launcher reader and the hook must not be asked
+}
+
+// fixture is a daemon and a TUI that answer the launcher reader and the hook as
+// tc says.
+func (tc codexSeedCase) fixture(t *testing.T) *codexLauncherFixture {
+	t.Helper()
+	f := newCodexLauncherFixture(t)
+	f.launchers[f.daemon] = &tc.daemonRead
+	f.launchers[f.tui] = &tc.tuiRead
+	if tc.boundArgv != nil {
+		f.argv[f.daemon] = tc.boundArgv
+	}
+	if tc.unique {
+		f.hookPID = f.tui
+	}
+	if tc.noConsent {
+		f.consent = func(string) bool { return false }
+	}
+	return f
+}
+
+// copyOfLauncher returns a copy of l, or nil for nil.
+func copyOfLauncher(l *session.Launcher) *session.Launcher {
+	if l == nil {
+		return nil
+	}
+	cp := *l
+	return &cp
+}
+
 // The startup backfill leaves a hosted root's launcher as it is (#2083):
 // nothing records whether it was read from the daemon or from a TUI the hook
 // named, and every rule the review of PR #2090 tried that inferred it from the
@@ -245,16 +286,7 @@ func TestSeedPIDs_HostedCodexRootKeepsItsLauncher(t *testing.T) {
 	kittyPartial := session.Launcher{TermProgram: "kitty", TTY: "/dev/ttys013"}
 	kittyTUI := session.Launcher{TermProgram: "kitty", TTY: "/dev/ttys013", KittyPID: 4242}
 	kittyDaemon := session.Launcher{TermProgram: "kitty", KittyPID: 1111}
-	for _, tc := range []struct {
-		name                string
-		stored              *session.Launcher // nil: no launcher yet
-		daemonRead, tuiRead session.Launcher
-		unique              bool     // the hook names the TUI; else it cannot decide
-		boundArgv           []string // the bound PID's argv; nil keeps the managed daemon's
-		noConsent           bool     // codex's observe consent is withheld
-		want                session.Launcher
-		noReads             bool // the launcher reader and the hook must not be asked
-	}{
+	for _, tc := range []codexSeedCase{
 		{
 			// A launcher captured from the daemon stays, even with a lone
 			// TUI in the cwd now.
@@ -295,24 +327,8 @@ func TestSeedPIDs_HostedCodexRootKeepsItsLauncher(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newCodexLauncherFixture(t)
-			f.launchers[f.daemon] = &tc.daemonRead
-			f.launchers[f.tui] = &tc.tuiRead
-			if tc.boundArgv != nil {
-				f.argv[f.daemon] = tc.boundArgv
-			}
-			if tc.unique {
-				f.hookPID = f.tui
-			}
-			if tc.noConsent {
-				f.consent = func(string) bool { return false }
-			}
-			var stored *session.Launcher
-			if tc.stored != nil {
-				cp := *tc.stored
-				stored = &cp
-			}
-			s := f.boundRoot("codex-root", stored)
+			f := tc.fixture(t)
+			s := f.boundRoot("codex-root", copyOfLauncher(tc.stored))
 			pm := f.pidManager()
 
 			pm.SeedPIDs([]*session.SessionState{s})

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"irrlicht/core/domain/dora"
@@ -202,7 +203,33 @@ func ComputeDoraMetrics(ctx context.Context, git doraGitProbe, sessions doraSess
 	// user-visible behaviour change beyond #1543's scope — a blank panel is
 	// conservative but honest, which is what this issue is about — so it is
 	// left for a follow-up rather than smuggled in here.
-	commitsByTag := make(map[string][]dora.CommitInfo, len(tags))
+	commitsByTag, answered := readDoraCommits(ctx, git, root, tags, start, end)
+	if !answered {
+		return doraUnavailable(ctx), nil
+	}
+
+	hotfixes := dora.DetectHotfixes(tags, doraHotfixWindowHours, start, end)
+	candidates, _ := dora.DetectReverts(tags, commitsByTag, start, end)
+	reverts, answered := resolveDoraReverts(ctx, git, root, tags, candidates)
+	if !answered {
+		return doraUnavailable(ctx), nil
+	}
+	failures := slices.Concat(hotfixes, reverts)
+
+	return DoraResult{
+		Available:           true,
+		DeploymentFrequency: dora.DeploymentFrequency(tags, start, end),
+		LeadTime:            dora.LeadTime(tags, commitsByTag, start, end),
+		ChangeFailureRate:   dora.ChangeFailureRate(tags, failures, start, end),
+		MTTR:                dora.MTTR(failures),
+	}, nil
+}
+
+// readDoraCommits reads the commits each tag inside [start, end] released,
+// keyed by tag name. answered is false as soon as one of those reads did not
+// happen, whether git gave no answer or the budget was spent before it.
+func readDoraCommits(ctx context.Context, git doraGitProbe, root string, tags []dora.TagInfo, start, end int64) (commitsByTag map[string][]dora.CommitInfo, answered bool) {
+	commitsByTag = make(map[string][]dora.CommitInfo, len(tags))
 	for i, tag := range tags {
 		// Skip the tags no metric will read. LeadTime and DetectReverts are
 		// the only two consumers of commitsByTag and both index it through
@@ -243,7 +270,7 @@ func ComputeDoraMetrics(ctx context.Context, git doraGitProbe, sessions doraSess
 		// nothing, and checking ahead of it would abandon a loop that had no
 		// work left to do.
 		if budgetSpent(ctx) {
-			return doraUnavailable(ctx), nil
+			return nil, false
 		}
 		from := ""
 		if i > 0 {
@@ -251,19 +278,20 @@ func ComputeDoraMetrics(ctx context.Context, git doraGitProbe, sessions doraSess
 		}
 		commits, answered := git.CommitsInRange(ctx, root, from, tag.Name)
 		if !answered {
-			return doraUnavailable(ctx), nil
+			return nil, false
 		}
 		commitsByTag[tag.Name] = commits
 	}
+	return commitsByTag, true
+}
 
-	hotfixes := dora.DetectHotfixes(tags, doraHotfixWindowHours, start, end)
-	candidates, _ := dora.DetectReverts(tags, commitsByTag, start, end)
-
-	failures := make([]dora.ResolvedFailure, 0, len(hotfixes)+len(candidates))
-	failures = append(failures, hotfixes...)
+// resolveDoraReverts looks up the release each revert candidate undid and
+// returns the candidates that resolve to a failure. answered is false as soon
+// as one lookup did not happen, as in readDoraCommits.
+func resolveDoraReverts(ctx context.Context, git doraGitProbe, root string, tags []dora.TagInfo, candidates []dora.RevertCandidate) (resolved []dora.ResolvedFailure, answered bool) {
 	for _, c := range candidates {
-		// The loop checks the budget itself, for the reason the range loop
-		// above does. This is also the stage a shared budget STARVES (#1558's
+		// The loop checks the budget itself, for the reason readDoraCommits
+		// does. This is also the stage a shared budget STARVES (#1558's
 		// shape): the tag listing and the ranges run first and can consume
 		// everything, leaving the candidates unread on a repository where the
 		// history walks are chronically slow. That is a real cost and it is
@@ -274,27 +302,20 @@ func ComputeDoraMetrics(ctx context.Context, git doraGitProbe, sessions doraSess
 		// ever published. #1529's herdr case had to weigh a wrong answer;
 		// this one does not.
 		if budgetSpent(ctx) {
-			return doraUnavailable(ctx), nil
+			return nil, false
 		}
 		originalTag, answered := git.TagContaining(ctx, root, c.OriginalHash)
 		if !answered {
 			// Silently dropping this candidate would make Change Failure Rate
 			// read BETTER than reality — the one collapse in this adapter
 			// that flatters the number rather than blanking it.
-			return doraUnavailable(ctx), nil
+			return nil, false
 		}
-		if resolved, ok := dora.ResolveRevert(tags, c, originalTag); ok {
-			failures = append(failures, resolved)
+		if failure, ok := dora.ResolveRevert(tags, c, originalTag); ok {
+			resolved = append(resolved, failure)
 		}
 	}
-
-	return DoraResult{
-		Available:           true,
-		DeploymentFrequency: dora.DeploymentFrequency(tags, start, end),
-		LeadTime:            dora.LeadTime(tags, commitsByTag, start, end),
-		ChangeFailureRate:   dora.ChangeFailureRate(tags, failures, start, end),
-		MTTR:                dora.MTTR(failures),
-	}, nil
+	return resolved, true
 }
 
 // resolveDoraProjectRoot finds the git repo root for project by scanning
@@ -324,8 +345,8 @@ func resolveDoraProjectRoot(ctx context.Context, git doraGitProbe, sessions dora
 		// #1563: the candidates left are ones we DECLINED to look at, which is
 		// the unread case rather than the "no candidate resolved" case — so it
 		// poisons the answer exactly as an unread candidate does, and stops.
-		// The loop checks rather than inheriting, for the reason the two loops
-		// in ComputeDoraMetrics do.
+		// The loop checks rather than inheriting, for the reason the loops in
+		// readDoraCommits and resolveDoraReverts do.
 		if budgetSpent(ctx) {
 			return "", false, nil
 		}

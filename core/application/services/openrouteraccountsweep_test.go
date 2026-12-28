@@ -77,12 +77,9 @@ func (r *openRouterRig) Fetch(_ context.Context, req outbound.AccountQuotaReques
 	return outbound.AccountQuotaResponse{StatusCode: 200, Body: []byte(`{"data":` + string(answer) + `}`)}, nil
 }
 
-// TestOpenRouterAccountSweep_Combinations runs the table of how /key and
-// /credits combine through the production sweep, poller and parsers. Every
-// row is swept a second time inside the poller's backoff, where a failure
-// comes back without its error: the reading must stay and the line must not
-// be logged again.
-func TestOpenRouterAccountSweep_Combinations(t *testing.T) {
+// openRouterCases reads the rows of testdata/openrouter_combinations.json.
+func openRouterCases(t *testing.T) []openRouterCase {
+	t.Helper()
 	data, err := os.ReadFile("testdata/openrouter_combinations.json")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +91,16 @@ func TestOpenRouterAccountSweep_Combinations(t *testing.T) {
 	if len(cases) < 30 {
 		t.Fatalf("the table has %d rows; it was read short", len(cases))
 	}
-	for _, c := range cases {
+	return cases
+}
+
+// TestOpenRouterAccountSweep_Combinations runs the table of how /key and
+// /credits combine through the production sweep, poller and parsers. Every
+// row is swept a second time inside the poller's backoff, where a failure
+// comes back without its error: the reading must stay and the line must not
+// be logged again.
+func TestOpenRouterAccountSweep_Combinations(t *testing.T) {
+	for _, c := range openRouterCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			r := newOpenRouterRig(t)
 			var earlier int64
@@ -113,21 +119,7 @@ func TestOpenRouterAccountSweep_Combinations(t *testing.T) {
 			requireOpenRouterReading(t, r, c, earlier, now)
 			r.tick(time.Second)
 			requireOpenRouterReading(t, r, c, earlier, now)
-
-			switch {
-			case c.Log == "" && len(r.log.info) != 0:
-				t.Errorf("logged %q; this is a normal state", r.log.info)
-			case c.Log != "" && (len(r.log.info) != 1 || !strings.Contains(r.log.info[0], c.Log)):
-				t.Errorf("logged %q, want one line with %q", r.log.info, c.Log)
-			}
-			for _, line := range r.log.info {
-				if strings.Contains(line, "SCOPE-VALUE") {
-					t.Errorf("the log repeats a value from the response: %q", line)
-				}
-			}
-			if len(r.log.errs) != 0 {
-				t.Errorf("logged as an error: %q", r.log.errs)
-			}
+			assertOpenRouterLog(t, r, c.Log)
 		})
 	}
 }
@@ -165,6 +157,17 @@ func requireOpenRouterReading(t *testing.T, r *openRouterRig, c openRouterCase, 
 	if got.RetrievalFailure != c.Want.Failure {
 		t.Errorf("retrieval failure = %q, want %q", got.RetrievalFailure, c.Want.Failure)
 	}
+	assertOpenRouterReadingTimes(t, got, c, earlier, now)
+	if got.Provider != session.ProviderOpenRouter || got.QuotaScope != session.BalanceScopeAPIKey ||
+		got.QuotaID != rigCredential("key-a").Ref() || got.ConfirmedAccountRef != "" {
+		t.Errorf("identity = %s %s %q %q", got.Provider, got.QuotaScope, got.QuotaID, got.ConfirmedAccountRef)
+	}
+}
+
+// assertOpenRouterReadingTimes checks when the shown bound was read and when the
+// last attempt to read it was made: now, or in the last earlier step.
+func assertOpenRouterReadingTimes(t *testing.T, got *session.RateLimitSnapshot, c openRouterCase, earlier, now int64) {
+	t.Helper()
 	sampled := now
 	if c.Want.FromEarlier {
 		sampled = earlier
@@ -179,9 +182,25 @@ func requireOpenRouterReading(t *testing.T, r *openRouterRig, c openRouterCase, 
 	if got.LastAttemptAt != attempted {
 		t.Errorf("last attempt = %d, want %d", got.LastAttemptAt, attempted)
 	}
-	if got.Provider != session.ProviderOpenRouter || got.QuotaScope != session.BalanceScopeAPIKey ||
-		got.QuotaID != rigCredential("key-a").Ref() || got.ConfirmedAccountRef != "" {
-		t.Errorf("identity = %s %s %q %q", got.Provider, got.QuotaScope, got.QuotaID, got.ConfirmedAccountRef)
+}
+
+// assertOpenRouterLog checks that the sweeps logged one line with want in it, or
+// nothing when want is "", and never an error or a value from a response.
+func assertOpenRouterLog(t *testing.T, r *openRouterRig, want string) {
+	t.Helper()
+	switch {
+	case want == "" && len(r.log.info) != 0:
+		t.Errorf("logged %q; this is a normal state", r.log.info)
+	case want != "" && (len(r.log.info) != 1 || !strings.Contains(r.log.info[0], want)):
+		t.Errorf("logged %q, want one line with %q", r.log.info, want)
+	}
+	for _, line := range r.log.info {
+		if strings.Contains(line, "SCOPE-VALUE") {
+			t.Errorf("the log repeats a value from the response: %q", line)
+		}
+	}
+	if len(r.log.errs) != 0 {
+		t.Errorf("logged as an error: %q", r.log.errs)
 	}
 }
 

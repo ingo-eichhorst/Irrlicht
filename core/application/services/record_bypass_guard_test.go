@@ -29,14 +29,33 @@ const classifiedEdgeFunc = "applyStateTransition"
 // KindStateTransition in this directory's non-test files). Its mutation
 // fixture is tools/lib/decision-trace-mutations_test.sh.
 func TestRecordBypass_EveryOtherTransitionRecordGoesThroughIt(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	fset := token.NewFileSet()
+	var sites transitionSites
+	for _, f := range parseNonTestFiles(t, fset) {
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+				sites.addFunc(fset, fn)
+			}
+		}
+	}
+	if sites.bypassed == 0 || sites.classified != 1 {
+		t.Fatalf("found %d recordBypass transition literal(s) and %d in %s (want >0 and exactly 1) — this guard cannot see the sites it exists to check, which is not the same as finding none",
+			sites.bypassed, sites.classified, classifiedEdgeFunc)
+	}
+	for _, f := range sites.findings {
+		t.Errorf("%s records a state transition without recordBypass, so the decision trace (#2222) never sees it; call d.recordBypass(\"<site>\", ...) instead", f)
+	}
+}
+
+// parseNonTestFiles parses this package's non-test Go files.
+func parseNonTestFiles(t *testing.T, fset *token.FileSet) []*ast.File {
+	t.Helper()
+	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	fset := token.NewFileSet()
-	var findings []string
-	bypassed, classified := 0, 0
-	for _, name := range files {
+	var files []*ast.File
+	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
@@ -48,36 +67,36 @@ func TestRecordBypass_EveryOtherTransitionRecordGoesThroughIt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			allowed := transitionLiteralsAllowedIn(fn)
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				lit, ok := n.(*ast.CompositeLit)
-				if !ok || !isStateTransitionLiteral(lit) {
-					return true
-				}
-				switch {
-				case allowed.bypass[lit]:
-					bypassed++
-				case allowed.classified[lit]:
-					classified++
-				default:
-					findings = append(findings, fset.Position(lit.Pos()).String()+" in "+fn.Name.Name)
-				}
-				return true
-			})
+		files = append(files, f)
+	}
+	return files
+}
+
+// transitionSites counts the state-transition literals of the functions added to
+// it. findings names each one that is neither recordBypass's argument nor the
+// classified edge.
+type transitionSites struct {
+	bypassed, classified int
+	findings             []string
+}
+
+func (s *transitionSites) addFunc(fset *token.FileSet, fn *ast.FuncDecl) {
+	allowed := transitionLiteralsAllowedIn(fn)
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok || !isStateTransitionLiteral(lit) {
+			return true
 		}
-	}
-	if bypassed == 0 || classified != 1 {
-		t.Fatalf("found %d recordBypass transition literal(s) and %d in %s (want >0 and exactly 1) — this guard cannot see the sites it exists to check, which is not the same as finding none",
-			bypassed, classified, classifiedEdgeFunc)
-	}
-	for _, f := range findings {
-		t.Errorf("%s records a state transition without recordBypass, so the decision trace (#2222) never sees it; call d.recordBypass(\"<site>\", ...) instead", f)
-	}
+		switch {
+		case allowed.bypass[lit]:
+			s.bypassed++
+		case allowed.classified[lit]:
+			s.classified++
+		default:
+			s.findings = append(s.findings, fset.Position(lit.Pos()).String()+" in "+fn.Name.Name)
+		}
+		return true
+	})
 }
 
 type transitionLiterals struct {

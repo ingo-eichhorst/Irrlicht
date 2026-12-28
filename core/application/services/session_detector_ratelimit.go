@@ -53,33 +53,15 @@ func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap 
 		if err != nil || state == nil {
 			return
 		}
-		var current *session.RateLimitSnapshot
-		if state.Metrics != nil {
-			current = state.Metrics.RateLimit
-		}
+		current, arrangement := storedQuota(state)
 		if current != nil && current.Provider != provider {
 			return
-		}
-		arrangement := ""
-		if state.Metrics != nil {
-			arrangement = state.Metrics.BillingArrangement
 		}
 		if !session.ReadingFits(snap, arrangement) {
 			return
 		}
-		switch {
-		case snap == nil && current == nil:
+		if !replaceRateLimit(state, current, snap) {
 			return
-		case snap == nil:
-			state.Metrics.RateLimit = nil
-			state.Metrics.RateLimitForecastEta = nil
-		case current != nil && sameRateLimitReading(current, snap):
-			return
-		default:
-			if state.Metrics == nil {
-				state.Metrics = &session.SessionMetrics{}
-			}
-			state.Metrics.RateLimit = snap
 		}
 		if err := d.repo.Save(state); err != nil {
 			d.log.LogError(logComponentSessionDetector, sessionID, "saving provider rate limit: "+err.Error())
@@ -91,6 +73,36 @@ func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap 
 		return false
 	}
 	d.broadcast(outbound.PushTypeUpdated, saved)
+	return true
+}
+
+// storedQuota returns the reading st carries and what its transcript says about
+// who pays, or nil and "" for a session without metrics.
+func storedQuota(st *session.SessionState) (current *session.RateLimitSnapshot, arrangement string) {
+	if st.Metrics == nil {
+		return nil, ""
+	}
+	return st.Metrics.RateLimit, st.Metrics.BillingArrangement
+}
+
+// replaceRateLimit puts snap in place of current, the reading st carries, or
+// clears it when snap is nil. It reports whether that changed st: clearing
+// nothing and the same reading again do not.
+func replaceRateLimit(st *session.SessionState, current, snap *session.RateLimitSnapshot) bool {
+	switch {
+	case snap == nil && current == nil:
+		return false
+	case snap == nil:
+		st.Metrics.RateLimit = nil
+		st.Metrics.RateLimitForecastEta = nil
+	case current != nil && sameRateLimitReading(current, snap):
+		return false
+	default:
+		if st.Metrics == nil {
+			st.Metrics = &session.SessionMetrics{}
+		}
+		st.Metrics.RateLimit = snap
+	}
 	return true
 }
 

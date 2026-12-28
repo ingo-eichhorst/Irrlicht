@@ -519,6 +519,18 @@ func seqsAndBySession(events []lifecycle.Event) ([]int64, map[string][]lifecycle
 	return seqs, by
 }
 
+// lastTransitionOf returns the last state transition events holds for sessionID,
+// or nil.
+func lastTransitionOf(events []lifecycle.Event, sessionID string) *lifecycle.Event {
+	var transition *lifecycle.Event
+	for i := range events {
+		if events[i].SessionID == sessionID && events[i].Kind == lifecycle.KindStateTransition {
+			transition = &events[i]
+		}
+	}
+	return transition
+}
+
 // TestDecisionTrace_LeavesTheRecordingUnchanged is a LOCK, green by
 // construction: the trace reads the recorder's sequence counter and never
 // advances it, so a --record run's events.jsonl is the same with and without
@@ -552,12 +564,7 @@ func TestDecisionTrace_LeavesTheRecordingUnchanged(t *testing.T) {
 			describeTrace(lines, lockSessions[0]), describeTrace(lines, lockSessions[1]))
 	}
 	for _, line := range lines {
-		var transition *lifecycle.Event
-		for i := range recorded {
-			if recorded[i].SessionID == line.SessionID && recorded[i].Kind == lifecycle.KindStateTransition {
-				transition = &recorded[i]
-			}
-		}
+		transition := lastTransitionOf(recorded, line.SessionID)
 		if transition == nil || transition.NewState != session.StateReady {
 			t.Fatalf("precondition: the refresh pass must publish working → ready for %s, recorded %+v", line.SessionID, recorded)
 		}

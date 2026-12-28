@@ -248,6 +248,48 @@ func (d *copilotDaemon) requireNoLoginKept() {
 	}
 }
 
+// The two sessions of TestCopilotPlan_EndToEnd: one that Copilot charged, and one
+// on a model of the user's own.
+const (
+	copilotChargedSession = "charged-session"
+	copilotOwnKeySession  = "own-key-session"
+)
+
+// copilotPlanWatch is a daemon with both sessions, and what it sends to and
+// starts.
+type copilotPlanWatch struct {
+	d      *copilotDaemon
+	github *hostStandIn
+	gh     ghStandIn
+}
+
+// expect runs one sweep and returns what the API then serves. By then gh must
+// have run, and api.github.com been asked, runs times in all; shown is whether
+// the charged session shows the plan. The other session never does.
+func (w copilotPlanWatch) expect(when string, runs int, shown bool) map[string]metricsObject {
+	t := w.d.t
+	t.Helper()
+	served := w.d.tick()
+	if _, ok := served[copilotOwnKeySession]; !ok || len(served) != 2 {
+		t.Fatalf("%s: the API serves %d sessions, want both", when, len(served))
+	}
+	if (served[copilotChargedSession].RateLimit != nil) != shown {
+		t.Errorf("%s: the charged session's reading = %+v, want one: %v", when, served[copilotChargedSession].RateLimit, shown)
+	}
+	if rl := served[copilotOwnKeySession].RateLimit; rl != nil {
+		t.Errorf("%s: a session on the user's own model shows the Copilot plan: %+v", when, rl)
+	}
+	if got := w.gh.runs(); len(got) != runs || slices.ContainsFunc(got, func(r string) bool { return r != "auth token --hostname github.com" }) {
+		t.Errorf("%s: gh ran as %q, want `auth token --hostname github.com` %d times", when, got, runs)
+	}
+	requests, refused := w.github.seen()
+	want := "GET api.github.com/copilot_internal/user Bearer " + copilotTestToken
+	if len(requests) != runs || slices.ContainsFunc(requests, func(r string) bool { return r != want }) || len(refused) != 0 {
+		t.Errorf("%s: requests %q and refused dials %q, want %q %d times and nothing else", when, requests, refused, want, runs)
+	}
+	return served
+}
+
 // TestCopilotPlan_EndToEnd follows two real Copilot CLI sessions, one that
 // Copilot charged and one on a model of the user's own, through a grant, a
 // switch to the user's own model, a revoke and a second grant.
@@ -256,32 +298,10 @@ func TestCopilotPlan_EndToEnd(t *testing.T) {
 	github := installHostStandIn(t, "api.github.com", map[string]string{"/copilot_internal/user": answer})
 	gh := newGHStandIn(t)
 	d := newCopilotDaemon(t, config.PermissionModeAsk, gh.login())
-	const charged, ownKey = "charged-session", "own-key-session"
+	const charged, ownKey = copilotChargedSession, copilotOwnKeySession
 	chargedTranscript := d.transcript(charged, "1-1_session-start")
 	d.transcript(ownKey, "2-9_token-quota-exhausted")
-
-	expect := func(when string, runs int, shown bool) map[string]metricsObject {
-		t.Helper()
-		served := d.tick()
-		if _, ok := served[ownKey]; !ok || len(served) != 2 {
-			t.Fatalf("%s: the API serves %d sessions, want both", when, len(served))
-		}
-		if (served[charged].RateLimit != nil) != shown {
-			t.Errorf("%s: the charged session's reading = %+v, want one: %v", when, served[charged].RateLimit, shown)
-		}
-		if rl := served[ownKey].RateLimit; rl != nil {
-			t.Errorf("%s: a session on the user's own model shows the Copilot plan: %+v", when, rl)
-		}
-		if got := gh.runs(); len(got) != runs || slices.ContainsFunc(got, func(r string) bool { return r != "auth token --hostname github.com" }) {
-			t.Errorf("%s: gh ran as %q, want `auth token --hostname github.com` %d times", when, got, runs)
-		}
-		requests, refused := github.seen()
-		want := "GET api.github.com/copilot_internal/user Bearer " + copilotTestToken
-		if len(requests) != runs || slices.ContainsFunc(requests, func(r string) bool { return r != want }) || len(refused) != 0 {
-			t.Errorf("%s: requests %q and refused dials %q, want %q %d times and nothing else", when, requests, refused, want, runs)
-		}
-		return served
-	}
+	expect := copilotPlanWatch{d: d, github: github, gh: gh}.expect
 
 	expect("before any answer", 0, false)
 	d.answer(true)

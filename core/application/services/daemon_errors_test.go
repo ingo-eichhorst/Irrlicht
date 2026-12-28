@@ -79,23 +79,29 @@ func TestDaemonErrors_ReportsTheTwoClientInvisibleDiagnoses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := healthyHookSnapshot()
 			tc.mutate(&h)
-			got := services.DaemonErrors(h)
-			if len(got) != 1 {
-				t.Fatalf("want exactly 1 fault, got %d: %+v", len(got), got)
-			}
-			if got[0].Kind != tc.wantKind {
-				t.Errorf("kind: got %q, want %q", got[0].Kind, tc.wantKind)
-			}
-			if got[0].Scope == "" {
-				t.Error("scope is empty — a fault the user cannot attribute is not actionable")
-			}
-			blob := got[0].Message + " | " + got[0].Detail
-			for _, want := range tc.wantIn {
-				if !strings.Contains(blob, want) {
-					t.Errorf("fault text %q does not mention %q", blob, want)
-				}
-			}
+			assertOnlyFault(t, services.DaemonErrors(h), tc.wantKind, tc.wantIn)
 		})
+	}
+}
+
+// assertOnlyFault checks that got is one fault of the wanted kind that a user
+// can attribute, and that its text mentions every part of wantIn.
+func assertOnlyFault(t *testing.T, got []services.DaemonError, wantKind string, wantIn []string) {
+	t.Helper()
+	if len(got) != 1 {
+		t.Fatalf("want exactly 1 fault, got %d: %+v", len(got), got)
+	}
+	if got[0].Kind != wantKind {
+		t.Errorf("kind: got %q, want %q", got[0].Kind, wantKind)
+	}
+	if got[0].Scope == "" {
+		t.Error("scope is empty — a fault the user cannot attribute is not actionable")
+	}
+	blob := got[0].Message + " | " + got[0].Detail
+	for _, want := range wantIn {
+		if !strings.Contains(blob, want) {
+			t.Errorf("fault text %q does not mention %q", blob, want)
+		}
 	}
 }
 

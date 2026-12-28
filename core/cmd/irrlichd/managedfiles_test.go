@@ -412,26 +412,35 @@ func TestEveryModifyPermissionDeclaresTheFileItWrites(t *testing.T) {
 			if p.Apply == nil {
 				continue
 			}
-			id := a.Identity.Name + "/" + p.Key
-			if reason, exempt := applyWritesNoUserFile[id]; exempt {
-				if p.Writes != nil {
-					t.Errorf("%s is listed as writing no user file (%q) but declares one — "+
-						"remove it from applyWritesNoUserFile", id, reason)
-				}
-				continue
-			}
-			checked++
-			if p.Writes == nil {
-				t.Errorf("%s has an Apply closure but declares no agent.ManagedUserFile: "+
-					"a grant-all recording daemon runs that closure against the user's real $HOME and the recording rig "+
-					"has no way to learn which file to hand back (#1383). If it genuinely writes no shared user file, "+
-					"add it to applyWritesNoUserFile with the reason", id)
+			if assertDeclaresWhatApplyWrites(t, a.Identity.Name+"/"+p.Key, p) {
+				checked++
 			}
 		}
 	}
 	if checked == 0 {
 		t.Fatal("every permission with an Apply closure is exempt — the check is vacuous")
 	}
+}
+
+// assertDeclaresWhatApplyWrites checks one permission with an Apply closure:
+// either it declares the file it writes, or applyWritesNoUserFile lists it and it
+// declares none. checked is false for a listed one, which the contract exempts.
+func assertDeclaresWhatApplyWrites(t *testing.T, id string, p agent.Permission) (checked bool) {
+	t.Helper()
+	if reason, exempt := applyWritesNoUserFile[id]; exempt {
+		if p.Writes != nil {
+			t.Errorf("%s is listed as writing no user file (%q) but declares one — "+
+				"remove it from applyWritesNoUserFile", id, reason)
+		}
+		return false
+	}
+	if p.Writes == nil {
+		t.Errorf("%s has an Apply closure but declares no agent.ManagedUserFile: "+
+			"a grant-all recording daemon runs that closure against the user's real $HOME and the recording rig "+
+			"has no way to learn which file to hand back (#1383). If it genuinely writes no shared user file, "+
+			"add it to applyWritesNoUserFile with the reason", id)
+	}
+	return true
 }
 
 // applyWritesNoUserFile names every permission whose Apply closure runs under
@@ -657,22 +666,7 @@ func TestPermissionWizardIsBuiltFromConsentCatalog(t *testing.T) {
 	var rhs []string
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
-			ast.Inspect(file, func(n ast.Node) bool {
-				assign, ok := n.(*ast.AssignStmt)
-				if !ok {
-					return true
-				}
-				for i, lhs := range assign.Lhs {
-					id, ok := lhs.(*ast.Ident)
-					if !ok || id.Name != permissionAgentsVar {
-						continue
-					}
-					if i < len(assign.Rhs) {
-						rhs = append(rhs, callee(assign.Rhs[i]))
-					}
-				}
-				return true
-			})
+			rhs = append(rhs, calleesAssignedTo(file, permissionAgentsVar)...)
 		}
 	}
 
@@ -686,6 +680,29 @@ func TestPermissionWizardIsBuiltFromConsentCatalog(t *testing.T) {
 			"wrapping or extending it is a declaration the wizard offers, grant-all grants, "+
 			"and the recording rig never protects (#1383)", permissionAgentsVar, rhs[0])
 	}
+}
+
+// calleesAssignedTo returns the callee of every expression file assigns to a
+// variable called name.
+func calleesAssignedTo(file *ast.File, name string) []string {
+	var rhs []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for i, lhs := range assign.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name != name {
+				continue
+			}
+			if i < len(assign.Rhs) {
+				rhs = append(rhs, callee(assign.Rhs[i]))
+			}
+		}
+		return true
+	})
+	return rhs
 }
 
 // permissionAgentsVar is the local in setupPermissionService holding the

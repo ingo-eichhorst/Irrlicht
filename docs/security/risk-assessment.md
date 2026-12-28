@@ -194,7 +194,7 @@ L low, I high.
   by a person: the Copilot one
   (`core/adapters/outbound/copilotaccountapi/permission.go:53`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
-  `core/cmd/irrlichd/copilotaccountapi_effects_test.go:334`) and the Mistral one
+  `core/cmd/irrlichd/copilotaccountapi_effects_test.go:354`) and the Mistral one
   (`core/adapters/outbound/mistralvibe/permission.go:69`;
   `TestMistralVibeAPI_GrantAllBootReadsNothing`,
   `core/cmd/irrlichd/mistralvibe_effects_test.go:173`). The Mistral text asks the
