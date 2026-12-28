@@ -78,7 +78,8 @@ func Agent() agent.Agent {
 					"leases under ~/.kiro/session-leases/ (or under $KIRO_HOME if KIRO_HOME is set)",
 				Detail: "Tails messages.jsonl files under ~/.kiro/sessions/<workspace>/<session>/ " +
 					"to derive session state and activity, and reads the session.json " +
-					"beside each for the model, working directory and status. Reads the " +
+					"beside each for the model, its context window, the working directory " +
+					"and status. Reads the " +
 					"lease files under ~/.kiro/session-leases/ to tell Kiro IDE sessions " +
 					"from kiro-cli ones in the same store and to bind a session to the " +
 					"Kiro process serving it. Read-only — no file is ever modified. " +

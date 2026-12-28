@@ -33,8 +33,8 @@ const (
 // The client lines are what current versions write: Kiro IDE 1.7.76 and
 // kiro-cli 3.14.0 end the prompt with a session block that has a line of its
 // own for the client. Every session of the two looked at on 2026-12-28 has it,
-// kiro-cli's with a custom agent included. The product names alone tell
-// nothing apart: one sentence of the prompt names both in either client.
+// kiro-cli's with a custom agent included. The product names alone do not
+// tell them apart: the default prompt of either client names both.
 //
 // The sentences are what older versions wrote, and the 1.7.76 IDE no longer
 // does. The CLI one is observed (the real kiro-cli V3 session begins "You are
