@@ -251,11 +251,10 @@ gate_ledger_input_hash() {
     done
     if [[ "$covered" = 0 ]]; then want+=("$p"); fi
   done <<<"$sorted"
-  if [[ ${#want[@]} -gt 0 ]]; then
-    if ! listing=$(git -C "$GATE_LEDGER_ROOT" -c core.quotePath=false ls-tree --full-tree "$tree" -- "${want[@]}" 2>/dev/null); then
-      _gate_ledger_loud "cannot list tree $tree."
-      return 2
-    fi
+  if [[ ${#want[@]} -gt 0 ]] &&
+    ! listing=$(git -C "$GATE_LEDGER_ROOT" -c core.quotePath=false ls-tree --full-tree "$tree" -- "${want[@]}" 2>/dev/null); then
+    _gate_ledger_loud "cannot list tree $tree."
+    return 2
   fi
   for p in ${want[@]+"${want[@]}"}; do
     case $'\n'"$listing"$'\n' in
@@ -553,12 +552,11 @@ _gate_ledger_package_reads() {
 # gate_ledger_workspace_modfiles share, so the two cannot disagree.
 _gate_ledger_root() {
   local root=${GATE_LEDGER_ROOT:-}
-  if [[ -z "$root" ]]; then
-    if ! root=$(git rev-parse --show-toplevel 2>/dev/null) || [[ -z "$root" ]] ||
-      ! root=$(cd "$root" 2>/dev/null && pwd -P); then
-      _gate_ledger_loud "not inside a git work tree, and no repository root was given"
-      return 1
-    fi
+  if [[ -z "$root" ]] &&
+    { ! root=$(git rev-parse --show-toplevel 2>/dev/null) || [[ -z "$root" ]] ||
+      ! root=$(cd "$root" 2>/dev/null && pwd -P); }; then
+    _gate_ledger_loud "not inside a git work tree, and no repository root was given"
+    return 1
   fi
   printf '%s\n' "$root"
 }

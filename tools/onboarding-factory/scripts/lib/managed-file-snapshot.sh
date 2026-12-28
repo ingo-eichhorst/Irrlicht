@@ -68,10 +68,8 @@ managed_file_require_plain_path() {
   fi
   for root in "$HOME" "${CODEX_HOME:-}"; do
     [[ -n "$root" ]] || continue
-    if [[ "$path" == "$root" || "$path" == "$root/"* ]]; then
-      if [[ -z "$boundary" || "${#root}" -gt "${#boundary}" ]]; then
-        boundary="$root"
-      fi
+    if [[ "$path/" == "$root/"* && "${#root}" -gt "${#boundary}" ]]; then
+      boundary="$root"
     fi
   done
   [[ -n "$boundary" ]] || {

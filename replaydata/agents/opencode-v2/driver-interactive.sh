@@ -686,10 +686,8 @@ done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
 # A signalled service already had every slot exported right before its signal
 # (step_signal_service sets SERVICE_SIGNALLED only after that export); its
 # store's writer is gone, so that export stands.
-if (( SERVICE_SIGNALLED == 0 )); then
-  if ! export_slots; then
-    [[ "$EXIT_REASON" == "ok" ]] && EXIT_REASON="$NONZERO_2"
-  fi
+if (( SERVICE_SIGNALLED == 0 )) && ! export_slots; then
+  [[ "$EXIT_REASON" == "ok" ]] && EXIT_REASON="$NONZERO_2"
 fi
 printf '%s\n' "${SLOT_SID[@]}" > "$STAGING/session.uuids"
 head -n1 "$STAGING/session.uuids" > "$STAGING/session.uuid"
