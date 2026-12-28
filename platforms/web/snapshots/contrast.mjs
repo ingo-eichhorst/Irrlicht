@@ -114,7 +114,7 @@ export function stateContrasts(css = readCss()) {
 }
 
 // Only print when run directly, so importing the helpers costs nothing.
-if (process.argv[1] && process.argv[1].endsWith('contrast.mjs')) {
+if (process.argv[1]?.endsWith('contrast.mjs')) {
   const pad = (s, n) => String(s).padEnd(n)
   console.log(pad('theme', 7) + pad('state', 9) + pad('hex', 10) + pad('wash', 10) + pad('vs wash', 10) + 'vs surface')
   for (const r of stateContrasts()) {

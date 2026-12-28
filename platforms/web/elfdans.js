@@ -115,14 +115,14 @@ async function fetchPushInfo() {
   } catch (e) {
     return null;
   }
-  if (!r || !r.ok) return null;
+  if (!r?.ok) return null;
   let info = null;
   try {
     info = await r.json();
   } catch (e) {
     return null;
   }
-  if (!info || info.enabled !== true) return null;
+  if (info?.enabled !== true) return null;
   return info;
 }
 
@@ -204,7 +204,7 @@ async function fetchPairing(clientToken) {
 async function decodePairing(response) {
   try {
     const pairing = await response.json();
-    return pairing && pairing.code ? pairing : null;
+    return pairing?.code ? pairing : null;
   } catch (e) {
     return null;
   }
@@ -363,7 +363,7 @@ async function pairThisPhone(phone, info, enteredCode, status) {
   } catch (e) {
     paired = null;
   }
-  if (!paired || !paired.token) {
+  if (!paired?.token) {
     status.textContent = 'The relay accepted the code but sent no device token — mint a fresh code on the Mac and try again.';
     return;
   }
@@ -395,11 +395,11 @@ async function subscribeForPush(deviceToken, vapidPublicKey, status) {
       applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
     });
     const posted = await postSubscription(deviceToken, sub);
-    if (posted && posted.status === 401) {
+    if (posted?.status === 401) {
       if (status) status.textContent = revokedText();
       return false;
     }
-    if (!posted || !posted.ok) {
+    if (!posted?.ok) {
       if (status) status.textContent = 'Paired, but the relay did not record this phone’s subscription' + statusSuffix(posted) + '. Reopen this app to retry.';
       return false;
     }
@@ -572,8 +572,8 @@ async function selfHeal(info, deviceToken, relayRegistered) {
     }
   }
   const posted = await postSubscription(deviceToken, sub);
-  if (posted && posted.status === 401) return HEAL_REVOKED;
-  if (!posted || !posted.ok) return HEAL_NONE;
+  if (posted?.status === 401) return HEAL_REVOKED;
+  if (!posted?.ok) return HEAL_NONE;
   return HEAL_REPAIRED;
 }
 
@@ -668,7 +668,7 @@ async function activeWorker() {
   if (!localStorage.getItem(DEVICE_TOKEN_KEY)) return null; // unpaired: no worker of ours
   try {
     const reg = await navigator.serviceWorker.getRegistration();
-    return (reg && reg.active) || null;
+    return reg?.active || null;
   } catch (e) {
     return null;
   }
@@ -710,7 +710,7 @@ export async function ledgerEntry(sessionId) {
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), LEDGER_REPLY_TIMEOUT_MS);
-    channel.port1.onmessage = (event) => finish((event.data && event.data.entry) || null);
+    channel.port1.onmessage = (event) => finish(event.data?.entry || null);
     try {
       worker.postMessage(
         { type: ELFDANS_MESSAGES.ledgerGet, session_id: sessionId },
@@ -780,8 +780,8 @@ async function fetchSubscriptionStatus(deviceToken) {
   } catch (e) {
     return { unreachable: true };
   }
-  if (r && r.status === 401) return { revoked: true };
-  if (!r || !r.ok) return { unreachable: true };
+  if (r?.status === 401) return { revoked: true };
+  if (!r?.ok) return { unreachable: true };
   try {
     return { body: await r.json() };
   } catch (e) {
@@ -796,7 +796,7 @@ async function fetchSubscriptionStatus(deviceToken) {
 // failure indistinguishable, which is the opposite of what §8.3 asks of this
 // surface.
 export function healthLineText(s) {
-  if (!s || s.registered !== true) {
+  if (s?.registered !== true) {
     return 'Paired, but push is not registered — reopen this app to re-subscribe.';
   }
   return 'Push registered via ' + (s.endpoint_host || 'the push service') + ' — ' + deliveryText(s.last_delivery) + '.';
@@ -902,7 +902,7 @@ async function sendTestNotification(btn, out, deviceToken, panel = {}) {
   // A delivered test is itself a delivery attempt, so the health line one row
   // above now says something false ("no delivery attempted since the relay
   // started"). Refresh it rather than leave the panel contradicting itself.
-  if (panel.healthLine && outcome.status === 200 && outcome.body && outcome.body.delivered === true) {
+  if (panel.healthLine && outcome.status === 200 && outcome.body?.delivered === true) {
     const status = await fetchSubscriptionStatus(deviceToken);
     if (status.body) panel.healthLine.textContent = healthLineText(status.body);
   }
@@ -952,7 +952,7 @@ async function renderHealthPanel(phone, info, deviceToken) {
   // The self-heal runs BEFORE the verdict is painted. Reading the status
   // first and repairing afterwards is what made the panel advise reopening an
   // app that had just repaired itself.
-  const healed = await selfHeal(info, deviceToken, !!(status.body && status.body.registered === true));
+  const healed = await selfHeal(info, deviceToken, status.body?.registered === true);
   if (healed === HEAL_REVOKED) return renderRevoked(phone, info, deviceToken);
   if (healed === HEAL_REPAIRED) {
     status = await fetchSubscriptionStatus(deviceToken);
@@ -1023,7 +1023,7 @@ function el(tag, cls) {
 }
 
 function deviceLabel() {
-  return (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'phone';
+  return navigator.userAgentData?.platform || navigator.platform || 'phone';
 }
 
 function isTouchDevice() {
@@ -1031,5 +1031,5 @@ function isTouchDevice() {
 }
 
 function isStandalone() {
-  return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  return !!window.matchMedia?.('(display-mode: standalone)').matches;
 }

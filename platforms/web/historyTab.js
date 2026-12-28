@@ -1218,7 +1218,7 @@ export function autonomyKeyColor(kind, cs) {
   const token = AUTONOMY_MARK_TOKENS[kind];
   if (!token) return '';
   const [cssVar, fallback] = token;
-  return ((cs && cs.getPropertyValue(cssVar)) || fallback).trim();
+  return (cs?.getPropertyValue(cssVar) || fallback).trim();
 }
 
 // Every mark's colour. ONE HUE throughout: the band, its edges and the bars are

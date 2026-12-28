@@ -1613,7 +1613,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     // clears the payload rather than the state. Rendering off `state ===
     // 'error'` would blank the line a moment before the error is actually gone.
     function sessionErrorItem(a) {
-      const text = sessionErrorText((a.metrics || {}).session_error);
+      const text = sessionErrorText(a.metrics?.session_error);
       if (!text) return null;
       // isChild: false to match every other sub-row item (alert, cachebloat,
       // summary, tasks). emitGroup iterates g.agents and never recurses into
@@ -1637,7 +1637,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     }
 
     function updateSessionErrorRow(el, agent) {
-      const text = sessionErrorText((agent.metrics || {}).session_error);
+      const text = sessionErrorText(agent.metrics?.session_error);
       if (!text) return;
       const key = text.head + ' ' + text.retry;
       // Skip-if-unchanged, the same guard updateCacheBloatRow uses: this runs

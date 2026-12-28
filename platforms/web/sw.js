@@ -72,7 +72,7 @@ function sessionVerb(state) {
 }
 
 self.composeNotification = function (payload) {
-  if (!payload || payload.v !== 1 || typeof payload.kind !== 'string') {
+  if (payload?.v !== 1 || typeof payload.kind !== 'string') {
     return genericNotification();
   }
   switch (payload.kind) {
@@ -170,7 +170,7 @@ self.ledgerStore = function (backend) {
   return {
     // The push fold: one payload, one row (arc42 §8.5).
     update: function (payload) {
-      if (!payload || payload.v !== 1 || payload.kind !== 'session' || !payload.session_id) {
+      if (payload?.v !== 1 || payload.kind !== 'session' || !payload.session_id) {
         return Promise.resolve();
       }
       return backend.put(payload.session_id, {
@@ -199,7 +199,7 @@ self.ledgerStore = function (backend) {
     // session is gone rather than merely out of view.
     foldLiveSessions: function (sessions) {
       const rows = (Array.isArray(sessions) ? sessions : []).filter(function (s) {
-        return s && s.session_id;
+        return s?.session_id;
       });
       const live = new Set(rows.map(function (s) { return s.session_id; }));
       return backend.all().then(function (existing) {
@@ -237,7 +237,7 @@ self.badgeCount = function (entries) {
   if (!Array.isArray(entries)) return null;
   let n = 0;
   for (const entry of entries) {
-    if (entry && entry.value && entry.value.state === 'waiting') n++;
+    if (entry?.value?.state === 'waiting') n++;
   }
   return n;
 };
@@ -409,7 +409,7 @@ self.focusOrOpenClient = function (sessionId) {
 // older worker meeting a newer app is exactly when it would happen.
 self.handleMessage = function (event) {
   const msg = event.data || {};
-  const port = (event.ports && event.ports[0]) || null;
+  const port = event.ports?.[0] || null;
   const reply = function (value) {
     if (!port) return;
     try {
@@ -443,7 +443,7 @@ self.addEventListener('push', function (event) {
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   const data = event.notification.data || null;
-  event.waitUntil(self.focusOrOpenClient(data && data.session_id));
+  event.waitUntil(self.focusOrOpenClient(data?.session_id));
 });
 
 self.addEventListener('message', function (event) {

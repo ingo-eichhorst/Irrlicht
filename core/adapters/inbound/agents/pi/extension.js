@@ -72,7 +72,7 @@ export default function (pi) {
 		// to in that case, so there is nothing to report.
 		let transcriptPath;
 		try {
-			transcriptPath = ctx && ctx.sessionManager && ctx.sessionManager.getSessionFile();
+			transcriptPath = ctx?.sessionManager?.getSessionFile();
 		} catch {
 			return;
 		}
