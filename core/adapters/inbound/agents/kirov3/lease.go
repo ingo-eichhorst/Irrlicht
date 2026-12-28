@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // LeaseDirName is the directory, beside the sessions root, where a running
@@ -28,13 +29,25 @@ const (
 //	 "acquiredAt":"…","token":"…","clientName":"kiro-ide"}
 //
 // where pid was the extension host ("Kiro Helper (Plugin)") and parentPid the
-// main Kiro process. Only what the monitor uses is decoded; the token and host
-// id in particular are not, because a value it never holds is one it can
-// never log or expose.
+// main Kiro process. Only what the monitor uses is kept; the token is not
+// decoded and the host id only compared, because a value it never holds is one
+// it can never log or expose.
 type Lease struct {
 	PID        int    `json:"pid"`
 	ClientName string `json:"clientName"`
+	// ThisHost reports whether the lease was written on this host. PID says
+	// nothing about this host's processes otherwise: a Kiro home can be shared
+	// with another machine or a container. Kiro writes os.hostname() there and
+	// compares it the same way (read in the 1.7.76 extension bundle).
+	ThisHost bool `json:"-"`
+	// Beat is the file's mtime, the last sign of life of the process that holds
+	// the lease: Kiro touches the file every BeatInterval.
+	Beat time.Time `json:"-"`
 }
+
+// BeatInterval is how often Kiro touches a lease it holds, 30000 ms in the
+// 1.7.76 extension bundle.
+const BeatInterval = 30 * time.Second
 
 // LeaseDir returns the lease directory for a sessions root:
 // <kiro-home>/sessions → <kiro-home>/session-leases.
@@ -49,13 +62,30 @@ func ReadLease(leaseDir, sessionID string) *Lease {
 	if leaseDir == "" || sessionID == "" {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(leaseDir, sessionID+leaseSuffix))
+	path := filepath.Join(leaseDir, sessionID+leaseSuffix)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	var l Lease
-	if json.Unmarshal(data, &l) != nil {
+	fi, err := os.Stat(path)
+	if err != nil {
 		return nil
 	}
-	return &l
+	var file struct {
+		Lease
+		HostID string `json:"hostId"`
+	}
+	if json.Unmarshal(data, &file) != nil {
+		return nil
+	}
+	host, _ := os.Hostname() // "" when it cannot be read
+	file.ThisHost = sameHost(file.HostID, host)
+	file.Beat = fi.ModTime()
+	return &file.Lease
+}
+
+// sameHost reports whether a lease's host id is host. Two unknown names are not
+// the same host.
+func sameHost(hostID, host string) bool {
+	return host != "" && hostID == host
 }

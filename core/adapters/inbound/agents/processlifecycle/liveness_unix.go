@@ -16,3 +16,11 @@ func IsAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
 }
+
+// IsGone reports whether the kernel says that no process has pid (ESRCH). It is
+// the proof a caller needs before it acts on a process having ended. !IsAlive is
+// not: it also holds for a pid <= 0, and for every pid on a platform without a
+// real process observer.
+func IsGone(pid int) bool {
+	return pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH
+}

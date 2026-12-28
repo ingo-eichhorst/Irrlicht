@@ -54,7 +54,19 @@
 #  25. the product name taken for the line  → a kiro-cli session, whose prompt
 #      names Kiro IDE too, is shown as Kiro IDE;
 #  26. the window of another model taken, and
-#  27. the tailer dropping a reported window → a wrong context window, or none.
+#  27. the tailer dropping a reported window → a wrong context window, or none;
+#  28. the answer "the owner is gone" not acted on → a chat whose Kiro was
+#      killed in mid-turn stays working, the defect of #2192;
+#  29–43. the guards that keep a chat that may be alive on the list:
+#      29 a failed lookup is no proof; 30 the last look decides, not the first;
+#      31 a subagent goes with its parent; 32 a chat bound meanwhile stays;
+#      33/34 another host's lease; 35 no host name at all; 36 another client's
+#      lease; 37 a chat written after its lease's process went silent; 38 a chat
+#      that cannot be read; 39 a command line that cannot be read; 40 a renamed
+#      Kiro; 41 any system but macOS, for a reused process id; 42 a process of
+#      another user; 43 an id that names no process;
+#  44. the admission of an old transcript taking the proof for a failed lookup
+#      → the log says that nobody could be asked.
 #
 # 9–15 were added for the review of #513; 9–12 were also seen red on the code
 # before those fixes (the review's own defect tests). 20–21 were added with
@@ -63,7 +75,9 @@
 # before that fix. 22–23 were added for that fix's review; the test they
 # break, TestClassifyState_KiroIDE_TurnEndClosesApproval, was seen red on the
 # code before those changes. 24–27 were added with the fixes for #2192; the
-# tests 24 and 27 break were seen red on the code before them.
+# tests 24 and 27 break were seen red on the code before them. 28–44 were added
+# with the fix for the killed chat; the test 28 breaks was seen red on the code
+# before it.
 #
 # tools/mutate.sh owns the mechanics this file must not re-improvise: the
 # stale/ambiguous-anchor guards, and the byte-for-byte restore that never
@@ -272,8 +286,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "DiscoverPID trusting a lease PID unchecked" \
   "$PID" \
-  $'\tif pid <= 0 || !isLiveKiroProcess(pid) {' \
-  $'\tif pid <= 0 {' \
+  $'\tif isLiveKiroProcess(lease.PID) {' \
+  $'\tif true || isLiveKiroProcess(lease.PID) {' \
   "$KIROIDE_PKG" "^TestDiscoverPID_FromLease\$" \
   "lease naming a dead or non-Kiro pid"
 
@@ -397,6 +411,130 @@ assert_go_test_goes_red \
   '' \
   "./core/pkg/tailer/" "^TestReportedContextPct_KeepsTheReportedWindow\$" \
   'ContextWindow=0 ContextUtilization=12.5'
+
+# ── 28–32. what the daemon does with the answer "the owner is gone" ──
+PIDMGR="core/application/services/pid_manager.go"
+
+assert_go_test_goes_red \
+  "the owner-gone answer not acted on" \
+  "$PIDMGR" \
+  $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
+  $'\tif false && errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
+  "$SERVICES_PKG" "^TestSessionDetector_KiroIDE_ChatKilledInMidTurnIsRemoved\$" \
+  'sess_dead: Kiro is gone, and after'
+
+assert_go_test_goes_red \
+  "a failed lookup ending a session" \
+  "$PIDMGR" \
+  $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
+  $'\tif err != nil {\n\t\tpm.endOwnerlessRoot(sessionID)' \
+  "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_OnlyOwnerGoneEndsASession\$" \
+  'lookup answering "failed": session present = false'
+
+assert_go_test_goes_red \
+  "an early look ending a session" \
+  "$PIDMGR" \
+  $'found, err = pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter); found {' \
+  $'found, err = pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter); errors.Is(err, agent.ErrOwnerGone) {\n\t\t\tbreak\n\t\t} else if found {' \
+  "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_KiroIDE_KeepsALiveChat\$" \
+  'sess_reopened was removed'
+
+assert_go_test_goes_red \
+  "a subagent removed on its own" \
+  "$PIDMGR" \
+  $'state.PID == 0 && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
+  $'state.PID == 0\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
+  "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_KiroIDE_KeepsALiveChat\$" \
+  'sess_child was removed'
+
+assert_go_test_goes_red \
+  "a session bound meanwhile removed" \
+  "$PIDMGR" \
+  $'state != nil && state.PID == 0 && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
+  $'state != nil && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
+  "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_OnlyOwnerGoneEndsASession\$" \
+  'lookup answering "bound": session present = false'
+
+# ── 33–43. what a lease proves about its process ──
+LEASE="core/adapters/inbound/agents/kirov3/lease.go"
+LIVENESS="core/adapters/inbound/agents/processlifecycle/liveness_unix.go"
+
+# The case name goes into a shell command in single quotes, so it has none.
+assert_owner_gone_goes_red() { # <label> <file> <anchor> <replacement> <case>
+  assert_go_test_goes_red "$1" "$2" "$3" "$4" \
+    "$KIROIDE_PKG" "^TestDiscoverPID_OwnerGone\$/^${5// /_}\$" \
+    'owner gone = true, want false'
+}
+
+assert_owner_gone_goes_red "another host's lease believed" "$PID" \
+  $'\tif !lease.ThisHost {' $'\tif false && !lease.ThisHost {' \
+  "a lease of another host"
+
+assert_owner_gone_goes_red "the lease's host not compared" "$LEASE" \
+  'sameHost(file.HostID, host)' 'file.HostID != "" && host != ""' \
+  "a lease of another host"
+
+assert_go_test_goes_red \
+  "two unknown host names taken for one host" \
+  "$LEASE" \
+  'return host != "" && hostID == host' \
+  'return hostID == host' \
+  "$KIROV3_PKG" "^TestSameHost\$" \
+  'sameHost("", "") = true'
+
+assert_owner_gone_goes_red "another client's lease believed" "$PID" \
+  'if lease == nil || lease.ClientName != kirov3.ClientNameIDE {' \
+  'if lease == nil || lease.ClientName == "" {' \
+  "a lease of another client"
+
+assert_owner_gone_goes_red "a wider margin after the last beat" "$PID" \
+  'lease.Beat.Add(2*kirov3.BeatInterval)' \
+  'lease.Beat.Add(3*kirov3.BeatInterval)' \
+  "written just after two beats"
+
+assert_owner_gone_goes_red "a chat that cannot be read removed on its lease alone" "$PID" \
+  $'\tif err != nil || fi.ModTime().After(' \
+  $'\tif err == nil && fi.ModTime().After(' \
+  "a transcript that cannot be read"
+
+assert_owner_gone_goes_red "an unreadable command line taken for another program" "$PID" \
+  'return len(argv) > 0 && !strings.Contains(strings.ToLower(' \
+  'return !strings.Contains(strings.ToLower(' \
+  "a command line that cannot be read"
+
+assert_owner_gone_goes_red "a renamed Kiro taken for another program" "$PID" \
+  '!strings.Contains(strings.ToLower(strings.Join(argv, " ")), "kiro")' \
+  '!strings.Contains(strings.Join(argv, " "), kiroBundleMarker)' \
+  "a renamed Kiro"
+
+assert_owner_gone_goes_red "a reused process id judged outside macOS" "$PID" \
+  $'\tif !kiroProcessesKnown {' $'\tif false && !kiroProcessesKnown {' \
+  "another program, not on macOS"
+
+assert_go_test_goes_red \
+  "a process that may not be signalled counted as gone" \
+  "$LIVENESS" \
+  'syscall.Kill(pid, 0) == syscall.ESRCH' \
+  'syscall.Kill(pid, 0) != nil' \
+  "./core/adapters/inbound/agents/processlifecycle/" "^TestIsGone\$" \
+  "another user's process: IsGone(1) = true"
+
+assert_go_test_goes_red \
+  "a pid that names no process counted as gone" \
+  "$LIVENESS" \
+  'return pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH' \
+  'return syscall.Kill(pid, 0) == syscall.ESRCH' \
+  "./core/adapters/inbound/agents/processlifecycle/" "^TestIsGone\$" \
+  'a process group: IsGone('
+
+# ── 44. the admission of an old transcript ──
+assert_go_test_goes_red \
+  "the proof taken for a failed lookup" \
+  "$PIDMGR" \
+  $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
+  $'\tif false && errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
+  "$SERVICES_PKG" "^TestAdmitStaleTranscript_KiroIDEKilledChatIsNotRescuedByItsFolder\$" \
+  'could not ask'
 
 if [[ $fails -gt 0 ]]; then
   echo "kiroide-mutations: $fails FAILED"

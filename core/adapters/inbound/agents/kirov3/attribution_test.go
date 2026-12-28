@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"irrlicht/core/adapters/inbound/agents/kirov3test"
 )
@@ -102,8 +103,29 @@ func TestAttribution_RealLeaseShape(t *testing.T) {
 	if l == nil {
 		t.Fatal("real lease did not parse")
 	}
+	if l.Beat.IsZero() {
+		t.Error("the lease carries no last beat")
+	}
+	l.Beat = time.Time{}
+	// Its host id is redacted, so it is no lease of this host.
 	if want := (Lease{PID: 57826, ClientName: ClientNameIDE}); *l != want {
 		t.Fatalf("lease = %+v, want the captured %+v", *l, want)
+	}
+}
+
+func TestSameHost(t *testing.T) {
+	for _, tc := range []struct {
+		hostID, host string
+		want         bool
+	}{
+		{"mac.local", "mac.local", true},
+		{"other.local", "mac.local", false},
+		{"", "mac.local", false},
+		{"", "", false},
+	} {
+		if got := sameHost(tc.hostID, tc.host); got != tc.want {
+			t.Errorf("sameHost(%q, %q) = %v, want %v", tc.hostID, tc.host, got, tc.want)
+		}
 	}
 }
 

@@ -5,8 +5,10 @@
 package kirov3test
 
 import (
+	"context"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -133,24 +135,76 @@ type Lease struct {
 	SessionID  string
 	ClientName string
 	PID        int
+	// Host is the host id; "" is this host's name, which is what Kiro writes.
+	Host string
+	// Beat is the lease file's mtime; the zero value leaves it at now.
+	Beat time.Time
 }
 
 // WriteLease writes l under home's session-leases directory in the shape
-// Kiro IDE 1.5.49 wrote it (token and host id redacted).
+// Kiro IDE 1.5.49 wrote it (token redacted), replacing an earlier one.
 func WriteLease(t testing.TB, home string, l Lease) {
 	t.Helper()
+	if l.Host == "" {
+		host, err := os.Hostname()
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.Host = host
+	}
 	dir := filepath.Join(home, "session-leases")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"v":1,"pid":` + strconv.Itoa(l.PID) + `,"parentPid":1,"instanceId":"i","hostId":"<host>",` +
+	body := `{"v":1,"pid":` + strconv.Itoa(l.PID) + `,"parentPid":1,"instanceId":"i","hostId":"` + l.Host + `",` +
 		`"acquiredAt":"2026-11-29T23:49:53.013Z","token":"<redacted>","clientName":"` + l.ClientName + `"}`
-	if err := os.WriteFile(filepath.Join(dir, l.SessionID+".lease"), []byte(body), 0o644); err != nil {
+	path := filepath.Join(dir, l.SessionID+".lease")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if !l.Beat.IsZero() {
+		if err := os.Chtimes(path, l.Beat, l.Beat); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-// fakeHelperDeadline bounds the wait for the stand-in's argv to read back.
+// commandLimit bounds a system program a test starts, also when the test does
+// not get to end it.
+const commandLimit = 60 * time.Second
+
+func command(t testing.TB, name string, args ...string) *exec.Cmd {
+	ctx, cancel := context.WithTimeout(context.Background(), commandLimit)
+	t.Cleanup(cancel)
+	return exec.CommandContext(ctx, name, args...)
+}
+
+// ExitedPID returns the id of a process that has run and exited.
+func ExitedPID(t testing.TB) int {
+	t.Helper()
+	cmd := command(t, "true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
+}
+
+// StartOtherProgram starts a live program that is no Kiro and returns its pid:
+// the process an old lease names once the OS has reused its id. It is the
+// system sleep under its own name, because the test binary's path or flags can
+// carry the word kiro. It returns once the process table reports its argv.
+func StartOtherProgram(t testing.TB) int {
+	t.Helper()
+	cmd := command(t, "sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	awaitArgv(t, cmd.Process.Pid, "sleep")
+	return cmd.Process.Pid
+}
+
+// fakeHelperDeadline bounds the wait for a started process's argv to read back.
 const fakeHelperDeadline = 5 * time.Second
 
 // StartFakeHelper starts a live stand-in under a path shaped like Kiro IDE's
@@ -169,16 +223,22 @@ func StartFakeHelper(t testing.TB) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	pid := cmd.Process.Pid
+	awaitArgv(t, cmd.Process.Pid, "/Kiro.app/Contents/")
+	return cmd.Process.Pid
+}
+
+// awaitArgv polls the process table until pid's program name contains want.
+func awaitArgv(t testing.TB, pid int, want string) {
+	t.Helper()
 	start := time.Now()
 	for {
 		argv := processlifecycle.ReadArgv(pid)
-		if len(argv) > 0 && strings.Contains(argv[0], "/Kiro.app/Contents/") {
-			return pid
+		if len(argv) > 0 && strings.Contains(argv[0], want) {
+			return
 		}
 		if time.Since(start) > fakeHelperDeadline {
-			t.Fatalf("after %v the fake Kiro helper's argv reads %q, want a Kiro.app path",
-				time.Since(start).Round(time.Millisecond), argv)
+			t.Fatalf("after %v the argv of pid %d reads %q, want %q in its first word",
+				time.Since(start).Round(time.Millisecond), pid, argv, want)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
