@@ -66,102 +66,134 @@ func TestCrossMechanismCorpus(t *testing.T) {
 		t.Fatalf("read corpus dir: %v", err)
 	}
 
-	var ran, sawCross, sawSilent, sawUnreported, sawReported int
+	var graded pairingTally
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
 		name := e.Name()
 		t.Run(strings.TrimSuffix(name, ".json"), func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(dir, name))
-			if err != nil {
-				t.Fatalf("read %s: %v", name, err)
-			}
-			var tc pairingCase
-			if err := json.Unmarshal(raw, &tc); err != nil {
-				t.Fatalf("parse %s: %v", name, err)
-			}
-			if tc.Description == "" {
-				t.Fatalf("%s has no description — a corpus row states what it pins", name)
-			}
-			if len(tc.Recorded) == 0 || len(tc.Replayed) == 0 {
-				t.Fatalf("%s supplies %d recorded / %d replayed — an empty side pins nothing",
-					name, len(tc.Recorded), len(tc.Replayed))
-			}
-
-			ec := &extendedCheck{
-				RecordedCount: len(tc.Recorded),
-				ReplayedCount: len(tc.Replayed),
-			}
-			ec.TimeDeltas, ec.OrderedMismatches = compareOrdered(tc.Recorded, tc.Replayed)
-			ec.OrderedMatches = len(ec.TimeDeltas)
-
-			// A row that produced no kind-matched pair asserts nothing about a
-			// predicate that only reads kind-matched pairs, while still
-			// passing and still counting toward the balance guards below.
-			if len(ec.TimeDeltas) == 0 {
-				t.Fatalf("%s produced no kind-matched pair — the predicate under test is never "+
-					"consulted, so this row passes without asserting anything", name)
-			}
-
-			var got []int
-			for _, d := range ec.TimeDeltas {
-				if d.CrossMechanism() {
-					got = append(got, d.Index)
-				}
-			}
-			want := tc.WantCross
-			if want == nil {
-				want = []int{}
-			}
-			if got == nil {
-				got = []int{}
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("%s:\n  cross-mechanism pairs = %v, want %v", tc.Description, got, want)
-			}
-
-			// The second verdict, and the one the catalog gate turns on: a
-			// cross-mechanism pair is UNREPORTED when the recording carries no
-			// ordered divergence, because then nothing else in this package
-			// says the two sequences failed to line up.
-			gotUnrep := len(got) > 0 && !ec.Diverges()
-			if gotUnrep != tc.WantUnrep {
-				t.Errorf("%s:\n  unreported = %t, want %t (cross pairs %v, diverges %t)",
-					tc.Description, gotUnrep, tc.WantUnrep, got, ec.Diverges())
-			}
-
-			if len(want) > 0 {
-				sawCross++
-			} else {
-				sawSilent++
-			}
-			if tc.WantUnrep {
-				sawUnreported++
-			} else {
-				sawReported++
-			}
-			ran++
+			tc := readPairingCase(t, dir, name)
+			assertPairingVerdicts(t, name, tc)
+			graded.add(tc)
 		})
 	}
+	graded.assertBalanced(t)
+}
 
-	if ran == 0 {
+// readPairingCase reads one corpus row, and ends the test when the row states
+// nothing to pin.
+func readPairingCase(t *testing.T, dir, name string) pairingCase {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	var tc pairingCase
+	if err := json.Unmarshal(raw, &tc); err != nil {
+		t.Fatalf("parse %s: %v", name, err)
+	}
+	if tc.Description == "" {
+		t.Fatalf("%s has no description — a corpus row states what it pins", name)
+	}
+	if len(tc.Recorded) == 0 || len(tc.Replayed) == 0 {
+		t.Fatalf("%s supplies %d recorded / %d replayed — an empty side pins nothing",
+			name, len(tc.Recorded), len(tc.Replayed))
+	}
+	return tc
+}
+
+// assertPairingVerdicts runs one corpus row through the production pairing and
+// grades both of its verdicts.
+func assertPairingVerdicts(t *testing.T, name string, tc pairingCase) {
+	t.Helper()
+	ec := &extendedCheck{
+		RecordedCount: len(tc.Recorded),
+		ReplayedCount: len(tc.Replayed),
+	}
+	ec.TimeDeltas, ec.OrderedMismatches = compareOrdered(tc.Recorded, tc.Replayed)
+	ec.OrderedMatches = len(ec.TimeDeltas)
+
+	// A row that produced no kind-matched pair asserts nothing about a
+	// predicate that only reads kind-matched pairs, while still
+	// passing and still counting toward the balance guards.
+	if len(ec.TimeDeltas) == 0 {
+		t.Fatalf("%s produced no kind-matched pair — the predicate under test is never "+
+			"consulted, so this row passes without asserting anything", name)
+	}
+
+	got := crossMechanismIndexes(ec.TimeDeltas)
+	want := tc.WantCross
+	if want == nil {
+		want = []int{}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s:\n  cross-mechanism pairs = %v, want %v", tc.Description, got, want)
+	}
+
+	// The second verdict, and the one the catalog gate turns on: a
+	// cross-mechanism pair is UNREPORTED when the recording carries no
+	// ordered divergence, because then nothing else in this package
+	// says the two sequences failed to line up.
+	gotUnrep := len(got) > 0 && !ec.Diverges()
+	if gotUnrep != tc.WantUnrep {
+		t.Errorf("%s:\n  unreported = %t, want %t (cross pairs %v, diverges %t)",
+			tc.Description, gotUnrep, tc.WantUnrep, got, ec.Diverges())
+	}
+}
+
+// crossMechanismIndexes returns the index of every pair the predicate reports,
+// never nil.
+func crossMechanismIndexes(deltas []timeDelta) []int {
+	out := []int{}
+	for _, d := range deltas {
+		if d.CrossMechanism() {
+			out = append(out, d.Index)
+		}
+	}
+	return out
+}
+
+// pairingTally counts the corpus rows that were graded, by what they expect.
+type pairingTally struct {
+	ran, cross, silent, unreported, reported int
+}
+
+func (p *pairingTally) add(tc pairingCase) {
+	if len(tc.WantCross) > 0 {
+		p.cross++
+	} else {
+		p.silent++
+	}
+	if tc.WantUnrep {
+		p.unreported++
+	} else {
+		p.reported++
+	}
+	p.ran++
+}
+
+// assertBalanced requires the corpus to have run, and to expect each verdict
+// at least once.
+func (p *pairingTally) assertBalanced(t *testing.T) {
+	t.Helper()
+	if p.ran == 0 {
 		t.Fatal("no corpus case ran — testdata/pairing/ is empty or unreadable, and an empty corpus reads exactly like a passing one")
 	}
-	if sawCross == 0 {
+	if p.cross == 0 {
 		t.Error("no corpus case expects a cross-mechanism pair — nothing here proves the predicate can fire")
 	}
-	if sawSilent == 0 {
+	if p.silent == 0 {
 		t.Error("no corpus case expects silence — nothing here separates this predicate from one that " +
 			"reports every reason difference, which is the rule #1707 measured and rejected")
 	}
-	if sawUnreported == 0 || sawReported == 0 {
+	if p.unreported == 0 || p.reported == 0 {
 		t.Errorf("corpus expects unreported on %d cases and reported on %d — both are needed, or a gate "+
 			"flagging every cross-mechanism pair looks identical to one flagging correctly",
-			sawUnreported, sawReported)
+			p.unreported, p.reported)
 	}
 	t.Logf("corpus: %d cases (%d expect a cross-mechanism pair, %d expect silence; %d unreported, %d already reported)",
-		ran, sawCross, sawSilent, sawUnreported, sawReported)
+		p.ran, p.cross, p.silent, p.unreported, p.reported)
 }
 
 // syntheticReasonConstant matches the exported reason constants in the
@@ -280,23 +312,7 @@ var knownCrossMechanismPairs = map[string]string{
 //     mechanism; a pair that nothing else reports is that argument failing, and
 //     is the signal to reopen it rather than to widen this list.
 func TestCrossMechanismPairsAreAlreadyReported(t *testing.T) {
-	type crossPair struct {
-		name  string
-		delta timeDelta
-		clean bool // the recording carries no ordered divergence
-	}
-	var found []crossPair
-	var kindMatched int
-
-	checked := forEachSidecarRecording(t, func(name string, ec *extendedCheck) {
-		kindMatched += len(ec.TimeDeltas)
-		for _, d := range ec.TimeDeltas {
-			if !d.CrossMechanism() {
-				continue
-			}
-			found = append(found, crossPair{name: name, delta: d, clean: !ec.Diverges()})
-		}
-	})
+	found, kindMatched, checked := crossPairsInCatalog(t)
 
 	// The measurement's own fail-loudly guard: a walk that reached every
 	// recording and produced no kind-matched pair compared nothing, and
@@ -306,13 +322,6 @@ func TestCrossMechanismPairsAreAlreadyReported(t *testing.T) {
 		t.Fatalf("walked %d sidecar-driven recordings and produced ZERO kind-matched pairs — "+
 			"the predicate was never consulted", checked)
 	}
-
-	sort.Slice(found, func(i, j int) bool {
-		if found[i].name != found[j].name {
-			return found[i].name < found[j].name
-		}
-		return found[i].delta.Index < found[j].delta.Index
-	})
 
 	var literal strings.Builder
 	for _, p := range found {
@@ -345,6 +354,36 @@ func TestCrossMechanismPairsAreAlreadyReported(t *testing.T) {
 				"reached (a recording that stops producing kind-matched pairs looks the same here).", name)
 		}
 	}
+}
+
+// crossPair is one cross-mechanism pair and the recording it sits in.
+type crossPair struct {
+	name  string
+	delta timeDelta
+	clean bool // the recording carries no ordered divergence
+}
+
+// crossPairsInCatalog walks every sidecar-driven recording and returns its
+// cross-mechanism pairs, sorted by recording and pair index, with the number of
+// kind-matched pairs the predicate was asked about and of recordings walked.
+func crossPairsInCatalog(t *testing.T) (found []crossPair, kindMatched, checked int) {
+	t.Helper()
+	checked = forEachSidecarRecording(t, func(name string, ec *extendedCheck) {
+		kindMatched += len(ec.TimeDeltas)
+		for _, d := range ec.TimeDeltas {
+			if !d.CrossMechanism() {
+				continue
+			}
+			found = append(found, crossPair{name: name, delta: d, clean: !ec.Diverges()})
+		}
+	})
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].name != found[j].name {
+			return found[i].name < found[j].name
+		}
+		return found[i].delta.Index < found[j].delta.Index
+	})
+	return found, kindMatched, checked
 }
 
 // describeCrossMechanism is the one spelling of a cross-mechanism figure,

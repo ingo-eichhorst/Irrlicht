@@ -141,34 +141,53 @@ func TestOpen_URISpecialCharsInPath(t *testing.T) {
 			db, err := Open(path)
 			switch {
 			case tc.wantReject:
-				if err == nil {
-					db.Close()
-					t.Errorf("Open accepted a %q path; it must refuse rather than let the driver write a stray database", tc.dirName)
-				} else if !errors.Is(err, ErrUnsupportedPath) {
-					t.Errorf("Open error = %v, want ErrUnsupportedPath", err)
-				}
+				assertPathRefused(t, db, err, tc.dirName)
 			case err != nil:
 				t.Fatalf("Open: %v", err)
 			default:
 				defer db.Close()
-				var got string
-				if err := db.QueryRow(`SELECT id FROM sessions`).Scan(&got); err != nil {
-					t.Fatalf("read store under %q: %v", tc.dirName, err)
-				}
-				if got != "s1" {
-					t.Errorf("read back %q, want s1", got)
-				}
+				assertReadsSeedRow(t, db, tc.dirName)
 			}
-
-			entries, err := os.ReadDir(root)
-			if err != nil {
-				t.Fatalf("read %s: %v", root, err)
-			}
-			for _, e := range entries {
-				if e.Name() != tc.dirName {
-					t.Errorf("Open created %q outside the store directory — the path was truncated and mode=ro lost", e.Name())
-				}
-			}
+			assertNothingBeside(t, root, tc.dirName)
 		})
+	}
+}
+
+// assertPathRefused grades what Open returned for a store under dirName, a
+// path it must not accept.
+func assertPathRefused(t *testing.T, db *sql.DB, err error, dirName string) {
+	t.Helper()
+	if err == nil {
+		db.Close()
+		t.Errorf("Open accepted a %q path; it must refuse rather than let the driver write a stray database", dirName)
+	} else if !errors.Is(err, ErrUnsupportedPath) {
+		t.Errorf("Open error = %v, want ErrUnsupportedPath", err)
+	}
+}
+
+// assertReadsSeedRow requires db to be the store seedStore wrote.
+func assertReadsSeedRow(t *testing.T, db *sql.DB, dirName string) {
+	t.Helper()
+	var got string
+	if err := db.QueryRow(`SELECT id FROM sessions`).Scan(&got); err != nil {
+		t.Fatalf("read store under %q: %v", dirName, err)
+	}
+	if got != "s1" {
+		t.Errorf("read back %q, want s1", got)
+	}
+}
+
+// assertNothingBeside requires root to hold the store directory dirName and
+// nothing else.
+func assertNothingBeside(t *testing.T, root, dirName string) {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("read %s: %v", root, err)
+	}
+	for _, e := range entries {
+		if e.Name() != dirName {
+			t.Errorf("Open created %q outside the store directory — the path was truncated and mode=ro lost", e.Name())
+		}
 	}
 }

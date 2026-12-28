@@ -522,18 +522,7 @@ func TestCatalogCensusMatchesTheCommittedFigures(t *testing.T) {
 	var disagreed []string
 
 	measured.Recordings = forEachSidecarRecording(t, func(name string, ec *extendedCheck) {
-		if ec.ReproducesNothing() {
-			measured.Zero++
-		}
-		if ec.Fabricates() {
-			measured.Fabricated++
-		}
-		if ec.Diverges() {
-			measured.Divergent++
-		}
-		if divergesByCountsAndKinds(ec) {
-			measured.DivergentByCountsAndKinds++
-		}
+		measured.count(ec)
 		wide := divergesByOrderOrKinds(ec)
 		if wide {
 			wideSpelling++
@@ -603,6 +592,22 @@ func TestCatalogCensusMatchesTheCommittedFigures(t *testing.T) {
 		"to close. Paste this over censusOfTheCommittedCatalog, with a reason per moved "+
 		"figure in the PR body:\n\n%s",
 		strings.Join(moved, "; "), measured.literal())
+}
+
+// count adds one recording to every population whose predicate it satisfies.
+func (c *catalogCensus) count(ec *extendedCheck) {
+	if ec.ReproducesNothing() {
+		c.Zero++
+	}
+	if ec.Fabricates() {
+		c.Fabricated++
+	}
+	if ec.Diverges() {
+		c.Divergent++
+	}
+	if divergesByCountsAndKinds(ec) {
+		c.DivergentByCountsAndKinds++
+	}
 }
 
 // countSidecars returns how many recorded sidecars exist under the catalog and
@@ -857,14 +862,21 @@ func TestCensusDiffNamesEveryStaleShape(t *testing.T) {
 			if len(tc.want) == 0 {
 				return
 			}
-			lit := current.literal()
-			for _, f := range current.fields() {
-				if want := current.alignedFieldLine(f); !strings.Contains(lit, want) {
-					t.Errorf("literal() does not carry %s beside its measured value; "+
-						"want the line %q:\n%s", f.name, want, lit)
-				}
-			}
+			assertLiteralCarriesEveryField(t, current)
 		})
+	}
+}
+
+// assertLiteralCarriesEveryField requires c's pasteable literal to hold every
+// field's line, name and value together.
+func assertLiteralCarriesEveryField(t *testing.T, c catalogCensus) {
+	t.Helper()
+	lit := c.literal()
+	for _, f := range c.fields() {
+		if want := c.alignedFieldLine(f); !strings.Contains(lit, want) {
+			t.Errorf("literal() does not carry %s beside its measured value; "+
+				"want the line %q:\n%s", f.name, want, lit)
+		}
 	}
 }
 

@@ -39,14 +39,7 @@ func TestSignalHolds_CompactInProgress(t *testing.T) {
 		// every re-evaluation in that window must re-apply the hold, or the
 		// stale pre-compact turn_done leaks the session back to ready.
 		for pass := 1; pass <= 3; pass++ {
-			m := &SessionMetrics{LastEventType: "turn_done"}
-			h.Overlay(holdSID, m, holdT0.Add(time.Duration(pass)*30*time.Second))
-			if !m.CompactInProgress {
-				t.Fatalf("pass %d: the hold must re-apply — it is persistent, not consume-once", pass)
-			}
-			if !h.Held(holdSID, SignalCompactInProgress) {
-				t.Fatalf("pass %d: the hold must survive until boundary or timeout", pass)
-			}
+			assertCompactHoldReapplies(t, h, pass)
 		}
 	})
 
@@ -102,6 +95,20 @@ func TestSignalHolds_CompactInProgress(t *testing.T) {
 			t.Error("a pass with no metrics must leave the hold for a later one, not silently expire it")
 		}
 	})
+}
+
+// assertCompactHoldReapplies runs re-evaluation number pass, 30 s after the one
+// before it, and requires the hold to force working and to stay held.
+func assertCompactHoldReapplies(t *testing.T, h *SignalHolds, pass int) {
+	t.Helper()
+	m := &SessionMetrics{LastEventType: "turn_done"}
+	h.Overlay(holdSID, m, holdT0.Add(time.Duration(pass)*30*time.Second))
+	if !m.CompactInProgress {
+		t.Fatalf("pass %d: the hold must re-apply — it is persistent, not consume-once", pass)
+	}
+	if !h.Held(holdSID, SignalCompactInProgress) {
+		t.Fatalf("pass %d: the hold must survive until boundary or timeout", pass)
+	}
 }
 
 // TestSignalHolds_ReHoldRestartsTheTimeout pins the consequence of Hold

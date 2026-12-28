@@ -300,17 +300,9 @@ func TestSidecarReplayAgreesWithTheDaemonsOwnLog(t *testing.T) {
 		}
 	})
 
-	report := func(label string, items []string) {
-		if len(items) == 0 {
-			return
-		}
-		sort.Strings(items)
-		t.Errorf("%d %s (of %d sidecar-driven recordings):\n  %s",
-			len(items), label, checked, strings.Join(items, "\n  "))
-	}
-	report("recordings reproduce zero transitions where the daemon recorded at least one, "+
+	reportRecordings(t, checked, "recordings reproduce zero transitions where the daemon recorded at least one, "+
 		"so their goldens assert nothing — add to knownZeroTransition only with a reason", newZero)
-	report("recordings invent transitions the daemon never logged, so their goldens assert "+
+	reportRecordings(t, checked, "recordings invent transitions the daemon never logged, so their goldens assert "+
 		"something false — this is what over-eager classification looks like", newFabricated)
 
 	// Stale entries rot the lists into permanent excuses, so a fixed
@@ -326,6 +318,18 @@ func TestSidecarReplayAgreesWithTheDaemonsOwnLog(t *testing.T) {
 		}
 	}
 	t.Logf("checked %d sidecar-driven recordings", checked)
+}
+
+// reportRecordings fails the test when items is not empty, listing every item
+// under label. checked is how many recordings the walk graded.
+func reportRecordings(t *testing.T, checked int, label string, items []string) {
+	t.Helper()
+	if len(items) == 0 {
+		return
+	}
+	sort.Strings(items)
+	t.Errorf("%d %s (of %d sidecar-driven recordings):\n  %s",
+		len(items), label, checked, strings.Join(items, "\n  "))
 }
 
 func rel(root, path string) string {

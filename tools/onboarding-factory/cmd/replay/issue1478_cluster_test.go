@@ -61,6 +61,19 @@ var issue1478Rescued = []string{
 	"pi/regressions/full-lifecycle-toolcall/recordings/2026-04-26-11-31-28_irrlichd-unknown/transcript.jsonl",
 }
 
+// lostRescues returns the rescued recordings that reproduce zero transitions
+// under the current readBoundaryClusterWindow.
+func lostRescues(t *testing.T) []string {
+	t.Helper()
+	var lost []string
+	for _, rel := range issue1478Rescued {
+		if extendedCheckOf(t, rel).ReplayedCount == 0 {
+			lost = append(lost, rel)
+		}
+	}
+	return lost
+}
+
 // ceilingWitness is the recording that fabricates first as the window widens.
 // It is ALSO one of the two goldens #1342's rejected guard-narrowing broke —
 // two unrelated mechanisms reaching the same wall, which is why the ceiling is
@@ -94,12 +107,7 @@ func TestReadBoundaryClusterWindow_BothWallsAreMeasured(t *testing.T) {
 	// FLOOR. Below 3ms the window stops reaching the bursts it exists for.
 	t.Run("below the floor a rescue is lost", func(t *testing.T) {
 		withClusterWindow(t, 2*time.Millisecond, func() {
-			var lost []string
-			for _, rel := range issue1478Rescued {
-				if extendedCheckOf(t, rel).ReplayedCount == 0 {
-					lost = append(lost, rel)
-				}
-			}
+			lost := lostRescues(t)
 			if len(lost) == 0 {
 				t.Error("a 2ms window still rescues all three — the floor is not where the " +
 					"constant's doc comment says it is, so the value is unjustified from below")

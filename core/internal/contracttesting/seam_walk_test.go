@@ -426,15 +426,25 @@ func coveredArms(f seamFacts) map[string]bool {
 			if f.entryPoints[caller] || !isCovered(caller, covered, f) {
 				continue
 			}
-			for callee := range body {
-				if _, isArm := f.arms[callee]; isArm && !covered[callee] {
-					covered[callee] = true
-					changed = true
-				}
+			if coverArmsIn(body, covered, f) {
+				changed = true
 			}
 		}
 	}
 	return covered
+}
+
+// coverArmsIn marks every arm one function body mentions as covered, and
+// reports whether that covered an arm which was not covered before.
+func coverArmsIn(body, covered map[string]bool, f seamFacts) bool {
+	changed := false
+	for callee := range body {
+		if _, isArm := f.arms[callee]; isArm && !covered[callee] {
+			covered[callee] = true
+			changed = true
+		}
+	}
+	return changed
 }
 
 // isCovered reports whether caller may propagate coverage. A non-arm helper

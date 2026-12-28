@@ -124,22 +124,10 @@ func TestResolveBillingAttribution_NeverInfersALocalRuntime(t *testing.T) {
 		for _, local := range []bool{false, true} {
 			for _, hint := range hints {
 				for _, rl := range snapshots {
-					got := ResolveBillingAttribution(
-						&RouteObservation{Status: st, Endpoint: "http://127.0.0.1:1234", Local: local}, rl, hint)
+					route := &RouteObservation{Status: st, Endpoint: "http://127.0.0.1:1234", Local: local}
+					got := ResolveBillingAttribution(route, rl, hint)
 					seen++
-					if got.Outcome == OutcomeLocalRuntime {
-						t.Fatalf("status=%s local=%v hint=%q: Outcome = %q, which no observation can establish",
-							st, local, hint, got.Outcome)
-					}
-					if !slices.Contains(Outcomes, got.Outcome) {
-						t.Fatalf("status=%s local=%v hint=%q: Outcome %q is outside the closed set", st, local, hint, got.Outcome)
-					}
-					if !slices.Contains(BillingQualities, got.Quality) {
-						t.Fatalf("status=%s local=%v hint=%q: Quality %q is outside the closed set", st, local, hint, got.Quality)
-					}
-					if !slices.Contains(Charges, got.Charge) {
-						t.Fatalf("status=%s local=%v hint=%q: Charge %q is outside the closed set", st, local, hint, got.Charge)
-					}
+					assertClosedSetsWithoutLocalRuntime(t, route, hint, got)
 				}
 			}
 		}
@@ -148,6 +136,27 @@ func TestResolveBillingAttribution_NeverInfersALocalRuntime(t *testing.T) {
 	// above: absence of a finding and inability to look must not look alike.
 	if want := len(statuses) * 2 * len(hints) * len(snapshots); seen != want {
 		t.Fatalf("drove %d combinations, want %d — the table did not run", seen, want)
+	}
+}
+
+// assertClosedSetsWithoutLocalRuntime requires every enumerated field of got
+// to stay inside its closed set, and its Outcome never to be the local runtime
+// that no route observation can establish.
+func assertClosedSetsWithoutLocalRuntime(t *testing.T, route *RouteObservation, hint string, got BillingAttribution) {
+	t.Helper()
+	st, local := route.Status, route.Local
+	if got.Outcome == OutcomeLocalRuntime {
+		t.Fatalf("status=%s local=%v hint=%q: Outcome = %q, which no observation can establish",
+			st, local, hint, got.Outcome)
+	}
+	if !slices.Contains(Outcomes, got.Outcome) {
+		t.Fatalf("status=%s local=%v hint=%q: Outcome %q is outside the closed set", st, local, hint, got.Outcome)
+	}
+	if !slices.Contains(BillingQualities, got.Quality) {
+		t.Fatalf("status=%s local=%v hint=%q: Quality %q is outside the closed set", st, local, hint, got.Quality)
+	}
+	if !slices.Contains(Charges, got.Charge) {
+		t.Fatalf("status=%s local=%v hint=%q: Charge %q is outside the closed set", st, local, hint, got.Charge)
 	}
 }
 

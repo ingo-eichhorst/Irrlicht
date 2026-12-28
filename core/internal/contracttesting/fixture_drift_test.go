@@ -256,15 +256,7 @@ func (f *fixtureFacts) absorb(fset *token.FileSet, name string, isTest bool, fil
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			f.funcs[d.Name.Name] = d
-			if !isTest && d.Recv == nil {
-				f.shared[d.Name.Name] = true
-			}
-			if isTest && !driving && d.Body != nil {
-				for id := range identsIn(d.Body) {
-					f.honoured[id] = true
-				}
-			}
+			f.absorbFuncDecl(isTest, driving, d)
 		case *ast.GenDecl:
 			f.absorbGenDecl(fset, name, isTest, d)
 		}
@@ -272,6 +264,20 @@ func (f *fixtureFacts) absorb(fset *token.FileSet, name string, isTest bool, fil
 	if isTest && driving {
 		for id := range identsIn(file) {
 			f.spent[id] = true
+		}
+	}
+}
+
+// absorbFuncDecl records one function declaration, and the identifiers its body
+// honours when it belongs to a test file that drives no obligation.
+func (f *fixtureFacts) absorbFuncDecl(isTest, driving bool, d *ast.FuncDecl) {
+	f.funcs[d.Name.Name] = d
+	if !isTest && d.Recv == nil {
+		f.shared[d.Name.Name] = true
+	}
+	if isTest && !driving && d.Body != nil {
+		for id := range identsIn(d.Body) {
+			f.honoured[id] = true
 		}
 	}
 }
@@ -286,33 +292,50 @@ func (f *fixtureFacts) absorbGenDecl(fset *token.FileSet, file string, isTest bo
 	for _, spec := range d.Specs {
 		switch s := spec.(type) {
 		case *ast.TypeSpec:
-			if !isTest {
-				f.shared[s.Name.Name] = true
-			}
-			if st, ok := s.Type.(*ast.StructType); ok && s.Name.Name == "receiverBreak" {
-				f.absorbKnobFields(fset, file, st)
-			}
+			f.absorbTypeSpec(fset, file, isTest, s)
 		case *ast.ValueSpec:
-			if s.Type != nil {
-				inherited = ""
-				if id, ok := s.Type.(*ast.Ident); ok {
-					inherited = id.Name
-				}
-			}
-			for _, n := range s.Names {
-				if !isTest {
-					f.shared[n.Name] = true
-				}
+			inherited = specTypeName(s, inherited)
+			if !isTest {
+				bindNames(f.shared, s.Names)
 			}
 			if d.Tok == token.CONST && inherited != "" {
-				for _, n := range s.Names {
-					f.enumConsts = append(f.enumConsts, enumConst{name: n.Name, typ: inherited, where: where(fset, file, n.Pos())})
-				}
+				f.absorbEnumConsts(fset, file, inherited, s)
 			}
 			if d.Tok == token.VAR {
 				f.absorbFamily(s)
 			}
 		}
+	}
+}
+
+// absorbTypeSpec records one type declaration: its name when it is shared, and
+// its fields when it is receiverBreak itself.
+func (f *fixtureFacts) absorbTypeSpec(fset *token.FileSet, file string, isTest bool, s *ast.TypeSpec) {
+	if !isTest {
+		f.shared[s.Name.Name] = true
+	}
+	if st, ok := s.Type.(*ast.StructType); ok && s.Name.Name == "receiverBreak" {
+		f.absorbKnobFields(fset, file, st)
+	}
+}
+
+// specTypeName is the type name a const or var spec ends up with: its own, or
+// inherited when it names none. A type that is not a plain identifier has no
+// name and returns "".
+func specTypeName(s *ast.ValueSpec, inherited string) string {
+	if s.Type == nil {
+		return inherited
+	}
+	if id, ok := s.Type.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
+// absorbEnumConsts records every constant one spec declares under type typ.
+func (f *fixtureFacts) absorbEnumConsts(fset *token.FileSet, file, typ string, s *ast.ValueSpec) {
+	for _, n := range s.Names {
+		f.enumConsts = append(f.enumConsts, enumConst{name: n.Name, typ: typ, where: where(fset, file, n.Pos())})
 	}
 }
 
@@ -353,27 +376,33 @@ func (f *fixtureFacts) absorbFamily(s *ast.ValueSpec) {
 		if id, ok := lit.Type.(*ast.Ident); !ok || id.Name != "receiverFamily" {
 			continue
 		}
-		row := familyStatement{varName: s.Names[i].Name}
-		for _, elt := range lit.Elts {
-			kv, ok := elt.(*ast.KeyValueExpr)
-			if !ok {
-				continue
-			}
-			key, ok := kv.Key.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			switch key.Name {
-			case "entryPoint":
-				row.entryPoint = stringLit(kv.Value)
-			case "builders":
-				if id, ok := kv.Value.(*ast.Ident); ok {
-					row.builders = id.Name
-				}
+		f.families = append(f.families, familyStatementOf(s.Names[i].Name, lit))
+	}
+}
+
+// familyStatementOf reads the entry point and the builder table out of one
+// receiverFamily literal.
+func familyStatementOf(varName string, lit *ast.CompositeLit) familyStatement {
+	row := familyStatement{varName: varName}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch key.Name {
+		case "entryPoint":
+			row.entryPoint = stringLit(kv.Value)
+		case "builders":
+			if id, ok := kv.Value.(*ast.Ident); ok {
+				row.builders = id.Name
 			}
 		}
-		f.families = append(f.families, row)
 	}
+	return row
 }
 
 func where(fset *token.FileSet, file string, pos token.Pos) string {
@@ -458,35 +487,40 @@ func statementOf(name string, body ast.Node, shared map[string]bool) obligation 
 // evidence you can trust.
 func localsIn(body ast.Node) map[string]bool {
 	out := map[string]bool{}
-	add := func(exprs []ast.Expr) {
-		for _, e := range exprs {
-			if id, ok := e.(*ast.Ident); ok {
-				out[id.Name] = true
-			}
-		}
-	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
 			if n.Tok == token.DEFINE {
-				add(n.Lhs)
+				bindExprs(out, n.Lhs)
 			}
 		case *ast.ValueSpec:
-			for _, id := range n.Names {
-				out[id.Name] = true
-			}
+			bindNames(out, n.Names)
 		case *ast.RangeStmt:
-			add([]ast.Expr{n.Key, n.Value})
+			bindExprs(out, []ast.Expr{n.Key, n.Value})
 		case *ast.FuncLit:
 			for _, p := range n.Type.Params.List {
-				for _, id := range p.Names {
-					out[id.Name] = true
-				}
+				bindNames(out, p.Names)
 			}
 		}
 		return true
 	})
 	return out
+}
+
+// bindNames adds every identifier's name to set.
+func bindNames(set map[string]bool, ids []*ast.Ident) {
+	for _, id := range ids {
+		set[id.Name] = true
+	}
+}
+
+// bindExprs adds the name of every expression that is a plain identifier to set.
+func bindExprs(set map[string]bool, exprs []ast.Expr) {
+	for _, e := range exprs {
+		if id, ok := e.(*ast.Ident); ok {
+			set[id.Name] = true
+		}
+	}
 }
 
 // obligationsOfEntryPoint reads the entry point's statement: one obligation per
@@ -534,14 +568,7 @@ func obligationsOfBuilderTable(fn *ast.FuncDecl, shared map[string]bool) []oblig
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
-		if !ok {
-			return true
-		}
-		arr, ok := lit.Type.(*ast.ArrayType)
-		if !ok {
-			return true
-		}
-		if id, ok := arr.Elt.(*ast.Ident); !ok || id.Name != "armBuilder" {
+		if !ok || !isArmBuilderTable(lit) {
 			return true
 		}
 		for _, elt := range lit.Elts {
@@ -558,6 +585,16 @@ func obligationsOfBuilderTable(fn *ast.FuncDecl, shared map[string]bool) []oblig
 		return false
 	})
 	return out
+}
+
+// isArmBuilderTable reports whether lit is a slice or array of armBuilder.
+func isArmBuilderTable(lit *ast.CompositeLit) bool {
+	arr, ok := lit.Type.(*ast.ArrayType)
+	if !ok {
+		return false
+	}
+	id, ok := arr.Elt.(*ast.Ident)
+	return ok && id.Name == "armBuilder"
 }
 
 // builderRow reads one armBuilder element, keyed or positional. Both spellings
@@ -639,37 +676,43 @@ func TestTheEntryPointAndItsSelfTestsStateTheSameFixture(t *testing.T) {
 
 	for _, fam := range f.families {
 		t.Run(fam.varName, func(t *testing.T) {
-			entryFn, ok := f.funcs[fam.entryPoint]
-			if !ok {
-				t.Fatalf("%s names entry point %q, which this package does not declare", fam.varName, fam.entryPoint)
-			}
-			buildersFn, ok := f.funcs[fam.builders]
-			if !ok {
-				t.Fatalf("%s names builder table %q, which this package does not declare", fam.varName, fam.builders)
-			}
-
-			entry := obligationsOfEntryPoint(entryFn, f.shared)
-			self := obligationsOfBuilderTable(buildersFn, f.shared)
-			// Extraction guards first. "The two sides agree" is trivially true of
-			// two empty statements, and an extractor that stopped matching would
-			// report exactly that (AGENTS.md: a verification mechanism must fail
-			// loudly when it cannot run).
-			if len(entry) == 0 {
-				t.Fatalf("no t.Run obligation was extracted from %s — the rule below would pass by finding nothing", fam.entryPoint)
-			}
-			if len(self) == 0 {
-				t.Fatalf("no armBuilder row was extracted from %s — the rule below would pass by finding nothing", fam.builders)
-			}
-			if !slices.ContainsFunc(entry, func(ob obligation) bool { return len(ob.literals) > 0 }) {
-				t.Fatalf("not one obligation of %s carries a literal — every input this rule exists to compare has vanished from the extraction, "+
-					"which is indistinguishable from two sides that agree", fam.entryPoint)
-			}
-
+			entry, self := mustExtractStatements(t, f, fam)
 			for _, msg := range compareStatements(fam.varName, entry, self) {
 				t.Error(msg)
 			}
 		})
 	}
+}
+
+// mustExtractStatements reads both statements of one family, and ends the test
+// when either side cannot be read.
+func mustExtractStatements(t *testing.T, f fixtureFacts, fam familyStatement) (entry, self []obligation) {
+	t.Helper()
+	entryFn, ok := f.funcs[fam.entryPoint]
+	if !ok {
+		t.Fatalf("%s names entry point %q, which this package does not declare", fam.varName, fam.entryPoint)
+	}
+	buildersFn, ok := f.funcs[fam.builders]
+	if !ok {
+		t.Fatalf("%s names builder table %q, which this package does not declare", fam.varName, fam.builders)
+	}
+
+	entry = obligationsOfEntryPoint(entryFn, f.shared)
+	self = obligationsOfBuilderTable(buildersFn, f.shared)
+	// "The two sides agree" is trivially true of two empty statements, and an
+	// extractor that stopped matching would report exactly that (AGENTS.md: a
+	// verification mechanism must fail loudly when it cannot run).
+	if len(entry) == 0 {
+		t.Fatalf("no t.Run obligation was extracted from %s — the rule below would pass by finding nothing", fam.entryPoint)
+	}
+	if len(self) == 0 {
+		t.Fatalf("no armBuilder row was extracted from %s — the rule below would pass by finding nothing", fam.builders)
+	}
+	if !slices.ContainsFunc(entry, func(ob obligation) bool { return len(ob.literals) > 0 }) {
+		t.Fatalf("not one obligation of %s carries a literal — every input this rule exists to compare has vanished from the extraction, "+
+			"which is indistinguishable from two sides that agree", fam.entryPoint)
+	}
+	return entry, self
 }
 
 // --- rule 2: every receiverBreak knob is still spent ---

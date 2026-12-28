@@ -123,23 +123,30 @@ func TestSessionError_RecordedOnBothRoutingPaths(t *testing.T) {
 					"The fold must live in applyMetadata, the only function BOTH routing "+
 					"paths call.", tc.name)
 			}
-			if m.SessionError.Phase != ErrorPhaseRetrying {
-				t.Errorf("Phase = %q, want retrying", m.SessionError.Phase)
-			}
-			if m.SessionError.HTTPStatus == nil || *m.SessionError.HTTPStatus != 429 {
-				t.Errorf("HTTPStatus = %v, want 429", m.SessionError.HTTPStatus)
-			}
-			// The fractional retry delay must survive: claudecode writes
-			// retryInMs as a float (616.4520045919932 in the recordings), so a
-			// millisecond-int field would silently truncate it.
-			if m.SessionError.RetryIn == nil {
-				t.Fatal("RetryIn is nil")
-			}
-			if got := *m.SessionError.RetryIn; got <= 616*time.Millisecond || got >= 617*time.Millisecond {
-				t.Errorf("RetryIn = %v, want a fractional ~616.45ms — an int-milliseconds "+
-					"field would have truncated this", got)
-			}
+			assertRetryingAfter616ms(t, m.SessionError)
 		})
+	}
+}
+
+// assertRetryingAfter616ms requires the phase, the status and the retry delay
+// of a retrying 429 line that carries "retry_in_ms": 616.45.
+func assertRetryingAfter616ms(t *testing.T, se *SessionError) {
+	t.Helper()
+	if se.Phase != ErrorPhaseRetrying {
+		t.Errorf("Phase = %q, want retrying", se.Phase)
+	}
+	if se.HTTPStatus == nil || *se.HTTPStatus != 429 {
+		t.Errorf("HTTPStatus = %v, want 429", se.HTTPStatus)
+	}
+	// The fractional retry delay must survive: claudecode writes
+	// retryInMs as a float (616.4520045919932 in the recordings), so a
+	// millisecond-int field would silently truncate it.
+	if se.RetryIn == nil {
+		t.Fatal("RetryIn is nil")
+	}
+	if got := *se.RetryIn; got <= 616*time.Millisecond || got >= 617*time.Millisecond {
+		t.Errorf("RetryIn = %v, want a fractional ~616.45ms — an int-milliseconds "+
+			"field would have truncated this", got)
 	}
 }
 

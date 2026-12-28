@@ -458,11 +458,7 @@ func (e *Engine) rekey(ev Event) {
 	// (deleted since its candidate), the entries describe the same logical
 	// session, and leaving them under the old id double-counts it in the
 	// summary's user-visible "N agents need attention".
-	for i := range e.window {
-		if e.window[i].sessionID == ev.OldSessionID {
-			e.window[i].sessionID = ev.SessionID
-		}
-	}
+	e.renameInWindow(ev.OldSessionID, ev.SessionID)
 	old, ok := e.sessions[ev.OldSessionID]
 	if !ok {
 		return
@@ -473,13 +469,26 @@ func (e *Engine) rekey(ev Event) {
 		e.sessions[ev.SessionID] = old
 		return
 	}
-	// Both ids were observed (the promotion raced real updates): merge. The
-	// newer state wins; a tie keeps the record already under the real id,
-	// which is where live updates land — and its label/project/parent stay
-	// for the same reason. When both strands agree on the state, the
-	// continuous run began at the earlier change: the surviving hold-down
-	// may be the earlier strand's, and the run start must not postdate the
-	// arm that produced it.
+	// Both ids were observed (the promotion raced real updates): merge.
+	mergeSession(dst, old)
+}
+
+// renameInWindow moves the burst-window entries recorded under oldID to newID.
+func (e *Engine) renameInWindow(oldID, newID string) {
+	for i := range e.window {
+		if e.window[i].sessionID == oldID {
+			e.window[i].sessionID = newID
+		}
+	}
+}
+
+// mergeSession merges old, the record a rekey moves away from, into dst, the
+// record already under the real id. The newer state wins; a tie keeps dst,
+// which is where live updates land — and its label/project/parent stay for the
+// same reason. When both strands agree on the state, the continuous run began
+// at the earlier change: the surviving hold-down may be the earlier strand's,
+// and the run start must not postdate the arm that produced it.
+func mergeSession(dst, old *session) {
 	switch {
 	case old.state == dst.state:
 		if old.stateAt.Before(dst.stateAt) {

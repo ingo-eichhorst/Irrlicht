@@ -91,13 +91,40 @@ func randDelta(rng *rand.Rand, cfg Config) time.Duration {
 
 func runStorm(t *testing.T, rng *rand.Rand, seed int64, iter int) {
 	t.Helper()
+	s := newStorm(t, rng, seed, iter)
+	steps := 20 + rng.Intn(41)
+	for n := 0; n < steps; n++ {
+		s.now = s.now.Add(randDelta(rng, s.cfg))
+		s.step(n)
+	}
+}
+
+// storm is one generated event sequence: the engine under test, the oracle
+// that grades it, and the generator state the steps draw from.
+type storm struct {
+	t    *testing.T
+	rng  *rand.Rand
+	seed int64
+	iter int
+	cfg  Config
+	eng  *Engine
+	o    *stormOracle
+
+	universe []string
+	parentOf map[string]string
+	rekeyed  int
+
+	start time.Time
+	now   time.Time
+	log   []string
+}
+
+func newStorm(t *testing.T, rng *rand.Rand, seed int64, iter int) *storm {
+	t.Helper()
 	cfg := DefaultConfig()
 	if rng.Intn(2) == 0 {
 		cfg = fastConfig()
 	}
-	eng := New(cfg)
-	o := newStormOracle(cfg)
-
 	base := 1 + rng.Intn(6)
 	universe := make([]string, 0, base+8)
 	parentOf := map[string]string{}
@@ -108,107 +135,145 @@ func runStorm(t *testing.T, rng *rand.Rand, seed int64, iter int) {
 			parentOf[id] = "parent-of-" + id
 		}
 	}
-	daemons := []string{"d0", "d1"}
-	rekeyed := 0
-
 	start := time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)
-	now := start
-	var log []string
-	fail := func(format string, args ...any) {
-		t.Fatalf("storm seed=%d iteration=%d: %s\ncfg: %+v\nsequence:\n%s",
-			seed, iter, fmt.Sprintf(format, args...), cfg, strings.Join(log, "\n"))
+	return &storm{
+		t: t, rng: rng, seed: seed, iter: iter,
+		cfg: cfg, eng: New(cfg), o: newStormOracle(cfg),
+		universe: universe, parentOf: parentOf,
+		start: start, now: start,
 	}
-	afterCall := func(pushes []Push) {
-		if len(pushes) > 0 {
-			log = append(log, fmt.Sprintf("   -> %d push(es): %+v", len(pushes), pushes))
-		}
-		o.checkPushes(fail, pushes, now)
-		// After firing due timers at now, every remaining timer is strictly
-		// in the future — a NextWake at or before now means fireDue missed
-		// one.
-		if wake, ok := eng.NextWake(); ok && !wake.After(now) {
-			fail("NextWake %v not after now %v", wake, now)
-		}
-	}
-	handle := func(desc string, ev Event) {
-		log = append(log, fmt.Sprintf("t=%-12s %s", now.Sub(start), desc))
-		pushes := eng.Handle(ev, now)
-		afterCall(pushes)
-		o.applyEvent(ev, now)
-	}
+}
 
-	steps := 20 + rng.Intn(41)
-	for s := 0; s < steps; s++ {
-		now = now.Add(randDelta(rng, cfg))
-		switch roll := rng.Intn(100); {
-		case roll < 55: // session update
-			id := universe[rng.Intn(len(universe))]
-			var st State
-			if rec, known := o.sessions[id]; known && rng.Intn(4) == 0 {
-				st = rec.state // explicit duplicate same-state update
-			} else {
-				jumps := append(allStates, State("compacting"))
-				st = jumps[rng.Intn(len(jumps))]
-			}
-			label := "L-" + id
-			if rng.Intn(3) == 0 {
-				label = ""
-			}
-			ev := Event{Kind: EventSessionUpdate, SessionID: id, ParentID: parentOf[id], State: st, Label: label, Project: "proj"}
-			handle(fmt.Sprintf("update %s state=%s parent=%q label=%q", id, st, ev.ParentID, label), ev)
-		case roll < 63: // delete
-			id := universe[rng.Intn(len(universe))]
-			handle("delete "+id, Event{Kind: EventSessionDelete, SessionID: id})
-		case roll < 70: // rekey
-			// Old ids are drawn from the non-subagent pool: parentage never
-			// flips on the real wire, and letting a moved record change
-			// parent under an id's fixed ParentID would make I1's "at push
-			// time" ambiguous inside a single call.
-			old := universe[rng.Intn(len(universe))]
-			if parentOf[old] != "" {
-				continue
-			}
-			var target string
-			if rng.Intn(5) < 3 {
-				target = fmt.Sprintf("r%d", rekeyed)
-				rekeyed++
-				universe = append(universe, target)
-			} else {
-				target = universe[rng.Intn(len(universe))]
-			}
-			handle(fmt.Sprintf("rekey %s -> %s", old, target), Event{Kind: EventRekey, OldSessionID: old, SessionID: target})
-		case roll < 78: // flap burst: distinct sessions hit waiting almost at once
-			for i := 0; i < 3+rng.Intn(4) && i < len(universe); i++ {
-				id := universe[(s+i)%len(universe)]
-				now = now.Add(time.Duration(rng.Intn(3)) * time.Millisecond)
-				ev := Event{Kind: EventSessionUpdate, SessionID: id, ParentID: parentOf[id], State: StateWorking, Label: "L-" + id}
-				handle(fmt.Sprintf("burst update %s state=working parent=%q", id, ev.ParentID), ev)
-				ev.State = StateWaiting
-				handle(fmt.Sprintf("burst update %s state=waiting parent=%q", id, ev.ParentID), ev)
-			}
-		case roll < 86: // daemon flap
-			id := daemons[rng.Intn(len(daemons))]
-			if rng.Intn(2) == 0 {
-				handle("daemon down "+id, Event{Kind: EventDaemonDown, DaemonID: id, DaemonLabel: "mac-" + id})
-			} else {
-				handle("daemon up "+id, Event{Kind: EventDaemonUp, DaemonID: id, DaemonLabel: "mac-" + id})
-			}
-		case roll < 90: // malformed frames
-			garbage := []Event{
-				{Kind: EventKind("bogus"), SessionID: "s0"},
-				{Kind: EventSessionUpdate, State: StateWaiting},
-				{Kind: EventRekey, SessionID: "x"},
-				{Kind: EventRekey, OldSessionID: "x"},
-				{Kind: EventDaemonDown},
-				{Kind: EventDaemonUp},
-			}
-			ev := garbage[rng.Intn(len(garbage))]
-			handle(fmt.Sprintf("garbage kind=%s", ev.Kind), ev)
-		default: // tick
-			log = append(log, fmt.Sprintf("t=%-12s tick", now.Sub(start)))
-			afterCall(eng.Tick(now))
-		}
+func (s *storm) fail(format string, args ...any) {
+	s.t.Helper()
+	s.t.Fatalf("storm seed=%d iteration=%d: %s\ncfg: %+v\nsequence:\n%s",
+		s.seed, s.iter, fmt.Sprintf(format, args...), s.cfg, strings.Join(s.log, "\n"))
+}
+
+// record adds one line to the sequence a failure prints.
+func (s *storm) record(desc string) {
+	s.log = append(s.log, fmt.Sprintf("t=%-12s %s", s.now.Sub(s.start), desc))
+}
+
+// afterCall grades what one engine call emitted.
+func (s *storm) afterCall(pushes []Push) {
+	if len(pushes) > 0 {
+		s.log = append(s.log, fmt.Sprintf("   -> %d push(es): %+v", len(pushes), pushes))
 	}
+	s.o.checkPushes(s.fail, pushes, s.now)
+	// After firing due timers at now, every remaining timer is strictly
+	// in the future — a NextWake at or before now means fireDue missed
+	// one.
+	if wake, ok := s.eng.NextWake(); ok && !wake.After(s.now) {
+		s.fail("NextWake %v not after now %v", wake, s.now)
+	}
+}
+
+func (s *storm) handle(desc string, ev Event) {
+	s.record(desc)
+	pushes := s.eng.Handle(ev, s.now)
+	s.afterCall(pushes)
+	s.o.applyEvent(ev, s.now)
+}
+
+// anyID draws one of the ids the storm has used so far.
+func (s *storm) anyID() string {
+	return s.universe[s.rng.Intn(len(s.universe))]
+}
+
+// step rolls the event kind for step n and plays it.
+func (s *storm) step(n int) {
+	switch roll := s.rng.Intn(100); {
+	case roll < 55:
+		s.sessionUpdate()
+	case roll < 63:
+		id := s.anyID()
+		s.handle("delete "+id, Event{Kind: EventSessionDelete, SessionID: id})
+	case roll < 70:
+		s.rekey()
+	case roll < 78:
+		s.flapBurst(n)
+	case roll < 86:
+		s.daemonFlap()
+	case roll < 90:
+		s.malformedFrame()
+	default:
+		s.record("tick")
+		s.afterCall(s.eng.Tick(s.now))
+	}
+}
+
+func (s *storm) sessionUpdate() {
+	id := s.anyID()
+	var st State
+	if rec, known := s.o.sessions[id]; known && s.rng.Intn(4) == 0 {
+		st = rec.state // explicit duplicate same-state update
+	} else {
+		jumps := append(allStates, State("compacting"))
+		st = jumps[s.rng.Intn(len(jumps))]
+	}
+	label := "L-" + id
+	if s.rng.Intn(3) == 0 {
+		label = ""
+	}
+	ev := Event{Kind: EventSessionUpdate, SessionID: id, ParentID: s.parentOf[id], State: st, Label: label, Project: "proj"}
+	s.handle(fmt.Sprintf("update %s state=%s parent=%q label=%q", id, st, ev.ParentID, label), ev)
+}
+
+func (s *storm) rekey() {
+	// Old ids are drawn from the non-subagent pool: parentage never
+	// flips on the real wire, and letting a moved record change
+	// parent under an id's fixed ParentID would make I1's "at push
+	// time" ambiguous inside a single call.
+	old := s.anyID()
+	if s.parentOf[old] != "" {
+		return
+	}
+	var target string
+	if s.rng.Intn(5) < 3 {
+		target = fmt.Sprintf("r%d", s.rekeyed)
+		s.rekeyed++
+		s.universe = append(s.universe, target)
+	} else {
+		target = s.anyID()
+	}
+	s.handle(fmt.Sprintf("rekey %s -> %s", old, target), Event{Kind: EventRekey, OldSessionID: old, SessionID: target})
+}
+
+// flapBurst drives distinct sessions, starting at the offset-th, to waiting
+// almost at once.
+func (s *storm) flapBurst(offset int) {
+	for i := 0; i < 3+s.rng.Intn(4) && i < len(s.universe); i++ {
+		id := s.universe[(offset+i)%len(s.universe)]
+		s.now = s.now.Add(time.Duration(s.rng.Intn(3)) * time.Millisecond)
+		ev := Event{Kind: EventSessionUpdate, SessionID: id, ParentID: s.parentOf[id], State: StateWorking, Label: "L-" + id}
+		s.handle(fmt.Sprintf("burst update %s state=working parent=%q", id, ev.ParentID), ev)
+		ev.State = StateWaiting
+		s.handle(fmt.Sprintf("burst update %s state=waiting parent=%q", id, ev.ParentID), ev)
+	}
+}
+
+func (s *storm) daemonFlap() {
+	daemons := []string{"d0", "d1"}
+	id := daemons[s.rng.Intn(len(daemons))]
+	if s.rng.Intn(2) == 0 {
+		s.handle("daemon down "+id, Event{Kind: EventDaemonDown, DaemonID: id, DaemonLabel: "mac-" + id})
+	} else {
+		s.handle("daemon up "+id, Event{Kind: EventDaemonUp, DaemonID: id, DaemonLabel: "mac-" + id})
+	}
+}
+
+func (s *storm) malformedFrame() {
+	garbage := []Event{
+		{Kind: EventKind("bogus"), SessionID: "s0"},
+		{Kind: EventSessionUpdate, State: StateWaiting},
+		{Kind: EventRekey, SessionID: "x"},
+		{Kind: EventRekey, OldSessionID: "x"},
+		{Kind: EventDaemonDown},
+		{Kind: EventDaemonUp},
+	}
+	ev := garbage[s.rng.Intn(len(garbage))]
+	s.handle(fmt.Sprintf("garbage kind=%s", ev.Kind), ev)
 }
 
 // stormOracle is an independent trace grader: it keeps just enough
@@ -278,30 +343,38 @@ func (o *stormOracle) checkPushes(fail func(string, ...any), pushes []Push, now 
 		case PushSummary:
 			o.checkSummaryPush(fail, i, p)
 		case PushDaemonDown:
-			d := o.daemons[p.Payload.DaemonID]
-			if d == nil || d.downSince.IsZero() {
-				fail("push %d: I7: daemon_down for %q which is not down", i, p.Payload.DaemonID)
-			}
-			if now.Sub(d.downSince) < o.cfg.DaemonGrace {
-				fail("push %d: I7: daemon_down after %v, grace is %v", i, now.Sub(d.downSince), o.cfg.DaemonGrace)
-			}
-			if p.TTL != o.cfg.TTLDaemon || p.Urgency != UrgencyNormal || !p.Renotify || p.Topic != "daemon:"+p.Payload.DaemonID {
-				fail("push %d: I8: daemon_down headers wrong: %+v", i, p)
-			}
-			d.bannerShown = true
+			o.checkDaemonDownPush(fail, i, p, now)
 		case PushDaemonUp:
-			d := o.daemons[p.Payload.DaemonID]
-			if d == nil || !d.bannerShown {
-				fail("push %d: daemon_up with no outstanding banner for %q", i, p.Payload.DaemonID)
-			}
-			if p.TTL != o.cfg.TTLDaemon || p.Urgency != UrgencyNormal || p.Renotify || p.Topic != "daemon:"+p.Payload.DaemonID {
-				fail("push %d: I8: daemon_up headers wrong (Renotify must be false): %+v", i, p)
-			}
-			d.bannerShown = false
+			o.checkDaemonUpPush(fail, i, p)
 		default:
 			fail("push %d: unknown push kind %q", i, p.Payload.Kind)
 		}
 	}
+}
+
+func (o *stormOracle) checkDaemonDownPush(fail func(string, ...any), i int, p Push, now time.Time) {
+	d := o.daemons[p.Payload.DaemonID]
+	if d == nil || d.downSince.IsZero() {
+		fail("push %d: I7: daemon_down for %q which is not down", i, p.Payload.DaemonID)
+	}
+	if now.Sub(d.downSince) < o.cfg.DaemonGrace {
+		fail("push %d: I7: daemon_down after %v, grace is %v", i, now.Sub(d.downSince), o.cfg.DaemonGrace)
+	}
+	if p.TTL != o.cfg.TTLDaemon || p.Urgency != UrgencyNormal || !p.Renotify || p.Topic != "daemon:"+p.Payload.DaemonID {
+		fail("push %d: I8: daemon_down headers wrong: %+v", i, p)
+	}
+	d.bannerShown = true
+}
+
+func (o *stormOracle) checkDaemonUpPush(fail func(string, ...any), i int, p Push) {
+	d := o.daemons[p.Payload.DaemonID]
+	if d == nil || !d.bannerShown {
+		fail("push %d: daemon_up with no outstanding banner for %q", i, p.Payload.DaemonID)
+	}
+	if p.TTL != o.cfg.TTLDaemon || p.Urgency != UrgencyNormal || p.Renotify || p.Topic != "daemon:"+p.Payload.DaemonID {
+		fail("push %d: I8: daemon_up headers wrong (Renotify must be false): %+v", i, p)
+	}
+	d.bannerShown = false
 }
 
 func (o *stormOracle) checkSessionPush(fail func(string, ...any), i int, p Push, now time.Time) {
@@ -349,6 +422,13 @@ func (o *stormOracle) checkSessionPush(fail func(string, ...any), i int, p Push,
 		rec.ident.lastWaitingPush = now
 	}
 
+	o.checkBurstBound(fail, i, now)
+	o.checkSessionHeaders(fail, i, edge, p)
+}
+
+// checkBurstBound grades one session push against the sliding-window bound
+// and records it.
+func (o *stormOracle) checkBurstBound(fail func(string, ...any), i int, now time.Time) {
 	inWindow := 1
 	for _, pt := range o.pushTimes {
 		if now.Sub(pt) < o.cfg.BurstWindow {
@@ -359,7 +439,9 @@ func (o *stormOracle) checkSessionPush(fail func(string, ...any), i int, p Push,
 		fail("push %d: I5: %d session pushes inside one %v window (threshold %d)", i, inWindow, o.cfg.BurstWindow, o.cfg.BurstThreshold)
 	}
 	o.pushTimes = append(o.pushTimes, now)
+}
 
+func (o *stormOracle) checkSessionHeaders(fail func(string, ...any), i int, edge State, p Push) {
 	wantTTL, wantUrgency := o.cfg.TTLWaiting, UrgencyHigh
 	switch edge {
 	case StateReady:
@@ -367,7 +449,7 @@ func (o *stormOracle) checkSessionPush(fail func(string, ...any), i int, p Push,
 	case StateError:
 		wantTTL = o.cfg.TTLError
 	}
-	if p.TTL != wantTTL || p.Urgency != wantUrgency || !p.Renotify || p.Topic != id {
+	if p.TTL != wantTTL || p.Urgency != wantUrgency || !p.Renotify || p.Topic != p.Payload.SessionID {
 		fail("push %d: I8: %s push headers wrong: %+v", i, edge, p)
 	}
 }
@@ -396,77 +478,97 @@ func (o *stormOracle) checkSummaryPush(fail func(string, ...any), i int, p Push)
 func (o *stormOracle) applyEvent(ev Event, now time.Time) {
 	switch ev.Kind {
 	case EventSessionUpdate:
-		if ev.SessionID == "" {
-			return
-		}
-		o.everSeen[ev.SessionID] = true
-		rec := o.sessions[ev.SessionID]
-		if rec == nil {
-			o.sessions[ev.SessionID] = &oracleSession{ident: &oracleIdentity{}, state: ev.State, stateAt: now, parent: ev.ParentID}
-			return
-		}
-		rec.parent = ev.ParentID
-		if ev.State != rec.state {
-			rec.state, rec.stateAt = ev.State, now
-		}
+		o.applyUpdate(ev, now)
 	case EventSessionDelete:
 		delete(o.sessions, ev.SessionID)
 	case EventRekey:
-		if ev.OldSessionID == "" || ev.SessionID == "" || ev.OldSessionID == ev.SessionID {
-			return
-		}
-		old := o.sessions[ev.OldSessionID]
-		if old == nil {
-			return
-		}
-		delete(o.sessions, ev.OldSessionID)
-		o.everSeen[ev.SessionID] = true
-		dst := o.sessions[ev.SessionID]
-		if dst == nil {
-			o.sessions[ev.SessionID] = old
-			return
-		}
-		// Mirror the engine's merge: newer state wins (tie keeps the
-		// destination), same-state strands date the run from the earlier
-		// change, cooldown stamps take the per-edge max.
-		switch {
-		case old.state == dst.state:
-			if old.stateAt.Before(dst.stateAt) {
-				dst.stateAt = old.stateAt
-			}
-		case old.stateAt.After(dst.stateAt):
-			dst.state, dst.stateAt = old.state, old.stateAt
-		}
-		if old.ident.lastWaitingPush.After(dst.ident.lastWaitingPush) {
-			dst.ident.lastWaitingPush = old.ident.lastWaitingPush
-		}
-		if old.ident.lastReadyPush.After(dst.ident.lastReadyPush) {
-			dst.ident.lastReadyPush = old.ident.lastReadyPush
-		}
-		if old.ident.lastErrorPush.After(dst.ident.lastErrorPush) {
-			dst.ident.lastErrorPush = old.ident.lastErrorPush
-		}
+		o.applyRekey(ev)
 	case EventDaemonDown:
-		if ev.DaemonID == "" {
-			return
-		}
-		d := o.daemons[ev.DaemonID]
-		if d == nil {
-			d = &oracleDaemon{}
-			o.daemons[ev.DaemonID] = d
-		}
-		if d.downSince.IsZero() {
-			d.downSince = now
-		}
+		o.applyDaemonDown(ev, now)
 	case EventDaemonUp:
-		if ev.DaemonID == "" {
-			return
-		}
-		d := o.daemons[ev.DaemonID]
-		if d == nil {
-			o.daemons[ev.DaemonID] = &oracleDaemon{}
-			return
-		}
-		d.downSince = time.Time{}
+		o.applyDaemonUp(ev)
 	}
+}
+
+func (o *stormOracle) applyUpdate(ev Event, now time.Time) {
+	if ev.SessionID == "" {
+		return
+	}
+	o.everSeen[ev.SessionID] = true
+	rec := o.sessions[ev.SessionID]
+	if rec == nil {
+		o.sessions[ev.SessionID] = &oracleSession{ident: &oracleIdentity{}, state: ev.State, stateAt: now, parent: ev.ParentID}
+		return
+	}
+	rec.parent = ev.ParentID
+	if ev.State != rec.state {
+		rec.state, rec.stateAt = ev.State, now
+	}
+}
+
+func (o *stormOracle) applyRekey(ev Event) {
+	if ev.OldSessionID == "" || ev.SessionID == "" || ev.OldSessionID == ev.SessionID {
+		return
+	}
+	old := o.sessions[ev.OldSessionID]
+	if old == nil {
+		return
+	}
+	delete(o.sessions, ev.OldSessionID)
+	o.everSeen[ev.SessionID] = true
+	dst := o.sessions[ev.SessionID]
+	if dst == nil {
+		o.sessions[ev.SessionID] = old
+		return
+	}
+	mergeOracleSession(dst, old)
+}
+
+// mergeOracleSession mirrors the engine's merge: newer state wins (tie keeps
+// the destination), same-state strands date the run from the earlier change,
+// cooldown stamps take the per-edge max.
+func mergeOracleSession(dst, old *oracleSession) {
+	switch {
+	case old.state == dst.state:
+		if old.stateAt.Before(dst.stateAt) {
+			dst.stateAt = old.stateAt
+		}
+	case old.stateAt.After(dst.stateAt):
+		dst.state, dst.stateAt = old.state, old.stateAt
+	}
+	if old.ident.lastWaitingPush.After(dst.ident.lastWaitingPush) {
+		dst.ident.lastWaitingPush = old.ident.lastWaitingPush
+	}
+	if old.ident.lastReadyPush.After(dst.ident.lastReadyPush) {
+		dst.ident.lastReadyPush = old.ident.lastReadyPush
+	}
+	if old.ident.lastErrorPush.After(dst.ident.lastErrorPush) {
+		dst.ident.lastErrorPush = old.ident.lastErrorPush
+	}
+}
+
+func (o *stormOracle) applyDaemonDown(ev Event, now time.Time) {
+	if ev.DaemonID == "" {
+		return
+	}
+	d := o.daemons[ev.DaemonID]
+	if d == nil {
+		d = &oracleDaemon{}
+		o.daemons[ev.DaemonID] = d
+	}
+	if d.downSince.IsZero() {
+		d.downSince = now
+	}
+}
+
+func (o *stormOracle) applyDaemonUp(ev Event) {
+	if ev.DaemonID == "" {
+		return
+	}
+	d := o.daemons[ev.DaemonID]
+	if d == nil {
+		o.daemons[ev.DaemonID] = &oracleDaemon{}
+		return
+	}
+	d.downSince = time.Time{}
 }

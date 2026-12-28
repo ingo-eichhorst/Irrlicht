@@ -76,37 +76,50 @@ func TestRowRefusesRatherThanPrintingZeros(t *testing.T) {
 		t.Run(tc.what, func(t *testing.T) {
 			line := tc.row.Render(testWidth)
 			if tc.wantRefusal == "" {
-				if strings.Contains(line, Marker) {
-					t.Fatalf("a row built from real samples rendered as %s: %q", Marker, line)
-				}
-				if !figureRE.MatchString(line) {
-					t.Fatalf("a row built from real samples rendered no figure: %q", line)
-				}
-				for _, want := range []string{"median 4.0ms", "min 3.0ms", "n=3"} {
-					if !strings.Contains(line, want) {
-						t.Errorf("figure is missing %q: %q", want, line)
-					}
-				}
+				assertRowFigure(t, line, "median 4.0ms", "min 3.0ms", "n=3")
 				return
 			}
-			if !strings.Contains(line, Marker) {
-				t.Errorf("row did not mark itself %s: %q", Marker, line)
-			}
-			if !strings.Contains(line, tc.wantRefusal) {
-				t.Errorf("row did not name its reason (want a fragment %q): %q", tc.wantRefusal, line)
-			}
-			// The property, rather than the message: a row that cannot be
-			// measured renders no number a reader could carry off as this
-			// probe's cost.
-			if m := figureRE.FindString(line); m != "" {
-				t.Errorf("an unmeasurable row rendered the figure %q — this is the 0.0ms failure #1572 was filed about: %q", m, line)
-			}
-			for _, tok := range []string{"p99 ", "n="} {
-				if strings.Contains(line, tok) {
-					t.Errorf("an unmeasurable row rendered %q, which reads as part of a figure: %q", tok, line)
-				}
-			}
+			assertRowRefusal(t, line, tc.wantRefusal)
 		})
+	}
+}
+
+// assertRowFigure requires a rendered row to carry a figure made of wants.
+func assertRowFigure(t *testing.T, line string, wants ...string) {
+	t.Helper()
+	if strings.Contains(line, Marker) {
+		t.Fatalf("a row built from real samples rendered as %s: %q", Marker, line)
+	}
+	if !figureRE.MatchString(line) {
+		t.Fatalf("a row built from real samples rendered no figure: %q", line)
+	}
+	for _, want := range wants {
+		if !strings.Contains(line, want) {
+			t.Errorf("figure is missing %q: %q", want, line)
+		}
+	}
+}
+
+// assertRowRefusal requires a rendered row to refuse, to name reason, and to
+// carry nothing that reads as a figure.
+func assertRowRefusal(t *testing.T, line, reason string) {
+	t.Helper()
+	if !strings.Contains(line, Marker) {
+		t.Errorf("row did not mark itself %s: %q", Marker, line)
+	}
+	if !strings.Contains(line, reason) {
+		t.Errorf("row did not name its reason (want a fragment %q): %q", reason, line)
+	}
+	// The property, rather than the message: a row that cannot be
+	// measured renders no number a reader could carry off as this
+	// probe's cost.
+	if m := figureRE.FindString(line); m != "" {
+		t.Errorf("an unmeasurable row rendered the figure %q — this is the 0.0ms failure #1572 was filed about: %q", m, line)
+	}
+	for _, tok := range []string{"p99 ", "n="} {
+		if strings.Contains(line, tok) {
+			t.Errorf("an unmeasurable row rendered %q, which reads as part of a figure: %q", tok, line)
+		}
 	}
 }
 
@@ -196,23 +209,30 @@ func TestRateRefusesRatherThanRoundingToZero(t *testing.T) {
 				}
 			}
 
-			rate, ok := rateOf(tc.bytes, tc.population)
-			if tc.wantRate == "" {
-				if ok {
-					t.Fatalf("rateOf(%d, %d) produced %q; it must refuse", tc.bytes, tc.population, rate)
-				}
-				return
-			}
-			if !ok {
-				t.Fatalf("rateOf(%d, %d) refused a rate that exists", tc.bytes, tc.population)
-			}
-			if rate != tc.wantRate {
-				t.Errorf("rateOf(%d, %d) = %q, want %q", tc.bytes, tc.population, rate, tc.wantRate)
-			}
-			if zeroShaped(rate) {
-				t.Errorf("rateOf(%d, %d) rendered %q, which reads as zero", tc.bytes, tc.population, rate)
-			}
+			assertRateOf(t, tc.bytes, tc.population, tc.wantRate)
 		})
+	}
+}
+
+// assertRateOf requires rateOf to print want exactly, or to refuse when want
+// is "".
+func assertRateOf(t *testing.T, bytes, population int, want string) {
+	t.Helper()
+	rate, ok := rateOf(bytes, population)
+	if want == "" {
+		if ok {
+			t.Fatalf("rateOf(%d, %d) produced %q; it must refuse", bytes, population, rate)
+		}
+		return
+	}
+	if !ok {
+		t.Fatalf("rateOf(%d, %d) refused a rate that exists", bytes, population)
+	}
+	if rate != want {
+		t.Errorf("rateOf(%d, %d) = %q, want %q", bytes, population, rate, want)
+	}
+	if zeroShaped(rate) {
+		t.Errorf("rateOf(%d, %d) rendered %q, which reads as zero", bytes, population, rate)
 	}
 }
 
@@ -268,21 +288,7 @@ func TestWithRateNamesWhatItCouldNotDo(t *testing.T) {
 	})
 
 	t.Run("a refused rate says NO RATE and prints no quotient", func(t *testing.T) {
-		line := base().WithRate(0, 3209, "commits across all refs").Render(testWidth)
-		if !strings.Contains(line, "NO RATE") {
-			t.Errorf("a rate that could not be computed did not say so: %q", line)
-		}
-		if !strings.Contains(line, "cost of the WALK") {
-			t.Errorf("a refused rate did not say what the row DOES report: %q", line)
-		}
-		// The property: the duration survives (the walk really was measured)
-		// while nothing zero-shaped is attached to it.
-		if !figureRE.MatchString(line) {
-			t.Errorf("refusing the rate threw away the duration, which WAS measured: %q", line)
-		}
-		if strings.Contains(line, "= 0") || strings.Contains(line, "0 bytes each") {
-			t.Errorf("a refused rate still rendered a zero: %q", line)
-		}
+		assertRateRefusal(t, base().WithRate(0, 3209, "commits across all refs").Render(testWidth))
 	})
 
 	t.Run("a rate cannot be attached to a row that already refused", func(t *testing.T) {
@@ -291,6 +297,26 @@ func TestWithRateNamesWhatItCouldNotDo(t *testing.T) {
 			t.Errorf("a refused row grew a rate: %q", line)
 		}
 	})
+}
+
+// assertRateRefusal requires a rendered row to keep its duration while saying
+// that it has no rate.
+func assertRateRefusal(t *testing.T, line string) {
+	t.Helper()
+	if !strings.Contains(line, "NO RATE") {
+		t.Errorf("a rate that could not be computed did not say so: %q", line)
+	}
+	if !strings.Contains(line, "cost of the WALK") {
+		t.Errorf("a refused rate did not say what the row DOES report: %q", line)
+	}
+	// The property: the duration survives (the walk really was measured)
+	// while nothing zero-shaped is attached to it.
+	if !figureRE.MatchString(line) {
+		t.Errorf("refusing the rate threw away the duration, which WAS measured: %q", line)
+	}
+	if strings.Contains(line, "= 0") || strings.Contains(line, "0 bytes each") {
+		t.Errorf("a refused rate still rendered a zero: %q", line)
+	}
 }
 
 // TestRenderRefusesWhenNothingWasMeasured grades the block rather than the row.
@@ -310,19 +336,9 @@ func TestRenderRefusesWhenNothingWasMeasured(t *testing.T) {
 
 	t.Run("every row refused", func(t *testing.T) {
 		_, err := Render("all refused", nil, []Row{bad, Refused("kitten.window", "no kitty")})
-		if err == nil {
-			t.Fatal("a report in which nothing was measured was accepted")
-		}
-		if !strings.Contains(err.Error(), "measured NOTHING") {
-			t.Errorf("refusal does not name the shape: %v", err)
-		}
 		// Both names, so the operator can see whether this is one missing binary
 		// or a plan that stopped measuring.
-		for _, want := range []string{"tmux.list_clients", "kitten.window"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("refusal does not name %s: %v", want, err)
-			}
-		}
+		assertMeasuredNothing(t, err, "tmux.list_clients", "kitten.window")
 	})
 
 	t.Run("a partial run succeeds and says it is partial", func(t *testing.T) {
@@ -330,15 +346,7 @@ func TestRenderRefusesWhenNothingWasMeasured(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a run that measured something must not refuse: %v", err)
 		}
-		if !strings.Contains(block, "INCOMPLETE: 1 of 2") {
-			t.Errorf("block does not declare itself incomplete, so it can be pasted as complete:\n%s", block)
-		}
-		if !strings.Contains(block, "tmux.list_clients") || !strings.Contains(block, "no tmux socket") {
-			t.Errorf("block does not carry the refused row's reason:\n%s", block)
-		}
-		if !strings.Contains(block, "conditions line") {
-			t.Errorf("block dropped the conditions, which are half of what makes a figure readable:\n%s", block)
-		}
+		assertPartialBlock(t, block)
 	})
 
 	t.Run("a complete run declares nothing incomplete", func(t *testing.T) {
@@ -352,6 +360,38 @@ func TestRenderRefusesWhenNothingWasMeasured(t *testing.T) {
 			t.Errorf("a fully measured block claims to be incomplete:\n%s", block)
 		}
 	})
+}
+
+// assertMeasuredNothing requires err to refuse a report in which no row was
+// measured, naming every probe in wantNames.
+func assertMeasuredNothing(t *testing.T, err error, wantNames ...string) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("a report in which nothing was measured was accepted")
+	}
+	if !strings.Contains(err.Error(), "measured NOTHING") {
+		t.Errorf("refusal does not name the shape: %v", err)
+	}
+	for _, want := range wantNames {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal does not name %s: %v", want, err)
+		}
+	}
+}
+
+// assertPartialBlock grades the block of a run with one measured row and the
+// refused tmux.list_clients row.
+func assertPartialBlock(t *testing.T, block string) {
+	t.Helper()
+	if !strings.Contains(block, "INCOMPLETE: 1 of 2") {
+		t.Errorf("block does not declare itself incomplete, so it can be pasted as complete:\n%s", block)
+	}
+	if !strings.Contains(block, "tmux.list_clients") || !strings.Contains(block, "no tmux socket") {
+		t.Errorf("block does not carry the refused row's reason:\n%s", block)
+	}
+	if !strings.Contains(block, "conditions line") {
+		t.Errorf("block dropped the conditions, which are half of what makes a figure readable:\n%s", block)
+	}
 }
 
 func TestByteCountGroupsThousands(t *testing.T) {
