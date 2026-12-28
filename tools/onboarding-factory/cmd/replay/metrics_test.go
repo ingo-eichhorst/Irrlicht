@@ -62,7 +62,8 @@ func TestFinalizeSummaryTasks(t *testing.T) {
 // TestFinalizeSummaryDirectContext pins the adapters whose parsers provide a
 // complete context vector. Antigravity reads it from SQLite. DSH reads it from
 // its durable transcript. A percentage the agent reported itself is passed on
-// alone. Other cumulative-token adapters remain unchanged.
+// without tokens, and with the window if it reported one. Other
+// cumulative-token adapters remain unchanged.
 func TestFinalizeSummaryDirectContext(t *testing.T) {
 	storeMetrics := &tailer.SessionMetrics{
 		TotalTokens:        16353,
@@ -82,6 +83,7 @@ func TestFinalizeSummaryDirectContext(t *testing.T) {
 		{name: "dsh surfaces the durable context vector", adapter: "dsh", metrics: storeMetrics, wantTotalToks: 16353, wantCtxWindow: 1048576, wantCtxUtilPos: true},
 		{name: "other adapter leaves it zero", adapter: "claudecode", metrics: storeMetrics, wantTotalToks: 0, wantCtxWindow: 0, wantCtxUtilPos: false},
 		{name: "kiro-ide surfaces the fill it reports as a percentage", adapter: "kiro-ide", metrics: &tailer.SessionMetrics{ContextUtilization: 3.01}, wantCtxUtilPos: true},
+		{name: "kiro-ide surfaces the window it reports", adapter: "kiro-ide", metrics: &tailer.SessionMetrics{ContextUtilization: 3.01, ContextWindow: 256000}, wantCtxWindow: 256000, wantCtxUtilPos: true},
 		{name: "antigravity with no store stays zero", adapter: "antigravity", metrics: &tailer.SessionMetrics{ModelName: "gemini-3.5-flash"}, wantTotalToks: 0, wantCtxWindow: 0, wantCtxUtilPos: false},
 	}
 	for _, tc := range tests {

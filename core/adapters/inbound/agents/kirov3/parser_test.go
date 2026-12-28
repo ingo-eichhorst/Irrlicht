@@ -149,6 +149,34 @@ func TestParser_Metrics_ModelAndContext(t *testing.T) {
 	}
 }
 
+// TestParser_ContextWindow reads the window that Kiro 1.7.76 writes to
+// session.json. Kiro names the model it belongs to, so one that names another
+// model than the session's is not taken, and a session on "auto" has none.
+func TestParser_ContextWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name, meta string
+		want       int64
+	}{
+		{"of the session's model", `{"modelId":"qwen3-coder-next","skillCatalogueContextWindow":{"modelId":"qwen3-coder-next","tokens":256000}}`, 256000},
+		{"of another model", `{"modelId":"qwen3-coder-next","skillCatalogueContextWindow":{"modelId":"other","tokens":200000}}`, 0},
+		{"auto", `{"modelId":"auto","skillCatalogueContextWindow":{"modelId":"auto"}}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(kirov3test.CopyHome(t), ideSessionRel)
+			if err := os.WriteFile(filepath.Join(dir, MetaFilename), []byte(tc.meta), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			m := tail(t, tailer.NewTranscriptTailer(filepath.Join(dir, TranscriptFilename), &Parser{}, "kiro-ide"))
+			if m.ContextWindow != tc.want {
+				t.Errorf("ContextWindow = %d, want %d", m.ContextWindow, tc.want)
+			}
+			if math.Abs(m.ContextUtilization-2.1326000690460205) > 1e-9 || m.TotalTokens != 0 {
+				t.Errorf("ContextUtilization = %v, TotalTokens = %d; want the row's own percentage and no tokens", m.ContextUtilization, m.TotalTokens)
+			}
+		})
+	}
+}
+
 // TestParser_UnknownRowsSkip pins that a row type this parser does not know
 // never stops the tail or changes the state: the store has no row-level
 // version, and a later Kiro will add row types. The same holds for an

@@ -43,6 +43,24 @@ type Meta struct {
 	Status          string   `json:"status"`
 	ParentSessionID string   `json:"parentSessionId"`
 	CreatedReason   string   `json:"createdReason"`
+	// Window is the context window beside the model it belongs to. Kiro IDE
+	// 1.7.76 and kiro-cli 3.14.0 write it; the 1.5.49 and 1.6.2 sessions in
+	// testdata/ have none, and a session on "auto" names the model only.
+	Window struct {
+		ModelID string `json:"modelId"`
+		Tokens  int64  `json:"tokens"`
+	} `json:"skillCatalogueContextWindow"`
+}
+
+// ContextWindow returns the window of the session's model in tokens, or 0 when
+// Kiro wrote none or wrote it for another model. Kiro divides by this number:
+// in the six recordings of replaydata/agents/kiro-ide that carry session.json,
+// each contextUsage percentage of it is a whole number of tokens.
+func (m *Meta) ContextWindow() int64 {
+	if m.Window.ModelID != m.ModelID {
+		return 0
+	}
+	return m.Window.Tokens
 }
 
 // ParentID returns the session's parent when it is a subagent child, else "".
