@@ -34,8 +34,8 @@ driver_red() { # <label> <section> <anchor> <replacement> <want>
 chat_red() { # same arguments
   assert_red "chat: $1" "$CHAT" "$3" "$4" "FAIL: $5" "KIRO_IDE_DRIVER_TEST_WATCHDOG_S=25 KIRO_IDE_DRIVER_TEST_ONLY=$2 bash $DRIVER_TEST"
 }
-scrub_red() { # <label> <anchor> <replacement> <want>
-  assert_red "scrub: $1" "$SCRUB" "$2" "$3" "FAIL: $4" "bash $SCRUB_TEST"
+scrub_red() { # <label> <section> <anchor> <replacement> <want>
+  assert_red "scrub: $1" "$SCRUB" "$3" "$4" "FAIL: $5" "KIRO_IDE_SCRUB_TEST_ONLY=$2 bash $SCRUB_TEST"
 }
 
 # A section name the driver test does not have must fail it without a FAIL: line,
@@ -170,60 +170,75 @@ chat_red "no time limit" start \
   "a page list that never comes: exit code"
 
 # ── scrub-recording.mjs ──────────────────────────────────────────────────────
-scrub_red "the system prompt kept" \
+scrub_red "the system prompt kept" clean \
   '    "payload.content": "[vendor system prompt removed]",' '    "payload.content": KEEP,' \
   "gone: System Prompt"
-scrub_red "the session context kept" \
+scrub_red "the session context kept" clean \
   '  agent_note: { "payload.content": "[session context removed]" },' '  agent_note: { "payload.content": KEEP },' \
   "gone: session_context"
-scrub_red "the trace id kept" \
+scrub_red "the trace id kept" clean \
   '    "payload._meta.traceparent": ZERO_TRACE,' '    "payload._meta.traceparent": KEEP,' \
   "gone: 00-0af7651916cd43dd8448eb211c80319c"
-scrub_red "the request ids kept" \
+scrub_red "the request ids kept" clean \
   '    "payload.requestIds[]": ZERO_UUID,' '    "payload.requestIds[]": KEEP,' \
   "gone: 7b1f6cf4"
-scrub_red "rows not filled up" \
+scrub_red "rows not filled up" clean \
   'return clean + " ".repeat(Math.max(spare, 0));' 'return clean;' \
   "every row keeps its byte length"
-scrub_red "an unknown row type passed on" \
-  '  if (!Object.hasOwn(ROWS, type)) return [`row type "${type}"`];' '  if (!Object.hasOwn(ROWS, type)) return [];' \
+scrub_red "an unknown row type passed on" unknown \
+  'return [notListed(`row type "${type}"`)];' 'return [];' \
   "a row type: refused"
-scrub_red "an unknown field passed on" \
-  'unknown.push(`field ${at} of a ${type} row`);' '{}' \
+scrub_red "an unknown field passed on" unknown \
+  'unknown.push(`field ${at} of ${where}`);' '{}' \
   "a number: refused"
-scrub_red "a refused recording written all the same" \
+scrub_red "a refused recording written all the same" unknown \
   '  if (problems.length === 0) cleaned.forEach' '  cleaned.forEach' \
   "a row type: the files are as they were"
-scrub_red "a mail address passed on" \
-  '    problems.push(...hostTraces(name, after));' '    ;' \
+scrub_red "a mail address passed on" personal \
+  ', ...hostTraces(name, after));' ');' \
   "a mail address: refused"
-scrub_red "the user name passed on" \
+scrub_red "the user name passed on" personal \
   '      if (holdsWord(after, word))' '      if (false)' \
   "the user name: refused"
-scrub_red "a name with a dot never found" \
+scrub_red "a name with a dot never found" personal \
   '  return new RegExp(' '  if (word.includes(".")) return false;
   return new RegExp(' \
   "a user name with a dot: refused"
-scrub_red "a home path outside the workspace passed on" \
+scrub_red "a home path outside the workspace passed on" personal \
   '  const pairs = [[process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"]]' '  const pairs = [[process.env.KIRO_HOME, "/kiro-home"], [workspace, "/workspace"], [process.env.HOME, "/h"]]' \
   "a file outside the workspace: refused"
-scrub_red "a row that grew" \
+scrub_red "a row that grew" grown \
   '    if (spare < 0) problems.add' '    if (false) problems.add' \
   "a short workspace path: says what"
-scrub_red "--check blind for a home directory" \
+scrub_red "--check blind for a home directory" check \
   '  ["a home directory", /\/(?:Users|home)\/[^/"\s]+/],' '' \
   "a home directory: red"
-scrub_red "--check blind for a temp directory" \
+scrub_red "--check blind for a temp directory" check \
   '  ["a temp directory of the host", /\/(?:private|tmp|var\/folders)\//],' '' \
   "a temp directory: red"
-scrub_red "--check blind for an account id" \
+scrub_red "--check blind for an account id" check \
   '  ["an AWS account or profile id", /\barn:aws/],' '' \
   "an account id: red"
-scrub_red "--check blind for text to remove" \
-  '      if (after !== text) problems.push' '      if (false) problems.push' \
+scrub_red "--check blind for text to remove" check \
+  'after === text ? []' 'true ? []' \
   "a trace id put back: red"
-scrub_red "--check of nothing passes" \
-  $'  const files = recordingFiles(dir);\n  if (!files.some(isTranscript)) return [`${dir} has no transcript.jsonl: nothing was checked`];' '  const files = recordingFiles(dir);' \
+scrub_red "an unknown empty list passed on" unknown \
+  ' && Object.keys(value).length > 0;' ';' \
+  "an empty list: refused"
+scrub_red "a session.json that is a list passed on" unknown \
+  ' || Array.isArray(doc)) return' ') return' \
+  "a session.json that is a list: refused"
+scrub_red "session.json passed on unseen" unknown \
+  ', "transcript.json": cleanSession };' ' };' \
+  "a field of session.json: refused"
+scrub_red "the workspace of session.json kept" check \
+  '"workspacePaths[]": "/workspace"' '"workspacePaths[]": KEEP' \
+  "another workspace put back into session.json: red"
+scrub_red "a broken session.json passed on" unknown \
+  'problems: ["session.json is no JSON object"] };' 'problems: [] };' \
+  "a broken session.json: refused"
+scrub_red "--check of nothing passes" check \
+  $'  const files = recordingFiles(dir);\n  if (!files.includes("transcript.jsonl")) return [`${dir} has no transcript.jsonl: nothing was checked`];' '  const files = recordingFiles(dir);' \
   "a directory without a transcript is no pass"
 
 finish

@@ -348,12 +348,17 @@ type catalogCensus struct {
 // only. In 2-15 it has one after the second turn, misses the one the daemon
 // logged 2.0 s after the ! command's records, and starts from ready where the
 // daemon admitted the session as working. No other field moved.
+//
+// #2192's first half of the core scenarios, 1-1, 1-3, 1-8, 2-13, 2-17 and 5-2 on
+// Kiro IDE 1.7.76, adds six to each of the same three fields. All six diverge
+// for the reason 2-1 does: each golden has one transition more than the
+// daemon's log, that first ready → working. No other field moved.
 var censusOfTheCommittedCatalog = catalogCensus{
-	Recordings:                457,
+	Recordings:                463,
 	Zero:                      2,
 	Fabricated:                3,
-	Divergent:                 208,
-	DivergentByCountsAndKinds: 207,
+	Divergent:                 214,
+	DivergentByCountsAndKinds: 213,
 	UnpairedSidecars:          0,
 	PairedButUngraded:         118,
 }

@@ -131,7 +131,7 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics.go:388-397`) matc
 | `TranscriptPathAware` | vibe, kiro-cli, antigravity, kiro-ide |
 | `pendingContributor` | claude-code |
 | `ParserStateProvider` | claude-code, codex, dsh, vibe (3.x token cursor) |
-| `ReplayStoreStager` | antigravity |
+| `ReplayStoreStager` | antigravity, kiro-ide |
 | `SubagentCounter` | claude-code, copilot |
 
 `core/pkg/tailer/parser.go:381-509`.

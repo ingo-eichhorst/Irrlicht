@@ -24,6 +24,7 @@
     "flickers_by_reason": {
       "force ready→working on first activity": 1
     },
+    "context_utilization_percentage": 3.0136719,
     "execution_confidence": 100
   },
   "transitions": [

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # kiro-ide-scrub_test.sh — scrub-recording.mjs, and every committed kiro-ide
 # recording held to its --check (#2192).
+#
+#   KIRO_IDE_SCRUB_TEST_ONLY=<section>   run one section (the mutation suites')
 
 set -uo pipefail
 
@@ -14,7 +16,8 @@ done
 TMP="$(mktemp -d)"; TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 
-fails=0
+fails=0; SECTIONS_RUN=0; ONLY="${KIRO_IDE_SCRUB_TEST_ONLY:-}"
+section() { [[ -z "$ONLY" || "$1" == "$ONLY" ]] || return 1; SECTIONS_RUN=$((SECTIONS_RUN + 1)); echo "== $2 =="; }   # key title
 pass() { echo "  PASS: $1"; }
 fail() { echo "  FAIL: $1 — $2"; fails=$((fails + 1)); }
 assert_eq() { if [[ "$3" == "$2" ]]; then pass "$1"; else fail "$1" "expected [$2] got [$3]"; fi; }   # label want got
@@ -26,7 +29,7 @@ TRACE="00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 REQUEST="7b1f6cf4-0000-4000-8000-00000000abcd"
 
 # recording <name> [extra transcript row] stages a raw recording: Kiro's row
-# types as 1.7.76 writes them, with made-up personal values.
+# types and its session.json as 1.7.76 writes them, with made-up personal values.
 recording() {
   local d="$TMP/$1"
   mkdir -p "$d"
@@ -38,14 +41,30 @@ recording() {
     printf '{"id":"d","timestamp":"t","payload":{"type":"turn_end","stopReason":"end_turn","executionId":"e","turnId":"e"}}\n'
     printf '{"id":"e","timestamp":"t","payload":{"type":"session_start","agentType":"default-v2","content":"# Kiro - System Prompt. Home Directory: %s, and much more vendor text","messageId":"m"}}\n' "$HOME"
   } > "$d/transcript.jsonl"
+  jq -n --arg w "$WORK" '{schemaVersion:"1.0.0",id:"sess_1",title:"Ok",agentMode:"vibe",workspacePaths:[$w],rootPaths:[$w],
+    modelId:"qwen3-coder-next",modelNamedBy:{modelId:"qwen3-coder-next",by:"client"},ftaEnabled:false,
+    skillCatalogueContextWindow:{modelId:"qwen3-coder-next",tokens:256000},status:"idle",
+    _meta:{kiro:{policyPreset:["edit-workspace"],settings:{goal:{enabled:false}}}}}' > "$d/transcript.json"
   printf '{"seq":1,"kind":"transcript_new","transcript_path":"%s/sessions/h/sess_1/messages.jsonl","cwd":"%s"}\n' "$STORE" "$WORK" > "$d/events.jsonl"
   cp -R "$d" "$d.raw"
 }
 line_sizes() { LC_ALL=C awk '{ print length($0) }' "$1"; }
 scrub() { OUT="$(KIRO_HOME="$STORE" node "$SCRUB" "$TMP/$1" "$WORK" 2>&1)"; RC=$?; }
 check() { OUT="$(node "$SCRUB" --check "$1" 2>&1)"; RC=$?; }
+refused() { # <name> <label> <reason>
+  scrub "$1"
+  assert_eq "$2: refused" 1 "$RC"
+  assert_has "$2: says what" "$3" "$OUT"
+  if diff -r "$TMP/$1" "$TMP/$1.raw" >/dev/null; then pass "$2: the files are as they were"; else fail "$2: the files are as they were" "they changed"; fi
+}
+# session <name> <jq program> stages a recording whose session.json that program changed.
+session() {
+  recording "$1"
+  jq "$2" "$TMP/$1.raw/transcript.json" > "$TMP/$1/transcript.json"
+  cp "$TMP/$1/transcript.json" "$TMP/$1.raw/transcript.json"
+}
 
-echo "== a raw recording is cleaned =="
+if section clean "a raw recording is cleaned"; then
 recording good
 scrub good
 ALL="$(cat "$TMP/good"/*)"
@@ -59,26 +78,40 @@ assert_eq "the rows the replay reads are untouched" \
   "$(jq -c 'select(.payload.type == "turn_end")' "$TMP/good.raw/transcript.jsonl")" "$(jq -c 'select(.payload.type == "turn_end")' "$TMP/good/transcript.jsonl")"
 assert_eq "the prompt is kept" "Say ok, grüße" "$(jq -r 'select(.payload.type == "user") | .payload.content' "$TMP/good/transcript.jsonl")"
 assert_eq "the store and the workspace get fixed names" "/kiro-home/sessions/h/sess_1/messages.jsonl /workspace" "$(jq -r '"\(.transcript_path) \(.cwd)"' "$TMP/good/events.jsonl")"
+assert_eq "session.json: the paths get the fixed name, the model stays" '["/workspace"] ["/workspace"] qwen3-coder-next' \
+  "$(jq -r '"\(.workspacePaths) \(.rootPaths) \(.modelId)"' "$TMP/good/transcript.json")"
+assert_eq "session.json: nothing else changed" "$(jq -S 'del(.workspacePaths, .rootPaths)' "$TMP/good.raw/transcript.json")" \
+  "$(jq -S 'del(.workspacePaths, .rootPaths)' "$TMP/good/transcript.json")"
 check "$TMP/good"
 assert_eq "and it passes its own check" "0:" "$RC:$OUT"
 
-echo "== what nobody has looked at is refused, and nothing is written =="
-refused() { # <name> <label> <reason>
-  scrub "$1"
-  assert_eq "$2: refused" 1 "$RC"
-  assert_has "$2: says what" "$3" "$OUT"
-  if diff -r "$TMP/$1" "$TMP/$1.raw" >/dev/null; then pass "$2: the files are as they were"; else fail "$2: the files are as they were" "they changed"; fi
-}
+fi
+if section unknown "what nobody has looked at is refused, and nothing is written"; then
 recording new-type '{"id":"x","timestamp":"t","payload":{"type":"account_info","plan":"free"}}'
 refused new-type "a row type" 'row type "account_info"'
 recording new-field '{"id":"x","timestamp":"t","payload":{"type":"turn_start","executionId":"e","region":"eu"}}'
 refused new-field "a field" "field payload.region of a turn_start row"
 recording new-number '{"id":"x","timestamp":"t","payload":{"type":"turn_start","account":123456789012}}'
 refused new-number "a number" "field payload.account of a turn_start row"
+recording new-list '{"id":"x","timestamp":"t","payload":{"type":"turn_start","accounts":[]}}'
+refused new-list "an empty list" "field payload.accounts of a turn_start row"
+recording filled-list '{"id":"x","timestamp":"t","payload":{"type":"user","content":"ok","documents":[{"name":"client.pdf"}]}}'
+refused filled-list "an entry in a list seen empty so far" "field payload.documents[].name of a user row"
 recording broken-line '{"id":"x","timestamp"'
 refused broken-line "a broken line" "is not JSON"
+session session-field '.accountId = "123456789012"'
+refused session-field "a field of session.json" "field accountId of session.json"
+session session-empty '.trust = {"client-project": {}}'
+refused session-empty "an empty object in session.json" "field trust.client-project of session.json"
+session session-list '[]'
+refused session-list "a session.json that is a list" "session.json is no JSON object"
+recording session-broken; printf '{"id":' | tee "$TMP/session-broken/transcript.json" > "$TMP/session-broken.raw/transcript.json"
+refused session-broken "a broken session.json" "session.json is no JSON object"
 
-echo "== personal text in a field that is kept is refused =="
+fi
+if section personal "personal text in a field that is kept is refused"; then
+session session-title '.title = "Write to someone@example.com"'
+refused session-title "a mail address in the title of session.json" "a mail address"
 recording mail '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"write to someone@example.com"}}'
 refused mail "a mail address" "a mail address"
 recording name "{\"id\":\"x\",\"timestamp\":\"t\",\"payload\":{\"type\":\"assistant\",\"content\":\"hello $ME, ok\"}}"
@@ -91,13 +124,15 @@ echo 'const os = require("os"); os.userInfo = () => ({ username: "first.last" })
 recording dotted '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"hello first.last."}}'
 NODE_OPTIONS="--require=$TMP/dotted.cjs" refused dotted "a user name with a dot" "still holds the user name"
 
-echo "== a row that would get longer is refused =="
+fi
+if section grown "a row that would get longer is refused"; then
 recording grown '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"see /w1/x"}}'
 WORK_BEFORE="$WORK"; WORK=/w1
 refused grown "a short workspace path" "grew by 7 bytes"
 WORK="$WORK_BEFORE"
 
-echo "== run-cell.sh cleans before it grades =="
+fi
+if section run-cell "run-cell.sh cleans before it grades"; then
 RUN_CELL="$DIR/../run-cell.sh"
 BLOCK="$(sed -n '/^# BEGIN scrub_recording$/,/^# END scrub_recording$/p' "$RUN_CELL")"
 assert_has "the block is there" 'node "$SCRUBBER"' "$BLOCK"
@@ -123,7 +158,8 @@ assert_has "a refused one is written down" "manifest: scrub_refused" "$OUT"
 rig 1 other
 assert_eq "a column without a cleaner is left alone" "went on" "$OUT"
 
-echo "== promote-recording.sh asks again =="
+fi
+if section promote "promote-recording.sh asks again"; then
 PROMOTE="$ROOT/tools/promote-recording.sh"
 BLOCK="$(sed -n '/^# BEGIN scrub_check$/,/^# END scrub_check$/p' "$PROMOTE")"
 assert_has "the block is there" 'node "$SCRUBBER" --check' "$BLOCK"
@@ -145,7 +181,8 @@ assert_eq "a cleaned one is" "0:went on" "$RC:$OUT"
 promote kiro-cli "$TMP/staged.raw"
 assert_eq "a column without a cleaner is not asked" "0:went on" "$RC:$OUT"
 
-echo "== --check finds each kind of trace in a recording that has one =="
+fi
+if section check "--check finds each kind of trace in a recording that has one"; then
 plant() { # <label> <text for the reply> <want>
   recording planted; scrub planted
   printf '{"id":"x","timestamp":"t","payload":{"type":"assistant","content":"%s"}}\n' "$2" >> "$TMP/planted/transcript.jsonl"
@@ -162,10 +199,18 @@ recording traced; scrub traced
 sed "s/00-0\{32\}-0\{16\}-00/$TRACE/" "$TMP/traced/transcript.jsonl" > "$TMP/t" && mv "$TMP/t" "$TMP/traced/transcript.jsonl"
 check "$TMP/traced"
 assert_has "a trace id put back: red" "still holds text that is to be removed" "$OUT"
+recording rooted; scrub rooted; cp "$TMP/rooted/transcript.json" "$TMP/rooted.clean"
+jq '.workspacePaths = ["/srv/client"]' "$TMP/rooted.clean" > "$TMP/rooted/transcript.json"
+check "$TMP/rooted"
+assert_has "another workspace put back into session.json: red" "transcript.json still holds text that is to be removed" "$OUT"
+jq '.region = "eu"' "$TMP/rooted.clean" > "$TMP/rooted/transcript.json"
+check "$TMP/rooted"
+assert_has "an unknown field in session.json: red" "field region of session.json" "$OUT"
 mkdir -p "$TMP/empty"; check "$TMP/empty"
 assert_has "a directory without a transcript is no pass" "nothing was checked" "$OUT"
 
-echo "== every committed kiro-ide recording =="
+fi
+if section committed "every committed kiro-ide recording"; then
 n=0
 for rec in "$COLUMN"/scenarios/*/recordings/*/; do
   [[ -d "$rec" ]] || continue
@@ -174,6 +219,8 @@ for rec in "$COLUMN"/scenarios/*/recordings/*/; do
   assert_eq "${rec#"$COLUMN"/scenarios/}" "0:" "$RC:$OUT"
 done
 if (( n > 0 )); then pass "$n looked at"; else fail "there is a recording to look at" "found none under $COLUMN/scenarios"; fi
+fi
 
+if (( SECTIONS_RUN == 0 )); then echo "kiro-ide-scrub_test: no section named '$ONLY'"; exit 1; fi
 if (( fails > 0 )); then echo "kiro-ide-scrub_test: $fails FAILED"; exit 1; fi
 echo "kiro-ide-scrub_test: ALL PASS"

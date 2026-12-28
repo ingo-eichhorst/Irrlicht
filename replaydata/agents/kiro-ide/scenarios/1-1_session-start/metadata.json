@@ -1,0 +1,83 @@
+{
+  "scenario_id": "session-start",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "full",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: full; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "session-start",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "full",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: full; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Opening a workspace starts a chat session. Kiro 1.7.76 then writes the session directory, session.json and a lease, and creates messages.jsonl with the first prompt.\n\n**daemon: full, from the first prompt on.** The adapter lists messages.jsonl files, so the row appears with the prompt. The lease (clientName kiro-ide) gives the process id at once.\n\n**driver: ready.** One prompt; it does not read the page for the end of the turn.",
+      "caveats": [
+        "The criterion `ready within 1 s of agent launch` cannot be met or measured: a chat without a prompt has no messages.jsonl and no row. Looked at on 2026-12-27 by starting Kiro 1.7.76 without a prompt: the session directory held session.json only. The spec holds the row and the process id to 1 s from the transcript's creation instead.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Vacuous-pass check: the two limits are what this cell adds to 2-1. A daemon that binds no process id, or binds it late, fails pid_bind.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kiroide/adapter.go",
+          "note": "the source lists messages.jsonl files; session.json alone makes no row"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/lease.go",
+          "note": "the lease names the owning program and its process id"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/driver-interactive.sh",
+          "note": "DRIVE_ELICITS=\"send wait_turn sleep\", all this recipe needs"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
+      "verify": [
+        "events.jsonl has a transcript_new event for sess_<id> after the first prompt, adapter kiro-ide",
+        "events.jsonl has the first state_transition, to working, and a pid_discovered event for the same session within 1 s of it",
+        "the session ends the turn in ready and never waits"
+      ],
+      "settings": {},
+      "timeout_seconds": 120
+    }
+  }
+}

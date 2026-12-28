@@ -330,7 +330,7 @@ func TestParserSeamCensus(t *testing.T) {
 		{"TranscriptPathAware", func(p any) bool { _, ok := p.(tailer.TranscriptPathAware); return ok },
 			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName, kiroide.AdapterName}},
 		{"ReplayStoreStager", func(p any) bool { _, ok := p.(tailer.ReplayStoreStager); return ok },
-			[]string{antigravity.AdapterName}},
+			[]string{antigravity.AdapterName, kiroide.AdapterName}},
 		// agent.SubagentCounter — projected by maps.SubagentCounters, which is
 		// how an adapter opts into reporting in-process children. It went
 		// uncensused while claudecode was the only implementer; copilot (#1256)

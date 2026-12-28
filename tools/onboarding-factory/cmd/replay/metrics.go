@@ -60,6 +60,11 @@ func finalizeSummary(report *replayReport, consumed int, stateDurations map[stri
 			report.Summary.ContextWindow = lastMetrics.ContextWindow
 			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
 		}
+		// With no token count, the only fill the tailer passes on is a percentage
+		// the agent reported itself (Kiro, #513), never one from the capacity table.
+		if lastMetrics.TotalTokens == 0 {
+			report.Summary.ContextUtilization = lastMetrics.ContextUtilization
+		}
 		report.Summary.ExecutionConfidence = replayengine.TailerToDomain(lastMetrics).ExecutionConfidence
 		if len(lastMetrics.Tasks) > 0 {
 			report.Summary.Tasks = make([]session.Task, len(lastMetrics.Tasks))

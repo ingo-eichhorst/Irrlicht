@@ -1,0 +1,83 @@
+{
+  "scenario_id": "model-identification",
+  "metadata": {
+    "agent_supports": "yes",
+    "daemon_capability": "bug",
+    "driver_capability": "ready",
+    "agent_cli_version": "1.7.76",
+    "confidence": 0.9,
+    "notes": "agent_supports: yes; daemon_capability: bug; driver_capability: ready"
+  },
+  "details": {
+    "assessment": {
+      "schema_version": 1,
+      "scenario_id": "model-identification",
+      "agent": "kiro-ide",
+      "assessed_at": "2026-12-27T00:00:00Z",
+      "agent_supports": "yes",
+      "daemon_capability": "bug",
+      "driver_capability": "ready",
+      "confidence": 0.9,
+      "body": "## Verdict\n\nagent_supports: yes; daemon_capability: bug; driver_capability: ready\n\n## Reasoning\n\n**agent: yes.** Kiro writes the chosen model to session.json (modelId) and its window beside it (skillCatalogueContextWindow).\n\n**daemon: bug, for the second half only.** The name is right: the parser reads modelId. The scenario also asks for the window of that model, and the adapter does not read it.\n\n**driver: ready.** It always picks a model by its credit factor. A new user-data-dir opens with `Auto` (seen on 2026-12-27), so the model it picks is not the default one.\n\nNeeded in the adapter: the same read as for 1-8.",
+      "caveats": [
+        "NOT MET, and why the daemon's verdict is `bug`: the context window. Kiro 1.7.76 writes it to session.json (skillCatalogueContextWindow.tokens, 256000 for this model), and this recording's 3.015625 % of it is 7720.0 tokens, a whole number, so it is what Kiro divides by. The adapter does not read it and the row has no context_window. The spec does not assert that figure: known_failing covers the state phases only (tools/replay-fixtures.sh), and those pass, so a missing metric cannot be marked as a known failure. When the adapter reads the window, add context_window_nonzero here.",
+        "The spec names the model of the committed recording, qwen3-coder-next, because a wrong name is what the cell has to catch. A new recording may run on another model, the cheapest of its day; then the name in the spec changes with it.",
+        "Vacuous-pass check: the state arc alone passes on any one-turn session. The name is what the spec adds to it.",
+        "Kiro creates messages.jsonl with the first prompt already in it, so the session is born working and the scenario's first `ready` cannot be seen. A daemon that is late sees the finished turn and reports it born ready; such a run is marked `suspect` and is not to be promoted.",
+        "Kiro IDE writes no token counts (usage_summary has credits only). The spec asserts that the count stays 0, so tokens that nobody counted fail it. A cost of 0 is not asserted: the format has no field for that.",
+        "The recorded files are cleaned before they are graded (scrub-recording.mjs): system prompt, session context, request and trace ids and host paths are replaced, every transcript row keeps its byte length."
+      ],
+      "sources": [
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/meta.go",
+          "note": "modelId is read from session.json beside the transcript; no field for the window"
+        },
+        {
+          "kind": "file",
+          "ref": "core/adapters/inbound/agents/kirov3/replaystore.go",
+          "note": "puts the recorded session.json back beside the transcript for the replay"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/chat.mjs",
+          "note": "picks the menu entry with the lowest credit factor"
+        },
+        {
+          "kind": "file",
+          "ref": "replaydata/agents/kiro-ide/prerequisites.md",
+          "note": "what was measured on Kiro IDE 1.7.76"
+        }
+      ]
+    },
+    "recipe": {
+      "applicable": true,
+      "preconditions": [
+        "Kiro IDE installed, its `kiro` command on PATH, and signed in once by the maintainer (prerequisites.md)",
+        "irrlichd is recording: run-cell.sh in isolated mode, which gives the daemon and the driver one KIRO_HOME of their own"
+      ],
+      "setup": [
+        "The driver opens an empty workspace under <staging>/cwd/ in a Kiro of its own and picks the model with the lowest credit factor"
+      ],
+      "script": [
+        {
+          "type": "send",
+          "text": "Reply with exactly the word: ok"
+        },
+        {
+          "type": "wait_turn"
+        },
+        {
+          "type": "sleep",
+          "seconds": 4
+        }
+      ],
+      "verify": [
+        "model_name is the model the driver chose, as driver.log and session.json name it",
+        "context_window stays unknown (the gap 1-8 records)"
+      ],
+      "settings": {},
+      "timeout_seconds": 120
+    }
+  }
+}

@@ -33,6 +33,9 @@ turn 5 s late, after it was over, and the run came out `suspect`; with it the
 first state came 40 ms after the prompt. Read the `completeness:` line of a run
 before you promote it.
 
+`long-idle-live-session` also needs `IRRLICHT_READY_SESSION_TTL=15s`; with the
+default of 30 minutes its idle window proves nothing.
+
 Every turn costs credits of the signed-in account. The driver takes the entry
 with the lowest credit factor from the app's own model menu; a one-word answer
 on a 0.05x model cost 0.013 credits.
@@ -62,8 +65,24 @@ workspace. The full command line, with a reason for each switch, is `start_app` 
   two execution contexts, the one with a `.ProseMirror` element. The panel is
   open at once in a new `<D>`. `chat.mjs` does the rest.
 - **The end of a turn** is the `turn_end` row in the session's `messages.jsonl`.
-  In the committed recording it came 5 ms after the answer and 0.9 s after the
-  prompt. The page is never the evidence.
+  In 2-1's recording it came 5 ms after the answer and 0.9 s after the prompt.
+  The page is never the evidence.
+
+## What the store does not have
+
+What a single scenario cannot show is in its cell's `metadata.json`. For the
+whole column:
+
+- **A token count**, per turn or per session: none in the transcript,
+  `session.json`, the logs or `memories.db`. So `token_usage` is `untraced`.
+- **A sign of the IDE once Kiro has quit.** The lease goes, and 1.7.76's system
+  prompt no longer has the sentence the adapter falls back to
+  (`promptMarkerIDE`). So a daemon that starts later does not list the session;
+  with the sentence put back into a copy of the same store it did. Another line
+  of the prompt names the IDE, in all ten 1.7.76 sessions looked at. Whether it
+  tells a kiro-cli session apart is not checked, and a recording cannot show it,
+  because the prompt is replaced. No other field names the program: `agentMode`
+  is the same in both, `agentType` changed between IDE versions.
 
 ## What is isolated, and what is not
 

@@ -876,7 +876,8 @@ type TranscriptPathAware interface {
 }
 
 // ReplayStoreStager is an optional interface for parsers whose live
-// path-resolution reads a store that is NOT a transcript sibling — e.g.
+// path-resolution reads a file that the flat scratch dir does not hold under its
+// live name: Kiro's session.json, recorded as transcript.json (#2192), or
 // Antigravity's conversations/<conv>.db, which the parser finds by climbing the
 // brain/<conv>/.system_generated/logs/ tree (issue #766). During replay the
 // recorded transcript is materialized in a flat scratch dir, so that climb
