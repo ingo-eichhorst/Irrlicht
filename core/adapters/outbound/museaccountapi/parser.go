@@ -76,14 +76,14 @@ func BuildSnapshot(body []byte, now time.Time) (session.RateLimitSnapshot, error
 	}
 
 	var windows []session.RateLimitWindow
-	w, err := quotaWindow(resp.SubsUsage.Window, fiveHourMinutes)
+	w, err := quotaWindow(resp.SubsUsage.Window, fiveHourMinutes, now)
 	if err != nil {
 		return session.RateLimitSnapshot{}, err
 	}
 	if w != nil {
 		windows = append(windows, *w)
 	}
-	w, err = quotaWindow(resp.SubsUsage.Weekly, weeklyMinutes)
+	w, err = quotaWindow(resp.SubsUsage.Weekly, weeklyMinutes, now)
 	if err != nil {
 		return session.RateLimitSnapshot{}, err
 	}
@@ -117,7 +117,7 @@ func BuildSnapshot(body []byte, now time.Time) (session.RateLimitSnapshot, error
 // an_out_of_range_percentage_is_rejected_not_clamped test) — a provider
 // value irrlicht cannot trust is a parse failure, not a silently-corrected
 // display value.
-func quotaWindow(w *quotaWindowJSON, defaultMinutes int) (*session.RateLimitWindow, error) {
+func quotaWindow(w *quotaWindowJSON, defaultMinutes int, now time.Time) (*session.RateLimitWindow, error) {
 	if w == nil || w.UsedPercent == nil {
 		return nil, nil
 	}
@@ -132,6 +132,9 @@ func quotaWindow(w *quotaWindowJSON, defaultMinutes int) (*session.RateLimitWind
 	var resetsAt int64
 	if w.ResetsAt != nil {
 		resetsAt = *w.ResetsAt
+		if session.ResetTooFarAhead(resetsAt, now) {
+			return nil, fmt.Errorf("museaccountapi: resets_at %d is more than a year ahead", resetsAt)
+		}
 	}
 	return &session.RateLimitWindow{
 		UsedPercent:   used,

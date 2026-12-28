@@ -34,6 +34,17 @@ func TestParseLine_SkipsHeaderAndHeartbeat(t *testing.T) {
 	}
 }
 
+// TestParseLine_TypeThatIsNoText: one such line used to end the daemon, and
+// again on every start while the file was there. The fuzz target found it
+// (testdata/fuzz/FuzzTranscript of the agents package).
+func TestParseLine_TypeThatIsNoText(t *testing.T) {
+	for _, line := range []string{`{"type":{}}`, `{"type":["user"]}`, `{"type":5}`, `{"type":true}`} {
+		if ev := (&Parser{}).ParseLine(decode(t, line)); !ev.Skip {
+			t.Errorf("%s: want Skip, got EventType=%q", line, ev.EventType)
+		}
+	}
+}
+
 func TestParseLine_HarvestsCWDFromBootstrap(t *testing.T) {
 	p := &Parser{}
 	boot := decode(t, `{"$set":{"messages":[{"id":"d0","type":"user","content":[{"text":"<session_context>\nWorkspace stuff.\n- **Workspace Directories:**\n  - /private/tmp/gem-probe\n- **Directory Structure:**\n</session_context>"}]}]}}`)

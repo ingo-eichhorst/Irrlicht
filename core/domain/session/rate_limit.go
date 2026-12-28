@@ -290,6 +290,19 @@ type RateLimitWindow struct {
 	LimitKind string `json:"limit_kind,omitempty"`
 }
 
+// maxResetAhead is far more than any window lasts: the longest a quota
+// parser here knows is a month.
+const maxResetAhead = 366 * 24 * time.Hour
+
+// ResetTooFarAhead reports whether resetsAt, the end of a quota window in Unix
+// seconds, lies further after the answer that names it than any window lasts.
+// Such an answer is not a reading: the clients would show a reset in millions
+// of hours. It takes seconds and no time.Time, because time.Unix wraps round to
+// the past for the largest numbers.
+func ResetTooFarAhead(resetsAt int64, fetchedAt time.Time) bool {
+	return resetsAt > fetchedAt.Add(maxResetAhead).Unix()
+}
+
 // Units for RateLimitWindow.Measure (issue #2011). They are different
 // counters: a number of one is never comparable with a number of the other,
 // nor with a token count.

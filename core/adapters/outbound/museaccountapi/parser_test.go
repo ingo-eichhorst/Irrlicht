@@ -26,7 +26,7 @@ const powerFixture = `{
 }`
 
 func TestBuildSnapshot_PowerFixtureMapsRollingAndWeeklyWindows(t *testing.T) {
-	now := time.Unix(1000, 0)
+	now := time.Unix(1789060000, 0) // before the resets of the fixture
 	snap, err := BuildSnapshot([]byte(powerFixture), now)
 	if err != nil {
 		t.Fatalf("BuildSnapshot: %v", err)
@@ -53,8 +53,8 @@ func TestBuildSnapshot_PowerFixtureMapsRollingAndWeeklyWindows(t *testing.T) {
 	if snap.AttributionQuality != session.AttributionQualityConfirmed {
 		t.Errorf("AttributionQuality = %q, want %q", snap.AttributionQuality, session.AttributionQualityConfirmed)
 	}
-	if snap.SampledAt != 1000 || snap.LastSuccessAt != 1000 || snap.LastAttemptAt != 1000 {
-		t.Errorf("timestamps = sampled=%d success=%d attempt=%d, want all 1000", snap.SampledAt, snap.LastSuccessAt, snap.LastAttemptAt)
+	if at := now.Unix(); snap.SampledAt != at || snap.LastSuccessAt != at || snap.LastAttemptAt != at {
+		t.Errorf("timestamps = sampled=%d success=%d attempt=%d, want all %d", snap.SampledAt, snap.LastSuccessAt, snap.LastAttemptAt, at)
 	}
 }
 
@@ -73,7 +73,7 @@ func TestBuildSnapshot_NeverDerivesAnAccountRef(t *testing.T) {
 		`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":5}},"api_key":"sk-should-be-ignored","user_email":"person@example.com"}`,
 	}
 	for _, in := range inputs {
-		snap, err := BuildSnapshot([]byte(in), time.Unix(1, 0))
+		snap, err := BuildSnapshot([]byte(in), time.Unix(1789060000, 0))
 		if err != nil {
 			t.Fatalf("BuildSnapshot(%s): %v", in, err)
 		}

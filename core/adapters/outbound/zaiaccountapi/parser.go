@@ -216,6 +216,9 @@ func BuildSnapshot(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot,
 		if !ok {
 			continue
 		}
+		if session.ResetTooFarAhead(resetsAt, fetchedAt) {
+			return session.RateLimitSnapshot{}, fmt.Errorf("zaiaccountapi: limit %s reports a reset more than a year ahead", w.ID)
+		}
 		windows = append(windows, session.RateLimitWindow{
 			UsedPercent:   w.Percentage,
 			WindowMinutes: w.Minutes,
