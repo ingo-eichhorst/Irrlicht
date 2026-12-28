@@ -1075,9 +1075,11 @@ tree as input, the same toolchain. Its line then reads
 command, strict and unscoped, on that exact tree, so it covers whatever a
 plain or `--changed` run would have run. `tools/push-attested.sh` starts the
 pre-push hook straight after the attest run, on the same commit. Before this
-rule every slow gate the diff touched ran twice for one push. On the Factory
-host, 2026-12-28, PR #2347: 681 s for the go group with `--attest`, then 608 s
-with `--changed`. How the rule holds for each kind of gate:
+rule every slow gate the diff touched ran twice for one push. PR #2347's run on
+the Factory host reported (2026-12-28) 681 s for
+`tools/preflight.sh --attest --only go`, then 608 s for
+`tools/preflight.sh --changed --only go` on the same commit. How the rule holds
+for each kind of gate:
 
 - **The two core gates** test or vet a list of packages under `--changed`. Each
   is a package of `./core/...`, which the attest run covers. (Go leaves
@@ -1435,9 +1437,9 @@ for a status either host posted.
 **Running it: `tools/push-attested.sh`.** One command attests, pushes and
 posts. It adds no check and skips none: the pre-push hook stays on, and where
 none is installed it runs `tools/preflight.sh --changed` itself. `--budget`
-(default 540 s) spans the attest run and the hook. The hook answers every keyed
-gate the attest run passed as CACHED, so it runs only what the attest run did
-not cover. When the budget runs out, run the
+(default 540 s) spans the attest run and the hook. The hook answers CACHED for
+every keyed gate the attest run passed, so of the slow gates it runs only those
+this host does not cover. When the budget runs out, run the
 command again: the ledger keeps the gates that passed on this commit. A diff
 that touches a mutation suite or its subject needs the `--chunk` commands the
 hook names run first. Exit
