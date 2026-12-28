@@ -38,6 +38,9 @@ enum DaemonEndpoint {
     /// Base URL for HTTP requests, e.g. `http://127.0.0.1:7837`.
     static var httpBase: String { "http://127.0.0.1:\(port)" }
 
+    /// The stream of session changes. The daemon and a relay serve it at the same path.
+    static let sessionsStreamPath = "/api/v1/sessions/stream"
+
     /// Base URL for WebSocket requests, e.g. `ws://127.0.0.1:7837`.
     static var wsBase: String { "ws://127.0.0.1:\(port)" }
 }

@@ -59,7 +59,7 @@ enum ElfdansPairingClient {
         case "http", "https": break
         default: return nil
         }
-        let streamPath = "/api/v1/sessions/stream"
+        let streamPath = DaemonEndpoint.sessionsStreamPath
         if parts.path.hasSuffix(streamPath) {
             parts.path.removeLast(streamPath.count)
         }
