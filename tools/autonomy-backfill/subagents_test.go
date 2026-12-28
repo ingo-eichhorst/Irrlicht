@@ -29,27 +29,8 @@ import (
 // produce identical output.
 func TestSubagentPatternsMatchTheDaemonsOwnMessages(t *testing.T) {
 	t.Run("the birth line", func(t *testing.T) {
-		msg := fmt.Sprintf(services.NewSessionInfoFormat, services.SubagentDirName, "claude-code")
-		m := newSessionPattern.FindStringSubmatch(msg)
-		if m == nil {
-			t.Fatalf("newSessionPattern does not match the daemon's own message %q", msg)
-		}
-		if m[1] != services.SubagentDirName {
-			t.Fatalf("captured project dir = %q, want %q", m[1], services.SubagentDirName)
-		}
-		if !isSubagentProjectDir(m[1]) {
-			t.Fatalf("%q is not recognised as a subagent directory", m[1])
-		}
-		// …and a top-level session's birth line captures its own directory,
-		// which is NOT a subagent directory.
-		top := fmt.Sprintf(services.NewSessionInfoFormat, "-Users-ingo-projects-irrlicht", "claude-code")
-		mt := newSessionPattern.FindStringSubmatch(top)
-		if mt == nil {
-			t.Fatalf("newSessionPattern does not match a top-level birth line %q", top)
-		}
-		if isSubagentProjectDir(mt[1]) {
-			t.Fatalf("a project directory %q was read as a subagent directory", mt[1])
-		}
+		assertSubagentBirthLine(t)
+		assertTopLevelBirthLine(t)
 	})
 
 	for _, tc := range []struct {
@@ -72,6 +53,37 @@ func TestSubagentPatternsMatchTheDaemonsOwnMessages(t *testing.T) {
 				t.Fatalf("captured parent = %q, want %q (from %q)", m[2], "parent-abc", msg)
 			}
 		})
+	}
+}
+
+// assertSubagentBirthLine requires the birth line of a subagent session to
+// match, and the directory it captures to be recognised as a subagent directory.
+func assertSubagentBirthLine(t *testing.T) {
+	t.Helper()
+	msg := fmt.Sprintf(services.NewSessionInfoFormat, services.SubagentDirName, "claude-code")
+	m := newSessionPattern.FindStringSubmatch(msg)
+	if m == nil {
+		t.Fatalf("newSessionPattern does not match the daemon's own message %q", msg)
+	}
+	if m[1] != services.SubagentDirName {
+		t.Fatalf("captured project dir = %q, want %q", m[1], services.SubagentDirName)
+	}
+	if !isSubagentProjectDir(m[1]) {
+		t.Fatalf("%q is not recognised as a subagent directory", m[1])
+	}
+}
+
+// assertTopLevelBirthLine requires a top-level session's birth line to capture
+// its own directory, which is NOT a subagent directory.
+func assertTopLevelBirthLine(t *testing.T) {
+	t.Helper()
+	msg := fmt.Sprintf(services.NewSessionInfoFormat, "-Users-ingo-projects-irrlicht", "claude-code")
+	m := newSessionPattern.FindStringSubmatch(msg)
+	if m == nil {
+		t.Fatalf("newSessionPattern does not match a top-level birth line %q", msg)
+	}
+	if isSubagentProjectDir(m[1]) {
+		t.Fatalf("a project directory %q was read as a subagent directory", m[1])
 	}
 }
 

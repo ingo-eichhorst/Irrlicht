@@ -114,47 +114,22 @@ func writeSchedNight(t *testing.T, dir string, n schedNight) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	agent, version := firstNonEmpty(n.Agent, "codex"), firstNonEmpty(n.Version, dueLatest)
-	cells := n.Only
-	if cells == nil {
-		cells = schedCore
+	n.Agent, n.Version = firstNonEmpty(n.Agent, "codex"), firstNonEmpty(n.Version, dueLatest)
+	if n.Only == nil {
+		n.Only = schedCore
 	}
-	start := time.Now().UTC().AddDate(0, 0, -n.DaysAgo).Format(time.RFC3339)
-	entry := map[string]any{"agent": agent, "installed": version, "verified": "0.147.0", "latest": version, "status": "ready", "cells": cells}
-	meta := map[string]any{"schema": nightSchema, "versions": versionsLatest, "night": "n", "host": "testhost", "started_at": start, "ended_at": start,
-		"ref": testRef, "ref_end": testRef, "replaydata_changed": false, "agents": []any{entry}}
-	if n.InstalledMode {
-		meta["versions"] = versionsInstalled
-	} else {
-		entry["tested"] = version
-	}
-	if n.Login != "" {
-		entry["login"] = n.Login
-	}
-	if n.OtherLogin != "" {
-		meta["agents"] = append(meta["agents"].([]any), map[string]any{"agent": "pi", "installed": "1.11.0", "status": agentStatusNotRun,
-			"tested": "1.11.0", "cells": []string{}, "login": n.OtherLogin})
-	}
-	if n.NotReady {
-		entry["status"], entry["cells"], cells = agentStatusNotRun, []string{}, nil
-	}
-	for k, v := range n.Meta {
-		meta[k] = v
-	}
-	writeFileJSON(t, filepath.Join(dir, nightMetaFile), meta)
+	writeFileJSON(t, filepath.Join(dir, nightMetaFile), n.nightMeta())
 	if n.Broken {
 		writeFileBytes(t, filepath.Join(dir, nightMetaFile), []byte("{"))
+	}
+	cells := n.Only
+	if n.NotReady {
+		cells = nil
 	}
 	var lines bytes.Buffer
 	for _, c := range cells {
 		for i, a := range attemptsAs(t, n.Cells[c]) {
-			line := map[string]any{"agent": agent, "cell": c, "attempt": i + 1}
-			if !n.InstalledMode && a["manifest_verdict"] != nil {
-				line["version_requested"], line["version_start"], line["version_end"] = version, version, version
-			}
-			for k, v := range a {
-				line[k] = v
-			}
+			line := n.attemptLine(c, i+1, a)
 			writeCheckResult(t, dir, line)
 			b, err := json.Marshal(line)
 			if err != nil {
@@ -167,6 +142,47 @@ func writeSchedNight(t *testing.T, dir string, n schedNight) {
 	if !n.Incomplete {
 		writeFileBytes(t, filepath.Join(dir, nightCompleteFn), nil)
 	}
+}
+
+// nightMeta is n's night.json. The agent, version and cells must be filled in.
+func (n schedNight) nightMeta() map[string]any {
+	start := time.Now().UTC().AddDate(0, 0, -n.DaysAgo).Format(time.RFC3339)
+	entry := map[string]any{"agent": n.Agent, "installed": n.Version, "verified": "0.147.0", "latest": n.Version, "status": "ready", "cells": n.Only}
+	meta := map[string]any{"schema": nightSchema, "versions": versionsLatest, "night": "n", "host": "testhost", "started_at": start, "ended_at": start,
+		"ref": testRef, "ref_end": testRef, "replaydata_changed": false, "agents": []any{entry}}
+	if n.InstalledMode {
+		meta["versions"] = versionsInstalled
+	} else {
+		entry["tested"] = n.Version
+	}
+	if n.Login != "" {
+		entry["login"] = n.Login
+	}
+	if n.OtherLogin != "" {
+		meta["agents"] = append(meta["agents"].([]any), map[string]any{"agent": "pi", "installed": "1.11.0", "status": agentStatusNotRun,
+			"tested": "1.11.0", "cells": []string{}, "login": n.OtherLogin})
+	}
+	if n.NotReady {
+		entry["status"], entry["cells"] = agentStatusNotRun, []string{}
+	}
+	for k, v := range n.Meta {
+		meta[k] = v
+	}
+	return meta
+}
+
+// attemptLine is the cells.jsonl line of one attempt on cell: facts, and on a
+// latest-versions night the version of a run that was staged, unless facts bring
+// their own.
+func (n schedNight) attemptLine(cell string, attempt int, facts map[string]any) map[string]any {
+	line := map[string]any{"agent": n.Agent, "cell": cell, "attempt": attempt}
+	if !n.InstalledMode && facts["manifest_verdict"] != nil {
+		line["version_requested"], line["version_start"], line["version_end"] = n.Version, n.Version, n.Version
+	}
+	for k, v := range facts {
+		line[k] = v
+	}
+	return line
 }
 
 // loadRows reads a table of testdata/nightly, refusing a field no row type has.
@@ -230,23 +246,30 @@ func TestNightlyDue(t *testing.T) {
 			if len(got) != 1 || got[0].Agent != "codex" {
 				t.Fatalf("answers %+v, want one for codex", got)
 			}
-			if got[0].Decision != tc.Want {
-				t.Errorf("decision %q (%s), want %q", got[0].Decision, got[0].Reason, tc.Want)
-			}
-			reason := daysAgoRe.ReplaceAllStringFunc(tc.Reason, func(m string) string {
-				n, _ := strconv.Atoi(strings.Trim(m, "{}"))
-				return time.Now().UTC().AddDate(0, 0, -n).Format(time.DateOnly)
-			})
-			if !strings.Contains(got[0].Reason, reason) {
-				t.Errorf("reason %q lacks %q", got[0].Reason, reason)
-			}
-			if got[0].Held != tc.Held {
-				t.Errorf("held %q, want %q", got[0].Held, tc.Held)
-			}
+			assertDueAnswer(t, got[0], tc)
 			if !strings.Contains(stderr, tc.Stderr) {
 				t.Errorf("stderr %q lacks %q", stderr, tc.Stderr)
 			}
 		})
+	}
+}
+
+// assertDueAnswer checks got's decision, its reason with the row's {N} dates
+// filled in, and the night it says held.
+func assertDueAnswer(t *testing.T, got dueAnswer, tc dueCase) {
+	t.Helper()
+	if got.Decision != tc.Want {
+		t.Errorf("decision %q (%s), want %q", got.Decision, got.Reason, tc.Want)
+	}
+	reason := daysAgoRe.ReplaceAllStringFunc(tc.Reason, func(m string) string {
+		n, _ := strconv.Atoi(strings.Trim(m, "{}"))
+		return time.Now().UTC().AddDate(0, 0, -n).Format(time.DateOnly)
+	})
+	if !strings.Contains(got.Reason, reason) {
+		t.Errorf("reason %q lacks %q", got.Reason, reason)
+	}
+	if got.Held != tc.Held {
+		t.Errorf("held %q, want %q", got.Held, tc.Held)
 	}
 }
 

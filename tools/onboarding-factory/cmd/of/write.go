@@ -23,6 +23,17 @@ const (
 	repoRootFlagName = "repo-root"
 	// repoRootFlagUsage is the shared --repo-root flag usage string.
 	repoRootFlagUsage = "repository root"
+
+	// The `of agent` flags that a column's entries in scenarios.json's meta
+	// come from; `of agent update` also asks whether each of them was passed.
+	minVersionFlagName      = "min-version"
+	transcriptExtFlagName   = "transcript-extension"
+	releaseSourceFlagName   = "release-source"
+	verifiedVersionFlagName = "verified-version"
+
+	// metadataFileName is the descriptor of an agent's column and, in a
+	// scenario folder, that of a cell.
+	metadataFileName = "metadata.json"
 )
 
 // flagPassed reports whether name was explicitly set on the command line (so an
@@ -365,8 +376,8 @@ func runAgentAdd(args []string, stdout, stderr io.Writer) int {
 		id            = fs.String("id", "", "agent id (kebab slug)")
 		name          = fs.String("name", "", "display name")
 		provider      = fs.String("provider", "", "provider (e.g. anthropic, openai)")
-		minVer        = fs.String("min-version", "0.0.0", "minimum supported agent version (column registration)")
-		transcriptExt = fs.String("transcript-extension", "", "native transcript extension (for example jsonl.zstd)")
+		minVer        = fs.String(minVersionFlagName, "0.0.0", "minimum supported agent version (column registration)")
+		transcriptExt = fs.String(transcriptExtFlagName, "", "native transcript extension (for example jsonl.zstd)")
 		repoRoot      = fs.String(repoRootFlagName, ".", repoRootFlagUsage)
 	)
 	fs.Var(&prereqs, "prereq", "a recording prerequisite (repeatable)")
@@ -385,7 +396,7 @@ func runAgentAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "of agent add: transcript extension %q is invalid\n", *transcriptExt)
 		return exitFail
 	}
-	metaPath := filepath.Join(*repoRoot, "replaydata", "agents", *id, "metadata.json")
+	metaPath := agentMetaPath(*repoRoot, *id)
 	if fileExists(metaPath) {
 		fmt.Fprintf(stderr, "of agent add: agent %q already exists\n", *id)
 		return exitFail
@@ -439,11 +450,11 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		id            = fs.String("id", "", "agent id (kebab slug)")
 		name          = fs.String("name", "", "display name")
 		provider      = fs.String("provider", "", "provider (e.g. anthropic, openai)")
-		minVer        = fs.String("min-version", "", "minimum supported agent version (rewrites the column registration)")
-		transcriptExt = fs.String("transcript-extension", "", "native transcript extension (for example jsonl.zstd)")
+		minVer        = fs.String(minVersionFlagName, "", "minimum supported agent version (rewrites the column registration)")
+		transcriptExt = fs.String(transcriptExtFlagName, "", "native transcript extension (for example jsonl.zstd)")
 		maturity      = fs.String("maturity", "", "claimed maturity: planned|alpha|beta|stable (#1369)")
-		releaseSource = fs.String("release-source", "", "where the newest release is read: kind:id[@major] or none (kinds: "+releaseKinds()+"; #2228)")
-		verifiedVer   = fs.String("verified-version", "", "the version the column's cells were last verified against (#2228)")
+		releaseSource = fs.String(releaseSourceFlagName, "", "where the newest release is read: kind:id[@major] or none (kinds: "+releaseKinds()+"; #2228)")
+		verifiedVer   = fs.String(verifiedVersionFlagName, "", "the version the column's cells were last verified against (#2228)")
 		repoRoot      = fs.String(repoRootFlagName, ".", repoRootFlagUsage)
 	)
 	fs.Var(&prereqs, "prereq", "replace the recording prerequisites with these (repeatable)")
@@ -451,13 +462,8 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
-	if *id == "" {
-		fmt.Fprintln(stderr, "of agent update: --id is required")
-		return exitUsage
-	}
-	if flagPassed(fs, "transcript-extension") && (*transcriptExt == "" || !validTranscriptExtension(*transcriptExt)) {
-		fmt.Fprintf(stderr, "of agent update: transcript extension %q is invalid\n", *transcriptExt)
-		return exitFail
+	if rc := checkAgentUpdateTarget(fs, *id, *transcriptExt, stderr); rc != exitOK {
+		return rc
 	}
 	// An update that changes nothing must not report success. With no mutating
 	// flag this printed `of agent update: <id> ok (...)` and returned 0 having
@@ -483,7 +489,7 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	versionEdit, err := parseVersionMetaFlags(*repoRoot, *id,
-		passedString(fs, "release-source", releaseSource), passedString(fs, "verified-version", verifiedVer))
+		passedString(fs, releaseSourceFlagName, releaseSource), passedString(fs, verifiedVersionFlagName, verifiedVer))
 	if err != nil {
 		fmt.Fprintf(stderr, "of agent update: %v\n", err)
 		return exitFail
@@ -509,27 +515,18 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	// optional descriptive data and is required only by the flags that write
 	// into it. Refusing those rather than silently dropping them is the point:
 	// a --provider that reported ok and changed nothing is the worse outcome.
-	descriptive := flagPassed(fs, "name") || flagPassed(fs, "provider") ||
-		flagPassed(fs, "prereq") || len(addPrereqs) > 0
-	metaPath := agentMetaPath(*repoRoot, *id)
+	metaEdit := agentMetaEdit{
+		name:       passedString(fs, "name", name),
+		provider:   passedString(fs, "provider", provider),
+		prereqs:    prereqs,
+		addPrereqs: addPrereqs,
+	}
+	descriptive := !metaEdit.empty()
 	am, haveMeta, rc := loadAgentMetaForUpdate(*repoRoot, *id, descriptive, stderr)
 	if rc != exitOK {
 		return rc
 	}
-	if flagPassed(fs, "name") {
-		am.Name = *name
-	}
-	if flagPassed(fs, "provider") {
-		am.Provider = *provider
-	}
-	if flagPassed(fs, "prereq") {
-		am.Prerequisites = prereqs
-	}
-	for _, p := range addPrereqs {
-		if !slices.Contains(am.Prerequisites, p) {
-			am.Prerequisites = append(am.Prerequisites, p)
-		}
-	}
+	metaEdit.applyTo(&am)
 	// adapters.json is read here, before the catalog writes, not where it is
 	// written: one it cannot parse used to surface only after scenarios.json
 	// had been rewritten (#2228 review).
@@ -543,10 +540,8 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "of agent update: %v\n", err)
 		return exitFail
 	}
-	if flagPassed(fs, "min-version") || flagPassed(fs, "transcript-extension") {
-		if rc := registerAgentColumn(*repoRoot, *id, *minVer, *transcriptExt, stderr); rc != exitOK {
-			return rc
-		}
+	if rc := updateAgentColumn(fs, *repoRoot, *id, *minVer, *transcriptExt, stderr); rc != exitOK {
+		return rc
 	}
 	if capEdit {
 		if err := setAdapterModel(*repoRoot, capModel, *id, *maturity, caps, pinTraced); err != nil {
@@ -559,15 +554,71 @@ func runAgentUpdate(args []string, stdout, stderr io.Writer) int {
 	// name and provider, which `of validate` and the viewer both read as a
 	// real declaration — a fabricated fact is worse than a missing one.
 	if haveMeta || descriptive {
-		am.ID = *id // the path is authoritative; a mismatched id in the file is a bug
-		if err := writeJSONFileAtomic(metaPath, am); err != nil {
-			fmt.Fprintf(stderr, "of agent update: write: %v\n", err)
-			return exitUsage
-		}
-		fmt.Fprintf(stdout, "of agent update: %s ok (provider=%s, prereqs=%d)\n", *id, am.Provider, len(am.Prerequisites))
-		return exitOK
+		return saveUpdatedAgentMeta(*repoRoot, *id, am, stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "of agent update: %s ok (no agent metadata.json)\n", *id)
+	return exitOK
+}
+
+// checkAgentUpdateTarget refuses an update that names no column, or that gives
+// it an empty or unknown transcript extension.
+func checkAgentUpdateTarget(fs *flag.FlagSet, id, transcriptExt string, stderr io.Writer) int {
+	if id == "" {
+		fmt.Fprintln(stderr, "of agent update: --id is required")
+		return exitUsage
+	}
+	if flagPassed(fs, transcriptExtFlagName) && (transcriptExt == "" || !validTranscriptExtension(transcriptExt)) {
+		fmt.Fprintf(stderr, "of agent update: transcript extension %q is invalid\n", transcriptExt)
+		return exitFail
+	}
+	return exitOK
+}
+
+// agentMetaEdit is what an update changes in the column's metadata.json.
+type agentMetaEdit struct {
+	name, provider *string    // nil: not passed
+	prereqs        prereqFlag // replaces the whole list; nil: not passed
+	addPrereqs     prereqFlag // appended, skipping exact duplicates
+}
+
+func (e agentMetaEdit) empty() bool {
+	return e.name == nil && e.provider == nil && len(e.prereqs) == 0 && len(e.addPrereqs) == 0
+}
+
+func (e agentMetaEdit) applyTo(am *agentMeta) {
+	if e.name != nil {
+		am.Name = *e.name
+	}
+	if e.provider != nil {
+		am.Provider = *e.provider
+	}
+	if len(e.prereqs) > 0 {
+		am.Prerequisites = e.prereqs
+	}
+	for _, p := range e.addPrereqs {
+		if !slices.Contains(am.Prerequisites, p) {
+			am.Prerequisites = append(am.Prerequisites, p)
+		}
+	}
+}
+
+// updateAgentColumn rewrites id's registration in the catalog when a flag that
+// belongs to it was passed.
+func updateAgentColumn(fs *flag.FlagSet, repoRoot, id, minVer, transcriptExt string, stderr io.Writer) int {
+	if !flagPassed(fs, minVersionFlagName) && !flagPassed(fs, transcriptExtFlagName) {
+		return exitOK
+	}
+	return registerAgentColumn(repoRoot, id, minVer, transcriptExt, stderr)
+}
+
+// saveUpdatedAgentMeta writes am as id's metadata.json and reports the update.
+func saveUpdatedAgentMeta(repoRoot, id string, am agentMeta, stdout, stderr io.Writer) int {
+	am.ID = id // the path is authoritative; a mismatched id in the file is a bug
+	if err := writeJSONFileAtomic(agentMetaPath(repoRoot, id), am); err != nil {
+		fmt.Fprintf(stderr, "of agent update: write: %v\n", err)
+		return exitUsage
+	}
+	fmt.Fprintf(stdout, "of agent update: %s ok (provider=%s, prereqs=%d)\n", id, am.Provider, len(am.Prerequisites))
 	return exitOK
 }
 
@@ -716,7 +767,7 @@ func runCellWrite(args []string, stdout, stderr io.Writer) int {
 	// (timeout_seconds, settings) so a malformed recipe never reaches a driver.
 	defaultRecipeFields(&cell)
 	fold := resolveCellFolder(*repoRoot, *agent, sh, *folder)
-	metaPath := filepath.Join(*repoRoot, "replaydata", "agents", *agent, "scenarios", fold, "metadata.json")
+	metaPath := filepath.Join(*repoRoot, "replaydata", "agents", *agent, "scenarios", fold, metadataFileName)
 	if err := writeJSONFileAtomic(metaPath, cell); err != nil {
 		fmt.Fprintf(stderr, "of cell write: write: %v\n", err)
 		return exitUsage
@@ -882,8 +933,8 @@ func marshalNoEscape(v any) ([]byte, error) {
 // — and flagPassed would report true for a `--capability` that failed to
 // parse into an entry.
 func agentUpdateHasMutation(fs *flag.FlagSet, addPrereqs prereqFlag, caps capabilityFlag, pinTraced prereqFlag) bool {
-	for _, name := range []string{"name", "provider", "prereq", "min-version", "transcript-extension", "maturity",
-		"release-source", "verified-version"} {
+	for _, name := range []string{"name", "provider", "prereq", minVersionFlagName, transcriptExtFlagName, "maturity",
+		releaseSourceFlagName, verifiedVersionFlagName} {
 		if flagPassed(fs, name) {
 			return true
 		}
@@ -928,5 +979,5 @@ func loadAgentMetaForUpdate(repoRoot, id string, descriptive bool, stderr io.Wri
 // than passed alongside the id it is built from — two parameters that must
 // always agree are one parameter.
 func agentMetaPath(repoRoot, id string) string {
-	return filepath.Join(repoRoot, "replaydata", "agents", id, "metadata.json")
+	return filepath.Join(repoRoot, "replaydata", "agents", id, metadataFileName)
 }

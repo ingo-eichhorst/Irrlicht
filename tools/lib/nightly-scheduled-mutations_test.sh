@@ -103,7 +103,7 @@ assert_go_red "the verified version offered" "$DUE_GO" \
   $'h.probe.verdict() != verdictRed && f.Latest != f.Verified {' $'h.probe.verdict() != verdictRed {' \
   "$DUE" "${D}a_scheduled_night_on_the_verified_version_is_not_offered"
 assert_go_red "a red scheduled night offered" "$DUE_GO" \
-  $'\t\t\t\tif r.verdict() != verdictRed {' $'\t\t\t\tif true {' \
+  $'\tif r.verdict() != verdictRed {' $'\tif true {' \
   "$DUE" "${D}nor_is_one_that_a_green_night_by_hand_follows"
 assert_go_red "a night by hand withdraws the offer" "$DUE_GO" \
   $'h.held = firstNonEmpty(r.Scheduled, h.held)' $'h.held = r.Scheduled' \

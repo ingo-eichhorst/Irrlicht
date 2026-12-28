@@ -203,11 +203,7 @@ func TestLedgerNamesAnUnreadableCell(t *testing.T) {
 		t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", filepath.Join(t.TempDir(), "none"))
 
 		got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
-		for _, c := range got.Settled.List {
-			if c.Scenario == "foreground-subagent" {
-				t.Errorf("settled lists %+v; want the unreadable cell kept out of the settled count", c)
-			}
-		}
+		assertKeptOutOfSettled(t, got, "foreground-subagent")
 		if got.Settled.Cells != 5 {
 			t.Errorf("settled = %d cells; want 5 (6 less the unreadable cell)", got.Settled.Cells)
 		}
@@ -215,6 +211,15 @@ func TestLedgerNamesAnUnreadableCell(t *testing.T) {
 			t.Errorf("unreadable cells = %+v; want foreground-subagent", got.UnreadableCells)
 		}
 	})
+}
+
+func assertKeptOutOfSettled(t *testing.T, got ledgerOut, scenario string) {
+	t.Helper()
+	for _, c := range got.Settled.List {
+		if c.Scenario == scenario {
+			t.Errorf("settled lists %+v; want the unreadable cell kept out of the settled count", c)
+		}
+	}
 }
 
 // TestLedgerUnreadableLineClaimsOnlyWhatHolds (the #2251 r2 review's finding
@@ -265,43 +270,64 @@ func TestLedgerUnreadableLineClaimsOnlyWhatHolds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, folder := tc.setup(t)
 			t.Setenv("IRRLICHT_ONBOARD_RUNS_DIR", filepath.Join(t.TempDir(), "none"))
-			code, out, errOut := runOf("ledger", "codex", "--repo-root", root)
-			if code != exitOK {
-				t.Fatalf("of ledger exit=%d stderr=%q", code, errOut)
-			}
-			var line string
-			for _, l := range strings.Split(out, "\n") {
-				if strings.Contains(l, "UNREADABLE cell "+folder+":") {
-					line = l
-				}
-			}
-			if line == "" {
-				t.Fatalf("no UNREADABLE line names %s:\n%s", folder, out)
-			}
+			line := unreadableLine(t, root, folder)
 
 			if got := strings.Contains(line, "counted neither as settled"); got != tc.keptOut {
 				t.Errorf("line says kept out of settled = %v; want %v:\n%s", got, tc.keptOut, line)
 			}
 			if !tc.keptOut {
-				if !strings.Contains(line, "may still count as settled") {
-					t.Errorf("line does not say the cell may still count as settled:\n%s", line)
-				}
-				got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
-				found := false
-				for _, c := range got.Settled.List {
-					found = found || c.Scenario == tc.standIn
-				}
-				if !found {
-					t.Errorf("settled lists no %s; the line's claim that the model's stand-in counts is not what the fixture shows", tc.standIn)
-				}
+				assertStandInClaim(t, root, line, tc.standIn)
 			}
-
-			vcode, _, verr := runOf("validate", "--repo-root", root)
-			rejects := vcode == exitFail && strings.Contains(verr, folder+"/metadata.json")
-			if strings.Contains(line, "`of validate` rejects it") && !rejects {
-				t.Errorf("line says `of validate` rejects it, but of validate exit=%d names no %s/metadata.json:\n%s\nstderr: %s", vcode, folder, line, verr)
-			}
+			assertValidateClaim(t, root, line, folder)
 		})
+	}
+}
+
+// unreadableLine runs `of ledger codex` and returns the line that names
+// folder's cell as unreadable.
+func unreadableLine(t *testing.T, root, folder string) string {
+	t.Helper()
+	code, out, errOut := runOf("ledger", "codex", "--repo-root", root)
+	if code != exitOK {
+		t.Fatalf("of ledger exit=%d stderr=%q", code, errOut)
+	}
+	var line string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "UNREADABLE cell "+folder+":") {
+			line = l
+		}
+	}
+	if line == "" {
+		t.Fatalf("no UNREADABLE line names %s:\n%s", folder, out)
+	}
+	return line
+}
+
+// assertStandInClaim requires line to say that the cell may still count as
+// settled, and the ledger to settle standIn, the scenario that makes it true.
+func assertStandInClaim(t *testing.T, root, line, standIn string) {
+	t.Helper()
+	if !strings.Contains(line, "may still count as settled") {
+		t.Errorf("line does not say the cell may still count as settled:\n%s", line)
+	}
+	got := ledgerJSON(t, "codex", "--json", "--repo-root", root)
+	found := false
+	for _, c := range got.Settled.List {
+		found = found || c.Scenario == standIn
+	}
+	if !found {
+		t.Errorf("settled lists no %s; the line's claim that the model's stand-in counts is not what the fixture shows", standIn)
+	}
+}
+
+// assertValidateClaim requires `of validate` to reject folder's metadata.json
+// when line says that it does.
+func assertValidateClaim(t *testing.T, root, line, folder string) {
+	t.Helper()
+	vcode, _, verr := runOf("validate", "--repo-root", root)
+	rejects := vcode == exitFail && strings.Contains(verr, folder+"/metadata.json")
+	if strings.Contains(line, "`of validate` rejects it") && !rejects {
+		t.Errorf("line says `of validate` rejects it, but of validate exit=%d names no %s/metadata.json:\n%s\nstderr: %s", vcode, folder, line, verr)
 	}
 }
 

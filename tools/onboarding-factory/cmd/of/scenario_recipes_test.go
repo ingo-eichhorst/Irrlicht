@@ -524,8 +524,7 @@ func TestScenarioRecipesCorpusFlagRateStaysLow(t *testing.T) {
 		t.Fatalf("no metadata.json files found under %s — the corpus scan cannot run, which is not the same as finding nothing", root)
 	}
 
-	type occurrence struct{ cell, landmarkType string }
-	var flagged []occurrence
+	var flagged []landmarkOccurrence
 	total := 0
 
 	for _, path := range matches {
@@ -533,41 +532,11 @@ func TestScenarioRecipesCorpusFlagRateStaysLow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
-		var cellDoc struct {
-			Details struct {
-				Recipe json.RawMessage `json:"recipe"`
-			} `json:"details"`
-		}
-		if json.Unmarshal(raw, &cellDoc) != nil || len(cellDoc.Details.Recipe) == 0 {
-			continue
-		}
-		// Ask the evaluator itself (recipeDoc / landmarkSleeps) rather than
-		// re-implementing the parse here — a second copy would drift from
-		// the one the command actually runs.
-		var doc recipeDoc
-		if json.Unmarshal(cellDoc.Details.Recipe, &doc) != nil {
-			continue
-		}
-		if doc.Applicable != nil && !*doc.Applicable {
-			continue
-		}
-		if len(doc.Script) == 0 {
-			continue
-		}
-		steps := make([]recipeStepView, len(doc.Script))
-		for i, s := range doc.Script {
-			steps[i] = recipeStepView{Index: i + 1, Type: s.Type, Seconds: s.Seconds}
-		}
 		rel := strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(root)+"/")
 		cell := strings.TrimSuffix(rel, "/metadata.json")
-		for landmarkType, pairs := range landmarkSleeps(steps) {
-			for _, p := range pairs {
-				total++
-				if p.flagged() {
-					flagged = append(flagged, occurrence{cell, landmarkType})
-				}
-			}
-		}
+		cellFlagged, cellTotal := cellLandmarks(cell, drivenRecipeSteps(raw))
+		flagged = append(flagged, cellFlagged...)
+		total += cellTotal
 	}
 
 	if total == 0 {
@@ -575,21 +544,72 @@ func TestScenarioRecipesCorpusFlagRateStaysLow(t *testing.T) {
 	}
 
 	if len(flagged) > corpusLandmarkFlagRatchet {
-		sort.Slice(flagged, func(i, j int) bool {
-			if flagged[i].cell != flagged[j].cell {
-				return flagged[i].cell < flagged[j].cell
-			}
-			return flagged[i].landmarkType < flagged[j].landmarkType
-		})
-		var b strings.Builder
-		fmt.Fprintf(&b, "%d of %d landmark occurrences flagged MISSING (ratchet: %d).\n\n", len(flagged), total, corpusLandmarkFlagRatchet)
-		for _, o := range flagged {
-			fmt.Fprintf(&b, "  %s: %s\n", o.cell, o.landmarkType)
-		}
-		t.Error(b.String())
+		reportFlaggedLandmarks(t, flagged, total)
 	}
 	if len(flagged) < corpusLandmarkFlagRatchet {
 		t.Errorf("only %d of %d landmark occurrences flagged, below the ratchet of %d — lower corpusLandmarkFlagRatchet to %d so the gain is locked in",
 			len(flagged), total, corpusLandmarkFlagRatchet, len(flagged))
 	}
+}
+
+// landmarkOccurrence is one timing landmark in a cell's committed recipe.
+type landmarkOccurrence struct{ cell, landmarkType string }
+
+// drivenRecipeSteps returns the steps of the recipe in a cell's metadata.json,
+// none when the cell carries no applicable recipe with a script. It asks the
+// evaluator itself (recipeDoc here, landmarkSleeps in cellLandmarks) rather than
+// re-implementing the parse — a second copy would drift from the one the command
+// actually runs.
+func drivenRecipeSteps(metadata []byte) []recipeStepView {
+	var cellDoc struct {
+		Details struct {
+			Recipe json.RawMessage `json:"recipe"`
+		} `json:"details"`
+	}
+	if json.Unmarshal(metadata, &cellDoc) != nil || len(cellDoc.Details.Recipe) == 0 {
+		return nil
+	}
+	var doc recipeDoc
+	if json.Unmarshal(cellDoc.Details.Recipe, &doc) != nil {
+		return nil
+	}
+	if doc.Applicable != nil && !*doc.Applicable {
+		return nil
+	}
+	steps := make([]recipeStepView, len(doc.Script))
+	for i, s := range doc.Script {
+		steps[i] = recipeStepView{Index: i + 1, Type: s.Type, Seconds: s.Seconds}
+	}
+	return steps
+}
+
+// cellLandmarks returns the landmark occurrences in steps that are flagged, and
+// how many occurrences there are in all.
+func cellLandmarks(cell string, steps []recipeStepView) (flagged []landmarkOccurrence, total int) {
+	for landmarkType, pairs := range landmarkSleeps(steps) {
+		for _, p := range pairs {
+			total++
+			if p.flagged() {
+				flagged = append(flagged, landmarkOccurrence{cell, landmarkType})
+			}
+		}
+	}
+	return flagged, total
+}
+
+// reportFlaggedLandmarks fails the test with the flagged occurrences, by cell.
+func reportFlaggedLandmarks(t *testing.T, flagged []landmarkOccurrence, total int) {
+	t.Helper()
+	sort.Slice(flagged, func(i, j int) bool {
+		if flagged[i].cell != flagged[j].cell {
+			return flagged[i].cell < flagged[j].cell
+		}
+		return flagged[i].landmarkType < flagged[j].landmarkType
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d of %d landmark occurrences flagged MISSING (ratchet: %d).\n\n", len(flagged), total, corpusLandmarkFlagRatchet)
+	for _, o := range flagged {
+		fmt.Fprintf(&b, "  %s: %s\n", o.cell, o.landmarkType)
+	}
+	t.Error(b.String())
 }

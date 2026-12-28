@@ -448,14 +448,11 @@ func decodeStrict(b []byte, v any) error {
 	return nil
 }
 
-// judgeNight decides every verdict of a night.
-func judgeNight(nd nightDir) nightReport {
-	rep := nightReport{Night: nd.meta.Night, Host: nd.meta.Host, Ref: nd.meta.Ref}
-	if nd.meta.Versions == versionsLatest {
-		rep.Versions = versionsLatest
-	}
-	byCell, controls := map[[2]string][]cellAttempt{}, map[[2]string][]cellAttempt{}
-	for _, a := range nd.attempts {
+// splitAttempts separates the control runs from the attempts on the version
+// under test, both keyed by agent and cell, the attempts in order.
+func splitAttempts(attempts []cellAttempt) (byCell, controls map[[2]string][]cellAttempt) {
+	byCell, controls = map[[2]string][]cellAttempt{}, map[[2]string][]cellAttempt{}
+	for _, a := range attempts {
 		k := [2]string{a.Agent, a.Cell}
 		if a.Role == roleControl {
 			controls[k] = append(controls[k], a)
@@ -466,15 +463,25 @@ func judgeNight(nd nightDir) nightReport {
 		}
 		byCell[k] = append(byCell[k], a)
 	}
+	for k := range byCell {
+		slices.SortStableFunc(byCell[k], func(x, y cellAttempt) int { return x.Attempt - y.Attempt })
+	}
+	return byCell, controls
+}
+
+// judgeNight decides every verdict of a night.
+func judgeNight(nd nightDir) nightReport {
+	rep := nightReport{Night: nd.meta.Night, Host: nd.meta.Host, Ref: nd.meta.Ref}
+	if nd.meta.Versions == versionsLatest {
+		rep.Versions = versionsLatest
+	}
+	byCell, controls := splitAttempts(nd.attempts)
 	judge := func(ag nightAgent, k [2]string) cellVerdict {
 		cv := gradeCell(k[0], k[1], ag.Tested, byCell[k])
 		if nd.meta.Versions == versionsLatest {
 			attributeCell(&cv, ag, byCell[k], controls[k])
 		}
 		return cv
-	}
-	for k := range byCell {
-		slices.SortStableFunc(byCell[k], func(x, y cellAttempt) int { return x.Attempt - y.Attempt })
 	}
 	seen := map[[2]string]bool{}
 	for _, ag := range nd.meta.Agents {

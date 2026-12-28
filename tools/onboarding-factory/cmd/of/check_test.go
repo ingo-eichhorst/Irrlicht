@@ -738,20 +738,7 @@ func TestRecordCheckSaysWhenTheSoftDiffCouldNotRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCheckFixture(t)
 			tc.setup(t, f)
-
-			code, got, _ := runCheckJSON(t, f)
-			if code != exitOK || got.Verdict != "green" {
-				t.Fatalf("exit=%d verdict=%q, want 0 and green (the soft diff is never red): %+v", code, got.Verdict, got)
-			}
-			note := got.find(t, "observations").Report.Note
-			if !strings.Contains(note, "soft diff not run") || !strings.Contains(note, tc.cause) {
-				t.Errorf("JSON observations note = %q, want \"soft diff not run\" and %q", note, tc.cause)
-			}
-
-			_, text, _ := runOf("record", "check", f.staging, "--repo-root", f.repoRoot)
-			if !strings.Contains(text, "soft diff not run") || !strings.Contains(text, tc.cause) {
-				t.Errorf("text output does not say the soft diff did not run (%s):\n%s", tc.cause, text)
-			}
+			assertSoftDiffNotRun(t, f, tc.cause)
 		})
 	}
 
@@ -768,4 +755,23 @@ func TestRecordCheckSaysWhenTheSoftDiffCouldNotRun(t *testing.T) {
 			t.Errorf("text output says the soft diff did not run on a run that was diffed:\n%s", text)
 		}
 	})
+}
+
+// assertSoftDiffNotRun checks f's staged run and requires a green verdict whose
+// JSON note and text output both say that the soft diff did not run, and why.
+func assertSoftDiffNotRun(t *testing.T, f checkFixture, cause string) {
+	t.Helper()
+	code, got, _ := runCheckJSON(t, f)
+	if code != exitOK || got.Verdict != "green" {
+		t.Fatalf("exit=%d verdict=%q, want 0 and green (the soft diff is never red): %+v", code, got.Verdict, got)
+	}
+	note := got.find(t, "observations").Report.Note
+	if !strings.Contains(note, "soft diff not run") || !strings.Contains(note, cause) {
+		t.Errorf("JSON observations note = %q, want \"soft diff not run\" and %q", note, cause)
+	}
+
+	_, text, _ := runOf("record", "check", f.staging, "--repo-root", f.repoRoot)
+	if !strings.Contains(text, "soft diff not run") || !strings.Contains(text, cause) {
+		t.Errorf("text output does not say the soft diff did not run (%s):\n%s", cause, text)
+	}
 }

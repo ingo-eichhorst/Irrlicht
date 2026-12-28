@@ -134,22 +134,9 @@ func TestShape_EveryCommittedRecordingAgainstItselfIsUnchanged(t *testing.T) {
 	refused := 0
 	for _, dir := range dirs {
 		agent := agentFromPath(dir)
-		code, stdout, stderr := runOf("shape", dir, "--against", dir)
-		_, inTable := shape.Lookup(agent)
-		jsonl := shape.IsJSONLTranscript(internalreplay.TranscriptPath(dir))
-		switch {
-		case inTable && jsonl:
-			if code != exitOK {
-				t.Errorf("%s against itself: exit=%d; want 0\nstdout=%s\nstderr=%s", dir, code, stdout, stderr)
-			}
+		if assertShapeAgainstItself(t, dir, agent) {
 			perAgent[agent]++
-		default:
-			if code != exitUsage {
-				t.Errorf("%s (agent %q, JSONL=%v): exit=%d; want 2, it cannot be censused", dir, agent, jsonl, code)
-			}
-			if !jsonl && !strings.Contains(stderr, "is not a JSONL transcript") {
-				t.Errorf("%s (agent %q): stderr=%q; want it to say the transcript is not JSONL", dir, agent, stderr)
-			}
+		} else {
 			refused++
 		}
 	}
@@ -160,6 +147,29 @@ func TestShape_EveryCommittedRecordingAgainstItselfIsUnchanged(t *testing.T) {
 	}
 	t.Logf("%d recordings unchanged against themselves across %d agents; %d refused (no JSONL transcript)",
 		len(dirs)-refused, len(perAgent), refused)
+}
+
+// assertShapeAgainstItself runs `of shape <dir> --against <dir>` on agent's
+// recording in dir, and returns whether that recording can be censused. One that
+// can must exit 0; any other must be refused.
+func assertShapeAgainstItself(t *testing.T, dir, agent string) (censusable bool) {
+	t.Helper()
+	code, stdout, stderr := runOf("shape", dir, "--against", dir)
+	_, inTable := shape.Lookup(agent)
+	jsonl := shape.IsJSONLTranscript(internalreplay.TranscriptPath(dir))
+	if inTable && jsonl {
+		if code != exitOK {
+			t.Errorf("%s against itself: exit=%d; want 0\nstdout=%s\nstderr=%s", dir, code, stdout, stderr)
+		}
+		return true
+	}
+	if code != exitUsage {
+		t.Errorf("%s (agent %q, JSONL=%v): exit=%d; want 2, it cannot be censused", dir, agent, jsonl, code)
+	}
+	if !jsonl && !strings.Contains(stderr, "is not a JSONL transcript") {
+		t.Errorf("%s (agent %q): stderr=%q; want it to say the transcript is not JSONL", dir, agent, stderr)
+	}
+	return false
 }
 
 // TestShape_CannotLookExitsTwo: each way the verb can fail to look exits 2

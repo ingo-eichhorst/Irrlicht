@@ -121,18 +121,25 @@ func TestNightlyLatestJudge(t *testing.T) {
 			if !strings.Contains(cv.Reason, c.WantReason) {
 				t.Errorf("reason %q lacks %q", cv.Reason, c.WantReason)
 			}
-			if c.WantAttribution != "" && cv.Attribution != c.WantAttribution {
-				t.Errorf("attribution %q, want %q (%s)", cv.Attribution, c.WantAttribution, cv.AttributionReason)
-			}
-			if !strings.Contains(cv.AttributionReason, c.WantAttributionReason) {
-				t.Errorf("attribution reason %q lacks %q", cv.AttributionReason, c.WantAttributionReason)
-			}
-			if w := c.WantControl; w != nil {
-				if cv.Control == nil || cv.Control.Version != w.Version || cv.Control.Verdict != w.Verdict || cv.Control.Bundle != w.Bundle {
-					t.Errorf("control %+v, want %+v", cv.Control, w)
-				}
-			}
+			assertAttribution(t, cv, c)
 		})
+	}
+}
+
+// assertAttribution checks what cv says about the version: the attribution, its
+// reason and the control it rests on, as far as c names them.
+func assertAttribution(t *testing.T, cv cellVerdict, c latestCase) {
+	t.Helper()
+	if c.WantAttribution != "" && cv.Attribution != c.WantAttribution {
+		t.Errorf("attribution %q, want %q (%s)", cv.Attribution, c.WantAttribution, cv.AttributionReason)
+	}
+	if !strings.Contains(cv.AttributionReason, c.WantAttributionReason) {
+		t.Errorf("attribution reason %q lacks %q", cv.AttributionReason, c.WantAttributionReason)
+	}
+	if w := c.WantControl; w != nil {
+		if cv.Control == nil || cv.Control.Version != w.Version || cv.Control.Verdict != w.Verdict || cv.Control.Bundle != w.Bundle {
+			t.Errorf("control %+v, want %+v", cv.Control, w)
+		}
 	}
 }
 
