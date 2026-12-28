@@ -53,7 +53,7 @@ OK: fleet-review-evidence — every hand-back carries its evidence: $D/uppercase
 if [[ "$upper_out" != "$upper_want" ]]; then
   fail "the upper-case header printed more than its verdict on the count it read: $upper_out"
 else
-  echo '  PASS: an upper-case header prints its verdict and no shell error'
+  echo '  PASS: an upper-case header prints its verdict and nothing else'
 fi
 
 # ── 2. UNPROVEN — prose can never stand in for the header line ──────────────
