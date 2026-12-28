@@ -167,7 +167,7 @@ final class SettingsViewTests: XCTestCase {
         let row = NotificationEventRow(event: event,
                                        enabled: .constant(true),
                                        sampleText: "",
-                                       onImportError: { _ in })
+                                       onImportError: { _ in /* measuring imports no sound */ })
             .toggleStyle(IrrlichtSwitchToggleStyle())
         // Wide enough that nothing constrains the row, so `fittingSize`
         // reports what it asks for rather than what it was given.
@@ -220,7 +220,7 @@ final class SettingsViewTests: XCTestCase {
                     // contributes nothing to layout. The row's width comes
                     // from `event.displayName`.
                     sampleText: "",
-                    onImportError: { _ in }
+                    onImportError: { _ in /* measuring imports no sound */ }
                 )
             }
         }

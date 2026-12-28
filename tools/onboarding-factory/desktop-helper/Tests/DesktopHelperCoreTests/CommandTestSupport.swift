@@ -5,7 +5,9 @@ import XCTest
 
 func makeCommandDependencies(
     application: AXUIElement,
-    record: @escaping (String) -> Void,
+    record: @escaping (String) -> Void = { _ in
+        // Only the tests of the boundary-call order look at the recorded names.
+    },
     readTree: @escaping (AXUIElement, TraversalLimits) throws -> LiveTree,
     setValue: @escaping (String, AXUIElement) throws -> Void = { _, _ in
         XCTFail("Unexpected setValue boundary call.")

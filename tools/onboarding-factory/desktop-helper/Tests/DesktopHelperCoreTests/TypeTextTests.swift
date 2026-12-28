@@ -43,9 +43,8 @@ final class TypeTextTests: XCTestCase {
         var typed = ""
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in LiveTree(elements: [target]) },
-            focus: { _ in },
+            focus: { _ in /* accepted; isFocused says whether it holds */ },
             isFocused: { _ in true },
             valueAttribute: { _ in typed },
             postTextEvent: { character in typed += character }
@@ -72,9 +71,8 @@ final class TypeTextTests: XCTestCase {
         var focusReads = 0
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in LiveTree(elements: [target]) },
-            focus: { _ in },
+            focus: { _ in /* accepted; isFocused says whether it holds */ },
             isFocused: { _ in
                 focusReads += 1
                 return focusReads <= 3
@@ -103,9 +101,8 @@ final class TypeTextTests: XCTestCase {
         var frontmostChecks = 0
         var dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in LiveTree(elements: [target]) },
-            focus: { _ in },
+            focus: { _ in /* accepted; isFocused says whether it holds */ },
             isFocused: { _ in true },
             valueAttribute: { _ in typed },
             postTextEvent: { character in typed += character }
@@ -152,9 +149,8 @@ final class TypeTextTests: XCTestCase {
         let target = promptTarget(42_004)
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in LiveTree(elements: [target]) },
-            focus: { _ in },
+            focus: { _ in /* accepted; the run ends before focus is read back */ },
             valueAttribute: { _ in "/compact" }
         )
 
@@ -170,7 +166,6 @@ final class TypeTextTests: XCTestCase {
         let target = promptTarget(42_005)
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in LiveTree(elements: [target]) }
         )
 

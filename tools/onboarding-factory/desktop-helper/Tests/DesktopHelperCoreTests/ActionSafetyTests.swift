@@ -45,7 +45,7 @@ final class ActionSafetyTests: XCTestCase {
 
         var eventRan = false
         XCTAssertThrowsError(try KeyboardEventBoundary.emit(
-            requireFrontmost: {},
+            requireFrontmost: { /* the application is frontmost */ },
             isTargetFocused: { false },
             postEvent: { eventRan = true }
         )) { error in

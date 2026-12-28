@@ -38,7 +38,7 @@ final class PermissionWizardEffectErrorRenderTests: XCTestCase {
     private func host(_ snap: PermissionsSnapshot, mode: PermissionWizardView.Mode) -> PinnedSnapshotHost {
         let manager = SessionManager()
         manager.permissionsSnapshot = snap
-        let view = PermissionWizardView(mode: mode, lockedAgents: ["claude-code"], onClose: {})
+        let view = PermissionWizardView(mode: mode, lockedAgents: ["claude-code"], onClose: { /* a render never closes it */ })
             .environmentObject(manager)
         return PinnedSnapshotHost(view, width: SessionListView.panelWidth, height: 420)
     }

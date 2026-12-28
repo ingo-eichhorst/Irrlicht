@@ -188,7 +188,6 @@ final class CommandRunnerTests: XCTestCase {
         var readsAfterClick = 0
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in
                 guard clicks > 0 else {
                     return LiveTree(elements: [LiveElement(
@@ -217,7 +216,7 @@ final class CommandRunnerTests: XCTestCase {
                 )
                     .self
             },
-            requireHitTarget: { _, _ in },
+            requireHitTarget: { _, _ in /* the point hits the target */ },
             physicalClick: { _ in clicks += 1 }
         )
         let response = try CommandRunner.run(HelperRequest(
@@ -244,7 +243,6 @@ final class CommandRunnerTests: XCTestCase {
         var clicks = 0
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in
                 guard clicks > 0 else {
                     return LiveTree(elements: [LiveElement(
@@ -267,7 +265,7 @@ final class CommandRunnerTests: XCTestCase {
                     frame: Frame(x: 0, y: 0, width: 10, height: 10)
                 )
             },
-            requireHitTarget: { _, _ in },
+            requireHitTarget: { _, _ in /* the point hits the target */ },
             physicalClick: { _ in clicks += 1 }
         )
         XCTAssertThrowsError(try CommandRunner.run(HelperRequest(
@@ -317,7 +315,6 @@ final class CommandRunnerTests: XCTestCase {
         var clickedPoint: Point?
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in
                 LiveTree(elements: visible ? [LiveElement(
                     snapshot: ElementSnapshot(
@@ -377,7 +374,6 @@ final class CommandRunnerTests: XCTestCase {
         var clicked = false
         let dependencies = makeCommandDependencies(
             application: application,
-            record: { _ in },
             readTree: { _, _ in
                 LiveTree(elements: [LiveElement(
                     snapshot: ElementSnapshot(
