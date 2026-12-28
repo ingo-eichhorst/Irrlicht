@@ -113,6 +113,11 @@ EOF
   printf '%s' "$d"
 }
 
+# assert_refused — the last run_mutate exited non-zero.
+assert_refused() {
+  if [[ "$MUTATE_RC" -ne 0 ]]; then pass "refuses (nonzero exit)"; else fail "refuses (nonzero exit)" "nonzero" "0"; fi
+}
+
 # run_mutate <repo-dir> <anchor> <replacement> <test-cmd...> — runs mutate.sh
 # from inside the repo, capturing combined output in $MUTATE_OUTPUT and the
 # exit code in $MUTATE_RC. A subprocess, deliberately: mutate.sh's own `exit`
@@ -253,13 +258,13 @@ SCRATCH_DIRS+=("$non_repo_dir")
 echo "package foo" > "$non_repo_dir/sample.go"
 run_mutate "$non_repo_dir" "package foo" "package bar" true
 assert_contains "names the real cause (not a git repository), not a dirty-tree misdiagnosis" "not inside a git repository" "$MUTATE_OUTPUT"
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 
 echo ""
 echo "== STALE: a deliberate no-match row must be reported as STALE, never pass silently (#1390, #1450) =="
 repo="$(new_repo)"
 run_mutate "$repo" "this text does not occur anywhere in sample.go" "replacement" true
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 assert_contains "the refusal literally says STALE" "STALE" "$MUTATE_OUTPUT"
 assert_contains "...and names the guard it is enforcing" "occurs 0 times" "$MUTATE_OUTPUT"
 assert_eq "left the repo clean — a refused run must not leave partial state" "" "$(cd "$repo" && git status --porcelain)"
@@ -291,7 +296,7 @@ repo="$(new_repo)"
 MUTATE_OUTPUT="$(cd "$repo" && "$MUTATE_SH" no-such-file.go "$THE_IF_ANCHOR" "$THE_IF_REPLACED" true 2>&1)"
 MUTATE_RC=$?
 assert_contains "names the missing file" "does not exist" "$MUTATE_OUTPUT"
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 
 echo ""
 echo "== precondition: refuses to start against an ALREADY-dirty tree =="
@@ -313,7 +318,7 @@ git -C "$repo" commit -q -m "add a file with an embedded NUL"
 MUTATE_OUTPUT="$(cd "$repo" && "$MUTATE_SH" embedded-nul.bin "abc" "xyz" true 2>&1)"
 MUTATE_RC=$?
 assert_contains "names the byte-count mismatch" "could not read" "$MUTATE_OUTPUT"
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 # #1816: the refusal must name the CONFIRMED cause (measured by an independent
 # byte read) rather than a guess between "NUL or this tool's own sentinel" —
 # this NUL is at byte offset 3 ("abc" is 3 bytes), and the message must say so.
@@ -338,7 +343,7 @@ git -C "$repo" add large-with-nul.bin
 git -C "$repo" commit -q -m "add a large file with one NUL at a known offset"
 MUTATE_OUTPUT="$(cd "$repo" && "$MUTATE_SH" large-with-nul.bin "abc" "xyz" true 2>&1)"
 MUTATE_RC=$?
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 assert_contains "names the true file size (120000), not a truncated one" "120000 bytes" "$MUTATE_OUTPUT"
 assert_contains "confirms the NUL at its exact offset (67966), not a guess and not a buffer-boundary number" \
   "confirmed: an embedded NUL byte (0x00) at offset 67966" "$MUTATE_OUTPUT"
@@ -367,7 +372,7 @@ git -C "$repo" add embedded-sentinel.bin
 git -C "$repo" commit -q -m "add a file with this tool's own 0x01 sentinel byte"
 MUTATE_OUTPUT="$(cd "$repo" && "$MUTATE_SH" embedded-sentinel.bin "abc" "xyz" true 2>&1)"
 MUTATE_RC=$?
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 assert_contains "names the 0x01 sentinel specifically, not a NUL" \
   "confirmed: one or more embedded 0x01 bytes (this tool's own record-separator sentinel) split the read into multiple records" \
   "$MUTATE_OUTPUT"
@@ -386,7 +391,7 @@ git -C "$repo" add trailing-sentinel.bin
 git -C "$repo" commit -q -m "add a file whose last byte is this tool's own 0x01 sentinel"
 MUTATE_OUTPUT="$(cd "$repo" && "$MUTATE_SH" trailing-sentinel.bin "abc" "xyz" true 2>&1)"
 MUTATE_RC=$?
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 assert_contains "the dd/od single-byte read correctly identifies 0x01 at its exact offset, not a NUL" \
   "confirmed: this tool's own 0x01 record-separator sentinel at offset 3" \
   "$MUTATE_OUTPUT"
@@ -415,7 +420,7 @@ echo "== usage: refuses when the test command is missing entirely =="
 repo="$(new_repo)"
 run_mutate "$repo" "$THE_IF_ANCHOR" "$THE_IF_REPLACED"   # no trailing test-cmd args at all
 assert_contains "prints a usage line" "usage:" "$MUTATE_OUTPUT"
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 
 echo ""
 echo "== FATAL: a test command's own side effect leaves the tree dirty — reported LOUDLY, not silently =="
@@ -427,7 +432,7 @@ repo="$(new_repo)"
 run_mutate "$repo" "$THE_IF_ANCHOR" "$THE_IF_REPLACED" bash -c 'touch side-effect.txt'
 assert_contains "names it FATAL" "FATAL" "$MUTATE_OUTPUT"
 assert_contains "names the leftover file" "side-effect.txt" "$MUTATE_OUTPUT"
-[[ "$MUTATE_RC" -ne 0 ]] && pass "refuses (nonzero exit)" || fail "refuses (nonzero exit)" "nonzero" "0"
+assert_refused
 # The mutated FILE itself must still have been restored even though the
 # overall tree is reported dirty — the guard's whole point is telling those
 # two facts apart rather than conflating them.

@@ -162,6 +162,8 @@ PKG="./tools/onboarding-factory/internal/probe/"
 # here, so the baseline runs it.
 PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefusesInitAndTheProbe|TestReapRefusesAnOversizedSet|TestReapKillsOnlyWhatIsStillTheAgents|TestTrackerRefusesARecycledParentsChildren|TestScrubbedEnvKeepsItsOwnHome|TestTeardownRecordsAnExitAfterTheLastPoll|TestObserveKeepsWhatItSawWhenTheTableFails|TestTrackerAdoptsTheGroupAfterTheRootDies|TestTrackerRefusesARecycledLeadersChildren|TestTrackerFollowsDescendantsAndALeadersGroup|TestObserveTakesItsLastSampleAfterAnInterruptedSend|TestNothingIsSentOnceInterrupted|TestTeardownRecordsASignalDeathAfterTheLastPoll|TestRunListsADaemonLeftByAnAgentThatExitsAtOnce|TestTrackerAdoptsALateOrphanWhileAMemberHoldsTheGroup|TestTrackerHoldsTheGroupOnlyThroughAMemberInIt|TestTrackerTakesNoRootOnceItWasFoundGone)$'
 
+quote_output() { sed 's/^/      | /'; return 0; }
+
 # The unmutated tests must pass, or a red row proves nothing: the probe tests
 # of both packages that the rows below are judged through. internal/probe's
 # slower Run tests are not run here; no row judges through them, and the
@@ -169,7 +171,7 @@ PKG_JUDGED='^(TestTrackerAdoptsNothingFromARootAtOrBelowInit|TestKillableRefuses
 if ! baseline="$(cd "$REPO_ROOT" && go test "$CMD_OF" -run '^TestProbe' -count=1 2>&1 &&
   go test "$PKG" -run "$PKG_JUDGED" -count=1 2>&1)"; then
   echo "FAIL: $NAME — the unmutated probe tests failed; mutation results would prove nothing" >&2
-  echo "$baseline" | sed 's/^/      | /' >&2
+  echo "$baseline" | quote_output >&2
   exit 1
 fi
 
@@ -185,7 +187,7 @@ judge() {
   if [[ $rc -ne 0 ]]; then
     echo "FAIL: $label — mutate.sh refused (exit $rc). A STALE or ambiguous anchor means the"
     echo "      guarded source moved and this fixture needs updating — not that the guard is fine."
-    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+    echo "$out" | quote_output; fails=$((fails + 1)); return 0
   fi
   if ! grep -qF -- "$red" <<<"$out"; then
     if grep -qE '(GO_TEST|SH_TEST)_RC=[1-9]' <<<"$out"; then
@@ -195,17 +197,17 @@ judge() {
       echo "FAIL: $label — the test stayed GREEN under the mutation, so it does not reach"
       echo "      what it claims to protect."
     fi
-    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+    echo "$out" | quote_output; fails=$((fails + 1)); return 0
   fi
   if grep -qE '^# |build failed|undefined:|syntax error' <<<"$out"; then
     echo "FAIL: $label — the mutation broke the BUILD or the shell parse, not the behaviour."
-    echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+    echo "$out" | quote_output; fails=$((fails + 1)); return 0
   fi
   for want in "$@"; do
     if ! grep -qF -- "$want" <<<"$out"; then
       echo "FAIL: $label — the test failed, but not with the expected message."
       echo "      wanted to find: $want"
-      echo "$out" | sed 's/^/      | /'; fails=$((fails + 1)); return 0
+      echo "$out" | quote_output; fails=$((fails + 1)); return 0
     fi
   done
   echo "ok  $label ($# reason(s))"

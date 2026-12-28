@@ -384,8 +384,9 @@ extract_block() {
 
 # driver_constants <file> — the driver's own top-level LITERAL constant
 # assignments (NONZERO_2='nonzero(2)', EXIT_DRIVER_FAULT="nonzero(2)", …). The
-# fault reason a handler writes must come from the DRIVER, never be re-typed
-# here, or these arms would grade this file's idea of the vocabulary. Two passes
+# fault reason a handler writes must come from the DRIVER or from contracts.sh
+# (sourced above), never be re-typed here, or these arms would grade this
+# file's idea of the vocabulary. Two passes
 # so neither pattern has to contain the other quote character; the double-quoted
 # form excludes `$` and a backtick, so nothing eval'd from here can expand or run
 # anything. A constant this misses is not a silent empty string: the arms run
@@ -547,6 +548,7 @@ for idx in "${!HANDLERS[@]}"; do
   # still its initial "ok"; recording that is the defect #1825 exists to stop.
   r="$(run_cleanup_arm "$f" "$src" 0 ok)"
   assert_ne     "$agent: abort with no verdict is NOT recorded as ok" "ok" "$r"
+  assert_ne     "$agent:   …and a reason was written" "NO-driver.exit-reason-WRITTEN" "${r%%(*}"
   assert_nonzero "$agent:   …and drive_exit reads what it wrote as a FAILURE" "$(drive_exit_code "$r")"
 
   # ARM 2 — aborted, but a verdict WAS formed. The guard must not overwrite it:
@@ -558,6 +560,21 @@ for idx in "${!HANDLERS[@]}"; do
   # ARM 3 — the epilogue ran. EXIT_REASON is this run's real verdict.
   r="$(run_cleanup_arm "$f" "$src" 1 ok)"
   assert_eq "$agent: epilogue reached → ok is recorded as-is" "ok" "$r"
+
+  # A handler whose fault reason is contracts.sh's. This file sources
+  # contracts.sh itself, so the arms cannot see a driver that sources it only
+  # after its trap, or never. The mutant shows that arm 1 sees the constant go.
+  if grep -q 'EXIT_DRIVER_FAULT' <<< "$src" && ! grep -q '^EXIT_DRIVER_FAULT=' "$f"; then
+    src_line="$(grep -nm1 '^source .*/contracts\.sh"$' "$f" | cut -d: -f1)"
+    trap_line="$(grep -nm1 '^trap cleanup EXIT' "$f" | cut -d: -f1)"
+    if [[ -n "$src_line" && -n "$trap_line" && "$src_line" -lt "$trap_line" ]]; then
+      pass "$agent: contracts.sh, which names the fault reason, is sourced before the trap"
+    else
+      fail "$agent: contracts.sh is sourced before the trap" "a source line above the trap line" "source at '$src_line', trap at '$trap_line'"
+    fi
+    r="$(unset EXIT_DRIVER_FAULT; run_cleanup_arm "$f" "$src" 0 ok)"
+    assert_eq "$agent: MUTANT (no fault reason in contracts.sh) writes none" "NO-driver.exit-reason-WRITTEN" "${r%%(*}"
+  fi
 
   ARMS_GRADED=$((ARMS_GRADED + 3))
 

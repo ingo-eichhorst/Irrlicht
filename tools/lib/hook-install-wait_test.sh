@@ -99,10 +99,13 @@ staging_with() {
   printf '%s\n' "$s"
 }
 
+# absent_row <path> [slot] — a manifest line for a file that did not exist.
+absent_row() { printf 'absent\t%s\t%s' "${2:-0}" "$1"; }
+
 echo "== HOOK_INSTALL_WAIT_PATHS =="
 
 PLUGIN="$TMP/xdg/opencode/plugin/irrlicht.js"
-S1="$(staging_with s1 "$(printf 'absent\t0\t%s' "$PLUGIN")")"
+S1="$(staging_with s1 "$(absent_row "$PLUGIN")")"
 
 # The file is written BEFORE the call, so what is asserted is that the poll
 # looked at the operator's path and saw it — not that a sleep was long enough.
@@ -132,8 +135,8 @@ assert_says "…and says it must be absolute" "must name absolute paths" "$out"
 # even though the other arrived.
 OTHER="$TMP/xdg/opencode/plugin/second.js"
 S2="$(staging_with s2 \
-  "$(printf 'absent\t0\t%s' "$PLUGIN")" \
-  "$(printf 'absent\t1\t%s' "$OTHER")")"
+  "$(absent_row "$PLUGIN")" \
+  "$(absent_row "$OTHER" 1)")"
 mkdir -p "$(dirname "$PLUGIN")"; : > "$PLUGIN"
 out="$(HOOK_INSTALL_WAIT_PATHS="$PLUGIN:$OTHER" wait_for_hook_install opencode "$S2" 2>&1)"; rc=$?
 assert_eq "a colon-separated list needs EVERY path present" 1 "$rc"
@@ -148,14 +151,14 @@ echo "== locks (behaviour that predates this change; these pass by construction)
 # LOCK: an adapter with no exported home and no operator-named path still
 # declines to wait, and still SAYS it declined. Silence here would be
 # indistinguishable from a check that ran.
-S3="$(staging_with s3 "$(printf 'absent\t0\t%s' "$TMP/elsewhere/x.json")")"
+S3="$(staging_with s3 "$(absent_row "$TMP/elsewhere/x.json")")"
 out="$(wait_for_hook_install opencode "$S3" 2>&1)"; rc=$?
 assert_eq "LOCK: no home, no named path → returns 0" 0 "$rc"
 assert_says "LOCK: …and says it is NOT waiting" "NOT waiting" "$out"
 
 # LOCK: an exported home under which the daemon declares nothing is reported as
 # "nothing was checked", never as a passing check.
-S4="$(staging_with s4 "$(printf 'absent\t0\t%s' "$TMP/elsewhere/x.json")")"
+S4="$(staging_with s4 "$(absent_row "$TMP/elsewhere/x.json")")"
 export PI_CODING_AGENT_DIR="$TMP/pi-home"
 out="$(wait_for_hook_install pi "$S4" 2>&1)"; rc=$?
 unset PI_CODING_AGENT_DIR
@@ -164,7 +167,7 @@ assert_says "LOCK: …and says nothing was checked" "nothing was checked" "$out"
 
 # LOCK: the rig-home path still works end to end for an adapter that has a row.
 S5DIR="$TMP/pi-home2"
-S5="$(staging_with s5 "$(printf 'absent\t0\t%s' "$S5DIR/extensions/irrlicht.js")")"
+S5="$(staging_with s5 "$(absent_row "$S5DIR/extensions/irrlicht.js")")"
 mkdir -p "$S5DIR/extensions"; : > "$S5DIR/extensions/irrlicht.js"
 export PI_CODING_AGENT_DIR="$S5DIR"
 out="$(wait_for_hook_install pi "$S5" 2>&1)"; rc=$?
@@ -179,7 +182,7 @@ echo "== a multi-variable row polls under EVERY daemon-read home (#2109) =="
 # decline to wait at all.
 OC2="$TMP/oc2"
 OC2_PLUGIN="$OC2/config/opencode/plugin/irrlicht.js"
-S6="$(staging_with s6 "$(printf 'absent\t0\t%s' "$OC2_PLUGIN")")"
+S6="$(staging_with s6 "$(absent_row "$OC2_PLUGIN")")"
 mkdir -p "$(dirname "$OC2_PLUGIN")"; : > "$OC2_PLUGIN"
 out="$(XDG_CONFIG_HOME="$OC2/config" XDG_DATA_HOME="$OC2/data" XDG_STATE_HOME="$OC2/state" \
   wait_for_hook_install opencode-v2 "$S6" 2>&1)"; rc=$?
@@ -195,7 +198,7 @@ assert_says "…naming it" "$OC2_PLUGIN" "$out"
 # kitty terminal integration's kitty.conf, absent and never written by an
 # opencode recording — measured on the first live opencode-v2 run) is not this
 # column's to wait for, only <base>/opencode/ is.
-S8="$(staging_with s8 "$(printf 'absent\t0\t%s' "$OC2_PLUGIN")" "$(printf 'absent\t1\t%s' "$OC2/config/kitty/kitty.conf")")"
+S8="$(staging_with s8 "$(absent_row "$OC2_PLUGIN")" "$(absent_row "$OC2/config/kitty/kitty.conf" 1)")"
 mkdir -p "$(dirname "$OC2_PLUGIN")"; : > "$OC2_PLUGIN"
 out="$(XDG_CONFIG_HOME="$OC2/config" XDG_DATA_HOME="$OC2/data" XDG_STATE_HOME="$OC2/state" \
   wait_for_hook_install opencode-v2 "$S8" 2>&1)"; rc=$?
@@ -215,7 +218,7 @@ assert_eq "opencode-v2: a missing plugin with a named refusal still refuses" 1 "
 assert_says "…and names the opencode adapter's refusal" "the daemon names a refusal: hooks: version 1.19.4" "$out"
 # The driver-only variable is no place a hook install writes: a manifest row
 # under XDG_STATE_HOME is not something this column's wait owns.
-S7="$(staging_with s7 "$(printf 'absent\t0\t%s' "$OC2/state/opencode/x.json")")"
+S7="$(staging_with s7 "$(absent_row "$OC2/state/opencode/x.json")")"
 out="$(XDG_CONFIG_HOME="$OC2/config" XDG_DATA_HOME="$OC2/data" XDG_STATE_HOME="$OC2/state" \
   wait_for_hook_install opencode-v2 "$S7" 2>&1)"; rc=$?
 assert_eq "opencode-v2: nothing is polled under the driver-only XDG_STATE_HOME" 0 "$rc"
@@ -225,7 +228,7 @@ assert_says "…and says nothing was checked" "nothing was checked" "$out"
 # the manifest names under it. Only the daemon can say that nobody writes that
 # file for this column, and only a clear answer counts (#2192).
 KIRO="$TMP/kiro-home"
-S8="$(staging_with s8 "$(printf 'absent\t0\t%s' "$KIRO/agents/irrlicht.json")")"
+S8="$(staging_with s8 "$(absent_row "$KIRO/agents/irrlicht.json")")"
 kiro_wait() { # <the daemon's answer> sets rc and out
   # shellcheck disable=SC2034  # hook-install-wait.sh reads it
   local HOOK_INSTALL_WAIT_TICKS=1   # nothing writes the file here, so one look is enough

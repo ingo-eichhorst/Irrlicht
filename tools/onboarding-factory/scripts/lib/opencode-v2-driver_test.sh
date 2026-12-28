@@ -313,7 +313,7 @@ run_driver() {
   return 0
 }
 reset_store() { sqlite3 "$DB" "DELETE FROM session_message; DELETE FROM session_v2;"; local f; for f in created auth booted posted patched model revert seq bodies; do : > "$STUB_OUT/$f"; done; rm -f "$TMP/ps.drift" "$TMP/ps.argscount"; }
-prompts() { grep '/prompt$' "$STUB_OUT/posted" | tr '\n' ' ' | sed 's/ $//'; }
+prompts() { grep '/prompt$' "$STUB_OUT/posted" | paste -sd' ' -; }
 created_count() { grep -c . "$STUB_OUT/created" 2>/dev/null || true; }
 export_types() { jq -rs 'map(.type) | join(" ")' "$(cat "$RUN_STAGING/transcript.path" 2>/dev/null)" 2>/dev/null; }
 
@@ -326,7 +326,7 @@ assert_eq "exit reason ok" "ok" "$RUN_REASON"
 assert_eq "exit 0" "0" "$RUN_RC"
 assert_eq "session.uuid is the service's id" "ses_stub1" "$(cat "$RUN_STAGING/session.uuid" 2>/dev/null)"
 # #2223: an HTTP-driven column still logs every step, with no pane to snapshot.
-assert_eq "driver-steps.jsonl names every step" "send wait_turn sleep" "$(jq -r .step "$RUN_STAGING/driver-steps.jsonl" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "driver-steps.jsonl names every step" "send wait_turn sleep" "$(jq -r .step "$RUN_STAGING/driver-steps.jsonl" 2>/dev/null | paste -sd' ' -)"
 assert_eq "…each with pane null and the reason" "no pane target,no pane target,no pane target" \
   "$(jq -r 'select(.pane == null) | .pane_error' "$RUN_STAGING/driver-steps.jsonl" 2>/dev/null | paste -sd, -)"
 assert_eq "…and no panes/ dir" "absent" "$([[ -e "$RUN_STAGING/panes" ]] && echo present || echo absent)"
@@ -334,7 +334,7 @@ assert_eq "the session's location was booted (GET /api/command for it)" "1" "$(g
 T="$(cat "$RUN_STAGING/transcript.path" 2>/dev/null)"
 assert_eq "the export has one line per session_message row" "3" "$(grep -c . "$T" 2>/dev/null)"
 assert_eq "every line carries type, _cwd and _ts" "3" "$(jq -c 'select(.type and ._cwd and ._ts)' "$T" 2>/dev/null | grep -c .)"
-assert_eq "types in seq order" "user assistant idle" "$(jq -r .type "$T" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+assert_eq "types in seq order" "user assistant idle" "$(jq -r .type "$T" 2>/dev/null | paste -sd' ' -)"
 CWD_WANT="$(cd "$RUN_STAGING/cwd" 2>/dev/null && pwd -P)"
 [[ -n "$CWD_WANT" ]] || fail "the run created its cwd" "no $RUN_STAGING/cwd"
 assert_eq "_cwd is the run's own canonical cwd" "$CWD_WANT" "$(jq -r ._cwd "$T" 2>/dev/null | head -1)"
@@ -415,7 +415,7 @@ reset_store; echo badperm > "$STUB_OUT/mode"
 run_driver badperm 20 '[{"type":"send","text":"x"},{"type":"permission_reply","decision":"once","hold_seconds":0},{"type":"wait_turn"}]'
 assert_eq "an id carrying path segments: refused" "nonzero(2)" "$RUN_REASON"
 assert_has "…naming why" "not a permission id" "$RUN_OUT"
-assert_eq "…and nothing but the session and its prompt was POSTed" "/api/session /api/session/ses_stub1/prompt" "$(tr '\n' ' ' < "$STUB_OUT/posted" | sed 's/ $//')"
+assert_eq "…and nothing but the session and its prompt was POSTed" "/api/session /api/session/ses_stub1/prompt" "$(paste -sd' ' - < "$STUB_OUT/posted")"
 assert_eq "…but the session is still exported (the epilogue ran)" "3" "$(grep -c . "$(cat "$RUN_STAGING/transcript.path" 2>/dev/null)" 2>/dev/null)"
 
 section seed "a seed_instruction writes only under RUN_CWD (#2109 review F3)"
@@ -461,7 +461,7 @@ section slots "sessions as slots: start_session, {\"session\": N} (#2109 P5b-1)"
 reset_store; echo idle > "$STUB_OUT/mode"
 run_driver slots 30 '[{"type":"send","text":"a"},{"type":"wait_turn"},{"type":"start_session"},{"type":"send","text":"b"},{"type":"wait_turn"},{"type":"send","text":"c","session":1},{"type":"wait_turn"},{"type":"session","session":2},{"type":"send","text":"d"},{"type":"wait_turn"}]'
 assert_eq "exit reason ok" "ok" "$RUN_REASON"
-assert_eq "session.uuids lists both slots in order" "ses_stub1 ses_stub2" "$(tr '\n' ' ' < "$RUN_STAGING/session.uuids" 2>/dev/null | sed 's/ $//')"
+assert_eq "session.uuids lists both slots in order" "ses_stub1 ses_stub2" "$(paste -sd' ' - < "$RUN_STAGING/session.uuids" 2>/dev/null)"
 assert_eq "session.uuid is slot 1" "ses_stub1" "$(cat "$RUN_STAGING/session.uuid" 2>/dev/null)"
 assert_eq "each prompt went to the slot the recipe named" "/api/session/ses_stub1/prompt /api/session/ses_stub2/prompt /api/session/ses_stub1/prompt /api/session/ses_stub2/prompt" "$(prompts)"
 assert_eq "both sessions were created at the one location" "2" "$(created_count)"
@@ -503,7 +503,7 @@ else
   fail "…after the new one existed" "the second create before the PATCH" "create line '${new_at}', patch line '${archived_at}'"
 fi
 assert_eq "…and the next prompt went to the new one" "/api/session/ses_stub1/prompt /api/session/ses_stub2/prompt" "$(prompts)"
-assert_eq "…both are in the staging contract" "ses_stub1 ses_stub2" "$(tr '\n' ' ' < "$RUN_STAGING/session.uuids" 2>/dev/null | sed 's/ $//')"
+assert_eq "…both are in the staging contract" "ses_stub1 ses_stub2" "$(paste -sd' ' - < "$RUN_STAGING/session.uuids" 2>/dev/null)"
 reset_store
 run_driver archive 30 '[{"type":"send","text":"a"},{"type":"wait_turn"},{"type":"archive"},{"type":"unarchive"},{"type":"send","text":"b"},{"type":"wait_turn"}]'
 assert_eq "exit reason ok" "ok" "$RUN_REASON"

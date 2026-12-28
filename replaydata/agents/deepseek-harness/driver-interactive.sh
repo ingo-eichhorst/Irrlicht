@@ -160,7 +160,7 @@ cleanup() {
     [[ -n "${SES_SESSION[$i]:-}" ]] && tmux kill-session -t "${SES_SESSION[$i]}" 2>/dev/null || true
   done
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before epilogue; recording $EXIT_REASON" >&2
   fi
   printf '%s\n' "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -220,9 +220,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/parent-ready.sh"
 
 boot_slot() { # [resume-session-id]
   local resume_id="${1:-}" command_text pane
-  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="nonzero(2)"; return 1; }
-  command -v dsh >/dev/null 2>&1 || { echo "[driver] dsh required" >&2; EXIT_REASON="nonzero(2)"; return 1; }
-  command -v zstd >/dev/null 2>&1 || { echo "[driver] zstd required" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
+  command -v dsh >/dev/null 2>&1 || { echo "[driver] dsh required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
+  command -v zstd >/dev/null 2>&1 || { echo "[driver] zstd required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   touch "$DRIVER_LOG.stdout.$ACTIVE"
   tmux kill-session -t "$SESSION" 2>/dev/null || true
 
@@ -232,7 +232,7 @@ boot_slot() { # [resume-session-id]
   fi
   printf -v command_text '%q ' "${argv[@]}"
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "${SES_CWD[$ACTIVE]}" "$command_text" \
-    || { echo "[driver] failed to launch DSH TUI" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+    || { echo "[driver] failed to launch DSH TUI" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   tmux pipe-pane -t "$SESSION" -o "cat >> '$DRIVER_LOG.stdout.$ACTIVE'"
   pane="$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' | head -n1)"
   SES_PANE_PID[$ACTIVE]="$pane"
@@ -419,7 +419,7 @@ step_interrupt() {
 
 step_keys() {
   local keys="$1"
-  [[ "$keys" != *';'* ]] || { echo "[driver] refusing tmux command separator in keys" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  [[ "$keys" != *';'* ]] || { echo "[driver] refusing tmux command separator in keys" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   # Word splitting is intentional: each recipe token is one tmux key name.
   # shellcheck disable=SC2086
   tmux send-keys -t "$SESSION" $keys
@@ -432,7 +432,7 @@ step_exit_clean() {
   fi
   echo "[driver] /exit did not terminate $SESSION within ${DRIVE_EXIT_CLEAN_CAP_S}s" >&2
   tmux kill-session -t "$SESSION" 2>/dev/null || true
-  EXIT_REASON="nonzero(2)"
+  EXIT_REASON="$EXIT_DRIVER_FAULT"
   return 1
 }
 
@@ -477,7 +477,7 @@ step_reset_session() {
 
 step_resume() {
   local resume_id="$UUID"
-  [[ -n "$resume_id" && -n "$TRANSCRIPT" ]] || { echo "[driver] resume has no resolved session" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  [[ -n "$resume_id" && -n "$TRANSCRIPT" ]] || { echo "[driver] resume has no resolved session" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   tmux kill-session -t "$SESSION" 2>/dev/null || true
   wait_tmux_session_gone "$SESSION" 3
   boot_slot "$resume_id"
@@ -485,7 +485,7 @@ step_resume() {
 
 step_fork() {
   resolve_transcript || return 1
-  command -v curl >/dev/null 2>&1 || { echo "[driver] curl required for the DSH web fork API" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  command -v curl >/dev/null 2>&1 || { echo "[driver] curl required for the DSH web fork API" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
 
   local parent_id="$UUID" parent_transcript="$TRANSCRIPT" parent_cwd="${SES_CWD[$ACTIVE]}"
   local web_log="$STAGING/dsh-web-fork.log" cookie_jar="$STAGING/dsh-web-fork.cookies"
@@ -508,7 +508,7 @@ step_fork() {
     if ! kill -0 "$FORK_WEB_PID" 2>/dev/null; then
       echo "[driver] DSH web fork process exited before announcing its URL" >&2
       tail -20 "$web_log" >&2 || true
-      EXIT_REASON="nonzero(2)"
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
       stop_fork_web || true
       return 1
     fi
@@ -525,7 +525,7 @@ step_fork() {
   web_base="${web_base%/}"
   if ! curl -fsSL --max-time 30 -c "$cookie_jar" -o /dev/null "$web_url"; then
     echo "[driver] DSH web fork API authentication failed" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     stop_fork_web || true
     return 1
   fi
@@ -537,7 +537,7 @@ step_fork() {
       -H 'content-type: application/json' -H "origin: $web_base" \
       --data-binary "$payload" "$web_base/api/session/fork")"; then
     echo "[driver] DSH web fork API request failed" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     stop_fork_web || true
     return 1
   fi
@@ -545,19 +545,19 @@ step_fork() {
       '.type == "server-response" and .rpcId == $rpc_id and .result.ok == true' \
       >/dev/null <<<"$response"; then
     echo "[driver] DSH web fork API rejected the request: $(jq -c '.result.error // .' <<<"$response" 2>/dev/null || printf '%s' "$response")" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     stop_fork_web || true
     return 1
   fi
   child_id="$(jq -r '.result.value.sessionId // empty' <<<"$response")"
   if [[ ! "$child_id" =~ ^session-[0-9a-f-]{36}$ ]]; then
     echo "[driver] DSH web fork API returned an invalid child id: $child_id" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     stop_fork_web || true
     return 1
   fi
   if ! stop_fork_web; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     return 1
   fi
 
@@ -588,7 +588,7 @@ step_fork() {
 
   TRANSCRIPT="$child_transcript"
   baseline="$(turn_count)" || { EXIT_REASON="unreadable_transcript"; return 1; }
-  [[ "$baseline" =~ ^[0-9]+$ ]] || { echo "[driver] invalid fork turn baseline: $baseline" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  [[ "$baseline" =~ ^[0-9]+$ ]] || { echo "[driver] invalid fork turn baseline: $baseline" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   EXPECTED_TURNS="$baseline"
   boot_slot "$child_id" || return 1
   echo "[driver] fork: parent=$parent_id child=$child_id inherited_turns=$baseline" >&2
@@ -617,7 +617,7 @@ while IFS= read -r step; do
       echo "[driver] active slot -> $target" >&2
     else
       echo "[driver] invalid session slot $target" >&2
-      EXIT_REASON="nonzero(2)"
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
       break
     fi
   fi
@@ -643,7 +643,7 @@ while IFS= read -r step; do
     start_session) step_start_session "$(jq -r '.cwd // empty' <<<"$step")" || STEP_OK=false ;;
     session)       : ;;
     seed_instruction) step_seed_instruction "$(jq -r '.path' <<<"$step")" "$(jq -r '.text' <<<"$step")" ;;
-    *)             echo "[driver] unknown step type: $type" >&2; EXIT_REASON="nonzero(2)"; STEP_OK=false ;;
+    *)             echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; STEP_OK=false ;;
   esac
   (( $(remaining_seconds) > 0 )) || { EXIT_REASON="timeout"; break; }
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
