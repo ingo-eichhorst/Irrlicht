@@ -55,14 +55,14 @@ set -uo pipefail
 
 # pr_exists <branch>
 pr_exists() {
-  if [ "$#" -ne 1 ]; then
+  if [[ "$#" -ne 1 ]]; then
     echo "REFUSE: pr-exists — need exactly <branch>, got $#" >&2
     return 2
   fi
 
   local branch="$1"
 
-  if [ -z "$branch" ]; then
+  if [[ -z "$branch" ]]; then
     echo "REFUSE: pr-exists — empty branch name" >&2
     return 2
   fi
@@ -80,7 +80,7 @@ pr_exists() {
   local out status count
   out=$(gh pr list --state all --head "$branch" --json number,isCrossRepository 2>&1)
   status=$?
-  if [ "$status" -ne 0 ]; then
+  if [[ "$status" -ne 0 ]]; then
     echo "REFUSE: pr-exists — could not ask gh about head '$branch' (gh exit $status): $out" >&2
     return 2
   fi
@@ -91,12 +91,12 @@ pr_exists() {
   # but `false` (a fork, or a field gh stopped sending) is not counted.
   count=$(printf '%s' "$out" | jq -e 'if type == "array" then map(select(.isCrossRepository == false)) | length else error("not an array") end' 2>/dev/null)
   status=$?
-  if [ "$status" -ne 0 ] || [ -z "$count" ]; then
+  if [[ "$status" -ne 0 ]] || [[ -z "$count" ]]; then
     echo "REFUSE: pr-exists — gh answered with something that is not a JSON array for head '$branch': $out" >&2
     return 2
   fi
 
-  if [ "$count" -gt 0 ]; then
+  if [[ "$count" -gt 0 ]]; then
     echo "OK: pr-exists — $count PR(s) from this repository have head $branch"
     return 0
   fi

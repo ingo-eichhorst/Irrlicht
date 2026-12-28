@@ -300,6 +300,14 @@ else
 fi
 
 rm -f "${SRV:?}"/*
+decide "${PR[@]}" --jobs "swift-test" --deadline 08 --interval 08
+if [[ "$ST" == 0 && "$GOT" == "swift_test=not-covered" ]]; then
+  pass "a deadline and an interval of 08 are 8 seconds"
+else
+  fail "--deadline 08 --interval 08: exit $ST, output '$GOT'; stdout: $OUT"
+fi
+
+rm -f "${SRV:?}"/*
 statuses "$SRV/statuses"
 decide --event pull_request --sha "$SHA" --author someone --head-repo "$REPO" --jobs "go-test" --deadline 6 --interval 1
 if [[ "$GOT" == "go_test=not-covered" && "$CALLS" == 1 ]] && grep -qF "someone is not on the allowlist" <<<"$OUT"; then

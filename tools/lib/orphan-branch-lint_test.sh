@@ -22,7 +22,7 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 LINT="$REPO_ROOT/tools/orphan-branch-lint.sh"
 STUB="$REPO_ROOT/tools/lib/testdata/pr-exists/gh-stub.sh"
 for f in "$LINT" "$STUB"; do
-  [ -r "$f" ] || { echo "FAIL: orphan-branch-lint_test — $f not found" >&2; exit 1; }
+  [[ -r "$f" ]] || { echo "FAIL: orphan-branch-lint_test — $f not found" >&2; exit 1; }
 done
 
 rc=0
@@ -68,7 +68,7 @@ g push -q origin main feat/level feat/old-orphan feat/merged feat/fresh-orphan |
 # Vacuity guard for the fixture itself: every branch must really be on the
 # remote, or the rows below would pass against a remote with nothing to find.
 pushed=$(git -C "$WORK/remote.git" for-each-ref --format='%(refname:short)' refs/heads | sort | tr '\n' ' ')
-if [ "$pushed" != "feat/fresh-orphan feat/level feat/merged feat/old-orphan main " ]; then
+if [[ "$pushed" != "feat/fresh-orphan feat/level feat/merged feat/old-orphan main " ]]; then
   echo "FAIL: the fixture remote holds '$pushed', not the five branches this test needs" >&2
   exit 1
 fi
@@ -96,7 +96,7 @@ show() { printf '%s\n' "$all" | sed 's/^/      | /' >&2; }
 
 # ── 1. The orphan is named, and only the orphan fails ───────────────────────
 run_lint --waivers "$WORK/empty.waivers"
-if [ "$got" -ne 1 ]; then
+if [[ "$got" -ne 1 ]]; then
   fail "an old orphan must exit 1, got $got"; show
 else
   echo '  PASS: an orphan older than 24h exits 1'
@@ -122,7 +122,7 @@ grep -q '^OK:' <<<"$all" &&
 
 # The stub was really asked — once, for the whole listing, with no --head.
 asked=$(wc -l <"$WORK/queries.log" | tr -d ' ')
-if [ "$asked" = "1" ] && [ -z "$(tr -d '\n' <"$WORK/queries.log")" ]; then
+if [[ "$asked" = "1" ]] && [[ -z "$(tr -d '\n' <"$WORK/queries.log")" ]]; then
   echo '  PASS: gh was asked once, for the whole listing'
 else
   fail "gh was asked $asked time(s), not once for the whole listing"
@@ -135,7 +135,7 @@ fi
 # as having none. The first live run of the listing design named 10 such
 # branches, feat/1798-error-state (PR #1809) among them; this row is that run,
 # shrunk. feat/merged is listed first, then 20000 filler heads.
-{ printf 'feat/merged\n'; i=0; while [ "$i" -lt 20000 ]; do printf 'filler/branch-%05d\n' "$i"; i=$((i + 1)); done; } >"$WORK/pr-heads-big"
+{ printf 'feat/merged\n'; i=0; while [[ "$i" -lt 20000 ]]; do printf 'filler/branch-%05d\n' "$i"; i=$((i + 1)); done; } >"$WORK/pr-heads-big"
 cp "$WORK/pr-heads" "$WORK/pr-heads-small"
 cp "$WORK/pr-heads-big" "$WORK/pr-heads"
 run_lint --waivers "$WORK/empty.waivers"
@@ -150,7 +150,7 @@ grep -q 'ahead=1  feat/old-orphan' <<<"$err" &&
 # ── 2. Only fresh orphans left → exit 0, with the OK line ───────────────────
 printf 'feat/old-orphan  kept on purpose for this fixture\n' >"$WORK/live.waivers"
 run_lint --waivers "$WORK/live.waivers"
-if [ "$got" -eq 0 ] && grep -q '^OK:' <<<"$out"; then
+if [[ "$got" -eq 0 ]] && grep -q '^OK:' <<<"$out"; then
   echo '  PASS: with the old orphan waived, the run is clean and says so'
 else
   fail "a waived orphan plus a fresh one must exit 0 with an OK line, got $got"; show
@@ -161,14 +161,14 @@ grep -q 'feat/fresh-orphan' <<<"$out" &&
 
 # ── 3. The threshold is honoured ────────────────────────────────────────────
 run_lint --waivers "$WORK/live.waivers" --max-age-hours 08
-if [ "$got" -eq 0 ] && grep -q '^OK:' <<<"$out"; then
+if [[ "$got" -eq 0 ]] && grep -q '^OK:' <<<"$out"; then
   echo '  PASS: a leading-zero --max-age-hours is read as decimal'
 else
   fail "--max-age-hours 08 must be read as 8 hours and exit 0, got $got"; show
 fi
 
 run_lint --waivers "$WORK/live.waivers" --max-age-hours 0
-if [ "$got" -eq 1 ] && grep -q 'feat/fresh-orphan' <<<"$err"; then
+if [[ "$got" -eq 1 ]] && grep -q 'feat/fresh-orphan' <<<"$err"; then
   echo '  PASS: --max-age-hours 0 turns the fresh orphan into a failure'
 else
   fail "--max-age-hours 0 must fail on the fresh orphan, got $got"; show
@@ -177,7 +177,7 @@ fi
 # ── 4. A stale waiver fails ─────────────────────────────────────────────────
 printf 'feat/old-orphan  kept on purpose\nfeat/long-gone  deleted months ago\n' >"$WORK/stale.waivers"
 run_lint --waivers "$WORK/stale.waivers"
-if [ "$got" -eq 1 ] && grep -q 'feat/long-gone' <<<"$err"; then
+if [[ "$got" -eq 1 ]] && grep -q 'feat/long-gone' <<<"$err"; then
   echo '  PASS: a waiver naming no branch fails and is named'
 else
   fail "a stale waiver must exit 1 and be named, got $got"; show
@@ -186,7 +186,7 @@ fi
 # A waiver on a branch that has caught up with main is stale too.
 printf 'feat/level  used to carry work\nfeat/old-orphan  kept on purpose\n' >"$WORK/level.waivers"
 run_lint --waivers "$WORK/level.waivers"
-if [ "$got" -eq 1 ] && grep -q 'feat/level' <<<"$err"; then
+if [[ "$got" -eq 1 ]] && grep -q 'feat/level' <<<"$err"; then
   echo '  PASS: a waiver on a branch no longer ahead of main fails'
 else
   fail "a waiver on a level branch must exit 1 and be named, got $got"; show
@@ -196,7 +196,7 @@ fi
 LINT_ENV=(PR_EXISTS_STUB_FAIL=1)
 run_lint --waivers "$WORK/live.waivers"
 LINT_ENV=()
-if [ "$got" -eq 2 ]; then
+if [[ "$got" -eq 2 ]]; then
   echo '  PASS: gh failing refuses the whole run (exit 2)'
 else
   fail "gh failing must exit 2, got $got"; show
@@ -210,7 +210,7 @@ grep -q '^OK:' <<<"$all" &&
 LINT_ENV=(ORPHAN_BRANCH_LINT_LIST_LIMIT=2)
 run_lint --waivers "$WORK/live.waivers"
 LINT_ENV=()
-if [ "$got" -eq 2 ] && grep -q 'may be truncated' <<<"$err"; then
+if [[ "$got" -eq 2 ]] && grep -q 'may be truncated' <<<"$err"; then
   echo '  PASS: a listing that fills its --limit is refused as possibly truncated (exit 2)'
 else
   fail "a listing that fills its --limit must exit 2 as truncated, got $got"; show
@@ -222,24 +222,24 @@ grep -q '^OK:' <<<"$all" &&
 LINT_ENV=(PR_EXISTS_STUB_GARBAGE=1)
 run_lint --waivers "$WORK/live.waivers"
 LINT_ENV=()
-[ "$got" -eq 2 ] && echo '  PASS: gh answering non-JSON refuses the run (exit 2)' ||
+[[ "$got" -eq 2 ]] && echo '  PASS: gh answering non-JSON refuses the run (exit 2)' ||
   { fail "gh answering non-JSON must exit 2, got $got"; show; }
 
 run_lint --waivers "$WORK/does-not-exist.waivers"
-[ "$got" -eq 2 ] && echo '  PASS: an unreadable waiver file is refused (exit 2)' ||
+[[ "$got" -eq 2 ]] && echo '  PASS: an unreadable waiver file is refused (exit 2)' ||
   { fail "an unreadable waiver file must exit 2, got $got"; show; }
 
 printf 'feat/old-orphan\n' >"$WORK/noreason.waivers"
 run_lint --waivers "$WORK/noreason.waivers"
-[ "$got" -eq 2 ] && echo '  PASS: a waiver with no reason is refused (exit 2)' ||
+[[ "$got" -eq 2 ]] && echo '  PASS: a waiver with no reason is refused (exit 2)' ||
   { fail "a waiver with no reason must exit 2, got $got"; show; }
 
 run_lint --waivers "$WORK/empty.waivers" --max-age-hours soon
-[ "$got" -eq 2 ] && echo '  PASS: a non-numeric --max-age-hours is refused (exit 2)' ||
+[[ "$got" -eq 2 ]] && echo '  PASS: a non-numeric --max-age-hours is refused (exit 2)' ||
   { fail "a non-numeric --max-age-hours must exit 2, got $got"; show; }
 
 run_lint --waivers "$WORK/empty.waivers" --remote nowhere
-[ "$got" -eq 2 ] && echo '  PASS: a remote that cannot be fetched is refused (exit 2)' ||
+[[ "$got" -eq 2 ]] && echo '  PASS: a remote that cannot be fetched is refused (exit 2)' ||
   { fail "an unfetchable remote must exit 2, got $got"; show; }
 
 # ── 6. The committed waiver file parses ─────────────────────────────────────
@@ -248,10 +248,10 @@ run_lint --waivers "$WORK/empty.waivers" --remote nowhere
 # before any fetch, and that refusal is checkable offline.
 committed_noreason=$(sed -e 's/#.*//' "$REPO_ROOT/tools/orphan-branch-lint.waivers" |
   awk 'NF == 1 { print }')
-[ -z "$committed_noreason" ] && echo '  PASS: every committed waiver carries a reason' ||
+[[ -z "$committed_noreason" ]] && echo '  PASS: every committed waiver carries a reason' ||
   fail "committed waiver(s) with no reason: $committed_noreason"
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: orphan-branch-lint_test — orphans are named, fresh ones are INFO, stale waivers fail, and a listing it cannot trust refuses the run'
 fi
 exit "$rc"

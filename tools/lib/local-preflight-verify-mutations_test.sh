@@ -72,28 +72,28 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the fork check dropped" \
   "$VERIFY" \
-  '  if [ -z "$head_repo" ] || [ "$head_repo" != "$base_repo" ]; then' \
+  '  if [[ -z "$head_repo" ]] || [[ "$head_repo" != "$base_repo" ]]; then' \
   '  if false; then' \
   "a fork: go-test is"
 
 assert_mutation_is_red \
   "catches the creator-is-the-host's-login check dropped" \
   "$VERIFY" \
-  '  if [ -z "$host_login" ] || [ "$creator" != "$host_login" ]; then' \
+  '  if [[ -z "$host_login" ]] || [[ "$creator" != "$host_login" ]]; then' \
   '  if false; then' \
   "a creator that is not the named host's login: go-test is"
 
 assert_mutation_is_red \
   "catches the state check dropped" \
   "$VERIFY" \
-  '  if [ "$state" != success ]; then' \
+  '  if [[ "$state" != success ]]; then' \
   '  if false; then' \
   "a failure state: go-test is"
 
 assert_mutation_is_red \
   "catches the hash check dropped" \
   "$VERIFY" \
-  '  if ! want=$(local_preflight_hash "$list" 2>/dev/null) || [ "$hash" != "$want" ]; then' \
+  '  if ! want=$(local_preflight_hash "$list" 2>/dev/null) || [[ "$hash" != "$want" ]]; then' \
   '  if ! want=$(local_preflight_hash "$list" 2>/dev/null); then' \
   "a stale hash: go-test is"
 
@@ -107,14 +107,14 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches an excluded row no longer excluding its job" \
   "$VERIFY" \
-  '    elif [ -n "$excluded" ]; then' \
+  '    elif [[ -n "$excluded" ]]; then' \
   '    elif false; then' \
   "a valid status, an excluded row: swift-test is"
 
 assert_mutation_is_red \
   "catches a job with no rows read as covered" \
   "$VERIFY" \
-  '    if [ "$nrows" -eq 0 ]; then' \
+  '    if [[ "$nrows" -eq 0 ]]; then' \
   '    if false; then' \
   "a job the host has no row for: swift-build is"
 
@@ -135,7 +135,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the landed-tree check dropped (main)" \
   "$VERIFY" \
-  '  if [ "$push" = 1 ] && { [ -z "$landed" ] || [ "$landed" != "$attested" ]; }; then' \
+  '  if [[ "$push" = 1 ]] && { [[ -z "$landed" ]] || [[ "$landed" != "$attested" ]]; }; then' \
   '  if false; then' \
   "push: a landed tree that is not the attested tree: go-test is"
 
@@ -149,15 +149,15 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the poll's deadline dropped (an unbounded poll)" \
   "$VERIFY" \
-  '    if [ "$rc" -eq 3 ] && [ $((SECONDS - start)) -lt "$deadline" ]; then' \
-  '    if [ "$rc" -eq 3 ]; then' \
+  '    if [[ "$rc" -eq 3 ]] && [[ $((SECONDS - start)) -lt "$deadline" ]]; then' \
+  '    if [[ "$rc" -eq 3 ]]; then' \
   "a status that never arrives: exit watchdog"
 
 assert_mutation_is_red \
   "catches the poll waiting on a final verdict" \
   "$VERIFY" \
-  '    if [ "$rc" -eq 3 ] && [ $((SECONDS - start)) -lt "$deadline" ]; then' \
-  '    if [ "$rc" -ne 99 ] && [ $((SECONDS - start)) -lt "$deadline" ]; then' \
+  '    if [[ "$rc" -eq 3 ]] && [[ $((SECONDS - start)) -lt "$deadline" ]]; then' \
+  '    if [[ "$rc" -ne 99 ]] && [[ $((SECONDS - start)) -lt "$deadline" ]]; then' \
   "an untrusted author: output"
 
 assert_mutation_is_red \
@@ -209,7 +209,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches a file that changed the tree recorded for the attestation" \
   "tools/lib/gate-ledger.sh" \
-  '  if [ "$_GATE_LEDGER_SA_TREE" != "$before" ]; then' \
+  '  if [[ "$_GATE_LEDGER_SA_TREE" != "$before" ]]; then' \
   '  if false; then' \
   "a file that changed the tree was recorded for the attestation"
 

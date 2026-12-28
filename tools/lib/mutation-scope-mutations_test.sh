@@ -67,11 +67,11 @@ red runner "1. a skipped file that runs anyway is caught" "$SLS" \
   $'"$f" "$tbl_reason"\n        ;;' \
   "the skip table: wrong files ran"
 red runner "2. a table naming no file in the corpus, accepted, is caught" "$SLS" \
-  '      if [ "$matched" -eq 0 ]; then' \
+  '      if [[ "$matched" -eq 0 ]]; then' \
   '      if false; then' \
   "a table naming a file not in the corpus: exit"
 red runner "3. a table line with no reason, accepted, is caught" "$SLS" \
-  '      if [ "$tbl_name" = "$tbl_line" ] || [ -z "$tbl_name" ] || [ -z "$tbl_reason" ]; then' \
+  '      if [[ "$tbl_name" = "$tbl_line" ]] || [[ -z "$tbl_name" ]] || [[ -z "$tbl_reason" ]]; then' \
   '      if false; then' \
   "a table line with no reason: exit"
 red runner "4. an exclusion that excludes nothing is caught" "$SLS" \
@@ -101,7 +101,7 @@ red select "9. a suite with no row skipped in silence is caught" "$MS" \
   '      if (0)' \
   "...a suite with no row runs, loudly"
 red select "10. a missing table that selects nothing is caught" "$MS" \
-  '  if ! rows=$(cat -- "$table" 2>/dev/null) || [ -z "$rows" ]; then' \
+  '  if ! rows=$(cat -- "$table" 2>/dev/null) || [[ -z "$rows" ]]; then' \
   '  if rows=$(cat -- "$table" 2>/dev/null) && false; then' \
   "no table: every suite runs"
 red gone "11. a rename's old side lost to rename detection is caught" "$MS" \
@@ -111,31 +111,31 @@ red gone "11. a rename's old side lost to rename detection is caught" "$MS" \
 
 # ── the tripwire: mutation_scope_table_check ──────────────────────────────────
 red subjects "12. a new suite with no row, accepted, is caught" "$MS" \
-  '    if [ "$n" -ne 1 ]; then' \
-  '    if [ "$n" -gt 1 ]; then' \
+  '    if [[ "$n" -ne 1 ]]; then' \
+  '    if [[ "$n" -gt 1 ]]; then' \
   "a suite with no row is reported"
 red subjects "13. a second row for one suite, accepted, is caught" "$MS" \
-  '    if [ "$n" -ne 1 ]; then' \
-  '    if [ "$n" -lt 1 ]; then' \
+  '    if [[ "$n" -ne 1 ]]; then' \
+  '    if [[ "$n" -lt 1 ]]; then' \
   "a suite with two rows is reported"
 red subjects "14. a row with no path, accepted, is caught" "$MS" \
-  '    if [ "$paths" = "$row" ] || [ -z "${paths// /}" ]; then' \
+  '    if [[ "$paths" = "$row" ]] || [[ -z "${paths// /}" ]]; then' \
   '    if false; then' \
   "a row naming no path is reported"
 red subjects "15. a row for a suite that is gone, accepted, is caught" "$MS" \
-  '    if [ ! -e "tools/lib/$base" ]; then' \
+  '    if [[ ! -e "tools/lib/$base" ]]; then' \
   '    if false; then' \
   "a row for a suite that is gone is reported"
 red subjects "16. a stale subject path, accepted, is caught" "$MS" \
-  '        *) [ -f "$p" ] && continue ;;' \
+  '        *) [[ -f "$p" ]] && continue ;;' \
   '        *) continue ;;' \
   "a subject that does not exist is reported"
 red subjects "17. a suite outside tools/lib, accepted, is caught" "$MS" \
-  '    if [ "$f" != "tools/lib/$base" ]; then' \
+  '    if [[ "$f" != "tools/lib/$base" ]]; then' \
   '    if false; then' \
   "a suite outside tools/lib is reported"
 red subjects "18. a tree that lists no suite, passed, is caught" "$MS" \
-  '2>/dev/null) || [ -z "$suites" ]; then' \
+  '2>/dev/null) || [[ -z "$suites" ]]; then' \
   '2>/dev/null) && false; then' \
   "a tree with no suites answered"
 red subjects "19. a pattern that no longer finds the real suites is caught" "$MS" \
@@ -203,7 +203,7 @@ red nightly "49. an exempt suite that mutates, left green, is caught" "$NS" \
   '    : "$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did' \
   "an exempt suite that mutates (exit 0)"
 red nightly "50. an exemption for a suite that is gone, left green, is caught" "$NS" \
-  'if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then' \
+  'if [[ ! -e "tools/lib/$EXEMPT_SUITE" ]]; then' \
   'if false; then' \
   "an exemption for a missing suite (exit 0)"
 red nightly "58. a red night that does not repeat the failed rows is caught" "$NS" \

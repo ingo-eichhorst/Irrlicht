@@ -12,7 +12,7 @@ rc=0
 want() { # label expected-status text
   local got
   bash_operand_error "$3" && got=0 || got=$?
-  if [ "$got" -eq "$2" ]; then echo "  PASS: $1"; else echo "FAIL: $1 — wanted $2, got $got on: $3" >&2; rc=1; fi
+  if [[ "$got" -eq "$2" ]]; then echo "  PASS: $1"; else echo "FAIL: $1 — wanted $2, got $got on: $3" >&2; rc=1; fi
 }
 
 want 'the bash 3.2 wording' 0 '/bin/bash: line 0: [: x: integer expression expected'
@@ -21,7 +21,7 @@ want 'another error is not taken for it' 1 'bash: line 1: x: command not found'
 want 'no output is not taken for it' 1 ''
 
 for b in "$BASH" "$(command -v bash)" /bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
-  [ -x "$b" ] || continue
+  [[ -x "$b" ]] || continue
   # shellcheck disable=SC2016  # expanded by the bash under test
   want "what $b $("$b" -c 'echo "$BASH_VERSION"') prints" 0 "$("$b" -c '[ x -gt 1 ]' 2>&1)"
 done

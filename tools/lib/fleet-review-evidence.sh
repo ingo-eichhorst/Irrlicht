@@ -71,7 +71,7 @@ FLEET_REVIEW_CATEGORY_PATTERN='(^|[^[:alnum:]_])category:[[:space:]]*(correctnes
 
 # fleet_review_evidence <handback-file> [handback-file...]
 fleet_review_evidence() {
-  if [ "$#" -eq 0 ]; then
+  if [[ "$#" -eq 0 ]]; then
     echo "REFUSE: fleet-review-evidence — no files named" >&2
     return 2
   fi
@@ -80,12 +80,12 @@ fleet_review_evidence() {
   local path text reason header declared seen
 
   for path in "$@"; do
-    if [ -d "$path" ]; then
+    if [[ -d "$path" ]]; then
       echo "REFUSE: fleet-review-evidence — '$path' is a directory, not a file" >&2
       refused=1
       continue
     fi
-    if [ ! -r "$path" ]; then
+    if [[ ! -r "$path" ]]; then
       echo "REFUSE: fleet-review-evidence — cannot read '$path'" >&2
       refused=1
       continue
@@ -94,7 +94,7 @@ fleet_review_evidence() {
     text=$(cat "$path")
     reason=""
 
-    if [ -z "$text" ]; then
+    if [[ -z "$text" ]]; then
       reason="the hand-back is empty, which is what a killed review agent leaves"
     else
       # Matched case-insensitively, then normalised to lower case BEFORE the
@@ -105,29 +105,31 @@ fleet_review_evidence() {
       # `-m1` rather than `| head -1`: one fork instead of two.
       header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text" |
         tr '[:upper:]' '[:lower:]')
-      if [ -z "$header" ]; then
+      if [[ -z "$header" ]]; then
         reason="no 'review: effort=<tier> findings=<N>' line; prose alone cannot show that a review ran"
       else
         declared=${header##*findings=}
         declared=${declared%%[![:digit:]]*}
-        if [ -z "$declared" ]; then
+        if [[ -z "$declared" ]]; then
           echo "REFUSE: fleet-review-evidence — matched a header line but could not read its count: $header" >&2
           refused=1
           continue
         fi
-        if [ "$declared" -eq 0 ]; then
+        # `10#`: `[[` reads a leading zero as octal and `08` as an error that
+        # makes the test false, which would leave findings=08 PROVEN.
+        if [[ $((10#$declared)) -eq 0 ]]; then
           grep -qi 'no findings' <<<"$text" ||
             reason="the line declares findings=0, but the hand-back never says 'no findings'"
         else
           seen=$(grep -ciE "$FLEET_REVIEW_CATEGORY_PATTERN" <<<"$text")
-          if [ "$seen" -lt "$declared" ]; then
+          if [[ "$seen" -lt $((10#$declared)) ]]; then
             reason="the line declares findings=$declared, but the hand-back carries only $seen 'category:' value"
           fi
         fi
       fi
     fi
 
-    if [ -n "$reason" ]; then
+    if [[ -n "$reason" ]]; then
       echo "UNPROVEN: $path — $reason"
       found=1
     else
@@ -135,11 +137,11 @@ fleet_review_evidence() {
     fi
   done
 
-  if [ "$refused" -eq 1 ]; then
+  if [[ "$refused" -eq 1 ]]; then
     echo "REFUSE: fleet-review-evidence — at least one hand-back could not be read (see REFUSE lines)" >&2
     return 2
   fi
-  if [ "$found" -eq 1 ]; then
+  if [[ "$found" -eq 1 ]]; then
     echo "FAIL: fleet-review-evidence — a review gate that did not demonstrably run is UNPROVEN, never clean (see UNPROVEN lines)" >&2
     return 1
   fi

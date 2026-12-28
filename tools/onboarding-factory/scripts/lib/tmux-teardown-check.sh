@@ -197,7 +197,7 @@ tmux_teardown_look() {
   done <<< "$out"
 
   # shellcheck disable=SC2034  # this pair IS the predicate's return value: the
-  # await_gone loop in tools/lib/await-gone.sh:259-283 reads both after calling
+  # await_gone loop in tools/lib/await-gone.sh reads both after calling
   # us, and refuses the poll outright if either is left unset. The linter does
   # not follow the `. …/await-gone.sh` above, so it cannot see the consumer.
   AWAIT_GONE_LOOKED=1
@@ -257,7 +257,7 @@ tmux_teardown_deadline_for() {
 # behaviour it claims to describe.
 teardown_timings_json() { # <file>
   local f="${1:-}" rows capped max
-  if [ -z "$f" ] || [ ! -f "$f" ]; then
+  if [[ -z "$f" ]] || [[ ! -f "$f" ]]; then
     jq -nc '{status: "unrecorded", rows: 0, capped: 0, max_s: null}'
     return 0
   fi
@@ -265,7 +265,7 @@ teardown_timings_json() { # <file>
     jq -nc '{status: "unrecorded", rows: 0, capped: 0, max_s: null}'
     return 0
   fi
-  if [ "$rows" -eq 0 ]; then
+  if [[ "$rows" -eq 0 ]]; then
     jq -nc '{status: "no_exit_clean", rows: 0, capped: 0, max_s: null}'
     return 0
   fi

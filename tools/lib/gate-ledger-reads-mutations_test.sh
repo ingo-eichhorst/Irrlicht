@@ -66,7 +66,7 @@ fails=0
 assert_mutation_is_red \
   "catches a Go set without the other workspace modules' go.mod" \
   "tools/lib/gate-ledger.sh" \
-  $'      if [ -e "$root/$m/$f" ]; then printf \'%s\\n\' "$m/$f"; fi' \
+  $'      if [[ -e "$root/$m/$f" ]]; then printf \'%s\\n\' "$m/$f"; fi' \
   '      :' \
   "Go gates that leave out a workspace module's go.mod"
 

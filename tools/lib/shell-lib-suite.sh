@@ -85,7 +85,7 @@
 #                   is AGENTS.md's "absence of a finding and inability to look
 #                   must never produce the same output" in its purest form.
 #
-# So finding nothing is a named refusal here, and the `[ -e ]` filter is kept
+# So finding nothing is a named refusal here, and the `[[ -e ]]` filter is kept
 # so the answer is the same whether or not the caller has `nullglob` set.
 #
 # ---------------------------------------------------------------------------
@@ -245,7 +245,7 @@ shell_lib_suite_exec() {
   local file="${1:-}" raw_dir dir base canon note st
   SHELL_LIB_SUITE_EXEC_REFUSED=0
   SHELL_LIB_SUITE_EXEC_SKIP_REASON=""
-  if [ -z "$file" ]; then
+  if [[ -z "$file" ]]; then
     SHELL_LIB_SUITE_EXEC_REFUSED=1
     printf 'shell-lib-suite: refusing — exec was asked to run an empty file name.\n' >&2
     return 2
@@ -293,7 +293,7 @@ shell_lib_suite_exec() {
   # writes it into $MUTATE_LOG.
   st=0
   SHELL_LIB_SUITE_SKIP_LOG="" SHELL_LIB_SUITE_SKIP_NOTE="$note" SHELL_LIB_SUITE_FILE="$base" bash "$file" || st=$?
-  if [ "$st" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ] && [ -s "$note" ]; then
+  if [[ "$st" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ]] && [[ -s "$note" ]]; then
     SHELL_LIB_SUITE_EXEC_SKIP_REASON=$(sed -n '1p' "$note")
   fi
   rm -f "$note"
@@ -333,7 +333,7 @@ _shell_lib_suite_cache_lookup() {
       gate_ledger_suite_key "$1" || :
       return 1 ;;
     attest | attest-record)
-      if gate_ledger_suite_attest_lookup "$1" && [ "$SHELL_LIB_SUITE_CACHE" = attest ]; then return 0; fi
+      if gate_ledger_suite_attest_lookup "$1" && [[ "$SHELL_LIB_SUITE_CACHE" = attest ]]; then return 0; fi
       gate_ledger_suite_key "$1" || :
       return 1 ;;
     *) return 1 ;;
@@ -343,18 +343,18 @@ _shell_lib_suite_cache_lookup() {
 # shell_lib_suite_run <dir> [skip-basename ...]
 shell_lib_suite_run() {
   local dir="${1:-}"
-  if [ $# -gt 0 ]; then shift; fi
+  if [[ $# -gt 0 ]]; then shift; fi
 
-  if [ -z "$dir" ]; then
+  if [[ -z "$dir" ]]; then
     printf 'shell-lib-suite: refusing — no directory was named.\n' >&2
     return 2
   fi
-  if [ ! -d "$dir" ]; then
+  if [[ ! -d "$dir" ]]; then
     printf 'shell-lib-suite: refusing — %s is not a directory, so the corpus could not be read.\n' "$dir" >&2
     return 2
   fi
 
-  # `[ -e ]` rather than a bare glob expansion: with nullglob OFF (the default,
+  # `[[ -e ]]` rather than a bare glob expansion: with nullglob OFF (the default,
   # and what both of GitHub's invocations — `bash -e` for a step declaring
   # nothing, `bash --noprofile --norc -e -o pipefail` for `shell: bash` — run
   # with) an empty
@@ -363,8 +363,8 @@ shell_lib_suite_run() {
   # a shell option the caller may or may not have set.
   local files=() f excluded=0
   for f in "$dir"/$SHELL_LIB_SUITE_GLOB; do
-    [ -e "$f" ] || continue
-    if [ -n "${SHELL_LIB_SUITE_EXCLUDE:-}" ]; then
+    [[ -e "$f" ]] || continue
+    if [[ -n "${SHELL_LIB_SUITE_EXCLUDE:-}" ]]; then
       # shellcheck disable=SC2254  # the variable IS a pattern
       case "${f##*/}" in
         $SHELL_LIB_SUITE_EXCLUDE)
@@ -376,7 +376,7 @@ shell_lib_suite_run() {
   done
 
   local found=${#files[@]}
-  if [ "$found" -eq 0 ]; then
+  if [[ "$found" -eq 0 ]]; then
     printf 'shell-lib-suite: refusing — no %s files under %s. A corpus that vanished and a corpus that passed must not print the same thing.\n' \
       "$SHELL_LIB_SUITE_GLOB" "$dir" >&2
     return 2
@@ -398,9 +398,9 @@ shell_lib_suite_run() {
     esac
     matched=0
     for f in "${files[@]}"; do
-      if [ "${f##*/}" = "$skip" ]; then matched=1; fi
+      if [[ "${f##*/}" = "$skip" ]]; then matched=1; fi
     done
-    if [ "$matched" -eq 0 ]; then
+    if [[ "$matched" -eq 0 ]]; then
       printf 'shell-lib-suite: refusing — the skip list names %s, which matches no file under %s. Either it was renamed or it is gone; a skip that stopped matching is indistinguishable from a clean run.\n' \
         "$skip" "$dir" >&2
       return 2
@@ -412,12 +412,12 @@ shell_lib_suite_run() {
   # anything runs. Kept as the same `\n`-delimited string shape: no `declare -A`
   # under macOS's bash 3.2.
   local tbl_names=$'\n' tbl_line tbl_name tbl_reason matched
-  if [ -n "${SHELL_LIB_SUITE_SKIP_TABLE:-}" ]; then
+  if [[ -n "${SHELL_LIB_SUITE_SKIP_TABLE:-}" ]]; then
     while IFS= read -r tbl_line; do
-      [ -n "$tbl_line" ] || continue
+      [[ -n "$tbl_line" ]] || continue
       tbl_name=${tbl_line%%$'\t'*}
       tbl_reason=${tbl_line#*$'\t'}
-      if [ "$tbl_name" = "$tbl_line" ] || [ -z "$tbl_name" ] || [ -z "$tbl_reason" ]; then
+      if [[ "$tbl_name" = "$tbl_line" ]] || [[ -z "$tbl_name" ]] || [[ -z "$tbl_reason" ]]; then
         printf 'shell-lib-suite: refusing — the skip table line %s is not <basename><TAB><reason>; a skip that cannot say why reads like a crash.\n' "$tbl_line" >&2
         return 2
       fi
@@ -428,9 +428,9 @@ shell_lib_suite_run() {
       esac
       matched=0
       for f in "${files[@]}"; do
-        if [ "${f##*/}" = "$tbl_name" ]; then matched=1; fi
+        if [[ "${f##*/}" = "$tbl_name" ]]; then matched=1; fi
       done
-      if [ "$matched" -eq 0 ]; then
+      if [[ "$matched" -eq 0 ]]; then
         printf 'shell-lib-suite: refusing — the skip table names %s, which matches no file in this run under %s. A skip that stopped matching is indistinguishable from a clean run.\n' \
           "$tbl_name" "$dir" >&2
         return 2
@@ -442,7 +442,7 @@ shell_lib_suite_run() {
   local rc=0 ran=0 skipped=0 failed=0 failed_names="" skipped_names="" is_skip
   local self_skipped=0 self_skipped_names="" exec_rc is_self_skip cached=0
   local reasoned=0 reasoned_names=""
-  if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
+  if [[ -n "${SHELL_LIB_SUITE_CACHE:-}" ]]; then
     if ! command -v gate_ledger_suite_key >/dev/null 2>&1; then
       printf 'shell-lib-suite: SHELL_LIB_SUITE_CACHE is set but tools/lib/gate-ledger.sh is not loaded — every file runs and nothing is recorded.\n' >&2
       SHELL_LIB_SUITE_CACHE=""
@@ -457,7 +457,7 @@ shell_lib_suite_run() {
     case "$skiplist" in
       *$'\n'"$base"$'\n'*) is_skip=1 ;;
     esac
-    if [ "$is_skip" -eq 1 ]; then
+    if [[ "$is_skip" -eq 1 ]]; then
       skipped=$((skipped + 1))
       skipped_names="$skipped_names $base"
       printf '== %s == SKIPPED by name\n' "$f"
@@ -489,14 +489,14 @@ shell_lib_suite_run() {
     if shell_lib_suite_exec "$f"; then
       # Exit 0 only: a failure, a self-skip and a refusal all land in the else
       # arm and are never recorded.
-      if [ -n "${SHELL_LIB_SUITE_CACHE:-}" ]; then
+      if [[ -n "${SHELL_LIB_SUITE_CACHE:-}" ]]; then
         gate_ledger_suite_record || :
         case "$SHELL_LIB_SUITE_CACHE" in attest*) gate_ledger_suite_attest_record || : ;; esac
       fi
     else
       # In an `else` arm `$?` is still the condition's status: the file's own.
       exec_rc=$?
-      if [ "$SHELL_LIB_SUITE_EXEC_REFUSED" -eq 1 ]; then
+      if [[ "$SHELL_LIB_SUITE_EXEC_REFUSED" -eq 1 ]]; then
         # A structural refusal from the ledger or the canonicalizer, not a
         # test failure — shell_lib_suite_exec already said why, to stderr.
         # Gated on the flag and NOT on exec_rc: a test file may exit 2 on its
@@ -507,11 +507,11 @@ shell_lib_suite_run() {
         # skip-list refusals above.
         return 2
       fi
-      if [ "$exec_rc" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ]; then
-        if [ -z "$SHELL_LIB_SUITE_EXEC_SKIP_REASON" ]; then
+      if [[ "$exec_rc" -eq "$SHELL_LIB_SUITE_SKIP_STATUS" ]]; then
+        if [[ -z "$SHELL_LIB_SUITE_EXEC_SKIP_REASON" ]]; then
           printf 'shell-lib-suite: %s exited %d, the self-skip status, but wrote no reason into $SHELL_LIB_SUITE_SKIP_NOTE — counted as a FAILURE: a skip that cannot say why reads exactly like a crash that happened to exit %d.\n' \
             "$base" "$exec_rc" "$exec_rc" >&2
-        elif [ -n "${SHELL_LIB_SUITE_SKIP_LOG:-}" ] &&
+        elif [[ -n "${SHELL_LIB_SUITE_SKIP_LOG:-}" ]] &&
              ! printf '%s\t%s\n' "$base" "$SHELL_LIB_SUITE_EXEC_SKIP_REASON" >>"$SHELL_LIB_SUITE_SKIP_LOG"; then
           printf 'shell-lib-suite: %s skipped itself, but the skip could not be recorded in %s — counted as a FAILURE, because a caller reading that file would otherwise report it as graded.\n' \
             "$base" "$SHELL_LIB_SUITE_SKIP_LOG" >&2
@@ -519,7 +519,7 @@ shell_lib_suite_run() {
           is_self_skip=1
         fi
       fi
-      if [ "$is_self_skip" -eq 0 ]; then
+      if [[ "$is_self_skip" -eq 0 ]]; then
         rc=1
         failed=$((failed + 1))
         failed_names="$failed_names $base"
@@ -527,7 +527,7 @@ shell_lib_suite_run() {
     fi
     # One counter per file, in every arm: the census below is what notices an
     # arm that forgot to count.
-    if [ "$is_self_skip" -eq 1 ]; then
+    if [[ "$is_self_skip" -eq 1 ]]; then
       self_skipped=$((self_skipped + 1))
       self_skipped_names="$self_skipped_names $base"
       printf '== %s == SKIPPED ITSELF: %s\n' "$f" "$SHELL_LIB_SUITE_EXEC_SKIP_REASON"
@@ -546,28 +546,28 @@ shell_lib_suite_run() {
   # skipped itself was executed but not graded, so it is not in it.
   skipped_names="${skipped_names# }"
   local self_col=""
-  if [ "$self_skipped" -gt 0 ]; then
+  if [[ "$self_skipped" -gt 0 ]]; then
     self_col=", self-skipped $self_skipped (${self_skipped_names# })"
   fi
-  if [ "$cached" -gt 0 ]; then
+  if [[ "$cached" -gt 0 ]]; then
     self_col="$self_col, cached $cached"
   fi
-  if [ "$reasoned" -gt 0 ]; then
+  if [[ "$reasoned" -gt 0 ]]; then
     self_col="$self_col, skipped with a reason $reasoned"
   fi
-  if [ "$excluded" -gt 0 ]; then
+  if [[ "$excluded" -gt 0 ]]; then
     self_col="$self_col, excluded $excluded ($SHELL_LIB_SUITE_EXCLUDE)"
   fi
   printf 'shell-lib-suite: %s — found %d, skipped %d (%s), ran %d, failed %d%s\n' \
     "$dir" "$found" "$skipped" "${skipped_names:-none}" "$ran" "$failed" "$self_col"
-  if [ -n "$failed_names" ]; then
+  if [[ -n "$failed_names" ]]; then
     printf 'shell-lib-suite: FAILED:%s\n' "$failed_names" >&2
   fi
-  if [ "$self_skipped" -gt 0 ]; then
+  if [[ "$self_skipped" -gt 0 ]]; then
     printf 'shell-lib-suite: %d file(s) SKIPPED THEMSELVES and were not graded on this host:%s\n' \
       "$self_skipped" "$self_skipped_names"
   fi
-  if [ "$reasoned" -gt 0 ]; then
+  if [[ "$reasoned" -gt 0 ]]; then
     printf 'shell-lib-suite: %d file(s) SKIPPED with a reason (above, one line each), not graded in this run:%s\n' \
       "$reasoned" "$reasoned_names"
   fi
@@ -578,12 +578,12 @@ shell_lib_suite_run() {
   # and grades what it returns. What it DOES catch is the next edit to the loop
   # above: a `continue`, a `break` or an early `return` that skips a file
   # without counting it, which is exactly the shape of the defect being fixed.
-  if [ $((ran + skipped + self_skipped + cached + reasoned)) -ne "$found" ]; then
+  if [[ $((ran + skipped + self_skipped + cached + reasoned)) -ne "$found" ]]; then
     # The cached term only when there is one, so a run with no ledger prints
     # the refusal exactly as before (shell-lib-suite_test.sh pins it).
     local cached_term=""
-    if [ "$cached" -gt 0 ]; then cached_term=" + $cached cached"; fi
-    if [ "$reasoned" -gt 0 ]; then cached_term="$cached_term + $reasoned skipped with a reason"; fi
+    if [[ "$cached" -gt 0 ]]; then cached_term=" + $cached cached"; fi
+    if [[ "$reasoned" -gt 0 ]]; then cached_term="$cached_term + $reasoned skipped with a reason"; fi
     printf 'shell-lib-suite: refusing — the census does not add up: %d ran + %d skipped + %d self-skipped%s != %d found. The loop did not reach every file it discovered.\n' \
       "$ran" "$skipped" "$self_skipped" "$cached_term" "$found" >&2
     return 2

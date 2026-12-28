@@ -103,6 +103,10 @@ assert_eq "refuses a non-numeric lifetime" "2" "$?"
 await_gone_bound 0 30 2>/dev/null
 assert_eq "refuses a zero deadline rather than reading it as 'look once'" "2" "$?"
 assert_reason "...saying why zero is a different assertion" "'look exactly once' is a different assertion"
+await_gone_bound 08 300 2>/dev/null
+assert_eq "reads 08 as 8" "0" "$?"
+await_gone_bound 010 90 2>/dev/null
+assert_eq "reads 010 as 10, not as octal 8: refused against 90s" "2" "$?"
 
 echo ""
 echo "== await_gone re-checks the bound and fails CLOSED =="

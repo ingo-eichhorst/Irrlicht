@@ -9,7 +9,7 @@ SKILL_FILE=.claude/skills/ir:exec/SKILL.md
 rc=0
 fail() { echo "FAIL: $1" >&2; rc=1; }
 
-[ -f "$SKILL_FILE" ] || { echo "FAIL: $SKILL_FILE not found" >&2; exit 1; }
+[[ -f "$SKILL_FILE" ]] || { echo "FAIL: $SKILL_FILE not found" >&2; exit 1; }
 
 proof_section=$(awk '
   /^## 4\. Prove and verify$/ { armed = 1 }
@@ -17,7 +17,7 @@ proof_section=$(awk '
   armed { print }
 ' "$SKILL_FILE")
 
-if [ -z "$proof_section" ]; then
+if [[ -z "$proof_section" ]]; then
   echo "FAIL: could not find the Prove and verify section. Cannot verify anything." >&2
   exit 1
 fi
@@ -39,7 +39,7 @@ check 'Restore *only* by reading' 'no longer requires restore from the captured 
 check 'Never mutate a dirty tree' 'no longer bans mutating a dirty tree'
 check 'in `/tmp` or a scratchpad instead of a commit' 'no longer bans scratch backups'
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo "OK: checkpoint-idiom-guard_test — complete checkpoint idiom present"
 fi
 exit "$rc"

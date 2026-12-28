@@ -46,7 +46,7 @@ _local_preflight_loud() {
 # names a host that has a `host` record and appears once per (host, ci-check).
 local_preflight_list_check() {
   local list="${1:-}" out rc
-  if [ -z "$list" ] || [ ! -r "$list" ]; then
+  if [[ -z "$list" ]] || [[ ! -r "$list" ]]; then
     _local_preflight_loud "cannot read the covered-gate list '${list}'."
     return 2
   fi
@@ -88,7 +88,7 @@ local_preflight_list_check() {
       if (failed) exit 2
       if (!seen_format) { print "no `format` record"; exit 2 }
     }' "$list" 2>&1) || rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [[ "$rc" -ne 0 ]]; then
     _local_preflight_loud "the covered-gate list $list is malformed: ${out:-awk exit $rc}"
     return 2
   fi
@@ -100,7 +100,7 @@ local_preflight_list_check() {
 local_preflight_host_for_login() {
   local h
   h=$(awk -F '\t' -v l="${2:-}" '$1 == "host" && $3 == l { print $2; exit }' "$1") || return 2
-  [ -n "$h" ] || return 1
+  [[ -n "$h" ]] || return 1
   printf '%s\n' "$h"
 }
 
@@ -127,7 +127,7 @@ local_preflight_hash() {
   case "$h" in
     *[!0-9a-f]* | '') _local_preflight_loud "the sha256 tool printed '$h', not a digest."; return 2 ;;
   esac
-  [ "${#h}" -eq 64 ] || { _local_preflight_loud "the sha256 tool printed '$h', not a digest."; return 2; }
+  [[ "${#h}" -eq 64 ]] || { _local_preflight_loud "the sha256 tool printed '$h', not a digest."; return 2; }
   printf '%s\n' "${h:0:12}"
 }
 
@@ -135,7 +135,7 @@ local_preflight_hash() {
 # 2 when it does not match LOCAL_PREFLIGHT_DESC_RE or is too long.
 local_preflight_description() {
   local d="$LOCAL_PREFLIGHT_FORMAT host=${1:-} covered=${2:-} gates=${3:-}"
-  if ! grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" <<<"$d" || [ "${#d}" -gt "$LOCAL_PREFLIGHT_DESC_MAX" ]; then
+  if ! grep -Eq "$LOCAL_PREFLIGHT_DESC_RE" <<<"$d" || [[ "${#d}" -gt "$LOCAL_PREFLIGHT_DESC_MAX" ]]; then
     _local_preflight_loud "the description '$d' does not match the v1 grammar."
     return 2
   fi
@@ -176,7 +176,7 @@ local_preflight_post() {
     _local_preflight_refuse "clean tree — git status failed in $root, so cleanliness is unknown."
     return 1
   fi
-  if [ -n "$porcelain" ]; then
+  if [[ -n "$porcelain" ]]; then
     _local_preflight_refuse "clean tree — the worktree has changes nothing ran on:"
     printf '%s\n' "$porcelain" | sed 's/^/    /' >&2
     return 1
@@ -187,7 +187,7 @@ local_preflight_post() {
     _local_preflight_refuse "pushed HEAD — HEAD does not name a commit."
     return 1
   fi
-  if [ -z "$start" ] || [ "$head" != "$start" ]; then
+  if [[ -z "$start" ]] || [[ "$head" != "$start" ]]; then
     _local_preflight_refuse "pushed HEAD — HEAD is $head, but the gates ran on ${start:-an unknown commit}."
     return 1
   fi
@@ -199,7 +199,7 @@ local_preflight_post() {
   # A branch whose upstream is a local branch has remote `.`, and asking `.`
   # reads this repository, where HEAD is always "pushed". Only a configured
   # remote can say what was pushed.
-  if [ "$remote" = . ] || ! git -C "$root" remote get-url "$remote" >/dev/null 2>&1; then
+  if [[ "$remote" = . ]] || ! git -C "$root" remote get-url "$remote" >/dev/null 2>&1; then
     _local_preflight_refuse "pushed HEAD — $branch tracks '$remote', which is not a configured remote, so nothing shows HEAD was pushed."
     return 1
   fi
@@ -207,30 +207,30 @@ local_preflight_post() {
   # The exact ref, never a pattern (tools/lib/ref-exists.sh has the history).
   ls=$(git -C "$root" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 \
     ls-remote --exit-code --heads "$remote" "refs/heads/$branch" 2>/dev/null) || rc=$?
-  if [ "$rc" -eq 2 ]; then
+  if [[ "$rc" -eq 2 ]]; then
     _local_preflight_refuse "pushed HEAD — $remote has no branch $branch. Push it first."
     return 1
   fi
-  if [ "$rc" -ne 0 ]; then
+  if [[ "$rc" -ne 0 ]]; then
     _local_preflight_refuse "pushed HEAD — could not ask $remote for refs/heads/$branch (git ls-remote exit $rc)."
     return 1
   fi
   remote_sha=$(printf '%s\n' "$ls" | awk -F '\t' -v r="refs/heads/$branch" '$2 == r { print $1 }')
-  if [ "$remote_sha" != "$head" ]; then
+  if [[ "$remote_sha" != "$head" ]]; then
     _local_preflight_refuse "pushed HEAD — $remote has ${remote_sha:-nothing} at $branch, HEAD is $head. Push it first."
     return 1
   fi
 
   # 3. strict, unscoped, and a login the list maps to a host
-  if [ "${MUTATION_FIXTURES_STRICT:-}" != 1 ]; then
+  if [[ "${MUTATION_FIXTURES_STRICT:-}" != 1 ]]; then
     _local_preflight_refuse "strict — MUTATION_FIXTURES_STRICT is not 1, so a mutation suite on a dirty tree could have passed without running."
     return 1
   fi
-  if [ "$scope" != full ]; then
+  if [[ "$scope" != full ]]; then
     _local_preflight_refuse "strict — this run was scoped ($scope); only a full run, whose CACHED rows answer from full records, attests."
     return 1
   fi
-  if ! login=$(cd "$root" && gh api user --jq .login 2>/dev/null) || [ -z "$login" ]; then
+  if ! login=$(cd "$root" && gh api user --jq .login 2>/dev/null) || [[ -z "$login" ]]; then
     _local_preflight_refuse "host — \`gh api user\` did not answer, so the poster's login is unknown."
     return 1
   fi
@@ -241,16 +241,16 @@ local_preflight_post() {
 
   # 4. every covered gate passed
   covered=$(local_preflight_covered "$list" "$host")
-  if [ -z "$covered" ]; then
+  if [[ -z "$covered" ]]; then
     _local_preflight_refuse "all passed — host $host covers no gate, so there is nothing to attest."
     return 1
   fi
-  if [ -z "$results" ] || [ ! -r "$results" ]; then
+  if [[ -z "$results" ]] || [[ ! -r "$results" ]]; then
     _local_preflight_refuse "all passed — the results table '$results' cannot be read."
     return 1
   fi
   while IFS=$'\t' read -r group gate; do
-    [ -n "$gate" ] || continue
+    [[ -n "$gate" ]] || continue
     n=$((n + 1))
     result=$(awk -F '\t' -v g="$gate" '$1 == g { r = $2 } END { print r }' "$results")
     case "$result" in
@@ -259,15 +259,15 @@ local_preflight_post() {
       *) bad="$bad"$'\n'"    $gate (group $group): $result" ;;
     esac
   done <<<"$covered"
-  if [ -n "$bad" ]; then
+  if [[ -n "$bad" ]]; then
     _local_preflight_refuse "all passed — host $host covers these, and they are neither PASS nor CACHED:$bad"
     return 1
   fi
-  if [ -z "$skips" ] || [ ! -e "$skips" ]; then
+  if [[ -z "$skips" ]] || [[ ! -e "$skips" ]]; then
     _local_preflight_refuse "all passed — the self-skip log '$skips' is missing, so a self-skip could not be seen."
     return 1
   fi
-  if [ -s "$skips" ]; then
+  if [[ -s "$skips" ]]; then
     _local_preflight_refuse "all passed — files skipped themselves inside a covered gate; a self-skip is never a pass:"
     sed 's/^/    /' "$skips" >&2
     return 1

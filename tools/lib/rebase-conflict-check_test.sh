@@ -28,7 +28,7 @@ assert_rc() {
   local label="$1" want="$2"
   shift 2
   local args=()
-  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  while [[ "$#" -gt 0 ]] && [[ "$1" != "--" ]]; do
     args+=("$1")
     shift
   done
@@ -42,11 +42,11 @@ assert_rc() {
   # purpose.
   out=$(rebase_conflict_check "${args[@]+"${args[@]}"}" 2>&1)
   got=$?
-  if [ "$got" -ne "$want" ]; then
+  if [[ "$got" -ne "$want" ]]; then
     fail "$label: expected exit $want, got $got (output: $out)"
     return
   fi
-  if [ -n "$want_text" ] && [[ "$out" != *"$want_text"* ]]; then
+  if [[ -n "$want_text" ]] && [[ "$out" != *"$want_text"* ]]; then
     fail "$label: exit $got was right but output missing '$want_text' — got: $out"
     return
   fi
@@ -96,5 +96,5 @@ assert_rc "the repo's real, current AGENTS.md passes" \
   0 "AGENTS.md" -- \
   "OK: rebase-conflict-check"
 
-[ "$rc" -eq 0 ] && echo "OK: rebase-conflict-check_test — catches an unresolved marker and passes a clean tree, both directions proven"
+[[ "$rc" -eq 0 ]] && echo "OK: rebase-conflict-check_test — catches an unresolved marker and passes a clean tree, both directions proven"
 exit "$rc"

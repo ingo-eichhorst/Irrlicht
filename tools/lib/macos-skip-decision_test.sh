@@ -88,12 +88,12 @@ if_eval() {
   fi
   rest=$(printf '%s' "$j" | sed -E -e 's/[$](cancelled|success|failure|result|output)//g' -e 's/"[a-z_-]*"//g' \
     -e 's/(and|or|not|true)//g' -e 's/[()|!= ]//g')
-  if [ -n "$rest" ]; then
+  if [[ -n "$rest" ]]; then
     echo "a token this evaluator does not model ('$rest') in: $1"
     return 2
   fi
-  jq -nr --argjson cancelled "$4" --argjson success "$([ "$res" = success ] && echo true || echo false)" \
-    --argjson failure "$([ "$res" = failure ] && echo true || echo false)" \
+  jq -nr --argjson cancelled "$4" --argjson success "$([[ "$res" = success ]] && echo true || echo false)" \
+    --argjson failure "$([[ "$res" = failure ]] && echo true || echo false)" \
     --arg result "$res" --arg output "$out" "if ($j) then \"run\" else \"skip\" end" 2>&1 || return 2
 }
 

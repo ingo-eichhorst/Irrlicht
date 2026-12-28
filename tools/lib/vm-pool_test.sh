@@ -92,7 +92,7 @@ task() {
   shift 3
   mkdir -p "$VM_POOL_DIR/$team/$name"
   printf 'docker\n' > "$VM_POOL_DIR/$team/$name/backend"
-  [ "$running" = missing ] || printf '%s\n' "$running" > "$table/irrlicht-pool-$team-$name.running"
+  [[ "$running" = missing ]] || printf '%s\n' "$running" > "$table/irrlicht-pool-$team-$name.running"
   for kv in "$@"; do printf '%s\n' "${kv#*=}" > "$VM_POOL_DIR/$team/$name/${kv%%=*}"; done
 }
 task lead-A t1 true state=waiting "heartbeat=$now"
@@ -110,7 +110,7 @@ ctask() {
   shift 3
   mkdir -p "$VM_POOL_DIR/$team/$name"
   printf 'container\n' > "$VM_POOL_DIR/$team/$name/backend"
-  [ "$state" = missing ] || printf '%s\n' "$state" > "$table/irrlicht-pool-$team-$name.ct-state"
+  [[ "$state" = missing ]] || printf '%s\n' "$state" > "$table/irrlicht-pool-$team-$name.ct-state"
   for kv in "$@"; do printf '%s\n' "${kv#*=}" > "$VM_POOL_DIR/$team/$name/${kv%%=*}"; done
 }
 ctask lead-D d1 running state=waiting "heartbeat=$now"
@@ -119,25 +119,25 @@ ctask lead-D d2 stopped state=done "ended=$now" exit=3
 doc="$("$POOL" status)" || { bad "pool.sh status failed"; doc='{}'; }
 w() { jq -c --arg n "$1" '[.teams[].workers[] | select(.name == $n)][0]' <<<"$doc"; }
 
-[ "$(w t1 | jq -c '{busy, state}')" = '{"busy":true,"state":"waiting"}' ] \
+[[ "$(w t1 | jq -c '{busy, state}')" = '{"busy":true,"state":"waiting"}' ]] \
   && ok "a running task whose guest says waiting is busy and waiting" \
   || bad "running+waiting task: got $(w t1)"
-[ "$(w t7 | jq -c '{busy, state}')" = '{"busy":false,"state":null}' ] \
+[[ "$(w t7 | jq -c '{busy, state}')" = '{"busy":false,"state":null}' ]] \
   && ok "a stopped task whose state file still says waiting is free and not waiting" \
   || bad "stopped task with a stale waiting file: got $(w t7)"
-[ "$(w t4 | jq -c '.last_run')" = '{"end":"2026-11-21T10:00:05Z","exit":137}' ] \
+[[ "$(w t4 | jq -c '.last_run')" = '{"end":"2026-11-21T10:00:05Z","exit":137}' ]] \
   && ok "a killed guest falls back to the backend's exit code and finish time" \
   || bad "killed guest: got $(w t4)"
-[ "$(w t5 | jq -c 'has("last_heartbeat")')" = false ] \
+[[ "$(w t5 | jq -c 'has("last_heartbeat")')" = false ]] \
   && ok "a malformed heartbeat is dropped" \
   || bad "malformed heartbeat: got $(w t5)"
-[ "$(w t6 | jq -c '{busy, last_run}')" = '{"busy":false,"last_run":null}' ] \
+[[ "$(w t6 | jq -c '{busy, last_run}')" = '{"busy":false,"last_run":null}' ]] \
   && ok "a task with no container is free with no last run" \
   || bad "missing container: got $(w t6)"
-[ "$(w d1 | jq -c '{busy, state}')" = '{"busy":true,"state":"waiting"}' ] \
+[[ "$(w d1 | jq -c '{busy, state}')" = '{"busy":true,"state":"waiting"}' ]] \
   && ok "a running Apple container task is busy and waiting" \
   || bad "running Apple container task: got $(w d1)"
-[ "$(w d2 | jq -c '{busy, last_run}')" = "$(jq -nc --arg now "$now" '{busy: false, last_run: {end: $now, exit: 3}}')" ] \
+[[ "$(w d2 | jq -c '{busy, last_run}')" = "$(jq -nc --arg now "$now" '{busy: false, last_run: {end: $now, exit: 3}}')" ]] \
   && ok "a stopped Apple container task is free with its last run" \
   || bad "stopped Apple container task: got $(w d2)"
 
@@ -168,7 +168,7 @@ fi
 SECRET_FOR_TEST="s3cr3t-value" "$POOL" run lead-C t8 --env SECRET_FOR_TEST -- true >/dev/null 2>&1 \
   || bad "pool.sh run failed against the fake docker"
 argv="$(cat "$table/run.argv" 2>/dev/null)"
-if [ -z "$argv" ]; then
+if [[ -z "$argv" ]]; then
   bad "pool.sh run never called docker run"
 elif grep -q 's3cr3t-value' <<<"$argv"; then
   bad "--env put the credential's VALUE on docker's argv"
@@ -183,7 +183,7 @@ grep -qx -- "$REPO_ROOT/examples/vm-pool/guest:/opt/irrlicht-guest:ro" <<<"$argv
 "$POOL" run lead-E t9 --backend container -- true >/dev/null 2>&1 \
   || bad "pool.sh run failed against the fake container CLI"
 cargv="$(cat "$table/run-container.argv" 2>/dev/null)"
-if [ -z "$cargv" ]; then
+if [[ -z "$cargv" ]]; then
   bad "pool.sh run --backend container never called container run"
 else
   grep -qx -- "$REPO_ROOT/examples/vm-pool/guest:/opt/irrlicht-guest:ro" <<<"$cargv" \
@@ -195,15 +195,15 @@ fi
 mkdir -p "$tmp/out"
 printf '{"schema": 1, "teams": []}\n' > "$IRRLICHT_WORKERLIST_FILE"
 "$POOL" down >/dev/null 2>&1
-[ -f "$IRRLICHT_WORKERLIST_FILE" ] \
+[[ -f "$IRRLICHT_WORKERLIST_FILE" ]] \
   && ok "down keeps a worker list another writer owns" \
   || bad "down removed a worker list it did not write"
 "$POOL" supervise --once && "$POOL" down >/dev/null 2>&1
-[ ! -f "$IRRLICHT_WORKERLIST_FILE" ] \
+[[ ! -f "$IRRLICHT_WORKERLIST_FILE" ]] \
   && ok "down removes the worker list it wrote" \
   || bad "down left its own worker list behind"
 
-if [ "$fails" -gt 0 ]; then
+if [[ "$fails" -gt 0 ]]; then
   echo "vm-pool_test: $fails FAILED"
   exit 1
 fi

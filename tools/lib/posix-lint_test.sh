@@ -382,7 +382,7 @@ rc=$?
 assert_eq "refusal: no bashism linter exits 2 (not parser-only green)" "2" "$rc"
 assert_contains "refusal: names an installable linter" "checkbashisms" "$out"
 
-if [ "$fails" -eq 0 ]; then
+if [[ "$fails" -eq 0 ]]; then
   echo "$NAME: ALL PASS"
 else
   echo "$NAME: $fails FAILED" >&2

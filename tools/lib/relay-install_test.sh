@@ -24,7 +24,7 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() {
     printf 'FAIL: %s\n' "$1"
-    [ $# -gt 1 ] && printf '      %s\n' "$2"
+    [[ $# -gt 1 ]] && printf '      %s\n' "$2"
     fails=$((fails + 1))
     return 0
 }

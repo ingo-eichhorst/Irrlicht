@@ -64,7 +64,7 @@ pass() {
 fail() {
     [[ $SKIPPING -eq 1 ]] && return 0
     printf 'FAIL: %s\n' "$1"
-    [ $# -gt 1 ] && printf '      %s\n' "$2"
+    [[ $# -gt 1 ]] && printf '      %s\n' "$2"
     fails=$((fails + 1))
     return 0
 }

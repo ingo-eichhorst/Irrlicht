@@ -39,12 +39,12 @@ fails=0
 
 # ── Own PRs and --pr (owner decision 2026-12-25) ────────────────────────────
 assert_mutation_is_red 'the daily pass taking own PRs back is caught' "$S" \
-  '  if [ -z "$only" ]; then' \
+  '  if [[ -z "$only" ]]; then' \
   '  if false; then' \
   'daily pass — wanted'
 
 assert_mutation_is_red 'leaving an own PR out of --pr too is caught' "$S" \
-  '  if [ -z "$only" ]; then' \
+  '  if [[ -z "$only" ]]; then' \
   '  if true; then' \
   '#104 trusted and clean'
 
@@ -64,7 +64,7 @@ assert_mutation_is_red '--pr judging a different PR is caught' "$S" \
   '#104 trusted and clean alone'
 
 assert_mutation_is_red 'answering for a PR that is not open is caught' "$S" \
-  '    if [ "$(jq length "$TMP/one.json")" -ne 1 ]; then' \
+  '    if [[ "$COUNT" -ne 1 ]]; then' \
   '    if false; then' \
   'a --pr number that is not open'
 
@@ -168,7 +168,7 @@ assert_mutation_is_red 'dropping the required/advisory overlap refusal is caught
   'a required check listed as advisory'
 
 assert_mutation_is_red 'dropping the handled-at-this-SHA skip is caught' "$S" \
-  $'  if [ "$(jq -r \'.sha // ""\' "$TMP/marker.json")" = "$head_sha" ]; then' \
+  $'  if [[ "$(jq -r \'.sha // ""\' "$TMP/marker.json")" = "$head_sha" ]]; then' \
   '  if false; then' \
   '#109 handled at the same SHA'
 
@@ -339,17 +339,22 @@ assert_mutation_is_red 'starting no agent for an external-author hold is caught'
   '#107 external author alone'
 
 assert_mutation_is_red 'exiting on actionable instead of needs_agent is caught' "$S" \
-  $'if [ "$(jq \'.needs_agent\' "$TMP/out.json")" -gt 0 ]; then' \
-  $'if [ "$(jq \'.actionable\' "$TMP/out.json")" -gt 0 ]; then' \
+  'count_of .needs_agent "$TMP/out.json"' \
+  'count_of .actionable "$TMP/out.json"' \
   '#110 re-pushed after a hold alone'
 
 assert_mutation_is_red 'ignoring a failed gh call is caught' "$S" \
-  $'  if [ "$rc" -ne 0 ]; then\n    echo "pr-merge-candidates: could not read' \
+  $'  if [[ "$rc" -ne 0 ]]; then\n    echo "pr-merge-candidates: could not read' \
   $'  if false; then\n    echo "pr-merge-candidates: could not read' \
   '#147 tree API error'
 
+assert_mutation_is_red 'taking a count jq did not give for zero is caught' "$S" \
+  $'    \'\' | *[!0-9]*)\n      echo "REFUSE: pr-merge-candidates — jq gave no number' \
+  $'    never)\n      echo "REFUSE: pr-merge-candidates — jq gave no number' \
+  'no count for prs.json'
+
 assert_mutation_is_red 'accepting non-JSON from gh is caught' "$S" \
-  $'  if [ "$?" -ne 0 ]; then\n    echo "pr-merge-candidates: gh answered' \
+  $'  if [[ "$?" -ne 0 ]]; then\n    echo "pr-merge-candidates: gh answered' \
   $'  if false; then\n    echo "pr-merge-candidates: gh answered' \
   'non-JSON from'
 

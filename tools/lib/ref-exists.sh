@@ -56,14 +56,14 @@ set -uo pipefail
 
 # ref_exists <remote> <branch>
 ref_exists() {
-  if [ "$#" -ne 2 ]; then
+  if [[ "$#" -ne 2 ]]; then
     echo "REFUSE: ref-exists — need exactly <remote> <branch>, got $#" >&2
     return 2
   fi
 
   local remote="$1" branch="$2"
 
-  if [ -z "$remote" ] || [ -z "$branch" ]; then
+  if [[ -z "$remote" ]] || [[ -z "$branch" ]]; then
     echo "REFUSE: ref-exists — empty remote or branch name" >&2
     return 2
   fi

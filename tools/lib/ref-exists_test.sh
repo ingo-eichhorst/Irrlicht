@@ -13,7 +13,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1; }
 
 STUB=tools/lib/testdata/ref-exists/git-stub.sh
-[ -r "$STUB" ] || { echo "FAIL: ref-exists_test — stub $STUB not found" >&2; exit 1; }
+[[ -r "$STUB" ]] || { echo "FAIL: ref-exists_test — stub $STUB not found" >&2; exit 1; }
 
 # shellcheck source=tools/lib/ref-exists.sh
 . tools/lib/ref-exists.sh # defines ref_exists
@@ -34,7 +34,7 @@ assert_rc() {
   local label="$1" want="$2" remote="$3" branch="$4" out got
   out=$(PATH="$STUB_BIN:$PATH" ref_exists "$remote" "$branch" 2>&1)
   got=$?
-  if [ "$got" -ne "$want" ]; then
+  if [[ "$got" -ne "$want" ]]; then
     fail "$label — wanted exit $want, got $got"
     echo "$out" | sed 's/^/      | /' >&2
     return
@@ -48,7 +48,7 @@ assert_rc() {
 # ticket 2005 exists anywhere in it.
 
 naive=$(PATH="$STUB_BIN:$PATH" git ls-remote --heads origin | grep -c 2005)
-if [ "$naive" -lt 1 ]; then
+if [[ "$naive" -lt 1 ]]; then
   fail 'the stub no longer carries an object id containing 2005; this fixture would prove nothing'
 else
   echo "  PASS: the naive \`ls-remote | grep 2005\` idiom matches $naive row(s) — the false positive is real"
@@ -81,8 +81,8 @@ assert_rc 'an empty branch name is refused' 2 origin ''
 
 ref_exists origin >/dev/null 2>&1
 got=$?
-[ "$got" -eq 2 ] || fail "a missing argument must refuse with 2, got $got"
-[ "$got" -eq 2 ] && echo "  PASS: a missing argument is refused (exit 2)"
+[[ "$got" -eq 2 ]] || fail "a missing argument must refuse with 2, got $got"
+[[ "$got" -eq 2 ]] && echo "  PASS: a missing argument is refused (exit 2)"
 
 PATH="$STUB_BIN:$PATH" REF_EXISTS_STUB_UNREACHABLE=1 \
   ref_exists origin feat/1999-other-work >/dev/null 2>&1
@@ -114,7 +114,7 @@ case "$got" in
     ;;
 esac
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: ref-exists_test — exact ref checks survive an object id carrying the ticket digits'
 fi
 exit "$rc"

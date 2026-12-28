@@ -49,8 +49,8 @@ LOCK_TEST=tools/lib/fleet-scope-overlap_test.sh
 assert_mutation_is_red \
   'widening containment to every key is caught' \
   'tools/lib/fleet-scope-overlap.sh' \
-  $'*/) [ "${kb_base#"$ka_base"/}" != "$kb_base" ] && shared="$shared $ka_base/>$kb_base" ;;' \
-  $'*) [ "${kb_base#"$ka_base"/}" != "$kb_base" ] && shared="$shared $ka_base/>$kb_base" ;;' \
+  $'*/) [[ "${kb_base#"$ka_base"/}" != "$kb_base" ]] && shared="$shared $ka_base/>$kb_base" ;;' \
+  $'*) [[ "${kb_base#"$ka_base"/}" != "$kb_base" ]] && shared="$shared $ka_base/>$kb_base" ;;' \
   'a file-derived parent key does not swallow a child package'
 
 assert_mutation_is_red \
@@ -110,15 +110,22 @@ assert_mutation_is_red \
   'an upper-case header line still parses'
 
 # The defect as it first shipped: no lower-casing and no refusal of an unread
-# count, so `[` complains about its operand and the header reads as PROVEN. The
-# exit status is then right, and only the lock test's look for bash's complaint
-# is left to go red, in whichever wording the bash running it has.
+# count. bash 3.2 reads the header as PROVEN: the exit status is then right, and
+# only the lock test's look at the whole output is left to go red. bash 5.3
+# refuses the empty number, so there the exit status is wrong too.
 assert_mutation_is_red \
-  'a header count bash cannot compare is caught by its complaint' \
+  'a header count that was never read is caught by the printed verdict' \
   'tools/lib/fleet-review-evidence.sh' \
-  $' |\n        tr \'[:upper:]\' \'[:lower:]\')\n      if [ -z "$header" ]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if [ -z "$declared" ]; then' \
-  $')\n      if [ -z "$header" ]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if false; then' \
-  'the upper-case header produced a shell error'
+  $' |\n        tr \'[:upper:]\' \'[:lower:]\')\n      if [[ -z "$header" ]]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if [[ -z "$declared" ]]; then' \
+  $')\n      if [[ -z "$header" ]]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if false; then' \
+  'the upper-case header printed more than its verdict'
+
+assert_mutation_is_red \
+  'reading a count with a leading zero as octal is caught' \
+  'tools/lib/fleet-review-evidence.sh' \
+  $'          if [[ "$seen" -lt $((10#$declared)) ]]; then' \
+  $'          if [[ "$seen" -lt "$declared" ]]; then' \
+  'a count with a leading zero is read as decimal'
 
 assert_mutation_is_red \
   'dropping the explicit no-findings requirement is caught' \

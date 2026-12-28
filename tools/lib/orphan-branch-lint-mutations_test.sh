@@ -45,7 +45,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   'dropping the truncation refusal is caught' \
   'tools/orphan-branch-lint.sh' \
-  $'[ "$rows" -lt "$LIST_LIMIT" ] ||\n  refuse' \
+  $'[[ "$rows" -lt "$LIST_LIMIT" ]] ||\n  refuse' \
   $'true ||\n  refuse' \
   'a listing that fills its --limit must exit 2 as truncated'
 
@@ -61,7 +61,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   'treating every orphan as fresh is caught' \
   'tools/orphan-branch-lint.sh' \
-  $'  if [ $((now - tip)) -ge "$max_age_s" ]; then' \
+  $'  if [[ $((now - tip)) -ge "$max_age_s" ]]; then' \
   $'  if false; then' \
   'an old orphan must exit 1'
 
@@ -77,7 +77,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   'no longer skipping branches that are level with main is caught' \
   'tools/orphan-branch-lint.sh' \
-  $'  [ "$ahead" -gt 0 ] || continue' \
+  $'  [[ "$ahead" -gt 0 ]] || continue' \
   $'  :' \
   'a branch level with main was named'
 

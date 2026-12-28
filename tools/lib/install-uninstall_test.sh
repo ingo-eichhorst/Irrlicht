@@ -65,7 +65,7 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() {
     printf 'FAIL: %s\n' "$1"
-    [ $# -gt 1 ] && printf '      %s\n' "$2"
+    [[ $# -gt 1 ]] && printf '      %s\n' "$2"
     fails=$((fails + 1))
     return 0
 }
@@ -472,7 +472,7 @@ else
     fi
 fi
 
-if [ "$fails" -eq 0 ]; then
+if [[ "$fails" -eq 0 ]]; then
     echo "$NAME: ALL PASS"
 else
     echo "$NAME: $fails FAILED" >&2

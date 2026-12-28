@@ -50,7 +50,7 @@ LOCK_TEST=stub-lock-test.sh
 fails=0
 assert_mutation_is_red 'dash-led message' f a r '--max-age-hours is required' >"$TMP/out" 2>&1
 out=$(cat "$TMP/out")
-if [ "$fails" -eq 0 ] && grep -qF 'ok  dash-led message' <<<"$out"; then
+if [[ "$fails" -eq 0 ]] && grep -qF 'ok  dash-led message' <<<"$out"; then
   ok 'mutation-assert matches an expected message that starts with --'
 else
   bad "mutation-assert rejected a dash-led message the output contains: $out"
@@ -61,7 +61,7 @@ fi
 fails=0
 assert_mutation_is_red 'absent dash-led message' f a r '--no-such-flag' >"$TMP/out" 2>&1
 out=$(cat "$TMP/out")
-if [ "$fails" -eq 1 ] && grep -qF 'not with the expected message' <<<"$out"; then
+if [[ "$fails" -eq 1 ]] && grep -qF 'not with the expected message' <<<"$out"; then
   ok 'mutation-assert still reports a dash-led message the output lacks'
 else
   bad "mutation-assert did not report an absent dash-led message (fails=$fails): $out"
@@ -75,7 +75,7 @@ stub_checker() { echo '--git-common-dir answered relative'; return 1; }
 
 rc=0
 if assert_checker_rc stub_checker 'dash-led needle' 1 '--git-common-dir answered' >/dev/null 2>&1 &&
-  [ "$rc" -eq 0 ]; then
+  [[ "$rc" -eq 0 ]]; then
   ok 'checker-assert matches a needle that starts with --'
 else
   bad 'checker-assert rejected a dash-led needle the output contains'
@@ -83,11 +83,11 @@ fi
 
 rc=0
 if ! assert_checker_rc stub_checker 'absent dash-led needle' 1 '--no-such-flag' >/dev/null 2>&1 &&
-  [ "$rc" -eq 1 ]; then
+  [[ "$rc" -eq 1 ]]; then
   ok 'checker-assert still reports a dash-led needle the output lacks'
 else
   bad 'checker-assert did not report an absent dash-led needle'
 fi
 
-[ "$status" -eq 0 ] && echo 'OK: assert-helpers_test — both helpers match a dash-led expected message'
+[[ "$status" -eq 0 ]] && echo 'OK: assert-helpers_test — both helpers match a dash-led expected message'
 exit "$status"

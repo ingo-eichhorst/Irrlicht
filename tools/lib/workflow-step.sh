@@ -291,7 +291,7 @@ _workflow_step_field() {
       printf "%s\n", val
     }
   ') || st=$?
-  if [ "$st" -ne 0 ]; then
+  if [[ "$st" -ne 0 ]]; then
     printf 'workflow-step: refusing — the scan record could not be read (field `%s`, reader exited %d). A truncated or unparseable record must not be answered from: an unreadable field is empty, and an empty field is how "this step declares no `shell:`" looks, so answering would return `%s` as a derivation.\n' \
       "$2" "$st" "$WORKFLOW_STEP_SHELL_DEFAULT" >&2
     return 2
@@ -318,7 +318,7 @@ _workflow_step_field_of() {
 # refusals both public functions share (unreadable file, no/ambiguous step).
 _workflow_step_record() {
   local wf="$1" name="$2" rec matches
-  if [ ! -f "$wf" ]; then
+  if [[ ! -f "$wf" ]]; then
     printf 'workflow-step: refusing — %s is not a readable file, so nothing about the "%s" step could be derived. This is NOT a default.\n' "$wf" "$name" >&2
     return 2
   fi
@@ -327,11 +327,11 @@ _workflow_step_record() {
     return 2
   }
   matches=$(_workflow_step_field_of "$rec" matches "$wf" "$name") || return 2
-  if [ "${matches:-0}" -eq 0 ]; then
+  if [[ "${matches:-0}" -eq 0 ]]; then
     printf 'workflow-step: refusing — %s has no step named "%s". A harness cannot grade a step that is not there, and falling back to a default would grade an empty body as a clean run.\n' "$wf" "$name" >&2
     return 2
   fi
-  if [ "$matches" -gt 1 ]; then
+  if [[ "$matches" -gt 1 ]]; then
     printf 'workflow-step: refusing — %s has %s steps named "%s", so which one a harness grades is not decidable. Rename one.\n' "$wf" "$matches" "$name" >&2
     return 2
   fi
@@ -358,11 +358,11 @@ workflow_step_shell() {
   # would walk straight to WORKFLOW_STEP_SHELL_DEFAULT and return it at status 0.
   want=$(_workflow_step_field_of "$rec" step_shell "$wf" "$name") || return 2
   src="the step's own \`shell:\`"
-  if [ -z "$want" ]; then
+  if [[ -z "$want" ]]; then
     want=$(_workflow_step_field_of "$rec" job_shell "$wf" "$name") || return 2
     src="the job's \`defaults: run: shell:\`"
   fi
-  if [ -z "$want" ]; then
+  if [[ -z "$want" ]]; then
     want=$(_workflow_step_field_of "$rec" wf_shell "$wf" "$name") || return 2
     src="the workflow's \`defaults: run: shell:\`"
   fi
@@ -388,13 +388,13 @@ workflow_step_body() {
   rec=$(_workflow_step_record "$wf" "$name") || return 2
 
   has_run=$(_workflow_step_field_of "$rec" has_run "$wf" "$name") || return 2
-  if [ "$has_run" != "1" ]; then
+  if [[ "$has_run" != "1" ]]; then
     printf 'workflow-step: refusing — %s: step "%s" has no `run: |` block to extract (a `uses:` step, or a single-line `run:` this library does not model).\n' "$wf" "$name" >&2
     return 2
   fi
   body=$(printf '%s\n' "$rec" | sed '1,/^body$/d')
   lines=$(printf '%s\n' "$body" | grep -cve '^[[:space:]]*$')
-  if [ "${lines:-0}" -eq 0 ]; then
+  if [[ "${lines:-0}" -eq 0 ]]; then
     printf 'workflow-step: refusing — %s: the "%s" step body came back empty. A scan that has gone blind and a step with nothing in it must not read alike.\n' "$wf" "$name" >&2
     return 2
   fi

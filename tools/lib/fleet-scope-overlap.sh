@@ -117,7 +117,7 @@ fleet_scope_is_file() {
 
 # fleet_scope_overlap <issue-body-file> [issue-body-file...]
 fleet_scope_overlap() {
-  if [ "$#" -eq 0 ]; then
+  if [[ "$#" -eq 0 ]]; then
     echo "REFUSE: fleet-scope-overlap — no files named" >&2
     return 2
   fi
@@ -127,12 +127,12 @@ fleet_scope_overlap() {
   local path label section line prefix token key keys key_list ignored base
 
   for path in "$@"; do
-    if [ -d "$path" ]; then
+    if [[ -d "$path" ]]; then
       echo "REFUSE: fleet-scope-overlap — '$path' is a directory, not a file" >&2
       refused=1
       continue
     fi
-    if [ ! -r "$path" ]; then
+    if [[ ! -r "$path" ]]; then
       echo "REFUSE: fleet-scope-overlap — cannot read '$path'" >&2
       refused=1
       continue
@@ -154,7 +154,7 @@ fleet_scope_overlap() {
     ignored=""
 
     while IFS= read -r line; do
-      [ -n "$line" ] || continue
+      [[ -n "$line" ]] || continue
 
       # A bullet that disclaims a scope is not a declaration. Read only the
       # text before the first backtick, so "No change to `core/domain`" is
@@ -170,7 +170,7 @@ fleet_scope_overlap() {
       prefix=${line%%\`*}
       case "$prefix" in
         *[Nn]o\ change* | *[Nn]o\ file* | *[Nn]o\ new\ file*)
-          if [ "$(printf '%s\n' "$line" | grep -o '`[^`]*`' | grep -cv '[[:space:]]')" -gt 1 ]; then
+          if [[ "$(printf '%s\n' "$line" | grep -o '`[^`]*`' | grep -cv '[[:space:]]')" -gt 1 ]]; then
             echo "AMBIGUOUS: $label — a disclaiming bullet also names another path, so its scope cannot be read: $line" >&2
             refused=1
           fi
@@ -179,7 +179,7 @@ fleet_scope_overlap() {
       esac
 
       while IFS= read -r token; do
-        [ -n "$token" ] || continue
+        [[ -n "$token" ]] || continue
 
         # Strip a trailing `:86` line reference FIRST, so classification sees
         # the real path.
@@ -188,7 +188,7 @@ fleet_scope_overlap() {
             token=${token%:*}
             ;;
         esac
-        [ -n "$token" ] || continue
+        [[ -n "$token" ]] || continue
 
         case "$token" in
           *'*'* | *'?'* | *'['*)
@@ -231,12 +231,12 @@ fleet_scope_overlap() {
       done <<<"$(printf '%s\n' "$line" | grep -o '`[^`]*`' | tr -d '`' | grep -v '[[:space:]]')"
     done <<<"$section"
 
-    if [ -n "$ignored" ]; then
+    if [[ -n "$ignored" ]]; then
       echo "IGNORED: $label —$ignored (no path shape; named so the drop is not silent)"
     fi
 
-    if [ "$keys" = $'\n' ]; then
-      if [ -z "$section" ]; then
+    if [[ "$keys" = $'\n' ]]; then
+      if [[ -z "$section" ]]; then
         echo "UNDECLARED: $label — no '## 5.' section; solo only, never co-dispatched" >&2
       else
         echo "UNDECLARED: $label — '## 5.' section names no file path; solo only, never co-dispatched" >&2
@@ -256,13 +256,13 @@ fleet_scope_overlap() {
   local a b a_label b_label a_keys b_keys b_lines ka kb ka_base kb_base shared
   local i=0 j
   while IFS= read -r a; do
-    [ -n "$a" ] || continue
+    [[ -n "$a" ]] || continue
     i=$((i + 1))
     j=0
     while IFS= read -r b; do
-      [ -n "$b" ] || continue
+      [[ -n "$b" ]] || continue
       j=$((j + 1))
-      [ "$j" -gt "$i" ] || continue
+      [[ "$j" -gt "$i" ]] || continue
       a_label=${a%%|*}
       b_label=${b%%|*}
       a_keys=${a#*|}
@@ -270,26 +270,26 @@ fleet_scope_overlap() {
       shared=""
       b_lines=${b_keys// /$'\n'}
       while IFS= read -r ka; do
-        [ -n "$ka" ] || continue
+        [[ -n "$ka" ]] || continue
         while IFS= read -r kb; do
-          [ -n "$kb" ] || continue
+          [[ -n "$kb" ]] || continue
           ka_base=${ka%/}
           kb_base=${kb%/}
-          if [ "$ka_base" = "$kb_base" ]; then
+          if [[ "$ka_base" = "$kb_base" ]]; then
             shared="$shared $ka_base"
             continue
           fi
           # A tree key contains everything beneath it. A directory key
           # derived from a file contains nothing.
           case "$ka" in
-            */) [ "${kb_base#"$ka_base"/}" != "$kb_base" ] && shared="$shared $ka_base/>$kb_base" ;;
+            */) [[ "${kb_base#"$ka_base"/}" != "$kb_base" ]] && shared="$shared $ka_base/>$kb_base" ;;
           esac
           case "$kb" in
-            */) [ "${ka_base#"$kb_base"/}" != "$ka_base" ] && shared="$shared $kb_base/>$ka_base" ;;
+            */) [[ "${ka_base#"$kb_base"/}" != "$ka_base" ]] && shared="$shared $kb_base/>$ka_base" ;;
           esac
         done <<<"$b_lines"
       done <<<"${a_keys// /$'\n'}"
-      if [ -n "$shared" ]; then
+      if [[ -n "$shared" ]]; then
         echo "OVERLAP: $a_label vs $b_label —$shared"
         found=1
       else
@@ -298,11 +298,11 @@ fleet_scope_overlap() {
     done <<<"$scopes"
   done <<<"$scopes"
 
-  if [ "$refused" -eq 1 ]; then
+  if [[ "$refused" -eq 1 ]]; then
     echo "REFUSE: fleet-scope-overlap — at least one ticket's scope could not be decided (see UNDECLARED/REFUSE lines)" >&2
     return 2
   fi
-  if [ "$found" -eq 1 ]; then
+  if [[ "$found" -eq 1 ]]; then
     echo "FAIL: fleet-scope-overlap — overlapping scopes must not run in the same wave (see OVERLAP lines)" >&2
     return 1
   fi

@@ -73,7 +73,7 @@ failed_rows() {
 }
 
 problems=""
-if [ "$rc" -ne 0 ]; then
+if [[ "$rc" -ne 0 ]]; then
   problems="the runner ended with status $rc; its last lines name each FAILED suite, or say why it could not judge the run"$'\n'
 fi
 while IFS=$'\t' read -r suite why; do
@@ -86,18 +86,18 @@ done <"$SHELL_LIB_SUITE_SKIP_LOG"
 logged=$(cut -f1 "$MUTATE_LOG")
 skipped=$(cut -f1 "$SHELL_LIB_SUITE_SKIP_LOG")
 for f in tools/lib/$MUTATION_SCOPE_PATTERN; do
-  [ -e "$f" ] || continue
+  [[ -e "$f" ]] || continue
   base=${f##*/}
   if grep -qxF -- "$base" <<<"$logged"; then
-    [ "$base" = "$EXEMPT_SUITE" ] || continue
+    [[ "$base" = "$EXEMPT_SUITE" ]] || continue
     problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
     continue
   fi
-  [ "$base" != "$EXEMPT_SUITE" ] || continue
+  [[ "$base" != "$EXEMPT_SUITE" ]] || continue
   if grep -qxF -- "$base" <<<"$skipped"; then continue; fi
   problems="$problems$base mutated nothing through tools/mutate.sh, so it proved nothing"$'\n'
 done
-if [ ! -e "tools/lib/$EXEMPT_SUITE" ]; then
+if [[ ! -e "tools/lib/$EXEMPT_SUITE" ]]; then
   problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it is gone: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
 fi
 
@@ -115,13 +115,13 @@ if ! undeclared=$(awk -F'\t' -v root="$ROOT/" -v table="$TABLE" '
       if (!ok) print $1 " mutated " file ", which its row in tools/lib/mutation-subjects.tsv does not list"
     }' "$TABLE" "$MUTATE_LOG"); then
   problems="${problems}the mutated files could not be compared with $TABLE"$'\n'
-  [ "$rc" -ne 0 ] || rc=2
-elif [ -n "$undeclared" ]; then
+  [[ "$rc" -ne 0 ]] || rc=2
+elif [[ -n "$undeclared" ]]; then
   problems="$problems$undeclared"$'\n'
 fi
 
 echo
-if [ -z "$problems" ]; then
+if [[ -z "$problems" ]]; then
   echo "nightly-mutation-suites: every suite passed."
   exit 0
 fi
@@ -129,15 +129,15 @@ fi
 # long output: Factory kept the last 1,100 lines or so of the first red night,
 # and the row that failed was not among them.
 failed=$(sed -n 's/^shell-lib-suite: FAILED://p' "$TMP/out" 2>/dev/null | tail -1)
-if [ -n "$failed" ]; then
+if [[ -n "$failed" ]]; then
   echo "nightly-mutation-suites: what each failed suite said"
   for f in $failed; do
     echo "-- $f"
     failed_rows "$f"
   done
 fi
-[ "$captured" = 1 ] || echo "nightly-mutation-suites: the output was not kept in full, so failed rows may be missing here"
+[[ "$captured" = 1 ]] || echo "nightly-mutation-suites: the output was not kept in full, so failed rows may be missing here"
 echo "nightly-mutation-suites: RED"
 printf '%s' "$problems" | sed 's/^/  - /'
-[ "$rc" -ne 0 ] || rc=1
+[[ "$rc" -ne 0 ]] || rc=1
 exit "$rc"

@@ -16,7 +16,8 @@
 #   8. errexit not suspended around the arm → a set -e caller dies on NOT RUN;
 #   7. a column in the list with no matching scenarios.json column → the
 #      coverage tripwire names the difference.
-#   9. kiro-ide's sign-in taken for good without a refresh token (#2192).
+#   9. kiro-ide's sign-in taken for good without a refresh token (#2192);
+#  10. the bound not read as decimal → 08 seconds become 1.
 #
 # tools/mutate.sh owns the mechanics: the stale/ambiguous anchor guards and the
 # byte-for-byte restore.
@@ -118,7 +119,7 @@ assert_sh_red "keychain probe asking for the secret" "$LIBSH" \
 
 # 6. the probe bound (this row waits out the 30 s stub once).
 assert_sh_red "probe bound removed" "$LIBSH" \
-  '    if [ "$i" -ge "$ticks" ]; then' \
+  '    if [[ "$i" -ge "$ticks" ]]; then' \
   '    if false; then' \
   "FAIL: cut off within its bound"
 
@@ -139,6 +140,12 @@ assert_sh_red "kiro-ide without a refresh token" "$LIBSH" \
   $'  jq -e \'.refreshToken? | type == "string" and length > 0\' "$f" >/dev/null 2>&1 && return 0' \
   '  return 0' \
   "FAIL: kiro-ide:"
+
+# 10. a bound with a leading zero.
+assert_sh_red "the bound not read as decimal" "$LIBSH" \
+  '  t=$((10#$t))' \
+  '  :' \
+  "FAIL: a bound of 08 is 8 seconds"
 
 echo
 if [[ "$fails" -gt 0 ]]; then echo "$NAME: $fails FAILED"; exit 1; fi

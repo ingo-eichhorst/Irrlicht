@@ -11,7 +11,7 @@ rc=0
 fail() { echo "FAIL: $1" >&2; rc=1; }
 
 for file in "$TRIAGE" "$EXEC"; do
-  [ -f "$file" ] || { echo "FAIL: $file not found" >&2; exit 1; }
+  [[ -f "$file" ]] || { echo "FAIL: $file not found" >&2; exit 1; }
 done
 
 triage_template=$(awk '
@@ -25,8 +25,8 @@ exec_validation=$(awk '
   armed { print }
 ' "$EXEC")
 
-[ -n "$triage_template" ] || fail 'cannot read the triage assessment template'
-[ -n "$exec_validation" ] || fail 'cannot read the exec validation section'
+[[ -n "$triage_template" ]] || fail 'cannot read the triage assessment template'
+[[ -n "$exec_validation" ]] || fail 'cannot read the exec validation section'
 
 for field in '## High-level design' '## Testing strategy' '**Process:**' '**Estimate:**' '**Verdict:**'; do
   grep -qF -- "$field" <<<"$triage_template" ||
@@ -44,7 +44,7 @@ done
 grep -qF 'templates/plan.html' "$EXEC" && fail 'exec still references the removed HTML planner'
 grep -qF 'gh pr merge' "$EXEC" && fail 'exec still performs a merge'
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: triage-exec-contract_test — contracts align and exec has one mode'
 fi
 exit "$rc"

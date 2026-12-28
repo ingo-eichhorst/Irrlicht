@@ -128,7 +128,7 @@ _drive_record_teardown_timing() { # <session> <ticks> <outcome>
   # floating point, and shelling out to bc or awk per teardown would be a real
   # cost on a poll that otherwise costs one has-session call.
   TMUX_SESSION_GONE_ELAPSED_S="$(( ticks / 5 )).$(( (ticks % 5) * 2 ))"
-  [ -n "${DRIVE_TEARDOWN_TIMINGS:-}" ] || return 0
+  [[ -n "${DRIVE_TEARDOWN_TIMINGS:-}" ]] || return 0
   if ! printf '%s\t%s\t%s\t%s\n' \
        "$(date +%s)" "$session" "$TMUX_SESSION_GONE_ELAPSED_S" "$outcome" \
        >>"$DRIVE_TEARDOWN_TIMINGS" 2>/dev/null; then

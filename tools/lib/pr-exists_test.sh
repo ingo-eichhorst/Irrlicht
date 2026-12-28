@@ -13,7 +13,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1; }
 
 STUB=tools/lib/testdata/pr-exists/gh-stub.sh
-[ -r "$STUB" ] || { echo "FAIL: pr-exists_test — stub $STUB not found" >&2; exit 1; }
+[[ -r "$STUB" ]] || { echo "FAIL: pr-exists_test — stub $STUB not found" >&2; exit 1; }
 
 # shellcheck source=tools/lib/pr-exists.sh
 . tools/lib/pr-exists.sh # defines pr_exists
@@ -35,7 +35,7 @@ assert_rc() {
   out=$(env "$@" PATH="$STUB_BIN:$PATH" PR_EXISTS_STUB_LOG="$LOG" \
     bash tools/lib/pr-exists.sh "$branch" 2>&1)
   got=$?
-  if [ "$got" -ne "$want" ]; then
+  if [[ "$got" -ne "$want" ]]; then
     fail "$label — wanted exit $want, got $got"
     echo "$out" | sed 's/^/      | /' >&2
     return
@@ -46,7 +46,7 @@ assert_rc() {
 # ── 1. The defect this file exists for ──────────────────────────────────────
 # The stub's table holds a PR for `fix/x-2` and none for `fix/x`.
 naive=$(PATH="$STUB_BIN:$PATH" gh pr list --state all --limit 100 --json headRefName | grep -c 'fix/x')
-if [ "$naive" -lt 1 ]; then
+if [[ "$naive" -lt 1 ]]; then
   fail 'the stub no longer carries a head that fix/x is a prefix of; this fixture would prove nothing'
 else
   echo "  PASS: the naive \`gh pr list | grep fix/x\` idiom matches $naive row(s) — the false positive is real"
@@ -77,7 +77,7 @@ assert_rc 'gh printing non-JSON is refused, not reported as absent' 2 'fix/x-2' 
 
 bash tools/lib/pr-exists.sh >/dev/null 2>&1
 got=$?
-if [ "$got" -eq 2 ]; then
+if [[ "$got" -eq 2 ]]; then
   echo "  PASS: a missing argument is refused (exit 2)"
 else
   fail "a missing argument must refuse with 2, got $got"
@@ -95,12 +95,12 @@ fi
 # exact while the real one is not. Take a real PR head, check it reports 0,
 # then drop its last character and check the prefix reports 1.
 real_head=$(gh pr list --state all --limit 1 --json headRefName --jq '.[0].headRefName' 2>/dev/null)
-if [ -z "$real_head" ]; then
+if [[ -z "$real_head" ]]; then
   echo '  SKIP: gh cannot reach this repository (no auth or no network); the stub cases still ran'
 else
   pr_exists "$real_head" >/dev/null 2>&1
   got=$?
-  [ "$got" -eq 0 ] && echo "  PASS: real gh agrees that $real_head has a PR" ||
+  [[ "$got" -eq 0 ]] && echo "  PASS: real gh agrees that $real_head has a PR" ||
     fail "pr_exists said $real_head has no PR (exit $got); real gh just listed it"
   prefix=${real_head%?}
   pr_exists "$prefix" >/dev/null 2>&1
@@ -121,7 +121,7 @@ else
   esac
 fi
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: pr-exists_test — an exact-head PR check is not fooled by a prefix, and refuses when it cannot look'
 fi
 exit "$rc"

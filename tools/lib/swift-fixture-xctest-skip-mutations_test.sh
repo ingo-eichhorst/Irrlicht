@@ -126,7 +126,7 @@ LOCK_TEST="$RUNNER_LOCK"
 assert_mutation_is_red \
   "6. the runner taking the skip status with no reason as a skip is caught" \
   "tools/lib/shell-lib-suite.sh" \
-  '        if [ -z "$SHELL_LIB_SUITE_EXEC_SKIP_REASON" ]; then' \
+  '        if [[ -z "$SHELL_LIB_SUITE_EXEC_SKIP_REASON" ]]; then' \
   '        if false; then' \
   "a file that exited 77 without a reason was not counted as a failure"
 
@@ -134,7 +134,7 @@ assert_mutation_is_red \
   "7. the runner reading a self-skip as a plain pass is caught" \
   "tools/lib/shell-lib-suite.sh" \
   $'  rm -f "$note"\n  return "$st"' \
-  $'  rm -f "$note"\n  [ "$st" -eq 77 ] && st=0\n  return "$st"' \
+  $'  rm -f "$note"\n  [[ "$st" -eq 77 ]] && st=0\n  return "$st"' \
   "the census does not name the self-skip in its own column"
 
 assert_mutation_is_red \
@@ -147,7 +147,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "9. the runner dropping a skip it could not record is caught" \
   "tools/lib/shell-lib-suite.sh" \
-  '        elif [ -n "${SHELL_LIB_SUITE_SKIP_LOG:-}" ] &&' \
+  '        elif [[ -n "${SHELL_LIB_SUITE_SKIP_LOG:-}" ]] &&' \
   '        elif false &&' \
   "an unwritable ledger did not fail the self-skipping file"
 
