@@ -29,8 +29,11 @@ const CALL_LIMIT_MS = Number(process.env.KIRO_CALL_LIMIT_MS ?? 10_000); // short
 // Both as expressions the page evaluates.
 const EDITOR = 'document.querySelector(".ProseMirror")';
 const MENU_BUTTON = 'document.querySelector("button.model-selector-trigger")';
-const NEW_SESSION_BUTTON = 'document.querySelector("button[aria-label=\\"New session\\"]")';
-const tabOf = (id) => `document.querySelector(${JSON.stringify(`[role=tab][data-session-id="${id}"]`)})`;
+const NEW_SESSION_BUTTON = String.raw`document.querySelector("button[aria-label=\"New session\"]")`;
+const tabOf = (id) => {
+  const selector = `[role=tab][data-session-id="${id}"]`;
+  return `document.querySelector(${JSON.stringify(selector)})`;
+};
 const TAB_ON_SHOW = 'document.querySelector("[role=tab][aria-selected=true]")';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,7 +41,7 @@ class Refusal extends Error {}
 
 const [command, port, wantedId] = process.argv.slice(2);
 const isId = (s) => /^sess_[0-9A-Za-z-]+$/.test(s ?? "");
-if (!["state", "pick-model", "session", "new-session", "send"].includes(command) || !/^[0-9]+$/.test(port ?? "") ||
+if (!["state", "pick-model", "session", "new-session", "send"].includes(command) || !/^\d+$/.test(port ?? "") ||
     (command === "send" && !isId(wantedId))) {
   console.error("usage: node chat.mjs state|pick-model|session|new-session <port>\n       node chat.mjs send <port> <session-id>");
   process.exit(2);
@@ -126,7 +129,7 @@ async function pickModel(chat) {
   // Only an entry whose price can be read is a candidate: an unread price is
   // not a low one.
   const priced = menu.flatMap((m) => {
-    const factor = /^([0-9]+(?:\.[0-9]+)?)x credits?$/i.exec(m.rate)?.[1];
+    const factor = /^(\d+(?:\.\d+)?)x credits?$/i.exec(m.rate)?.[1];
     return m.id && m.name && factor !== undefined ? [{ ...m, factor: Number(factor) }] : [];
   });
   if (priced.length === 0) {
