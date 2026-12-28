@@ -188,7 +188,7 @@ type PIDManager struct {
 	// liveness sweep so the SessionDetector can re-evaluate the parent.
 	// Without this the parent can be left stuck in `working` forever
 	// when it was being held active solely because of the just-deleted
-	// child (see hasActiveChildren in session_detector.go).
+	// child (see hasActiveChildren in session_detector_subagent.go).
 	onChildDeleted func(parentID string)
 
 	// onSessionSuperseded is called when a presession is retired because a

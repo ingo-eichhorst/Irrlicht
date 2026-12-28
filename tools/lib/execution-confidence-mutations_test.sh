@@ -173,7 +173,7 @@ assert_go_test_goes_red \
 # ── Merge allowlist entry dropped: the live path would lose the score ──────
 assert_go_test_goes_red \
   "dropping ExecutionConfidence from newMergedMetrics reddens the merge test" \
-  "core/domain/session/metrics.go" \
+  "core/domain/session/metrics_merge.go" \
   $'\t\tExecutionConfidence:        newM.ExecutionConfidence,\n' \
   $'\n' \
   "$SESSION_PKG" \
@@ -223,7 +223,7 @@ assert_go_test_goes_red \
 # ── Keyed re-emissions observed every time (#737 review, finding 2) ────────
 assert_go_test_goes_red \
   "dropping the keyed-dedupe skip reddens the re-emission test" \
-  "core/pkg/tailer/tailer.go" \
+  "core/pkg/tailer/tailer_events.go" \
   $'ok && prev == *parsed.Hedge {\n\t\t\treturn\n' \
   $'ok && prev == *parsed.Hedge {\n\t\t\t_ = prev\n' \
   "./core/pkg/tailer/..." \
@@ -278,7 +278,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "muse's child merge keeping only the last sample reddens the merge test" \
-  "core/adapters/inbound/agents/muse/parser.go" \
+  "core/adapters/inbound/agents/muse/parser_retained_frame.go" \
   $'\tmerged.Hedge = merged.Hedge.Plus(ev.Hedge)' \
   $'\tif ev.Hedge != nil {\n\t\tmerged.Hedge = ev.Hedge\n\t}' \
   "./core/adapters/inbound/agents/muse/..." \

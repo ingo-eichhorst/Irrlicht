@@ -53,10 +53,10 @@ func parseToolBatchEffectTerminal(payload map[string]any, ev *tailer.ParsedEvent
 // parseToolBatchEffectTerminal's "pending" case. Every other source
 // (live-confirmed in this corpus: "subagent_result", "user_steer") is
 // unrelated inbox bookkeeping and stays Skip=true, same as
-// inbox_item_drained/inbox_delivery_anomaly in the default arm above.
+// inbox_item_drained/inbox_delivery_anomaly in parseRunEvent's default arm (parser_runs.go).
 //
 // Skip=true + OriginTaskNotification mirrors Claude Code's own
-// handleTaskNotification (claudecode/parser.go): the tailer's
+// handleTaskNotification (claudecode/parser_events.go): the tailer's
 // applyBackgroundProcessTerminations (the Skip=true path) is what actually
 // drops the id from the open set, and OriginTaskNotification tells it that
 // this notification's arrival also starts the model's next inference turn —

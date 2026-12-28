@@ -28,7 +28,7 @@ import (
 //
 // agent.LineParser is a ONE-EVENT-PER-LINE contract
 // (core/domain/agent/file_parser.go) and the tailer applies exactly one
-// ParsedEvent per parseTranscriptLine call (core/pkg/tailer/tailer.go), so a
+// ParsedEvent per parseTranscriptLine call (core/pkg/tailer/tailer_scan.go), so a
 // multi-record line has to fold into a single verdict. ParseLine does this by
 // decoding each child and routing it through decodeAndRoute — the SAME
 // dispatcher an ordinary top-level line uses — then merging the per-child

@@ -31,7 +31,9 @@
 #       recording 2026-08-22-14-14-18 holds both), so pi is found by the path —
 #       the key run-cell.sh's RECORDED_SID lookup uses too. The snapshot's
 #       transcript_path is the string the transcript_new event carries (read:
-#       session_detector_activity.go builds both from one ev.TranscriptPath).
+#       session_detector_activity.go records the event and
+#       session_detector_new_session.go builds the session, both from one
+#       ev.TranscriptPath).
 #       A watch that never read a snapshot reports "unpolled", never
 #       "not_seen": it could not look. Warns on stderr past
 #       IRRLICHT_ONBOARD_DISCOVERY_WARN_S (default 10 — an estimate, not a

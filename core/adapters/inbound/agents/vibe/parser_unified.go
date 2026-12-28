@@ -440,7 +440,7 @@ func (p *Parser) applyActivity(sess map[string]any, user bool, ev *tailer.Parsed
 // rolled mid-turn holds no user message, so its elapsed time still runs from
 // its own first event: measured on the second capture's mid-turn segment
 // 0042, 1 s where the session had run 16 s, and MergeMetrics keeps the newer
-// pass's non-zero value (session/metrics.go), so the session shows that until
+// pass's non-zero value (session/metrics_merge.go), so the session shows that until
 // a later segment opens a turn. A known limitation; restamping other events
 // would move times more readers use. Besides
 // SessionStartAt, the tailer reads a user event's time only into its message

@@ -135,8 +135,10 @@ AGENT="core/adapters/inbound/agents/opencode/agent.go"
 PID="core/adapters/inbound/agents/opencode/pid.go"
 WATCHER_V2="core/adapters/inbound/agents/opencode/watcher_v2.go"
 DISCOVERY="core/adapters/inbound/agents/processlifecycle/discovery.go"
-PM_FILE="core/application/services/pid_manager.go"
-ACTIVITY="core/application/services/session_detector_activity.go"
+PM_HOST_FILE="core/application/services/pid_manager_host.go"
+PM_PRESESSION_FILE="core/application/services/pid_manager_presession.go"
+PM_REAP_FILE="core/application/services/pid_manager_reap.go"
+ADMISSION="core/application/services/session_detector_admission.go"
 OWNS='return IsServiceArgv(processlifecycle.ReadArgv(pid)) && v2SessionLive(transcriptPath)'
 HOST_RULE='return pm.releasedPIDs[snap.adapter] == nil && pm.onSessionHost(snap.adapter, snap.pid)'
 HOST_ARGV='return pm.observeAllowed(adapter) && isHost(pm.hostReadArgv(pid))'
@@ -226,7 +228,7 @@ assert_go_test_goes_red \
 # ── 9. a live host still protects every root ──
 assert_go_test_goes_red \
   "the ready TTL without the host rule" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   'return !pm.idlesOnHost(snap)' \
   'return true' \
   "$SERVICES" \
@@ -236,7 +238,7 @@ assert_go_test_goes_red \
 # ── 10. the host rule reaches an adapter with a release probe ──
 assert_go_test_goes_red \
   "the host rule ignoring ReleasedPID" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   "$HOST_RULE" \
   'return pm.onSessionHost(snap.adapter, snap.pid)' \
   "$SERVICES" \
@@ -246,7 +248,7 @@ assert_go_test_goes_red \
 # ── 11. the host rule ignores the bound PID's argv ──
 assert_go_test_goes_red \
   "the host rule ignoring the bound PID's argv" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   "$HOST_ARGV" \
   'return pm.observeAllowed(adapter)' \
   "$SERVICES" \
@@ -256,7 +258,7 @@ assert_go_test_goes_red \
 # ── 12. the host rule ignores observe consent ──
 assert_go_test_goes_red \
   "the host rule ignoring observe consent" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   "$HOST_ARGV" \
   'return isHost(pm.hostReadArgv(pid))' \
   "$SERVICES" \
@@ -266,7 +268,7 @@ assert_go_test_goes_red \
 # ── 13. the pairing without LauncherPID ──
 assert_go_test_goes_red \
   "the hosted-placeholder pairing without the LauncherPID gate" \
-  "$PM_FILE" \
+  "$PM_PRESESSION_FILE" \
   'return pm.sessionHosts[adapter] != nil && pm.launcherPIDs[adapter] != nil' \
   'return pm.sessionHosts[adapter] != nil' \
   "$SERVICES" \
@@ -276,7 +278,7 @@ assert_go_test_goes_red \
 # ── 14. a DB-backed key reaches the writer probe ──
 assert_go_test_goes_red \
   "admitStaleTranscript asking the writer probe about a DB-backed key" \
-  "$ACTIVITY" \
+  "$ADMISSION" \
   'if !isStaleTranscript(ev.TranscriptPath) {' \
   'if false && !isStaleTranscript(ev.TranscriptPath) {' \
   "$SERVICES" \
@@ -286,7 +288,7 @@ assert_go_test_goes_red \
 # ── 15. launcher capture reads the service ──
 assert_go_test_goes_red \
   "captureLauncher without the host-without-client skip" \
-  "$PM_FILE" \
+  "$PM_HOST_FILE" \
   $'\tif pm.hostedWithoutClient(state.Adapter, pid) {\n\t\treturn\n\t}\n' \
   '' \
   "$SERVICES" \
@@ -296,7 +298,7 @@ assert_go_test_goes_red \
 # ── 16. the launcher skip reaches an adapter with a LauncherPID ──
 assert_go_test_goes_red \
   "hostedWithoutClient ignoring LauncherPID" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   'return pm.launcherPIDs[adapter] == nil && pm.onSessionHost(adapter, pid)' \
   'return pm.onSessionHost(adapter, pid)' \
   "$SERVICES" \

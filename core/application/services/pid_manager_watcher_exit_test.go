@@ -195,7 +195,7 @@ func TestSessionDetector_HandleProcessExit_StaleWatcherHintIsNotAttributed(t *te
 // TestSessionDetector_HandleProcessExit_PIDZeroDoesNotMassDelete is red-first
 // evidence D (QA finding #1 during #1962 review): HandleWatcherExit's
 // pidHolders(pid) scan had no `pid <= 0` guard, unlike essentially every
-// sibling PID check in pid_manager.go. pidHolders(0) matches every session
+// sibling PID check in the pid_manager*.go files. pidHolders(0) matches every session
 // whose PID is still 0 — the PID=0 ghosts the readyTTL sweep (not the
 // watcher) is supposed to own — and fans process_exited out to all of them.
 //

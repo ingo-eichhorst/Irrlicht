@@ -12,13 +12,13 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
-// errInternalErrorMsg is the generic 500 response body used across handlers
-// in this file where the underlying error is already logged and its details
+// errInternalErrorMsg is the generic 500 response body used across this
+// package's handlers where the underlying error is already logged and its details
 // aren't safe or useful to expose to the client.
 const errInternalErrorMsg = "internal error"
 
 // headerContentType and contentTypeJSON name the response header/value pair
-// set by every JSON-encoding handler in this file.
+// set by every JSON-encoding handler in this package.
 const (
 	headerContentType = "Content-Type"
 	contentTypeJSON   = "application/json"
@@ -262,7 +262,7 @@ func collectProjectNames(g *session.AgentGroup) map[string]struct{} {
 // providerUnattributedKey is the reserved provider_costs bucket for cost
 // rows whose session had no confirmed billing attribution (issue #1996).
 // CostsInWindows/foldSessionWindows (core/adapters/outbound/filesystem/
-// cost_tracker.go) retain such rows under the empty string "" instead of
+// cost_timeframes.go) retain such rows under the empty string "" instead of
 // dropping them — see foldSessionWindows' doc comment — and this is the key
 // providerCostsByProvider below relabels "" to, so that spend stays visible
 // in the per-provider view instead of disappearing from it. The

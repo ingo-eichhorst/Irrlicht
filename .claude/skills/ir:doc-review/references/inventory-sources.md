@@ -108,17 +108,17 @@ common ones like `IRRLICHT_BIND_ADDR`, `NO_COLOR`).
 
 ## 4. Daemon HTTP routes
 
-Authoritative: `core/cmd/irrlichd/startup.go`, registered on a stdlib `http.ServeMux`.
+Authoritative: `core/cmd/irrlichd/startup_http.go`, registered on a stdlib `http.ServeMux`.
 
 ```bash
 grep -rhoE 'mux\.HandleFunc\("[A-Z]+ [^"]+"' core/cmd/irrlichd/*.go \
   | sed 's/mux.HandleFunc("//' | sort -u
 # method-agnostic routes (no leading HTTP verb) registered the same way:
-grep -n 'mux\.HandleFunc("/api' core/cmd/irrlichd/startup.go
+grep -n 'mux\.HandleFunc("/api' core/cmd/irrlichd/startup_http.go
 # per-adapter hook routes, registered through the post() helper of registerHookRoutes with the
 # path held in an adapter-package const or var (<pkg>.HookEndpointPath → /api/v1/hooks/<adapter name>, most via
 # hookbeacon.EndpointPath(AdapterName)); resolve each one in core/adapters/inbound/agents/<pkg>/:
-grep -oE 'post\([a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup.go \
+grep -oE 'post\([a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup_http.go \
   | sed 's/post(/POST /' | sort -u
 ```
 

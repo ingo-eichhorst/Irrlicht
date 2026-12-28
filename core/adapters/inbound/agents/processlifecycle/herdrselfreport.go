@@ -49,7 +49,7 @@ type herdrSelfReport struct {
 }
 
 // rememberedHerdrPanes is the pid → self-report map. Package-level mutable
-// state with its own mutex, matching clientHostMemo in osutil_darwin.go: the
+// state with its own mutex, matching clientHostMemo in clienthost_darwin.go: the
 // writer is the hook receiver's goroutine and the readers are PID discovery
 // and the liveness sweep, so it is reached from several goroutines by
 // construction.

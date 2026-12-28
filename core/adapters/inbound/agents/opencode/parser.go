@@ -75,7 +75,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	// onboarding driver exports as the synthetic "_error" key on every part of
 	// that message. opencode emits NO step-finish reason="error" part for such a
 	// turn — only a bare step-start — so on the REPLAY path "_error" is the sole
-	// turn-ending signal (the live daemon settles via watcher.go isErrorMessage
+	// turn-ending signal (the live daemon settles via watcher_parts.go isErrorMessage
 	// reading the message row directly; #493). Mirror that here so a replayed
 	// errored turn closes instead of sticking in "working". step-finish is
 	// excluded — it carries its own terminal reason, handled below — and a
@@ -84,7 +84,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	//
 	// #1800 CHANGES TWO THINGS HERE. It carries the failure detail through
 	// instead of discarding it, and it routes the shape test through
-	// sessionErrorFrom — the same predicate watcher.go's isErrorMessage uses.
+	// sessionErrorFrom — the same predicate watcher_parts.go's isErrorMessage uses.
 	// Before that they disagreed: this site fired on ANY non-nil value, so an
 	// `"_error": {}` or `"_error": false` ended the turn under replay while
 	// the live daemon ignored it. A golden and the daemon disagreeing about

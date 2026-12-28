@@ -149,9 +149,9 @@ func (pm *PIDManager) boundToSessionHost(state *session.SessionState) bool {
 // (unlike LauncherEnvReader, which returns nil on denial) meant the very
 // first capture attempt under a pending grant stored `denied` permanently:
 // state.Route != nil was already true, so no later call — including
-// backfillRoute below — ever looked again, even after the user granted the
+// backfillRoute (pid_manager_backfill.go) — ever looked again, even after the user granted the
 // permission. A caller must still supply a FRESH grant-state read each call
-// (the wiring in startup.go reads permService.Granted per invocation) for
+// (the wiring in startup_permissions.go reads permService.Granted per invocation) for
 // the retry to see the grant.
 func (pm *PIDManager) captureRoute(state *session.SessionState, pid int) {
 	if pm.routeEnv == nil || state == nil || pid <= 0 {

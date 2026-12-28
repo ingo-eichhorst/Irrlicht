@@ -85,7 +85,7 @@ import (
 //
 // What a deferred recovery actually costs, stated honestly rather than as one
 // TTL: the reader is the liveness sweep, so recovery lands on the next sweep
-// whose probe runs. SweepDeadPIDs (pid_manager.go) ticks at 5s and backs off
+// whose probe runs. SweepDeadPIDs (pid_manager_liveness.go) ticks at 5s and backs off
 // to 15s after three clean sweeps — the idle steady state — so the worst case
 // is about one 15s interval. At the 5s cadence it can instead take two
 // intervals, because entry.at is stamped when the probe FINISHES rather than

@@ -157,7 +157,7 @@ func assertRetiredViaGracefulPromotion(t *testing.T, rec *mockRecorder, sessionI
 func TestSessionDetector_SetSessionSupersededHandler_FiresOnProjectMatch(t *testing.T) {
 	cwd := t.TempDir() // admitNewSession's cwdMissing gate rejects a nonexistent cwd
 	// cleanupPreSessionsForProject only runs for a transcript-backed arrival
-	// (session_detector_activity.go gates it on ev.TranscriptPath != ""), so
+	// (session_detector_new_session.go gates it on ev.TranscriptPath != ""), so
 	// the real session needs a transcript on disk or the path under test is
 	// never entered and the assertion below would fail for the wrong reason.
 	transcript := filepath.Join(t.TempDir(), "real.jsonl")

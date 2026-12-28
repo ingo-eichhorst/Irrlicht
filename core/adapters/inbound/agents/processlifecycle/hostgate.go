@@ -108,7 +108,7 @@ const (
 	// It ADMITS, on exactly #1513's argument: "this process is gone" is no more
 	// evidence of a non-interactive host than "this probe was killed" is, and
 	// rejecting costs a session permanently (SessionDetector caches the
-	// rejection per session id and never evicts). See errProcessGone (osutil.go)
+	// rejection per session id and never evicts). See errProcessGone (ancestry.go)
 	// for why the alternative — terminating the walk as if at PID 1, which is
 	// what reparenting produces — was considered and rejected.
 	hostGateProcessGone hostGateOutcome = "admitted.process_gone"

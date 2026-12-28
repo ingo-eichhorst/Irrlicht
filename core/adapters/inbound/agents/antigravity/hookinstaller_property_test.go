@@ -4,7 +4,7 @@
 //
 // # What it covers that hookjson's own property test does not
 //
-// The bytes are emitted by jsonc.go's splice, and that splicer already carries
+// The bytes are emitted by jsonc_splicer.go's splice, and that splicer already carries
 // TestSplice_PropertyRandomMutations — the test whose history is the argument
 // for this file existing at all: seven hand-written round-trip tests passed
 // green while ~11% of randomly shaped documents got `,,` written into them,

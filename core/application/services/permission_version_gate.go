@@ -13,8 +13,7 @@ import (
 // The upstream-CLI version gate (#1365, ceiling #2105, per-major variants
 // #2108), in its own file for the reason permission_shared_config_gate.go gives
 // for its own: it is refused from the same call site (runClosureEffect) but
-// answers an unrelated question, and permission_service.go is the package's
-// largest unit. Its tests are permission_version_gate_test.go,
+// answers an unrelated question. Its tests are permission_version_gate_test.go,
 // permission_version_ceiling_test.go and permission_version_variant_test.go.
 
 // hookVersionRefusal resolves the installed upstream CLI version for a

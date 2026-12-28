@@ -67,7 +67,7 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
 // whose effects need daemon-only state: Gas Town's and the worker list's
-// (startup.go's gastownEffects/workerlistEffects — the session repository and
+// (startup_orchestrators.go's gastownEffects/workerlistEffects — the session repository and
 // the orchestrator monitor) and Muse's account-quota permission
 // (museaccountapi_effects.go's museAccountAPIEffects — the daemon-wide
 // AccountPoller), and the routed providers' (routedaccountapi_effects.go —

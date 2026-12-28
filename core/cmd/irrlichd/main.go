@@ -72,7 +72,7 @@ func resolveGTPath(logger outbound.Logger) string {
 // runDaemon brings up the full daemon: config, core services, HTTP routes,
 // the consent-gated detection and permission stack, then serves
 // until SIGTERM/SIGINT and shuts down gracefully. Each phase is wired by a
-// dedicated setup function (see startup.go); this is the sequencing.
+// dedicated setup function (see the startup*.go files); this is the sequencing.
 func runDaemon() {
 	recordEnabled := hasFlag("--record") || os.Getenv("IRRLICHT_RECORD") == "1"
 

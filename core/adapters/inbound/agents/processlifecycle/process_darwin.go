@@ -302,7 +302,7 @@ func (e lsofFD) Writes() bool {
 // too short to carry an FD column, and self. It deliberately applies no mode
 // filter, leaving the predicate at each call site. Its callers — WriterOf and
 // HoldsForWriting here (one question, so one rule: lsofFD.Writes) and herdr
-// client discovery (osutil_darwin.go, its own inline rule) — happen to count
+// client discovery (clientpids_darwin.go, its own inline rule) — happen to count
 // 'w' and 'u' alike, since a read/write handle is a writer; keeping the
 // filter out of the parser is what lets the herdr rule and the writer rule
 // change without silently redefining each other.
@@ -336,7 +336,7 @@ func (darwinObserver) EnvOf(pid int, keys map[string]struct{}) (map[string]strin
 }
 
 // pgrepNoMatch is pgrep's "no process matched" exit status — an answer, not a
-// failure. The lsof twin is lsofNothingToReport (osutil_darwin.go); both are
+// failure. The lsof twin is lsofNothingToReport (clientpids_darwin.go); both are
 // the per-tool half of the shared predicate (#1538).
 const pgrepNoMatch = 1
 

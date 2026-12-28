@@ -9,12 +9,11 @@ import (
 	"irrlicht/core/domain/config"
 )
 
-// Issue #1449's guard, in its own file rather than inside permission_service.go
-// beside #1365's version gate. Both refuse from the same call site
-// (runClosureEffect), but they answer unrelated questions — one about the
-// upstream CLI, one about which home a file lives in — and permission_service.go
-// is already the package's largest unit. Its tests are the sibling
-// permission_shared_config_gate_test.go.
+// Issue #1449's guard, in its own file rather than beside #1365's version
+// gate. Both refuse from the same call site (runClosureEffect,
+// permission_effects.go), but they answer unrelated questions — one about the
+// upstream CLI, one about which home a file lives in. Its tests are the
+// sibling permission_shared_config_gate_test.go.
 
 // sharedConfigRefusal returns a non-nil error when a grant-all daemon must not
 // run this permission's Apply, because the file that Apply writes is the user's

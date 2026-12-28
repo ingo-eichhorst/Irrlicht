@@ -35,7 +35,7 @@ func hasFlagIn(args []string, name string) bool {
 // future flag read by a bare hasFlag() call must be added here too, or it will
 // be rejected before its reader ever runs —
 // TestKnownFlagsCoversEveryFlagTheDaemonReads is the tripwire for that, and it
-// reads main.go's source rather than trusting a second hand-kept list.
+// reads the package's source rather than trusting a second hand-kept list.
 var knownFlags = []string{
 	"--record",
 	"--version",

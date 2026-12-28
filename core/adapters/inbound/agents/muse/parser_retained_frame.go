@@ -38,7 +38,7 @@ func (p *Parser) parseRetainedFrame(raw map[string]any) *tailer.ParsedEvent {
 // PermissionRequestIDs, PermissionResolvedIDs) are concatenated in child
 // order — safe because the tailer applies each through an idempotent,
 // id-keyed map (applyToolCallDeltas, applyPermissionDeltas in
-// core/pkg/tailer/tailer.go), so duplicate or out-of-order opens/closes
+// core/pkg/tailer/tailer_events.go), so duplicate or out-of-order opens/closes
 // within one merged event are harmless. Single-value fields (EventType,
 // ModelName, ContextWindow, CWD, AgentVersion, AssistantText, UserText,
 // SessionError, Contribution, Tokens) take the LAST non-empty child's value

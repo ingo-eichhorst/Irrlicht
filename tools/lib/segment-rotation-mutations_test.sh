@@ -55,6 +55,7 @@ fi
 fails=0
 LIFECYCLE="core/application/services/session_detector_lifecycle.go"
 ACTIVITY="core/application/services/session_detector_activity.go"
+ADMISSION="core/application/services/session_detector_admission.go"
 SEGMENTS="core/application/services/session_detector_segments.go"
 PKG="./core/application/services/..."
 
@@ -156,7 +157,7 @@ assert_go_test_goes_red \
 # ── 2. the follow rule's opt-in ──
 assert_go_test_goes_red \
   "a resolver adapter no longer follows its newest segment" \
-  "$ACTIVITY" \
+  "$ADMISSION" \
   $'\tif d.rollsSegments(state.Adapter) {\n\t\treturn d.followSegment(state, ev.TranscriptPath)' \
   $'\tif d.rollsSegments(state.Adapter) && false {\n\t\treturn d.followSegment(state, ev.TranscriptPath)' \
   'TestSessionDetector_SegmentRotation_NewerSegmentEventFollows$' \
@@ -244,7 +245,7 @@ assert_go_test_goes_red \
 # lock.
 assert_go_test_stays_green \
   "Run's event loop starts 200 ms after the startup re-evaluation" \
-  "core/application/services/session_detector.go" \
+  "core/application/services/session_detector_run.go" \
   $'\td.seedFromDisk()\n' \
   $'\td.seedFromDisk()\n\ttime.Sleep(200 * time.Millisecond)\n' \
   'TestDecisionTrace_ARotationListsTheOldSegmentsTail$|TestDecisionTrace_ARecycledSessionIDListsNoneOfItsPredecessorsReads$' \

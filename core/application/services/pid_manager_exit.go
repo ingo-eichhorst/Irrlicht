@@ -87,7 +87,7 @@ func (pm *PIDManager) HandleProcessExit(pid int, sessionID, reason string) {
 //
 // pid <= 0 skips the repository scan entirely and falls through to the
 // single-session primitive, matching the guard on essentially every other
-// PID check in this file (e.g. reapDeadOrInfraPID). This is defence in
+// PID check in PIDManager (e.g. reapDeadOrInfraPID). This is defence in
 // depth, not a reachable production path: both monitors' Watch rejects
 // pid <= 0 outright (see monitor_darwin.go / monitor_linux.go), and each
 // Run loop only ever derives pid from a live kevent/pidfd, so the watcher

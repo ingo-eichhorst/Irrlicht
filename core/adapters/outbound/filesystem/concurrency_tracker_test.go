@@ -493,7 +493,7 @@ func TestStateSeries_Empty(t *testing.T) {
 		t.Errorf("want zero summary, got peak=%v avg=%v current=%v", res.Peak, res.Average, res.Current)
 	}
 	// #1801 took the handoff #1798 left here: the three-key literal is gone
-	// from StateSeries, emptyStateSeriesResult and handlers.go's nil-reader
+	// from StateSeries, emptyStateSeriesResult and history_handlers.go's nil-reader
 	// fallback, all three now built by outbound.NewStateBuckets from the
 	// domain vocabulary. So this reads the vocabulary too — a fifth state adds
 	// a bucket in one place and this test follows it for free, which is the
@@ -607,7 +607,7 @@ func maxOf(vs []float64) float64 {
 
 // TestConcurrencyProject_NoCWDLeftRaw: a session whose events never carry a
 // CWD is keyed by the raw "" project, not a literal "unknown" — the eager
-// substitution moved out of this package to handlers.go's share-based
+// substitution moved out of this package to history_response.go's share-based
 // resolveUnknownConcurrencyProject/resolveUnknownStateProject (#1046), so the
 // tracker itself must behave exactly like CostSeriesResult here.
 func TestConcurrencyProject_NoCWDLeftRaw(t *testing.T) {

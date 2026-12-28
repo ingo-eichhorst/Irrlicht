@@ -54,7 +54,7 @@ func isUserBlockingTool(name string) bool {
 		// `strings` on the live muse-bin-1.2.1-R2847.1 binary — see
 		// replaydata/agents/muse/scenarios/2-17_user-blocking-question/
 		// metadata.json). Without this, an open request_user_input call had
-		// no fallback at all: signal_hold.go's OpenToolStalled duration
+		// no fallback at all: signal_policy.go's OpenToolStalled duration
 		// heuristic covers only the five isPermissionGatedEditTool names, not
 		// this one, so the session would read working (or eventually a
 		// generic idle heuristic) instead of waiting.

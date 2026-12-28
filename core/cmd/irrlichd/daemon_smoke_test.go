@@ -320,7 +320,7 @@ func readBundleEntries(t *testing.T, body []byte) map[string][]byte {
 // assertHooksCollectedInDaemon checks that the LIVE daemon's bundle reports its
 // hook counters as daemon-collected (issue #1364).
 //
-// This is the only thing that proves startup.go passes liveHookHealth. Every
+// This is the only thing that proves startup_http.go passes liveHookHealth. Every
 // other test of hooks.json builds the service itself, and the service's
 // nil-HookHealth branch is a perfectly valid, perfectly quiet output — so a
 // daemon that forgot to wire the snapshot would emit the CLI form here and no
@@ -348,7 +348,7 @@ func assertHooksCollectedInDaemon(t *testing.T, url string, raw []byte) {
 // reason: the service's nil-ProbeHealth branch is a perfectly valid, perfectly
 // quiet output, so a daemon that forgot to wire liveProbeHealth would emit the
 // CLI form here and no unit test anywhere would notice. It is the only thing
-// that proves startup.go passes it.
+// that proves startup_http.go passes it.
 func assertProbesCollectedInDaemon(t *testing.T, url string, raw []byte) {
 	t.Helper()
 	if len(raw) == 0 {

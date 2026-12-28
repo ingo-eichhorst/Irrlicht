@@ -413,11 +413,12 @@ assert_go_test_goes_red \
   'ContextWindow=0 ContextUtilization=12.5'
 
 # ── 28–32. what the daemon does with the answer "the owner is gone" ──
-PIDMGR="core/application/services/pid_manager.go"
+PIDMGR_DISCOVER="core/application/services/pid_manager_discover.go"
+PIDMGR_EXIT="core/application/services/pid_manager_exit.go"
 
 assert_go_test_goes_red \
   "the owner-gone answer not acted on" \
-  "$PIDMGR" \
+  "$PIDMGR_DISCOVER" \
   $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
   $'\tif false && errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
   "$SERVICES_PKG" "^TestSessionDetector_KiroIDE_ChatKilledInMidTurnIsRemoved\$" \
@@ -425,7 +426,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "a failed lookup ending a session" \
-  "$PIDMGR" \
+  "$PIDMGR_DISCOVER" \
   $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\tpm.endOwnerlessRoot(sessionID)' \
   $'\tif err != nil {\n\t\tpm.endOwnerlessRoot(sessionID)' \
   "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_OnlyOwnerGoneEndsASession\$" \
@@ -433,7 +434,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "an early look ending a session" \
-  "$PIDMGR" \
+  "$PIDMGR_DISCOVER" \
   $'found, err = pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter); found {' \
   $'found, err = pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter); errors.Is(err, agent.ErrOwnerGone) {\n\t\t\tbreak\n\t\t} else if found {' \
   "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_KiroIDE_KeepsALiveChat\$" \
@@ -441,7 +442,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "a subagent removed on its own" \
-  "$PIDMGR" \
+  "$PIDMGR_DISCOVER" \
   $'state.PID == 0 && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
   $'state.PID == 0\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
   "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_KiroIDE_KeepsALiveChat\$" \
@@ -449,7 +450,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "a session bound meanwhile removed" \
-  "$PIDMGR" \
+  "$PIDMGR_DISCOVER" \
   $'state != nil && state.PID == 0 && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
   $'state != nil && state.ParentSessionID == ""\n\tpm.assignMu.Unlock()\n\tif !ownerless' \
   "$SERVICES_PKG" "^TestDiscoverPIDWithRetry_OnlyOwnerGoneEndsASession\$" \
@@ -530,7 +531,7 @@ assert_go_test_goes_red \
 # ── 44. the admission of an old transcript ──
 assert_go_test_goes_red \
   "the proof taken for a failed lookup" \
-  "$PIDMGR" \
+  "$PIDMGR_EXIT" \
   $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
   $'\tif false && errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
   "$SERVICES_PKG" "^TestAdmitStaleTranscript_KiroIDEKilledChatIsNotRescuedByItsFolder\$" \

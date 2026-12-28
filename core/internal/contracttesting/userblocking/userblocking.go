@@ -57,7 +57,7 @@ func AssertMatchesCanonical(t *testing.T, name string, pred func(string) bool) {
 		if !pred(tool) {
 			t.Errorf("%s(%q) = false, want true — the user-blocking list drifted; "+
 				"the canonical list is %v and is duplicated in core/pkg/tailer/tailer_config.go "+
-				"and core/domain/session/metrics.go, which must agree", name, tool, Canonical)
+				"and core/domain/session/metrics_predicates.go, which must agree", name, tool, Canonical)
 		}
 	}
 	for _, tool := range NonBlocking {

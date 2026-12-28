@@ -191,7 +191,7 @@ reader.** Three cells failed on model wording alone, not plumbing:
   tests.
 - **Avoid cue-shaped phrasing near a turn end** when the cell asserts a terminal
   state. Completion prose ending `"…to create loop3.txt and verify it."` matches
-  a curated imperative cue in `core/domain/session/waiting_cue.go` and the
+  a curated imperative cue in `core/domain/session/waiting_cue_phrases.go` and the
   daemon duly goes `waiting`. That is #381's deliberate recall/precision
   tradeoff, identical across claudecode/codex — **not** an adapter bug. Pin the
   final message to a literal token when the terminal state is the assertion.

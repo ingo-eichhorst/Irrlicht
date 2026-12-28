@@ -28,7 +28,7 @@ import (
 //
 // These tests reproduce that shape with a real helper process holding two
 // rollouts open, and wire the PIDManager's ownership probes from the real
-// codex declaration through the same projection startup.go uses
+// codex declaration through the same projection startup_detector.go uses
 // (agents.SharedPIDOwners) — no fake probe. They are built for darwin and
 // linux only: those are the two process observers whose WriterOf can see the
 // helper's handles (process_other.go's stub reports no writer).
@@ -180,7 +180,7 @@ func awaitCodexWriter(t *testing.T, path string, want int) {
 	}
 }
 
-// codexSharedPIDOwners wires ownership probes exactly as startup.go does:
+// codexSharedPIDOwners wires ownership probes exactly as startup_detector.go does:
 // projected from the real codex declaration, so a codex without a
 // SharedPIDOwner yields no probe and the exclusive same-PID policy applies.
 func codexSharedPIDOwners() map[string]agent.SharedPIDOwnerFunc {

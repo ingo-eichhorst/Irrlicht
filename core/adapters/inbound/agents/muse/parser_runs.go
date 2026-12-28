@@ -85,7 +85,7 @@ func (p *Parser) parseRunTerminal(event map[string]any, ev *tailer.ParsedEvent) 
 			// run always opens with its own "started" (→ user_message,
 			// ClearToolNames=true), which clears any phase unconditionally
 			// via ParsedEvent.StartsNewUserTurn before a bare turn_done
-			// check is ever reached (core/pkg/tailer/tailer_metrics.go
+			// check is ever reached (core/pkg/tailer/tailer_session_error.go
 			// clearSessionErrorOnRecovery). UNVERIFIED whether muse ever
 			// auto-retries a failed run without a fresh "started" in
 			// between — no such example exists in the available corpus.
@@ -120,7 +120,7 @@ func parseModelCompleted(event map[string]any, ev *tailer.ParsedEvent) {
 	if usage == nil {
 		return
 	}
-	// tailer.ExtractUsage (parser.go's shared helper) is deliberately NOT used
+	// tailer.ExtractUsage (parser_helpers.go's shared helper) is deliberately NOT used
 	// here: it reads Claude/Codex-style field names (input_tokens,
 	// cache_read_input_tokens, ...) or Pi's (input, cacheRead, ...) and sums
 	// them assuming input_tokens is ALREADY the fresh (non-cached) count — the
@@ -252,7 +252,7 @@ func parseModelReconfigure(payload map[string]any, ev *tailer.ParsedEvent) {
 // model-catalog cache has a matching row (issue #1960 stage 3;
 // contextWindowForModel, catalog.go), ev.ContextWindow alongside it. The raw
 // (pre-normalize) id is what's looked up: NormalizeModelName only rewrites a
-// handful of Claude short aliases and strips a "[1m]" suffix (parser.go's
+// handful of Claude short aliases and strips a "[1m]" suffix (tailer/parser_helpers.go's
 // own NormalizeModelName), neither of which ever appears on a muse model id,
 // so the catalog's model_id column (muse-spark-1.3-contributor, verified
 // live on this machine) matches the raw string unchanged. Shared by every

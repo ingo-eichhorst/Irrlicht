@@ -1,5 +1,6 @@
 // hook_endpoint.go holds the issue #1178 contract every hook-installing agent
-// adapter must satisfy: what it writes into the user's agent config cannot go
+// adapter must satisfy, with its delivery and entry checks in
+// hook_endpoint_delivery.go and hook_endpoint_entries.go: what it writes into the user's agent config cannot go
 // stale when the daemon moves. Like AssertPermissionGated it exists because the
 // obligation is a runtime choice an adapter has to opt into — a static check
 // cannot see whether an installer baked ":7837" in — and because the

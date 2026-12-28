@@ -329,7 +329,7 @@ func (d *SessionDetector) HandleStopHook(sessionID, transcriptPath, lastAssistan
 	// the fourth state exists to show.
 	//
 	// Nil-guarded the same way the background-process purge at
-	// session_detector_activity.go is: a detector constructed without a metrics
+	// session_detector_background.go is: a detector constructed without a metrics
 	// collector has no tailer, and therefore no error to retire.
 	if d.metrics != nil {
 		d.metrics.IngestTurnBoundary(transcriptPath)

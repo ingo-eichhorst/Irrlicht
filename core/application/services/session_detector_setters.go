@@ -135,7 +135,7 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 //
 // It also loads the store's OPEN-RUN JOURNAL, which is what makes a run survive
 // the daemon that was measuring it (#1905 recording). Done here rather than in
-// startup.go because this is the single wiring point every daemon and every
+// startup_detector.go because this is the single wiring point every daemon and every
 // test goes through, and a recovery that only ran on one of those paths would
 // be a recovery nothing exercises.
 func (d *SessionDetector) SetAutonomySpanStore(s outbound.AutonomySpanStore) {

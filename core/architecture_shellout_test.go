@@ -140,7 +140,7 @@ func (f shelloutBoundFinding) String() string {
 // helpers is the package's root-context helper set (rootContextHelpers). It is
 // a parameter rather than something derived per file because the shape #1559
 // found occurs ACROSS files: processlifecycle declares noAggregateBudget in
-// osutil.go and every one of its shellouts lives in osutil_darwin.go, so a
+// osutil.go and every shellout that could take it lives in one of its *_darwin.go files, so a
 // file-local collection would have resolved nothing and passed.
 func scanShelloutBounds(fset *token.FileSet, file *ast.File, name string, helpers map[string]bool) (findings []shelloutBoundFinding, bounded int) {
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -333,7 +333,7 @@ func TestEveryChildProcessInCoreCanBeBounded(t *testing.T) {
 	// Grouped by directory, because the root-context helper set is a PACKAGE
 	// fact and the shape #1559 found spans two files of one (noAggregateBudget
 	// is declared in processlifecycle/osutil.go; every shellout that could take
-	// it lives in osutil_darwin.go). Directory rather than the package clause:
+	// it lives in one of the *_darwin.go files). Directory rather than the package clause:
 	// build-tagged files of the same package are read here regardless of tag,
 	// which is the point of parsing rather than loading, and the directory is
 	// what holds them together without evaluating one.

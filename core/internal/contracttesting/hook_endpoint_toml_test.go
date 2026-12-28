@@ -81,7 +81,7 @@ func referenceTOMLConfigPath() (string, error) {
 //
 // The sentinel is embedded IN the delivery string itself (a query
 // parameter), not appended as a separate comment line: assertDeliveryIsOurs
-// (hook_endpoint.go) requires the string EndpointOf/EndpointOfRaw returns to
+// (hook_endpoint_delivery.go) requires the string EndpointOf/EndpointOfRaw returns to
 // carry Sentinel directly, the same way a real DeliveryURL adapter's url or
 // command line carries it — a beacon adapter gets this for free because
 // hookbeacon.Sentinel is itself a substring of the rendered command, and a
@@ -221,7 +221,7 @@ func referenceTOMLReadEntries(path, _ string) ([][]byte, error) {
 // scanTOMLHookBlocks's balancedCommandQuotes check, so the closing quote this
 // looks for is guaranteed to exist for a well-formed entry; a block with no
 // "command = " field at all yields "", which assertDeliveryIsOurs (in
-// hook_endpoint.go) is what turns into a loud failure rather than a silent
+// hook_endpoint_delivery.go) is what turns into a loud failure rather than a silent
 // pass — see that function's own comment for why an empty, sentinel-free
 // delivery cannot slip through unnoticed.
 func referenceTOMLEndpointOfRaw(entry []byte) string {

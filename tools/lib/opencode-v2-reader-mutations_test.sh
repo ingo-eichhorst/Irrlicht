@@ -125,6 +125,7 @@ assert_go_test_goes_red() {
 OPENCODE="./core/adapters/inbound/agents/opencode/"
 PROCLIFE="./core/adapters/inbound/agents/processlifecycle/"
 WATCHER="core/adapters/inbound/agents/opencode/watcher.go"
+WATCHER_SESSIONS="core/adapters/inbound/agents/opencode/watcher_sessions.go"
 WATCHER_V2="core/adapters/inbound/agents/opencode/watcher_v2.go"
 METRICS="core/adapters/inbound/agents/opencode/metrics.go"
 PID="core/adapters/inbound/agents/opencode/pid.go"
@@ -133,7 +134,7 @@ ADAPTER="core/adapters/inbound/agents/opencode/adapter.go"
 # ── 1. the watcher's selector never picks the 2.x reader ──
 assert_go_test_goes_red \
   "scanSessions never selecting the 2.x reader" \
-  "$WATCHER" \
+  "$WATCHER_SESSIONS" \
   $'if isV2 {\n\t\tw.scanV2(db)' \
   $'if isV2 && false {\n\t\tw.scanV2(db)' \
   "$OPENCODE" \
@@ -218,7 +219,7 @@ fi
 # ── 9. a schema switch keeps the other reader's cursors ──
 assert_go_test_goes_red \
   "storeSchema without the cursor reset" \
-  "$WATCHER" \
+  "$WATCHER_SESSIONS" \
   $'\t\tw.mu.Lock()\n\t\tw.cursors = make(map[string]*sessionCursor)\n\t\tw.mu.Unlock()\n' \
   '' \
   "$OPENCODE" \

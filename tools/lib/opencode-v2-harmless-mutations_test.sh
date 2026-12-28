@@ -123,7 +123,7 @@ assert_go_test_goes_red() {
 }
 
 DOMAIN_FILE="core/domain/agent/declaration.go"
-SERVICE_FILE="core/application/services/permission_service.go"
+SERVICE_FILE="core/application/services/permission_effects.go"
 GATE_FILE="core/application/services/permission_version_gate.go"
 OPENCODE="./core/adapters/inbound/agents/opencode/"
 OPENCODE_AGENT="core/adapters/inbound/agents/opencode/agent.go"
@@ -173,7 +173,7 @@ assert_go_test_goes_red \
 # ── 5. the watcher's selector reads a 2.x store with the 1.x reader ──
 assert_go_test_goes_red \
   "scanSessions with the schema selector forced to the 1.x reader" \
-  "core/adapters/inbound/agents/opencode/watcher.go" \
+  "core/adapters/inbound/agents/opencode/watcher_sessions.go" \
   $'if isV2 {\n\t\tw.scanV2(db)' \
   $'if isV2 && false {\n\t\tw.scanV2(db)' \
   "$OPENCODE" \

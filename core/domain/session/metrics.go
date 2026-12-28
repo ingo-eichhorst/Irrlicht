@@ -1,10 +1,10 @@
 // metrics.go holds SessionMetrics — the per-pass computed view of a
 // session's transcript (tokens, cost, context pressure, open tool calls,
-// task list, rate limits) — the turn-completion and tool-blocking logic
-// derived from it, and MergeMetrics, which reconciles a fresh tailer pass
-// against the previously merged state so a field's zero/empty reading
-// ("not observed this pass") doesn't clobber a real value carried from
-// before.
+// task list, rate limits). The turn-completion and tool-blocking logic
+// derived from it is in metrics_predicates.go. MergeMetrics, which reconciles
+// a fresh tailer pass against the previously merged state so a field's
+// zero/empty reading ("not observed this pass") doesn't clobber a real value
+// carried from before, is in metrics_merge.go.
 package session
 
 // SessionMetrics holds computed performance metrics from transcript analysis.
@@ -210,7 +210,7 @@ type SessionMetrics struct {
 
 	// TokensUnobserved is true when some turn reported a provider cost, which
 	// the tailer takes instead of that turn's token counts (applyContribution
-	// in core/pkg/tailer/tailer_metrics.go returns before the tokens are
+	// in core/pkg/tailer/tailer_tokens.go returns before the tokens are
 	// added). The Cum*Tokens fields then understate the session's tokens.
 	TokensUnobserved bool `json:"tokens_unobserved,omitempty"`
 
@@ -412,7 +412,7 @@ type SessionMetrics struct {
 	// hook-produced ready distinguishable from a transcript-produced one in a
 	// committed golden. IsAgentDone()
 	// treats it as authoritative, taking precedence over the transcript-tail
-	// heuristic (and its codex carve-out) below.
+	// heuristic (and its codex carve-out) in the same method.
 	HookTurnDone bool `json:"-"`
 
 	// IdlePromptPending is true when Claude Code's Notification/idle_prompt hook
@@ -447,7 +447,7 @@ type SessionMetrics struct {
 	SawMidPassTurnBoundary bool `json:"-"`
 
 	// OpenToolStalled is a transient, live-only signal applied by the
-	// SignalOpenToolStalled policy row (see signal_hold.go; before #1319 it was
+	// SignalOpenToolStalled policy row (see signal_policy.go; before #1319 it was
 	// a hand-rolled overlay on the detector) once the hold the detector armed
 	// has ripened — i.e. when a permission-gated file-edit tool (Edit/Write/MultiEdit/
 	// NotebookEdit) has stayed open long enough (stalledEditToolThreshold)

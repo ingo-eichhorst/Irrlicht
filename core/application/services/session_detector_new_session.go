@@ -108,7 +108,7 @@ func (d *SessionDetector) buildNewSessionState(id agent.Identity, ev agent.Event
 	//     fswatcher's reconcile sweep (#1286) for a file already tailed — leaves
 	//     it FALSE, which would wave the insubstantial session straight through
 	//     this guard and back to `working`. It is the right flag for the
-	//     activity path below, which asks "did THIS pass change anything".
+	//     activity path (processActivityLocked), which asks "did THIS pass change anything".
 	//   - LastEventType is CUMULATIVE: non-empty exactly when at least one
 	//     substantive event has ever been parsed off this transcript. That is
 	//     the birth question — "is there anything at all to classify" — and it

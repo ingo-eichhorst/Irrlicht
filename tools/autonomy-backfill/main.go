@@ -46,7 +46,7 @@ import (
 )
 
 // autonomyDirName must match the daemon's own subdirectory (see
-// initAutonomySpanStore in core/cmd/irrlichd/startup.go). Stated here rather
+// initAutonomySpanStore in core/cmd/irrlichd/startup_storage.go). Stated here rather
 // than imported because it is unexported there — the same note
 // tools/seed-autonomy-spans carries, and the same reason it is safe: writing
 // to the wrong directory produces a section that stays empty, not a section

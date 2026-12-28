@@ -1018,7 +1018,7 @@ func (r *sidecarReplayer) clusterBoundary(eventIdx int) int64 {
 // NoSubstantiveActivity is cleared before the overlay, and that one line is
 // what made the Stop channel reachable at all (#1695). The flag is PER PASS —
 // tailer.go sets it as `scan.linesParsed > 0 && !scan.substantive`, and
-// session_detector_activity.go's own comment says so in as many words — but
+// session_detector_new_session.go's own comment says so in as many words — but
 // r.lastMetrics is the last TRANSCRIPT batch's metrics, and a hook pass is a
 // different pass that parses no transcript lines. Carrying the flag across was
 // therefore asserting something the harness never observed, and runClassifier's

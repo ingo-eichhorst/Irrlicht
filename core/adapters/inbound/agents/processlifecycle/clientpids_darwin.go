@@ -148,7 +148,7 @@ func herdrClientWriters(out string, self int) []int {
 // tmuxPath is the tmux CLI, resolved once at package init.
 //
 // Resolved with pathutil.Resolve rather than MustResolve, unlike psPath and
-// plutilPath at the top of this file, and the difference is deliberate. Those
+// plutilPath (osutil_darwin.go), and the difference is deliberate. Those
 // two are macOS platform binaries under /usr/bin, so a miss there means
 // something is deeply wrong and falling back to the bare name costs nothing.
 // tmux is a third-party install that is routinely absent — and MustResolve's

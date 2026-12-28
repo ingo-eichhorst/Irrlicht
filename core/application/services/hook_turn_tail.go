@@ -52,7 +52,7 @@ func HookTurnEndOf(newState string, v StateVerdict, m *session.SessionMetrics) *
 //     probe, which only runs for working sessions, sees it (#937).
 //
 // ev.Terminal is deliberately not a condition. Among non-hook passes only the
-// opencode and hermes store watchers set it (their watcher.go files), and
+// opencode and hermes store watchers set it (their watcher*.go files), and
 // claudecode's and codex's tails arrive without it.
 //
 // Called by SessionDetector.forceReadyToWorkingIfActive and by the sidecar

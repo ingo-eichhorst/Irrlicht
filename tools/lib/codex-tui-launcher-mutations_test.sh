@@ -48,7 +48,7 @@
 #  19. the pane refresh reads a hosted root → the skip test goes red: every
 #      sweep reads the daemon (and would pay the hook's scan to do better).
 #
-# Not covered: the startup.go lines that pass agents.LauncherPIDs to
+# Not covered: the startup_permissions.go lines that pass agents.LauncherPIDs to
 # SetLauncherPIDs and the launcher grant to SetLauncherReadGate are reached by
 # no test, like their SetSessionHosts and SetInfraReaper neighbours. Which
 # adapter's hook applies is a map index (pm.launcherPIDs[state.Adapter]), not
@@ -139,7 +139,10 @@ assert_go_test_goes_red() {
 SERVICES="./core/application/services/"
 CODEX="./core/adapters/inbound/agents/codex/"
 PROCLIFE="./core/adapters/inbound/agents/processlifecycle/"
-PM_FILE="core/application/services/pid_manager.go"
+PM_BACKFILL_FILE="core/application/services/pid_manager_backfill.go"
+PM_HOST_FILE="core/application/services/pid_manager_host.go"
+PM_MULTIPLEXER_FILE="core/application/services/pid_manager_multiplexer.go"
+PM_REAP_FILE="core/application/services/pid_manager_reap.go"
 LAUNCHER_FILE="core/adapters/inbound/agents/codex/launcher.go"
 DISCOVERY_FILE="core/adapters/inbound/agents/processlifecycle/discovery.go"
 RULE='^TestLauncherPID$'
@@ -210,7 +213,7 @@ assert_go_test_goes_red \
 # ── 7. capture never consults the hook ──
 assert_go_test_goes_red \
   "launcher capture reading the bound PID only" \
-  "$PM_FILE" \
+  "$PM_HOST_FILE" \
   'if l, _ := pm.launcherEnv(pm.launcherSourcePID(state, pid)); l != nil {' \
   'if l, _ := pm.launcherEnv(pid); l != nil {' \
   "$SERVICES" \
@@ -220,7 +223,7 @@ assert_go_test_goes_red \
 # ── 8. the hook without observe consent ──
 assert_go_test_goes_red \
   "the LauncherPID hook ignoring the consent gate" \
-  "$PM_FILE" \
+  "$PM_HOST_FILE" \
   'if hook == nil || !pm.observeAllowed(state.Adapter) {' \
   'if hook == nil {' \
   "$SERVICES" \
@@ -230,7 +233,7 @@ assert_go_test_goes_red \
 # ── 9. the backfill reads a hosted root's daemon ──
 assert_go_test_goes_red \
   "the startup backfill reading a hosted root's daemon" \
-  "$PM_FILE" \
+  "$PM_BACKFILL_FILE" \
   'if pm.boundToSessionHost(state) {' \
   'if false && pm.boundToSessionHost(state) {' \
   "$SERVICES" \
@@ -240,7 +243,7 @@ assert_go_test_goes_red \
 # ── 10. the hosted check without observe consent (onSessionHost, shared with the #2107 host rules) ──
 assert_go_test_goes_red \
   "the hosted-root check reading argv without observe consent" \
-  "$PM_FILE" \
+  "$PM_REAP_FILE" \
   'return pm.observeAllowed(adapter) && isHost(pm.hostReadArgv(pid))' \
   'return isHost(pm.hostReadArgv(pid))' \
   "$SERVICES" \
@@ -320,7 +323,7 @@ assert_go_test_goes_red \
 # ── 18. the hook while the launcher read is denied ──
 assert_go_test_goes_red \
   "the LauncherPID hook ignoring the launcher-read gate" \
-  "$PM_FILE" \
+  "$PM_HOST_FILE" \
   'if pm.launcherReadAllowed != nil && !pm.launcherReadAllowed() {' \
   'if false {' \
   "$SERVICES" \
@@ -330,7 +333,7 @@ assert_go_test_goes_red \
 # ── 19. the pane refresh reads a hosted root ──
 assert_go_test_goes_red \
   "the pane refresh reading a hosted root's daemon" \
-  "$PM_FILE" \
+  "$PM_MULTIPLEXER_FILE" \
   'if pm.boundToSessionHost(snap.state) {' \
   'if false && pm.boundToSessionHost(snap.state) {' \
   "$SERVICES" \

@@ -118,7 +118,7 @@ const runProbeName = "runProbe"
 
 // shelloutClassifiers are the UNQUALIFIED calls that count as answering "did
 // the child answer?". lsofProbeRan is here because it IS probeAnswered with
-// lsof's allowlist bound (osutil_darwin.go), and #1501's tmuxListedClients is
+// lsof's allowlist bound (clientpids_darwin.go), and #1501's tmuxListedClients is
 // the third: it is probeAnswered with an EMPTY allowlist and a further exit-0
 // requirement, because tmux has no "nothing to report" status at all. A fourth
 // tool-specific wrapper is added here in the same breath as being written —

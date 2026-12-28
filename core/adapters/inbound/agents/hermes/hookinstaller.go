@@ -275,7 +275,7 @@ var hookEventSince = map[string]string{
 const minHermesVersion = "0.19.0"
 
 // HookEndpointPath is the daemon's hermes hook route. Exported so
-// registerHookRoutes (core/cmd/irrlichd/startup.go) and beaconroute_test.go's
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) and beaconroute_test.go's
 // pinned map both derive from the same segment the installed command carries.
 var HookEndpointPath = hookbeacon.EndpointPath(AdapterName)
 

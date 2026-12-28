@@ -1,8 +1,8 @@
 // session.go holds the core lifecycle types: the four-state machine
 // (working/waiting/ready/error — see events.md), the yield verdict recorded
 // once a session goes ready, SessionState itself, and the launcher/background-
-// agent metadata attached to it. Per-pass computed metrics live in metrics.go;
-// the "is the agent waiting on me" text heuristics live in waiting_cue.go.
+// agent metadata attached to it. Per-pass computed metrics live in metrics*.go;
+// the "is the agent waiting on me" text heuristics live in waiting_cue*.go.
 package session
 
 import (
@@ -101,7 +101,7 @@ func IsCanonicalState(s string) bool {
 //   - aggregateSubagentEstimate is working-only by design: an errored child
 //     contributes no estimate.
 //   - refreshStaleSessions is not a three-state site at all any more — #1798
-//     already widened it (session_detector_activity.go's
+//     already widened it (session_detector_refresh.go's
 //     `case StateWaiting, StateReady, StateError`), which is what makes
 //     sessionErrorHoldTimeout reachable.
 //   - pid_manager's liveness sweep keys off `== StateReady`, not off

@@ -110,5 +110,5 @@ Then, depending on mode:
 ## Constraints
 
 - Exact-match only. Never propose prefix/fuzzy logic — see `core/pkg/capacity/aliases.go` header comment and the `TestModelAliases_UnknownReturnsUnchanged` test.
-- Don't touch `NormalizeModelName` in `core/pkg/tailer/parser.go`. That's a separate (Anthropic-shorthand) normalizer with different semantics.
+- Don't touch `NormalizeModelName` in `core/pkg/tailer/parser_helpers.go`. That's a separate (Anthropic-shorthand) normalizer with different semantics.
 - Don't add runtime-fetch logic. The map is bundled at build time on purpose — pricing must be deterministic and offline-safe.

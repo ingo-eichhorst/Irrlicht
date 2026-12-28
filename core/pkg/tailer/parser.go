@@ -188,7 +188,7 @@ type ParsedEvent struct {
 	Contribution *PerTurnContribution
 	// CumulativeTokens and RequestID are retained for the legacy tailer code
 	// path and the testParser. They will be removed once all adapters emit
-	// Contribution and the old 3-way branch in tailer.go is deleted.
+	// Contribution and the old 3-way branch in tailer_tokens.go is deleted.
 	CumulativeTokens *TokenSnapshot
 	RequestID        string
 	AssistantText    string // ≤200 chars, for waiting-state display
@@ -303,7 +303,7 @@ type ParsedEvent struct {
 // session-error clearing rule was written as the fourth copy. A concept that
 // four callers agree on is a method on the event, not a convention.
 //
-// Note tailer.go's assistant-text reset deliberately does NOT use this: it
+// Note tailer_events.go's assistant-text reset deliberately does NOT use this: it
 // clears on a bare ClearToolNames, tool results included. That is an exception
 // on purpose, and it reads as one now that the shared rule has a name.
 func (e *ParsedEvent) StartsNewUserTurn() bool {

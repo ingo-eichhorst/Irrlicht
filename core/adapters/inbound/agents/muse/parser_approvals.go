@@ -33,7 +33,7 @@ func (p *Parser) parseApprovalEvent(payload map[string]any, ev *tailer.ParsedEve
 // parseApprovalRequested opens a permission prompt: the agent is blocked
 // awaiting an approval decision on one tool call, keyed by pending_action_id
 // (format-spec §5) — UNLESS presentation_phase says muse's own :auto-review
-// LLM judge is deciding first, not the user. See this file's "requested's
+// LLM judge is deciding first, not the user. See parser.go's "requested's
 // presentation_phase" doc section for the measured corpus split and timing
 // (issue #1978).
 func parseApprovalRequested(event map[string]any, ev *tailer.ParsedEvent) {

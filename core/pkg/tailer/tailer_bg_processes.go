@@ -42,7 +42,7 @@ func (t *TranscriptTailer) applyBackgroundProcessTerminations(parsed *ParsedEven
 // there is no measured upper bound for a persistent Monitor to calibrate
 // against, only the instruction to not cut a real one short. This takes the
 // same 12-hour value as permissionPromptHoldTimeout, idlePromptHoldTimeout
-// and sessionErrorHoldTimeout in core/domain/session/signal_hold.go, and for
+// and sessionErrorHoldTimeout in core/domain/session/signal_kind.go, and for
 // the same governing reason stated there: an agent left running overnight
 // must still read the right state when its user looks in the morning. A
 // too-short ceiling here would silently reinstate #1982's bug for exactly

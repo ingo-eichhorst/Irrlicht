@@ -91,7 +91,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:710` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:205` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -99,7 +99,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup.go:1116`, line 1177
+  only: `core/cmd/irrlichd/startup_http.go:246`, line 307
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -107,12 +107,12 @@ L medium, I high.
   (`TestAnswerHandlerRejectsCrossSiteRequests`,
   `core/adapters/inbound/permissions/handlers_test.go:119`).
 - Profiling, the diagnostics bundle, relay settings and permission reload
-  answer loopback callers only: `core/cmd/irrlichd/handlers.go:1780`
+  answer loopback callers only: `core/cmd/irrlichd/handlers_daemon.go:237`
   (`TestLocalhostOnlyGuardsDebugBundle`,
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup.go:704`
+  `core/cmd/irrlichd/startup_http.go:238`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -129,7 +129,7 @@ L low, I high.
 
 - It takes an explicit setting, `IRRLICHT_BIND_ADDR`
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
-  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup.go:556`).
+  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:173`).
 - The configuration page warns that the daemon has no authentication and
   belongs only on trusted networks (`site/docs/configuration.html:395`).
 
@@ -282,7 +282,7 @@ L medium, I medium.
   `core/adapters/inbound/agents/transcript_fuzz_test.go:73`;
   `FuzzDecodeConfined`,
   `core/adapters/inbound/agents/hookjson/fuzz_test.go:20`; `FuzzQuotaResponse`,
-  `core/adapters/outbound/accountquota/responses_fuzz_test.go:44`). Their seeds
+  `core/adapters/outbound/accountquota/responses_fuzz_test.go:49`). Their seeds
   run in every `go test`; `.github/workflows/fuzz.yml` mutates them every night
   for four minutes each. An adapter without a seed fails the test. The first runs
   on 2026-12-27, between 20 and 70 seconds per target, found nothing.
@@ -322,7 +322,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:380`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:68`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:147`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).

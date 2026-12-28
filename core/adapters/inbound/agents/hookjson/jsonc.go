@@ -3,7 +3,7 @@ package hookjson
 // Lossless read-modify-write for hand-maintained JSON(C) settings files
 // (issue #1371).
 //
-// The problem this file solves is that the merge logic in hookjson.go works on
+// The problem the jsonc*.go files solve is that the merge logic in hookjson.go works on
 // a generic map[string]interface{} — which is the right shape for the merge,
 // and the wrong shape for a file the user edits by hand. A map has no comments,
 // no key order and no formatting, so re-serializing one with
@@ -46,7 +46,8 @@ package hookjson
 //   - parseSpans records, for every value in the document, the byte range it
 //     occupies. It uses encoding/json's own Decoder token stream rather than a
 //     hand-written JSON parser, so the only bespoke lexing here is the blanker.
-//   - the splicer diffs wanted-against-original and emits byte edits.
+//   - the splicer (jsonc_splicer.go, jsonc_diff.go) diffs
+//     wanted-against-original and emits byte edits.
 //
 // Because that last part is hand-rolled arithmetic over a file the user cares
 // about, the result is verified before it is returned: the spliced bytes are
@@ -81,8 +82,8 @@ var errNoSafeSplice = errors.New("hookjson: cannot splice safely")
 //
 // The blanker itself now lives in core/pkg/jsonc, because core/pkg/tailer
 // reads ~/.claude/settings.json too and the two readers have to agree on what
-// a valid document is (#1391). Only the blanker moved; every span-parsing and
-// splicing symbol below stays here, where its only caller is.
+// a valid document is (#1391). Only the blanker moved; every span-parsing
+// and splicing symbol stays in this package, where its only caller is.
 //
 // These two remain as package-local aliases so the nine call sites in this
 // package and its tests read unchanged, and so this package keeps naming the

@@ -9,7 +9,7 @@
 #     a live one) and its subscribe-before-return —
 #     core/application/services/orchestrator_monitor.go;
 #   - the worker-list watcher being built only in the permission's Apply —
-#     core/cmd/irrlichd/startup.go;
+#     core/cmd/irrlichd/startup_orchestrators.go;
 #   - the dashboard's first-claim rule, State.Name, the stale and last_exit
 #     copies onto the worker row and the group-name collision rule —
 #     core/domain/session/grouped.go;
@@ -147,7 +147,7 @@ assert_go_test_goes_red \
 # ── consent: the watcher runs before the grant ──────────────────────────────
 assert_go_test_goes_red \
   "starting the worker-list watcher when its effects are built reddens pending_no_effect" \
-  "core/cmd/irrlichd/startup.go" \
+  "core/cmd/irrlichd/startup_orchestrators.go" \
   'func workerlistEffects(orchCtx context.Context, orchMonitor *services.OrchestratorMonitor, path string, logger outbound.Logger) (start, stop func() error) {' \
   $'func workerlistEffects(orchCtx context.Context, orchMonitor *services.OrchestratorMonitor, path string, logger outbound.Logger) (start, stop func() error) {\n\tdefer func() { _ = start() }()' \
   "./core/cmd/irrlichd/" \

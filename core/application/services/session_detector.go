@@ -62,8 +62,8 @@ const finishedSubagentPruneInterval = 10 * time.Minute
 const maxIdleProjectResolveAttempts = 12
 
 // Logger component tags shared by SessionDetector's collaborators, split
-// across this file, session_detector_activity.go, session_detector_lifecycle.go,
-// session_detector_subagent.go, and pid_manager.go.
+// across this file, the other session_detector_*.go files and the
+// pid_manager*.go files.
 const (
 	// logComponentSessionDetector tags every log line the detector's steady
 	// -state event handling emits.
@@ -73,8 +73,8 @@ const (
 	logComponentSessionDetectorSeed = "session-detector-seed"
 
 	// logComponentProcessExit tags the process-exit path's own log lines.
-	// Named rather than repeated inline so the two call sites in
-	// pid_manager.go cannot drift apart on a typo and split the stream in
+	// Named rather than repeated inline so the call sites in
+	// pid_manager_exit.go and pid_manager_clients.go cannot drift apart on a typo and split the stream in
 	// two silently.
 	logComponentProcessExit = "process-exit"
 )

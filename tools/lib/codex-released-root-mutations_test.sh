@@ -127,8 +127,10 @@ assert_go_test_goes_red() {
 
 SERVICES="./core/application/services/"
 CODEX_FILE="core/adapters/inbound/agents/codex/pid.go"
-PM_FILE="core/application/services/pid_manager.go"
+PM_FILE="core/application/services/pid_manager_release.go"
 SD_FILE="core/application/services/session_detector_activity.go"
+SD_ADMISSION_FILE="core/application/services/session_detector_admission.go"
+SD_NEW_SESSION_FILE="core/application/services/session_detector_new_session.go"
 
 # The inconclusive lock skips as root (a mode-000 directory stays searchable),
 # so mutation 1 cannot go red there. Say so by name rather than report a pass.
@@ -200,7 +202,7 @@ assert_go_test_goes_red \
 # ── 7./8. each call site of the rollover follow ──
 assert_go_test_goes_red \
   "rollover not followed on a create event" \
-  "$SD_FILE" \
+  "$SD_NEW_SESSION_FILE" \
   $'\t\tif d.followRolledTranscript(existing, ev) {\n\t\t\tchanged = true\n\t\t}\n' \
   '' \
   "$SERVICES" \
@@ -219,7 +221,7 @@ assert_go_test_goes_red \
 # ── 9. the rollover follows every adapter ──
 assert_go_test_goes_red \
   "rollover followed for an adapter without a release probe" \
-  "$SD_FILE" \
+  "$SD_ADMISSION_FILE" \
   $'\tif !d.pidMgr.probesRelease(state.Adapter) || !transcriptRolledOver(' \
   $'\tif !transcriptRolledOver(' \
   "$SERVICES" \
@@ -229,7 +231,7 @@ assert_go_test_goes_red \
 # ── 10. the rollover follows an older file ──
 assert_go_test_goes_red \
   "rollover following an older transcript" \
-  "$SD_FILE" \
+  "$SD_ADMISSION_FILE" \
   $'\treturn next.ModTime().After(prev.ModTime())' \
   $'\treturn next != nil && prev != nil' \
   "$SERVICES" \

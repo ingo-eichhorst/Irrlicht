@@ -97,7 +97,7 @@ const maxClientCandidates = 4
 // here, next to the constant that depends on it, rather than only there.
 //
 // This wrapper is the loop paired with the PRODUCTION identity read, and it is
-// the name the rest of this file's prose refers to. Say plainly what it is
+// the name the prose in this package's files refers to. Say plainly what it is
 // today rather than let a reader infer: nothing in production calls it —
 // resolveHerdrClientLauncher reaches the Via form so it can name both probes at
 // one wiring — and its callers are the #1492 tests, which drive real PIDs

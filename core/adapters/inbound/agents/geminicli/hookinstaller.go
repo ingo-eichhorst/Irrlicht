@@ -49,7 +49,7 @@ const geminiHomeDirName = ".gemini"
 const geminiSettingsFilename = "settings.json"
 
 // HookEndpointPath is the daemon's Gemini CLI hook route. Exported so
-// registerHookRoutes (core/cmd/irrlichd/startup.go) and
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) and
 // beaconroute_test.go's pinned map both derive from the same segment this
 // installer renders into the config, per hookbeacon's install.go doc: "A
 // mismatch is a permanent silent 404: the beacon exits 0 by design, so

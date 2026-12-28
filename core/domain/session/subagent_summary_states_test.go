@@ -91,7 +91,7 @@ func TestSubagentSummary_ErrorBucketIsAlwaysOnTheWire(t *testing.T) {
 }
 
 // TestSubagentSummary_EqualSeesTheErrorBucket is the guard on the re-broadcast
-// suppression at session_detector_activity.go: Equal compares the struct by
+// suppression at session_detector_transition.go: Equal compares the struct by
 // value, so a new field is picked up for free — but "for free" is a property of
 // the current implementation, not a promise. If Equal is ever rewritten to
 // compare fields by hand and the error bucket is missed, a parent whose child

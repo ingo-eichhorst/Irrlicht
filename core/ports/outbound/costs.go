@@ -117,7 +117,7 @@ type StateSeriesResult struct {
 //
 // Derived from session.CanonicalStates() rather than typed out (#1801). The
 // key list existed as a literal in THREE places — StateSeries,
-// emptyStateSeriesResult, and handlers.go's nil-reader fallback — and all
+// emptyStateSeriesResult, and history_handlers.go's nil-reader fallback — and all
 // three said working/waiting/ready, so #1798's fourth state was missing from
 // the wire in three places at once and no client could have drawn a red
 // segment even once a producer existed. It lives here, beside the type whose

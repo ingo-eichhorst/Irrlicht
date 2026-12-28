@@ -1,9 +1,12 @@
-// waiting_cue.go implements the heuristics behind IsWaitingForUserInput: is
+// waiting_cue*.go implement the heuristics behind IsWaitingForUserInput: is
 // an agent that finished its turn actually blocked on the user? Two
 // detectors are OR'd — a literal trailing question (ExtractQuestionSnippet)
 // and an imperative or implicit cue like "let me know what you think"
 // (ExtractWaitingCue) — for sessions where no user-blocking tool is open.
-// See issue #381 for the cue coverage matrix this was built against.
+// See issue #381 for the cue coverage matrix this was built against. The
+// English phrase tables and their vetoes are in waiting_cue_phrases.go, quoted
+// spans in waiting_cue_quotes.go, sentence splitting in
+// waiting_cue_sentences.go.
 package session
 
 import (

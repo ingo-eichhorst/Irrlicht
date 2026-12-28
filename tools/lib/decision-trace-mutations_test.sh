@@ -135,7 +135,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "a bypass transition recorded without recordBypass" \
-  "core/application/services/session_detector_activity.go" \
+  "core/application/services/session_detector_classify.go" \
   'd.recordBypass("force-ready", lifecycle.Event{' \
   'd.record(lifecycle.Event{' \
   "$SERVICES" \

@@ -22,7 +22,7 @@ const doraHotfixWindowHours = 24
 // It exists because core/adapters/outbound/git bounds one CALL and this
 // operation stacks `1 + len(in-window tags) + len(revertCandidates)` of them,
 // with nothing bounding the sum, on a handler served by a server whose
-// WriteTimeout is deliberately 0 (core/cmd/irrlichd/startup.go). #1553 chose
+// WriteTimeout is deliberately 0 (core/cmd/irrlichd/startup_http.go). #1553 chose
 // its 30s history ceiling AGAINST that stack rather than against the largest
 // repository imaginable, which is why the two numbers are one decision and this
 // is its other half (#1563).

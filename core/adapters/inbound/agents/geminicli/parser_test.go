@@ -198,7 +198,7 @@ func TestParseLine_ErrorLineSettlesTurn(t *testing.T) {
 	// a TOOL RESULT failed; a session-level provider refusal is a different
 	// fact and #1798 built ParsedEvent.SessionError for it. This line used to
 	// be the one place in the codebase that conflated them — named as such in
-	// core/pkg/tailer/parser.go's SessionError doc, which says #1800 moves it.
+	// core/pkg/tailer/session_error.go's SessionError doc, which says #1800 moves it.
 	// The signal is not lost: see TestParser_TopLevelError_IsASessionError.
 	if ev.IsError {
 		t.Error("error line must NOT set IsError — that flag is a tool_result failure")

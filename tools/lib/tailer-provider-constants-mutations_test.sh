@@ -3,7 +3,7 @@
 # fixture for #1994's TestRateLimitProviderConstantsAgree
 # (core/pkg/tailer/rate_limit_provider_contract_test.go).
 #
-# WHY THIS FILE EXISTS. core/pkg/tailer/parser.go deliberately duplicates
+# WHY THIS FILE EXISTS. core/pkg/tailer/event_types.go deliberately duplicates
 # core/domain/session/rate_limit.go's ProviderAnthropic, ProviderOpenAI, and
 # AttributionQualityConfirmed constants rather than importing the domain
 # (RateLimitSnapshot's own doc comment: parsers emit it without pulling the
@@ -120,7 +120,7 @@ assert_go_test_goes_red() {
 # ── The tailer-side ProviderOpenAI copy drifts from the domain original ────
 assert_go_test_goes_red \
   "a wrong tailer-side ProviderOpenAI copy reddens the contract test" \
-  "core/pkg/tailer/parser.go" \
+  "core/pkg/tailer/event_types.go" \
   $'\tProviderOpenAI    = "openai"' \
   $'\tProviderOpenAI    = "wrong-value"' \
   "./core/pkg/tailer/..." \

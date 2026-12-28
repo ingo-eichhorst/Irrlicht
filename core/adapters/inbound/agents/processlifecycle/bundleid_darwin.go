@@ -49,7 +49,7 @@ func bundleIDUncached(ctx context.Context, appPath string) (string, error) {
 
 // bundleIDMemo caches app-path → CFBundleIdentifier for the life of the
 // process. It is #1544's first half, and its LIFETIME is the opposite of
-// ancestryReads' (osutil.go) — the pairing is the whole design, so read them
+// ancestryReads' (ancestry.go) — the pairing is the whole design, so read them
 // together:
 //
 //   - A CFBundleIdentifier is immutable for the life of a bundle. It is the
@@ -101,7 +101,7 @@ func bundleIDUncached(ctx context.Context, appPath string) (string, error) {
 // 9.7ms/13.8ms is reproduced almost exactly by loading the machine, and the same
 // run reports `ps.proc_info` at 7.1ms against 3.4ms idle — so #1544's whole
 // session was taken under load, which explains its `ps` figure (ancestryReads,
-// osutil.go) by the same one cause. #1524's 2.2ms is NOT reproduced here at all:
+// ancestry.go) by the same one cause. #1524's 2.2ms is NOT reproduced here at all:
 // it is below this machine's measured floor for the exec (min 4.4ms) and below
 // even `ps`'s floor (2.7ms). Why is undetermined — a faster machine is the
 // obvious candidate and nothing here can confirm it. What IS ruled out by
@@ -280,7 +280,7 @@ func resolveHostBundleIDFromAncestry(ctx context.Context, pid int, reads *ancest
 
 // bundleIDProbe is the plutil half of the two bounded shellouts
 // resolveHostBundleIDVia makes per ancestor (procInfoProbe, the other half,
-// is declared in osutil.go beside the memo that dedups it). Both are
+// is declared in ancestry.go beside the memo that dedups it). Both are
 // parameters for the same reason isKnownInteractiveHostVia injects its two
 // walks: no arrangement of live processes can drive either into a chosen
 // failure on purpose.

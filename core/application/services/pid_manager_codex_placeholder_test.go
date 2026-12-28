@@ -83,7 +83,8 @@ func (f *codexPlaceholderFixture) root(id string, pid int, cwd string, age time.
 	}
 }
 
-// pidManager wires codex's declarations as startup.go does
+// pidManager wires codex's declarations as startup_detector.go
+// and startup_permissions.go do
 // (agents.ReleasedPIDs → PIDManagerDeps, agents.ArgvExcluders →
 // SetInfraReaper, agents.SessionHosts → SetSessionHosts, agents.LauncherPIDs →
 // SetLauncherPIDs), with f.argv as the argv reader. The pairing needs the
@@ -91,7 +92,7 @@ func (f *codexPlaceholderFixture) root(id string, pid int, cwd string, age time.
 // (idlesOnHost), both since #2107. The release probe is the real one. A root
 // it finds released for a whole streak is still kept here: the fixture wires
 // no PID discovery, and endReleasedRoot keeps a root whose discovery cannot
-// answer (read in pid_manager.go).
+// answer (read in pid_manager_release.go).
 func (f *codexPlaceholderFixture) pidManager() *services.PIDManager {
 	pm := services.NewPIDManager(services.PIDManagerDeps{
 		Repo: f.repo, Log: &mockLogger{}, ReadyTTL: 10 * time.Minute,

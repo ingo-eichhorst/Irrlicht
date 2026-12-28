@@ -277,7 +277,7 @@ func collectScopedIntervals(timelines map[string]*sessionTimeline, q outbound.Se
 			continue
 		}
 		// tl.project may be "" (no event ever carried a CWD) — left raw here,
-		// same as CostSeriesResult, so handlers.go's share-based unknown-bucket
+		// same as CostSeriesResult, so history_response.go's share-based unknown-bucket
 		// rule (resolveUnknownConcurrencyProject) is the sole place that
 		// decides whether to surface or drop it (issue #1046).
 		project := tl.project
@@ -384,7 +384,7 @@ func collectScopedStateIntervals(timelines map[string]*sessionTimeline, q outbou
 			continue
 		}
 		// See the matching comment in collectScopedIntervals: "" is left raw
-		// for handlers.go's resolveUnknownStateProject to decide (issue #1046).
+		// for history_response.go's resolveUnknownStateProject to decide (issue #1046).
 		project := tl.project
 		ivs, instantAt := tl.stateReconstruction()
 		current += appendClampedStateIntervals(byState, project, ivs, start, end)

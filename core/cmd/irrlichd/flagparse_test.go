@@ -46,8 +46,8 @@ func TestUnknownFlagMessageNamesTheFlag(t *testing.T) {
 //
 // It parses the WHOLE PACKAGE, not main.go, and that is the point rather than
 // thoroughness for its own sake: hasFlag is an unexported package-level
-// function, so any of these files can call it — startup.go alone is over a
-// thousand lines and holds the phases runDaemon() calls. A single-file scan
+// function, so any of these files can call it — the startup*.go
+// files hold the phases runDaemon() calls. A single-file scan
 // leaves exactly the hole the test claims to close, and it fails OPEN. Reading
 // the AST rather than matching text closes the second half of the same hole: a
 // regexp has to hard-code the argument spelling, so hasFlagIn(argv, "--x")

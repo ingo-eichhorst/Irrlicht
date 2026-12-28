@@ -120,7 +120,7 @@ broken command.
 **Every one was found by RUNNING or GREPPING what the comment described, never by
 reading it.** Reading a load-bearing comment is how it earns trust; going to look is
 the only way to withdraw that trust. The coordinator caught more the same way,
-by checking `consumeOnce: true` (`core/domain/session/signal_hold.go`) and the
+by checking `consumeOnce: true` (`core/domain/session/signal_policy.go`) and the
 `ClearedByTurnBoundary` call sites rather than the prose around them. The cheapest
 mechanical version — a lint asserting that every identifier a comment names
 resolves — is deliberately **not** part of this rule; #1822 files it as separate,

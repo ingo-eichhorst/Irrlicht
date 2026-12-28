@@ -52,7 +52,7 @@ type procInfoAnswer struct {
 
 // ancestryReads dedups the per-PID `ps` reads the two ancestry walks make,
 // **within one resolve and no further**. It is the second half of #1544, and
-// its lifetime is the OPPOSITE of the bundle-id memo's in osutil_darwin.go —
+// its lifetime is the OPPOSITE of the bundle-id memo's in bundleid_darwin.go —
 // which is the single thing to get right here:
 //
 //   - A CFBundleIdentifier is immutable for the life of a bundle, so that memo
@@ -110,7 +110,7 @@ type ancestryReads struct {
 }
 
 // newAncestryReadsVia builds a per-resolve memo over an injected read. The
-// production binding is newAncestryReads (osutil_darwin.go); every other
+// production binding is newAncestryReads (ancestry_darwin.go); every other
 // platform's ancestry walks are stubs that never probe.
 func newAncestryReadsVia(read procInfoProbe) *ancestryReads {
 	return &ancestryReads{read: read, seen: map[int]procInfoAnswer{}}

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// This file covers ancestryReads (osutil.go) — #1544's per-resolve dedup of the
+// This file covers ancestryReads (ancestry.go) — #1544's per-resolve dedup of the
 // `ps` reads the two ancestry walks share. It is deliberately cross-platform:
 // the memo itself makes no shellout, and its two rules — what it admits, and
 // how long it lives — are the whole of the correctness claim.

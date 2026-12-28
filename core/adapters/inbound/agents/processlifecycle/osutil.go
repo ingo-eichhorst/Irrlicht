@@ -3,9 +3,10 @@
 // previously separate processscanner and process/watcher packages. All OS
 // coupling for process *discovery* (find-by-name/cmdline, cwd, file ownership,
 // env) lives behind the outbound.ProcessObserver seam (process_darwin.go,
-// process_linux.go, process_other.go), selected at compile time; this file
-// holds the OS-agnostic launcher-identity assembly plus the darwin-specific
-// KERN_PROCARGS2 parser used by the darwin observer.
+// process_linux.go, process_other.go), selected at compile time; this file,
+// hostidentity.go and ancestry.go hold the OS-agnostic launcher-identity
+// assembly, and procargs.go the darwin-specific KERN_PROCARGS2 parser used by
+// the darwin observer.
 package processlifecycle
 
 import (
@@ -21,7 +22,7 @@ import (
 // clientHostBudget is the ONE aggregate deadline covering an entire attached-
 // client indirection: the scan that finds the attached clients and every
 // candidate probed behind it (resolveHerdrClientLauncherVia and
-// resolveTmuxClientLauncherVia, osutil_darwin.go).
+// resolveTmuxClientLauncherVia, clientlauncher_darwin.go).
 //
 // It exists because every individual shellout on that path was bounded and the
 // path was not (#1529). resolveClientHostIdentity loops over up to

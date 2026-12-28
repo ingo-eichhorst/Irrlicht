@@ -206,7 +206,7 @@ func (t *CostTracker) SetProviderResolver(fn func(*session.SessionState) string)
 // live Metrics.ModelName (populated by the adapters/tailer as turns stream
 // in), falling back to the SessionState.Model field when ModelName is empty
 // or the "unknown" sentinel. Mirrors the equivalent resolution in the
-// session-list handler (handlers.go's /state endpoint) — shared here between
+// session-list handler (handlers_daemon.go's /state endpoint) — shared here between
 // RecordSnapshot and RecordBaseline, the two callers within this file.
 func modelForRow(state *session.SessionState) string {
 	if state.Metrics.ModelName != "" && state.Metrics.ModelName != "unknown" {

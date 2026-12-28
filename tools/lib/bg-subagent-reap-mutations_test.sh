@@ -171,11 +171,14 @@ assert_go_test_goes_red() {
 
 CC="./core/adapters/inbound/agents/claudecode/"
 SERVICES="./core/application/services/"
-PARSER_FILE="core/adapters/inbound/agents/claudecode/parser.go"
+PARSER_EVENTS_FILE="core/adapters/inbound/agents/claudecode/parser_events.go"
+PARSER_TOOLS_FILE="core/adapters/inbound/agents/claudecode/parser_tools.go"
 TAILER_METRICS="core/pkg/tailer/tailer_metrics.go"
 TAILER_BG="core/pkg/tailer/tailer_bg_agents.go"
 TAILER_LEDGER="core/pkg/tailer/tailer_ledger.go"
 DOMAIN_METRICS="core/domain/session/metrics.go"
+DOMAIN_METRICS_MERGE="core/domain/session/metrics_merge.go"
+DOMAIN_METRICS_PREDICATES="core/domain/session/metrics_predicates.go"
 ROTATION="core/pkg/tailer/rotation_detect.go"
 CONVERTER="core/application/replayengine/metrics.go"
 REPLAY="./core/application/replayengine/"
@@ -183,7 +186,7 @@ DOMAIN="./core/domain/session/"
 TAILER="./core/pkg/tailer/"
 THIS_TURN='^TestTailer_BackgroundAgent_LaunchedThisTurnUntilTurnEnd$'
 SUBAGENT_FILE="core/application/services/session_detector_subagent.go"
-PM_FILE="core/application/services/pid_manager.go"
+PM_FILE="core/application/services/pid_manager_reap.go"
 SWEEP='^TestCheckPIDLiveness_BackgroundAgentChildQuietPastStaleAge$'
 RESTART='^TestLedger_PersistsOpenBackgroundAgents$'
 KILLED='^TestTailer_BackgroundAgent_AgentsKilledStopsEveryLaunch$'
@@ -193,7 +196,7 @@ LATCH_RESTART='^TestLedger_CountBearingTurnEndSurvivesRestart$'
 # ── 0. the parser registers any agentId ──
 assert_go_test_goes_red \
   "asyncAgentLaunchOf without the async_launched status gate" \
-  "$PARSER_FILE" \
+  "$PARSER_TOOLS_FILE" \
   'if status, _ := tur["status"].(string); status != "async_launched" {' \
   'if status, _ := tur["status"].(string); false && status != "async_launched" {' \
   "$CC" \
@@ -263,7 +266,7 @@ assert_go_test_goes_red \
 # ── 7. the merge allowlist drops the field ──
 assert_go_test_goes_red \
   "newMergedMetrics without OpenBackgroundAgentIDs" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_MERGE" \
   $'\t\tOpenBackgroundAgentIDs: newM.OpenBackgroundAgentIDs,\n' \
   '' \
   "./core/domain/session/" \
@@ -283,7 +286,7 @@ assert_go_test_goes_red \
 # ── 9. the predicate ignores the count and the turn ──
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without its may-still-run bound" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_PREDICATES" \
   'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return true' \
   "$SERVICES" \
@@ -293,7 +296,7 @@ assert_go_test_goes_red \
 # ── 10. the predicate ignores the open set ──
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without the open-set membership" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_PREDICATES" \
   'return ok && slices.Contains(m.OpenBackgroundAgentIDs, id)' \
   'return ok && (id != "" || slices.Contains(m.OpenBackgroundAgentIDs, id))' \
   "$SERVICES" \
@@ -363,7 +366,7 @@ assert_go_test_goes_red \
 # ── 17. a count above zero no longer exempts once the turn has ended ──
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without the pending-count term" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_PREDICATES" \
   'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return m.BackgroundAgentLaunchedThisTurn' \
   "$SERVICES" \
@@ -373,7 +376,7 @@ assert_go_test_goes_red \
 # ── 18. the launching turn no longer exempts before its count arrives ──
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent without the launched-this-turn term" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_PREDICATES" \
   'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return m.PendingBackgroundAgentCount > 0' \
   "$SERVICES" \
@@ -393,7 +396,7 @@ assert_go_test_goes_red \
 # ── 20. the bound reads the parent's turn state instead (adbe7391e's bound) ──
 assert_go_test_goes_red \
   "AwaitsBackgroundAgent bounded by the parent's turn state" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_PREDICATES" \
   'return m.PendingBackgroundAgentCount > 0 || m.BackgroundAgentLaunchedThisTurn' \
   'return m.PendingBackgroundAgentCount > 0 || !m.IsAgentDone()' \
   "$SERVICES" \
@@ -473,7 +476,7 @@ assert_go_test_goes_red \
 # ── 28. the merge allowlist drops the mark ──
 assert_go_test_goes_red \
   "newMergedMetrics without BackgroundAgentLaunchedThisTurn" \
-  "$DOMAIN_METRICS" \
+  "$DOMAIN_METRICS_MERGE" \
   $'\t\tBackgroundAgentLaunchedThisTurn: newM.BackgroundAgentLaunchedThisTurn,\n' \
   '' \
   "$DOMAIN" \
@@ -493,7 +496,7 @@ assert_go_test_goes_red \
 # ── 30. the parser no longer raises the agents_killed signal ──
 assert_go_test_goes_red \
   "handleSystemEvent without BackgroundAgentsKilled" \
-  "$PARSER_FILE" \
+  "$PARSER_EVENTS_FILE" \
   $'\t\tev.BackgroundAgentsKilled = true\n' \
   '' \
   "$CC" \

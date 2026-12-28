@@ -101,7 +101,7 @@ func handleGetPublishStatus(controller *relay.PublishController) http.HandlerFun
 // #722): the macOS app PUTs {enabled,url,token} when its publish settings change
 // instead of relaunching the daemon. Apply is idempotent, so the app can POST on
 // every nudge. Responds with the resulting status (same shape as GET) so the
-// caller sees the effect immediately. Registered loopback-only in main.go — it
+// caller sees the effect immediately. Registered loopback-only in startup_http.go — it
 // mutates forwarder config and carries the relay token in its body.
 func handlePutPublishStatus(controller *relay.PublishController) http.HandlerFunc {
 	type publishConfigReq struct {

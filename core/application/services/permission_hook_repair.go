@@ -60,7 +60,7 @@ func (s *PermissionService) HookChannelReady(agentName string) bool {
 // The pre-check below refuses every ordinary revoked caller before it ever
 // queues anything — but that refusal is NOT independently visible in a
 // write-observing test (issue #1751, mutation-verified via tools/mutate.sh):
-// runEffects' re-read below (gate 3) re-derives the identical fact from the
+// runEffects' re-read (gate 3, permission_effects.go) re-derives the identical fact from the
 // same recorded state, immediately before the closure runs, against the same
 // hardcoded target (StateGranted) this function always passes. Deleting the
 // pre-check alone therefore leaves every Apply/Remove/attempted/err assertion

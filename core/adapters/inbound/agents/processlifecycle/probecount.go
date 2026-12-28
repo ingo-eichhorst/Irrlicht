@@ -187,7 +187,7 @@ func observeProbe(kind probeKind, err error) {
 
 // observeProbeMemoHit records one call to a probe that a memo answered without
 // starting a child (#1544). Its two call sites are the two memos: bundleIDMemo
-// (osutil_darwin.go) and ancestryReads (osutil.go).
+// (bundleid_darwin.go) and ancestryReads (ancestry.go).
 //
 // It is a separate outcome rather than an "answered", because those two facts
 // are used for different things and merging them loses both: answered +

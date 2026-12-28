@@ -62,7 +62,7 @@ func (s vibeSegment) first(t *testing.T) int {
 	return n
 }
 
-// vibeAgents is the one adapter these tests register, as startup.go would.
+// vibeAgents is the one adapter these tests register, as main.go registers agents.All().
 func vibeAgents() []agent.Agent { return []agent.Agent{vibe.Agent()} }
 
 // vibeFixture is one Vibe 3.x session laid out as unified/<id>/ under a temp
@@ -223,7 +223,7 @@ func (f *vibeFixture) seed(state string, seg vibeSegment, m *session.SessionMetr
 	}
 }
 
-// start runs a detector wired as startup.go wires one for the vibe adapter:
+// start runs a detector wired as startup_detector.go wires one for the vibe adapter:
 // its parser in the real metrics adapter, and its rolling-segment resolver
 // projected by agents.CurrentTranscripts (so the registration is what is
 // under test, not a resolver the test supplies).

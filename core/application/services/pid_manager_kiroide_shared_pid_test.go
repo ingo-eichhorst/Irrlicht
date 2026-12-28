@@ -19,7 +19,7 @@ import (
 // kiroide.DiscoverPID binds every open chat to the same PID, and the same-PID
 // supersession of #169 would delete all but one of them. These tests wire the
 // PIDManager's ownership probe from the real kiroide declaration through the
-// projection startup.go uses (agents.SharedPIDOwners) — no fake probe.
+// projection startup_detector.go uses (agents.SharedPIDOwners) — no fake probe.
 //
 // The shared PID is this test process's own: it is alive for the whole test,
 // and the probe reads only the lease, never the process.

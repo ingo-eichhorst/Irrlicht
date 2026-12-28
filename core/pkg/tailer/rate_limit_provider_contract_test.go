@@ -8,7 +8,7 @@ import (
 
 // TestRateLimitProviderConstantsAgree pins RateLimitSnapshot's mirrored
 // identity-stamp constants (ProviderAnthropic, ProviderOpenAI,
-// AttributionQualityConfirmed — parser.go) against their canonical
+// AttributionQualityConfirmed — event_types.go) against their canonical
 // counterparts in core/domain/session/rate_limit.go.
 //
 // The mirror is deliberate (RateLimitSnapshot's own doc comment: parsers in

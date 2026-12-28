@@ -2,7 +2,7 @@ package hookjson
 
 // Observability for the splicer's degradations (issue #1371).
 //
-// jsonc.go rewrites the user's agent config by hand-computed byte arithmetic,
+// The JSONC splice (jsonc*.go) rewrites the user's agent config by hand-computed byte arithmetic,
 // and it protects itself two ways: an edit it cannot make safely falls back to
 // re-encoding the whole document, and an edit it did make is re-decoded and
 // compared against the document it claims to represent before being returned.
@@ -18,7 +18,7 @@ package hookjson
 //
 // FallbackVerifyFailed is the one that matters. The other three are designed
 // paths — shapes the splicer knowingly declines. A non-zero verify_failed means
-// the splicer produced output its own verifier rejected: a bug in jsonc.go, not
+// the splicer produced output its own verifier rejected: a bug in the splice, not
 // a quirk of the user's file.
 //
 // This mirrors PathConfiner's rejection counters in confine.go deliberately —
@@ -41,7 +41,7 @@ const (
 	FallbackOverlappingEdits FallbackReason = "overlapping_edits"
 	// FallbackVerifyFailed — the spliced bytes did not decode back to the
 	// document they were built from. The splice was discarded. This one is a
-	// defect in jsonc.go; the others are not.
+	// defect in the splice; the others are not.
 	FallbackVerifyFailed FallbackReason = "verify_failed"
 	// FallbackArrayRewrite — one array was re-encoded rather than edited,
 	// because a new element belongs somewhere other than its tail or the array

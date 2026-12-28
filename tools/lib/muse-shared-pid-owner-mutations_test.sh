@@ -148,7 +148,7 @@ for path in assignment periodic seed; do
 done
 
 # ── 3. subagents stop being exempt: the subagent lock must go red ──
-PM_FILE="core/application/services/pid_manager.go"
+PM_FILE="core/application/services/pid_manager_dedup.go"
 PM_ANCHOR=$'\tif victim.ParentSessionID != "" || strings.HasPrefix(victim.SessionID, "proc-") {'
 for path in assignment periodic seed; do
   assert_go_test_goes_red \

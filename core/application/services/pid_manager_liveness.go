@@ -236,7 +236,7 @@ func (pm *PIDManager) IsPIDAlive(pid int) bool {
 
 // parentProcessLive is the child-session analog of a superseded live
 // pre-session (see finalizeNewSession's liveSignal computation in
-// session_detector_activity.go): proof that a subagent's parent OS process is
+// session_detector_new_session.go): proof that a subagent's parent OS process is
 // still running right now, as opposed to the daemon cold-rediscovering an
 // already-finished historical subagent after a restart (issue #999). Returns
 // false — and thus no synthesis — when the parent session is unknown or was

@@ -22,7 +22,7 @@ import (
 //
 // The relation is the one thing about that value that is derived rather than
 // judged. There is no server-side write ceiling behind this handler
-// (startup.go sets WriteTimeout to 0 deliberately), so nothing bounds the
+// (startup_http.go sets WriteTimeout to 0 deliberately), so nothing bounds the
 // budget from above except what a browser will wait for — but from BELOW it is
 // pinned: an aggregate shorter than one history ceiling means a single
 // legitimate `git log` on a large repository can never complete inside it, so

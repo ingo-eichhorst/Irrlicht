@@ -180,7 +180,7 @@ func parseRow(rowType string, raw, payload map[string]any, ev *tailer.ParsedEven
 // once a line has been seen (tailer.idleFlusher, tailer.go). It returns an
 // event only when the waiting or failed status changed; idleFor is unused.
 //
-// Reach, from reading the scheduler (services/session_detector_activity.go):
+// Reach, from reading the scheduler (services/session_detector_refresh.go):
 // with no new row, the daemon re-tails a session only from
 // refreshStaleSessions, which takes every working session each 5s
 // (staleWorkingRefreshInterval) but a waiting or ready one only under a
@@ -188,7 +188,7 @@ func parseRow(rowType string, raw, payload map[string]any, ev *tailer.ParsedEven
 // (kiroide's sessionIDFromPath skips it). So working→waiting lands within
 // one refresh; a waiting or ready session picks up a status change on its
 // next row. The tailer also calls it only once it has consumed a line in this
-// process (lastLineSeenAt, set only by the line scan in tailer.go), so after
+// process (lastLineSeenAt, set only by the line scan in tailer_scan.go), so after
 // a daemon restart that resumes a transcript at its end, the status is
 // re-read on the next row.
 func (p *Parser) IdleFlush(time.Duration) *tailer.ParsedEvent {

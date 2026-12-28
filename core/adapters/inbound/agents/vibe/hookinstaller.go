@@ -135,7 +135,7 @@ const minVibePostAgentVersion = "2.21.0"
 
 // HookEndpointPath is the daemon's Mistral Vibe hook route — unused for
 // actual HTTP routing (delivery is address-free, see below) but still
-// registered so startup.go's route table and beaconroute_test.go's pinned
+// registered so startup_http.go's route table and beaconroute_test.go's pinned
 // map derive from the same segment this installer's Sentinel is scoped to,
 // matching every other adapter's convention.
 var HookEndpointPath = hookbeacon.EndpointPath(AdapterName)

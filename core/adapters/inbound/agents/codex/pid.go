@@ -39,7 +39,7 @@ func DiscoverPID(cwd, transcriptPath string, disambiguate func([]int) int) (int,
 // not within milliseconds of the new root's PID binding, as the exclusive
 // policy did. The same-PID paths never ask about their winner (the root
 // being assigned, or the newest root on the PID for the startup and periodic
-// sweeps); see isDedupDeleteCandidate in core/application/services/pid_manager.go.
+// sweeps); see isDedupDeleteCandidate in core/application/services/pid_manager_dedup.go.
 // ReleasedPID below is what ends that winner once its rollout is released
 // (#2080).
 func OwnsSharedPID(cwd, transcriptPath string, pid int) bool {

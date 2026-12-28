@@ -28,7 +28,7 @@ import (
 // and the two are not one edit apart.
 //
 // It is the dispatcher, and having one is the point: the two producers differ
-// only in how they enumerate clients (osutil_darwin.go), and the ORDER they are
+// only in how they enumerate clients (clientpids_darwin.go), and the ORDER they are
 // tried in is #1348's — herdr first, because a herdr server started from inside
 // a tmux pane hands every pane it spawns a $TMUX_PANE that is the server's.
 // session.Launcher.pane applies the same precedence for the adoption's
@@ -142,7 +142,7 @@ func dropInheritedTmuxPane(l *session.Launcher) {
 // env, the ancestry fallbacks, and its controlling TTY. This is the sequence
 // that answers "which window is this process displayed in", and it is applied
 // twice — once to the agent, and once to a herdr client standing in for it
-// (osutil_darwin.go). Keeping it in one function is what stops the two from
+// (clienthost_darwin.go). Keeping it in one function is what stops the two from
 // drifting when a step is added.
 //
 // complete reports whether the reads behind that answer actually ran, so a

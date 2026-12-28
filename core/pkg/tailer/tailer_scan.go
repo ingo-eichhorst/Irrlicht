@@ -224,7 +224,7 @@ func (t *TranscriptTailer) applySkippedEvent(parsed *ParsedEvent) bool {
 	// detector on the SAME pass rather than sit invisible until whatever
 	// transcript activity happens to follow next. Without this, an
 	// IsAgentResume event that clears t.sessionError (clearSessionErrorOnRecovery's
-	// ClearedByAgentResume path, tailer_metrics.go) carries no OTHER
+	// ClearedByAgentResume path, tailer_session_error.go) carries no OTHER
 	// substantive content of its own — the resume prompt IS the whole event,
 	// Skip=true and empty of tool calls or subagent signals — so
 	// NoSubstantiveActivity would stay true, the detector's #329
