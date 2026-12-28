@@ -115,28 +115,6 @@ func (pm *PIDManager) idlesOnHost(snap livenessSnapshot) bool {
 	return pm.releasedPIDs[snap.adapter] == nil && pm.onSessionHost(snap.adapter, snap.pid)
 }
 
-// onSessionHost reports whether pid is adapter's session host: the adapter
-// declares a Process.SessionHostArgv and pid's argv matches it. Behind observe
-// consent, because it reads the PID's argv; an unreadable argv is not the
-// host, as the SessionHostArgv contract has it — which also covers a pid <= 0,
-// whose argv processlifecycle.ReadArgv answers nil without a read.
-func (pm *PIDManager) onSessionHost(adapter string, pid int) bool {
-	isHost := pm.sessionHosts[adapter]
-	if isHost == nil || pm.hostReadArgv == nil {
-		return false
-	}
-	return pm.observeAllowed(adapter) && isHost(pm.hostReadArgv(pid))
-}
-
-// hostedWithoutClient reports whether pid is adapter's session host while the
-// adapter declares no LauncherPID — a root bound there has no client process
-// to take a launcher from (#2107). Opencode 2.x's service is such a host: it
-// hosts the sessions no client runs, and it inherits the env of whichever
-// client spawned it, so its terminal is no session's.
-func (pm *PIDManager) hostedWithoutClient(adapter string, pid int) bool {
-	return pm.launcherPIDs[adapter] == nil && pm.onSessionHost(adapter, pid)
-}
-
 // reapStaleChild deletes snap when it's a finished or zombie subagent (ready,
 // its transcript stopped updating, or its transcript is confirmed deleted)
 // and notifies onChildDeleted so the parent — which may have been held in

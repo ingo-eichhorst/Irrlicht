@@ -440,3 +440,23 @@ func (d *SessionDetector) transitionParentAfterChildrenDone(parent *session.Sess
 func (d *SessionDetector) cleanupParentChildrenOnReady(parent *session.SessionState, parentID string) {
 	d.persistSummaryIfChanged(parent, parentID, func() { d.pidMgr.cleanupChildren(parentID) }, "failed to persist cleared subagent summary: %v")
 }
+
+// cleanupFinishedParent deletes all child sessions of a parent that just
+// reached ready, then refreshes and re-persists/re-broadcasts the subagent
+// summary so the turn's final parent message has the cleared badge AND the
+// repo copy is clean — hook-path transitions re-broadcast the persisted
+// summary as-is (#593). Gated on the summary actually changing so the common
+// no-children case adds no push traffic.
+func (d *SessionDetector) cleanupFinishedParent(state *session.SessionState) {
+	prevSummary := state.Subagents
+	d.pidMgr.cleanupChildren(state.SessionID)
+	d.refreshSubagentSummary(state)
+	if state.Subagents.Equal(prevSummary) {
+		return
+	}
+	if err := d.repo.Save(state); err != nil {
+		d.log.LogError(logComponentSessionDetector, state.SessionID,
+			fmt.Sprintf("failed to persist cleared subagent summary: %v", err))
+	}
+	d.broadcast(outbound.PushTypeUpdated, state)
+}

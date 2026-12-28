@@ -218,3 +218,42 @@ func tailCueSentences(text string, n int) []cueSentence {
 	slices.Reverse(out)
 	return out
 }
+
+// answerPrefixes flag a sentence as starting with an explanatory answer to a
+// preceding question. Conservative on purpose — connectives that strongly
+// imply "this sentence answers the previous question" rather than continuing
+// the agent's status report. False negatives (rhetorical Qs we miss) are
+// preferable to false positives that would re-break #236's mid-paragraph
+// detection.
+var answerPrefixes = []string{
+	"because ", "because,", "because:",
+	"since ", "since,",
+}
+
+// isRhetorical reports whether the question at sentences[qIdx] is answered
+// by a subsequent sentence in the same paragraph — i.e. a Q&A pair like
+// "Why do programmers prefer dark mode? Because light attracts bugs."
+func isRhetorical(sentences []string, qIdx int) bool {
+	for k := qIdx + 1; k < len(sentences); k++ {
+		next := strings.TrimSpace(sentences[k])
+		if next == "" {
+			continue
+		}
+		return looksLikeAnswer(next)
+	}
+	return false
+}
+
+func looksLikeAnswer(s string) bool {
+	s = strings.TrimLeft(s, markdownWrapper)
+	if s == "" {
+		return false
+	}
+	lower := strings.ToLower(s)
+	for _, p := range allAnswerPrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
+}

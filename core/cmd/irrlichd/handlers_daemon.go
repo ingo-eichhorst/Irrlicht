@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"irrlicht/core/adapters/outbound/httputil"
 	"irrlicht/core/adapters/outbound/relay"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/agent"
@@ -230,16 +229,4 @@ func fileSafe(s string) string {
 			return '-'
 		}
 	}, s)
-}
-
-// localhostOnly wraps an HTTP handler to reject requests not originating from
-// localhost or Unix sockets. Used to protect sensitive endpoints like pprof.
-func localhostOnly(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !httputil.IsLoopbackRequest(r) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		h(w, r)
-	}
 }

@@ -31,3 +31,15 @@ func knownHostsOnly(logger outbound.Logger, next http.Handler) http.Handler {
 func refuseUnknownHost(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, "forbidden: irrlichd does not serve this host name. To allow it, start irrlichd with the name in "+envAllowedHosts+".", http.StatusForbidden)
 }
+
+// localhostOnly wraps an HTTP handler to reject requests not originating from
+// localhost or Unix sockets. Used to protect sensitive endpoints like pprof.
+func localhostOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !httputil.IsLoopbackRequest(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}

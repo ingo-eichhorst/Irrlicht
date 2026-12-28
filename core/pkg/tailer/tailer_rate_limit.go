@@ -1,5 +1,11 @@
 package tailer
 
+// rateLimitHistoryCap caps the rolling history at a small number of changed
+// samples. Larger windows blur the slope across burn-rate regime changes; a
+// 5-sample window is responsive to recent activity without being thrown off
+// by a single jumpy reading.
+const rateLimitHistoryCap = 5
+
 // IngestRateLimit accepts an externally-sourced snapshot (the Claude Code
 // statusline hook receiver calls this with each POST payload). Identical to
 // the parser-driven path that runs inside applyMetadata; broken out so the

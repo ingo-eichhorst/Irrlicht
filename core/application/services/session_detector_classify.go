@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"time"
 
 	"irrlicht/core/domain/agent"
@@ -328,4 +329,71 @@ func (d *SessionDetector) holdParentForActiveChildren(state *session.SessionStat
 	}
 	d.log.LogInfo(logComponentSessionDetector, ev.SessionID, logMsg)
 	return session.StateWorking, "", true
+}
+
+// armStalledEditTool is the producer for the SignalOpenToolStalled hold (#488,
+// #1319): it records that a permission-gated file-edit tool
+// (Edit/Write/MultiEdit/NotebookEdit) is open, so the policy row can decide —
+// stalledEditToolThreshold later — that the agent is blocked on a permission
+// prompt the PermissionRequest hook never delivered.
+//
+// The whole rule beyond "is a tool open right now" lives in the policy row: the
+// threshold, the deference to PermissionPending, and dropping the hold when the
+// tool closes. This function only observes.
+//
+// This runs on every classify pass and re-observes the same lingering tool each
+// time, so it must arm once: see SignalHolds.HoldIfAbsent for why Hold would be
+// wrong here. Measuring from first observation is also why a fresh tool_use
+// write is never flagged on the spot — only a later refreshStaleSessions
+// re-evaluation of a lingering open tool is, which lets a held prompt flip
+// without any new transcript write.
+//
+// A pass with no metrics arms nothing and releases nothing: Overlay returns
+// early on nil metrics, so any existing hold is simply reconsidered on the next
+// pass that has some.
+func (d *SessionDetector) armStalledEditTool(state *session.SessionState, now time.Time) {
+	if state.Metrics == nil || !state.Metrics.HasOpenEditPermissionTool() {
+		return
+	}
+	d.signals.HoldIfAbsent(state.SessionID, session.SignalOpenToolStalled, session.SignalPayload{}, now)
+}
+
+// reportHoldExpiries surfaces the holds Overlay dropped because their
+// wall-clock ceiling elapsed (#1360). It is the observability half of that
+// fix, and it lives here rather than in the domain because core/domain/session
+// owns no logger and may not import one — the architecture test enforces that
+// direction, so the domain reports expiries as data and the caller decides
+// what to do with them.
+//
+// A ceiling firing means a release that should have arrived never did: the
+// hook fired, the PostToolUse (or the transcript's end-of-life marker) did
+// not, and the session had been pinned by a signal nothing below it was
+// allowed to correct. That is precisely the condition an operator cannot
+// otherwise infer from a recording — before this, the only trace was a
+// ClassifierInputs bit quietly reading false on some later transition, which
+// is indistinguishable from the hold never having been placed.
+//
+// Both sinks are deliberate and neither substitutes for the other: the log
+// line is what a human tailing the daemon sees live, and the lifecycle event
+// is what the replay harness reads back out of a recording. Normal staleness
+// releases are NOT reported — they are the expected path, and emitting them
+// would bury the interesting case in one line per permission denial.
+func (d *SessionDetector) reportHoldExpiries(state *session.SessionState, expiries []session.SignalExpiry, at time.Time) {
+	for _, e := range expiries {
+		d.log.LogInfo(logComponentSessionDetector, state.SessionID, fmt.Sprintf(
+			"held signal %q (%v tier) expired after %v, past its %v ceiling — its release never arrived; "+
+				"the session is no longer pinned by it",
+			e.Kind, e.Tier, e.HeldFor.Round(time.Second), e.Ceiling))
+
+		d.record(lifecycle.Event{
+			Kind:       lifecycle.KindHoldExpired,
+			Timestamp:  at,
+			SessionID:  state.SessionID,
+			Adapter:    state.Adapter,
+			SignalKind: string(e.Kind),
+			SignalTier: e.Tier.String(),
+			HeldForMS:  e.HeldFor.Milliseconds(),
+			CeilingMS:  e.Ceiling.Milliseconds(),
+		})
+	}
 }

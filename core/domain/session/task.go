@@ -1,14 +1,5 @@
 package session
 
-// SubagentCompletion is the domain mirror of tailer.SubagentCompletion. The
-// detector uses these to transition child sessions to ready as soon as their
-// parent transcript records the authoritative task-notification event.
-type SubagentCompletion struct {
-	AgentID   string
-	ToolUseID string
-	Status    string
-}
-
 // AppliedTaskDelta is the domain mirror of tailer.AppliedTaskDelta — one
 // task-list change the tailer folded in during a pass. The detector records a
 // task_delta lifecycle event per entry, making task tracking an assertable

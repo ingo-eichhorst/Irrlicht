@@ -41,48 +41,6 @@ func (d *SessionDetector) SetBackgroundPIDProbeForTest(p func(pids []string) boo
 	d.bgPIDProbe = p
 }
 
-// RunPIDLivenessSweepForTest runs one iteration of the liveness sweep
-// synchronously. Intended for tests that need to exercise the sweep's
-// child-cleanup path without waiting for the real 5-second ticker.
-func (d *SessionDetector) RunPIDLivenessSweepForTest() {
-	d.pidMgr.CheckPIDLiveness()
-}
-
-// RunStaleSessionRefreshForTest runs one iteration of the stale-working
-// refresh synchronously. Intended for tests that need to exercise the
-// periodic re-classification pass without waiting for the real
-// staleWorkingRefreshInterval ticker.
-func (d *SessionDetector) RunStaleSessionRefreshForTest() {
-	d.refreshStaleSessions()
-}
-
-// nowFn reads this detector's clock. The indirection is what lets a test drive
-// the #1360 ceilings and the #1366 dwell on a virtual timeline; production
-// leaves the field nil and gets time.Now.
-//
-// WHAT MUST COME THROUGH HERE: every instant that is later compared against
-// another instant by the classify pipeline. Concretely that is the pass clock
-// (holdContext.Now and the dwell), every SignalHolds placement (HeldSince is
-// measured against the pass clock by both ceiling and ripe), and every
-// SessionState.UpdatedAt write (reclassifyFromTranscript measures the refresh
-// interval against it). Mixing a bare time.Now() into any of those makes two
-// stamps that are supposed to share one timeline disagree, and the symptom is
-// a guard silently short-circuiting rather than anything failing loudly.
-//
-// DELIBERATELY EXEMPT, because they are self-consistent wall-clock pairs that
-// no pipeline guard reads: the deletedSessions tombstone and its prune
-// threshold (session_detector_helpers.go / session_detector_lifecycle.go), and
-// historyTracker timestamps, which pair with record()'s own event stamping, and
-// the decision trace's line stamp (writeTrace), which pairs with it too.
-// Naming them is the point — otherwise a reader cannot tell "deliberately wall
-// clock" from "missed in the sweep".
-func (d *SessionDetector) nowFn() time.Time {
-	if d.now != nil {
-		return d.now()
-	}
-	return time.Now()
-}
-
 // StartDwellForTest records a decided-but-unpublished state change (#1366)
 // with an explicit start time. Exported only so tests outside this package can
 // set up a dwell the ticker then has to notice; production starts one solely
@@ -97,14 +55,6 @@ func (d *SessionDetector) StartDwellForTest(sessionID, current, candidate string
 // through ApplyHook, which always stamps time.Now.
 func (d *SessionDetector) HoldSignalForTest(sessionID string, kind session.SignalKind, at time.Time) {
 	d.signals.Hold(sessionID, kind, session.SignalPayload{}, at)
-}
-
-// CleanupZombies runs a one-shot startup sweep that deletes persisted
-// sessions whose process is provably gone. Call before the daemon starts
-// serving requests so the API never returns stale records inherited from a
-// prior daemon run. Returns the number of sessions deleted.
-func (d *SessionDetector) CleanupZombies() int {
-	return d.pidMgr.CleanupZombies()
 }
 
 // SetRecorder enables lifecycle event recording. When set, the detector and
@@ -268,4 +218,9 @@ func (d *SessionDetector) SetHostGatePIDs(pids map[string]agent.PIDDiscoverFunc)
 func (d *SessionDetector) SetConsentGate(fn func(adapter string) bool) {
 	d.consentGate = fn
 	d.pidMgr.SetConsentGate(fn)
+}
+
+// observeAllowed reports whether the adapter's transcripts may be read.
+func (d *SessionDetector) observeAllowed(adapter string) bool {
+	return d.consentGate == nil || d.consentGate(adapter)
 }

@@ -6,6 +6,10 @@ import (
 	"irrlicht/core/pkg/tailer"
 )
 
+// xmlFieldTaskID is the <task-id> XML field name background-task markers
+// carry in prompt/tool-result text.
+const xmlFieldTaskID = "task-id"
+
 // handleAttachmentEvent extracts task_reminder snapshots into ev.TaskSnapshot
 // and skips the event from the message-content pipeline. Other attachment
 // kinds are ignored. The reminder is Claude Code's authoritative view of which

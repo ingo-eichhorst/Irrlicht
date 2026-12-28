@@ -53,14 +53,6 @@ const staleWorkingRefreshInterval = 5 * time.Second
 // retention window it enforces is days long.
 const finishedSubagentPruneInterval = 10 * time.Minute
 
-// maxIdleProjectResolveAttempts bounds how many refreshStaleSessions ticks
-// retry CWD/project resolution for an idle (waiting/ready) session whose
-// ProjectName never resolved — e.g. mistral-vibe's meta.json sidecar hadn't
-// been written yet at the moment the transcript went quiet (#1021). Without
-// a cap, a session in a non-git cwd, or on an adapter with no sidecar at
-// all, would be re-read on this ticker forever.
-const maxIdleProjectResolveAttempts = 12
-
 // Logger component tags shared by SessionDetector's collaborators, split
 // across this file, the other session_detector_*.go files and the
 // pid_manager*.go files.
@@ -453,6 +445,33 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 	})
 	det.pidMgr.SetChildDeletedHandler(det.reevaluateParent)
 	return det
+}
+
+// nowFn reads this detector's clock. The indirection is what lets a test drive
+// the #1360 ceilings and the #1366 dwell on a virtual timeline; production
+// leaves the field nil and gets time.Now.
+//
+// WHAT MUST COME THROUGH HERE: every instant that is later compared against
+// another instant by the classify pipeline. Concretely that is the pass clock
+// (holdContext.Now and the dwell), every SignalHolds placement (HeldSince is
+// measured against the pass clock by both ceiling and ripe), and every
+// SessionState.UpdatedAt write (reclassifyFromTranscript measures the refresh
+// interval against it). Mixing a bare time.Now() into any of those makes two
+// stamps that are supposed to share one timeline disagree, and the symptom is
+// a guard silently short-circuiting rather than anything failing loudly.
+//
+// DELIBERATELY EXEMPT, because they are self-consistent wall-clock pairs that
+// no pipeline guard reads: the deletedSessions tombstone and its prune
+// threshold (session_detector_helpers.go / session_detector_lifecycle.go), and
+// historyTracker timestamps, which pair with record()'s own event stamping, and
+// the decision trace's line stamp (writeTrace), which pairs with it too.
+// Naming them is the point — otherwise a reader cannot tell "deliberately wall
+// clock" from "missed in the sweep".
+func (d *SessionDetector) nowFn() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
 }
 
 // handleTranscriptEvent dispatches a transcript event to the appropriate handler.

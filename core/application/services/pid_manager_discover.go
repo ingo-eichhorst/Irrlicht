@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -259,4 +260,65 @@ func (pm *PIDManager) inheritPreSessionPID(sessionID string, pid int) bool {
 		return false
 	}
 	return true
+}
+
+// HasLiveProcessInCWD reports whether a live process of adapter's binary
+// currently has cwd as its working directory. Used by the stale-transcript
+// rescue (issue #576): when consent is granted after sessions started, the
+// backfill sweep sees idle transcripts whose process is still alive. Returns
+// false when the lookup is unavailable or fails — "unknown" must preserve
+// the orphan-skip behavior, never force a session into existence. The cwd is
+// canonicalized via EvalSymlinks before the membership test because LiveCWDs
+// builds its set from OS-canonical CWDOf paths, while transcript-derived
+// cwds may carry symlink components (macOS /var → /private/var).
+func (pm *PIDManager) HasLiveProcessInCWD(adapter, cwd string) bool {
+	if pm.liveCWDs == nil || cwd == "" {
+		return false
+	}
+	name, ok := pm.processNames[adapter]
+	if !ok || name == "" {
+		return false
+	}
+	live, err := pm.liveCWDs(name)
+	if err != nil || len(live) == 0 {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = resolved
+	}
+	_, alive := live[cwd]
+	return alive
+}
+
+// StaleTranscriptWriter returns the pid of the live process holding
+// transcriptPath open for writing, for the stale-transcript admission of issue
+// #2081: (pid, nil) for a writer, (0, nil) when the probe found none or was
+// not asked, and an error when the probe could not run.
+//
+// Only an adapter declaring a SharedPIDOwner is asked, because its
+// PIDForSession is a per-session probe: read in each such adapter's pid.go
+// (codex, dsh and muse on 2026-10-11), each one asks
+// processlifecycle.DiscoverPIDByTranscriptWriter about the transcript or its
+// session lock. Muse asks about the lock and then the transcript, so a muse
+// session nobody holds costs two probes. Kiro-ide (#513) reads the session's
+// lease file instead and returns the leasing process only while it is alive
+// with a Kiro IDE argv (kiroide/pid.go) — a holder of that one session, not a
+// writer, and no lsof. Opencode declares one too (#2107),
+// with a cwd-match PIDForSession, and is never asked here: its keys are
+// DB-backed (`?session=`), for which isStaleTranscript is false, so
+// admitStaleTranscript admits before reaching this probe (see
+// agent.Process.SharedPIDOwner). Every other adapter, including
+// claude-code, which writes and closes its transcript, gets (0, nil) and no
+// probe. The probe sits behind the same observe-consent gate as the shared-PID
+// probes. Its darwin cost is the lsof.writer row of the measurement quoted on
+// darwinObserver.HoldsForWriting.
+func (pm *PIDManager) StaleTranscriptWriter(sessionID, adapter, cwd, transcriptPath string) (int, error) {
+	if pm.sharedPIDOwners[adapter] == nil || pm.pidDiscovers[adapter] == nil || !pm.observeAllowed(adapter) {
+		return 0, nil
+	}
+	pid, err := pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)
+	if errors.Is(err, agent.ErrOwnerGone) {
+		return 0, nil // it looked, and nobody holds the transcript
+	}
+	return pid, err
 }

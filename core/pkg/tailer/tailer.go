@@ -9,11 +9,6 @@ import (
 	"irrlicht/core/pkg/capacity"
 )
 
-// eventTypeAgentContinuation is the lifecycle anchor written when an adapter
-// reports that a machine event started a new inference turn. It is not a user
-// event, so it cannot trigger genuine-user-turn cleanup. See issue #1899.
-const eventTypeAgentContinuation = "agent_continuation"
-
 // TranscriptTailer monitors transcript files and computes metrics.
 // Format-specific parsing is delegated to a TranscriptParser.
 type TranscriptTailer struct {
@@ -283,12 +278,6 @@ type TranscriptTailer struct {
 	// back into one number anyway.
 	resumeFingerprint uint64
 }
-
-// rateLimitHistoryCap caps the rolling history at a small number of changed
-// samples. Larger windows blur the slope across burn-rate regime changes; a
-// 5-sample window is responsive to recent activity without being thrown off
-// by a single jumpy reading.
-const rateLimitHistoryCap = 5
 
 // NewTranscriptTailer creates a new tailer for the given transcript path.
 // The parser handles format-specific line parsing; adapter is used for model

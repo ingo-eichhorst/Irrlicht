@@ -171,37 +171,6 @@ func (t *TranscriptTailer) surfaceSporadicMetrics() {
 	t.metrics.SessionError = t.sessionError
 }
 
-// purgeExpiredBackgroundDeadlines drops every clock-bound entry (a Claude
-// Code Monitor task) whose deadline has passed from both openBackgroundProcs
-// and openBackgroundDeadlines — the timeoutMs/ceiling release path from
-// #1982's design ("release on the first of three events"), the other two
-// being the terminal <task-notification> and an explicit
-// KillShell/BashOutput termination, both handled unchanged in
-// applyBackgroundProcessDeltas since #445. Runs every pass, including an
-// empty one, for the same reason computeBackgroundProcessMetrics itself does:
-// a restart must not resurrect an entry whose deadline elapsed while the
-// daemon was down.
-//
-// now is the caller's single wall-clock read for the whole pass (computeMetrics'
-// currentTime) rather than a fresh time.Now() here, so a pass with an open
-// Monitor task doesn't read the clock twice. This path is live-only, like the
-// lsof probe it stands beside: no fixture in replaydata carries a Monitor
-// launch (triage's own `git grep -l "Monitor started" -- replaydata` returned
-// nothing), so BackgroundProcessClockBound — and the HasLiveBackgroundProcess
-// it feeds via applyBackgroundLiveness — is never exercised under replay,
-// matching HasLiveBackgroundProcess's existing live-only contract.
-func (t *TranscriptTailer) purgeExpiredBackgroundDeadlines(now time.Time) {
-	if len(t.openBackgroundDeadlines) == 0 {
-		return
-	}
-	for id, deadline := range t.openBackgroundDeadlines {
-		if !now.Before(deadline) {
-			delete(t.openBackgroundDeadlines, id)
-			delete(t.openBackgroundProcs, id)
-		}
-	}
-}
-
 // computeBackgroundProcessMetrics surfaces background-process bookkeeping.
 // Runs even on an empty pass: the open set can be rehydrated from the ledger
 // after a daemon restart and must surface before any new transcript line

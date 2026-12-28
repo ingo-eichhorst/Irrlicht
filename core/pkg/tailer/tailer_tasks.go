@@ -5,6 +5,36 @@ import (
 	"strconv"
 )
 
+// reconcileTaskSnapshot applies a Claude Code task_reminder snapshot from
+// parsed (when present) to the running tasks slice. Reminders are
+// authoritative over local state:
+//
+//  1. Prune: a local task whose ID is missing from the snapshot is removed.
+//     Claude Code's UI only shows the current batch — when it stops tracking
+//     a task, we drop it too. This both fixes the phantom in_progress bug
+//     from #282 (no entry means no stuck status) and prevents unbounded dot
+//     accumulation in long sessions (#389).
+//  2. Present divergence: for any ID present in the snapshot whose status
+//     differs from local state, the snapshot's status wins. Claude's view
+//     is authoritative whenever it speaks. Safe under transcript ordering
+//     because reminders appear on user turns, after the assistant tool_use
+//     that emitted any deltas for that turn.
+//
+// Snapshots that mention IDs we never saw a TaskCreate for are ignored;
+// the reconcile only acts on pre-existing tasks. Task IDs come from the
+// TaskCreate tool_result (assign_id delta), so they match Claude's
+// numbering even when the tailer started mid-session (issue #615).
+// See issues #282 and #389.
+// eventUnix is the unix-seconds time of a parsed event, 0 when the event
+// carries no timestamp (a 0 CompletedAt means "unstamped", never a stamp at
+// the zero time).
+func eventUnix(parsed *ParsedEvent) int64 {
+	if parsed == nil || parsed.Timestamp.IsZero() {
+		return 0
+	}
+	return parsed.Timestamp.Unix()
+}
+
 func (t *TranscriptTailer) reconcileTaskSnapshot(parsed *ParsedEvent) {
 	if parsed == nil || parsed.TaskSnapshot == nil || len(t.tasks) == 0 {
 		return

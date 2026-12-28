@@ -8,11 +8,6 @@ import (
 	"irrlicht/core/domain/session"
 )
 
-// observeAllowed reports whether the adapter's transcripts may be read.
-func (d *SessionDetector) observeAllowed(adapter string) bool {
-	return d.consentGate == nil || d.consentGate(adapter)
-}
-
 // recordCost is a helper that calls the optional CostTracker and logs but
 // does not propagate errors — cost tracking must never block the detector.
 func (d *SessionDetector) recordCost(state *session.SessionState) {

@@ -334,6 +334,12 @@ func (pm *PIDManager) SetConsentGate(fn func(adapter string) bool) {
 	pm.consentGate = fn
 }
 
+// observeAllowed reports whether adapter's observe consent is granted. A nil
+// gate allows everything, as SessionDetector.observeAllowed does.
+func (pm *PIDManager) observeAllowed(adapter string) bool {
+	return pm.consentGate == nil || pm.consentGate(adapter)
+}
+
 // SetRecorder enables lifecycle event recording on this PIDManager.
 // The shared sequence counter ensures monotonic ordering across the
 // SessionDetector and PIDManager.

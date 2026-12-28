@@ -153,12 +153,6 @@ func (pm *PIDManager) confirmsSharedPID(claim sharedPIDClaim, winnerAdapter stri
 	return probe(claim.cwd, claim.transcriptPath, pid)
 }
 
-// observeAllowed reports whether adapter's observe consent is granted. A nil
-// gate allows everything, as SessionDetector.observeAllowed does.
-func (pm *PIDManager) observeAllowed(adapter string) bool {
-	return pm.consentGate == nil || pm.consentGate(adapter)
-}
-
 func sharedPIDClaimOf(state *session.SessionState) sharedPIDClaim {
 	return sharedPIDClaim{
 		sessionID: state.SessionID, adapter: state.Adapter,

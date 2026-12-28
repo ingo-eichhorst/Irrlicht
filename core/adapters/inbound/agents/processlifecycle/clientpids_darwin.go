@@ -107,30 +107,6 @@ func sortedDistinctPIDs(pids []int) []int {
 	return pids
 }
 
-// lsofProbeRan reports whether an lsof invocation that returned err
-// nevertheless ran and answered. Exit 1 is lsof's "nothing to report", which —
-// on a path herdrClientPIDs has already confirmed exists — is the detached
-// case and not an error. Every other failure is a probe that did not run: the
-// 2s deadline above, a fork failure, a signal (a process killed under an
-// exhausted CPU limit exits 152, measured on this machine), a missing binary.
-// None of them carry information about who is attached, and returning them as
-// "detached" is #1485.
-//
-// Split out so the classification is testable without arranging a real lsof
-// failure — its table of committed cases is the evidence that a revert to
-// `if err != nil` would be caught. runPgrep (process_darwin.go) draws the same
-// distinction for pgrep's exit 1.
-func lsofProbeRan(err error) bool {
-	return probeAnswered(err, lsofNothingToReport)
-}
-
-// lsofNothingToReport is lsof's "I looked and there is nothing to report" exit
-// status. Named because it is the entire per-tool half of lsofProbeRan: the
-// hard half — what separates a child that ran from one that was killed — is
-// probeAnswered's and is shared with every other shellout in this package
-// (#1538).
-const lsofNothingToReport = 1
-
 // herdrClientWriters selects the client PIDs from an lsof table. 'u' counts
 // alongside 'w': it is read/write, which a client's log handle may legitimately
 // be, whereas a plain 'r' reader never is. Split out so the rule is testable

@@ -99,3 +99,18 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 		}
 	}
 }
+
+// CleanupZombies runs a one-shot startup sweep that deletes persisted
+// sessions whose process is provably gone. Call before the daemon starts
+// serving requests so the API never returns stale records inherited from a
+// prior daemon run. Returns the number of sessions deleted.
+func (d *SessionDetector) CleanupZombies() int {
+	return d.pidMgr.CleanupZombies()
+}
+
+// RunPIDLivenessSweepForTest runs one iteration of the liveness sweep
+// synchronously. Intended for tests that need to exercise the sweep's
+// child-cleanup path without waiting for the real 5-second ticker.
+func (d *SessionDetector) RunPIDLivenessSweepForTest() {
+	d.pidMgr.CheckPIDLiveness()
+}
