@@ -510,13 +510,13 @@ record_driver_teardown() {
 tmux_teardown_verdict() {
   [[ -n "$TMUX_LEAKED" || -n "$TMUX_UNREADABLE" ]] || return 0
 
-  local TMUX_MULTI_ERROR
+  local tmux_multi_error
   if [[ -n "$TMUX_LEAKED" ]]; then
-    TMUX_MULTI_ERROR="driver_tmux_session_survived"
+    tmux_multi_error="driver_tmux_session_survived"
   else
-    TMUX_MULTI_ERROR="driver_tmux_teardown_unreadable"
+    tmux_multi_error="driver_tmux_teardown_unreadable"
   fi
-  write_error_manifest "$TMUX_MULTI_ERROR" \
+  write_error_manifest "$tmux_multi_error" \
     "$(jq -nc \
         --argjson tmux_teardown "$TMUX_TEARDOWN_JSON" \
         --arg tmux_teardown_leaked "$TMUX_LEAKED" \
