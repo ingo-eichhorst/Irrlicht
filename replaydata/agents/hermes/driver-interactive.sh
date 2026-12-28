@@ -16,7 +16,7 @@
 #      scripts/drive-<agent>-interactive.sh
 #   sed -i '' 's/hermes/<agent>/g' scripts/drive-<agent>-interactive.sh
 #   chmod +x scripts/drive-<agent>-interactive.sh
-# Then fill the three AGENT-SPECIFIC SEAMS marked TODO(hermes) below by
+# Then fill the blocks marked "AGENT-SPECIFIC SEAM" below by
 # porting from the reference drivers. For the slot-model multi-session arms
 # (restart / resume / reset_session / start_session / session) read a slot-model
 # driver — drive-codex-interactive.sh or drive-gemini-cli-interactive.sh;
