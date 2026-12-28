@@ -517,7 +517,7 @@ type ParserStateProvider interface {
 
       <h3 id="iface-piddiscover">PID discovery &mdash; <code>agent.PIDDiscoverFunc</code></h3>
 
-      <p>Defined in <code>core/domain/agent/discovery.go</code>. Each adapter maps a live session back to the OS process that owns it; strategies vary (CWD-based for Claude Code, transcript-writer for Codex/Pi). The <code>disambiguate</code> callback picks one PID when multiple candidates match.</p>
+      <p>Defined in <code>core/domain/agent/discovery.go</code>. Each adapter maps a live session back to the OS process that owns it; strategies vary (CWD-based for Claude Code, transcript-writer for Codex/Pi). The <code>disambiguate</code> callback picks one PID when multiple candidates match. <code>(0, nil)</code> means nobody was found. <code>agent.ErrOwnerGone</code> means more: the agent's own files name the process, and it has ended, so the daemon removes the session.</p>
 
 <pre><code>type PIDDiscoverFunc func(
     cwd, transcriptPath string,

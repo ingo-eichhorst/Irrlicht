@@ -81,8 +81,9 @@ func Agent() agent.Agent {
 					"beside each for the model, its context window, the working directory " +
 					"and status. Reads the " +
 					"lease files under ~/.kiro/session-leases/ to tell Kiro IDE sessions " +
-					"from kiro-cli ones in the same store and to bind a session to the " +
-					"Kiro process serving it. Read-only — no file is ever modified. " +
+					"from kiro-cli ones in the same store, to bind a session to the " +
+					"Kiro process serving it, and to remove a session whose Kiro process " +
+					"has ended. Read-only — no file is ever modified. " +
 					"Toggling off stops all reading immediately.",
 			},
 		},

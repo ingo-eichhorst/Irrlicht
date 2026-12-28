@@ -1,9 +1,20 @@
 package agent
 
+import "errors"
+
+// ErrOwnerGone is a PIDDiscoverFunc's answer for a session whose process is
+// provably gone: the agent's own files name the process the session belongs
+// to, and that process has ended. The daemon removes an unbound session on it
+// (PIDManager.retryDiscoverPID), so a function returns it only with that proof.
+// "Found nobody" stays (0, nil), and so does a record or a process that could
+// not be read.
+var ErrOwnerGone = errors.New("the session's owner process is gone")
+
 // PIDDiscoverFunc discovers the PID owning a session. Each adapter provides
 // its own implementation (e.g. CWD-based for Claude Code, transcript-writer
 // for Codex/Pi). The disambiguate callback selects one PID when multiple
-// candidates match.
+// candidates match. An adapter whose files prove that the owner is gone may
+// answer ErrOwnerGone; today only kiro-ide does.
 type PIDDiscoverFunc func(cwd, transcriptPath string, disambiguate func([]int) int) (int, error)
 
 // SharedPIDOwnerFunc confirms that one session still owns a PID that another

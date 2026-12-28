@@ -1010,7 +1010,11 @@ func (pm *PIDManager) StaleTranscriptWriter(sessionID, adapter, cwd, transcriptP
 	if pm.sharedPIDOwners[adapter] == nil || pm.pidDiscovers[adapter] == nil || !pm.observeAllowed(adapter) {
 		return 0, nil
 	}
-	return pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)
+	pid, err := pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)
+	if errors.Is(err, agent.ErrOwnerGone) {
+		return 0, nil // it looked, and nobody holds the transcript
+	}
+	return pid, err
 }
 
 // isStartupZombie returns true for sessions whose process is provably gone.
@@ -1451,9 +1455,16 @@ func (pm *PIDManager) claimedPIDs(excludeSessionID string) map[int]bool {
 // the same process starts a new transcript). Returns true if a PID was found
 // and the session may have it (claimRefused).
 func (pm *PIDManager) TryDiscoverPID(sessionID, cwd, transcriptPath, adapter string) bool {
+	found, _ := pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter)
+	return found
+}
+
+// tryDiscoverPID is TryDiscoverPID that also returns the adapter's error, for
+// the caller that acts on agent.ErrOwnerGone (retryDiscoverPID).
+func (pm *PIDManager) tryDiscoverPID(sessionID, cwd, transcriptPath, adapter string) (bool, error) {
 	state, _ := pm.repo.Load(sessionID)
 	if state != nil && state.PID > 0 {
-		return true
+		return true, nil
 	}
 
 	// Pre-sessions encode their PID in the session ID by construction
@@ -1470,22 +1481,24 @@ func (pm *PIDManager) TryDiscoverPID(sessionID, cwd, transcriptPath, adapter str
 			pm.log.LogInfo(logComponentSessionDetector, sessionID,
 				fmt.Sprintf("encoded pid %d for %s pre-session", pid, adapter))
 			pm.HandlePIDAssigned(pid, sessionID)
-			return true
+			return true, nil
 		}
-		return false
+		return false, nil
 	}
 
 	if pm.pw == nil {
-		return false
+		return false, nil
 	}
-	pid := pm.DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath)
-	return pm.assignPID(pid, sessionID, fmt.Sprintf("discovered pid %d for %s session", pid, adapter))
+	pid, err := pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)
+	if err != nil {
+		return false, err
+	}
+	return pm.assignPID(pid, sessionID, fmt.Sprintf("discovered pid %d for %s session", pid, adapter)), nil
 }
 
 // DiscoverPIDOnly runs adapter's PID discovery for a session and returns the
-// PID it names, or 0, without assigning it. TryDiscoverPID assigns what it
-// returns; AllowsSession and replaced-session revival (issue #2059) only use
-// it as evidence.
+// PID it names, or 0, without assigning it (TryDiscoverPID does that).
+// AllowsSession and replaced-session revival (issue #2059) use it as evidence.
 func (pm *PIDManager) DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath string) int {
 	pid, err := pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)
 	if err != nil || pid <= 0 {
@@ -1499,9 +1512,9 @@ func (pm *PIDManager) DiscoverPIDOnly(sessionID, adapter, cwd, transcriptPath st
 var errNoPIDDiscovery = errors.New("adapter declares no pid discovery")
 
 // discoverOwner runs adapter's PID discovery for a session and returns its
-// answer uncollapsed — an owner, (0, nil) for "looked and found nobody", or
-// an error — for the caller that must tell "nobody" from "could not ask"
-// (endReleasedRoot). DiscoverPIDOnly folds the last two into 0.
+// answer uncollapsed: an owner; (0, nil) for "looked and found nobody";
+// agent.ErrOwnerGone for "the owner has provably ended"; or any other error for
+// "could not ask". DiscoverPIDOnly folds the last three into 0.
 func (pm *PIDManager) discoverOwner(sessionID, adapter, cwd, transcriptPath string) (int, error) {
 	discover := pm.pidDiscovers[adapter]
 	if discover == nil {
@@ -1556,17 +1569,43 @@ func (pm *PIDManager) DiscoverPIDWithRetry(sessionID, cwd, transcriptPath, adapt
 }
 
 // retryDiscoverPID is DiscoverPIDWithRetry's delayed attempts.
+//
+// When the last one answers agent.ErrOwnerGone, the session is removed: its
+// process ended before the daemon could watch it, so no exit will ever arrive,
+// and a turn that was open then reads working until the ready TTL (#2192). Only
+// the last answer counts. The attempts before it are the time an agent has to
+// put its own record in place of the dead process's, for a session a user has
+// just reopened.
 func (pm *PIDManager) retryDiscoverPID(sessionID, cwd, transcriptPath, adapter string) {
+	var err error
 	for _, delay := range []time.Duration{500 * time.Millisecond, 1 * time.Second, 2 * time.Second} {
 		time.Sleep(delay)
 		state, _ := pm.repo.Load(sessionID)
 		if state == nil || state.PID > 0 {
 			return
 		}
-		if pm.TryDiscoverPID(sessionID, cwd, transcriptPath, adapter) {
+		var found bool
+		if found, err = pm.tryDiscoverPID(sessionID, cwd, transcriptPath, adapter); found {
 			return
 		}
 	}
+	if errors.Is(err, agent.ErrOwnerGone) {
+		pm.endOwnerlessRoot(sessionID)
+	}
+}
+
+// endOwnerlessRoot removes sessionID and its children, unless it has been bound
+// to a process since, or is a child: a subagent runs in its parent's process and
+// ends with it. It reads the row under assignMu, like stillBoundTo.
+func (pm *PIDManager) endOwnerlessRoot(sessionID string) {
+	pm.assignMu.Lock()
+	state, err := pm.repo.Load(sessionID)
+	ownerless := err == nil && state != nil && state.PID == 0 && state.ParentSessionID == ""
+	pm.assignMu.Unlock()
+	if !ownerless {
+		return
+	}
+	pm.deleteWithChildren(state, "owner process is gone, by the agent's own record — pid discovery")
 }
 
 // OfferPreSessionPID records that sessionID retired the pre-session for pid, so

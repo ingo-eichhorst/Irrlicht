@@ -147,8 +147,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "StaleTranscriptWriter naming a writer for a rollout nobody holds" \
   "$PM_FILE" \
-  $'\treturn pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)' \
-  $'\tpid, _ := pm.discoverOwner(sessionID, adapter, cwd, transcriptPath)\n\treturn max(pid, 1), nil' \
+  $'nobody holds the transcript\n\t}\n\treturn pid, err' \
+  $'nobody holds the transcript\n\t}\n\treturn max(pid, 1), nil' \
   "$PKG" \
   "^TestSessionDetector_StaleUnheldCodexRootIsStillSkipped\$" \
   "no process holds its rollout open"

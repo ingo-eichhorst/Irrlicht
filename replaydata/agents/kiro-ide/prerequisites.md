@@ -81,7 +81,10 @@ them:
 - **Ends** (`exit_clean`, `sigkill`, `restart`). Kiro removes the lease of a chat
   when it quits. After a KILL the lease stays and names a process that is gone,
   and neither the next start nor the next quit of Kiro on that store removes it.
-  A new start opens a new chat.
+  A new start opens a new chat. When the user opens the killed chat again from
+  the session list, Kiro first puts its own lease in place of the old one, 0.06 s
+  after the click, and then ends the open turn with `turn_end` `cancelled`. It
+  touches a lease that it holds every 30 s.
 - **Permission.** A new `<D>` runs in the mode "Accept file changes"
   (`policyPreset: ["edit-workspace"]` in `session.json`). It lets the agent read
   and write files of the workspace unasked, and asks before a shell command. The

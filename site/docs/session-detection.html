@@ -189,7 +189,7 @@
       <ul>
         <li><strong>Transcript location:</strong> <code>~/.kiro/sessions/&lt;workspace-hash&gt;/&lt;session-id&gt;/messages.jsonl</code>, with the model, working directory and status in the <code>session.json</code> beside it</li>
         <li>Kiro CLI's V3 chat writes the same store, so a session is claimed only when a lease under <code>~/.kiro/session-leases/</code> names the IDE or, without a lease, when its system prompt names the IDE as the client</li>
-        <li>A lease also names the process: every chat of a Kiro window binds to that window's extension host</li>
+        <li>A lease also names the process: every chat of a Kiro window binds to that window's extension host. A lease that a killed Kiro left behind names a process that is gone, and the daemon removes such a chat a few seconds after it lists it</li>
         <li><strong>Adapter name:</strong> <code>kiro-ide</code></li>
       </ul>
 
