@@ -95,6 +95,11 @@ import (
 	"time"
 )
 
+const (
+	headerContentType = "Content-Type"
+	contentTypeJSON   = "application/json"
+)
+
 // modelsCatalogBody is the verbatim response body this machine's muse cached
 // for its meta/tbh model catalog (~/.local/share/muse/model-catalog), used to
 // answer the GET /muse-code/models startup probe.
@@ -133,13 +138,13 @@ func main() {
 	mux.HandleFunc("/responses", cfg.handleResponses)
 	mux.HandleFunc("/muse-code/models", func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("GET /muse-code/models — serving cached catalog")
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(headerContentType, contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, modelsCatalogBody)
 	})
 	mux.HandleFunc("/muse-code/config", func(w http.ResponseWriter, r *http.Request) {
 		log.Printf("GET %s — serving cached feature-config", r.URL.String())
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(headerContentType, contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, featureConfigBody)
 	})
@@ -206,7 +211,7 @@ func (c *failureConfig) handleResponses(w http.ResponseWriter, r *http.Request) 
 // classification, so the body content is realism/log value only, not load-
 // bearing for muse's retry decision.
 func (c *failureConfig) writeFailure(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, contentTypeJSON)
 	w.WriteHeader(c.status)
 	payload, err := json.Marshal(map[string]any{
 		"error": map[string]any{"type": c.errType, "message": c.errMsg, "code": c.errType},
@@ -225,7 +230,7 @@ func (c *failureConfig) writeFailure(w http.ResponseWriter) {
 // .last_wire_event_type` — terminating in "response.completed", which is
 // what IsAgentDone()-equivalent logic in muse's client watches for.
 func streamHappyPath(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set(headerContentType, "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)

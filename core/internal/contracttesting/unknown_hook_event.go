@@ -220,7 +220,7 @@ func assertUnknownReportedOnce(t reporter, r UnknownEventReceiver, rut UnknownEv
 // the event name.
 func unknownEventTranscript(t *testing.T, r UnknownEventReceiver) string {
 	t.Helper()
-	return r.WriteTranscript(t, mkSubdir(t, r.Root(t), "in-tree"))
+	return r.WriteTranscript(t, mkSubdir(t, r.Root(t), inTreeDir))
 }
 
 // reusableEventName derives a name that is stable for one adapter, for the
@@ -360,7 +360,9 @@ func (l *recordingLogger) LogError(eventType, sessionID, errorMsg string) {
 	l.append("error", eventType, sessionID, errorMsg)
 }
 
-func (l *recordingLogger) LogProcessingTime(string, string, int64, int, string) {}
+func (l *recordingLogger) LogProcessingTime(string, string, int64, int, string) {
+	// Not recorded: lines holds the log messages an obligation searches.
+}
 
 func (l *recordingLogger) Close() error { return nil }
 

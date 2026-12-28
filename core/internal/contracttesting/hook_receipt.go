@@ -107,11 +107,11 @@ func AssertHookReceiptObserved(t *testing.T, r HookReceiptReceiver) {
 	// being recorded as the obligation firing (#1479). The arms grade, and
 	// nothing else, so a negative self-test can drive one (#1497).
 	t.Run("recognized_event_counts_one", func(t *testing.T) {
-		transcript := receiptTranscript(t, r, "in-tree")
+		transcript := receiptTranscript(t, r, inTreeDir)
 		assertReceiptCounted(realT(t), r, r.New(t, &recordingLogger{}), transcript, r.KnownEvent)
 	})
 	t.Run("unrecognized_event_counts_too", func(t *testing.T) {
-		transcript := receiptTranscript(t, r, "in-tree")
+		transcript := receiptTranscript(t, r, inTreeDir)
 		assertReceiptCounted(realT(t), r, r.New(t, &recordingLogger{}), transcript, receiptUnknownEvent)
 	})
 	t.Run("confinement_rejected_request_counts_too", func(t *testing.T) {
@@ -123,7 +123,7 @@ func AssertHookReceiptObserved(t *testing.T, r HookReceiptReceiver) {
 		assertReceiptCountedOutOfTree(realT(t), r, r.New(t, &recordingLogger{}), outside)
 	})
 	t.Run("consent_denied_request_is_not_counted", func(t *testing.T) {
-		transcript := receiptTranscript(t, r, "in-tree")
+		transcript := receiptTranscript(t, r, inTreeDir)
 		assertDeniedNotCounted(realT(t), r, r.NewDenied(t, &recordingLogger{}), transcript)
 	})
 }

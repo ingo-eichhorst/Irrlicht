@@ -467,14 +467,24 @@ func subagentsOf(subs []*session.SessionState, excludes bool, unavailable map[st
 	return out
 }
 
+// Dotted paths of a session's nullable numbers below its own prefix, as they
+// appear in `unavailable`: tokensPath takes a token type's name.
+const (
+	tokensPath = "tokens."
+	costPath   = "cost.usd"
+)
+
+// noUsageYet is the reason while a session has no metrics at all.
+const noUsageYet = "no usage observed for this session yet"
+
 // withheld nulls one session's counts and cost because its adapter has not
 // established that they exclude its listed subagents.
 func withheld(r nullReasons) (tokenCounts, usageCost) {
 	reason := fmt.Sprintf("the %s adapter has not established that a parent's counts exclude its listed subagents", r.adapter)
 	for _, f := range tokenFields {
-		r.into[r.prefix+"tokens."+f.name] = reason
+		r.into[r.prefix+tokensPath+f.name] = reason
 	}
-	r.into[r.prefix+"cost.usd"] = reason
+	r.into[r.prefix+costPath] = reason
 	return tokenCounts{}, usageCost{}
 }
 
@@ -486,7 +496,7 @@ func withheld(r nullReasons) (tokenCounts, usageCost) {
 func elapsedOf(m *session.SessionMetrics, unavailable map[string]string) *float64 {
 	switch {
 	case m == nil:
-		unavailable["elapsed_seconds"] = "no usage observed for this session yet"
+		unavailable["elapsed_seconds"] = noUsageYet
 	case m.ElapsedSeconds <= 0:
 		unavailable["elapsed_seconds"] = "no elapsed time measured for this session yet"
 	default:
@@ -537,9 +547,9 @@ var tokenFields = []struct {
 func accountUsage(m *session.SessionMetrics, r nullReasons) (tokenCounts, usageCost) {
 	if m == nil {
 		for _, f := range tokenFields {
-			r.into[r.prefix+"tokens."+f.name] = "no usage observed for this session yet"
+			r.into[r.prefix+tokensPath+f.name] = noUsageYet
 		}
-		r.into[r.prefix+"cost.usd"] = "no usage observed for this session yet"
+		r.into[r.prefix+costPath] = noUsageYet
 		return tokenCounts{}, usageCost{}
 	}
 	return tokensOf(m, r), costOf(m, r)
@@ -551,7 +561,7 @@ func tokensOf(m *session.SessionMetrics, r nullReasons) tokenCounts {
 	var tokens tokenCounts
 	cov := m.UsageCoverage
 	for _, f := range tokenFields {
-		key := r.prefix + "tokens." + f.name
+		key := r.prefix + tokensPath + f.name
 		switch {
 		case cov == nil:
 			r.into[key] = fmt.Sprintf("the %s adapter does not declare which token types it counts", r.adapter)
@@ -569,9 +579,9 @@ func tokensOf(m *session.SessionMetrics, r nullReasons) tokenCounts {
 
 // costOf prints the cost only when its provenance vouches for it: nothing
 // unpriced, and a table price only over a complete set of counted token
-// types. The cost's dotted path is r's prefix plus "cost.usd".
+// types. The cost's dotted path is r's prefix plus costPath.
 func costOf(m *session.SessionMetrics, r nullReasons) usageCost {
-	key := r.prefix + "cost.usd"
+	key := r.prefix + costPath
 	if reason := unvouchedCost(m, r.adapter); reason != "" {
 		r.into[key] = reason
 		return usageCost{}

@@ -78,6 +78,9 @@ const tokenReloadInterval = 2 * time.Second
 // against a stripped prefix to detect the bare (no-path) form.
 const tokensFileFlag = "tokens-file"
 
+// dataDirFlagName names the state directory on serve, token and enroll alike.
+const dataDirFlagName = "data-dir"
+
 // allowUnauthenticatedFlag is the name of the flag that lets a relay without
 // tokens listen beyond loopback.
 const allowUnauthenticatedFlag = "allow-unauthenticated"
@@ -151,7 +154,7 @@ func parseServeFlags(args []string) serveConfig {
 	allowUnauthenticated := fs.Bool(allowUnauthenticatedFlag, false, "start on an address beyond loopback with --auth off: anyone who can reach it reads every session and can send sessions as a daemon")
 	publicURL := fs.String("public-url", "", "phone-reachable HTTPS origin used for Elfdans QR pairing (for example https://relay.example.com)")
 	originAllowlist := fs.String("origin-allowlist", "", "comma-separated hosts the relay is reached under: allowed as Origin of browser WS clients (empty = loopback origins only) and, with --auth off, as Host of any request")
-	dataDirFlag := fs.String("data-dir", "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
+	dataDirFlag := fs.String(dataDirFlagName, "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
 	vapidSubject := fs.String("vapid-subject", os.Getenv(envVAPIDSubject), "contact `uri` signed into every push JWT as the VAPID sub claim: mailto: or https: (RFC 8292 §2.1); empty uses "+defaultVAPIDSubject)
 	def := defaultLimits()
 	maxMsgBytes := fs.Int64("max-msg-bytes", envInt64(envMaxMsgBytes, def.maxMsgBytes), "max inbound WebSocket message size in bytes (0 disables)")
@@ -502,7 +505,7 @@ func runToken(args []string) {
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("irrlichtrelay token "+sub, flag.ExitOnError)
 	tokensFile := fs.String(tokensFileFlag, "", "path to the tokens file (default: <data-dir>/tokens.json)")
-	dataDirFlag := fs.String("data-dir", "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
+	dataDirFlag := fs.String(dataDirFlagName, "", "state directory for the tokens file (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
 	label := fs.String("label", "", "human label for the issued token (issue only)")
 	workspace := fs.String("workspace", "", "tenant workspace the issued token is scoped to (issue only; empty = default single-tenant workspace)")
 	_ = fs.Parse(rest)
@@ -530,7 +533,7 @@ func runEnroll(args []string) {
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("irrlichtrelay enroll "+sub, flag.ExitOnError)
-	dataDirFlag := fs.String("data-dir", "", "state directory for the enrollment code store (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
+	dataDirFlag := fs.String(dataDirFlagName, "", "state directory for the enrollment code store (default: $IRRLICHT_HOME or ~/.local/share/irrlicht)")
 	label := fs.String("label", "", "human label for the desktop being enrolled (new only)")
 	workspace := fs.String("workspace", "", "tenant workspace the enrolled desktop's token is scoped to (new only; empty = default single-tenant workspace)")
 	publicURL := fs.String("public-url", "", "phone-reachable HTTPS origin the printed enrollment URL is built from (for example https://relay.example.com); matches the serving relay's --public-url")

@@ -60,6 +60,14 @@ const (
 	LayerUser    = "user"
 )
 
+// configDirName is the directory a project and the home directory keep Claude
+// Code's settings in, and sharedFileName and localFileName are the files in it.
+const (
+	configDirName  = ".claude"
+	sharedFileName = "settings.json"
+	localFileName  = "settings.local.json"
+)
+
 // Source is one settings document Claude Code applies to a session.
 type Source struct {
 	// Layer is one of the Layer* constants.
@@ -113,7 +121,7 @@ func Sources(in Inputs) []Source {
 	if in.CWD == "" {
 		out = append(out, Source{Layer: LayerProject})
 	} else {
-		out = append(out, Source{Layer: LayerProject, Path: filepath.Join(in.CWD, ".claude", "settings.json")})
+		out = append(out, Source{Layer: LayerProject, Path: filepath.Join(in.CWD, configDirName, sharedFileName)})
 	}
 	out = append(out, userSource(in))
 	return out
@@ -161,7 +169,7 @@ func localSources(in Inputs) []Source {
 	if in.CWD == "" {
 		return []Source{{Layer: LayerLocal}}
 	}
-	startFile := Source{Layer: LayerLocal, Path: filepath.Join(in.CWD, ".claude", "settings.local.json")}
+	startFile := Source{Layer: LayerLocal, Path: filepath.Join(in.CWD, configDirName, localFileName)}
 	root, ok := repoRoot(in.CWD)
 	if !ok {
 		return []Source{{Layer: LayerLocal}}
@@ -169,7 +177,7 @@ func localSources(in Inputs) []Source {
 	if root == "" || samePath(root, in.Home) {
 		return []Source{startFile}
 	}
-	rootFile := Source{Layer: LayerLocal, Path: filepath.Join(root, ".claude", "settings.local.json")}
+	rootFile := Source{Layer: LayerLocal, Path: filepath.Join(root, configDirName, localFileName)}
 	if samePath(root, in.CWD) {
 		return []Source{rootFile}
 	}
@@ -184,11 +192,11 @@ func userSource(in Inputs) Source {
 		if !filepath.IsAbs(in.ConfigDir) {
 			return Source{Layer: LayerUser}
 		}
-		return Source{Layer: LayerUser, Path: filepath.Join(in.ConfigDir, "settings.json")}
+		return Source{Layer: LayerUser, Path: filepath.Join(in.ConfigDir, sharedFileName)}
 	case in.Home == "":
 		return Source{Layer: LayerUser}
 	}
-	return Source{Layer: LayerUser, Path: filepath.Join(in.Home, ".claude", "settings.json")}
+	return Source{Layer: LayerUser, Path: filepath.Join(in.Home, configDirName, sharedFileName)}
 }
 
 func samePath(a, b string) bool {

@@ -39,6 +39,7 @@ const (
 	modelGPT53Codex          = "gpt-5.3-codex"
 	modelClaudeSonnet4Dated  = "anthropic.claude-sonnet-4-20250514-v1:0"
 	modelGPTOSS120BSlash     = "openai/gpt-oss-120b"
+	modelGrok46              = "grok-4.6"
 )
 
 var modelAliases = map[string]string{
@@ -219,16 +220,16 @@ var modelAliases = map[string]string{
 	// Grokbot auto-router — codeburn routes it to "grok-4.6", which the
 	// LiteLLM snapshot does not ship yet (checked against the capacity cache
 	// for v0.6.5), so it resolves to a zero-value capacity until it does.
-	"grokbot-auto": "grok-4.6",
+	"grokbot-auto": modelGrok46,
 	// Grok bot surfaces and Cursor's Grok reasoning tiers (codeburn sync for
 	// v0.6.6) — same "grok-4.6" canonical, same zero-value capacity.
-	"grok-bot-automation":       "grok-4.6",
-	"grok-bot-cua":              "grok-4.6",
-	"grok-bot-default":          "grok-4.6",
-	"grok-4.6-high":             "grok-4.6",
-	"grok-4.6-high-fast":        "grok-4.6",
-	"cursor-grok-4.6-high":      "grok-4.6",
-	"cursor-grok-4.6-high-fast": "grok-4.6",
+	"grok-bot-automation":       modelGrok46,
+	"grok-bot-cua":              modelGrok46,
+	"grok-bot-default":          modelGrok46,
+	"grok-4.6-high":             modelGrok46,
+	"grok-4.6-high-fast":        modelGrok46,
+	"cursor-grok-4.6-high":      modelGrok46,
+	"cursor-grok-4.6-high-fast": modelGrok46,
 
 	// Human-readable display-name forms emitted by some frontends.
 	"Claude Sonnet 4.6": modelClaudeSonnet46,

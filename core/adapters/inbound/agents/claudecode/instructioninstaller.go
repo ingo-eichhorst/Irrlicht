@@ -55,8 +55,9 @@ const sentinelSuffix = ") -->"
 // strings — never on a generic `<!--` scan — so the marker example comment
 // nested inside the block can't confuse block detection.
 const (
-	taskEtaBeginSentinel = ManagedBlockSentinelPrefix + "task-eta" + sentinelSuffix
-	taskEtaEndSentinel   = managedBlockEndPrefix + "task-eta" + sentinelSuffix
+	taskEtaBlockName     = "task-eta"
+	taskEtaBeginSentinel = ManagedBlockSentinelPrefix + taskEtaBlockName + sentinelSuffix
+	taskEtaEndSentinel   = managedBlockEndPrefix + taskEtaBlockName + sentinelSuffix
 )
 
 // descriptionFieldLiteral is the backtick-quoted "`description`" carrier name
@@ -144,8 +145,9 @@ which the user reads.
 // start. The tailer's ScanTaskSummary is left tolerant so an older marker in a
 // live transcript still parses harmlessly.
 const (
-	taskSummaryBeginSentinel = ManagedBlockSentinelPrefix + "task-summary" + sentinelSuffix
-	taskSummaryEndSentinel   = managedBlockEndPrefix + "task-summary" + sentinelSuffix
+	taskSummaryBlockName     = "task-summary"
+	taskSummaryBeginSentinel = ManagedBlockSentinelPrefix + taskSummaryBlockName + sentinelSuffix
+	taskSummaryEndSentinel   = managedBlockEndPrefix + taskSummaryBlockName + sentinelSuffix
 )
 
 // Sentinels delimiting the (now-retired) task-question managed block (issue
@@ -189,8 +191,9 @@ const (
 // and the replay path) so a live session still running an older CLAUDE.md, and
 // every frozen replaydata transcript, keep parsing exactly as before.
 const (
-	taskQuestionBeginSentinel = ManagedBlockSentinelPrefix + "task-question" + sentinelSuffix
-	taskQuestionEndSentinel   = managedBlockEndPrefix + "task-question" + sentinelSuffix
+	taskQuestionBlockName     = "task-question"
+	taskQuestionBeginSentinel = ManagedBlockSentinelPrefix + taskQuestionBlockName + sentinelSuffix
+	taskQuestionEndSentinel   = managedBlockEndPrefix + taskQuestionBlockName + sentinelSuffix
 )
 
 // claudeMemoryDisplayPath is the instruction file as the consent copy shows it
@@ -285,7 +288,7 @@ type managedInstructionBlock struct {
 // the list are derived here rather than restated there.
 var installedInstructionBlocks = []managedInstructionBlock{
 	{
-		name:      "task-eta",
+		name:      taskEtaBlockName,
 		begin:     taskEtaBeginSentinel,
 		end:       taskEtaEndSentinel,
 		content:   managedTaskEtaBlock,
@@ -299,8 +302,8 @@ var installedInstructionBlocks = []managedInstructionBlock{
 // the installed list alone, so a retired block cannot be presented as something
 // irrlicht writes.
 var retiredInstructionBlocks = []managedInstructionBlock{
-	{name: "task-summary", begin: taskSummaryBeginSentinel, end: taskSummaryEndSentinel},
-	{name: "task-question", begin: taskQuestionBeginSentinel, end: taskQuestionEndSentinel},
+	{name: taskSummaryBlockName, begin: taskSummaryBeginSentinel, end: taskSummaryEndSentinel},
+	{name: taskQuestionBlockName, begin: taskQuestionBeginSentinel, end: taskQuestionEndSentinel},
 }
 
 // instructionsTouched renders the Touches line of the instructions permission —

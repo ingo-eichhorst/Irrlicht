@@ -44,6 +44,10 @@ func assertHookStatus2xx(t reporter, rec *httptest.ResponseRecorder, what string
 	}
 }
 
+// inTreeDir names the directory below the declared root that a transcript the
+// receiver must accept is written to.
+const inTreeDir = "in-tree"
+
 // mkSubdir creates and returns root/name. Transcripts sit some levels below the
 // root in every real layout, so the fixtures do too.
 func mkSubdir(t *testing.T, root, name string) string {

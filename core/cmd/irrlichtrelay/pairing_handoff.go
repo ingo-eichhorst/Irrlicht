@@ -155,7 +155,7 @@ func registerPairingHandoffRoutes(mux *http.ServeMux, handoff pairingHandoff) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set(headerContentType, "text/html; charset=utf-8")
 		_ = pairingPageTemplate.Execute(w, struct{ Code string }{Code: code})
 	})
 	mux.HandleFunc("GET /pair/{code}/manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +180,7 @@ func registerPairingHandoffRoutes(mux *http.ServeMux, handoff pairingHandoff) {
 			ThemeColor: "#080c16", BackgroundColor: "#080c16",
 			Icons: []any{map[string]string{"src": "/elfdans-icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 		}
-		w.Header().Set("Content-Type", "application/manifest+json")
+		w.Header().Set(headerContentType, "application/manifest+json")
 		_ = json.NewEncoder(w).Encode(manifest)
 	})
 }
@@ -204,7 +204,7 @@ func registerEnrollHandoffRoute(mux *http.ServeMux, handoff pairingHandoff) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set(headerContentType, "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "Irrlicht enrollment code: %s\n\nPaste this URL into the desktop app's enrollment field to finish joining this relay. The code expires 10 minutes after it was minted and can be used once.\n", code)
 	})
 }

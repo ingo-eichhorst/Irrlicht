@@ -272,9 +272,15 @@ func (l *RecordingLogger) LogError(eventType, _, msg string) {
 	l.errors = append(l.errors, msg)
 }
 
-func (l *RecordingLogger) LogInfo(string, string, string) {}
+// LogInfo is inert.
+func (l *RecordingLogger) LogInfo(string, string, string) {
+	// Not recorded: see LogError.
+}
 
-func (l *RecordingLogger) LogProcessingTime(string, string, int64, int, string) {}
+// LogProcessingTime is inert.
+func (l *RecordingLogger) LogProcessingTime(string, string, int64, int, string) {
+	// Not recorded: see LogError.
+}
 
 func (l *RecordingLogger) Close() error { return nil }
 
