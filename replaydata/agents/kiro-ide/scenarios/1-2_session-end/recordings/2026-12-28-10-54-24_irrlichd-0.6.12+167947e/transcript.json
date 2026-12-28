@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataModelVersion": 1,
+  "id": "sess_742841e0-cdad-4bd7-93bd-080ee9fbda18",
+  "title": "One",
+  "agentMode": "vibe",
+  "workspacePaths": [
+    "/workspace"
+  ],
+  "rootPaths": [
+    "/workspace"
+  ],
+  "createdAt": "2026-12-28T09:54:24.408Z",
+  "lastModifiedAt": "2026-12-28T09:54:26.225Z",
+  "modelId": "qwen3-coder-next",
+  "modelNamedBy": {
+    "modelId": "qwen3-coder-next",
+    "by": "client"
+  },
+  "autopilot": true,
+  "workflowLaunch": "when-asked",
+  "contextSnapshotModelDisplay": {
+    "modelId": "qwen3-coder-next",
+    "display": "Qwen3 Coder Next"
+  },
+  "skillCatalogueContextWindow": {
+    "modelId": "qwen3-coder-next",
+    "tokens": 256000
+  },
+  "semanticReviewEnabled": true,
+  "disableAutoCompaction": false,
+  "ftaEnabled": false,
+  "workflowsEnabled": false,
+  "codeReviewEnabled": false,
+  "specPlanEnabled": false,
+  "specWorkflow": "quick",
+  "specSkipClarificationEnabled": true,
+  "memoryConfig": {
+    "mode": "disabled",
+    "reflection": false
+  },
+  "memoryConfigSource": "legacy",
+  "memoryToolProfile": "legacy",
+  "status": "idle",
+  "_meta": {
+    "kiro": {
+      "policyPreset": [
+        "edit-workspace"
+      ],
+      "shellType": "zsh",
+      "settings": {
+        "workflows": {
+          "enabled": false
+        },
+        "goal": {
+          "enabled": false
+        },
+        "codeReview": {
+          "enabled": false
+        },
+        "compaction": {
+          "enabled": false,
+          "autoCompactionThreshold": 80
+        }
+      }
+    }
+  }
+}

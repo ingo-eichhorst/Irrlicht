@@ -4,7 +4,9 @@
 //   node chat.mjs state <port>          one word: no-chat | no-model-menu | ready
 //   node chat.mjs pick-model <port>     choose the cheapest model; prints
 //                                       <name><TAB><credit factor>
-//   node chat.mjs send <port>           type stdin into the chat and press Enter
+//   node chat.mjs session <port>        the session id of the chat on show
+//   node chat.mjs new-session <port>    open another chat; prints its session id
+//   node chat.mjs send <port> <id>      type stdin into that chat, press Enter
 //
 // It reads the page only to act on it. What a recording says happened comes
 // from the session store on disk, never from here.
@@ -19,18 +21,26 @@
 // Signed out, the editor is there all the same and only the model menu is
 // missing — so `no-model-menu` is what "nobody is signed in" looks like, and an
 // editor alone proves nothing about the account.
+//
+// The panel shows one chat at a time. Each has a tab, and the tab carries the
+// session id that is also the name of its directory in the store (2026-12-28).
 
 const CALL_LIMIT_MS = Number(process.env.KIRO_CALL_LIMIT_MS ?? 10_000); // shortened by the test only
 // Both as expressions the page evaluates.
 const EDITOR = 'document.querySelector(".ProseMirror")';
 const MENU_BUTTON = 'document.querySelector("button.model-selector-trigger")';
+const NEW_SESSION_BUTTON = 'document.querySelector("button[aria-label=\\"New session\\"]")';
+const tabOf = (id) => `document.querySelector(${JSON.stringify(`[role=tab][data-session-id="${id}"]`)})`;
+const TAB_ON_SHOW = 'document.querySelector("[role=tab][aria-selected=true]")';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Refusal extends Error {}
 
-const [command, port] = process.argv.slice(2);
-if (!["state", "pick-model", "send"].includes(command) || !/^[0-9]+$/.test(port ?? "")) {
-  console.error("usage: node chat.mjs state|pick-model|send <port>");
+const [command, port, wantedId] = process.argv.slice(2);
+const isId = (s) => /^sess_[0-9A-Za-z-]+$/.test(s ?? "");
+if (!["state", "pick-model", "session", "new-session", "send"].includes(command) || !/^[0-9]+$/.test(port ?? "") ||
+    (command === "send" && !isId(wantedId))) {
+  console.error("usage: node chat.mjs state|pick-model|session|new-session <port>\n       node chat.mjs send <port> <session-id>");
   process.exit(2);
 }
 setTimeout(() => {
@@ -131,6 +141,38 @@ async function pickModel(chat) {
   return `${cheapest.name}\t${cheapest.factor}`;
 }
 
+const idOnShow = (chat) => chat.page(`${TAB_ON_SHOW}?.dataset.sessionId ?? ""`);
+
+async function session(chat) {
+  const id = await until(3000, async () => {
+    const shown = await idOnShow(chat);
+    return isId(shown) ? shown : "";
+  });
+  if (!id) throw new Refusal("the chat on show has no tab with a session id");
+  return id;
+}
+
+async function newSession(chat) {
+  const before = await session(chat);
+  await chat.page(`${NEW_SESSION_BUTTON}?.click()`);
+  const id = await until(5000, async () => {
+    const shown = await idOnShow(chat);
+    return isId(shown) && shown !== before && (await chat.page(buttonText)) ? shown : "";
+  });
+  if (!id) throw new Refusal("no other chat came up after the click on New session");
+  return id;
+}
+
+// show brings the chat of a session to the front, so a prompt never goes to
+// whichever chat happens to be on show.
+async function show(chat, id) {
+  if ((await idOnShow(chat)) === id) return;
+  await chat.page(`${tabOf(id)}?.click()`);
+  if (!(await until(3000, async () => (await idOnShow(chat)) === id && (await chat.page(`!!${EDITOR}`))))) {
+    throw new Refusal(`the chat of ${id} cannot be brought to the front: this window has no such tab, or it did not open`);
+  }
+}
+
 async function send(chat, text) {
   const editorText = () => chat.page(`${EDITOR}.innerText.trim()`);
   await chat.page(`${EDITOR}.focus()`);
@@ -154,8 +196,11 @@ async function main() {
   }
   if (!chat) throw new Refusal("the chat editor was not found");
   if (command === "pick-model") return pickModel(chat);
+  if (command === "session") return session(chat);
+  if (command === "new-session") return newSession(chat);
   let text = "";
   for await (const chunk of process.stdin.setEncoding("utf8")) text += chunk;
+  await show(chat, wantedId);
   await send(chat, text);
   return "";
 }

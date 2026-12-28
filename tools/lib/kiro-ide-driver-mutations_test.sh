@@ -5,9 +5,13 @@
 #
 #   driver-interactive.sh   what it refuses before the start, while Kiro starts
 #                           and in a turn; what it hands the app; that it ends
-#                           its own instance, always, and no other one
+#                           its own instance, always, and no other one; what
+#                           each step needs to have really happened
 #   chat.mjs                the cheapest readable price, a choice that took, a
-#                           prompt that arrived and was sent, its own time limit
+#                           prompt that arrived and was sent, the chat it goes
+#                           to, its own time limit
+#   tunnel.mjs              CONNECT only, a cut that drops, counts and stays, an
+#                           end with its parent
 #   scrub-recording.mjs     unknown types and fields, row length, host traces,
 #                           personal words, all-or-nothing writing, --check
 #
@@ -24,6 +28,7 @@ source "$(cd "$(dirname "$0")" && pwd)/kiro-ide-mutations.sh"
 DRIVER="replaydata/agents/kiro-ide/driver-interactive.sh"
 CHAT="replaydata/agents/kiro-ide/chat.mjs"
 SCRUB="replaydata/agents/kiro-ide/scrub-recording.mjs"
+TUNNEL="replaydata/agents/kiro-ide/tunnel.mjs"
 DRIVER_TEST="$SCRIPTS/lib/kiro-ide-driver_test.sh"
 
 # A driver or chat row runs one section of the driver test, so it costs seconds.
@@ -33,6 +38,9 @@ driver_red() { # <label> <section> <anchor> <replacement> <want>
 }
 chat_red() { # same arguments
   assert_red "chat: $1" "$CHAT" "$3" "$4" "FAIL: $5" "KIRO_IDE_DRIVER_TEST_WATCHDOG_S=25 KIRO_IDE_DRIVER_TEST_ONLY=$2 bash $DRIVER_TEST"
+}
+tunnel_red() { # <label> <anchor> <replacement> <want>
+  assert_red "tunnel: $1" "$TUNNEL" "$2" "$3" "FAIL: $4" "KIRO_IDE_DRIVER_TEST_ONLY=tunnel bash $DRIVER_TEST"
 }
 scrub_red() { # <label> <section> <anchor> <replacement> <want>
   assert_red "scrub: $1" "$SCRUB" "$3" "$4" "FAIL: $5" "KIRO_IDE_SCRUB_TEST_ONLY=$2 bash $SCRUB_TEST"
@@ -86,7 +94,7 @@ driver_red "an app that may update itself" ok \
 
 # ── the driver: while Kiro starts ────────────────────────────────────────────
 driver_red "an app that ended is waited for" start \
-  $'    kill -0 "$APP_PID" 2>/dev/null ||\n      refuse' $'    true ||\n      refuse' \
+  $'    kill -0 "$APP_PID" 2>/dev/null ||\n      { fault' $'    true ||\n      { fault' \
   "the app ends at once: says why"
 driver_red "a wait longer than the run" start \
   '  (( end < DEADLINE )) || end="$DEADLINE"' '  true' \
@@ -103,33 +111,94 @@ driver_red "a signed-out app accepted" start \
 
 # ── the driver: a turn ───────────────────────────────────────────────────────
 driver_red "one finished turn enough for two prompts" ok \
-  '>= SENT )) && break' '>= 1 )) && break' \
+  '>= sent )) && break' '>= 1 )) && break' \
   "both turns ended before the app was"
 driver_red "a turn waited for without end" turn \
   '    if (( $(now) >= DEADLINE )); then' '    if false; then' \
   "a turn that never ends: exit code"
 driver_red "a broken-off turn taken for an answer" turn \
-  '  if [[ "$last" != "end_turn" ]]; then' '  if false; then' \
+  '  if [[ "$last" != "$1" ]]; then' '  if [[ "$last" == "unknown" ]]; then' \
   "a turn that ended without an answer: exit code"
-driver_red "one of two new sessions taken" turn \
-  $'  [[ "$new" != *$\'\\n\'* ]] ||' '  true ||' \
-  "two new sessions: says why"
+driver_red "an answer passes where a failure is expected" network \
+  '  if [[ "$last" != "$1" ]]; then' '  if [[ "$last" != "$1" && "$last" != "end_turn" ]]; then' \
+  "an answer where a failure is expected: exit code"
 driver_red "a wait before any prompt" script \
-  '  if (( SENT == 0 )); then' '  if false; then' \
+  '  if (( sent == 0 )); then' '  if false; then' \
   "a wait before any prompt: says why"
 driver_red "a run without a session" script \
-  'if [[ -z "$TRANSCRIPT" && "$EXIT_REASON" == "ok" ]]; then' 'if false; then' \
+  '    [[ "$EXIT_REASON" != "ok" ]] || fault "Kiro wrote no session file' '    true || fault "Kiro wrote no session file' \
   "a run without a session: exit code"
 driver_red "an unknown step passed over" script \
   'fault "unknown step type: $type"; break ;;' ': ;;' \
   "an unknown step: says why"
+
+# ── the driver: chats, ends, the cut, a file ─────────────────────────────────
+driver_red "a chat the run does not have is no failure" chats \
+  '    fault "there is no chat $1' '    log "there is no chat $1' \
+  "a chat the run does not have: exit code"
+driver_red "a step's chat ignored" chats \
+  '  [[ -z "$chat_n" ]] || use_chat "$chat_n" || break' '  :' \
+  "two chats: the first one got the first and the third prompt"
+driver_red "one count of prompts for all chats" chats \
+  'ends="" last sent="${SES_SENT[$ACTIVE]}"' 'ends="" last sent="${SES_SENT[1]}"' \
+  "a second chat with more prompts than the first: both its turns ended"
+driver_red "another chat's answer taken for this one's" chats \
+  '  file="$(transcript_of "$ACTIVE")"' '  file="$(transcript_of 1)"' \
+  "two chats: the third prompt waited for the second chat's answer"
+driver_red "a quit that left its lease" ends \
+  '  if has_lease; then' '  if false; then' \
+  "a quit that leaves the lease: exit code"
+driver_red "a quit without a lease to look at" ends \
+  '  if ! has_lease; then' '  if false; then' \
+  "a quit without a lease to look at: exit code"
+driver_red "a quit that Kiro did not finish" ends \
+  $'  if ! quit_app; then\n    fault' $'  if false; then\n    fault' \
+  "a quit that needs a KILL: says why"
+driver_red "a KILL that is a quit" ends \
+  'kill_app() { signal_own KILL;' 'kill_app() { signal_own TERM;' \
+  "three ends: the quit took its lease with it, the kills did not"
+driver_red "a second Kiro beside the first" ends \
+  $'  if [[ -n "$APP_DATA" ]]; then\n    fault "restart' $'  if false; then\n    fault "restart' \
+  "a restart beside a running Kiro: the app and its helpers are gone"
+driver_red "a step without a running Kiro" ends \
+  '  [[ ! "$type" =~ $NEEDS_APP ]] || app_runs "$type" || break' '  :' \
+  "a prompt after the kill: says why"
+driver_red "a turn of a Kiro that is gone waited for" ends \
+  '    app_runs wait_turn || return 1' '    :' \
+  "a wait after the kill: says why"
+driver_red "a failed restart that loses the chats before it" ends \
+  '  launch
+}' '  launch || exit 2
+}' \
+  "a restart that fails: the chat before it is kept"
+driver_red "a proxy for every recipe" ok \
+  'any(.[]; .type == "cut_network")' 'true' \
+  "a recipe that cuts nothing runs without a proxy"
+driver_red "a cut before any turn" network \
+  '  if (( SES_SENT[ACTIVE] == 0 )) || ! poll 5 turn_has_begun; then' '  if false; then' \
+  "a cut before any turn: says why"
+driver_red "a cut of nothing" network \
+  '  if (( $(< "$STAGING/tunnel.cut") == 0 )); then' '  if false; then' \
+  "a cut of nothing: says why"
+driver_red "a cut after the answer" network \
+  '  if (( $(rows turn_end | count) >= SES_SENT[ACTIVE] )); then' '  if false; then' \
+  "a cut after the answer: says why"
+driver_red "a cut after the turn had failed by itself" network \
+  '  if (( $(rows turn_end | count) >= SES_SENT[ACTIVE] )); then' '  if [[ "$(rows turn_end | tail -n1)" == "end_turn" ]]; then' \
+  "a cut after the turn had failed by itself: says why"
+driver_red "a file above the workspace" seed \
+  ' || "/$1/" == */../* ]]; then' ' ]]; then' \
+  "a file above the workspace: exit code"
+driver_red "a file that was not written" seed \
+  $'  if ! printf \'%s\' "$2" > "$RUN_CWD/$1"; then' $'  if ! { printf \'%s\' "$2" > "$RUN_CWD/$1" || true; }; then' \
+  "a file that cannot be written: exit code"
 
 # ── the driver: it ends its own app, and no other ────────────────────────────
 driver_red "a refused run leaves the app" start \
   $'  echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"\n  stop_app || true' $'  echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"' \
   "signed out: the app and its helpers are gone"
 driver_red "an app without a noted pid left running" signals \
-  $'  [[ -n "$APP_DATA" ]] || return 0\n  local n=0' $'  [[ -n "$APP_PID" ]] || return 0\n  local n=0' \
+  $'  [[ -n "$APP_DATA" ]] || return 0\n  if ! quit_app' $'  [[ -n "$APP_PID" ]] || return 0\n  if ! quit_app' \
   "TERM right after the fork: the app is gone"
 driver_red "TERM without its trap" signals \
   $'trap \'EXIT_REASON="nonzero(143)"; exit 143\' TERM' ':' \
@@ -138,15 +207,16 @@ driver_red "INT without its trap" signals \
   $'trap \'EXIT_REASON="nonzero(130)"; exit 130\' INT' ':' \
   "INT: exit reason"
 driver_red "an app that ignores TERM left running" quit \
-  '    signal_own KILL' '    :' \
+  '    if ! kill_app; then' '    if ! :; then' \
   "it ignores TERM: the app and its helpers are gone"
 # Processes picked by their program instead of by their directory. The program
-# here is node running the stand-in, anchored to the start of the command line.
-# A looser pattern ends whatever merely mentions it: the first form of this row
-# matched the text in mutate.sh's own arguments and killed it. One that named
+# here is node running the stand-in of this test run, whose path the pattern
+# takes from KIRO_HOME. A looser one ends whatever merely mentions it: the first
+# form of this row matched the text in mutate.sh's own arguments and killed it,
+# and the second the stand-ins of a test in another checkout. One that named
 # Kiro, or any user-data-dir, would end the operator's own.
 driver_red "processes picked by program" foreign \
-  'index($0 " ", "--user-data-dir=" ENVIRON["APP_DATA"] " ")' '$0 ~ /^ *[0-9]+ [^ ]*node [^ ]*stand-in.mjs /' \
+  'index($0 " ", "--user-data-dir=" ENVIRON["APP_DATA"] " ")' 'match(ENVIRON["KIRO_HOME"], /.*\/tmp\.[^\/]*\//) && index($0, "node " substr(ENVIRON["KIRO_HOME"], 1, RLENGTH) "stand-in.mjs ")' \
   "it and both its helpers still run after every case"
 
 # ── chat.mjs ─────────────────────────────────────────────────────────────────
@@ -165,9 +235,38 @@ chat_red "a prompt cut short is sent" turn \
 chat_red "an Enter without effect" turn \
   '  if (!(await until(3000, async () => (await editorText()) !== text))) {' '  if (false) {' \
   "a prompt that is not sent: says why"
+chat_red "a prompt into whichever chat is on show" chats \
+  '  await show(chat, wantedId);' '' \
+  "two chats: the first one got the first and the third prompt"
+chat_red "a tab that did not come to the front" chats \
+  '  if (!(await until(3000, async () => (await idOnShow(chat)) === id' '  if (!(await until(3000, async () => true' \
+  "a tab that does not come to the front: says why"
+chat_red "the old chat taken for a new one" chats \
+  ' && shown !== before && ' ' && ' \
+  "a click on New session without effect: says why"
+chat_red "a tab without an id" chats \
+  '  if (!id) throw new Refusal("the chat on show' '  if (false) throw new Refusal("the chat on show' \
+  "a tab without a session id: says why"
 chat_red "no time limit" start \
   '}, CALL_LIMIT_MS).unref();' '}, 10_000_000).unref();' \
   "a page list that never comes: exit code"
+
+# ── tunnel.mjs ───────────────────────────────────────────────────────────────
+tunnel_red "another method than CONNECT" \
+  'res.writeHead(405,' 'res.writeHead(200,' \
+  "it takes CONNECT only"
+tunnel_red "a cut that leaves what is open" \
+  '  for (const close of open) close();' '' \
+  "a cut drops what is open and counts it"
+tunnel_red "a cut that lets the next one through" \
+  '  if (isCut) {' '  if (false) {' \
+  "after the cut nothing gets through"
+tunnel_red "a target written down" \
+  '  const server = connect(' $'  console.log(req.url);\n  const server = connect(' \
+  "it prints nothing"
+tunnel_red "a tunnel that outlives the driver" \
+  'if (process.ppid !== parent) process.exit(0);' '' \
+  "it ends with its parent"
 
 # ── scrub-recording.mjs ──────────────────────────────────────────────────────
 scrub_red "the system prompt kept" clean \
@@ -182,6 +281,12 @@ scrub_red "the trace id kept" clean \
 scrub_red "the request ids kept" clean \
   '    "payload.requestIds[]": ZERO_UUID,' '    "payload.requestIds[]": KEEP,' \
   "gone: 7b1f6cf4"
+scrub_red "what a tool gave back kept" tools \
+  '"payload.content": "[tool output removed]"' '"payload.content": KEEP' \
+  "what the tool gave back is gone"
+scrub_red "every tool's arguments kept" tools \
+  '"payload.args.path": KEEP' '"payload.args.path": KEEP, "payload.args.command": KEEP' \
+  "an argument nobody has looked at: refused"
 scrub_red "rows not filled up" clean \
   'return clean + " ".repeat(Math.max(spare, 0));' 'return clean;' \
   "every row keeps its byte length"
@@ -191,6 +296,12 @@ scrub_red "an unknown row type passed on" unknown \
 scrub_red "an unknown field passed on" unknown \
   'unknown.push(`field ${at} of ${where}`);' '{}' \
   "a number: refused"
+scrub_red "a value outside its rule passed on" tools \
+  'if (!known[at].test(value))' 'if (false)' \
+  "another tool with a known argument: refused"
+scrub_red "any text of an error passed on" tools \
+  '"payload.value.message": PLAIN_WORDS' '"payload.value.message": KEEP' \
+  "a request id in an error text: refused"
 scrub_red "a refused recording written all the same" unknown \
   '  if (problems.length === 0) cleaned.forEach' '  cleaned.forEach' \
   "a row type: the files are as they were"

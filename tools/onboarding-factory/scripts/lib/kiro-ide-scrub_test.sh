@@ -86,6 +86,30 @@ check "$TMP/good"
 assert_eq "and it passes its own check" "0:" "$RC:$OUT"
 
 fi
+if section tools "a tool call and a failed turn"; then
+READ="$(jq -nc --arg p "$WORK/note.txt" '{id:"x",timestamp:"t",payload:{type:"tool_call",toolCallId:"call_1",toolName:"read_file",args:{path:$p},status:"pending",title:"Read File",responseMessageId:"r",_meta:{kiro:{agentMode:"vibe",toolOrigin:"default"}}}}')"
+GAVE="$(jq -nc --arg c "<file name=\"$WORK/note.txt\">my private diary</file>" '{id:"x",timestamp:"t",payload:{type:"tool_result",toolCallId:"call_1",content:$c,success:true,status:"approved",title:"Read File",kind:"read",actionType:"read_files",_meta:{kiro:{agentMode:"vibe",toolOrigin:"default"}}}}')"
+FAILED='{"id":"x","timestamp":"t","payload":{"type":"session_metadata","key":"displayError","value":{"message":"A network error occurred.","errorType":"ClientNetworkError","retryErrorType":"TRANSIENT"}}}'
+USED='{"id":"x","timestamp":"t","payload":{"type":"usage_summary","promptTurnSummaries":[{"unit":"credit","usage":0.01,"usedTools":["read_file"]}],"status":"success"}}'
+UNUSED='{"id":"x","timestamp":"t","payload":{"type":"usage_summary","promptTurnSummaries":[],"elapsedTime":5139,"status":"failed"}}'
+recording tool "$READ"$'\n'"$GAVE"$'\n'"$FAILED"$'\n'"$USED"$'\n'"$UNUSED"
+scrub tool
+assert_eq "accepted" "0:" "$RC:$OUT"
+kept() { jq -r --arg t "$1" 'select(.payload.type == $t) | '"$2" "$TMP/tool/transcript.jsonl"; }
+assert_eq "the call keeps the tool and the file's name in the workspace" "read_file /workspace/note.txt" "$(kept tool_call '"\(.payload.toolName) \(.payload.args.path)"')"
+assert_eq "what the tool gave back is gone, that it worked is not" "[tool output removed] true approved" "$(kept tool_result '"\(.payload.content) \(.payload.success) \(.payload.status)"')"
+assert_eq "the error a user saw is kept" "ClientNetworkError" "$(kept session_metadata '.payload.value.errorType')"
+assert_eq "the rows keep their byte length" "$(line_sizes "$TMP/tool.raw/transcript.jsonl")" "$(line_sizes "$TMP/tool/transcript.jsonl")"
+recording tool-elsewhere "${READ/"$WORK"/$HOME}"
+refused tool-elsewhere "a file outside the workspace in a call" "a home directory: $HOME"
+recording tool-other '{"id":"x","timestamp":"t","payload":{"type":"tool_call","toolCallId":"c","toolName":"read_file","args":{"command":"env"}}}'
+refused tool-other "an argument nobody has looked at" "field payload.args.command of a tool_call row"
+recording tool-path "${READ/read_file/delete_file}"
+refused tool-path "another tool with a known argument" 'value "delete_file" of payload.toolName'
+recording error-id "${FAILED/occurred./occurred. (Request ID: 3f2a9c1e-aaaa-4bbb-8ccc-0123456789ab)}"
+refused error-id "a request id in an error text" "of payload.value.message"
+
+fi
 if section unknown "what nobody has looked at is refused, and nothing is written"; then
 recording new-type '{"id":"x","timestamp":"t","payload":{"type":"account_info","plan":"free"}}'
 refused new-type "a row type" 'row type "account_info"'

@@ -33,9 +33,9 @@ type Discriminator struct {
 
 // table is keyed by the agent's directory name under replaydata/agents/.
 // Each entry was read off that agent's committed JSONL recordings on
-// origin/main b308a4684, kiro-ide's off its first one (#2192), which has no tool
-// call. aider (transcript.md) and junie (no recordings) have no entry and are
-// reported unsupported.
+// origin/main b308a4684, kiro-ide's off its first ones (#2192). aider
+// (transcript.md) and junie (no recordings) have no entry and are reported
+// unsupported.
 var table = map[string]Discriminator{
 	"antigravity": {
 		TypeKeys:  []string{"type"},
@@ -76,7 +76,9 @@ var table = map[string]Discriminator{
 		DataPaths: []string{"data.results"},
 	},
 	"kiro-ide": {
-		TypeKeys: []string{"payload.type"},
+		TypeKeys:  []string{"payload.type"},
+		ToolPaths: []string{"payload.toolName"},
+		DataPaths: []string{"payload.args"},
 	},
 	"mistral-vibe": {
 		TypeKeys:  []string{"role"},

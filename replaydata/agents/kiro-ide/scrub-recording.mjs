@@ -10,8 +10,9 @@
 // Exit 0 clean, 1 refused with the reasons on stderr.
 //
 // WHAT GOES. Kiro's store holds more than a turn: its system prompt
-// (session_start), a session context (agent_note), the request ids of the
-// account's calls, and host paths with the user's name. The run's own store and
+// (session_start), a session context (agent_note), what a tool gave back
+// (tool_result: any file's contents), the request ids of the account's calls, and
+// host paths with the user's name. The run's own store and
 // workspace get fixed names; any other path of the host is refused. The replay
 // reads one of them, the workspace, as the session's directory, and a fixed name
 // does for that.
@@ -31,6 +32,9 @@ import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
 const KEEP = true;
+// A pattern keeps what it matches and refuses the rest. No id, path or address
+// is made of these alone.
+const PLAIN_WORDS = /^[A-Za-z ,.']*$/;
 const ZERO_TRACE = `00-${"0".repeat(32)}-${"0".repeat(16)}-00`;
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
@@ -52,6 +56,21 @@ const ROWS = {
     "payload.key": KEEP,
     "payload.value.main": KEEP, "payload.value.delegated": KEEP, "payload.value.auxiliary": KEEP,
     "payload.value.usagePercentage": KEEP,
+    // key displayError: what the chat shows when a turn fails.
+    "payload.value.message": PLAIN_WORDS, "payload.value.errorType": KEEP, "payload.value.retryErrorType": KEEP,
+  },
+  // Another tool than read_file has to be looked at first, with its arguments.
+  // What a tool gave back is never kept.
+  tool_call: {
+    "payload.toolCallId": KEEP, "payload.toolName": /^read_file$/, "payload.args.path": KEEP,
+    "payload.status": KEEP, "payload.title": KEEP, "payload.responseMessageId": KEEP,
+    "payload._meta.kiro.agentMode": KEEP, "payload._meta.kiro.toolOrigin": KEEP,
+  },
+  tool_result: {
+    "payload.toolCallId": KEEP, "payload.content": "[tool output removed]",
+    "payload.success": KEEP, "payload.status": KEEP, "payload.title": KEEP,
+    "payload.kind": KEEP, "payload.actionType": KEEP,
+    "payload._meta.kiro.agentMode": KEEP, "payload._meta.kiro.toolOrigin": KEEP,
   },
   assistant: {
     "payload.content": KEEP,
@@ -59,9 +78,11 @@ const ROWS = {
     "payload._meta.kiro.agentMode": KEEP,
   },
   usage_summary: {
+    "payload.promptTurnSummaries": KEEP, // an empty list, of a turn that failed
     "payload.promptTurnSummaries[].unit": KEEP,
     "payload.promptTurnSummaries[].unitPlural": KEEP,
     "payload.promptTurnSummaries[].usage": KEEP,
+    "payload.promptTurnSummaries[].usedTools[]": KEEP,
     "payload.status": KEEP, "payload.elapsedTime": KEEP,
     "payload.requestIds[]": ZERO_UUID,
   },
@@ -119,7 +140,9 @@ function cleanFields(doc, known, where) {
       const nested = value !== null && typeof value === "object" && Object.keys(value).length > 0;
       if (nested) walk(value, at);
       else if (!Object.hasOwn(known, at)) unknown.push(`field ${at} of ${where}`);
-      else if (known[at] !== KEEP) node[key] = known[at];
+      else if (known[at] instanceof RegExp) {
+        if (!known[at].test(value)) unknown.push(`value "${value}" of ${at} of ${where}`);
+      } else if (known[at] !== KEEP) node[key] = known[at];
     }
   };
   walk(doc, "");
