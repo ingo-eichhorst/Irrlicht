@@ -404,7 +404,7 @@ struct SessionRowView: View {
                     if let metrics = session.metrics, metrics.hasContextData {
                         ContextBar(utilization: metrics.contextUtilization,
                                    pressureColor: metrics.contextPressureColor,
-                                   label: metrics.formattedTokenCount)
+                                   label: metrics.contextBarLabel(percentBesideBar: !showCostDisplay))
                             .frame(width: 100 - confidenceChipSlot, height: 13)
                             .tooltip("Context window usage")
                         if showCostDisplay {
