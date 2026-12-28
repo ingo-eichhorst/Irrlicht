@@ -296,40 +296,33 @@ func (e *Engine) sessionUpdate(ev Event, now time.Time) []Push {
 	rec.state = ev.State
 	rec.stateAt = now
 
-	switch {
-	case ev.ParentID != "":
+	// Every state change ends the pending hold-down, and the fire path relies
+	// on that: re-entering working within it means the ready was a flap (§6.2),
+	// and a future state name has left ready like any other.
+	rec.cancelHoldDown()
+	if ev.ParentID != "" {
 		// Subagents never notify — the parent covers them (§8.4, matching
 		// both existing client implementations).
-		rec.cancelHoldDown()
 		return nil
-	case ev.State == StateWorking:
-		// §6.2: re-entering working within the hold-down means the ready
-		// was a flap — cancel. Entering working never pushes.
-		rec.cancelHoldDown()
-		return nil
-	case ev.State == StateWaiting:
-		rec.cancelHoldDown()
-		return e.candidate(ev.SessionID, rec, StateWaiting, now)
-	case ev.State == StateError:
-		// Not held down, unlike ready. §6.2's hold-down exists because a
-		// ready is undone by a follow-up prompt within seconds; an error is
-		// cleared by the next SUCCESSFUL turn and by nothing else
-		// (session.StateError), so there is no flap to wait out. A session
-		// whose agent died mid-turn is the case a phone is most useful for,
-		// and holding it for 7s would only delay it.
-		rec.cancelHoldDown()
-		return e.candidate(ev.SessionID, rec, StateError, now)
-	case ev.State == StateReady:
+	}
+	switch ev.State {
+	case StateReady:
 		// events.md says only working → ready occurs, but wire input is
 		// untrusted: any prev arms (or replaces) the hold-down.
 		rec.holdDownPending = true
 		rec.holdDownAt = now.Add(e.cfg.HoldDown)
 		return nil
+	case StateWaiting, StateError:
+		// An error is not held down, unlike ready. §6.2's hold-down exists
+		// because a ready is undone by a follow-up prompt within seconds; an
+		// error is cleared by the next SUCCESSFUL turn and by nothing else
+		// (session.StateError), so there is no flap to wait out. A session
+		// whose agent died mid-turn is the case a phone is most useful for,
+		// and holding it for 7s would only delay it.
+		return e.candidate(ev.SessionID, rec, ev.State, now)
 	default:
-		// A future state name degrades silent rather than crashing or
-		// spamming. It still left ready, so the pending hold-down goes —
-		// the fire path relies on every leaving path cancelling.
-		rec.cancelHoldDown()
+		// Entering working never pushes, and a future state name degrades
+		// silent rather than crashing or spamming.
 		return nil
 	}
 }
