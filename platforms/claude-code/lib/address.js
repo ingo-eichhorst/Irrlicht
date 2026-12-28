@@ -28,7 +28,7 @@ export function splitHostPort(hostport) {
   if (typeof hostport !== 'string') return null;
   const i = hostport.lastIndexOf(':');
   if (i < 0) return null; // missing port in address
-  const span = hostport[0] === '[' ? bracketedHostSpan(hostport, i) : plainHostSpan(hostport, i);
+  const span = hostport.startsWith('[') ? bracketedHostSpan(hostport, i) : plainHostSpan(hostport, i);
   if (!span || hasStrayBracket(hostport, span)) return null;
   return { host: span.host, port: hostport.slice(i + 1) };
 }
@@ -65,7 +65,7 @@ function plainHostSpan(hostport, i) {
 // returns an error. Values past 2^53 lose precision here, which cannot change
 // a verdict: anything that large is far outside 1..65535 either way.
 export function goAtoi(s) {
-  if (typeof s !== 'string' || !/^[+-]?[0-9]+$/.test(s)) return null;
+  if (typeof s !== 'string' || !/^[+-]?\d+$/.test(s)) return null;
   return Number(s);
 }
 

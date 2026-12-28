@@ -230,7 +230,10 @@ export class TerminalLocator<Tab, Term> {
     if (p === undefined) return;
     if (this.bound.has(p.tab)) { this.pending = undefined; return; }
     const expired = this.now() - p.at > CONFIRM_MAX_MS;
-    if (p.candidate === undefined) { if (expired) this.pending = undefined; return; }
+    if (p.candidate === undefined) {
+      if (expired) this.pending = undefined;
+      return;
+    }
     const label = this.labels.get(p.tab);
     const name = nameOf(layout, p.candidate);
     const shownElsewhere = [...this.bound.values()].includes(p.candidate);
@@ -245,7 +248,10 @@ export class TerminalLocator<Tab, Term> {
     // the candidate is the right one.)
     const justLeft = !p.isNew && this.closedTabs.some((c) => c.at >= p.at - PAIR_GAP_MS);
     if (label === undefined || name === undefined || shownElsewhere || contradicted || justLeft) { this.pending = undefined; return; }
-    if (label === '' || name === '') { if (expired) this.pending = undefined; return; }
+    if (label === '' || name === '') {
+      if (expired) this.pending = undefined;
+      return;
+    }
     if (label === name) this.bind(p.tab, p.candidate);
     this.pending = undefined;
   }
@@ -319,7 +325,7 @@ export class TerminalLocator<Tab, Term> {
 
   /** Transfer: a released terminal goes to the one new tab with its label that appeared within PAIR_GAP_MS of the release. */
   private pairTransfers(tabs: Map<Tab, string>): void {
-    for (const r of [...this.released]) {
+    for (const r of this.released) {
       if ([...this.bound.values()].includes(r.terminal)) continue;
       const matches = this.openTabs().filter((s) => tabs.get(s.item) === r.label && Math.abs(s.at - r.at) <= PAIR_GAP_MS);
       if (matches.length !== 1) continue;
@@ -351,7 +357,7 @@ export class TerminalLocator<Tab, Term> {
   private prune(tabs: Map<Tab, string>, terminals: Set<Term>, now: number): void {
     this.pruneBound(tabs, terminals, now);
     this.pruneNames(tabs, terminals);
-    for (const [tab, label] of [...this.labels]) {
+    for (const [tab, label] of this.labels) {
       if (tabs.has(tab)) continue;
       this.labels.delete(tab);
       this.closedTabs.push({ label, at: now });
@@ -377,7 +383,7 @@ export class TerminalLocator<Tab, Term> {
 
   /** Forgets closed terminals' names. A tab no evidence places that may have shown one of them becomes suspect. */
   private pruneNames(tabs: Map<Tab, string>, terminals: Set<Term>): void {
-    for (const [t, name] of [...this.names]) {
+    for (const [t, name] of this.names) {
       if (terminals.has(t)) continue;
       this.names.delete(t);
       for (const [tab, label] of tabs) {
