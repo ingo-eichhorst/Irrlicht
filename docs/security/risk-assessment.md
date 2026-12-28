@@ -188,7 +188,7 @@ L low, I high.
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
-  | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:106`) | Sent to `api.github.com` |
+  | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:109`) | Sent to `api.github.com` |
 
 - The last seven each have their own permission. Two of them can only be granted
   by a person: the Copilot one
@@ -204,14 +204,14 @@ L low, I high.
   directories and not through `PATH`:
   `core/pkg/keychainlookup/keychainlookup_darwin.go:33`.
 - `gh` is found in fixed directories too, not through `PATH`
-  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:62`;
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:65`;
   `TestInstalledGH_NeverSearchesPATH`,
   `core/adapters/outbound/copilotaccountapi/ghlogin_test.go:183`). It runs
   without `GH_TOKEN`, `GITHUB_TOKEN` and `COPILOT_GITHUB_TOKEN`, for at most
   15 seconds, once per grant and per start of the daemon, and again after GitHub
   refused the login. What
   it writes to its error output is not read
-  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:92`).
+  (`core/adapters/outbound/copilotaccountapi/ghlogin.go:95`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;
@@ -324,10 +324,10 @@ L low with tokens on and medium without, I high.
 - Nothing is published until the user sets a relay address
   (`core/cmd/irrlichd/startup.go:380`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
-- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:147`
+- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:150`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
-  `--allow-unauthenticated` (`core/cmd/irrlichtrelay/main.go:231`;
+  `--allow-unauthenticated` (`core/cmd/irrlichtrelay/main.go:234`;
   `TestRelayRefusesNetworkBindWithoutTokens`,
   `core/cmd/irrlichtrelay/exposure_live_test.go:15`). With that flag it starts
   and logs a warning.
