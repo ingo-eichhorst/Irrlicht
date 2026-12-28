@@ -93,7 +93,8 @@ esac
 EOF
 
 # The scanner inside the stub archive: records what it was given and what it was
-# pointed at. $STUB/scanner-fails makes it fail, printing the token on purpose;
+# pointed at. $STUB/scanner-fails makes it fail, printing the token on purpose,
+# with the reason far above the last lines of its output;
 # $STUB/fails-after-upload makes it fail with a server task named already;
 # $STUB/no-report makes it succeed without naming one.
 mkdir -p "$WORK/archive/$VERSION_DIR/bin"
@@ -105,7 +106,13 @@ git rev-parse HEAD >"$STUB/scanned-commit"
 ls >"$STUB/scanned-files"
 pwd >"$STUB/scanned-in"
 if [ -f "$STUB/scanner-fails" ]; then
-  echo "ERROR no analysis for you, token $SONAR_TOKEN"
+  echo '10:00:00.000 INFO  Scanner configuration file: stub'
+  echo '10:00:01.000 WARN  the stub is slow today'
+  echo "10:00:02.000 ERROR no analysis for you, token $SONAR_TOKEN"
+  echo 'Exception in thread "main" java.lang.IllegalStateException: stub wrapper'
+  echo "Caused by: java.net.ConnectException: stub refused $SONAR_TOKEN"
+  i=0
+  while [ $((i += 1)) -le 40 ]; do echo "	at stub.Frame$i(Stub.java)"; done
   exit 3
 fi
 mkdir .scannerwork
@@ -254,7 +261,13 @@ new_world
 printf 404 >"$STUB/delete-status"
 run --trial
 check "failed scan" 1 "ended with exit 3"
-assert_has "$OUT" "no analysis for you, token <token>" "failed scan: shows the scanner's words without the token"
+assert_has "$OUT" "ERROR no analysis for you, token <token>" "failed scan: shows the scanner's error without the token"
+assert_has "$OUT" "WARN  the stub is slow today" "failed scan: shows the scanner's warning"
+assert_has "$OUT" "Caused by: java.net.ConnectException: stub refused <token>" "failed scan: shows the cause without the token"
+assert_has "${OUT%%Caused by:*}" "ERROR no analysis" "failed scan: shows both in the scanner's order"
+assert_has "${OUT%%Caused by:*}" "stub wrapper" "failed scan: shows the exception that ended it"
+assert_lacks "${OUT%%Caused by:*}" "stub.Frame" "failed scan: shows them before the last lines"
+assert_has "$OUT" "at stub.Frame40(Stub.java)" "failed scan: shows the last lines"
 assert_has "$CALLS" "$DELETED" "failed scan: still asks for the deletion"
 assert_has "$OUT" "there is no Sonar branch trial-" "failed scan: no branch is not an error of its own"
 
@@ -263,6 +276,7 @@ new_world
 printf 404 >"$STUB/delete-status"
 run --trial
 check "scan failed after its upload" 1 "ended with exit 4"
+assert_has "$OUT" "named no error, no warning and no cause" "scan failed after its upload: says that the output explains nothing"
 assert_has "$OUT" "may still create the Sonar branch trial-" "scan failed after its upload: names the branch that may appear"
 assert_lacks "$OUT" "there is no Sonar branch" "scan failed after its upload: does not say there is none"
 
