@@ -88,12 +88,15 @@ assert_go_test_goes_red() {
 
 PKG=./core/adapters/inbound/agents/fswatcher/
 RUN='^TestRearmDue_RepairsARuntimeDirWhoseWatchWasDowngraded$'
-FILE=core/adapters/inbound/agents/fswatcher/watcher.go
+WATCHER_FILE=core/adapters/inbound/agents/fswatcher/watcher.go
+EVENTS_FILE=core/adapters/inbound/agents/fswatcher/events.go
+REARM_FILE=core/adapters/inbound/agents/fswatcher/rearm.go
+RECONCILE_FILE=core/adapters/inbound/agents/fswatcher/reconcile.go
 
 # 1. handleDirCreate stops queueing the re-arm.
 assert_go_test_goes_red \
   "handleDirCreate no longer queues a re-arm" \
-  "$FILE" \
+  "$EVENTS_FILE" \
   $'\t\tw.queueRearm(name)\n' \
   $'\t\t// mutation: re-arm not queued\n' \
   "$PKG" "$RUN" \
@@ -103,7 +106,7 @@ assert_go_test_goes_red \
 # then short-circuits on watched, which is the pre-#2098 behaviour).
 assert_go_test_goes_red \
   "rearmDue no longer forces a second Add past the watched short-circuit" \
-  "$FILE" \
+  "$RECONCILE_FILE" \
   $'\t\t\tif reregister {\n\t\t\t\tdelete(w.watched, p)\n\t\t\t}\n' \
   $'\t\t\t// mutation: no forced re-registration\n' \
   "$PKG" "$RUN" \
@@ -113,7 +116,7 @@ assert_go_test_goes_red \
 # in the daemon calls rearmDue (review finding on PR #2101).
 assert_go_test_goes_red \
   "Watch's select no longer runs rearmDue" \
-  "$FILE" \
+  "$WATCHER_FILE" \
   $'\t\tcase <-w.rearmC():\n\t\t\tw.rearmDue(watcher)\n' \
   $'\t\t// mutation: re-arm timer case dropped\n' \
   "$PKG" '^TestWatch_RunsTheQueuedRearm$' \
@@ -123,7 +126,7 @@ assert_go_test_goes_red \
 # queued (review finding on PR #2101).
 assert_go_test_goes_red \
   "rearmDue no longer reschedules for an entry not yet due" \
-  "$FILE" \
+  "$REARM_FILE" \
   $'\tw.rearmTimer = time.NewTimer(time.Until(w.rearmQueue[0].due))\n' \
   $'\t// mutation: no reschedule\n' \
   "$PKG" '^TestRearmDue_ReschedulesForAnEntryNotYetDue$' \

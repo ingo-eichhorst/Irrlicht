@@ -6,7 +6,7 @@
 // is not produced by it drifts silently, and is then quoted with full
 // confidence — and two trees in core/ had reached the stage
 // where the drift was visible in ONE FILE: bundleIDMemo (processlifecycle/
-// osutil_darwin.go) describes the same `plutil` exec at 2.2ms (#1524) and 9.7ms
+// bundleid_darwin.go) describes the same `plutil` exec at 2.2ms (#1524) and 9.7ms
 // (#1544). PR #1569 stated the discrepancy and marked both as snapshots, which
 // is the right thing to tell a reader and is not a mechanism.
 //

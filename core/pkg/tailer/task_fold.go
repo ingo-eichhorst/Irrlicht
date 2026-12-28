@@ -3,7 +3,7 @@
 //
 // A ProcessOwnedStore adapter (opencode, hermes) reads rows out of a SQLite
 // store and drives Parser.ParseLine itself, so TranscriptTailer — and the
-// fold it performs at tailer.go's scan loop — is bypassed entirely. Each such
+// fold it performs at tailer_scan.go's scan loop — is bypassed entirely. Each such
 // adapter still has to turn the parser's deltas into session.Task values, and
 // each one arriving at its own copy is how the two drift: the rules here
 // (Create starts at pending; a snapshot is authoritative for BOTH pruning and
@@ -16,7 +16,7 @@
 // implementations of the same rules — applyTaskDeltas additionally handles
 // TaskOpAssignID, which only the transcript path produces, so the two are not
 // interchangeable today. Collapsing all three is worth doing; until then, a
-// rule change here has to be mirrored in tailer.go by hand.
+// rule change here has to be mirrored in tailer_tasks.go by hand.
 package tailer
 
 import (

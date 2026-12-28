@@ -25,7 +25,7 @@
 // map — a flat array of {"command": ...} objects instead of nested matcher
 // groups — and hand it to hookjson.ReadSettings/WriteSettings UNMODIFIED.
 // Those two functions are the only place bytes are diffed against the file on
-// disk (jsonc.go's splice, already covered by hookjson's own property test),
+// disk (jsonc_splicer.go's splice, already covered by hookjson's own property test),
 // so this file inherits that coverage rather than duplicating the risk.
 //
 // # No config to add a hooks key to exists for a default user
@@ -91,7 +91,7 @@ const (
 )
 
 // HookEndpointPath is the daemon's kiro-cli hook route. Exported so
-// registerHookRoutes (core/cmd/irrlichd/startup.go) and beaconroute_test.go's
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) and beaconroute_test.go's
 // pinned map both derive from the same segment this installer renders into
 // the beacon command it writes, per hookbeacon's install.go doc: "A mismatch
 // is a permanent silent 404: the beacon exits 0 by design, so nothing

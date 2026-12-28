@@ -226,7 +226,7 @@ type catalogCensus struct {
 // The one Fabricated is the pre-fix 2-14 recording: this is the SAME root
 // cause as the already-committed 2-17 pre-fix entry in knownFabricated
 // (assignPIDLocked deleting the real session for a late proc-* PID claim,
-// core/application/services/pid_manager.go, fixed in commit 9abf13d1) —
+// core/application/services/pid_manager_claim.go, fixed in commit 9abf13d1) —
 // deterministic here rather than merely racy, so the daemon's own log shows
 // literally 0 transitions for the primary session's ~8s remaining life. See
 // that file's knownFabricated entry for the raw-event citation.

@@ -13,7 +13,7 @@
 #
 # THE RACE ON THE SPAWN PATH (found by review during #1754 itself — an
 # earlier draft of this file claimed the opposite and was wrong). Traced
-# through core/cmd/irrlichd/{main,startup}.go and
+# through core/cmd/irrlichd/{main,startup,startup_http}.go and
 # core/application/services/permission_service.go: the unix socket is bound,
 # and its accept-loop goroutine launched, well BEFORE `startBackgroundLoops`
 # is reached — which is where `PermService.Start(ctx)` actually runs, still

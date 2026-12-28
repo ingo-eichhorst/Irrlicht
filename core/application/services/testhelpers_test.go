@@ -133,7 +133,7 @@ func (r *mockRepo) ListAll() ([]*session.SessionState, error) {
 // reachable from two goroutines at once — a plain `cp := *s` would leave
 // those pointers aliased, and production code does mutate through them in
 // place (e.g. cache_bloat_detector.go's `state.Metrics.CacheBloat = ...`,
-// session_detector_activity.go's `state.Metrics.PermissionPending = true`),
+// session/signal_policy.go's `c.Metrics.PermissionPending = true`),
 // not just by wholesale reassignment.
 //
 // Deliberately NOT a JSON round-trip like cached_repository.go's

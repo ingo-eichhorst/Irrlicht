@@ -1,0 +1,96 @@
+package outbound
+
+import "irrlicht/core/domain/session"
+
+// TokenTypeKeys are the four token-kind keys used when grouping the tokens
+// metric by token_type (one stacked band each) and as the vocabulary of the
+// token_type cross-filter. Order is the natural input→output→cache reading.
+var TokenTypeKeys = []string{"input", "output", "cache_read", "cache_creation"}
+
+// SeriesQuery parameterizes CostTracker.CostSeries (issue #750). It carries the
+// window + bucket width, which group axis to key the matrix by, which metric to
+// measure, and an optional scope filter (only rows whose ScopeField equals
+// ScopeValue are counted — the drilldown primitive). Group "project" preserves
+// Phase 1 behavior (the filename is the fallback key); the other axes read the
+// matching snapshot column, with an empty value bucketed under "" (the unknown
+// key, surfaced or dropped by the handler's ≥10% rule). Group "token_type"
+// (tokens metric only) keys by token kind, splitting each row's token deltas
+// into the four TokenTypeKeys bands.
+//
+// Projects/Providers/TokenTypes are orthogonal cross-filters (faceted History):
+// each is an OR-set within its dimension, AND across dimensions, and an empty
+// slice means no constraint. Projects/Providers skip non-matching rows (like
+// the scope drilldown); TokenTypes restricts which token counters the tokens
+// metric sums (a no-op for cost). The handler clears whichever filter matches
+// the active Group — a dimension is never both grouped and filtered.
+type SeriesQuery struct {
+	Start         int64
+	End           int64
+	BucketSeconds int64
+	Group         string // project|branch|provider|model|session|token_type
+	Metric        string // cost|tokens|co2 ("" defaults to cost)
+	ScopeField    string // "" = unscoped; else project|branch|provider|model|session
+	ScopeValue    string
+	Projects      []string // cross-filter: keep only these projects (empty = all)
+	Providers     []string // cross-filter: keep only these providers (empty = all)
+	TokenTypes    []string // cross-filter: sum only these token kinds (empty = all)
+}
+
+// TokenSplit holds the window's aggregate token throughput broken down by kind,
+// populated only when SeriesQuery.Metric is "tokens" (nil otherwise). It drives
+// the History tab's tokens side panel (in/out/cache).
+type TokenSplit struct {
+	Input  float64 `json:"input"`
+	Output float64 `json:"output"`
+	Cache  float64 `json:"cache"` // cache-read + cache-creation tokens
+}
+
+// CostSeriesResult is the downsampled incremental time series returned by
+// CostTracker.CostSeries. BucketStarts holds each bucket's start timestamp
+// (unix seconds); ByKey maps a group key (project/branch/provider/model/session
+// per the query) to its per-bucket increment — USD for the cost metric, token
+// counts for the tokens metric (each slice has len == len(BucketStarts));
+// Totals is each key's sum over [Start, End). TokenSplit is set only for the
+// tokens metric.
+type CostSeriesResult struct {
+	Start         int64                `json:"start"`
+	End           int64                `json:"end"`
+	BucketSeconds int64                `json:"bucket_seconds"`
+	BucketStarts  []int64              `json:"bucket_starts"`
+	ByKey         map[string][]float64 `json:"by_key"`
+	Totals        map[string]float64   `json:"totals"`
+	TokenSplit    *TokenSplit          `json:"token_split,omitempty"`
+}
+
+// CostTracker persists per-session cost/token snapshots so clients can query
+// project-level cost totals over a trailing time window (last day/week/…).
+// Implementations must be safe for concurrent use.
+type CostTracker interface {
+	// RecordSnapshot appends a snapshot row for the session if either
+	// estimated cost or any cumulative token count has changed since the
+	// last stored row for that session, and at least a minimum debounce
+	// interval has elapsed. Implementations may no-op when state lacks
+	// metrics or a project name.
+	RecordSnapshot(state *session.SessionState) error
+
+	// CostsInWindows returns per-timeframe cost maps in a single pass over
+	// each cost file. The returned map keys mirror the caller-supplied
+	// windowSeconds keys. byProject keys each inner map by projectName;
+	// byProvider keys by billing provider ("anthropic"/"openai"), excluding
+	// rows with no known provider. Both axes come from one scan.
+	CostsInWindows(windowSeconds map[string]int64) (byProject, byProvider map[string]map[string]float64, err error)
+
+	// CostSeries returns a downsampled incremental time series over the query's
+	// [Start, End) window, bucketed into BucketSeconds-wide buckets and keyed by
+	// the requested group axis, plus per-key totals. Each interval's increment
+	// is attributed to the group value active at the interval's end row, so a
+	// session that changes branch/model/provider mid-flight splits cleanly. One
+	// pass over every cost file, reusing the same baseline/delta model as
+	// CostsInWindows so a cost series' sum matches the corresponding
+	// trailing-window total.
+	CostSeries(q SeriesQuery) (*CostSeriesResult, error)
+
+	// Prune drops snapshot rows older than the given number of days.
+	// Safe to call periodically (e.g. daemon startup).
+	Prune(olderThanDays int) error
+}

@@ -50,3 +50,12 @@ func UsageSnapshot(m *SessionMetrics) *SessionMetrics {
 	}
 	return out
 }
+
+// SubagentCompletion is the domain mirror of tailer.SubagentCompletion. The
+// detector uses these to transition child sessions to ready as soon as their
+// parent transcript records the authoritative task-notification event.
+type SubagentCompletion struct {
+	AgentID   string
+	ToolUseID string
+	Status    string
+}

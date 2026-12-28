@@ -302,7 +302,7 @@ func (e lsofFD) Writes() bool {
 // too short to carry an FD column, and self. It deliberately applies no mode
 // filter, leaving the predicate at each call site. Its callers — WriterOf and
 // HoldsForWriting here (one question, so one rule: lsofFD.Writes) and herdr
-// client discovery (osutil_darwin.go, its own inline rule) — happen to count
+// client discovery (clientpids_darwin.go, its own inline rule) — happen to count
 // 'w' and 'u' alike, since a read/write handle is a writer; keeping the
 // filter out of the parser is what lets the herdr rule and the writer rule
 // change without silently redefining each other.
@@ -336,7 +336,7 @@ func (darwinObserver) EnvOf(pid int, keys map[string]struct{}) (map[string]strin
 }
 
 // pgrepNoMatch is pgrep's "no process matched" exit status — an answer, not a
-// failure. The lsof twin is lsofNothingToReport (osutil_darwin.go); both are
+// failure. The lsof twin is lsofNothingToReport (below); both are
 // the per-tool half of the shared predicate (#1538).
 const pgrepNoMatch = 1
 
@@ -374,3 +374,27 @@ func runPgrepVia(flag, pattern string, build shelloutCmd) ([]int, error) {
 	}
 	return pids, nil
 }
+
+// lsofProbeRan reports whether an lsof invocation that returned err
+// nevertheless ran and answered. Exit 1 is lsof's "nothing to report", which —
+// on a path herdrClientPIDs has already confirmed exists — is the detached
+// case and not an error. Every other failure is a probe that did not run: the
+// 2s deadline above, a fork failure, a signal (a process killed under an
+// exhausted CPU limit exits 152, measured on this machine), a missing binary.
+// None of them carry information about who is attached, and returning them as
+// "detached" is #1485.
+//
+// Split out so the classification is testable without arranging a real lsof
+// failure — its table of committed cases is the evidence that a revert to
+// `if err != nil` would be caught. runPgrep (above) draws the same
+// distinction for pgrep's exit 1.
+func lsofProbeRan(err error) bool {
+	return probeAnswered(err, lsofNothingToReport)
+}
+
+// lsofNothingToReport is lsof's "I looked and there is nothing to report" exit
+// status. Named because it is the entire per-tool half of lsofProbeRan: the
+// hard half — what separates a child that ran from one that was killed — is
+// probeAnswered's and is shared with every other shellout in this package
+// (#1538).
+const lsofNothingToReport = 1

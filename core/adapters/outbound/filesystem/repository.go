@@ -41,7 +41,7 @@ type SessionRepository struct {
 //
 // A plain field rather than a mutex/atomic, unlike its warnedStates neighbour,
 // because the write is ordered by construction rather than by a lock:
-// initSessionStorage (core/cmd/irrlichd/startup.go) is the only caller and runs
+// initSessionStorage (core/cmd/irrlichd/startup_storage.go) is the only caller and runs
 // it before NewCachedSessionRepository hands the repository to any other
 // goroutine, so the write happens-before every read. Call it there, not later.
 func (r *SessionRepository) SetLogger(l outbound.Logger) { r.logger = l }

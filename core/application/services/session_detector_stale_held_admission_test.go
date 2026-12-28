@@ -42,7 +42,7 @@ const (
 )
 
 // newStaleAdmissionDetector projects every adapter's ownership, release and
-// process-name declarations as startup.go does, plus a live-process lookup that
+// process-name declarations as startup_detector.go does, plus a live-process lookup that
 // reports a process of every adapter in cwd. So the cwd rescue gets every
 // chance to admit. When a test still sees a skip, a heuristic made it: no
 // process lookup was missing.

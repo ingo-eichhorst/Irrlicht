@@ -20,7 +20,7 @@ import (
 // poller and passes it to every account-quota provider, issue #2010), plus
 // the Apply/Remove closures museaccountapi.PermissionDeclaration needs and
 // the per-session sweep that polls through them (issue #2057) — the
-// gastownEffects shape (this file's sibling, startup.go's gastownEffects),
+// gastownEffects shape (this file's sibling, startup_orchestrators.go's gastownEffects),
 // for the same reason: the museaccountapi/services packages cannot construct
 // a *services.AccountPoller for themselves (deliberately ONE per daemon —
 // see accountpoller.go's own package doc), so the daemon's own wiring has to.

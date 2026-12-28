@@ -49,7 +49,7 @@
 #  18. a short option form is missing from valueOptions → the codex table's
 #      `-C app-server` row goes red (#2083, from the QA of #2082).
 #
-# Not covered: the startup.go line that passes agents.SessionHosts to
+# Not covered: the startup_permissions.go line that passes agents.SessionHosts to
 # SetSessionHosts is reached by no test, like its SetInfraReaper and
 # SetHostGate neighbours.
 #
@@ -141,7 +141,7 @@ assert_go_test_goes_red() {
 
 SERVICES="./core/application/services/"
 CODEX="./core/adapters/inbound/agents/codex/"
-PM_FILE="core/application/services/pid_manager.go"
+PM_FILE="core/application/services/pid_manager_presession.go"
 CODEX_FILE="core/adapters/inbound/agents/codex/agent.go"
 SCOPE='^TestCheckPIDLiveness_CodexPlaceholderPromptRetirementScope$'
 PER_ROOT='^TestCheckPIDLiveness_CodexPlaceholdersRetiredAtMostOnePerRoot$/^two_TUIs,_one_root$'
@@ -301,7 +301,7 @@ assert_go_test_goes_red \
 # ── 16. the diagnostics landscape reads ExcludeArgv alone ──
 assert_go_test_goes_red \
   "the diagnostics process landscape without SessionHostArgv" \
-  "core/application/services/diagnostics_service.go" \
+  "core/application/services/diagnostics_bundle.go" \
   'procs = append(procs, s.procInfo(pid, a.Process.SkipsPreSession, red))' \
   'procs = append(procs, s.procInfo(pid, a.Process.ExcludeArgv, red))' \
   "$SERVICES" \

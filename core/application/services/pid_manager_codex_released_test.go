@@ -26,19 +26,19 @@ import (
 // was never probed and stayed in the dashboard until the daemon exited.
 //
 // These tests drive the real codex declaration's probes (projected the way
-// startup.go projects them) against a real helper process holding rollouts,
+// startup_detector.go projects them) against a real helper process holding rollouts,
 // so "released" is what HoldsForWriting answered, never a stub's say-so —
 // except the streak, scope and discovery tests, whose subject is
 // PIDManager's own bookkeeping and which script the probe to isolate it.
 
 // codexReleasedPIDs projects the released-transcript probe exactly as
-// startup.go does, so a codex without a ReleasedPID yields no probe.
+// startup_detector.go does, so a codex without a ReleasedPID yields no probe.
 func codexReleasedPIDs() map[string]agent.ReleasedPIDFunc {
 	return agents.ReleasedPIDs([]agent.Agent{codex.Agent()})
 }
 
 // codexPIDDiscoverers projects codex's own PID discovery (the whole-table
-// transcript-writer scan) exactly as startup.go does.
+// transcript-writer scan) exactly as startup_detector.go does.
 func codexPIDDiscoverers() map[string]agent.PIDDiscoverFunc {
 	return agents.PIDDiscoverers([]agent.Agent{codex.Agent()})
 }

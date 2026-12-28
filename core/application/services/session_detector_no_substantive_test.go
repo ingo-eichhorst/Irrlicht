@@ -17,7 +17,7 @@ import (
 // produced no state-relevant change), the detector must NOT re-run the
 // state machine — the stale LastEventType from the prior turn would
 // otherwise bounce a ready session back to working via the force-bounce
-// at session_detector_activity.go:316.
+// (forceReadyToWorkingIfActive, session_detector_classify.go).
 //
 // The pass still counts as activity for UI purposes: LastEvent,
 // EventCount, and UpdatedAt are bumped, and the session is rebroadcast.

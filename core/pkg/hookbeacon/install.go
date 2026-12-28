@@ -17,7 +17,7 @@
 //
 // One thing the adopting adapter owes: `segment` is typed in three independent
 // places — the value it passes here, the route registerHookRoutes registers
-// (core/cmd/irrlichd/startup.go), and the row in beaconroute_test.go that pins
+// (core/cmd/irrlichd/startup_http.go), and the row in beaconroute_test.go that pins
 // the two against each other. Export it as ONE constant from the adapter and
 // reference that constant from all three, the way claudecode and codex already
 // share a single HookEndpointPath between their route and their installer. A

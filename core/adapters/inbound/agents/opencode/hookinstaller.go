@@ -260,7 +260,7 @@ const minOpenCodeV2Version = "2.1.4"
 const maxOpenCodeV2Version = "3.0.0"
 
 // HookEndpointPath is the daemon's opencode hook route. Exported so
-// registerHookRoutes (core/cmd/irrlichd/startup.go) and beaconroute_test.go's
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) and beaconroute_test.go's
 // pinned map both derive from the same segment this installer renders into the
 // beacon command it writes.
 //

@@ -65,7 +65,7 @@
 // agent.ProcessOwnedStore, session state lives in one SQLite database, and the
 // "transcript path" every downstream consumer keys an opencode session on is a
 // string the DAEMON composes — dbPath + "-wal?session=" + id, the same spelling
-// watcher.go emits on every event (transcriptPathFor is the one function both
+// the watcher emits on every event (transcriptPathFor is the one function both
 // use, so the hook's key and the watcher's key cannot drift into two sessions).
 //
 // So the honest payload is a session id, and the receiver reads it through

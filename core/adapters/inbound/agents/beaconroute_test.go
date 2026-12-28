@@ -40,7 +40,7 @@ import (
 // IS in the map — it has no way to notice a row that was never added.
 // mistral-vibe's row went missing exactly that way, from #1718 (which shipped
 // the receiver) through #1721 (which added pi's row and found the gap):
-// registerHookRoutes (core/cmd/irrlichd/startup.go) registered mistral-vibe's
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) registered mistral-vibe's
 // receiver the whole time, and this test passed the whole time, one adapter
 // short of what it claimed to cover.
 //
@@ -71,7 +71,7 @@ func TestBeaconEndpointPathMatchesTheInstalledReceivers(t *testing.T) {
 }
 
 // beaconRoutes is every beacon-reachable receiver's segment mapped to the
-// literal HTTP path registerHookRoutes (core/cmd/irrlichd/startup.go)
+// literal HTTP path registerHookRoutes (core/cmd/irrlichd/startup_http.go)
 // registers it at. Whoever adds the next receiver adds its row here — see
 // TestBeaconRouteMapAccountsForEveryHooksAdapter for what now enforces that
 // they did.

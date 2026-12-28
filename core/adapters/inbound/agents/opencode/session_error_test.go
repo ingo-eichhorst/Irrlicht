@@ -81,7 +81,7 @@ func TestParser_StepFinishStop_HasNoSessionError(t *testing.T) {
 }
 
 // The live/replay divergence: the parser accepts ANY non-nil _error while
-// watcher.go's isErrorMessage rejects empty and non-error-shaped values. A
+// watcher_parts.go's isErrorMessage rejects empty and non-error-shaped values. A
 // `{}` therefore settles the turn under replay and not live, so the golden and
 // the daemon disagree about the same session.
 func TestParser_EmptyErrorObject_IsNotATurnEnd(t *testing.T) {
@@ -94,7 +94,7 @@ func TestParser_EmptyErrorObject_IsNotATurnEnd(t *testing.T) {
 		t.Fatal("ParseLine returned nil")
 	}
 	if ev.EventType == "turn_done" {
-		t.Error("an empty _error object ended the turn — watcher.go's isErrorMessage " +
+		t.Error("an empty _error object ended the turn — watcher_parts.go's isErrorMessage " +
 			"rejects this shape, so live and replay disagree")
 	}
 	if ev.SessionError != nil {

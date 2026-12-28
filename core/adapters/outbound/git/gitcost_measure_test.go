@@ -238,7 +238,7 @@ func measureOneGitCost(tb testing.TB, p gitCostPlan) costreport.Row {
 	}
 	ctx := context.Background()
 	// One warm-up, discarded: the first walk pages the pack in, and every figure
-	// in adapter.go's tables says "warm cache".
+	// in limits.go's tables says "warm cache".
 	if _, err := p.run(ctx); err != nil {
 		return costreport.Refused(p.name, fmt.Sprintf("the warm-up invocation failed: %v", err))
 	}

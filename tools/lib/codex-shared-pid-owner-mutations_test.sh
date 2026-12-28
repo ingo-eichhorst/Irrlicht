@@ -139,7 +139,7 @@ assert_go_test_goes_red \
   "^TestCheckPIDLiveness_ReleasedCodexRootIsRetired\$" \
   "a codex root whose rollout the daemon released survived the same-PID sweep"
 
-PM_FILE="core/application/services/pid_manager.go"
+PM_FILE="core/application/services/pid_manager_dedup.go"
 PM_ANCHOR=$'\tif pm.sharedPIDOwners[victim.Adapter] != nil {'
 
 # ── 3. no adapter's same-PID retirement is recorded ──

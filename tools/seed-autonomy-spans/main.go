@@ -36,7 +36,7 @@ import (
 )
 
 // autonomyDirName must match the daemon's own subdirectory (see
-// initAutonomySpanStore in core/cmd/irrlichd/startup.go). Stated here rather
+// initAutonomySpanStore in core/cmd/irrlichd/startup_storage.go). Stated here rather
 // than imported because it is unexported there; seedMarker below is what makes
 // a mismatch loud instead of silent — a wrong directory produces a marker in a
 // place the daemon never reads, and the section stays empty.

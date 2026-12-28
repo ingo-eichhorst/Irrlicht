@@ -2041,7 +2041,7 @@ func TestIsKnownInteractiveHost_PlutilCeilingAdmitsEndToEnd(t *testing.T) {
 // walkEnd, for the two tests above whose only failure mode is a `plutil` that
 // did not answer.
 //
-// It is deliberately NOT walkEndOf (osutil_darwin.go): that one reads the reason
+// It is deliberately NOT walkEndOf (hostgate_darwin.go): that one reads the reason
 // off the per-resolve read memo, and these walks are driven by obsidianChain(),
 // a procInfo probe that answers for every pid — so a false bit here can only be
 // the plutil non-answer the rows are about, and naming walkUnanswered says which

@@ -115,7 +115,7 @@ assert_go_test_goes_red \
 # ── the liveness check ──
 assert_go_test_goes_red \
   "inheriting a pre-session PID whose process has already exited" \
-  "core/application/services/pid_manager.go" \
+  "core/application/services/pid_manager_discover.go" \
   $'\tif !pm.IsPIDAlive(pid) {\n\t\treturn false\n\t}\n\tif state, _ := pm.repo.Load(sessionID); state == nil || state.PID != 0 {' \
   $'\tif state, _ := pm.repo.Load(sessionID); state == nil || state.PID != 0 {' \
   "$PKG" \
@@ -125,7 +125,7 @@ assert_go_test_goes_red \
 # ── adapter discovery first ──
 assert_go_test_goes_red \
   "binding the pre-session PID over an adapter-discovered one" \
-  "core/application/services/pid_manager.go" \
+  "core/application/services/pid_manager_discover.go" \
   $'\tif state, _ := pm.repo.Load(sessionID); state == nil || state.PID != 0 {\n\t\treturn false\n\t}\n\tpm.log.LogInfo(logComponentSessionDetector, sessionID,\n\t\tfmt.Sprintf("adapter discovery found no pid; inheriting' \
   $'\tif state, _ := pm.repo.Load(sessionID); state == nil {\n\t\treturn false\n\t}\n\tpm.log.LogInfo(logComponentSessionDetector, sessionID,\n\t\tfmt.Sprintf("adapter discovery found no pid; inheriting' \
   "$PKG" \

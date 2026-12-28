@@ -483,7 +483,7 @@ func TestTailer_BackgroundProcessCount_MonitorSpawn(t *testing.T) {
 // for the release path bullet 1 of #1982's design: "a terminal
 // <task-notification> with a <status> (already parsed)". The triage comment
 // verified this path already works for a TRACKED id — handleTaskNotification
-// (parser.go) has turned a terminal <status> into TerminatedBackgroundTaskIDs
+// (parser_events.go) has turned a terminal <status> into TerminatedBackgroundTaskIDs
 // since #445, and applyBackgroundProcessTerminations deletes any tracked id
 // from openBackgroundProcs regardless of how it got there. What #1982 adds is
 // registration; this test asserts the hold is placed FIRST (so a reverted

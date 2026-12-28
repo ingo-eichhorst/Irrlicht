@@ -122,8 +122,10 @@ assert_go_test_goes_red() {
 }
 
 ACTIVITY="core/application/services/session_detector_activity.go"
+CLASSIFY="core/application/services/session_detector_classify.go"
 TAILER="core/pkg/tailer/tailer.go"
-MERGE="core/domain/session/metrics.go"
+TAILER_EVENTS="core/pkg/tailer/tailer_events.go"
+MERGE="core/domain/session/metrics_merge.go"
 CONVERTER="core/application/replayengine/metrics.go"
 SERVICES="./core/application/services/"
 TAILER_PKG="./core/pkg/tailer/"
@@ -139,25 +141,25 @@ BYPASS_ANCHOR='(m != nil && (m.TranscriptPermissionResolvedThisPass || m.UserTur
 BYPASS_MUTANT='(m != nil && (m.TranscriptPermissionResolvedThisPass && false || m.UserTurnBeganThisPass))'
 assert_go_test_goes_red \
   "isAuthoritativePass without the resolved-prompt term (Kiro IDE)" \
-  "$ACTIVITY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
+  "$CLASSIFY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
   "$SERVICES" "$KIRO_TEST" "$KIRO_RED"
 
 assert_go_test_goes_red \
   "isAuthoritativePass without the resolved-prompt term (Vibe 3.x)" \
-  "$ACTIVITY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
+  "$CLASSIFY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
   "$SERVICES" '^TestSessionDetector_VibeUnified_FixtureReplaysStateTransitions$' \
   "state working never held"
 
 assert_go_test_goes_red \
   "isAuthoritativePass without the resolved-prompt term (gate)" \
-  "$ACTIVITY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
+  "$CLASSIFY" "$BYPASS_ANCHOR" "$BYPASS_MUTANT" \
   "$SERVICES" '^TestClassify_AnAnsweredPromptLeavesWaitingAtOnce$' \
   "expected one waiting→working transition on the answer's pass"
 
 # ── 2. the tailer never marking a resolution ──
 assert_go_test_goes_red \
   "applyPermissionDeltas not marking the pass" \
-  "$TAILER" \
+  "$TAILER_EVENTS" \
   $'\tt.metrics.TranscriptPermissionResolvedThisPass = true\n' \
   $'\t// mutated: the resolution is not marked\n' \
   "$TAILER_PKG" "$TAILER_TEST" \
@@ -175,7 +177,7 @@ assert_go_test_goes_red \
 # ── 4. an orphan resolution marked ──
 assert_go_test_goes_red \
   "applyPermissionDeltas marking a resolution that names no open prompt" \
-  "$TAILER" \
+  "$TAILER_EVENTS" \
   'if _, open := t.openPermissions[id]; !open {' \
   'if _, open := t.openPermissions[id]; !open && id == "" {' \
   "$TAILER_PKG" "$TAILER_TEST" \
@@ -202,7 +204,7 @@ assert_go_test_goes_red \
 # ── 7. a user row's drain not marked ──
 assert_go_test_goes_red \
   "applyPermissionDeltas not marking a user row that names its prompts" \
-  "$TAILER" \
+  "$TAILER_EVENTS" \
   $'\tfor _, id := range parsed.PermissionResolvedIDs {\n\t\tt.resolvePermission(id)\n\t}' \
   $'\tfor _, id := range parsed.PermissionResolvedIDs {\n\t\tif parsed.ClearToolNames {\n\t\t\tdelete(t.openPermissions, id)\n\t\t\tcontinue\n\t\t}\n\t\tt.resolvePermission(id)\n\t}' \
   "$TAILER_PKG" "$TAILER_TEST" \
@@ -211,7 +213,7 @@ assert_go_test_goes_red \
 # ── 8. a new user message does not leave waiting at once (#2233) ──
 assert_go_test_goes_red \
   "isAuthoritativePass without the new-user-message term" \
-  "$ACTIVITY" "$BYPASS_ANCHOR" \
+  "$CLASSIFY" "$BYPASS_ANCHOR" \
   '(m != nil && (m.TranscriptPermissionResolvedThisPass || m.UserTurnBeganThisPass && false))' \
   "$SERVICES" '^TestClassify_ANewUserMessageLeavesWaitingAtOnce$' \
   "UserTurnBeganThisPass=true: published=false"

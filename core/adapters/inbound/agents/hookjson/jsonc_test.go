@@ -732,7 +732,7 @@ func TestFallback_CleanSpliceCountsNothing(t *testing.T) {
 // TestFallback_WholeDocumentReasonsAreWired covers the three whole-document
 // reasons. They are unreachable from outside this package by construction —
 // which is the entire reason they are counted: if one ever fires in the field
-// it is a defect in jsonc.go, and FallbackVerifyFailed says so specifically.
+// it is a defect in the splice, and FallbackVerifyFailed says so specifically.
 // The assertion is that each reason has a live counter slot and that
 // noSafeSplice routes to the sentinel renderSettings falls back on.
 func TestFallback_WholeDocumentReasonsAreWired(t *testing.T) {

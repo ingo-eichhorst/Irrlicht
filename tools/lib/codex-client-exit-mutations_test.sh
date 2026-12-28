@@ -37,7 +37,7 @@
 #  18. agents.ClientPIDs projects no adapter → the opt-in pin goes red.
 #  19. codex declares no ClientPIDs → the same pin goes red.
 #
-# Not covered: the startup.go line that passes agents.ClientPIDs to
+# Not covered: the startup_permissions.go line that passes agents.ClientPIDs to
 # SetClientPIDs is reached by no test, like its SetLauncherPIDs neighbour. It
 # was run: with the real daemon a TUI's exit ended its root 0.2 s later on codex
 # 0.180.0, and the `session-end` scenario passed its grading (2026-12-23).
@@ -126,7 +126,8 @@ assert_go_test_goes_red() {
 
 SERVICES="./core/application/services/"
 CODEX="./core/adapters/inbound/agents/codex/"
-PM_FILE="core/application/services/pid_manager.go"
+PM_EXIT_FILE="core/application/services/pid_manager_exit.go"
+PM_LIVENESS_FILE="core/application/services/pid_manager_liveness.go"
 CLIENTS_FILE="core/application/services/pid_manager_clients.go"
 LAUNCHER_FILE="core/adapters/inbound/agents/codex/launcher.go"
 STATES='^TestHandleWatcherExit_HostedCodexRootByState$'
@@ -136,7 +137,7 @@ RECORDS='^TestDiscoverPIDWithRetry_RecordsAHostedCodexRootsTUI$'
 # 1
 assert_go_test_goes_red \
   "the watcher exit skipping the roots of a client" \
-  "$PM_FILE" \
+  "$PM_EXIT_FILE" \
   $'\tpm.endRootsOfClient(pid, reason)\n' \
   '' \
   "$SERVICES" \
@@ -146,7 +147,7 @@ assert_go_test_goes_red \
 # 2
 assert_go_test_goes_red \
   "the sweep skipping roots whose client is gone" \
-  "$PM_FILE" \
+  "$PM_LIVENESS_FILE" \
   'if pm.endClientlessRoots() {' \
   'if false {' \
   "$SERVICES" \
@@ -256,7 +257,7 @@ assert_go_test_goes_red \
 # 13
 assert_go_test_goes_red \
   "a deleted root keeping its record" \
-  "$PM_FILE" \
+  "$PM_EXIT_FILE" \
   $'\tpm.unlinkClient(s.SessionID)\n' \
   '' \
   "$SERVICES" \

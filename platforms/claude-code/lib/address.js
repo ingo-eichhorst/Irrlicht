@@ -221,8 +221,8 @@ export function hostPortOf(resolved) {
 
 // sessionsURL is the endpoint the panel polls. Plain http on purpose
 // (SonarQube javascript:S5332): the daemon serves no TLS at all, only plain
-// HTTP over the TCP listener in core/cmd/irrlichd (net.Listen at
-// startup.go:519, srv.Serve(tcpL) at main.go:804; no crypto/tls in that
+// HTTP over the TCP listener in core/cmd/irrlichd (net.Listen in
+// startup_http.go, srv.Serve(tcpL) in main.go; no crypto/tls in that
 // package), bound to 127.0.0.1:7837 unless IRRLICHT_BIND_ADDR says otherwise
 // (daemonaddr.go:93). The panel dials localhost whatever host that names
 // (hostPortOf), so the request never leaves the machine.

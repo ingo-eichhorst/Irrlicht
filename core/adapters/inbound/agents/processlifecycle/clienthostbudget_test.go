@@ -10,7 +10,7 @@ import (
 
 // sweepBaseIntervalSource is the file the liveness sweep's cadence is declared
 // in. Relative to this package's directory, which is where `go test` runs.
-const sweepBaseIntervalSource = "../../../../application/services/pid_manager.go"
+const sweepBaseIntervalSource = "../../../../application/services/pid_manager_liveness.go"
 
 // sweepBaseIntervalDecl matches the fastest cadence PIDManager.SweepDeadPIDs
 // ticks at. It is a function-local const, so nothing can import it and nothing

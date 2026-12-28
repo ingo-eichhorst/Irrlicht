@@ -170,7 +170,7 @@ const (
 // surviving intact. Behind PendingQuestionMarker in IsWaitingForUserInput sits
 // PendingWaitingCue (#1150), but it is computed from tailer.WaitingScanWindow —
 // the trailing MaxWaitingScanRunes (2 × 200 = 400) runes, not the whole message
-// (core/pkg/tailer/parser.go's MaxWaitingScanRunes doc explains why the window
+// (core/pkg/tailer/parser_helpers.go's MaxWaitingScanRunes doc explains why the window
 // is bounded at all). ScanTaskQuestion ran over the COMPLETE text. So the case
 // the marker closed and the window does not is the one #1138 introduced it for:
 // a question sitting further back than 400 runes in a long final message, with

@@ -224,7 +224,7 @@ func (e *SessionError) IsRetrying() bool {
 // NO PRODUCTION CALLER YET — it is used by this package's tests and is here
 // for #1801, which needs it to avoid re-broadcasting a session whose error has
 // not actually changed across a poll (the job subagentSummary.Equal does at
-// session_detector_activity.go's re-broadcast check). Said plainly rather than
+// session_detector_subagent.go's re-broadcast checks). Said plainly rather than
 // implied, so nobody reads this comment as a description of behaviour that
 // exists. The same holds for IsRetrying above.
 func (e *SessionError) Equal(o *SessionError) bool {

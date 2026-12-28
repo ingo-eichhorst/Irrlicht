@@ -13,7 +13,7 @@ import (
 	"irrlicht/core/ports/inbound"
 )
 
-// seedFromDiskStartedMsg is the exact LogInfo message session_detector.go's
+// seedFromDiskStartedMsg is the exact LogInfo message session_detector_run.go's
 // Run logs immediately after seedFromDisk() returns and before entering the
 // event loop's select (see the "started — listening for transcript events"
 // call right after the seedFromDisk() call in Run). Polling for it is a
@@ -45,11 +45,11 @@ func waitForLogMessage(log *mockLogger, want string, timeout time.Duration) bool
 // TestSessionDetector_PeriodicDedup_RetiresDuplicateMintedAfterSeed is issue
 // #1992's acceptance evidence.
 //
-// dedupeByPID (pid_manager.go) is the only reconciliation pass that matches a
+// dedupeByPID (pid_manager_dedup.go) is the only reconciliation pass that matches a
 // real-UUID duplicate root session sharing a live PID, and its only caller is
 // SeedPIDs, whose only non-test caller is SessionDetector.seedFromDisk
 // (session_detector_lifecycle.go), which itself has one non-test call site:
-// session_detector.go's Run, invoked synchronously BEFORE the event loop
+// session_detector_run.go's Run, invoked synchronously BEFORE the event loop
 // begins and BEFORE the SweepDeadPIDs goroutine is even spawned. A duplicate
 // that comes into existence after that point — the production shape: a
 // Save racing a same-PID Delete re-creates the just-deleted row (documented
@@ -176,7 +176,7 @@ func TestSessionDetector_PeriodicDedup_RetiresDuplicateMintedAfterSeed(t *testin
 	}
 
 	// Sequencing barrier: the detector processes events from tw.ch in order,
-	// on a single event-loop goroutine (session_detector.go's Run: one
+	// on a single event-loop goroutine (session_detector_run.go's Run: one
 	// `case idEv := <-d.merged` per iteration). Sending a second event for a
 	// brand-new, freshly-transcripted session and waiting for ITS effect
 	// (the row appearing in the repo) proves the first (ghost-old) event has

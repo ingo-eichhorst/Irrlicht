@@ -826,7 +826,7 @@ func TestRecordSnapshot_ModelFromMetrics(t *testing.T) {
 // TestRecordSnapshot_ModelUnknownSentinelFallsBackEmpty ensures the
 // Metrics.ModelName "unknown" sentinel (distinct from "") doesn't get
 // persisted verbatim — it should fall through to the empty/SessionState.Model
-// fallback like handlers.go's session-list resolution does, so it still
+// fallback like handlers_daemon.go's session-list resolution does, so it still
 // buckets under the aggregate unknown group rather than a literal "unknown"
 // model name.
 func TestRecordSnapshot_ModelUnknownSentinelFallsBackEmpty(t *testing.T) {

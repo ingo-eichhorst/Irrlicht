@@ -64,7 +64,7 @@ func runDetector(t *testing.T, det *services.SessionDetector) {
 	})
 }
 
-// newProbedDetector wires the codex probes exactly as startup.go does. The
+// newProbedDetector wires the codex probes exactly as startup_detector.go does. The
 // repo is seeded BEFORE Run, so the startup path sees the sessions and no
 // wait on seedFromDisk is needed.
 func newProbedDetector(tw *mockAgentWatcher, repo *mockRepo) *services.SessionDetector {

@@ -22,7 +22,7 @@ import (
 // the repo when it loads
 // (reaped since the caller listed it) is a no-op. That does not cover a
 // delete landing between its Load and Save: PIDManager.deleteSession calls
-// repo.Delete without taking the session-state lock (pid_manager.go,
+// repo.Delete without taking the session-state lock (pid_manager_exit.go,
 // deleteSession), so that Save can write the row back until the liveness
 // sweep reaps the dead PID again. A tombstone check (deletedSessions) is not
 // used to close it, because processActivity deliberately leaves a tombstone
@@ -39,7 +39,7 @@ import (
 // reading back over it). That closes the transcript-pass race, not every
 // one: the stale-session refresh still saves the copy it listed when it
 // flushes an expired autonomy span or backfills an idle session's project
-// (session_detector_activity.go, refreshStaleSessions), without this lock.
+// (session_detector_refresh.go, refreshStaleSessions), without this lock.
 // The caller is expected to re-apply every tick (the account sweeps do) so
 // a write lost to one of those returns on the next tick. UpdatedAt is
 // deliberately not touched: a quota reading is not session activity.

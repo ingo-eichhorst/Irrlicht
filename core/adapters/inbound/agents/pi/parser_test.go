@@ -743,7 +743,7 @@ func TestParser_ModelChange_UnmappedRouteStaysUnknown(t *testing.T) {
 // #2005 §6 row 5, exercised through the real tailer: two model_change events
 // naming different providers within the same transcript. The tailer's
 // metrics reflect the LATER provider for subsequent attribution
-// (ingestRateLimit in tailer_metrics.go replaces the whole snapshot on every
+// (ingestRateLimit in tailer_rate_limit.go replaces the whole snapshot on every
 // model_change, exactly as it already does for codex's per-event
 // rate_limits). Earlier per-turn cost rows are never rewritten —
 // cost_tracker.go's RecordSnapshot only ever appends (os.O_APPEND, see

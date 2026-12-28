@@ -1412,7 +1412,7 @@ func newPIDManagerForTestWithSupersededSpy(repo *mockRepo, superseded *[]superse
 // while processlifecycle.Scanner's presession poll runs on a fixed 1s
 // interval — so the scanner's delayed proc-<pid> claim can arrive AFTER the
 // real session already owns that PID. TryDiscoverPID's proc- bypass
-// (pid_manager.go) then calls HandlePIDAssigned directly, with no
+// (pid_manager_discover.go) then calls HandlePIDAssigned directly, with no
 // hasActiveSession/HasRealSessionForPID check at all, straight into
 // assignPIDLocked's symmetric stale-scan.
 //

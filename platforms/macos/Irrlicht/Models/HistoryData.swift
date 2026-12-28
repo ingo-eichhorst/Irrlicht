@@ -1,7 +1,7 @@
 import Foundation
 
 // Codable mirror of the daemon's `GET /api/v1/history` response envelope
-// (`historyResponse` in core/cmd/irrlichd/handlers.go). Phase 2 (#750) adds the
+// (`historyResponse` in core/cmd/irrlichd/history_types.go). Phase 2 (#750) adds the
 // tokens/models/providers chart types, the branch/provider/model/session group
 // axes, and drilldown scoping. The types are Encodable as well as Decodable so
 // the History view can round-trip the payload back out for the JSON export

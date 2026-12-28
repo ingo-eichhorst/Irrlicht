@@ -266,7 +266,7 @@ final class SessionErrorStateTests: XCTestCase {
     /// daemon does not emit — which is exactly what this PR did on its first
     /// pass: `SessionError` decoded from a TOP-LEVEL `error` key, while the
     /// daemon writes it at `metrics.session_error`
-    /// (`core/domain/session/metrics.go:401`, and where the web client reads
+    /// (`core/domain/session/metrics.go`, and where the web client reads
     /// it, #1801). The result renders the bare "The session failed" fallback
     /// for every error on every adapter, permanently, and looks like working
     /// code because the fallback is a real string.

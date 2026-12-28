@@ -26,7 +26,7 @@ import (
 //
 // These tests reproduce that shape with a real helper process holding two
 // session locks open, and wire the PIDManager's ownership probes from the real
-// muse declaration through the same projection startup.go uses
+// muse declaration through the same projection startup_detector.go uses
 // (agents.SharedPIDOwners) — no fake probe. They are built for darwin and
 // linux only: those are the two process observers whose WriterOf can see the
 // helper's handles (process_other.go's stub reports no writer).
@@ -152,7 +152,7 @@ func awaitMuseOwner(t *testing.T, transcript string, want int) {
 	}
 }
 
-// museSharedPIDOwners wires ownership probes exactly as startup.go does:
+// museSharedPIDOwners wires ownership probes exactly as startup_detector.go does:
 // projected from the real muse declaration, so a muse without a
 // SharedPIDOwner yields no probe and the exclusive same-PID policy applies.
 func museSharedPIDOwners() map[string]agent.SharedPIDOwnerFunc {
@@ -272,7 +272,7 @@ func requireReleasedMuseRootRetired(t *testing.T, path string, secondBound bool,
 // micro-agents muse spawns for every prompt — shares its parent's PID and
 // holds no lock of its own here, so its probe would answer false. It survives
 // every same-PID path anyway, because isDedupDeleteCandidate never makes a
-// subagent a victim (pid_manager.go), and that exemption is checked before
+// subagent a victim (pid_manager_dedup.go), and that exemption is checked before
 // any ownership probe runs.
 func TestSamePIDReconciliation_MuseSubagentOnServePIDIsNeverAVictim(t *testing.T) {
 	for _, tc := range []struct {

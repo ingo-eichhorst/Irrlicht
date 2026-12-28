@@ -216,7 +216,7 @@ var stateRules = []stateRule{
 		// belt-and-braces: applyBackgroundLiveness runs before
 		// SignalHolds.Overlay every pass, so HasLiveBackgroundProcess is already
 		// current when the idle_prompt hold's own staleness rule
-		// (`!IsAgentDone()`, session/signal_hold.go) re-evaluates it, and a live
+		// (`!IsAgentDone()`, session/signal_policy.go) re-evaluates it, and a live
 		// background process makes IsAgentDone() false — so the hold is usually
 		// dropped as stale before it is ever applied. The term is what makes the
 		// rule true in a context that skips the hold/Overlay machinery entirely,

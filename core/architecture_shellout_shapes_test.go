@@ -27,7 +27,7 @@ type shelloutShape struct {
 	// sibling is a SECOND file of the same package, empty for most rows. It
 	// exists because #1559's shape spans two files — processlifecycle declares
 	// noAggregateBudget in osutil.go and every shellout that could be handed it
-	// lives in osutil_darwin.go — so a corpus that could only express one file
+	// lives in one of the *_darwin.go files — so a corpus that could only express one file
 	// per row would have graded the detector on the one arrangement the defect
 	// does not take.
 	sibling       string
@@ -131,7 +131,7 @@ func f() error { return exec.CommandContext(noAggregateBudget(), "git", "fsck").
 			needle:        `exec.CommandContext(noAggregateBudget()`,
 			siblingNeedle: `return context.Background()`,
 			want:          1, wantBounded: 0,
-			why: "The arrangement #1559 actually occurs in, and the one a file-local collection would miss: processlifecycle declares the helper in osutil.go and every shellout that could take it is in osutil_darwin.go.",
+			why: "The arrangement #1559 actually occurs in, and the one a file-local collection would miss: processlifecycle declares the helper in osutil.go and every shellout that could take it is in one of the *_darwin.go files.",
 			src: `package shapes
 
 import "os/exec"

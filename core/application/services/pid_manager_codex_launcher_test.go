@@ -36,7 +36,7 @@ type codexLauncherFixture struct {
 	reads     []int // PIDs the launcher reader was asked about, in order
 	consent   func(adapter string) bool
 	// launcherDenied withholds the launcher-read grant the hook's answer
-	// feeds (the reader itself returns nil then, as startup.go's does).
+	// feeds (the reader itself returns nil then, as startup_permissions.go's does).
 	launcherDenied bool
 }
 

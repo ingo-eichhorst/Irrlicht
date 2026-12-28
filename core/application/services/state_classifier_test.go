@@ -442,7 +442,7 @@ func TestClassifyState(t *testing.T) {
 		// (the exact "[Request interrupted by user]" text marker), NOT
 		// LastToolResultWasError (issue #102 Bug B), and NOT LastWasToolDenial
 		// (the "for tool use" suffix variant — denial doesn't end the turn,
-		// see the parser-level split in claudecode/parser.go).
+		// see the parser-level split in claudecode/parser_events.go).
 		{
 			name:    "working → ready (ESC cancellation)",
 			current: session.StateWorking,

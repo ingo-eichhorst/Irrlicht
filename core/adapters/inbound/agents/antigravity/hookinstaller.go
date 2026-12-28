@@ -39,7 +39,7 @@
 //
 // Nothing here diffs bytes. The map is built with ordinary Go map operations
 // and handed to hookjson.ReadSettings/WriteSettings UNMODIFIED, exactly as
-// kiro-cli's flat installer does: jsonc.go's splice is the only place bytes
+// kiro-cli's flat installer does: jsonc_splicer.go's splice is the only place bytes
 // are diffed against the file on disk, and it already carries the property
 // test docs/testing-philosophy.md requires of a structural-diff byte emitter
 // (TestSplice_PropertyRandomMutations). What this file adds on top of that is
@@ -157,7 +157,7 @@ var hookEventSince = map[string]string{
 const minAgyVersion = "1.1.18"
 
 // HookEndpointPath is the daemon's antigravity hook route. Exported so
-// registerHookRoutes (core/cmd/irrlichd/startup.go) and beaconroute_test.go's
+// registerHookRoutes (core/cmd/irrlichd/startup_http.go) and beaconroute_test.go's
 // pinned map both derive from the same segment this installer renders into the
 // beacon command it writes. A mismatch is a permanent silent 404: the beacon
 // exits 0 by design, so nothing anywhere reports it.

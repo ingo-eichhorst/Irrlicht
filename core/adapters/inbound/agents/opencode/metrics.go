@@ -125,12 +125,12 @@ type sessionFold struct {
 	lastTaskEstimate, firstTaskEstimate *tailer.TaskEstimate
 
 	// Task accumulator index; the tasks themselves are metrics.Tasks. Mirrors
-	// the tailer's TaskDelta fold (tailer.go:708-728) because OpenCode's
+	// the tailer's TaskDelta fold (tailer_tasks.go, applyTaskDeltas) because OpenCode's
 	// metrics path bypasses the tailer. See issue #277.
 	taskByID map[string]int
 
 	// The session-level failure fold, mirroring the tailer's applySessionError
-	// (core/pkg/tailer/tailer_metrics.go) because this path bypasses the
+	// (core/pkg/tailer/tailer_session_error.go) because this path bypasses the
 	// tailer entirely — the same reason the task accumulator above is a
 	// hand-rolled mirror. Unlike the tailer's, this one needs no persistence
 	// across passes: every pass rebuilds from EVERY row, so the fold
@@ -183,7 +183,7 @@ func (f *sessionFold) observe(raw map[string]interface{}) {
 
 	applyToolTracking(ev, &f.openTools)
 	tailer.ApplyTaskDeltas(ev.TaskDeltas, &m.Tasks, f.taskByID)
-	// Snapshot reconcile — mirrors tailer.go:reconcileTaskSnapshot.
+	// Snapshot reconcile — mirrors tailer_tasks.go:reconcileTaskSnapshot.
 	// `todowrite` is a full-list replace by OpenCode semantics, so a
 	// snapshot is authoritative for both pruning (todos removed from
 	// the call vanish from metrics.Tasks) and status reversions the
@@ -342,7 +342,7 @@ func applyRoleAndModel(msgData string, metrics *session.SessionMetrics) (role, m
 // every part as `_error`, so the parser's error branch fired under REPLAY —
 // but this function builds the parser's input on the LIVE path and never set
 // the key, so live sessions took a different branch through the same parser.
-// The live turn still ended (watcher.go's isErrorMessage sets Terminal on the
+// The live turn still ended (watcher_parts.go's isErrorMessage sets Terminal on the
 // activity event), but ComputeMetrics saw an ordinary part and produced
 // neither the turn_done nor, once #1798 existed, any SessionError at all.
 func buildPartRaw(partData, role, cwd string, timeUpdated int64, modelID, msgData string) (raw map[string]interface{}, ok bool) {

@@ -75,7 +75,7 @@ func TestSessionDetector_KiroIDE_AnsweredApprovalLeavesWaitingAtOnce(t *testing.
 	}
 }
 
-// approvalExitFixture is a session detector wired as startup.go wires one for
+// approvalExitFixture is a session detector wired as startup_detector.go wires one for
 // the kiro-ide adapter's transcript side: its parser in the real metrics
 // adapter, events delivered through a mock watcher.
 type approvalExitFixture struct {

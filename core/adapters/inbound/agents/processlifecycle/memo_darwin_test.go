@@ -15,7 +15,7 @@ import (
 )
 
 // This file covers #1544's two memos on the platform that actually shells out:
-// the process-global bundle-id cache (bundleIDMemo, osutil_darwin.go) and the
+// the process-global bundle-id cache (bundleIDMemo, bundleid_darwin.go) and the
 // per-resolve read memo where both ancestry walks share it.
 //
 // The two have OPPOSITE lifetimes and that is the whole design — see each

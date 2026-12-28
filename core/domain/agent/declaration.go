@@ -717,7 +717,7 @@ type Process struct {
 	// stale-transcript writer probe; and such a watcher's EventNewSession
 	// carries the session's ParentSessionID itself (opencode: emitNewSession,
 	// from session_v2.parent_id). Read in core/application/services
-	// (helpers.go, session_detector_activity.go) and in opencode's watcher.go,
+	// (helpers.go, session_detector_admission.go) and in opencode's watcher_sessions.go,
 	// and pinned by TestAdmitStaleTranscript_DBBackedKeyNeverAsksTheWriterProbe.
 	SharedPIDOwner SharedPIDOwnerFunc
 	// ReleasedPID is optional. It ends a root session whose PID is still alive

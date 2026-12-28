@@ -122,7 +122,7 @@ func (f *segmentFixture) seed(state string, n int) {
 	}
 }
 
-// start runs a detector wired as startup.go wires one, with resolvers as the
+// start runs a detector wired as startup_detector.go wires one, with resolvers as the
 // CurrentTranscripts map (nil = no adapter opted in), and stops it when the
 // test ends.
 func (f *segmentFixture) start(metrics outbound.MetricsCollector, resolvers map[string]agent.CurrentTranscriptFunc) {

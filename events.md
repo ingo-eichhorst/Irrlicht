@@ -192,7 +192,7 @@ The transcript tailer maps these system events to `LastEventType = "turn_done"`:
 | `question`, `ask_user_question`, `ask_user`, `request_user_input` | Other adapters' spellings of the ask-the-user tool |
 | `exit_plan_mode` | GitHub Copilot's spelling of the plan-approval gate |
 
-The set is `isUserBlockingTool` (`core/domain/session/metrics.go`); the match is exact, not case-folded.
+The set is `isUserBlockingTool` (`core/domain/session/metrics_predicates.go`); the match is exact, not case-folded.
 
 Note: transcript silence on a non-blocking open tool call (e.g. a long-running build) is **not** used as a signal. Earlier versions of irrlicht had a 15s stale-tool timer that tried to infer permission-pending state from silence, but it could not distinguish a modal from a long-running tool and produced spurious `working → waiting` flicker. A narrower duration-based fallback does exist: an open permission-gated edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `write_file`) that has stayed open past `stalledEditToolThreshold` (30s) sets `OpenToolStalled`, which the classifier routes to `waiting` (#488, #1130). Long-running tools (Bash, WebFetch, MCP) are excluded and rely on the adapter's hooks.
 

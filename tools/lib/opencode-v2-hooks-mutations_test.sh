@@ -149,7 +149,7 @@ assert_go_test_goes_red() {
 
 DOMAIN="core/domain/agent/declaration.go"
 GATE="core/application/services/permission_version_gate.go"
-SERVICE="core/application/services/permission_service.go"
+SERVICE="core/application/services/permission_effects.go"
 REVERIFY="core/application/services/hook_reverify.go"
 HOOKS="core/adapters/inbound/agents/opencode/hooks.go"
 PLUGIN_V2="core/adapters/inbound/agents/opencode/plugin_v2.js"

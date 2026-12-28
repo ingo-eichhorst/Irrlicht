@@ -36,7 +36,7 @@ Per-adapter `Capabilities`/`Permissions` follow the `agent.Agent` struct idiom i
 Authoritative: directories under `core/cmd/*` and `tools/*/cmd/*`. Flags use the Go stdlib
 `flag` package (`flag.StringVar` / `flag.BoolVar` / `FlagSet`). `irrlichd` is the exception —
 it parses its flags manually (`hasFlag()` / `hasFlagIn(args, ...)`), and every flag it accepts
-is declared once in the `knownFlags` slice in `core/cmd/irrlichd/main.go`.
+is declared once in the `knownFlags` slice in `core/cmd/irrlichd/cli.go`.
 
 ```bash
 # binaries
@@ -50,7 +50,7 @@ grep -rhoE '\b[A-Za-z_]+\.(String|Bool|Int|Duration|Int64|Float64)\("[^"]+"' cor
   --exclude='*_test.go' | grep -oE '"[^"]+"' | sort -u
 # irrlichd's manual flags — read the knownFlags slice, not the hasFlag call sites
 # (most are hasFlagIn(args, "...") in selectAction; grepping `hasFlag("` finds only --record)
-sed -n '/^var knownFlags = \[\]string{/,/^}/p' core/cmd/irrlichd/main.go \
+sed -n '/^var knownFlags = \[\]string{/,/^}/p' core/cmd/irrlichd/cli.go \
   | grep -oE '"-[^"]+"' | tr -d '"' | sort -u
 # → --diagnose --print-advisory-files --print-managed-files --record --uninstall-hooks --uninstall-task-eta --version -v
 ```
@@ -108,17 +108,17 @@ common ones like `IRRLICHT_BIND_ADDR`, `NO_COLOR`).
 
 ## 4. Daemon HTTP routes
 
-Authoritative: `core/cmd/irrlichd/startup.go`, registered on a stdlib `http.ServeMux`.
+Authoritative: `core/cmd/irrlichd/startup_http.go`, registered on a stdlib `http.ServeMux`.
 
 ```bash
 grep -rhoE 'mux\.HandleFunc\("[A-Z]+ [^"]+"' core/cmd/irrlichd/*.go \
   | sed 's/mux.HandleFunc("//' | sort -u
 # method-agnostic routes (no leading HTTP verb) registered the same way:
-grep -n 'mux\.HandleFunc("/api' core/cmd/irrlichd/startup.go
+grep -n 'mux\.HandleFunc("/api' core/cmd/irrlichd/startup_http.go
 # per-adapter hook routes, registered through the post() helper of registerHookRoutes with the
 # path held in an adapter-package const or var (<pkg>.HookEndpointPath → /api/v1/hooks/<adapter name>, most via
 # hookbeacon.EndpointPath(AdapterName)); resolve each one in core/adapters/inbound/agents/<pkg>/:
-grep -oE 'post\([a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup.go \
+grep -oE 'post\([a-z]+\.[A-Za-z]+EndpointPath' core/cmd/irrlichd/startup_http.go \
   | sed 's/post(/POST /' | sort -u
 ```
 

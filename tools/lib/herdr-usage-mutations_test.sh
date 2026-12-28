@@ -115,7 +115,7 @@ assert_go_test_goes_red \
 # document prints the dropped tokens as counted zeros.
 assert_go_test_goes_red \
   "not recording a provider-cost turn prints its dropped tokens as 0" \
-  "core/pkg/tailer/tailer_metrics.go" \
+  "core/pkg/tailer/tailer_tokens.go" \
   $'\t\tt.providerCostSeen = true\n\t\treturn\n' \
   $'\t\treturn\n' \
   "$LS_PKG" "$PIPELINE" \
@@ -133,7 +133,7 @@ assert_go_test_goes_red \
 # ── Phase A: the live merge allowlist ───────────────────────────────────────
 assert_go_test_goes_red \
   "newMergedMetrics dropping TokensUnobserved" \
-  "core/domain/session/metrics.go" \
+  "core/domain/session/metrics_merge.go" \
   $'\t\tTokensUnobserved: newM.TokensUnobserved,\n' \
   $'\n' \
   "$LS_PKG" "$PIPELINE" \
@@ -184,7 +184,7 @@ assert_go_test_goes_red \
 # on the liveness sweep; the record the detector keeps is what still lists it.
 assert_go_test_goes_red \
   "not retaining a removed child drops it from the usage document" \
-  "core/application/services/session_detector.go" \
+  "core/application/services/session_detector_finished_subagents.go" \
   $'\td.retainFinishedSubagent(state)\n' \
   $'\n' \
   "./core/cmd/irrlichd/" "TestHerdrUsage_ListsSubagentsTheDaemonHasRemoved" \
@@ -192,7 +192,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "reading a removed child's transcript without observe consent" \
-  "core/application/services/session_detector.go" \
+  "core/application/services/session_detector_finished_subagents.go" \
   $'\tif !d.observeAllowed(state.Adapter) {\n\t\treturn state.Metrics\n\t}\n' \
   $'\n' \
   "./core/application/services/" "TestSessionDetector_RetainedUsageHonoursObserveConsent" \
@@ -200,7 +200,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "keeping the stored metrics instead of the transcript's tail" \
-  "core/application/services/session_detector.go" \
+  "core/application/services/session_detector_finished_subagents.go" \
   $'\treturn session.MergeMetrics(fresh, state.Metrics)\n' \
   $'\t_ = fresh\n\treturn state.Metrics\n' \
   "./core/application/services/" "TestSessionDetector_RetainedUsageReadsTheTranscriptTail" \
@@ -231,8 +231,9 @@ assert_go_test_goes_red \
   "document differs from testdata/herdr-usage/finished-subagents/want.json"
 
 # ── Not here: Claude Code's ExcludesSubagents evidence ──────────────────────
-# TestUsageCoverage_ParentIgnoresSubagentUsageSummary is held by two sites in
-# claudecode/parser.go at once; as run on 2026-11-21 each single-site mutation
+# TestUsageCoverage_ParentIgnoresSubagentUsageSummary is held by two sites, in
+# claudecode/parser.go and parser_usage.go; as run on 2026-11-21 each
+# single-site mutation
 # left it green and only both together turned it red. mutate.sh takes one
 # anchor, so that lock is documented in the test itself instead.
 
