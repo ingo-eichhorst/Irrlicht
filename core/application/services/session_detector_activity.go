@@ -221,49 +221,7 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 		res = passResult{state: state.State, noOp: state.Metrics != nil && state.Metrics.NoSubstantiveActivity}
 	})
 	if !found {
-		// If the session was explicitly deleted (process exit, /clear cleanup),
-		// don't re-create it from a late-arriving transcript write. However,
-		// if activity arrives well after deletion (>10s) with a fresh
-		// transcript, it's a genuine --continue — clear the flag and allow
-		// re-creation. The 10s cooldown prevents ghost sessions from
-		// late-arriving writes of a dying process.
-		d.mu.Lock()
-		deletedAt, deleted := d.deletedSessions[ev.SessionID]
-		if deleted && time.Since(time.Unix(deletedAt, 0)) >= d.deletedCooldown && !isStaleTranscript(ev.TranscriptPath) {
-			delete(d.deletedSessions, ev.SessionID)
-			delete(d.deletedStates, ev.SessionID)
-			delete(d.replacedSessions, ev.SessionID)
-			deleted = false
-			d.log.LogInfo(logComponentSessionDetector, ev.SessionID,
-				"previously deleted session has fresh activity (--continue), allowing re-creation")
-		}
-		// An authoritative turn-done hook (ev.Terminal — opencode's
-		// session.idle, hermes' on_session_end) racing this exact teardown
-		// still within the cooldown gets one more chance: PIDManager's own
-		// process-exit/liveness-sweep teardown cached the session's last
-		// known state (cacheDeletedSnapshot) before deleting its repo row.
-		// Reviving from that snapshot and running it through the normal
-		// classify pass settles it to ready instead of silently dropping the
-		// hook against a session that has already been torn down (issue
-		// #1772). One-shot: the snapshot is consumed here so a duplicate or
-		// later hook for the same id falls through to the ordinary paths —
-		// repo.Load succeeds once this pass has re-saved the state.
-		// Ordinary (non-Terminal) activity is NOT granted this exception: a
-		// plain transcript write racing teardown is exactly the ghost
-		// resurrection deletedCooldown exists to block.
-		var revive *session.SessionState
-		if deleted && ev.Terminal {
-			revive = d.deletedStates[ev.SessionID]
-			if revive != nil {
-				// Only the one-shot snapshot is consumed here. deletedSessions
-				// itself is deliberately left in place: the row this pass is
-				// about to re-save makes repo.Load succeed again, so nothing
-				// downstream ever consults the tombstone for this id again
-				// until a fresh deletion re-timestamps it.
-				delete(d.deletedStates, ev.SessionID)
-			}
-		}
-		d.mu.Unlock()
+		deleted, revive := d.claimTombstone(ev)
 		if deleted && revive == nil && d.tryReviveReplacedSession(ev) {
 			return passResult{}
 		}
@@ -289,6 +247,41 @@ func (d *SessionDetector) processActivity(id agent.Identity, ev agent.Event, o p
 		d.onNewSession(id, ev)
 	}
 	return res
+}
+
+// claimTombstone answers what is remembered about a deleted session that a new
+// event names: whether it still counts as deleted, and the snapshot a turn-done
+// hook may revive it from.
+func (d *SessionDetector) claimTombstone(ev agent.Event) (deleted bool, revive *session.SessionState) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.recentlyDeletedLocked(ev) {
+		return false, nil
+	}
+	// An authoritative turn-done hook (ev.Terminal — opencode's
+	// session.idle, hermes' on_session_end) racing this exact teardown
+	// still within the cooldown gets one more chance: PIDManager's own
+	// process-exit/liveness-sweep teardown cached the session's last
+	// known state (cacheDeletedSnapshot) before deleting its repo row.
+	// Reviving from that snapshot and running it through the normal
+	// classify pass settles it to ready instead of silently dropping the
+	// hook against a session that has already been torn down (issue
+	// #1772). One-shot: the snapshot is consumed here so a duplicate or
+	// later hook for the same id falls through to the ordinary paths —
+	// repo.Load succeeds once this pass has re-saved the state.
+	// Ordinary (non-Terminal) activity is NOT granted this exception: a
+	// plain transcript write racing teardown is exactly the ghost
+	// resurrection deletedCooldown exists to block.
+	if !ev.Terminal {
+		return true, nil
+	}
+	// Only the one-shot snapshot is consumed here. deletedSessions itself is
+	// deliberately left in place: the row this pass is about to re-save makes
+	// repo.Load succeed again, so nothing downstream ever consults the
+	// tombstone for this id again until a fresh deletion re-timestamps it.
+	revive = d.deletedStates[ev.SessionID]
+	delete(d.deletedStates, ev.SessionID)
+	return true, revive
 }
 
 // processActivityLocked performs the content-based classification and

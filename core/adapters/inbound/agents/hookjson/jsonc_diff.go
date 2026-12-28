@@ -126,7 +126,7 @@ func (s *splicer) diffArray(n *jsonNode, want []interface{}, depth int, edits *[
 	}
 
 	var buf bytes.Buffer
-	for i, v := range plan.appended {
+	for i, v := range want[plan.appendFrom:] {
 		if i > 0 {
 			buf.WriteString("," + s.lay.newline + itemIndent)
 		}
@@ -205,9 +205,9 @@ func trailingRun(count int, removed []int) int {
 type arrayPair struct{ have, want int }
 
 type arrayPlan struct {
-	paired   []arrayPair   // same position, different content: recurse
-	removed  []int         // indices of have that go away
-	appended []interface{} // new values, all at the tail
+	paired     []arrayPair // same position, different content: recurse
+	removed    []int       // indices of have that go away
+	appendFrom int         // want from here on is new, all at the tail
 }
 
 // alignArray works out how have became want. It matches equal elements with a
@@ -225,38 +225,30 @@ func alignArray(have, want []interface{}) (arrayPlan, bool) {
 	}
 
 	var plan arrayPlan
-	ai, bi := 0, 0
-	advance := func(ma, mb int) bool {
-		da, db := ma-ai, mb-bi
-		paired := da
-		if db < paired {
-			paired = db
-		}
-		for k := 0; k < paired; k++ {
-			plan.paired = append(plan.paired, arrayPair{have: ai + k, want: bi + k})
-		}
-		for k := paired; k < da; k++ {
-			plan.removed = append(plan.removed, ai+k)
-		}
-		if db > paired && ma != len(have) {
-			return false // an insertion that is not at the tail
-		}
-		for k := paired; k < db; k++ {
-			plan.appended = append(plan.appended, want[bi+k])
-		}
-		return true
-	}
-
+	next := arrayPair{} // the first element of each side not planned yet
 	for _, m := range longestCommonSubsequence(have, want) {
-		if !advance(m.have, m.want) {
-			return arrayPlan{}, false
+		plan.addGap(next, m)
+		if plan.appendFrom != m.want {
+			return arrayPlan{}, false // an insertion that is not at the tail
 		}
-		ai, bi = m.have+1, m.want+1
+		next = arrayPair{have: m.have + 1, want: m.want + 1}
 	}
-	if !advance(len(have), len(want)) {
-		return arrayPlan{}, false
-	}
+	plan.addGap(next, arrayPair{have: len(have), want: len(want)})
 	return plan, true
+}
+
+// addGap plans the elements between two matches, from start up to but not
+// including end: position-wise pairs first, then what is left of have as
+// removals. What is left of want starts at appendFrom.
+func (p *arrayPlan) addGap(start, end arrayPair) {
+	paired := min(end.have-start.have, end.want-start.want)
+	for k := 0; k < paired; k++ {
+		p.paired = append(p.paired, arrayPair{have: start.have + k, want: start.want + k})
+	}
+	for k := start.have + paired; k < end.have; k++ {
+		p.removed = append(p.removed, k)
+	}
+	p.appendFrom = start.want + paired
 }
 
 // maxAlignedArray bounds the quadratic alignment table below. A hook event

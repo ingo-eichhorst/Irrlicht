@@ -112,7 +112,11 @@ func (d *SessionDetector) admitNewSession(id agent.Identity, ev *agent.Event) bo
 func (d *SessionDetector) recentlyDeleted(ev agent.Event) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.recentlyDeletedLocked(ev)
+}
 
+// recentlyDeletedLocked is recentlyDeleted for a caller that holds d.mu.
+func (d *SessionDetector) recentlyDeletedLocked(ev agent.Event) bool {
 	deletedAt, deleted := d.deletedSessions[ev.SessionID]
 	if !deleted {
 		return false
