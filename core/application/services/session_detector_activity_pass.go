@@ -19,8 +19,8 @@ func (d *SessionDetector) finalizeActivityPass(state *session.SessionState, ev a
 	// grew. A bare refresh-tick re-read of a frozen transcript leaves the
 	// activity markers (UpdatedAt / EventCount / LastEvent) alone so the
 	// ready-TTL age-out can reap dead sessions (issue #667). A real state
-	// transition still bumps UpdatedAt via the write inside the classify block
-	// above, so #445's process-exit settle is unaffected.
+	// transition still bumps UpdatedAt via the write inside processActivityLocked's
+	// classify block, so #445's process-exit settle is unaffected.
 	if transcriptGrew {
 		state.UpdatedAt = d.nowFn().Unix()
 		state.EventCount++

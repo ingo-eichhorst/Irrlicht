@@ -58,7 +58,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 
 `core/pkg/tailer/tailer.go`
 
-- **Re-opens by path each pass** (`tailer.go:333`, `defer file.Close()` at `:337`). No long-lived fd. The cursor is a byte offset `t.lastOffset`, persisted across daemon restarts in the ledger (`ledger_state.go:99`; `LedgerSchemaVersion = 9` at `ledger_state.go:94` — bumping it discards ledgers and forces a full re-scan, which is the escape hatch for a parser fix).
+- **Re-opens by path each pass** (`TailAndProcess`, `tailer.go`). No long-lived fd. The cursor is a byte offset `t.lastOffset`, persisted across daemon restarts in the ledger (`ledger_state.go:99`; `LedgerSchemaVersion = 9` at `ledger_state.go:94` — bumping it discards ledgers and forces a full re-scan, which is the escape hatch for a parser fix).
 - **Shrink is treated as rotation** (`resolveStartPos`, `rotation_detect.go`): `fileSize < lastOffset` → re-read from byte 0 **and** `resetAccumulatorsForRotation()` (same file), which zeroes cumulative tokens/costs/tasks and calls the optional `ResetForRotation()` parser hook.
 
 ⚠️ **corrected (#1090) — do not repeat the claim that "inode/truncation concerns are already handled":**
@@ -513,7 +513,7 @@ Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, ins
 
 - **P1's ceiling** (#2105). 2.0.0 is the first version known to reject the 1.x plugin: 2.x logs `Plugin must export a default definition with an id and an effect or setup function` for it on every load (`hookinstaller.go:238-248`). At or above a ceiling, `runClosureEffect` writes nothing and removes only a file carrying irrlicht's sentinel (`permission_effects.go`; `removeAfterCeilingRefusal`, `permission_version_gate.go`).
 - **Rewrite in place.** Both renderings share the path, the sentinel and the beacon line, so each reads the other's file as **ours but stale** (`hookinstaller.go:293-299`, `:419-429`). The #1372 re-verify loop rewrites a 1.x file under a 2.x opencode within one pass (`VerifyHooksInstalledV2`, `:473-478`), and 2.x hot-reloads it.
-- **Where the version comes from** (`resolveInstalledVersion`, `permission_version_gate.go:137-169`):
+- **Where the version comes from** (`resolveInstalledVersion`, `permission_version_gate.go`):
   - First the store: `newestObservedCLIVersion` (`storeversion.go:33-45`) reads the `version` of the newest-**created** session in `session_v2`, else in `session`. It orders by creation because a 2.x migration imports 1.x sessions with their old version and timestamps. It is read only while `database` is granted (`ObservedRequires`, `agent.go:134-140`).
   - Then, only when that answer does not parse or selects no variant, the probe `opencode --version` (`shouldConfirmByProbe`, `:254-263`). For a variant declaration the probe can only **raise** the store's answer, never lower it (`:152-166`).
 

@@ -67,8 +67,9 @@ import (
 // openToolCalls is an idempotent id-keyed map) but pure duplication with no
 // additional signal, since tool_batch.effect.terminal's outcome.kind never
 // showed a genuine "failed" example in this corpus (489 "completed", 1
-// "cancelled" — see IsError below) and side_effect_intent's policy_decision
-// is not needed either: kind:"approval" already reports blocking directly.
+// "cancelled" — see IsError in parser_content.go) and side_effect_intent's
+// policy_decision is not needed either: kind:"approval" already reports
+// blocking directly.
 //
 // FOLLOW-UP (issue #1960's 3-3_background-process fix): the "pure
 // duplication, no additional signal" conclusion above was reached by scanning
@@ -165,15 +166,15 @@ import (
 // kind:"approval" record found in this corpus (all 11 occurrences) lived in
 // a file with ZERO run/task content — the "top-level approval-only shadow"
 // adapter.go documents — and that sessionIDFromPath's suppression of that
-// shadow (as it worked then) meant the approval mapping below, though
-// correctly implemented, never actually reached the daemon's watcher. That
-// was a real, measured gap, not a false alarm: direct comparison confirmed
+// shadow (as it worked then) meant the approval mapping (parser_approvals.go),
+// though correctly implemented, never actually reached the daemon's watcher.
+// That was a real, measured gap, not a false alarm: direct comparison confirmed
 // the nested <parent>/subagent/<id>/session.jsonl copy carries none of those
 // 11 approval records either — the two files are disjoint, not duplicates.
 // sessionIDFromPath and parentSessionIDFromPath (adapter.go) were narrowed
 // to stop discarding the shadow and instead fold it into the SAME session
-// the nested copy already establishes, so the approval mapping below now
-// does reach the watcher — see adapter.go's doc for the fix and the ordering
+// the nested copy already establishes, so the approval mapping now does reach
+// the watcher — see adapter.go's doc for the fix and the ordering
 // evidence that makes it safe. Separately, a live-driven probe on this
 // machine confirmed a session's OWN top-level session.jsonl (never anyone's
 // subagent, so never shadowed) carries its approval events directly and

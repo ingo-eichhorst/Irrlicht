@@ -36,7 +36,7 @@ Per-adapter `Capabilities`/`Permissions` follow the `agent.Agent` struct idiom i
 Authoritative: directories under `core/cmd/*` and `tools/*/cmd/*`. Flags use the Go stdlib
 `flag` package (`flag.StringVar` / `flag.BoolVar` / `FlagSet`). `irrlichd` is the exception —
 it parses its flags manually (`hasFlag()` / `hasFlagIn(args, ...)`), and every flag it accepts
-is declared once in the `knownFlags` slice in `core/cmd/irrlichd/main.go`.
+is declared once in the `knownFlags` slice in `core/cmd/irrlichd/cli.go`.
 
 ```bash
 # binaries
@@ -50,7 +50,7 @@ grep -rhoE '\b[A-Za-z_]+\.(String|Bool|Int|Duration|Int64|Float64)\("[^"]+"' cor
   --exclude='*_test.go' | grep -oE '"[^"]+"' | sort -u
 # irrlichd's manual flags — read the knownFlags slice, not the hasFlag call sites
 # (most are hasFlagIn(args, "...") in selectAction; grepping `hasFlag("` finds only --record)
-sed -n '/^var knownFlags = \[\]string{/,/^}/p' core/cmd/irrlichd/main.go \
+sed -n '/^var knownFlags = \[\]string{/,/^}/p' core/cmd/irrlichd/cli.go \
   | grep -oE '"-[^"]+"' | tr -d '"' | sort -u
 # → --diagnose --print-advisory-files --print-managed-files --record --uninstall-hooks --uninstall-task-eta --version -v
 ```
