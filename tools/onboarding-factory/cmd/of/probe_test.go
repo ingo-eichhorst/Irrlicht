@@ -385,7 +385,9 @@ func (f fakeAgentProbe) testProcessTree(t *testing.T) {
 	}
 }
 
-// testEnvironment: the agent gets the variables --pass-env names and no others.
+// testEnvironment: of two variables this test sets, the agent gets the one
+// --pass-env names and not the other. What it always gets besides (PATH, HOME
+// and the like) is not checked here.
 func (f fakeAgentProbe) testEnvironment(t *testing.T) {
 	// A --pass-env value goes to the agent through the environment, never
 	// on a command line, where every user's `ps` can read it.

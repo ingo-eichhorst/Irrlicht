@@ -73,8 +73,8 @@ func assertSubagentBirthLine(t *testing.T) {
 	}
 }
 
-// assertTopLevelBirthLine requires a top-level session's birth line to capture
-// its own directory, which is NOT a subagent directory.
+// assertTopLevelBirthLine requires a top-level session's birth line to match,
+// and what it captures NOT to be recognised as a subagent directory.
 func assertTopLevelBirthLine(t *testing.T) {
 	t.Helper()
 	msg := fmt.Sprintf(services.NewSessionInfoFormat, "-Users-ingo-projects-irrlicht", "claude-code")
