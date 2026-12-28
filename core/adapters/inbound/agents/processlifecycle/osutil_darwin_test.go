@@ -1874,7 +1874,7 @@ func TestBundleIDVia_AnsweredMissIsNotAnUnanswerableProbe(t *testing.T) {
 			if id != tc.wantID {
 				t.Errorf("id = %q, want %q — %s", id, tc.wantID, tc.wantWhy)
 			}
-			if gotErr := err != nil; gotErr != tc.wantErr {
+			if (err != nil) != tc.wantErr {
 				t.Errorf("err = %v, want error:%v — %s", err, tc.wantErr, tc.wantWhy)
 			}
 		})

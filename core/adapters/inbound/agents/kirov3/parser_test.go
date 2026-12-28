@@ -311,7 +311,7 @@ func TestParser_NoPath_ReadsNothing(t *testing.T) {
 	if ev.EventType != "turn_start" {
 		t.Fatalf("EventType = %q, want turn_start", ev.EventType)
 	}
-	if read := ev.ModelName + ev.CWD; read != "" {
+	if ev.ModelName != "" || ev.CWD != "" {
 		t.Fatalf("a parser with no path read session.json: ModelName=%q CWD=%q", ev.ModelName, ev.CWD)
 	}
 }

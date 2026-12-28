@@ -443,7 +443,7 @@ func TestReverify_BacksOffWhenTheRepairKeepsLosing(t *testing.T) {
 		t.Errorf("only %d repairs across four hours; the back-off must be a ceiling, "+
 			"not a latch — a config clobbered once an hour still has to be fixed", repairs)
 	}
-	if got := outcome(t, v, services.ReverifyBackoff); got == 0 {
+	if outcome(t, v, services.ReverifyBackoff) == 0 {
 		t.Errorf("skipped_backoff counter is 0; a deferral that is not counted is " +
 			"indistinguishable from a pass that never ran")
 	}

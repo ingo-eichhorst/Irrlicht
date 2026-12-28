@@ -132,13 +132,13 @@ func beaconRouteCompletenessReason(mapSize, registryHookAdapters int) string {
 // in #1759 — and confirms the guard reddens there, and that a 0-vs-0 count
 // does not vacuously read as complete.
 func TestBeaconRouteCompletenessReason(t *testing.T) {
-	if reason := beaconRouteCompletenessReason(len(beaconRoutes)-1, len(beaconRoutes)); reason == "" {
+	if beaconRouteCompletenessReason(len(beaconRoutes)-1, len(beaconRoutes)) == "" {
 		t.Fatal("beaconRouteCompletenessReason(len-1, len) = \"\", want a non-empty reason — a map one row short of the registry must not read as complete")
 	}
 	if reason := beaconRouteCompletenessReason(len(beaconRoutes), len(beaconRoutes)); reason != "" {
 		t.Fatalf("beaconRouteCompletenessReason(len, len) = %q, want \"\" — a map matching the registry's count must not be flagged", reason)
 	}
-	if reason := beaconRouteCompletenessReason(0, 0); reason == "" {
+	if beaconRouteCompletenessReason(0, 0) == "" {
 		t.Fatal("beaconRouteCompletenessReason(0, 0) = \"\", want a non-empty reason — an empty registry derivation must fail loudly, not read as a vacuous match")
 	}
 }

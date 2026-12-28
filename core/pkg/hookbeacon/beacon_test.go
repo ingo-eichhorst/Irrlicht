@@ -541,7 +541,7 @@ func TestEveryReasonHasACounterSlot(t *testing.T) {
 	for _, r := range all {
 		resetCounts()
 		count(r)
-		if got := Reasons()[r]; got != 1 {
+		if Reasons()[r] != 1 {
 			t.Errorf("count(%q) did not land in a counter slot", r)
 		}
 	}

@@ -326,7 +326,7 @@ func TestRunCeilingActuallyFires(t *testing.T) {
 		t.Errorf("returned after %v, well under the %v ceiling: the child cannot have been "+
 			"the 30s sleep this test arranges, so the ceiling is not what stopped it", elapsed, testCeiling)
 	}
-	if limit := testCeiling + shellout.WaitDelay + 5*time.Second; elapsed > limit {
+	if elapsed > testCeiling+shellout.WaitDelay+5*time.Second {
 		t.Errorf("took %v against a %v ceiling (+%v WaitDelay); the bound did not fire",
 			elapsed, testCeiling, shellout.WaitDelay)
 	}
@@ -357,7 +357,7 @@ func TestOrphanHoldingStdoutIsANonAnswer(t *testing.T) {
 		t.Error("a read that never saw EOF was reported as an answer; whatever partial " +
 			"output it collected would be published as the whole of it")
 	}
-	if limit := shellout.WaitDelay + 2*time.Second; elapsed > limit {
+	if elapsed > shellout.WaitDelay+2*time.Second {
 		t.Errorf("took %v; WaitDelay (%v) is supposed to bound exactly this, and the "+
 			"ceiling cannot — the process the context knows about exited immediately",
 			elapsed, shellout.WaitDelay)
@@ -411,7 +411,7 @@ func TestFloodingChildIsBoundedAndReportsANonAnswer(t *testing.T) {
 		t.Error("a truncated read was reported as an answer; the surviving commits would " +
 			"then be published as if they were all of them")
 	}
-	if limit := testCeiling + shellout.WaitDelay + 5*time.Second; elapsed > limit {
+	if elapsed > testCeiling+shellout.WaitDelay+5*time.Second {
 		t.Errorf("took %v against a %v ceiling; the flood was not bounded", elapsed, testCeiling)
 	}
 }
@@ -587,7 +587,7 @@ func TestProductionAdapterIsBounded(t *testing.T) {
 		t.Errorf("returned after %v, far under the %v ceiling — the stub cannot have run, "+
 			"so this proves nothing about the production path", elapsed, gitTimeout)
 	}
-	if limit := gitTimeout + shellout.WaitDelay + 3*time.Second; elapsed > limit {
+	if elapsed > gitTimeout+shellout.WaitDelay+3*time.Second {
 		t.Errorf("the production adapter took %v; New() is not running under gitTimeout", elapsed)
 	}
 }
@@ -641,7 +641,7 @@ func TestZeroValuedAdapterIsStillBounded(t *testing.T) {
 	if answered {
 		t.Error("a child killed by the default ceiling was reported as an answer")
 	}
-	if limit := gitTimeout + shellout.WaitDelay + 5*time.Second; elapsed > limit {
+	if elapsed > gitTimeout+shellout.WaitDelay+5*time.Second {
 		t.Errorf("took %v; a zero-valued Adapter is not bounded, which is #1543 reintroduced "+
 			"through the test seam that was added to make it faster", elapsed)
 	}
@@ -905,11 +905,11 @@ func TestTheTwoCeilingsAreIndependentAtRuntime(t *testing.T) {
 	}
 	// Upper bounds, so a ceiling that fired for the wrong reason (or not at
 	// all) is not read as success.
-	if limit := long + shellout.WaitDelay + 5*time.Second; historyElapsed > limit {
+	if historyElapsed > long+shellout.WaitDelay+5*time.Second {
 		t.Errorf("RevertedCommits took %v against a %v ceiling; the bound did not fire",
 			historyElapsed, long)
 	}
-	if limit := short + shellout.WaitDelay + 5*time.Second; fixedElapsed > limit {
+	if fixedElapsed > short+shellout.WaitDelay+5*time.Second {
 		t.Errorf("GetBranch took %v against a %v ceiling; the bound did not fire", fixedElapsed, short)
 	}
 }

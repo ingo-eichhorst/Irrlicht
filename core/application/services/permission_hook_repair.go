@@ -107,7 +107,7 @@ func (s *PermissionService) RepairGrantedHookInstall(agentName, key string) (boo
 		return false, nil
 	}
 
-	if ran := s.runEffects([]pendingEffect{{agentName: agentName, perm: perm, target: permission.StateGranted}}); ran == 0 {
+	if s.runEffects([]pendingEffect{{agentName: agentName, perm: perm, target: permission.StateGranted}}) == 0 {
 		// Gate 3 fired: consent went away while this repair waited on effectMu,
 		// so nothing was written. Report it as NOT ATTEMPTED, which is what the
 		// caller means by that word — the alternative is worse than cosmetic.

@@ -74,7 +74,7 @@ func TestUnknownSubcommandNeverReachesTheDaemon(t *testing.T) {
 		{"post-hook", "codex", "--version"},
 		{"gemini-cli"},
 	} {
-		if got := selectAction(args); got == actionRunDaemon {
+		if selectAction(args) == actionRunDaemon {
 			t.Errorf("selectAction(%q) = actionRunDaemon; an unrecognized subcommand must never start a daemon", args)
 		}
 	}
@@ -92,7 +92,7 @@ func TestUnknownFlagNeverStartsTheDaemon(t *testing.T) {
 		{"--record", "--diagnos"}, // a typo alongside a good flag
 		{"--uninstall-hook"},      // a near-miss of a destructive flag
 	} {
-		if got := selectAction(args); got == actionRunDaemon {
+		if selectAction(args) == actionRunDaemon {
 			t.Errorf("selectAction(%q) = actionRunDaemon; an unknown flag must never start a daemon", args)
 		}
 	}

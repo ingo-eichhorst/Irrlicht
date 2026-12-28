@@ -233,7 +233,7 @@ func TestMalformedGateReason(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := wellFormed()
 			mutate(&g)
-			if reason := malformedGateReason(g); reason == "" {
+			if malformedGateReason(g) == "" {
 				t.Error("malformed gate accepted — the contract would run a reduced set of arms silently")
 			}
 		})

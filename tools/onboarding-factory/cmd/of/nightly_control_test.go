@@ -255,7 +255,7 @@ func TestNightlyControlVerbAgreesWithTheReport(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, errb)
 			}
 			wantRun := !strings.HasPrefix(rep.Cells[0].AttributionReason, "no control run: ")
-			if got := out == "run\t"+latestVerified+"\n"; got != wantRun {
+			if (out == "run\t"+latestVerified+"\n") != wantRun {
 				t.Errorf("the verb said %q, the report %q", out, rep.Cells[0].AttributionReason)
 			}
 		})
