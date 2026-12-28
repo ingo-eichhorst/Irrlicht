@@ -308,6 +308,29 @@ func TestEnsureHooksInstalled_WidensNotificationMatcherInPlace(t *testing.T) {
 	}
 }
 
+// assertOnePermissionPrompt checks that the target got exactly one
+// HandlePermissionPromptHook call, and that it names the session, the payload's
+// transcript and the discriminated hook event of the notification type.
+func assertOnePermissionPrompt(t *testing.T, target *mockTarget, promptPath, ntype string) {
+	t.Helper()
+	prompts := target.getPermissionPromptCalls()
+	if len(prompts) != 1 {
+		t.Fatalf("got %d HandlePermissionPromptHook calls, want 1 — this notification "+
+			"is the only hook signal a tool-less blocking dialog emits (#1861)", len(prompts))
+	}
+	if prompts[0].sessionID != "sess-permprompt" {
+		t.Errorf("sessionID = %q, want %q", prompts[0].sessionID, "sess-permprompt")
+	}
+	if prompts[0].transcriptPath != promptPath {
+		t.Errorf("transcriptPath = %q, want the payload path", prompts[0].transcriptPath)
+	}
+	if want := "Notification/" + ntype; prompts[0].hookEventName != want {
+		t.Errorf("hookEventName = %q, want %q — a bare %q would be indistinguishable "+
+			"from the idle_prompt branch, which holds a different signal (#1861)",
+			prompts[0].hookEventName, want, "Notification")
+	}
+}
+
 // TestHookHandler_NotificationBlockingDialog is #1861's class-2 defect test on
 // the receiving side. Widening the matcher only gets the POST delivered;
 // handleNotificationHook rejected every type but idle_prompt, so the delivery
@@ -334,22 +357,7 @@ func TestHookHandler_NotificationBlockingDialog(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 			}
-			prompts := target.getPermissionPromptCalls()
-			if len(prompts) != 1 {
-				t.Fatalf("got %d HandlePermissionPromptHook calls, want 1 — this notification "+
-					"is the only hook signal a tool-less blocking dialog emits (#1861)", len(prompts))
-			}
-			if prompts[0].sessionID != "sess-permprompt" {
-				t.Errorf("sessionID = %q, want %q", prompts[0].sessionID, "sess-permprompt")
-			}
-			if prompts[0].transcriptPath != promptPath {
-				t.Errorf("transcriptPath = %q, want the payload path", prompts[0].transcriptPath)
-			}
-			if want := "Notification/" + ntype; prompts[0].hookEventName != want {
-				t.Errorf("hookEventName = %q, want %q — a bare %q would be indistinguishable "+
-					"from the idle_prompt branch, which holds a different signal (#1861)",
-					prompts[0].hookEventName, want, "Notification")
-			}
+			assertOnePermissionPrompt(t, target, promptPath, ntype)
 			if n := len(target.getIdlePromptCalls()); n != 0 {
 				t.Errorf("got %d HandleIdlePromptHook calls, want 0: the two hold different "+
 					"signals with different staleness rules", n)

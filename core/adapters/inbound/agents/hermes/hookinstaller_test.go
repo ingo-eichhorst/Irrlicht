@@ -476,6 +476,54 @@ func TestHookRegionMarkersAreYAMLComments(t *testing.T) {
 	}
 }
 
+// rewriteConfigAsHermesDoes replaces the config with what hermes' own writer
+// leaves behind: the same data, no comments. It fails when the markers survive
+// that or an installed event does not.
+func rewriteConfigAsHermesDoes(t *testing.T) {
+	t.Helper()
+	stripped := stripYAMLComments(readConfig(t))
+	if strings.Contains(stripped, hookyaml.BeginMarker(hookRegionOwner)) {
+		t.Fatal("the fixture still carries a marker — the rewrite being simulated did not happen")
+	}
+	for _, event := range installedHookEvents {
+		if !strings.Contains(stripped, event+":") {
+			t.Fatalf("the fixture lost event %q — hermes' rewrite keeps the DATA", event)
+		}
+	}
+	writeConfig(t, stripped)
+}
+
+// assertRecoveredConfig checks that got holds one region of ours, each event
+// once, and the user's own config still in front.
+func assertRecoveredConfig(t *testing.T, got, preamble string) {
+	t.Helper()
+	if n := strings.Count(got, hookyaml.BeginMarker(hookRegionOwner)); n != 1 {
+		t.Errorf("found %d regions after recovery, want 1:\n%s", n, got)
+	}
+	for _, event := range installedHookEvents {
+		if n := strings.Count(got, event+":"); n != 1 {
+			t.Errorf("event %q appears %d times after recovery, want 1 — a duplicate YAML key silently keeps only one:\n%s", event, n, got)
+		}
+	}
+	if !strings.HasPrefix(got, preamble) {
+		t.Errorf("recovery did not leave the user's own config alone:\n%s", got)
+	}
+}
+
+// assertNoEntryOfOurs checks that got holds neither an entry nor an event key
+// of ours.
+func assertNoEntryOfOurs(t *testing.T, got string) {
+	t.Helper()
+	if strings.Contains(got, hookbeacon.Sentinel(AdapterName)) {
+		t.Errorf("an entry of ours survived uninstall:\n%s", got)
+	}
+	for _, event := range installedHookEvents {
+		if strings.Contains(got, event+":") {
+			t.Errorf("event %q survived uninstall:\n%s", event, got)
+		}
+	}
+}
+
 // TestInstallSurvivesHermesRewritingItsOwnConfig is the defect test for the
 // one failure mode a marker-delimited region has and a data-level entry does
 // not.
@@ -500,17 +548,7 @@ func TestInstallSurvivesHermesRewritingItsOwnConfig(t *testing.T) {
 		t.Fatalf("EnsureHooksInstalled: %v", err)
 	}
 
-	// What hermes' own writer leaves behind: the same data, no comments.
-	stripped := stripYAMLComments(readConfig(t))
-	if strings.Contains(stripped, hookyaml.BeginMarker(hookRegionOwner)) {
-		t.Fatal("the fixture still carries a marker — the rewrite being simulated did not happen")
-	}
-	for _, event := range installedHookEvents {
-		if !strings.Contains(stripped, event+":") {
-			t.Fatalf("the fixture lost event %q — hermes' rewrite keeps the DATA", event)
-		}
-	}
-	writeConfig(t, stripped)
+	rewriteConfigAsHermesDoes(t)
 
 	t.Run("verify reports it as present but not intact", func(t *testing.T) {
 		status, err := VerifyHooksInstalled()
@@ -530,18 +568,7 @@ func TestInstallSurvivesHermesRewritingItsOwnConfig(t *testing.T) {
 		if !changed {
 			t.Error("reported no change while the markers were missing")
 		}
-		got := readConfig(t)
-		if n := strings.Count(got, hookyaml.BeginMarker(hookRegionOwner)); n != 1 {
-			t.Errorf("found %d regions after recovery, want 1:\n%s", n, got)
-		}
-		for _, event := range installedHookEvents {
-			if n := strings.Count(got, event+":"); n != 1 {
-				t.Errorf("event %q appears %d times after recovery, want 1 — a duplicate YAML key silently keeps only one:\n%s", event, n, got)
-			}
-		}
-		if !strings.HasPrefix(got, preamble) {
-			t.Errorf("recovery did not leave the user's own config alone:\n%s", got)
-		}
+		assertRecoveredConfig(t, readConfig(t), preamble)
 	})
 
 	t.Run("uninstall removes them without the markers", func(t *testing.T) {
@@ -553,15 +580,7 @@ func TestInstallSurvivesHermesRewritingItsOwnConfig(t *testing.T) {
 		if !changed {
 			t.Fatal("UninstallHooks found nothing to remove — irrlicht's entries would stay in the user's config with no supported way to take them out")
 		}
-		got := readConfig(t)
-		if strings.Contains(got, hookbeacon.Sentinel(AdapterName)) {
-			t.Errorf("an entry of ours survived uninstall:\n%s", got)
-		}
-		for _, event := range installedHookEvents {
-			if strings.Contains(got, event+":") {
-				t.Errorf("event %q survived uninstall:\n%s", event, got)
-			}
-		}
+		assertNoEntryOfOurs(t, readConfig(t))
 	})
 }
 

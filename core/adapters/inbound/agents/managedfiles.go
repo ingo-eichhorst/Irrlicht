@@ -96,44 +96,64 @@ func collectManagedFiles(catalog []agent.Agent, want func(key string) bool) ([]M
 			if p.Writes == nil || !want(p.Key) {
 				continue
 			}
-			if p.Writes.Path == nil || p.Writes.Uninstall == nil {
-				return nil, fmt.Errorf("adapter %q permission %q: ManagedUserFile needs both Path and Uninstall", a.Identity.Name, p.Key)
-			}
-			path, err := p.Writes.Path()
+			file, err := resolveManagedFile(a.Identity.Name, p)
 			if err != nil {
-				return nil, fmt.Errorf("adapter %q permission %q: resolve managed file path: %w", a.Identity.Name, p.Key, err)
+				return nil, err
 			}
-			if !filepath.IsAbs(path) {
-				return nil, fmt.Errorf("adapter %q permission %q: managed file path %q is not absolute", a.Identity.Name, p.Key, path)
-			}
-			// Also gets the identical rigor as Path (#1718), over the SAME
-			// selected permission — this is not resolving another key's
-			// declaration, so it does not weaken the narrowed-projection rule
-			// collectManagedFiles otherwise upholds (see configsForKey's doc).
-			also := make([]string, 0, len(p.Writes.Also))
-			for i, resolveAlso := range p.Writes.Also {
-				if resolveAlso == nil {
-					return nil, fmt.Errorf("adapter %q permission %q: ManagedUserFile.Also[%d] is a nil resolver", a.Identity.Name, p.Key, i)
-				}
-				aPath, err := resolveAlso()
-				if err != nil {
-					return nil, fmt.Errorf("adapter %q permission %q: resolve managed file Also[%d]: %w", a.Identity.Name, p.Key, i, err)
-				}
-				if !filepath.IsAbs(aPath) {
-					return nil, fmt.Errorf("adapter %q permission %q: managed file Also[%d] path %q is not absolute", a.Identity.Name, p.Key, i, aPath)
-				}
-				also = append(also, aPath)
-			}
-			out = append(out, ManagedUserFile{
-				Adapter:   a.Identity.Name,
-				Key:       p.Key,
-				Path:      path,
-				Also:      also,
-				Uninstall: p.Writes.Uninstall,
-			})
+			out = append(out, file)
 		}
 	}
 	return out, nil
+}
+
+// resolveManagedFile resolves and validates the managed file one permission
+// declares. p.Writes must not be nil.
+func resolveManagedFile(adapter string, p agent.Permission) (ManagedUserFile, error) {
+	if p.Writes.Path == nil || p.Writes.Uninstall == nil {
+		return ManagedUserFile{}, fmt.Errorf("adapter %q permission %q: ManagedUserFile needs both Path and Uninstall", adapter, p.Key)
+	}
+	path, err := p.Writes.Path()
+	if err != nil {
+		return ManagedUserFile{}, fmt.Errorf("adapter %q permission %q: resolve managed file path: %w", adapter, p.Key, err)
+	}
+	if !filepath.IsAbs(path) {
+		return ManagedUserFile{}, fmt.Errorf("adapter %q permission %q: managed file path %q is not absolute", adapter, p.Key, path)
+	}
+	also, err := resolveAlsoPaths(adapter, p)
+	if err != nil {
+		return ManagedUserFile{}, err
+	}
+	return ManagedUserFile{
+		Adapter:   adapter,
+		Key:       p.Key,
+		Path:      path,
+		Also:      also,
+		Uninstall: p.Writes.Uninstall,
+	}, nil
+}
+
+// resolveAlsoPaths resolves the additional files one permission declares.
+//
+// Also gets the identical rigor as Path (#1718), over the SAME
+// selected permission — this is not resolving another key's
+// declaration, so it does not weaken the narrowed-projection rule
+// collectManagedFiles otherwise upholds (see configsForKey's doc).
+func resolveAlsoPaths(adapter string, p agent.Permission) ([]string, error) {
+	also := make([]string, 0, len(p.Writes.Also))
+	for i, resolveAlso := range p.Writes.Also {
+		if resolveAlso == nil {
+			return nil, fmt.Errorf("adapter %q permission %q: ManagedUserFile.Also[%d] is a nil resolver", adapter, p.Key, i)
+		}
+		aPath, err := resolveAlso()
+		if err != nil {
+			return nil, fmt.Errorf("adapter %q permission %q: resolve managed file Also[%d]: %w", adapter, p.Key, i, err)
+		}
+		if !filepath.IsAbs(aPath) {
+			return nil, fmt.Errorf("adapter %q permission %q: managed file Also[%d] path %q is not absolute", adapter, p.Key, i, aPath)
+		}
+		also = append(also, aPath)
+	}
+	return also, nil
 }
 
 // AdvisoryFile is one permission's declared agent.AdvisoryWrite, resolved —

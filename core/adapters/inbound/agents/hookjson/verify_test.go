@@ -74,18 +74,57 @@ func TestVerify_ExternallyDeletedEntriesAreReported(t *testing.T) {
 	}
 }
 
+// installedSettings installs cfg's hooks and returns the settings they were
+// written to at path.
+func installedSettings(t *testing.T, path string, cfg Config) map[string]interface{} {
+	t.Helper()
+	if _, err := EnsureInstalled(cfg); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	settings, err := ReadSettings(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return settings
+}
+
+// hookEntries returns the inner hook entries of every event in settings. They
+// are the settings' own maps, so a change to one changes the settings.
+func hookEntries(settings map[string]interface{}) []map[string]interface{} {
+	var entries []map[string]interface{}
+	for _, groups := range settings["hooks"].(map[string]interface{}) {
+		for _, g := range groups.([]interface{}) {
+			for _, h := range g.(map[string]interface{})["hooks"].([]interface{}) {
+				entries = append(entries, h.(map[string]interface{}))
+			}
+		}
+	}
+	return entries
+}
+
+// repoint gives a hook entry another endpoint: the URL when it is delivered over
+// http, the command when it is not.
+func repoint(hook map[string]interface{}, url, command string) {
+	if _, ok := hook["url"]; ok {
+		hook["url"] = url
+	} else {
+		hook["command"] = command
+	}
+}
+
+// setMatcher gives every group of event the matcher.
+func setMatcher(settings map[string]interface{}, event, matcher string) {
+	for _, g := range settings["hooks"].(map[string]interface{})[event].([]interface{}) {
+		g.(map[string]interface{})["matcher"] = matcher
+	}
+}
+
 func TestVerify_SingleDeletedEventIsReportedAlone(t *testing.T) {
 	for name, mk := range configs() {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			cfg := mk(path)
-			if _, err := EnsureInstalled(cfg); err != nil {
-				t.Fatalf("install: %v", err)
-			}
-			settings, err := ReadSettings(path)
-			if err != nil {
-				t.Fatalf("read: %v", err)
-			}
+			settings := installedSettings(t, path, cfg)
 			hooks := settings["hooks"].(map[string]interface{})
 			delete(hooks, eventNoMatcher)
 			seedSettings(t, path, settings)
@@ -112,30 +151,13 @@ func TestVerify_StaleEndpointIsReportedAsStaleNotMissing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			cfg := mk(path)
-			if _, err := EnsureInstalled(cfg); err != nil {
-				t.Fatalf("install: %v", err)
-			}
-			settings, err := ReadSettings(path)
-			if err != nil {
-				t.Fatalf("read: %v", err)
-			}
+			settings := installedSettings(t, path, cfg)
 			// Rewrite every inner entry into a shape that still carries the
 			// sentinel but is not canonical, exactly as a daemon on another port
 			// would have left it.
-			hooks := settings["hooks"].(map[string]interface{})
-			for _, groups := range hooks {
-				for _, g := range groups.([]interface{}) {
-					entries := g.(map[string]interface{})["hooks"].([]interface{})
-					for _, h := range entries {
-						hook := h.(map[string]interface{})
-						hook["timeout"] = 5
-						if _, ok := hook["url"]; ok {
-							hook["url"] = "http://" + cfg.Sentinel + "?stale=1"
-						} else {
-							hook["command"] = "curl http://" + cfg.Sentinel + " # stale"
-						}
-					}
-				}
+			for _, hook := range hookEntries(settings) {
+				hook["timeout"] = 5
+				repoint(hook, "http://"+cfg.Sentinel+"?stale=1", "curl http://"+cfg.Sentinel+" # stale")
 			}
 			seedSettings(t, path, settings)
 
@@ -158,17 +180,8 @@ func TestVerify_StaleMatcherIsReported(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			cfg := mk(path)
-			if _, err := EnsureInstalled(cfg); err != nil {
-				t.Fatalf("install: %v", err)
-			}
-			settings, err := ReadSettings(path)
-			if err != nil {
-				t.Fatalf("read: %v", err)
-			}
-			hooks := settings["hooks"].(map[string]interface{})
-			for _, g := range hooks[eventWithMatcher].([]interface{}) {
-				g.(map[string]interface{})["matcher"] = "SomethingElse"
-			}
+			settings := installedSettings(t, path, cfg)
+			setMatcher(settings, eventWithMatcher, "SomethingElse")
 			seedSettings(t, path, settings)
 
 			got, err := Verify(cfg)
@@ -255,6 +268,37 @@ func TestVerify_MissingFileReportsEveryEventMissing(t *testing.T) {
 	}
 }
 
+// assertVerifyAgreesWithRepair checks that Verify reports damage exactly when
+// EnsureInstalled then changes the file, and none after that.
+func assertVerifyAgreesWithRepair(t *testing.T, cfg Config) {
+	t.Helper()
+	status, verr := Verify(cfg)
+	if verr != nil {
+		t.Fatalf("Verify: %v", verr)
+	}
+	modified, ierr := EnsureInstalled(cfg)
+	if ierr != nil {
+		t.Fatalf("EnsureInstalled: %v", ierr)
+	}
+	if status.Intact() == modified {
+		t.Errorf("Verify says intact=%v but EnsureInstalled %s the file.\n"+
+			"They must agree: a Verify stricter than the repair writes forever, "+
+			"a Verify laxer leaves a clobbered install reading healthy.\ndamage: %q",
+			status.Intact(), map[bool]string{true: "MODIFIED", false: "did NOT modify"}[modified],
+			status.Damage())
+	}
+	// And after the repair, Verify must be satisfied — otherwise the
+	// loop never converges no matter how the two disagree.
+	after, err := Verify(cfg)
+	if err != nil {
+		t.Fatalf("Verify after repair: %v", err)
+	}
+	if !after.Intact() {
+		t.Errorf("Verify still reports %q immediately after EnsureInstalled repaired "+
+			"the file — the repair loop would never converge", after.Damage())
+	}
+}
+
 // TestVerifyAgreesWithEnsureInstalled is the equivalence that makes a second
 // reader safe. Verify().Intact() must be true exactly when EnsureInstalled
 // would report "nothing to do" — no more, no less.
@@ -277,31 +321,18 @@ func TestVerifyAgreesWithEnsureInstalled(t *testing.T) {
 		},
 		"matcher rewritten": func(t *testing.T, path string, _ Config) {
 			s := mustRead(t, path)
-			for _, g := range s["hooks"].(map[string]interface{})[eventWithMatcher].([]interface{}) {
-				g.(map[string]interface{})["matcher"] = "Other"
-			}
+			setMatcher(s, eventWithMatcher, "Other")
 			seedSettings(t, path, s)
 		},
 		"matcher added to turn-end event": func(t *testing.T, path string, _ Config) {
 			s := mustRead(t, path)
-			for _, g := range s["hooks"].(map[string]interface{})[eventNoMatcher].([]interface{}) {
-				g.(map[string]interface{})["matcher"] = "Bash"
-			}
+			setMatcher(s, eventNoMatcher, "Bash")
 			seedSettings(t, path, s)
 		},
 		"entry made non-canonical": func(t *testing.T, path string, cfg Config) {
 			s := mustRead(t, path)
-			for _, groups := range s["hooks"].(map[string]interface{}) {
-				for _, g := range groups.([]interface{}) {
-					for _, h := range g.(map[string]interface{})["hooks"].([]interface{}) {
-						hook := h.(map[string]interface{})
-						if _, ok := hook["url"]; ok {
-							hook["url"] = "http://" + cfg.Sentinel + "/other"
-						} else {
-							hook["command"] = "curl http://" + cfg.Sentinel + "/other"
-						}
-					}
-				}
+			for _, hook := range hookEntries(s) {
+				repoint(hook, "http://"+cfg.Sentinel+"/other", "curl http://"+cfg.Sentinel+"/other")
 			}
 			seedSettings(t, path, s)
 		},
@@ -334,32 +365,7 @@ func TestVerifyAgreesWithEnsureInstalled(t *testing.T) {
 					t.Fatalf("seed install: %v", err)
 				}
 				mutate(t, path, cfg)
-
-				status, verr := Verify(cfg)
-				if verr != nil {
-					t.Fatalf("Verify: %v", verr)
-				}
-				modified, ierr := EnsureInstalled(cfg)
-				if ierr != nil {
-					t.Fatalf("EnsureInstalled: %v", ierr)
-				}
-				if status.Intact() == modified {
-					t.Errorf("Verify says intact=%v but EnsureInstalled %s the file.\n"+
-						"They must agree: a Verify stricter than the repair writes forever, "+
-						"a Verify laxer leaves a clobbered install reading healthy.\ndamage: %q",
-						status.Intact(), map[bool]string{true: "MODIFIED", false: "did NOT modify"}[modified],
-						status.Damage())
-				}
-				// And after the repair, Verify must be satisfied — otherwise the
-				// loop never converges no matter how the two disagree.
-				after, err := Verify(cfg)
-				if err != nil {
-					t.Fatalf("Verify after repair: %v", err)
-				}
-				if !after.Intact() {
-					t.Errorf("Verify still reports %q immediately after EnsureInstalled repaired "+
-						"the file — the repair loop would never converge", after.Damage())
-				}
+				assertVerifyAgreesWithRepair(t, cfg)
 			})
 		}
 	}

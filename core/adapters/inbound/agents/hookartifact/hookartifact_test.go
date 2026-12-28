@@ -229,6 +229,30 @@ func TestUninstall_LeavesParentDirectoryBehind(t *testing.T) {
 	}
 }
 
+// assertVerifiesAs checks that VerifyInstalled reports the artifact as want:
+// "missing", "stale" or "intact".
+func assertVerifiesAs(t *testing.T, in Installer, want string) {
+	t.Helper()
+	status, err := in.VerifyInstalled()
+	if err != nil {
+		t.Fatalf("VerifyInstalled: %v", err)
+	}
+	switch want {
+	case "intact":
+		if !status.Intact() {
+			t.Errorf("status = %+v, want intact", status)
+		}
+	case "stale":
+		if len(status.Stale) != len(in.Events) {
+			t.Errorf("status = %+v, want all %d events Stale", status, len(in.Events))
+		}
+	case "missing":
+		if len(status.Missing) != len(in.Events) {
+			t.Errorf("status = %+v, want all %d events Missing", status, len(in.Events))
+		}
+	}
+}
+
 // TestVerifyInstalled_ReportsTheThreeStates carries forward opencode's
 // TestVerifyHooksInstalled_ReportsTheThreeStates: Missing (nothing there, or
 // a foreign file at our path — Verify must not report a foreign file as
@@ -288,25 +312,7 @@ func TestVerifyInstalled_ReportsTheThreeStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in, path := fixtureInstaller(t)
 			tc.seed(t, in, path)
-
-			status, err := in.VerifyInstalled()
-			if err != nil {
-				t.Fatalf("VerifyInstalled: %v", err)
-			}
-			switch tc.want {
-			case "intact":
-				if !status.Intact() {
-					t.Errorf("status = %+v, want intact", status)
-				}
-			case "stale":
-				if len(status.Stale) != len(in.Events) {
-					t.Errorf("status = %+v, want all %d events Stale", status, len(in.Events))
-				}
-			case "missing":
-				if len(status.Missing) != len(in.Events) {
-					t.Errorf("status = %+v, want all %d events Missing", status, len(in.Events))
-				}
-			}
+			assertVerifiesAs(t, in, tc.want)
 		})
 	}
 }

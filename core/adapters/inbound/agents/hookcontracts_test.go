@@ -292,6 +292,50 @@ type hookInstall struct {
 	Permission agent.Permission
 }
 
+// assertScanReadTests holds the two vacuity guards on an adapter's scan, because
+// "found no wiring" and "read nothing" must not produce the same output. Fatal
+// rather than Errorf: with either of these true every required row fails for the
+// same wrong reason, and seven misleading failures per adapter buries the one
+// line that explains them.
+func assertScanReadTests(t *testing.T, in hookInstall, scan wiringScan) {
+	t.Helper()
+	if scan.TestFiles == 0 {
+		t.Fatalf("%s: walked 0 _test.go files in %q — the scan read no test source at all, "+
+			"so any verdict about its wirings is about nothing", in.Adapter, in.Pkg)
+	}
+	if scan.Roots == 0 {
+		t.Fatalf("%s: found no go-test entry function (Test…/Benchmark…/Fuzz…) in %q across "+
+			"%d test file(s) — every wiring would be reported unreachable for that reason "+
+			"rather than for being absent", in.Adapter, in.Pkg, scan.TestFiles)
+	}
+}
+
+// assertWired checks that the adapter's test package calls every required
+// contract family from a function `go test` runs.
+func assertWired(t *testing.T, in hookInstall, scan wiringScan, required []requiredWiring) {
+	t.Helper()
+	for _, r := range required {
+		if _, ok := scan.Called[r.Fn]; ok {
+			continue
+		}
+		if pos, ok := scan.Unreached[r.Fn]; ok {
+			t.Errorf("%s (%s) calls contracttesting.%s at %s, but nothing `go test` runs "+
+				"reaches that call — %s.\n\tA wiring in a helper no Test function calls is a "+
+				"wiring that never executes (issue #1740).",
+				in.Adapter, in.Pkg, r.Fn, pos, r.Family)
+			continue
+		}
+		t.Errorf("%s (%s) installs hooks (%s) but its test package never calls "+
+			"contracttesting.%s — the %s contract is unenforced for this adapter.\n"+
+			"\tWhy it is required: %s.\n"+
+			"\tWire it: copy the corresponding *_test.go from an adapter that already does "+
+			"(`git grep -l %s core/adapters/inbound/agents/`) and point it at this adapter's "+
+			"own receiver/installer. A contract can only fail for an adapter that wired it "+
+			"(issue #1740).",
+			in.Adapter, in.Pkg, in.Key, r.Fn, r.Family, r.Why, r.Fn)
+	}
+}
+
 func TestEveryHookInstallWiresItsContractFamilies(t *testing.T) {
 	installs := hookInstallingAdapters(t)
 	required := requiredWirings()
@@ -334,39 +378,8 @@ func TestEveryHookInstallWiresItsContractFamilies(t *testing.T) {
 				in.Adapter, in.Key, in.Pkg)
 		}
 		scan := scanContractWirings(u, contracttestingPkg, want)
-		// Two vacuity guards, because "found no wiring" and "read nothing" must
-		// not produce the same output. Fatal rather than Errorf: with either of
-		// these true every row below fails for the same wrong reason, and seven
-		// misleading failures per adapter buries the one line that explains them.
-		if scan.TestFiles == 0 {
-			t.Fatalf("%s: walked 0 _test.go files in %q — the scan read no test source at all, "+
-				"so any verdict about its wirings is about nothing", in.Adapter, in.Pkg)
-		}
-		if scan.Roots == 0 {
-			t.Fatalf("%s: found no go-test entry function (Test…/Benchmark…/Fuzz…) in %q across "+
-				"%d test file(s) — every wiring would be reported unreachable for that reason "+
-				"rather than for being absent", in.Adapter, in.Pkg, scan.TestFiles)
-		}
-		for _, r := range required {
-			if _, ok := scan.Called[r.Fn]; ok {
-				continue
-			}
-			if pos, ok := scan.Unreached[r.Fn]; ok {
-				t.Errorf("%s (%s) calls contracttesting.%s at %s, but nothing `go test` runs "+
-					"reaches that call — %s.\n\tA wiring in a helper no Test function calls is a "+
-					"wiring that never executes (issue #1740).",
-					in.Adapter, in.Pkg, r.Fn, pos, r.Family)
-				continue
-			}
-			t.Errorf("%s (%s) installs hooks (%s) but its test package never calls "+
-				"contracttesting.%s — the %s contract is unenforced for this adapter.\n"+
-				"\tWhy it is required: %s.\n"+
-				"\tWire it: copy the corresponding *_test.go from an adapter that already does "+
-				"(`git grep -l %s core/adapters/inbound/agents/`) and point it at this adapter's "+
-				"own receiver/installer. A contract can only fail for an adapter that wired it "+
-				"(issue #1740).",
-				in.Adapter, in.Pkg, in.Key, r.Fn, r.Family, r.Why, r.Fn)
-		}
+		assertScanReadTests(t, in, scan)
+		assertWired(t, in, scan, required)
 		for name := range excluded {
 			if _, ok := scan.Called[name]; !ok {
 				wiredEverywhere[name] = false
@@ -574,6 +587,112 @@ type wiringScan struct {
 	TestFiles int               // _test.go files walked
 }
 
+// contractCall is one call of a contract entry point.
+type contractCall struct {
+	fn  string
+	pos string
+}
+
+// wiringGraph is what scanContractWirings collects from the units: the
+// functions they declare, which of them `go test` runs, and the calls between
+// them and to the wanted entry points.
+type wiringGraph struct {
+	contractPkg string
+	wanted      map[string]bool
+
+	declared  map[*types.Func]bool
+	roots     []*types.Func
+	edges     map[*types.Func][]*types.Func
+	owner     map[*types.Func][]contractCall // enclosing func → contract calls inside it
+	testFiles map[string]bool
+}
+
+// declaredFunc returns the function decl declares, or nil for any other
+// declaration.
+func declaredFunc(decl ast.Decl, info *types.Info) (*ast.FuncDecl, *types.Func) {
+	fd, ok := decl.(*ast.FuncDecl)
+	if !ok || fd.Name == nil {
+		return nil, nil
+	}
+	obj, _ := info.Defs[fd.Name].(*types.Func)
+	return fd, obj
+}
+
+// index records the unit's file and every top-level function it declares.
+func (g *wiringGraph) index(u sourceUnit) {
+	name := u.fset.Position(u.file.Pos()).Filename
+	if strings.HasSuffix(name, "_test.go") {
+		g.testFiles[name] = true
+	}
+	for _, decl := range u.file.Decls {
+		fd, obj := declaredFunc(decl, u.info)
+		if obj == nil {
+			continue
+		}
+		g.declared[obj] = true
+		if isGoTestEntry(fd, u.info, name) {
+			g.roots = append(g.roots, obj)
+		}
+	}
+}
+
+// recordCalls walks each function body of the unit once, recording both kinds
+// of call. Every unit must have been indexed before.
+func (g *wiringGraph) recordCalls(u sourceUnit) {
+	for _, decl := range u.file.Decls {
+		fd, self := declaredFunc(decl, u.info)
+		if self == nil || fd.Body == nil {
+			continue
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				g.recordCall(self, call, u)
+			}
+			return true
+		})
+	}
+}
+
+// recordCall records one call made in self: of a wanted entry point, of a
+// function the units declare, or neither.
+func (g *wiringGraph) recordCall(self *types.Func, call *ast.CallExpr, u sourceUnit) {
+	callee := calleeFunc(call.Fun, u.info)
+	if callee == nil {
+		return
+	}
+	if callee.Pkg() != nil && callee.Pkg().Path() == g.contractPkg && g.wanted[callee.Name()] {
+		g.owner[self] = append(g.owner[self], contractCall{
+			fn:  callee.Name(),
+			pos: u.fset.Position(call.Lparen).String(),
+		})
+	}
+	if g.declared[callee] {
+		g.edges[self] = append(g.edges[self], callee)
+	}
+}
+
+// reachable returns every function on a chain of calls from a root, the roots
+// included.
+func (g *wiringGraph) reachable() map[*types.Func]bool {
+	reachable := map[*types.Func]bool{}
+	queue := slices.Clone(g.roots)
+	for _, r := range queue {
+		reachable[r] = true
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, next := range g.edges[cur] {
+			if reachable[next] {
+				continue
+			}
+			reachable[next] = true
+			queue = append(queue, next)
+		}
+	}
+	return reachable
+}
+
 // scanContractWirings reports which of `want`'s entry points in package
 // contractPkg are called, from the given files, along a chain rooted at a
 // function `go test` runs.
@@ -588,96 +707,33 @@ func scanContractWirings(units []sourceUnit, contractPkg string, want []string) 
 		wanted[w] = true
 	}
 
-	scan := wiringScan{Called: map[string]string{}, Unreached: map[string]string{}}
-
-	type callSite struct {
-		fn  string
-		pos string
+	g := wiringGraph{
+		contractPkg: contractPkg,
+		wanted:      wanted,
+		declared:    map[*types.Func]bool{},
+		edges:       map[*types.Func][]*types.Func{},
+		owner:       map[*types.Func][]contractCall{},
+		testFiles:   map[string]bool{},
 	}
-	owner := map[*types.Func][]callSite{} // enclosing func → contract calls inside it
-	edges := map[*types.Func][]*types.Func{}
-	declared := map[*types.Func]bool{}
-	var roots []*types.Func
-
-	seenFiles := map[string]bool{}
 	// Pass 1: index every top-level function so an edge can be recognized as
 	// package-local. Two passes rather than one because a helper is routinely
 	// declared below its caller, and a single pass would drop that edge.
 	for _, u := range units {
-		name := u.fset.Position(u.file.Pos()).Filename
-		if strings.HasSuffix(name, "_test.go") && !seenFiles[name] {
-			seenFiles[name] = true
-			scan.TestFiles++
-		}
-		for _, decl := range u.file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Name == nil {
-				continue
-			}
-			obj, _ := u.info.Defs[fd.Name].(*types.Func)
-			if obj == nil {
-				continue
-			}
-			declared[obj] = true
-			if isGoTestEntry(fd, u.info, name) {
-				roots = append(roots, obj)
-			}
-		}
+		g.index(u)
 	}
-
-	// Pass 2: walk each function body once, recording both kinds of call.
+	// Pass 2: the calls.
 	for _, u := range units {
-		for _, decl := range u.file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Name == nil || fd.Body == nil {
-				continue
-			}
-			self, _ := u.info.Defs[fd.Name].(*types.Func)
-			if self == nil {
-				continue
-			}
-			ast.Inspect(fd.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				callee := calleeFunc(call.Fun, u.info)
-				if callee == nil {
-					return true
-				}
-				if callee.Pkg() != nil && callee.Pkg().Path() == contractPkg && wanted[callee.Name()] {
-					owner[self] = append(owner[self], callSite{
-						fn:  callee.Name(),
-						pos: u.fset.Position(call.Lparen).String(),
-					})
-				}
-				if declared[callee] {
-					edges[self] = append(edges[self], callee)
-				}
-				return true
-			})
-		}
-	}
-	scan.Roots = len(roots)
-
-	reachable := map[*types.Func]bool{}
-	queue := slices.Clone(roots)
-	for _, r := range queue {
-		reachable[r] = true
-	}
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		for _, next := range edges[cur] {
-			if reachable[next] {
-				continue
-			}
-			reachable[next] = true
-			queue = append(queue, next)
-		}
+		g.recordCalls(u)
 	}
 
-	for fn, sites := range owner {
+	scan := wiringScan{
+		Called:    map[string]string{},
+		Unreached: map[string]string{},
+		Roots:     len(g.roots),
+		TestFiles: len(g.testFiles),
+	}
+	reachable := g.reachable()
+	for fn, sites := range g.owner {
 		bucket := scan.Unreached
 		if reachable[fn] {
 			bucket = scan.Called

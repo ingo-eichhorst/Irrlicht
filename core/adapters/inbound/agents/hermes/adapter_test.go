@@ -42,6 +42,67 @@ func TestStorePath(t *testing.T) {
 	}
 }
 
+// assertSharedStoreSource checks the source axis: one process-owned store, read
+// through a reader.
+func assertSharedStoreSource(t *testing.T, source agent.Source) {
+	t.Helper()
+	src, ok := source.(agent.ProcessOwnedStore)
+	if !ok {
+		t.Fatalf("Source = %T, want agent.ProcessOwnedStore", source)
+	}
+	if src.PathForPID == nil {
+		t.Error("Source.PathForPID must be set")
+	}
+	if src.Reader == nil {
+		t.Error("Source.Reader must be set")
+	}
+	// The store is one shared database; the PID is not part of its path.
+	if src.PathForPID(1) != src.PathForPID(2) {
+		t.Error("PathForPID must ignore the pid — the store is shared, not per-process")
+	}
+}
+
+// assertStorePermission checks the shape of the permission to read the store.
+func assertStorePermission(t *testing.T, p agent.Permission) {
+	t.Helper()
+	if p.Key != PermissionKeyStore {
+		t.Errorf("Permission.Key = %q, want %q", p.Key, PermissionKeyStore)
+	}
+	if p.Kind != permission.KindObserve {
+		t.Errorf("Permission.Kind = %q, want observe", p.Kind)
+	}
+	// An observe permission's effect is owned by the daemon wiring (start /
+	// stop watchers), so it must carry no closures of its own.
+	if p.Apply != nil || p.Remove != nil {
+		t.Error("observe permission must have nil Apply/Remove")
+	}
+}
+
+// assertHooksPermission checks the shape of the hooks permission (#1722). It is
+// the other way round from the store's: it owns its own install, so it must
+// carry both closures and declare both files they write. The contract families
+// in hook*_test.go grade the contents; this is the shape lock.
+func assertHooksPermission(t *testing.T, h agent.Permission) {
+	t.Helper()
+	if h.Key != PermissionKeyHooks {
+		t.Fatalf("Permission[1].Key = %q, want %q", h.Key, PermissionKeyHooks)
+	}
+	if h.Kind != permission.KindModify {
+		t.Errorf("hooks Permission.Kind = %q, want modify", h.Kind)
+	}
+	if h.Apply == nil || h.Remove == nil {
+		t.Error("a modify permission that installs must carry Apply and Remove")
+	}
+	if h.Writes == nil || h.Writes.Path == nil {
+		t.Fatal("the hooks permission declares no managed user file")
+	}
+	if len(h.Writes.Also) != 1 {
+		t.Errorf("Writes.Also has %d entries, want 1 — hermes will not run a configured hook "+
+			"whose approval is not recorded, so the allowlist is the other half of the install",
+			len(h.Writes.Also))
+	}
+}
+
 // TestAgentRegistration pins the declaration's four axes.
 func TestAgentRegistration(t *testing.T) {
 	a := Agent()
@@ -68,59 +129,13 @@ func TestAgentRegistration(t *testing.T) {
 		t.Error("Process.ExcludeArgv must be set to drop the long-lived gateway")
 	}
 
-	src, ok := a.Source.(agent.ProcessOwnedStore)
-	if !ok {
-		t.Fatalf("Source = %T, want agent.ProcessOwnedStore", a.Source)
-	}
-	if src.PathForPID == nil {
-		t.Error("Source.PathForPID must be set")
-	}
-	if src.Reader == nil {
-		t.Error("Source.Reader must be set")
-	}
-	// The store is one shared database; the PID is not part of its path.
-	if src.PathForPID(1) != src.PathForPID(2) {
-		t.Error("PathForPID must ignore the pid — the store is shared, not per-process")
-	}
+	assertSharedStoreSource(t, a.Source)
 
 	if len(a.Permissions) != 2 {
 		t.Fatalf("len(Permissions) = %d, want 2 (store + hooks)", len(a.Permissions))
 	}
-	p := a.Permissions[0]
-	if p.Key != PermissionKeyStore {
-		t.Errorf("Permission.Key = %q, want %q", p.Key, PermissionKeyStore)
-	}
-	if p.Kind != permission.KindObserve {
-		t.Errorf("Permission.Kind = %q, want observe", p.Kind)
-	}
-	// An observe permission's effect is owned by the daemon wiring (start /
-	// stop watchers), so it must carry no closures of its own.
-	if p.Apply != nil || p.Remove != nil {
-		t.Error("observe permission must have nil Apply/Remove")
-	}
-
-	// The hooks permission (#1722) is the other way round: it owns its own
-	// install, so it must carry both closures and declare both files they
-	// write. The contract families in hook*_test.go grade the contents; this
-	// is the shape lock.
-	h := a.Permissions[1]
-	if h.Key != PermissionKeyHooks {
-		t.Fatalf("Permission[1].Key = %q, want %q", h.Key, PermissionKeyHooks)
-	}
-	if h.Kind != permission.KindModify {
-		t.Errorf("hooks Permission.Kind = %q, want modify", h.Kind)
-	}
-	if h.Apply == nil || h.Remove == nil {
-		t.Error("a modify permission that installs must carry Apply and Remove")
-	}
-	if h.Writes == nil || h.Writes.Path == nil {
-		t.Fatal("the hooks permission declares no managed user file")
-	}
-	if len(h.Writes.Also) != 1 {
-		t.Errorf("Writes.Also has %d entries, want 1 — hermes will not run a configured hook "+
-			"whose approval is not recorded, so the allowlist is the other half of the install",
-			len(h.Writes.Also))
-	}
+	assertStorePermission(t, a.Permissions[0])
+	assertHooksPermission(t, a.Permissions[1])
 }
 
 // TestProcessCmdRegex pins both real invocation shapes and — more

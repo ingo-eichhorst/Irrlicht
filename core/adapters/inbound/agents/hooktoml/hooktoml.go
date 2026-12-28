@@ -140,52 +140,47 @@ type lineScan struct {
 // so a document containing it is malformed or written to a dialect this
 // scanner has never seen, and either way is the last place to start guessing.
 func scanLine(line []byte) lineScan {
-	inBasic, inLiteral := false, false
-	var sc lineScan
-	commentAt := -1
-loop:
+	sc := lineScan{stripped: line}
 	for i := 0; i < len(line); i++ {
-		c := line[i]
-		switch {
-		case inBasic:
-			if c == '\\' {
-				i++ // skip the escaped character too
-				continue
+		switch line[i] {
+		case '"', '\'':
+			end := closingQuote(line, i)
+			if end < 0 {
+				sc.unterminated = true
+				return sc
 			}
-			if c == '"' {
-				inBasic = false
-			}
-		case inLiteral:
-			if c == '\'' {
-				inLiteral = false
-			}
-		default:
-			switch c {
-			case '"':
-				inBasic = true
-			case '\'':
-				inLiteral = true
-			case '#':
-				commentAt = i
-				break loop
-			case '[':
-				sc.brackets++
-			case ']':
-				sc.brackets--
-			case '{':
-				sc.braces++
-			case '}':
-				sc.braces--
-			}
+			i = end
+		case '#':
+			sc.stripped = line[:i]
+			return sc
+		case '[':
+			sc.brackets++
+		case ']':
+			sc.brackets--
+		case '{':
+			sc.braces++
+		case '}':
+			sc.braces--
 		}
 	}
-	if commentAt >= 0 {
-		sc.stripped = line[:commentAt]
-	} else {
-		sc.stripped = line
-	}
-	sc.unterminated = inBasic || inLiteral
 	return sc
+}
+
+// closingQuote returns the index of the quote that ends the string opened by
+// the quote at line[open], or -1 when the line ends first. A backslash escapes
+// the character after it in a basic string and is ordinary text in a literal
+// one.
+func closingQuote(line []byte, open int) int {
+	quote := line[open]
+	for i := open + 1; i < len(line); i++ {
+		switch {
+		case quote == '"' && line[i] == '\\':
+			i++ // skip the escaped character too
+		case line[i] == quote:
+			return i
+		}
+	}
+	return -1
 }
 
 // stripComment returns line's comment-stripped content — scanLine's first
@@ -296,6 +291,48 @@ func lineNumberAt(src []byte, off int) int {
 	return 1 + bytes.Count(src[:off], []byte("\n"))
 }
 
+// lineEndFrom returns the offset of the '\n' ending the line that starts at pos,
+// or len(src) when no '\n' follows.
+func lineEndFrom(src []byte, pos int) int {
+	if n := bytes.IndexByte(src[pos:], '\n'); n >= 0 {
+		return pos + n
+	}
+	return len(src)
+}
+
+// openArray is the state both scanners carry across the lines of a document:
+// whether they are inside a multi-line array.
+type openArray struct {
+	// depth is the number of brackets open after the lines seen so far, 0
+	// outside every array.
+	depth int
+	// openedAt is the line the currently-open array started on, so an array
+	// that is never closed is reported at its OPENING line rather than at end
+	// of file: the opener is the line a user has to go and look at, and in a
+	// 392-line config the two are nowhere near each other.
+	openedAt int
+}
+
+// addLine takes in the net bracket count of line lineNo.
+func (a *openArray) addLine(lineNo, brackets int) {
+	if a.depth == 0 && brackets > 0 {
+		a.openedAt = lineNo
+	}
+	a.depth += brackets
+}
+
+// classify records what a line at bracket depth ZERO is: a header, a comment of
+// its own, or neither. raw is the whole line, stripped the same line without
+// its comment.
+func (li *scannedLine) classify(raw, stripped []byte) {
+	if kind, name, ok := headerOf(bytes.TrimSpace(stripped)); ok {
+		li.isHeader, li.headerKind, li.headerName = true, kind, name
+		return
+	}
+	rawTrimmed := bytes.TrimSpace(raw)
+	li.isCommentOnly = len(rawTrimmed) > 0 && rawTrimmed[0] == '#'
+}
+
 // scanDocument splits src into scannedLines, carrying ONE integer of state
 // across lines — the open-bracket depth — so a multi-line array reads as a
 // single logical line rather than as a refusal (issue #1753). Everything it
@@ -311,47 +348,31 @@ func scanDocument(path string, src []byte) ([]scannedLine, error) {
 		return nil, unsafeAt(path, lineNumberAt(src, off), "a multi-line (triple-quoted) string")
 	}
 	var lines []scannedLine
-	pos, lineNo, depth := 0, 0, 0
-	// openedAt is the line the currently-open array started on, so an array
-	// that is never closed is reported at its OPENING line rather than at end
-	// of file: the opener is the line a user has to go and look at, and in a
-	// 392-line config the two are nowhere near each other.
-	openedAt := 0
+	pos, lineNo := 0, 0
+	var array openArray
 	for pos <= len(src) {
-		end := pos
-		for end < len(src) && src[end] != '\n' {
-			end++
-		}
+		end := lineEndFrom(src, pos)
 		lineNo++
 		raw := src[pos:end]
 		sc := scanLine(raw)
-		if err := refusalFor(path, lineNo, sc, depth+sc.brackets); err != nil {
+		if err := refusalFor(path, lineNo, sc, array.depth+sc.brackets); err != nil {
 			return nil, err
 		}
 
-		li := scannedLine{start: pos, continuation: depth > 0}
-		if depth == 0 {
-			trimmed := bytes.TrimSpace(sc.stripped)
-			if kind, name, ok := headerOf(trimmed); ok {
-				li.isHeader, li.headerKind, li.headerName = true, kind, name
-			} else {
-				rawTrimmed := bytes.TrimSpace(raw)
-				li.isCommentOnly = len(rawTrimmed) > 0 && rawTrimmed[0] == '#'
-			}
-			if sc.brackets > 0 {
-				openedAt = lineNo
-			}
+		li := scannedLine{start: pos, continuation: array.depth > 0}
+		if array.depth == 0 {
+			li.classify(raw, sc.stripped)
 		}
 		lines = append(lines, li)
 
-		depth += sc.brackets
+		array.addLine(lineNo, sc.brackets)
 		if end >= len(src) {
 			break
 		}
 		pos = end + 1
 	}
-	if depth != 0 {
-		return nil, unsafeAt(path, openedAt, "an array that is never closed")
+	if array.depth != 0 {
+		return nil, unsafeAt(path, array.openedAt, "an array that is never closed")
 	}
 	return lines, nil
 }

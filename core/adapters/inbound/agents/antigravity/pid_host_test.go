@@ -340,6 +340,15 @@ func discoverWithout(guard string) discoverFunc {
 	}
 }
 
+// serverGivesWithout copies mayClaimPID's last rule: a guessed pid goes from a
+// holder that is on no screen to a conversation on the screen of a shared
+// server's terminal.
+func serverGivesWithout(guard string, runs, holderShownBy int, onScreen bool) bool {
+	return (guard == "holder on no screen" || holderShownBy == 0) &&
+		(guard == "on the server's screen" || onScreen) &&
+		(guard == "server" || isServer(processlifecycle.ReadArgv(runs)))
+}
+
 func claimWithout(guard string) claimFunc {
 	return func(pid int, transcript, holder string) bool {
 		if guard != "IDE" && isIDEConversation(transcript) {
@@ -358,9 +367,7 @@ func claimWithout(guard string) claimFunc {
 		case guard != "runs nowhere" && runs == 0:
 			return guard == "free" || holder == ""
 		}
-		return (guard == "holder on no screen" || holderShownBy == 0) &&
-			(guard == "on the server's screen" || onScreen) &&
-			(guard == "server" || isServer(processlifecycle.ReadArgv(runs)))
+		return serverGivesWithout(guard, runs, holderShownBy, onScreen)
 	}
 }
 

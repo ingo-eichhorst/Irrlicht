@@ -439,6 +439,44 @@ func TestRenderRegion_RefusesAnEmptyOrUnnamedRegion(t *testing.T) {
 	}
 }
 
+// assertRecoveredRegion checks that got holds one region of ours and each of the
+// two recovered events once.
+func assertRecoveredRegion(t *testing.T, got string) {
+	t.Helper()
+	if n := strings.Count(got, BeginMarker(testOwner)); n != 1 {
+		t.Errorf("found %d regions, want 1:\n%s", n, got)
+	}
+	for _, event := range []string{"on_session_end", "pre_approval_request"} {
+		if n := strings.Count(got, "\n  "+event+":"); n != 1 {
+			t.Errorf("event %q appears %d times, want 1 — a duplicate YAML key keeps only one:\n%s", event, n, got)
+		}
+	}
+}
+
+// assertTheirHookKept checks that got still holds the hook the user owns.
+func assertTheirHookKept(t *testing.T, got string) {
+	t.Helper()
+	if !strings.Contains(got, `- command: "/usr/local/bin/theirs"`) {
+		t.Errorf("the user's own hook was removed:\n%s", got)
+	}
+}
+
+// assertPresentNotCanonical checks that Inspect sees entries of ours, and that
+// they need a repair.
+func assertPresentNotCanonical(t *testing.T, c Config) {
+	t.Helper()
+	present, canonical, err := Inspect(c)
+	if err != nil {
+		t.Fatalf("Inspect: %v", err)
+	}
+	if !present {
+		t.Error("reported absent — uninstall would then have nothing to look for")
+	}
+	if canonical {
+		t.Error("reported canonical — #1372's verifier would never restore the markers")
+	}
+}
+
 // TestSentinelRecoversFromACommentStrippingRewrite is the unit-level statement
 // of what Config.Sentinel is for.
 //
@@ -477,17 +515,8 @@ hooks:
 			t.Error("reported no change while the markers were missing")
 		}
 		got := read(t, path)
-		if n := strings.Count(got, BeginMarker(testOwner)); n != 1 {
-			t.Errorf("found %d regions, want 1:\n%s", n, got)
-		}
-		for _, event := range []string{"on_session_end", "pre_approval_request"} {
-			if n := strings.Count(got, "\n  "+event+":"); n != 1 {
-				t.Errorf("event %q appears %d times, want 1 — a duplicate YAML key keeps only one:\n%s", event, n, got)
-			}
-		}
-		if !strings.Contains(got, `- command: "/usr/local/bin/theirs"`) {
-			t.Errorf("the user's own hook was removed:\n%s", got)
-		}
+		assertRecoveredRegion(t, got)
+		assertTheirHookKept(t, got)
 	})
 
 	t.Run("uninstall removes them without the markers", func(t *testing.T) {
@@ -505,25 +534,14 @@ hooks:
 		if strings.Contains(got, c.Sentinel) {
 			t.Errorf("an entry of ours survived:\n%s", got)
 		}
-		if !strings.Contains(got, `- command: "/usr/local/bin/theirs"`) {
-			t.Errorf("the user's own hook was removed:\n%s", got)
-		}
+		assertTheirHookKept(t, got)
 	})
 
 	t.Run("inspect calls them present but not canonical", func(t *testing.T) {
 		path := writeTemp(t, stripped)
 		c := cfg
 		c.Path = path
-		present, canonical, err := Inspect(c)
-		if err != nil {
-			t.Fatalf("Inspect: %v", err)
-		}
-		if !present {
-			t.Error("reported absent — uninstall would then have nothing to look for")
-		}
-		if canonical {
-			t.Error("reported canonical — #1372's verifier would never restore the markers")
-		}
+		assertPresentNotCanonical(t, c)
 	})
 
 	t.Run("an empty sentinel disables recovery", func(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver for database/sql
+
+	"irrlicht/core/pkg/tailer"
 )
 
 // folderBlob builds a trajectory_metadata_blob in the shape agy 1.6.4 writes:
@@ -108,6 +110,23 @@ func TestFolderFromStoreWrittenLate(t *testing.T) {
 	}
 }
 
+// assertRunCommandFolder checks that an event names the folder the tests' tool
+// call ran in.
+func assertRunCommandFolder(t *testing.T, ev *tailer.ParsedEvent) {
+	t.Helper()
+	if ev.CWD != "/work/repo/sub" {
+		t.Errorf("CWD = %q, want the run_command folder", ev.CWD)
+	}
+}
+
+// assertPromptNamesNoFolder checks that a prompt in the transcript gets no folder.
+func assertPromptNamesNoFolder(t *testing.T, transcriptPath string) {
+	t.Helper()
+	if ev := parserAt(transcriptPath).ParseLine(promptLine()); ev.CWD != "" {
+		t.Errorf("CWD = %q, want none", ev.CWD)
+	}
+}
+
 // TestFolderFromStoreYields holds the locks: what names the folder today keeps
 // naming it, and what has no folder to give stays silent.
 func TestFolderFromStoreYields(t *testing.T) {
@@ -116,9 +135,7 @@ func TestFolderFromStoreYields(t *testing.T) {
 		writeFolder(t, tp, folderBlob("file:///work/repo"))
 		p := parserAt(tp)
 		p.ParseLine(promptLine())
-		if ev := p.ParseLine(line("MODEL", "PLANNER_RESPONSE", 1, "", runCommand("/work/repo/sub"))); ev.CWD != "/work/repo/sub" {
-			t.Errorf("CWD = %q, want the run_command folder", ev.CWD)
-		}
+		assertRunCommandFolder(t, p.ParseLine(line("MODEL", "PLANNER_RESPONSE", 1, "", runCommand("/work/repo/sub"))))
 		if ev := p.ParseLine(answerLine()); ev.CWD != "/work/repo/sub" {
 			t.Errorf("CWD = %q on the next line, want the run_command folder", ev.CWD)
 		}
@@ -128,9 +145,7 @@ func TestFolderFromStoreYields(t *testing.T) {
 		p := parserAt(tp)
 		p.ParseLine(line("MODEL", "PLANNER_RESPONSE", 1, "", runCommand("/work/repo/sub")))
 		writeFolder(t, tp, folderBlob("file:///work/repo"))
-		if ev := p.ParseLine(answerLine()); ev.CWD != "/work/repo/sub" {
-			t.Errorf("CWD = %q, want the run_command folder", ev.CWD)
-		}
+		assertRunCommandFolder(t, p.ParseLine(answerLine()))
 	})
 	t.Run("a history entry wins", func(t *testing.T) {
 		root := t.TempDir()
@@ -176,16 +191,12 @@ func TestFolderFromStoreYields(t *testing.T) {
 		t.Run("no folder: "+name, func(t *testing.T) {
 			tp := writeStore(t, t.TempDir(), "abc-123", nil)
 			writeFolder(t, tp, blob)
-			if ev := parserAt(tp).ParseLine(promptLine()); ev.CWD != "" {
-				t.Errorf("CWD = %q, want none", ev.CWD)
-			}
+			assertPromptNamesNoFolder(t, tp)
 		})
 	}
 	t.Run("no folder: no store", func(t *testing.T) {
 		tp := filepath.Join(t.TempDir(), "brain", "abc-123", ".system_generated", "logs", transcriptFilename)
-		if ev := parserAt(tp).ParseLine(promptLine()); ev.CWD != "" {
-			t.Errorf("CWD = %q, want none", ev.CWD)
-		}
+		assertPromptNamesNoFolder(t, tp)
 	})
 }
 

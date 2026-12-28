@@ -57,6 +57,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"irrlicht/core/domain/agent"
 )
 
 // minRealFixtureBytes is the floor below which a declared fixture reads as a
@@ -278,6 +280,48 @@ func addStringLiteralsFromSpec(spec ast.Spec, out map[string]string) {
 	}
 }
 
+// assertGapHolds checks an adapter's knownFixtureGaps() entry: it states a
+// reason, and the adapter really declares no fixture.
+func assertGapHolds(t *testing.T, in hookInstall, reason string) {
+	t.Helper()
+	if reason == "" {
+		t.Errorf("%s: knownFixtureGaps() names this adapter with an EMPTY reason — a "+
+			"gap with no stated reason is a silent skip wearing a visible one", in.Adapter)
+	}
+	if fixture := in.Permission.Writes.RealFixture; fixture != nil {
+		t.Errorf("%s: is in knownFixtureGaps() (%q) but ALSO declares a RealFixture "+
+			"(%s) — the gap entry is stale now that a fixture exists; remove it from "+
+			"knownFixtureGaps()", in.Adapter, reason, fixture.Path)
+	}
+}
+
+// assertFixtureIsReadDocument checks the file a RealFixture names: it exists in
+// the adapter's package, is no stub, and a test of that package reads it.
+func assertFixtureIsReadDocument(t *testing.T, in hookInstall, fixture *agent.RealConfigFixture) {
+	t.Helper()
+	dir := adapterPackageDir(t, in.Pkg)
+	full := filepath.Join(dir, fixture.Path)
+	info, err := os.Stat(full)
+	if err != nil {
+		t.Errorf("%s/%s declares RealFixture.Path=%s but it does not exist at %s: %v",
+			in.Adapter, in.Key, fixture.Path, full, err)
+		return
+	}
+	if info.Size() < minRealFixtureBytes {
+		t.Errorf("%s/%s's real fixture %s is %d bytes, want >= %d — too small to be a "+
+			"captured real-world document rather than a stub",
+			in.Adapter, in.Key, fixture.Path, info.Size(), minRealFixtureBytes)
+	}
+
+	if !testPackageReferencesFixture(t, dir, fixture.Path) {
+		t.Errorf("%s/%s declares RealFixture.Path=%s but no _test.go file in %s references "+
+			"it by name — a fixture nothing reads is exactly the vacuity #1753 shipped "+
+			"through: add a guard test that reads this file and exercises install/uninstall "+
+			"against it (see vibe's hookinstaller_realconfig_test.go for the pattern)",
+			in.Adapter, in.Key, fixture.Path, dir)
+	}
+}
+
 // TestEveryHookInstallDeclaresARealConfigFixture is the registry-wide
 // tripwire for issue #1756. For every hooks-installing adapter it requires
 // EITHER:
@@ -308,15 +352,7 @@ func TestEveryHookInstallDeclaresARealConfigFixture(t *testing.T) {
 		fixture := in.Permission.Writes.RealFixture
 
 		if gapped {
-			if reason == "" {
-				t.Errorf("%s: knownFixtureGaps() names this adapter with an EMPTY reason — a "+
-					"gap with no stated reason is a silent skip wearing a visible one", in.Adapter)
-			}
-			if fixture != nil {
-				t.Errorf("%s: is in knownFixtureGaps() (%q) but ALSO declares a RealFixture "+
-					"(%s) — the gap entry is stale now that a fixture exists; remove it from "+
-					"knownFixtureGaps()", in.Adapter, reason, fixture.Path)
-			}
+			assertGapHolds(t, in, reason)
 			continue
 		}
 
@@ -339,27 +375,7 @@ func TestEveryHookInstallDeclaresARealConfigFixture(t *testing.T) {
 				"docs/replay-testing.md names for replay goldens)", in.Adapter, in.Key, fixture.Path)
 		}
 
-		dir := adapterPackageDir(t, in.Pkg)
-		full := filepath.Join(dir, fixture.Path)
-		info, err := os.Stat(full)
-		if err != nil {
-			t.Errorf("%s/%s declares RealFixture.Path=%s but it does not exist at %s: %v",
-				in.Adapter, in.Key, fixture.Path, full, err)
-			continue
-		}
-		if info.Size() < minRealFixtureBytes {
-			t.Errorf("%s/%s's real fixture %s is %d bytes, want >= %d — too small to be a "+
-				"captured real-world document rather than a stub",
-				in.Adapter, in.Key, fixture.Path, info.Size(), minRealFixtureBytes)
-		}
-
-		if !testPackageReferencesFixture(t, dir, fixture.Path) {
-			t.Errorf("%s/%s declares RealFixture.Path=%s but no _test.go file in %s references "+
-				"it by name — a fixture nothing reads is exactly the vacuity #1753 shipped "+
-				"through: add a guard test that reads this file and exercises install/uninstall "+
-				"against it (see vibe's hookinstaller_realconfig_test.go for the pattern)",
-				in.Adapter, in.Key, fixture.Path, dir)
-		}
+		assertFixtureIsReadDocument(t, in, fixture)
 	}
 
 	// A gap entry for an adapter that is no longer a hooks-installing adapter

@@ -36,32 +36,25 @@ func topLevelKeyLine(path string, src []byte, key string) (start, end int, found
 	if off := tripleQuoteAt(src); off >= 0 {
 		return 0, 0, false, unsafeAt(path, lineNumberAt(src, off), "a multi-line (triple-quoted) string")
 	}
-	pos, lineNo, depth := 0, 0, 0
-	logicalStart, matching, openedAt := 0, false, 0
+	pos, lineNo := 0, 0
+	var array openArray
+	logicalStart, matching := 0, false
 	for pos <= len(src) {
-		lineEnd := pos
-		for lineEnd < len(src) && src[lineEnd] != '\n' {
-			lineEnd++
-		}
+		lineEnd := lineEndFrom(src, pos)
 		lineNo++
 		sc := scanLine(src[pos:lineEnd])
-		if err := refusalFor(path, lineNo, sc, depth+sc.brackets); err != nil {
+		if err := refusalFor(path, lineNo, sc, array.depth+sc.brackets); err != nil {
 			return 0, 0, false, err
 		}
-		if depth == 0 {
+		if array.depth == 0 {
 			trimmed := bytes.TrimSpace(sc.stripped)
 			if _, _, isHeader := headerOf(trimmed); isHeader {
 				return 0, 0, false, nil
 			}
-			logicalStart = pos
-			k, _, ok := bytes.Cut(trimmed, []byte("="))
-			matching = ok && string(bytes.TrimSpace(k)) == key
-			if sc.brackets > 0 {
-				openedAt = lineNo
-			}
+			logicalStart, matching = pos, assigns(trimmed, key)
 		}
-		depth += sc.brackets
-		if depth == 0 && matching {
+		array.addLine(lineNo, sc.brackets)
+		if array.depth == 0 && matching {
 			return logicalStart, lineEnd, true, nil
 		}
 		if lineEnd >= len(src) {
@@ -69,10 +62,16 @@ func topLevelKeyLine(path string, src []byte, key string) (start, end int, found
 		}
 		pos = lineEnd + 1
 	}
-	if depth != 0 {
-		return 0, 0, false, unsafeAt(path, openedAt, "an array that is never closed")
+	if array.depth != 0 {
+		return 0, 0, false, unsafeAt(path, array.openedAt, "an array that is never closed")
 	}
 	return 0, 0, false, nil
+}
+
+// assigns reports whether a comment-stripped, trimmed line is `key = …`.
+func assigns(trimmed []byte, key string) bool {
+	k, _, ok := bytes.Cut(trimmed, []byte("="))
+	return ok && string(bytes.TrimSpace(k)) == key
 }
 
 // scalarValue extracts the (comment-stripped, trimmed) value text of a

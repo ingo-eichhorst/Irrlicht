@@ -444,15 +444,7 @@ func assertOnlyTheRegionWasAdded(t *testing.T, cfg Config, doc document9, out st
 	// position.
 	oi := 0
 	for _, line := range survivors {
-		if oi < len(original) && line == original[oi] {
-			oi++
-			continue
-		}
-		// A document that did not end in a newline gains one when the region
-		// is appended after it. That is the append doing its job — the
-		// alternative fuses the last key onto the BEGIN marker — so the LAST
-		// original line is allowed to differ by exactly that.
-		if oi == len(original)-1 && line == original[oi]+"\n" {
+		if isOriginalLine(line, original, oi) {
 			oi++
 			continue
 		}
@@ -472,6 +464,20 @@ func assertOnlyTheRegionWasAdded(t *testing.T, cfg Config, doc document9, out st
 		return false
 	}
 	return true
+}
+
+// isOriginalLine reports whether line is original[i], in its original bytes.
+//
+// A document that did not end in a newline gains one when the region
+// is appended after it. That is the append doing its job — the
+// alternative fuses the last key onto the BEGIN marker — so the LAST
+// original line is allowed to differ by exactly that.
+func isOriginalLine(line string, original []string, i int) bool {
+	if i >= len(original) {
+		return false
+	}
+	isLast := i == len(original)-1
+	return line == original[i] || isLast && line == original[i]+"\n"
 }
 
 // linesOutsideRegion returns every line of out that is not inside this owner's

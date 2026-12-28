@@ -79,17 +79,12 @@ func fixtureLines(t *testing.T, path string) []map[string]interface{} {
 	return out
 }
 
-// TestParser_APIError_RetryingFromRecording drives the recorded
-// `system`/`api_error` ladder through the parser. Every field asserted here is
-// read straight out of the committed line, so the test fails if either the
-// mapping or the recording changes shape.
-func TestParser_APIError_RetryingFromRecording(t *testing.T) {
-	lines := fixtureLines(t, scenarioFixture(t, fixtureAPIErrorRetrying))
-
+// firstAPIErrorEvent parses the lines in order and returns the event of the
+// first api_error line and the number of such lines. It fails when one of them
+// produces no SessionError, or when any other line produces one.
+func firstAPIErrorEvent(t *testing.T, lines []map[string]interface{}) (first *tailer.ParsedEvent, seen int) {
+	t.Helper()
 	p := &Parser{}
-	var first *tailer.SessionError
-	var firstEvent *tailer.ParsedEvent
-	seen := 0
 	for _, raw := range lines {
 		ev := p.ParseLine(raw)
 		if sub, _ := raw["subtype"].(string); sub != "api_error" {
@@ -104,9 +99,20 @@ func TestParser_APIError_RetryingFromRecording(t *testing.T) {
 			t.Fatalf("api_error line %d produced no SessionError", seen)
 		}
 		if first == nil {
-			first, firstEvent = ev.SessionError, ev
+			first = ev
 		}
 	}
+	return first, seen
+}
+
+// TestParser_APIError_RetryingFromRecording drives the recorded
+// `system`/`api_error` ladder through the parser. Every field asserted here is
+// read straight out of the committed line, so the test fails if either the
+// mapping or the recording changes shape.
+func TestParser_APIError_RetryingFromRecording(t *testing.T) {
+	lines := fixtureLines(t, scenarioFixture(t, fixtureAPIErrorRetrying))
+
+	firstEvent, seen := firstAPIErrorEvent(t, lines)
 	// The count is the load-bearing part: without it a mapping that never runs
 	// reports the same pass as one that mapped every line correctly.
 	if seen != 6 {
@@ -114,6 +120,7 @@ func TestParser_APIError_RetryingFromRecording(t *testing.T) {
 			"reproduce with: grep -c '\"subtype\":\"api_error\"' <fixture>", seen)
 	}
 
+	first := firstEvent.SessionError
 	if first.Phase != tailer.ErrorPhaseRetrying {
 		t.Errorf("Phase = %q, want %q — the line carries retryInMs/retryAttempt, "+
 			"so another attempt is scheduled", first.Phase, tailer.ErrorPhaseRetrying)
@@ -153,15 +160,12 @@ func TestParser_APIError_RetryingFromRecording(t *testing.T) {
 	}
 }
 
-// TestParser_TerminalAPIErrorMessage_FromRecording covers the second claudecode
-// shape: an ordinary assistant message flagged isApiErrorMessage, carrying no
-// status code at all — its own prose quotes HTTP 200.
-func TestParser_TerminalAPIErrorMessage_FromRecording(t *testing.T) {
-	lines := fixtureLines(t, scenarioFixture(t, fixtureAPIErrorTerminal))
-
+// firstTerminalAPIError parses the lines in order and returns the SessionError
+// of the first isApiErrorMessage:true line and the number of such lines. It
+// fails when one of them produces no SessionError.
+func firstTerminalAPIError(t *testing.T, lines []map[string]interface{}) (first *tailer.SessionError, seen int) {
+	t.Helper()
 	p := &Parser{}
-	var first *tailer.SessionError
-	seen := 0
 	for _, raw := range lines {
 		ev := p.ParseLine(raw)
 		flagged, _ := raw["isApiErrorMessage"].(bool)
@@ -176,6 +180,25 @@ func TestParser_TerminalAPIErrorMessage_FromRecording(t *testing.T) {
 			first = ev.SessionError
 		}
 	}
+	return first, seen
+}
+
+// assertNoRetryFields checks that a terminal error announces no further attempt.
+func assertNoRetryFields(t *testing.T, got *tailer.SessionError) {
+	t.Helper()
+	if got.Attempt != nil || got.MaxAttempts != nil || got.RetryIn != nil {
+		t.Errorf("retry fields must stay nil for the terminal shape: attempt=%v max=%v retryIn=%v",
+			got.Attempt, got.MaxAttempts, got.RetryIn)
+	}
+}
+
+// TestParser_TerminalAPIErrorMessage_FromRecording covers the second claudecode
+// shape: an ordinary assistant message flagged isApiErrorMessage, carrying no
+// status code at all — its own prose quotes HTTP 200.
+func TestParser_TerminalAPIErrorMessage_FromRecording(t *testing.T) {
+	lines := fixtureLines(t, scenarioFixture(t, fixtureAPIErrorTerminal))
+
+	first, seen := firstTerminalAPIError(t, lines)
 	if seen != 2 {
 		t.Fatalf("expected 2 isApiErrorMessage:true lines, saw %d", seen)
 	}
@@ -203,10 +226,38 @@ func TestParser_TerminalAPIErrorMessage_FromRecording(t *testing.T) {
 		t.Errorf("Class = %q, want %q (the fallback: this recording's own "+
 			"error field is the literal string \"unknown\")", first.Class, terminalAPIErrorClass)
 	}
-	if first.Attempt != nil || first.MaxAttempts != nil || first.RetryIn != nil {
-		t.Errorf("retry fields must stay nil for the terminal shape: attempt=%v max=%v retryIn=%v",
-			first.Attempt, first.MaxAttempts, first.RetryIn)
+	assertNoRetryFields(t, first)
+}
+
+// structuredAPIErrorCase is a recording of a terminal error whose transcript
+// carries claude-code's structured fields, and what they must be read as.
+type structuredAPIErrorCase struct {
+	name       string
+	fixture    string
+	wantStatus int
+	wantClass  string
+	wantPrefix string
+}
+
+// assertReadAs checks that got is the terminal error the case describes.
+func (tc structuredAPIErrorCase) assertReadAs(t *testing.T, got *tailer.SessionError) {
+	t.Helper()
+	if got.Phase != tailer.ErrorPhaseTerminal {
+		t.Errorf("Phase = %q, want %q", got.Phase, tailer.ErrorPhaseTerminal)
 	}
+	if got.HTTPStatus == nil || *got.HTTPStatus != tc.wantStatus {
+		t.Errorf("HTTPStatus = %v, want %d — read from the transcript's own "+
+			"`apiErrorStatus` field, not derived from the message text",
+			got.HTTPStatus, tc.wantStatus)
+	}
+	if got.Class != tc.wantClass {
+		t.Errorf("Class = %q, want %q (claude-code's own top-level `error` token)",
+			got.Class, tc.wantClass)
+	}
+	if !strings.HasPrefix(got.Message, tc.wantPrefix) {
+		t.Errorf("Message = %q, want prefix %q", got.Message, tc.wantPrefix)
+	}
+	assertNoRetryFields(t, got)
 }
 
 // TestParser_TerminalAPIError_StructuredFields_FromRecording is the red-first
@@ -216,13 +267,7 @@ func TestParser_TerminalAPIErrorMessage_FromRecording(t *testing.T) {
 // neither. Both fixtures were recorded fresh for #1803's four error scenarios
 // and need no re-recording.
 func TestParser_TerminalAPIError_StructuredFields_FromRecording(t *testing.T) {
-	cases := []struct {
-		name       string
-		fixture    string
-		wantStatus int
-		wantClass  string
-		wantPrefix string
-	}{
+	cases := []structuredAPIErrorCase{
 		{
 			name:       "provider overloaded (529)",
 			fixture:    fixtureProviderOverloadedTerminal,
@@ -243,47 +288,13 @@ func TestParser_TerminalAPIError_StructuredFields_FromRecording(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := fixtureLines(t, scenarioFixture(t, tc.fixture))
 
-			p := &Parser{}
-			var first *tailer.SessionError
-			seen := 0
-			for _, raw := range lines {
-				ev := p.ParseLine(raw)
-				flagged, _ := raw["isApiErrorMessage"].(bool)
-				if !flagged {
-					continue
-				}
-				seen++
-				if ev.SessionError == nil {
-					t.Fatalf("isApiErrorMessage:true line %d produced no SessionError", seen)
-				}
-				if first == nil {
-					first = ev.SessionError
-				}
-			}
+			first, seen := firstTerminalAPIError(t, lines)
 			if seen == 0 {
 				t.Fatalf("no isApiErrorMessage:true line found in %s — this test "+
 					"cannot observe the shape it exists to pin", tc.fixture)
 			}
 
-			if first.Phase != tailer.ErrorPhaseTerminal {
-				t.Errorf("Phase = %q, want %q", first.Phase, tailer.ErrorPhaseTerminal)
-			}
-			if first.HTTPStatus == nil || *first.HTTPStatus != tc.wantStatus {
-				t.Errorf("HTTPStatus = %v, want %d — read from the transcript's own "+
-					"`apiErrorStatus` field, not derived from the message text",
-					first.HTTPStatus, tc.wantStatus)
-			}
-			if first.Class != tc.wantClass {
-				t.Errorf("Class = %q, want %q (claude-code's own top-level `error` token)",
-					first.Class, tc.wantClass)
-			}
-			if !strings.HasPrefix(first.Message, tc.wantPrefix) {
-				t.Errorf("Message = %q, want prefix %q", first.Message, tc.wantPrefix)
-			}
-			if first.Attempt != nil || first.MaxAttempts != nil || first.RetryIn != nil {
-				t.Errorf("retry fields must stay nil for the terminal shape: attempt=%v max=%v retryIn=%v",
-					first.Attempt, first.MaxAttempts, first.RetryIn)
-			}
+			tc.assertReadAs(t, first)
 		})
 	}
 }
