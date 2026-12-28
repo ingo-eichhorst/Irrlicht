@@ -5,6 +5,16 @@ import (
 	"strconv"
 )
 
+// eventUnix is the unix-seconds time of a parsed event, 0 when the event
+// carries no timestamp (a 0 CompletedAt means "unstamped", never a stamp at
+// the zero time).
+func eventUnix(parsed *ParsedEvent) int64 {
+	if parsed == nil || parsed.Timestamp.IsZero() {
+		return 0
+	}
+	return parsed.Timestamp.Unix()
+}
+
 // reconcileTaskSnapshot applies a Claude Code task_reminder snapshot from
 // parsed (when present) to the running tasks slice. Reminders are
 // authoritative over local state:
@@ -25,16 +35,6 @@ import (
 // TaskCreate tool_result (assign_id delta), so they match Claude's
 // numbering even when the tailer started mid-session (issue #615).
 // See issues #282 and #389.
-// eventUnix is the unix-seconds time of a parsed event, 0 when the event
-// carries no timestamp (a 0 CompletedAt means "unstamped", never a stamp at
-// the zero time).
-func eventUnix(parsed *ParsedEvent) int64 {
-	if parsed == nil || parsed.Timestamp.IsZero() {
-		return 0
-	}
-	return parsed.Timestamp.Unix()
-}
-
 func (t *TranscriptTailer) reconcileTaskSnapshot(parsed *ParsedEvent) {
 	if parsed == nil || parsed.TaskSnapshot == nil || len(t.tasks) == 0 {
 		return

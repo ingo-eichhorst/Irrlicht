@@ -336,7 +336,7 @@ func (darwinObserver) EnvOf(pid int, keys map[string]struct{}) (map[string]strin
 }
 
 // pgrepNoMatch is pgrep's "no process matched" exit status — an answer, not a
-// failure. The lsof twin is lsofNothingToReport (clientpids_darwin.go); both are
+// failure. The lsof twin is lsofNothingToReport (below); both are
 // the per-tool half of the shared predicate (#1538).
 const pgrepNoMatch = 1
 
@@ -386,7 +386,7 @@ func runPgrepVia(flag, pattern string, build shelloutCmd) ([]int, error) {
 //
 // Split out so the classification is testable without arranging a real lsof
 // failure — its table of committed cases is the evidence that a revert to
-// `if err != nil` would be caught. runPgrep (process_darwin.go) draws the same
+// `if err != nil` would be caught. runPgrep (above) draws the same
 // distinction for pgrep's exit 1.
 func lsofProbeRan(err error) bool {
 	return probeAnswered(err, lsofNothingToReport)

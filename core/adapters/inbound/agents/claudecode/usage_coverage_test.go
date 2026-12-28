@@ -27,11 +27,10 @@ var subagentFixture = filepath.Join("..", "..", "..", "..", "..", "replaydata", 
 // fails, rather than passes vacuously, when the recording carries no such
 // summary.
 //
-// Two things hold it: the summary sits on a user line with no
-// requestId, and applyRequestIDContribution (parser.go) builds contributions
-// only for lines with one; and findUsageMap (parser_usage.go) does not look in
-// toolUseResult. As run on
-// 2026-11-21: a missing requestId falling back to the line's uuid left this
+// Two things hold it: the summary sits on a user line with no requestId, and
+// applyRequestIDContribution (parser.go) builds contributions only for lines
+// with one; and findUsageMap (parser_usage.go) does not look in
+// toolUseResult. As run on 2026-11-21: a missing requestId falling back to the line's uuid left this
 // test green, findUsageMap reading toolUseResult.usage first left it green,
 // and both together turned it red. tools/mutate.sh takes one anchor, so
 // tools/lib/herdr-usage-mutations_test.sh carries no fixture for it.

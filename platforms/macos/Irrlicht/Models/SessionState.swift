@@ -667,7 +667,7 @@ struct SessionMetrics: Codable {
     ///
     /// It lives on METRICS, not on the session, because that is where the
     /// daemon puts it — `session.SessionMetrics.SessionError` at
-    /// `core/domain/session/metrics.go:401`, `json:"session_error"`. The
+    /// `core/domain/session/metrics.go`, `json:"session_error"`. The
     /// session object carries no top-level `error` key and none is planned;
     /// the web client reads `agent.metrics.session_error` (#1801). Reading it
     /// anywhere else decodes nothing, silently, forever — and renders the
@@ -1274,7 +1274,7 @@ struct SessionState: Identifiable, Codable {
     /// Why this session failed, when `state == .error` (#1802).
     ///
     /// A PASSTHROUGH to `metrics.session_error`, not a field of its own: that
-    /// is the only place the daemon writes it (`metrics.go:401`) and where the
+    /// is the only place the daemon writes it (`metrics.go`) and where the
     /// web client reads it. Computed rather than stored so there is exactly one
     /// copy — a second stored field would have to be threaded through
     /// `init(from:)`, the memberwise init, `withState` and `withChildren`, and

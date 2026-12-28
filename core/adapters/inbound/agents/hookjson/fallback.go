@@ -2,9 +2,9 @@ package hookjson
 
 // Observability for the splicer's degradations (issue #1371).
 //
-// The JSONC splice (jsonc*.go) rewrites the user's agent config by hand-computed byte arithmetic,
-// and it protects itself two ways: an edit it cannot make safely falls back to
-// re-encoding the whole document, and an edit it did make is re-decoded and
+// The JSONC splice (jsonc*.go) rewrites the user's agent config by
+// hand-computed byte arithmetic, and it protects itself two ways: an edit it
+// cannot make safely falls back to re-encoding the whole document, and an edit it did make is re-decoded and
 // compared against the document it claims to represent before being returned.
 // Both are the right mitigation. Both are also silent — the file stays valid,
 // the install succeeds, and the only thing the user loses is the comments and

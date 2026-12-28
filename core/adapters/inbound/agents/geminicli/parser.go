@@ -237,8 +237,9 @@ var terminalInfoMarkers = []struct {
 // top-level error is the other end of the severity scale, and #1798 built a
 // separate channel for it rather than widening IsError. Nothing read IsError
 // (updateInterruptAndDenialFlags in core/pkg/tailer/tailer_events.go says so
-// and does not even track it), so dropping it here changes no behaviour; what changes is that
-// the failure now reaches the classifier instead of only the prose display.
+// and does not even track it), so dropping it here changes no behaviour; what
+// changes is that the failure now reaches the classifier instead of only the
+// prose display.
 //
 // AssistantText is deliberately KEPT alongside it. It is what #665 settles the
 // waiting headline with, and SessionError.Message is the same text on a

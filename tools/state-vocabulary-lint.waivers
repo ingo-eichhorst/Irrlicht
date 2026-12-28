@@ -88,7 +88,7 @@ platforms/web/irrlicht.css                          Activity-Matrix mini-bar sty
 
 core/adapters/outbound/filesystem/repository.go       quotes the old "knows only working/waiting/ready" message #1798 removed
 core/adapters/outbound/filesystem/repository_vocabulary_test.go quotes the same removed message; asserts the vocabulary, not a spelling
-core/ports/outbound/costs.go                          quotes the three stale literals #1801 replaced with NewStateBuckets()
+core/ports/outbound/concurrency.go                    quotes the three stale literals #1801 replaced with NewStateBuckets()
 core/application/services/session_detector_hold_ceiling_test.go narrates which states the pre-#1798 pipeline covered
 
 # ---------------------------------------------------------------------------

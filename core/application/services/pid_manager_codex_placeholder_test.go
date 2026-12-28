@@ -83,8 +83,7 @@ func (f *codexPlaceholderFixture) root(id string, pid int, cwd string, age time.
 	}
 }
 
-// pidManager wires codex's declarations as startup_detector.go
-// and startup_permissions.go do
+// pidManager wires codex's declarations as the daemon's startup*.go files do
 // (agents.ReleasedPIDs → PIDManagerDeps, agents.ArgvExcluders →
 // SetInfraReaper, agents.SessionHosts → SetSessionHosts, agents.LauncherPIDs →
 // SetLauncherPIDs), with f.argv as the argv reader. The pairing needs the

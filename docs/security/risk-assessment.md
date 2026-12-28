@@ -107,7 +107,7 @@ L medium, I high.
   (`TestAnswerHandlerRejectsCrossSiteRequests`,
   `core/adapters/inbound/permissions/handlers_test.go:119`).
 - Profiling, the diagnostics bundle, relay settings and permission reload
-  answer loopback callers only: `core/cmd/irrlichd/handlers_daemon.go:237`
+  answer loopback callers only: `core/cmd/irrlichd/hostcheck.go:37`
   (`TestLocalhostOnlyGuardsDebugBundle`,
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is

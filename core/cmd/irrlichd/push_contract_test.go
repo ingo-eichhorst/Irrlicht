@@ -69,7 +69,7 @@ func TestContract_PushMessages(t *testing.T) {
 	}{
 		// session_detector_new_session.go — `d.broadcast(outbound.PushTypeCreated, state)`.
 		{"session_created", outbound.PushMessage{Type: outbound.PushTypeCreated, Session: state}},
-		// session_detector_transition.go (and other passes) — `d.broadcast(outbound.PushTypeUpdated, state)`.
+		// session_detector_activity_pass.go (and other passes) — `d.broadcast(outbound.PushTypeUpdated, state)`.
 		{"session_updated", outbound.PushMessage{Type: outbound.PushTypeUpdated, Session: state}},
 		// pid_manager_exit.go, _claim.go and _dedup.go — `pm.broadcast(outbound.PushTypeDeleted, state)`.
 		{"session_deleted", outbound.PushMessage{Type: outbound.PushTypeDeleted, Session: state}},
@@ -91,7 +91,8 @@ func TestContract_PushMessages(t *testing.T) {
 				Generations: map[string]uint64{"1": 1000, "10": 100, "60": 10},
 			},
 		},
-		// startup_storage.go, historyEventBroadcaster — history tick push with GranularitySec, Buckets, BucketGenerations.
+		// startup_storage.go, historyEventBroadcaster — history tick push
+		// with GranularitySec, Buckets, BucketGenerations.
 		{
 			"history_tick",
 			outbound.PushMessage{

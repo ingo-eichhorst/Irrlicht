@@ -135,7 +135,7 @@ assert_go_test_goes_red() {
 RULE="core/application/services/hook_turn_tail.go"
 HELPERS="core/application/services/session_detector_helpers.go"
 SIDECAR="tools/onboarding-factory/cmd/replay/replay_sidecar.go"
-TAILER="core/pkg/tailer/tailer_events.go"
+TAILER_EVENTS="core/pkg/tailer/tailer_events.go"
 ROTATION="core/pkg/tailer/rotation_detect.go"
 CONVERTER="core/application/replayengine/metrics.go"
 MERGE="core/domain/session/metrics_merge.go"
@@ -235,7 +235,7 @@ assert_go_test_goes_red \
 # ── 8. the tailer's count uses StartsNewUserTurn, not ClearToolNames ──
 assert_go_test_goes_red \
   "the tailer counting on a bare ClearToolNames" \
-  "$TAILER" \
+  "$TAILER_EVENTS" \
   $'if parsed.StartsNewUserTurn() {\n\t\t// Counted here, beside the resets below, so it uses the same\n\t\t// definition of a user turn: a tool result does not count (#2109).\n\t\tt.userTurns++\n' \
   $'if parsed.ClearToolNames {\n\t\tt.userTurns++\n\t}\n\tif parsed.StartsNewUserTurn() {\n' \
   "$TAILER_PKG" \

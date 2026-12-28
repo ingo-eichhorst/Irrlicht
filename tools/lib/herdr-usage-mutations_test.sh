@@ -231,8 +231,9 @@ assert_go_test_goes_red \
   "document differs from testdata/herdr-usage/finished-subagents/want.json"
 
 # ── Not here: Claude Code's ExcludesSubagents evidence ──────────────────────
-# TestUsageCoverage_ParentIgnoresSubagentUsageSummary is held by two sites in
-# claudecode/parser.go at once; as run on 2026-11-21 each single-site mutation
+# TestUsageCoverage_ParentIgnoresSubagentUsageSummary is held by two sites, in
+# claudecode/parser.go and parser_usage.go; as run on 2026-11-21 each
+# single-site mutation
 # left it green and only both together turned it red. mutate.sh takes one
 # anchor, so that lock is documented in the test itself instead.
 

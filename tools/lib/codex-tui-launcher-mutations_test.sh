@@ -142,7 +142,6 @@ PROCLIFE="./core/adapters/inbound/agents/processlifecycle/"
 PM_BACKFILL_FILE="core/application/services/pid_manager_backfill.go"
 PM_HOST_FILE="core/application/services/pid_manager_host.go"
 PM_MULTIPLEXER_FILE="core/application/services/pid_manager_multiplexer.go"
-PM_REAP_FILE="core/application/services/pid_manager_reap.go"
 LAUNCHER_FILE="core/adapters/inbound/agents/codex/launcher.go"
 DISCOVERY_FILE="core/adapters/inbound/agents/processlifecycle/discovery.go"
 RULE='^TestLauncherPID$'
@@ -243,7 +242,7 @@ assert_go_test_goes_red \
 # ── 10. the hosted check without observe consent (onSessionHost, shared with the #2107 host rules) ──
 assert_go_test_goes_red \
   "the hosted-root check reading argv without observe consent" \
-  "$PM_REAP_FILE" \
+  "$PM_HOST_FILE" \
   'return pm.observeAllowed(adapter) && isHost(pm.hostReadArgv(pid))' \
   'return isHost(pm.hostReadArgv(pid))' \
   "$SERVICES" \

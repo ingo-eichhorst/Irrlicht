@@ -2,7 +2,7 @@
 # codex-held-rollout-admission-mutations_test.sh — committed mutation fixture
 # for issue #2081's stale-transcript writer admission
 # (core/application/services/session_detector_admission.go staleTranscriptHolder
-# and core/application/services/pid_manager_exit.go StaleTranscriptWriter).
+# and core/application/services/pid_manager_discover.go StaleTranscriptWriter).
 #
 # WHY THIS FILE EXISTS. #2081 admits a stale transcript at daemon start when a
 # live process holds it open for writing. The admission tests in
@@ -110,7 +110,7 @@ assert_go_test_goes_red() {
 
 PKG="./core/application/services/"
 DET_FILE="core/application/services/session_detector_admission.go"
-PM_FILE="core/application/services/pid_manager_exit.go"
+PM_FILE="core/application/services/pid_manager_discover.go"
 SCOPE_ANCHOR=$'\tif pm.sharedPIDOwners[adapter] == nil || pm.pidDiscovers[adapter] == nil || !pm.observeAllowed(adapter) {'
 
 # ── 1. the subagent guard is gone ──

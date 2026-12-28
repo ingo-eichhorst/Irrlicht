@@ -59,7 +59,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 `core/pkg/tailer/tailer.go`
 
 - **Re-opens by path each pass** (`tailer.go:333`, `defer file.Close()` at `:337`). No long-lived fd. The cursor is a byte offset `t.lastOffset`, persisted across daemon restarts in the ledger (`ledger_state.go:99`; `LedgerSchemaVersion = 9` at `ledger_state.go:94` — bumping it discards ledgers and forces a full re-scan, which is the escape hatch for a parser fix).
-- **Shrink is treated as rotation** (`rotation_detect.go:29`): `fileSize < lastOffset` → re-read from byte 0 **and** `resetAccumulatorsForRotation()` (`rotation_detect.go:127-193`), which zeroes cumulative tokens/costs/tasks and calls the optional `ResetForRotation()` parser hook.
+- **Shrink is treated as rotation** (`resolveStartPos`, `rotation_detect.go`): `fileSize < lastOffset` → re-read from byte 0 **and** `resetAccumulatorsForRotation()` (same file), which zeroes cumulative tokens/costs/tasks and calls the optional `ResetForRotation()` parser hook.
 
 ⚠️ **corrected (#1090) — do not repeat the claim that "inode/truncation concerns are already handled":**
 
@@ -73,29 +73,29 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 
 `core/adapters/inbound/agents/fswatcher/` (`watcher.go` and its siblings)
 
-- **Recursive, unbounded depth** — `filepath.WalkDir` per root child (`dirwatch.go:126`), plus `addSubtree` for dirs created at runtime (`dirwatch.go:259-270`). The recursion is load-bearing for Claude Code's `subagents/`, gemini's `chats/<uuid>/`, vibe's `agents/`, and antigravity's 3-deep layout.
+- **Recursive, unbounded depth** — `filepath.WalkDir` per root child (`dirwatch.go:126`), plus `addSubtree` for dirs created at runtime (`dirwatch.go`). The recursion is load-bearing for Claude Code's `subagents/`, gemini's `chats/<uuid>/`, vibe's `agents/`, and antigravity's 3-deep layout.
 - **`.jsonl` by default** (`transcriptExt`, enforced by `rejectsDefaultSuffix` in `watcher.go`). This is how sibling non-transcripts are ignored for free (gemini's `logs.json`/`.project_root`, kiro's `.json`/`.lock`). An adapter that declares `SessionIDFromPath` (antigravity, codex, copilot, dsh, junie, muse, vibe) owns the path rule instead: vibe's returns no id for `meta.json`, and dsh's transcript is `.jsonl.zstd`. aider's `.md` is invisible to it entirely — hence `FilesUnderCWD`.
-- **Session ID** defaults to the filename stem (`extractSessionID`, `events.go:285-291`), overridable per adapter via `FilesUnderRoot.SessionIDFromPath`; returning `""` **skips the file** (antigravity uses this to ignore `transcript_full.jsonl`).
+- **Session ID** defaults to the filename stem (`extractSessionID`, `events.go`), overridable per adapter via `FilesUnderRoot.SessionIDFromPath`; returning `""` **skips the file** (antigravity uses this to ignore `transcript_full.jsonl`).
 - **Rolling segments**: an adapter whose transcript continues in newer sibling files declares `FilesUnderRoot.CurrentTranscript` (#2187; mistral-vibe is the only one, for its 3.x `unified/<id>/journal/` segments, #2188). The watcher still emits a Remove for each unlinked segment; the session detector asks the resolver and treats it as a rotation, not the end of the session, while a segment is left on disk.
 - **Max session age**: default **5 days** (`core/domain/config/config.go:13`), overridable via `IRRLICHT_MAX_SESSION_AGE`. Applied to Create/Write, **not** to Remove/Rename (`events.go:89-93`).
 - Broadcast is non-blocking with a 64-cap channel (`events.go:241-253`) — **events are dropped silently** if a subscriber is slow.
 
 ### Model resolution — two independent layers
 
-1. `tailer.NormalizeModelName` (`core/pkg/tailer/parser_helpers.go:31-73`): strips a `[1m]` suffix, applies a 3-entry alias map (`opusplan`→`claude-opus-4-1`, `sonnet`→`claude-sonnet-4-6`, `haiku`→`claude-haiku-4-5`), strips a `-\d{8}$` date suffix, then a most-specific-first `Contains` switch. ⚠️ Those hardcoded aliases pin `sonnet`/`haiku` to *specific versions* — an upstream model bump silently mis-prices until they're updated.
+1. `tailer.NormalizeModelName` (`core/pkg/tailer/parser_helpers.go`): strips a `[1m]` suffix, applies a 3-entry alias map (`opusplan`→`claude-opus-4-1`, `sonnet`→`claude-sonnet-4-6`, `haiku`→`claude-haiku-4-5`), strips a `-\d{8}$` date suffix, then a most-specific-first `Contains` switch. ⚠️ Those hardcoded aliases pin `sonnet`/`haiku` to *specific versions* — an upstream model bump silently mis-prices until they're updated.
 2. `capacity.modelAliases` (`core/pkg/capacity/aliases.go`), applied in `GetModelCapacity`. **Exact match only, no fuzzy.** Synced from codeburn via `/ir:refresh-aliases`. A model id missing here prices at **$0**.
 
 **Config fallback is deliberately narrow** (`tailer_config.go`, `getDefaultModelFromConfig`): only `claude-code` (`~/.claude/settings.json`), `pi` (`~/.pi/agent/settings.json`), `codex` (`~/.codex/config.toml`). **Every other adapter returns `""`** — no config is read for vibe, kiro-cli, opencode, antigravity, aider, gemini-cli, copilot, hermes, junie, muse, or dsh. This is intentional: #1019 found a vibe session inheriting an unrelated claude-code model from what used to be a catch-all default. Corollary: for those eleven, **if the model isn't in the transcript (or sibling store), there is no fallback at all.**
 
 ### Timestamps
 
-`ParseTimestamp` (`core/pkg/tailer/parser_helpers.go:282-296`) tries `raw["timestamp"]` as RFC3339, then `2006-01-02T15:04:05.000Z`, then a positive `float64` as Unix seconds — and otherwise **returns `time.Now()`**. There is no error path. An upstream timestamp-format change is therefore **invisible** (no error, no log) but silently re-anchors every event to wall-clock, corrupting `SessionStartAt`, `ElapsedSeconds`, and `MessagesPerMinute`, and making replay goldens non-deterministic.
+`ParseTimestamp` (`core/pkg/tailer/parser_helpers.go`) tries `raw["timestamp"]` as RFC3339, then `2006-01-02T15:04:05.000Z`, then a positive `float64` as Unix seconds — and otherwise **returns `time.Now()`**. There is no error path. An upstream timestamp-format change is therefore **invisible** (no error, no log) but silently re-anchors every event to wall-clock, corrupting `SessionStartAt`, `ElapsedSeconds`, and `MessagesPerMinute`, and making replay goldens non-deterministic.
 
 Adapters with no timestamps in-band at all (**vibe 2.x**, **aider**, and every kiro event except `Prompt`) always take this path — their backfilled history reads as "just now".
 
 ### Context utilization
 
-`ComputeContextUtilization` (`tailer_metrics.go:349-371`). Window precedence: `contextWindowOverride` > `capacityMgr.GetModelCapacity(model).ContextWindow`. Thresholds: ≥90 critical, ≥80 warning, ≥60 caution.
+`ComputeContextUtilization` (`tailer_metrics.go`). Window precedence: `contextWindowOverride` > `capacityMgr.GetModelCapacity(model).ContextWindow`. Thresholds: ≥90 critical, ≥80 warning, ≥60 caution.
 
 **There is no 32k sentinel fallback** — `GetModelCapacity` returns a zero value on miss (`capacity.go:97-99`), and `ContextWindowUnknown` is what marks that zero as "unknown" rather than "not yet computed".
 
@@ -117,7 +117,7 @@ The names are Claude Code's, but the mechanism is name-matching, so **any adapte
 
 **Adapters that reach `waiting` only via text heuristics, never via an open tool:** mistral-vibe (its `exit_plan_mode` IS now in the shared list as of #1256, but vibe flushes per-turn so the open-tool window never exists on disk — see its section below), kiro-cli (lowercase tool names — #588), antigravity (plan gates are live UI, never persisted), aider. For these, an upstream *addition* of a plan-approval gate is a non-event until the name is aliased in.
 
-Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go:106-113`) matches `edit|write|multiedit|notebookedit` **case-insensitively**, because adapters disagree on casing.
+Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go`) matches `edit|write|multiedit|notebookedit` **case-insensitively**, because adapters disagree on casing.
 
 ### Optional parser seams — who implements what
 
@@ -161,14 +161,14 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go:106
 
 `transitionTo` (`:92-97`) makes every rule a no-op when already in the target state.
 
-**`IsAgentDone`** (`core/domain/session/metrics_predicates.go:122-172`), in order:
+**`IsAgentDone`** (`core/domain/session/metrics_predicates.go`), in order:
 1. `HasOpenToolCall` → **false** (overrides everything, including `turn_done`)
 2. `HasLiveBackgroundProcess` → **false** (#445)
 3. `LastEventType == "turn_done"` → **true** (the primary path)
 4. Fallback: `LastEventType ∈ {"assistant", "assistant_output"}` → true
 
 That fallback is **not universal**, and two adapters depend on its absence:
-- **Codex** must not use it (`:451-455`) — it emits a preliminary `assistant_message` before tool calls, which would flip ready→working→ready every turn.
+- **Codex** must not use it — it emits a preliminary `assistant_message` before tool calls, which would flip ready→working→ready every turn.
 - **opencode** emits `assistant_message`, which the fallback does not match — so **opencode is 100% dependent on `turn_done`**. Any break in its turn_done path is unrecoverable rather than degraded.
 
 **Waiting cues** (`core/domain/session/waiting_cue.go`) read **only `LastAssistantText`**, which is capped at the **trailing 200 runes** (`TruncateAssistantText`). `ExtractQuestionSnippet` scans the whole (truncated) text, first-question-wins; `ExtractWaitingCue` walks only the last 1–2 sentences against ~20 regexes. Deliberately recall-biased.
@@ -207,7 +207,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 - **`ExcludeArgv`**: `IsInfraArgv` — excludes the `--bg-spare` pool helper (#727). Other adapters that declare an argv exclusion: gemini-cli, hermes and mistral-vibe.
 - **Config**: `~/.claude/settings.json` (model fallback)
 - **PID tracking**: YES (kqueue EVFILT_PROC for exit detection)
-- **Subagent detection**: ⚠️ **corrected (#1090) — file-based, not tool-call-based.** `CountOpenSubagents`' doc in `parser.go` documents `<parent>/subagents/agent-*.jsonl` as the **single source of truth**, which is why `CountOpenSubagents()` deliberately `return 0` — counting open `Agent` tool_use entries as well would double-count every running subagent. The function is kept only as a seam, in case a future revision reintroduces subagents that write no transcript.
+- **Subagent detection**: ⚠️ **corrected (#1090) — file-based, not tool-call-based.** `parser.go` documents `<parent>/subagents/agent-*.jsonl` as the **single source of truth**, which is why `CountOpenSubagents()` deliberately `return 0` — counting open `Agent` tool_use entries as well would double-count every running subagent. The function is kept only as a seam, in case a future revision reintroduces subagents that write no transcript.
 
 #### Transcript parsing dependencies
 - **JSONL event structure**: each line is a JSON object with role/type fields
@@ -366,14 +366,14 @@ The odd one out twice over: **SQLite-backed**, and one of the **two full tailer 
   - else `opencode.db` in the data dir: `$XDG_DATA_HOME/opencode` (absolute values only, through `agentpaths`; `dataDir`, `:100-107`), else `~/.local/share/opencode`.
   - A non-stable release channel's `opencode-<channel>.db` is **not** followed (`:80-82`).
   - The watcher and the hook receiver both key sessions through this one resolver. Driver: `modernc.org/sqlite` (pure Go, no CGo).
-- **Schema switch, on every scan.** `storeIsV2` (`watcher_sessions.go:115-121`) asks `sqlite_master` for a `session_v2` table. With it the 2.x reader runs (`scanV2`), without it the 1.x reader (`watcher_sessions.go:40-47`); `ComputeMetrics` makes the same choice (`metrics.go:39-50`).
+- **Schema switch, on every scan.** `storeIsV2` (`watcher_sessions.go`) asks `sqlite_master` for a `session_v2` table. With it the 2.x reader runs (`scanV2`), without it the 1.x reader (`scanSessions`, same file); `ComputeMetrics` makes the same choice (`metrics.go:39-50`).
   - **The 1.x reader never runs against a 2.x store** (#2105, `storeSchema`, `watcher_sessions.go`). A fresh 2.x store has no 1.x tables, and one 2.x migrated keeps them frozen.
-  - The schema is re-read on every scan because a running daemon sees a 1.x store turn into a 2.x one the moment opencode 2.x first opens it. A switch logs once and drops every cursor (`:392-404`). A schema lookup that fails skips that scan.
-- ⚠️ **corrected (#1090) — "WAL-watched" is misleading.** fsnotify watches the **parent directory** (`watcher.go:214-220`) and accepts a `Write` whose basename is the store's **or** the store's plus `-wal` (`isStoreWrite`, `:278-284`). **The WAL's contents are never read** — there is no frame parsing. The `-wal` suffix survives only as (a) an fsnotify trigger name and (b) a routing sentinel baked into `TranscriptPath` (`transcriptPathFor`, `adapter.go:117-119`).
+  - The schema is re-read on every scan because a running daemon sees a 1.x store turn into a 2.x one the moment opencode 2.x first opens it. A switch logs once and drops every cursor (`storeSchema`). A schema lookup that fails skips that scan.
+- ⚠️ **corrected (#1090) — "WAL-watched" is misleading.** fsnotify watches the **parent directory** (`watcher.go:214-220`) and accepts a `Write` whose basename is the store's **or** the store's plus `-wal` (`isStoreWrite`, same file). **The WAL's contents are never read** — there is no frame parsing. The `-wal` suffix survives only as (a) an fsnotify trigger name and (b) a routing sentinel baked into `TranscriptPath` (`transcriptPathFor`, `adapter.go:117-119`).
 - ⚠️ **corrected (#2109) — the DSN.** Every read opens the **main DB** through `core/pkg/sqlitero` (`file:<path>?mode=ro&_timeout=500`, `sqlitero.go:82-86`). The `?mode=ro&_journal=WAL&_timeout=500` this line used to quote carried `_journal=WAL`, which is a write (`sqlitero.go:68-75`).
-- ⚠️ **"Polling" is a misnomer** despite the package doc saying so. The steady state is **event-driven**, at most one scan per 500 ms (`defaultMinScanGap`, `watcher.go:18`). The gap breaks the feedback loop in which irrlicht's own read-only open touches `.db-shm`.
+- ⚠️ **"Polling" is a misnomer** despite the package doc saying so. The steady state is **event-driven**, at most one scan per 500 ms (`defaultMinScanGap`, `watcher.go`). The gap breaks the feedback loop in which irrlicht's own read-only open touches `.db-shm`.
   - Since #2106 **one armed timer** runs every scan after the first (`watcher.go:222-263`), so a write inside the gap is scanned when the gap ends. Before that, such a write was dropped until some later write, and a turn end reached the daemon 8.7 s and 17 s late in the two live runs that comment records.
-  - The only real ticker is a 5 s wait (`pollForDB`, `watcher.go:358-371`). It starts **only when the data directory is missing at startup**, and ticks until the database file exists. When the directory exists but the database does not, `waitForDB` waits on fsnotify instead (`:321-347`).
+  - The only real ticker is a 5 s wait (`pollForDB`, `watcher.go`). It starts **only when the data directory is missing at startup**, and ticks until the database file exists. When the directory exists but the database does not, `waitForDB` waits on fsnotify instead.
 - **Change detection** = fsnotify event → debounced **full SQL re-query**. No diffing.
 - **Config**: ⚠️ **corrected (#2109) — opencode's own config is never read, but the adapter does read two files.** It writes and re-reads **its own plugin** (`hookinstaller.go`, behind `hooks`), and it reads the `version` of the newest session in the store to choose that plugin (`storeversion.go`, behind `database`). Both are covered in the 2.x subsections.
   - *Footnote:* `~/.local/share/opencode/auth.json` **is** read elsewhere (`readOpenCodeInheritKey`, `quotainherit.go:413-430`) for quota inheritance: only the `openai-oauth` block's type and the account-id claim decoded from its access token. ⚠️ **corrected (#2109):** the `anthropic-oauth` block is **not** read, because it carries no account id. The path is `$HOME`-relative and does **not** follow `$XDG_DATA_HOME`. It **does not affect detection or classification**.
@@ -381,7 +381,7 @@ The odd one out twice over: **SQLite-backed**, and one of the **two full tailer 
   - It is anchored because an unanchored pattern matched driver scripts that merely named the binary. It uses `( |$)` because macOS `pgrep` has no `\s`. The cost: an argv[0] containing a space does not match.
 - **Clients and the 2.x service.** Of the matched processes, `IsServiceArgv` (`serviceargv.go:22-36`) picks out opencode 2.x's background service: `serve` is the first positional token after argv[0], and `--service` follows it before any `--`. It skips the values of `--server`, `--session`/`-s`, `--prompt`, `--log-level` and `--completions`, so `opencode run serve --service` is a client. Every other match is a **client** (a TUI or `opencode run`).
   - The service is declared as `Process.SessionHostArgv` (`agent.go:54-67`), so the scanner mints **no `proc-<pid>` row** for it.
-- **Discovery gate (1.x)**: `maybeEmitNewSession` **refuses to emit a session unless a live client owns that session's `directory`** (`watcher_sessions.go:204-214`). Otherwise every non-archived DB row would re-emit as live on each daemon start. **No live client ⇒ no 1.x session, regardless of DB content.** The 2.x gate is different; see the store-reader subsection.
+- **Discovery gate (1.x)**: `maybeEmitNewSession` **refuses to emit a session unless a live client owns that session's `directory`** (`watcher_sessions.go`). Otherwise every non-archived DB row would re-emit as live on each daemon start. **No live client ⇒ no 1.x session, regardless of DB content.** The 2.x gate is different; see the store-reader subsection.
 - **PID discovery**: `DiscoverPID` (`pid.go:24-31`) looks first for a **client** whose cwd is the session's directory (`DiscoverPIDByCWDAndCmdLineExcludingArgv`, the service excluded), else the **2.x service** (`servicePIDFor`). It is deliberately not lsof-based, because opencode opens and closes the DB for each write.
   - Known trade-offs: two clients in the same CWD are indistinguishable, and a client-less session in a directory a client runs in binds to that client (`pid.go:20-23`).
 - **Orphan reaping** uses "no process of this adapter owns the CWD" rather than mtime staleness, since a shared WAL makes mtime meaningless.
@@ -420,7 +420,7 @@ Note the two paths order by **different columns** — dropping either fails asym
 Known residual gap: a turn that errors before emitting **any** part has no row for the join to carry, and is not surfaced by the store — the remaining half of #493.
 
 ⚠️ **Two things that make opencode uniquely fragile:**
-- On 1.x the terminal-reason set is **duplicated** in `parser.go:140-172` **and** `watcher_parts.go:11-24` (`isTerminalPart`). An upstream reason rename must be patched in **both**. (2.x has no such pair: both paths key on the one `idle` constant.)
+- On 1.x the terminal-reason set is **duplicated** in `parser.go:140-172` **and** `watcher_parts.go` (`isTerminalPart`). An upstream reason rename must be patched in **both**. (2.x has no such pair: both paths key on the one `idle` constant.)
 - It is **100% dependent on `turn_done`** (see State Classification above), and so is the 2.x branch, whose steps are all `assistant_message`. Any break in a turn-end path is unrecoverable, not degraded.
 
 #### Metrics (1.x)
@@ -462,7 +462,7 @@ Again the two paths order by different columns: the watcher by `time_updated`, m
 - **Admission is on activity, not on first sight** (`watcher_v2.go:22-34`, `:98-131`).
   - The first scan that sees a session only seeds its cursor. The session is emitted when a `session_message` row is inserted or rewritten **after** that, and only while `admissionOnce` (`:86-96`) answers yes: **a 2.x service is running**, or **a live client owns the session's directory**.
   - Consequences: a migrated 1.x row, never written again, is never admitted; a daemon start does not admit the up to `maxAge` (5 days) of sessions the store lists; and after a daemon restart the reader does not re-admit an idle 2.x session until its next write.
-  - What a user sees after a restart differs by session. One the daemon was already tracking is restored from the daemon's own saved state (`seedFromDisk`, `session_detector_lifecycle.go:506-520`) and kept while its PID lives (`SeedPIDs`, `pid_manager_seed.go:22-26`); #2114's live QA saw restored service-bound rows last until the TTL. **One created while the daemon was down stays hidden until its next write.**
+  - What a user sees after a restart differs by session. One the daemon was already tracking is restored from the daemon's own saved state (`seedFromDisk`, `session_detector_lifecycle.go:506-520`) and kept while its PID lives (`SeedPIDs`, `pid_manager_seed.go`); #2114's live QA saw restored service-bound rows last until the TTL. **One created while the daemon was down stays hidden until its next write.**
 - ⚠️ **`time_suspended` is not a close** (`watcher_v2.go:36-42`). 2.x set it on a TUI's session 8 ms after creating it, held it through the turn and cleared it at the idle. A reader that skipped suspended rows lost every TUI session for exactly the span it was working. Only an **archived or deleted** row is gone: `emitRemovedForGoneV2Sessions` checks each tracked session the scan did not list (`:167-197`).
 - **Metrics.** Token totals and cost are `session_v2`'s **own columns**, not a sum of the steps, because they also count calls no step row carries: three sandbox steps summed to 2219 input tokens where the session row said 2254, the difference being the title call (`metrics_v2.go:13-20`). The model comes from the steps, else from the `id` in `session_v2.model` (`:65-71`). 2.x reports no per-step total, so a step's `Total` is the sum of its five counts (`parser_v2.go:165-173`).
 
@@ -474,10 +474,10 @@ Again the two paths order by different columns: the watcher by `time_updated`, m
   - **Desktop-app and web-app sessions are assumed to be client-less too.** The code says so (`watcher_v2.go:25-26`, the consent copy at `agent.go:93-96`), but their process model is **unmeasured** (#2114's residue).
 - **Shared PID.** `OwnsSharedPID` (`pid.go:57-70`) is the adapter's `Process.SharedPIDOwner` (`agent.go:49-53`): the service PID is shared by any number of client-less roots while their rows live, and an archived or deleted one gives it up. **A client's PID is never shared**, so two roots on one TUI keep 1.x's exclusive supersession.
   - PIDManager runs it wherever it would otherwise retire a same-PID duplicate: at PID assignment (`stalePIDHolders`, `pid_manager_claim.go`) and in the seed-time and periodic dedupes (`dedupeByPID` and `dedupeByPIDPeriodic`, `pid_manager_dedup.go`). A retirement on an adapter that declares a `SharedPIDOwner` is recorded as `transcript_removed` (`retireSamePIDDuplicate`, same file).
-  - A **service exit ends every root bound to it**: `HandleWatcherExit` fans out to every holder of the PID (`pid_manager_exit.go:106-119`).
+  - A **service exit ends every root bound to it**: `HandleWatcherExit` fans out to every holder of the PID (`pid_manager_exit.go`).
 - **How a service-bound session ends.** The service outlives every session it hosts, and a client detaching writes nothing distinctive to the store, so its live PID is no evidence a session is open.
   - The **ready-session TTL** is the end rule: 30 min by default, `IRRLICHT_READY_SESSION_TTL` to change it (`core/domain/config/config.go:25`, `:194`).
-  - The mechanism: `idlesOnHost` (`pid_manager_reap.go:114-116`) withdraws the live-PID protection from a root bound to its adapter's `SessionHostArgv` host when the adapter declares no `ReleasedPID`; `reapsIdleTopLevel` (`:83-91`) then ends it once it has been `ready` (or PID-less) past the TTL. A busy service-bound root is not reaped. Client-bound roots keep the protection.
+  - The mechanism: `idlesOnHost` (`pid_manager_reap.go`) withdraws the live-PID protection from a root bound to its adapter's `SessionHostArgv` host when the adapter declares no `ReleasedPID`; `reapsIdleTopLevel` (same file) then ends it once it has been `ready` (or PID-less) past the TTL. A busy service-bound root is not reaped. Client-bound roots keep the protection.
   - An archived or deleted row also ends it, through the store reader.
   - A service-bound root captures **no launcher**: the service's environment is whichever client spawned it (`agent.go:61-66`).
 
@@ -511,14 +511,14 @@ Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, ins
 | 3.0.0 and up | nothing; an earlier file of ours is removed | the envelope ceiling |
 | unreadable | a current install is kept; otherwise nothing | `VersionUnknown` |
 
-- **P1's ceiling** (#2105). 2.0.0 is the first version known to reject the 1.x plugin: 2.x logs `Plugin must export a default definition with an id and an effect or setup function` for it on every load (`hookinstaller.go:238-248`). At or above a ceiling, `runClosureEffect` writes nothing and removes only a file carrying irrlicht's sentinel (`permission_effects.go:98-106`, `removeAfterCeilingRefusal`, `permission_version_gate.go:216`).
+- **P1's ceiling** (#2105). 2.0.0 is the first version known to reject the 1.x plugin: 2.x logs `Plugin must export a default definition with an id and an effect or setup function` for it on every load (`hookinstaller.go:238-248`). At or above a ceiling, `runClosureEffect` writes nothing and removes only a file carrying irrlicht's sentinel (`permission_effects.go`; `removeAfterCeilingRefusal`, `permission_version_gate.go`).
 - **Rewrite in place.** Both renderings share the path, the sentinel and the beacon line, so each reads the other's file as **ours but stale** (`hookinstaller.go:293-299`, `:419-429`). The #1372 re-verify loop rewrites a 1.x file under a 2.x opencode within one pass (`VerifyHooksInstalledV2`, `:473-478`), and 2.x hot-reloads it.
 - **Where the version comes from** (`resolveInstalledVersion`, `permission_version_gate.go:137-169`):
   - First the store: `newestObservedCLIVersion` (`storeversion.go:33-45`) reads the `version` of the newest-**created** session in `session_v2`, else in `session`. It orders by creation because a 2.x migration imports 1.x sessions with their old version and timestamps. It is read only while `database` is granted (`ObservedRequires`, `agent.go:134-140`).
   - Then, only when that answer does not parse or selects no variant, the probe `opencode --version` (`shouldConfirmByProbe`, `:254-263`). For a variant declaration the probe can only **raise** the store's answer, never lower it (`:152-166`).
 
 #### opencode 2.x: known limits a user will notice
-- **Waiting lingers 6–11 s after a permission reply.** This is the cross-adapter #1366 waiting-exit dwell: `waitingExitDwell` is 6 s (`core/domain/session/state_dwell.go:28`), plus up to one 5 s `staleWorkingRefreshInterval` (`session_detector.go:49`). Only the waiting→working edge is debounced (`state_dwell.go:101-106`).
+- **Waiting lingers 6–11 s after a permission reply.** This is the cross-adapter #1366 waiting-exit dwell: `waitingExitDwell` is 6 s (`core/domain/session/state_dwell.go:28`), plus up to one 5 s `staleWorkingRefreshInterval` (`session_detector.go`). Only the waiting→working edge is debounced (`state_dwell.go:101-106`).
   - So a post-reply turn shorter than the dwell goes straight from waiting to ready. That was **measured** in #2115's live run (turns ending 3.4 s and 4.6 s after the reply), not derived from code.
 - **Session forms (`form.*`) are not forwarded**, so a form that blocks the user does not show as waiting.
 - **The desktop and web-app process model is unmeasured.** Those sessions are assumed to be client-less.

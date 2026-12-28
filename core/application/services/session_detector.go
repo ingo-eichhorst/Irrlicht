@@ -66,8 +66,8 @@ const (
 
 	// logComponentProcessExit tags the process-exit path's own log lines.
 	// Named rather than repeated inline so the call sites in
-	// pid_manager_exit.go and pid_manager_clients.go cannot drift apart on a typo and split the stream in
-	// two silently.
+	// pid_manager_exit.go and pid_manager_clients.go cannot drift apart on a
+	// typo and split the stream in two silently.
 	logComponentProcessExit = "process-exit"
 )
 

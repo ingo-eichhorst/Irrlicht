@@ -26,9 +26,9 @@ import (
 // the desktop app or the web app have no client process. They live inside the
 // one `opencode serve --service` process per user, so every such root binds to
 // that one PID. These tests wire the PID manager from the real opencode
-// declaration through the projections startup_detector.go (agents.SharedPIDOwners)
-// and startup_permissions.go (agents.SessionHosts, agents.LauncherPIDs) use, and stand a real process in for
-// the service: the probe reads the PID's argv itself, through
+// declaration through the projections the daemon's startup*.go files use
+// (agents.SharedPIDOwners, agents.SessionHosts, agents.LauncherPIDs), and stand
+// a real process in for the service: the probe reads the PID's argv itself, through
 // processlifecycle.ReadArgv, so a faked argv table cannot reach it.
 
 // opencodeServiceArgv is the service's argv as the sandbox's `ps -o args= -p`
@@ -258,8 +258,8 @@ func TestHandlePIDAssigned_OpencodeRootsOnOneClientStayExclusive(t *testing.T) {
 }
 
 // opencodeHostedPIDManager wires opencode's declarations into a PID manager
-// as startup_detector.go and startup_permissions.go do: the session-host predicate with the real argv reader,
-// its (absent) launcher hook and release probe. consent, when non-nil, is the
+// as the daemon's startup*.go files do: the session-host predicate with the
+// real argv reader, its (absent) launcher hook and release probe. consent, when non-nil, is the
 // observe-consent gate.
 func opencodeHostedPIDManager(repo *mockRepo, consent func(adapter string) bool) *services.PIDManager {
 	all := []agent.Agent{opencode.Agent()}

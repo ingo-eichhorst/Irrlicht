@@ -414,7 +414,6 @@ assert_go_test_goes_red \
 
 # ── 28–32. what the daemon does with the answer "the owner is gone" ──
 PIDMGR_DISCOVER="core/application/services/pid_manager_discover.go"
-PIDMGR_EXIT="core/application/services/pid_manager_exit.go"
 
 assert_go_test_goes_red \
   "the owner-gone answer not acted on" \
@@ -531,7 +530,7 @@ assert_go_test_goes_red \
 # ── 44. the admission of an old transcript ──
 assert_go_test_goes_red \
   "the proof taken for a failed lookup" \
-  "$PIDMGR_EXIT" \
+  "$PIDMGR_DISCOVER" \
   $'\tif errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
   $'\tif false && errors.Is(err, agent.ErrOwnerGone) {\n\t\treturn 0, nil' \
   "$SERVICES_PKG" "^TestAdmitStaleTranscript_KiroIDEKilledChatIsNotRescuedByItsFolder\$" \

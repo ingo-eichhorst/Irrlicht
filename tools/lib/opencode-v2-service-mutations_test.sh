@@ -248,7 +248,7 @@ assert_go_test_goes_red \
 # ── 11. the host rule ignores the bound PID's argv ──
 assert_go_test_goes_red \
   "the host rule ignoring the bound PID's argv" \
-  "$PM_REAP_FILE" \
+  "$PM_HOST_FILE" \
   "$HOST_ARGV" \
   'return pm.observeAllowed(adapter)' \
   "$SERVICES" \
@@ -258,7 +258,7 @@ assert_go_test_goes_red \
 # ── 12. the host rule ignores observe consent ──
 assert_go_test_goes_red \
   "the host rule ignoring observe consent" \
-  "$PM_REAP_FILE" \
+  "$PM_HOST_FILE" \
   "$HOST_ARGV" \
   'return isHost(pm.hostReadArgv(pid))' \
   "$SERVICES" \
@@ -298,7 +298,7 @@ assert_go_test_goes_red \
 # ── 16. the launcher skip reaches an adapter with a LauncherPID ──
 assert_go_test_goes_red \
   "hostedWithoutClient ignoring LauncherPID" \
-  "$PM_REAP_FILE" \
+  "$PM_HOST_FILE" \
   'return pm.launcherPIDs[adapter] == nil && pm.onSessionHost(adapter, pid)' \
   'return pm.onSessionHost(adapter, pid)' \
   "$SERVICES" \
