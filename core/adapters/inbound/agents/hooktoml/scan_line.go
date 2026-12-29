@@ -77,10 +77,11 @@ func stripComment(line []byte) []byte { return scanLine(line).stripped }
 // refusalFor reports the refusal one scanned line earns, or nil. depthAfter is
 // the bracket depth this line leaves behind.
 //
-// Shared by BOTH scanners in this file — scanDocument and topLevelKeyLine —
-// because they must agree on exactly which documents are refusable and are
-// reached through different public entry points, so a drift between them would
-// show up as one operation succeeding while its sibling refuses the same file,
+// Shared by BOTH scanners in this package — scanDocument (scan_sections.go)
+// and topLevelKeyLine (scalar.go) — because they must agree on exactly which
+// documents are refusable and are reached through different public entry points,
+// so a drift between them would show up as one operation succeeding while its
+// sibling refuses the same file,
 // with nothing anywhere comparing the two. TestScannerRefusals_Corpus drives
 // every row through both, which is the assertion this function makes cheap to
 // keep true.

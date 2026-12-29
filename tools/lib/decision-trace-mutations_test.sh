@@ -218,7 +218,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "the startup re-evaluation changes a state with no line" \
-  "core/application/services/session_detector_lifecycle.go" \
+  "core/application/services/session_detector_seed.go" \
   $'\t\td.traceBypass("seed-reeval", lifecycle.Event{\n' \
   $'\t\t_ = d.traceBypass\n\t\t_ = (lifecycle.Event{\n' \
   "$SERVICES" \

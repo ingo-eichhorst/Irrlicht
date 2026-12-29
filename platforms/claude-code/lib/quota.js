@@ -25,7 +25,7 @@
 // disagree with both (the parity test carries that mutant).
 
 // Mirrors session.AttributionQualityConfirmed
-// (core/domain/session/rate_limit.go).
+// (core/domain/session/billing_provider.go).
 const ATTRIBUTION_QUALITY_CONFIRMED = 'confirmed';
 
 // providerKeyFor mirrors quotaChips.js providerKeyFor: only the daemon's

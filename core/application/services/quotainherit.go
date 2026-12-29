@@ -119,8 +119,8 @@ func readAuthCache(path string, parse func([]byte) (authCacheEntry, bool)) (auth
 
 // Canonical provider keys, aliased from the domain layer (issue #1994) so
 // this package, the adapters that stamp RateLimitSnapshot.Provider
-// (claudecode/statusline.go, codex/parser.go), and the tailer-side mirror
-// (core/pkg/tailer) all trace back to ONE literal per provider — a typo at
+// (claudecode/statusline.go, codex/parser_ratelimit.go), and the tailer-side
+// mirror (core/pkg/tailer) all trace back to ONE literal per provider — a typo at
 // any of those sites fails the build instead of silently creating a
 // phantom bucket.
 const (
@@ -359,7 +359,7 @@ func recipientKey(s *session.SessionState, home string, granted func(adapter str
 // There is no adapter-name switch here at all: this reads the snapshot's
 // own Provider and AttributionQuality, stamped at the moment an adapter
 // observed native evidence for it (claudecode/statusline.go for Claude
-// Code's statusline hook, codex/parser.go for Codex's transcript
+// Code's statusline hook, codex/parser_ratelimit.go for Codex's transcript
 // rate_limits — see RateLimitSnapshot's doc comment,
 // core/domain/session/rate_limit.go). The session's adapter string is
 // never consulted, so a claude-code session running against Bedrock or

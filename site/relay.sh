@@ -569,7 +569,7 @@ if [ ! -f "$STATE_DIR/tokens.json" ]; then
     step "Issuing the first bearer token"
     TOKEN_OUTPUT=$(run_as_relay /opt/irrlichtrelay/bin/irrlichtrelay token issue --label first-daemon) \
         || fail "Could not issue the first bearer token."
-    # core/cmd/irrlichtrelay/main.go's runTokenIssue prints the secret on the
+    # core/cmd/irrlichtrelay/token_command.go's runTokenIssue prints the secret on the
     # line after its "token ... issued" headline, then prints a storage warning.
     TOKEN=$(printf '%s\n' "$TOKEN_OUTPUT" \
         | sed -n '/^token [^ ]* issued /{n;s/^[[:space:]]*//;p;q;}')

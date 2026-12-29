@@ -462,7 +462,7 @@ func NewSessionDetector(watchers []inbound.Watcher, deps SessionDetectorDeps) *S
 //
 // DELIBERATELY EXEMPT, because they are self-consistent wall-clock pairs that
 // no pipeline guard reads: the deletedSessions tombstone and its prune
-// threshold (session_detector_helpers.go / session_detector_lifecycle.go), and
+// threshold (session_detector_helpers.go / session_detector_seed.go), and
 // historyTracker timestamps, which pair with record()'s own event stamping, and
 // the decision trace's line stamp (writeTrace), which pairs with it too.
 // Naming them is the point — otherwise a reader cannot tell "deliberately wall

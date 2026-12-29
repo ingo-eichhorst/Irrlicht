@@ -132,7 +132,7 @@ func parseModelCompleted(event map[string]any, ev *tailer.ParsedEvent) {
 	//
 	// input_tokens is INCLUSIVE of the cached portion, the same OpenAI-
 	// Responses-API convention codex's parser documents and corrects for
-	// (core/adapters/inbound/agents/codex/parser.go's
+	// (core/adapters/inbound/agents/codex/parser_usage.go's
 	// applyCodexCachedTokens). Verified directly against this corpus: across
 	// 476 real model_completed records with nonzero usage, input_tokens was
 	// never once smaller than cache_read_tokens/cached_tokens, and the gap

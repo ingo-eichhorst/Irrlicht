@@ -75,8 +75,8 @@ type snapshotRow struct {
 // services — see architecture_test.go): there is no adapter-name switch.
 // This reads the session's own rate_limit snapshot's Provider and
 // AttributionQuality — stamped at the moment an adapter observed native
-// evidence for it (claudecode/statusline.go, codex/parser.go) — rather than
-// guessing from the adapter string, which cannot distinguish a claude-code
+// evidence for it (claudecode/statusline.go, codex/parser_ratelimit.go) — rather
+// than guessing from the adapter string, which cannot distinguish a claude-code
 // session running against Bedrock/Vertex (a different billing relationship
 // that never populates this stamp) from one running directly against
 // Anthropic. A session with no snapshot, or one whose AttributionQuality

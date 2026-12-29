@@ -61,7 +61,7 @@ export function providerIconHTML(key) { return PROVIDER_ICON_SVG[key] || ''; }
 
 // The only value attribution_quality treats as resolvable evidence —
 // mirrors session.AttributionQualityConfirmed
-// (core/domain/session/rate_limit.go:26).
+// (core/domain/session/billing_provider.go:71).
 const ATTRIBUTION_QUALITY_CONFIRMED = 'confirmed';
 
 // `adapter` is accepted but unused: kept so the one call site (bucketChips)

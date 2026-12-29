@@ -164,8 +164,8 @@ func classifyPiProviderRoute(raw map[string]interface{}) (piProviderRouteState, 
 // ConfirmedAccountRef, because Pi's transcript names the route it selected,
 // not a confirmed billing account (issue #2005 §1.3 / §9 question 1). The
 // tailer folds this into the session's Metrics.RateLimit
-// (tailer_rate_limit.go's ingestRateLimit) exactly as codex/parser.go's own
-// rate_limits stamp does, so quotainherit.go's ProviderForSession resolves
+// (tailer_rate_limit.go's ingestRateLimit) exactly as codex/parser_ratelimit.go's
+// own rate_limits stamp does, so quotainherit.go's ProviderForSession resolves
 // it identically regardless of which adapter observed the evidence.
 //
 // A later model_change naming a different route replaces this stamp for

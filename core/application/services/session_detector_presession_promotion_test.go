@@ -74,7 +74,8 @@ func TestSessionDetector_PreSession_GracefulPromotionWhenCWDKnown_Issue906(t *te
 	go func() { done <- det.Run(ctx) }()
 	time.Sleep(20 * time.Millisecond)
 
-	// Presession born for the vibe process (mirrors processlifecycle/scanner.go
+	// Presession born for the vibe process (mirrors
+	// processlifecycle/scanner_tracking.go
 	// minting proc-<pid> from a matched-but-not-yet-transcripted process). Its
 	// ProjectDir is the scanner's process-derived label, deliberately distinct
 	// from the real session's ProjectDir (vibe uses the session-dir name) so

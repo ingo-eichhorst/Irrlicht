@@ -70,7 +70,7 @@
 //   - **The 23-event count.** `hermes hooks test <unknown-event>` prints
 //     `VALID_HOOKS` verbatim in its "Valid events:" error line. Run live it
 //     names exactly 23 events, including all three installed here and all
-//     three of the control-bearing ones this file excludes — the same
+//     three of the control-bearing ones this adapter excludes — the same
 //     number #1773 read out of the source tree, now shown by the CLI itself
 //     rather than inferred from a set literal.
 //   - **`extra.session_key`.** hermes ships no synthetic default payload for
@@ -87,8 +87,8 @@
 //     and firing) — found all three hooks "ran clean … observer-only", but
 //     also flagged all three with a false "script modified since approval"
 //     on every run. That finding was real and is now fixed: see
-//     formatScriptMtimeISO's doc comment below for the root cause (a
-//     lexicographic-vs-parsed timestamp mismatch with hermes' own
+//     formatScriptMtimeISO's doc comment (hookinstaller_allowlist.go) for the
+//     root cause (a lexicographic-vs-parsed timestamp mismatch with hermes' own
 //     zero-microsecond isoformat spelling) and
 //     TestFormatScriptMtimeISO_MatchesHermesConditionalMicroseconds /
 //     TestFormatScriptMtimeISO_NoFalseDriftAcrossAZeroMicrosecondRoundTrip

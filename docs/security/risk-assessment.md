@@ -324,15 +324,15 @@ L low with tokens on and medium without, I high.
 - Nothing is published until the user sets a relay address
   (`core/cmd/irrlichd/startup.go:68`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
-- The relay listens on loopback by default: `core/cmd/irrlichtrelay/main.go:150`
+- The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
-  `--allow-unauthenticated` (`core/cmd/irrlichtrelay/main.go:234`;
+  `--allow-unauthenticated` (`core/cmd/irrlichtrelay/serve_flags.go:127`;
   `TestRelayRefusesNetworkBindWithoutTokens`,
   `core/cmd/irrlichtrelay/exposure_live_test.go:15`). With that flag it starts
   and logs a warning.
 - Browser pages may connect from loopback origins only, or from the hosts in
-  `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub.go:177`
+  `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub_admission.go:49`
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
 - A refused token leaves a line in the relay's log, without the token

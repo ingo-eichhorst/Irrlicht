@@ -149,7 +149,7 @@ func resolveEnrollCodesPath(dataDir string) string {
 // <dataDir>/enroll-codes.json. now is the injected clock (nil means
 // time.Now). Works with no relay running — `enroll new` uses exactly this
 // constructor, matching how `token issue` operates on the tokens file with
-// no relay required (main.go's runToken).
+// no relay required (token_command.go's runToken).
 func newEnrollManager(dataDir string, now func() time.Time) *onetimecode.Manager {
 	return onetimecode.NewManager(now, newFileEnrollStore(resolveEnrollCodesPath(dataDir)))
 }

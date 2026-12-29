@@ -88,9 +88,9 @@ type stateInterval struct {
 // A session still working/waiting at its last
 // recorded event (no terminator) is bounded at that last event — "last known
 // alive" — so a daemon that died mid-session doesn't leave it counted as alive
-// forever; same rule the merged reconstruction below always used. (lastEventTS
-// >= last.ts always, since every transition is itself an event.) That bound is
-// a synthetic sentinel, not a real transition — it must be read for
+// forever; same rule the merged reconstruction (activeIntervals) always used.
+// (lastEventTS >= last.ts always, since every transition is itself an event.)
+// That bound is a synthetic sentinel, not a real transition — it must be read for
 // interval-closing but excluded from readyAt, or every session still active
 // "now" would spuriously count as having gone ready this instant.
 //

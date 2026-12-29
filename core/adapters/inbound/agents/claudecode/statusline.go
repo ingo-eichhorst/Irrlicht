@@ -155,8 +155,8 @@ func serveStatuslineRequest(target RateLimitIngester, consent hookjson.Consent, 
 // timestamp: Claude Code's statusline JSON doesn't carry one, and the
 // request landed within the last few hundred milliseconds.
 //
-// This is one of the two places (codex/parser.go is the other) that stamps
-// a RateLimitSnapshot's issue #1994 identity fields: reaching this line at
+// This is one of the two places (codex/parser_ratelimit.go is the other) that
+// stamps a RateLimitSnapshot's issue #1994 identity fields: reaching this line at
 // all means Claude Code's own statusline hook reported a rate_limits block,
 // which is only ever the Anthropic consumer subscription's own reporting —
 // session-specific, confirmed evidence, not a guess from the "claude-code"

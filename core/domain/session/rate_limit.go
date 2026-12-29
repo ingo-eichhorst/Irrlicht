@@ -40,8 +40,8 @@ type RateLimitSnapshot struct {
 	// Provider, ObservationSource, AttributionEvidence, and AttributionQuality
 	// are stamped at creation by the two adapters that observe native quota
 	// evidence today: claudecode/statusline.go (Claude Code's statusline
-	// hook) and codex/parser.go (Codex's transcript rate_limits). Product and
-	// ConfirmedAccountRef are stamped afterwards, not by those adapters, by
+	// hook) and codex/parser_ratelimit.go (Codex's transcript rate_limits). Product
+	// and ConfirmedAccountRef are stamped afterwards, not by those adapters, by
 	// the AccountBinder (core/application/services/account_binder.go,
 	// stampSnapshot) from the account the session's own agent home is logged
 	// into (#2095; readers: claudecode/account.go, codex/account.go).
@@ -61,8 +61,8 @@ type RateLimitSnapshot struct {
 	// that distinction — see docs/testing-philosophy.md.
 
 	// Provider is the confirmed billing provider this snapshot is evidence
-	// for ("anthropic"/"openai" — the Provider* constants above — or ""
-	// when unstamped). This is what makes the snapshot self-describing:
+	// for ("anthropic"/"openai" — the Provider* constants in billing_provider.go —
+	// or "" when unstamped). This is what makes the snapshot self-describing:
 	// core/application/services/quotainherit.go's ProviderForSession reads
 	// this field directly instead of switching on the session's adapter
 	// name, which is what let a claude-code session running against
@@ -319,7 +319,8 @@ type CreditsSnapshot struct {
 }
 
 // IsUnattributed reports whether the snapshot carries no AttributionQuality
-// at all — the "" state described on the AttributionQuality constants above.
+// at all — the "" state described on the AttributionQuality constants in
+// billing_provider.go.
 // The filesystem repository drops such a snapshot when it restores a session
 // from disk (#2030). This differs from the cost tracker's legacy-row rule
 // (rowAttributionQuality in filesystem/cost_tracker.go), which keeps an

@@ -460,7 +460,7 @@ final class QuotaMenuBarRendererTests: XCTestCase {
     /// nobody but one test needed (CodeScene: excess function arguments).
     ///
     /// Stamps a confirmed `provider` matching what `claudecode/statusline.go`
-    /// / `codex/parser.go` actually stamp for these two adapters (#1995) —
+    /// / `codex/parser_ratelimit.go` actually stamp for these two adapters (#1995) —
     /// `providerKey` no longer infers identity from the adapter
     /// name, so a test that filters by provider key needs the fixture to
     /// carry it explicitly.

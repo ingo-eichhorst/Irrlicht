@@ -91,10 +91,10 @@ func (ec *extendedCheck) Fabricates() bool {
 //
 // It names the exported constants rather than copying their text, so a rename
 // is a compile error here. Completeness is the part a reference cannot give:
-// a SIXTH synthesizer added to state_classifier.go would leave this set short
+// a SIXTH synthesizer added to state_classifier*.go would leave this set short
 // and CrossMechanism silently under-reporting, which is the failure mode where
 // "found nothing" and "could not look" produce the same output. That is why
-// TestSyntheticReasonsNamesEveryConstant scans that file's own source instead
+// TestSyntheticReasonsNamesEveryConstant scans those files' own source instead
 // of trusting this list — the same move TestAllHookEvents_CoversEveryConstant
 // makes for hook events.
 var syntheticReasons = map[string]bool{

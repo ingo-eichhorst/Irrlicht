@@ -8,8 +8,8 @@ import (
 // TestComputeSubagentSummary_BucketsSumToTotal is a CHECK THIS CHANGE ADDS, so
 // it has no "before the fix" to run red against — its evidence is the mutation
 // battery below its own claim: delete the Error bucket from subagentSummary, or
-// drop the `summary.Error = byState[StateError]` readout in grouped.go, and it
-// goes red on the error row.
+// drop the `summary.Error = byState[StateError]` readout in subagent_summary.go,
+// and it goes red on the error row.
 //
 // What it pins is an invariant, not a field list: Total counts every file
 // child, so the per-state buckets must account for every one of them. Pre-#1801

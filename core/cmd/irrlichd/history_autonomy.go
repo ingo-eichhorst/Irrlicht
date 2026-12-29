@@ -14,7 +14,8 @@ import (
 //	— p95/p50/p5 of run duration over EVERY project, with the plane between
 //	p95 and p5 filled as a band. "Is autonomy getting better across the
 //	machine."
-//	THE PROJECT PANELS (chart=autonomy_projects, this file) — per project, a
+//	THE PROJECT PANELS (chart=autonomy_projects, history_autonomy_panels.go)
+//	— per project, a
 //	LINE of the longest run in each time bucket and a HISTOGRAM under it of how
 //	many runs were working at the same time. "What did THIS project do." Only
 //	one panel is drawn at a time; the client picks which.

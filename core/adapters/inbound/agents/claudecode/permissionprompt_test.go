@@ -238,9 +238,9 @@ func TestEnsureHooksInstalled_WidensNarrowPermissionMatcherInPlace(t *testing.T)
 //
 // agent_needs_input was a member until #1882: its payload names the WATCHING
 // session rather than the blocked one, so acting on it pinned an orchestrator
-// at waiting while it was working. See hookinstaller.go's DELIBERATELY NOT
-// INSTALLED block for the evidence and for the one correctly-attributed emitter
-// that dropping it costs us.
+// at waiting while it was working. See hookinstaller_matchers.go's DELIBERATELY
+// NOT INSTALLED block for the evidence and for the one correctly-attributed
+// emitter that dropping it costs us.
 var blockingNotificationTypes = []string{
 	"permission_prompt",
 	"elicitation_dialog",
@@ -423,7 +423,7 @@ func TestHookHandler_NotificationBlockingDialogConsentGated(t *testing.T) {
 // Routing it to routeBlockingDialog therefore holds the ORCHESTRATOR at
 // waiting while it is genuinely working — the exact mislabeling this adapter
 // already refuses for worker_permission_prompt, four lines up in
-// hookinstaller.go's DELIBERATELY NOT INSTALLED block.
+// hookinstaller_matchers.go's DELIBERATELY NOT INSTALLED block.
 //
 // This asserts the negative at the handler, which is where the damage would be
 // done. The install side is covered by the bidirectional tripwire
@@ -467,7 +467,8 @@ func TestHookHandler_AgentNeedsInputDoesNotHoldTheWatcher(t *testing.T) {
 // that dialog's only state-driving signal too. That is an accepted trade, not an
 // oversight: the two are indistinguishable on the wire except by their
 // user-facing English message text, and matching on that would let a UI copy
-// edit silently change daemon state. See hookinstaller.go's NOT INSTALLED block.
+// edit silently change daemon state. See hookinstaller_matchers.go's NOT
+// INSTALLED block.
 func TestAgentNeedsInputIsInstalledNowhere(t *testing.T) {
 	const ntype = "agent_needs_input"
 

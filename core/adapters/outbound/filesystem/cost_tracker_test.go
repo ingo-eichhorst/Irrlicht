@@ -572,7 +572,7 @@ func TestCostSeries_EmptyAndInvalid(t *testing.T) {
 
 // TestRecordSnapshot_StampsProvider verifies attribution when the session
 // carries the session-specific evidence #1994 requires: its own rate_limit
-// snapshot, stamped exactly as codex/parser.go's extractCodexRateLimits
+// snapshot, stamped exactly as codex/parser_ratelimit.go's extractCodexRateLimits
 // stamps a real one (Provider + a confirmed AttributionQuality — the
 // resolver reads this stamp directly, not the adapter name; an unstamped
 // snapshot no longer resolves at all, see the mismatch this fixture would

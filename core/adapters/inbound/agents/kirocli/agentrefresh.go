@@ -18,8 +18,8 @@
 // re-checks granted installs with". It is not built on that loop, and the
 // reason is a property of agent.HookEntryStatus rather than a cost:
 //
-//   - Verify's two buckets are DAMAGE. Stale is defined in declaration.go as
-//     "event names whose irrlicht entry is present but not in the shape (or at
+//   - Verify's two buckets are DAMAGE. Stale is defined in managed_user_file.go
+//     as "event names whose irrlicht entry is present but not in the shape (or at
 //     the endpoint) we would install today" — and after a kiro-cli upgrade our
 //     entries ARE exactly the shape we would install today. Nothing about the
 //     hook entries is wrong; what changed is an artifact OUTSIDE the file.

@@ -309,7 +309,7 @@ func dispatchHookEvent(target HookTarget, log outbound.Logger, sessionID, transc
 //
 // ReleasePermissionPromptHold is called unconditionally alongside
 // HandleStopHook — see that method's own doc comment (session_detector_
-// lifecycle.go) for the source-verified reasoning: AfterTool's broad release
+// hooks.go) for the source-verified reasoning: AfterTool's broad release
 // never fires when a confirmation was CANCELLED (Gemini's scheduler returns
 // before reaching tool execution), but AfterAgent still fires for that turn,
 // making it the correct backstop rather than a silent reliance on the

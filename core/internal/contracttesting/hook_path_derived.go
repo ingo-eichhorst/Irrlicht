@@ -15,8 +15,8 @@ import (
 // still plant a file, just not the one the case describes.
 const plantedTranscriptName = "planted.jsonl"
 
-// symlinkFailure is the fixture-failure message this file reports when a
-// symlink cannot be created. Named once so the three planting sites cannot
+// symlinkFailure is the fixture-failure message the path obligations report when
+// a symlink cannot be created. Named once so the three planting sites cannot
 // drift into three different spellings of the same environmental failure.
 const symlinkFailure = "symlink %s -> %s: %v"
 

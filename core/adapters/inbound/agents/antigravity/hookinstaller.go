@@ -42,7 +42,7 @@
 // kiro-cli's flat installer does: jsonc_splicer.go's splice is the only place bytes
 // are diffed against the file on disk, and it already carries the property
 // test docs/testing-philosophy.md requires of a structural-diff byte emitter
-// (TestSplice_PropertyRandomMutations). What this file adds on top of that is
+// (TestSplice_PropertyRandomMutations). What this installer adds on top is
 // MERGE SEMANTICS over a document shape the splicer knows nothing about, so it
 // carries its own generator-driven property test —
 // hookinstaller_property_test.go — over the axis a real user's file varies on:

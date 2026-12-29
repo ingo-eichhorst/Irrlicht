@@ -6,7 +6,7 @@ import { describe, test, expect, beforeAll, vi } from 'vitest'
 //  1. The relay serves this page, and the page's Local source connects back to
 //     that same origin — but irrlicht.js sends hello.token only for relay-kind
 //     sources, so an auth-enabled relay closes it with CloseRevoked (4401,
-//     core/cmd/irrlichtrelay/hub.go). Push REQUIRES auth (arc42 §8.1), so on
+//     core/cmd/irrlichtrelay/hub_admission.go). Push REQUIRES auth (arc42 §8.1), so on
 //     every relay that can push, first contact reads "no configured source is
 //     reachable" — which names the wrong cause and implies the wrong fix. The
 //     per-source 'unauthorized' state already exists; only the banner never

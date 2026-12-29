@@ -201,21 +201,42 @@ func (p *pairingTally) assertBalanced(t *testing.T) {
 // prose mentioning a name in a doc comment is not counted.
 var syntheticReasonConstant = regexp.MustCompile(`(?m)^const\s+(Synthetic\w*Reason)\s*=`)
 
+// classifierSource reads every non-test file the pattern names, joined: the
+// classifier is split over state_classifier*.go, and a constant declared in any
+// of them has to be seen.
+func classifierSource(t *testing.T, pattern string) string {
+	t.Helper()
+	paths, err := filepath.Glob(pattern)
+	if err != nil {
+		t.Fatalf("glob %s: %v — this guard cannot run, which is not the same as passing", pattern, err)
+	}
+	var src strings.Builder
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v — this guard cannot run, which is not the same as passing", path, err)
+		}
+		src.Write(b)
+		src.WriteByte('\n')
+	}
+	return src.String()
+}
+
 // TestSyntheticReasonsNamesEveryConstant is the completeness guard syntheticReasons
 // cannot give itself. Naming a constant is compile-checked, but a SIXTH
-// synthesizer added to state_classifier.go would leave the set short and
+// synthesizer added to the classifier would leave the set short and
 // CrossMechanism silently under-reporting — "found nothing" and "could not
 // look" producing the same output, which AGENTS.md forbids. So the classifier's
 // own source is the list, the same move TestAllHookEvents_CoversEveryConstant
 // makes for hook events.
 func TestSyntheticReasonsNamesEveryConstant(t *testing.T) {
-	path := mustAbs(t, filepath.Join("..", "..", "..", "..", "core", "application", "services", "state_classifier.go"))
-	src, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v — this guard cannot run, which is not the same as passing", path, err)
-	}
+	path := mustAbs(t, filepath.Join("..", "..", "..", "..", "core", "application", "services", "state_classifier*.go"))
+	src := classifierSource(t, path)
 
-	matches := syntheticReasonConstant.FindAllStringSubmatch(string(src), -1)
+	matches := syntheticReasonConstant.FindAllStringSubmatch(src, -1)
 	if len(matches) == 0 {
 		t.Fatalf("%s declares no Synthetic*Reason constant — either the classifier moved or this "+
 			"scan stopped matching, and both read as a pass if allowed to", path)
@@ -248,7 +269,7 @@ func TestSyntheticReasonsNamesEveryConstant(t *testing.T) {
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
-		t.Errorf("state_classifier.go declares %d synthesizer reason constant(s) syntheticReasons does not "+
+		t.Errorf("state_classifier*.go declares %d synthesizer reason constant(s) syntheticReasons does not "+
 			"cover:\n  %s\nCrossMechanism under-reports by exactly these, silently.",
 			len(missing), strings.Join(missing, "\n  "))
 	}
@@ -256,7 +277,7 @@ func TestSyntheticReasonsNamesEveryConstant(t *testing.T) {
 	// longer declares is dead weight that reads as coverage.
 	for name := range byName {
 		if !declared[name] {
-			t.Errorf("this package still names %s, which state_classifier.go no longer declares", name)
+			t.Errorf("this package still names %s, which state_classifier*.go no longer declares", name)
 		}
 	}
 	if len(syntheticReasons) != len(byName) {

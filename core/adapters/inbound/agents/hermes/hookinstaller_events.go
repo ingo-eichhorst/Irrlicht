@@ -39,8 +39,8 @@ const (
 // exclusions are the finding rather than an omission:
 //
 //   - `pre_tool_call` and `pre_verify` are the two events whose STDOUT hermes
-//     reads as a decision. See this file's header; the exclusion is enforced
-//     by a test, not by memory.
+//     reads as a decision. See hookinstaller.go's header; the exclusion is
+//     enforced by a test, not by memory.
 //
 //   - `pre_llm_call` is the third event with a return contract
 //     (`{"context": …}` is prepended to the user's message). It also fires

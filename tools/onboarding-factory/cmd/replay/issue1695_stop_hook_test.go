@@ -410,7 +410,7 @@ var stopHookCensus = map[string]stopRecording{
 // CANONICAL session.HookStop — the literal string "Stop" — whatever it was
 // called on the wire: pi's `agent_settled` (pi/hooks.go:194), opencode's
 // `session.idle` (opencode/hooks.go:206), mistral-vibe's `post_agent_turn`,
-// kiro-cli's lowercase `stop`. session_detector_lifecycle.go:343 passes
+// kiro-cli's lowercase `stop`. session_detector_hooks.go:117 passes
 // session.HookStop, not the wire name. So a "Stop" in a pi or opencode
 // recording is that adapter's own hook, and the thing that attributes it is
 // the SESSION_ID: both rows above name their own adapter's session

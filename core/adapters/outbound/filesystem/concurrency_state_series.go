@@ -83,8 +83,9 @@ func bucketTransitionCounts(events []int64, start, bucketSeconds int64, n int) [
 //
 // The duration seeding is derived from the vocabulary filtered by
 // concurrencyActive rather than typed out, so it and stateReconstruction's
-// routing below cannot disagree about which states have a duration — a
-// disagreement would be a nil-map write in appendClampedStateIntervals.
+// routing (concurrency_timelines.go) cannot disagree about which states have a
+// duration — a disagreement would be a nil-map write in
+// appendClampedStateIntervals.
 func collectScopedStateIntervals(timelines map[string]*sessionTimeline, q outbound.SeriesQuery, start, end int64) (byState map[string]map[string][]interval, instants map[string]map[string][]int64, current float64) {
 	byState = newDurationBuckets()
 	instants = map[string]map[string][]int64{}

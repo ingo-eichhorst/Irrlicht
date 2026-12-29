@@ -27,7 +27,7 @@
 //     reason (a port mismatch the CLI does not report, a CLI that does not run
 //     our hooks). #1368's liveness watchdog demotes it to the transcript tier.
 //     It reads receipts and turns, and deliberately never re-reads the file.
-//   - entries GONE — this file. It re-reads the file and knows nothing about
+//   - entries GONE — this loop. It re-reads the file and knows nothing about
 //     receipts. #1368's hooks.json note already points here by number, because
 //     "silent" and "removed" look the same from inside the watchdog.
 //

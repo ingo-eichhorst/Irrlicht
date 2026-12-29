@@ -122,7 +122,7 @@ assert_go_test_goes_red() {
   echo "ok  $label"
 }
 
-DOMAIN_FILE="core/domain/agent/declaration.go"
+DOMAIN_FILE="core/domain/agent/version_gate.go"
 SERVICE_FILE="core/application/services/permission_effects.go"
 GATE_FILE="core/application/services/permission_version_gate.go"
 OPENCODE="./core/adapters/inbound/agents/opencode/"

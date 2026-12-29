@@ -4,7 +4,7 @@
 # (core/pkg/tailer/rate_limit_provider_contract_test.go).
 #
 # WHY THIS FILE EXISTS. core/pkg/tailer/event_types.go deliberately duplicates
-# core/domain/session/rate_limit.go's ProviderAnthropic, ProviderOpenAI, and
+# core/domain/session/billing_provider.go's ProviderAnthropic, ProviderOpenAI, and
 # AttributionQualityConfirmed constants rather than importing the domain
 # (RateLimitSnapshot's own doc comment: parsers emit it without pulling the
 # domain in). TestRateLimitProviderConstantsAgree pins the two copies

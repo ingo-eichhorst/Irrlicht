@@ -36,7 +36,7 @@
 // hook_name cannot make that distinction: every adapter's turn-done hook
 // dispatches through the same handful of canonical wire names
 // (session.HookStop = "Stop" chief among them; see
-// core/application/services/session_detector_lifecycle.go), so an adapter's
+// core/application/services/session_detector_hooks.go), so an adapter's
 // OWN hook_received event and a co-resident adapter's carry the identical
 // hook_name. hook_received also never carries its own `adapter` field — every
 // hook_received event actually present in the corpus leaves it empty. But

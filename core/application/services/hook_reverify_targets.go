@@ -51,9 +51,10 @@ func reverifyTargetFor(adapter string, p agent.Permission) (reverifyTarget, bool
 // version selects, and that version is resolved by the same function the
 // install resolves it with (resolveInstalledVersion) under the same consent this
 // pass already holds — so a 1.x plugin file under an opencode that has since
-// become 2.x reads Stale here and the repair below rewrites it, within one
-// pass rather than at the next daemon start. upgrade then names that change,
-// so the repair is reported as one rather than as someone else's rewrite.
+// become 2.x reads Stale here and the repair (hook_reverify_repair.go) rewrites
+// it, within one pass rather than at the next daemon start. upgrade then names
+// that change, so the repair is reported as one rather than as someone else's
+// rewrite.
 //
 // A version that selects no variant reads as unselectedStatus says.
 func verifyTarget(ctx context.Context, t reverifyTarget, granted func(string, string) bool) (status agent.HookEntryStatus, upgrade string, err error) {

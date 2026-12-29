@@ -16,7 +16,7 @@
 // CredentialResolver, registers its FixedDestination(s), and calls Poll with
 // a Granted func bound to PermissionService.Granted(adapterName,
 // agent.AccountAPIPermissionKey) — see that constant's doc comment in
-// core/domain/agent/declaration.go for the permission-declaration shape this
+// core/domain/agent/permission.go for the permission-declaration shape this
 // poller assumes.
 package services
 

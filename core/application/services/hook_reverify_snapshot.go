@@ -3,8 +3,9 @@ package services
 import "time"
 
 // ReverifyOutcome is what one pass decided about one target. The set is closed,
-// which is why the counters below can be a fixed array rather than a map: same
-// shape as hookjson's PathConfiner rejection counters (#1361).
+// which is why its counters (HookEntryVerifier.counts) can be a fixed array
+// rather than a map: same shape as hookjson's PathConfiner rejection counters
+// (#1361).
 type ReverifyOutcome string
 
 const (

@@ -23,7 +23,7 @@ func domainRateLimitToTailer(src *session.RateLimitSnapshot) *tailer.RateLimitSn
 		// a snapshot claudecode/statusline.go stamps (already domain-typed
 		// when it reaches IngestRateLimit) survives its round trip through
 		// the tailer's own in-memory cache and back out via
-		// tailerRateLimitToDomain above.
+		// tailerRateLimitToDomain below.
 		Provider:            src.Provider,
 		ObservationSource:   src.ObservationSource,
 		AttributionEvidence: src.AttributionEvidence,
@@ -60,7 +60,7 @@ func tailerRateLimitToDomain(src *tailer.RateLimitSnapshot) *session.RateLimitSn
 		SampledAt:   src.SampledAt,
 
 		// The issue #1994 identity stamp — carried through this boundary so
-		// a snapshot codex/parser.go stamps still carries it once it reaches
+		// a snapshot codex/parser_ratelimit.go stamps still carries it once it reaches
 		// the domain type ProviderForSession reads.
 		Provider:            src.Provider,
 		ObservationSource:   src.ObservationSource,

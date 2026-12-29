@@ -1,8 +1,9 @@
 // session.go holds the core lifecycle types: the four-state machine
 // (working/waiting/ready/error — see events.md), the yield verdict recorded
-// once a session goes ready, SessionState itself, and the launcher/background-
-// agent metadata attached to it. Per-pass computed metrics live in metrics*.go;
-// the "is the agent waiting on me" text heuristics live in waiting_cue*.go.
+// once a session goes ready, SessionState itself, and the background-agent
+// metadata attached to it. The launcher metadata lives in launcher.go; per-pass
+// computed metrics live in metrics*.go; the "is the agent waiting on me" text
+// heuristics live in waiting_cue*.go.
 package session
 
 import (

@@ -203,7 +203,7 @@ assert_go_test_goes_red \
 # ── 6. The source boundary stops being derived ──────────────────────────────
 assert_go_test_goes_red \
   "a handover between two sources is reported" \
-  "core/cmd/irrlichd/history_autonomy.go" \
+  "core/cmd/irrlichd/history_autonomy_provenance.go" \
   $'\tfor i := 1; i < len(eras); i++ {' \
   $'\tfor i := 1; i < 1 && i < len(eras); i++ {' \
   "./core/cmd/irrlichd/..." \

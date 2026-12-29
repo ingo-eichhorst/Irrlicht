@@ -75,7 +75,7 @@ func (pm *PIDManager) tryDiscoverPID(sessionID, cwd, transcriptPath, adapter str
 	}
 
 	// Pre-sessions encode their PID in the session ID by construction
-	// (processlifecycle/scanner.go mints `proc-<pid>`). Skip adapter-level
+	// (processlifecycle/scanner_tracking.go mints `proc-<pid>`). Skip adapter-level
 	// CWD discovery — it can misattribute the PID to a sibling process
 	// sharing the same CWD during the new agent's brief pre-`cd` window
 	// (issue #345). This bypass intentionally runs before the pw / discoverFn

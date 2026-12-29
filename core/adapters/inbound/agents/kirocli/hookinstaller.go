@@ -20,13 +20,13 @@
 // Per AGENTS.md, a hand-rolled structural-diff writer is exactly the class
 // of code that owes property-test coverage (hookjson's own splicer shipped
 // with seven green round-trip tests and a defect corrupting ~11% of random
-// documents). This file avoids writing one: ensureFlatHooksInstalled,
-// uninstallFlatHooks and verifyFlatHooksInstalled below build an ordinary Go
-// map — a flat array of {"command": ...} objects instead of nested matcher
-// groups — and hand it to hookjson.ReadSettings/WriteSettings UNMODIFIED.
+// documents). This installer avoids writing one: ensureFlatHooksInstalled,
+// uninstallFlatHooks and verifyFlatHooksInstalled (hookinstaller_flat.go) build
+// an ordinary Go map — a flat array of {"command": ...} objects instead of nested
+// matcher groups — and hand it to hookjson.ReadSettings/WriteSettings UNMODIFIED.
 // Those two functions are the only place bytes are diffed against the file on
 // disk (jsonc_splicer.go's splice, already covered by hookjson's own property test),
-// so this file inherits that coverage rather than duplicating the risk.
+// so this installer inherits that coverage rather than duplicating the risk.
 //
 // # No config to add a hooks key to exists for a default user
 //

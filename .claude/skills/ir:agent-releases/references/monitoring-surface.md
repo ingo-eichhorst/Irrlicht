@@ -66,7 +66,7 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 - **There is zero inode awareness.** No `Sys()`, no `syscall.Stat_t`, no `.Ino` anywhere in the tailer, the metrics adapter, or the fswatcher. The only signal is a size comparison.
 - **A same-size rewrite is invisible forever.** `fileSize == lastOffset` seeks to EOF and reads nothing; the offset never regresses. (Vibe's in-place `/rewind` escapes this only because it happens to *shrink*.)
 - **A rotation to a larger file resumes mid-stream.** `fileSize > lastOffset` seeks into the middle of the *new* file, drops the partial line as unparseable, and silently continues — with no reset, so old cumulative totals are carried onto new content.
-- **The tailer cache is keyed by path** (`metrics/adapter.go:114`), so an inode swap at the same path reuses the same tailer *and the same stateful parser instance*.
+- **The tailer cache is keyed by path** (`ComputeMetrics`, `metrics/adapter.go`), so an inode swap at the same path reuses the same tailer *and the same stateful parser instance*.
 - The rotation reset also does **not** clear `openToolCalls`, `lastCWD`, `lastAssistantText`, `lastWasUserInterrupt`, `lastWasToolDenial`, or `metrics.LastEventType` — a rotation replays from 0 with stale classification anchors.
 
 ### The fswatcher
@@ -113,7 +113,7 @@ The list is `AskUserQuestion`, `ExitPlanMode`, `question`, `ask_user_question`, 
 > don't "fix" it by extracting a shared constant; the tailer's copy exists
 > precisely to avoid the domain import.
 
-The names are Claude Code's, but the mechanism is name-matching, so **any adapter that emits one of those names gets user-blocking detection**. Codex earns it by *aliasing*: it synthesizes a fake tool call named `ExitPlanMode` for its `<proposed_plan>` block (`codex/parser.go:294-300`).
+The names are Claude Code's, but the mechanism is name-matching, so **any adapter that emits one of those names gets user-blocking detection**. Codex earns it by *aliasing*: it synthesizes a fake tool call named `ExitPlanMode` for its `<proposed_plan>` block (`parseCodexMessage`, `codex/parser.go`).
 
 **Adapters that reach `waiting` only via text heuristics, never via an open tool:** mistral-vibe (its `exit_plan_mode` IS now in the shared list as of #1256, but vibe flushes per-turn so the open-tool window never exists on disk — see its section below), kiro-cli (lowercase tool names — #588), antigravity (plan gates are live UI, never persisted), aider. For these, an upstream *addition* of a plan-approval gate is a non-event until the name is aliased in.
 
@@ -147,7 +147,7 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go`) m
 
 ## State Classification Logic
 
-⚠️ **corrected (#1090):** this was documented as a 5-step order. The real body (`core/application/services/state_classifier.go:22-87`) evaluates **seven** rules.
+⚠️ **corrected (#1090):** this was documented as a 5-step order. The real body is an ordered ladder, `stateRules` in `core/application/services/state_classifier_rules.go`. #1090 read **seven** rules there, the ones below; it holds ten today, so read `stateRules` for the current list.
 
 | # | Condition | Result |
 |---|---|---|
@@ -159,7 +159,7 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go`) m
 | 3 | `isUserInterruptReady(...)` (ESC/denial) | **ready** |
 | 4 | default | **working** |
 
-`transitionTo` (`:92-97`) makes every rule a no-op when already in the target state.
+`transitionTo` (`state_classifier.go`) makes every rule a no-op when already in the target state.
 
 **`IsAgentDone`** (`core/domain/session/metrics_predicates.go`), in order:
 1. `HasOpenToolCall` → **false** (overrides everything, including `turn_done`)
@@ -220,7 +220,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 - **Assistant text**: last assistant message checked for trailing `?` (waiting heuristic)
 - **Token/cost fields**: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`
 - **Model name field**: normalized (e.g., `sonnet` -> `claude-sonnet-4-6`)
-- **Hooks**: the `PermissionRequest`/`PostToolUse`/`PostToolUseFailure` matcher (`hookinstaller.go`, `hookMatcher`) is match-all since #1861 — it used to be a nine-entry tool allowlist, which silently dropped a permission prompt on any tool outside it, so **a new tool name is a non-event now and was a regression before**. The `Notification` matcher (`hookMatcherNotification`) is an explicit `notification_type` allowlist, so **a new type meaning "a human is blocked" IS an event and needs adding there** — diff it against the bundle's own type list, not against dialog names, which are a different vocabulary. Read both current values from the constants rather than from this line: they are pinned by tests (`TestHookMatcher_TakesClaudeCodesLiteralShortCircuit`, `TestNotificationTypesDrivingState_MatchesTheInstalledMatcher`) and a value copied into prose here drifts silently. Since #1178 the hook endpoint follows the daemon's own `IRRLICHT_BIND_ADDR`, so hook-delivered observations *can* be recorded against a dev daemon on an alt port.
+- **Hooks**: the `PermissionRequest`/`PostToolUse`/`PostToolUseFailure` matcher (`hookinstaller_matchers.go`, `hookMatcher`) is match-all since #1861 — it used to be a nine-entry tool allowlist, which silently dropped a permission prompt on any tool outside it, so **a new tool name is a non-event now and was a regression before**. The `Notification` matcher (`hookMatcherNotification`) is an explicit `notification_type` allowlist, so **a new type meaning "a human is blocked" IS an event and needs adding there** — diff it against the bundle's own type list, not against dialog names, which are a different vocabulary. Read both current values from the constants rather than from this line: they are pinned by tests (`TestHookMatcher_TakesClaudeCodesLiteralShortCircuit`, `TestNotificationTypesDrivingState_MatchesTheInstalledMatcher`) and a value copied into prose here drifts silently. Since #1178 the hook endpoint follows the daemon's own `IRRLICHT_BIND_ADDR`, so hook-delivered observations *can* be recorded against a dev daemon on an alt port.
 
 #### Process-level dependencies
 - Binary named `claude` found via `pgrep -x claude`
@@ -233,9 +233,9 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 - **Config**: `~/.codex/config.toml` (model fallback)
 - **Process monitoring**: NONE
 - **Transcript format**: JSONL (similar event structure)
-- **`turn_done`**: explicit — emitted for exactly two `event_msg` payloads (`parser.go:170-190`): **`task_complete`** (the canonical "turn finished" signal) and **`turn_aborted`** (cancelled via ESC or errored mid-flight — Codex emits it *instead of* `task_complete`, so without it an interrupted turn never settles). All other `event_msg` payloads are metadata and are skipped.
+- **`turn_done`**: explicit — emitted for exactly two `event_msg` payloads (`codexEventMsgIsTurnDone`, `parser.go`): **`task_complete`** (the canonical "turn finished" signal) and **`turn_aborted`** (cancelled via ESC or errored mid-flight — Codex emits it *instead of* `task_complete`, so without it an interrupted turn never settles). All other `event_msg` payloads are metadata and are skipped.
 - **Must not use** the `assistant`/`assistant_output` fallback in `IsAgentDone` — Codex writes an intermediate assistant message before calling a tool, so the fallback would flicker working→ready→working every turn (`metrics_predicates.go`, `IsAgentDone`'s fallback).
-- **User-blocking**: earns it by aliasing — synthesizes a tool call literally named `ExitPlanMode` for `<proposed_plan>` (`parser.go:294-300`).
+- **User-blocking**: earns it by aliasing — synthesizes a tool call literally named `ExitPlanMode` for `<proposed_plan>` (`parseCodexMessage`, `parser.go`).
 
 ### 3. Pi Coding Agent (`pi`)
 - **Transcript path**: `~/.pi/agent/sessions/--<cwd-dashes>--/<timestamp>_<uuid>.jsonl`
@@ -252,7 +252,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
   `gt rig list --json`, `gt polecat list --all --json`, `gt dog list --json`, `gt boot status --json`
   - **`gt convoy list --json` is NOT polled.** Convoy survives only in a comment (`adapter.go:4`) and permission text (`permission.go:38`). Changes to convoy's JSON are irrelevant — nothing reads it.
 - **Role derivation**: from path segments under `$GT_ROOT`. Full roleMeta set is mayor, deacon, witness, refinery, polecat, crew, **boot, dog** (the latter two are already defined in `gastown/types.go`)
-- **JSON output schema**: rig objects with polecats, crew fields. Unknown fields are ignored by `json.Unmarshal`, so additive upstream fields are harmless. **New enum values are also inert** — but *not* because of a defensive default, which is the assumption that produced a false finding here once. `polecat.state` is passed through raw (`poller.go:366`, overridden at `:371` only when a live session matches the polecat's worktree) and then **never reaches any client**: `workerInfo` (`grouped.go:45-52`) has no `State` field, so `addCodebaseWorkers` (`grouped.go:326-343`) can't copy it. The dashboard always shows `SessionState.State` from irrlicht's own classifier, never gastown's string. `Worker.State`/`GlobalAgent.State` are dead fields; the only reader is a broadcast change-diff (`gastown/adapter.go:211-215`). So an unknown state (v1.2.0's `review-needed`) surfaces nowhere. If orchestrator state is ever wanted in the UI, **that plumbing is the work** — not a defensive default for the raw string.
+- **JSON output schema**: rig objects with polecats, crew fields. Unknown fields are ignored by `json.Unmarshal`, so additive upstream fields are harmless. **New enum values are also inert** — but *not* because of a defensive default, which is the assumption that produced a false finding here once. `polecat.state` is passed through raw (`poller_workers.go:200`, overridden at `:205` only when a live session matches the polecat's worktree) and then **never reaches any client**: `workerInfo` (`grouped_workers.go`) has no `State` field, so `addCodebaseWorkers` (same file) can't copy it. The dashboard always shows `SessionState.State` from irrlicht's own classifier, never gastown's string. `Worker.State`/`GlobalAgent.State` are dead fields; the only reader is a broadcast change-diff (`gastown/adapter.go:211-215`). So an unknown state (v1.2.0's `review-needed`) surfaces nowhere. If orchestrator state is ever wanted in the UI, **that plumbing is the work** — not a defensive default for the raw string.
 
 #### What breaks it
 - Any of the four polled `gt` commands changing its JSON shape, or being renamed/removed → orchestrator polling breaks (HIGH). Additive fields and new enum values are safe (see above).
@@ -462,7 +462,7 @@ Again the two paths order by different columns: the watcher by `time_updated`, m
 - **Admission is on activity, not on first sight** (`watcher_v2.go:22-34`, `:98-131`).
   - The first scan that sees a session only seeds its cursor. The session is emitted when a `session_message` row is inserted or rewritten **after** that, and only while `admissionOnce` (`:86-96`) answers yes: **a 2.x service is running**, or **a live client owns the session's directory**.
   - Consequences: a migrated 1.x row, never written again, is never admitted; a daemon start does not admit the up to `maxAge` (5 days) of sessions the store lists; and after a daemon restart the reader does not re-admit an idle 2.x session until its next write.
-  - What a user sees after a restart differs by session. One the daemon was already tracking is restored from the daemon's own saved state (`seedFromDisk`, `session_detector_lifecycle.go:506-520`) and kept while its PID lives (`SeedPIDs`, `pid_manager_seed.go`); #2114's live QA saw restored service-bound rows last until the TTL. **One created while the daemon was down stays hidden until its next write.**
+  - What a user sees after a restart differs by session. One the daemon was already tracking is restored from the daemon's own saved state (`seedFromDisk`, `session_detector_seed.go`) and kept while its PID lives (`SeedPIDs`, `pid_manager_seed.go`); #2114's live QA saw restored service-bound rows last until the TTL. **One created while the daemon was down stays hidden until its next write.**
 - ⚠️ **`time_suspended` is not a close** (`watcher_v2.go:36-42`). 2.x set it on a TUI's session 8 ms after creating it, held it through the turn and cleared it at the idle. A reader that skipped suspended rows lost every TUI session for exactly the span it was working. Only an **archived or deleted** row is gone: `emitRemovedForGoneV2Sessions` checks each tracked session the scan did not list (`:167-197`).
 - **Metrics.** Token totals and cost are `session_v2`'s **own columns**, not a sum of the steps, because they also count calls no step row carries: three sandbox steps summed to 2219 input tokens where the session row said 2254, the difference being the title call (`metrics_v2.go:13-20`). The model comes from the steps, else from the `id` in `session_v2.model` (`:65-71`). 2.x reports no per-step total, so a step's `Total` is the sum of its five counts (`parser_v2.go:165-173`).
 
@@ -500,7 +500,7 @@ Again the two paths order by different columns: the watcher by `time_updated`, m
 - `session.execution.failed` was **not observed live**; its name was read out of the 2.1.4 bundle (`hookinstaller.go:184-189`).
 
 #### opencode 2.x: the version split — which plugin, if any (#2105, #2108)
-Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, inside an envelope `VersionGate` of `[1.14.50, 3.0.0)` (`agent.go:126-159`). Selection is `SelectVariant` (`core/domain/agent/declaration.go:550-603`).
+Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, inside an envelope `VersionGate` of `[1.14.50, 3.0.0)` (`agent.go:126-159`). Selection is `SelectVariant` (`core/domain/agent/hook_variant.go`).
 
 | Installed opencode | What is written | Bound (`hookinstaller.go`) |
 |---|---|---|

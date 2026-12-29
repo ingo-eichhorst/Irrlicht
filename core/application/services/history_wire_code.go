@@ -82,7 +82,7 @@ func statePriority(s string) int8 {
 }
 
 // wireCode maps an in-memory bucket priority onto the code clients decode, so
-// nothing outside this file ever sees the negative sentinel.
+// nothing past the ring buffer ever sees the negative sentinel.
 //
 // The SIGNATURE is the invariant (#1805): a signed in-memory priority in, an
 // UNSIGNED wire code out, so "no negative reaches the wire" is enforced by the

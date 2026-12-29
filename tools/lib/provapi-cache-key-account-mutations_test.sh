@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # provapi-cache-key-account-mutations_test.sh — committed mutation fixture
 # 4/5 for issue #2003's daemon-wide account-quota poller
-# (core/application/services/accountpoller.go).
+# (cacheKeyFor, core/application/services/accountpoller_request.go).
 #
 # #2003 is all new guards with no "before the fix" to run red — see
 # provapi-redirect-refused-mutations_test.sh's header for the full rationale,
@@ -102,7 +102,7 @@ assert_go_test_goes_red() {
 # ── cacheKeyFor keys by session instead of by confirmed account ───────────
 assert_go_test_goes_red \
   "keying the cache by SessionID instead of the confirmed account multiplies polls per session" \
-  "core/application/services/accountpoller.go" \
+  "core/application/services/accountpoller_request.go" \
   $'func cacheKeyFor(req PollRequest) AccountQuotaKey {\n\treturn req.Key\n}' \
   $'func cacheKeyFor(req PollRequest) AccountQuotaKey {\n\treturn AccountQuotaKey{Provider: req.Key.Provider, Account: req.SessionID, Scope: req.Key.Scope}\n}' \
   "./core/application/services/..." \

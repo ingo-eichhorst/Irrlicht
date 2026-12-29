@@ -171,5 +171,5 @@ tools/irrlicht-design-system/ui_kits/dashboard/index.html a standalone demo UI k
 # reason this waiver is safe; without it, waiving these sites would be exactly
 # the silence that let `error` reach production notifying nobody.
 
-core/domain/notify/engine.go        the three NOTIFYING edges; `working` is excluded by policy (§8.4)
+core/domain/notify/engine_burst.go  the three NOTIFYING edges; `working` is excluded by policy (§8.4)
 core/domain/notify/storm_test.go    the oracle grades those same three edges (§8.4)

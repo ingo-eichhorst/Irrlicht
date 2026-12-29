@@ -60,12 +60,12 @@ Event types are the `event_type` field in `events.log`.
 
 | Event | Logged | Where in the code |
 |---|---|---|
-| A hook event is handled | Event name and session id, for example `received Stop` | `core/adapters/inbound/agents/copilot/hooks.go:312`, `core/adapters/inbound/agents/claudecode/hooks.go:412`, and the `hooks.go` of the other agents |
+| A hook event is handled | Event name and session id, for example `received Stop` | `core/adapters/inbound/agents/copilot/hooks.go:312`, `core/adapters/inbound/agents/claudecode/hooks.go:275`, and the `hooks.go` of the other agents |
 | A path outside the agent's directory | Error, with the rejected path and the reason | `core/adapters/inbound/agents/hookjson/confine.go:308` |
 | Consent is missing at the moment a hook body would be read, for example because it was just revoked | Error | `core/adapters/inbound/agents/hookjson/decode.go:243` |
 | **A hook for a permission that is denied or unanswered** | **Not logged.** The receiver drops it quietly, so that a denied agent does not fill the log. | `core/adapters/inbound/agents/hookjson/decode.go:238` |
 | An unknown event name | Error the first time, then only counted | `core/adapters/inbound/agents/hookjson/unknown.go:140` |
-| Hook entries were changed or lost in an agent's configuration | `hooks`, with the file and the repair | `core/application/services/hook_reverify.go:686` |
+| Hook entries were changed or lost in an agent's configuration | `hooks`, with the file and the repair | `core/application/services/hook_reverify_repair.go:180` |
 | Number of hook requests per agent | Counted in memory only, lost on restart | `core/adapters/inbound/agents/hookjson/receipt.go:59` |
 
 ### Credentials and quota requests
@@ -86,10 +86,10 @@ Event types are the `event_type` field in `events.log`.
 | Publishing starts or stops | `relay-publish`, with the relay address and this daemon's name and id | `core/adapters/outbound/relay/controller.go:102`, line 77 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:200` |
 | A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:304` |
-| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/main.go:216` |
-| The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/main.go:243`, line 375 |
-| Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub.go:339` |
-| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/main.go:590` and `core/cmd/irrlichtrelay/hub.go:253` |
+| The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/serve.go:44` |
+| The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/serve_flags.go:136`, `core/cmd/irrlichtrelay/serve.go:160` |
+| Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub_admission.go:211` |
+| The relay refuses a missing, wrong or revoked token when a connection or an API request starts | Relay log: the route, the caller's address, and whether a token was sent, never the token. At most one line per second; the next such line gives the number left out. Behind a reverse proxy the address is the proxy's. | `core/cmd/irrlichtrelay/tokens.go:214`, called from `core/cmd/irrlichtrelay/bearer_auth.go:26` and `core/cmd/irrlichtrelay/hub_admission.go:125` |
 
 ### Updates and access to the daemon
 
@@ -115,14 +115,14 @@ tool checks every log line.
   (`TestHTTPTransport_AuthRejectedNeverAttachesBodyOrSecret`,
   `core/adapters/outbound/accountquota/transport_test.go:160`). The relay logs
   the id of a token, not the token
-  (`core/cmd/irrlichtrelay/push_observer.go:498`). A refused token is not
+  (`core/cmd/irrlichtrelay/push_dispatch.go:155`). A refused token is not
   repeated either (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:49`), and the secret part of a push
   address is left out (`TestSendFailureNeverRepeatsTheEndpointPath`,
   `core/cmd/irrlichtrelay/push_observer_test.go:797`).
 - **Transcript content.** Prompts, answers and tool input are not written. Where
   a hook carries the assistant's text, only its length is logged
-  (`core/adapters/inbound/agents/claudecode/hooks.go:469`,
+  (`core/adapters/inbound/agents/claudecode/hooks.go:332`,
   `core/adapters/inbound/agents/codex/hooks.go:224`). For this review, every
   `LogInfo` and `LogError` call in the daemon was listed and read. None passes
   transcript text.
@@ -131,7 +131,7 @@ tool checks every log line.
 
 They are still personal data. They hold session ids, process ids, project names,
 project folders and other file paths
-(`core/application/services/session_detector_lifecycle.go:635`), names of tools
+(`core/application/services/session_detector_seed.go:144`), names of tools
 an agent used, the relay address and the computer's name.
 
 The diagnostics bundle contains the newest part of the log, up to 10 MiB

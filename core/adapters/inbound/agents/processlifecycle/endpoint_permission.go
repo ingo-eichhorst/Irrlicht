@@ -1,10 +1,10 @@
 // endpoint_permission.go declares the consent surface for issue #2002's
 // endpoint-route observation. It is a separate daemon-wide entry rather than
 // a key inside LauncherPermissionDeclaration or an adapter's own observe
-// permission: declaration.go's Permission doc states that at most one
-// observe-kind permission per adapter is ever consulted, so a key added
-// inside claudecode's existing observe permission would never gate anything,
-// and folding it into the launcher entry would widen "terminal focus"
+// permission: the Permission doc in core/domain/agent/permission.go states
+// that at most one observe-kind permission per adapter is ever consulted, so a
+// key added inside claudecode's existing observe permission would never gate
+// anything, and folding it into the launcher entry would widen "terminal focus"
 // consent to cover billing-adjacent observation while its wizard text keeps
 // promising click-to-focus. The launcher entry is already a non-adapter,
 // daemon-wide capability, so this needs no new mechanism — only a sibling
