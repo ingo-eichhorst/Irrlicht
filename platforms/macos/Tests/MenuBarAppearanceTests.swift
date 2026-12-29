@@ -1579,7 +1579,7 @@ final class MenuBarAppearanceTests: XCTestCase {
     /// New for #1995: the migration itself carries no new logic (it moves a
     /// raw string between two keys, agnostic to what the string means), but
     /// #1995 changed what a stored key like "anthropic" is CHECKED AGAINST —
-    /// `providerKey(adapter:)` now requires a confirmed `provider` field
+    /// `providerKey` now requires a confirmed `provider` field
     /// rather than inferring one from `planType`/`adapter`. This connects the
     /// two: a migrated key must still resolve a REAL, confirmed session's
     /// snapshot through `QuotaMenuBarRenderer.selectedSnapshot`, not just
@@ -1740,7 +1740,7 @@ final class MenuBarAppearanceTests: XCTestCase {
     /// The delimited-`String` encoding is a serializer, so AGENTS.md asks for a
     /// property test over generated input rather than only hand-written cases.
     ///
-    /// The generated keys are the shapes `RateLimitInfo.providerKey(adapter:)`
+    /// The generated keys are the shapes `RateLimitInfo.providerKey`
     /// and `SettingsView.knownQuotaProviderKeys` actually produce — plan-type
     /// keys and `unknown:<adapter>` fallbacks — plus the punctuation an adapter
     /// name can carry.
@@ -1810,10 +1810,10 @@ final class MenuBarAppearanceTests: XCTestCase {
         // The vacuity guard: both keys must actually resolve to a snapshot, or
         // the multi-slot row below would be "two nils composed to nothing".
         let anthropicKey = try XCTUnwrap(
-            anthropic.metrics?.rateLimit?.providerKey(adapter: anthropic.adapter)
+            anthropic.metrics?.rateLimit?.providerKey
         )
         let openaiKey = try XCTUnwrap(
-            openai.metrics?.rateLimit?.providerKey(adapter: openai.adapter)
+            openai.metrics?.rateLimit?.providerKey
         )
         XCTAssertNotEqual(anthropicKey, openaiKey,
                           "the fixture must carry two DIFFERENT providers")

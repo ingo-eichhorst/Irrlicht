@@ -81,13 +81,13 @@ window.matchMedia = (query) => ({
 // call lastMockWebSocket.simulateOpen() / simulateMessage(data) to exercise
 // the connect() and reconnect paths.
 class MockWebSocket {
+  onopen = null;
+  onmessage = null;
+  onerror = null;
+  onclose = null;
+  readyState = 0; // CONNECTING
   constructor(url) {
     this.url = url;
-    this.onopen = null;
-    this.onmessage = null;
-    this.onerror = null;
-    this.onclose = null;
-    this.readyState = 0; // CONNECTING
     global.lastMockWebSocket = this;
   }
   addEventListener() { /* unused: tests dispatch via onopen/onmessage/onerror/onclose property assignment instead */ }

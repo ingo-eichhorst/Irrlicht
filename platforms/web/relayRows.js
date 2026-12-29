@@ -110,7 +110,7 @@ function joinableWorkerName(a, workers, localIds, labelOf) {
   if (a.parent_session_id || isShadowedRemote(a, localIds)) return '';
   const name = labelOf(sourceIdOf(a.session_id));
   const w = name ? workers.get(name) : null;
-  return w && w.count === 1 && w.free ? name : '';
+  return w?.count === 1 && w.free ? name : '';
 }
 
 // placeJoins rebuilds the tree with each winner moved, decorated as its
@@ -137,7 +137,7 @@ function placeJoins(groups, winners, workers) {
         ...g,
         agents: all.filter(a => !joinedIds.has(a.session_id)).concat(into.get(g) || []),
         groups: g.groups && rebuild(g.groups),
-        unattached_workers: g.unattached_workers && g.unattached_workers.filter(stillFree),
+        unattached_workers: g.unattached_workers?.filter(stillFree),
       };
       if (!emptiedAway(all, next)) out.push(next);
     }

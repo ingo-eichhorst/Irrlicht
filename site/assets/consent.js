@@ -29,12 +29,9 @@
   // Storage can be blocked. Then there is no stored choice: the banner shows on
   // every page and counter.dev does not load without a click.
   function storedChoice() {
-    try {
-      var value = localStorage.getItem(KEY);
-      return value === ACCEPTED || value === DECLINED ? value : null;
-    } catch (e) {
-      return null;
-    }
+    var value = null;
+    try { value = localStorage.getItem(KEY); } catch (e) { /* no stored choice */ }
+    return value === ACCEPTED || value === DECLINED ? value : null;
   }
 
   function store(value) {
@@ -87,8 +84,8 @@
     var script = document.createElement('script');
     script.async = true;
     script.src = 'https://cdn.counter.dev/script.js';
-    script.setAttribute('data-id', '2d845c2a-ed61-4410-8850-e6339766176f');
-    script.setAttribute('data-utcoffset', '1');
+    script.dataset.id = '2d845c2a-ed61-4410-8850-e6339766176f';
+    script.dataset.utcoffset = '1';
     // Counted apart: only visitors who accepted can be in counter.dev's number.
     // From `load`, so that a browser that blocks the script is in neither.
     script.addEventListener('load', function () { reportArrival('compare'); });
@@ -190,9 +187,8 @@
     var choice = storedChoice();
     var state = banner.querySelector('.consent-state');
     state.hidden = !choice;
-    state.textContent = choice
-      ? 'Ihre aktuelle Auswahl: ' + (choice === ACCEPTED ? 'angenommen' : 'abgelehnt') + '.'
-      : '';
+    var answer = choice === ACCEPTED ? 'angenommen' : 'abgelehnt';
+    state.textContent = choice ? 'Ihre aktuelle Auswahl: ' + answer + '.' : '';
     // First in the document, so that keyboard and screen reader meet it first.
     if (!banner.isConnected) document.body.insertBefore(banner, document.body.firstChild);
     // Room below the page's end, so that the banner never hides the footer.

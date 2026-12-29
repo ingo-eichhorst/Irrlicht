@@ -209,6 +209,14 @@ else
   say "scanning $WHAT as Sonar's main"
 fi
 
+# print_log: the scanner's output from stdin, without the token.
+print_log() {
+  local line
+  while IFS= read -r line; do
+    printf '    %s\n' "${line//"$SONAR_TOKEN"/<token>}"
+  done
+}
+
 LOG="$TMP/scanner.log"
 scan_status=0
 (
@@ -217,10 +225,15 @@ scan_status=0
   exec nice -n 10 "$SCANNER" "${scanner_args[@]}"
 ) >"$LOG" 2>&1 </dev/null || scan_status=$?
 if [[ $scan_status -ne 0 ]]; then
-  tail -n 30 "$LOG" | while IFS= read -r line; do
-    printf '    %s\n' "${line//"$SONAR_TOKEN"/<token>}"
-  done >&2
-  fail "the scan of $WHAT ended with exit $scan_status (its last lines are above)"
+  # The reason first: a Java stack trace pushes it out of the last lines.
+  {
+    say "the scanner's errors, warnings and causes:"
+    grep -E '^([0-9:.]+ )?(ERROR|WARN)( |$)|^Exception in thread |^[[:space:]]*Caused by:' "$LOG" | print_log ||
+      say "the scanner named no error, no warning and no cause"
+    say "its last lines:"
+    tail -n 30 "$LOG" | print_log
+  } >&2
+  fail "the scan of $WHAT ended with exit $scan_status (its output is above)"
 fi
 
 # ── Server-side task ─────────────────────────────────────────────────────

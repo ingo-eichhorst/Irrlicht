@@ -462,7 +462,7 @@ final class SessionRowSnapshotTests: XCTestCase {
         let session = makeSession(
             state: .error,
             metrics: makeMetrics(sessionError: SessionError(
-                phase: "retrying", class: "rate_limit",
+                phase: "retrying", errorClass: "rate_limit",
                 message: "Overloaded — the provider is rejecting requests",
                 httpStatus: 429, attempt: 3, maxAttempts: 10, retryInMs: 616.45
             ))
@@ -478,7 +478,7 @@ final class SessionRowSnapshotTests: XCTestCase {
         let session = makeSession(
             state: .error,
             metrics: makeMetrics(sessionError: SessionError(
-                phase: nil, class: "query",
+                phase: nil, errorClass: "query",
                 message: "API Error: API returned an empty or malformed response (HTTP 200)",
                 httpStatus: nil, attempt: nil, maxAttempts: nil, retryInMs: nil
             ))
@@ -503,7 +503,7 @@ final class SessionRowSnapshotTests: XCTestCase {
         let session = makeSession(
             state: .error,
             metrics: makeMetrics(sessionError: SessionError(
-                phase: "terminal", class: "auth", message: "Invalid API key",
+                phase: "terminal", errorClass: "auth", message: "Invalid API key",
                 httpStatus: 401, attempt: nil, maxAttempts: nil, retryInMs: nil
             ))
         )

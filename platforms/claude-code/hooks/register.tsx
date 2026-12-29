@@ -289,7 +289,7 @@ export const register: Register = (on, options) => {
               {quota.isStale ? ' (stale)' : ''}
             </Text>
             {quota.windows.map(w => (
-              <Text wrap="truncate-end">
+              <Text key={'window:' + w.label} wrap="truncate-end">
                 {w.label.padEnd(3)} <Text color={TONE_COLOR[w.tone]}>{quotaBar(w.usedPercent, barWidth)}</Text>{' '}
                 {(w.usedPercent + '%').padStart(4)}
                 {w.resetsIn !== '' ? '  ↻ ' + w.resetsIn : ''}
@@ -305,7 +305,7 @@ export const register: Register = (on, options) => {
         )}
         {current.sections.length === 0 && <Text dimColor>No sessions.</Text>}
         {current.sections.map(section => (
-          <Box flexDirection="column" marginBottom={1}>
+          <Box key={'section:' + section.rows[0].id} flexDirection="column" marginBottom={1}>
             <Text bold wrap="truncate-end">
               {section.name} ({section.rows.length})
             </Text>
@@ -313,7 +313,7 @@ export const register: Register = (on, options) => {
           </Box>
         ))}
         {footerLines(current.dayCost, width).map(line => (
-          <Text dimColor wrap="wrap">
+          <Text key={line} dimColor wrap="wrap">
             {line}
           </Text>
         ))}

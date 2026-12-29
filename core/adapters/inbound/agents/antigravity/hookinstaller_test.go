@@ -594,10 +594,10 @@ func mustWriteDoc(t *testing.T, path string, doc map[string]interface{}) {
 	}
 }
 
-// tamperWithInstalledEntry installs, then lets break mutate OUR handler object
+// tamperWithInstalledEntry installs, then lets tamper mutate OUR handler object
 // in place, then writes it back. Three corpus rows differ only in that one
 // closure, and spelling the install/read/write dance out per row hid that.
-func tamperWithInstalledEntry(t *testing.T, path string, break_ func(entry map[string]interface{})) {
+func tamperWithInstalledEntry(t *testing.T, path string, tamper func(entry map[string]interface{})) {
 	t.Helper()
 	mustInstall(t)
 	doc := readDoc(t, path)
@@ -613,7 +613,7 @@ func tamperWithInstalledEntry(t *testing.T, path string, break_ func(entry map[s
 	if !ok {
 		t.Fatalf("handler is %T, not an object", handlers[0])
 	}
-	break_(entry)
+	tamper(entry)
 	mustWriteDoc(t, path, doc)
 }
 

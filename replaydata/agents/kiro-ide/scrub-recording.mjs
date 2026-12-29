@@ -124,7 +124,7 @@ const SESSION = {
 const HOST_TRACES = [
   ["a home directory", /\/(?:Users|home)\/[^/"\s]+/],
   ["a temp directory of the host", /\/(?:private|tmp|var\/folders)\//],
-  ["a mail address", /[\w.+-]+@[\w-]+\.[a-z]{2,}/i],
+  ["a mail address", /(?<![\w.+-])[\w.+-]+@[\w-]+\.[a-z]{2,}/i],
   ["an AWS account or profile id", /\barn:aws/],
 ];
 
@@ -134,7 +134,8 @@ function cleanFields(doc, known, where) {
   const unknown = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {
-      const at = Array.isArray(node) ? `${path}[]` : path ? `${path}.${key}` : key;
+      const name = path ? `${path}.${key}` : key;
+      const at = Array.isArray(node) ? `${path}[]` : name;
       const value = node[key];
       // An empty list or object has no field to look at, so its own name is judged.
       const nested = value !== null && typeof value === "object" && Object.keys(value).length > 0;
@@ -198,8 +199,8 @@ const cleanFile = (name, before, replacePaths) => (CLEANERS[name] ?? onlyPaths)(
 // holdsWord finds a name that stands on its own, dots in it included: "ingo" in
 // "by ingo." but not in "ingots".
 function holdsWord(text, word) {
-  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![\\p{L}\\p{N}_-])${literal}(?![\\p{L}\\p{N}_-])`, "u").test(text);
+  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  return new RegExp(String.raw`(?<![\p{L}\p{N}_-])${literal}(?![\p{L}\p{N}_-])`, "u").test(text);
 }
 
 const recordingFiles = (dir) => readdirSync(dir).filter((n) => /\.(jsonl|json|golden)$/.test(n));

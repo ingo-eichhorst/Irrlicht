@@ -319,7 +319,7 @@ func (h *SignalHolds) Overlay(sessionID string, m *SessionMetrics, now time.Time
 
 		c := holdContext{Metrics: m, HeldSince: hs.heldAt, Now: now, Payload: hs.payload}
 
-		if policy.stale != nil && policy.stale(c) {
+		if policy.isStale(c) {
 			delete(holds, policy.kind)
 			continue
 		}
@@ -344,7 +344,7 @@ func (h *SignalHolds) Overlay(sessionID string, m *SessionMetrics, now time.Time
 		// happened yet, so there is nothing to apply and nothing to expire,
 		// and consuming it here would discard the signal one pass before it
 		// came due.
-		if policy.ripe != nil && !policy.ripe(c) {
+		if !policy.isRipe(c) {
 			continue
 		}
 

@@ -358,7 +358,7 @@ func (f fakeAgentProbe) testLatency(t *testing.T) {
 	if prompt.MaxPollGapMS >= 300 {
 		t.Fatalf("prompt max_poll_gap_ms = %d; the polls stopped while the keys were sent", prompt.MaxPollGapMS)
 	}
-	if width := w.LatencyMS - w.EarliestMS; width > 2*prompt.MaxPollGapMS+1 {
+	if w.LatencyMS-w.EarliestMS > 2*prompt.MaxPollGapMS+1 {
 		t.Fatalf("bracket [%d, %d]ms is wider than two poll gaps (%dms each)", w.EarliestMS, w.LatencyMS, prompt.MaxPollGapMS)
 	}
 	if f.report.PollIntervalMS != 100 {

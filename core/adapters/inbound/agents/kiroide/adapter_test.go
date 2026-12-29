@@ -308,7 +308,7 @@ func TestAgent_ObserveOnly(t *testing.T) {
 	if p.Kind != permission.KindObserve {
 		t.Errorf("Kind = %v, want KindObserve", p.Kind)
 	}
-	if hasEffects := p.Apply != nil || p.Remove != nil; hasEffects {
+	if p.Apply != nil || p.Remove != nil {
 		t.Error("observe permission must carry no Apply/Remove effects")
 	}
 	if p.Writes != nil {

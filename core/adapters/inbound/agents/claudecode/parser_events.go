@@ -353,14 +353,14 @@ func recordUserInterruptFlags(msg map[string]interface{}, ev *tailer.ParsedEvent
 // Used to read task-id, tool-use-id, and status from task-notification events.
 // Returns "" if the tag is missing or malformed.
 func extractXMLField(xml, tag string) string {
-	open := "<" + tag + ">"
-	close := "</" + tag + ">"
-	start := strings.Index(xml, open)
+	openTag := "<" + tag + ">"
+	closeTag := "</" + tag + ">"
+	start := strings.Index(xml, openTag)
 	if start < 0 {
 		return ""
 	}
-	start += len(open)
-	end := strings.Index(xml[start:], close)
+	start += len(openTag)
+	end := strings.Index(xml[start:], closeTag)
 	if end < 0 {
 		return ""
 	}

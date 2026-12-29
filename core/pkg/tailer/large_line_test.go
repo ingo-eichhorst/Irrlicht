@@ -131,8 +131,8 @@ func TestTailAndProcess_PartialTrailingLine(t *testing.T) {
 // TestReadLineCapped_OversizedLineSkipped exercises the skip path directly
 // with a small ceiling so we don't have to round-trip 64 MB through the disk.
 func TestReadLineCapped_OversizedLineSkipped(t *testing.T) {
-	const max = 1024
-	oversized := bytes.Repeat([]byte("a"), max*4) // 4 KB > 1 KB cap
+	const maxBytes = 1024
+	oversized := bytes.Repeat([]byte("a"), maxBytes*4) // 4 KB > 1 KB cap
 	follow := []byte(`{"type":"user"}`)
 	var input bytes.Buffer
 	input.Write(oversized)
@@ -141,7 +141,7 @@ func TestReadLineCapped_OversizedLineSkipped(t *testing.T) {
 	input.WriteByte('\n')
 
 	r := bufio.NewReaderSize(&input, 256) // small buffer so ReadSlice returns ErrBufferFull
-	line, consumed, err := readLineCapped(r, max)
+	line, consumed, err := readLineCapped(r, maxBytes)
 	if !errors.Is(err, errLineTooLong) {
 		t.Fatalf("first call: err = %v, want errLineTooLong", err)
 	}
@@ -152,7 +152,7 @@ func TestReadLineCapped_OversizedLineSkipped(t *testing.T) {
 		t.Errorf("first call: consumed = %d, want %d", consumed, want)
 	}
 
-	line, consumed, err = readLineCapped(r, max)
+	line, consumed, err = readLineCapped(r, maxBytes)
 	if err != nil {
 		t.Fatalf("second call: err = %v, want nil", err)
 	}
@@ -163,7 +163,7 @@ func TestReadLineCapped_OversizedLineSkipped(t *testing.T) {
 		t.Errorf("second call: consumed = %d, want %d", consumed, want)
 	}
 
-	if _, _, err := readLineCapped(r, max); !errors.Is(err, io.EOF) {
+	if _, _, err := readLineCapped(r, maxBytes); !errors.Is(err, io.EOF) {
 		t.Errorf("third call: err = %v, want io.EOF", err)
 	}
 }
@@ -186,17 +186,17 @@ func TestReadLineCapped_PartialAtEOF(t *testing.T) {
 }
 
 // TestReadLineCapped_PartialOversizedAtEOF locks in the in-progress
-// oversized-line case: bytes already exceed max but the writer hasn't
+// oversized-line case: bytes already exceed maxBytes but the writer hasn't
 // flushed '\n' yet. Must surface as errPartialAtEOF (not errLineTooLong)
 // with consumed == 0 so the caller waits for the writer to finish the line.
-// Otherwise the tail beyond max would be silently swallowed by the
+// Otherwise the tail beyond maxBytes would be silently swallowed by the
 // JSON-validity check on the next tick.
 func TestReadLineCapped_PartialOversizedAtEOF(t *testing.T) {
-	const max = 1024
+	const maxBytes = 1024
 	// 4 KB of bytes, no trailing '\n' — exceeds the cap and is in-progress.
-	input := bytes.Repeat([]byte("a"), max*4)
+	input := bytes.Repeat([]byte("a"), maxBytes*4)
 	r := bufio.NewReaderSize(bytes.NewReader(input), 256)
-	line, consumed, err := readLineCapped(r, max)
+	line, consumed, err := readLineCapped(r, maxBytes)
 	if !errors.Is(err, errPartialAtEOF) {
 		t.Fatalf("err = %v, want errPartialAtEOF", err)
 	}
@@ -212,7 +212,7 @@ func TestReadLineCapped_PartialOversizedAtEOF(t *testing.T) {
 	// errLineTooLong with the full consumed count.
 	complete := append(append([]byte{}, input...), '\n')
 	r2 := bufio.NewReaderSize(bytes.NewReader(complete), 256)
-	line, consumed, err = readLineCapped(r2, max)
+	line, consumed, err = readLineCapped(r2, maxBytes)
 	if !errors.Is(err, errLineTooLong) {
 		t.Fatalf("after completion: err = %v, want errLineTooLong", err)
 	}

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,6 +90,62 @@ func TestRefusedTokenIsLoggedWithoutTheToken(t *testing.T) {
 			assertRefusalLine(t, out.String(), c.want)
 		})
 	}
+
+	// Nothing else the caller chooses reaches the line either: it names the
+	// route's pattern and the peer's address, both the server's own
+	// (gosecurity:S5145).
+	for _, c := range forgedRequests {
+		t.Run("HTTP, forged "+c.name, func(t *testing.T) {
+			srv := newRefusalServer(t)
+			out := captureLog(t)
+			answer := sendRaw(t, srv, c.request)
+			if want := fmt.Sprintf("HTTP/1.1 %d ", c.status); !strings.HasPrefix(answer, want) {
+				t.Fatalf("want an answer that starts with %q, got:\n%s", want, answer)
+			}
+			if strings.Contains(out.String(), "FORGED") {
+				t.Errorf("the log carries the caller's words:\n%s", out)
+			}
+			if c.status == http.StatusUnauthorized { // else no token was refused, so there is no line
+				assertRefusalLine(t, out.String(), "refused GET /api/v1/sessions from 127.0.0.1: ")
+			}
+		})
+	}
+}
+
+const forged = "auth: refused FORGED"
+
+// forgedRequests each try to write a line of their own into the log, through
+// one thing a caller chooses.
+var forgedRequests = []struct {
+	name, request string
+	status        int
+}{
+	{"path", "GET /api/v1/sessions%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 503}, // the dashboard's route, and there is no dashboard here
+	{"dots", "GET /api/v1/x%0a" + url.PathEscape(forged) + "/../sessions HTTP/1.1\r\nHost: relay\r\n", 307},
+	{"query", "GET /api/v1/sessions?x=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401},
+	{"token", "GET /api/v1/sessions?token=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401},
+	{"bearer", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer " + forged + "\r\n", 401},
+	{"proxy", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nX-Forwarded-For: " + forged + "\r\nForwarded: for=\"" + forged + "\"\r\n", 401},
+	{"host", "GET http://FORGED/api/v1/sessions HTTP/1.1\r\nHost: FORGED\r\n", 401},
+}
+
+// sendRaw sends a request written by hand, so that it goes out exactly as it
+// stands there, and returns the whole answer.
+func sendRaw(t *testing.T, srv *httptest.Server, request string) string {
+	t.Helper()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, request+"Connection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(answer)
 }
 
 // TestRefusalLogIsThrottledAndCounts: one line per interval, and the next line

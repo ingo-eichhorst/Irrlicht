@@ -26,12 +26,12 @@ type TokenBreakdown struct {
 // The two read identically as a float, which is how an unpriced model came to
 // show as costing nothing (#2061).
 func (cm *CapacityManager) PricedCostUSD(t Tokens) (float64, bool) {
-	cap := cm.GetModelCapacity(t.Model)
-	if cap.Pricing == nil {
+	capacity := cm.GetModelCapacity(t.Model)
+	if capacity.Pricing == nil {
 		cm.logPricingMiss(t.Model)
 		return 0, false
 	}
-	p := cap.Pricing
+	p := capacity.Pricing
 	cost := float64(t.Input)*p.InputPerMTok +
 		float64(t.Output)*p.OutputPerMTok +
 		float64(t.CacheRead)*p.CacheReadPerMTok +
@@ -42,12 +42,12 @@ func (cm *CapacityManager) PricedCostUSD(t Tokens) (float64, bool) {
 // PricedCostFromBreakdown is EstimateCostFromBreakdown plus whether the price
 // table had an entry for the model — see PricedCostUSD.
 func (cm *CapacityManager) PricedCostFromBreakdown(b TokenBreakdown) (float64, bool) {
-	cap := cm.GetModelCapacity(b.Model)
-	if cap.Pricing == nil {
+	capacity := cm.GetModelCapacity(b.Model)
+	if capacity.Pricing == nil {
 		cm.logPricingMiss(b.Model)
 		return 0, false
 	}
-	p := cap.Pricing
+	p := capacity.Pricing
 
 	// Choose cache-creation rate: prefer sub-rates when populated.
 	var cacheCreateCost float64

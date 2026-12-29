@@ -33,13 +33,13 @@ const identityJSON = `{
 // countingFS wraps the real filesystem and counts every touch, the Observe
 // side of the consent contract.
 func countingFS(n *atomic.Int64) accountfile.FS {
-	real := accountfile.OSFS()
+	osFS := accountfile.OSFS()
 	return accountfile.FS{
-		Stat: func(p string) (int64, int64, error) { n.Add(1); return real.Stat(p) },
-		Read: func(p string) ([]byte, error) { n.Add(1); return real.Read(p) },
+		Stat: func(p string) (int64, int64, error) { n.Add(1); return osFS.Stat(p) },
+		Read: func(p string) ([]byte, error) { n.Add(1); return osFS.Read(p) },
 		ReadHead: func(p string, k int) ([]byte, error) {
 			n.Add(1)
-			return real.ReadHead(p, k)
+			return osFS.ReadHead(p, k)
 		},
 	}
 }

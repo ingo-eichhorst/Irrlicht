@@ -178,14 +178,14 @@ func issue2199StatePath(trs []transition) string {
 	return strings.Join(out, " ")
 }
 
-// issue2199MustReplace edits s once, failing the test when old is not in it,
+// issue2199MustReplace edits s once, failing the test when oldText is not in it,
 // so a case can never silently test the unedited input.
-func issue2199MustReplace(t *testing.T, s, old, new string) string {
+func issue2199MustReplace(t *testing.T, s, oldText, newText string) string {
 	t.Helper()
-	if !strings.Contains(s, old) {
-		t.Fatalf("test edit does not apply: %q not found", old)
+	if !strings.Contains(s, oldText) {
+		t.Fatalf("test edit does not apply: %q not found", oldText)
 	}
-	return strings.Replace(s, old, new, 1)
+	return strings.Replace(s, oldText, newText, 1)
 }
 
 // issue2199EmptySegmentAtEOF is the segment Vibe opens at a turn end, before

@@ -121,7 +121,8 @@ func (l *segmentLayout) checkVersion() error {
 		return fmt.Errorf("%s lists no segments", segmentLayoutName)
 	}
 	for _, s := range l.Segments {
-		if named := s.Session != ""; named != (l.SchemaVersion == segmentLayoutSeveralSessions) {
+		named := s.Session != ""
+		if named != (l.SchemaVersion == segmentLayoutSeveralSessions) {
 			return fmt.Errorf("%s: segment %s names session %q, which schema_version %d does not allow",
 				segmentLayoutName, s.Name, s.Session, l.SchemaVersion)
 		}

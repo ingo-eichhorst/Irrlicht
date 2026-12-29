@@ -67,14 +67,14 @@ func TestBuildGhostTimelines_DetectsPID0Ghost(t *testing.T) {
 		t.Errorf("proc-0 LifetimeMs = %d, want 33000", ghost.LifetimeMs)
 	}
 
-	real, ok := byID["sess-real"]
+	realTimeline, ok := byID["sess-real"]
 	if !ok {
 		t.Fatalf("no timeline for substantive session")
 	}
-	if real.IsGhost {
+	if realTimeline.IsGhost {
 		t.Errorf("sess-real should NOT be flagged IsGhost (bound a PID and worked)")
 	}
-	if !real.HadSubstantive {
+	if !realTimeline.HadSubstantive {
 		t.Errorf("sess-real should have HadSubstantive=true")
 	}
 

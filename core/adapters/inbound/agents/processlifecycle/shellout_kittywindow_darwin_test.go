@@ -133,7 +133,7 @@ func TestApplyAncestryFallbacks_UnreadableKittyWindowIsNotACompleteRead(t *testi
 	}
 
 	l, ancestry = fixture()
-	if complete := applyAncestryFallbacksVia(noAggregateBudget(), l, 4242, ancestry, unanswered); complete {
+	if applyAncestryFallbacksVia(noAggregateBudget(), l, 4242, ancestry, unanswered) {
 		t.Error("a kitten that never answered was reported as a complete read (#1537)")
 	}
 }

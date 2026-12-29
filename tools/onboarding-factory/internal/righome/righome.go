@@ -399,11 +399,11 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func truncate(s string) string {
-	const max = 60
-	if len(s) <= max {
+	const maxBytes = 60
+	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:max] + "…"
+	return s[:maxBytes] + "…"
 }
 
 // Resolved is what one relocation probe measured: with some of a row's

@@ -207,11 +207,11 @@ func TestOneLineKeepsASummaryOnItsLine(t *testing.T) {
 // TestASymlinkedDirectoryIsRead: a lane directory that is a symlink is read
 // through, not reported absent.
 func TestASymlinkedDirectoryIsRead(t *testing.T) {
-	real := writeBundle(t, map[string]string{
+	recordings := writeBundle(t, map[string]string{
 		"r.jsonl": `{"seq":1,"ts":"2026-12-17T10:00:05.000Z","kind":"transcript_new","session_id":"s"}` + "\n",
 	})
 	dir := writeBundle(t, map[string]string{"daemon.log": "2026/12/17 10:00:05 up\n"})
-	if err := os.Symlink(real, filepath.Join(dir, "recordings")); err != nil {
+	if err := os.Symlink(recordings, filepath.Join(dir, "recordings")); err != nil {
 		t.Fatal(err)
 	}
 	if l := laneOf(load(t, dir, Filter{}), LaneDaemon); l.Status != StatusPresent || l.Entries != 1 {

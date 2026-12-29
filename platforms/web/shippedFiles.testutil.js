@@ -43,7 +43,7 @@ const REFERENCING_RELS = new Set(['stylesheet', 'manifest', 'icon', 'apple-touch
 // `<script src='irrlicht.js'>` dropped irrlicht.js out of the release
 // requirement without tripping a single fail-loud guard.
 function attrValue(tag, name) {
-  const m = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i').exec(tag);
+  const m = new RegExp(String.raw`\b${name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`, 'i').exec(tag);
   if (!m) return null;
   return m[1] ?? m[2] ?? m[3] ?? null;
 }
@@ -263,12 +263,12 @@ export function parseDockerignore(source) {
 // difference decides whether a bare `snapshots` reaches platforms/web/snapshots
 // (it does not).
 function dockerignoreRegex(pattern) {
-  const cleaned = pattern.replace(/^\/+/, '').replace(/\/+$/, '');
-  const body = cleaned
+  const body = pattern
     .split('/')
+    .filter(Boolean)
     .map((segment) => {
       if (segment === '**') return '.*';
-      return segment.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]');
+      return segment.replace(/[.+^${}()|[\]\\]/g, String.raw`\$&`).replaceAll('*', '[^/]*').replaceAll('?', '[^/]');
     })
     .join('/')
     .replace(/(^|\/)\.\*\//g, '$1(?:.*/)?');
@@ -306,7 +306,7 @@ export function parseInstallShWebPayload(scriptSource) {
       wholesale.push(line.trim());
       continue;
     }
-    for (const m of unquoted.matchAll(/extract\/web\/([A-Za-z0-9_][A-Za-z0-9._-]*)/g)) {
+    for (const m of unquoted.matchAll(/extract\/web\/(\w[\w.-]*)/g)) {
       enumerated.push(m[1]);
     }
   }

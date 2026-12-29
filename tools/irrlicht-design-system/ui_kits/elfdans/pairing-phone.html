@@ -14,6 +14,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.025;
 .brand{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:18px;position:relative}
 .dot{width:8px;height:8px;border-radius:50%;background:#8B5CF6;box-shadow:0 0 20px #8B5CF6,0 0 60px rgba(139,92,246,.3);animation:breathe 3s cubic-bezier(.16,1,.3,1) infinite}
 @keyframes breathe{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.2);opacity:.7}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
 .wordmark{font-family:'DM Mono',monospace;font-weight:500;font-size:.82rem;letter-spacing:.25em;text-transform:uppercase;color:#e8ecf4}
 .wordmark b{color:#8B5CF6;font-weight:500}
 .tag{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:300;font-size:1.15rem;color:#5a6378}
@@ -25,7 +26,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.025;
 .codein .dash{color:#8B5CF6}
 .codein .caret{width:2px;height:1.6em;background:#8B5CF6;animation:blink 1.1s step-end infinite}
 @keyframes blink{50%{opacity:0}}
-.pair{appearance:none;border:0;border-radius:10px;padding:14px;font-family:'Outfit',sans-serif;font-weight:500;font-size:.95rem;color:#e8ecf4;background:linear-gradient(180deg,#8B5CF6,#6d3fe0);box-shadow:0 0 20px rgba(139,92,246,.35);cursor:pointer}
+.pair{appearance:none;border:0;border-radius:10px;padding:14px;font-family:'Outfit',sans-serif;font-weight:500;font-size:.95rem;color:#e8ecf4;background:linear-gradient(180deg,#7645e6,#6d3fe0);box-shadow:0 0 20px rgba(139,92,246,.35);cursor:pointer}
 .quiet{font-weight:300;font-size:.78rem;color:#5a6378;text-align:center}
 .quiet code{font-family:'DM Mono',monospace;font-size:.72rem;color:#c8cdd8}
 .foot{margin-top:auto;text-align:center;font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:300;font-size:.95rem;color:#5a6378}

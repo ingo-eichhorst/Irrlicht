@@ -47,7 +47,7 @@ const (
 // ephemeral key and salt — which is what lets the RFC 8291 Appendix A
 // known-answer test pin the whole pipeline byte for byte. Send wraps it
 // with fresh randomness per message.
-func encrypt(ephemeral *ecdh.PrivateKey, salt []byte, uaPublic, authSecret, payload []byte, padTo int) ([]byte, error) {
+func encrypt(ephemeral *ecdh.PrivateKey, salt, uaPublic, authSecret, payload []byte, padTo int) ([]byte, error) {
 	if len(salt) != saltLen {
 		return nil, fmt.Errorf("webpush: salt must be %d bytes, got %d", saltLen, len(salt))
 	}

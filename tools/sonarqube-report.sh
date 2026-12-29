@@ -7,7 +7,9 @@
 # Requires (auto-loaded from a repo-root .env if present, or already
 # exported):
 #   SONAR_TOKEN          Personal access token from SonarQube Cloud's
-#                         account security settings — never commit it.
+#                         account security settings — never commit it. curl
+#                         reads it from a config on stdin, so it is on no
+#                         command line, where `ps` would show it.
 #   SONAR_ORGANIZATION   This repo's SonarQube Cloud organization key.
 #   SONAR_PROJECT_KEY    This repo's SonarQube Cloud project key.
 #
@@ -38,4 +40,6 @@ API_BASE="https://sonarcloud.io/api"
 DEFAULT_ENDPOINT="issues/search?organization=${SONAR_ORGANIZATION}&componentKeys=${SONAR_PROJECT_KEY}&resolved=false&ps=100&s=SEVERITY&asc=false"
 ENDPOINT="${1:-$DEFAULT_ENDPOINT}"
 
-curl -sf -H "Authorization: Bearer ${SONAR_TOKEN}" "${API_BASE}/${ENDPOINT}" | jq .
+# printf is a shell builtin, so it does not put the token on a command line either.
+printf 'header = "Authorization: Bearer %s"\n' "$SONAR_TOKEN" |
+  curl --silent --show-error --fail --max-time 60 --config - "${API_BASE}/${ENDPOINT}" | jq .

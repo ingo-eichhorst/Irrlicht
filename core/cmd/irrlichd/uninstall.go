@@ -181,7 +181,7 @@ func printManagedFiles(w io.Writer) error {
 // this is exercised by the real registry rather than only by a synthetic case.
 func writeManagedFilePaths(w io.Writer, configs []agents.ManagedUserFile) {
 	seen := make(map[string]bool, len(configs))
-	print := func(path string) {
+	writePath := func(path string) {
 		if seen[path] {
 			return
 		}
@@ -189,9 +189,9 @@ func writeManagedFilePaths(w io.Writer, configs []agents.ManagedUserFile) {
 		fmt.Fprintln(w, path)
 	}
 	for _, c := range configs {
-		print(c.Path)
+		writePath(c.Path)
 		for _, also := range c.Also {
-			print(also)
+			writePath(also)
 		}
 	}
 }

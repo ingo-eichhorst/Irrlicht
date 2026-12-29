@@ -117,7 +117,7 @@ tool checks every log line.
   the id of a token, not the token
   (`core/cmd/irrlichtrelay/push_observer.go:498`). A refused token is not
   repeated either (`TestRefusedTokenIsLoggedWithoutTheToken`,
-  `core/cmd/irrlichtrelay/refusal_log_test.go:45`), and the secret part of a push
+  `core/cmd/irrlichtrelay/refusal_log_test.go:49`), and the secret part of a push
   address is left out (`TestSendFailureNeverRepeatsTheEndpointPath`,
   `core/cmd/irrlichtrelay/push_observer_test.go:797`).
 - **Transcript content.** Prompts, answers and tool input are not written. Where

@@ -419,7 +419,7 @@ func (s *literalScan) descendMap(lit *ast.CompositeLit, typ *ast.MapType) {
 // regression its own eighteen planted shapes could not have caught, because
 // every one of them was an ADDITION to coverage. The corpus below now pins the
 // predecessor's cases as locks for exactly that reason.
-func (s *literalScan) descend(e ast.Expr, typ ast.Expr) {
+func (s *literalScan) descend(e, typ ast.Expr) {
 	if kv, ok := e.(*ast.KeyValueExpr); ok {
 		e = kv.Value
 	}

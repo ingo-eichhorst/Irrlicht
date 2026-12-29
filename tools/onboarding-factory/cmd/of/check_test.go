@@ -278,10 +278,10 @@ func TestRecordCheckGradesStagedRunAndWritesNothing(t *testing.T) {
 		t.Fatalf("text check exit=%d, want 0 and GREEN; stdout=%s stderr=%s", code, out, errs)
 	}
 
-	if after := treeHash(t, f.repoRoot); after != repoBefore {
+	if treeHash(t, f.repoRoot) != repoBefore {
 		t.Fatal("of record check changed the repo's replaydata/")
 	}
-	if after := treeHash(t, f.staging); after != stagingBefore {
+	if treeHash(t, f.staging) != stagingBefore {
 		t.Fatal("of record check changed the staging directory")
 	}
 }

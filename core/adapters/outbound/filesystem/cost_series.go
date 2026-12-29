@@ -319,27 +319,14 @@ func seriesMetricValue(r snapshotRow, q outbound.SeriesQuery, tokens map[string]
 // short-circuits for one row. Returns true when the row was fully handled
 // here (the caller stops processing it): a pre-range row or a session's
 // first observation with no pre-range baseline both seed s's running values
-// with no delta; a row at/after the window end contributes nothing.
-//
-// go:S1871 — the pre-range and first-observation cases share an identical
-// body (advance, then report handled), but they guard on unrelated
-// conditions (time-window position vs. a missing baseline) and are kept as
-// separate cases deliberately: merging them would require reordering
-// relative to the window-end case between them, which changes behavior in
-// the degenerate q.Start > q.End case (both guards could then be true for
-// the same row, and case order decides the outcome).
+// with no delta; a row at/after the window end contributes nothing. In the
+// degenerate q.Start > q.End case a row can be both, and pre-range wins.
 func (s *seriesAgg) seedOrSkip(r snapshotRow, q outbound.SeriesQuery, cv cumulativeSnapshot) bool {
-	switch {
-	case r.TS < q.Start:
-		s.advance(cv)
-		return true
-	case r.TS >= q.End:
-		return true
-	case !s.hasPrev:
+	if r.TS < q.Start || (r.TS < q.End && !s.hasPrev) {
 		s.advance(cv)
 		return true
 	}
-	return false
+	return r.TS >= q.End
 }
 
 // accumulateGroupedDelta folds one row's contribution into out's per-key

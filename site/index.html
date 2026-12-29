@@ -227,7 +227,7 @@ nav {
   border-radius: 6px;
   color: var(--accent);
   font-weight: 400;
-  transition: all 0.3s;
+  transition: background 0.3s, border-color 0.3s, color 0.3s;
 }
 
 .nav-links .btn-nav:hover {
@@ -546,7 +546,7 @@ section {
   border-radius: 8px;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: transform 0.3s, box-shadow 0.3s;
   box-shadow: 0 4px 20px rgba(139,92,246,0.25);
 }
 
@@ -569,7 +569,7 @@ section {
   border-radius: 8px;
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: border-color 0.3s, background 0.3s, transform 0.3s;
 }
 
 .btn-secondary:hover {
@@ -637,7 +637,9 @@ section {
   background: var(--bg-card);
   border: 1px solid var(--border);
   backdrop-filter: blur(12px);
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
 }
@@ -1486,6 +1488,27 @@ footer {
   to   { opacity: 1; transform: translateY(0); }
 }
 
+/* ─── Reduced motion ─── */
+/* What a movement would have ended in, shown from the start. Colours still fade. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .nav-logo .sparkle,
+  .dot-working, .dot-waiting, .dot-ready,
+  .orb-working, .orb-waiting, .orb-ready { animation: none; }
+  .hero-subtitle-top,
+  .hero h1,
+  .hero-meaning,
+  .hero p.tagline,
+  .session-viz,
+  .hero-install,
+  .hero-cta { opacity: 1; animation: none; }
+  .btn-primary { transition: box-shadow 0.3s; }
+  .btn-secondary { transition: border-color 0.3s, background 0.3s; }
+  .feature-card { transition: border-color 0.4s, box-shadow 0.4s; }
+  .pain-card { transition: border-color 0.3s; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 720px) {
   .nav-hide-sm { display: none; }
@@ -1896,42 +1919,42 @@ footer {
     <div class="features-grid reveal">
       <div class="feature-card">
         <div class="feature-icon fi-purple">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="3"/><path d="M10 2v3m0 10v3M2 10h3m10 0h3M4.22 4.22l2.12 2.12m7.32 7.32l2.12 2.12M4.22 15.78l2.12-2.12m7.32-7.32l2.12-2.12"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="3"/><path d="M10 2v3m0 10v3M2 10h3m10 0h3M4.22 4.22l2.12 2.12m7.32 7.32l2.12 2.12M4.22 15.78l2.12-2.12m7.32-7.32l2.12-2.12"/></svg>
         </div>
         <h3>Real-Time Monitoring</h3>
         <p>Sub-second state detection via kqueue file watching and process-exit monitoring. See every state change the moment it happens.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon fi-orange">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="6" width="14" height="10" rx="2"/><path d="M6 10h2m2 0h4M6 13h8"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="6" width="14" height="10" rx="2"/><path d="M6 10h2m2 0h4M6 13h8"/></svg>
         </div>
         <h3>Context Pressure</h3>
         <p>Track context window utilization across models. Get notified at a threshold you set &mdash; a percentage (default 80%) or an absolute token count &mdash; before auto-compaction hits.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon fi-green">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2L3 7v6l7 5 7-5V7l-7-5z"/><path d="M10 12V7m0 0L7 9m3-2l3 2"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2L3 7v6l7 5 7-5V7l-7-5z"/><path d="M10 12V7m0 0L7 9m3-2l3 2"/></svg>
         </div>
         <h3>Cost Estimation</h3>
         <p>Per-session and per-project cost tracking based on model pricing and token breakdown. The History view adds spend over time, attribution by project, branch, and model, and a projection of where you're headed.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon fi-purple">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="10" r="4"/><circle cx="13" cy="10" r="4"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="10" r="4"/><circle cx="13" cy="10" r="4"/></svg>
         </div>
         <h3>Multi-Agent Support</h3>
         <p>Claude Code, OpenAI Codex, Pi, and more. Monitors all your AI coding agents from one unified interface.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon fi-orange">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3v14M5 7h8a2 2 0 010 4H5"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3v14M5 7h8a2 2 0 010 4H5"/></svg>
         </div>
         <h3>Git-Aware</h3>
         <p>Detects branch, project name, and worktree context. Sessions grouped by project in the menu bar.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon fi-green">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2a8 8 0 110 16 8 8 0 010-16z"/><path d="M10 6v4l3 2"/></svg>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2a8 8 0 110 16 8 8 0 010-16z"/><path d="M10 6v4l3 2"/></svg>
         </div>
         <h3>Zero Configuration</h3>
         <p>One-click setup. Install the daemon and the app — it detects your agents and shows exactly what it wants to read or install; approve once and it wires itself up.</p>
@@ -1988,7 +2011,7 @@ footer {
       <p>MIT licensed. Contributions welcome. Read the docs, file an issue, or submit a pull request.</p>
       <div class="oss-links">
         <a href="https://github.com/ingo-eichhorst/Irrlicht" class="btn-primary">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
           View on GitHub
         </a>
         <a href="docs/" class="btn-secondary">Documentation</a>
@@ -2183,6 +2206,9 @@ function copyInstallCmd(btn) {
 <!-- ─── Scroll reveal ─── -->
 <script>
 (function() {
+  // The style sheet shows .reveal from the start for a reader who asked for less motion.
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
   function revealChild(child, i) {
     child.style.transitionDelay = `${i * 0.08}s`;
     child.style.opacity = '0';

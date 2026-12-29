@@ -26,7 +26,7 @@ import (
 // context.Background() inside the adapter, so neither bound existed and this
 // handler could hold a connection for `N x 30s` on a server whose WriteTimeout
 // is deliberately 0.
-func serveHistoryDoraChart(ctx context.Context, w http.ResponseWriter, git historyGitReader, sessions historySessionLister, project, rangeKey string, start, end int64) {
+func serveHistoryDoraChart(ctx context.Context, w http.ResponseWriter, git historyGitReader, sessions historySessionLister, project string, hq historyQuery) {
 	if project == "" {
 		http.Error(w, "chart=dora requires ?project=<name>", http.StatusBadRequest)
 		return
@@ -36,18 +36,18 @@ func serveHistoryDoraChart(ctx context.Context, w http.ResponseWriter, git histo
 		return
 	}
 
-	result, err := services.ComputeDoraMetrics(ctx, git, sessions, project, start, end)
+	result, err := services.ComputeDoraMetrics(ctx, git, sessions, project, hq.start, hq.end)
 	if err != nil {
 		http.Error(w, errInternalErrorMsg, http.StatusInternalServerError)
 		return
 	}
 
 	writeHistoryJSON(w, historyDoraResponse{
-		Range:               rangeKey,
+		Range:               hq.rangeKey,
 		Chart:               "dora",
 		Project:             project,
-		Start:               start,
-		End:                 end,
+		Start:               hq.start,
+		End:                 hq.end,
 		Available:           result.Available,
 		Message:             result.Message,
 		DeploymentFrequency: toDoraMetric(result.DeploymentFrequency),
@@ -176,7 +176,7 @@ func serveNonCostHistoryChart(w http.ResponseWriter, r *http.Request, hq history
 		writeHistoryJSON(w, buildYieldResponse(hq.rangeKey, hq.group, hq.start, hq.end, deps.sessions))
 	case "dora":
 		// A per-project period summary computed from git on request (#951).
-		serveHistoryDoraChart(r.Context(), w, deps.git, deps.sessions, r.URL.Query().Get("project"), hq.rangeKey, hq.start, hq.end)
+		serveHistoryDoraChart(r.Context(), w, deps.git, deps.sessions, r.URL.Query().Get("project"), hq)
 	case "agents":
 		serveHistoryAgentsChart(w, deps.concurrency, hq.rangeKey, hq.scopeEcho, hq.seriesQuery)
 	case "state":

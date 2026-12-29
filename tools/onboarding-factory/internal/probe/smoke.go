@@ -304,15 +304,15 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// readTail returns at most the last max bytes of a file.
-func readTail(path string, max int64) string {
+// readTail returns at most the last maxBytes bytes of a file.
+func readTail(path string, maxBytes int64) string {
 	f, err := os.Open(path) // #nosec G304 -- inside the probe's own temp base
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.Size() > max {
-		_, _ = f.Seek(-max, io.SeekEnd)
+	if st, err := f.Stat(); err == nil && st.Size() > maxBytes {
+		_, _ = f.Seek(-maxBytes, io.SeekEnd)
 	}
 	b, _ := io.ReadAll(f)
 	return string(b)

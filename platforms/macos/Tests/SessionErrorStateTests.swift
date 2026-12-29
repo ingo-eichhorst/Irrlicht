@@ -141,7 +141,7 @@ final class SessionErrorStateTests: XCTestCase {
         """)
         let e = try XCTUnwrap(s.error)
         XCTAssertEqual(e.phase, "retrying")
-        XCTAssertEqual(e.class, "rate_limit")
+        XCTAssertEqual(e.errorClass, "rate_limit")
         XCTAssertEqual(e.message, "Overloaded")
         XCTAssertEqual(e.httpStatus, 429)
         XCTAssertEqual(e.attempt, 3)

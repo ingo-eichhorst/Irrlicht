@@ -33,7 +33,7 @@ import (
 // permission from one gated on any permission at all (issue #1475).
 type keyedGranter map[string]bool
 
-func (g keyedGranter) Granted(_ string, key string) bool { return g[key] }
+func (g keyedGranter) Granted(_, key string) bool { return g[key] }
 
 func TestRequireConsent_DeclaresEveryKeyInOrder(t *testing.T) {
 	c := RequireConsent(keyedGranter{}, "agent-x", "hooks", "transcripts", "statusline")

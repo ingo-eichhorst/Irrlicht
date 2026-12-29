@@ -6,7 +6,7 @@ import (
 )
 
 // estChild builds a working child of parentID carrying the given estimate/eta.
-func estChild(parentID string, state string, est *TaskEstimate, eta *int64) *SessionState {
+func estChild(parentID, state string, est *TaskEstimate, eta *int64) *SessionState {
 	return &SessionState{
 		SessionID:       parentID + "-child",
 		ParentSessionID: parentID,

@@ -1218,7 +1218,7 @@ export function autonomyKeyColor(kind, cs) {
   const token = AUTONOMY_MARK_TOKENS[kind];
   if (!token) return '';
   const [cssVar, fallback] = token;
-  return ((cs && cs.getPropertyValue(cssVar)) || fallback).trim();
+  return (cs?.getPropertyValue(cssVar) || fallback).trim();
 }
 
 // Every mark's colour. ONE HUE throughout: the band, its edges and the bars are
@@ -1719,9 +1719,8 @@ export function autonomyPanelTooltip(point, ts, windowSeconds) {
   // A bucket a long run merely crossed carries a bar and no line point. Saying
   // "longest 0s" there would claim a run of no length; the honest reading is
   // that something was working and nothing finished.
-  parts.push(longest > 0
-    ? 'longest ' + autonomyDuration(longest) + (point.running ? ' (still going)' : '')
-    : 'nothing finished');
+  const stillGoing = point.running ? ' (still going)' : '';
+  parts.push(longest > 0 ? 'longest ' + autonomyDuration(longest) + stillGoing : 'nothing finished');
   const atOnce = autonomyConcurrencyLabel(point.peak, point.peak_top, point.peak_sub, point.peak_split);
   if (atOnce) parts.push(atOnce);
   return parts.join(' · ');

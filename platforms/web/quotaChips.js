@@ -230,7 +230,7 @@ function setHiddenQuotaAccounts(hidden) {
 // too, and quota.parity.test.js compares it with the Claude Code panel's
 // bucketing. Exported for quotaChips.test.js.
 export function visibleChips(chips, hidden) {
-  return chips.filter((c) => !Object.prototype.hasOwnProperty.call(hidden, c.key));
+  return chips.filter((c) => !Object.hasOwn(hidden, c.key));
 }
 
 // One Settings row per account: every bucket reporting now, plus every
@@ -270,7 +270,7 @@ function liveAccountRow(chip, hidden) {
     key: chip.key,
     label: chipTierLabel(chip, true) + ' · ' + accountSuffix(chip),
     tierLabel: chipTierLabel(chip, false) || '',
-    hidden: Object.prototype.hasOwnProperty.call(hidden, chip.key),
+    hidden: Object.hasOwn(hidden, chip.key),
   };
 }
 
@@ -594,7 +594,7 @@ function shortAmount(value, max) {
   const forms = [value.toFixed(2), down(1)];
   const scale = [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']].find(([size]) => Math.abs(value) >= size);
   if (scale) forms.push((Math.floor(value / (scale[0] / 10)) / 10).toFixed(1) + scale[1], down(scale[0]) + scale[1]);
-  return forms.find((f) => f.length <= max) || forms[forms.length - 1];
+  return forms.find((f) => f.length <= max) || forms.at(-1);
 }
 
 // The selected time frame's "/d" suffix, for a spend figure.
@@ -705,7 +705,7 @@ const MAX_QUOTA_CHIPS_BESIDE_OVERFLOW = 4;
 //   tight   (3)  bars flex down to a floor so the chips share the width
 //   dense   (4+) flexible bars, and the 5h/7d window labels drop too
 export function quotaChipLayout(count) {
-  const n = Math.max(0, count | 0);
+  const n = Math.max(0, Math.trunc(count));
   const visible = n > MAX_INLINE_QUOTA_CHIPS ? MAX_QUOTA_CHIPS_BESIDE_OVERFLOW : n;
   let density = 'dense';
   if (n <= 1) density = 'regular';

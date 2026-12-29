@@ -464,12 +464,12 @@ final class HistoryAutonomyTests: XCTestCase {
                                   ("bandThin", AutonomyPalette.bandThin),
                                   ("edge", AutonomyPalette.edge)] {
                 let mark = rgb(color, appearance)
-                let where_ = "\(appearance.name.rawValue)/\(name)"
-                XCTAssertEqual(line.r, mark.r, accuracy: 0.02, "\(where_): red")
-                XCTAssertEqual(line.g, mark.g, accuracy: 0.02, "\(where_): green")
-                XCTAssertEqual(line.b, mark.b, accuracy: 0.02, "\(where_): blue")
+                let place = "\(appearance.name.rawValue)/\(name)"
+                XCTAssertEqual(line.r, mark.r, accuracy: 0.02, "\(place): red")
+                XCTAssertEqual(line.g, mark.g, accuracy: 0.02, "\(place): green")
+                XCTAssertEqual(line.b, mark.b, accuracy: 0.02, "\(place): blue")
                 XCTAssertLessThan(mark.a, line.a,
-                                  "\(where_): a second reading at the line's full strength competes " +
+                                  "\(place): a second reading at the line's full strength competes " +
                                   "with the line it belongs to")
             }
         }

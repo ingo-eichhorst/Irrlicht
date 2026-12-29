@@ -419,6 +419,20 @@ func (s *PermissionService) Start(ctx context.Context) {
 		}
 		s.log.LogInfo("permissions", "", grantAllSummary(granted, scopedOut, explicit))
 	}
+	effects := s.grantedEffectsLocked()
+	runPoller := s.needsDetectionLocked()
+	s.mu.Unlock()
+
+	s.runEffects(effects)
+
+	if runPoller {
+		go s.runDetectionLoop(ctx)
+	}
+}
+
+// grantedEffectsLocked lists one effect per granted permission. The caller
+// holds s.mu.
+func (s *PermissionService) grantedEffectsLocked() []pendingEffect {
 	var effects []pendingEffect
 	for _, a := range s.agents {
 		for _, p := range a.Permissions {
@@ -427,14 +441,13 @@ func (s *PermissionService) Start(ctx context.Context) {
 			}
 		}
 	}
-	runPoller := s.hasLive != nil && s.mode != config.PermissionModeGrantAll && s.anyPendingLocked()
-	s.mu.Unlock()
+	return effects
+}
 
-	s.runEffects(effects)
-
-	if runPoller {
-		go s.runDetectionLoop(ctx)
-	}
+// needsDetectionLocked reports whether the detection poller has anything to
+// look for; Start's doc says when it does not. The caller holds s.mu.
+func (s *PermissionService) needsDetectionLocked() bool {
+	return s.hasLive != nil && s.mode != config.PermissionModeGrantAll && s.anyPendingLocked()
 }
 
 // grantAllSummary is the log line Start writes after grant-all: the plain

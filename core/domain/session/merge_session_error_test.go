@@ -150,7 +150,7 @@ func TestSessionError_RetryInSerializesWithItsUnitNamed(t *testing.T) {
 // silently drop the retry delay — one-directional plumbing, the same class of
 // bug as a field missing from the merge allowlist.
 func TestSessionError_JSONRoundTrips(t *testing.T) {
-	status, attempt, max := 429, 3, 10
+	status, attempt, maxAttempts := 429, 3, 10
 	d := 616452004 * time.Nanosecond
 	original := &SessionError{
 		Phase:       ErrorPhaseRetrying,
@@ -158,7 +158,7 @@ func TestSessionError_JSONRoundTrips(t *testing.T) {
 		Message:     "slow down",
 		HTTPStatus:  &status,
 		Attempt:     &attempt,
-		MaxAttempts: &max,
+		MaxAttempts: &maxAttempts,
 		RetryIn:     &d,
 	}
 

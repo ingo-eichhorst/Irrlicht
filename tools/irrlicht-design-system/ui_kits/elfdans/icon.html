@@ -27,7 +27,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.025;
 </head>
 <body>
 <div class="wrap">
-  <svg width="0" height="0" style="position:absolute">
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute">
     <defs>
       <radialGradient id="halo" cx="50%" cy="62%" r="48%">
         <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.55"/><stop offset="35%" stop-color="#8B5CF6" stop-opacity="0.35"/><stop offset="100%" stop-color="#4c1d95" stop-opacity="0"/>
@@ -44,22 +44,22 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.025;
   <div class="variants">
     <div class="variant">
       <div class="pair">
-        <div class="tile a"><svg><use href="#wisp"/></svg></div>
-        <div class="tile a small"><svg><use href="#wisp"/></svg></div>
+        <div class="tile a"><svg role="img" aria-label="Wisp mark, flat navy"><use href="#wisp"/></svg></div>
+        <div class="tile a small"><svg role="img" aria-label="Wisp mark, flat navy, small"><use href="#wisp"/></svg></div>
       </div>
       <div class="vname">flat navy</div>
     </div>
     <div class="variant">
       <div class="pair">
-        <div class="tile b"><svg><use href="#wisp"/></svg></div>
-        <div class="tile b small"><svg><use href="#wisp"/></svg></div>
+        <div class="tile b"><svg role="img" aria-label="Wisp mark, glow ground"><use href="#wisp"/></svg></div>
+        <div class="tile b small"><svg role="img" aria-label="Wisp mark, glow ground, small"><use href="#wisp"/></svg></div>
       </div>
       <div class="vname">glow ground</div>
     </div>
     <div class="variant">
       <div class="pair">
-        <div class="tile c"><svg><use href="#wisp"/></svg></div>
-        <div class="tile c small"><svg><use href="#wisp"/></svg></div>
+        <div class="tile c"><svg role="img" aria-label="Wisp mark, hairline ring"><use href="#wisp"/></svg></div>
+        <div class="tile c small"><svg role="img" aria-label="Wisp mark, hairline ring, small"><use href="#wisp"/></svg></div>
       </div>
       <div class="vname">hairline ring</div>
     </div>

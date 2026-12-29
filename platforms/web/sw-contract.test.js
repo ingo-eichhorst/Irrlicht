@@ -190,7 +190,7 @@ describe('the diagnostic push collapse key (arc42 §8.3, §8.6)', () => {
     expect(topic).not.toBe(summary)
     expect(topic.startsWith(daemonPrefix)).toBe(false)
     // The third and largest slice of the topic space — `Topic: id`
-    // (engine.go:338) — is deliberately left unasserted, because it is not
+    // (engine.go:365) — is deliberately left unasserted, because it is not
     // pattern-checkable. A session id is whatever the adapter reports: a UUID
     // for Claude Code, `ses_*` for opencode. Nothing can exclude one that
     // happens to equal this literal, so the guarantee there is the literal's

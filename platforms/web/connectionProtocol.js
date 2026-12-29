@@ -55,7 +55,7 @@ export function aggregateConnState(states) {
 // half: a source nobody can reach may come back on its own, a rejected token
 // never will. Pure; exported for tests.
 export function disconnectedBannerText(states) {
-  if (states && states.includes('unauthorized')) {
+  if (states?.includes('unauthorized')) {
     return 'Disconnected — this source rejected the token. Add or correct it in Settings → Sources.';
   }
   return 'Disconnected — no configured source is reachable. Check that the daemon (or relay) is running.';

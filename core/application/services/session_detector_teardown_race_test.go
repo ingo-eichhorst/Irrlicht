@@ -36,8 +36,8 @@ import (
 // the gap's exact size. Confirmed red against pre-fix behavior: reverting
 // the fix (the deletedStates cache in session_detector.go/
 // session_detector_helpers.go, the OnSessionRemoved wiring in
-// pid_manager.go, dispatchHookActivity's Terminal flag, and processActivity's
-// revive branch) while keeping this test makes it fail with "last saved
+// pid_manager.go, dispatchHookActivity's Terminal flag, and the revival, now in
+// claimTombstone) while keeping this test makes it fail with "last saved
 // state = "", want "ready"" — the Stop hook is dropped and repo.Save is never
 // called for this session again.
 func TestSessionDetector_LateStopHookAfterProcessExit_SettlesToReady(t *testing.T) {

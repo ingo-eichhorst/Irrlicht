@@ -303,12 +303,12 @@ func TestInstallLeavesAPiWrittenSettingsFileUntouched(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(agentDir, extensionsDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	real, err := os.ReadFile(filepath.Join("testdata", "real-pi-settings.json"))
+	captured, err := os.ReadFile(filepath.Join("testdata", "real-pi-settings.json"))
 	if err != nil {
 		t.Fatalf("reading the captured pi settings fixture: %v", err)
 	}
 	settings := filepath.Join(agentDir, "settings.json")
-	if err := os.WriteFile(settings, real, 0o600); err != nil {
+	if err := os.WriteFile(settings, captured, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A second extension in the same directory, as a `pi install`-populated

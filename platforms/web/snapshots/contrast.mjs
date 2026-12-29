@@ -50,7 +50,7 @@ export function composite(hex, alpha, bg) {
 function parseHex(hex) {
   const h = hex.trim().replace(/^#/, '')
   if (!/^[0-9a-fA-F]{6}$/.test(h)) throw new Error(`not a #RRGGBB colour: ${hex}`)
-  return [h.slice(0, 2), h.slice(2, 4), h.slice(4, 6)].map(p => parseInt(p, 16))
+  return [h.slice(0, 2), h.slice(2, 4), h.slice(4, 6)].map(p => Number.parseInt(p, 16))
 }
 
 /**
@@ -65,7 +65,7 @@ function parseHex(hex) {
 export function readToken(css, blockRe, name) {
   const block = css.match(blockRe)
   if (!block) throw new Error(`no CSS block matched ${blockRe}`)
-  const decl = block[0].match(new RegExp(`--${name}:\\s*([^;]+);`))
+  const decl = block[0].match(new RegExp(String.raw`--${name}:\s*([^;]+);`))
   if (!decl) throw new Error(`no --${name} declaration inside the block matched by ${blockRe}`)
   return decl[1].trim()
 }
@@ -114,7 +114,7 @@ export function stateContrasts(css = readCss()) {
 }
 
 // Only print when run directly, so importing the helpers costs nothing.
-if (process.argv[1] && process.argv[1].endsWith('contrast.mjs')) {
+if (process.argv[1]?.endsWith('contrast.mjs')) {
   const pad = (s, n) => String(s).padEnd(n)
   console.log(pad('theme', 7) + pad('state', 9) + pad('hex', 10) + pad('wash', 10) + pad('vs wash', 10) + 'vs surface')
   for (const r of stateContrasts()) {

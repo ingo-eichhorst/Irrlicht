@@ -95,7 +95,7 @@ func TestUnifiedParser_CallbackKinds(t *testing.T) {
 			ev := parse(&Parser{}, record(t, "callback_registered", map[string]any{
 				"callback_id": "cb-" + kind, "kind": kind, "routing": map[string]any{"createdAt": 1795962646677},
 			}))
-			if open := len(ev.PermissionRequestIDs) == 1; open != wantOpen {
+			if (len(ev.PermissionRequestIDs) == 1) != wantOpen {
 				t.Fatalf("callback kind %q → requests %v, want open=%v", kind, ev.PermissionRequestIDs, wantOpen)
 			}
 		})
@@ -124,7 +124,7 @@ func TestUnifiedParser_FailureEndsTheTurnWithAnError(t *testing.T) {
 			if ev.EventType != "turn_done" {
 				t.Fatalf("EventType = %q, want turn_done", ev.EventType)
 			}
-			if got := ev.SessionError != nil; got != tc.wantError {
+			if (ev.SessionError != nil) != tc.wantError {
 				t.Fatalf("SessionError = %+v, want present=%v", ev.SessionError, tc.wantError)
 			}
 			notTerminal := tc.wantError && (ev.SessionError.Phase != tailer.ErrorPhaseTerminal || ev.SessionError.Message == "")

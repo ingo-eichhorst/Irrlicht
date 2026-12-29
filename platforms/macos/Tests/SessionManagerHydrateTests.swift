@@ -123,7 +123,7 @@ final class HeldSessionsProtocol: URLProtocol {
         p.client?.urlProtocol(p, didFailWithError: URLError(.cannotConnectToHost))
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canInit(with _: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() { Self.lock.lock(); Self.held.append(self); Self.lock.unlock() }
     override func stopLoading() {

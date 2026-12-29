@@ -351,8 +351,7 @@ func newRecordEvaluation(assertion RecordAssertion, count int) *recordEvaluation
 
 func (evaluation *recordEvaluation) checkRelated(
 	requirement *RelatedRecordAssertion,
-	matched []map[string]any,
-	records []map[string]any,
+	matched, records []map[string]any,
 ) {
 	if requirement == nil {
 		return
@@ -425,11 +424,11 @@ func allFieldsContain(records []map[string]any, valuePath, containerPath string)
 	return true
 }
 
-func recordMatches(record map[string]any, where map[string]any, contains map[string]string) bool {
+func recordMatches(record, where map[string]any, contains map[string]string) bool {
 	return recordValuesEqual(record, where) && recordValuesContain(record, contains)
 }
 
-func recordValuesEqual(record map[string]any, expectedValues map[string]any) bool {
+func recordValuesEqual(record, expectedValues map[string]any) bool {
 	for path, expected := range expectedValues {
 		actual, ok := valueAtPath(record, path)
 		if !ok || !reflect.DeepEqual(actual, expected) {

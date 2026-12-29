@@ -16,6 +16,7 @@ body::before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.025;
 .device{display:flex;align-items:center;gap:12px}
 .dot{width:8px;height:8px;border-radius:50%;background:#34C759;box-shadow:0 0 12px rgba(52,199,89,.5);animation:breathe 3.2s cubic-bezier(.16,1,.3,1) infinite}
 @keyframes breathe{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.2);opacity:.7}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
 .device .name{font-weight:500;font-size:.95rem;color:#e8ecf4}
 .device .meta{font-family:'DM Mono',monospace;font-size:.7rem;letter-spacing:.1em;color:#5a6378}
 .health{display:flex;flex-direction:column;gap:8px;margin-top:14px;border-top:1px solid rgba(200,205,216,.06);padding-top:12px}

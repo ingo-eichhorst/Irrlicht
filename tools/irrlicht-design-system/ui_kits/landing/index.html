@@ -54,6 +54,7 @@ main{max-width:1080px;margin:0 auto;padding:0 48px;position:relative;z-index:2}
 .light:nth-child(2) .orb{animation-delay:-1.3s}
 .light:nth-child(3) .orb{animation-delay:-2.6s}
 @keyframes breathe{0%,100%{transform:scale(1);filter:brightness(1)}50%{transform:scale(1.05);filter:brightness(1.15)}}
+@media (prefers-reduced-motion:reduce){.orb{animation:none}}
 .light .label{font-family:var(--mono);font-size:11px;letter-spacing:0.3em;text-transform:uppercase;color:var(--text-bright);font-weight:500}
 .light .caption{font-family:var(--serif);font-style:italic;font-weight:300;font-size:16px;color:var(--muted);max-width:220px;line-height:1.4}
 

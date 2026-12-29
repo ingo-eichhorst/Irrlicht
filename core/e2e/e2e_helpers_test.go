@@ -68,11 +68,11 @@ func defaultSessionDetectorDeps(repo outbound.SessionRepository) services.Sessio
 func realTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	real, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatalf("EvalSymlinks(%s): %v", dir, err)
 	}
-	return real
+	return resolved
 }
 
 func waitForSession(repo *memRepo, id string, timeout time.Duration) bool {

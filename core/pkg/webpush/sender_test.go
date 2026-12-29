@@ -152,8 +152,8 @@ func TestSend_AgainstFakePushService(t *testing.T) {
 	if want := now.Add(12 * time.Hour).Unix(); claims.Exp != want {
 		t.Errorf("exp %d, want now+12h = %d", claims.Exp, want)
 	}
-	if cap := now.Add(24 * time.Hour).Unix(); claims.Exp > cap {
-		t.Errorf("exp %d exceeds the RFC 8292 §2 24-hour cap %d", claims.Exp, cap)
+	if latest := now.Add(24 * time.Hour).Unix(); claims.Exp > latest {
+		t.Errorf("exp %d exceeds the RFC 8292 §2 24-hour cap %d", claims.Exp, latest)
 	}
 	if claims.Sub != "mailto:ops@example.com" {
 		t.Errorf("sub %q, want the Sender.Subject", claims.Sub)

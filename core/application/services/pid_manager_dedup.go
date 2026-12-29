@@ -70,7 +70,7 @@ func (pm *PIDManager) retireSamePIDDuplicate(tag string, victim *session.Session
 // retireSamePIDDuplicate, which records transcript_removed first when the
 // victim's adapter declares a SharedPIDOwner — there the removal is a session
 // ending, not a bookkeeping row (#2077).
-func (pm *PIDManager) removeSessionUntracked(tag string, s *session.SessionState, msg string, supersededBy string) {
+func (pm *PIDManager) removeSessionUntracked(tag string, s *session.SessionState, msg, supersededBy string) {
 	pm.log.LogInfo(tag, s.SessionID, msg)
 	if supersededBy != "" && pm.onSessionSuperseded != nil {
 		pm.onSessionSuperseded(s.SessionID, supersededBy)

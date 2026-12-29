@@ -486,11 +486,11 @@ func turnMarkerFromLine(raw map[string]any, anchor time.Time) (TurnMarker, bool)
 // multi-line prompt fits a single-line title attribute. Replaces both
 // "\r\n" and "\n" with "↵ " so the user can still see paragraph breaks
 // in the tooltip without it growing vertically.
-func truncateForTooltip(s string, max int) string {
+func truncateForTooltip(s string, maxBytes int) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\n", "↵ ")
-	if len(s) > max {
-		return s[:max-1] + "…"
+	if len(s) > maxBytes {
+		return s[:maxBytes-1] + "…"
 	}
 	return s
 }

@@ -28,7 +28,7 @@ func resetLiveTable(t *testing.T) {
 	})
 }
 
-func writeProcFile(t *testing.T, root string, pid, name, content string) {
+func writeProcFile(t *testing.T, root, pid, name, content string) {
 	t.Helper()
 	dir := filepath.Join(root, pid)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -28,7 +28,7 @@ func TestZaiAccountAPI_SweeperIsBuiltWhenThePartsAre(t *testing.T) {
 }
 
 func TestZaiAccountAPI_NoSweeperWithoutParts(t *testing.T) {
-	if got := newZaiAccountAPI(services.NewAccountPoller(), nil, nil).sweeper(nil, nil, nil, e2eLog{}); got != nil {
+	if newZaiAccountAPI(services.NewAccountPoller(), nil, nil).sweeper(nil, nil, nil, e2eLog{}) != nil {
 		t.Fatal("sweeper() built a sweep with nothing to poll through")
 	}
 }

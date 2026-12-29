@@ -21,7 +21,7 @@ import (
 // handed to the API — the same aliasing class as the mockRepo race behind the
 // recurring services -race flakes.
 func TestConvertSessionError_DeepCopiesPointerFields(t *testing.T) {
-	status, attempt, max := 429, 1, 10
+	status, attempt, maxAttempts := 429, 1, 10
 	delay := 616 * time.Millisecond
 	src := &tailer.SessionError{
 		Phase:       tailer.ErrorPhaseRetrying,
@@ -29,7 +29,7 @@ func TestConvertSessionError_DeepCopiesPointerFields(t *testing.T) {
 		Message:     "slow down",
 		HTTPStatus:  &status,
 		Attempt:     &attempt,
-		MaxAttempts: &max,
+		MaxAttempts: &maxAttempts,
 		RetryIn:     &delay,
 	}
 
@@ -39,7 +39,7 @@ func TestConvertSessionError_DeepCopiesPointerFields(t *testing.T) {
 	}
 
 	// The next tailer pass climbs the retry ladder, in place.
-	status, attempt, max = 503, 7, 20
+	status, attempt, maxAttempts = 503, 7, 20
 	delay = 9 * time.Second
 
 	if *got.HTTPStatus != 429 || *got.Attempt != 1 || *got.MaxAttempts != 10 {

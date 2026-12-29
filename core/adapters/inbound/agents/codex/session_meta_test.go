@@ -89,13 +89,13 @@ func TestSessionIDFromPath_SegmentFileMapsToItsThread(t *testing.T) {
 // guard: a path that resolves to a real, readable session_meta file is still
 // refused when a literal ".." got into it, so neither extractor opens it.
 func TestSessionMetaPayload_RejectsParentTraversal(t *testing.T) {
-	real := writeSessionMeta(t, `{"type":"session_meta","payload":{"id":"`+childThreadID+`","thread_source":"subagent","parent_thread_id":"`+parentThreadID+`"}}`)
-	dir := filepath.Dir(real)
+	metaPath := writeSessionMeta(t, `{"type":"session_meta","payload":{"id":"`+childThreadID+`","thread_source":"subagent","parent_thread_id":"`+parentThreadID+`"}}`)
+	dir := filepath.Dir(metaPath)
 	// dir/../<dir base>/<file> resolves to the same file, so only the guard —
 	// not a failing open — can make the extractors return empty. Assembled by
 	// hand because filepath.Join would Clean the ".." straight back out.
 	sep := string(filepath.Separator)
-	traversal := dir + sep + ".." + sep + filepath.Base(dir) + sep + filepath.Base(real)
+	traversal := dir + sep + ".." + sep + filepath.Base(dir) + sep + filepath.Base(metaPath)
 	if _, err := os.Stat(traversal); err != nil {
 		t.Fatalf("setup: traversal path should resolve to the real file: %v", err)
 	}

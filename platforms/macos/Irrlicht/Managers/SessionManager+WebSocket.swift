@@ -59,7 +59,7 @@ extension SessionManager {
         await hydrateSessions()
         await refreshPermissions()
 
-        guard let url = URL(string: "\(DaemonEndpoint.wsBase)/api/v1/sessions/stream") else { return }
+        guard let url = URL(string: DaemonEndpoint.wsBase + DaemonEndpoint.sessionsStreamPath) else { return }
         let task = localURLSession.webSocketTask(with: url)
         webSocketTask = task
         task.resume()

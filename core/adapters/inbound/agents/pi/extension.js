@@ -65,14 +65,14 @@ const IRRLICHT_BEACON = "__IRRLICHT_BEACON_COMMAND__";
 // transcript alone only implies.
 const IRRLICHT_EVENT = "agent_settled";
 
-export default function (pi) {
+export default function irrlicht(pi) {
 	pi.on(IRRLICHT_EVENT, (_event, ctx) => {
 		// getSessionFile() is undefined for an ephemeral session (pi run with
 		// no session file). There is no transcript for irrlicht to correlate
 		// to in that case, so there is nothing to report.
 		let transcriptPath;
 		try {
-			transcriptPath = ctx && ctx.sessionManager && ctx.sessionManager.getSessionFile();
+			transcriptPath = ctx?.sessionManager?.getSessionFile();
 		} catch {
 			return;
 		}

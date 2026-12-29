@@ -492,7 +492,7 @@ func TestParser_FullWrappedTranscript_MetadataAndWaitingState(t *testing.T) {
 // carries both blocks, where total_token_usage grows monotonically while
 // last_token_usage reflects the size of just the most recent turn.
 func TestParser_MultiTurnTokenCount_UsesPerTurnSnapshot(t *testing.T) {
-	mkTokenCount := func(offset int, lastInput, lastOutput, totalCumulative int) map[string]interface{} {
+	mkTokenCount := func(offset, lastInput, lastOutput, totalCumulative int) map[string]interface{} {
 		return map[string]interface{}{
 			"timestamp": ts(offset),
 			"type":      "event_msg",

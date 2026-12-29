@@ -397,7 +397,7 @@ func readAgentSnapshotState() agentSnapshotState {
 //
 // A no-op write is skipped so the ordinary daemon start does not churn the
 // file — this runs on every Apply, and Apply runs on every boot.
-func writeAgentSnapshotState(configPath string, version string, verdict refreshVerdict) error {
+func writeAgentSnapshotState(configPath, version string, verdict refreshVerdict) error {
 	path, err := agentSnapshotStatePath()
 	if err != nil {
 		return err

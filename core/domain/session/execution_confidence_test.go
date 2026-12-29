@@ -221,10 +221,10 @@ func TestApplyExecutionConfidence_DecisiveIsHighAndNotLow(t *testing.T) {
 
 func TestHedgeSamplePlus(t *testing.T) {
 	a := &HedgeSample{Weight: 1, Words: 10}
-	if got := (*HedgeSample)(nil).Plus(a); got != a {
+	if (*HedgeSample)(nil).Plus(a) != a {
 		t.Error("nil.Plus(a) != a")
 	}
-	if got := a.Plus(nil); got != a {
+	if a.Plus(nil) != a {
 		t.Error("a.Plus(nil) != a")
 	}
 	if got := a.Plus(&HedgeSample{Weight: 2, Words: 5}); got.Weight != 3 || got.Words != 15 {

@@ -124,14 +124,14 @@ func TestVersionArms_PassACorrectDeclaration(t *testing.T) {
 // open on every comparison, so the declaration looks like a gate while gating
 // nothing — the failure mode the whole family is about.
 func TestVersionArm_FloorIsParseable(t *testing.T) {
-	for name, min := range map[string]string{
+	for name, floor := range map[string]string{
 		"two_field_version": "2.1",
 		"not_a_version":     "latest",
 	} {
 		t.Run(name, func(t *testing.T) {
-			rec := observe(t, func(at armT) { assertFloorParses(at, min) })
+			rec := observe(t, func(at armT) { assertFloorParses(at, floor) })
 			mustReport(t, rec, "is not a major.minor.patch triple",
-				"a declared floor of "+min+", which cliversion cannot parse")
+				"a declared floor of "+floor+", which cliversion cannot parse")
 		})
 	}
 }

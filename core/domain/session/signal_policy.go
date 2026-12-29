@@ -167,6 +167,16 @@ type signalPolicy struct {
 	apply func(c holdContext)
 }
 
+// isStale asks the row's stale rule; a row without one is never stale.
+func (p signalPolicy) isStale(c holdContext) bool {
+	return p.stale != nil && p.stale(c)
+}
+
+// isRipe asks the row's ripe rule; a row without one is always ripe.
+func (p signalPolicy) isRipe(c holdContext) bool {
+	return p.ripe == nil || p.ripe(c)
+}
+
 // signalPolicies is the declared behaviour of every out-of-band signal, in
 // the order Overlay applies them.
 //

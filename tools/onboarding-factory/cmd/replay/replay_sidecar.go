@@ -1127,9 +1127,9 @@ type timelineEntry struct {
 // triggers need timestamp-primary ordering so they land at the right
 // moment in virtual time.
 func buildTimeline(b sidecarBuckets) []timelineEntry {
-	cap := len(b.fswatches) + len(b.hookEvents) + len(b.processExits) +
+	total := len(b.fswatches) + len(b.hookEvents) + len(b.processExits) +
 		len(b.lifecycleStarts) + len(b.childTransitions) + len(b.orphanTriggers)
-	timeline := make([]timelineEntry, 0, cap)
+	timeline := make([]timelineEntry, 0, total)
 	for i, ev := range b.fswatches {
 		timeline = append(timeline, timelineEntry{kind: timelineFS, idx: i, seq: ev.Seq, ts: ev.Timestamp})
 	}

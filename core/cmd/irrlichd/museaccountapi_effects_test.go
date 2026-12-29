@@ -28,7 +28,7 @@ func TestMuseAccountAPI_SweeperIsBuiltWhenTheTransportIs(t *testing.T) {
 }
 
 func TestMuseAccountAPI_NoSweeperWithoutATransport(t *testing.T) {
-	if got := (museAccountAPI{}).sweeper(nil, nil, nil, e2eLog{}); got != nil {
+	if (museAccountAPI{}).sweeper(nil, nil, nil, e2eLog{}) != nil {
 		t.Fatal("sweeper() built a sweep with no transport to poll through")
 	}
 }

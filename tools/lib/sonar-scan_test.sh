@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # sonar-scan_test.sh — drives tools/sonar-scan.sh (#2352) against a stub curl
 # and a stub scanner, without network. Each way a scan can fail is a case here:
-# it must end non-zero, say its own message, and leave nothing behind.
+# it must end non-zero, say its own message, and leave nothing behind. The last
+# case runs tools/sonarqube-report.sh, which has to keep the token off curl's
+# command line too.
 #
 # Every case runs a copy of the script in a throwaway clone with its own HOME,
 # under `env -i` and a pinned PATH, so the real .env, the real scanner cache and
@@ -10,11 +12,13 @@
 # stub's sum in its place; the two checksum cases keep the real pin.
 #
 # SONAR_SCAN_TEST_SCRIPT=<path> tests that script instead of tools/sonar-scan.sh,
-# for trying a mutation without touching the tree.
+# and SONAR_REPORT_TEST_SCRIPT=<path> that one instead of
+# tools/sonarqube-report.sh, for trying a mutation without touching the tree.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="${SONAR_SCAN_TEST_SCRIPT:-$REPO_ROOT/tools/sonar-scan.sh}"
+REPORT_SCRIPT="${SONAR_REPORT_TEST_SCRIPT:-$REPO_ROOT/tools/sonarqube-report.sh}"
 TOKEN='stub-token-5d1f0c'
 VERSION_DIR=sonar-scanner-8.5.0.16571-macosx-aarch64
 ARCHIVE_NAME=sonar-scanner-cli-8.5.0.16571-macosx-aarch64.zip
@@ -43,7 +47,9 @@ assert_lacks() {
 for tool in git jq zip unzip shasum; do
     command -v "$tool" >/dev/null || { echo "FAIL: sonar-scan_test needs '$tool' on PATH"; exit 1; }
 done
-[[ -f "$SCRIPT" ]] || { echo "FAIL: $SCRIPT is missing"; exit 1; }
+for script in "$SCRIPT" "$REPORT_SCRIPT"; do
+    [[ -f "$script" ]] || { echo "FAIL: $script is missing"; exit 1; }
+done
 WORK="$(mktemp -d)" || { echo "FAIL: mktemp failed"; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
@@ -93,7 +99,8 @@ esac
 EOF
 
 # The scanner inside the stub archive: records what it was given and what it was
-# pointed at. $STUB/scanner-fails makes it fail, printing the token on purpose;
+# pointed at. $STUB/scanner-fails makes it fail, printing the token on purpose,
+# with the reason far above the last lines of its output;
 # $STUB/fails-after-upload makes it fail with a server task named already;
 # $STUB/no-report makes it succeed without naming one.
 mkdir -p "$WORK/archive/$VERSION_DIR/bin"
@@ -105,7 +112,13 @@ git rev-parse HEAD >"$STUB/scanned-commit"
 ls >"$STUB/scanned-files"
 pwd >"$STUB/scanned-in"
 if [ -f "$STUB/scanner-fails" ]; then
-  echo "ERROR no analysis for you, token $SONAR_TOKEN"
+  echo '10:00:00.000 INFO  Scanner configuration file: stub'
+  echo '10:00:01.000 WARN  the stub is slow today'
+  echo "10:00:02.000 ERROR no analysis for you, token $SONAR_TOKEN"
+  echo 'Exception in thread "main" java.lang.IllegalStateException: stub wrapper'
+  echo "Caused by: java.net.ConnectException: stub refused $SONAR_TOKEN"
+  i=0
+  while [ $((i += 1)) -le 40 ]; do echo "	at stub.Frame$i(Stub.java)"; done
   exit 3
 fi
 mkdir .scannerwork
@@ -254,7 +267,13 @@ new_world
 printf 404 >"$STUB/delete-status"
 run --trial
 check "failed scan" 1 "ended with exit 3"
-assert_has "$OUT" "no analysis for you, token <token>" "failed scan: shows the scanner's words without the token"
+assert_has "$OUT" "ERROR no analysis for you, token <token>" "failed scan: shows the scanner's error without the token"
+assert_has "$OUT" "WARN  the stub is slow today" "failed scan: shows the scanner's warning"
+assert_has "$OUT" "Caused by: java.net.ConnectException: stub refused <token>" "failed scan: shows the cause without the token"
+assert_has "${OUT%%Caused by:*}" "ERROR no analysis" "failed scan: shows both in the scanner's order"
+assert_has "${OUT%%Caused by:*}" "stub wrapper" "failed scan: shows the exception that ended it"
+assert_lacks "${OUT%%Caused by:*}" "stub.Frame" "failed scan: shows them before the last lines"
+assert_has "$OUT" "at stub.Frame40(Stub.java)" "failed scan: shows the last lines"
 assert_has "$CALLS" "$DELETED" "failed scan: still asks for the deletion"
 assert_has "$OUT" "there is no Sonar branch trial-" "failed scan: no branch is not an error of its own"
 
@@ -263,6 +282,7 @@ new_world
 printf 404 >"$STUB/delete-status"
 run --trial
 check "scan failed after its upload" 1 "ended with exit 4"
+assert_has "$OUT" "named no error, no warning and no cause" "scan failed after its upload: says that the output explains nothing"
 assert_has "$OUT" "may still create the Sonar branch trial-" "scan failed after its upload: names the branch that may appear"
 assert_lacks "$OUT" "there is no Sonar branch" "scan failed after its upload: does not say there is none"
 
@@ -318,6 +338,17 @@ for status in 403 404; do
     run --trial
     check "branch deletion answers $status" 1 "could not delete the Sonar branch trial-"
 done
+
+# ── The report script ────────────────────────────────────────────────────
+new_world
+cp "$REPORT_SCRIPT" "$W/main/tools/sonarqube-report.sh"
+OUT=$(cd "$W/main" && env -i HOME="$W/home" PATH="$BIN:/usr/bin:/bin" STUB="$STUB" \
+    /bin/bash tools/sonarqube-report.sh 2>&1 </dev/null)
+RC=$?
+CALLS=$(cat "$STUB/calls")
+check "report" 0 '"total": 42'
+assert_has "$CALLS" "https://sonarcloud.io/api/issues/search?organization=org&componentKeys=key" "report: asks for the project's issues"
+assert_has "$(cat "$STUB/config")" "Authorization: Bearer $TOKEN" "report: curl gets the token on stdin"
 
 if [[ $fails -gt 0 ]]; then
     printf '%s assertion(s) failed\n' "$fails"

@@ -189,7 +189,7 @@ type SessionDetector struct {
 	// supersession reconciliation paths, which delete the repo row directly
 	// without going through deleteSession — reviving those would be exactly
 	// the ghost-session class deletedCooldown exists to prevent. See
-	// cacheDeletedSnapshot and processActivity's Terminal branch.
+	// cacheDeletedSnapshot and claimTombstone.
 	deletedStates map[string]*session.SessionState
 
 	// replacedSessions holds, for a root session deleted by the same-pid

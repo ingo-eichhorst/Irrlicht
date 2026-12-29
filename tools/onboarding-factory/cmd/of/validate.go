@@ -205,7 +205,7 @@ func validateCatalog(repoRoot string, add func(path, msg string)) map[string]boo
 // against allowedScenarioKeys, and its id/name well-formedness + uniqueness,
 // recording into seenID/names as it goes (mirroring validateCatalog's
 // original inline bookkeeping across the whole catalog).
-func validateScenarioEntry(raw json.RawMessage, seenID map[string]bool, names map[string]bool, add func(path, msg string)) {
+func validateScenarioEntry(raw json.RawMessage, seenID, names map[string]bool, add func(path, msg string)) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
 		add(catalogRelPath, "a scenario entry is not a JSON object")

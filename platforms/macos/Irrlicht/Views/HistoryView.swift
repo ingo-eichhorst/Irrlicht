@@ -736,11 +736,11 @@ private struct HistoryQuotaTabContent: View {
     /// non-stale snapshot wins.
     private var quotaForecasts: [QuotaProviderVM] {
         let now = Date()
-        struct Bucket { var info: RateLimitInfo; var eta: Date?; var adapter: String?; var stale: Bool }
+        struct Bucket { var info: RateLimitInfo; var eta: Date?; var stale: Bool }
         var byProvider: [String: Bucket] = [:]
         for s in sessionManager.sessions {
             guard let rl = s.metrics?.rateLimit, !rl.windows.isEmpty else { continue }
-            let key = rl.providerKey(adapter: s.adapter) ?? "unknown:\(s.adapter ?? "")"
+            let key = rl.bucketProviderKey(adapter: s.adapter)
             let stale = rl.windows.contains { $0.resetsAt <= now }
             if let ex = byProvider[key] {
                 // Prefer a fresh snapshot over a stale one regardless of
@@ -748,7 +748,7 @@ private struct HistoryQuotaTabContent: View {
                 let fresher = (ex.stale && !stale) || (ex.stale == stale && rl.sampledAt > ex.info.sampledAt)
                 guard fresher else { continue }
             }
-            byProvider[key] = Bucket(info: rl, eta: s.metrics?.rateLimitForecastEta, adapter: s.adapter, stale: stale)
+            byProvider[key] = Bucket(info: rl, eta: s.metrics?.rateLimitForecastEta, stale: stale)
         }
         return byProvider.map { key, b -> QuotaProviderVM in
             let windows = b.info.windows
@@ -769,7 +769,7 @@ private struct HistoryQuotaTabContent: View {
                 }
             return QuotaProviderVM(
                 id: key,
-                iconKey: b.info.providerKey(adapter: b.adapter),
+                iconKey: b.info.providerKey,
                 planLabel: b.info.planTypeLabel,
                 windows: windows
             )

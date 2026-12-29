@@ -73,13 +73,11 @@ function isInside(root, p) {
 }
 
 class StubDaemon {
-  constructor() {
-    this.requests = [];
-    this.groups = [];
-    this.server = null;
-    this.wss = null;
-    this.port = 0;
-  }
+  requests = [];
+  groups = [];
+  server = null;
+  wss = null;
+  port = 0;
 
   async start(port) {
     const server = http.createServer((req, res) => {

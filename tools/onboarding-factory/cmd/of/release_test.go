@@ -18,11 +18,11 @@ func releaseRepo(t *testing.T, sources map[string]any) string {
 	path := filepath.Join(root, "replaydata", "agents", "scenarios.json")
 	var catalog map[string]any
 	mustReadJSON(t, path, &catalog)
-	min := map[string]string{}
+	minVersions := map[string]string{}
 	for a := range sources {
-		min[a] = "1.0.0"
+		minVersions[a] = "1.0.0"
 	}
-	meta, _ := json.Marshal(map[string]any{"min_versions": min, "release_sources": sources})
+	meta, _ := json.Marshal(map[string]any{"min_versions": minVersions, "release_sources": sources})
 	catalog["meta"] = json.RawMessage(meta)
 	writeJSONFixture(t, path, catalog)
 	return root

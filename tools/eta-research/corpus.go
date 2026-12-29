@@ -217,7 +217,7 @@ func episodesFromTranscript(path string) []Episode {
 // task anchor changes (a new task / user message), matching the tailer's own
 // re-anchoring. It is a no-op — returning cur and curAnchor unchanged — when
 // the current episode is still open for this anchor.
-func advanceEpisode(eps []Episode, cur *Episode, curAnchor int64, anchor int64, path string) ([]Episode, *Episode, int64) {
+func advanceEpisode(eps []Episode, cur *Episode, curAnchor, anchor int64, path string) ([]Episode, *Episode, int64) {
 	if cur != nil && anchor == curAnchor {
 		return eps, cur, curAnchor
 	}

@@ -37,8 +37,8 @@ func (d *SessionDetector) removeFromProjectSessions(sessionID string) {
 // dispatches an agent.Event with Terminal set) but loses the race with THIS
 // exact teardown — HandleProcessExit records ProcessExited and the repo row
 // is gone before the plugin's own HTTP beacon can land — still has a session
-// to classify against instead of nothing at all. See processActivity's
-// Terminal branch and issue #1772.
+// to classify against instead of nothing at all. See claimTombstone and
+// issue #1772.
 //
 // Wired as PIDManagerDeps.OnSessionRemoved, fired only from deleteSession —
 // the single choke point every actual repo-row removal routes through

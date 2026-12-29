@@ -27,12 +27,12 @@ func (o cwdErrObserver) CWDOf(pid int) (string, error) {
 // PIDsByCWDExcludingArgv is the scan codex's LauncherPID counts TUIs with
 // (#2083): every same-name process in the cwd that the argv predicate keeps.
 func TestPIDsByCWDExcludingArgv(t *testing.T) {
-	real := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(real); err == nil {
-		real = resolved // macOS: /var → /private/var, as CWDOf reports it
+	realDir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(realDir); err == nil {
+		realDir = resolved // macOS: /var → /private/var, as CWDOf reports it
 	}
 	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(realDir, link); err != nil {
 		t.Fatal(err)
 	}
 	const (
@@ -44,8 +44,8 @@ func TestPIDsByCWDExcludingArgv(t *testing.T) {
 	isHost := func(argv []string) bool { return slices.Contains(argv, "app-server") }
 	base := fakeObserver{
 		pids: []int{host, tuiA, tuiB, elsewhere, os.Getpid()},
-		cwd: map[int]string{host: real, tuiA: real, tuiB: real, elsewhere: "/somewhere/else",
-			os.Getpid(): real},
+		cwd: map[int]string{host: realDir, tuiA: realDir, tuiB: realDir, elsewhere: "/somewhere/else",
+			os.Getpid(): realDir},
 		argv: map[int][]string{host: {"codex", "app-server"}, tuiA: {"codex"}, tuiB: {"codex"},
 			elsewhere: {"codex"}, os.Getpid(): {"codex"}},
 	}
@@ -61,9 +61,9 @@ func TestPIDsByCWDExcludingArgv(t *testing.T) {
 		// app-server and this process are dropped; the symlinked spelling of
 		// the cwd matches the canonical one CWDOf reports.
 		{name: "every match", cwd: link, want: []int{tuiA, tuiB}},
-		{name: "canonical cwd", cwd: real, want: []int{tuiA, tuiB}},
+		{name: "canonical cwd", cwd: realDir, want: []int{tuiA, tuiB}},
 		// A skipped match would read as one TUI fewer.
-		{name: "unreadable cwd", cwd: real, unreadable: tuiB, wantErr: true},
+		{name: "unreadable cwd", cwd: realDir, unreadable: tuiB, wantErr: true},
 		{name: "no cwd", cwd: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

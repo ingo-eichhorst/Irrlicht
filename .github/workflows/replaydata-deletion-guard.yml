@@ -93,8 +93,9 @@ jobs:
           # rev-parse inside an && list, where errexit does not apply, so the
           # message below is what reports it rather than a bare abort.
           require_commit() { # <label> <sha>
-            git rev-parse --verify --quiet "$2^{commit}" >/dev/null && return 0
-            echo "::error::deletion guard REFUSED: the $1 commit $2 is not present in this checkout, so the base...head diff cannot be computed. This is NOT a pass — nothing was examined."
+            local label="$1" sha="$2"
+            git rev-parse --verify --quiet "$sha^{commit}" >/dev/null && return 0
+            echo "::error::deletion guard REFUSED: the $label commit $sha is not present in this checkout, so the base...head diff cannot be computed. This is NOT a pass — nothing was examined."
             exit 1
           }
           require_commit base "$base"
