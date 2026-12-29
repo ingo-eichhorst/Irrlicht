@@ -12,6 +12,8 @@
 #   tools/codescene-report.sh                        # latest analysis overview
 #   tools/codescene-report.sh analyses/123/components # any endpoint under
 #                                                      # /v2/projects/<id>/
+#
+# It only reads. tools/codescene-scan.sh starts a new analysis of main.
 set -euo pipefail
 
 : "${CODESCENE_API_TOKEN:?CODESCENE_API_TOKEN env var required}"
@@ -20,4 +22,7 @@ set -euo pipefail
 ENDPOINT="${1:-analyses/latest}"
 API_BASE="https://api.codescene.io/v2/projects/${CODESCENE_PROJECT_ID}"
 
-curl -sf -H "Authorization: Bearer ${CODESCENE_API_TOKEN}" "${API_BASE}/${ENDPOINT}" | jq .
+# printf is a shell builtin and curl reads the token from stdin, so it is on no
+# command line, where `ps` would show it.
+printf 'header = "Authorization: Bearer %s"\n' "$CODESCENE_API_TOKEN" |
+  curl --silent --show-error --fail --max-time 60 --retry 3 --retry-max-time 60 --config - "${API_BASE}/${ENDPOINT}" | jq .

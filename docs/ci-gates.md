@@ -80,16 +80,19 @@ CI parity section (chunking, the budget, and what it makes visible).
   `main` and writes nothing to the repository. It used to commit a rewritten
   README.md and push it to `main` — which the `pull_request` rule above refused
   on every run from 2026-04-26 onward, silently until #1647.
-- Code health: CodeScene posts a "CodeScene Code Health Review" check on every
-  PR automatically (via the CodeScene GitHub App, configured on codescene.io
-  project 82148 — not a workflow in this repo). Like the ARS score, it's
-  advisory, not a merge gate: neither branch protection nor the "Protect
-  Main" ruleset requires it to pass — that ruleset's required contexts are
-  `go-test` and `build-test` and nothing else (bullet above). A red result is
-  a prompt to look closer, not something to chase to green before merging or
-  releasing. The
-  README's CodeScene badge shows the live score, auto-refreshed on every
-  push to `main` by `.github/workflows/codescene-badge.yml`. For concrete,
+- Code health: CodeScene checks no PR. Its GitHub App, set up on codescene.io
+  (project 82148) and not in this repo, used to post an advisory "CodeScene Code
+  Health Review" check; the owner took it out, and #2257 (2026-12-21) was the
+  last PR to carry it. The name stays on the advisory list in case the app ever
+  posts it again. Instead, `tools/codescene-scan.sh` is run by hand, now and
+  then (owner decision 2026-12-29), for a fresh score: it starts an analysis of
+  `main` through CodeScene's API, waits for it, and prints the score and up to
+  ten files CodeScene would refactor first. CodeScene fetches and scores the
+  repository on its own servers, so nothing local is scanned. It needs
+  `CODESCENE_API_TOKEN` in the main checkout's `.env` (see `.env.example`).
+  `tools/lib/codescene-scan_test.sh` drives its failures against a stub. The README's CodeScene badge shows the score of the latest analysis,
+  read on every push to `main` by `.github/workflows/codescene-badge.yml`, so it
+  follows a fresh analysis only with the next push. For concrete,
   file:line-level findings (rule, message, fix effort) rather than a
   hotspot/trend view, run `/ir:sonarqube-report`, which reads SonarQube
   Cloud's issue list via `tools/sonarqube-report.sh` (needs `SONAR_TOKEN`
