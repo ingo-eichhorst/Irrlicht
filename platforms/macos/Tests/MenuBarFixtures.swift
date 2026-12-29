@@ -108,7 +108,7 @@ enum MenuBarFixtures {
     /// #1995 that is the daemon's confirmed `provider`/`attributionQuality`
     /// fields, not an inference from `adapter` — so this fixture stamps them
     /// itself, matching exactly what `claudecode/statusline.go` and
-    /// `codex/parser.go` stamp in production for these two adapters. The
+    /// `codex/parser_ratelimit.go` stamp in production for these two adapters. The
     /// parameters exist for #1955's ordered provider slots, which need TWO
     /// providers that render DIFFERENTLY: with identical fills the two slots
     /// produce identical pixels, and an ordering assertion over them would

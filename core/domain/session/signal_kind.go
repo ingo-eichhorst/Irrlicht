@@ -95,9 +95,9 @@ const compactHoldTimeout = 5 * time.Minute
 // SignalOpenToolStalled, and it fires solely for the five names
 // isPermissionGatedEditTool matches (edit/write/multiedit/notebookedit/
 // write_file). Since #1861 claudecode's installed matcher is match-all
-// (hookinstaller.go, hookMatcher), so the partition is no longer four of nine
-// named alternatives — it is those five names against every other tool Claude
-// Code has:
+// (hookinstaller_matchers.go, hookMatcher), so the partition is no longer four of
+// nine named alternatives — it is those five names against every other tool
+// Claude Code has:
 //
 //   - COVERED (expiry is soft): Write, Edit, MultiEdit, NotebookEdit. If the
 //     tool is still open, SignalOpenToolStalled ripens the moment

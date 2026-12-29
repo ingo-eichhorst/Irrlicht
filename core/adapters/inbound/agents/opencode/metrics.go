@@ -223,7 +223,7 @@ func (f *sessionFold) result() *session.SessionMetrics {
 
 	// Surface the agent-authored task estimate + projected completion ETA
 	// (issue #558) — mirrors the conversion the shared metrics adapter does
-	// for tailer-path agents (metrics/adapter.go), which this path bypasses.
+	// for tailer-path agents (metrics/convert.go), which this path bypasses.
 	attachTaskEstimateAndETA(metrics, f.lastTaskEstimate, f.firstTaskEstimate)
 
 	cm := capacity.DefaultCapacityManager()
@@ -434,7 +434,7 @@ func applyTaskEstimateTracking(ev *tailer.ParsedEvent, lastTaskEstimate, firstTa
 // attachTaskEstimateAndETA surfaces the agent-authored task estimate and
 // projected completion ETA (issue #558) onto metrics — mirroring the
 // conversion the shared metrics adapter does for tailer-path agents
-// (metrics/adapter.go), which this path bypasses. A nil lastTaskEstimate is
+// (metrics/convert.go), which this path bypasses. A nil lastTaskEstimate is
 // a no-op.
 func attachTaskEstimateAndETA(metrics *session.SessionMetrics, lastTaskEstimate, firstTaskEstimate *tailer.TaskEstimate) {
 	if lastTaskEstimate == nil {

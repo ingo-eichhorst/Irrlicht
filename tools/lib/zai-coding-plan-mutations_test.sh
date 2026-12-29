@@ -129,7 +129,7 @@ SERVICES_PKG="./core/application/services/"
 PARSER_GO="core/adapters/outbound/zaiaccountapi/parser.go"
 ROUTEDKEY_GO="core/adapters/outbound/routedkey/routedkey.go"
 ZAI_PKG="./core/adapters/outbound/zaiaccountapi/"
-RATELIMIT_GO="core/domain/session/rate_limit.go"
+FORECAST_GO="core/domain/session/rate_limit_forecast.go"
 DOMAIN_PKG="./core/domain/session/"
 POLL_GO="core/application/services/routedaccountpoll.go"
 SWEEP_GO="core/application/services/routedaccountsweep.go"
@@ -272,7 +272,7 @@ assert_go_test_goes_red \
 # Z4: #2010 §7.1 — equal duration is not the same quota.
 assert_go_test_goes_red \
   "Z4 letting ForecastCap pair two providers' 5h windows reddens the forecast test" \
-  "$RATELIMIT_GO" \
+  "$FORECAST_GO" \
   $'\tif earliest.Provider != latest.Provider { // #2010: a quota needs its provider, not only its duration' \
   $'\tif false { // mutated: providers paired on duration alone (#2010 fixture)' \
   "$DOMAIN_PKG" \

@@ -95,6 +95,7 @@ fails=0
 DOMAIN_PKG="./core/domain/session/..."
 ATTRIBUTION_GO="core/domain/session/billing_attribution.go"
 RATELIMIT_GO="core/domain/session/rate_limit.go"
+FORECAST_GO="core/domain/session/rate_limit_forecast.go"
 
 # assert_go_test_goes_red <label> <file> <anchor> <replacement> <pkg> <run-regex> <want-in-output>
 #
@@ -175,14 +176,14 @@ assert_go_test_goes_red \
 # is what would put a throughput limit on a plan-allowance display.
 #
 # NOTE ON THE ANCHOR: `if !w.IsSubscriptionAllowance() {` occurs TWICE in
-# rate_limit.go — once here and once in ForecastCap's prev-window match below
+# rate_limit_forecast.go — once here and once in ForecastCap's prev-window match below
 # — so it is ambiguous on its own and mutate.sh refuses it with exit 8. Each
 # site therefore carries a distinguishing trailing comment, and the anchors
 # below include it. Verified by running this file, not by reading it: the
 # ambiguous form was refused before the comments were added.
 assert_go_test_goes_red \
   "admitting throughput windows to ImminentWindow reddens the allowance test" \
-  "$RATELIMIT_GO" \
+  "$FORECAST_GO" \
   'if !w.IsSubscriptionAllowance() { // #2013: a ceiling is not the chip to show' \
   'if false { // mutated: throughput ceilings admitted as allowances (#2013 fixture)' \
   "$DOMAIN_PKG" \
@@ -225,7 +226,7 @@ assert_go_test_goes_red \
 # its slope to a plan-cap forecast.
 assert_go_test_goes_red \
   "dropping ForecastCap's allowance check reddens the quota-pairing test" \
-  "$RATELIMIT_GO" \
+  "$FORECAST_GO" \
   'if !w.IsSubscriptionAllowance() { // #2013: pair like quota with like' \
   'if false { // mutated: any window may pair with an allowance (#2013 fixture)' \
   "$DOMAIN_PKG" \

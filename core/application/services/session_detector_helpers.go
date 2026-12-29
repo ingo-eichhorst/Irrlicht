@@ -148,9 +148,10 @@ func (d *SessionDetector) broadcast(msgType string, state *session.SessionState)
 // cleanupPreSessionsForProject retires any pre-session(s) (proc-<pid>) for
 // the same project/cwd now that a real transcript-backed session has
 // arrived. Returns whether at least one pre-session was actually retired —
-// callers feed this into ShouldSynthesizeCatchUpTurn (state_classifier.go)
-// as its "was this daemon already live-tracking the process" signal.
-// newSessionID (the real session's id) lets it fire onSessionSuperseded so a
+// callers feed this into ShouldSynthesizeCatchUpTurn
+// (state_classifier_synthetic.go) as its "was this daemon already live-tracking
+// the process" signal. newSessionID (the real session's id) lets it fire
+// onSessionSuperseded so a
 // subsystem holding per-session state can carry it forward before the
 // pre-session row is deleted (issue #997).
 func (d *SessionDetector) cleanupPreSessionsForProject(projectDir, realCWD, adapter, newSessionID string) bool {

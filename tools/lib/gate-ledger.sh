@@ -530,7 +530,7 @@ gate_ledger_record() {
 # sourced half stops at.
 _gate_ledger_package_reads() {
   case "$1" in
-    platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_observer.go core/domain/notify/engine.go \
+    platforms/web) printf '%s\n' core/cmd/irrlichtrelay/push_diagnostic.go core/domain/notify/engine.go \
       core/domain/session/session.go core/domain/session/metrics.go core/domain/session/session_error.go \
       platforms/macos/Irrlicht/Theme/Tokens.swift platforms/macos/Irrlicht/Views/HistoryAutonomyView.swift \
       tools/build-release.sh examples/relay/Dockerfile .dockerignore site .env.example ;;

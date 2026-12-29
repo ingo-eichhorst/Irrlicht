@@ -9,7 +9,8 @@ import (
 // deliberately NOT a second permission on "claude-code": a KindObserve effect
 // calls start/stopWatching for its agent name, so a second observe permission
 // there would stop every Claude Code transcript watcher on revoke
-// (declaration.go's Permission doc), and would never be consulted anyway.
+// (the Permission doc in core/domain/agent/permission.go), and would never be
+// consulted anyway.
 const AccountName = "claude-code-account"
 
 // PermissionKeyAccount gates the identity-file read.

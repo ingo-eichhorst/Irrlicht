@@ -19,7 +19,7 @@
 // reusing hookjson.ReadSettings/WriteSettings UNMODIFIED for the actual
 // byte-level splice — the risky part, already property-tested in hookjson —
 // rather than writing a second structural-diff writer. This is the same
-// shape kirocli/hookinstaller.go uses in the adapter that motivated this
+// shape kirocli/hookinstaller_flat.go uses in the adapter that motivated this
 // seam.
 package contracttesting
 
@@ -226,7 +226,7 @@ func referenceFlatForeignInstall() (bool, error) {
 	return true, hookjson.WriteSettings(path, settings, referenceFlatWriteFile)
 }
 
-// reconcileFlatEventForTest mirrors kirocli/hookinstaller.go's
+// reconcileFlatEventForTest mirrors kirocli/hookinstaller_flat.go's
 // reconcileFlatEvent: rewrite a sentinel-bearing entry that is not canonical,
 // append a fresh one only when none exists. Kept local to this test file
 // rather than exported from hook_endpoint.go, because it is fixture

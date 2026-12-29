@@ -170,8 +170,8 @@ func isAuthoritativePass(tier session.SignalTier, rebased bool, m *session.Sessi
 // being corrected; a TierHook verdict IS the correction, delivered out of band
 // by the agent itself, and nothing below it is allowed to retire it anyway. The
 // edge that makes this concrete is compact_in_progress — a TierHook rule that
-// decides *working* (state_classifier.go). A manual /compact issued while the
-// session reads waiting would otherwise serve the full dwell plus a ticker
+// decides *working* (state_classifier_rules.go). A manual /compact issued while
+// the session reads waiting would otherwise serve the full dwell plus a ticker
 // interval, directly contradicting that hook handler's own reason for existing:
 // "there is no transcript flush coming during the compaction window". Note this
 // does NOT subsume the two bypasses below — after a ceiling expiry, and after

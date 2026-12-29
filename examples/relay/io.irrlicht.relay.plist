@@ -38,7 +38,7 @@
 
   The dashboard: the relay looks for index.html in IRRLICHT_UI_DIR first, then
   <dir-of-the-binary>/../Resources/web, then $HOME/.local/share/irrlicht/web
-  (core/cmd/irrlichtrelay/main.go resolveUIDirFor). With the binary at
+  (core/cmd/irrlichtrelay/ui_dir.go resolveUIDirFor). With the binary at
   /usr/local/bin the second is /usr/local/Resources/web, which nothing creates,
   and the third only exists on a Mac where someone ran the daemon's
   `curl … | sh --daemon-only` — so on a relay-only Mac all three missed and the

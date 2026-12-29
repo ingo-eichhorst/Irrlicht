@@ -440,9 +440,9 @@ final class SessionManagerLivenessTests: XCTestCase {
     }
 
     /// The deadline must stay above `irrlichtrelay`'s own 45s pong timeout
-    /// (`core/cmd/irrlichtrelay/hub.go:23`) so the client never declares a link
+    /// (`core/cmd/irrlichtrelay/hub.go:17`) so the client never declares a link
     /// dead before the server would have reaped its half, and the ping must
-    /// stay below the relay's 30s ping interval (`:22`). A lock: it pins the
+    /// stay below the relay's 30s ping interval (`:16`). A lock: it pins the
     /// two values chosen in triage, and passes by construction.
     func testTheChosenIntervalsStraddleTheRelaysOwnTimeouts() {
         XCTAssertLessThan(sut.livenessPingInterval, 30.0,

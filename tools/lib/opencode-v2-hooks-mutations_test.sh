@@ -147,15 +147,15 @@ assert_go_test_goes_red() {
   echo "ok  $label"
 }
 
-DOMAIN="core/domain/agent/declaration.go"
+DOMAIN="core/domain/agent/hook_variant.go"
 GATE="core/application/services/permission_version_gate.go"
 SERVICE="core/application/services/permission_effects.go"
-REVERIFY="core/application/services/hook_reverify.go"
+REVERIFY="core/application/services/hook_reverify_targets.go"
 HOOKS="core/adapters/inbound/agents/opencode/hooks.go"
 PLUGIN_V2="core/adapters/inbound/agents/opencode/plugin_v2.js"
 AGENT="core/adapters/inbound/agents/opencode/agent.go"
 STOREVER="core/adapters/inbound/agents/opencode/storeversion.go"
-VERSION_ARMS="core/internal/contracttesting/hook_version.go"
+VERSION_ARMS="core/internal/contracttesting/hook_version_variants.go"
 DISCLOSURE_ARMS="core/internal/contracttesting/hook_disclosure.go"
 OPENCODE="./core/adapters/inbound/agents/opencode/"
 SERVICES="./core/application/services/"

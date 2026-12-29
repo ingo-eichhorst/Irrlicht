@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # provapi-no-zero-on-401-mutations_test.sh — committed mutation fixture 3/5
 # for issue #2003's daemon-wide account-quota poller
-# (core/application/services/accountpoller.go).
+# (recordFailure, core/application/services/accountpoller_outcome.go).
 #
 # #2003 is all new guards with no "before the fix" to run red — see
 # provapi-redirect-refused-mutations_test.sh's header for the full rationale,
@@ -104,7 +104,7 @@ assert_go_test_goes_red() {
 # ── recordFailure manufactures a published (HasValue=true) zero usage ─────
 assert_go_test_goes_red \
   "recordFailure setting HasValue=true publishes a zero usage on a 401" \
-  "core/application/services/accountpoller.go" \
+  "core/application/services/accountpoller_outcome.go" \
   $'\t\te.obs.FailureReason = string(reason)' \
   $'\t\te.obs.FailureReason = string(reason)\n\t\te.obs.HasValue = true' \
   "./core/application/services/..." \

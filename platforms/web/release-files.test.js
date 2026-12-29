@@ -69,7 +69,7 @@ describe('release copy list (build-release.sh WEB_FILES)', () => {
     // each linux relay tarball. The relay's destination is the odd one out —
     // Resources/web under its own staging root rather than a flat web/ —
     // because that is the only exe-relative directory its UI resolution looks
-    // in (core/cmd/irrlichtrelay/main.go resolveUIDirFor).
+    // in (core/cmd/irrlichtrelay/ui_dir.go resolveUIDirFor).
     expect(parseWebCopySites(script).sort()).toEqual([
       '"$APP_CONTENTS/Resources/web"',
       '"$TARBALL_STAGING/web"',

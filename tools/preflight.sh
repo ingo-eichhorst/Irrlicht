@@ -1394,14 +1394,14 @@ if want web; then
   CURRENT_GROUP=web
   # The two core/ paths are not a mistake. sw-contract.test.js pins the
   # diagnostic push's collapse key across languages — testPushTopic in
-  # push_observer.go against sw.js's `test`-branch tag, plus the topic space it
+  # push_diagnostic.go against sw.js's `test`-branch tag, plus the topic space it
   # derives from engine.go — so a push that edits ONLY those Go files is exactly
   # the change that tripwire exists to catch, and a gate scoped to
   # '^platforms/web/' would skip it under --changed (the pre-push hook).
   # site/ is here because it is deployed as it is and has no test tree of its
   # own: siteConsent.test.js opens its pages and requires that nothing loads
   # from another host before the visitor consents.
-  run_gate_scoped '^platforms/web/|^site/|^core/cmd/irrlichtrelay/push_observer\.go$|^core/domain/notify/engine\.go$' \
+  run_gate_scoped '^platforms/web/|^site/|^core/cmd/irrlichtrelay/push_diagnostic\.go$|^core/domain/notify/engine\.go$' \
                   "web: platforms/web"             web_tree platforms/web
   run_gate_scoped '^tools/onboarding-factory/internal/viewer/web/' \
                   "web: onboarding-factory viewer" web_tree tools/onboarding-factory/internal/viewer/web

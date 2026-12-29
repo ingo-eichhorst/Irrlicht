@@ -94,17 +94,18 @@ assert_mutation_is_red \
 # ── Group 2: tools/lib/fleet-review-evidence.sh ─────────────────────────────
 # shellcheck disable=SC2034  # read by assert_mutation_is_red in mutation-assert.sh
 LOCK_TEST=tools/lib/fleet-review-evidence_test.sh
+REVIEW_EVIDENCE=tools/lib/fleet-review-evidence.sh
 
 assert_mutation_is_red \
   'accepting a hand-back with no header line is caught' \
-  'tools/lib/fleet-review-evidence.sh' \
+  "$REVIEW_EVIDENCE" \
   $'        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"' \
   $'        reason=""' \
   '"conventional commit" does not satisfy the category test'
 
 assert_mutation_is_red \
   'reading the header count case-sensitively again is caught' \
-  'tools/lib/fleet-review-evidence.sh' \
+  "$REVIEW_EVIDENCE" \
   $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text" |\n        tr \'[:upper:]\' \'[:lower:]\')' \
   $'      header=$(grep -iEm1 "$FLEET_REVIEW_HEADER_PATTERN" <<<"$text")' \
   'an upper-case header line still parses'
@@ -115,21 +116,21 @@ assert_mutation_is_red \
 # refuses the empty number, so there the exit status is wrong too.
 assert_mutation_is_red \
   'a header count that was never read is caught by the printed verdict' \
-  'tools/lib/fleet-review-evidence.sh' \
+  "$REVIEW_EVIDENCE" \
   $' |\n        tr \'[:upper:]\' \'[:lower:]\')\n      if [[ -z "$header" ]]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if [[ -z "$declared" ]]; then' \
   $')\n      if [[ -z "$header" ]]; then\n        reason="no \'review: effort=<tier> findings=<N>\' line; prose alone cannot show that a review ran"\n      else\n        declared=${header##*findings=}\n        declared=${declared%%[![:digit:]]*}\n        if false; then' \
   'the upper-case header printed more than its verdict'
 
 assert_mutation_is_red \
   'reading a count with a leading zero as octal is caught' \
-  'tools/lib/fleet-review-evidence.sh' \
+  "$REVIEW_EVIDENCE" \
   $'          if [[ "$seen" -lt $((10#$declared)) ]]; then' \
   $'          if [[ "$seen" -lt "$declared" ]]; then' \
   'a count with a leading zero is read as decimal'
 
 assert_mutation_is_red \
   'dropping the explicit no-findings requirement is caught' \
-  'tools/lib/fleet-review-evidence.sh' \
+  "$REVIEW_EVIDENCE" \
   $'          grep -qi \'no findings\' <<<"$text" ||\n            reason="the line declares findings=0, but the hand-back never says \'no findings\'"' \
   $'          :' \
   'findings=0 without the words "no findings" is unproven'

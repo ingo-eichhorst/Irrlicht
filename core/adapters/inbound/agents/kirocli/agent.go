@@ -150,7 +150,7 @@ func Agent() agent.Agent {
 					// otherwise be assumed: PermissionService.sharedConfigRefusal
 					// (#1449) checks Path first and returns immediately on a
 					// refusal, and Path and every Also entry here resolve under
-					// the SAME root (kiroHome(), hookinstaller.go) — so for
+					// the SAME root (kiroHome(), hookinstaller_paths.go) — so for
 					// THIS adapter Path and Also can never disagree on being
 					// inside or outside the daemon's isolated home, and the
 					// grant-all refusal VERDICT is identical whether or not

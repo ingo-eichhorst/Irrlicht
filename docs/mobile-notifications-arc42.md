@@ -90,7 +90,7 @@ Every arrow into the relay is dialed **outbound** by a roaming endpoint (R5): th
 
 **In:** relay-side push engine, PWA shell over `platforms/web`, one-time pairing, policy defaults of §8.4, daemon-offline watchdog push, delivery health surfacing.
 
-**Out (deliberately):** ntfy/webhook sinks (deferred, ADR-5) · native iOS/Android apps (ADR-2) · remote control from the phone (non-goal in #1346; since #1875 retired the routed control frame there is no relay control channel left to reuse — see `core/cmd/irrlichtrelay/hub.go`) · project-hosted relay · presence-aware muting ("I'm at the Mac, don't buzz") — P2+, needs a presence signal that does not exist yet · quiet hours (delegated to OS Focus modes).
+**Out (deliberately):** ntfy/webhook sinks (deferred, ADR-5) · native iOS/Android apps (ADR-2) · remote control from the phone (non-goal in #1346; since #1875 retired the routed control frame there is no relay control channel left to reuse — see `core/cmd/irrlichtrelay/hub_daemon.go`) · project-hosted relay · presence-aware muting ("I'm at the Mac, don't buzz") — P2+, needs a presence signal that does not exist yet · quiet hours (delegated to OS Focus modes).
 
 ---
 
@@ -321,7 +321,7 @@ and a DNS record that never changed, not a database.
 
 The operator story exists: `examples/relay/` carries a Dockerfile, docker-compose, a systemd unit, and `DEPLOY.md` with the two auth/TLS postures and the reverse-proxy pattern — Shape A is documented today. What does **not** exist is shipped bits: `DEPLOY.md` itself states "built from source — there is no published release yet", and `irrlichtrelay` appears nowhere in `tools/build-release.sh`, `site/install.sh`, or the Homebrew tap (verified). P1 closes exactly that gap:
 
-1. `build-release.sh` cross-compiles `irrlichtrelay` into the **existing** darwin/linux tarballs — their `web/` payload is already what the relay serves, via the same `resolveUIDir` walk as the daemon (`cmd/irrlichtrelay/main.go:446`).
+1. `build-release.sh` cross-compiles `irrlichtrelay` into the **existing** darwin/linux tarballs — their `web/` payload is already what the relay serves, via the same `resolveUIDir` walk as the daemon (`cmd/irrlichtrelay/ui_dir.go`).
 2. Both web copy-list call sites (`build-release.sh:65` darwin, `:87` linux) grow the PWA files, under the §8.7 tripwire.
 3. `examples/relay` gains the push addendum: auth now mandatory (§8.1), the §8.6 backup file list, and a launchd plist beside `irrlichtrelay.service` for Shape B.
 
@@ -491,7 +491,7 @@ The relay is stateless-by-design in v0 (sessions in RAM, rebuilt from `daemon_sn
 | Device-token key | `beaconDeviceToken` → `elfdansDeviceToken` | phone `localStorage` (`elfdans.js:19`) | reads as **unpaired**; the old key is orphaned, not migrated |
 | Manifest file + identity | `beacon.webmanifest` / "Irrlicht Beacon" → `elfdans.webmanifest` / "Irrlicht Elfdans" | PWA install identity | a **different installed app**; the old home-screen icon keeps pointing at a manifest that 404s |
 | App icon | `beacon-icon.svg` → `elfdans-icon.svg` | shipped asset, named in the manifest and in `WEB_FILES` | none beyond the above |
-| Diagnostic push Topic | `beacon-test` → `elfdans-test` | RFC 8030 `Topic` header (`push_observer.go:522`) **and** the worker's `showNotification` tag (`sw.js:123`) | none, but the two must move together or the test push stops collapsing — see §8.7 |
+| Diagnostic push Topic | `beacon-test` → `elfdans-test` | RFC 8030 `Topic` header (`push_diagnostic.go:31`) **and** the worker's `showNotification` tag (`sw.js:123`) | none, but the two must move together or the test push stops collapsing — see §8.7 |
 | Default device label | `beacon` → `elfdans` | `tokens.json` at rest (`push_handlers.go:39`) | cosmetic; existing records keep the old label in `token list` |
 | Ledger database | `beacon-ledger` → `elfdans-ledger` | IndexedDB on the phone (`sw.js:272`) | opens a **fresh empty** database at version 1; the old one is orphaned, so the home-screen badge resets to 0 and §8.5's R6 fallback has no last-known state left to name |
 
@@ -513,7 +513,7 @@ runs ten assertions against a live relay. Every guard landed with a deliberate m
 
 The rename to Elfdans (§1) added the cross-language tripwire that was missing. `sw-contract.test.js`
 already pinned the four message names `sw.js` and `elfdans.js` each spell separately; the diagnostic
-push's collapse key is the same shape of coupling — `testPushTopic` in `push_observer.go` against the
+push's collapse key is the same shape of coupling — `testPushTopic` in `push_diagnostic.go` against the
 `tag` in `sw.js`'s `test` branch — except that it crosses languages, and each file carried a comment
 naming the other while nothing checked them. Moving one side alone leaves the test push landing under
 a tag that collapses against nothing, which is close to invisible: the banner still arrives, and
@@ -674,7 +674,7 @@ green test can pin nothing. *Designed-for* means the code intends it and nobody 
 | 9 | **Nothing has run on a device.** Every defect so far was found by reading, and two of them — a VAPID JWT with no `sub`, `subscribe()` before the worker activates — fail only on contact with a real push service and passed every mock | Slice D, ordered ahead of release. `tools/elfdans-rig.sh check` automates the phone-free half; the rest needs a phone. **Until it runs, §10 is designed-for, not demonstrated** |
 | 10 | **Losing `vapid-keys.json` costs a full re-pair of every phone**, and nothing detects it — `selfHeal` fires only when the browser has no subscription or the relay has no record (`elfdans.js:562`); after a key loss both still exist | Named in §8.6 and the runbook's backup list. No code mitigation; a relay whose data dir is not backed up is one file loss from silent, permanent non-delivery |
 | 11 | §8.3's test-notification button did not exist, so proving delivery meant driving a real agent into `waiting` and reading the relay log when nothing arrived | **Closed** (slice 9): `POST /api/v1/push/test` plus the health-panel button, travelling the production sender and reporting the outcome synchronously. The residue is stated where it lives (§8.3) rather than left implied: the diagnostic bypasses `core/domain/notify`, so it proves delivery and never observation — a green test push says nothing about whether a `working → ready` edge would fire. R6 shared this row until slice 8 (§8.5, ADR-9) |
-| 12 | **Same-`Topic` push ordering is unserialized** — two pushes sharing a Topic race through the dispatch semaphore, so a daemon that flaps inside a slow POST can leave the *stale* banner winning the collapse permanently | Documented at the call site (`push_observer.go`); the exposed pair is the daemon up/down Topic, where the wrong survivor says "disconnected" about a live daemon. No fix in P1 |
+| 12 | **Same-`Topic` push ordering is unserialized** — two pushes sharing a Topic race through the dispatch semaphore, so a daemon that flaps inside a slow POST can leave the *stale* banner winning the collapse permanently | Documented at the call site (`push_dispatch.go`); the exposed pair is the daemon up/down Topic, where the wrong survivor says "disconnected" about a live daemon. No fix in P1 |
 | 13 | **A relay restart is amnesia for policy state** (§8.6): every session becomes an unknown id, and a first sighting is silent — so a `ready` that landed during the restart is never delivered | Accepted: the alternative is persisting per-session policy state, which trades a missed edge for a stale one |
 | 14 | **`EventRekey` is never emitted**, so the presession→real-session cooldown carryover (§8.4) is dead policy | Needs a promotion signal the wire protocol does not carry; wiring one would touch ADR-4 |
 | 15 | **Narrowing device tokens is now owed, not optional** — ADR-9 made §8.1's "a device token is a full client token" load-bearing, so a paired phone can still mint pairing codes for its workspace | A narrower token kind has to keep the WS live view and the REST session mirrors open while closing `POST /push/pairings`; that shape is recorded in §8.1 so the narrowing does not silently kill every phone's live view. Contained meanwhile by the workspace boundary and `token revoke`, exactly as before |

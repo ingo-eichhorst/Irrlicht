@@ -53,7 +53,7 @@ if [[ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]]; then
 fi
 
 fails=0
-LIFECYCLE="core/application/services/session_detector_lifecycle.go"
+SEED="core/application/services/session_detector_seed.go"
 ACTIVITY="core/application/services/session_detector_activity.go"
 ADMISSION="core/application/services/session_detector_admission.go"
 SEGMENTS="core/application/services/session_detector_segments.go"
@@ -211,7 +211,7 @@ assert_go_test_goes_red \
 # ── 8. no startup re-read of an unwritten segment ──
 assert_go_test_goes_red \
   "the startup re-evaluation reads the unwritten segment and erases the last event of a running turn" \
-  "$LIFECYCLE" \
+  "$SEED" \
   $'\tif !d.unwrittenSegment(state.Adapter, state.TranscriptPath) {\n\t\td.enricher.RefreshMetrics(state)\n\t}' \
   $'\td.enricher.RefreshMetrics(state)' \
   'TestSessionDetector_SegmentRotation_UnwrittenSegmentKeepsMetrics$/^startup_working$' \

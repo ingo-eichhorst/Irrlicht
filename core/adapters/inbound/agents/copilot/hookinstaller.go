@@ -342,7 +342,7 @@ func sessionStartVersion(path string) string {
 	// but the plain ".." check is the form CodeQL's go/path-injection query
 	// recognizes as a sanitizer (the root derives from COPILOT_HOME, a taint
 	// source), and both sibling adapters carry it for exactly that reason: see
-	// codex/session_meta.go and claudecode/hookinstaller.go. A rejected path
+	// codex/session_meta.go and claudecode/cli_version.go. A rejected path
 	// falls through to the same "unknown version" result an unreadable file
 	// already produces, which fails OPEN to the version gate's Probe.
 	if strings.Contains(path, "..") {

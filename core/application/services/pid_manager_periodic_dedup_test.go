@@ -48,7 +48,7 @@ func waitForLogMessage(log *mockLogger, want string, timeout time.Duration) bool
 // dedupeByPID (pid_manager_dedup.go) is the only reconciliation pass that matches a
 // real-UUID duplicate root session sharing a live PID, and its only caller is
 // SeedPIDs, whose only non-test caller is SessionDetector.seedFromDisk
-// (session_detector_lifecycle.go), which itself has one non-test call site:
+// (session_detector_seed.go), which itself has one non-test call site:
 // session_detector_run.go's Run, invoked synchronously BEFORE the event loop
 // begins and BEFORE the SweepDeadPIDs goroutine is even spawned. A duplicate
 // that comes into existence after that point — the production shape: a

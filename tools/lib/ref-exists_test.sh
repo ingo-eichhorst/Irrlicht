@@ -87,7 +87,7 @@ got=$?
 PATH="$STUB_BIN:$PATH" REF_EXISTS_STUB_UNREACHABLE=1 \
   ref_exists origin feat/1999-other-work >/dev/null 2>&1
 got=$?
-if [ "$got" -ne 2 ]; then
+if [[ "$got" -ne 2 ]]; then
   fail "an unreachable remote must refuse with 2, not report absence; got $got"
 else
   echo "  PASS: an unreachable remote is refused (exit 2), not reported as absent"

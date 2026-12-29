@@ -100,7 +100,7 @@ func (r *SessionRepository) Load(sessionID string) (*session.SessionState, error
 // MergeMetrics: a stale reading is all that is lost, and the adapter's next
 // sample fills it back in, attributed. Checked for #2030 by grepping
 // `RateLimitSnapshot{` under core/: every non-test producer
-// (claudecode/statusline.go, codex/parser.go, pi/parser.go,
+// (claudecode/statusline.go, codex/parser_ratelimit.go, pi/parser.go,
 // museaccountapi/parser.go, and mistralvibe/parser.go since #2012) stamps
 // AttributionQuality "confirmed".
 func dropLegacyRateLimit(state *session.SessionState) {

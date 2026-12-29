@@ -318,7 +318,7 @@ func TestNotification_ToolPermissionOpensAHold(t *testing.T) {
 // TestNotification_DispatchesThroughDedicatedMethodNotTheGenericTable is the
 // guard on this adapter's central design decision — see hooks.go's package
 // comment and HandlePermissionPromptHook's own doc comment
-// (session_detector_lifecycle.go).
+// (session_detector_hooks.go).
 //
 // READ THIS IF YOU ARE EDITING core/domain/session/hook_signal.go, NOT THIS
 // FILE. If a future change adds a "Notification" row to hookSignalEffects

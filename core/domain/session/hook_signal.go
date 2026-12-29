@@ -155,7 +155,7 @@ var hookSignalEffects = map[string]HookSignalEffect{
 	HookPostToolUseFailure: {Signal: SignalPermissionPrompt, Release: true},
 	// gemini-cli's AfterTool fires after every tool call (issue #1717), the
 	// same broad-fires-on-everything shape claudecode's PostToolUse has — see
-	// hookinstaller.go's matcher comment on that adapter for why a broad
+	// hookinstaller_matchers.go's comment on that adapter for why a broad
 	// RELEASE is safe where a broad ASSERT is not: releasing an unheld signal
 	// is a no-op, so firing on every tool costs nothing, while asserting on
 	// every tool would hold `waiting` on every tool call. gemini-cli's own

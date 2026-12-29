@@ -229,7 +229,7 @@ struct RateLimitInfo: Codable, Hashable {
     // §7). Mirrors session.RateLimitSnapshot's own additive fields
     // (core/domain/session/rate_limit.go) — see that file's doc comment for
     // the full rationale. Populated today only by claudecode/statusline.go
-    // and codex/parser.go; nil for a legacy row or an unstamped snapshot,
+    // and codex/parser_ratelimit.go; nil for a legacy row or an unstamped snapshot,
     // which reads as "not recorded" rather than "confirmed empty".
 
     /// The confirmed billing provider this snapshot is evidence for
@@ -298,7 +298,7 @@ struct RateLimitInfo: Codable, Hashable {
 
     /// The only value `attributionQuality` treats as resolvable evidence —
     /// mirrors `session.AttributionQualityConfirmed`
-    /// (core/domain/session/rate_limit.go:26). Hardcoded rather than shared
+    /// (core/domain/session/billing_provider.go:71). Hardcoded rather than shared
     /// because Swift can't import a Go constant; kept as one named value
     /// rather than a bare literal so every read site says what it means.
     static let attributionQualityConfirmed = "confirmed"

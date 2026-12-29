@@ -10,7 +10,7 @@
 const DEFAULT_ADAPTER = 'claude-code';
 
 // The daemon names a session with no project_name's group "unknown"
-// (addRegularAgent, core/domain/session/grouped.go:212-225); a group with no
+// (addRegularAgent, core/domain/session/grouped.go:139-152); a group with no
 // name at all is read the same way.
 const UNNAMED_GROUP = 'unknown';
 

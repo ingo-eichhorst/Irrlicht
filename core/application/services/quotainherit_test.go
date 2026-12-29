@@ -58,8 +58,8 @@ func donorClaudeCode(sampledAt int64, percent float64) *session.SessionState {
 }
 
 // donorCodex builds a codex session carrying a rate_limit snapshot stamped
-// exactly as codex/parser.go's extractCodexRateLimits stamps a real one —
-// same rationale as donorClaudeCode above, plus the ref the binder stamps.
+// exactly as codex/parser_ratelimit.go's extractCodexRateLimits stamps a real
+// one — same rationale as donorClaudeCode above, plus the ref the binder stamps.
 func donorCodex(sampledAt int64, percent float64, ref string) *session.SessionState {
 	return &session.SessionState{
 		SessionID: "codex-donor",

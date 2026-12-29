@@ -57,6 +57,9 @@ fi
 fails=0
 UNIFIED="core/adapters/inbound/agents/vibe/unified.go"
 PARSER="core/adapters/inbound/agents/vibe/parser_unified.go"
+ENVELOPE="core/adapters/inbound/agents/vibe/parser_unified_envelope.go"
+ENTRIES="core/adapters/inbound/agents/vibe/parser_unified_entries.go"
+PROMPTS="core/adapters/inbound/agents/vibe/parser_unified_prompts.go"
 LEDGER="core/adapters/inbound/agents/vibe/parser.go"
 ADAPTER="core/adapters/inbound/agents/vibe/adapter.go"
 PATHRULE="core/pkg/transcript/vibe_cwd.go"
@@ -116,7 +119,7 @@ assert_go_test_goes_red \
 # ── 2. a fresh parser starts its high-water mark at zero (#2191's contract) ──
 assert_go_test_goes_red \
   "a fresh parser seeds its mark from the segment's first envelope" \
-  "$PARSER" \
+  "$ENVELOPE" \
   $'\tprev := p.unified.cursor\n' \
   $'\tif p.unified.cursor == (tailer.UsageBreakdown{}) {\n\t\tp.unified.cursor = cum\n\t}\n\tprev := p.unified.cursor\n' \
   'TestUnifiedParser_FixtureSegmentsReportSessionTotals$' \
@@ -143,7 +146,7 @@ assert_go_test_goes_red \
 # ── 5. the user message carries the session's creation time ──
 assert_go_test_goes_red \
   "the turn's user message keeps its own time, so elapsed time restarts per turn" \
-  "$PARSER" \
+  "$ENVELOPE" \
   $'\t\t\tev.Timestamp = created\n' \
   $'\t\t\t_ = created\n' \
   'TestUnifiedParser_ElapsedTimeRunsFromSessionCreation$' \
@@ -152,7 +155,7 @@ assert_go_test_goes_red \
 # ── 6. the turn end closes what the parser still holds open (assumed shape) ──
 assert_go_test_goes_red \
   "an idle envelope leaves an open prompt open" \
-  "$PARSER" \
+  "$ENVELOPE" \
   $'\t\tp.closeOpen(ev)\n' \
   $'\t\t_ = p.closeOpen\n' \
   'TestUnifiedParser_TurnEndClosesWhatIsStillOpen$' \
@@ -161,7 +164,7 @@ assert_go_test_goes_red \
 # ── 7. only approval and user_input callbacks wait on the user ──
 assert_go_test_goes_red \
   "every callback kind opens a prompt" \
-  "$PARSER" \
+  "$PROMPTS" \
   $'\tif id == "" || !waitingCallbackKinds[jsonString(payload, "kind")] {' \
   $'\tif id == "" {' \
   'TestUnifiedParser_CallbackKinds$' \
@@ -170,7 +173,7 @@ assert_go_test_goes_red \
 # ── 8. an answer Vibe discarded is not the last answer ──
 assert_go_test_goes_red \
   "the interrupted turn's discarded essay becomes the last assistant text" \
-  "$PARSER" \
+  "$ENTRIES" \
   $'jsonString(jsonObject(entry, "outcome"), "type") == "discarded" || ' \
   '' \
   'TestUnifiedParser_InterruptEndsTheTurnWithoutError$' \
@@ -223,7 +226,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "a failed or archived session counts as compacting" \
-  "$PARSER" \
+  "$ENVELOPE" \
   'typ == "idle" && p.unified.compacting != ""' \
   'p.unified.compacting != ""' \
   'TestUnifiedParser_CompactionAlwaysEnds$' \
@@ -263,7 +266,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "the failed turn's error is shown while compacting" \
-  "$PARSER" \
+  "$ENVELOPE" \
   'p.unified.compactionError = sessionError' \
   'p.unified.compactionError, ev.SessionError = sessionError, sessionError' \
   'TestUnifiedParser_CompactionKeepsTheFailedTurnsError$' \

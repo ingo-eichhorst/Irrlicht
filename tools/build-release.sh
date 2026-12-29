@@ -361,7 +361,7 @@ build_linux_tarball arm64
 #   · The layout is {bin/, Resources/web/}, NOT the daemon's flat
 #     {irrlichd, web/}. The relay resolves its UI through the same search
 #     order the daemon uses, whose only exe-relative branch is
-#     <exedir>/../Resources/web (core/cmd/irrlichtrelay/main.go
+#     <exedir>/../Resources/web (core/cmd/irrlichtrelay/ui_dir.go
 #     resolveUIDirFor). Measured: staged flat, the relay logs "dashboard UI
 #     not found" and answers 503 on /; staged this way it logs "serving
 #     dashboard from …/Resources/web" with no environment set at all.

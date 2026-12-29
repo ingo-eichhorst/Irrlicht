@@ -36,8 +36,8 @@ package main
 //	                                                                      |                                                                   | answer — proves the route did not exist before Phase 2
 //	handleEnrollRedeem: label fallback stubbed to ignore req.Label        | TestEnrollRedeemLabelPreference                                  | stored label was the mint-time label ("mint-label") instead
 //	(used only mintLabel, the pre-fix behavior)                          |                                                                   | of the redeem-time override ("redeem-label")
-//	main.go/enroll_handlers.go: both enrollUnavailableReason call sites   | TestEnrollNewWithoutPublicURLNamesEnrollment,                    | both outputs contained the literal string "QR pairing is
-//	(runEnrollNew, mintResp.EnrollURLReason) reverted to                 | TestEnrollMintResponseReasonNamesEnrollment                      | unavailable..." — the wrong feature's reason text, on a
+//	enroll_command.go/enroll_handlers.go: both enrollUnavailableReason    | TestEnrollNewWithoutPublicURLNamesEnrollment,                    | both outputs contained the literal string "QR pairing is
+//	call sites (runEnrollNew, mintResp.EnrollURLReason) reverted to      | TestEnrollMintResponseReasonNamesEnrollment                      | unavailable..." — the wrong feature's reason text, on a
 //	`handoff.unavailableReason` directly (the pre-fix behavior)          |                                                                   | path with no QR anywhere
 //	enrollUnavailableReason (pairing_handoff.go): the                    | TestEnrollUnavailableReasonNamesEnrollmentNotPairing             | failed on its first assertion only (t.Fatalf aborts there):
 //	`if h.unavailableReason == missingPublicURLReason { return          |                                                                   | "enrollment's missing-URL reason mentions QR:
@@ -402,7 +402,7 @@ func TestEnrollHandoffReflectsValidCode(t *testing.T) {
 // TestRegisterEnrollRoutesRefusesManagerWithoutStore mirrors
 // TestRegisterPushRoutesRefusesServiceWithoutStore (push_hardening_test.go):
 // a manager wired with no auth store would serve POST /api/v1/enroll/requests
-// through requireToken's documented nil-store pass-through (main.go) —
+// through requireToken's documented nil-store pass-through (bearer_auth.go) —
 // unauthenticated — and nil-deref inside store.issue on the first
 // successful redeem. The both-nil case (no manager, no store) must still
 // answer its ordinary 403, unchanged — see TestEnrollRequiresAuthGuard.

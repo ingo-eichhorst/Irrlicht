@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// confirmedSnapshot is the shape claudecode/statusline.go and codex/parser.go
-// stamp: a provider that reported its own quota, with
+// confirmedSnapshot is the shape claudecode/statusline.go and
+// codex/parser_ratelimit.go stamp: a provider that reported its own quota, with
 // AttributionQualityConfirmed.
 func confirmedSnapshot() *RateLimitSnapshot {
 	return &RateLimitSnapshot{

@@ -281,7 +281,7 @@ assert_go_test_goes_red \
 #     token is never re-read).
 assert_go_test_goes_red \
   "AccountPoller not reporting an auth rejection" \
-  "core/application/services/accountpoller.go" \
+  "core/application/services/accountpoller_outcome.go" \
   'case errors.As(fetchErr, &qerr) && qerr.Reason == outbound.QuotaFailureAuthRejected:' \
   'case errors.As(fetchErr, &qerr) && false:' \
   "./core/application/services/" \
@@ -292,7 +292,7 @@ assert_go_test_goes_red \
 #     never picked up).
 assert_go_test_goes_red \
   "AccountPoller not reporting an accepted credential" \
-  "core/application/services/accountpoller.go" \
+  "core/application/services/accountpoller_outcome.go" \
   'case fetchErr == nil:' \
   'case fetchErr == nil && false:' \
   "./core/application/services/" \

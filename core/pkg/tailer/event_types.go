@@ -128,8 +128,8 @@ type BashOutputPoll struct {
 // Only the identity-stamp subset of session.RateLimitSnapshot's issue #1994
 // additive fields is mirrored here — Provider, ObservationSource,
 // AttributionEvidence, and AttributionQuality — because those are the only
-// ones a parser in this package stamps today (codex/parser.go). The rest
-// (Product, ConfirmedAccountRef, QuotaScope, QuotaID, LastSuccessAt,
+// ones a parser in this package stamps today (codex/parser_ratelimit.go). The
+// rest (Product, ConfirmedAccountRef, QuotaScope, QuotaID, LastSuccessAt,
 // LastAttemptAt, RetrievalFailure) have no producer on this side of the
 // boundary yet; add them here when one exists rather than mirroring unused
 // fields speculatively.
@@ -147,7 +147,7 @@ type RateLimitSnapshot struct {
 }
 
 // ProviderAnthropic and ProviderOpenAI mirror session.ProviderAnthropic and
-// session.ProviderOpenAI (core/domain/session/rate_limit.go) — duplicated
+// session.ProviderOpenAI (core/domain/session/billing_provider.go) — duplicated
 // rather than imported, for the same reason RateLimitSnapshot above mirrors
 // the domain type instead of embedding it. Pinned against the domain
 // originals by TestRateLimitProviderConstantsAgree

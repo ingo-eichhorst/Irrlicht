@@ -82,6 +82,7 @@ WINDOW="core/application/services/session_detector_activity.go"
 CONSTS="core/application/services/session_detector.go"
 RECEIVER="core/adapters/inbound/agents/vibe/hooks.go"
 PARSER="core/adapters/inbound/agents/vibe/parser_unified.go"
+ENVELOPE="core/adapters/inbound/agents/vibe/parser_unified_envelope.go"
 ENRICHER="core/application/services/metadata_enricher.go"
 SEGMENTS="core/application/services/session_detector_segments.go"
 METRICS="core/domain/session/metrics_merge.go"
@@ -243,32 +244,32 @@ NEAR_MISS='TestTitleRecord_WhatStaysATurnEnd$'
 NEAR_FAIL='--- FAIL: TestTitleRecord_WhatStaysATurnEnd/'
 assert_go_test_goes_red \
   "the turn may end with the record" \
-  "$PARSER" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
+  "$ENVELOPE" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
   'ended > 0 && ended <= jsonInt(sess, "updatedAt")' \
   "$VIBE_PKG" "$NEAR_MISS" \
   "${NEAR_FAIL}the_turn_ends_with_it"
 assert_go_test_goes_red \
   "the turn need not have ended" \
-  "$PARSER" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
+  "$ENVELOPE" 'ended > 0 && ended < jsonInt(sess, "updatedAt")' \
   'ended < jsonInt(sess, "updatedAt")' \
   "$VIBE_PKG" "$NEAR_MISS" \
   "${NEAR_FAIL}the_turn's_end_is_not_dated" "${NEAR_FAIL}no_turn_yet"
 assert_go_test_goes_red \
   "the session may have any status" \
-  "$PARSER" $'\t\tjsonString(jsonObject(sess, "status"), "type") == "idle" &&\n' '' \
+  "$ENVELOPE" $'\t\tjsonString(jsonObject(sess, "status"), "type") == "idle" &&\n' '' \
   "$VIBE_PKG" "$NEAR_MISS" \
   "${NEAR_FAIL}a_failed_session" "${NEAR_FAIL}an_archived_session" "${NEAR_FAIL}a_running_session"
 assert_go_test_goes_red \
   "the session need not have a title" \
-  "$PARSER" $'\t\tjsonString(sess, "title") != "" &&\n' '' \
+  "$ENVELOPE" $'\t\tjsonString(sess, "title") != "" &&\n' '' \
   "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}no_title"
 assert_go_test_goes_red \
   "the turn may have failed" \
-  "$PARSER" $'\t\tjsonString(turn, "status") != "failed" &&\n' '' \
+  "$ENVELOPE" $'\t\tjsonString(turn, "status") != "failed" &&\n' '' \
   "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}the_turn_failed"
 assert_go_test_goes_red \
   "the record may change the history too" \
-  "$PARSER" 'len(jsonObjects(payload, "delta")) == 1 &&' \
+  "$ENVELOPE" 'len(jsonObjects(payload, "delta")) == 1 &&' \
   'len(jsonObjects(payload, "delta")) >= 1 &&' \
   "$VIBE_PKG" "$NEAR_MISS" "${NEAR_FAIL}a_history_entry_with_it"
 

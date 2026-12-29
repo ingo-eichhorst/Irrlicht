@@ -12,7 +12,8 @@
 #     core/cmd/irrlichd/startup_orchestrators.go;
 #   - the dashboard's first-claim rule, State.Name, the stale and last_exit
 #     copies onto the worker row and the group-name collision rule —
-#     core/domain/session/grouped.go;
+#     core/domain/session/grouped_workers.go, grouped_orchestrator.go and
+#     grouped.go;
 #   - the worker-list adapter's staleness thresholds (slot and team), schema
 #     refusal, duplicate-slot refusal, keep-last-good, directory watch,
 #     re-evaluation tick, newest-snapshot broadcast, no read after a revoke,
@@ -123,6 +124,8 @@ assert_go_test_goes_red() {
 MON=core/application/services/orchestrator_monitor.go
 WL=core/adapters/inbound/orchestrators/workerlist
 GROUPED=core/domain/session/grouped.go
+GROUPED_WORKERS=core/domain/session/grouped_workers.go
+GROUPED_ORCHESTRATOR=core/domain/session/grouped_orchestrator.go
 
 # ── monitor: a revoked orchestrator's snapshot is served ───────────────────
 assert_go_test_goes_red \
@@ -157,7 +160,7 @@ assert_go_test_goes_red \
 # ── dashboard: a later orchestrator steals a claimed session ────────────────
 assert_go_test_goes_red \
   "letting a later orchestrator's claim overwrite an earlier one reddens the shared-session test" \
-  "$GROUPED" \
+  "$GROUPED_WORKERS" \
   'if _, claimed := merged[id]; !claimed {' \
   'if _, claimed := merged[id]; true || !claimed {' \
   "./core/domain/session/" \
@@ -177,7 +180,7 @@ assert_go_test_goes_red \
 # ── dashboard: the stale indication never reaches the row ───────────────────
 assert_go_test_goes_red \
   "dropping the Stale copy onto the unattached worker reddens the pool test" \
-  "$GROUPED" \
+  "$GROUPED_WORKERS" \
   $'\t\t\t\tStale:       w.Stale,\n' \
   '' \
   "./core/domain/session/" \
@@ -257,7 +260,7 @@ assert_go_test_goes_red \
 # ── dashboard: the adapter's group name is ignored ──────────────────────────
 assert_go_test_goes_red \
   "ignoring State.Name names the pool \"Gas Town\"" \
-  "$GROUPED" \
+  "$GROUPED_ORCHESTRATOR" \
   $'\tcase orch.Name != "":\n\t\treturn orch.Name\n' \
   $'\tcase false:\n\t\treturn orch.Name\n' \
   "./core/domain/session/" \
@@ -267,7 +270,7 @@ assert_go_test_goes_red \
 # ── dashboard: the last-run outcome never reaches the row ───────────────────
 assert_go_test_goes_red \
   "dropping the LastExit copy onto the unattached worker reddens the pool test" \
-  "$GROUPED" \
+  "$GROUPED_WORKERS" \
   $'\t\t\t\tLastExit:    w.LastExit,\n' \
   '' \
   "./core/domain/session/" \
@@ -277,7 +280,7 @@ assert_go_test_goes_red \
 # ── dashboard: a pool takes a project's group key ───────────────────────────
 assert_go_test_goes_red \
   "dropping the name-collision rule gives a pool a project's group name" \
-  "$GROUPED" \
+  "$GROUPED_ORCHESTRATOR" \
   $'\tif orch.Name != "" && taken[name] {' \
   $'\tif false && orch.Name != "" && taken[name] {' \
   "./core/domain/session/" \
@@ -355,7 +358,7 @@ assert_go_test_goes_red \
 # ── dashboard: the Waiting copy is dropped (#2145) ──────────────────────────
 assert_go_test_goes_red \
   "dropping the Waiting copy onto the unattached worker reddens the pool test" \
-  "$GROUPED" \
+  "$GROUPED_WORKERS" \
   $'\t\t\t\tWaiting:     w.Waiting,\n' \
   '' \
   "./core/domain/session/" \

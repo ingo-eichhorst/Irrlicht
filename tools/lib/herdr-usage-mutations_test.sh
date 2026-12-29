@@ -224,7 +224,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "listing a still-live subagent twice, once from its stale record" \
-  "core/cmd/irrlicht-ls/herdrusage.go" \
+  "core/cmd/irrlicht-ls/herdrusage_fetch.go" \
   $'\t\tif f.SessionID == "" || seen[f.SessionID] {\n' \
   $'\t\tif f.SessionID == "" {\n' \
   "$LS_PKG" "TestHerdrUsage_Goldens/finished_subagents" \
@@ -240,7 +240,7 @@ assert_go_test_goes_red \
 # ── Phase B: the requested pane, and only it ────────────────────────────────
 assert_go_test_goes_red \
   "matching sessions regardless of pane answers for every pane" \
-  "core/cmd/irrlicht-ls/herdrusage.go" \
+  "core/cmd/irrlicht-ls/herdrusage_pane.go" \
   $'\tif l == nil || l.HerdrPaneID != p.paneID {\n' \
   $'\tif l == nil {\n' \
   "$LS_PKG" "TestHerdrUsage_Goldens/two_panes" \
@@ -249,7 +249,7 @@ assert_go_test_goes_red \
 # ── Phase B: the ambiguous-pane refusal ─────────────────────────────────────
 assert_go_test_goes_red \
   "answering a pane id seen on two herdr servers instead of refusing" \
-  "core/cmd/irrlicht-ls/herdrusage.go" \
+  "core/cmd/irrlicht-ls/herdrusage_pane.go" \
   $'\tif want == "" && len(sockets) > 1 {\n' \
   $'\tif false && want == "" && len(sockets) > 1 {\n' \
   "$LS_PKG" "TestHerdrUsage_SamePaneOnTwoServersIsRefused" \

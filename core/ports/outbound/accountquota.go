@@ -158,7 +158,7 @@ type FixedDestination struct {
 	// reviewer read" (FixedDestination's doc comment above), and a request's
 	// method, static body, and static headers are properties of the
 	// DESTINATION a provider ticket reviews once, not something a caller
-	// supplies per Poll — keeping accountpoller.go's PollRequest and
+	// supplies per Poll — keeping accountpoller_request.go's PollRequest and
 	// AccountQuotaRequest untouched, so #2003's own reviewed poller code
 	// stays byte-for-byte as merged. This is transport request-CONSTRUCTION
 	// (method, static body, static headers), not the transport POLICY

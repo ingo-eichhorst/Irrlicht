@@ -495,7 +495,7 @@ enum MenuBarQuotaProviders {
 
     /// The `unknown:<adapter>` slot keys that Settings offered before #1995,
     /// for the adapters whose snapshots now arrive with a confirmed provider:
-    /// `claudecode/statusline.go` stamps `anthropic` and `codex/parser.go`
+    /// `claudecode/statusline.go` stamps `anthropic` and `codex/parser_ratelimit.go`
     /// stamps `openai` (read for #2030). After #1995 no session keys as these
     /// fallbacks any more, so a stored one selects nothing and its slot
     /// renders empty.

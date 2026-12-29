@@ -57,7 +57,7 @@ func registerEnrollRoutes(mux *http.ServeMux, mgr *onetimecode.Manager, store *a
 	if mgr != nil && store == nil {
 		// Mirrors registerPushRoutes' identical guard (push_handlers.go):
 		// buildEnrollManager returns non-nil only when store is non-nil
-		// (main.go), but that invariant spans two functions in two files. A
+		// (serve.go), but that invariant spans two functions in two files. A
 		// second construction site wiring a manager without a store would
 		// serve POST /api/v1/enroll/requests through requireToken's
 		// documented nil-store pass-through — unauthenticated — and then

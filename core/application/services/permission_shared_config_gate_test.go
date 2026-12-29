@@ -302,8 +302,8 @@ func TestSharedConfigGate_RelativeRootRefuses(t *testing.T) {
 // It has to decouple Path from Also to observe anything at all. kiro-cli's
 // real Path (agents/irrlicht.json) and its real Also entry
 // (settings/cli.json) both derive from the SAME $KIRO_HOME root
-// (hookinstaller.go's kiroHome()), so in production they can never diverge —
-// see kirocli_alsofile_test.go's (core/cmd/irrlichd) own structural note on
+// (hookinstaller_paths.go's kiroHome()), so in production they can never diverge
+// — see kirocli_alsofile_test.go's (core/cmd/irrlichd) own structural note on
 // exactly this. sharedConfigRefusal checks Path first and returns
 // immediately on its own refusal, so a test using kiro-cli's real Path
 // resolver too would refuse on Path alone regardless of what Also carries —

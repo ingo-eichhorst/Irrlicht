@@ -32,8 +32,8 @@ func kirocliHooksPermission(t *testing.T) agent.Permission {
 // issue #1718's Also field applied to kiro-cli's hooks install (issue #1716):
 // EnsureHooksInstalled's single Apply closure writes THREE shared, user-owned
 // files — the agent config (Writes.Path), chat.defaultAgent inside
-// settings/cli.json (hookinstaller.go's ensureDefaultAgent), and the
-// prior-default sidecar (the sibling test below) — and only the first is
+// settings/cli.json (hookinstaller_default_agent.go's ensureDefaultAgent), and
+// the prior-default sidecar (the sibling test below) — and only the first is
 // Writes.Path. This test grades the settings/cli.json one; each file gets its
 // own test so a declaration that goes missing names WHICH file it was.
 // Undeclared, settings/cli.json is invisible to both
@@ -49,7 +49,7 @@ func kirocliHooksPermission(t *testing.T) agent.Permission {
 // Structural note, recorded here rather than left to be rediscovered: for
 // kiro-cli specifically, Path (agents/irrlicht.json) and every Also entry
 // (settings/cli.json) resolve under the SAME root ($KIRO_HOME —
-// hookinstaller.go's kiroHome()), so the two can never disagree on being
+// hookinstaller_paths.go's kiroHome()), so the two can never disagree on being
 // inside or outside the daemon's isolated home.
 // PermissionService.sharedConfigRefusal checks Path FIRST and returns
 // immediately on a refusal (permission_shared_config_gate.go), so for this
@@ -120,7 +120,7 @@ func TestKiroCLIAlso_SettingsFileIsAManagedFile(t *testing.T) {
 // kiro-cli's single hooks Apply closure writes into the user's real agent
 // home, and the only one #1718's audit did not declare:
 // $KIRO_HOME/.irrlicht-prior-default.json, written by
-// recordPriorDefaultAgentOnce (hookinstaller.go) on the way through
+// recordPriorDefaultAgentOnce (hookinstaller_default_agent.go) on the way through
 // ensureDefaultAgent.
 //
 // It matters for one consumer and one failure, both concrete. The onboarding

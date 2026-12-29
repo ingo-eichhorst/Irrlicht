@@ -138,7 +138,7 @@ describe('service worker contract (arc42 §5.2)', () => {
 // from a healthy delivery, and visible only as a duplicate banner nobody is
 // looking for while they are busy proving push works at all.
 const GO_DIR = join(WEB_DIR, '..', '..', 'core')
-const observerSource = readFileSync(join(GO_DIR, 'cmd', 'irrlichtrelay', 'push_observer.go'), 'utf8')
+const diagnosticSource = readFileSync(join(GO_DIR, 'cmd', 'irrlichtrelay', 'push_diagnostic.go'), 'utf8')
 const engineSource = readFileSync(join(GO_DIR, 'domain', 'notify', 'engine.go'), 'utf8')
 
 const goStringConst = (source, name) =>
@@ -154,13 +154,13 @@ function workerTestTag(source) {
 
 describe('the diagnostic push collapse key (arc42 §8.3, §8.6)', () => {
   test('sw.js shows the test push under exactly the Topic the relay sends it with', () => {
-    const topic = goStringConst(observerSource, 'testPushTopic')
+    const topic = goStringConst(diagnosticSource, 'testPushTopic')
     const tag = workerTestTag(swSource)
     // Both must be FOUND before they are compared. Two nulls are equal, so
     // "neither file could be parsed" would otherwise read as agreement — the
     // failure mode this repo cares about most (AGENTS.md, "a verification
     // mechanism must fail loudly when it cannot run").
-    expect(topic, 'push_observer.go no longer declares testPushTopic as a plain string const').not.toBeNull()
+    expect(topic, 'push_diagnostic.go no longer declares testPushTopic as a plain string const').not.toBeNull()
     expect(tag, "sw.js no longer sets a tag in its 'test' branch").not.toBeNull()
     expect(tag).toBe(topic)
   })
@@ -168,8 +168,8 @@ describe('the diagnostic push collapse key (arc42 §8.3, §8.6)', () => {
   test('and reports a relay that renamed its Topic without the worker', () => {
     // Committed mutation evidence: the arm above passes by construction, so
     // it is also driven against the exact drift a half-applied rename makes.
-    const drifted = observerSource.replace('const testPushTopic = "elfdans-test"', 'const testPushTopic = "beacon-test"')
-    expect(drifted, 'stale mutation: push_observer.go no longer declares this literal').not.toBe(observerSource)
+    const drifted = diagnosticSource.replace('const testPushTopic = "elfdans-test"', 'const testPushTopic = "beacon-test"')
+    expect(drifted, 'stale mutation: push_diagnostic.go no longer declares this literal').not.toBe(diagnosticSource)
     expect(goStringConst(drifted, 'testPushTopic')).not.toBe(workerTestTag(swSource))
   })
 
@@ -182,7 +182,7 @@ describe('the diagnostic push collapse key (arc42 §8.3, §8.6)', () => {
     // Derived from the engine's own topic space rather than restated here: a
     // test push must replace only an earlier test push, never the `ready`
     // banner the user was actually waiting for.
-    const topic = goStringConst(observerSource, 'testPushTopic')
+    const topic = goStringConst(diagnosticSource, 'testPushTopic')
     const summary = goStringConst(engineSource, 'summaryTopic')
     const daemonPrefix = (engineSource.match(/func daemonTopic\(id string\) string \{ return "([^"]*)" \+ id \}/) || [])[1] ?? null
     expect(summary, 'engine.go no longer declares summaryTopic this way').not.toBeNull()
@@ -190,7 +190,7 @@ describe('the diagnostic push collapse key (arc42 §8.3, §8.6)', () => {
     expect(topic).not.toBe(summary)
     expect(topic.startsWith(daemonPrefix)).toBe(false)
     // The third and largest slice of the topic space — `Topic: id`
-    // (engine.go:365) — is deliberately left unasserted, because it is not
+    // (engine_burst.go:56) — is deliberately left unasserted, because it is not
     // pattern-checkable. A session id is whatever the adapter reports: a UUID
     // for Claude Code, `ses_*` for opencode. Nothing can exclude one that
     // happens to equal this literal, so the guarantee there is the literal's

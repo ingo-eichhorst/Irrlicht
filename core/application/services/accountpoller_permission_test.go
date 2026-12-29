@@ -25,9 +25,9 @@ func TestAccountAPIPermissionKey_Value(t *testing.T) {
 // testProviderAccountAPIPermission builds the shape a real provider ticket
 // is expected to declare (see agent.AccountAPIPermissionKey's doc comment):
 // a standalone pseudo-adapter Agent value — never a second Permission on the
-// provider's own coding-agent adapter, where declaration.go's own doc
-// comment says it would silently never be consulted — with one
-// permission.KindObserve permission whose Remove wipes this provider's
+// provider's own coding-agent adapter, where the Permission doc in
+// core/domain/agent/permission.go says it would silently never be consulted —
+// with one permission.KindObserve permission whose Remove wipes this provider's
 // poller state. Apply is a no-op: Poll's own live Granted() check is what
 // enforces consent on every call, so there is nothing to start eagerly on
 // grant (unlike gastown's watcher, this poller runs on demand, not on a

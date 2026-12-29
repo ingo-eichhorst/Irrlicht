@@ -10,7 +10,7 @@ import (
 // scalar.go holds the top-level scalar operations, split out of hooktoml.go
 // (#2171) so each file keeps one concern: hooktoml.go edits [[hooks]]
 // array-of-tables blocks, this file edits a `key = value` line before the
-// first table header. Both share the scanning primitives in hooktoml.go.
+// first table header. Both share the scanning primitives in scan_line.go.
 
 // topLevelKeyLine finds a `key = value` assignment before the first table
 // header, returning its LOGICAL line's byte range. The search stops at the

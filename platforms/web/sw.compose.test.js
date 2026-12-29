@@ -230,7 +230,7 @@ describe('composeNotification (arc42 §8.2/§8.4)', () => {
   test('the diagnostic kind composes a banner of its own (arc42 §8.3)', () => {
     // The relay's test notification (POST /api/v1/push/test). Its tag mirrors
     // the relay's Topic — testPushTopic in
-    // core/cmd/irrlichtrelay/push_observer.go — and must be a key no real
+    // core/cmd/irrlichtrelay/push_diagnostic.go — and must be a key no real
     // notification uses, or proving delivery would replace the banner the
     // user actually needed.
     const n = sw.composeNotification({ v: 1, kind: 'test', at: 1755000000, renotify: true })
