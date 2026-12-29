@@ -31,12 +31,16 @@ func newRefusalServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// assertRefusalLine checks the one refused-token line in out, and that the
-// presented token is nowhere in the log.
+// assertRefusalLine checks the one refused-token line in out, or that there is
+// none when want is empty, and that the presented token is nowhere in the log.
 func assertRefusalLine(t *testing.T, out, want string) {
 	t.Helper()
-	if n := strings.Count(out, "auth: refused "); n != 1 {
-		t.Errorf("%d refused-token lines, want 1:\n%s", n, out)
+	lines := 1
+	if want == "" {
+		lines = 0
+	}
+	if n := strings.Count(out, "auth: refused "); n != lines {
+		t.Errorf("%d refused-token lines, want %d:\n%s", n, lines, out)
 	}
 	if !strings.Contains(out, want) {
 		t.Errorf("log does not contain %q:\n%s", want, out)
@@ -48,11 +52,13 @@ func assertRefusalLine(t *testing.T, out, want string) {
 
 func TestRefusedTokenIsLoggedWithoutTheToken(t *testing.T) {
 	httpCases := []struct {
-		name, query, header, want string
+		name, query string
+		header      http.Header
+		want        string
 	}{
-		{"HTTP, no token", "", "", "refused GET /api/v1/sessions from 127.0.0.1: no token"},
-		{"HTTP, unknown token in the query", "?token=" + refusedTestToken, "", "refused GET /api/v1/sessions from 127.0.0.1: unknown or revoked token"},
-		{"HTTP, unknown token in the header", "", "Bearer " + refusedTestToken, "refused GET /api/v1/sessions from 127.0.0.1: unknown or revoked token"},
+		{"HTTP, no token", "", nil, refusedSessions + "no token"},
+		{"HTTP, unknown token in the query", "?token=" + refusedTestToken, nil, refusedSessions + "unknown or revoked token"},
+		{"HTTP, unknown token in the header", "", http.Header{"Authorization": {"Bearer " + refusedTestToken}}, refusedSessions + "unknown or revoked token"},
 	}
 	for _, c := range httpCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,9 +68,7 @@ func TestRefusedTokenIsLoggedWithoutTheToken(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.header != "" {
-				req.Header.Set("Authorization", c.header)
-			}
+			req.Header = c.header
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -105,28 +109,31 @@ func TestRefusedTokenIsLoggedWithoutTheToken(t *testing.T) {
 			if strings.Contains(out.String(), "FORGED") {
 				t.Errorf("the log carries the caller's words:\n%s", out)
 			}
-			if c.status == http.StatusUnauthorized { // else no token was refused, so there is no line
-				assertRefusalLine(t, out.String(), "refused GET /api/v1/sessions from 127.0.0.1: ")
-			}
+			assertRefusalLine(t, out.String(), c.want)
 		})
 	}
 }
 
 const forged = "auth: refused FORGED"
 
+// refusedSessions starts the line for a refused request for the session list.
+const refusedSessions = "refused GET /api/v1/sessions from 127.0.0.1: "
+
 // forgedRequests each try to write a line of their own into the log, through
-// one thing a caller chooses.
+// one thing a caller chooses. want is the refused-token line, empty where no
+// token was refused.
 var forgedRequests = []struct {
 	name, request string
 	status        int
+	want          string
 }{
-	{"path", "GET /api/v1/sessions%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 503}, // the dashboard's route, and there is no dashboard here
-	{"dots", "GET /api/v1/x%0a" + url.PathEscape(forged) + "/../sessions HTTP/1.1\r\nHost: relay\r\n", 307},
-	{"query", "GET /api/v1/sessions?x=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401},
-	{"token", "GET /api/v1/sessions?token=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401},
-	{"bearer", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer " + forged + "\r\n", 401},
-	{"proxy", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nX-Forwarded-For: " + forged + "\r\nForwarded: for=\"" + forged + "\"\r\n", 401},
-	{"host", "GET http://FORGED/api/v1/sessions HTTP/1.1\r\nHost: FORGED\r\n", 401},
+	{"path", "GET /api/v1/sessions%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 503, ""}, // the dashboard's route, and there is no dashboard here
+	{"dots", "GET /api/v1/x%0a" + url.PathEscape(forged) + "/../sessions HTTP/1.1\r\nHost: relay\r\n", 307, ""},
+	{"query", "GET /api/v1/sessions?x=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401, refusedSessions},
+	{"token", "GET /api/v1/sessions?token=%0d%0a" + url.PathEscape(forged) + " HTTP/1.1\r\nHost: relay\r\n", 401, refusedSessions},
+	{"bearer", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer " + forged + "\r\n", 401, refusedSessions},
+	{"proxy", "GET /api/v1/sessions HTTP/1.1\r\nHost: relay\r\nX-Forwarded-For: " + forged + "\r\nForwarded: for=\"" + forged + "\"\r\n", 401, refusedSessions},
+	{"host", "GET http://FORGED/api/v1/sessions HTTP/1.1\r\nHost: FORGED\r\n", 401, refusedSessions},
 }
 
 // sendRaw sends a request written by hand, so that it goes out exactly as it

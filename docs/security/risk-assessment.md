@@ -337,7 +337,7 @@ L low with tokens on and medium without, I high.
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
-  `core/cmd/irrlichtrelay/refusal_log_test.go:49`).
+  `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
 - `relay.sh` installs it with tokens on, on loopback, as its own restricted
   system user (`site/relay.sh:533`).
 - Without tokens it answers only to host names it knows: loopback, its own
