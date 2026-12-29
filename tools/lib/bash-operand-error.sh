@@ -9,6 +9,9 @@
 #   bash 3.2.57 (macOS /bin/bash)   [: x: integer expression expected
 #   bash 5.3.20 (Homebrew)          [: x: integer expected
 #
+# Homebrew's bash translates it (de_DE: "Ganzzahl erwartet"), so run the shell
+# whose output is judged here under LC_ALL=C.
+#
 # Sourced, not executed. bash-operand-error_test.sh asks every bash on the
 # host, so a third wording fails there by name.
 set -uo pipefail

@@ -364,7 +364,10 @@ run_step() { # <workdir> <shell-string> <body-file> [VAR=value ...] -> sets OUT 
   # No `set +e` guard: THIS file runs under `set -uo pipefail` and deliberately
   # not `-e`, so a non-zero inner status — the expected outcome of most arms
   # below — is data, not an abort.
-  OUT=$(cd "$dir" && env "$@" "${STEP_ARGV[@]}" .step.sh 2>&1)
+  # LC_ALL=C because the step runs on a GitHub runner, never under this host's
+  # language: in a German locale printf '%.1f' refuses "8.6", and Homebrew's
+  # bash translates the complaint bash_operand_error looks for.
+  OUT=$(cd "$dir" && env LC_ALL=C "$@" "${STEP_ARGV[@]}" .step.sh 2>&1)
   ST=$?
   return 0
 }
