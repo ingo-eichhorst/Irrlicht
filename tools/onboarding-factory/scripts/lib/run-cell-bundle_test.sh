@@ -143,7 +143,7 @@ make_repo() {
     "$r/replaydata/agents" "$r/.build/refresh/bin"
   cp "$SCRIPTS_DIR/run-cell.sh" "$SCRIPTS_DIR/run-cell-multi.sh" "$r/tools/onboarding-factory/scripts/"
   for f in "$SCRIPTS_DIR"/lib/*.sh; do
-    case "$f" in *_test.sh) continue ;; esac
+    case "$f" in *_test.sh) continue ;; *) ;; esac  # a library
     cp "$f" "$r/tools/onboarding-factory/scripts/lib/"
   done
   if [[ -d "$SCRIPTS_DIR/lib/timeout-fallback" ]]; then

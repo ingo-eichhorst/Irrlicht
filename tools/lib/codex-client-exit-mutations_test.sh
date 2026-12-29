@@ -133,6 +133,8 @@ LAUNCHER_FILE="core/adapters/inbound/agents/codex/launcher.go"
 STATES='^TestHandleWatcherExit_HostedCodexRootByState$'
 OTHERS='^TestHandleWatcherExit_KeepsAHostedCodexRootAnotherTUIMayShow$'
 RECORDS='^TestDiscoverPIDWithRetry_RecordsAHostedCodexRootsTUI$'
+# The root went with its TUI although it had to stay.
+ROOT_ENDED="after the TUI's exit: session codex-client-root present = false, want true"
 
 # 1
 assert_go_test_goes_red \
@@ -162,7 +164,7 @@ assert_go_test_goes_red \
   'if _ = session.StateWorking; false {' \
   "$SERVICES" \
   "$STATES/^working\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 4
 assert_go_test_goes_red \
@@ -172,7 +174,7 @@ assert_go_test_goes_red \
   'return c != exited && !busy[c] && false' \
   "$SERVICES" \
   "$OTHERS/^a_TUI_with_no_session_of_its_own\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 5
 assert_go_test_goes_red \
@@ -182,7 +184,7 @@ assert_go_test_goes_red \
   $'\t\treturn false, nil\n' \
   "$SERVICES" \
   '^TestHandleWatcherExit_FailedTUIScanKeepsAHostedCodexRootUntilASweepCanLook$' \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 6
 assert_go_test_goes_red \
@@ -192,7 +194,7 @@ assert_go_test_goes_red \
   'if time.Since(root.firstSeen) > 0*clientMoveWindow {' \
   "$SERVICES" \
   "$OTHERS/^a_TUI_with_its_own_session,_root_just_started\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 7
 assert_go_test_goes_red \
@@ -202,7 +204,7 @@ assert_go_test_goes_red \
   'if id != sessionID {' \
   "$SERVICES" \
   "$OTHERS/^a_TUI_whose_session_has_ended\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 8
 assert_go_test_goes_red \
@@ -212,7 +214,7 @@ assert_go_test_goes_red \
   'if len(clients) == 0 || pm.IsPIDAlive(pm.clientOf(sessionID)) {' \
   "$SERVICES" \
   "$RECORDS/^new_session_with_two_TUIs\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 9
 assert_go_test_goes_red \
@@ -222,7 +224,7 @@ assert_go_test_goes_red \
   'if false {' \
   "$SERVICES" \
   "$RECORDS/^the_host_has_no_TUIs\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 10
 assert_go_test_goes_red \
@@ -232,7 +234,7 @@ assert_go_test_goes_red \
   $'(root.cwd, root.pid)\n\t_ = err\n' \
   "$SERVICES" \
   "$RECORDS/^the_scan_fails\$" \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 11
 assert_go_test_goes_red \
@@ -282,7 +284,7 @@ assert_go_test_goes_red \
   'if err != nil || s == nil {' \
   "$SERVICES" \
   '^TestHandleWatcherExit_EndsOnlyRootsOfAdaptersWithClients$/^subagent$' \
-  "after the TUI's exit: session codex-client-root present = false, want true"
+  "$ROOT_ENDED"
 
 # 16
 assert_go_test_goes_red \

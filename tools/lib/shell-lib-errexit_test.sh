@@ -133,9 +133,9 @@ tw_fail() {
 tw_record_begin() { TW_RECORDING=1; TW_RECORD=""; }
 tw_record_end()   { TW_RECORDING=""; }
 
-# mustReport <label> <fragment> — the self-test verdict. A bare failure is
+# must_report <label> <fragment> — the self-test verdict. A bare failure is
 # refused: the record has to name a fragment of the obligation's own message.
-mustReport() {
+must_report() {
   if [[ -z "$TW_RECORD" ]]; then
     fail "$1" "the obligation to report" "it stayed silent"
     return 0
@@ -146,8 +146,8 @@ mustReport() {
   esac
   return 0
 }
-# mustBeSilent <label> — the vacuity guard's verdict.
-mustBeSilent() {
+# must_be_silent <label> — the vacuity guard's verdict.
+must_be_silent() {
   if [[ -z "$TW_RECORD" ]]; then pass "$1"
   else fail "$1" "silence" "$(echo "$TW_RECORD" | tr '\n' ' ')"; fi
   return 0
@@ -166,7 +166,7 @@ tw_discover() {
   local dir="$1" f base names alt
   for f in "$dir"/*.sh; do
     [[ -e "$f" ]] || continue
-    case "$f" in *_test.sh) continue ;; esac
+    case "$f" in *_test.sh) continue ;; *) ;; esac  # a library
     base=$(basename "$f")
     alt=$(grep -acE '^[[:space:]]*function[[:space:]]+[A-Za-z_]' "$f")
     if [[ "$alt" -gt 0 ]]; then
@@ -193,18 +193,18 @@ tw_bijection() {
   local discovered="$1" recipes="$2" exempt="$3" k
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$recipes"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
-    case $'\n'"$exempt"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$recipes"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # no recipe
+    case $'\n'"$exempt"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not exempt
     echo "UNDRIVEN $k — no driving recipe and no entry in TW_EXEMPT_KEYS"
   done <<<"$discovered"
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not found by the walk
     echo "ORPHAN-RECIPE $k — a recipe naming no function the walk found"
   done <<<"$recipes"
   while IFS= read -r k; do
     [[ -z "$k" ]] && continue
-    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; esac
+    case $'\n'"$discovered"$'\n' in *$'\n'"$k"$'\n'*) continue ;; *) ;; esac  # not found by the walk
     echo "ORPHAN-EXEMPTION $k — an exemption naming no function the walk found"
   done <<<"$exempt"
 }
@@ -896,6 +896,7 @@ tw_exempt_reason() {
       echo "drives tools/mutate.sh against a REAL tracked Swift file and a full 'swift test' build — the same fixture dependency as assert_mutation_is_red (#1823), and minutes per call. Its caller (workerlist-waiting-swift-mutations_test.sh) exercises it directly under CI's macOS job, under 'set -uo pipefail', never '-e', so the errexit contract this tripwire checks is not live for it in production use either."
       return 0
       ;;
+    *) ;; # not exempt, answered below
   esac
   return 1
 }
@@ -975,34 +976,34 @@ tw_record_begin
 tw_obligation_status 'selftest/correct' 0 "$fx" 'tw_fixture_correct'
 tw_obligation_leak   'selftest/correct'   "$fx" 'tw_fixture_correct'
 tw_record_end
-mustBeSilent "the vacuity guard: a correct function passes both obligations"
+must_be_silent "the vacuity guard: a correct function passes both obligations"
 
 tw_record_begin
 tw_obligation_status 'selftest/aborts' 0 "$fx" 'tw_fixture_aborts'
 tw_record_end
-mustReport "obligation (a) reports a function that aborts its caller under -e" \
+must_report "obligation (a) reports a function that aborts its caller under -e" \
            "it returned 1, not the documented 0"
 
 tw_record_begin
 tw_obligation_leak 'selftest/aborts' "$fx" 'tw_fixture_aborts'
 tw_record_end
-mustBeSilent "...and obligation (b) stays silent about it — it leaks nothing"
+must_be_silent "...and obligation (b) stays silent about it — it leaks nothing"
 
 tw_record_begin
 tw_obligation_leak 'selftest/leaks' "$fx" 'tw_fixture_leaks'
 tw_record_end
-mustReport "obligation (b) reports a leaked shell option — so the \`set +o >file\` spelling really can see one" \
+must_report "obligation (b) reports a leaked shell option — so the \`set +o >file\` spelling really can see one" \
            "LEAKED a shell option change"
 
 tw_record_begin
 tw_obligation_status 'selftest/leaks' 0 "$fx" 'tw_fixture_leaks'
 tw_record_end
-mustBeSilent "...and obligation (a) stays silent about it — a leaked \`set +e\` returns the documented 0, which is exactly why (b) is not redundant"
+must_be_silent "...and obligation (a) stays silent about it — a leaked \`set +e\` returns the documented 0, which is exactly why (b) is not redundant"
 
 tw_record_begin
 tw_obligation_status 'selftest/unreachable' 0 '. "$TW_TMP/there-is-no-such-file.sh"' 'tw_fixture_correct'
 tw_record_end
-mustReport "a probe that could not run is reported as that, not as the defect" \
+must_report "a probe that could not run is reported as that, not as the defect" \
            "the probe never reached the call"
 
 # --- the bijection, over synthetic key sets --------------------------------

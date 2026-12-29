@@ -188,7 +188,7 @@ git() {
       printf '%s\n' "git \$*" >>"\$STUB_ARGV_FILE"
       case "\$STUB_DIFF_MODE" in
         ok)
-          if [ -n "\$STUB_DELETIONS" ]; then printf '%s\n' "\$STUB_DELETIONS"; fi
+          if [[ -n "\$STUB_DELETIONS" ]]; then printf '%s\n' "\$STUB_DELETIONS"; fi
           return 0 ;;
         fail)
           echo "fatal: bad object \$STUB_BASE" >&2

@@ -102,6 +102,7 @@ agent_bin_dir() {
   case "$1" in
     npm) printf '%s\n' "$2/node_modules/.bin" ;;
     uv)  printf '%s\n' "$2/bin" ;;
+    *) ;; # none: an installed-only agent has no prefix
   esac
 }
 
@@ -145,6 +146,7 @@ agent_install_run() {
       out="$(npm install --prefix "$prefix" --no-audit --no-fund "$AI_PKG@$version" 2>&1)"; rc=$? ;;
     uv)
       out="$(UV_TOOL_DIR="$prefix/uv" UV_TOOL_BIN_DIR="$prefix/bin" uv tool install "$AI_PKG==$version" 2>&1)"; rc=$? ;;
+    *) out="agent-install: no installer for the kind [$AI_KIND]"; rc=1 ;;
   esac
   if [[ $rc -ne 0 ]]; then
     printf '%s\n' "$out" | tail -n 8 >&2

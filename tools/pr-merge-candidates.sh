@@ -72,8 +72,8 @@
 #      `hold` PRs: a run started for another PR holds them too)
 #   2  REFUSAL — could not look: one of the two global reads (the collaborator
 #      list, the open-PR list) failed or was not the JSON shape asked for, the
-#      collaborator list came back empty, the open-PR list may be truncated, or
-#      the PR `--pr` names is not open.
+#      collaborator list came back empty, the open-PR list may be truncated,
+#      the PR `--pr` names is not open, or jq gave no number for a count.
 #      Nothing is printed on stdout, so "could not look" never reads as
 #      "nothing to do" (AGENTS.md: "A verification mechanism must fail loudly
 #      when it cannot run"). A failed read of ONE PR is not a refusal; see
@@ -136,8 +136,9 @@ case "${1:-}" in
     case "$only" in
       all) ;;
       '' | 0* | *[!0-9]*) echo "REFUSE: pr-merge-candidates — --pr wants an open PR number, or 'all'" >&2; exit 2 ;;
+      *) ;; # a PR number
     esac
-    [ "$#" -le 2 ] || { echo "REFUSE: pr-merge-candidates — --pr takes one PR at a time" >&2; exit 2; }
+    [[ "$#" -le 2 ]] || { echo "REFUSE: pr-merge-candidates — --pr takes one PR at a time" >&2; exit 2; }
     ;;
   *) echo "REFUSE: pr-merge-candidates — unknown argument '$1' (try --help)" >&2; exit 2 ;;
 esac
@@ -174,26 +175,41 @@ gh_get() {
         echo "REFUSE: pr-merge-candidates — refusing gh argument '$arg' while reading $label: this script never writes" >&2
         return 2
         ;;
+      *) ;; # no write flag
     esac
   done
   gh "$@" >"$TMP/gh.out" 2>"$TMP/gh.err"
   rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [[ "$rc" -ne 0 ]]; then
     echo "pr-merge-candidates: could not read $label (gh exit $rc): $(head -c 400 "$TMP/gh.err")" >&2
     return 2
   fi
-  if [ "$want" = array ]; then
+  if [[ "$want" = array ]]; then
     jq -e -s 'if length > 0 and all(.[]; type == "array") then add else error("not a JSON array") end' \
       "$TMP/gh.out" >"$outfile" 2>/dev/null
   else
     jq -e 'if type == "object" then . else error("not a JSON object") end' \
       "$TMP/gh.out" >"$outfile" 2>/dev/null
   fi
-  if [ "$?" -ne 0 ]; then
+  if [[ "$?" -ne 0 ]]; then
     echo "pr-merge-candidates: gh answered with something that is not a JSON $want for $label: $(head -c 200 "$TMP/gh.out")" >&2
     return 2
   fi
   return 0
+}
+
+# count_of <jq filter> <file> — COUNT is the number jq answers. Anything else
+# refuses the run: `[[` takes an empty answer for 0, which reads as "none"
+# where it means "could not look".
+count_of() {
+  COUNT=$(jq "$1" "$2")
+  case "$COUNT" in
+    '' | *[!0-9]*)
+      echo "REFUSE: pr-merge-candidates — jq gave no number for '$1' of ${2##*/}" >&2
+      exit 2
+      ;;
+    *) ;; # a number
+  esac
 }
 
 # ── Classification, in jq ────────────────────────────────────────────────────
@@ -512,7 +528,8 @@ gh_get "$TMP/collab.raw" array "push collaborators" \
   api --paginate 'repos/{owner}/{repo}/collaborators?permission=push&per_page=100' ||
   refuse_run "the push-collaborator list"
 jq -c '[.[] | .login // empty]' "$TMP/collab.raw" >"$TMP/collab.json" || exit 2
-if [ "$(jq length "$TMP/collab.json")" -eq 0 ]; then
+count_of length "$TMP/collab.json"
+if [[ "$COUNT" -eq 0 ]]; then
   # Every PR would read as external, which fails closed but would also make a
   # silent API change look like "nobody is trusted". Say it instead.
   echo "REFUSE: pr-merge-candidates — the push-collaborator list came back empty" >&2
@@ -522,7 +539,8 @@ fi
 gh_get "$TMP/prs.json" array "open pull requests" \
   pr list --state open --limit "$PRM_LIST_LIMIT" --json "$PRM_PR_FIELDS" ||
   refuse_run "the open-PR list"
-if [ "$(jq length "$TMP/prs.json")" -ge "$PRM_LIST_LIMIT" ]; then
+count_of length "$TMP/prs.json"
+if [[ "$COUNT" -ge "$PRM_LIST_LIMIT" ]]; then
   echo "REFUSE: pr-merge-candidates — $PRM_LIST_LIMIT or more open PRs; the list may be truncated" >&2
   exit 2
 fi
@@ -531,7 +549,8 @@ case "$only" in
   '' | all) ;;
   *)
     jq --argjson n "$only" '[.[] | select(.number == $n)]' "$TMP/prs.json" >"$TMP/one.json" || exit 2
-    if [ "$(jq length "$TMP/one.json")" -ne 1 ]; then
+    count_of length "$TMP/one.json"
+    if [[ "$COUNT" -ne 1 ]]; then
       echo "REFUSE: pr-merge-candidates — #$only is not an open PR; nothing was classified" >&2
       exit 2
     fi
@@ -567,7 +586,7 @@ emit() {
 # to it) and is tried again next run. Any later read failure is an ordinary
 # `hold` that keeps the marker already read, exactly like `too-many-files`.
 unreadable() {
-  if [ "$1" = comments ]; then
+  if [[ "$1" = comments ]]; then
     emit --arg what "$1" '. + {decision: "skip", reasons: ["unreadable:\($what)"], sensitive_hits: [], marker: null}'
   else
     emit --arg what "$1" --slurpfile m "$TMP/marker.json" \
@@ -579,9 +598,9 @@ unreadable() {
 for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   jq --argjson n "$num" '.[] | select(.number == $n)' "$TMP/prs.json" >"$TMP/pr.json"
 
-  if [ -z "$only" ]; then
+  if [[ -z "$only" ]]; then
     jq -c --slurpfile collab "$TMP/collab.json" "$JQ_LIB"' own_work($collab[0])' "$TMP/pr.json" >"$TMP/own.json" || exit 2
-    if [ -s "$TMP/own.json" ]; then
+    if [[ -s "$TMP/own.json" ]]; then
       cat "$TMP/own.json" >>"$TMP/results.jsonl"
       continue
     fi
@@ -593,7 +612,7 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
   # nothing.
   echo '[]' >"$TMP/verified.json"
   skipped=$(jq -r --slurpfile collab "$TMP/collab.json" "$JQ_LIB"' trusted_skipped($collab[0]) | join(" ")' "$TMP/pr.json") || exit 2
-  if [ -n "$skipped" ]; then
+  if [[ -n "$skipped" ]]; then
     pr_head=$(jq -r '.headRefOid' "$TMP/pr.json")
     if gh_get "$TMP/statuses.json" array "statuses of #$num" \
       api "repos/{owner}/{repo}/commits/$pr_head/statuses?per_page=100"; then
@@ -607,7 +626,8 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
     --slurpfile collab "$TMP/collab.json" --slurpfile verified "$TMP/verified.json" \
     "$JQ_LIB"' cheap($required; $advisory; $max_checks; $collab[0]; $verified[0])' "$TMP/pr.json" >"$TMP/base.json" || exit 2
 
-  if [ "$(jq '.reasons | length' "$TMP/base.json")" -gt 0 ]; then
+  count_of '.reasons | length' "$TMP/base.json"
+  if [[ "$COUNT" -gt 0 ]]; then
     emit '. + {decision: "skip", sensitive_hits: [], marker: null}'
     continue
   fi
@@ -621,7 +641,7 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
     "$JQ_LIB"' latest_marker($collab[0])' "$TMP/comments.json" >"$TMP/marker.json" || exit 2
 
   head_sha=$(jq -r '.head_sha' "$TMP/base.json")
-  if [ "$(jq -r '.sha // ""' "$TMP/marker.json")" = "$head_sha" ]; then
+  if [[ "$(jq -r '.sha // ""' "$TMP/marker.json")" = "$head_sha" ]]; then
     emit --slurpfile m "$TMP/marker.json" \
       '. + {decision: "skip", reasons: ["handled:\(.head_sha)"], sensitive_hits: [], marker: $m[0]}'
     continue
@@ -637,7 +657,7 @@ for num in $(jq -r '.[].number' "$TMP/prs.json"); do
     unreadable tree
     continue
   fi
-  if [ "$(jq -r '.tier' "$TMP/base.json")" = dependabot ]; then
+  if [[ "$(jq -r '.tier' "$TMP/base.json")" = dependabot ]]; then
     if ! gh_get "$TMP/commits.json" array "commits of #$num" \
       api --paginate "repos/{owner}/{repo}/pulls/$num/commits?per_page=100"; then
       unreadable commits
@@ -663,8 +683,10 @@ done
 jq -s '{actionable: (map(select(.decision != "skip")) | length),
         needs_agent: (map(select(.decision == "review" or (.decision == "hold" and any(.reasons[]; . == "external-author")))) | length),
         prs: .}' "$TMP/results.jsonl" >"$TMP/out.json" || exit 2
+# Counted before anything is printed: a refusal leaves stdout empty.
+count_of .needs_agent "$TMP/out.json"
 cat "$TMP/out.json"
-if [ "$(jq '.needs_agent' "$TMP/out.json")" -gt 0 ]; then
+if [[ "$COUNT" -gt 0 ]]; then
   exit 0
 fi
 exit 1

@@ -109,7 +109,7 @@ lpv_all() {
 lpv_judge() {
   local list="" statuses="" sha="" author="" head_repo="" base_repo="" jobs="$LPV_ALL_JOBS"
   local landed="" attested="" push=0
-  while [ $# -gt 0 ]; do
+  while [[ $# -gt 0 ]]; do
     case "$1" in
       --list) list="${2-}"; shift 2 ;;
       --statuses) statuses="${2-}"; shift 2 ;;
@@ -123,10 +123,10 @@ lpv_judge() {
       *) lpv_usage "judge: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$list" ] && [ -n "$statuses" ] && [ -n "$sha" ] || lpv_usage "judge needs --list, --statuses and --sha"
+  [[ -n "$list" ]] && [[ -n "$statuses" ]] && [[ -n "$sha" ]] || lpv_usage "judge needs --list, --statuses and --sha"
   local j
   for j in $jobs; do lpv_check_of "$j" >/dev/null || lpv_usage "judge: unknown job '$j'"; done
-  [ -n "$jobs" ] || lpv_usage "judge: --jobs is empty"
+  [[ -n "$jobs" ]] || lpv_usage "judge: --jobs is empty"
 
   # 1. the list
   if ! local_preflight_list_check "$list" 2>/dev/null; then
@@ -139,7 +139,7 @@ lpv_judge() {
     lpv_all "$jobs" not-covered "author $(lpv_safe "$author") is not on the allowlist (the base list's host logins)"
     return 0
   fi
-  if [ -z "$head_repo" ] || [ "$head_repo" != "$base_repo" ]; then
+  if [[ -z "$head_repo" ]] || [[ "$head_repo" != "$base_repo" ]]; then
     lpv_all "$jobs" not-covered "the head repo $(lpv_safe "$head_repo") is not the base repo $(lpv_safe "$base_repo") (a fork, or unknown)"
     return 0
   fi
@@ -154,11 +154,11 @@ lpv_judge() {
         else [ .state, .creator.login, .description, .created_at ]
              | map(if . == null or . == "" then "-" else tostring end) | @tsv end' \
     "$statuses" 2>/dev/null) || rc=$?
-  if [ "$rc" -ne 0 ] || [ -z "$latest" ]; then
+  if [[ "$rc" -ne 0 ]] || [[ -z "$latest" ]]; then
     lpv_all "$jobs" not-covered "the statuses of $(lpv_safe "$sha") could not be read as a JSON array"
     return 0
   fi
-  if [ "$latest" = NONE ]; then
+  if [[ "$latest" = NONE ]]; then
     lpv_all "$jobs" not-covered "no $LOCAL_PREFLIGHT_CONTEXT status on $(lpv_safe "$sha")"
     return 3
   fi
@@ -166,7 +166,7 @@ lpv_judge() {
   # merge two tabs and shift every field after an empty one.
   local state creator desc created
   IFS=$'\t' read -r state creator desc created <<<"$latest"
-  if [ "$state" != success ]; then
+  if [[ "$state" != success ]]; then
     lpv_all "$jobs" not-covered "the newest $LOCAL_PREFLIGHT_CONTEXT status on $(lpv_safe "$sha") is $(lpv_safe "$state"), not success"
     return 0
   fi
@@ -183,20 +183,20 @@ lpv_judge() {
   # 5. the creator is the host's own login
   local host_login
   host_login=$(awk -F '\t' -v h="$host" '$1 == "host" && $2 == h { print $3; exit }' "$list")
-  if [ -z "$host_login" ] || [ "$creator" != "$host_login" ]; then
+  if [[ -z "$host_login" ]] || [[ "$creator" != "$host_login" ]]; then
     lpv_all "$jobs" not-covered "the status names host $(lpv_safe "$host"), whose login in the base list is $(lpv_safe "$host_login"), but $(lpv_safe "$creator") posted it"
     return 0
   fi
 
   # 6. the covered-gate hash is the base list's
   local want
-  if ! want=$(local_preflight_hash "$list" 2>/dev/null) || [ "$hash" != "$want" ]; then
+  if ! want=$(local_preflight_hash "$list" 2>/dev/null) || [[ "$hash" != "$want" ]]; then
     lpv_all "$jobs" not-covered "the status attests list $(lpv_safe "$hash"), and the base ref's list is $(lpv_safe "$want"): stale, or the PR changed the list"
     return 0
   fi
 
   # 8. push: the landed tree is the attested tree
-  if [ "$push" = 1 ] && { [ -z "$landed" ] || [ "$landed" != "$attested" ]; }; then
+  if [[ "$push" = 1 ]] && { [[ -z "$landed" ]] || [[ "$landed" != "$attested" ]]; }; then
     lpv_all "$jobs" not-covered "the landed tree $(lpv_safe "$landed") is not the attested head's tree $(lpv_safe "$attested"): main moved under the PR after it was attested"
     return 0
   fi
@@ -208,9 +208,9 @@ lpv_judge() {
     rows=$(lpv_host_rows "$list" "$host" "$check")
     nrows=$(printf '%s' "$rows" | grep -c .)
     excluded=$(printf '%s\n' "$rows" | awk -F '\t' '$1 != "covered" && $2 != "" { print $2; exit }')
-    if [ "$nrows" -eq 0 ]; then
+    if [[ "$nrows" -eq 0 ]]; then
       printf '%s\tnot-covered\thost %s has no row for %s in the base list\n' "$j" "$(lpv_safe "$host")" "$check"
-    elif [ -n "$excluded" ]; then
+    elif [[ -n "$excluded" ]]; then
       printf '%s\tnot-covered\thost %s does not cover %s\n' "$j" "$(lpv_safe "$host")" "$(printf '%s' "$excluded" | LC_ALL=C tr -cd 'A-Za-z0-9 ._/()+-' | cut -c1-120)"
     else
       printf '%s\tcovered\tby %s (host %s) at %s on %s, list %s\n' "$j" "$(lpv_safe "$creator")" \
@@ -235,7 +235,7 @@ lpv_get() {
 
 lpv_decide() {
   local event="" repo="" sha="" list="" jobs="" output="" author="" head_repo="" deadline=300 interval=10
-  while [ $# -gt 0 ]; do
+  while [[ $# -gt 0 ]]; do
     case "$1" in
       --event) event="${2-}"; shift 2 ;;
       --repo) repo="${2-}"; shift 2 ;;
@@ -250,10 +250,14 @@ lpv_decide() {
       *) lpv_usage "decide: unknown argument '$1'" ;;
     esac
   done
-  [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$list" ] && [ -n "$jobs" ] && [ -n "$output" ] ||
+  [[ -n "$repo" ]] && [[ -n "$sha" ]] && [[ -n "$list" ]] && [[ -n "$jobs" ]] && [[ -n "$output" ]] ||
     lpv_usage "decide needs --repo, --sha, --list, --jobs and --output"
-  case "$deadline$interval" in *[!0-9]* | '') lpv_usage "decide: --deadline and --interval are whole seconds" ;; esac
-  [ "$interval" -ge 1 ] || lpv_usage "decide: --interval is at least 1"
+  case "$deadline$interval" in *[!0-9]* | '') lpv_usage "decide: --deadline and --interval are whole seconds" ;; *) ;; esac  # digits only
+  # As decimal: `[[` reads a leading zero as octal, and one of the two can
+  # still be empty here. Empty is 0: no wait, and no valid interval.
+  deadline=$((10#${deadline:-0}))
+  interval=$((10#${interval:-0}))
+  [[ "$interval" -ge 1 ]] || lpv_usage "decide: --interval is at least 1"
   local j
   for j in $jobs; do lpv_check_of "$j" >/dev/null || lpv_usage "decide: unknown job '$j'"; done
 
@@ -280,7 +284,7 @@ lpv_decide() {
                    | map(if . == null or . == "" then "-" else tostring end) | @tsv end' \
             "$tmp/pulls.json" 2>/dev/null); then
         lpv_all "$jobs" not-covered "the PRs of $(lpv_safe "$sha") could not be read as a JSON array" >"$verdicts"
-      elif [ "$pr" = NONE ]; then
+      elif [[ "$pr" = NONE ]]; then
         lpv_all "$jobs" not-covered "no merged PR has $(lpv_safe "$sha") as its merge commit (a direct push runs in full)" >"$verdicts"
       else
         local landed attested
@@ -307,10 +311,10 @@ lpv_decide() {
   done
 
   local polls=0
-  if [ ! -s "$verdicts" ] && [ -z "$waitable" ]; then
+  if [[ ! -s "$verdicts" ]] && [[ -z "$waitable" ]]; then
     lpv_all "$jobs" not-covered "no host in the base ref's covered-gate list covers every gate of it, so no status can" >"$verdicts"
   fi
-  while [ ! -s "$verdicts" ]; do
+  while [[ ! -s "$verdicts" ]]; do
     polls=$((polls + 1))
     rc=0
     if lpv_get "$tmp/statuses.json" "repos/$repo/commits/$target/statuses?per_page=100"; then
@@ -320,12 +324,12 @@ lpv_decide() {
       lpv_all "$jobs" not-covered "GET commits/<sha>/statuses failed: $(head -c 200 "$tmp/statuses.json.err" | LC_ALL=C tr -cd 'A-Za-z0-9 ._:/()-')" >"$tmp/judged"
       rc=3
     fi
-    if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
+    if [[ "$rc" -ne 0 ]] && [[ "$rc" -ne 3 ]]; then
       lpv_all "$jobs" not-covered "the verifier could not judge (exit $rc)" >"$tmp/judged"
     fi
     # Wait only while nothing has been decided: no status yet, or no answer.
     # Every other verdict, covered or not, is final.
-    if [ "$rc" -eq 3 ] && [ $((SECONDS - start)) -lt "$deadline" ]; then
+    if [[ "$rc" -eq 3 ]] && [[ $((SECONDS - start)) -lt "$deadline" ]]; then
       sleep "$interval"
       continue
     fi
@@ -337,7 +341,7 @@ lpv_decide() {
     verdict=$(awk -F '\t' -v j="$j" '$1 == j { print $2; exit }' "$verdicts")
     why=$(awk -F '\t' -v j="$j" '$1 == j { print $3; exit }' "$verdicts")
     key=$(printf '%s' "$j" | tr - _)
-    if [ "$verdict" = covered ]; then
+    if [[ "$verdict" = covered ]]; then
       value=covered
       echo "::notice title=local-preflight: $j skipped::$j is covered $why. Decided after ${elapsed}s, $polls poll(s)."
     else

@@ -239,6 +239,7 @@ probe_env() {
     absent)    echo "STUB_DEV=$SCR/clt STUB_PLAT=" ;;
     unknown)   echo "STUB_DEV=$SCR/xcode STUB_PLAT=$SCR/odd/Platforms/MacOSX.platform" ;;
     available) echo "STUB_DEV=$SCR/xcode STUB_PLAT=$SCR/xcode/Platforms/MacOSX.platform" ;;
+    *) echo "FAIL: probe_env knows no mode '$1'" >&2; return 1 ;;
   esac
 }
 

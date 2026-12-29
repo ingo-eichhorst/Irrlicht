@@ -58,6 +58,7 @@ fi
 os_major=$(sw_vers -productVersion | cut -d. -f1)
 case "$os_major" in
   ''|*[!0-9]*) echo "FAIL: snapshot-reference-set-swift-mutations — sw_vers answered no version ('$os_major')" >&2; exit 1 ;;
+  *) ;; # a version
 esac
 if [[ "$os_major" -ge 27 ]]; then other_os=26; else other_os=27; fi
 

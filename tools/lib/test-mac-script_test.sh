@@ -114,7 +114,7 @@ trap 'rm -rf "$WORK"' EXIT
 # new_env — build one hermetic fixture. Echoes its root.
 #
 # The root comes from `mktemp -d` rather than an incrementing counter because
-# every caller is `R=$(new_env)` — a COMMAND SUBSTITUTION, so a counter
+# every caller is `root=$(new_env)` — a COMMAND SUBSTITUTION, so a counter
 # incremented here lives in a subshell and never reaches the next call. Two
 # cases would then share one directory, and a backup dir created by one would
 # silently satisfy the next one's refusal gate. (Measured: that is exactly what
@@ -129,7 +129,7 @@ new_env() {
   # A failed mktemp must not yield an empty root: `IRRLICHT_TESTMAC_PROD_APP=`
   # is an EMPTY override, so the script falls back to its real default and the
   # case starts driving /Applications/Irrlicht.app. No caller checks new_env's
-  # status (they are all `R=$(new_env)`), so the refusal has to be fatal here.
+  # status (they are all `root=$(new_env)`), so the refusal has to be fatal here.
   if ! root="$(mktemp -d "$WORK/env.XXXXXX")" || [[ -z "$root" || ! -d "$root" ]]; then
     echo "FAIL: $NAME — could not create a fixture root under $WORK; refusing to run a case that would fall back to the real machine" >&2
     exit 2
@@ -357,16 +357,16 @@ ID_BOTH="$ID_IRRLICHT_DEV"$'\n'"$ID_DEVID"
 # Without this, every abort case could be passing because the fixture is
 # broken rather than because a gate fired.
 case_happy() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
   if [[ $ST -ne 0 ]]; then
     fail "the happy path (replace full) completes — it exited $ST, so every abort case proves nothing: $(flat "$OUT")"
     return
   fi
   pass "the happy path (replace full) completes"
-  if logged "$R" 'open '; then pass "...and the app was launched"; else
+  if logged "$root" 'open '; then pass "...and the app was launched"; else
     fail "the happy path launches the app — no 'open' call was recorded: $(flat "$OUT")"; fi
-  if [[ "$(cat "$R/Applications/Irrlicht.app/Contents/MacOS/Irrlicht")" == FRESH-BUILD ]]; then
+  if [[ "$(cat "$root/Applications/Irrlicht.app/Contents/MacOS/Irrlicht")" == FRESH-BUILD ]]; then
     pass "...and the dev build really was installed over the bundle"
   else
     fail "the happy path installs the dev build — the bundle executable was not replaced"
@@ -378,13 +378,13 @@ case_happy() {
 # `pkill -x irrlichd` and respawns one WITHOUT --record, silently defeating the
 # whole run. A gate, not a courtesy sleep.
 case_reachability() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_CURL_RC=1 -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_CURL_RC=1 -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE daemon-reachability: an unreachable daemon must abort, but the script exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"never became reachable"* ]]; then
     fail "GATE daemon-reachability: aborted (exit $ST) but not with the reachability message: $(flat "$OUT")"
-  elif logged "$R" 'open '; then
+  elif logged "$root" 'open '; then
     fail "GATE daemon-reachability: it aborted, but the app was launched anyway — the app would pkill our daemon and respawn one without --record"
   else
     pass "GATE daemon-reachability: no reachable daemon ⇒ abort, and the app is never launched"
@@ -393,13 +393,13 @@ case_reachability() {
 
 # ─── GATE 2: wait for the app to exit before overwriting its bundle ─────────
 case_app_exit() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_PGREP_RC=0 -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_PGREP_RC=0 -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE app-exit-wait: a still-running app must abort, but the script exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"still running"* ]]; then
     fail "GATE app-exit-wait: aborted (exit $ST) but not with the still-running message: $(flat "$OUT")"
-  elif ! sentinel_intact "$R"; then
+  elif ! sentinel_intact "$root"; then
     fail "GATE app-exit-wait: it aborted, but the bundle executable was overwritten while the process was still alive"
   else
     pass "GATE app-exit-wait: a live app process ⇒ abort, and its bundle is left untouched"
@@ -411,15 +411,15 @@ case_app_exit() {
 # release installed since, which would make restore-prod.sh silently reinstall
 # a stale build.
 case_backup_refresh() {
-  local R BACKED; R=$(new_env)
-  mkdir -p "$R/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS"
-  echo 'STALE-BACKUP' > "$R/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS/Irrlicht"
-  run_script "$R" STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: Ingo" -- replace full
-  BACKED="$(cat "$R/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS/Irrlicht" 2>/dev/null)"
+  local root backed; root=$(new_env)
+  mkdir -p "$root/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS"
+  echo 'STALE-BACKUP' > "$root/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS/Irrlicht"
+  run_script "$root" STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: Ingo" -- replace full
+  backed="$(cat "$root/main/.build/irrlicht-prod-backup/Irrlicht.app/Contents/MacOS/Irrlicht" 2>/dev/null)"
   if [[ $ST -ne 0 ]]; then
     fail "GATE backup-freshness: a Developer-ID-signed app must be backed up and installed over, but it exited $ST: $(flat "$OUT")"
-  elif [[ "$BACKED" != PRODUCTION ]]; then
-    fail "GATE backup-freshness: the stale backup was NOT refreshed from the untouched original (backup holds '$BACKED', wanted PRODUCTION) — restore-prod.sh would reinstall a stale build"
+  elif [[ "$backed" != PRODUCTION ]]; then
+    fail "GATE backup-freshness: the stale backup was NOT refreshed from the untouched original (backup holds '$backed', wanted PRODUCTION) — restore-prod.sh would reinstall a stale build"
   else
     pass "GATE backup-freshness: a Developer-ID-signed original refreshes the backup before being overwritten"
   fi
@@ -427,13 +427,13 @@ case_backup_refresh() {
 
 # ─── GATE 3b: backup freshness — refuse dev-signed with NO backup ───────────
 case_backup_refuse() {
-  local R; R=$(new_env)   # default authority is "Irrlicht Dev", and no backup dir is created
-  run_script "$R" -- replace full
+  local root; root=$(new_env)   # default authority is "Irrlicht Dev", and no backup dir is created
+  run_script "$root" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE backup-refusal: dev-signed app + no backup must refuse, but the script exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"no backup exists"* ]]; then
     fail "GATE backup-refusal: aborted (exit $ST) but not with the no-backup message: $(flat "$OUT")"
-  elif ! sentinel_intact "$R"; then
+  elif ! sentinel_intact "$root"; then
     fail "GATE backup-refusal: it refused, but the only remaining copy of the bundle was overwritten anyway"
   else
     pass "GATE backup-refusal: dev-signed app with no backup ⇒ refuse, with the last copy left intact"
@@ -451,26 +451,26 @@ case_backup_refuse() {
 # Signature-only detection refreshes the backup FROM THE DEV BUILD on the
 # second run, destroying the only copy of production restore-prod.sh has.
 case_backup_dev_rerun() {
-  local R BACKED; local -a devid
-  R=$(new_env)   # no backup yet; the installed app is release 0.9.9
+  local root backed; local -a devid
+  root=$(new_env)   # no backup yet; the installed app is release 0.9.9
   devid=(STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME" STUB_IDENTITIES="$ID_DEVID")
-  run_script "$R" "${devid[@]}" -- replace full
+  run_script "$root" "${devid[@]}" -- replace full
   if [[ $ST -ne 0 ]]; then
     fail "GATE dev-marker: COULD NOT LOOK — the first run (release installed, no backup) must complete, but it exited $ST: $(flat "$OUT")"
     return
-  elif [[ "$(backup_holds "$R")" != PRODUCTION ]]; then
-    fail "GATE dev-marker: COULD NOT LOOK — the first run did not back up the untouched release (backup holds '$(backup_holds "$R")'), so the second run proves nothing"
+  elif [[ "$(backup_holds "$root")" != PRODUCTION ]]; then
+    fail "GATE dev-marker: COULD NOT LOOK — the first run did not back up the untouched release (backup holds '$(backup_holds "$root")'), so the second run proves nothing"
     return
-  elif [[ "$(version_of "$R")" != dev ]]; then
-    fail "GATE dev-marker: the first run installed a dev build but the bundle's CFBundleShortVersionString reads '$(version_of "$R")', not 'dev' — nothing marks it as a dev build"
+  elif [[ "$(version_of "$root")" != dev ]]; then
+    fail "GATE dev-marker: the first run installed a dev build but the bundle's CFBundleShortVersionString reads '$(version_of "$root")', not 'dev' — nothing marks it as a dev build"
     return
   fi
-  run_script "$R" "${devid[@]}" -- replace full
-  BACKED="$(backup_holds "$R")"
+  run_script "$root" "${devid[@]}" -- replace full
+  backed="$(backup_holds "$root")"
   if [[ $ST -ne 0 ]]; then
     fail "GATE dev-marker: the second run (dev build installed, backup present) must complete, but it exited $ST: $(flat "$OUT")"
-  elif [[ "$BACKED" != PRODUCTION ]]; then
-    fail "GATE dev-marker: a Developer-ID-signed dev build was backed up as production (backup now holds '$BACKED') — restore-prod.sh would reinstall the dev build"
+  elif [[ "$backed" != PRODUCTION ]]; then
+    fail "GATE dev-marker: a Developer-ID-signed dev build was backed up as production (backup now holds '$backed') — restore-prod.sh would reinstall the dev build"
   else
     pass "GATE dev-marker: a Developer-ID-signed dev build left by an earlier run keeps the release backup intact"
   fi
@@ -481,14 +481,14 @@ case_backup_dev_rerun() {
 # way the real PlistBuddy does — rc 1 with text on stdout — so a reader that
 # ignores the status sees a non-empty, non-"dev" string and calls it a release.
 case_backup_version_unreadable() {
-  local R; R=$(new_env)   # no backup
-  rm -f "$R/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
-  run_script "$R" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME" -- replace full
+  local root; root=$(new_env)   # no backup
+  rm -f "$root/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
+  run_script "$root" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE dev-marker: an unreadable version was treated as a release — with no backup the script must refuse, but it backed up and overwrote the bundle and exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"no backup exists"* ]]; then
     fail "GATE dev-marker: refused (exit $ST) on an unreadable version but not with the no-backup message: $(flat "$OUT")"
-  elif ! sentinel_intact "$R"; then
+  elif ! sentinel_intact "$root"; then
     fail "GATE dev-marker: it refused on an unreadable version, but the bundle was overwritten anyway"
   else
     pass "GATE dev-marker: ...and an unreadable version counts as NOT a release (fail closed)"
@@ -502,17 +502,17 @@ case_backup_version_unreadable() {
 # Sparkle swap fails (its parent directory is read-only) AFTER the executable
 # has been replaced.
 case_stamp_first() {
-  local R FW; R=$(new_env); with_backup "$R"
-  FW="$R/Applications/Irrlicht.app/Contents/Frameworks"
-  chmod 555 "$FW"
-  run_script "$R" -- replace full
-  chmod 755 "$FW"   # or the EXIT trap's rm -rf cannot clean the fixture up
+  local root fw; root=$(new_env); with_backup "$root"
+  fw="$root/Applications/Irrlicht.app/Contents/Frameworks"
+  chmod 555 "$fw"
+  run_script "$root" -- replace full
+  chmod 755 "$fw"   # or the EXIT trap's rm -rf cannot clean the fixture up
   if [[ $ST -eq 0 ]]; then
     fail "GATE dev-marker-first: COULD NOT LOOK — the install was meant to fail at the Sparkle swap (read-only Frameworks/), but the run exited 0: $(flat "$OUT")"
-  elif [[ "$(cat "$R/Applications/Irrlicht.app/Contents/MacOS/Irrlicht" 2>/dev/null)" != FRESH-BUILD ]]; then
+  elif [[ "$(cat "$root/Applications/Irrlicht.app/Contents/MacOS/Irrlicht" 2>/dev/null)" != FRESH-BUILD ]]; then
     fail "GATE dev-marker-first: COULD NOT LOOK — the run failed before the executable was replaced, so it never reached the half-installed state this case is about: $(flat "$OUT")"
-  elif [[ "$(version_of "$R")" != dev ]]; then
-    fail "GATE dev-marker-first: the install failed with a dev binary in the bundle, which still reads as release '$(version_of "$R")' — the next run would back the half-installed dev bundle up as production"
+  elif [[ "$(version_of "$root")" != dev ]]; then
+    fail "GATE dev-marker-first: the install failed with a dev binary in the bundle, which still reads as release '$(version_of "$root")' — the next run would back the half-installed dev bundle up as production"
   else
     pass "GATE dev-marker-first: a run that fails mid-install leaves the bundle already marked 'dev'"
   fi
@@ -523,71 +523,71 @@ case_stamp_first() {
 # keychain item's requirement (identifier + Developer ID chain + team OU), so
 # it wins over "Irrlicht Dev", which wins over ad-hoc.
 case_sign_identity() {
-  local R L
-  R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_IDENTITIES="$ID_BOTH" -- replace full
-  L="$(sign_line "$R")"
-  if [[ $ST -ne 0 || -z "$L" ]]; then
-    fail "SIGN identity: COULD NOT LOOK — the run exited $ST and the signing call was '${L:-<none>}': $(flat "$OUT")"
+  local root line
+  root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_IDENTITIES="$ID_BOTH" -- replace full
+  line="$(sign_line "$root")"
+  if [[ $ST -ne 0 || -z "$line" ]]; then
+    fail "SIGN identity: COULD NOT LOOK — the run exited $ST and the signing call was '${line:-<none>}': $(flat "$OUT")"
     return
   fi
-  [[ "$L" == *"--sign $DEVID_NAME "* ]] \
+  [[ "$line" == *"--sign $DEVID_NAME "* ]] \
     && pass "SIGN identity: a Developer ID identity is preferred over \"Irrlicht Dev\", even when listed second" \
-    || fail "SIGN identity: a Developer ID identity exists but the build was signed otherwise — it fails the relay-token keychain item's requirement and every token read prompts: $L"
-  [[ "$L" == *"--timestamp=none"* ]] \
+    || fail "SIGN identity: a Developer ID identity exists but the build was signed otherwise — it fails the relay-token keychain item's requirement and every token read prompts: $line"
+  [[ "$line" == *"--timestamp=none"* ]] \
     && pass "SIGN identity: ...without asking Apple's timestamp server" \
-    || fail "SIGN identity: no --timestamp=none — a Developer ID signature then requests a secure timestamp over the network (measured), so an offline rebuild fails AFTER the bundle was overwritten: $L"
-  [[ "$OUT" == *"Signed $R/Applications/Irrlicht.app with: $DEVID_NAME"* ]] \
+    || fail "SIGN identity: no --timestamp=none — a Developer ID signature then requests a secure timestamp over the network (measured), so an offline rebuild fails AFTER the bundle was overwritten: $line"
+  [[ "$OUT" == *"Signed $root/Applications/Irrlicht.app with: $DEVID_NAME"* ]] \
     && pass "SIGN identity: ...and the run says which identity signed it" \
     || fail "SIGN identity: the run never printed which identity signed the build: $(flat "$OUT")"
 
-  R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_IDENTITIES="$ID_IRRLICHT_DEV" -- replace full
-  L="$(sign_line "$R")"
-  [[ "$L" == *"--sign Irrlicht Dev "* ]] \
+  root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_IDENTITIES="$ID_IRRLICHT_DEV" -- replace full
+  line="$(sign_line "$root")"
+  [[ "$line" == *"--sign Irrlicht Dev "* ]] \
     && pass "SIGN identity: without a Developer ID identity, \"Irrlicht Dev\" is used" \
-    || fail "SIGN identity: only \"Irrlicht Dev\" exists but it was not used — TCC grants reset on every rebuild: ${L:-<no signing call>}"
+    || fail "SIGN identity: only \"Irrlicht Dev\" exists but it was not used — TCC grants reset on every rebuild: ${line:-<no signing call>}"
 
-  R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
-  L="$(sign_line "$R")"
-  [[ "$L" == *"--sign - "* ]] \
+  root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
+  line="$(sign_line "$root")"
+  [[ "$line" == *"--sign - "* ]] \
     && pass "SIGN identity: with no identity at all, the build is signed ad-hoc" \
-    || fail "SIGN identity: no identity exists but the build was not signed ad-hoc: ${L:-<no signing call>}"
+    || fail "SIGN identity: no identity exists but the build was not signed ad-hoc: ${line:-<no signing call>}"
 }
 
 # IRRLICHT_DEV_SIGN_IDENTITY overrides the preference — including "-" for an
 # explicit ad-hoc build.
 case_sign_override() {
-  local R L
-  R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_IDENTITIES="$ID_BOTH" IRRLICHT_DEV_SIGN_IDENTITY="Irrlicht Dev" -- replace full
-  L="$(sign_line "$R")"
-  [[ "$L" == *"--sign Irrlicht Dev "* ]] \
+  local root line
+  root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_IDENTITIES="$ID_BOTH" IRRLICHT_DEV_SIGN_IDENTITY="Irrlicht Dev" -- replace full
+  line="$(sign_line "$root")"
+  [[ "$line" == *"--sign Irrlicht Dev "* ]] \
     && pass "SIGN override: IRRLICHT_DEV_SIGN_IDENTITY picks the identity over the Developer ID default" \
-    || fail "SIGN override: IRRLICHT_DEV_SIGN_IDENTITY='Irrlicht Dev' was ignored: ${L:-<no signing call>} $(flat "$OUT")"
-  R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_IDENTITIES="$ID_BOTH" IRRLICHT_DEV_SIGN_IDENTITY="-" -- replace full
-  L="$(sign_line "$R")"
-  [[ "$L" == *"--sign - "* ]] \
+    || fail "SIGN override: IRRLICHT_DEV_SIGN_IDENTITY='Irrlicht Dev' was ignored: ${line:-<no signing call>} $(flat "$OUT")"
+  root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_IDENTITIES="$ID_BOTH" IRRLICHT_DEV_SIGN_IDENTITY="-" -- replace full
+  line="$(sign_line "$root")"
+  [[ "$line" == *"--sign - "* ]] \
     && pass "SIGN override: ...and '-' forces an ad-hoc signature" \
-    || fail "SIGN override: IRRLICHT_DEV_SIGN_IDENTITY='-' did not produce an ad-hoc signature: ${L:-<no signing call>} $(flat "$OUT")"
+    || fail "SIGN override: IRRLICHT_DEV_SIGN_IDENTITY='-' did not produce an ad-hoc signature: ${line:-<no signing call>} $(flat "$OUT")"
 }
 
 # An override naming an identity the keychain does not have is refused BEFORE
 # anything is killed or written — not discovered by codesign after the
 # production bundle has already been overwritten.
 case_sign_override_missing() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_IDENTITIES="$ID_DEVID" \
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_IDENTITIES="$ID_DEVID" \
     IRRLICHT_DEV_SIGN_IDENTITY="Developer ID Application: Nobody (XXXXXXXXXX)" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "SIGN override-missing: an override naming no installed identity must refuse, but the run exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"IRRLICHT_DEV_SIGN_IDENTITY"* ]]; then
     fail "SIGN override-missing: it failed (exit $ST) without naming IRRLICHT_DEV_SIGN_IDENTITY: $(flat "$OUT")"
-  elif logged "$R" 'pkill '; then
-    fail "SIGN override-missing: it refused only after killing the running app/daemon: $(flat "$(cat "$R/stub.log")")"
-  elif ! sentinel_intact "$R"; then
+  elif logged "$root" 'pkill '; then
+    fail "SIGN override-missing: it refused only after killing the running app/daemon: $(flat "$(cat "$root/stub.log")")"
+  elif ! sentinel_intact "$root"; then
     fail "SIGN override-missing: it refused, but the bundle had already been overwritten"
   else
     pass "SIGN override-missing: an unknown identity is refused before anything is killed or written"
@@ -596,14 +596,14 @@ case_sign_override_missing() {
 
 # ─── GATE 4: build-output existence, checked before rm -rf'ing Sparkle ──────
 case_build_output() {
-  local R; R=$(new_env); with_backup "$R"
-  rm -f "$R/repo/platforms/macos/.build/arm64-apple-macosx/debug/Irrlicht"
-  run_script "$R" -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  rm -f "$root/repo/platforms/macos/.build/arm64-apple-macosx/debug/Irrlicht"
+  run_script "$root" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE build-output-exists: a missing build product must abort, but the script exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"did not produce"* ]]; then
     fail "GATE build-output-exists: aborted (exit $ST) but not with the missing-build-output message: $(flat "$OUT")"
-  elif ! sparkle_intact "$R"; then
+  elif ! sparkle_intact "$root"; then
     fail "GATE build-output-exists: it aborted, but Sparkle.framework was already deleted with nothing to replace it"
   else
     pass "GATE build-output-exists: a missing build product ⇒ abort, with Sparkle.framework left in place"
@@ -612,12 +612,12 @@ case_build_output() {
 
 # ─── GATE 5: MODE/TARGET validated against the literal enum, no default ─────
 case_enum() {
-  local R; R=$(new_env)
+  local root; root=$(new_env)
   # A backup exists, so a typo that slipped through would run to completion
   # rather than being stopped by a later gate — which is what makes "it exited
   # 0" below the honest description of the hazard.
-  with_backup "$R"
-  run_script "$R" -- seperate
+  with_backup "$root"
+  run_script "$root" -- seperate
   if [[ $ST -eq 0 ]]; then
     fail "GATE enum-validation: the typo 'seperate' must be refused, but the script exited 0 and would have silently run in replace mode: $(flat "$OUT")"
   elif [[ "$OUT" != *"unrecognised argument"* ]]; then
@@ -627,8 +627,8 @@ case_enum() {
   fi
   # Vacuity guard: a validator that rejected EVERYTHING would satisfy the case
   # above while making the script unusable.
-  R=$(new_env)
-  run_script "$R" -- separate daemon
+  root=$(new_env)
+  run_script "$root" -- separate daemon
   if [[ "$OUT" == *"unrecognised argument"* ]]; then
     fail "GATE enum-validation: the valid pair 'separate daemon' was rejected — the validator rejects everything: $(flat "$OUT")"
   elif [[ "$OUT" != *"MODE=separate TARGET=daemon"* ]]; then
@@ -643,16 +643,16 @@ case_enum() {
 # spawning its own replacement, which could win the port race against the
 # daemon the script starts next.
 case_kill_order() {
-  local R APP_LINE DMN_LINE; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
-  APP_LINE=$(grep -nF -- 'pkill -f Irrlicht\.app/Contents/MacOS/Irrlicht' "$R/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
-  DMN_LINE=$(grep -nF -- 'pkill -x irrlichd' "$R/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
-  if [[ -z "$APP_LINE" || -z "$DMN_LINE" ]]; then
-    fail "GATE kill-order: COULD NOT LOOK — the app pkill (line '${APP_LINE:-none}') and/or the daemon pkill (line '${DMN_LINE:-none}') never happened, so their order proves nothing. Log: $(flat "$(cat "$R/stub.log")")"
-  elif [[ "$APP_LINE" -ge "$DMN_LINE" ]]; then
-    fail "GATE kill-order: the daemon was killed at line $DMN_LINE, at or before the app at line $APP_LINE — a live app can observe the daemon-less gap and spawn its own replacement"
+  local root app_line dmn_line; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
+  app_line=$(grep -nF -- 'pkill -f Irrlicht\.app/Contents/MacOS/Irrlicht' "$root/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
+  dmn_line=$(grep -nF -- 'pkill -x irrlichd' "$root/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
+  if [[ -z "$app_line" || -z "$dmn_line" ]]; then
+    fail "GATE kill-order: COULD NOT LOOK — the app pkill (line '${app_line:-none}') and/or the daemon pkill (line '${dmn_line:-none}') never happened, so their order proves nothing. Log: $(flat "$(cat "$root/stub.log")")"
+  elif [[ "$app_line" -ge "$dmn_line" ]]; then
+    fail "GATE kill-order: the daemon was killed at line $dmn_line, at or before the app at line $app_line — a live app can observe the daemon-less gap and spawn its own replacement"
   else
-    pass "GATE kill-order: the app is killed (line $APP_LINE) before the daemon (line $DMN_LINE)"
+    pass "GATE kill-order: the app is killed (line $app_line) before the daemon (line $dmn_line)"
   fi
 }
 
@@ -662,14 +662,14 @@ case_kill_order() {
 # perfectly valid binary and passes GATE 4, so installing it means debugging a
 # defect the source does not have. That happened on this machine.
 case_freshness() {
-  local R; R=$(new_env); with_backup "$R"
-  touch -t 202601030101 "$R/repo/platforms/macos/Irrlicht/App.swift"   # source now NEWER than the product
-  run_script "$R" -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  touch -t 202601030101 "$root/repo/platforms/macos/Irrlicht/App.swift"   # source now NEWER than the product
+  run_script "$root" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE build-freshness: a source newer than the build product must abort, but the script exited 0 and installed a stale binary: $(flat "$OUT")"
   elif [[ "$OUT" != *"NEWER than the built binary"* ]]; then
     fail "GATE build-freshness: aborted (exit $ST) but not with the staleness message: $(flat "$OUT")"
-  elif ! sentinel_intact "$R"; then
+  elif ! sentinel_intact "$root"; then
     fail "GATE build-freshness: it aborted, but the stale binary was installed over the bundle anyway"
   else
     pass "GATE build-freshness: a source newer than the build product ⇒ abort, with the bundle left untouched"
@@ -680,9 +680,9 @@ case_freshness() {
 # vacuously against an empty source set (AGENTS.md: absence of a finding and
 # inability to look must never produce the same output).
 case_freshness_vacuous() {
-  local R; R=$(new_env); with_backup "$R"
-  find "$R/repo/platforms/macos/Irrlicht" -name '*.swift' -delete
-  run_script "$R" -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  find "$root/repo/platforms/macos/Irrlicht" -name '*.swift' -delete
+  run_script "$root" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE build-freshness: with no .swift sources the check cannot run, but the script exited 0 — a vacuous pass: $(flat "$OUT")"
   elif [[ "$OUT" != *"no .swift sources found"* ]]; then
@@ -697,13 +697,13 @@ case_freshness_vacuous() {
 # is tail's. A failed build reported success and the run continued into the
 # install with whatever binary happened to be lying around.
 case_swift_status() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_SWIFT_RC=1 -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_SWIFT_RC=1 -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE swift-build-status: a failed swift build must abort, but the script exited 0 (its status came from the pipe, not from swift): $(flat "$OUT")"
   elif [[ "$OUT" != *"swift build failed"* ]]; then
     fail "GATE swift-build-status: aborted (exit $ST) but not with the build-failed message: $(flat "$OUT")"
-  elif ! sentinel_intact "$R"; then
+  elif ! sentinel_intact "$root"; then
     fail "GATE swift-build-status: it aborted, but the bundle was overwritten anyway"
   else
     pass "GATE swift-build-status: a failed swift build ⇒ abort, with the bundle left untouched"
@@ -712,13 +712,13 @@ case_swift_status() {
 
 # ─── The TARGET axis actually skips the component it names ──────────────────
 case_target_daemon() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace daemon
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace daemon
   if [[ $ST -ne 0 ]]; then
     fail "TARGET=daemon completes — it exited $ST: $(flat "$OUT")"
-  elif logged "$R" 'open '; then
-    fail "TARGET=daemon must not touch the app, but it launched one: $(flat "$(cat "$R/stub.log")")"
-  elif ! sentinel_intact "$R"; then
+  elif logged "$root" 'open '; then
+    fail "TARGET=daemon must not touch the app, but it launched one: $(flat "$(cat "$root/stub.log")")"
+  elif ! sentinel_intact "$root"; then
     fail "TARGET=daemon must not touch the app bundle, but the executable was overwritten"
   else
     pass "TARGET=daemon rebuilds the daemon and leaves the app alone"
@@ -726,25 +726,25 @@ case_target_daemon() {
 }
 
 case_target_macos() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace macos   # no daemon started; one must already be reachable
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace macos   # no daemon started; one must already be reachable
   if [[ $ST -ne 0 ]]; then
     fail "TARGET=macos completes against a reachable daemon — it exited $ST: $(flat "$OUT")"
-  elif logged "$R" 'nohup '; then
-    fail "TARGET=macos must not start a daemon, but it did: $(flat "$(cat "$R/stub.log")")"
+  elif logged "$root" 'nohup '; then
+    fail "TARGET=macos must not start a daemon, but it did: $(flat "$(cat "$root/stub.log")")"
   else
     pass "TARGET=macos relaunches the app without starting a daemon"
   fi
 }
 
 case_target_macos_nodaemon() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_CURL_RC=1 -- replace macos
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_CURL_RC=1 -- replace macos
   if [[ $ST -eq 0 ]]; then
     fail "TARGET=macos with no reachable daemon must abort, but it exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"doesn't start one"* ]]; then
     fail "TARGET=macos aborted (exit $ST) but not with the no-daemon message: $(flat "$OUT")"
-  elif logged "$R" 'open '; then
+  elif logged "$root" 'open '; then
     fail "TARGET=macos aborted, but launched the app anyway"
   else
     pass "TARGET=macos with no reachable daemon ⇒ abort, and the app is never launched"
@@ -763,53 +763,53 @@ case_target_macos_nodaemon() {
 # The daemon is the whole point of the run: a daemon without --record, or on
 # the wrong port, silently produces nothing while every gate above stays green.
 case_daemon_launch() {
-  local R L; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
-  L="$(grep '^nohup ' "$R/stub.log" 2>/dev/null | head -1)"
-  if [[ -z "$L" ]]; then
-    fail "CALL-SITE daemon-launch: COULD NOT LOOK — the daemon was never launched, so its arguments prove nothing. Log: $(flat "$(cat "$R/stub.log")")"
+  local root line; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
+  line="$(grep '^nohup ' "$root/stub.log" 2>/dev/null | head -1)"
+  if [[ -z "$line" ]]; then
+    fail "CALL-SITE daemon-launch: COULD NOT LOOK — the daemon was never launched, so its arguments prove nothing. Log: $(flat "$(cat "$root/stub.log")")"
     return
   fi
-  [[ "$L" == *"--record"* ]] \
+  [[ "$line" == *"--record"* ]] \
     && pass "CALL-SITE daemon-launch: replace mode passes --record" \
-    || fail "CALL-SITE daemon-launch: the daemon was started WITHOUT --record — the run records nothing, and every reachability gate still passes: $L"
-  [[ "$L" == *"BIND=127.0.0.1:7837"* ]] \
+    || fail "CALL-SITE daemon-launch: the daemon was started WITHOUT --record — the run records nothing, and every reachability gate still passes: $line"
+  [[ "$line" == *"BIND=127.0.0.1:7837"* ]] \
     && pass "CALL-SITE daemon-launch: ...on the production port, via IRRLICHT_BIND_ADDR" \
-    || fail "CALL-SITE daemon-launch: replace mode did not bind 127.0.0.1:7837 — a missing PORT makes the daemon bind '127.0.0.1:' (invalid), the exact silent failure this script exists to remove: $L"
-  [[ "$L" == *"IRRHOME=<unset>"* ]] \
+    || fail "CALL-SITE daemon-launch: replace mode did not bind 127.0.0.1:7837 — a missing PORT makes the daemon bind '127.0.0.1:' (invalid), the exact silent failure this script exists to remove: $line"
+  [[ "$line" == *"IRRHOME=<unset>"* ]] \
     && pass "CALL-SITE daemon-launch: ...with no IRRLICHT_HOME override, so it reads production state" \
-    || fail "CALL-SITE daemon-launch: replace mode passed an IRRLICHT_HOME override, so it would not see production's sessions/cost data: $L"
+    || fail "CALL-SITE daemon-launch: replace mode passed an IRRLICHT_HOME override, so it would not see production's sessions/cost data: $line"
 }
 
 # separate mode's ENTIRE bundle assembly and its open --env launch had no case
 # at all: the only `separate` run was `separate daemon`, which skips every app
 # step. Half the MODE axis was unexercised.
 case_separate_full() {
-  local R L APP; R=$(new_env)
-  run_script "$R" -- separate full
-  APP="$R/IrrlichtDev.app"
+  local root line app; root=$(new_env)
+  run_script "$root" -- separate full
+  app="$root/IrrlichtDev.app"
   if [[ $ST -ne 0 ]]; then
     fail "CALL-SITE separate-full: the run must complete, but it exited $ST: $(flat "$OUT")"
     return
   fi
-  [[ "$(cat "$APP/Contents/MacOS/Irrlicht" 2>/dev/null)" == FRESH-BUILD ]] \
+  [[ "$(cat "$app/Contents/MacOS/Irrlicht" 2>/dev/null)" == FRESH-BUILD ]] \
     && pass "CALL-SITE separate-full: the freshly built binary is installed into the dev bundle" \
-    || fail "CALL-SITE separate-full: $APP/Contents/MacOS/Irrlicht is not the built binary — the dev app would run whatever was there before, or not launch at all"
-  [[ -d "$APP/Contents/Frameworks/Sparkle.framework" ]] \
+    || fail "CALL-SITE separate-full: $app/Contents/MacOS/Irrlicht is not the built binary — the dev app would run whatever was there before, or not launch at all"
+  [[ -d "$app/Contents/Frameworks/Sparkle.framework" ]] \
     && pass "CALL-SITE separate-full: ...with Sparkle.framework embedded" \
     || fail "CALL-SITE separate-full: Sparkle.framework is missing from the assembled bundle — dyld cannot resolve it and the app crashes at launch"
-  grep -q 'io.irrlicht.app' "$APP/Contents/Info.plist" 2>/dev/null \
+  grep -q 'io.irrlicht.app' "$app/Contents/Info.plist" 2>/dev/null \
     && pass "CALL-SITE separate-full: ...and an Info.plist carrying the bundle identifier" \
     || fail "CALL-SITE separate-full: the assembled Info.plist has no io.irrlicht.app identifier — UNUserNotificationCenter (the reason the bundle is assembled at all) will not work"
-  L="$(grep '^open ' "$R/stub.log" 2>/dev/null | head -1)"
-  if [[ "$L" != *"IRRLICHT_DAEMON_PORT=7838"* ]]; then
-    fail "CALL-SITE separate-full: the dev app was launched without --env IRRLICHT_DAEMON_PORT=7838, so it would talk to PRODUCTION on 7837: ${L:-<no open call>}"
+  line="$(grep '^open ' "$root/stub.log" 2>/dev/null | head -1)"
+  if [[ "$line" != *"IRRLICHT_DAEMON_PORT=7838"* ]]; then
+    fail "CALL-SITE separate-full: the dev app was launched without --env IRRLICHT_DAEMON_PORT=7838, so it would talk to PRODUCTION on 7837: ${line:-<no open call>}"
   else
     pass "CALL-SITE separate-full: the dev app is pointed at the isolated daemon on 7838"
   fi
-  L="$(grep '^nohup ' "$R/stub.log" 2>/dev/null | head -1)"
-  if [[ "$L" != *"BIND=127.0.0.1:7838"* || "$L" != *"PERM=grant-all"* || "$L" != *"IRRHOME=$R/repo/.build/irrlicht-home"* ]]; then
-    fail "CALL-SITE separate-full: the isolated daemon was not started on 7838 with an isolated IRRLICHT_HOME and grant-all (#570: without grant-all a fresh state dir monitors nothing): ${L:-<no nohup call>}"
+  line="$(grep '^nohup ' "$root/stub.log" 2>/dev/null | head -1)"
+  if [[ "$line" != *"BIND=127.0.0.1:7838"* || "$line" != *"PERM=grant-all"* || "$line" != *"IRRHOME=$root/repo/.build/irrlicht-home"* ]]; then
+    fail "CALL-SITE separate-full: the isolated daemon was not started on 7838 with an isolated IRRLICHT_HOME and grant-all (#570: without grant-all a fresh state dir monitors nothing): ${line:-<no nohup call>}"
   else
     pass "CALL-SITE separate-full: the isolated daemon gets 7838 + its own IRRLICHT_HOME + grant-all"
   fi
@@ -818,44 +818,44 @@ case_separate_full() {
 # install_name_tool MUST run before codesign — it mutates the binary and so
 # invalidates any signature applied first. The script says so; nothing checked.
 case_sign_order() {
-  local R IN CS; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
-  IN=$(grep -n '^install_name_tool ' "$R/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
-  CS=$(grep -n '^codesign --force' "$R/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
-  if [[ -z "$IN" || -z "$CS" ]]; then
-    fail "CALL-SITE sign-order: COULD NOT LOOK — install_name_tool (line '${IN:-none}') and/or the signing codesign (line '${CS:-none}') never ran, so their order proves nothing. Log: $(flat "$(cat "$R/stub.log")")"
-  elif [[ "$IN" -ge "$CS" ]]; then
-    fail "CALL-SITE sign-order: codesign ran at line $CS, at or before install_name_tool at line $IN — the rpath edit invalidates the signature just applied"
+  local root install_line codesign_line; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
+  install_line=$(grep -n '^install_name_tool ' "$root/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
+  codesign_line=$(grep -n '^codesign --force' "$root/stub.log" 2>/dev/null | head -1 | cut -d: -f1)
+  if [[ -z "$install_line" || -z "$codesign_line" ]]; then
+    fail "CALL-SITE sign-order: COULD NOT LOOK — install_name_tool (line '${install_line:-none}') and/or the signing codesign (line '${codesign_line:-none}') never ran, so their order proves nothing. Log: $(flat "$(cat "$root/stub.log")")"
+  elif [[ "$install_line" -ge "$codesign_line" ]]; then
+    fail "CALL-SITE sign-order: codesign ran at line $codesign_line, at or before install_name_tool at line $install_line — the rpath edit invalidates the signature just applied"
   else
-    pass "CALL-SITE sign-order: install_name_tool (line $IN) runs before codesign (line $CS)"
+    pass "CALL-SITE sign-order: install_name_tool (line $install_line) runs before codesign (line $codesign_line)"
   fi
-  if grep -q '^codesign --force.*--entitlements' "$R/stub.log" 2>/dev/null; then
+  if grep -q '^codesign --force.*--entitlements' "$root/stub.log" 2>/dev/null; then
     pass "CALL-SITE sign-order: ...and the signature carries the dev entitlements file"
   else
-    fail "CALL-SITE sign-order: codesign was called without --entitlements — the dev build loses the entitlements the app needs: $(flat "$(grep '^codesign --force' "$R/stub.log")")"
+    fail "CALL-SITE sign-order: codesign was called without --entitlements — the dev build loses the entitlements the app needs: $(flat "$(grep '^codesign --force' "$root/stub.log")")"
   fi
 }
 
 # The two remaining install-time writes, and the socket cleanup — all three
 # were surviving mutations.
 case_install_details() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" -- replace full
-  [[ "$(cat "$R/Applications/Irrlicht.app/Contents/Resources/AppIcon.icns" 2>/dev/null)" == icns ]] \
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" -- replace full
+  [[ "$(cat "$root/Applications/Irrlicht.app/Contents/Resources/AppIcon.icns" 2>/dev/null)" == icns ]] \
     && pass "CALL-SITE install-details: the icon is refreshed from the worktree's Resources/" \
     || fail "CALL-SITE install-details: AppIcon.icns still holds the production copy — a developer iterating on Resources/ sees a stale icon in replace mode but not in separate mode"
-  [[ ! -e "$R/home/.local/share/irrlicht/irrlichd.sock" ]] \
+  [[ ! -e "$root/home/.local/share/irrlicht/irrlichd.sock" ]] \
     && pass "CALL-SITE install-details: the stale socket is removed before the daemon restarts" \
     || fail "CALL-SITE install-details: the stale socket survived — this is the \$SOCK the old fenced blocks dropped, turning cleanup into a silent no-op"
-  grep -q '^plistbuddy .*CFBundleShortVersionString dev' "$R/stub.log" 2>/dev/null \
+  grep -q '^plistbuddy .*CFBundleShortVersionString dev' "$root/stub.log" 2>/dev/null \
     && pass "CALL-SITE install-details: the version string is stamped to 'dev'" \
     || fail "CALL-SITE install-details: CFBundleShortVersionString was not stamped — Settings/About shows whatever release version was last installed on a freshly compiled dev build"
 }
 
 # ─── F5: an abort AFTER the bundle is overwritten must say how to recover ───
 case_abort_hint() {
-  local R; R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_OPEN_RC=1 -- replace full
+  local root; root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_OPEN_RC=1 -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "GATE abort-hint: a failing launch after the install must not exit 0 — the bundle now holds a dev build: $(flat "$OUT")"
   elif [[ "$OUT" != *"now holds a DEV build"* || "$OUT" != *"restore-prod.sh"* ]]; then
@@ -864,8 +864,8 @@ case_abort_hint() {
     pass "GATE abort-hint: a failure after the install names the dev-ified bundle and points at restore-prod.sh"
   fi
   # ...and it must NOT cry wolf on a run that never touched the bundle.
-  R=$(new_env); with_backup "$R"
-  run_script "$R" STUB_CURL_RC=1 -- replace daemon
+  root=$(new_env); with_backup "$root"
+  run_script "$root" STUB_CURL_RC=1 -- replace daemon
   if [[ "$OUT" == *"now holds a DEV build"* ]]; then
     fail "GATE abort-hint: a TARGET=daemon run never touches the bundle, but it still told the user to restore production: $(flat "$OUT")"
   else
@@ -882,14 +882,14 @@ case_abort_hint() {
 # stayed green there while passing here. This case pins the property directly
 # instead of leaving it as an assumption inside a heredoc.
 case_stub_fidelity() {
-  local R rc rc_ignored out
-  R=$(new_env)
+  local root rc rc_ignored out
+  root=$(new_env)
   for mode in default ignored; do
     if [[ "$mode" == ignored ]]; then pre='trap "" PIPE; '; else pre=''; fi
-    out=$(env -i PATH="/usr/bin:/bin" STUB_LOG="$R/stub.log" \
+    out=$(env -i PATH="/usr/bin:/bin" STUB_LOG="$root/stub.log" \
             STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: X" \
             bash -c "${pre}set -o pipefail; \"\$1\" -dv --verbose=4 x 2>&1 | grep -q '^Authority=Developer ID Application'; echo \$?" \
-            _ "$R/bin/codesign" 2>&1)
+            _ "$root/bin/codesign" 2>&1)
     if [[ "$mode" == default ]]; then rc="$out"; else rc_ignored="$out"; fi
   done
   if [[ "$rc" != 141 ]]; then
@@ -901,11 +901,11 @@ case_stub_fidelity() {
   fi
   # ...and it must still be MATCHABLE when read whole, or every backup case is
   # passing for the wrong reason.
-  out=$(env -i PATH="/usr/bin:/bin" STUB_LOG="$R/stub.log" \
+  out=$(env -i PATH="/usr/bin:/bin" STUB_LOG="$root/stub.log" \
           STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: X" \
           bash -c 'C="$("$1" -dv --verbose=4 x 2>&1 || true)"; case "
 $C" in *"
-Authority=Developer ID Application"*) echo MATCH ;; *) echo NOMATCH ;; esac' _ "$R/bin/codesign" 2>&1)
+Authority=Developer ID Application"*) echo MATCH ;; *) echo NOMATCH ;; esac' _ "$root/bin/codesign" 2>&1)
   [[ "$out" == MATCH ]] \
     && pass "STUB-FIDELITY: ...and its output still carries a line-anchored Authority= line when read whole" \
     || fail "STUB-FIDELITY: reading the stub's output whole does not find a line-anchored Authority= line (got '$out') — the backup cases would pass for the wrong reason"
@@ -918,20 +918,20 @@ Authority=Developer ID Application"*) echo MATCH ;; *) echo NOMATCH ;; esac' _ "
 # path in its own error: a message naming the fixture root can only come from
 # the override actually being read.
 case_seams() {
-  local R; R=$(new_env)
-  rm -rf "$R/Applications/Irrlicht.app"
-  run_script "$R" -- replace full
+  local root; root=$(new_env)
+  rm -rf "$root/Applications/Irrlicht.app"
+  run_script "$root" -- replace full
   if [[ $ST -eq 0 ]]; then
     fail "SEAMS: a missing production bundle must abort, but the script exited 0: $(flat "$OUT")"
-  elif [[ "$OUT" != *"$R/Applications/Irrlicht.app is not installed"* ]]; then
-    fail "SEAMS: the script did not name the FIXTURE bundle ($R/Applications/Irrlicht.app) — it is not reading \$IRRLICHT_TESTMAC_PROD_APP, so every case in this file is pointed at the real machine: $(flat "$OUT")"
+  elif [[ "$OUT" != *"$root/Applications/Irrlicht.app is not installed"* ]]; then
+    fail "SEAMS: the script did not name the FIXTURE bundle ($root/Applications/Irrlicht.app) — it is not reading \$IRRLICHT_TESTMAC_PROD_APP, so every case in this file is pointed at the real machine: $(flat "$OUT")"
   else
     pass "SEAMS: test-mac.sh resolves \$IRRLICHT_TESTMAC_PROD_APP to the fixture, not /Applications"
   fi
-  R=$(new_env)
-  rm -rf "$R/Applications/Irrlicht.app"
-  run_restore "$R"
-  if [[ "$OUT" != *"$R/Applications/Irrlicht.app"* ]]; then
+  root=$(new_env)
+  rm -rf "$root/Applications/Irrlicht.app"
+  run_restore "$root"
+  if [[ "$OUT" != *"$root/Applications/Irrlicht.app"* ]]; then
     fail "SEAMS: restore-prod.sh did not name the FIXTURE bundle — it is not reading \$IRRLICHT_TESTMAC_PROD_APP, so the restore cases operate on the real /Applications/Irrlicht.app: $(flat "$OUT")"
   else
     pass "SEAMS: restore-prod.sh does too"
@@ -958,22 +958,22 @@ run_restore() {
 }
 
 case_restore_signed() {
-  local R; R=$(new_env)   # no backup dir; the app is genuinely Developer-ID-signed
-  run_restore "$R" STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: Ingo"
+  local root; root=$(new_env)   # no backup dir; the app is genuinely Developer-ID-signed
+  run_restore "$root" STUB_CODESIGN_AUTHORITY="Authority=Developer ID Application: Ingo"
   if [[ $ST -ne 0 ]]; then
     fail "restore-prod: a genuine Developer-ID app with no backup means there is nothing to restore, but it exited $ST — it kills the app and daemon and THEN tells the user to reinstall a correctly installed app: $(flat "$OUT")"
   elif [[ "$OUT" != *"nothing to restore"* ]]; then
     fail "restore-prod: exited 0 but did not report 'nothing to restore': $(flat "$OUT")"
-  elif ! logged "$R" 'open '; then
-    fail "restore-prod: it reported success without ever launching production: $(flat "$(cat "$R/stub.log")")"
+  elif ! logged "$root" 'open '; then
+    fail "restore-prod: it reported success without ever launching production: $(flat "$(cat "$root/stub.log")")"
   else
     pass "restore-prod: a genuine production app with no backup ⇒ nothing to restore, and production is relaunched"
   fi
 }
 
 case_restore_refuse() {
-  local R; R=$(new_env)   # default authority is "Irrlicht Dev", and no backup
-  run_restore "$R"
+  local root; root=$(new_env)   # default authority is "Irrlicht Dev", and no backup
+  run_restore "$root"
   if [[ $ST -eq 0 ]]; then
     fail "restore-prod: a dev-signed app with no backup cannot be restored and must refuse, but it exited 0: $(flat "$OUT")"
   elif [[ "$OUT" != *"Cannot confirm production is intact"* ]]; then
@@ -988,9 +988,9 @@ case_restore_refuse() {
 # signature-only check reported "nothing to restore" here and relaunched the
 # dev build as if it were production.
 case_restore_dev_marker() {
-  local R; R=$(new_env)   # no backup
-  echo dev > "$R/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
-  run_restore "$R" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
+  local root; root=$(new_env)   # no backup
+  echo dev > "$root/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
+  run_restore "$root" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
   if [[ $ST -eq 0 ]]; then
     fail "restore-prod dev-marker: a Developer-ID-signed dev build (version 'dev') with no backup was reported as production — the user is left running the dev build: $(flat "$OUT")"
   elif [[ "$OUT" != *"Cannot confirm production is intact"* ]]; then
@@ -1001,9 +1001,9 @@ case_restore_dev_marker() {
 }
 
 case_restore_version_unreadable() {
-  local R; R=$(new_env)   # no backup
-  rm -f "$R/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
-  run_restore "$R" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
+  local root; root=$(new_env)   # no backup
+  rm -f "$root/Applications/Irrlicht.app/Contents/Info.plist.CFBundleShortVersionString"
+  run_restore "$root" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
   if [[ $ST -eq 0 ]]; then
     fail "restore-prod dev-marker: an unreadable version was treated as production ('nothing to restore') — fail-open: $(flat "$OUT")"
   elif [[ "$OUT" != *"Cannot confirm production is intact"* ]]; then
@@ -1017,14 +1017,14 @@ case_restore_version_unreadable() {
 # cannot catch them drifting apart, so here test-mac.sh stamps the bundle and
 # restore-prod.sh reads it — with the backup gone, as after a `.build` wipe.
 case_restore_after_dev_run() {
-  local R; R=$(new_env)   # release installed, no backup
-  run_script "$R" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME" STUB_IDENTITIES="$ID_DEVID" -- replace full
+  local root; root=$(new_env)   # release installed, no backup
+  run_script "$root" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME" STUB_IDENTITIES="$ID_DEVID" -- replace full
   if [[ $ST -ne 0 ]]; then
     fail "restore-prod after-dev-run: COULD NOT LOOK — the test-mac.sh run exited $ST: $(flat "$OUT")"
     return
   fi
-  rm -rf "$R/main/.build/irrlicht-prod-backup"
-  run_restore "$R" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
+  rm -rf "$root/main/.build/irrlicht-prod-backup"
+  run_restore "$root" STUB_CODESIGN_AUTHORITY="Authority=$DEVID_NAME"
   if [[ $ST -eq 0 ]]; then
     fail "restore-prod after-dev-run: restore-prod.sh does not recognise the marker test-mac.sh stamps — it called the dev build production: $(flat "$OUT")"
   elif [[ "$OUT" != *"Cannot confirm production is intact"* ]]; then
@@ -1040,11 +1040,11 @@ case_restore_after_dev_run() {
 # push that changes ONLY that script skips this whole file — and a gate that
 # never ran is indistinguishable from one that found nothing.
 case_preflight_trigger() {
-  local PF=tools/preflight.sh tools_re probe probe_fails=0
-  tools_re=$(grep -a "run_gate_scoped '\^tools/lib/" "$PF" \
+  local pf=tools/preflight.sh tools_re probe probe_fails=0
+  tools_re=$(grep -a "run_gate_scoped '\^tools/lib/" "$pf" \
              | sed -E "s/^[[:space:]]*run_gate_scoped '//; s/'[[:space:]]*\\\\?[[:space:]]*$//")
   if [[ -z "$tools_re" ]]; then
-    fail "preflight-trigger: COULD NOT LOOK — no run_gate_scoped line starting ^tools/lib/ in $PF; the scan has gone blind, not the trigger wrong"
+    fail "preflight-trigger: COULD NOT LOOK — no run_gate_scoped line starting ^tools/lib/ in $pf; the scan has gone blind, not the trigger wrong"
     return
   fi
   for probe in "$SCRIPT" ".claude/skills/ir:test-mac/restore-prod.sh" "tools/lib/$NAME.sh"; do

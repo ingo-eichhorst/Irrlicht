@@ -16,7 +16,7 @@
 #      scripts/drive-<agent>-interactive.sh
 #   sed -i '' 's/copilot/<agent>/g' scripts/drive-<agent>-interactive.sh
 #   chmod +x scripts/drive-<agent>-interactive.sh
-# Then fill the three AGENT-SPECIFIC SEAMS marked TODO(copilot) below by
+# Then fill the blocks marked "AGENT-SPECIFIC SEAM" below by
 # porting from the reference drivers. For the slot-model multi-session arms
 # (restart / resume / reset_session / start_session / session) read a slot-model
 # driver — drive-codex-interactive.sh or drive-gemini-cli-interactive.sh;
@@ -172,7 +172,7 @@ cleanup() {
   # a failed run — the exact shape #1825 exists to stop — so record the
   # driver-fault reason instead. A verdict already formed (timeout, …) stands.
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before the epilogue — recording exit reason $EXIT_REASON, not ok" >&2
   fi
   echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -185,7 +185,7 @@ trap cleanup EXIT
 # $RUN_CWD, capturing stdout/stderr to "$DRIVER_LOG.stdout|.stderr". Pass the
 # preferred UUID if the agent accepts one. The cleanup trap above tears it down.
 launch_repl() {
-  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   # alloc_slot mints a fresh slot, points SESSION at its tmux name and ACTIVE at
   # it, and clears the slot's TRANSCRIPT/UUID. restart/start_session call it again
   # to open another session; per-slot stdout (.stdout.$ACTIVE) feeds the contract.
@@ -231,7 +231,7 @@ launch_repl() {
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "${SES_CWD[$ACTIVE]}" \
     env "COPILOT_HOME=$COPILOT_HOME" copilot "${args[@]}" \
     >>"$DRIVER_LOG.stdout.$ACTIVE" 2>>"$DRIVER_LOG.stderr" \
-    || { echo "[driver] failed to launch copilot under tmux" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+    || { echo "[driver] failed to launch copilot under tmux" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   tmux pipe-pane -t "$SESSION" -o "cat >> '$DRIVER_LOG.stdout.$ACTIVE'" 2>/dev/null || true
   wait_ready
   resolve_transcript || true
@@ -533,14 +533,14 @@ while IFS= read -r step; do
                             "killing it explicitly. copilot did NOT shut down gracefully, so this" \
                             "recording has no real clean-exit process_exited." >&2
                        tmux kill-session -t "$SESSION" 2>/dev/null || true
-                       EXIT_REASON="nonzero(2)"
+                       EXIT_REASON="$EXIT_DRIVER_FAULT"
                      fi
                      # shellcheck disable=SC2034  # part of the shared slot model replaydata/_lib/drive/slots.sh:64 (alloc_slot) initialises; this driver keeps it current but has no branch that reads it, while sibling drivers do (e.g. antigravity's exit summary)
                      SES_OWNED[$ACTIVE]=0 ;;
     start_session)   save_active
                      launch_repl ;;
     session)         save_active; load_slot "$(jq -r '.session // 1' <<<"$step")" ;;
-    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="nonzero(2)"; break ;;
+    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
   (( $(remaining_seconds) <= 0 )) && { EXIT_REASON="timeout"; break; }
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")

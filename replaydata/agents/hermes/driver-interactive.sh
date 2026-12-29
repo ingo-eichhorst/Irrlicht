@@ -16,7 +16,7 @@
 #      scripts/drive-<agent>-interactive.sh
 #   sed -i '' 's/hermes/<agent>/g' scripts/drive-<agent>-interactive.sh
 #   chmod +x scripts/drive-<agent>-interactive.sh
-# Then fill the three AGENT-SPECIFIC SEAMS marked TODO(hermes) below by
+# Then fill the blocks marked "AGENT-SPECIFIC SEAM" below by
 # porting from the reference drivers. For the slot-model multi-session arms
 # (restart / resume / reset_session / start_session / session) read a slot-model
 # driver — drive-codex-interactive.sh or drive-gemini-cli-interactive.sh;
@@ -161,7 +161,7 @@ cleanup() {
   # a failed run — the exact shape #1825 exists to stop — so record the
   # driver-fault reason instead. A verdict already formed (timeout, …) stands.
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before the epilogue — recording exit reason $EXIT_REASON, not ok" >&2
   fi
   echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -196,7 +196,7 @@ apply_settings() {
   [[ "$nkeys" == "0" ]] && return 0
   [[ -f "$HERMES_CONFIG" ]] || {
     echo "[driver] recipe carries settings but $HERMES_CONFIG does not exist" >&2
-    EXIT_REASON="nonzero(2)"; exit 1
+    EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1
   }
   # Back up BEFORE the first write, so restore_settings is armed even if the
   # merge itself fails halfway.
@@ -226,7 +226,7 @@ with open(cfg_path, "w") as fh:
     yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True)
 PY
     echo "[driver] failed to merge scenario settings into $HERMES_CONFIG" >&2
-    EXIT_REASON="nonzero(2)"; exit 1
+    EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1
   }
   echo "[driver] merged scenario settings into $HERMES_CONFIG (restored on exit)" >&2
 }
@@ -241,7 +241,7 @@ restore_settings() {
 # $RUN_CWD, capturing stdout/stderr to "$DRIVER_LOG.stdout|.stderr". Pass the
 # preferred UUID if the agent accepts one. The cleanup trap above tears it down.
 launch_repl() {
-  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   # alloc_slot mints a fresh slot, points SESSION at its tmux name and ACTIVE at
   # it, and clears the slot's TRANSCRIPT/UUID. restart/start_session call it again
   # to open another session; per-slot stdout (.stdout.$ACTIVE) feeds the contract.
@@ -277,7 +277,7 @@ launch_repl() {
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "${SES_CWD[$ACTIVE]}" \
     env "HERMES_HOME=${HERMES_HOME:-}" "IRRLICHT_BIND_ADDR=${IRRLICHT_BIND_ADDR:-}" "hermes chat" \
     >>"$DRIVER_LOG.stdout.$ACTIVE" 2>>"$DRIVER_LOG.stderr" \
-    || { echo "[driver] failed to launch hermes under tmux" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+    || { echo "[driver] failed to launch hermes under tmux" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
 
   # SEAM 3: resolve the live session id. Hermes writes no transcript file —
   # the "transcript" IS the shared store — so the slot's transcript path is
@@ -310,7 +310,7 @@ wait_for_prompt() {
     waited=$((waited + 1))
   done
   echo "[driver] hermes REPL did not become ready within ${waited}s" >&2
-  EXIT_REASON="nonzero(2)"
+  EXIT_REASON="$EXIT_DRIVER_FAULT"
   return 1
 }
 
@@ -343,7 +343,7 @@ hermes_sql() { # <sql>
 # and immediately instead.
 command -v sqlite3 >/dev/null 2>&1 || {
   echo "[driver] sqlite3 is required to read hermes' session store" >&2
-  EXIT_REASON="nonzero(2)"; exit 2
+  EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 2
 }
 
 # resolve_session_id binds the active slot to the newest TUI session started
@@ -522,7 +522,7 @@ while IFS= read -r step; do
     exit_clean)      not_implemented exit_clean || break ;;      # TODO(hermes): Ctrl-D graceful shutdown
     start_session)   not_implemented start_session || break ;;   # TODO(hermes): save_active; alloc_slot; launch a CONCURRENT session, keep the first alive
     session)         not_implemented session || break ;;         # TODO(hermes): save_active; load_slot N — switch the active slot
-    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="nonzero(2)"; break ;;
+    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
   (( $(remaining_seconds) <= 0 )) && { EXIT_REASON="timeout"; break; }
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")

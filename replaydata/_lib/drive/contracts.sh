@@ -68,6 +68,10 @@ emit_session_contract() {
   return 0
 }
 
+# EXIT_REASON when the driver itself could not proceed; drive_exit makes it 2.
+# shellcheck disable=SC2034  # read by the drivers that source this file
+EXIT_DRIVER_FAULT="nonzero(2)"
+
 # drive_exit maps EXIT_REASON to the process exit code and exits. Every case
 # (including the catch-all) calls exit, so this function never returns
 # normally — no trailing `return`, which would be unreachable dead code and is

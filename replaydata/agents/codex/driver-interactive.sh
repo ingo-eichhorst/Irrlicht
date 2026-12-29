@@ -246,14 +246,14 @@ cleanup() {
   # After the TUIs, which would start it again. A server left running hosts the
   # next cell's sessions, on whatever version it has updated itself to.
   if ! codex_stop_own_server && [[ "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
   fi
   # An abort that never reached the epilogue never formed a verdict, so
   # EXIT_REASON is still its initial "ok". Writing that would report SUCCESS for
   # a failed run — the exact shape #1825 exists to stop — so record the
   # driver-fault reason instead. A verdict already formed (timeout, …) stands.
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before the epilogue — recording exit reason $EXIT_REASON, not ok" >&2
   fi
   echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -717,7 +717,7 @@ step_exit_clean() {
          "recording has no real clean-exit process_exited." >&2
     tmux kill-session -t "$SESSION" 2>/dev/null || true
     SES_OWNED[$ACTIVE]=0
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
   fi
 }
 
@@ -878,7 +878,7 @@ while read -r step; do
       echo "[driver] switch -> session slot $tgt (uuid=$UUID)" >&2
     else
       echo "[driver] switch: invalid session slot '$tgt' (have $N_SLOTS)" >&2
-      EXIT_REASON="nonzero(2)"
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
       STEP_OK=false
       continue
     fi
@@ -937,7 +937,7 @@ while read -r step; do
       ;;
     *)
       echo "[driver] unknown step type: $type" >&2
-      EXIT_REASON="nonzero(2)"
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
       STEP_OK=false
       ;;
   esac

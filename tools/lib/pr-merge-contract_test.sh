@@ -18,7 +18,7 @@ cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1;
 SKILL=.claude/skills/ir:pr-merge/SKILL.md
 SCRIPT=tools/pr-merge-candidates.sh
 for f in "$SKILL" "$SCRIPT" AGENTS.md; do
-  [ -r "$f" ] || { echo "FAIL: pr-merge-contract — $f not found" >&2; exit 1; }
+  [[ -r "$f" ]] || { echo "FAIL: pr-merge-contract — $f not found" >&2; exit 1; }
 done
 
 rc=0
@@ -44,12 +44,12 @@ classify=$(section '^## 1 · Classify$')
 review=$(section '^## 2 · Review, read-only$')
 act=$(section '^## 3 · Act$')
 for s in own untrusted never classify review act; do
-  [ -n "${!s}" ] || { fail "could not find the skill's '$s' section; nothing below can be verified"; exit 1; }
+  [[ -n "${!s}" ]] || { fail "could not find the skill's '$s' section; nothing below can be verified"; exit 1; }
 done
 
 # ── Frontmatter and the classifier the skill delegates to ───────────────────
 fm_name=$(sed -n 's/^name:[[:space:]]*//p' "$SKILL" | head -1)
-[ "$fm_name" = 'ir:pr-merge' ] || fail "frontmatter name is '$fm_name', not ir:pr-merge"
+[[ "$fm_name" = 'ir:pr-merge' ]] || fail "frontmatter name is '$fm_name', not ir:pr-merge"
 grep -qF -- "$SCRIPT" "$SKILL" || fail "the skill no longer runs $SCRIPT"
 
 # ── Own PRs: left alone by the daily pass, checked by their author ──────────
@@ -94,10 +94,10 @@ check never "$never" 'Never merge a PR the classifier did not mark `review`' \
 
 # ── Every command an agent would copy ───────────────────────────────────────
 code=$(awk '/^[[:space:]]*```/ { inside = !inside; next } inside { print }' "$SKILL")
-[ -n "$code" ] || fail 'found no fenced code in the skill; the command checks cannot run'
+[[ -n "$code" ]] || fail 'found no fenced code in the skill; the command checks cannot run'
 
 merges=$(grep -E 'gh pr merge' <<<"$code")
-if [ -z "$merges" ]; then
+if [[ -z "$merges" ]]; then
   fail 'the skill has no gh pr merge command at all'
 else
   while IFS= read -r line; do
@@ -110,13 +110,13 @@ else
 fi
 
 forbidden=$(grep -nE 'gh pr (review|close|checkout|ready|update-branch)|--remove-label|gh label (delete|edit)|git (checkout|switch|push|rebase|worktree add|reset)|--force' <<<"$code")
-[ -z "$forbidden" ] || fail "the skill's commands include a forbidden one: $forbidden"
+[[ -z "$forbidden" ]] || fail "the skill's commands include a forbidden one: $forbidden"
 
 # ── --dry-run reaches no write ──────────────────────────────────────────────
 # Every write COMMAND (a fenced line, not prose that names one) sits after
 # the dry-run stop line.
 stop=$(grep -nF -- '**`--dry-run` stops here.**' "$SKILL" | head -1 | cut -d: -f1)
-if [ -z "$stop" ]; then
+if [[ -z "$stop" ]]; then
   fail 'the "--dry-run stops here" line is gone, so nothing bounds what a dry run runs'
 else
   early=$(awk -v stop="$stop" '
@@ -124,7 +124,7 @@ else
       /^[[:space:]]*```/ { inside = !inside; next }
       inside { print NR ": " $0 }' "$SKILL" |
     grep -E 'gh pr (merge|edit|comment|close|ready|update-branch)|gh label (create|edit|delete)|gh api .*(-X|--method)|gh api .* -[fF] |gh issue (edit|comment)')
-  [ -z "$early" ] || fail "a write command appears before the --dry-run stop: $early"
+  [[ -z "$early" ]] || fail "a write command appears before the --dry-run stop: $early"
 fi
 check top "$(head -20 "$SKILL" | tr '\n' ' ')" 'no label, no comment, no merge, no label creation' \
   'the invocation no longer says what --dry-run never does'
@@ -145,13 +145,13 @@ check review "$review" '**only after step 3'"'"'s merges are done**' \
 # The path character set the skill quotes is the classifier's own `safe`
 # filter, read from the script, so the two cannot drift apart.
 safe_class=$(sed -n 's/^def safe: .*test("\\\\A\(\[[^]]*\]\).*/\1/p' "$SCRIPT")
-if [ -z "$safe_class" ]; then
+if [[ -z "$safe_class" ]]; then
   fail "could not read the character class from the classifier's def safe; the path-filter pin cannot run"
 else
   quoted=$(grep -oE '`\[A-Za-z0-9[^]`]*\]`' "$SKILL" | tr -d '`' | sort -u)
-  [ -n "$quoted" ] || fail 'the skill no longer quotes the path filter it relies on'
+  [[ -n "$quoted" ]] || fail 'the skill no longer quotes the path filter it relies on'
   for q in $quoted; do
-    [ "$q" = "$safe_class" ] || fail "the skill quotes the path filter as $q, but the classifier's safe filter is $safe_class"
+    [[ "$q" = "$safe_class" ]] || fail "the skill quotes the path filter as $q, but the classifier's safe filter is $safe_class"
   done
 fi
 
@@ -185,11 +185,11 @@ grep -qF 'merges nothing' AGENTS.md || fail 'AGENTS.md no longer says ir:fleet m
 # states the advisory merge rule and in the skill, so the list cannot grow in
 # the script alone.
 advisory=$(sed -n "s/^PRM_ADVISORY_CHECKS='\\(.*\\)'$/\\1/p" "$SCRIPT")
-if ! names=$(jq -er '.[]' <<<"$advisory" 2>/dev/null) || [ -z "$names" ]; then
+if ! names=$(jq -er '.[]' <<<"$advisory" 2>/dev/null) || [[ -z "$names" ]]; then
   fail "could not read PRM_ADVISORY_CHECKS from $SCRIPT; the advisory-list pin cannot run"
 else
   rule=$(awk '/^- Merging with an advisory check red/ { armed = 1 } armed && /^- / && !/^- Merging/ { exit } armed { print }' AGENTS.md | tr '\n' ' ' | tr -s ' ')
-  [ -n "$rule" ] || fail 'AGENTS.md no longer states the advisory merge rule ("Merging with an advisory check red")'
+  [[ -n "$rule" ]] || fail 'AGENTS.md no longer states the advisory merge rule ("Merging with an advisory check red")'
   while IFS= read -r n; do
     check agents "$rule" "\`$n\`" "the classifier treats '$n' as advisory, but AGENTS.md's advisory merge rule does not name it"
     check classify "$classify" "\`$n\`" "the classifier treats '$n' as advisory, but the skill's Classify section does not name it"
@@ -201,16 +201,16 @@ fi
 merge_allow='ir:pr-merge ir:release'
 n_skills=0
 for s in .claude/skills/*/SKILL.md; do
-  [ -f "$s" ] || continue
+  [[ -f "$s" ]] || continue
   n_skills=$((n_skills + 1))
   name=${s#.claude/skills/}
   name=${name%/SKILL.md}
   case " $merge_allow " in *" $name "*) continue ;; esac
   grep -qF 'gh pr merge' "$s" && fail "$s now runs gh pr merge; only ir:pr-merge (and ir:release, for its own PR) may"
 done
-[ "$n_skills" -ge 3 ] || fail "found only $n_skills skills under .claude/skills/; the no-other-merger check read nothing"
+[[ "$n_skills" -ge 3 ]] || fail "found only $n_skills skills under .claude/skills/; the no-other-merger check read nothing"
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: pr-merge-contract_test — the untrusted-input rule, never-list, merge shape, one-marker rule and dry-run bound are all in place'
 fi
 exit "$rc"

@@ -242,6 +242,12 @@ fi
 #    the property under test — so each builds a throwaway git repo.
 # ===========================================================================
 
+# no_scratch_repo <case> — the case could not run, which is a failure, not a pass.
+no_scratch_repo() {
+  echo "  FAIL: $1: scratch repo could not be built" >&2
+  fails=$((fails + 1))
+}
+
 # scratch_repo <dir> — a throwaway repo holding a copy of the gate at the path
 # it derives its root from (<root>/tools/bash-lint.sh, via $0), one tracked
 # clean bash script, and one file per declared exclusion so the gate's
@@ -288,8 +294,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: the untracked file is named on a FAIL line" \
     "FAIL untracked-bad.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 6b. The direction that fails SILENTLY, and therefore the one needing the
@@ -310,8 +315,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: the census counts it exactly once" \
     "bash-lint: 4 of 5 bash file(s)" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 6c. The exclusion applies to untracked files too — a plausible
@@ -327,8 +331,7 @@ if scratch_repo "$scratch"; then
   assert_eq "untracked: an excluded-family untracked file is still excluded (exit 0)" "0" "$rc"
   assert_contains "untracked: the exclusion census counts them" "*/testdata/*=2" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # ===========================================================================
@@ -377,8 +380,7 @@ if scratch_repo "$scratch"; then
   assert_contains "scope (#1687, vacuity): ...and was actually read" \
     "ok  replaydata/agents/codex/driver-interactive.sh" "$out"
 else
-  echo "  FAIL: scope: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo scope
 fi
 
 # 6d. The FIRST-LINE rule. A file whose line 1 is not a bash shebang is not
@@ -396,8 +398,7 @@ if scratch_repo "$scratch"; then
   assert_eq "first-line: a #!/bin/sh file is not linted as bash (exit 0)" "0" "$rc"
   assert_not_contains "first-line: ...and is not in the census at all" "untracked-posix.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 6e. A LOCK, not a mutation — say so rather than let it read as evidence. The
@@ -414,8 +415,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked (lock): the root-relative path is named" \
     "FAIL untracked-bad.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # ===========================================================================
@@ -440,8 +440,7 @@ if scratch_repo "$scratch"; then
   assert_contains "refusal: ...and repeats the reason that rule was written for" \
     "Its stated reason was" "$out"
 else
-  echo "  FAIL: refusal: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo refusal
 fi
 
 # ...and the same tree WITH the family present must not refuse, or the case
@@ -451,8 +450,7 @@ if scratch_repo "$scratch"; then
   rc=$?
   assert_eq "refusal (vacuity): the same tree with every family present passes" "0" "$rc"
 else
-  echo "  FAIL: refusal: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo refusal
 fi
 
 # ===========================================================================
@@ -480,8 +478,7 @@ if scratch_repo "$scratch"; then
   assert_eq "refusal: a corpus where everything was excluded exits 2" "2" "$rc"
   assert_contains "refusal: ...saying nothing was checked" "nothing was checked" "$out"
 else
-  echo "  FAIL: refusal: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo refusal
 fi
 
 rm -rf "$untracked_tmp"

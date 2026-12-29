@@ -98,6 +98,8 @@
 #      refused registration exits 5 with the record daemon still running, and
 #      run-cell-bundle_test.sh's sweep (the replay case) names it
 #  41. the same in run-cell-multi.sh (the multiterm case)
+#  42. the deepseek driver never sources contracts.sh → its handler has no fault
+#      reason to write (#2352, replaydata/_lib/drive/drive-lib_test.sh)
 #
 # Each daemon-visibility_test.sh row runs only the section holding its
 # assertion (DAEMON_VISIBILITY_ONLY, the last argument of the row), and each
@@ -156,7 +158,10 @@ DSH_DRIVER="replaydata/agents/deepseek-harness/driver-interactive.sh"
 DAEMON_TEST="replaydata/_lib/drive/daemon_test.sh"
 VISIBILITY_TEST="tools/onboarding-factory/scripts/lib/daemon-visibility_test.sh"
 DSH_TEST="replaydata/agents/deepseek-harness/driver-interactive_test.sh"
+DRIVE_LIB_TEST="replaydata/_lib/drive/drive-lib_test.sh"
 BUNDLE_TEST="tools/onboarding-factory/scripts/lib/run-cell-bundle_test.sh"
+
+quote_output() { sed 's/^/      | /'; return 0; }
 
 # assert_bash_test_goes_red <label> <file> <anchor> <replacement> <test> <want> [section]
 #
@@ -177,26 +182,26 @@ assert_bash_test_goes_red() {
     echo "FAIL: $label — mutate.sh refused (exit $rc). A STALE or ambiguous anchor means the"
     echo "      rule's source moved and this fixture needs updating; it does NOT mean the"
     echo "      rule is fine."
-    echo "$out" | sed 's/^/      | /'
+    echo "$out" | quote_output
     fails=$((fails + 1))
     return 0
   fi
   if grep -q 'TEST_RC=0' <<<"$out"; then
     echo "FAIL: $label — $test stayed GREEN under the mutation, so it does not guard the rule."
-    echo "$out" | sed 's/^/      | /'
+    echo "$out" | quote_output
     fails=$((fails + 1))
     return 0
   fi
   if grep -qE 'syntax error|unexpected EOF|command not found|unbound variable|SyntaxError' <<<"$out"; then
     echo "FAIL: $label — the mutation broke the SCRIPT rather than the rule."
-    echo "$out" | sed 's/^/      | /'
+    echo "$out" | quote_output
     fails=$((fails + 1))
     return 0
   fi
   if ! grep -qF -- "$want" <<<"$out"; then
     echo "FAIL: $label — $test failed, but not with the expected message."
     echo "      wanted to find: $want"
-    echo "$out" | sed 's/^/      | /'
+    echo "$out" | quote_output
     fails=$((fails + 1))
     return 0
   fi
@@ -530,7 +535,7 @@ if [[ $unknown_rc -eq 2 && "$unknown_out" == *"unknown DAEMON_VISIBILITY_ONLY='n
   echo "ok  DAEMON_VISIBILITY_ONLY refusing a name it does not know"
 else
   echo "FAIL: DAEMON_VISIBILITY_ONLY refusing a name it does not know — rc=$unknown_rc (want 2)"
-  echo "$unknown_out" | tail -n 5 | sed 's/^/      | /'
+  echo "$unknown_out" | tail -n 5 | quote_output
   fails=$((fails + 1))
 fi
 
@@ -580,7 +585,7 @@ if "$nows_dir/node" -e 'process.exit(typeof WebSocket === "undefined" ? 0 : 1)' 
     echo "ok  run-cell-bundle_test.sh refusing a node without WebSocket"
   else
     echo "FAIL: run-cell-bundle_test.sh refusing a node without WebSocket — rc=$nows_rc (want 2)"
-    echo "$nows_out" | tail -n 5 | sed 's/^/      | /'
+    echo "$nows_out" | tail -n 5 | quote_output
     fails=$((fails + 1))
   fi
 else
@@ -666,6 +671,15 @@ for row in "run-cell.sh replay" "run-cell-multi.sh multiterm"; do
     "$BUNDLE_TEST" \
     "FAIL: $e2e_case: the run left no record daemon running"
 done
+
+# ── 42. the deepseek driver never sources contracts.sh ──
+assert_bash_test_goes_red \
+  "the deepseek driver without contracts.sh, which names its fault reason" \
+  "$DSH_DRIVER" \
+  'source "$_DRIVE_LIB/contracts.sh"' \
+  ':' \
+  "$DRIVE_LIB_TEST" \
+  "FAIL: deepseek-harness: contracts.sh is sourced before the trap"
 
 echo
 if [[ $fails -eq 0 ]]; then

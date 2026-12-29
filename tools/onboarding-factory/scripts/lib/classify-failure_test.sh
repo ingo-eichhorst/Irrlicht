@@ -305,7 +305,7 @@ REAL_ARMS="$(classifier_arms "$SCRIPT")"
   || fail "classify-failure.sh yields its case arms" ">=3 arms" "$REAL_ARMS"
 # The variable-argument path is exercised by the real files, not only by a
 # fixture: run-cell.sh:559 and run-cell-multi.sh pass "$TMUX_GATE_ERROR" /
-# "$TMUX_MULTI_ERROR", so if the resolver stopped following those the two #1825
+# "$tmux_multi_error", so if the resolver stopped following those the two #1825
 # codes would silently drop out of the list above.
 grep -qx driver_tmux_session_survived <<<"$REAL_REASONS" \
   && pass "a code held in a variable is still followed (driver_tmux_session_survived)" \

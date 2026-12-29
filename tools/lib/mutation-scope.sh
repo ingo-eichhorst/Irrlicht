@@ -42,7 +42,7 @@ MUTATION_SCOPE_PATTERN='*-mutations_test.sh'
 mutation_scope_needs_xctest() {
   local rc=0
   grep -qE '^[[:space:]]*swift_mutation_skip_without_xctest([[:space:]]|$)' "${1:-}" 2>/dev/null || rc=$?
-  [ "$rc" -ne 1 ]
+  [[ "$rc" -ne 1 ]]
 }
 
 # mutation_scope_select <changed> <table> <suite...> — print one line per
@@ -60,13 +60,13 @@ mutation_scope_needs_xctest() {
 #
 # Returns 0 after printing every suite; 2 on a usage error, printing nothing.
 mutation_scope_select() {
-  if [ $# -lt 3 ]; then
+  if [[ $# -lt 3 ]]; then
     printf 'mutation-scope: select needs <changed> <table> <suite...>\n' >&2
     return 2
   fi
   local changed="$1" table="$2" s rows
   shift 2
-  if ! rows=$(cat -- "$table" 2>/dev/null) || [ -z "$rows" ]; then
+  if ! rows=$(cat -- "$table" 2>/dev/null) || [[ -z "$rows" ]]; then
     for s in "$@"; do
       printf 'run\t%s\tthe subjects table %s is missing, unreadable or empty, so every suite runs\n' "$s" "$table"
     done
@@ -112,7 +112,7 @@ mutation_scope_gone_paths() {
   local base out
   base=$(git merge-base origin/main HEAD 2>/dev/null) || return 2
   out=$(git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only "$base" -- 2>/dev/null) || return 2
-  if [ -n "$out" ]; then printf '%s\n' "$out" | LC_ALL=C sort -u; fi
+  if [[ -n "$out" ]]; then printf '%s\n' "$out" | LC_ALL=C sort -u; fi
   return 0
 }
 
@@ -123,46 +123,46 @@ mutation_scope_gone_paths() {
 # path; every row names a suite; every path exists.
 mutation_scope_table_check() {
   local table="${1:-}" suites f base row paths p n bad=0 tab=$'\t'
-  if [ ! -r "$table" ]; then
+  if [[ ! -r "$table" ]]; then
     printf 'FAIL: the subjects table %s cannot be read\n' "${table:-(none named)}"
     return 1
   fi
-  if ! suites=$(git ls-files -co --exclude-standard -- "$MUTATION_SCOPE_PATTERN" 2>/dev/null) || [ -z "$suites" ]; then
+  if ! suites=$(git ls-files -co --exclude-standard -- "$MUTATION_SCOPE_PATTERN" 2>/dev/null) || [[ -z "$suites" ]]; then
     printf 'FAIL: git lists no %s file here, so nothing could be checked\n' "$MUTATION_SCOPE_PATTERN"
     return 1
   fi
   while IFS= read -r f; do
-    [ -e "$f" ] || continue
+    [[ -e "$f" ]] || continue
     base=${f##*/}
-    if [ "$f" != "tools/lib/$base" ]; then
+    if [[ "$f" != "tools/lib/$base" ]]; then
       printf 'FAIL: %s is a mutation suite outside tools/lib, where neither the nightly run nor preflight finds it\n' "$f"
       bad=1
       continue
     fi
     n=$(awk -F'\t' -v s="$base" '$1 == s { n++ } END { print n + 0 }' "$table")
-    if [ "$n" -ne 1 ]; then
+    if [[ "$n" -ne 1 ]]; then
       printf 'FAIL: %s has %s rows in %s, want 1: `%s<TAB><the files it mutates and the tests that judge it>`\n' "$base" "$n" "$table" "$base"
       bad=1
     fi
   done <<<"$suites"
   while IFS= read -r row; do
-    case "$row" in '' | '#'*) continue ;; esac
+    case "$row" in '' | '#'*) continue ;; *) ;; esac  # a row
     base=${row%%"$tab"*}
     paths=${row#*"$tab"}
-    if [ "$paths" = "$row" ] || [ -z "${paths// /}" ]; then
+    if [[ "$paths" = "$row" ]] || [[ -z "${paths// /}" ]]; then
       printf 'FAIL: the row for %s names no path\n' "$base"
       bad=1
       continue
     fi
-    if [ ! -e "tools/lib/$base" ]; then
+    if [[ ! -e "tools/lib/$base" ]]; then
       printf 'FAIL: the row for %s names no suite in tools/lib\n' "$base"
       bad=1
     fi
     while IFS= read -r p; do
-      [ -n "$p" ] || continue
+      [[ -n "$p" ]] || continue
       case "$p" in
-        */) [ -d "$p" ] && continue ;;
-        *) [ -f "$p" ] && continue ;;
+        */) [[ -d "$p" ]] && continue ;;
+        *) [[ -f "$p" ]] && continue ;;
       esac
       printf 'FAIL: %s: its subject %s does not exist (a directory ends in `/`)\n' "$base" "$p"
       bad=1

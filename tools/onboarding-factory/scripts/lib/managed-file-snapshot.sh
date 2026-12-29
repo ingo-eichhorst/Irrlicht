@@ -68,10 +68,8 @@ managed_file_require_plain_path() {
   fi
   for root in "$HOME" "${CODEX_HOME:-}"; do
     [[ -n "$root" ]] || continue
-    if [[ "$path" == "$root" || "$path" == "$root/"* ]]; then
-      if [[ -z "$boundary" || "${#root}" -gt "${#boundary}" ]]; then
-        boundary="$root"
-      fi
+    if [[ "$path/" == "$root/"* && "${#root}" -gt "${#boundary}" ]]; then
+      boundary="$root"
     fi
   done
   [[ -n "$boundary" ]] || {
@@ -373,6 +371,7 @@ managed_file_state_matches() {
       absent)
         [[ ! -e "$path" && ! -L "$path" ]] || return 1
         ;;
+      *) return 2 ;; # load_managed_state_row accepts no other
     esac
   done < "$baseline"
   while IFS=$'\t' read -r state slot path; do state_rows=$((state_rows + 1)); done < "$state_dir/manifest"
@@ -479,6 +478,7 @@ seal_managed_files() {
               fi
               printf 'absent\t%s\t%s\n' "$slot" "$path" >> "$tmp"
               ;;
+            *) return 1 ;; # load_managed_state_row accepts no other
           esac
           continue
         fi

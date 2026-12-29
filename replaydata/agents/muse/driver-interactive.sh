@@ -16,7 +16,7 @@
 #      scripts/drive-<agent>-interactive.sh
 #   sed -i '' 's/muse/<agent>/g' scripts/drive-<agent>-interactive.sh
 #   chmod +x scripts/drive-<agent>-interactive.sh
-# Then fill the three AGENT-SPECIFIC SEAMS marked TODO(muse) below by
+# Then fill the blocks marked "AGENT-SPECIFIC SEAM" below by
 # porting from the reference drivers. For the slot-model multi-session arms
 # (restart / resume / reset_session / start_session / session) read a slot-model
 # driver — drive-codex-interactive.sh or drive-gemini-cli-interactive.sh;
@@ -267,7 +267,7 @@ cleanup() {
   # a failed run — the exact shape #1825 exists to stop — so record the
   # driver-fault reason instead. A verdict already formed (timeout, …) stands.
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before the epilogue — recording exit reason $EXIT_REASON, not ok" >&2
   fi
   echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -300,7 +300,7 @@ trap cleanup EXIT
 # `--yolo`, which also disables approval/sandboxing — out of scope for just
 # skipping a dialog.
 launch_repl() {
-  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   # alloc_slot mints a fresh slot, points SESSION at its tmux name and ACTIVE at
   # it, and clears the slot's TRANSCRIPT/UUID. restart/start_session call it again
   # to open another session; per-slot stdout (.stdout.$ACTIVE) feeds the contract.
@@ -346,7 +346,7 @@ spawn_muse_repl() { # [subcommand-args...]
   # an accurate exit-reason — the cleanup trap then records nonzero(2).
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "${SES_CWD[$ACTIVE]}" "${LAUNCH_CMD[@]}" "$@" "${MUSE_ARGS[@]}" \
     >>"$DRIVER_LOG.stdout.$ACTIVE" 2>>"$DRIVER_LOG.stderr" \
-    || { echo "[driver] failed to launch muse under tmux" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+    || { echo "[driver] failed to launch muse under tmux" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   # Startup settle delay — a TUI input-timing requirement, not a wait for an
   # observable condition (same class as step_send's 0.3s, not a candidate for
   # a poll): live-reproduced (#1960 driver audit follow-up) that the FIRST
@@ -620,7 +620,7 @@ step_exit_clean() {
          "recording has no real clean-exit session.end." >&2
     tmux kill-session -t "$SESSION" 2>/dev/null || true
     SES_OWNED[$ACTIVE]=0
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
   fi
 }
 
@@ -770,7 +770,7 @@ step_resume() {
   resolve_transcript || true
   if [[ -z "$UUID" ]]; then
     echo "[driver] resume[s$ACTIVE]: FAILED — no session uuid resolved yet for the active slot; nothing to resume" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     return 1
   fi
   local resume_uuid="$UUID" old_tmux="$SESSION"
@@ -855,7 +855,7 @@ muse_writer_pid() {
 step_sigkill() {
   resolve_transcript || true
   local lockfile="" pid=""
-  command -v lsof >/dev/null 2>&1 || { echo "[driver] sigkill[s$ACTIVE]: FAILED — lsof not on PATH, cannot discover the muse PID to kill" >&2; EXIT_REASON="nonzero(2)"; return 1; }
+  command -v lsof >/dev/null 2>&1 || { echo "[driver] sigkill[s$ACTIVE]: FAILED — lsof not on PATH, cannot discover the muse PID to kill" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; return 1; }
   if [[ -n "$TRANSCRIPT" ]]; then
     lockfile="$(dirname "$TRANSCRIPT")/.session.lock"
     pid="$(muse_writer_pid "$lockfile")"
@@ -865,14 +865,14 @@ step_sigkill() {
   fi
   if [[ -z "$pid" ]]; then
     echo "[driver] sigkill[s$ACTIVE]: FAILED — no WRITER found for $lockfile or $TRANSCRIPT; nothing killed (uuid=$UUID)" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     return 1
   fi
   local comm=""
   comm="$(ps -p "$pid" -o comm= 2>/dev/null | tr '[:upper:]' '[:lower:]')"
   if [[ "$comm" != *muse* ]]; then
     echo "[driver] sigkill[s$ACTIVE]: FAILED — refusing to kill PID $pid: its command ('$comm') does not name muse (lock=$lockfile, uuid=$UUID)" >&2
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     return 1
   fi
   kill -9 "$pid" 2>/dev/null || true
@@ -938,7 +938,7 @@ while IFS= read -r step; do
       echo "[driver] switch -> session slot $tgt (uuid=$UUID)" >&2
     else
       echo "[driver] switch: invalid session slot '$tgt' (have $N_SLOTS)" >&2
-      EXIT_REASON="nonzero(2)"
+      EXIT_REASON="$EXIT_DRIVER_FAULT"
       break
     fi
   fi
@@ -958,7 +958,7 @@ while IFS= read -r step; do
     start_session)   step_start_session "$(jq -r '.cwd // empty' <<<"$step")" || break ;;
     session)         : ;;   # pure focus switch — already handled by the inline target block above
     seed_instruction) step_seed_instruction "$(jq -r '.path' <<<"$step")" "$(jq -r '.text' <<<"$step")" ;;
-    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="nonzero(2)"; break ;;
+    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
   (( $(remaining_seconds) <= 0 )) && { EXIT_REASON="timeout"; break; }
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")

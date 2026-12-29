@@ -73,7 +73,7 @@ refuse() {
   exit 2
 }
 
-while [ "$#" -gt 0 ]; do
+while [[ "$#" -gt 0 ]]; do
   case "$1" in
     --max-age-hours) MAX_AGE_HOURS="${2:-}"; shift 2 || refuse "--max-age-hours needs a value" ;;
     --remote) REMOTE="${2:-}"; shift 2 || refuse "--remote needs a value" ;;
@@ -85,18 +85,20 @@ done
 
 case "$LIST_LIMIT" in
   '' | *[!0-9]* | 0*) refuse "ORPHAN_BRANCH_LINT_LIST_LIMIT must be a positive whole number, got '$LIST_LIMIT'" ;;
+  *) ;; # a positive whole number
 esac
 case "$MAX_AGE_HOURS" in
   '' | *[!0-9]*) refuse "--max-age-hours must be a whole number of hours, got '$MAX_AGE_HOURS'" ;;
+  *) ;; # a whole number
 esac
-[ -n "$REMOTE" ] || refuse "--remote is empty"
-[ -r "$WAIVERS" ] || refuse "cannot read the waiver file $WAIVERS"
+[[ -n "$REMOTE" ]] || refuse "--remote is empty"
+[[ -r "$WAIVERS" ]] || refuse "cannot read the waiver file $WAIVERS"
 
 # ── Waivers ─────────────────────────────────────────────────────────────────
 # Newline-separated branch names; a name with no reason is refused rather than
 # silently accepted, because a waiver nobody explained cannot be re-judged.
 waived=""
-while IFS= read -r line || [ -n "$line" ]; do
+while IFS= read -r line || [[ -n "$line" ]]; do
   line=${line%%#*}
   # Deliberate word split into name + reason, with globbing off so a `*` in a
   # reason cannot expand into file names.
@@ -104,8 +106,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   # shellcheck disable=SC2086
   set -- $line
   set +f
-  [ "$#" -eq 0 ] && continue
-  [ "$#" -ge 2 ] || refuse "waiver '$1' in $WAIVERS has no reason"
+  [[ "$#" -eq 0 ]] && continue
+  [[ "$#" -ge 2 ]] || refuse "waiver '$1' in $WAIVERS has no reason"
   waived="$waived$1"$'\n'
 done <"$WAIVERS"
 
@@ -130,7 +132,7 @@ listing=$(gh pr list --state all --limit "$LIST_LIMIT" --json headRefName,isCros
   refuse "gh pr list failed, so no branch can be judged: $listing"
 rows=$(printf '%s' "$listing" | jq -e 'if type == "array" then length else error("not an array") end' 2>/dev/null) ||
   refuse "gh pr list answered with something that is not a JSON array: $(printf '%s' "$listing" | head -c 300)"
-[ "$rows" -lt "$LIST_LIMIT" ] ||
+[[ "$rows" -lt "$LIST_LIMIT" ]] ||
   refuse "gh pr list returned $rows rows, the whole --limit $LIST_LIMIT; the listing may be truncated, so a missing head proves nothing"
 pr_heads=$(printf '%s' "$listing" | jq -r '.[] | select(.isCrossRepository == false) | .headRefName') ||
   refuse "could not extract PR heads from the listing"
@@ -147,12 +149,12 @@ orphans=""
 fresh=""
 
 while IFS= read -r ref; do
-  [ -n "$ref" ] || continue
+  [[ -n "$ref" ]] || continue
   short=${ref#"refs/remotes/$REMOTE/"}
-  case "$short" in HEAD | main) continue ;; esac
+  case "$short" in HEAD | main) continue ;; *) ;; esac  # a branch to judge
 
   ahead=$(git rev-list --count "$base..$ref") || refuse "git rev-list $base..$ref failed"
-  [ "$ahead" -gt 0 ] || continue
+  [[ "$ahead" -gt 0 ]] || continue
 
   if is_waived "$short"; then
     live_waivers="$live_waivers$short"$'\n'
@@ -165,7 +167,7 @@ while IFS= read -r ref; do
   tip=$(git log -1 --format='%ct' "$ref") || refuse "git log $ref failed"
   day=$(git log -1 --format='%cs' "$ref")
   row="$day  ahead=$ahead  $short"
-  if [ $((now - tip)) -ge "$max_age_s" ]; then
+  if [[ $((now - tip)) -ge "$max_age_s" ]]; then
     orphans="$orphans$row"$'\n'
   else
     fresh="$fresh$row"$'\n'
@@ -174,12 +176,12 @@ done <<<"$branches"
 
 # ── Verdict ─────────────────────────────────────────────────────────────────
 rc=0
-if [ -n "$fresh" ]; then
+if [[ -n "$fresh" ]]; then
   echo "INFO: orphan-branch-lint — no PR yet, but younger than ${MAX_AGE_HOURS}h:"
   printf '%s' "$fresh" | sed 's/^/  /'
 fi
 
-if [ -n "$orphans" ]; then
+if [[ -n "$orphans" ]]; then
   echo "FAIL: orphan-branch-lint — $(printf '%s' "$orphans" | grep -c .) branch(es) on $REMOTE carry work not in main and have never had a PR (older than ${MAX_AGE_HOURS}h):" >&2
   printf '%s' "$orphans" | sed 's/^/  /' >&2
   echo "  Open a PR, delete the branch, or record it in $WAIVERS with a reason." >&2
@@ -188,17 +190,17 @@ fi
 
 stale=""
 while IFS= read -r w; do
-  [ -n "$w" ] || continue
+  [[ -n "$w" ]] || continue
   grep -qxF -- "$w" <<<"$live_waivers" || stale="$stale$w"$'\n'
 done <<<"$waived"
-if [ -n "$stale" ]; then
+if [[ -n "$stale" ]]; then
   echo "FAIL: orphan-branch-lint — waiver(s) in $WAIVERS name no ahead-of-main branch on $REMOTE any more:" >&2
   printf '%s' "$stale" | sed 's/^/  /' >&2
   echo "  Remove them. A waiver that stopped matching and a clean run must not look the same." >&2
   rc=1
 fi
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo "OK: orphan-branch-lint — checked $checked branch(es) ahead of $REMOTE/main against $rows PR(s); none older than ${MAX_AGE_HOURS}h is without a PR"
 fi
 exit "$rc"

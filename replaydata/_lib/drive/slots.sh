@@ -25,7 +25,7 @@ daemon_sid() {
   local b; b="$(basename "$p")"
   case "$b" in
     session.v*.jsonl.zstd) basename "$(dirname "$p")"; return ;;
-  esac
+    *) ;; esac  # most adapters: the file name, below
   echo "${b%.jsonl}"
 }
 

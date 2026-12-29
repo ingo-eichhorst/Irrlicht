@@ -64,7 +64,7 @@ pass() {
 fail() {
     [[ $SKIPPING -eq 1 ]] && return 0
     printf 'FAIL: %s\n' "$1"
-    [ $# -gt 1 ] && printf '      %s\n' "$2"
+    [[ $# -gt 1 ]] && printf '      %s\n' "$2"
     fails=$((fails + 1))
     return 0
 }
@@ -507,6 +507,7 @@ while IFS='|' read -r title setup want; do
         no-entry) printf '%s  %s\n' "$ZEROS" "Irrlicht-$V.dmg" >"$C/state/checksums.sha256" ;;
         no-checksums) rm -f "$C/state/checksums.sha256" ;;
         other-version) ARG_VERSION=0.6.12 ;;
+        *) fail "$T: the table names no known setup" "'$setup'" ;;
     esac
     run_publish
     assert_eq "$RC" 1 "$T: exits 1"

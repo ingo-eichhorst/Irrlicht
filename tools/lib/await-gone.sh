@@ -184,25 +184,30 @@ await_gone_bound() {
     '' | *[!0-9]*)
       _await_gone_refuse "the deadline must be a whole number of seconds, got '$deadline'"
       return 2 ;;
+    *) ;; # a whole number
   esac
   case "$lifetime" in
     '' | *[!0-9]*)
       _await_gone_refuse "$what must be a whole number of seconds, got '$lifetime'"
       return 2 ;;
+    *) ;; # a whole number
   esac
+  # Read as decimal: a leading zero would make the arithmetic below octal.
+  deadline=$((10#$deadline))
+  lifetime=$((10#$lifetime))
   # A zero deadline is refused rather than accepted as "look once": the ratio
   # below is vacuously satisfied by it, so it would slip through the one check
   # that gives this poll its meaning while being a different assertion
   # entirely.
-  if [ "$deadline" -lt 1 ]; then
+  if [[ "$deadline" -lt 1 ]]; then
     _await_gone_refuse "the deadline must be at least 1s; 'look exactly once' is a different assertion and the ratio check below cannot bound it"
     return 2
   fi
-  if [ "$lifetime" -lt 1 ]; then
+  if [[ "$lifetime" -lt 1 ]]; then
     _await_gone_refuse "$what must be at least 1s, got ${lifetime}s — there is nothing for the deadline to be under"
     return 2
   fi
-  if [ "$(( deadline * AWAIT_GONE_RATIO ))" -le "$lifetime" ]; then
+  if [[ "$(( deadline * AWAIT_GONE_RATIO ))" -le "$lifetime" ]]; then
     return 0
   fi
   _await_gone_refuse "a ${deadline}s deadline is not ${AWAIT_GONE_RATIO}x under $what (${lifetime}s) — at that ratio a subject that exited BY ITSELF reads exactly like one that was reaped, and the poll stops asserting anything"
@@ -234,8 +239,9 @@ await_gone() {
   # the ones it then polls with, must not get an unbounded poll. Same shape as
   # hookjson.DecodeConfined re-checking its declared permission set.
   await_gone_bound "$deadline" "$lifetime" "$what" || return 2
+  deadline=$((10#$deadline))   # as await_gone_bound read it
 
-  if [ -z "$pred" ] || ! declare -F "$pred" >/dev/null 2>&1; then
+  if [[ -z "$pred" ]] || ! declare -F "$pred" >/dev/null 2>&1; then
     _await_gone_refuse "'$pred' is not a shell function, so there is no predicate to look with — a poll with nothing to ask would run to the deadline and report the subject gone"
     return 2
   fi
@@ -260,7 +266,7 @@ await_gone() {
       1) ;;
       0)
         local why="$AWAIT_GONE_ALIVE"
-        [ "$why" = "$AWAIT_GONE_UNREPORTED" ] && why="no reason given"
+        [[ "$why" = "$AWAIT_GONE_UNREPORTED" ]] && why="no reason given"
         _await_gone_refuse "the predicate '$pred' could not look on look $AWAIT_GONE_LOOKS: ${why:-no reason given}. Being unable to look must not be reported as the subject being gone"
         return 2 ;;
       *)
@@ -268,7 +274,7 @@ await_gone() {
         return 2 ;;
     esac
 
-    if [ "$AWAIT_GONE_ALIVE" = "$AWAIT_GONE_UNREPORTED" ]; then
+    if [[ "$AWAIT_GONE_ALIVE" = "$AWAIT_GONE_UNREPORTED" ]]; then
       _await_gone_refuse "the predicate '$pred' reported that it looked but never set AWAIT_GONE_ALIVE on look $AWAIT_GONE_LOOKS — an unset description defaults to the empty string, which is this poll's spelling of 'the subject is gone'"
       return 2
     fi
@@ -278,10 +284,10 @@ await_gone() {
     # 358/412/452, swift-suite_test.sh 270), and line 20 of this file documents
     # it as the contract. Unused within this file by design.
     AWAIT_GONE_LAST="$AWAIT_GONE_ALIVE"
-    if [ -z "$AWAIT_GONE_ALIVE" ]; then
+    if [[ -z "$AWAIT_GONE_ALIVE" ]]; then
       return 0
     fi
-    if [ "$AWAIT_GONE_ELAPSED" -ge "$deadline" ]; then
+    if [[ "$AWAIT_GONE_ELAPSED" -ge "$deadline" ]]; then
       return 1
     fi
     sleep "$AWAIT_GONE_POLL_SECONDS"

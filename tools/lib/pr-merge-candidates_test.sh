@@ -26,7 +26,7 @@ TD=tools/lib/testdata/pr-merge-candidates
 # status can be made to cover go-test and swift-build (rows 161-165).
 export PRM_LOCAL_PREFLIGHT_LIST="$TD/covered-list.tsv"
 for f in "$SCRIPT" "$TD/gh-stub.sh" "$TD/world/pr-list.json" "$TD/world/collaborators.json"; do
-  [ -r "$f" ] || { echo "FAIL: pr-merge-candidates_test — $f not found" >&2; exit 1; }
+  [[ -r "$f" ]] || { echo "FAIL: pr-merge-candidates_test — $f not found" >&2; exit 1; }
 done
 command -v jq >/dev/null 2>&1 || { echo "FAIL: pr-merge-candidates_test — jq is not on PATH" >&2; exit 1; }
 
@@ -58,7 +58,7 @@ run_world() {
 # daily pass (no argument) does with them is section 1b.
 ARGS=(--pr all)
 run_world world
-if [ "$GOT" -ne 0 ]; then
+if [[ "$GOT" -ne 0 ]]; then
   fail "the fixture world must exit 0 (PRs are actionable), got $GOT"
   sed 's/^/      | /' "$WORK/err" >&2
   exit 1
@@ -75,9 +75,9 @@ grep -q '^pr list ' "$LOG" || fail 'the script never asked gh for the open PR li
 
 want_n=$(jq length "$TD/world/pr-list.json")
 got_n=$(jq '.prs | length' "$WORK/world.json")
-[ "$want_n" = "$got_n" ] || fail "the world holds $want_n PRs but the output lists $got_n"
+[[ "$want_n" = "$got_n" ]] || fail "the world holds $want_n PRs but the output lists $got_n"
 dup=$(jq -r '[.prs[].number] | group_by(.) | map(select(length > 1) | .[0]) | .[]' "$WORK/world.json")
-[ -z "$dup" ] || fail "PR(s) listed more than once: $dup"
+[[ -z "$dup" ]] || fail "PR(s) listed more than once: $dup"
 
 # row <label> <number> <decision> <tier> <reasons-json>
 row() {
@@ -85,7 +85,7 @@ row() {
   got=$(jq -c --argjson n "$num" '.prs[] | select(.number == $n) | {decision, tier, reasons: (.reasons | sort)}' "$WORK/world.json")
   local want
   want=$(jq -nc --arg d "$decision" --arg t "$tier" --argjson r "$reasons" '{decision: $d, tier: $t, reasons: ($r | sort)}')
-  if [ "$got" = "$want" ]; then
+  if [[ "$got" = "$want" ]]; then
     echo "  PASS: #$num $label"
   else
     fail "#$num $label — wanted $want, got ${got:-<no such PR in the output>}"
@@ -180,7 +180,7 @@ row 'advisory red, 99 checks'         160 review trusted    '[]'
 # hits: deleting any single pattern removes exactly one path from this list.
 hits131=$(jq -c '.prs[] | select(.number == 131) | [.sensitive_hits[] | "\(.rule)=\(.path)"] | sort' "$WORK/world.json")
 want131='["agent-config=.Claude/settings.json","agent-config=.mcp.json","agent-config=platforms/web/.codex/config.toml","agent-instructions=CLAUDE.local.md","agent-instructions=core/AGENTS.md","binary=lib/x.dll","git-metadata=.gitattributes","install-path=site/install.sh","minified=platforms/web/app.min.js","package-manager-config=platforms/web/.npmrc","release=version.json"]'
-[ "$hits131" = "$want131" ] && echo '  PASS: #131 every path rule hits its own file' ||
+[[ "$hits131" = "$want131" ]] && echo '  PASS: #131 every path rule hits its own file' ||
   fail "#131 every remaining path rule — wanted hits $want131, got $hits131"
 
 # A location rule never holds (owner decision 2026-12-22), so its row above
@@ -189,7 +189,7 @@ want131='["agent-config=.Claude/settings.json","agent-config=.mcp.json","agent-c
 hits() { # hits <label> <number> <hits-json>
   local got
   got=$(jq -c --argjson n "$2" '.prs[] | select(.number == $n) | [.sensitive_hits[] | "\(.rule)=\(.path)"] | sort' "$WORK/world.json")
-  if [ "$got" = "$3" ]; then
+  if [[ "$got" = "$3" ]]; then
     echo "  PASS: #$2 $1 is reported as $3"
   else
     fail "#$2 $1 — wanted hits $3, got ${got:-<no such PR in the output>}"
@@ -202,18 +202,18 @@ hits 'skill file hit'                150 '["agent-config=.claude/skills/ir:examp
 
 # Every PR in the world is pinned by a row above.
 pinned=$(grep -cE '^row .* [0-9]{3} (skip|review|hold) ' "$SELF")
-[ "$pinned" = "$want_n" ] || fail "the world holds $want_n PRs but $pinned rows pin a decision"
+[[ "$pinned" = "$want_n" ]] || fail "the world holds $want_n PRs but $pinned rows pin a decision"
 
 want_act=$(jq '[.prs[] | select(.decision != "skip")] | length' "$WORK/world.json")
 got_act=$(jq '.actionable' "$WORK/world.json")
-[ "$want_act" = "$got_act" ] || fail "actionable says $got_act, but $want_act PRs are not skip"
+[[ "$want_act" = "$got_act" ]] || fail "actionable says $got_act, but $want_act PRs are not skip"
 
 # The marker the skill must EDIT rather than add to.
 m110=$(jq -c '.prs[] | select(.number == 110) | .marker.comment_id' "$WORK/world.json")
-[ "$m110" = 4002 ] && echo '  PASS: #110 reports the marker comment to edit (4002)' ||
+[[ "$m110" = 4002 ]] && echo '  PASS: #110 reports the marker comment to edit (4002)' ||
   fail "#110 re-pushed after a hold — the output must name marker comment 4002 for the skill to edit, got $m110"
 m112=$(jq -c '.prs[] | select(.number == 112) | .marker' "$WORK/world.json")
-[ "$m112" = null ] && echo '  PASS: #112 a non-collaborator marker is not reported as ours' ||
+[[ "$m112" = null ]] && echo '  PASS: #112 a non-collaborator marker is not reported as ours' ||
   fail "#112 forged marker — an outsider's comment was reported as the marker: $m112"
 
 # Pagination: collaborators.json lists not-ingo third, and the stub prints
@@ -232,10 +232,10 @@ ARGS=()
 run_world world
 cp "$WORK/out" "$WORK/daily.json"
 n_own=$(jq '[.prs[] | select(.tier == "trusted")] | length' "$WORK/world.json")
-[ "$n_own" -gt 0 ] || fail 'daily pass — the fixture world holds no trusted PR, so nothing below is tested'
+[[ "$n_own" -gt 0 ]] || fail 'daily pass — the fixture world holds no trusted PR, so nothing below is tested'
 bad=$(jq -c '[.prs[] | select(.tier == "trusted") | select(.decision != "skip" or .reasons != ["own-work"] or .sensitive_hits != [] or .marker != null) | .number]' "$WORK/daily.json")
 got_own=$(jq '[.prs[] | select(.tier == "trusted")] | length' "$WORK/daily.json")
-if [ "$GOT" -eq 0 ] && [ "$bad" = '[]' ] && [ "$got_own" = "$n_own" ]; then
+if [[ "$GOT" -eq 0 ]] && [[ "$bad" = '[]' ]] && [[ "$got_own" = "$n_own" ]]; then
   echo "  PASS: the daily pass skips all $n_own own PRs as own-work"
 else
   fail "daily pass — wanted $n_own own PRs, each skip/own-work; got exit $GOT, $got_own own PRs, not left alone: $bad"
@@ -244,15 +244,15 @@ fi
 # green, so any read below would be the start of a review.
 own_reads=$(grep -E '/(pulls|issues)/104/' "$LOG")
 all_reads=$(grep -cE '/(pulls|issues)/104/' "$WORK/all.log")
-if [ -z "$own_reads" ] && [ "$all_reads" -gt 0 ]; then
+if [[ -z "$own_reads" ]] && [[ "$all_reads" -gt 0 ]]; then
   echo '  PASS: the daily pass reads nothing more about own PR #104'
 else
   fail "daily pass — own PR #104 was read ($own_reads), or --pr all never read it ($all_reads calls)"
 fi
 # Every dependabot and external PR is decided exactly as `--pr all` decides it.
 others='[.prs[] | select(.tier != "trusted")]'
-if [ "$(jq -c "$others" "$WORK/daily.json")" = "$(jq -c "$others" "$WORK/world.json")" ] &&
-  [ "$(jq "$others | length" "$WORK/daily.json")" -gt 0 ]; then
+if [[ "$(jq -c "$others" "$WORK/daily.json")" = "$(jq -c "$others" "$WORK/world.json")" ]] &&
+  [[ "$(jq "$others | length" "$WORK/daily.json")" -gt 0 ]]; then
   echo '  PASS: the daily pass decides every dependabot and external PR as before'
 else
   fail 'daily pass — a dependabot or external PR is decided differently from --pr all'
@@ -265,11 +265,11 @@ leaks=0
 # appears verbatim in the output (none contains a newline, so a substring of
 # the file is what a per-line grep would find).
 required=$(sed -n "s/^PRM_REQUIRED_CHECKS='\\(.*\\)'$/\\1/p" "$SCRIPT")
-[ -n "$required" ] || fail 'output hygiene — could not read PRM_REQUIRED_CHECKS from the script'
+[[ -n "$required" ]] || fail 'output hygiene — could not read PRM_REQUIRED_CHECKS from the script'
 # #2264: the macOS job names, printed in ci-skipped-unverified:<job>, come
 # from the script's own PRM_MACOS_JOBS, never from a PR.
 macos=$(sed -n "s/^PRM_MACOS_JOBS='\\(.*\\)'$/\\1/p" "$SCRIPT")
-[ -n "$macos" ] || fail 'output hygiene — could not read PRM_MACOS_JOBS from the script'
+[[ -n "$macos" ]] || fail 'output hygiene — could not read PRM_MACOS_JOBS from the script'
 required=$(jq -cn --argjson r "${required:-[]}" --argjson m "${macos:-[]}" '$r + $m | unique')
 while IFS= read -r text; do
   fail "output hygiene — a PR title, body or check name reached the output: $text"
@@ -290,12 +290,12 @@ if ! jq -e '[.. | strings | test("\\A[ -~]*\\z")] | all' "$WORK/world.json" >/de
   fail 'output hygiene — a non-ASCII or control character reached the output'
   leaks=1
 fi
-[ "$leaks" -eq 0 ] && echo '  PASS: no title, body, check name, raw file name or non-ASCII character reached the output'
+[[ "$leaks" -eq 0 ]] && echo '  PASS: no title, body, check name, raw file name or non-ASCII character reached the output'
 
 # ── 3. Read-only ─────────────────────────────────────────────────────────────
 # At run time: every call the stub saw was a `pr list` or a flag-free `api`.
 bad=$(grep -vE '^(pr list |api (--paginate )?repos/\{owner\}/\{repo\}/[^ ]+$)' "$LOG")
-if [ -n "$bad" ]; then
+if [[ -n "$bad" ]]; then
   fail "read-only — the script made a gh call other than 'pr list' or a GET 'api': $bad"
 else
   echo "  PASS: all $(wc -l <"$LOG" | tr -d ' ') gh calls were 'pr list' or GET 'api'"
@@ -304,12 +304,12 @@ fi
 # `gh pr merge`, `gh issue comment`, `gh label …` anywhere else is red.
 direct=$(grep -nE '(^|[^A-Za-z0-9_./-])gh[[:space:]]+(pr|api|issue|label|repo|release|run|workflow|secret|auth|gist|search|ruleset|cache|variable)([[:space:]]|$)' "$SCRIPT" |
   grep -vE '^[0-9]+:[[:space:]]*#')
-[ -z "$direct" ] || fail "read-only — the script runs gh outside gh_get: $direct"
+[[ -z "$direct" ]] || fail "read-only — the script runs gh outside gh_get: $direct"
 n_exec=$(grep -cE '^[[:space:]]*gh "\$@"' "$SCRIPT")
-[ "$n_exec" = 1 ] || fail "read-only — expected exactly one 'gh \"\$@\"' (inside gh_get), found $n_exec"
+[[ "$n_exec" = 1 ]] || fail "read-only — expected exactly one 'gh \"\$@\"' (inside gh_get), found $n_exec"
 # gh_get itself refuses a write before gh sees it. Load just that function.
 fn=$(sed -n '/^gh_get() {$/,/^}$/p' "$SCRIPT")
-if [ -z "$fn" ]; then
+if [[ -z "$fn" ]]; then
   fail 'read-only — could not extract gh_get from the script; its write guard is untested'
 else
   for args in 'api -X POST repos/{owner}/{repo}/issues/1/comments' \
@@ -321,7 +321,7 @@ else
     ( eval "$fn"; TMP=$WORK; PATH="$WORK/bin:$PATH" PRM_STUB_WORLD="$TD/world" PRM_STUB_LOG="$LOG" \
       gh_get "$WORK/w.json" array 'a write' $args ) >/dev/null 2>"$WORK/err"
     got=$?
-    if [ "$got" -ne 2 ] || [ -s "$LOG" ]; then
+    if [[ "$got" -ne 2 ]] || [[ -s "$LOG" ]]; then
       fail "read-only — gh_get did not refuse 'gh $args' before calling gh (exit $got, stub calls: $(wc -l <"$LOG" | tr -d ' '))"
     fi
   done
@@ -330,7 +330,7 @@ fi
 
 # ── 4. Exit status: nothing actionable vs could not look ─────────────────────
 run_world quiet
-if [ "$GOT" -eq 1 ] && [ "$(jq '.actionable' "$WORK/out" 2>/dev/null)" = 0 ]; then
+if [[ "$GOT" -eq 1 ]] && [[ "$(jq '.actionable' "$WORK/out" 2>/dev/null)" = 0 ]]; then
   echo '  PASS: quiet world — nothing actionable exits 1 and still prints the JSON'
 else
   fail "quiet world — nothing actionable must exit 1 with actionable 0, got exit $GOT, out: $(head -c 200 "$WORK/out")"
@@ -352,7 +352,7 @@ alone() { # alone <label> <number> <want-exit> <want-decision> <want-needs_agent
   run_world world
   ARGS=()
   got=$(jq -r --argjson n "$num" 'if [.prs[].number] == [$n] then "\(.prs[0].decision),\(.needs_agent)" else "wrong PR list" end' "$WORK/out" 2>/dev/null)
-  if [ "$GOT" -eq "$want_rc" ] && [ "$got" = "$want" ]; then
+  if [[ "$GOT" -eq "$want_rc" ]] && [[ "$got" = "$want" ]]; then
     echo "  PASS: #$num $label alone exits $want_rc (decision,needs_agent = $got)"
   else
     fail "#$num $label alone — wanted exit $want_rc and decision,needs_agent $want; got exit $GOT and ${got:-no JSON}"
@@ -368,7 +368,7 @@ alone 'dependabot major'       106 1 hold   0
 # open: this is what keeps the Factory gate from starting on our own work.
 run_world world PRM_STUB_ONLY_PR=104
 got=$(jq -c '[.needs_agent, .actionable, (.prs[0] | .number, .decision)]' "$WORK/out" 2>/dev/null)
-if [ "$GOT" -eq 1 ] && [ "$got" = '[0,0,104,"skip"]' ]; then
+if [[ "$GOT" -eq 1 ]] && [[ "$got" = '[0,0,104,"skip"]' ]]; then
   echo '  PASS: an own PR alone starts no agent on the daily pass'
 else
   fail "daily pass — own PR #104 alone must exit 1 with nothing actionable, got exit $GOT and $got"
@@ -378,7 +378,7 @@ refuse() { # refuse <label> <world> [ENV=value ...]
   local label="$1" world="$2"
   shift 2
   run_world "$world" "$@"
-  if [ "$GOT" -eq 2 ] && [ ! -s "$WORK/out" ] && grep -q '^REFUSE:' "$WORK/err"; then
+  if [[ "$GOT" -eq 2 ]] && [[ ! -s "$WORK/out" ]] && grep -q '^REFUSE:' "$WORK/err"; then
     echo "  PASS: $label refuses with exit 2 and prints nothing on stdout"
   else
     fail "$label — wanted exit 2, an empty stdout and a REFUSE line; got exit $GOT, stdout $(wc -c <"$WORK/out" | tr -d ' ') bytes"
@@ -397,13 +397,31 @@ ARGS=(--pr 999)
 refuse 'a --pr number that is not open' world
 ARGS=()
 
+# A count jq cannot give is no count of zero. The stub answers nothing for the
+# one file named and is the real jq otherwise; only count_of calls jq with a
+# filter and a file and nothing else.
+mkdir "$WORK/nocount"
+cat >"$WORK/nocount/jq" <<'STUB'
+#!/usr/bin/env bash
+[[ "$#" -eq 2 && "${2##*/}" = "$PRM_STUB_NO_COUNT" ]] && exit 5
+exec "$PRM_STUB_REAL_JQ" "$@"
+STUB
+chmod +x "$WORK/nocount/jq"
+real_jq=$(command -v jq)
+for f in collab.json prs.json one.json base.json out.json; do
+  ARGS=(--pr 104)
+  PATH="$WORK/nocount:$PATH" refuse "no count for $f" world PRM_STUB_NO_COUNT="$f" PRM_STUB_REAL_JQ="$real_jq"
+  grep -q "jq gave no number for .* of $f" "$WORK/err" || fail "no count for $f — the refusal does not name it: $(head -c 200 "$WORK/err")"
+done
+ARGS=()
+
 # A check on both lists would let a required check be red. The lists are
 # constants, so the refusal is driven from a copy of the script.
 sed 's/^PRM_ADVISORY_CHECKS=.*$/PRM_ADVISORY_CHECKS='"'"'["ars-gate","go-test"]'"'"'/' "$SCRIPT" >"$WORK/overlap.sh"
 if grep -q '"go-test"]' "$WORK/overlap.sh"; then
   PATH="$WORK/bin:$PATH" PRM_STUB_WORLD="$TD/world" bash "$WORK/overlap.sh" >"$WORK/out" 2>"$WORK/err"
   GOT=$?
-  if [ "$GOT" -eq 2 ] && [ ! -s "$WORK/out" ] && grep -q '^REFUSE:.*both PRM_REQUIRED_CHECKS and PRM_ADVISORY_CHECKS' "$WORK/err"; then
+  if [[ "$GOT" -eq 2 ]] && [[ ! -s "$WORK/out" ]] && grep -q '^REFUSE:.*both PRM_REQUIRED_CHECKS and PRM_ADVISORY_CHECKS' "$WORK/err"; then
     echo '  PASS: a required check also listed as advisory refuses with exit 2'
   else
     fail "a required check listed as advisory — wanted exit 2 and a REFUSE line, got exit $GOT: $(head -c 200 "$WORK/err")"
@@ -420,7 +438,7 @@ ARGS=(--pr 104)
 run_world world PRM_STUB_GARBAGE_ON=pulls/104/files
 ARGS=()
 r104=$(jq -c 'if (.prs | length) == 1 then .prs[0] | [.decision, .reasons] else "wrong PR count" end' "$WORK/out" 2>/dev/null)
-if [ "$GOT" -eq 1 ] && [ "$r104" = '["hold",["unreadable:files"]]' ]; then
+if [[ "$GOT" -eq 1 ]] && [[ "$r104" = '["hold",["unreadable:files"]]' ]]; then
   echo '  PASS: non-JSON on one PR'"'"'s files holds that PR and the run continues'
 else
   fail "non-JSON on one PR's files — wanted exit 1 and #104 held unreadable:files, got exit $GOT and $r104"
@@ -439,12 +457,12 @@ assert_checker_rc run_script 'a second PR number refuses' 2 'one PR at a time' -
 # that the real gh still answers in those shapes. Read-only, like the script.
 # The mutation fixture sets PRM_TEST_OFFLINE=1: it re-runs this file once per
 # mutation, and the live check says nothing about a mutated rule.
-if [ -n "${PRM_TEST_OFFLINE:-}" ]; then
+if [[ -n "${PRM_TEST_OFFLINE:-}" ]]; then
   echo '  SKIP: PRM_TEST_OFFLINE is set; the stub cases still ran'
 elif gh api 'repos/{owner}/{repo}' --jq .full_name >/dev/null 2>&1; then
   bash "$SCRIPT" >"$WORK/real.json" 2>"$WORK/real.err"
   got=$?
-  if { [ "$got" -eq 0 ] || [ "$got" -eq 1 ]; } && jq -e '.prs | type == "array"' "$WORK/real.json" >/dev/null 2>&1; then
+  if { [[ "$got" -eq 0 ]] || [[ "$got" -eq 1 ]]; } && jq -e '.prs | type == "array"' "$WORK/real.json" >/dev/null 2>&1; then
     echo "  PASS: the real repository classifies cleanly (exit $got, $(jq '.prs | length' "$WORK/real.json") open PRs)"
   else
     fail "the real repository did not classify (exit $got): $(head -c 300 "$WORK/real.err")"
@@ -453,7 +471,7 @@ else
   echo '  SKIP: gh cannot reach this repository (no auth or no network); the stub cases still ran'
 fi
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: pr-merge-candidates_test — every row decides as pinned, nothing leaks, nothing writes, and could-not-look is exit 2'
 fi
 exit "$rc"

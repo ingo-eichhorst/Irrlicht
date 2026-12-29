@@ -65,7 +65,7 @@ fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() {
     printf 'FAIL: %s\n' "$1"
-    [ $# -gt 1 ] && printf '      %s\n' "$2"
+    [[ $# -gt 1 ]] && printf '      %s\n' "$2"
     fails=$((fails + 1))
     return 0
 }
@@ -109,6 +109,9 @@ if ! grep -q 'IRRLICHT_TEST_APP_PATH' "$INSTALL_SH"; then
     exit 1
 fi
 
+# noop_script — a program that does nothing and succeeds.
+noop_script() { printf '#!/bin/sh\nexit 0\n'; }
+
 # ---------------------------------------------------------------------------
 # new_env <name> — build an isolated fake machine and echo its root.
 #
@@ -147,12 +150,12 @@ JSON
     # pgrep: "no Irrlicht app running" — stops the pkill branch being taken.
     printf '#!/bin/sh\nexit 1\n' >"$root/bin/pgrep"
     # pkill: must never reach a real process even if something calls it.
-    printf '#!/bin/sh\nexit 0\n' >"$root/bin/pkill"
+    noop_script >"$root/bin/pkill"
     # lsof: present (so install.sh takes the lsof branch, not the pgrep -x
     # fallback) but reports nothing listening on 7837.
-    printf '#!/bin/sh\nexit 0\n' >"$root/bin/lsof"
-    printf '#!/bin/sh\nexit 0\n' >"$root/bin/launchctl"
-    printf '#!/bin/sh\nexit 0\n' >"$root/bin/systemctl"
+    noop_script >"$root/bin/lsof"
+    noop_script >"$root/bin/launchctl"
+    noop_script >"$root/bin/systemctl"
     chmod +x "$root/bin/"*
 
     printf '%s' "$root"
@@ -386,7 +389,7 @@ run_daemon_install() {
     local root="$1" notices="$2" asset
     rm -rf "$root/payload" "$root/release"
     mkdir -p "$root/payload/web" "$root/release"
-    printf '#!/bin/sh\nexit 0\n' >"$root/payload/irrlichd"
+    noop_script >"$root/payload/irrlichd"
     printf '<html></html>\n' >"$root/payload/web/index.html"
     if [[ "$notices" == with ]]; then
         printf 'fixture notices\n' >"$root/payload/THIRD_PARTY_NOTICES.md"
@@ -472,7 +475,7 @@ else
     fi
 fi
 
-if [ "$fails" -eq 0 ]; then
+if [[ "$fails" -eq 0 ]]; then
     echo "$NAME: ALL PASS"
 else
     echo "$NAME: $fails FAILED" >&2

@@ -53,12 +53,12 @@ PREFLIGHT="tools/preflight.sh"
 rc=0
 fail() { echo "FAIL: $1" >&2; rc=1; }
 
-[ -f "$SKILL_FILE" ] || { echo "FAIL: preflight-groups-skill_test — $SKILL_FILE not found" >&2; exit 1; }
-[ -f "$PREFLIGHT" ] || { echo "FAIL: preflight-groups-skill_test — $PREFLIGHT not found" >&2; exit 1; }
+[[ -f "$SKILL_FILE" ]] || { echo "FAIL: preflight-groups-skill_test — $SKILL_FILE not found" >&2; exit 1; }
+[[ -f "$PREFLIGHT" ]] || { echo "FAIL: preflight-groups-skill_test — $PREFLIGHT not found" >&2; exit 1; }
 
 # --- derive the canonical group set from preflight.sh's own VALID_GROUPS --
 all_groups=$(sed -n 's/^VALID_GROUPS=(\(.*\))$/\1/p' "$PREFLIGHT" | tr ' ' '\n' | sed '/^$/d' | sort -u)
-if [ -z "$all_groups" ]; then
+if [[ -z "$all_groups" ]]; then
   echo "FAIL: preflight-groups-skill_test — could not read a 'VALID_GROUPS=(...)' array literal out of $PREFLIGHT; cannot derive the canonical group list" >&2
   exit 1
 fi
@@ -84,24 +84,24 @@ skill_block=$(awk '
   infence { print }
 ' "$SKILL_FILE")
 
-if [ -z "$skill_block" ]; then
+if [[ -z "$skill_block" ]]; then
   echo "FAIL: preflight-groups-skill_test — could not find the chunk-list code block in $SKILL_FILE (the anchor text may have moved); cannot verify anything" >&2
   exit 1
 fi
 
 skill_groups=$(printf '%s\n' "$skill_block" | grep -oE -- '--only [a-z]+' | awk '{print $2}' | sort -u)
-if [ -z "$skill_groups" ]; then
+if [[ -z "$skill_groups" ]]; then
   echo "FAIL: preflight-groups-skill_test — the chunk-list code block in $SKILL_FILE names no '--only <group>' line" >&2
   exit 1
 fi
 
-if [ "$canonical_groups" != "$skill_groups" ]; then
+if [[ "$canonical_groups" != "$skill_groups" ]]; then
   fail "$SKILL_FILE's preflight chunk list disagrees with $PREFLIGHT's VALID_GROUPS (excluding the deliberately-omitted linux group)"
   diff <(echo "$canonical_groups") <(echo "$skill_groups") \
     | sed 's/^/  /; s/^  < /  only in VALID_GROUPS: /; s/^  > /  only in SKILL.md: /' >&2
 fi
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo "OK: preflight-groups-skill_test — $SKILL_FILE's chunk list matches $PREFLIGHT's VALID_GROUPS ($(printf '%s' "$canonical_groups" | tr '\n' ' '))"
 fi
 exit "$rc"

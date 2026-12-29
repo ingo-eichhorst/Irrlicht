@@ -121,6 +121,7 @@ read_tailscale_origin() {
     _tailscale_name=${_tailscale_name%.}
     case "$_tailscale_name" in
         ""|*[!A-Za-z0-9.-]*) fail "tailscale status returned no valid Self.DNSName." ;;
+        *) ;; # a host name
     esac
     printf 'https://%s' "$_tailscale_name"
 }
@@ -184,8 +185,14 @@ ensure_caddy() {
     ok
 }
 
+# caddyfile_is_ours: whether there is a Caddyfile and this installer wrote it.
+# Its first line (write_caddy_config) says so.
+caddyfile_is_ours() {
+    [ -f "$CADDYFILE" ] && grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"
+}
+
 remove_managed_caddy_config() {
-    if [ -f "$CADDYFILE" ] && grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"; then
+    if caddyfile_is_ours; then
         run_root rm -f "$CADDYFILE"
         if [ -e "$CADDY_BACKUP" ]; then
             run_root mv "$CADDY_BACKUP" "$CADDYFILE"
@@ -216,7 +223,7 @@ $DOMAIN {
     reverse_proxy 127.0.0.1:7839
 }
 EOF
-    if [ -e "$CADDYFILE" ] && ! grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"; then
+    if [ -e "$CADDYFILE" ] && ! caddyfile_is_ours; then
         [ ! -e "$CADDY_BACKUP" ] || fail "Refusing to replace $CADDYFILE because $CADDY_BACKUP already exists."
         run_root mv "$CADDYFILE" "$CADDY_BACKUP"
     fi
@@ -246,6 +253,7 @@ configure_tailscale_serve() {
     _tailscale_ticks="${IRRLICHT_RELAY_TAILSCALE_TICKS:-30}"
     case "$_tailscale_ticks" in
         ""|*[!0-9]*) fail "IRRLICHT_RELAY_TAILSCALE_TICKS must be a whole number." ;;
+        *) ;; # a whole number
     esac
     if [ "$IRRLICHT_RELAY_TEST_ROOT" != "/" ] || [ "$(id -u)" -eq 0 ]; then
         tailscale serve --bg 7839 >"$_tailscale_log" 2>&1 &
@@ -292,7 +300,7 @@ uninstall_relay() {
     ok
 
     if [ "$_old_mode" = "domain" ]; then
-        if [ -f "$CADDYFILE" ] && grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"; then
+        if caddyfile_is_ours; then
             _caddy_config_owned=1
         fi
         if [ "$_caddy_config_owned" -eq 1 ]; then
@@ -416,6 +424,7 @@ fi
 
 case "$VERSION" in
     *[!0-9A-Za-z.+-]*|"") fail "Invalid version: $VERSION" ;;
+    *) ;; # a version
 esac
 
 TMPDIR=$(mktemp -d)
@@ -458,13 +467,12 @@ for _package_manager in apt dnf yum zypper pacman; do
 done
 
 if [ "$MODE" = "domain" ]; then
-    if [ -e "$CADDYFILE" ] \
-        && ! grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"; then
+    if [ -e "$CADDYFILE" ] && ! caddyfile_is_ours; then
         fail "Refusing to replace the existing $CADDYFILE. Add a reverse_proxy block manually or use --tailscale."
     fi
     ensure_caddy
     if [ -e "$CADDYFILE" ] \
-        && ! grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE" \
+        && ! caddyfile_is_ours \
         && [ -e "$CADDY_BACKUP" ]; then
         fail "Refusing to replace $CADDYFILE because $CADDY_BACKUP already exists."
     fi
@@ -495,7 +503,7 @@ ok
 
 if [ "$OLD_MODE" = "domain" ] && [ "$MODE" != "domain" ]; then
     _old_caddy_config_owned=0
-    if [ -f "$CADDYFILE" ] && grep -q '^# Managed by https://irrlicht.io/relay.sh$' "$CADDYFILE"; then
+    if caddyfile_is_ours; then
         _old_caddy_config_owned=1
         remove_managed_caddy_config
     fi
@@ -567,6 +575,7 @@ if [ ! -f "$STATE_DIR/tokens.json" ]; then
         | sed -n '/^token [^ ]* issued /{n;s/^[[:space:]]*//;p;q;}')
     case "$TOKEN" in
         ""|*[!A-Za-z0-9_-]*) fail "The token command returned an invalid bearer token." ;;
+        *) ;; # a token
     esac
     ok
 fi

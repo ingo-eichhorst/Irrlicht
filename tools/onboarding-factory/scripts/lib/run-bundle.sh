@@ -256,6 +256,7 @@ run_bundle_arm() {
   [[ -n "$envelope" ]] || envelope="{}"
   case "$sub" in
     "" | /* | *..*) echo "run-bundle: refusing bundle subpath '$sub'" >&2; return 1 ;;
+    *) ;; # a relative path that stays below the root
   esac
   root="$(run_bundle_root)"
   RUN_BUNDLE_STAGING="$staging"

@@ -22,7 +22,7 @@ rc=0
 fail() { echo "FAIL: $1" >&2; rc=1; }
 
 for file in "$FLEET" "$EXEC"; do
-  [ -f "$file" ] || { echo "FAIL: $file not found" >&2; exit 1; }
+  [[ -f "$file" ]] || { echo "FAIL: $file not found" >&2; exit 1; }
 done
 
 # Every checker the two skills delegate a decision to must exist and be
@@ -30,7 +30,7 @@ done
 # form of this contract breaking.
 for checker in tools/lib/ref-exists.sh tools/lib/fleet-scope-overlap.sh \
   tools/lib/fleet-review-evidence.sh tools/lib/pr-exists.sh; do
-  [ -r "$checker" ] || fail "ir:fleet delegates to $checker, which is not readable"
+  [[ -r "$checker" ]] || fail "ir:fleet delegates to $checker, which is not readable"
   grep -qF -- "$checker" "$FLEET" || fail "ir:fleet no longer names $checker"
 done
 
@@ -50,7 +50,7 @@ exec_review=$(awk '
   armed { print }
 ' "$EXEC")
 
-if [ -z "$exec_wip" ] || [ -z "$exec_proof" ] || [ -z "$exec_review" ]; then
+if [[ -z "$exec_wip" ]] || [[ -z "$exec_proof" ]] || [[ -z "$exec_review" ]]; then
   echo "FAIL: could not find one of exec's sections 2, 4 or 6. Cannot verify anything." >&2
   exit 1
 fi
@@ -115,9 +115,10 @@ check proof "$proof_joined" 'wait for that check except on a Factory task' \
 # a wave-1 agent its push had landed when it had not.
 for file in "$FLEET" "$EXEC"; do
   while IFS= read -r line; do
-    [ -n "$line" ] || continue
+    [[ -n "$line" ]] || continue
     case "$line" in
       *'grep -w "<N>"'*) continue ;;
+      *) ;; # any other piped form fails below
     esac
     fail "$file pipes git ls-remote into a grep that is not section 2's \`grep -w \"<N>\"\` pattern search: $line"
   done < <(grep -E 'ls-remote[^|]*\|[[:space:]]*grep' "$file")
@@ -193,10 +194,10 @@ fi
 # sed, not `awk -F': *'`: the skill name CONTAINS a colon, and splitting on
 # the separator turned `ir:fleet` into `ir`.
 fm_name=$(sed -n 's/^name:[[:space:]]*//p' "$FLEET" | head -1)
-[ "$fm_name" = "ir:fleet" ] ||
+[[ "$fm_name" = "ir:fleet" ]] ||
   fail "ir:fleet frontmatter name is '$fm_name', expected 'ir:fleet'"
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: fleet-contract_test — every fleet rule still names the instrument that decides it'
 fi
 exit "$rc"

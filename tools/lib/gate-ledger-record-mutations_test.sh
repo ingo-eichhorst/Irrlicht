@@ -80,8 +80,8 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches a tools/lib pass recorded from a lax run" \
   "tools/lib/gate-ledger.sh" \
-  $'  [ -n "$_GATE_LEDGER_SK_ID" ] || return 2\n  _gate_ledger_strict || return 0\n' \
-  $'  [ -n "$_GATE_LEDGER_SK_ID" ] || return 2\n' \
+  $'  [[ -n "$_GATE_LEDGER_SK_ID" ]] || return 2\n  _gate_ledger_strict || return 0\n' \
+  $'  [[ -n "$_GATE_LEDGER_SK_ID" ]] || return 2\n' \
   "a lax run recorded a tools/lib pass"
 
 assert_mutation_is_red \
@@ -95,7 +95,7 @@ assert_mutation_is_red \
   "catches a self-skip recorded as a pass" \
   "tools/lib/shell-lib-suite.sh" \
   $'          is_self_skip=1\n' \
-  $'          is_self_skip=1; [ -z "${SHELL_LIB_SUITE_CACHE:-}" ] || gate_ledger_suite_record || :\n' \
+  $'          is_self_skip=1; [[ -z "${SHELL_LIB_SUITE_CACHE:-}" ]] || gate_ledger_suite_record || :\n' \
   "a self-skip was recorded in the ledger"
 
 assert_mutation_is_red \

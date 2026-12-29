@@ -133,7 +133,7 @@ _gate_ledger_loud() {
 # _gate_ledger_strict — true when this run is strict: the same test every
 # mutation suite applies before deciding whether a dirty tree is a failure.
 _gate_ledger_strict() {
-  [ -n "${CI:-}" ] || [ -n "${MUTATION_FIXTURES_STRICT:-}" ]
+  [[ -n "${CI:-}" ]] || [[ -n "${MUTATION_FIXTURES_STRICT:-}" ]]
 }
 
 # gate_ledger_open <repo-root> [setting] — setting is empty (the default
@@ -146,11 +146,11 @@ gate_ledger_open() {
   GATE_LEDGER_ROOT=""
   GATE_LEDGER_FILE=""
   _GATE_LEDGER_INDEX=""
-  if [ "$setting" = off ]; then
+  if [[ "$setting" = off ]]; then
     GATE_LEDGER_STATE=off
     return 0
   fi
-  if [ -z "$root" ] || ! root=$(cd "$root" 2>/dev/null && pwd -P); then
+  if [[ -z "$root" ]] || ! root=$(cd "$root" 2>/dev/null && pwd -P); then
     _gate_ledger_loud "cannot enter the repository root '${1:-}' — every gate runs and nothing is cached."
     return 2
   fi
@@ -176,7 +176,7 @@ gate_ledger_open() {
 
 # gate_ledger_close — remove this process's private index.
 gate_ledger_close() {
-  if [ -n "$_GATE_LEDGER_INDEX" ]; then
+  if [[ -n "$_GATE_LEDGER_INDEX" ]]; then
     rm -f "$_GATE_LEDGER_INDEX" "$_GATE_LEDGER_INDEX.lock"
   fi
   return 0
@@ -185,16 +185,16 @@ gate_ledger_close() {
 # gate_ledger_snapshot — print the tree id of the work tree as it is on disk.
 # 2 when it cannot (said on stderr).
 gate_ledger_snapshot() {
-  [ "$GATE_LEDGER_STATE" = on ] || return 2
+  [[ "$GATE_LEDGER_STATE" = on ]] || return 2
   local root=$GATE_LEDGER_ROOT idx=$_GATE_LEDGER_INDEX real err tree
-  if [ ! -s "$idx" ]; then
+  if [[ ! -s "$idx" ]]; then
     real=$(git -C "$root" rev-parse --path-format=absolute --git-path index 2>/dev/null)
     # -p keeps the real index's mtime, which git's racy-clean check compares
     # each entry against; a copy stamped "now" would vouch for entries the
     # real index still treats as possibly stale. Not reproduced here (Apple
     # git 2.50 caught a same-size, same-mtime edit through ctime with either
     # copy, 20 of 20 tries each), so this is the conservative choice.
-    if [ -z "$real" ] || [ ! -s "$real" ] || ! cp -p "$real" "$idx" 2>/dev/null; then
+    if [[ -z "$real" ]] || [[ ! -s "$real" ]] || ! cp -p "$real" "$idx" 2>/dev/null; then
       rm -f "$idx"
       if ! GIT_INDEX_FILE=$idx git -C "$root" read-tree --empty 2>/dev/null; then
         _gate_ledger_loud "cannot create a private index at $idx — this gate is not cached."
@@ -207,7 +207,7 @@ gate_ledger_snapshot() {
     rm -f "$idx"
     return 2
   fi
-  if ! tree=$(GIT_INDEX_FILE=$idx git -C "$root" write-tree 2>/dev/null) || [ -z "$tree" ]; then
+  if ! tree=$(GIT_INDEX_FILE=$idx git -C "$root" write-tree 2>/dev/null) || [[ -z "$tree" ]]; then
     _gate_ledger_loud "cannot write the snapshot tree — this gate is not cached."
     return 2
   fi
@@ -219,8 +219,8 @@ gate_ledger_snapshot() {
 # no entry (named on stderr), 2 when the tree cannot be listed.
 gate_ledger_input_hash() {
   local tree="${1:-}"
-  if [ $# -gt 0 ]; then shift; fi
-  if [ -z "$tree" ] || [ $# -eq 0 ]; then
+  if [[ $# -gt 0 ]]; then shift; fi
+  if [[ -z "$tree" ]] || [[ $# -eq 0 ]]; then
     _gate_ledger_loud "input_hash needs a tree and at least one path."
     return 2
   fi
@@ -243,19 +243,18 @@ gate_ledger_input_hash() {
   # tools/ and never prints the `tools` entry itself.
   local k covered
   while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    if [ "$p" = . ]; then whole=1; continue; fi
+    [[ -n "$p" ]] || continue
+    if [[ "$p" = . ]]; then whole=1; continue; fi
     covered=0
     for k in ${want[@]+"${want[@]}"}; do
-      case "$p" in "$k"/*) covered=1 ;; esac
+      case "$p" in "$k"/*) covered=1 ;; *) ;; esac  # outside $k
     done
-    if [ "$covered" = 0 ]; then want+=("$p"); fi
+    if [[ "$covered" = 0 ]]; then want+=("$p"); fi
   done <<<"$sorted"
-  if [ ${#want[@]} -gt 0 ]; then
-    if ! listing=$(git -C "$GATE_LEDGER_ROOT" -c core.quotePath=false ls-tree --full-tree "$tree" -- "${want[@]}" 2>/dev/null); then
-      _gate_ledger_loud "cannot list tree $tree."
-      return 2
-    fi
+  if [[ ${#want[@]} -gt 0 ]] &&
+    ! listing=$(git -C "$GATE_LEDGER_ROOT" -c core.quotePath=false ls-tree --full-tree "$tree" -- "${want[@]}" 2>/dev/null); then
+    _gate_ledger_loud "cannot list tree $tree."
+    return 2
   fi
   for p in ${want[@]+"${want[@]}"}; do
     case $'\n'"$listing"$'\n' in
@@ -263,14 +262,14 @@ gate_ledger_input_hash() {
       *) missing="$missing $p" ;;
     esac
   done
-  if [ -n "$missing" ]; then
+  if [[ -n "$missing" ]]; then
     _gate_ledger_loud "declared input(s)$missing match nothing in the work tree — a stale declaration, so this is not cached."
     return 1
   fi
   {
     printf 'gate-ledger input v1\n'
-    if [ "$whole" = 1 ]; then printf '040000 tree %s\t.\n' "$tree"; fi
-    if [ -n "$listing" ]; then printf '%s\n' "$listing"; fi
+    if [[ "$whole" = 1 ]]; then printf '040000 tree %s\t.\n' "$tree"; fi
+    if [[ -n "$listing" ]]; then printf '%s\n' "$listing"; fi
   } | git hash-object --stdin
 }
 
@@ -291,7 +290,7 @@ _gate_ledger_version_of() {
     rc=$?
   fi
   out=${out//$'\n'/ }
-  if [ "$rc" -ne 0 ]; then out="exit $rc $out"; fi
+  if [[ "$rc" -ne 0 ]]; then out="exit $rc $out"; fi
   printf '%s' "$out"
 }
 
@@ -304,13 +303,13 @@ _gate_ledger_ars_version() {
   if ! a=$(command -v ars 2>/dev/null); then
     a=""
     d=$(go env GOBIN 2>/dev/null) || d=""
-    if [ -z "$d" ]; then
+    if [[ -z "$d" ]]; then
       d=$(go env GOPATH 2>/dev/null) || d=""
       d="${d%%:*}/bin"
     fi
-    if [ -x "$d/ars" ]; then a="$d/ars"; fi
+    if [[ -x "$d/ars" ]]; then a="$d/ars"; fi
   fi
-  if [ -z "$a" ]; then
+  if [[ -z "$a" ]]; then
     printf 'ars absent'
     return 0
   fi
@@ -361,7 +360,7 @@ gate_ledger_toolchain() {
   local t v text=""
   # The last list's digest is reused while the list repeats: the suite runner
   # asks for `shell go node swift` once per tools/lib file.
-  if [ -n "${_GATE_LEDGER_TC_DIGEST-}" ] && [ "$*" = "${_GATE_LEDGER_TC_ARGS-}" ]; then
+  if [[ -n "${_GATE_LEDGER_TC_DIGEST-}" ]] && [[ "$*" = "${_GATE_LEDGER_TC_ARGS-}" ]]; then
     GATE_LEDGER_TOOLCHAIN=$_GATE_LEDGER_TC_DIGEST
     return 0
   fi
@@ -372,9 +371,10 @@ gate_ledger_toolchain() {
     case "$t" in '' | *[!a-z]*)
       _gate_ledger_loud "unknown toolchain name '$t'."
       return 2 ;;
+      *) ;; # a plain word
     esac
     eval "v=\${_GATE_LEDGER_TC_$t-}"
-    if [ -z "$v" ]; then
+    if [[ -z "$v" ]]; then
       if ! v=$(_gate_ledger_tool_version "$t"); then
         _gate_ledger_loud "unknown toolchain name '$t'."
         return 2
@@ -384,7 +384,7 @@ gate_ledger_toolchain() {
     text="$text$t: $v"$'\n'
   done
   GATE_LEDGER_TOOLCHAIN=$(printf 'gate-ledger toolchain v1\n%s' "$text" | git hash-object --stdin) || return 2
-  [ -n "$GATE_LEDGER_TOOLCHAIN" ] || return 2
+  [[ -n "$GATE_LEDGER_TOOLCHAIN" ]] || return 2
   _GATE_LEDGER_TC_ARGS="$*"
   _GATE_LEDGER_TC_DIGEST=$GATE_LEDGER_TOOLCHAIN
 }
@@ -404,10 +404,10 @@ _gate_ledger_scan() {
 # ledger off or broken), 2 the ledger exists and cannot be trusted (said on
 # stderr). Never 0 for a ledger it could not read in full.
 gate_ledger_lookup() {
-  [ "$GATE_LEDGER_STATE" = on ] || return 1
+  [[ "$GATE_LEDGER_STATE" = on ]] || return 1
   local f=$GATE_LEDGER_FILE out rc
-  [ -e "$f" ] || return 1
-  if [ ! -r "$f" ]; then
+  [[ -e "$f" ]] || return 1
+  if [[ ! -r "$f" ]]; then
     _gate_ledger_loud "cannot read the ledger $f — nothing is reported CACHED from it. Fix its permissions or delete it."
     return 2
   fi
@@ -432,17 +432,17 @@ gate_ledger_lookup() {
 # renamed over it. 0 recorded; 2 not (said on stderr), and an existing ledger
 # that cannot be read or parsed is left exactly as it is.
 gate_ledger_record() {
-  [ "$GATE_LEDGER_STATE" = on ] || return 2
+  [[ "$GATE_LEDGER_STATE" = on ]] || return 2
   local f=$GATE_LEDGER_FILE dir kept="" tmp now rc
   dir=${f%/*}
-  if [ -e "$f" ]; then
-    if [ ! -r "$f" ]; then
+  if [[ -e "$f" ]]; then
+    if [[ ! -r "$f" ]]; then
       _gate_ledger_loud "cannot read the ledger $f, so this pass is NOT recorded (writing would drop records it cannot see). Fix its permissions or delete it."
       return 2
     fi
     rc=0
     kept=$(GL_ID="$1" GL_SCOPE="$2" GL_STRICT="$3" _gate_ledger_scan keep "$f") || rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [[ "$rc" -ne 0 ]]; then
       _gate_ledger_loud "the ledger $f is malformed (${kept:-awk exit $rc}), so this pass is NOT recorded. Delete it to reset."
       return 2
     fi
@@ -454,7 +454,7 @@ gate_ledger_record() {
   fi
   if ! {
     printf '%s\n%s\n' "$_GATE_LEDGER_HEADER" "$_GATE_LEDGER_COLUMNS" &&
-      if [ -n "$kept" ]; then printf '%s\n' "$kept"; fi &&
+      if [[ -n "$kept" ]]; then printf '%s\n' "$kept"; fi &&
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$now"
   } >"$tmp"; then
     rm -f "$tmp"
@@ -540,6 +540,7 @@ _gate_ledger_package_reads() {
       tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
       .github/workflows/macos-swift.yml platforms/web/snapshots/quotaBalanceCases.json ;;
+    *) ;; # the tests of any other package read only their own tree
   esac
   return 0
 }
@@ -551,12 +552,11 @@ _gate_ledger_package_reads() {
 # gate_ledger_workspace_modfiles share, so the two cannot disagree.
 _gate_ledger_root() {
   local root=${GATE_LEDGER_ROOT:-}
-  if [ -z "$root" ]; then
-    if ! root=$(git rev-parse --show-toplevel 2>/dev/null) || [ -z "$root" ] ||
-      ! root=$(cd "$root" 2>/dev/null && pwd -P); then
-      _gate_ledger_loud "not inside a git work tree, and no repository root was given"
-      return 1
-    fi
+  if [[ -z "$root" ]] &&
+    { ! root=$(git rev-parse --show-toplevel 2>/dev/null) || [[ -z "$root" ]] ||
+      ! root=$(cd "$root" 2>/dev/null && pwd -P); }; then
+    _gate_ledger_loud "not inside a git work tree, and no repository root was given"
+    return 1
   fi
   printf '%s\n' "$root"
 }
@@ -577,14 +577,14 @@ _gate_ledger_root() {
 gate_ledger_workspace_modfiles() {
   local root json mods m f
   root=$(_gate_ledger_root) || return 2
-  [ -e "$root/go.work" ] || return 0
+  [[ -e "$root/go.work" ]] || return 0
   # jq fails (exit 5) on a Use entry without a non-empty string DiskPath:
   # `.DiskPath` alone prints `null` for a missing one, which then names no
   # go.mod and drops out silently.
   if ! json=$(cd "$root" && GOTOOLCHAIN=local go work edit -json go.work 2>/dev/null) ||
     ! mods=$(printf '%s\n' "$json" | jq -r '[.Use[]?] | if length == 0 then error("no use")
         else .[] | .DiskPath | if type == "string" and length > 0 then . else error("bad DiskPath") end end' 2>/dev/null) ||
-    [ -z "$mods" ]; then
+    [[ -z "$mods" ]]; then
     _gate_ledger_loud "cannot read the modules of $root/go.work (go work edit -json | jq): no module, or a use entry without a disk path."
     return 2
   fi
@@ -593,6 +593,7 @@ gate_ledger_workspace_modfiles() {
       /*)
         _gate_ledger_loud "$root/go.work uses $m, an absolute path; only a module inside the repository can be keyed."
         return 2 ;;
+      *) ;; # relative: checked against the root next
     esac
     # Lexically, as Go joins it to go.work's directory: `..` past the root
     # leaves the repository.
@@ -602,18 +603,18 @@ gate_ledger_workspace_modfiles() {
     fi
   done <<<"$mods"
   for f in go.work go.work.sum; do
-    if [ -e "$root/$f" ]; then printf '%s\n' "$f"; fi
+    if [[ -e "$root/$f" ]]; then printf '%s\n' "$f"; fi
   done
   while IFS= read -r m; do
     m=${m#./}
     m=${m%/}
-    [ -n "$m" ] && [ "$m" != . ] || continue
+    [[ -n "$m" ]] && [[ "$m" != . ]] || continue
     for f in go.mod go.sum; do
-      if [ -e "$root/$m/$f" ]; then printf '%s\n' "$m/$f"; fi
+      if [[ -e "$root/$m/$f" ]]; then printf '%s\n' "$m/$f"; fi
     done
   done <<<"$mods"
-  if [ -e "$root/go.mod" ]; then printf '%s\n' go.mod; fi
-  if [ -e "$root/go.sum" ]; then printf '%s\n' go.sum; fi
+  if [[ -e "$root/go.mod" ]]; then printf '%s\n' go.mod; fi
+  if [[ -e "$root/go.sum" ]]; then printf '%s\n' go.sum; fi
   return 0
 }
 
@@ -627,9 +628,10 @@ gate_ledger_suite_inputs() {
     /*)
       _gate_ledger_loud "$suite is outside $root"
       return 3 ;;
+    *) ;; # already relative to the root
   esac
   suite=${suite#./}
-  if [ ! -f "$root/$suite" ]; then
+  if [[ ! -f "$root/$suite" ]]; then
     _gate_ledger_loud "no such suite: $suite"
     return 3
   fi
@@ -643,16 +645,16 @@ gate_ledger_suite_inputs() {
   local set=$'\n' queue=("$suite") scanned=$'\n' f n=0 kind p rec first d
   local go_pats=() h urc toks
   for h in "$suite" $GATE_LEDGER_SUITE_HARNESS; do
-    if [ -e "$root/$h" ]; then set="$set$h"$'\n'; fi
+    if [[ -e "$root/$h" ]]; then set="$set$h"$'\n'; fi
   done
 
-  while [ ${#queue[@]} -gt 0 ]; do
+  while [[ ${#queue[@]} -gt 0 ]]; do
     f=${queue[0]}
     queue=(${queue[@]+"${queue[@]:1}"})
-    case "$scanned" in *$'\n'"$f"$'\n'*) continue ;; esac
+    case "$scanned" in *$'\n'"$f"$'\n'*) continue ;; *) ;; esac  # not scanned yet
     scanned="$scanned$f"$'\n'
     n=$((n + 1))
-    if [ "$n" -gt "$GATE_LEDGER_SUITE_SCAN_LIMIT" ]; then
+    if [[ "$n" -gt "$GATE_LEDGER_SUITE_SCAN_LIMIT" ]]; then
       _gate_ledger_loud "$suite reaches more than $GATE_LEDGER_SUITE_SCAN_LIMIT scripts; keyed on the whole tree"
       return 3
     fi
@@ -660,33 +662,33 @@ gate_ledger_suite_inputs() {
     # tree, as a whole-repository search does.
     urc=0
     GL_RE="$_GATE_LEDGER_UNBOUNDED_RE" awk '!/^[[:space:]]*#/ && $0 ~ ENVIRON["GL_RE"] { found = 1; exit } END { exit !found }' "$root/$f" || urc=$?
-    if [ "$urc" -eq 0 ]; then
+    if [[ "$urc" -eq 0 ]]; then
       _gate_ledger_loud "$f (reached from $suite) searches the whole repository; keyed on the whole tree"
       return 3
     fi
-    if [ "$urc" -ne 1 ] || ! toks=$(GL_FDIR="${f%/*}" awk -f "$_GATE_LEDGER_LIB/gate-ledger-tokens.awk" "$root/$f"); then
+    if [[ "$urc" -ne 1 ]] || ! toks=$(GL_FDIR="${f%/*}" awk -f "$_GATE_LEDGER_LIB/gate-ledger-tokens.awk" "$root/$f"); then
       _gate_ledger_loud "cannot scan $f (reached from $suite); keyed on the whole tree"
       return 3
     fi
     while IFS=$'\t' read -r kind p rec; do
-      [ -n "$p" ] && [ -e "$root/$p" ] || continue
-      if [ "$kind" = G ]; then
-        if [ -d "$root/$p" ]; then
-          if [ "$rec" = 1 ]; then go_pats+=("./$p/..."); else go_pats+=("./$p"); fi
+      [[ -n "$p" ]] && [[ -e "$root/$p" ]] || continue
+      if [[ "$kind" = G ]]; then
+        if [[ -d "$root/$p" ]]; then
+          if [[ "$rec" = 1 ]]; then go_pats+=("./$p/..."); else go_pats+=("./$p"); fi
         fi
         continue
       fi
-      case "$set" in *$'\n'"$p"$'\n'*) continue ;; esac
+      case "$set" in *$'\n'"$p"$'\n'*) continue ;; *) ;; esac  # not in the set yet
       set="$set$p"$'\n'
-      case "$p" in *.go) go_pats+=("./${p%/*}") ;; esac
-      [ -f "$root/$p" ] || continue
+      case "$p" in *.go) go_pats+=("./${p%/*}") ;; *) ;; esac  # no Go file, no package to list
+      [[ -f "$root/$p" ]] || continue
       case "$p" in
         *.sh | *.bash | *.yml | *.yaml) queue+=("$p") ;;
         *.*) ;;
         *)
           first=""
           IFS= read -r first <"$root/$p" 2>/dev/null || true
-          case "$first" in '#!'*sh*) queue+=("$p") ;; esac ;;
+          case "$first" in '#!'*sh*) queue+=("$p") ;; *) ;; esac ;;  # no shell script, so nothing to follow
       esac
     done <<<"$toks"
   done
@@ -709,34 +711,36 @@ gate_ledger_suite_inputs() {
       */...) gfiles=$(printf '%s\n' "$gfiles" | awk '/\.go$/') ;;
       *) gfiles=$(printf '%s\n' "$gfiles" | GL_D="$gd/" awk 'index($0, ENVIRON["GL_D"]) == 1 && substr($0, length(ENVIRON["GL_D"]) + 1) ~ /^[^\/]+\.go$/') ;;
     esac
-    if [ -z "$gfiles" ]; then continue; fi
+    if [[ -z "$gfiles" ]]; then continue; fi
     for h in $GATE_LEDGER_GO_WHOLE_TREE_TESTS; do
       case "$h" in "$gd" | "$gd"/*)
         echo "gate-ledger: $suite tests $h, whose tests walk the whole repository; keyed on the whole tree" >&2
         return 3 ;;
+        *) ;; # not under $gd
       esac
     done
     visible_pats+=("$gp")
   done
   go_pats=(${visible_pats[@]+"${visible_pats[@]}"})
 
-  if [ ${#go_pats[@]} -gt 0 ]; then
+  if [[ ${#go_pats[@]} -gt 0 ]]; then
     local golist dir mod
     if ! golist=$(cd "$root" && go list -test -deps -f '{{if not .Standard}}{{.Dir}}{{"\t"}}{{with .Module}}{{.Dir}}{{end}}{{end}}' "${go_pats[@]}" 2>/dev/null); then
       _gate_ledger_loud "go list failed for $suite's packages; keyed on the whole tree"
       return 3
     fi
     while IFS=$'\t' read -r dir mod; do
-      case "$dir" in "$root"/*) set="$set${dir#"$root"/}"$'\n' ;; esac
+      case "$dir" in "$root"/*) set="$set${dir#"$root"/}"$'\n' ;; *) ;; esac  # outside the repository: nothing here to hash
       case "$mod" in
         "$root"/*)
           mod=${mod#"$root"/}
           set="$set$mod/go.mod"$'\n'
-          if [ -e "$root/$mod/go.sum" ]; then set="$set$mod/go.sum"$'\n'; fi ;;
+          if [[ -e "$root/$mod/go.sum" ]]; then set="$set$mod/go.sum"$'\n'; fi ;;
+        *) ;; # empty, or a module outside the repository
       esac
     done <<<"$golist"
     for h in $GATE_LEDGER_GO_TEST_READS; do
-      if [ -e "$root/$h" ]; then set="$set$h"$'\n'; fi
+      if [[ -e "$root/$h" ]]; then set="$set$h"$'\n'; fi
     done
     if ! h=$(gate_ledger_workspace_modfiles); then
       _gate_ledger_loud "cannot read go.work's modules; $suite keyed on the whole tree"
@@ -749,10 +753,10 @@ gate_ledger_suite_inputs() {
   # brings the whole package and its out-of-package reads.
   local extra=$'\n'
   while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    if [ -d "$root/$p" ]; then d=$p; else d=${p%/*}; [ "$d" != "$p" ] || d=""; fi
-    while [ -n "$d" ]; do
-      if [ -e "$root/$d/package.json" ] || [ -e "$root/$d/Package.swift" ]; then
+    [[ -n "$p" ]] || continue
+    if [[ -d "$root/$p" ]]; then d=$p; else d=${p%/*}; [[ "$d" != "$p" ]] || d=""; fi
+    while [[ -n "$d" ]]; do
+      if [[ -e "$root/$d/package.json" ]] || [[ -e "$root/$d/Package.swift" ]]; then
         extra="$extra$d"$'\n'
         extra="$extra$(_gate_ledger_package_reads "$d")"$'\n'
       fi
@@ -762,7 +766,7 @@ gate_ledger_suite_inputs() {
 
   # Keep a candidate only when git sees it: a tracked or untracked,
   # not-ignored file, or a directory holding one, compared byte for byte.
-  # `[ -e ]` alone says yes to `.Claude/x` on a case-insensitive filesystem
+  # `[[ -e ]]` alone says yes to `.Claude/x` on a case-insensitive filesystem
   # (pr-merge-candidates' fixtures name one) and to a directory holding only
   # ignored build output, and neither has an entry to hash.
   local all out
@@ -780,7 +784,7 @@ gate_ledger_suite_inputs() {
         }
       }
       END { for (p in keep) print p }' | LC_ALL=C sort)
-  if [ -z "$out" ]; then
+  if [[ -z "$out" ]]; then
     _gate_ledger_loud "derived nothing for $suite"
     return 3
   fi
@@ -803,7 +807,7 @@ _GATE_LEDGER_SK_TC=""
 gate_ledger_suite_key() {
   local file="${1:-}" dir base rel paths tree input
   _GATE_LEDGER_SK_ID=""
-  [ "$GATE_LEDGER_STATE" = on ] || return 1
+  [[ "$GATE_LEDGER_STATE" = on ]] || return 1
   dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || return 1
   base=${file##*/}
   case "$dir/$base" in
@@ -847,12 +851,12 @@ gate_ledger_suite_lookup() {
 # changes them). 0 recorded or nothing to record; 2 not recorded, said why.
 gate_ledger_suite_record() {
   local tree post
-  [ -n "$_GATE_LEDGER_SK_ID" ] || return 2
+  [[ -n "$_GATE_LEDGER_SK_ID" ]] || return 2
   _gate_ledger_strict || return 0
   tree=$(gate_ledger_snapshot) || return 2
   # shellcheck disable=SC2086  # one path per line, none with whitespace
   post=$(IFS=$'\n'; gate_ledger_input_hash "$tree" $_GATE_LEDGER_SK_PATHS 2>/dev/null) || post=""
-  if [ "$post" != "$_GATE_LEDGER_SK_INPUT" ]; then
+  if [[ "$post" != "$_GATE_LEDGER_SK_INPUT" ]]; then
     _gate_ledger_loud "$_GATE_LEDGER_SK_ID passed, but its inputs changed while it ran — not recorded."
     return 2
   fi
@@ -876,7 +880,7 @@ _GATE_LEDGER_SA_TC=""
 gate_ledger_suite_attest_key() {
   local file="${1:-}" dir
   _GATE_LEDGER_SA_ID=""
-  [ "$GATE_LEDGER_STATE" = on ] || return 1
+  [[ "$GATE_LEDGER_STATE" = on ]] || return 1
   dir=$(cd "$(dirname "$file")" 2>/dev/null && pwd -P) || return 1
   case "$dir/" in
     "$GATE_LEDGER_ROOT"/*) ;;
@@ -910,10 +914,10 @@ gate_ledger_suite_attest_lookup() {
 # record; 2 not recorded, said why.
 gate_ledger_suite_attest_record() {
   local before=$_GATE_LEDGER_SA_TREE
-  [ -n "$_GATE_LEDGER_SA_ID" ] || return 2
+  [[ -n "$_GATE_LEDGER_SA_ID" ]] || return 2
   _gate_ledger_strict || return 0
   gate_ledger_suite_attest_key "$_GATE_LEDGER_SA_FILE" || return 2
-  if [ "$_GATE_LEDGER_SA_TREE" != "$before" ]; then
+  if [[ "$_GATE_LEDGER_SA_TREE" != "$before" ]]; then
     _gate_ledger_loud "$_GATE_LEDGER_SA_ID passed, but the tree changed while it ran — not recorded."
     return 2
   fi

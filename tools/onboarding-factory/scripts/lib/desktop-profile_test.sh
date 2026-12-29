@@ -313,6 +313,7 @@ else
     case "$profile" in
       cli-local)     assert_eq "cli-local keeps the scenario timeout" "60" "$got" ;;
       desktop-local) assert_eq "desktop-local scales it" "240" "$got" ;;
+      *) fail "a profile without an expectation" "$profile" ;;
     esac
   done
 fi

@@ -224,6 +224,12 @@ assert_not_contains "discovery: testdata fixtures are excluded" "testdata/posix-
 #     tree carrying a deliberate `[[ ]]`.
 # ===========================================================================
 
+# no_scratch_repo <case> — the case could not run, which is a failure, not a pass.
+no_scratch_repo() {
+  echo "  FAIL: $1: scratch repo could not be built" >&2
+  fails=$((fails + 1))
+}
+
 # scratch_repo <dir> — a throwaway git repo holding a copy of the gate at the
 # path it derives its root from (<root>/tools/posix-lint.sh, via $0) plus ONE
 # tracked, clean `#!/bin/sh` script. Callers plant the untracked file whose
@@ -263,8 +269,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: the untracked file is named on a FAIL line" \
     "FAIL [bashisms] untracked-bad.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 10b. The direction that fails SILENTLY, and therefore the one that needs the
@@ -283,8 +288,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: the clean untracked file is reported ok" \
     "ok  untracked-clean.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 10c. The testdata/ exclusion applies to untracked files too — a plausible
@@ -301,8 +305,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: testdata/ exclusion leaves the census at 1" \
     "posix-lint: 1 file(s)" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 10d. The FIRST-LINE rule applies to untracked files too. This file is bash
@@ -320,8 +323,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked: first-line rule leaves the census at 1" \
     "posix-lint: 1 file(s)" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 # 10e. A LOCK, not a mutation — say so rather than let it read as evidence.
@@ -341,8 +343,7 @@ if scratch_repo "$scratch"; then
   assert_contains "untracked (lock): the root-relative path is named" \
     "FAIL [bashisms] untracked-bad.sh" "$out"
 else
-  echo "  FAIL: untracked: scratch repo could not be built" >&2
-  fails=$((fails + 1))
+  no_scratch_repo untracked
 fi
 
 rm -rf "$untracked_tmp"
@@ -382,7 +383,7 @@ rc=$?
 assert_eq "refusal: no bashism linter exits 2 (not parser-only green)" "2" "$rc"
 assert_contains "refusal: names an installable linter" "checkbashisms" "$out"
 
-if [ "$fails" -eq 0 ]; then
+if [[ "$fails" -eq 0 ]]; then
   echo "$NAME: ALL PASS"
 else
   echo "$NAME: $fails FAILED" >&2

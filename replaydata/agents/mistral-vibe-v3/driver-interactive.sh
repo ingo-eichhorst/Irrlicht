@@ -66,14 +66,11 @@ SCRIPT_JSON="$5"
 mkdir -p "$STAGING"
 DRIVER_LOG="$STAGING/driver.log"
 
-# EXIT_DRIVER_FAULT — driver.exit-reason for "the driver itself could not
-# proceed"; contracts.sh maps nonzero(N) to exit code N.
 # EXIT_JOURNAL_GAP  — the archive lost journal records (journal_gaps), so the
 # transcript this run hands the rig is not the session's.
 # EXIT_NOT_PORTED   — the recipe needs a behaviour this column has not ported:
 # an unported step type (not_implemented) or an unstaged slash
 # (refuse_unstaged_slashes).
-EXIT_DRIVER_FAULT="nonzero(2)"
 EXIT_JOURNAL_GAP="nonzero(4)"
 EXIT_NOT_PORTED="nonzero(3)"
 

@@ -54,7 +54,7 @@ CONFLICT_MARKER_PATTERN='^<<<<<<<([[:space:]]|$)'
 
 # rebase_conflict_check <file> [file...]
 rebase_conflict_check() {
-  if [ $# -eq 0 ]; then
+  if [[ $# -eq 0 ]]; then
     echo "REFUSE: rebase-conflict-check — no files named" >&2
     return 2
   fi
@@ -63,21 +63,21 @@ rebase_conflict_check() {
   for p in "$@"; do
     # Not an error: git diff --name-only lists deleted files too, and a
     # deleted file has nothing left to scan.
-    [ -e "$p" ] || continue
+    [[ -e "$p" ]] || continue
 
-    if [ -d "$p" ]; then
+    if [[ -d "$p" ]]; then
       echo "REFUSE: rebase-conflict-check — '$p' is a directory, not a file" >&2
       refused=1
       continue
     fi
-    if [ ! -r "$p" ]; then
+    if [[ ! -r "$p" ]]; then
       echo "REFUSE: rebase-conflict-check — cannot read '$p'" >&2
       refused=1
       continue
     fi
 
     out=$(grep -nE "$CONFLICT_MARKER_PATTERN" "$p" 2>/dev/null || true)
-    if [ -n "$out" ]; then
+    if [[ -n "$out" ]]; then
       found=1
       while IFS= read -r hit; do
         echo "CONFLICT: $p:$hit"
@@ -85,10 +85,10 @@ rebase_conflict_check() {
     fi
   done
 
-  if [ "$refused" -eq 1 ]; then
+  if [[ "$refused" -eq 1 ]]; then
     return 2
   fi
-  if [ "$found" -eq 1 ]; then
+  if [[ "$found" -eq 1 ]]; then
     echo "FAIL: rebase-conflict-check — unresolved conflict marker(s) survived the rebase (see CONFLICT lines above)" >&2
     return 1
   fi

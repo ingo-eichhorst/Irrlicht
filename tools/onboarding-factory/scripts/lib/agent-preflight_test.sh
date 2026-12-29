@@ -293,6 +293,7 @@ SECONDS=0
 ap claudecode STUB_SECURITY_HANG=1 AGENT_PREFLIGHT_TIMEOUT=1
 assert_has "a hung keychain probe comes out not_run" "$OUT" "did not answer within"
 [[ "$SECONDS" -le 6 ]] && pass "…within its bound" || fail "keychain probe bound" "took ${SECONDS}s"
+assert_eq "a bound of 08 is 8 seconds" "8" "$(AGENT_PREFLIGHT_TIMEOUT=08 "$BASH" -c 'source "$1"; _ap_timeout' _ "$LIB" 2>&1)"
 ap copilot STUB_SECURITY_RC=51
 assert_eq "copilot: an erroring keychain probe is 'could not decide'" "2" "$RC"
 JQLESS="$TMP/nojq"; mkdir -p "$JQLESS"; ln -sf "$(command -v tr)" "$JQLESS/tr"

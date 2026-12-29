@@ -29,7 +29,7 @@ set -uo pipefail
 
 refuse() { echo "nightly-agents-run: CANNOT RUN — $1" >&2; exit 2; }
 
-[ $# -ge 2 ] || refuse "usage: tools/nightly-agents-run.sh <repo> --agents a,b [--dry-run]"
+[[ $# -ge 2 ]] || refuse "usage: tools/nightly-agents-run.sh <repo> --agents a,b [--dry-run]"
 root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || refuse "$1 is not a git checkout"
 shift
 git -C "$root" fetch -q origin main || refuse "git fetch origin main failed, so tonight's main is unknown"
@@ -37,14 +37,14 @@ sha=$(git -C "$root" rev-parse --verify -q "origin/main^{commit}") || refuse "or
 
 pass=()
 for name in IRRLICHT_NIGHTLY_NOTIFY IRRLICHT_NIGHTLY_ANNOTATE IRRLICHT_ONBOARD_NIGHTS_DIR IRRLICHT_AGENT_PREFIX_ROOT; do
-  [ -z "${!name:-}" ] || pass+=("$name=${!name}")
+  [[ -z "${!name:-}" ]] || pass+=("$name=${!name}")
 done
 
 mkdir -p "$root/.claude/worktrees" && tree=$(mktemp -d "$root/.claude/worktrees/nightly-agents.XXXXXX") ||
   refuse "no directory for the worktree under $root/.claude/worktrees"
 cleanup() {
   git -C "$root" worktree remove --force "$tree" 2>/dev/null || rm -rf "${tree:?}"
-  [ ! -e "$tree" ] || echo "nightly-agents-run: could not remove $tree" >&2
+  [[ ! -e "$tree" ]] || echo "nightly-agents-run: could not remove $tree" >&2
 }
 trap cleanup EXIT
 git -C "$root" worktree add -q --detach "$tree" "$sha" || refuse "git worktree add failed for $sha"

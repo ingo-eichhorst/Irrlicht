@@ -28,9 +28,9 @@ set -uo pipefail
 
 refuse() { echo "nightly-mutation-run: CANNOT RUN — $1" >&2; exit 2; }
 
-[ $# -ge 1 ] && [ $# -le 2 ] || refuse "usage: tools/nightly-mutation-run.sh <repo> [<ref>]"
+[[ $# -ge 1 ]] && [[ $# -le 2 ]] || refuse "usage: tools/nightly-mutation-run.sh <repo> [<ref>]"
 root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || refuse "$1 is not a git checkout"
-if [ $# -eq 2 ]; then
+if [[ $# -eq 2 ]]; then
   ref=$2
 else
   ref=origin/main
@@ -42,7 +42,7 @@ mkdir -p "$root/.claude/worktrees" && tree=$(mktemp -d "$root/.claude/worktrees/
   refuse "no directory for the worktree under $root/.claude/worktrees"
 cleanup() {
   git -C "$root" worktree remove --force "$tree" 2>/dev/null || rm -rf "${tree:?}"
-  [ ! -e "$tree" ] || echo "nightly-mutation-run: could not remove $tree" >&2
+  [[ ! -e "$tree" ]] || echo "nightly-mutation-run: could not remove $tree" >&2
 }
 trap cleanup EXIT
 git -C "$root" worktree add -q --detach "$tree" "$sha" || refuse "git worktree add failed for $sha"

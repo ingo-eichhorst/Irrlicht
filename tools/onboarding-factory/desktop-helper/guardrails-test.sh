@@ -18,7 +18,7 @@ assert_absent() {
     exit 1
   else
     status=$?
-    if [ "$status" -ne 1 ]; then
+    if [[ "$status" -ne 1 ]]; then
       printf '%s\n' "$matches" >&2
       echo "desktop-helper guardrails: could not scan $path for $label" >&2
       exit 1
@@ -35,7 +35,7 @@ assert_present() {
     return
   else
     status=$?
-    if [ "$status" -eq 1 ]; then
+    if [[ "$status" -eq 1 ]]; then
       echo "desktop-helper guardrails: $label" >&2
     else
       echo "desktop-helper guardrails: could not scan $path for $label" >&2
@@ -60,11 +60,11 @@ assert_count() {
     echo "desktop-helper guardrails: could not count $needle in $path" >&2
     exit 1
   fi
-  [ -n "$count" ] || {
+  [[ -n "$count" ]] || {
     echo "desktop-helper guardrails: counting $needle in $path produced nothing" >&2
     exit 1
   }
-  if [ "$count" -ne "$expected" ]; then
+  if [[ "$count" -ne "$expected" ]]; then
     echo "desktop-helper guardrails: $label (expected $expected, found $count)" >&2
     exit 1
   fi
@@ -87,7 +87,7 @@ assert_next_line() {
     echo "desktop-helper guardrails: could not scan $path for $label" >&2
     exit 1
   fi
-  [ -n "$line" ] || {
+  [[ -n "$line" ]] || {
     echo "desktop-helper guardrails: $label (never found: $first)" >&2
     exit 1
   }

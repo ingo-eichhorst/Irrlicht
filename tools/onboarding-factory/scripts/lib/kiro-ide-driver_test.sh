@@ -384,14 +384,14 @@ prompts() { jq -r 'select(.payload.type == "user") | .payload.content' "$1" 2>/d
 nth() { sed -n "$1p" "$CASE/staging/$2" 2>/dev/null; }   # <line> <staging file>
 
 section chats "two chats in one window"
-SAY() { printf '{"type":"send","text":"%s"%s},{"type":"wait_turn"}' "$1" "${2:-}"; }
-TWO="[$(SAY one),{\"type\":\"start_session\"},$(SAY two),$(SAY three ',"session":1')]"
+say_turn() { printf '{"type":"send","text":"%s"%s},{"type":"wait_turn"}' "$1" "${2:-}"; }
+TWO="[$(say_turn one),{\"type\":\"start_session\"},$(say_turn two),$(say_turn three ',"session":1')]"
 start_case two-chats '{}' 15 "$TWO"
-start_case more-in-two '{}' 15 "[$(SAY one),{\"type\":\"start_session\"},$(SAY two),$(SAY three)]"
+start_case more-in-two '{}' 15 "[$(say_turn one),{\"type\":\"start_session\"},$(say_turn two),$(say_turn three)]"
 start_case tab-stuck '{"tab":"stuck"}' 40 '[{"type":"start_session"},{"type":"send","text":"one","session":1}]'
 start_case new-ignored '{"newSession":"ignored"}' 40 '[{"type":"start_session"}]'
 start_case tab-without-id '{"tab":"no id"}' 40 "$TURN"
-start_case chat-two-of-one '{}' 40 "[$(SAY one),$(SAY two ',"session":2')]"
+start_case chat-two-of-one '{}' 40 "[$(say_turn one),$(say_turn two ',"session":2')]"
 end_case two-chats
 if (( ! SKIPPING )); then
   assert_eq "two chats: exit code" 0 "$RC"
@@ -415,14 +415,14 @@ end_refused chat-two-of-one "a chat the run does not have" "there is no chat 2: 
 
 section ends "Kiro is quit, killed and started again"
 AGAIN='{"type":"restart"}'
-start_case three-ends '{}' 55 "[$(SAY one),{\"type\":\"exit_clean\"},$AGAIN,$(SAY two),{\"type\":\"sigkill\"},$AGAIN,{\"type\":\"send\",\"text\":\"three\"},{\"type\":\"sigkill\"}]"
-start_case lease-stays '{"lease":"stays"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]"
-start_case lease-none '{"lease":"none"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]"
-start_case no-quit '{"quit":"never"}' 40 "[$(SAY one),{\"type\":\"exit_clean\"}]" KIRO_QUIT_WAIT_S=1
-start_case restart-early '{}' 40 "[$(SAY one),$AGAIN]"
-start_case restart-dies '{"start":"dies the second time"}' 40 "[$(SAY one),{\"type\":\"sigkill\"},$AGAIN]"
+start_case three-ends '{}' 55 "[$(say_turn one),{\"type\":\"exit_clean\"},$AGAIN,$(say_turn two),{\"type\":\"sigkill\"},$AGAIN,{\"type\":\"send\",\"text\":\"three\"},{\"type\":\"sigkill\"}]"
+start_case lease-stays '{"lease":"stays"}' 40 "[$(say_turn one),{\"type\":\"exit_clean\"}]"
+start_case lease-none '{"lease":"none"}' 40 "[$(say_turn one),{\"type\":\"exit_clean\"}]"
+start_case no-quit '{"quit":"never"}' 40 "[$(say_turn one),{\"type\":\"exit_clean\"}]" KIRO_QUIT_WAIT_S=1
+start_case restart-early '{}' 40 "[$(say_turn one),$AGAIN]"
+start_case restart-dies '{"start":"dies the second time"}' 40 "[$(say_turn one),{\"type\":\"sigkill\"},$AGAIN]"
 start_case wait-late '{"turn":"never ends"}' 15 '[{"type":"send","text":"one"},{"type":"sigkill"},{"type":"wait_turn"}]'
-start_case send-late '{}' 40 "[$(SAY one),{\"type\":\"sigkill\"},$(SAY two)]"
+start_case send-late '{}' 40 "[$(say_turn one),{\"type\":\"sigkill\"},$(say_turn two)]"
 end_case three-ends
 if (( ! SKIPPING )); then
   assert_eq "three ends: exit code" 0 "$RC"
@@ -467,7 +467,7 @@ CUT='{"type":"cut_network"}'
 FAILS='{"type":"wait_turn","stop_reason":"error"}'
 upstream cut 60; upstream too-late 0
 start_case cut '{"turn":"needs the network"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},{\"type\":\"sleep\",\"seconds\":1},$CUT,$FAILS]"
-start_case too-late '{"turn":"needs the network"}' 40 "[$(SAY one),$CUT,$FAILS]"
+start_case too-late '{"turn":"needs the network"}' 40 "[$(say_turn one),$CUT,$FAILS]"
 start_case failed-before '{"turn":"refused"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},{\"type\":\"sleep\",\"seconds\":2},$CUT,$FAILS]"
 start_case nothing-open '{"turn":"never ends"}' 40 "[{\"type\":\"send\",\"text\":\"one\"},$CUT]"
 start_case no-turn '{}' 40 "[$CUT]"
@@ -540,9 +540,9 @@ MJS
 fi
 
 section seed "a file for the workspace"
-start_case seeded '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"note.txt\",\"text\":\"one\\ntwo\\n\"},$(SAY one)]"
-start_case seed-above '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"../note.txt\",\"text\":\"one\"},$(SAY one)]"
-start_case seed-no-dir '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"no/note.txt\",\"text\":\"one\"},$(SAY one)]"
+start_case seeded '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"note.txt\",\"text\":\"one\\ntwo\\n\"},$(say_turn one)]"
+start_case seed-above '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"../note.txt\",\"text\":\"one\"},$(say_turn one)]"
+start_case seed-no-dir '{}' 40 "[{\"type\":\"seed_instruction\",\"path\":\"no/note.txt\",\"text\":\"one\"},$(say_turn one)]"
 end_case seeded; (( SKIPPING )) || assert_eq "it is there as written" "0:one two" "$RC:$(xargs < "$CASE/staging/cwd/note.txt")"
 end_case seed-above;  refused "a file above the workspace" "only inside the workspace"
 if [[ -e "$TMP/seed-above/staging/note.txt" ]]; then fail "a file above the workspace: not written" "it is there"; fi

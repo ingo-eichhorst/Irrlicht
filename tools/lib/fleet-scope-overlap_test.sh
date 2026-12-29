@@ -27,7 +27,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT" || { echo "FAIL: cannot cd to repo root $REPO_ROOT" >&2; exit 1; }
 
 D=tools/lib/testdata/fleet-scope-overlap
-[ -d "$D" ] || { echo "FAIL: fleet-scope-overlap_test — fixture dir $D not found" >&2; exit 1; }
+[[ -d "$D" ]] || { echo "FAIL: fleet-scope-overlap_test — fixture dir $D not found" >&2; exit 1; }
 
 # shellcheck source=tools/lib/fleet-scope-overlap.sh
 . tools/lib/fleet-scope-overlap.sh # defines fleet_scope_overlap
@@ -103,7 +103,7 @@ assert_checker_rc fleet_scope_overlap 'an unparsable token is reported on an IGN
 # FILENAME also contains "core" and matching the whole line passes vacuously.
 out=$(fleet_scope_overlap "$D/disclaims-core.md" 2>&1)
 disclaim_keys=$(grep '^DECLARED:' <<<"$out" | sed 's/^.*— //')
-if [ -z "$disclaim_keys" ]; then
+if [[ -z "$disclaim_keys" ]]; then
   fail "the disclaimer fixture declared nothing at all; it should still declare replaydata/providers/"
 elif grep -qE '(^| )core' <<<"$disclaim_keys"; then
   fail "a 'No change to \`core/domain\`' bullet was parsed as a declared scope; keys were: $disclaim_keys"
@@ -124,7 +124,7 @@ assert_checker_rc fleet_scope_overlap 'a bullet that disclaims AND declares refu
 # give OVERLAP from the repo root and DISJOINT from anywhere else.
 glob_here=$(fleet_scope_overlap "$D/glob-token.md" 2>&1)
 glob_there=$(cd / && fleet_scope_overlap "$REPO_ROOT/$D/glob-token.md" 2>&1 | sed "s#$REPO_ROOT/##g")
-if [ "$glob_here" != "$glob_there" ]; then
+if [[ "$glob_here" != "$glob_there" ]]; then
   fail "a glob token gives a cwd-dependent answer, so the verdict is not reproducible"
   diff <(printf '%s\n' "$glob_here") <(printf '%s\n' "$glob_there") | sed 's/^/      | /' >&2
 else
@@ -140,10 +140,10 @@ fi
 real=$(mktemp "${TMPDIR:-/tmp}/fleet-2022-body.XXXXXX")
 trap 'rm -f "$real"' EXIT
 if gh issue view 2022 --repo ingo-eichhorst/Irrlicht --json body --jq .body >"$real" 2>/dev/null &&
-  [ -s "$real" ]; then
+  [[ -s "$real" ]]; then
   out=$(fleet_scope_overlap "$real" 2>&1)
   got=$?
-  if [ "$got" -ne 0 ]; then
+  if [[ "$got" -ne 0 ]]; then
     fail "issue 2022's own body should declare a readable scope; got exit $got"
     echo "$out" | sed 's/^/      | /' >&2
   else
@@ -153,7 +153,7 @@ else
   echo '  SKIP: gh could not fetch issue 2022; the committed fixtures still ran'
 fi
 
-if [ "$rc" -eq 0 ]; then
+if [[ "$rc" -eq 0 ]]; then
   echo 'OK: fleet-scope-overlap_test — disjoint, overlapping and undecidable stay three answers'
 fi
 exit "$rc"

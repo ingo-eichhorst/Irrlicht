@@ -58,28 +58,28 @@ LOCK_TEST="tools/lib/local-preflight_test.sh"
 assert_mutation_is_red \
   "catches the clean-tree check removed" \
   "$POSTER" \
-  '  if [ -n "$porcelain" ]; then' \
+  '  if [[ -n "$porcelain" ]]; then' \
   '  if false; then' \
   "an untracked file: expected a refusal naming 'clean tree'"
 
 assert_mutation_is_red \
   "catches the pushed-HEAD check removed" \
   "$POSTER" \
-  '  if [ "$remote_sha" != "$head" ]; then' \
+  '  if [[ "$remote_sha" != "$head" ]]; then' \
   '  if false; then' \
   "a commit the remote does not have: expected a refusal"
 
 assert_mutation_is_red \
   "catches the HEAD-moved check removed" \
   "$POSTER" \
-  '  if [ -z "$start" ] || [ "$head" != "$start" ]; then' \
+  '  if [[ -z "$start" ]] || [[ "$head" != "$start" ]]; then' \
   '  if false; then' \
   "HEAD moved since the gates ran: expected a refusal"
 
 assert_mutation_is_red \
   "catches the strict check removed" \
   "$POSTER" \
-  '  if [ "${MUTATION_FIXTURES_STRICT:-}" != 1 ]; then' \
+  '  if [[ "${MUTATION_FIXTURES_STRICT:-}" != 1 ]]; then' \
   '  if false; then' \
   "MUTATION_FIXTURES_STRICT unset: expected a refusal"
 
@@ -93,7 +93,7 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches the all-passed check removed" \
   "$POSTER" \
-  '  if [ -n "$bad" ]; then' \
+  '  if [[ -n "$bad" ]]; then' \
   '  if false; then' \
   "a covered gate reporting FAIL: expected a refusal"
 
@@ -107,14 +107,14 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches a self-skip accepted as a pass" \
   "$POSTER" \
-  '  if [ -s "$skips" ]; then' \
+  '  if [[ -s "$skips" ]]; then' \
   '  if false; then' \
   "a file that skipped itself inside a covered gate: expected a refusal"
 
 assert_mutation_is_red \
   "catches a scoped (changed:<digest>) run accepted" \
   "$POSTER" \
-  '  if [ "$scope" != full ]; then' \
+  '  if [[ "$scope" != full ]]; then' \
   '  if false; then' \
   "a --changed (scoped) run: expected a refusal"
 
@@ -142,56 +142,56 @@ assert_mutation_is_red \
 assert_mutation_is_red \
   "catches a local upstream (remote '.') accepted as pushed" \
   "$POSTER" \
-  '  if [ "$remote" = . ] || ! git -C "$root" remote get-url "$remote" >/dev/null 2>&1; then' \
+  '  if [[ "$remote" = . ]] || ! git -C "$root" remote get-url "$remote" >/dev/null 2>&1; then' \
   '  if false; then' \
   "a branch tracking a local branch (remote '.'): expected a refusal"
 
 assert_mutation_is_red \
   "catches a missing remote branch no longer named" \
   "$POSTER" \
-  '  if [ "$rc" -eq 2 ]; then' \
+  '  if [[ "$rc" -eq 2 ]]; then' \
   '  if false; then' \
   "a branch the remote does not have: expected a refusal"
 
 assert_mutation_is_red \
   "catches a remote that cannot be asked no longer named" \
   "$POSTER" \
-  $'  fi\n  if [ "$rc" -ne 0 ]; then\n    _local_preflight_refuse "pushed HEAD' \
+  $'  fi\n  if [[ "$rc" -ne 0 ]]; then\n    _local_preflight_refuse "pushed HEAD' \
   $'  fi\n  if false; then\n    _local_preflight_refuse "pushed HEAD' \
   "a remote that cannot be asked: expected a refusal"
 
 assert_mutation_is_red \
   "catches a gh api user failure no longer named" \
   "$POSTER" \
-  '  if ! login=$(cd "$root" && gh api user --jq .login 2>/dev/null) || [ -z "$login" ]; then' \
+  '  if ! login=$(cd "$root" && gh api user --jq .login 2>/dev/null) || [[ -z "$login" ]]; then' \
   '  login=$(cd "$root" && gh api user --jq .login 2>/dev/null); if false; then' \
   "gh api user failing: expected a refusal"
 
 assert_mutation_is_red \
   "catches a host that covers nothing no longer named" \
   "$POSTER" \
-  '  if [ -z "$covered" ]; then' \
+  '  if [[ -z "$covered" ]]; then' \
   '  if false; then' \
   "a host that covers nothing: expected a refusal"
 
 assert_mutation_is_red \
   "catches an unreadable results table no longer named" \
   "$POSTER" \
-  '  if [ -z "$results" ] || [ ! -r "$results" ]; then' \
+  '  if [[ -z "$results" ]] || [[ ! -r "$results" ]]; then' \
   '  if false; then' \
   "an unreadable results table: expected a refusal"
 
 assert_mutation_is_red \
   "catches a missing self-skip log accepted" \
   "$POSTER" \
-  '  if [ -z "$skips" ] || [ ! -e "$skips" ]; then' \
+  '  if [[ -z "$skips" ]] || [[ ! -e "$skips" ]]; then' \
   '  if false; then' \
   "a missing self-skip log: expected a refusal"
 
 assert_mutation_is_red \
   "catches the description grammar no longer checked" \
   "$POSTER" \
-  "  if ! grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" <<<\"\$d\" || [ \"\${#d}\" -gt \"\$LOCAL_PREFLIGHT_DESC_MAX\" ]; then" \
+  "  if ! grep -Eq \"\$LOCAL_PREFLIGHT_DESC_RE\" <<<\"\$d\" || [[ \"\${#d}\" -gt \"\$LOCAL_PREFLIGHT_DESC_MAX\" ]]; then" \
   '  if false; then' \
   "a description over 140 characters was accepted"
 

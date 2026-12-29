@@ -16,7 +16,7 @@
 #      scripts/drive-<agent>-interactive.sh
 #   sed -i '' 's/__AGENT__/<agent>/g' scripts/drive-<agent>-interactive.sh
 #   chmod +x scripts/drive-<agent>-interactive.sh
-# Then fill the three AGENT-SPECIFIC SEAMS marked TODO(__AGENT__) below by
+# Then fill the blocks marked "AGENT-SPECIFIC SEAM" below by
 # porting from the reference drivers. For the slot-model multi-session arms
 # (restart / resume / reset_session / start_session / session) read a slot-model
 # driver — drive-codex-interactive.sh or drive-gemini-cli-interactive.sh;
@@ -185,7 +185,7 @@ cleanup() {
   # a failed run — the exact shape #1825 exists to stop — so record the
   # driver-fault reason instead. A verdict already formed (timeout, …) stands.
   if [[ "$REACHED_EPILOGUE" != "1" && "$EXIT_REASON" == "ok" ]]; then
-    EXIT_REASON="nonzero(2)"
+    EXIT_REASON="$EXIT_DRIVER_FAULT"
     echo "[driver] aborted before the epilogue — recording exit reason $EXIT_REASON, not ok" >&2
   fi
   echo "$EXIT_REASON" > "$STAGING/driver.exit-reason"
@@ -198,7 +198,7 @@ trap cleanup EXIT
 # $RUN_CWD, capturing stdout/stderr to "$DRIVER_LOG.stdout|.stderr". Pass the
 # preferred UUID if the agent accepts one. The cleanup trap above tears it down.
 launch_repl() {
-  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+  command -v tmux >/dev/null 2>&1 || { echo "[driver] tmux required" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   # alloc_slot mints a fresh slot, points SESSION at its tmux name and ACTIVE at
   # it, and clears the slot's TRANSCRIPT/UUID. restart/start_session call it again
   # to open another session; per-slot stdout (.stdout.$ACTIVE) feeds the contract.
@@ -208,7 +208,7 @@ launch_repl() {
   # an accurate exit-reason — the cleanup trap then records nonzero(2).
   tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "${SES_CWD[$ACTIVE]}" "__AGENT__" \
     >>"$DRIVER_LOG.stdout.$ACTIVE" 2>>"$DRIVER_LOG.stderr" \
-    || { echo "[driver] failed to launch __AGENT__ under tmux" >&2; EXIT_REASON="nonzero(2)"; exit 1; }
+    || { echo "[driver] failed to launch __AGENT__ under tmux" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; exit 1; }
   : # TODO(__AGENT__): resolve the live session_id + transcript path and store it
     #   on the active slot — SES_TRANSCRIPT[$ACTIVE]=<abs path> (SEAM 3). The
     #   staging contract + multi-session lists are derived from SES_TRANSCRIPT.
@@ -276,7 +276,7 @@ while IFS= read -r step; do
     start_session)   not_implemented start_session || break ;;   # TODO(__AGENT__): save_active; alloc_slot; launch a CONCURRENT session, keep the first alive
     session)         not_implemented session || break ;;         # TODO(__AGENT__): save_active; load_slot N — switch the active slot
     seed_instruction) step_seed_instruction "$(jq -r '.path' <<<"$step")" "$(jq -r '.text' <<<"$step")" ;;
-    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="nonzero(2)"; break ;;
+    *)               echo "[driver] unknown step type: $type" >&2; EXIT_REASON="$EXIT_DRIVER_FAULT"; break ;;
   esac
   (( $(remaining_seconds) <= 0 )) && { EXIT_REASON="timeout"; break; }
 done < <(jq -c '.[]' <<<"$SCRIPT_JSON")
