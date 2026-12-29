@@ -149,14 +149,17 @@
         <li>eine Liste der letzten 30 Besuche mit Zeitpunkt, Land, Herkunft, Geräteart und Betriebssystem, ohne IP-Adresse.</li>
       </ul>
 
-      <span id="einstellungen"></span>
       <h3 id="widerspruch-statistik">Rechtsgrundlage, Speicherdauer und Widerspruch</h3>
 
       <ul>
         <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, die Website an ihre Nutzung anzupassen.</li>
         <li><strong>Speicherdauer:</strong> die IP-Adresse nur während der Verarbeitung, den Schlüsselwert bis Mitternacht, mit einer Löschfrist von höchstens 30 Sekunden danach. Die Summen enthalten keine Angaben zu einzelnen Personen; wir behalten sie dauerhaft. Die Liste enthält immer nur die letzten 30 Besuche.</li>
-        <li><strong>Widerspruch:</strong> Schalten Sie in Ihrem Browser „Do Not Track“ oder „Global Privacy Control“ ein. Dann sendet Ihr Browser nichts mehr an unsere Zählung.</li>
+        <li><strong>Widerspruch:</strong> Klicken Sie unten auf „Nicht mehr zählen“. Oder schalten Sie in Ihrem Browser „Do Not Track“ oder „Global Privacy Control“ ein. Dann sendet Ihr Browser nichts mehr an unsere Zählung. Haben Sie früher in unserem Hinweis „Ablehnen“ gewählt, gilt das weiter.</li>
       </ul>
+
+      <p id="einstellungen"><button type="button" class="legal-button" data-count-objection hidden>Nicht mehr zählen</button> <span data-count-state role="status"></span></p>
+
+      <p>Damit wir Ihren Widerspruch auf jeder Seite beachten, merkt sich Ihr Browser ihn im <code>localStorage</code> unter <code>irrlicht-consent</code> mit dem Wert „declined“. Der Eintrag bleibt auf Ihrem Gerät, bis Sie ihn mit derselben Schaltfläche zurücknehmen oder die Websitedaten in Ihrem Browser löschen. Er ist unbedingt erforderlich, um Ihre Entscheidung zu beachten (§ 25 Abs. 2 Nr. 2 TDDDG). Ein früher gespeichertes „accepted“ hat keine Wirkung mehr.</p>
 
       <h2 id="youtube">Video von YouTube</h2>
 
@@ -213,7 +216,7 @@
 
       <div class="callout callout-info">
         <strong>Widerspruchsrecht nach Art. 21 DSGVO</strong>
-        Wo wir Daten auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO verarbeiten, können Sie aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jederzeit widersprechen. Eine E-Mail an <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a> genügt. Unserer eigenen Besucherstatistik widersprechen Sie ohne Angabe von Gründen selbst: mit „Do Not Track“ oder mit „Global Privacy Control“.
+        Wo wir Daten auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO verarbeiten, können Sie aus Gründen, die sich aus Ihrer besonderen Situation ergeben, jederzeit widersprechen. Eine E-Mail an <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a> genügt. Unserer eigenen Besucherstatistik widersprechen Sie ohne Angabe von Gründen selbst: mit <a href="#widerspruch-statistik">„Nicht mehr zählen“</a>, mit „Do Not Track“ oder mit „Global Privacy Control“.
       </div>
 
       <p><strong>Einwilligung widerrufen (Art. 7 Abs. 3 DSGVO):</strong> Eine Einwilligung können Sie jederzeit für die Zukunft widerrufen. Was bis dahin verarbeitet wurde, bleibt rechtmäßig.</p>
@@ -238,7 +241,7 @@
         <ul>
           <li><strong>Controller:</strong> Better Be Great, owner Ingo Eichhorst, Goethestraße 55h, 15566 Schöneiche, Germany, <a href="mailto:git@ingo-eichhorst.de">git@ingo-eichhorst.de</a>.</li>
           <li><strong>Hosting:</strong> GitHub Pages delivers this website, the app’s daily update check (<code>appcast.xml</code>) and the install scripts. GitHub logs the visitor’s IP address for security and states no fixed retention period. Legal basis: Art. 6(1)(f) GDPR. GitHub is certified under the EU-US Data Privacy Framework.</li>
-          <li><strong>Our own visitor statistics:</strong> your browser sends the page path and the host of the site you came from to our own server, <code>app.aidevelopercards.com</code>, together with what it sends with every request (IP address, browser identification, preferred language). IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Germany, hosts the server on our behalf (processor). The server derives the country from the IP address, and from IP address and browser identification a key that recognises you until midnight. The count keeps both only in memory. New keys apply from midnight, and the old ones are discarded within 30 seconds of midnight. We permanently store only daily totals, and a list of the last 30 visits without an IP address. This count stores nothing in your browser. Legal basis: our legitimate interest in fitting the website to its use, Art. 6(1)(f) GDPR. To object, switch on Do Not Track or Global Privacy Control.</li>
+          <li><strong>Our own visitor statistics:</strong> your browser sends the page path and the host of the site you came from to our own server, <code>app.aidevelopercards.com</code>, together with what it sends with every request (IP address, browser identification, preferred language). IONOS SE, Elgendorfer Str. 57, 56410 Montabaur, Germany, hosts the server on our behalf (processor). The server derives the country from the IP address, and from IP address and browser identification a key that recognises you until midnight. The count keeps both only in memory. New keys apply from midnight, and the old ones are discarded within 30 seconds of midnight. We permanently store only daily totals, and a list of the last 30 visits without an IP address. This count stores nothing in your browser. Legal basis: our legitimate interest in fitting the website to its use, Art. 6(1)(f) GDPR. To object, press <a href="#widerspruch-statistik">“Nicht mehr zählen”</a> (stop counting me), or switch on Do Not Track or Global Privacy Control. For the button, your browser keeps the entry <code>irrlicht-consent</code> with the value “declined” in its local storage until you take the objection back. If you chose “Ablehnen” (decline) in our earlier notice, that still applies.</li>
           <li><strong>YouTube:</strong> the demo video loads only after you click it. Google then receives your IP address. Legal basis: your consent by clicking.</li>
           <li><strong>Security reports and messages:</strong> we use your contact details and your message to handle the matter, Art. 6(1)(f) GDPR, and delete them at the latest three years after the end of the year in which it was closed, unless the law requires us to keep them longer. If you write to us on LinkedIn, LinkedIn Ireland Unlimited Company also processes your message and account data.</li>
           <li><strong>Your rights:</strong> access, rectification, erasure, restriction, portability and objection (Art. 15 to 21 GDPR), withdrawal of consent at any time (Art. 7(3)) and a complaint to a supervisory authority (Art. 77), for example the one in Brandenburg named above.</li>

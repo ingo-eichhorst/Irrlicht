@@ -834,7 +834,8 @@ CI parity section (chunking, the budget, and what it makes visible).
     instead, which has no test tree of its own. On page load the only request
     outside irrlicht.io is to our collector at
     `https://app.aidevelopercards.com/stats/hit`. The count uses no browser
-    storage. Do Not Track or Global Privacy Control stops both hits. The
+    storage. Do Not Track, Global Privacy Control, the button in the privacy
+    notice or a "declined" from the former banner stops both hits. The
     YouTube player loads only after a click. The preflight gate for this tree
     also runs when anything under `site/` changes.
   - `tools/onboarding-factory/internal/viewer/web/` — the onboarding viewer.

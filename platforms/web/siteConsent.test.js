@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { JSDOM, VirtualConsole, requestInterceptor } from 'jsdom'
 import { WEB_DIR } from './shippedFiles.testutil.js'
-import { ignoresObjection, writesStorage } from './siteConsent.mutants.testutil.js'
+import { forgetsRefusal, ignoresObjection, writesStorage } from './siteConsent.mutants.testutil.js'
 
 // Exercise the published pages, including their scripts, without reaching
 // the network. The only off-site request on load may be our collector.
@@ -14,7 +14,9 @@ const HIT = 'https://app.aidevelopercards.com/stats/hit'
 const VISIT_MS = 4500 // how long an arrival has to stay to count as a visit
 const ELSEWHERE = 'https://news.example/item?id=1'
 const CONSENT_JS = readFileSync(join(SITE, 'assets', 'consent.js'), 'utf8')
+const KEY = 'irrlicht-consent' // where the former banner kept its answer, and an objection still is
 const PAGE = 'docs/quickstart.html'
+const NOTICE = 'datenschutz.html'
 const TYPES = { '.css': 'text/css', '.js': 'text/javascript', '.html': 'text/html' }
 
 const PAGES = readdirSync(SITE, { recursive: true }).filter((f) => f.endsWith('.html')).sort()
@@ -50,8 +52,9 @@ function pageClock(window) {
   }
 }
 
+// `local` is what the browser has kept from earlier pages.
 async function visit(path, {
-  consentJs = CONSENT_JS, html, query = '', referrer, signals = {},
+  local = {}, storageBlocked = false, consentJs = CONSENT_JS, html, query = '', referrer, signals = {},
   fetchStandIn = true, answer = () => Promise.resolve(new Response(null, { status: 204 })),
 } = {}) {
   const requests = []
@@ -81,6 +84,10 @@ async function visit(path, {
     },
     beforeParse(window) {
       for (const [k, v] of Object.entries(signals)) Object.defineProperty(window.navigator, k, { value: v })
+      for (const [k, v] of Object.entries(local)) window.localStorage.setItem(k, v)
+      if (storageBlocked) {
+        Object.defineProperty(window, 'localStorage', { get() { throw new window.DOMException('denied', 'SecurityError') } })
+      }
       if (fetchStandIn) window.fetch = recordingFetch
       clock = pageClock(window)
     },
@@ -136,6 +143,7 @@ function offSiteMarkup(document) {
   return urls.map((u) => new URL(u, document.baseURI)).filter((u) => /^https?:$/.test(u.protocol) && u.origin !== ORIGIN).map(String)
 }
 
+// The checks, as functions, so that the mutants run through the same ones.
 async function assertNoThirdParty(path, options) {
   const page = await visit(path, options)
   page.clock.advance(VISIT_MS) // nor later, while the visitor stays
@@ -199,6 +207,8 @@ describe('our own count', () => {
   })
 
   test.each([
+    // Pressing "Ablehnen" in the former banner was promised to end this count too.
+    ['a stored "declined"', { local: { [KEY]: 'declined' } }],
     ['Do Not Track', { signals: { doNotTrack: '1' } }],
     ['Global Privacy Control', { signals: { globalPrivacyControl: true } }],
   ])('sends nothing with %s', (_, options) => assertObjectionHolds(options))
@@ -213,6 +223,52 @@ describe('our own count', () => {
   })
 })
 
+describe('the objection in the privacy notice', () => {
+  const BUTTON = '[data-count-objection]'
+  const state = (page) => page.document.querySelector('[data-count-state]').textContent
+
+  test('stops the visit that is still due, and every later page', async () => {
+    const page = await visit(NOTICE, { referrer: ELSEWHERE })
+    expect(page.document.querySelector(BUTTON).hidden).toBe(false)
+    expect(state(page)).toBe('')
+    page.click(BUTTON)
+    page.clock.advance(VISIT_MS)
+    expect(kinds(page)).toEqual(['view'])
+    expect(page.kept()).toEqual({ local: { [KEY]: 'declined' }, session: {} })
+    expect(state(page)).toContain('nicht mehr')
+    await assertObjectionHolds({ local: page.kept().local })
+  })
+
+  test('is shown on the next visit and can be taken back, which leaves nothing stored', async () => {
+    const page = await visit(NOTICE, { local: { [KEY]: 'declined' } })
+    expect(page.hits).toEqual([])
+    expect(state(page)).toContain('nicht mehr')
+    page.click(BUTTON)
+    expect(page.kept()).toEqual({ local: {}, session: {} })
+    expect(kinds(await visit(PAGE, { local: page.kept().local }))).toEqual(['view'])
+  })
+
+  test('says so where the browser blocks storage, and still holds for this page', async () => {
+    const page = await visit(NOTICE, { storageBlocked: true, referrer: ELSEWHERE })
+    page.click(BUTTON)
+    page.clock.advance(VISIT_MS)
+    expect(kinds(page)).toEqual(['view'])
+    expect(state(page)).toContain('Do Not Track')
+  })
+
+  test('offers no button where the browser already objects, and says why', async () => {
+    const page = await visit(NOTICE, { signals: { globalPrivacyControl: true } })
+    expect(page.document.querySelector(BUTTON).hidden).toBe(true)
+    expect(state(page)).toContain('Global Privacy Control')
+  })
+
+  test('an acceptance of counter.dev from before loads nothing any more', async () => {
+    const page = await visit(PAGE, { local: { [KEY]: 'accepted' } })
+    page.clock.advance(VISIT_MS)
+    expect(offSite(page.requests)).toEqual([HIT, HIT])
+  })
+})
+
 describe('the checks fail on a site that stores data or ignores an objection', () => {
   test('a script that stores a marker', async () => {
     await expect(assertNoThirdParty(PAGE, { consentJs: writesStorage(CONSENT_JS) })).rejects.toThrow('browser storage')
@@ -221,6 +277,11 @@ describe('the checks fail on a site that stores data or ignores an objection', (
   test('a script that ignores an objection', async () => {
     const consentJs = ignoresObjection(CONSENT_JS)
     await expect(assertObjectionHolds({ consentJs, signals: { doNotTrack: '1' } })).rejects.toThrow('hits despite an objection')
+  })
+
+  test('a script that forgets who declined before', async () => {
+    const consentJs = forgetsRefusal(CONSENT_JS)
+    await expect(assertObjectionHolds({ consentJs, local: { [KEY]: 'declined' } })).rejects.toThrow('hits despite an objection')
   })
 
   test('a page whose hits cannot be recorded', async () => {

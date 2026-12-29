@@ -22,3 +22,8 @@ export function writesStorage(source) {
 export function ignoresObjection(source) {
   return edit(source, '    if (objects()) return;\n', '');
 }
+
+// Visitors who pressed "Ablehnen" before counter.dev went are counted again.
+export function forgetsRefusal(source) {
+  return edit(source, ' || declined()', '');
+}
