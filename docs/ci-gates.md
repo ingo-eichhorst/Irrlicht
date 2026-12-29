@@ -831,14 +831,12 @@ CI parity section (chunking, the budget, and what it makes visible).
 - Web (only when touching a `web/` tree): `npm test` in that tree. There are
   five independent suites, each with its own `node_modules`:
   - `platforms/web/` — the dashboard. Its `siteConsent.test.js` tests `site/`
-    instead, which has no test tree of its own. Until the visitor consents, a
-    page may load only from irrlicht.io and contact exactly one other address,
-    our own collector's `https://app.aidevelopercards.com/stats/hit`, storing
-    nothing in the browser (#2328). A stored "declined", Do Not Track or Global
-    Privacy Control stops that too. `site/assets/consent.js` may add counter.dev
-    only after "Annehmen", and sends the hit that is compared with it only once
-    its script has loaded. So the preflight gate for this tree also runs when
-    anything under `site/` changes.
+    instead, which has no test tree of its own. On page load the only request
+    outside irrlicht.io is to our collector at
+    `https://app.aidevelopercards.com/stats/hit`. The count uses no browser
+    storage. Do Not Track or Global Privacy Control stops both hits. The
+    YouTube player loads only after a click. The preflight gate for this tree
+    also runs when anything under `site/` changes.
   - `tools/onboarding-factory/internal/viewer/web/` — the onboarding viewer.
   - `platforms/claude-code/` — the Claude Code panel's `lib/` modules. Its
     `lib/quota.parity.test.js` imports the dashboard's `quotaChips.js`, so the
