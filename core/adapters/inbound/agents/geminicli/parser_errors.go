@@ -57,8 +57,8 @@ var terminalInfoMarkers = []struct {
 // #1800 PROMOTES THIS TO ParsedEvent.SessionError, and DROPS the IsError flag
 // it used to set. IsError means a TOOL RESULT failed — a grep that matched
 // nothing, a build that broke — which must never turn a session red;
-// applyGeminiToolCall below is the site that legitimately raises it. The
-// top-level error is the other end of the severity scale, and #1798 built a
+// applyGeminiToolCall (parser_tools.go) is the site that legitimately raises it.
+// The top-level error is the other end of the severity scale, and #1798 built a
 // separate channel for it rather than widening IsError. Nothing read IsError
 // (updateInterruptAndDenialFlags in core/pkg/tailer/tailer_events.go says so
 // and does not even track it), so dropping it here changes no behaviour; what

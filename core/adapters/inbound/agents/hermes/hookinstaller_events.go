@@ -62,7 +62,8 @@ const (
 //   - `post_tool_call`, `subagent_start`/`subagent_stop`, the `kanban_*`
 //     trio and the gateway hooks are either store-covered or out of this
 //     adapter's scope (the gateway platforms are excluded by sessionIDShape's
-//     hex length, not by `source` — see hooks.go and the tests named above).
+//     hex length, not by `source` — see hooks.go and the tests that
+//     hookinstaller.go's header names).
 var installedHookEvents = []string{
 	HookEventPreApprovalRequest,
 	HookEventPostApprovalResponse,

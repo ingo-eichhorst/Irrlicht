@@ -248,7 +248,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 
 ### 4. Gas Town Orchestrator (`gastown`)
 - **Detection**: `GT_ROOT` environment variable + `gt` binary
-- **CLI commands polled** (verified against `poller.go`, 2026-07-15 — exactly four):
+- **CLI commands polled** (verified against the `gt` calls now in `poller_fetch.go`, 2026-07-15 — exactly four):
   `gt rig list --json`, `gt polecat list --all --json`, `gt dog list --json`, `gt boot status --json`
   - **`gt convoy list --json` is NOT polled.** Convoy survives only in a comment (`adapter.go:4`) and permission text (`permission.go:38`). Changes to convoy's JSON are irrelevant — nothing reads it.
 - **Role derivation**: from path segments under `$GT_ROOT`. Full roleMeta set is mayor, deacon, witness, refinery, polecat, crew, **boot, dog** (the latter two are already defined in `gastown/types.go`)

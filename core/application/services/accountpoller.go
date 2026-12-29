@@ -200,8 +200,8 @@ func (p *AccountPoller) runDoFetch(ctx context.Context, req PollRequest, key Acc
 // Revoke just deleted (see completeInflight's doc comment). key is Poll's
 // OWN cacheKeyFor(req) result, threaded through rather than recomputed, and
 // inflight is this call's OWN inflightPoll — every completeInflight call
-// below confirms the cache still points at exactly this inflight, under
-// exactly this key, before writing anything.
+// (accountpoller_outcome.go) confirms the cache still points at exactly this
+// inflight, under exactly this key, before writing anything.
 func (p *AccountPoller) doFetch(ctx context.Context, req PollRequest, key AccountQuotaKey, inflight *inflightPoll) (Observation, error) {
 	cred, err := req.Resolver.Resolve(ctx)
 	if err != nil {
