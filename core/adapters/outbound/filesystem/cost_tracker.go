@@ -67,12 +67,19 @@ type snapshotRow struct {
 	CumOut             int64   `json:"cum_out,omitempty"`
 	CumRead            int64   `json:"cum_read,omitempty"`
 	CumCreate          int64   `json:"cum_create,omitempty"`
-	// Account and Share are SessionState.PlanUsage (issue #2369): the
-	// subscription account (session.PlanAccount.Key) and the cumulative share
-	// of a month of its plan. Empty and 0 on rows written before the fields
-	// existed and on sessions without a confirmed account.
-	Account string  `json:"account,omitempty"`
-	Share   float64 `json:"share,omitempty"`
+	// Account, Share and Uncovered are SessionState.PlanUsage (issue #2369):
+	// the subscription account (session.PlanAccount.Key), the cumulative share
+	// of a month of its plan, and the part of Cost no share stands for. Empty
+	// and 0 on rows written before the fields existed and on sessions that never
+	// had an account with a reading: their whole Cost is uncovered.
+	Account   string  `json:"account,omitempty"`
+	Share     float64 `json:"share,omitempty"`
+	Uncovered float64 `json:"uncovered,omitempty"`
+}
+
+// setPlanUsage puts u on the row.
+func (r *snapshotRow) setPlanUsage(u *session.PlanUsage) {
+	r.Account, r.Share, r.Uncovered = u.Account().Key(), u.MonthShare, u.UncoveredUSD
 }
 
 // providerForSession resolves the billing provider whose subscription/usage
@@ -254,8 +261,8 @@ func (t *CostTracker) newRow(state *session.SessionState, ts int64) snapshotRow 
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
 	}
-	if u := state.PlanUsage; u != nil {
-		row.Account, row.Share = u.Account().Key(), u.MonthShare
+	if state.PlanUsage != nil {
+		row.setPlanUsage(state.PlanUsage)
 	}
 	return row
 }
@@ -266,12 +273,13 @@ func (r snapshotRow) samePlanUsage(other snapshotRow) bool {
 	return r.Account == other.Account && r.Share == other.Share
 }
 
-// RecordSnapshot appends a row for the session if cost, any cumulative token
-// count, or the resolved model has changed since the last stored row, and at
-// least costWriteInterval has elapsed since that row. A changed share of a
-// subscription is written at once: it changes far less often than the cost,
-// and nothing would write it later if the session went idle. No-ops on
-// sessions without metrics or a project name — nothing useful to store.
+// RecordSnapshot appends a row for the session if cost, its uncovered part, any
+// cumulative token count, or the resolved model has changed since the last
+// stored row, and at least costWriteInterval has elapsed since that row. A
+// changed share of a subscription is written at once: it changes far less often
+// than the cost, and nothing would write it later if the session went idle.
+// No-ops on sessions without metrics or a project name — nothing useful to
+// store.
 func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
 	if state == nil || state.Metrics == nil || projectKey(state.ProjectName) == "" {
 		return nil
@@ -282,6 +290,7 @@ func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
 			return true
 		}
 		unchanged := prev.Cost == row.Cost &&
+			prev.Uncovered == row.Uncovered &&
 			prev.CO2Grams == row.CO2Grams &&
 			prev.CumIn == row.CumIn &&
 			prev.CumOut == row.CumOut &&
@@ -317,8 +326,37 @@ func (t *CostTracker) RecordPlanUsage(sessionID string, usage session.PlanUsage)
 		return nil
 	}
 	row.TS = time.Now().Unix()
-	row.Account, row.Share = usage.Account().Key(), usage.MonthShare
+	row.setPlanUsage(&usage)
 	return t.appendRow(row, func(prev snapshotRow, _ bool) bool { return !prev.samePlanUsage(row) })
+}
+
+// PlanUsageOf implements outbound.CostTracker. It reads the whole file of the
+// session's project.
+func (t *CostTracker) PlanUsageOf(state *session.SessionState) (*session.PlanUsage, error) {
+	var usage session.PlanUsage
+	var cost float64
+	err := scanCostFile(t.filePath(projectKey(state.ProjectName)), func(r snapshotRow) {
+		if r.Session != state.SessionID {
+			return
+		}
+		if r.Account == "" {
+			usage = session.PlanUsage{}
+			return
+		}
+		if r.Share > usage.MonthShare {
+			usage = usage.Add(session.PlanDay(r.TS), r.Share-usage.MonthShare)
+		}
+		account := session.PlanAccountOfKey(r.Account)
+		usage.Provider, usage.AccountRef = account.Provider, account.Ref
+		usage.UncoveredUSD, cost = r.Uncovered, r.Cost
+	})
+	if err != nil || usage.Account().IsZero() {
+		return nil, err
+	}
+	if state.Metrics != nil {
+		usage.UncoveredUSD += max(0, state.Metrics.EstimatedCostUSD-cost)
+	}
+	return &usage, nil
 }
 
 // appendRow writes row to its project's file when due says so. due gets the

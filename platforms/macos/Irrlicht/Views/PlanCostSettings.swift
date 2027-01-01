@@ -56,17 +56,14 @@ private struct PlanPriceRow: View {
     let account: PlanPriceClient.Account
     let onSaved: () -> Void
 
-    @State private var draft: String
-    @State private var saved: String
-    @State private var problem: String?
+    @State private var field: PlanCost.PriceField
     @FocusState private var focused: Bool
 
     init(account: PlanPriceClient.Account, onSaved: @escaping () -> Void) {
         self.account = account
         self.onSaved = onSaved
         let text = account.monthlyUSD.map { $0 == $0.rounded() ? String(format: "%.0f", $0) : String(format: "%.2f", $0) } ?? ""
-        _draft = State(initialValue: text)
-        _saved = State(initialValue: text)
+        _field = State(initialValue: PlanCost.PriceField(draft: text, saved: text))
     }
 
     var body: some View {
@@ -77,7 +74,7 @@ private struct PlanPriceRow: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: IrrSpacing.sp2)
-                TextField(PlanCost.Text.placeholder, text: $draft)
+                TextField(PlanCost.Text.placeholder, text: $field.draft)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.caption, design: .monospaced))
                     .frame(width: 100)
@@ -85,7 +82,7 @@ private struct PlanPriceRow: View {
                     .onSubmit(save)
                     .onChange(of: focused) { if !$0 { save() } }
             }
-            if let problem {
+            if let problem = field.problem {
                 Text(problem)
                     .font(.caption2)
                     .foregroundColor(.orange)
@@ -95,12 +92,11 @@ private struct PlanPriceRow: View {
     }
 
     private func save() {
-        let text = draft
-        guard text != saved else { return }
+        guard let text = field.textToSave() else { return }
         Task {
-            problem = await PlanPriceClient.save(text, for: account)
-            guard problem == nil else { return }
-            saved = text
+            field.problem = await PlanPriceClient.save(text, for: account)
+            guard field.problem == nil else { return }
+            field.saved = text
             onSaved()
         }
     }

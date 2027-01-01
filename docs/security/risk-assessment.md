@@ -120,7 +120,7 @@ L medium, I high.
   `core/adapters/inbound/sessions/focus_test.go:68`).
 - Changing a plan price is refused the same way, for other machines and for
   requests from other sites: `core/cmd/irrlichd/plan_prices.go:45`
-  (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:119`).
+  (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:120`).
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The

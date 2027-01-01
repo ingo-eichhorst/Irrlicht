@@ -294,7 +294,7 @@
           <tr>
             <td><code>cost_basis</code></td>
             <td><code>plan</code></td>
-            <td><code>chart=cost</code> / <code>models</code> / <code>providers</code> / <code>yield</code> only; the other charts ignore it. Counts a subscription session at its share of the <a href="#plan-prices">plan&rsquo;s price</a>. Time without a recorded share, and sessions without a priced account, keep the API token price. The answer then also carries <code>api_total</code>, the same total at the API token price, once a price is known (for <code>yield</code>, once a session in the range has a priced share). Without the parameter every amount is the API token price</td>
+            <td><code>chart=cost</code> / <code>models</code> / <code>providers</code> / <code>yield</code> only; the other charts ignore it. Counts a subscription session at its share of the <a href="#plan-prices">plan&rsquo;s price</a>. Time without a recorded share, and sessions without a priced account, keep the API token price. The answer then also carries <code>api_total</code>, the same total over the same sessions at the API token price, once a price is known (for <code>yield</code>, once a session in the range has a priced share). Without the parameter every amount is the API token price</td>
           </tr>
         </tbody>
       </table>
@@ -421,7 +421,7 @@ curl -X PUT http://127.0.0.1:7837/api/v1/relay/publish \
 
       <h3>PUT /api/v1/plan-prices</h3>
 
-      <p>Sets one account&rsquo;s monthly price: <code>{"provider":string,"account_ref":string,"monthly_usd":number|null}</code>, answering with the new list. A price is a number above 0 and holds from the day it is set; the first one also holds for the time before. <code>null</code> removes the account&rsquo;s prices. Returns <code>400</code> for any other price, <code>404</code> for an account the list does not name. <strong>Loopback only</strong>, and refused for cross-origin browser requests.</p>
+      <p>Sets one account&rsquo;s monthly price: <code>{"provider":string,"account_ref":string,"monthly_usd":number|null}</code>, answering with the new list. A price is a number above 0 and holds from the day it is set; the first one also holds for the time before. <code>null</code> removes all prices of the account, with their start days. Returns <code>400</code> for any other price, <code>404</code> for an account the list does not name. <strong>Loopback only</strong>, and refused for cross-origin browser requests.</p>
 
       <pre><code># The plan behind this account costs $100 a month
 curl -X PUT http://127.0.0.1:7837/api/v1/plan-prices \
@@ -721,7 +721,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>plan_usage</code></td>
             <td>object</td>
-            <td>The session&rsquo;s estimated share of its subscription: <code>provider</code> and <code>account_ref</code> (the account), <code>month_share</code> (the part of one month of the plan used so far; <code>0.01</code> is 1%), <code>days</code> (the same share per local day) and, once a <a href="#plan-prices">price</a> is known, <code>cost_usd</code>. Irrlicht takes the longest usage window the account reports, turns each rise of it into a part of a month, and splits it among the account&rsquo;s sessions by the API token cost each added since the last rise. Absent until the session&rsquo;s confirmed account has reported a reading</td>
+            <td>The session&rsquo;s estimated share of its subscription: <code>provider</code> and <code>account_ref</code> (the account), <code>month_share</code> (the part of one month of the plan used so far; <code>0.01</code> is 1%), <code>days</code> (the same share per local day) and, once a <a href="#plan-prices">price</a> is known, <code>cost_usd</code>: the share at that price plus <code>uncovered_usd</code>, the API token cost of the time without a share (before the account&rsquo;s first reading, and after the session lost its account; left out when there is none). Irrlicht takes the longest usage window the account reports, turns each rise of it into a part of a month, and splits it among the account&rsquo;s sessions by the API token cost each added since the last rise. Absent until the session&rsquo;s confirmed account has reported a reading, and for a session that something shows to be paid another way</td>
           </tr>
           <tr>
             <td><code>parent_session_id</code></td>
@@ -1061,7 +1061,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>billing_arrangement</code></td>
             <td>string</td>
-            <td><code>plan-allowance</code> while the transcript shows that the provider charged its plan for the model in use. Copilot CLI sessions only, and only there does the Copilot plan appear in <code>rate_limit</code>. Absent when nothing shows it, which does not mean that somebody else paid</td>
+            <td><code>plan-allowance</code> while the transcript shows that the provider charged its plan for the model in use. Copilot CLI sessions only, and only there does the Copilot plan appear in <code>rate_limit</code>. <code>byok</code> on a Claude Code session once something shows that an API key, Bedrock or Vertex pays instead of the subscription. Absent when nothing shows it, which does not mean that somebody else paid</td>
           </tr>
           <tr>
             <td><code>rate_limit_forecast_eta</code></td>

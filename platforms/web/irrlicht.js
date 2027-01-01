@@ -544,6 +544,8 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       const prevSnap = { state: a.state, metrics: a.metrics ? { pressure_level: a.metrics.pressure_level } : null };
       const role = a.role, wn = a.worker_name, wid = a.worker_id, ch = a.children;
       Object.assign(a, s);
+      // Absent once the session has lost its account and had no share (#2369).
+      a.plan_usage = s.plan_usage;
       if (role && !a.role) a.role = role;
       if (wn && !a.worker_name) a.worker_name = wn;
       if (wid && !a.worker_id) a.worker_id = wid;
@@ -2128,8 +2130,9 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     //      keyed by name/path). This is the only path that reflects nesting +
     //      role changes, since WS deltas can't.
     //   2. METRICS — when structure is unchanged, merge trailing-window `costs`
-    //      and per-agent `metrics.rate_limit*` in place (no reorder), so the
-    //      cost figures and quota chips don't go stale between WS deltas.
+    //      and per-agent `plan_usage` and `metrics.rate_limit*` in place (no
+    //      reorder), so the cost figures and quota chips don't go stale between
+    //      WS deltas.
     function rehydratePoll() {
       return fetch('/api/v1/sessions').then(r => r.json()).catch(() => null).then(resp => {
         if (!resp) return;
@@ -2182,6 +2185,10 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
             (function mergeRateLimit(arr) {
               for (const a of arr || []) {
                 const fa = freshAgents.get(a.session_id);
+                if (fa && JSON.stringify(a.plan_usage) !== JSON.stringify(fa.plan_usage)) {
+                  a.plan_usage = fa.plan_usage;
+                  changed = true;
+                }
                 if (fa?.metrics) {
                   if (!a.metrics) a.metrics = {};
                   const newRL = fa.metrics.rate_limit || null;

@@ -15,7 +15,15 @@ func (d *SessionDetector) trackPlanUsage(state *session.SessionState) {
 	if d.planUsage == nil {
 		return
 	}
-	for _, award := range d.planUsage.Observe(state, d.enricher.binder.PlanAccountOf(state)) {
+	var parent *session.SessionState
+	if state.ParentSessionID != "" {
+		parent, _ = d.repo.Load(state.ParentSessionID)
+	}
+	account := d.enricher.binder.PlanAccountOf(state, parent)
+	if state.PlanUsage == nil && apiCostOf(state) > 0 && !d.planUsage.Knows(state.SessionID) {
+		d.beginPlanUsage(state, account)
+	}
+	for _, award := range d.planUsage.Observe(state, account) {
 		if other, _ := d.repo.Load(award.SessionID); other != nil {
 			d.storePlanUsage(other, award.Usage)
 		} else if d.costTracker != nil {
@@ -24,6 +32,21 @@ func (d *SessionDetector) trackPlanUsage(state *session.SessionState) {
 			}
 		}
 	}
+}
+
+// beginPlanUsage takes in a session that is first seen with a cost: a new one
+// whose first turn is already written, or an old one that is continued. What
+// the old one used before the daemon was restarted is in the cost log.
+func (d *SessionDetector) beginPlanUsage(state *session.SessionState, account session.PlanAccount) {
+	if d.planUsage.BeginNew(state.SessionID, account, d.enricher.binder.SessionStart(state)) || d.costTracker == nil {
+		return
+	}
+	usage, err := d.costTracker.PlanUsageOf(state)
+	if err != nil {
+		d.log.LogError("cost-tracker", state.SessionID, err.Error())
+		return
+	}
+	state.PlanUsage = usage
 }
 
 // storePlanUsage saves usage on a stored session and tells the clients.

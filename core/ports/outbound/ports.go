@@ -233,7 +233,8 @@ type MetricsCollector interface {
 	// Used by the Claude Code statusline hook, which delivers rate-limit
 	// data out-of-band from the transcript stream. No-op when the tailer
 	// hasn't been created yet — the next ComputeMetrics will create one
-	// and the next statusline tick will populate it.
+	// and the next statusline tick will populate it. A nil snap says that the
+	// agent reported without any quota (issue #2369).
 	IngestRateLimit(transcriptPath string, snap *session.RateLimitSnapshot)
 	// IngestTaskEstimate attaches an out-of-band task-progress estimate to
 	// the session associated with transcriptPath (#604). Used by the Claude

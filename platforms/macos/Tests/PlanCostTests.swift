@@ -19,9 +19,10 @@ final class PlanCostTests: XCTestCase {
             let apiUSD: Double, usd: Double
             let planUsage: PlanUsageInfo?
             let isShare: Bool
+            let text: String?
 
             enum CodingKeys: String, CodingKey {
-                case name, basis, note, usd
+                case name, basis, note, usd, text
                 case apiUSD = "api_usd", planUsage = "plan_usage", isShare = "is_share"
             }
         }
@@ -29,12 +30,12 @@ final class PlanCostTests: XCTestCase {
             let name: String, basis: String, note: String
             let apiUSD: Double, usd: Double
             let planUSD: Double?
-            let wholeSessions: Bool?
             let isShare: Bool
+            let text: String?
 
             enum CodingKeys: String, CodingKey {
-                case name, basis, note, usd
-                case apiUSD = "api_usd", planUSD = "plan_usd", wholeSessions = "whole_sessions", isShare = "is_share"
+                case name, basis, note, usd, text
+                case apiUSD = "api_usd", planUSD = "plan_usd", isShare = "is_share"
             }
         }
         struct PriceCase: Decodable {
@@ -89,14 +90,15 @@ final class PlanCostTests: XCTestCase {
         for c in try table().sessions {
             XCTAssertEqual(PlanCost.session(apiUSD: c.apiUSD, usage: c.planUsage, basis: try XCTUnwrap(.init(rawValue: c.basis))),
                            PlanCost.Figure(usd: c.usd, isShare: c.isShare, note: c.note), c.name)
+            if c.isShare { XCTAssertEqual(PlanCost.cellText(c.usd), c.text, c.name) }
         }
     }
 
     func testTotalsShowTheSharedFigures() throws {
         for c in try table().totals {
-            XCTAssertEqual(PlanCost.total(apiUSD: c.apiUSD, planUSD: c.planUSD, basis: try XCTUnwrap(.init(rawValue: c.basis)),
-                                          wholeSessions: c.wholeSessions ?? false),
-                           PlanCost.Figure(usd: c.usd, isShare: c.isShare, note: c.note), c.name)
+            let figure = PlanCost.total(apiUSD: c.apiUSD, planUSD: c.planUSD, basis: try XCTUnwrap(.init(rawValue: c.basis)))
+            XCTAssertEqual(figure, PlanCost.Figure(usd: c.usd, isShare: c.isShare, note: c.note), c.name)
+            if c.isShare { XCTAssertEqual(PlanCost.groupText(figure), c.text, c.name) }
         }
     }
 
@@ -104,6 +106,15 @@ final class PlanCostTests: XCTestCase {
         for c in try table().prices {
             XCTAssertEqual(PlanCost.parsePrice(c.text), c.entry, "\"\(c.text)\"")
         }
+    }
+
+    func testTypingTheSavedPriceBackClearsTheErrorLine() {
+        var field = PlanCost.PriceField(draft: "a hundred", saved: "100")
+        XCTAssertEqual(field.textToSave(), "a hundred")
+        field.problem = PlanCost.Text.invalid
+        field.draft = "100"
+        XCTAssertNil(field.textToSave())
+        XCTAssertNil(field.problem)
     }
 
     func testAccountsAreNamedAlike() throws {
@@ -127,7 +138,7 @@ final class PlanCostTests: XCTestCase {
     private let sessionJSON = """
     {"session_id":"s1","state":"ready","project_name":"alpha","first_seen":1,"updated_at":2,
      "metrics":{"total_tokens":1000,"context_window":200000,"context_utilization_percentage":10,"estimated_cost_usd":12.34},
-     "plan_usage":{"provider":"anthropic","account_ref":"acct-1234abcd","month_share":0.01,"days":[{"day":"2026-12-31","share":0.01}],"cost_usd":1}}
+     "plan_usage":{"provider":"anthropic","account_ref":"acct-1234abcd","month_share":0.01,"days":[{"day":"2026-12-31","share":0.01}],"uncovered_usd":0.25,"cost_usd":1}}
     """
 
     private func session() throws -> SessionState {
@@ -137,7 +148,7 @@ final class PlanCostTests: XCTestCase {
     /// The copies the live patch path makes must not lose the share.
     func testTheShareSurvivesDecodingAndEveryCopy() throws {
         let s = try session()
-        XCTAssertEqual(s.planUsage, PlanUsageInfo(provider: "anthropic", accountRef: "acct-1234abcd", monthShare: 0.01, costUSD: 1))
+        XCTAssertEqual(s.planUsage, PlanUsageInfo(provider: "anthropic", accountRef: "acct-1234abcd", monthShare: 0.01, uncoveredUSD: 0.25, costUSD: 1))
         XCTAssertEqual(s.withState(.working).planUsage, s.planUsage)
         XCTAssertEqual(s.withChildren([]).planUsage, s.planUsage)
     }
@@ -178,7 +189,7 @@ final class PlanCostTests: XCTestCase {
             PlanCost.historyNote(chart: chart, total: 8, apiTotal: api, basis: basis)
         }
         XCTAssertEqual(note(.cost, 19.34, .plan), PlanCost.total(apiUSD: 19.34, planUSD: 8, basis: .plan).note)
-        XCTAssertEqual(note(.yieldRatio, 19.34, .plan), PlanCost.total(apiUSD: 19.34, planUSD: 8, basis: .plan, wholeSessions: true).note)
+        XCTAssertEqual(note(.yieldRatio, 19.34, .plan), note(.cost, 19.34, .plan))
         XCTAssertEqual(note(.cost, nil, .plan), "API token price. There is no share of a plan price to show.")
         XCTAssertEqual(note(.cost, nil, .api), "API token price.")
         XCTAssertEqual(note(.tokens, nil, .plan), "")
@@ -223,6 +234,8 @@ final class PlanCostTests: XCTestCase {
         XCTAssertEqual(share, try render(group(#""costs":{"day":1}"#), basis: nil))
         XCTAssertEqual(try render(group(both), basis: .api), try render(group(#""costs":{"day":12.34}"#), basis: .api))
         XCTAssertNotEqual(share, try render(group(#""costs":{"day":12.34}"#), basis: nil), "the two amounts must draw differently")
+        XCTAssertNotEqual(try render(group(#""costs":{"day":12.34},"plan_costs":{"day":0}"#), basis: nil),
+                          try render(group(#""costs":{"day":0}"#), basis: nil), "a share of 0 is a figure, not a gap")
     }
 
     func testCellsHaveRoomForThreeDigits() {

@@ -2,9 +2,9 @@
   "about": [
     "What a client shows as the cost of a session on a subscription (#2369). ONE file, read by two suites, so the dashboard and the app cannot be held to different answers:",
     "  platforms/web/planCost.test.js and platforms/macos/Tests/PlanCostTests.swift.",
-    "sessions[].plan_usage is SessionState.plan_usage as the daemon marshals it (core/domain/session/plan_usage.go). cost_usd is absent while the account has no price, and plan_usage itself while the session has no account with a reading.",
+    "sessions[].plan_usage is SessionState.plan_usage as the daemon marshals it (core/domain/session/plan_usage.go). cost_usd is absent while the account has no price, and plan_usage itself while the session has no account with a reading. cost_usd is the whole figure: the share plus uncovered_usd, the API token cost of the time without a share.",
     "totals[].plan_usd is a group's plan_costs entry, or a history answer's total beside its api_total. null means the daemon sent none.",
-    "basis is the setting. usd is the figure shown, is_share whether it holds a share of a plan's price, note the tooltip before the client's own words about the click.",
+    "basis is the setting. usd is the figure shown, is_share whether it holds a share of a plan's price, note the tooltip before the client's own words about the click. text is the amount as a session row (sessions) or a project header (totals) prints it; it is there for the figures with a share.",
     "prices[].usd is what a typed price is sent as: null removes the price, \"invalid\" is refused without a request."
   ],
   "texts": {
@@ -24,15 +24,22 @@
       "name": "a session with a priced share shows the share",
       "basis": "plan", "api_usd": 12.34,
       "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0.01, "cost_usd": 1 },
-      "usd": 1, "is_share": true,
-      "note": "Share of the plan price since the account's first reading, an estimate. API token price: $12.34."
+      "usd": 1, "is_share": true, "text": "$1.00",
+      "note": "Share of the plan price, an estimate. API token price: $12.34."
+    },
+    {
+      "name": "the cost of the time without a share is part of the figure and named",
+      "basis": "plan", "api_usd": 12.34,
+      "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0.01, "uncovered_usd": 5, "cost_usd": 6 },
+      "usd": 6, "is_share": true, "text": "$6.00",
+      "note": "Share of the plan price, an estimate, plus $5.00 at the API token price for the time without a share. API token price: $12.34."
     },
     {
       "name": "a share of 0 is a figure, not a gap",
       "basis": "plan", "api_usd": 3.5,
       "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0, "cost_usd": 0 },
-      "usd": 0, "is_share": true,
-      "note": "Share of the plan price since the account's first reading, an estimate. API token price: $3.50."
+      "usd": 0, "is_share": true, "text": "$0.00",
+      "note": "Share of the plan price, an estimate. API token price: $3.50."
     },
     {
       "name": "without a plan price the session keeps its API token price",
@@ -55,6 +62,13 @@
       "note": "API token price. Share of the plan price, an estimate: <$0.01."
     },
     {
+      "name": "the setting still names the time without a share",
+      "basis": "api", "api_usd": 12.34,
+      "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0.01, "uncovered_usd": 5, "cost_usd": 6 },
+      "usd": 12.34, "is_share": false,
+      "note": "API token price. Share of the plan price, an estimate, plus $5.00 at the API token price for the time without a share: $6.00."
+    },
+    {
       "name": "the setting leaves an unpriced session alone",
       "basis": "api", "api_usd": 12.34,
       "plan_usage": { "provider": "openai", "account_ref": "acct-5678efab", "month_share": 0.01 },
@@ -66,20 +80,14 @@
     {
       "name": "a total with shares shows the plan total",
       "basis": "plan", "api_usd": 40, "plan_usd": 12.5,
-      "usd": 12.5, "is_share": true,
-      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time before a session's first recorded share counts at the API token price."
-    },
-    {
-      "name": "yield adds up whole sessions",
-      "basis": "plan", "api_usd": 40, "plan_usd": 12.5, "whole_sessions": true,
-      "usd": 12.5, "is_share": true,
-      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00."
+      "usd": 12.5, "is_share": true, "text": "$12.50",
+      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time without a share counts at the API token price."
     },
     {
       "name": "a plan total of 0 is a figure, not a gap",
       "basis": "plan", "api_usd": 40, "plan_usd": 0,
-      "usd": 0, "is_share": true,
-      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time before a session's first recorded share counts at the API token price."
+      "usd": 0, "is_share": true, "text": "$0.00",
+      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time without a share counts at the API token price."
     },
     {
       "name": "a daemon that sends no plan total: no price, a relay, an older version",

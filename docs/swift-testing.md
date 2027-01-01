@@ -387,7 +387,7 @@ timeout/witness design.
   `handle`, reverted), not a better inference.
   **The structural half is a THIRD rule in `PersistentDefaultsLintTests`: the
   same mutation scan over the APP target**, which is where a test-source scan is
-  blind by construction. Measured, it reports exactly `SettingsView.swift:989`
+  blind by construction. Measured, it reports exactly `SettingsView.swift:987`
   and `:1004` against the pre-fix tree and zero after, so it carries no
   exemption list. Its behavioural counterpart is
   `testRenderingTheNotificationRowsPersistsNoSoundChoice`, whose vacuity guard is

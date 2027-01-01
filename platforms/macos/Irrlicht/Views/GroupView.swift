@@ -52,12 +52,10 @@ struct GroupView: View {
 
     /// Formatted cost for this group in the currently-selected time frame.
     /// Returns nil only when there is no cost data at all (hides the toggle).
-    /// Returns "$0 / <frame>" when data exists for other frames but not this one,
-    /// so the toggle remains visible and clickable.
     private var formattedCost: String? {
         guard showCostDisplay, isTopLevel, !group.isOrchestrator else { return nil }
         guard let costs = group.costs, !costs.isEmpty else { return nil }
-        return (cost.usd > 0 ? PlanCost.cellText(cost.usd) : "$0") + costTimeframe.suffix
+        return PlanCost.groupText(cost) + costTimeframe.suffix
     }
 
     private func cycleCostTimeframe() {

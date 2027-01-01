@@ -92,12 +92,18 @@ func buildHistoryResponse(rangeKey, chart, group, scope string, s *outbound.Cost
 		Series:          []historyPoint{},
 		TopContributors: []historyContributor{},
 		Scope:           scope,
-		APITotal:        s.APITotal,
 	}
 
 	keys := sortKeysByValueDesc(s.Totals)
 	for _, k := range keys {
 		resp.Total += s.Totals[k]
+	}
+	if s.APITotals != nil {
+		apiTotal := 0.0
+		for _, k := range sortKeysByValueDesc(s.APITotals) {
+			apiTotal += s.APITotals[k]
+		}
+		resp.APITotal = &apiTotal
 	}
 	resp.Series = appendSparsePoints(resp.Series, keys, s.ByKey, s.BucketStarts)
 	resp.TopContributors = topHistoryContributors(keys, s.Totals, 5)
@@ -223,7 +229,8 @@ func historyUnknownShareKeep(value, grand float64) bool {
 
 // resolveUnknownBucket relabels or drops the "" key that CostSeries emits for
 // rows missing a value on the group axis (branch/provider/model), per the ≥10%
-// share rule. A no-op for project/session, which always carry a key.
+// share rule. A no-op for project/session, which always carry a key. What is
+// dropped here leaves APITotals too; a kept part stays there under "".
 func resolveUnknownBucket(s *outbound.CostSeriesResult) {
 	uTotal, ok := s.Totals[""]
 	if !ok {
@@ -241,6 +248,8 @@ func resolveUnknownBucket(s *outbound.CostSeriesResult) {
 		if uSeries != nil {
 			s.ByKey[historyUnknownLabel] = uSeries
 		}
+	} else {
+		delete(s.APITotals, "")
 	}
 }
 

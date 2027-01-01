@@ -4,9 +4,10 @@
 # test that judges each to go red, for the expected reason:
 #
 #   - only a rise above the highest value of the window counts, once
-#   - a share belongs to one account
+#   - a share belongs to one account, and only to sessions that its plan pays for
 #   - a rise is split by the cost each session added since the last split
-#   - time and sessions without a priced share keep the API token price
+#   - time and sessions without a priced share keep the API token price, and the
+#     row, the yield chart and the totals say the same
 #   - a share reaches the cost log, and only this machine may set a price
 #
 # The two clients choose between the figures the daemon sends. Their rule is
@@ -127,12 +128,33 @@ assert_go_test_goes_red \
   ./core/domain/session TestPlanWindowAdvance \
   'a_lower_value_is_ignored_and_not_counted_again'
 assert_go_test_goes_red \
-  'a reading served again or sampled earlier is ignored' \
+  'a reading sampled earlier is ignored' \
   'core/domain/session/plan_usage.go' \
-  'if next.SampledAt <= w.SampledAt {' \
+  'if next.SampledAt < w.SampledAt {' \
   'if next.SampledAt < 0 {' \
   ./core/domain/session TestPlanWindowAdvance \
   'an_older_reading_is_ignored,_higher_or_not'
+assert_go_test_goes_red \
+  'a reading of the same second is not an older one' \
+  'core/domain/session/plan_usage.go' \
+  'if next.SampledAt < w.SampledAt {' \
+  'if next.SampledAt <= w.SampledAt {' \
+  ./core/domain/session TestPlanWindowAdvance \
+  'of_two_readings_in_one_second_the_higher_one_counts'
+assert_go_test_goes_red \
+  'a reading from a wrong clock is ignored' \
+  'core/application/services/plan_usage.go' \
+  'if reading.SampledAt > now.Add(planClockSkew).Unix() || session' \
+  'if session' \
+  ./core/application/services TestPlanUsage_IgnoresAReadingFromTheFuture \
+  'sampled_ten_minutes_ahead'
+assert_go_test_goes_red \
+  'a reading with an impossible reset is ignored' \
+  'core/application/services/plan_usage.go' \
+  ' || session.ResetTooFarAhead(reading.ResetsAt, now) {' \
+  ' {' \
+  ./core/application/services TestPlanUsage_IgnoresAReadingFromTheFuture \
+  'reset_two_years_ahead'
 assert_go_test_goes_red \
   'a new window counts from 0' \
   'core/domain/session/plan_usage.go' \
@@ -143,10 +165,24 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   'a shifting reset time is the same window' \
   'core/domain/session/plan_usage.go' \
-  'if moved >= half {' \
+  'if moved > planResetTolerance {' \
   'if moved > 0 {' \
   ./core/domain/session TestPlanWindowAdvance \
   'a_jittering_reset_time_is_the_same_window'
+assert_go_test_goes_red \
+  'a window that ended early is over' \
+  'core/domain/session/plan_usage.go' \
+  'if moved > planResetTolerance {' \
+  'if moved >= int64(w.Minutes)*60/2 {' \
+  ./core/domain/session TestPlanWindowAdvance \
+  'a_window_that_ended_early_is_over'
+assert_go_test_goes_red \
+  'and does not come back' \
+  'core/domain/session/plan_usage.go' \
+  'if moved < -planResetTolerance {' \
+  'if moved <= -int64(w.Minutes)*60/2 {' \
+  ./core/domain/session TestPlanWindowAdvance \
+  'the_window_that_ended_early_does_not_come_back'
 assert_go_test_goes_red \
   'only the longest window counts' \
   'core/domain/session/plan_usage.go' \
@@ -163,13 +199,15 @@ assert_go_test_goes_red \
   '1%_of_a_monthly_window_is_$1.00'
 
 # ── One account ──
+# The mutation takes a login for another one of its provider, the one with the
+# smallest ref, and leaves every other provider alone.
 assert_go_test_goes_red \
   'two accounts of one provider stay apart' \
   'core/application/services/plan_usage.go' \
-  $'a := t.accounts[account]\n\tif a == nil {\n\t\ta = &planAccount{costs' \
-  $'account.Ref = ""\n\ta := t.accounts[account]\n\tif a == nil {\n\t\ta = &planAccount{costs' \
+  $'\ta := t.accounts[account]\n\tif a == nil {\n\t\ta = &planAccount{costs' \
+  $'\tfor k := range t.accounts {\n\t\tif k.Provider == account.Provider && k.Ref < account.Ref {\n\t\t\taccount = k\n\t\t}\n\t}\n\ta := t.accounts[account]\n\tif a == nil {\n\t\ta = &planAccount{costs' \
   ./core/application/services TestPlanUsage_TwoAccountsNeverMix \
-  '--- FAIL: TestPlanUsage_TwoAccountsNeverMix'
+  'share of b = 0.018, want 0'
 assert_go_test_goes_red \
   'a reading confirmed for another login does not count' \
   'core/application/services/plan_usage.go' \
@@ -185,7 +223,93 @@ assert_go_test_goes_red \
   ./core/adapters/outbound/filesystem TestRecordSnapshot_WritesANewShareAtOnce \
   'row account = "anthropic"'
 
+# ── Who is on the account ──
+assert_go_test_goes_red \
+  'a session'\''s own quota outweighs every other sign' \
+  'core/application/services/account_binder.go' \
+  'case m != nil && m.RateLimit != nil && m.RateLimit.Provider != "":' \
+  'case m != nil && m.RateLimit != nil && m.BillingArrangement == "":' \
+  ./core/application/services TestAccountBinder_PlanAccountOf \
+  'own_quota_beats_the_key'
+assert_go_test_goes_red \
+  'codex is on the account only with its own quota' \
+  'core/application/services/account_binder.go' \
+  'case provider != session.ProviderAnthropic:' \
+  'case provider == "":' \
+  ./core/application/services TestAccountBinder_PlanAccountOf \
+  'codex_without_a_quota'
+assert_go_test_goes_red \
+  'a session billed to a key is off the account' \
+  'core/application/services/account_binder.go' \
+  'case m != nil && m.BillingArrangement == session.BillingArrangementBYOK:' \
+  'case m != nil && m.BillingArrangement == "none":' \
+  ./core/application/services TestAccountBinder_PlanAccountOf \
+  'billed_to_a_key'
+assert_go_test_goes_red \
+  'a child follows its parent off the account' \
+  'core/application/services/account_binder.go' \
+  'return paidByPlan(parent, nil, provider)' \
+  'return true' \
+  ./core/application/services TestDetector_ChildOfAnAPIBilledSessionHasNoShare \
+  'plan usage of child ='
+assert_go_test_goes_red \
+  'a cloud'\''s model name is a sign' \
+  'core/adapters/inbound/agents/claudecode/billing.go' \
+  'strings.HasPrefix(model, "claude-") && strings.Contains(model, "@")' \
+  'strings.HasPrefix(model, "claude-") && strings.Contains(model, "@@")' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'Vertex'\''s_name'
+assert_go_test_goes_red \
+  'a cloud'\''s message id is a sign' \
+  'core/adapters/inbound/agents/claudecode/billing.go' \
+  'strings.HasPrefix(id, "msg_vrtx_")' \
+  'strings.HasPrefix(id, "msg_vrtx__")' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'Vertex'\''s_message_id,_plain_name'
+assert_go_test_goes_red \
+  'a statusline without a quota is a sign' \
+  'core/adapters/outbound/metrics/ingest.go' \
+  $'\t\to.ObserveNoQuota()\n' \
+  $'\t\t_ = o\n' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'a_statusline_without_a_quota'
+assert_go_test_goes_red \
+  'but not before the first answer' \
+  'core/adapters/inbound/agents/claudecode/billing.go' \
+  'p.offPlan = p.offPlan || p.lastRequestID != ""' \
+  'p.offPlan = true' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'a_statusline_before_the_first_answer'
+assert_go_test_goes_red \
+  'the sign outlives a daemon restart' \
+  'core/adapters/inbound/agents/claudecode/parser.go' \
+  $'\tp.offPlan = l.OffPlan\n' \
+  '' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'after a restart: billing_arrangement = "", want "byok"'
+
 # ── The split ──
+assert_go_test_goes_red \
+  'a new session has added all the cost it is first seen with' \
+  'core/application/services/plan_usage.go' \
+  '|| began < a.window.SampledAt {' \
+  '|| true {' \
+  ./core/application/services TestDetector_CostOfASessionFirstSeenWithATurn \
+  'began_after_the_reading'
+assert_go_test_goes_red \
+  'nor is a session that began in the second of the reading an old one' \
+  'core/application/services/plan_usage.go' \
+  '|| began < a.window.SampledAt {' \
+  '|| began <= a.window.SampledAt {' \
+  ./core/application/services TestDetector_CostOfASessionFirstSeenWithATurn \
+  'began_in_the_second_of_the_reading'
+assert_go_test_goes_red \
+  'an old session has not' \
+  'core/application/services/plan_usage.go' \
+  '|| began < a.window.SampledAt {' \
+  '|| began < 0 {' \
+  ./core/application/services TestDetector_CostOfASessionFirstSeenWithATurn \
+  'an_old_session_continued'
 assert_go_test_goes_red \
   'the cost each session added is its weight' \
   'core/domain/session/plan_usage.go' \
@@ -203,8 +327,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   'what a session adds after its cost fell still weighs' \
   'core/application/services/plan_usage.go' \
-  'if cost > 0 {' \
-  'if cost > s.cost {' \
+  'if cost := apiCostOf(state); cost > 0 {' \
+  'if cost := apiCostOf(state); cost > s.cost {' \
   ./core/application/services TestPlanUsage_CostAddedAfterAFallWeighs \
   'share of s1 = 0.01, want 0.02'
 assert_go_test_goes_red \
@@ -219,10 +343,52 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   'time without a priced share keeps the API token price' \
   'core/adapters/outbound/filesystem/cost_timeframes.go' \
-  $'\tadded := r.Cost - m.cost\n' \
-  $'\tadded := 0.0\n' \
+  'r.Uncovered, r.Share = r.Cost, m.share' \
+  'r.Uncovered, r.Share = m.uncovered, m.share' \
   ./core/adapters/outbound/filesystem TestPlanBasis_MixesRowsWithAndWithoutAShare \
   'plan total ='
+assert_go_test_goes_red \
+  'a total holds the cost no share covers' \
+  'core/adapters/outbound/filesystem/cost_timeframes.go' \
+  'added := (r.Share-m.share)*monthly + r.Uncovered - m.uncovered' \
+  'added := (r.Share - m.share) * monthly' \
+  ./core/cmd/irrlichd TestPlanCost_RowYieldAndTotalAgree \
+  'when it lost the account: project total ='
+assert_go_test_goes_red \
+  'a row and the yield chart hold it too' \
+  'core/domain/session/plan_usage.go' \
+  'usd := u.UncoveredUSD' \
+  'usd := 0.0' \
+  ./core/cmd/irrlichd TestPlanCost_RowYieldAndTotalAgree \
+  'after a rise of 4%: yield ='
+assert_go_test_goes_red \
+  'a lost account leaves the cost that waited for a share uncovered' \
+  'core/application/services/plan_usage.go' \
+  $'added += a.costs[state.SessionID] // no share will come for it\n' \
+  '' \
+  ./core/cmd/irrlichd TestPlanCost_RowYieldAndTotalAgree \
+  'when it lost the account: row ='
+assert_go_test_goes_red \
+  'a lost account leaves the share counted so far' \
+  'core/application/services/plan_usage.go' \
+  'if s.usage.MonthShare == 0 {' \
+  'if s.usage.MonthShare >= 0 {' \
+  ./core/cmd/irrlichd TestPlanCost_RowYieldAndTotalAgree \
+  'when it lost the account: row ='
+assert_go_test_goes_red \
+  'a session continued after a restart keeps its share' \
+  'core/application/services/session_detector_plan_usage.go' \
+  'state.PlanUsage = usage' \
+  '_ = usage' \
+  ./core/application/services TestDetector_ContinuedSessionKeepsItsShare \
+  'plan total = 53, want 5'
+assert_go_test_goes_red \
+  'api_total leaves out the part that total leaves out' \
+  'core/cmd/irrlichd/history_response.go' \
+  'delete(s.APITotals, "")' \
+  '_ = s.APITotals' \
+  ./core/cmd/irrlichd TestHistory_APITotalLeavesOutTheSameUnknownPart \
+  'want 97 and 100'
 assert_go_test_goes_red \
   'a session without a priced share costs the same on both bases' \
   'core/adapters/outbound/filesystem/cost_timeframes.go' \

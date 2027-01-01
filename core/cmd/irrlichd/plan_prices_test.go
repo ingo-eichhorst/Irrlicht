@@ -27,16 +27,17 @@ func (p planSetter) SetPlanPrice(account session.PlanAccount, usd *float64) erro
 }
 
 // planMux serves the session routes over one project whose session used 2% of
-// acct-a's month and added $5 of API token cost within the last day.
-func planMux(t *testing.T) *http.ServeMux {
+// acct-a's month and added $5 of API token cost within the last day, plus the
+// given cost rows.
+func planMux(t *testing.T, more ...map[string]any) *http.ServeMux {
 	t.Helper()
 	now := time.Now().Unix()
 	plans := services.NewPlanUsageTracker(filesystem.NewPlanStore(t.TempDir()), e2eLog{}, nil)
 	costDir := filepath.Join(t.TempDir(), "cost")
-	seedCostRows(t, costDir, "proj", []map[string]any{
+	seedCostRows(t, costDir, "proj", append([]map[string]any{
 		{"ts": now - 7200, "project": "proj", "session": "s1", "model": "m1", "provider": "anthropic", "cost": 1.0, "account": "anthropic/acct-a"},
 		{"ts": now - 3600, "project": "proj", "session": "s1", "model": "m1", "provider": "anthropic", "cost": 6.0, "account": "anthropic/acct-a", "share": 0.02},
-	})
+	}, more...))
 	costs := filesystem.NewCostTrackerWithDir(costDir)
 	costs.SetPlanPrices(plans.Pricer)
 	repo := filesystem.NewWithDir(t.TempDir())
@@ -214,9 +215,115 @@ func TestHistory_CostBasis(t *testing.T) {
 	}
 }
 
+// The providers chart leaves a small part without a provider out of total, and
+// then out of api_total too: the two are read side by side.
+func TestHistory_APITotalLeavesOutTheSameUnknownPart(t *testing.T) {
+	now := time.Now().Unix()
+	row := func(ts int64, id, provider string, cost float64) map[string]any {
+		return map[string]any{"ts": ts, "project": "proj", "session": id, "provider": provider, "cost": cost}
+	}
+	for unknown, want := range map[float64][2]float64{5: {97, 100}, 50: {147, 150}} {
+		mux := planMux(t,
+			row(now-7200, "s2", "deepseek", 0), row(now-3600, "s2", "deepseek", 95),
+			row(now-7200, "s3", "", 0), row(now-3600, "s3", "", unknown))
+		if rec := putPrice(mux, "100"); rec.Code != http.StatusOK {
+			t.Fatalf("PUT: %d", rec.Code)
+		}
+		var resp struct {
+			Total    float64 `json:"total"`
+			APITotal float64 `json:"api_total"`
+		}
+		rec := planRequest(mux, http.MethodGet, "/api/v1/history?"+historyRange(now)+"&chart=providers&cost_basis=plan", "")
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if math.Abs(resp.Total-want[0]) > 1e-9 || math.Abs(resp.APITotal-want[1]) > 1e-9 {
+			t.Errorf("with $%v of no known provider: total %v, api_total %v, want %v and %v", unknown, resp.Total, resp.APITotal, want[0], want[1])
+		}
+	}
+}
+
 // historyRange is the day up to now as an explicit range.
 func historyRange(now int64) string {
 	return fmt.Sprintf("start=%d&end=%d", now-86400, now+1)
+}
+
+// One session through its whole life: its row, the yield chart and the project
+// total name the same amount. It costs its API token price before its account's
+// first reading and after it lost the account, and its share in between.
+func TestPlanCost_RowYieldAndTotalAgree(t *testing.T) {
+	now := time.Now()
+	plans := services.NewPlanUsageTracker(filesystem.NewPlanStore(t.TempDir()), e2eLog{}, nil)
+	account := session.PlanAccount{Provider: session.ProviderAnthropic, Ref: "acct-a"}
+	repo := filesystem.NewWithDir(t.TempDir())
+	costDir := filepath.Join(t.TempDir(), "cost")
+	s := &session.SessionState{
+		SessionID: "s1", ProjectName: "proj", State: session.StateReady, YieldState: session.YieldProductive, UpdatedAt: now.Unix() - 60,
+	}
+	for i, step := range []struct {
+		what    string
+		cost    float64 // API token cost so far
+		percent float64 // of a monthly window; 0 is no reading
+		lost    bool    // the login is not confirmed any more
+		want    float64 // on a $100 plan
+	}{
+		{"at its start", 0, 0, false, 0},
+		{"before the first reading", 3, 0, false, 3},
+		{"at the first reading", 5, 10, false, 5},
+		{"after a rise of 4%", 7, 14, false, 9},
+		{"with a cost no rise covers yet", 8, 0, false, 9},
+		{"when it lost the account", 8, 0, true, 10},
+		{"after further cost", 11, 0, true, 13},
+	} {
+		s.Metrics = &session.SessionMetrics{EstimatedCostUSD: step.cost}
+		if step.percent > 0 {
+			s.Metrics.RateLimit = &session.RateLimitSnapshot{
+				Provider: account.Provider, ConfirmedAccountRef: account.Ref, SampledAt: now.Unix() - 100 + int64(i),
+				Windows: []session.RateLimitWindow{{WindowMinutes: 43200, ResetsAt: now.Unix() + 86400, UsedPercent: step.percent}},
+			}
+		}
+		on := account
+		if step.lost {
+			on = session.PlanAccount{}
+		}
+		plans.Observe(s, on)
+		if usd := 100.0; step.percent > 0 {
+			if err := plans.SetPrice(account, &usd); err != nil {
+				t.Fatal(err)
+			}
+			priced := plans.Price(*s.PlanUsage)
+			s.PlanUsage = &priced
+		}
+		if err := repo.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		// A tracker of its own for every step, because one holds rows back that
+		// follow each other within a minute.
+		costs := filesystem.NewCostTrackerWithDir(costDir)
+		costs.SetPlanPrices(plans.Pricer)
+		if err := costs.RecordSnapshot(s); err != nil {
+			t.Fatal(err)
+		}
+		row := step.cost
+		if s.PlanUsage != nil && s.PlanUsage.CostUSD != nil {
+			row = *s.PlanUsage.CostUSD
+		}
+		windows, err := costs.CostsInWindows(map[string]int64{"day": 86400})
+		if err != nil {
+			t.Fatal(err)
+		}
+		byProject := windows.PlanByProject
+		if byProject == nil { // no price yet
+			byProject = windows.ByProject
+		}
+		total := byProject["day"]["proj"]
+		yield := buildYieldResponse("day", "project", now.Unix()-86400, now.Unix(), true, repo).ProductiveCost
+		for what, got := range map[string]float64{"row": row, "yield": yield, "project total": total} {
+			if math.Abs(got-step.want) > 1e-9 {
+				t.Errorf("%s: %s = %v, want %v", step.what, what, got, step.want)
+			}
+		}
+	}
 }
 
 // A group whose sessions have no share yet costs 0 on the plan basis. Without a

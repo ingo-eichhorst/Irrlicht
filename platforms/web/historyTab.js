@@ -327,7 +327,7 @@ function syncHistoryCostNote() {
   if (data && COST_CHARTS.has(chart)) {
     const total = isYield ? data.total_cost : data.total;
     const onPlan = costBasis === PLAN_BASIS && typeof data.api_total === 'number';
-    note = totalCost(onPlan ? data.api_total : total, onPlan ? total : undefined, costBasis, isYield).note;
+    note = totalCost(onPlan ? data.api_total : total, onPlan ? total : undefined, costBasis).note;
   }
   // Yield's amounts are in the line below its percentage.
   const totalEl = document.getElementById('history-total');

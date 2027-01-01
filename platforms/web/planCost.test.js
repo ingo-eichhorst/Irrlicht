@@ -16,10 +16,13 @@ describe('the shared cases', () => {
   test.each(table.sessions)('session: $name', (c) => {
     expect(sessionCost(c.api_usd, c.plan_usage ?? undefined, c.basis))
       .toEqual({ usd: c.usd, isShare: c.is_share, note: c.note });
+    if (c.is_share) {
+      expect(costCellDisplay({ estimated_cost_usd: c.api_usd }, 'cost', c.plan_usage, c.basis).text).toBe(c.text);
+    }
   });
 
   test.each(table.totals)('total: $name', (c) => {
-    expect(totalCost(c.api_usd, c.plan_usd ?? undefined, c.basis, c.whole_sessions))
+    expect(totalCost(c.api_usd, c.plan_usd ?? undefined, c.basis))
       .toEqual({ usd: c.usd, isShare: c.is_share, note: c.note });
   });
 

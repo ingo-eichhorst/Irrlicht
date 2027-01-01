@@ -58,8 +58,8 @@ func expectUSD(t *testing.T, what string, got, want float64) {
 	}
 }
 
-// A session with rows before and after its first share: API token cost up to
-// the first row with the account, the plan's price from there.
+// A session with rows before, during and after its time on the account: its
+// share at the plan's price, and the API token cost that no share covers.
 func TestPlanBasis_MixesRowsWithAndWithoutAShare(t *testing.T) {
 	tr := newTestTracker(t)
 	now := time.Now().Unix()
@@ -67,10 +67,10 @@ func TestPlanBasis_MixesRowsWithAndWithoutAShare(t *testing.T) {
 		{TS: now - 30*3600, Cost: 1},
 		{TS: now - 9*3600, Cost: 2},
 		{TS: now - 8*3600, Cost: 4},
-		{TS: now - 7*3600, Cost: 4, Account: planTestAccount},
-		{TS: now - 6*3600, Cost: 9, Account: planTestAccount, Share: 0.01},
-		{TS: now - 5*3600, Cost: 20, Account: planTestAccount, Share: 0.03},
-		{TS: now - 4*3600, Cost: 21}, // the login changed: no account any more
+		{TS: now - 7*3600, Cost: 5, Account: planTestAccount, Uncovered: 5}, // the account's first reading
+		{TS: now - 6*3600, Cost: 9, Account: planTestAccount, Uncovered: 5, Share: 0.01},
+		{TS: now - 5*3600, Cost: 20, Account: planTestAccount, Uncovered: 5, Share: 0.03},
+		{TS: now - 4*3600, Cost: 21, Account: planTestAccount, Uncovered: 6, Share: 0.03}, // the login changed
 	} {
 		r.Session, r.Project = "s1", "proj"
 		writeRow(t, tr, "proj", r)
@@ -82,13 +82,13 @@ func TestPlanBasis_MixesRowsWithAndWithoutAShare(t *testing.T) {
 	expectUSD(t, "plan total without a price", plan, 0)
 	expectUSD(t, "plan series without a price", planSeries, 20)
 
-	// Halfway the price goes from 100 to 200: 3 + 0.01×100 + 0.02×200 + 1.
+	// Halfway the price goes from 100 to 200: 4 + 0.01×100 + 0.02×200 + 1.
 	tr.SetPlanPrices(fixedPlanPrice(100, now-5*3600, 200))
 	api, plan, apiSeries, planSeries = planTotals(t, tr, "proj", now)
 	expectUSD(t, "API total", api, 20)
 	expectUSD(t, "API series", apiSeries, 20)
-	expectUSD(t, "plan total", plan, 9)
-	expectUSD(t, "plan series", planSeries, 9)
+	expectUSD(t, "plan total", plan, 10)
+	expectUSD(t, "plan series", planSeries, 10)
 }
 
 // A project without a subscription session costs the same on both bases, even
@@ -120,26 +120,34 @@ func TestPlanBasis_SeriesSumEqualsWindow(t *testing.T) {
 		price := tr.planPrices()
 		var want float64
 		for _, id := range []string{"a", "b", "c"} {
-			var cost, share, counted, prevCost float64
+			// A session starts without the account, gets it at some row and may
+			// lose it again at a later one.
+			var cost, share, uncovered float64
+			hasAccount, lost := false, false
 			for i, ts := 0, now-150000; ts < now; i, ts = i+1, ts+1+rng.Int64N(20000) {
+				added, figure := 0.0, 0.0
 				if rng.IntN(3) > 0 {
-					cost += rng.Float64()
+					added = rng.Float64()
 				}
+				cost += added
 				row := snapshotRow{TS: ts, Session: id, Project: "proj", Cost: cost}
-				if rng.IntN(4) > 0 {
-					share += float64(rng.IntN(3)) / 100
-					row.Account, row.Share = planTestAccount, share
+				if !hasAccount || lost {
+					uncovered += added
+					figure = added
+				} else {
+					rise := float64(rng.IntN(3)) / 100
+					usd, _ := price(planTestAccount, ts)
+					share += rise
+					figure = rise * usd
+				}
+				lost = lost || (hasAccount && rng.IntN(6) == 0)
+				if hasAccount = hasAccount || rng.IntN(3) == 0; hasAccount {
+					row.Account, row.Share, row.Uncovered = planTestAccount, share, uncovered
 				}
 				writeRow(t, tr, "proj", row)
-				added := cost - prevCost
-				if usd, ok := price(row.Account, ts); ok {
-					added = (share - counted) * usd
-					counted = share
-				}
-				prevCost = cost
 				// The first row, and the last one before the window, are the baseline.
 				if i > 0 && ts >= now-86400 {
-					want += added
+					want += figure
 				}
 			}
 		}
@@ -149,8 +157,8 @@ func TestPlanBasis_SeriesSumEqualsWindow(t *testing.T) {
 		}
 		s, err := tr.CostSeries(outbound.SeriesQuery{
 			Start: now - 86400, End: now + 60, BucketSeconds: 3600, Group: "project", PlanBasis: true})
-		if err != nil || s.APITotal == nil || math.Abs(*s.APITotal-api) > 1e-9 {
-			t.Fatalf("run %d: API total beside the plan series = %v (%v), want %v", run, s.APITotal, err, api)
+		if err != nil || math.Abs(s.APITotals["proj"]-api) > 1e-9 {
+			t.Fatalf("run %d: API total beside the plan series = %v (%v), want %v", run, s.APITotals, err, api)
 		}
 		if math.Abs(plan-want) > 1e-9 {
 			t.Fatalf("run %d: plan total %v, want %v", run, plan, want)
@@ -199,7 +207,7 @@ func TestRecordSnapshot_WritesANewShareAtOnce(t *testing.T) {
 
 func TestRecordPlanUsage_RepeatsTheLastRow(t *testing.T) {
 	tr := newTestTracker(t)
-	usage := session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: 0.04}
+	usage := session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: 0.04, UncoveredUSD: 1.5}
 	if err := tr.RecordPlanUsage("s1", usage); err != nil {
 		t.Fatal(err)
 	}
@@ -219,9 +227,39 @@ func TestRecordPlanUsage_RepeatsTheLastRow(t *testing.T) {
 		t.Fatalf("rows = %+v, want 2", rows)
 	}
 	want := rows[0]
-	want.TS, want.Share = rows[1].TS, 0.04
+	want.TS, want.Share, want.Uncovered = rows[1].TS, 0.04, 1.5
 	if rows[1] != want {
-		t.Errorf("row = %+v, want the last one with the new share: %+v", rows[1], want)
+		t.Errorf("row = %+v, want the last one with the new usage: %+v", rows[1], want)
+	}
+}
+
+// What a session used in an earlier run of the daemon comes back from its rows,
+// with each share on the day of its row.
+func TestPlanUsageOf_ReadsTheRowsOfAnEarlierRun(t *testing.T) {
+	tr := newTestTracker(t)
+	day := func(n int) int64 { return time.Date(2027, 1, n, 12, 0, 0, 0, time.Local).Unix() }
+	for _, r := range []snapshotRow{
+		{TS: day(1), Cost: 2},
+		{TS: day(1), Cost: 3, Account: planTestAccount, Uncovered: 3},
+		{TS: day(1), Cost: 5, Account: planTestAccount, Uncovered: 3, Share: 0.25},
+		{TS: day(2), Cost: 9, Account: planTestAccount, Uncovered: 3, Share: 0.75},
+	} {
+		r.Session, r.Project = "s1", "proj"
+		writeRow(t, tr, "proj", r)
+	}
+	writeRow(t, tr, "proj", snapshotRow{TS: day(2), Session: "other", Project: "proj", Cost: 50, Account: planTestAccount, Share: 0.5})
+
+	got, err := tr.PlanUsageOf(planState(11, 0)) // 2 more since the last row
+	want := &session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: 0.75, UncoveredUSD: 5,
+		Days: []session.PlanDayShare{{Day: "2027-01-01", Share: 0.25}, {Day: "2027-01-02", Share: 0.5}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("usage = %+v, %v, want %+v", got, err, want)
+	}
+
+	// A last row without an account: the session turned out to be on a key.
+	writeRow(t, tr, "proj", snapshotRow{TS: day(3), Session: "s1", Project: "proj", Cost: 11})
+	if got, err := tr.PlanUsageOf(planState(11, 0)); got != nil || err != nil {
+		t.Errorf("usage after a row without an account = %+v, %v, want none", got, err)
 	}
 }
 

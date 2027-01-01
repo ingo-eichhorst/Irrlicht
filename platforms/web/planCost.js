@@ -27,20 +27,24 @@ export function planAmount(usd) {
 
 // The figure for one session: its API token price, or its share where the
 // daemon sent a priced one and the setting asks for it. `note` is the tooltip.
+// `cost_usd` is the whole figure: the share plus `uncovered_usd`, the API token
+// cost of the time without a share.
 export function sessionCost(apiUSD, planUsage, basis) {
   const api = apiUSD || 0;
   const share = planUsage?.cost_usd;
   const hasShare = typeof share === 'number';
+  const what = 'Share of the plan price, an estimate' + (planUsage?.uncovered_usd > 0
+    ? ', plus ' + planAmount(planUsage.uncovered_usd) + ' at the API token price for the time without a share' : '');
   if (basis === API_BASIS) {
     return {
       usd: api, isShare: false,
-      note: 'API token price.' + (hasShare ? ' Share of the plan price, an estimate: ' + planAmount(share) + '.' : ''),
+      note: 'API token price.' + (hasShare ? ' ' + what + ': ' + planAmount(share) + '.' : ''),
     };
   }
   if (hasShare) {
     return {
       usd: share, isShare: true,
-      note: "Share of the plan price since the account's first reading, an estimate. API token price: " + planAmount(api) + '.',
+      note: what + '. API token price: ' + planAmount(api) + '.',
     };
   }
   return {
@@ -54,9 +58,8 @@ export function sessionCost(apiUSD, planUsage, basis) {
 // The figure for a total over several sessions: a project, or a history chart.
 // The daemon sends no `planUSD` without a plan price, and one equal to `apiUSD`
 // when no session in the total has a share. Two sums of the same amounts may
-// differ in the last digits, hence the tolerance. The yield chart adds up whole
-// sessions (`wholeSessions`), so the last sentence is not true of it.
-export function totalCost(apiUSD, planUSD, basis, wholeSessions = false) {
+// differ in the last digits, hence the tolerance.
+export function totalCost(apiUSD, planUSD, basis) {
   const api = apiUSD || 0;
   const hasShare = typeof planUSD === 'number' && Math.abs(planUSD - api) > 1e-6;
   if (basis === API_BASIS) {
@@ -70,7 +73,7 @@ export function totalCost(apiUSD, planUSD, basis, wholeSessions = false) {
     return {
       usd: planUSD, isShare: true,
       note: 'Subscription sessions at their share of the plan price, an estimate. API token price: ' + planAmount(api)
-        + '.' + (wholeSessions ? '' : " Time before a session's first recorded share counts at the API token price."),
+        + '. Time without a share counts at the API token price.',
     };
   }
   return { usd: api, isShare: false, note: 'API token price. There is no share of a plan price to show.' };

@@ -7,13 +7,17 @@ struct PlanUsageInfo: Codable, Equatable {
     let accountRef: String
     /// The share of a month of the plan used so far; 0.01 is 1%.
     let monthShare: Double
-    /// That share at the plan's price. nil while the account has no price.
+    /// The API token cost of the time without a share.
+    let uncoveredUSD: Double?
+    /// The whole figure: the share at the plan's price plus `uncoveredUSD`. nil
+    /// while the account has no price.
     let costUSD: Double?
 
     enum CodingKeys: String, CodingKey {
         case provider
         case accountRef = "account_ref"
         case monthShare = "month_share"
+        case uncoveredUSD = "uncovered_usd"
         case costUSD = "cost_usd"
     }
 }
@@ -71,17 +75,26 @@ enum PlanCost {
         usd >= 100 ? String(format: "$%.0f", usd) : amount(usd)
     }
 
+    /// The amount of a group header, before its time frame. It prints "$0" when
+    /// there is data for other frames but not for this one, so the amount stays
+    /// there to click.
+    static func groupText(_ figure: Figure) -> String {
+        figure.isShare || figure.usd > 0 ? cellText(figure.usd) : "$0"
+    }
+
     /// The figure for one session: its API token price, or its share where the
     /// daemon sent a priced one and the setting asks for it.
     static func session(apiUSD: Double?, usage: PlanUsageInfo?, basis: Basis) -> Figure {
         let api = apiUSD ?? 0
+        let uncovered = usage?.uncoveredUSD ?? 0
+        let what = "Share of the plan price, an estimate"
+            + (uncovered > 0 ? ", plus \(amount(uncovered)) at the API token price for the time without a share" : "")
         if basis == .api {
-            let other = usage?.costUSD.map { " Share of the plan price, an estimate: \(amount($0))." } ?? ""
+            let other = usage?.costUSD.map { " \(what): \(amount($0))." } ?? ""
             return Figure(usd: api, isShare: false, note: "API token price." + other)
         }
         if let share = usage?.costUSD {
-            return Figure(usd: share, isShare: true,
-                          note: "Share of the plan price since the account's first reading, an estimate. API token price: \(amount(api)).")
+            return Figure(usd: share, isShare: true, note: "\(what). API token price: \(amount(api)).")
         }
         return Figure(usd: api, isShare: false,
                       note: "API token price. " + (usage == nil
@@ -92,10 +105,8 @@ enum PlanCost {
     /// The figure for a total over several sessions: a project, or a history
     /// chart. The daemon sends no `planUSD` without a plan price, and one equal
     /// to `apiUSD` when no session in the total has a share. Two sums of the
-    /// same amounts may differ in the last digits, hence the tolerance. The
-    /// yield chart adds up whole sessions (`wholeSessions`), so the last
-    /// sentence is not true of it.
-    static func total(apiUSD: Double?, planUSD: Double?, basis: Basis, wholeSessions: Bool = false) -> Figure {
+    /// same amounts may differ in the last digits, hence the tolerance.
+    static func total(apiUSD: Double?, planUSD: Double?, basis: Basis) -> Figure {
         let api = apiUSD ?? 0
         let plan = planUSD.flatMap { abs($0 - api) > 1e-6 ? $0 : nil }
         if basis == .api {
@@ -105,9 +116,9 @@ enum PlanCost {
         guard let plan else {
             return Figure(usd: api, isShare: false, note: "API token price. There is no share of a plan price to show.")
         }
-        let before = wholeSessions ? "" : " Time before a session's first recorded share counts at the API token price."
         return Figure(usd: plan, isShare: true,
-                      note: "Subscription sessions at their share of the plan price, an estimate. API token price: \(amount(api))." + before)
+                      note: "Subscription sessions at their share of the plan price, an estimate. API token price: \(amount(api))."
+                          + " Time without a share counts at the API token price.")
     }
 
     /// The tooltip of a history answer's amount, "" for a chart that shows no
@@ -117,8 +128,7 @@ enum PlanCost {
     static func historyNote(chart: HistoryChart, total: Double, apiTotal: Double?, basis: Basis) -> String {
         guard chart.followsCostBasis else { return "" }
         let onPlan = basis == .plan ? apiTotal : nil
-        return Self.total(apiUSD: onPlan ?? total, planUSD: onPlan == nil ? nil : total,
-                          basis: basis, wholeSessions: chart == .yieldRatio).note
+        return Self.total(apiUSD: onPlan ?? total, planUSD: onPlan == nil ? nil : total, basis: basis).note
     }
 
     /// A price as typed.
@@ -139,6 +149,24 @@ enum PlanCost {
         guard t.range(of: #"^[0-9]+([.,][0-9]{1,2})?$"#, options: .regularExpression) != nil,
               let usd = Double(t.replacingOccurrences(of: ",", with: ".")), usd > 0 else { return .invalid }
         return .amount(usd)
+    }
+
+    /// What a price field holds: the typed text, the saved one, and what to tell
+    /// the user about the last attempt to save.
+    struct PriceField {
+        var draft: String
+        var saved: String
+        var problem: String?
+
+        /// The text to send. nil when the saved price stands in the field, and
+        /// then there is no failed attempt left to report.
+        mutating func textToSave() -> String? {
+            guard draft != saved else {
+                problem = nil
+                return nil
+            }
+            return draft
+        }
     }
 
     /// An account in the price list: provider, plan, account. Mirrors the web's

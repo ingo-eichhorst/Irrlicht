@@ -18,6 +18,10 @@ import (
 // After that the rise counts as use outside Irrlicht.
 const planRiseGrace = 2 * time.Minute
 
+// planClockSkew is how far ahead of the clock a reading may be sampled. One
+// from a wrong clock would otherwise be its account's newest for good.
+const planClockSkew = 5 * time.Minute
+
 // ErrUnknownPlanAccount is SetPrice's answer for an account the tracker has
 // never had a reading of.
 var ErrUnknownPlanAccount = errors.New("unknown account")
@@ -26,6 +30,9 @@ var ErrUnknownPlanAccount = errors.New("unknown account")
 // the sessions that caused them, and holds the plans' prices (issue #2369).
 // session.PlanWindow has the rule for a rise, session.SplitPlanShare the one
 // for the split.
+//
+// The weights and the rises that wait are in memory only. A restart loses what
+// was open then, as a rule no more than the one step up to the next reading.
 type PlanUsageTracker struct {
 	store outbound.PlanStore
 	log   outbound.Logger
@@ -55,8 +62,10 @@ type planRise struct {
 }
 
 type planSession struct {
-	cost  float64 // API token cost at the last pass that had one
-	usage *session.PlanUsage
+	cost float64 // API token cost at the last pass that had one
+	// usage names no account until the session's own has had a reading. Until
+	// then its UncoveredUSD is the session's whole cost.
+	usage session.PlanUsage
 }
 
 // PlanAward is a share that went to a session other than the one observed.
@@ -110,10 +119,38 @@ func (t *PlanUsageTracker) Seed(states []*session.SessionState) {
 func (t *PlanUsageTracker) session(state *session.SessionState) *planSession {
 	s := t.sessions[state.SessionID]
 	if s == nil {
-		s = &planSession{cost: apiCostOf(state), usage: state.PlanUsage}
+		s = &planSession{cost: apiCostOf(state)}
+		if state.PlanUsage != nil {
+			s.usage = *state.PlanUsage
+		} else {
+			s.usage.UncoveredUSD = s.cost
+		}
 		t.sessions[state.SessionID] = s
 	}
 	return s
+}
+
+// Knows reports whether the tracker has seen the session.
+func (t *PlanUsageTracker) Knows(sessionID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sessions[sessionID] != nil
+}
+
+// BeginNew enters a session seen for the first time when it began, at the Unix
+// time began, no earlier than its account's last counted reading: all the cost
+// it already has was added since. Both times are whole seconds, and within one
+// a session can hardly have cost anything. It reports false for any other
+// session, which Observe starts from its current cost.
+func (t *PlanUsageTracker) BeginNew(sessionID string, account session.PlanAccount, began int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	a := t.accounts[account]
+	if a == nil || a.window.Minutes == 0 || began < a.window.SampledAt {
+		return false
+	}
+	t.sessions[sessionID] = &planSession{}
+	return true
 }
 
 func apiCostOf(state *session.SessionState) float64 {
@@ -125,25 +162,31 @@ func apiCostOf(state *session.SessionState) float64 {
 
 // Observe takes in the cost and the quota reading state has after a pass, and
 // sets state.PlanUsage. account is the subscription the session runs on, zero
-// for none. The awards are the shares that went to other sessions; the caller
-// stores them.
+// for none: a session that loses its account keeps the share it has, and costs
+// its API token price from there. The awards are the shares that went to other
+// sessions; the caller stores them.
 func (t *PlanUsageTracker) Observe(state *session.SessionState, account session.PlanAccount) []PlanAward {
 	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	s := t.session(state)
-	cost := apiCostOf(state)
-	added := cost - s.cost
-	if cost > 0 {
-		s.cost = cost
+	added := 0.0
+	if cost := apiCostOf(state); cost > 0 {
+		added, s.cost = cost-s.cost, cost
 	}
 
 	if account.IsZero() {
-		for _, a := range t.accounts {
+		if a := t.accounts[s.usage.Account()]; a != nil {
+			added += a.costs[state.SessionID] // no share will come for it
 			delete(a.costs, state.SessionID)
 		}
-		s.usage, state.PlanUsage = nil, nil
+		s.addUncovered(added)
+		if s.usage.MonthShare == 0 {
+			// It never used the plan, such as one that an API key pays for.
+			s.usage = session.PlanUsage{UncoveredUSD: s.usage.UncoveredUSD}
+		}
+		state.PlanUsage = t.priced(s.usage)
 		return nil
 	}
 	a := t.accounts[account]
@@ -152,13 +195,15 @@ func (t *PlanUsageTracker) Observe(state *session.SessionState, account session.
 		t.accounts[account] = a
 	}
 	a.rises = slices.DeleteFunc(a.rises, func(r planRise) bool { return now.Sub(r.at) > planRiseGrace })
-	if added > 0 {
+	if a.window.Minutes == 0 {
+		// Until the first reading, this one included, there is nothing to take
+		// a share of.
+		s.addUncovered(added)
+	} else if added > 0 {
 		a.costs[state.SessionID] += added
 	}
 	t.takeReading(a, account, state, now)
 	if a.window.Minutes == 0 {
-		// Nothing to take a share of yet.
-		clear(a.costs)
 		state.PlanUsage = nil
 		return nil
 	}
@@ -167,31 +212,48 @@ func (t *PlanUsageTracker) Observe(state *session.SessionState, account session.
 	var awards []PlanAward
 	for id, share := range a.split() {
 		to := t.sessions[id]
-		usage := to.usageOn(account).Add(day, share)
-		to.usage = &usage
+		to.usage = to.usageOn(account).Add(day, share)
 		if id != state.SessionID {
-			awards = append(awards, PlanAward{SessionID: id, Usage: usage.Priced(a.prices)})
+			awards = append(awards, PlanAward{SessionID: id, Usage: to.usage.Priced(a.prices)})
 		}
 	}
 	slices.SortFunc(awards, func(x, y PlanAward) int { return strings.Compare(x.SessionID, y.SessionID) })
 
-	usage := s.usageOn(account)
-	s.usage = &usage
-	priced := usage.Priced(a.prices)
-	state.PlanUsage = &priced
+	s.usage = s.usageOn(account)
+	state.PlanUsage = t.priced(s.usage)
 	return awards
 }
 
-// usageOn is the session's share of account so far.
+// usageOn is the session's usage of account so far.
 func (s *planSession) usageOn(account session.PlanAccount) session.PlanUsage {
-	if s.usage != nil && s.usage.Account() == account {
-		return *s.usage
+	if s.usage.Account() == account {
+		return s.usage
 	}
-	return session.PlanUsage{Provider: account.Provider, AccountRef: account.Ref}
+	return session.PlanUsage{Provider: account.Provider, AccountRef: account.Ref, UncoveredUSD: s.usage.UncoveredUSD}
+}
+
+// addUncovered counts API token cost that no share will stand for. usd is
+// negative after the session's cost fell.
+func (s *planSession) addUncovered(usd float64) {
+	s.usage.UncoveredUSD = max(0, s.usage.UncoveredUSD+usd)
+}
+
+// priced is usage at the prices known now, nil while it names no account. The
+// caller holds t.mu.
+func (t *PlanUsageTracker) priced(usage session.PlanUsage) *session.PlanUsage {
+	if usage.Account().IsZero() {
+		return nil
+	}
+	var prices session.PlanPrices
+	if a := t.accounts[usage.Account()]; a != nil {
+		prices = a.prices
+	}
+	usage = usage.Priced(prices)
+	return &usage
 }
 
 // takeReading folds the quota reading on state into a, when it is one of
-// account.
+// account and its times can be right.
 func (t *PlanUsageTracker) takeReading(a *planAccount, account session.PlanAccount, state *session.SessionState, now time.Time) {
 	if state.Metrics == nil || state.Metrics.RateLimit == nil {
 		return
@@ -201,13 +263,13 @@ func (t *PlanUsageTracker) takeReading(a *planAccount, account session.PlanAccou
 	if !ok || (session.PlanAccount{Provider: rl.Provider, Ref: rl.ConfirmedAccountRef}) != account {
 		return
 	}
+	if reading.SampledAt > now.Add(planClockSkew).Unix() || session.ResetTooFarAhead(reading.ResetsAt, now) {
+		return
+	}
 	window, rise := a.window.Advance(reading)
 	product := cmp.Or(rl.Product, rl.PlanType, a.product)
 	if window == a.window && product == a.product {
 		return
-	}
-	if a.window.Minutes == 0 {
-		clear(a.costs) // the first reading is the starting point
 	}
 	a.window, a.product = window, product
 	if rise > 0 {
@@ -276,8 +338,9 @@ func (t *PlanUsageTracker) Prices() []PlanPriceInfo {
 	return out
 }
 
-// SetPrice sets the account's monthly price from today on, or removes all its
-// prices when usd is nil. usd must be a session.ValidPlanPrice.
+// SetPrice sets the account's monthly price from today on. With usd nil it
+// removes all the account's prices, those of earlier days too, so the next
+// price entered holds for every day. usd must be a session.ValidPlanPrice.
 func (t *PlanUsageTracker) SetPrice(account session.PlanAccount, usd *float64) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -302,11 +365,10 @@ func (t *PlanUsageTracker) SetPrice(account session.PlanAccount, usd *float64) e
 func (t *PlanUsageTracker) Price(usage session.PlanUsage) session.PlanUsage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	a := t.accounts[usage.Account()]
-	if a == nil {
-		return usage.Priced(nil)
+	if p := t.priced(usage); p != nil {
+		return *p
 	}
-	return usage.Priced(a.prices)
+	return usage
 }
 
 // Pricer returns the prices for a cost query, nil while there are none.

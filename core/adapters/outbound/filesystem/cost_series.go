@@ -194,7 +194,7 @@ func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesRe
 		out.TokenSplit = &outbound.TokenSplit{}
 	}
 	if q.PlanBasis && seriesMetricIsCost(q.Metric) && t.planPrices() != nil {
-		out.APITotal = new(float64)
+		out.APITotals = map[string]float64{}
 	}
 	for i := range out.BucketStarts {
 		out.BucketStarts[i] = start + int64(i)*bucketSeconds
@@ -234,7 +234,7 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 	// so accumulateGroupedDelta doesn't need them as five separate params
 	// (go:S107).
 	sc := &seriesScanCtx{out: out, q: q, f: f, fallback: fallback}
-	if out.APITotal != nil {
+	if out.APITotals != nil {
 		sc.planPrice = t.planPrices()
 	}
 	return scanCostFile(path, func(r snapshotRow) {
@@ -270,8 +270,8 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 		if out.TokenSplit != nil {
 			accumulateTokenSplit(out.TokenSplit, f, s, cv)
 		}
-		if out.APITotal != nil {
-			*out.APITotal += max(0, cv.api-s.prevAPI)
+		if d := cv.api - s.prevAPI; out.APITotals != nil && d > 0 {
+			out.APITotals[rowKey(r, q.Group, fallback)] += d
 		}
 		s.advance(cv)
 	})

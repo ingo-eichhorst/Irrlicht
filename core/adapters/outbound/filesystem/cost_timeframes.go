@@ -209,30 +209,29 @@ func newWindowAggs(cutoffs map[string]int64) map[string]*windowAgg {
 // place of the row's own cost. It never falls, so the largest value minus the
 // baseline and the sum of the deltas are the same amount.
 type planMeter struct {
-	seen   bool
-	cost   float64 // API token cost at the last row
-	share  float64 // plan share at the last row with an account
-	priced bool    // whether any row had a price
-	total  float64
+	seen      bool
+	uncovered float64 // API token cost no share stood for at the last row
+	share     float64 // plan share at the last row with a price
+	priced    bool    // whether any row had a price
+	total     float64
 }
 
 // advance folds the session's next row in and returns the cost so far.
 func (m *planMeter) advance(r snapshotRow, planPrice outbound.PlanPricer) float64 {
-	added := r.Cost - m.cost
-	if monthly, ok := planPrice(r.Account, r.TS); ok {
+	monthly, ok := planPrice(r.Account, r.TS)
+	if ok {
 		m.priced = true
-		added = (r.Share - m.share) * monthly
+	} else {
+		r.Uncovered, r.Share = r.Cost, m.share
 	}
+	added := (r.Share-m.share)*monthly + r.Uncovered - m.uncovered
 	if m.seen && added > 0 {
 		m.total += added
 	}
 	m.seen = true
-	m.cost = r.Cost
 	// A session is bound to one account for good (session.AccountBinding), so
-	// the shares of its rows with an account are one running total.
-	if r.Account != "" {
-		m.share = r.Share
-	}
+	// its shares are one running total.
+	m.uncovered, m.share = r.Uncovered, r.Share
 	return m.total
 }
 

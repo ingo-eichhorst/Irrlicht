@@ -40,6 +40,8 @@ func (m *memPlanStore) Save(plans []session.Plan) error {
 var (
 	planAcctA = session.PlanAccount{Provider: session.ProviderAnthropic, Ref: "acct-a"}
 	planAcctB = session.PlanAccount{Provider: session.ProviderOpenAI, Ref: "acct-b"}
+	// planAcctC is a second login of planAcctA's provider.
+	planAcctC = session.PlanAccount{Provider: session.ProviderAnthropic, Ref: "acct-c"}
 )
 
 // planRig drives a PlanUsageTracker on a clock of its own. Every account has
@@ -121,17 +123,52 @@ func TestPlanUsage_TwoSessionsOfOneAccountSplitARise(t *testing.T) {
 	r.expectShare("s2", 0.02)
 }
 
+// Two logins share nothing, neither of two providers nor of the same one.
 func TestPlanUsage_TwoAccountsNeverMix(t *testing.T) {
-	r := newPlanRig(t)
-	r.observe("a", planAcctA, 0, 10)
-	r.observe("b", planAcctB, 0, 50)
-	r.observe("b", planAcctB, 9, 50)
-	r.observe("a", planAcctA, 1, 12)
-	r.expectShare("a", 0.02)
-	r.expectShare("b", 0)
-	r.observe("b", planAcctB, 9, 51)
-	r.expectShare("a", 0.02)
-	r.expectShare("b", 0.01)
+	for _, other := range []session.PlanAccount{planAcctB, planAcctC} {
+		t.Run(other.Key(), func(t *testing.T) {
+			r := newPlanRig(t)
+			r.observe("a", planAcctA, 0, 10)
+			r.observe("b", other, 0, 50)
+			r.observe("b", other, 9, 50)
+			r.observe("a", planAcctA, 1, 12)
+			r.expectShare("a", 0.02)
+			r.expectShare("b", 0)
+			r.observe("b", other, 9, 51)
+			r.expectShare("a", 0.02)
+			r.expectShare("b", 0.01)
+
+			usd := 100.0
+			if err := r.tr.SetPrice(planAcctA, &usd); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := r.tr.Pricer()(other.Key(), r.now.Unix()); ok {
+				t.Errorf("the price of acct-a holds for %s too: %v", other.Key(), got)
+			}
+		})
+	}
+}
+
+// A reading from a wrong clock, or with a reset no window can have, would be
+// the newest one of its account for good.
+func TestPlanUsage_IgnoresAReadingFromTheFuture(t *testing.T) {
+	for name, spoil := range map[string]func(*session.RateLimitSnapshot){
+		"sampled ten minutes ahead": func(rl *session.RateLimitSnapshot) { rl.SampledAt += 600 },
+		"reset two years ahead":     func(rl *session.RateLimitSnapshot) { rl.Windows[0].ResetsAt += 2 * 365 * 86400 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.observe("s1", planAcctA, 0, 10)
+			s := r.states["s1"]
+			bad := planLimit(planAcctA, r.now.Unix()+1, 90)
+			spoil(bad)
+			s.Metrics = &session.SessionMetrics{EstimatedCostUSD: 1, RateLimit: bad}
+			r.tr.Observe(s, planAcctA)
+			r.expectShare("s1", 0)
+			r.observe("s1", planAcctA, 2, 12)
+			r.expectShare("s1", 0.02)
+		})
+	}
 }
 
 // A cost that arrives up to two minutes after the rise still gets it; later
@@ -353,12 +390,14 @@ type planMetrics struct {
 	emptyMetrics
 	mu     sync.Mutex
 	byPath map[string]session.SessionMetrics
+	// arrangement is who pays for a path's session, when the test sets it.
+	arrangement map[string]string
 }
 
 func (m *planMetrics) set(path string, cost float64, rl *session.RateLimitSnapshot) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.byPath[path] = session.SessionMetrics{EstimatedCostUSD: cost, RateLimit: rl}
+	m.byPath[path] = session.SessionMetrics{EstimatedCostUSD: cost, RateLimit: rl, BillingArrangement: m.arrangement[path]}
 }
 
 func (m *planMetrics) ComputeMetrics(path, _ string) (*session.SessionMetrics, error) {
@@ -370,6 +409,7 @@ func (m *planMetrics) ComputeMetrics(path, _ string) (*session.SessionMetrics, e
 
 type planDetectorRig struct {
 	t       *testing.T
+	reader  *fakeAccountReader
 	d       *SessionDetector
 	repo    *filesystem.SessionRepository
 	costs   *filesystem.CostTracker
@@ -388,9 +428,9 @@ func newPlanDetectorRig(t *testing.T) *planDetectorRig {
 	clock := func() time.Time { return r.now }
 	r.d = NewSessionDetector(nil, SessionDetectorDeps{
 		Repo: r.repo, Log: bornLog{}, Git: lostUpdateGit{}, Metrics: r.metrics, Broadcaster: r.push})
-	reader := &fakeAccountReader{granted: true, start: r.now.Unix()}
-	reader.set(planAcctA.Ref, r.now.Unix()-3600)
-	r.d.SetAccountBinder(NewAccountBinder(map[string]outbound.SessionAccountReader{"claude-code": reader}, &memHomeStore{}, bornLog{}, clock))
+	r.reader = &fakeAccountReader{granted: true, start: r.now.Unix()}
+	r.reader.set(planAcctA.Ref, r.now.Unix()-3600)
+	r.d.SetAccountBinder(NewAccountBinder(map[string]outbound.SessionAccountReader{"claude-code": r.reader}, &memHomeStore{}, bornLog{}, clock))
 	plans := NewPlanUsageTracker(filesystem.NewPlanStore(t.TempDir()), bornLog{}, clock)
 	r.d.SetPlanUsageTracker(plans)
 	r.costs.SetPlanPrices(plans.Pricer)
@@ -412,11 +452,14 @@ func (r *planDetectorRig) add(id string) {
 }
 
 // pass runs one activity pass with the given API token cost and a reading of
-// percent.
+// percent (none when percent < 0).
 func (r *planDetectorRig) pass(id string, cost, percent float64) {
 	r.now = r.now.Add(time.Second)
-	rl := planLimit(session.PlanAccount{Provider: planAcctA.Provider}, r.now.Unix(), percent)
-	rl.Windows[0].ResetsAt = r.now.Unix() + 20*86400
+	var rl *session.RateLimitSnapshot
+	if percent >= 0 {
+		rl = planLimit(session.PlanAccount{Provider: planAcctA.Provider}, r.now.Unix(), percent)
+		rl.Windows[0].ResetsAt = r.now.Unix() + 20*86400
+	}
 	r.metrics.set(r.path(id), cost, rl)
 	r.d.processActivity(agent.Identity{Name: "claude-code"}, agent.Event{SessionID: id, TranscriptPath: r.path(id)}, passOrigin{})
 }
@@ -486,6 +529,37 @@ func TestDetector_StoresTheSharesOfAllSessions(t *testing.T) {
 	}
 }
 
+// An old session continued after a daemon restart goes on from the share in the
+// cost log: neither its row nor the project total charges its past twice.
+func TestDetector_ContinuedSessionKeepsItsShare(t *testing.T) {
+	r := newPlanDetectorRig(t)
+	r.add("s1")
+	r.pass("s1", 0, 10)
+	price := 100.0
+	if err := r.d.SetPlanPrice(planAcctA, &price); err != nil {
+		t.Fatal(err)
+	}
+	r.pass("s1", 50, 12)
+	r.expectCost("s1", 2)
+	if err := r.repo.Delete("s1"); err != nil {
+		t.Fatal(err)
+	}
+	// A new daemon knows neither the session nor the last row of it.
+	r.d.planUsage.sessions = map[string]*planSession{}
+	r.costs = filesystem.NewCostTrackerWithDir(r.costs.Dir())
+	r.costs.SetPlanPrices(r.d.planUsage.Pricer)
+	r.d.SetCostTracker(r.costs)
+
+	r.add("s1")
+	r.pass("s1", 53, 12)
+	r.expectCost("s1", 5) // $3 were added before the tracker saw it again
+	if got := r.planTotal(); math.Abs(got-5) > 1e-9 {
+		t.Errorf("plan total = %v, want 5", got)
+	}
+	r.pass("s1", 54, 13)
+	r.expectCost("s1", 6)
+}
+
 // A session that is gone when its rise arrives keeps its part in the cost log.
 func TestDetector_WritesTheShareOfAnEndedSession(t *testing.T) {
 	r := newPlanDetectorRig(t)
@@ -511,14 +585,52 @@ func TestDetector_WritesTheShareOfAnEndedSession(t *testing.T) {
 	}
 }
 
-// A session's very first pass already carries its plan usage.
+// A session whose first turn is complete when it is first seen has added all of
+// its cost since the last counted reading, unless it began before that.
+func TestDetector_CostOfASessionFirstSeenWithATurn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		began   time.Duration // after the last counted reading
+		percent float64       // the new session's own reading
+		want    float64
+	}{
+		"began after the reading, with a reading of its own": {2 * time.Second, 14, 2},
+		"began after the reading, without one":               {2 * time.Second, -1, 2},
+		"began in the second of the reading":                 {0, -1, 2},
+		"an old session continued":                           {-time.Minute, -1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanDetectorRig(t)
+			r.add("s1")
+			r.pass("s1", 0, 10)
+			counted := r.now
+			price := 100.0
+			if err := r.d.SetPlanPrice(planAcctA, &price); err != nil {
+				t.Fatal(err)
+			}
+			r.pass("s1", 0.5, 10)
+			r.now = r.now.Add(time.Second)
+			r.reader.start = counted.Add(tc.began).Unix()
+			r.add("new")
+			r.pass("new", 0.5, tc.percent)
+			r.pass("s1", 0.5, 14)
+			r.expectCost("s1", 4-tc.want)
+			if u := r.usage("new"); u == nil || math.Abs(u.MonthShare*100-tc.want) > 1e-9 {
+				t.Errorf("plan usage of the new session = %+v, want a share of %v%%", u, tc.want)
+			}
+		})
+	}
+}
+
+// A session's very first pass already carries its plan usage, and the cost it
+// has then is a weight like any later one.
 func TestDetector_NewSessionGetsPlanUsage(t *testing.T) {
 	r := newPlanDetectorRig(t)
 	r.add("s1")
 	r.pass("s1", 0, 10)
-	r.metrics.set(r.path("new"), 0, nil)
+	r.reader.start = r.now.Unix() + 1
 	state := &session.SessionState{
 		SessionID: "new", Adapter: "claude-code", State: session.StateReady, ProjectName: "proj",
+		FirstSeen: r.now.Unix() + 2, Metrics: &session.SessionMetrics{EstimatedCostUSD: 0.5},
 		AccountBinding: &session.AccountBinding{Decided: true, Ref: planAcctA.Ref},
 	}
 	if !r.d.finalizeNewSession(agent.Identity{Name: "claude-code"}, agent.Event{SessionID: "new"}, state, false) {
@@ -527,14 +639,60 @@ func TestDetector_NewSessionGetsPlanUsage(t *testing.T) {
 	if u := r.usage("new"); u.Account() != planAcctA {
 		t.Errorf("plan usage of a new session = %+v, want one of acct-a", u)
 	}
+	r.pass("s1", 0, 14)
+	if u := r.usage("new"); u == nil || math.Abs(u.MonthShare-0.04) > 1e-9 {
+		t.Errorf("plan usage of the new session = %+v, want the whole rise of 0.04", u)
+	}
+}
+
+// codexAccountReader is fakeAccountReader for Codex's login.
+type codexAccountReader struct{ *fakeAccountReader }
+
+func (codexAccountReader) Provider() string { return session.ProviderOpenAI }
+
+// An API-billed session in a logged-in home takes no part, and its subagents,
+// which report nothing themselves, follow it.
+func TestDetector_ChildOfAnAPIBilledSessionHasNoShare(t *testing.T) {
+	r := newPlanDetectorRig(t)
+	r.add("s1")
+	r.pass("s1", 0, 10)
+	r.metrics.arrangement = map[string]string{r.path("key"): session.BillingArrangementBYOK}
+	r.add("key")
+	r.add("child")
+	child, err := r.repo.Load("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.ParentSessionID = "key"
+	if err := r.repo.Save(child); err != nil {
+		t.Fatal(err)
+	}
+	r.pass("key", 0, -1)
+	r.pass("child", 0, -1)
+	r.pass("key", 9, -1)
+	r.pass("child", 18, -1)
+	r.pass("s1", 3, 20)
+	if u := r.usage("s1"); u == nil || math.Abs(u.MonthShare-0.1) > 1e-9 {
+		t.Errorf("plan usage of the subscription session = %+v, want the whole rise of 0.1", u)
+	}
+	for _, id := range []string{"key", "child"} {
+		if u := r.usage(id); u != nil {
+			t.Errorf("plan usage of %s = %+v, want none", id, u)
+		}
+	}
 }
 
 func TestAccountBinder_PlanAccountOf(t *testing.T) {
 	g := newBinderRig(90)
 	g.now = 200
+	g.b.readers["codex"] = codexAccountReader{g.r}
 	bound := &session.AccountBinding{Decided: true, Ref: "acct-a"}
 	quota := func(provider string) *session.SessionMetrics {
 		return &session.SessionMetrics{RateLimit: &session.RateLimitSnapshot{Provider: provider}}
+	}
+	billed := func(m *session.SessionMetrics) *session.SessionMetrics {
+		m.BillingArrangement = session.BillingArrangementBYOK
+		return m
 	}
 	override := &session.RouteObservation{Status: session.RouteObserved}
 	for name, tc := range map[string]struct {
@@ -544,6 +702,10 @@ func TestAccountBinder_PlanAccountOf(t *testing.T) {
 		"own quota":                     {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Metrics: quota(session.ProviderAnthropic)}, "acct-a"},
 		"own quota behind an override":  {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Metrics: quota(session.ProviderAnthropic), Route: override}, "acct-a"},
 		"no quota of its own":           {session.SessionState{Adapter: "claude-code", AccountBinding: bound}, "acct-a"},
+		"billed to a key":               {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Metrics: billed(&session.SessionMetrics{})}, ""},
+		"own quota beats the key":       {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Metrics: billed(quota(session.ProviderAnthropic))}, "acct-a"},
+		"codex with its quota":          {session.SessionState{Adapter: "codex", AccountBinding: bound, Metrics: quota(session.ProviderOpenAI)}, "acct-a"},
+		"codex without a quota":         {session.SessionState{Adapter: "codex", AccountBinding: bound}, ""},
 		"no quota, other endpoint":      {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Route: override}, ""},
 		"quota of another provider":     {session.SessionState{Adapter: "claude-code", AccountBinding: bound, Metrics: quota(session.ProviderZai)}, ""},
 		"not bound":                     {session.SessionState{Adapter: "claude-code"}, ""},
@@ -552,14 +714,14 @@ func TestAccountBinder_PlanAccountOf(t *testing.T) {
 		"adapter without a reader":      {session.SessionState{Adapter: "aider", AccountBinding: bound}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := g.b.PlanAccountOf(&tc.state)
+			got := g.b.PlanAccountOf(&tc.state, nil)
 			if got.IsZero() != (tc.want == "") || (tc.want != "" && got.Ref != tc.want) {
 				t.Errorf("PlanAccountOf = %+v, want ref %q", got, tc.want)
 			}
 		})
 	}
 	var none *AccountBinder
-	if got := none.PlanAccountOf(&session.SessionState{AccountBinding: bound}); !got.IsZero() {
+	if got := none.PlanAccountOf(&session.SessionState{AccountBinding: bound}, nil); !got.IsZero() {
 		t.Errorf("nil binder gave %+v", got)
 	}
 }

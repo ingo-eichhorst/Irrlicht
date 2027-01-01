@@ -28,7 +28,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
 | Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup_http.go:127` | None |
 | Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:246`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
-| Changing a plan price | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/plan_prices.go:45`, line 46 | `TestPlanPrices_Refusals` (`core/cmd/irrlichd/plan_prices_test.go:119`) |
+| Changing a plan price | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/plan_prices.go:45`, line 46 | `TestPlanPrices_Refusals` (`core/cmd/irrlichd/plan_prices_test.go:120`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -62,7 +62,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Daemon log | Folder `0700`, file `0600` | `core/adapters/outbound/logging/logger.go:58`, line 66 | `TestLogger_FilePermissions` (`core/adapters/outbound/logging/logger_test.go:105`) |
 | Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
 | `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
-| `plans.json`: prices entered for a plan, account id and plan name | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/plan_store.go:57`, line 64 | `TestPlanStore_RoundTrip` (`core/adapters/outbound/filesystem/plan_cost_test.go:228`) pins the file |
+| `plans.json`: prices entered for a plan, account id and plan name | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/plan_store.go:57`, line 64 | `TestPlanStore_RoundTrip` (`core/adapters/outbound/filesystem/plan_cost_test.go:266`) pins the file |
 | Daemon socket folder | `0700` | `core/cmd/irrlichd/startup_http.go:137` | None |
 | Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
 

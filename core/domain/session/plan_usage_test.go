@@ -51,13 +51,40 @@ func TestPlanWindowAdvance(t *testing.T) {
 			planReading(thirtyDay, 120, 20*planDay, 11), planReading(thirtyDay, 180, 20*planDay, 12)}, 2},
 		{"an older reading is ignored, higher or not", []*RateLimitSnapshot{
 			planReading(thirtyDay, 100, 20*planDay, 10), planReading(thirtyDay, 50, 20*planDay, 15)}, 0},
+		// SampledAt is a whole second, and two sessions can report within one.
+		{"of two readings in one second the higher one counts", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 20*planDay, 10), planReading(thirtyDay, 60, 20*planDay, 11),
+			planReading(thirtyDay, 60, 20*planDay, 13)}, 3},
+		{"of two readings in one second the lower one changes nothing", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 20*planDay, 10), planReading(thirtyDay, 60, 20*planDay, 13),
+			planReading(thirtyDay, 60, 20*planDay, 11), planReading(thirtyDay, 60, 20*planDay, 13)}, 3},
+		{"old and new window in one second, old first", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 100, 90), planReading(thirtyDay, 60, 100, 92),
+			planReading(thirtyDay, 60, 100+30*planDay, 3)}, 5},
+		{"old and new window in one second, new first", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 100, 90), planReading(thirtyDay, 60, 100+30*planDay, 3),
+			planReading(thirtyDay, 60, 100, 92)}, 3},
+		{"two window lengths in one second, short first", []*RateLimitSnapshot{
+			planReading(sevenDays, 0, week, 20), planReading(fiveHours, 60, planHour, 90),
+			planReading(sevenDays, 60, week, 21)}, 10080.0 / 43830},
+		{"two window lengths in one second, long first", []*RateLimitSnapshot{
+			planReading(sevenDays, 0, week, 20), planReading(sevenDays, 60, week, 21),
+			planReading(fiveHours, 60, planHour, 90)}, 10080.0 / 43830},
 		{"a jittering reset time is the same window", []*RateLimitSnapshot{
-			planReading(thirtyDay, 0, 20*planDay, 10), planReading(thirtyDay, 60, 20*planDay+90, 11),
-			planReading(thirtyDay, 120, 20*planDay-90, 12)}, 2},
-		{"a reset time just under half a window later is the same window", []*RateLimitSnapshot{
-			planReading(thirtyDay, 0, 10*planDay, 10), planReading(thirtyDay, 60, 25*planDay-1, 11)}, 1},
-		{"a reset time half a window later is the next window", []*RateLimitSnapshot{
-			planReading(thirtyDay, 0, 10*planDay, 10), planReading(thirtyDay, 60, 25*planDay, 11)}, 11},
+			planReading(sevenDays, 0, week, 10), planReading(sevenDays, 60, week+60, 11),
+			planReading(sevenDays, 120, week+237, 12), planReading(sevenDays, 180, week, 13)}, 3 * 10080.0 / 43830},
+		{"a reset time one hour away is the same window", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 10*planDay, 10), planReading(thirtyDay, 60, 10*planDay+planHour, 11),
+			planReading(thirtyDay, 120, 10*planDay, 12)}, 2},
+		{"a reset time over an hour later is the next window", []*RateLimitSnapshot{
+			planReading(thirtyDay, 0, 10*planDay, 10), planReading(thirtyDay, 60, 10*planDay+planHour+1, 11)}, 11},
+		{"a window that ended early is over", []*RateLimitSnapshot{
+			planReading(sevenDays, 0, week, 23), planReading(sevenDays, 60, week+53*planHour, 0),
+			planReading(sevenDays, 120, week+53*planHour, 3)}, 3 * 10080.0 / 43830},
+		// An idle session goes on reporting it with a new sample time.
+		{"the window that ended early does not come back", []*RateLimitSnapshot{
+			planReading(sevenDays, 0, week, 23), planReading(sevenDays, 60, week+53*planHour, 3),
+			planReading(sevenDays, 120, week, 24), planReading(sevenDays, 180, week+53*planHour, 4)}, 4 * 10080.0 / 43830},
 		{"the window before does not count", []*RateLimitSnapshot{
 			planReading(thirtyDay, 0, 20*planDay, 10), planReading(thirtyDay, 60, 5*planDay, 95)}, 0},
 		{"a window that is already over does not count", []*RateLimitSnapshot{

@@ -45,8 +45,9 @@ type SeriesQuery struct {
 // false when no price is known.
 //
 // It defines the plan basis: between two rows of a session counts the share of
-// the plan used since the last row that had one, at the later row's price;
-// where ok is false, the API token cost.
+// the plan used since, at the later row's price, plus the API token cost since
+// that no share covers (session.PlanUsage.UncoveredUSD); where ok is false, the
+// whole API token cost.
 type PlanPricer func(account string, at int64) (monthlyUSD float64, ok bool)
 
 // WindowCosts is CostTracker.CostsInWindows' answer: USD per timeframe and
@@ -82,9 +83,9 @@ type CostSeriesResult struct {
 	ByKey         map[string][]float64 `json:"by_key"`
 	Totals        map[string]float64   `json:"totals"`
 	TokenSplit    *TokenSplit          `json:"token_split,omitempty"`
-	// APITotal is the sum of Totals at the API token cost. Set on the plan
-	// basis while a plan price is known, nil otherwise (issue #2369).
-	APITotal *float64 `json:"api_total,omitempty"`
+	// APITotals is Totals at the API token cost. Set on the plan basis while a
+	// plan price is known, nil otherwise (issue #2369).
+	APITotals map[string]float64 `json:"api_totals,omitempty"`
 }
 
 // CostTracker persists per-session cost/token snapshots so clients can query
@@ -101,9 +102,14 @@ type CostTracker interface {
 
 	// RecordPlanUsage appends a row for a session the daemon has already
 	// removed, which got a share of its subscription afterwards (issue #2369).
-	// Everything but the share repeats the session's last row; without one it
-	// is a no-op.
+	// Everything but the plan usage repeats the session's last row; without one
+	// it is a no-op.
 	RecordPlanUsage(sessionID string, usage session.PlanUsage) error
+
+	// PlanUsageOf returns what the rows of an earlier run say state has used of
+	// its subscription, nil when they name none (issue #2369). The API token
+	// cost state has added since the last of them counts as uncovered.
+	PlanUsageOf(state *session.SessionState) (*session.PlanUsage, error)
 
 	// CostsInWindows returns per-timeframe cost maps in a single pass over
 	// each cost file. The returned map keys mirror the caller-supplied

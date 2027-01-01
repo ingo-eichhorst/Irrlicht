@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WEB_DIR } from './shippedFiles.testutil.js'
+import cases from './snapshots/planCostCases.json'
 
 // Issue #2369 on the real page: the shipped markup, the setting, the price
 // fields and every cost that follows them. The daemon is a stand-in that
@@ -14,6 +15,7 @@ const daemon = {
   price: 100,
   putStatus: 200,
   lists: true,
+  sharesSent: true,
   requests: [],
   sessions() {
     const priced = this.price !== null
@@ -21,7 +23,8 @@ const daemon = {
       groups: [
         { name: 'alpha',
           agents: [{ session_id: 's1', state: 'ready', project_name: 'alpha', adapter: 'claude-code', first_seen: 1,
-            metrics: { estimated_cost_usd: 12.34 }, plan_usage: priced ? { ...USAGE, cost_usd: this.price / 100 } : USAGE }],
+            metrics: { estimated_cost_usd: 12.34 },
+            ...(this.sharesSent ? { plan_usage: priced ? { ...USAGE, cost_usd: this.price / 100 } : USAGE } : {}) }],
           costs: { day: 12.34 }, ...(priced ? { plan_costs: { day: this.price / 100 } } : {}) },
         { name: 'beta',
           agents: [{ session_id: 's2', state: 'ready', project_name: 'beta', adapter: 'pi', first_seen: 2,
@@ -80,7 +83,7 @@ beforeAll(async () => {
   await settle()
 })
 beforeEach(async () => {
-  Object.assign(daemon, { price: 100, putStatus: 200, lists: true })
+  Object.assign(daemon, { price: 100, putStatus: 200, lists: true, sharesSent: true })
   const irr = await import('./irrlicht.js')
   await irr.rehydratePoll()
   await openSettings()
@@ -104,6 +107,14 @@ describe('the cost of subscription sessions (#2369)', () => {
     expect(JSON.parse(localStorage.getItem('irrlicht_settings')).subscriptionCostBasis).toBe('api')
   })
 
+  test('a figure of 0 is printed alike in a row and in a group', async () => {
+    const irr = await import('./irrlicht.js')
+    daemon.price = 0
+    await irr.rehydratePoll()
+    expect(rowCost('s1').textContent).toBe(cases.sessions.find((c) => c.usd === 0).text)
+    expect(groupCost(0).textContent).toBe(cases.totals.find((c) => c.usd === 0).text + '/d')
+  })
+
   test('a poll takes plan costs over, and their absence too', async () => {
     const irr = await import('./irrlicht.js')
     daemon.price = 200
@@ -112,6 +123,23 @@ describe('the cost of subscription sessions (#2369)', () => {
     daemon.price = null
     await irr.rehydratePoll()
     expect(groupCost(0).textContent).toBe('$12.34/d')
+  })
+
+  // The daemon leaves plan_usage out once the account is lost (a changed login,
+  // a withdrawn consent) and the session had no share.
+  test('a share that the daemon no longer sends is gone, by push and by poll', async () => {
+    const irr = await import('./irrlicht.js')
+    const { plan_usage: _, ...plain } = daemon.sessions().groups[0].agents[0]
+    expect(rowCost('s1').textContent).toBe('$1.00')
+    irr.dispatchRawFrame({ type: 'session_updated', session: plain })
+    expect(rowCost('s1').textContent).toBe('$12.34')
+    expect(rowCost('s1').title).toContain('No share of a plan is recorded for this session.')
+
+    await irr.rehydratePoll()
+    expect(rowCost('s1').textContent).toBe('$1.00')
+    daemon.sharesSent = false
+    await irr.rehydratePoll()
+    expect(rowCost('s1').textContent).toBe('$12.34')
   })
 
   test('the history asks for the plan basis, and again when the setting changes', async () => {

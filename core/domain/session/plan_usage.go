@@ -19,6 +19,15 @@ const (
 	// minPlanRise is the smallest rise, in percentage points, that counts as
 	// one. Providers send 14.000000000000002 for 14 (RateLimitWindow).
 	minPlanRise = 0.001
+	// planResetTolerance is how many seconds the reset times of two readings of
+	// one window may differ. It is not a part of the window's length, because a
+	// 7-day window can end days early. Measured on 2027-01-01 by comparing the
+	// reset times of neighbouring readings, 35,624 seven-day ones from the Codex
+	// session files of one host: 33,001 pairs had the same time, 2,561 differed
+	// by up to 5 s, 9 by up to 60 s, 1 by up to 10 minutes, and 51 by more than
+	// an hour. Inside one window the time stayed within 237 s of its first value.
+	// How much Claude's reset time jitters has not been measured.
+	planResetTolerance = 60 * 60
 )
 
 // PlanAccount is one subscription login: the billing provider and the
@@ -37,6 +46,12 @@ func (a PlanAccount) Key() string {
 		return ""
 	}
 	return a.Provider + "/" + a.Ref
+}
+
+// PlanAccountOfKey is the account whose Key is key.
+func PlanAccountOfKey(key string) PlanAccount {
+	provider, ref, _ := strings.Cut(key, "/")
+	return PlanAccount{Provider: provider, Ref: ref}
 }
 
 // Plan is the subscription behind one account.
@@ -95,11 +110,13 @@ func (w PlanWindow) months() float64 {
 // between the two as a share of a month of the plan, 0 when there is none.
 //
 //   - The first reading only sets the starting point.
-//   - A reading that is not newer, or not higher than the highest one seen in
-//     its window, changes nothing: the readings of one account arrive through
-//     several sessions and out of order.
-//   - A reset time at least half a window later is the next window, which
-//     starts at 0; one at least half a window earlier is the window before.
+//   - A reading that is older, or not higher than the highest one seen in its
+//     window, changes nothing: the readings of one account arrive through
+//     several sessions and out of order. One of the same second counts like a
+//     newer one.
+//   - A reset time more than planResetTolerance later is the next window, which
+//     starts at 0. One that much earlier is an earlier window, which an idle
+//     session goes on reporting with a new sample time; it changes nothing.
 //   - A longer window takes over as a new starting point. A shorter one does
 //     so only once the longer one is over, because a provider may leave a
 //     window out of a reading.
@@ -107,7 +124,7 @@ func (w PlanWindow) Advance(next PlanWindow) (PlanWindow, float64) {
 	if w.Minutes == 0 {
 		return next, 0
 	}
-	if next.SampledAt <= w.SampledAt {
+	if next.SampledAt < w.SampledAt {
 		return w, 0
 	}
 	// Codex reports 299 and 10079 for 300 and 10080 (RateLimitWindow).
@@ -117,13 +134,12 @@ func (w PlanWindow) Advance(next PlanWindow) (PlanWindow, float64) {
 	case longer < -1:
 		return w, 0
 	}
-	half := int64(w.Minutes) * 60 / 2
 	moved := next.ResetsAt - w.ResetsAt
-	if moved <= -half {
+	if moved < -planResetTolerance {
 		return w, 0
 	}
 	counted := w.UsedPercent
-	if moved >= half {
+	if moved > planResetTolerance {
 		counted = 0
 	} else if next.UsedPercent-counted < minPlanRise {
 		return w, 0
@@ -158,8 +174,11 @@ type PlanUsage struct {
 	// Days splits MonthShare by the local day it was counted on, so that a
 	// price entered or changed later prices each day on its own.
 	Days []PlanDayShare `json:"days,omitempty"`
-	// CostUSD is the share at the prices of its days; nil while no price is
-	// known for the account.
+	// UncoveredUSD is the API token cost no share stands for: what the session
+	// cost before its account's first reading and after it lost the account.
+	UncoveredUSD float64 `json:"uncovered_usd,omitempty"`
+	// CostUSD is what the session costs: the share at the prices of its days
+	// plus UncoveredUSD. nil while no price is known for the account.
 	CostUSD *float64 `json:"cost_usd,omitempty"`
 }
 
@@ -195,7 +214,7 @@ func (u PlanUsage) Priced(prices PlanPrices) PlanUsage {
 	if len(prices) == 0 {
 		return u
 	}
-	var usd float64
+	usd := u.UncoveredUSD
 	for _, d := range u.Days {
 		monthly, _ := prices.On(d.Day)
 		usd += d.Share * monthly
