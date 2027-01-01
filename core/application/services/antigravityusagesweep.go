@@ -6,6 +6,7 @@ package services
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"irrlicht/core/adapters/outbound/antigravityusage"
@@ -54,8 +55,16 @@ type AntigravityUsageSweeperDeps struct {
 // process of its own, and nothing says that it uses agy's login). And its model is
 // one of a pool the answer has a limit for. A tick without such a session does not
 // run agy.
+//
+// Nor does a tick on which none of them was in use lately: a limit changes when it
+// is used, and an answer in Google's forum calls automated polling a risk
+// (docs/providers/catalog.md). Only the first run after a grant or a start of the
+// daemon needs no use (PollRequest.Idle).
 type AntigravityUsageSweeper struct {
 	deps AntigravityUsageSweeperDeps
+	// used is every session of the last tick, nil before the first. Like the rest
+	// it is touched only from the sweep goroutine.
+	used map[string]sessionUse
 	// failing is the kind of each pool's current failure streak and grants the
 	// grant they belong to, listFailing marks a session-listing streak; each
 	// streak is logged once. All are touched only from the sweep goroutine.
@@ -63,6 +72,21 @@ type AntigravityUsageSweeper struct {
 	grants      int64
 	listFailing bool
 }
+
+// sessionUse is when the sweep saw a session's transcript grow. events is the
+// session's EventCount then, which rises with each pass that found the transcript
+// grown and with nothing else (finalizeActivityPass). UpdatedAt would not do: a
+// start of the daemon renews it on an idle session (PIDManager.backfillRoute, while
+// the endpoint permission is not granted).
+type sessionUse struct {
+	events int
+	at     time.Time
+}
+
+// antigravityUseWindow is how long after its last growth a session counts as in use.
+// It is longer than pollFreshWindow, so that agy runs at least once more after the
+// last turn.
+const antigravityUseWindow = 10 * time.Minute
 
 // NewAntigravityUsageSweeper builds a sweeper; Run starts it.
 func NewAntigravityUsageSweeper(deps AntigravityUsageSweeperDeps) *AntigravityUsageSweeper {
@@ -99,18 +123,42 @@ func (s *AntigravityUsageSweeper) RunOnce(ctx context.Context) {
 	if !s.deps.Granted() {
 		s.deps.Poller.Forget(AntigravityUsageKey())
 	}
+	s.noteUse(sessions)
+	idle := !slices.ContainsFunc(sessions, func(st *session.SessionState) bool {
+		return s.inUse(st) && s.poolOf(st) != antigravityusage.PoolNone
+	})
 	readings := map[antigravityusage.Pool]*session.RateLimitSnapshot{antigravityusage.PoolNone: nil}
 	for _, st := range sessions {
 		pool := s.poolOf(st)
 		if _, asked := readings[pool]; !asked {
-			readings[pool] = s.reading(ctx, pool, st.SessionID)
+			readings[pool] = s.reading(ctx, pool, st.SessionID, idle)
 		}
 		// A daemon that stops during the run changes nothing.
 		if ctx.Err() != nil {
 			return
 		}
-		s.reconcile(st, readings[pool])
+		s.reconcile(st, pool, readings[pool])
 	}
+}
+
+// noteUse compares each session's EventCount with the last tick's. A session that was
+// not there then was just opened or begun, which is use. On the first tick nothing is:
+// the daemon may have started long after the last turn.
+func (s *AntigravityUsageSweeper) noteUse(sessions []*session.SessionState) {
+	now, used := s.deps.Poller.now(), make(map[string]sessionUse, len(sessions))
+	for _, st := range sessions {
+		use, known := s.used[st.SessionID]
+		if s.used != nil && (!known || use.events != st.EventCount) {
+			use.at = now
+		}
+		use.events = st.EventCount
+		used[st.SessionID] = use
+	}
+	s.used = used
+}
+
+func (s *AntigravityUsageSweeper) inUse(st *session.SessionState) bool {
+	return s.deps.Poller.now().Sub(s.used[st.SessionID].at) < antigravityUseWindow
 }
 
 // list is every live top-level Antigravity session, of the CLI and of the desktop
@@ -148,8 +196,8 @@ func (s *AntigravityUsageSweeper) poolOf(st *session.SessionState) antigravityus
 }
 
 // reading is what the poller has now for pool, or nil. sessionID is the session it
-// is asked for, carried for attribution only.
-func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityusage.Pool, sessionID string) *session.RateLimitSnapshot {
+// is asked for, carried for attribution only. idle is PollRequest.Idle.
+func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityusage.Pool, sessionID string, idle bool) *session.RateLimitSnapshot {
 	snap, err := refreshPlan(ctx, s.deps.Poller, PollRequest{
 		Key:            AntigravityUsageKey(),
 		SessionID:      sessionID,
@@ -157,6 +205,7 @@ func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityu
 		Resolver:       antigravityusage.NoCredential{},
 		Transport:      s.deps.Transport,
 		DestinationKey: antigravityusage.DestinationKey,
+		Idle:           idle,
 	}, "the Antigravity plan usage", func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error) {
 		return antigravityusage.BuildSnapshot(body, pool, fetchedAt)
 	})
@@ -164,11 +213,17 @@ func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityu
 	return snap
 }
 
-// reconcile shows snap on st, or with no snap clears the Google reading st carries,
-// wherever that came from.
-func (s *AntigravityUsageSweeper) reconcile(st *session.SessionState, snap *session.RateLimitSnapshot) {
+// reconcile shows snap, the reading of st's pool, on st, or with no snap clears the
+// Google reading st carries, wherever that came from. A session that is not in use
+// keeps a reading of its pool until there is a good one: a failed run was not about
+// it. If a window resets meanwhile, the clients draw the reading as out of date.
+func (s *AntigravityUsageSweeper) reconcile(st *session.SessionState, pool antigravityusage.Pool, snap *session.RateLimitSnapshot) {
 	listed := listedProviderSnapshot(st, session.ProviderGoogle)
 	if snap == nil && listed == nil {
+		return
+	}
+	failed := snap == nil || snap.RetrievalFailure != ""
+	if failed && pool != antigravityusage.PoolNone && listed != nil && listed.QuotaID == string(pool) && !s.inUse(st) {
 		return
 	}
 	if snap != nil && listed != nil && sameRateLimitReading(listed, snap) {

@@ -51,7 +51,8 @@ type antigravityUsage struct {
 
 // antigravityUsageSweepInterval bounds how long a revoked reading stays on a
 // session (the permission text says "within a minute"). It is not how often agy
-// runs: the poller serves a reading for its 5-minute fresh window.
+// runs: the poller serves a reading for its 5-minute fresh window, and for longer
+// while no conversation is in use.
 const antigravityUsageSweepInterval = time.Minute
 
 // sweeper builds the sweep over these parts, gated on the permission as perms

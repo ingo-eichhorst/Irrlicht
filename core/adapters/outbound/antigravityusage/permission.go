@@ -12,16 +12,18 @@ const Name = "antigravity-plan-quota"
 
 // Permission text. What it says is what the code does: the command and its folders
 // are program.go's and installed.go's, what is kept is answerJSON, the intervals are
-// the AccountPoller's, the sessions are AntigravityUsageSweeper.poolOf's, and the
-// stop is the daemon's Stop effect.
+// the AccountPoller's, what counts as use is AntigravityUsageSweeper.noteUse's, the
+// sessions are its poolOf's, and the stop is the daemon's Stop effect.
 const (
 	permissionTitle   = "Read Antigravity plan quota"
 	permissionFeature = "How much of your Antigravity plan's 5-hour and weekly limits is used, and when they reset, in the quota chip of agy sessions"
 	permissionTouches = "Runs `agy --log-file /dev/null usage --json` in your home folder, which asks Google about your " +
 		"plan with agy's own login. agy is taken from /opt/homebrew/bin, /usr/local/bin or another system folder, " +
 		"or else from ~/.local/bin, never from PATH."
-	permissionDetail = "agy runs only while a conversation is open in it: at most every 5 minutes after a good answer, " +
-		"and after a failure again after about a minute, then less and less often, down to every 30 minutes. " +
+	permissionDetail = "agy runs only while a conversation in it is in use, which means until about 10 minutes after it was opened or last active: " +
+		"at most every 5 minutes after a good answer, and after a failure again after about a minute, then less and less " +
+		"often, down to every 30 minutes. For a conversation that is only open it runs once, after you allow this and after " +
+		"each start of Irrlicht. " +
 		"Irrlicht sends no request of its own and never reads your login. agy may renew its login and update its " +
 		"own files below ~/.gemini while it runs. No prompt is sent. From the answer Irrlicht keeps the id of each " +
 		"limit, the share that is left and the time it resets, and drops everything else. " +

@@ -158,6 +158,12 @@ func (p *AccountPoller) poll(ctx context.Context, req PollRequest) (Observation,
 		return obs, nil
 	}
 
+	if req.Idle && !e.obs.LastAttempt.IsZero() {
+		obs := e.obs
+		p.mu.Unlock()
+		return obs, nil
+	}
+
 	fetchCtx, cancel := context.WithCancel(ctx)
 	inflight := &inflightPoll{done: make(chan struct{}), cancel: cancel}
 	if id, ok := req.Resolver.(CredentialIdentifier); ok {

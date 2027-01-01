@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/domain/session"
 	outbound "irrlicht/core/ports/outbound"
 )
@@ -56,6 +57,171 @@ func newAntigravitySweep(t *testing.T, answer func(n int) (string, error), sessi
 }
 
 func (s *antigravitySweep) tick() { s.RunOnce(context.Background()) }
+
+// wait lets minutes pass, with the sweep's tick at the end of each.
+func (s *antigravitySweep) wait(minutes int) {
+	for range minutes {
+		s.clock = s.clock.Add(time.Minute)
+		s.tick()
+	}
+}
+
+// use is what a turn leaves on the session: its transcript grew.
+func use(st *session.SessionState) { st.EventCount++ }
+
+// failedRun is the answer of an agy that cannot say anything.
+func failedRun(int) (string, error) {
+	return "", &outbound.QuotaError{Reason: outbound.QuotaFailureTimeout}
+}
+
+// withOwnReading is st with a reading of its own model's pool on it already.
+func withOwnReading(st *session.SessionState) *session.SessionState {
+	pool := antigravityusage.PoolOf(st.Metrics.ModelName)
+	st.Metrics.RateLimit = &session.RateLimitSnapshot{Provider: session.ProviderGoogle, QuotaScope: session.QuotaScopeModelGroup,
+		QuotaID: string(pool), AttributionQuality: session.AttributionQualityConfirmed, Windows: []session.RateLimitWindow{{UsedPercent: 42}}}
+	return st
+}
+
+// TestAntigravityUsageSweep_AnIdleConversationDoesNotRunAgy: a limit changes when it
+// is used. One run shows something after the grant or the daemon's start; then agy
+// runs while there are turns and for 10 minutes more, and not again until the next.
+func TestAntigravityUsageSweep_AnIdleConversationDoesNotRunAgy(t *testing.T) {
+	st := agySession("gemini", "gemini-4-helium")
+	s := newAntigravitySweep(t, always(paidPlan(t)), st)
+	s.tick()
+	s.expectRuns(t, "the first tick, although the conversation is idle", 1)
+	s.wait(60)
+	s.expectRuns(t, "an hour of an open, idle conversation", 1)
+
+	use(st)
+	s.wait(1)
+	s.expectRuns(t, "a turn", 2)
+	s.wait(4)
+	use(st)
+	s.wait(1)
+	s.expectRuns(t, "a turn 5 minutes after the last run", 3)
+	use(st)
+	s.wait(1)
+	s.expectRuns(t, "the last turn, a minute after that run", 3)
+	s.wait(4)
+	s.expectRuns(t, "5 minutes after that run: what the last turn used is read", 4)
+	s.wait(60)
+	s.expectRuns(t, "an hour later, with one more run inside the 10 minutes", 5)
+}
+
+// TestAntigravityUsageSweep_AnotherConversationIsUse: one that appears later was
+// just opened or begun, whatever its transcript holds.
+func TestAntigravityUsageSweep_AnotherConversationIsUse(t *testing.T) {
+	first, second := agySession("first", "gemini-4-helium"), agySession("second", "claude-opus-5-5")
+	s := newAntigravitySweep(t, always(paidPlan(t)), first)
+	s.tick()
+	s.wait(30)
+	s.deps.Sessions = staticSessions{first, second}
+	s.writes(t)
+	s.wait(1)
+	s.expectRuns(t, "a second conversation", 2)
+	if got, want := s.writes(t), []string{"first" + geminiWindows, "second" + thirdPartyWindows}; !slices.Equal(got, want) {
+		t.Errorf("the sweep wrote %q, want %q", got, want)
+	}
+}
+
+// TestAntigravityUsageSweep_UseThatCannotShowAReadingDoesNotCount: a turn in the
+// desktop app, in a closed conversation, or on a model of no pool.
+func TestAntigravityUsageSweep_UseThatCannotShowAReadingDoesNotCount(t *testing.T) {
+	desktop, closed, other := agySession("desktop-app", "gemini-4-helium"), agySession("closed", "gemini-4-helium"), agySession("other", "llama-5")
+	desktop.TranscriptPath, closed.PID = "/ide/x", 0
+	s := newAntigravitySweep(t, always(paidPlan(t)), agySession("idle", "gemini-4-helium"), desktop, closed, other)
+	s.tick()
+	for range 20 {
+		use(desktop)
+		use(closed)
+		use(other)
+		s.wait(1)
+	}
+	s.expectRuns(t, "20 minutes of other conversations", 1)
+}
+
+// TestAntigravityUsageSweep_AFirstRunThatFailsWaitsForUse, and a new grant is a new
+// first run, also when it comes between two ticks.
+func TestAntigravityUsageSweep_AFirstRunThatFailsWaitsForUse(t *testing.T) {
+	st := agySession("gemini", "gemini-4-helium")
+	s := newAntigravitySweep(t, failedRun, st)
+	s.tick()
+	s.wait(60)
+	s.expectRuns(t, "an hour after the failed first run", 1)
+	use(st)
+	s.wait(1)
+	s.expectRuns(t, "a turn", 2)
+	s.wait(60)
+	before := s.agy.callCount()
+	s.wait(60)
+	s.expectRuns(t, "an hour later", before)
+	s.deps.Poller.Revoke(session.ProviderGoogle)
+	s.grants++
+	s.wait(60)
+	s.expectRuns(t, "off and on again", before+1)
+}
+
+// TestAntigravityUsageSweep_AnIdleConversationKeepsItsReading: nothing ran, so there
+// is nothing to say about it. Not when its window resets, not when the run after a
+// daemon start fails, and not when a run for another conversation fails.
+func TestAntigravityUsageSweep_AnIdleConversationKeepsItsReading(t *testing.T) {
+	idle := agySession("idle", "gemini-4-helium")
+	s := newAntigravitySweep(t, always(paidPlan(t)), idle)
+	s.tick()
+	first := s.writer.snapshot()
+	if len(first) != 1 || first[0].snap == nil {
+		t.Fatalf("writes = %+v, want one reading", first)
+	}
+	idle.Metrics.RateLimit = first[0].snap
+	s.writes(t)
+	s.wait(8 * 60)
+	if resets := time.Unix(first[0].snap.Windows[1].ResetsAt, 0); s.clock.Before(resets) {
+		t.Fatalf("vacuity: it is %s and the 5-hour window resets at %s", s.clock, resets)
+	}
+	if got := s.writes(t); len(got) != 0 {
+		t.Errorf("8 idle hours: the sweep wrote %q", got)
+	}
+
+	idle, busy := withOwnReading(agySession("idle", "gemini-4-helium")), withOwnReading(agySession("busy", "gemini-4-helium"))
+	s = newAntigravitySweep(t, failedRun, idle, busy)
+	s.tick()
+	if got := s.writes(t); len(got) != 0 {
+		t.Errorf("a failed run after the daemon's start: the sweep wrote %q", got)
+	}
+	use(busy)
+	s.wait(1)
+	s.expectRuns(t, "a turn in the other conversation", 2)
+	if got, want := s.writes(t), []string{"busy cleared"}; !slices.Equal(got, want) {
+		t.Errorf("a failed run for the other conversation: the sweep wrote %q, want %q", got, want)
+	}
+}
+
+// TestAntigravityUsageSweep_IdleOnesFollowTheModelAndTheGrant: without a run, an idle
+// conversation gets the reading of the pool its model is in now, and a lost one back.
+func TestAntigravityUsageSweep_IdleOnesFollowTheModelAndTheGrant(t *testing.T) {
+	st := agySession("st", "gemini-4-helium")
+	s := newAntigravitySweep(t, always(paidPlan(t)), st)
+	s.tick()
+	s.wait(30)
+	s.writes(t)
+	for _, step := range []struct {
+		when, want string
+		do         func()
+	}{
+		{"turned to Claude", "st" + thirdPartyWindows, func() { withOwnReading(st).Metrics.ModelName = "claude-opus-5-5" }},
+		{"a pass that saved over the reading", "st" + thirdPartyWindows, func() { st.Metrics.RateLimit = nil }},
+		{"a model of no pool", "st cleared", func() { withOwnReading(st).Metrics.ModelName = "llama-5" }},
+		{"revoked", "st cleared", func() { st.Metrics.ModelName = "gemini-4-helium"; withOwnReading(st); s.granted.Store(false) }},
+	} {
+		step.do()
+		s.wait(1)
+		if got := s.writes(t); !slices.Equal(got, []string{step.want}) {
+			t.Errorf("%s: the sweep wrote %q, want %q", step.when, got, step.want)
+		}
+	}
+	s.expectRuns(t, "all of it", 1)
+}
 
 // expectRuns requires that agy has run this many times since the sweep was built.
 func (s *antigravitySweep) expectRuns(t *testing.T, when string, runs int) {
@@ -189,6 +355,7 @@ func TestAntigravityUsageSweep_ReopeningDoesNotRunAgyAgain(t *testing.T) {
 	s.clock = s.clock.Add(time.Minute)
 	s.tick()
 	s.expectRuns(t, "two minutes after the first run", 1)
+	use(st)
 	s.clock = s.clock.Add(pollFreshWindow)
 	s.tick()
 	s.expectRuns(t, "after the fresh window", 2)
@@ -224,15 +391,17 @@ func TestAntigravityUsageSweep_RevokeStopsAndClears(t *testing.T) {
 // TestAntigravityUsageSweep_RevokeDuringTheRunShowsNothing, although the poller
 // held an earlier reading to fall back on.
 func TestAntigravityUsageSweep_RevokeDuringTheRunShowsNothing(t *testing.T) {
+	st := agySession("gemini", "gemini-4-helium")
 	var s *antigravitySweep
 	s = newAntigravitySweep(t, func(n int) (string, error) {
 		if n == 2 {
 			s.granted.Store(false)
 		}
 		return paidPlan(t), nil
-	}, agySession("gemini", "gemini-4-helium"))
+	}, st)
 	s.tick()
 	s.writes(t)
+	use(st)
 	s.clock = s.clock.Add(pollFreshWindow + time.Second)
 	s.tick()
 	s.expectRuns(t, "the second tick", 2)
@@ -295,14 +464,16 @@ func TestAntigravityUsageSweep_OnePoolsFailureLeavesTheOtherAlone(t *testing.T) 
 // TestAntigravityUsageSweep_AStaleReadingSaysSo: after a success, a failed run keeps
 // the reading at its own time, marked with the failure.
 func TestAntigravityUsageSweep_AStaleReadingSaysSo(t *testing.T) {
+	st := agySession("gemini", "gemini-4-helium")
 	s := newAntigravitySweep(t, func(n int) (string, error) {
 		if n > 1 {
 			return "", &outbound.QuotaError{Reason: outbound.QuotaFailureTimeout}
 		}
 		return paidPlan(t), nil
-	}, agySession("gemini", "gemini-4-helium"))
+	}, st)
 	first := s.clock
 	s.tick()
+	use(st)
 	s.clock = s.clock.Add(pollFreshWindow + time.Second)
 	s.tick()
 	writes := s.writer.snapshot()

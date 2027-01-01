@@ -95,7 +95,7 @@
     "billing_mode": {
       "claim": "source-specific-unavailable",
       "evidence": ["agy-live-probe-starter"],
-      "note": "The Starter answer names no plan, so the chip says Antigravity and no plan."
+      "note": "The Starter answer names no plan, so the chip names Antigravity and the model group, and no plan."
     },
     "quota_windows": {
       "claim": "live-verified",

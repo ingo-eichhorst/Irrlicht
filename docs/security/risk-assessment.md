@@ -503,6 +503,10 @@ Google documents for scripts, and sends nothing itself. Google's terms allow
 running `agy` from other tools. Answers in Google's forum in November 2026
 nevertheless called reading the quota this way from an app unsupported and a
 risk, and one of December 2026 called running `agy` from another tool permitted.
+One of them warns about polling, so `agy` runs only while a conversation is in
+use (`TestAntigravityUsageSweep_AnIdleConversationDoesNotRunAgy`,
+`core/application/services/antigravityusagesweep_test.go:88`), and once for one
+that is only open, after the grant and after each start of the daemon.
 The links are in the [provider catalog](../providers/catalog.md), "Antigravity,
 for #2366".
 
@@ -520,7 +524,7 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/museaccountapi/permission.go:39`,
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
-`core/adapters/outbound/antigravityusage/permission.go:31`). Revoking it stops the
+`core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 
 ## Residual risks in short

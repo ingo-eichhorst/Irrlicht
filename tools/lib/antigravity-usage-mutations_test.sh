@@ -29,6 +29,8 @@
 #   S1 every model shown the Gemini limits
 #   S2 a conversation of the desktop app shown them
 #   S3 agy run for a conversation that is not open
+#   S4 agy run for a conversation that is open and not in use
+#   S5 such a conversation losing its reading to a run that failed
 #
 # Shape follows tools/lib/copilot-quota-mutations_test.sh: tools/mutate.sh
 # applies each mutation and restores byte-for-byte without touching git.
@@ -310,7 +312,7 @@ assert_go_test_goes_red \
   "TestAntigravityPlan_EndToEnd" \
   'a conversation of the desktop app shows'
 
-# S3: the consent text says that agy runs only while a conversation is open.
+# S3: a closed conversation shows no limits, so it is no reason to run agy.
 assert_go_test_goes_red \
   "S3 agy runs for a conversation that is closed" \
   "$SWEEP_GO" \
@@ -319,6 +321,27 @@ assert_go_test_goes_red \
   "$SERVICES_PKG" \
   "TestAntigravityUsageSweep_WithoutASessionAgyDoesNotRun" \
   'agy ran 1 times, want 0'
+
+# S4: an answer in Google's forum calls polling a risk. Seen red before the rule
+# was written, too.
+assert_go_test_goes_red \
+  "S4 agy runs on for a conversation that nobody uses" \
+  "$SWEEP_GO" \
+  $'\t\tIdle:           idle,\n' \
+  $'\t\tIdle:           false, // mutated (#2366 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestAntigravityUsageSweep_AnIdleConversationDoesNotRunAgy" \
+  'an hour of an open, idle conversation: agy ran 13 times, want 1'
+
+# S5: the run was not about that conversation.
+assert_go_test_goes_red \
+  "S5 a failed run takes the reading off a conversation that nobody uses" \
+  "$SWEEP_GO" \
+  $' && !s.inUse(st) {\n' \
+  $' && false { // mutated (#2366 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestAntigravityUsageSweep_AnIdleConversationKeepsItsReading" \
+  'a failed run after the daemon'
 
 if [[ $fails -gt 0 ]]; then
   echo "antigravity-usage-mutations: $fails mutation(s) did not behave as required" >&2
