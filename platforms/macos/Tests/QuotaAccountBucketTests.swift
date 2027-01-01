@@ -228,6 +228,53 @@ final class QuotaAccountBucketTests: XCTestCase {
         XCTAssertEqual(ProviderModePreference.storageKey(providerKey: chips[0].providerKey), "providerMode_anthropic")
     }
 
+    // MARK: - #2366: one bucket per model group of a plan
+
+    /// What the daemon sends for one model group of an Antigravity plan.
+    private func agy(_ group: String, used: Double, sampledAt: Date) -> SessionState {
+        session(group, adapter: "antigravity", RateLimitInfo(
+            windows: [RateLimitWindowInfo(usedPercent: used, windowMinutes: 10080, resetsAt: base.addingTimeInterval(86400))],
+            sampledAt: sampledAt, provider: "google",
+            attributionQuality: RateLimitInfo.attributionQualityConfirmed,
+            product: "Antigravity (\(group))", quotaScope: "model_group", quotaID: group))
+    }
+
+    /// Red before the model groups had buckets of their own: one chip with the
+    /// newer reading, 3 %, and the limit that was used up was nowhere.
+    func testALimitThatIsUsedUpIsNeverBehindTheOtherModelGroup() {
+        let gemini = agy("Gemini", used: 3, sampledAt: base.addingTimeInterval(-5))
+        let claude = agy("Claude and GPT", used: 100, sampledAt: base.addingTimeInterval(-300))
+        for order in [[gemini, claude], [claude, gemini]] {
+            let chips = SessionListView.quotaChipData(sessions: order, hiddenAccounts: [], now: base)
+            XCTAssertEqual(chips.map(\.id), ["google|model_group:Claude and GPT", "google|model_group:Gemini"])
+            XCTAssertEqual(chips.map(SessionListView.quotaTooltipHeading), [
+                ["Antigravity (Claude and GPT)", "Account unconfirmed"], ["Antigravity (Gemini)", "Account unconfirmed"],
+            ])
+            let icon = QuotaMenuBarRenderer.selectedSnapshot(sessions: order, providerKey: "google", hiddenAccounts: [], now: base)
+            XCTAssertEqual(icon?.windows.first?.usedPercent, 100, "the menu bar shows the group with the least left")
+            let history = HistoryQuotaTabContent.quotaForecasts(sessions: order, now: base)
+            XCTAssertEqual(history.map(\.displayName), ["Antigravity (Claude and GPT)", "Antigravity (Gemini)"])
+            XCTAssertEqual(history.map { $0.windows.map(\.usedPercent) }, [[100], [3]])
+        }
+    }
+
+    func testAHiddenModelGroupKeepsItsSettingsRowWhenItIsIdle() {
+        let rows = SettingsView.quotaAccountRows(live: [], hidden: ["google|model_group:Gemini": "Antigravity (Gemini)"])
+        XCTAssertEqual(rows.map(\.label), ["Antigravity (Gemini) · Account unconfirmed" + SettingsView.noDataMarker])
+    }
+
+    /// Lock: the History tab still has one block per provider for everybody else.
+    func testHistoryShowsOneBlockPerProviderWithoutModelGroups() {
+        let reset = base.addingTimeInterval(3600)
+        let history = HistoryQuotaTabContent.quotaForecasts(sessions: [
+            session("a", snap(used: 20, sampledAt: base, resetsAt: reset, ref: "acct-A")),
+            session("b", snap(used: 80, sampledAt: base.addingTimeInterval(1), resetsAt: reset, ref: "acct-B")),
+        ], now: base)
+        XCTAssertEqual(history.map(\.id), ["anthropic"])
+        XCTAssertEqual(history.first?.displayName, "Anthropic")
+        XCTAssertEqual(history.first?.windows.map(\.usedPercent), [80])
+    }
+
     func testProductLabelAndAccountSuffix() {
         let r = { (p: String?) in self.snap(used: 1, sampledAt: self.base, resetsAt: self.base, ref: "x", product: p) }
         XCTAssertEqual(r("claude_team").productLabel, "Claude Team")

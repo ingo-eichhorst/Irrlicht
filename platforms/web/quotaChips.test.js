@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   quotaWindowLabel, providerKeyFor, usageCreditsLine, providerIconHTML,
-  quotaChipLayout, buildQuotaRowDOM, buildOverflowChipDOM, applyStripDensity,
+  quotaChipLayout, buildQuotaChipDOM, buildQuotaRowDOM, buildOverflowChipDOM, applyStripDensity,
   bucketChips, productLabel, quotaTooltip, providerRowChips,
   hiddenQuotaAccounts, visibleChips, accountRows, refreshProviderSettings,
 } from './quotaChips.js';
@@ -367,6 +367,53 @@ describe('bucketChips unconfirmed bucket per provider (#2136)', () => {
     expect(chips[0].key).toBe('meta|unconfirmed');
     expect(chips[0].providerKey).toBe('meta');
     expect(chips[0].mode).toBe('subscription');
+  });
+
+  // The shape antigravityusage.BuildSnapshot writes, in agy's order: the week
+  // first. The answer names no account.
+  const agy = (id, group, week, fiveHours, sampledAt = now - 30) => ({
+    session_id: id, adapter: 'antigravity', metrics: { rate_limit: {
+      provider: 'google', attribution_quality: 'confirmed',
+      attribution_evidence: 'user-asserted', observation_source: 'agent_cli',
+      product: `Antigravity (${group})`, quota_scope: 'model_group', quota_id: group,
+      sampled_at: sampledAt, last_success_at: sampledAt, last_attempt_at: sampledAt,
+      windows: [
+        { used_percent: week, window_minutes: 10080, resets_at: reset7d, limit_kind: 'allowance' },
+        { used_percent: fiveHours, window_minutes: 300, resets_at: reset5h, limit_kind: 'allowance' },
+      ],
+    } },
+  });
+
+  test('two agy sessions on one model group give ONE chip with both windows (#2366)', () => {
+    const chips = bucketChips([agy('a1', 'Gemini', 2.98016, 25), agy('a2', 'Gemini', 2.98016, 25)], nowMs);
+    expect(chips.map((c) => [c.key, c.mode])).toEqual([['google|model_group:Gemini', 'subscription']]);
+    const text = buildQuotaChipDOM(chips[0], 'regular', nowMs).textContent;
+    for (const shown of ['5h', '25%', '7d', '3%']) expect(text).toContain(shown);
+  });
+
+  // Red before the model groups had chips of their own: one chip, "3%", and the
+  // limit that was used up was nowhere.
+  test('a limit that is used up is never behind the chip of the other model group (#2366)', () => {
+    const gemini = agy('g', 'Gemini', 3, 3, now - 5);
+    const claude = agy('c', 'Claude and GPT', 100, 10, now - 300);
+    for (const order of [[gemini, claude], [claude, gemini]]) {
+      const chips = bucketChips(order, nowMs);
+      expect(chips.map((c) => [c.key, c.imminent.used_percent])).toEqual([
+        ['google|model_group:Claude and GPT', 100], ['google|model_group:Gemini', 3],
+      ]);
+      expect(chips.map((c) => quotaTooltip(c, nowMs).split('\n').slice(0, 2))).toEqual([
+        ['Antigravity (Claude and GPT)', 'Account unconfirmed'], ['Antigravity (Gemini)', 'Account unconfirmed'],
+      ]);
+    }
+  });
+
+  test('a hidden model group keeps its own Settings row when it is idle (#2366)', () => {
+    const live = bucketChips([agy('g', 'Gemini', 3, 3)], nowMs);
+    const hidden = { 'google|model_group:Claude and GPT': 'Antigravity (Claude and GPT)' };
+    expect(accountRows(live, hidden).map((r) => [r.label, r.hidden])).toEqual([
+      ['Antigravity (Claude and GPT) · Account unconfirmed — no data', true],
+      ['Antigravity (Gemini) · Account unconfirmed', false],
+    ]);
   });
 });
 

@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/adapters/outbound/minimaxaccountapi"
@@ -24,6 +26,9 @@ import (
 // quotaParsers reads a provider's answer about the user's quota. Each value is
 // what the daemon goes on to use.
 var quotaParsers = map[string]func([]byte) (any, error){
+	"antigravity": func(b []byte) (any, error) {
+		return antigravityusage.BuildSnapshot(b, antigravityusage.PoolGemini, fuzzNow)
+	},
 	"copilot": func(b []byte) (any, error) { return copilotaccountapi.BuildSnapshot(b, fuzzNow) },
 	"deepseek": func(b []byte) (any, error) {
 		return deepseekaccountapi.BuildSnapshot(b, fuzzNow)
@@ -132,11 +137,12 @@ func TestQuotaParsers_RefuseAResetNobodyHas(t *testing.T) {
 		body  string // %s is the reset
 		reset func(time.Time) string
 	}{
-		"copilot": {`{"token_based_billing":true,"access_type_sku":"plus_monthly_subscriber_quota","copilot_plan":"individual_pro","quota_snapshots":{"premium_interactions":{"entitlement":100,"quota_remaining":40,"unlimited":false,"quota_reset_at":%s}}}`, seconds},
-		"meta":    {`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":%s}}}`, seconds},
-		"minimax": {`{"model_remains":[{"model_name":"general","current_weekly_used_percent":"8%%","current_weekly_total_percent":"100%%","current_weekly_status":1,"weekly_end_time":%s}],"base_resp":{"status_code":0}}`, millis},
-		"mistral": {`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"%s"}}}}]`, rfc3339},
-		"zai":     {`{"code":200,"success":true,"data":{"level":"lite","limits":[{"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":10000,"currentValue":2,"remaining":9997,"percentage":1,"nextResetTime":%s}]}}`, millis},
+		"antigravity": {`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.5,"reset_time":"%s"}]}]}}}`, rfc3339},
+		"copilot":     {`{"token_based_billing":true,"access_type_sku":"plus_monthly_subscriber_quota","copilot_plan":"individual_pro","quota_snapshots":{"premium_interactions":{"entitlement":100,"quota_remaining":40,"unlimited":false,"quota_reset_at":%s}}}`, seconds},
+		"meta":        {`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":%s}}}`, seconds},
+		"minimax":     {`{"model_remains":[{"model_name":"general","current_weekly_used_percent":"8%%","current_weekly_total_percent":"100%%","current_weekly_status":1,"weekly_end_time":%s}],"base_resp":{"status_code":0}}`, millis},
+		"mistral":     {`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"%s"}}}}]`, rfc3339},
+		"zai":         {`{"code":200,"success":true,"data":{"level":"lite","limits":[{"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":10000,"currentValue":2,"remaining":9997,"percentage":1,"nextResetTime":%s}]}}`, millis},
 	}
 	for name, p := range providers {
 		answer := func(reset string) (session.RateLimitSnapshot, error) {
@@ -153,7 +159,7 @@ func TestQuotaParsers_RefuseAResetNobodyHas(t *testing.T) {
 			"in two years":     p.reset(fuzzNow.AddDate(2, 0, 0)),
 			"in the year 9999": p.reset(time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)),
 		}
-		if name != "mistral" { // its reset is text, which has no year above 9999
+		if !strings.Contains(p.body, `"%s"`) { // a reset in quotes is text, which has no year above 9999
 			far["at the largest number"] = strconv.FormatInt(math.MaxInt64, 10)
 		}
 		for when, reset := range far {

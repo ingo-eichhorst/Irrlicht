@@ -1,6 +1,8 @@
 package services
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,8 +16,8 @@ import (
 // earlier success — returns that reading stamped with RetrievalFailure
 // alongside a non-nil error, so a caller can keep showing it without it
 // passing for current (issue #2057). err is the Poll error, if any. what
-// names the quota in error text. Shared by MuseAccountRefresh and
-// routedPoll.snapshot, each of which has its own no-value branch.
+// names the quota in error text. Shared by MuseAccountRefresh,
+// routedPoll.snapshot and refreshPlan, each of which has its own no-value branch.
 func snapshotFromObservation(obs Observation, err error, what string,
 	build func([]byte, time.Time) (session.RateLimitSnapshot, error)) (*session.RateLimitSnapshot, error) {
 	snap, perr := build(obs.Body, obs.FetchedAt)
@@ -35,4 +37,36 @@ func snapshotFromObservation(obs Observation, err error, what string,
 		return &snap, err
 	}
 	return &snap, nil
+}
+
+// refreshPlan polls req, or serves the cached answer, and has build read it. what
+// names the plan in error text. Shared by the plans that are read through the one
+// login a command-line tool has: Copilot's and Antigravity's.
+//
+// With nothing to serve it returns (nil, err), never a zero reading. An answer
+// that build refuses is such an error, marked errResponseRefused. A poll that
+// fails after an earlier success returns that reading with RetrievalFailure set,
+// beside the error.
+func refreshPlan(ctx context.Context, poller *AccountPoller, req PollRequest, what string,
+	build func([]byte, time.Time) (session.RateLimitSnapshot, error)) (*session.RateLimitSnapshot, error) {
+	obs, err := poller.Poll(ctx, req)
+	// A revoke during the poll hands back the reading the poller held
+	// (AccountPoller.notPublished). A revoked refresh returns nothing.
+	if !req.Granted() {
+		return nil, errors.New("services: " + what + ": the permission is not granted")
+	}
+	if !obs.HasValue {
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("services: polling %s: %w", what, err)
+		case obs.FailureReason != "":
+			return nil, fmt.Errorf("services: %s is not available: %s", what, obs.FailureReason)
+		default:
+			return nil, errors.New("services: " + what + " is not available yet")
+		}
+	}
+	return snapshotFromObservation(obs, err, what, func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error) {
+		snap, err := build(body, fetchedAt)
+		return snap, refusal(err)
+	})
 }

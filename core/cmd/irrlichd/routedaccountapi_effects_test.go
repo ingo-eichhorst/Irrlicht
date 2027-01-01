@@ -187,7 +187,7 @@ func (f *routedFleet) requireCachedSecondSweep(t *testing.T) {
 func (f *routedFleet) revoke(t *testing.T, permission string) {
 	t.Helper()
 	revoked := false
-	for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, f.apis, mistralVibeAPI{}, copilotAccountAPI{})) {
+	for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, f.apis, mistralVibeAPI{}, copilotAccountAPI{}, antigravityUsage{})) {
 		if row.Identity.Name == permission {
 			if err := row.Permissions[0].Remove(); err != nil {
 				t.Fatal(err)

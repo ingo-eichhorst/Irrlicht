@@ -391,3 +391,24 @@ func TestIsServer(t *testing.T) {
 		}
 	}
 }
+
+// TestIsUsageRun: `agy usage` is no session, and nothing else is taken for it.
+func TestIsUsageRun(t *testing.T) {
+	for line, want := range map[string]bool{
+		"agy --log-file /dev/null usage --json": true,
+		"agy --log-file=/dev/null usage --json": true,
+		"agy usage --json":                      true,
+		"/opt/homebrew/Caskroom/antigravity-cli/1.6.7/antigravity --log-file /dev/null usage --json": true,
+		"agy":                      false,
+		"agy -p usage":             false,
+		"agy --model usage":        false,
+		"agy --log-file usage":     false,
+		"agy --log-file /tmp/l -i": false,
+		"agy --log-file=usage":     false,
+		"":                         false,
+	} {
+		if got := isUsageRun(strings.Fields(line)); got != want {
+			t.Errorf("isUsageRun(%q) = %v, want %v", line, got, want)
+		}
+	}
+}

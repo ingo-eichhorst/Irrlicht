@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"irrlicht/core/adapters/inbound/agents"
+	"irrlicht/core/adapters/inbound/agents/antigravity"
 	"irrlicht/core/adapters/inbound/agents/claudecode"
 	"irrlicht/core/adapters/inbound/agents/codex"
 	"irrlicht/core/adapters/inbound/agents/copilot"
@@ -11,6 +12,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/vibe"
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
+	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/mistralvibe"
@@ -68,18 +70,21 @@ func herdrPaneRecorder(permService *services.PermissionService) services.HerdrPa
 // whose rows are offered while their agent runs: Claude Code's
 // account-identity read, Mistral Vibe's browser-session read (#2012),
 // offered while a vibe process runs and never keyed on Chrome's directory,
-// which would be a read before consent, and the GitHub Copilot plan quota
-// (#2011), which is offered while the Copilot CLI runs and not looked for in gh.
+// which would be a read before consent, the GitHub Copilot plan quota (#2011),
+// which is offered while the Copilot CLI runs and not looked for in gh, and the
+// Antigravity plan quota (#2366), which is offered whenever the Antigravity row
+// itself is: while a process called agy runs, so not for Homebrew's (#2330).
 func setAdapterLiveProbes(permService *services.PermissionService, allAgents []agent.Agent) {
 	permService.SetDetectionProbe(claudecode.AccountName, adapterLiveProbe(allAgents, claudecode.AdapterName))
 	permService.SetDetectionProbe(mistralvibe.Name, adapterLiveProbe(allAgents, vibe.AdapterName))
 	permService.SetDetectionProbe(copilotaccountapi.Name, adapterLiveProbe(allAgents, copilot.AdapterName))
+	permService.SetDetectionProbe(antigravityusage.Name, adapterLiveProbe(allAgents, antigravity.AdapterName))
 }
 
 // adapterLiveProbe is the detection probe for a pseudo-adapter whose
 // permission is relevant exactly when the named agent adapter is running
 // (Claude Code's account-identity read, Mistral Vibe's browser-session read,
-// the GitHub Copilot plan quota), so it is detected by that agent's
+// the plan quotas of GitHub Copilot and Antigravity), so it is detected by that agent's
 // live-process matcher.
 func adapterLiveProbe(allAgents []agent.Agent, adapterName string) func() bool {
 	var match agent.ProcessMatcher

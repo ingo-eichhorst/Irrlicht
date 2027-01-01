@@ -249,7 +249,7 @@ struct RateLimitInfo: Codable, Hashable {
     let attributionEvidence: String?
 
     /// The mechanism that produced this snapshot — "hook", "transcript",
-    /// "store", "account_api", "browser_backed_api", or "calculation".
+    /// "store", "account_api", "browser_backed_api", "agent_cli", or "calculation".
     /// Decoded for forward compatibility; no client surface renders it yet.
     let observationSource: String?
 
@@ -449,10 +449,26 @@ struct RateLimitInfo: Codable, Hashable {
         return quotaID ?? ""
     }
 
-    /// The ref half of `accountBucketKey`: the API key's, else the account's,
-    /// else "" (unconfirmed).
+    /// The `quotaScope` of a reading that covers one group of a plan's models,
+    /// such as Antigravity's Gemini models (#2366). Mirrors
+    /// `session.QuotaScopeModelGroup` (core/domain/session/rate_limit.go).
+    static let quotaScopeModelGroup = "model_group"
+
+    /// Before the group's name in the ref half of a model group's bucket key.
+    static let modelGroupPrefix = "model_group:"
+
+    /// The model group this snapshot reports on, or "" for any other snapshot.
+    /// Only counts under a confirmed provider, like `accountRef`.
+    var modelGroup: String {
+        guard quotaScope == Self.quotaScopeModelGroup, providerKey != nil else { return "" }
+        return quotaID ?? ""
+    }
+
+    /// The ref half of `accountBucketKey`: the API key's, else the model
+    /// group's, else the account's, else "" (unconfirmed).
     var bucketRef: String {
-        keyQuotaID.isEmpty ? accountRef : Self.keyQuotaPrefix + keyQuotaID
+        if !keyQuotaID.isEmpty { return Self.keyQuotaPrefix + keyQuotaID }
+        return modelGroup.isEmpty ? accountRef : Self.modelGroupPrefix + modelGroup
     }
 
     /// The quota-chip bucket key shared by the popover (`mergeIntoBuckets`)
@@ -466,7 +482,10 @@ struct RateLimitInfo: Codable, Hashable {
     ///
     /// A reading scoped to one API key is that key's alone
     /// (`<provider>|api_key:<quota id>`, #2009), so one key's balance never
-    /// stands for a session on another.
+    /// stands for a session on another. A plan with a limit per group of models
+    /// has a bucket per group (`<provider>|model_group:<group>`, #2366), so a
+    /// limit that is used up is never behind another group's. The one plan that
+    /// has such groups names no account, so neither does the key.
     func accountBucketKey(adapter: String?) -> String {
         let key = bucketProviderKey(adapter: adapter)
         let ref = bucketRef
@@ -520,10 +539,11 @@ struct RateLimitInfo: Codable, Hashable {
     /// An API key names no account: the daemon knows the key, not who owns it.
     /// It is written with a "#" and never as "…abcd", which is how a provider's
     /// own dashboard masks a key; the id is Irrlicht's, not the key's
-    /// characters.
+    /// characters. A model group names no account either; the product says which
+    /// group it is.
     static func accountLine(ref: String) -> String {
         if ref.hasPrefix(keyQuotaPrefix) { return "API key #" + String(ref.suffix(6)) }
-        return ref.isEmpty ? "Account unconfirmed" : "Account …" + String(ref.suffix(4))
+        return ref.isEmpty || ref.hasPrefix(modelGroupPrefix) ? "Account unconfirmed" : "Account …" + String(ref.suffix(4))
     }
 }
 

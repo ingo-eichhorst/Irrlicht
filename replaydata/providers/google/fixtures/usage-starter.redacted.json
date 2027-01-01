@@ -1,0 +1,19 @@
+{
+  "status": "SUCCESS",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "buckets": [
+            {
+              "id": "gemini-weekly",
+              "remaining_fraction": 0.9701984,
+              "reset_time": "2027-01-02T14:29:56Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

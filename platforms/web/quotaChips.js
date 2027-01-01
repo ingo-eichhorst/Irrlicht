@@ -157,6 +157,20 @@ function keyQuotaIdFor(snap) {
   return snap.quota_id || '';
 }
 
+// --- One bucket per model group (#2366) ---
+// Mirrors session.QuotaScopeModelGroup (core/domain/session/rate_limit.go): a plan
+// with separate limits for separate groups of models, such as Antigravity's.
+const QUOTA_SCOPE_MODEL_GROUP = 'model_group';
+const MODEL_GROUP_PREFIX = 'model_group:';
+
+// The ref half of a bucket key for a snapshot that reports on one model group, or
+// '' for any other snapshot. The one plan that has such groups names no account, so
+// neither does the key.
+function modelGroupRefFor(snap) {
+  if (snap.quota_scope !== QUOTA_SCOPE_MODEL_GROUP || !snap.quota_id || !providerKeyFor(snap)) return '';
+  return MODEL_GROUP_PREFIX + snap.quota_id;
+}
+
 // "API key #<last 6 of the quota id>". The id is the daemon's own salted
 // fingerprint, so it is written with a '#' and never as "…abcd": that is how
 // a provider's own dashboard masks a key, and these are not its characters.
@@ -288,13 +302,14 @@ function idleHiddenAccountRow(key, stored) {
 
 // The provider key and account ref a bucket key was built from. Split at the
 // FIRST '|': the provider half is a provider name or `unknown:<adapter>`, the
-// ref half is provider-issued. `unconfirmed` reads back as the empty ref.
+// ref half is provider-issued. `unconfirmed` and a model group read back as the
+// empty ref, because neither names an account.
 // Mirrors HiddenQuotaAccounts.parts(ofBucketKey:) in Swift.
 function bucketKeyParts(key) {
   const bar = key.indexOf('|');
   if (bar < 0) return { providerKey: key, accountRef: '' };
   const ref = key.slice(bar + 1);
-  return { providerKey: key.slice(0, bar), accountRef: ref === 'unconfirmed' ? '' : ref };
+  return { providerKey: key.slice(0, bar), accountRef: ref === 'unconfirmed' || ref.startsWith(MODEL_GROUP_PREFIX) ? '' : ref };
 }
 
 function chipModeFor(snap, providerKey) {
@@ -412,7 +427,8 @@ function mergeChipIntoBucket(existing, snap, s, mode, imm, stale) {
 }
 
 // Fold session snapshots into one bucket per confirmed account, one per API
-// key (#2009), plus one "Account unconfirmed" bucket per provider for every
+// key (#2009) and one per model group of a plan (#2366), plus one
+// "Account unconfirmed" bucket per provider for every
 // other snapshot whose account is not confirmed (#2136). Rules mirror macOS
 // mergeIntoBuckets: subscription beats usage; fresh beats stale; among
 // same-staleness snapshots, the highest sampled_at wins. Exported for quotaChips.test.js.
@@ -440,7 +456,8 @@ export function bucketChips(sessions, nowMs) {
     // session on another (#2009).
     const keyQuotaId = keyQuotaIdFor(snap);
     const accountRef = (!keyQuotaId && confirmedProvider && snap.confirmed_account_ref) || '';
-    const key = providerKey + '|' + ((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || accountRef || 'unconfirmed');
+    const key = providerKey + '|'
+      + ((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || modelGroupRefFor(snap) || accountRef || 'unconfirmed');
     const mode = chipModeFor(snap, providerKey);
     const hasWindows = Array.isArray(snap.windows) && snap.windows.length > 0;
     // A subscription-mode snapshot with nothing to show — no windows, no

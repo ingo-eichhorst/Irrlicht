@@ -59,9 +59,10 @@ func runsIn(transcriptPath string) (pid int, onScreen bool, err error) {
 // hostGatePID finds the process the host gate (#784) judges: only one called
 // `agy`. The gate never judged the Homebrew CLI, because it was looked up by that
 // name alone, so its sessions are shown in every terminal. Judging it would hide
-// them in each one the gate does not know, such as zellij (#2330).
+// them in each one the gate does not know, such as zellij (#2330). An `agy usage`
+// in the same folder is not judged in the CLI's place.
 func hostGatePID(cwd, _ string, disambiguate func([]int) int) (int, error) {
-	return processlifecycle.DiscoverPIDByCWD(ProcessName, cwd, disambiguate)
+	return processlifecycle.DiscoverPIDByCWDExcludingArgv(ProcessName, cwd, disambiguate, isUsageRun)
 }
 
 // mayClaimPID decides whether a conversation may have pid, which was found for it.
@@ -112,6 +113,11 @@ func isIDEConversation(transcriptPath string) bool {
 	return strings.Contains(transcriptPath, "/"+ideBrainDir+"/")
 }
 
+// IsCLIConversation reports whether the transcript is from the agy CLI's store.
+func IsCLIConversation(transcriptPath string) bool {
+	return strings.Contains(transcriptPath, "/"+cliBrainDir+"/")
+}
+
 // processCmdPattern lists the processes isOtherProcess then judges. It reads the
 // whole command line, so it also lists the IDE and an editor with a file called
 // agy open. `( |$)` and not `\s`: macOS pgrep knows no `\s` (see opencode's
@@ -120,13 +126,13 @@ const processCmdPattern = `(^|/)(` + ProcessName + `|` + brewProcessName + `)( |
 
 // isOtherProcess reports whether argv is not that of a CLI someone sits at:
 // argv[0] is neither `agy` nor Homebrew's `antigravity` below its cask directory,
-// or it is a server. An argv that cannot be read is not excluded, as
-// Process.ExcludeArgv's contract asks.
+// or it is a server or an `agy usage`. An argv that cannot be read is not excluded,
+// as Process.ExcludeArgv's contract asks.
 func isOtherProcess(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if isServer(argv) {
+	if isServer(argv) || isUsageRun(argv) {
 		return true
 	}
 	switch filepath.Base(argv[0]) {
@@ -143,6 +149,26 @@ func isOtherProcess(argv []string) bool {
 // `agy remote-control` is named by agy's help text; it was not run.
 func isServer(argv []string) bool {
 	return len(argv) > 1 && (argv[1] == "server" || argv[1] == "remote-control")
+}
+
+// isUsageRun reports whether argv is that of `agy usage`, which prints the plan's
+// quota and ends, so nobody sits at it. Irrlicht itself runs one every few minutes
+// while the plan quota is switched on (core/adapters/outbound/antigravityusage,
+// issue #2366); one that somebody else runs is no session either. Only
+// --log-file may stand before the command: after any other option, `usage` can be
+// that option's value, such as the prompt of `agy -p usage`.
+func isUsageRun(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	args := argv[1:]
+	switch {
+	case len(args) > 1 && args[0] == "--log-file":
+		args = args[2:]
+	case len(args) > 0 && strings.HasPrefix(args[0], "--log-file="):
+		args = args[1:]
+	}
+	return len(args) > 0 && args[0] == "usage"
 }
 
 // discoverByCWD is the OS-level command-line + cwd match, and writerOf names the

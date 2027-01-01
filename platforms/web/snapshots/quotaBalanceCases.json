@@ -20,6 +20,7 @@
     { "name": "a Claude product and no plan type", "rate_limit": { "provider": "anthropic", "attribution_quality": "confirmed", "product": "claude_max" }, "label": "Claude Max" },
     { "name": "no plan type and no product", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed" }, "label": null },
     { "name": "Copilot by its product", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "product": "Copilot Free" }, "label": "Copilot Free" },
+    { "name": "Antigravity by its product, not as Google", "rate_limit": { "provider": "google", "attribution_quality": "confirmed", "product": "Antigravity (Claude and GPT)" }, "label": "Antigravity (Claude and GPT)" },
     { "name": "Copilot Pro is not Claude Pro", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "plan_type": "pro", "product": "Copilot Pro" }, "label": "Copilot Pro", "was": "Claude Pro" },
     { "name": "Copilot Max is not Claude Max", "rate_limit": { "provider": "github-copilot", "attribution_quality": "confirmed", "plan_type": "max" }, "label": "Max", "was": "Claude Max" },
     { "name": "Z.ai's level pro", "rate_limit": { "provider": "zai", "attribution_quality": "confirmed", "plan_type": "pro", "product": "GLM Coding Plan" }, "label": "GLM Coding Plan", "was": "Claude Pro" },

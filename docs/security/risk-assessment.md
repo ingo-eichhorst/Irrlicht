@@ -212,6 +212,22 @@ L low, I high.
   refused the login. What
   it writes to its error output is not read
   (`core/adapters/outbound/copilotaccountapi/ghlogin.go:95`).
+- `agy`, the Antigravity CLI, is run for the plan quota, and Irrlicht reads no
+  login of it: `agy` asks Google itself. It too is found in fixed directories and
+  not through `PATH` (`core/adapters/outbound/antigravityusage/installed.go:24`;
+  `TestInstalledAgy_LooksInFixedFoldersOnly`,
+  `core/adapters/outbound/antigravityusage/program_test.go:223`). It gets a fixed list of
+  environment variables, no API key among them
+  (`core/adapters/outbound/antigravityusage/program.go:51`;
+  `TestProgram_RunsTheOneCommand`,
+  `core/adapters/outbound/antigravityusage/program_test.go:64`). Of its answer only the
+  limits are kept, and nothing it prints is in an error
+  (`TestRedact_KeepsOnlyWhatTheParserReads`,
+  `core/adapters/outbound/antigravityusage/answer_test.go:141`;
+  `TestProgram_FailuresAreClassifiedAndRepeatNothing`,
+  `core/adapters/outbound/antigravityusage/program_test.go:109`). Only a person can grant
+  this permission (`TestAntigravityPlan_GrantAllGrantsNothing`,
+  `core/cmd/irrlichd/antigravityusage_effects_test.go:270`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;
@@ -282,7 +298,7 @@ L medium, I medium.
   `core/adapters/inbound/agents/transcript_fuzz_test.go:73`;
   `FuzzDecodeConfined`,
   `core/adapters/inbound/agents/hookjson/fuzz_test.go:20`; `FuzzQuotaResponse`,
-  `core/adapters/outbound/accountquota/responses_fuzz_test.go:49`). Their seeds
+  `core/adapters/outbound/accountquota/responses_fuzz_test.go:54`). Their seeds
   run in every `go test`; `.github/workflows/fuzz.yml` mutates them every night
   for four minutes each. An adapter without a seed fails the test. The first runs
   on 2026-12-27, between 20 and 70 seconds per target, found nothing.
@@ -482,6 +498,14 @@ are dropped when the answer is read (`core/adapters/outbound/openrouteraccountap
 `TestOpenRouterAccountAPI_ReadingReachesTheSessionJSON`,
 `core/cmd/irrlichd/openrouteraccountapi_effects_test.go`).
 
+Antigravity is not in the table either: Irrlicht runs `agy usage --json`, which
+Google documents for scripts, and sends nothing itself. Google's terms allow
+running `agy` from other tools. Answers in Google's forum in November 2026
+nevertheless called reading the quota this way from an app unsupported and a
+risk, and one of December 2026 called running `agy` from another tool permitted.
+The links are in the [provider catalog](../providers/catalog.md), "Antigravity,
+for #2366".
+
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. The terms were read on the same
 days, by a coding agent and not by a lawyer. None names these reads. Meta's come
@@ -491,11 +515,12 @@ the coding tool. The passages are in the
 addresses".
 
 Mitigation: each reading is off until the user grants a permission that names
-the address and says that the provider may block the read or act against the
-account (`core/adapters/outbound/mistralvibe/permission.go:49`,
+the address, or for Antigravity the command, and says that the provider may block
+the read or act against the account (`core/adapters/outbound/mistralvibe/permission.go:49`,
 `core/adapters/outbound/museaccountapi/permission.go:39`,
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
-`core/adapters/outbound/copilotaccountapi/permission.go:27`). Revoking it stops the
+`core/adapters/outbound/copilotaccountapi/permission.go:27`,
+`core/adapters/outbound/antigravityusage/permission.go:31`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 
 ## Residual risks in short

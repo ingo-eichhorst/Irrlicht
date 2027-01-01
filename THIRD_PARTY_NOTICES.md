@@ -1,13 +1,15 @@
 # Third-party notices
 
 Irrlicht itself is MIT-licensed; see `LICENSE`. This file holds the notices of
-the work of others that Irrlicht uses, in two parts:
+the work of others that Irrlicht uses, in three parts:
 
 1. **Shipped third-party components**: the code compiled into the release
    binaries, the macOS app and the VS Code extension, with every licence in
    full. MIT, BSD and Apache-2.0 require their notice to travel with every copy,
    so every release archive carries this file.
-2. **Provider catalogue sources**: projects whose provider names Irrlicht's
+2. **Data copied from other projects**: tables in Irrlicht's own code that were
+   taken from another project, with its licence in full.
+3. **Provider catalogue sources**: projects whose provider names Irrlicht's
    catalogue lists. None of their code is in Irrlicht.
 
 ## Shipped third-party components
@@ -3266,6 +3268,48 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 <!-- END GENERATED: tools/third-party-notices.sh -->
+
+## Data copied from other projects
+
+### codeburn
+
+- Repository: https://github.com/getagentseal/codeburn
+- Licence: MIT
+- What was copied:
+  - most of the table of model names in `core/pkg/capacity/aliases.go`, from
+    `BUILTIN_ALIASES` in codeburn's `src/models.ts`. Entries that differ on
+    purpose are marked `LOCAL_OVERRIDE` there;
+  - the ids of three Antigravity limits (`gemini-5h`, `3p-5h`, `3p-weekly`) in
+    `core/adapters/outbound/antigravityusage/answer.go`, and the limits, shares
+    and times in
+    `replaydata/providers/google/fixtures/usage-paid.typed.json`, from
+    `tests/fixtures/antigravity-quota-216/summary.json` at
+    `6c231cd0`.
+- Notice:
+
+  ```
+  MIT License
+
+  Copyright (c) 2026 AgentSeal
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
 
 ## Provider catalogue sources
 

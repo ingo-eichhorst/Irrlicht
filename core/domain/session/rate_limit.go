@@ -46,9 +46,11 @@ type RateLimitSnapshot struct {
 	// stampSnapshot) from the account the session's own agent home is logged
 	// into (#2095; readers: claudecode/account.go, codex/account.go).
 	// LastSuccessAt, LastAttemptAt and RetrievalFailure are populated only on
-	// a snapshot polled from an account API or a browser session, and
+	// a snapshot polled from an account API, a browser session or a command of
+	// the agent, and
 	// QuotaScope and QuotaID only on a balance the routed-account sweep polled
-	// (DeepSeek and OpenRouter, #2009). Every field here is additive and
+	// (DeepSeek and OpenRouter, #2009) and on a reading of one model group
+	// (Antigravity, #2366). Every field here is additive and
 	// omitempty, so a legacy row (or one written before the corresponding
 	// stamp existed) decodes with the unpopulated ones at their zero value —
 	// which means "not recorded", never "confirmed empty" or "confirmed
@@ -96,7 +98,8 @@ type RateLimitSnapshot struct {
 	// observed. On a snapshot carrying Credits it is one of the
 	// BalanceScope* constants (balance_coverage.go, issue #2009), and
 	// BalanceScopeRef reads the matching reference: ConfirmedAccountRef for
-	// "account", QuotaID for "api_key".
+	// "account", QuotaID for "api_key". On a plan with a limit per group of
+	// models it is QuotaScopeModelGroup.
 	QuotaScope string `json:"quota_scope,omitempty"`
 
 	// AttributionEvidence names what established Provider (and
@@ -111,7 +114,9 @@ type RateLimitSnapshot struct {
 	// reports on, which tells it from another bucket of the same provider and
 	// says nothing else. For a credits snapshot whose QuotaScope is
 	// BalanceScopeAPIKey the bucket IS the key the balance was fetched with,
-	// and session.BalanceCovers matches sessions on it (issue #2009).
+	// and session.BalanceCovers matches sessions on it (issue #2009). For
+	// QuotaScopeModelGroup it is the group's name; the rest of this comment is
+	// about an API key's.
 	//
 	// It is not provider-issued. DeepSeek's documented balance response names
 	// no key, and OpenRouter's names it by a shortened form of the key, which
@@ -126,7 +131,8 @@ type RateLimitSnapshot struct {
 	// ObservationSource names the mechanism that produced this snapshot:
 	// "transcript" (parsed from the agent's own transcript/output), "hook"
 	// (a first-party hook payload), "store" (an on-disk store the agent
-	// itself writes), "account_api", "browser_backed_api", or "calculation"
+	// itself writes), "account_api", "browser_backed_api", "agent_cli" (the
+	// output of a command of the agent that Irrlicht ran), or "calculation"
 	// (derived rather than observed).
 	ObservationSource string `json:"observation_source,omitempty"`
 
@@ -155,6 +161,12 @@ type RateLimitSnapshot struct {
 	// no attempt has failed yet.
 	RetrievalFailure string `json:"retrieval_failure,omitempty"`
 }
+
+// QuotaScopeModelGroup is the QuotaScope of a reading that covers one group of a
+// plan's models, which QuotaID names: an Antigravity plan has separate limits for
+// its Gemini models and for its Claude and GPT models (#2366). The clients give each
+// group a chip of its own, so that a limit that is used up is never behind another.
+const QuotaScopeModelGroup = "model_group"
 
 // RateLimitWindow is a single time-windowed bucket reading.
 type RateLimitWindow struct {

@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "id": "google",
+  "display_name": "Google Antigravity — plan quota of the agy CLI",
+  "_comment": [
+    "Issue #2366, epic #2365. The billing provider is 'google'; the coding-agent",
+    "adapter is 'antigravity'; the pseudo-adapter holding the consent row is",
+    "'antigravity-plan-quota'.",
+    "",
+    "How it is read: Irrlicht runs the user's own 'agy usage --json'. agy holds the",
+    "login and asks Google, so Irrlicht reads no credential and sends no request.",
+    "The strategy is still 'account-api', the closest of the closed set: the figures",
+    "are the account's, and they pass through the same poller. The destination key",
+    "'agy-usage' names that one command and no address.",
+    "",
+    "Which windows: a closed table of four bucket ids",
+    "(core/adapters/outbound/antigravityusage/answer.go). An id that is not in it is",
+    "dropped. A session shows the buckets of its own model: gemini- for a Gemini",
+    "model, 3p- for a Claude or GPT model, none for any other. Each of the two",
+    "groups is a chip of its own in the clients.",
+    "",
+    "Which account: the one agy is logged in to. Granting the permission is the",
+    "user's word that it pays for the agy sessions, and snapshots record it as",
+    "attribution_evidence 'user-asserted'.",
+    "",
+    "One authenticated answer of agy 1.6.7 has been seen: a Starter account,",
+    "2027-01-01, with one bucket.",
+    "",
+    "Open:",
+    "- The answer of a paid plan. Its four bucket ids come from an answer that",
+    "  codeburn recorded from Antigravity 2.16.0's local server, which has other",
+    "  field names than the CLI.",
+    "- The answer of a Gemini Team, Workspace or Google Cloud account. agy's",
+    "  documentation says that a limit can also be given as a count; a bucket",
+    "  without remaining_fraction is dropped.",
+    "- Whether the desktop app uses the same login. Its conversations show none."
+  ],
+  "products": [
+    {
+      "id": "antigravity",
+      "name": "Google Antigravity",
+      "quota_scope": "account"
+    }
+  ],
+  "observation": {
+    "strategy": "account-api",
+    "destination_keys": ["agy-usage"],
+    "implementation": {
+      "kind": "code-backed",
+      "package": "core/adapters/outbound/antigravityusage",
+      "permission_name": "antigravity-plan-quota",
+      "permission_key": "account-api",
+      "tests": [
+        "core/adapters/outbound/antigravityusage/answer_test.go",
+        "core/adapters/outbound/antigravityusage/program_test.go",
+        "core/adapters/outbound/antigravityusage/package_test.go",
+        "core/adapters/inbound/agents/antigravity/pid_host_test.go",
+        "core/application/services/antigravityusagesweep_test.go",
+        "core/cmd/irrlichd/antigravityusage_effects_test.go",
+        "core/cmd/irrlichd/antigravityusage_ownrun_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/antigravity-usage-mutations_test.sh"
+      ]
+    }
+  },
+  "authentication": {
+    "method": "none"
+  },
+  "credential_resolvers": [
+    {
+      "kind": "none"
+    }
+  ],
+  "platforms": ["darwin", "linux"],
+  "redaction": {
+    "allowed_fields": ["status", "command"],
+    "note": "Redact re-marshals through the allowlist the parser decodes: status, command.name, and for each bucket id, remaining_fraction and reset_time. The names and descriptions of the groups and buckets are dropped."
+  },
+  "fixtures": [
+    {
+      "name": "usage-starter",
+      "kind": "response",
+      "path": "fixtures/usage-starter.redacted.json",
+      "note": "Redact of the answer agy 1.6.7 gave for a Starter account on 2027-01-01."
+    },
+    {
+      "name": "usage-paid-typed",
+      "kind": "shape",
+      "path": "fixtures/usage-paid.typed.json",
+      "note": "Not a capture of agy. The bucket ids, fractions and times are those of codeburn's recorded answer of Antigravity 2.16.0's local server (getagentseal/codeburn at 6c231cd0, tests/fixtures/antigravity-quota-216/summary.json, MIT, see THIRD_PARTY_NOTICES.md), put into the CLI's field names."
+    }
+  ],
+  "capabilities": {
+    "billing_mode": {
+      "claim": "source-specific-unavailable",
+      "evidence": ["agy-live-probe-starter"],
+      "note": "The Starter answer names no plan, so the chip says Antigravity and no plan."
+    },
+    "quota_windows": {
+      "claim": "live-verified",
+      "evidence": ["agy-live-probe-starter", "agy-paid-typed-fixture", "agy-answer-source"],
+      "note": "Live for the one bucket of a Starter account, gemini-weekly. gemini-5h, 3p-5h and 3p-weekly are fixture-verified."
+    },
+    "balance": {
+      "claim": "unassessed",
+      "note": "The Starter answer has no balance. agy has a separate /credits command, which Irrlicht does not run."
+    },
+    "account_identity": {
+      "claim": "source-specific-unavailable",
+      "evidence": ["agy-live-probe-starter"],
+      "note": "The Starter answer names no account, so confirmed_account_ref stays empty."
+    }
+  },
+  "evidence": [
+    {
+      "id": "agy-live-probe-starter",
+      "kind": "live-probe",
+      "date": "2027-01-01",
+      "ref": "replaydata/providers/google/fixtures/usage-starter.redacted.json",
+      "note": "agy 1.6.7 on macOS, 'agy --log-file /dev/null usage --json' in the home folder: exit 0 after 2.0 s, 931 bytes. That the answer names no plan and no account was read from the full answer, which is not committed."
+    },
+    {
+      "id": "agy-paid-typed-fixture",
+      "kind": "fixture",
+      "date": "2027-01-01",
+      "ref": "replaydata/providers/google/fixtures/usage-paid.typed.json"
+    },
+    {
+      "id": "agy-answer-source",
+      "kind": "source",
+      "date": "2027-01-01",
+      "ref": "core/adapters/outbound/antigravityusage/answer.go",
+      "note": "The allowlist decode, the bucket table, and the fraction and reset rules."
+    }
+  ]
+}

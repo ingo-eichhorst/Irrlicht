@@ -91,8 +91,8 @@ assert_swift_test_goes_red \
 assert_swift_test_goes_red \
   "leaving the quota id out of the bucket key merges two keys" \
   "$STATE" \
-  'keyQuotaID.isEmpty ? accountRef : Self.keyQuotaPrefix + keyQuotaID' \
-  'accountRef' \
+  'if !keyQuotaID.isEmpty { return Self.keyQuotaPrefix + keyQuotaID }' \
+  '' \
   "QuotaBalanceTests/testEachKeyHasItsOwnChip" \
   ' - two keys of one provider'
 

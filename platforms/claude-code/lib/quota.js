@@ -49,6 +49,14 @@ function keyQuotaIdFor(snap) {
   return snap.quota_id || '';
 }
 
+// modelGroupRefFor mirrors quotaChips.js modelGroupRefFor: the ref half of the key
+// of a snapshot that reports on one model group of a plan
+// (session.QuotaScopeModelGroup, core/domain/session/rate_limit.go), or ''.
+function modelGroupRefFor(snap) {
+  if (snap.quota_scope !== 'model_group' || !snap.quota_id || !providerKeyFor(snap)) return '';
+  return 'model_group:' + snap.quota_id;
+}
+
 // bucketKeyFor is the key half of bucketChips, split out so the panel can
 // find the current session's own bucket with exactly the rule that built it.
 export function bucketKeyFor(session, snap) {
@@ -57,7 +65,7 @@ export function bucketKeyFor(session, snap) {
   const keyQuotaId = keyQuotaIdFor(snap);
   if (keyQuotaId) return { providerKey, accountRef: '', keyQuotaId, key: providerKey + '|api_key:' + keyQuotaId };
   const accountRef = (confirmedProvider && snap.confirmed_account_ref) || '';
-  return { providerKey, accountRef, keyQuotaId, key: providerKey + '|' + (accountRef || 'unconfirmed') };
+  return { providerKey, accountRef, keyQuotaId, key: providerKey + '|' + (modelGroupRefFor(snap) || accountRef || 'unconfirmed') };
 }
 
 // hasWindows is the "this snapshot carries quota windows" test that

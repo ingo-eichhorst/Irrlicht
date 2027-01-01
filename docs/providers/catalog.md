@@ -131,6 +131,24 @@ providers: the table repeats what the pinned sources listed.
 | Not used | GitHub's [documented billing API](https://docs.github.com/en/rest/billing/usage) returns usage only: no allowance, no plan and no reset. The Copilot SDK documents a quota call, `account.getQuota`, marked experimental, that keeps the login inside the CLI. It needs a running `copilot` process, and names no plan and no payer |
 | Terms | GitHub's [Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service), section H, allow API use through a third party's product and forbid excessive requests. No clause that names this route was found. The terms for Business and Enterprise were not read |
 
+## Antigravity, for #2366, 2027-01-01
+
+Built. The evidence is in its manifest,
+[`google`](../../replaydata/providers/google/manifest.json). The census rows for
+`antigravity` below stay `unassessed`, as for the other built providers.
+
+| | |
+|---|---|
+| Route | The user's own `agy usage --json`. `agy` asks Google with its own login; Irrlicht sends no request and reads no credential |
+| Source, with version | agy's documentation, [`/usage`](https://antigravity.google/docs/cli/commands/usage), "Checking usage from your shell", read on 2027-01-01. It says "For scripts, add `--json`", and that the models of a group share a weekly and a five-hour limit |
+| Probe | `agy` 1.6.7 on macOS with a **Starter** account, 2027-01-01: exit 0, one JSON object of 931 bytes, one bucket (`gemini-weekly`). Without a login: exit 1 and nothing on standard output |
+| Paid plans | Not seen. The ids `gemini-5h`, `3p-weekly` and `3p-5h` are from an answer that [codeburn](https://github.com/getagentseal/codeburn) recorded (`tests/fixtures/antigravity-quota-216/summary.json` at `6c231cd0`, MIT). That answer came from the local server of Antigravity 2.16.0, which uses other field names, so those windows are `fixture-verified` |
+| Side effects | `agy` rewrote its token file and `cache/onboarding.json` below `~/.gemini`. No file of a conversation changed. Each run writes a log that names the account into `~/.gemini/antigravity-cli/log`, unless `--log-file` sends it elsewhere; Irrlicht sends it to `/dev/null` |
+| Session | One that is open in an `agy` process, by the model it uses: the `gemini-` limits for a Gemini model, the `3p-` ones for a Claude or GPT model, none for any other. Each of the two groups is a chip of its own. A conversation of the desktop app shows none, because nothing shows that the app uses the same login |
+| Account | Not proven. The answer names no account and no plan. The link is the user's word, given with the grant, and recorded as `user-asserted` |
+| Terms | The [terms](https://antigravity.google/terms) forbid using Antigravity's login "directly within third-party software" and permit "running the unmodified Antigravity harness through its supported interfaces", with "calling it as a tool or subagent from another harness" and headless mode as examples. The [FAQ](https://antigravity.google/docs/faq) says the same |
+| Against it | Two answers in Google's forum on 2026-11-23 say that an app which runs `agy -p /usage` is "not supported under consumer plans" ([1](https://discuss.ai.google.dev/t/203283), [2](https://discuss.ai.google.dev/t/203369)); the second adds that polling it "carries risk under our Terms of Service and automated abuse protections". [A third](https://discuss.ai.google.dev/t/208545), of 2026-12-09, calls running `agy -p` from another harness permitted. `agy usage` gives the same output as `agy -p "/usage"`. The permission text names this risk |
+
 ## Terms of the undocumented addresses, 2026-12-27
 
 Four quota readings use an address that the provider's documentation does not

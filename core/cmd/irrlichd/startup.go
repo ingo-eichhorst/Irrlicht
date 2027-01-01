@@ -178,6 +178,9 @@ type startBackgroundLoopsDeps struct {
 	// CopilotAccountSweeper shows the GitHub Copilot plan on the sessions
 	// Copilot charged (#2011); nil when its transport could not be built.
 	CopilotAccountSweeper *services.CopilotAccountSweeper
+	// AntigravityUsageSweeper shows the Antigravity plan on the sessions of the
+	// agy CLI (#2366).
+	AntigravityUsageSweeper *services.AntigravityUsageSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
 	// provider by their observed route, one per routedAccountProviders entry
 	// (Z.ai's and MiniMax's quotas, #2010; DeepSeek's and OpenRouter's
@@ -223,6 +226,7 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		if deps.CopilotAccountSweeper != nil {
 			go deps.CopilotAccountSweeper.Run(detectorCtx)
 		}
+		go deps.AntigravityUsageSweeper.Run(detectorCtx)
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)

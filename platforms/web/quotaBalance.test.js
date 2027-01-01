@@ -327,7 +327,7 @@ describe('mutations of quotaChips.js the table must catch', () => {
       "  return 'Credits balance: not reported';", '  return null;',
       ['unknown']],
     ['the quota id left out of the bucket key',
-      "((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || accountRef || 'unconfirmed')", "(accountRef || 'unconfirmed')",
+      "(keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || modelGroupRefFor(snap)", 'modelGroupRefFor(snap)',
       ['CNY with components', 'two keys of one provider']],
     ['the balance shown for every scope',
       "chip.mode !== 'usage' || !chip.keyQuotaId || !c", "chip.mode !== 'usage' || !c",
