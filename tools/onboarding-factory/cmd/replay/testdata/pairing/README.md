@@ -21,7 +21,7 @@ and `Diverges` already reports it), and if only one of those existed a gate that
 flagged every cross-mechanism pair and one that flagged correctly would be
 indistinguishable.
 
-Four cases must stay SILENT and they carry as much of the argument as the two
+Four cases must stay SILENT and they carry as much of the argument as the three
 that fire. `mechanism-name-split.json` is the catalog's dominant reason
 difference — 45 of the 49 measured at #1707 — and a predicate that reported it
 would turn one transition under two mechanism names into 45 findings.

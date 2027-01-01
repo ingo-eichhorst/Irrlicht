@@ -59,7 +59,7 @@ curl -fsSL https://irrlicht.io/install.sh | sh
 
 Stages: `stable` production-ready · `beta` feature-complete, edge cases remain · `alpha` core detection works (state only, metrics not claimed) · `planned` on the roadmap.
 
-The **14 onboarded coding agents** below declare their stage in [`replaydata/agents/adapters.json`](replaydata/agents/adapters.json) (OpenCode twice: `opencode` for 1.x, `opencode-v2` for 2.x), and the onboarding factory's `of validate` check ([`tools/onboarding-factory`](tools/onboarding-factory)) fails if a stage claims more than a core set of 12 recorded test scenarios earns. Junie has an adapter (the daemon-side integration that reads one agent's sessions — see the [Adapters reference](https://ingo-eichhorst.github.io/Irrlicht/docs/adapters.html)) but remains `planned` until recordings earn its maturity claim. Other orchestrator, platform, and `planned` rows are editorial and have no adapter.
+The **14 onboarded coding agents** below declare their stage in [`replaydata/agents/adapters.json`](replaydata/agents/adapters.json) (OpenCode twice: `opencode` for 1.x, `opencode-v2` for 2.x; Mistral Vibe twice: `mistral-vibe` for 2.x, `mistral-vibe-v3` for 3.x), and the onboarding factory's `of validate` check ([`tools/onboarding-factory`](tools/onboarding-factory)) fails if a stage claims more than a core set of 12 recorded test scenarios earns. Junie has an adapter (the daemon-side integration that reads one agent's sessions — see the [Adapters reference](https://ingo-eichhorst.github.io/Irrlicht/docs/adapters.html)) but remains `planned` until recordings earn its maturity claim. Other orchestrator, platform, and `planned` rows are editorial and have no adapter.
 
 **Coding agents**
 

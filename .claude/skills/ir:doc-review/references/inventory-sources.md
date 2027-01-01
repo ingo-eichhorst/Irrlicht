@@ -48,6 +48,8 @@ grep -rhoE 'flag\.[A-Za-z]+Var\([^,]+,\s*"[^"]+"' core tools --include='*.go' \
   | grep -oE '"[^"]+"' | sort -u
 grep -rhoE '\b[A-Za-z_]+\.(String|Bool|Int|Duration|Int64|Float64)\("[^"]+"' core tools --include='*.go' \
   --exclude='*_test.go' | grep -oE '"[^"]+"' | sort -u
+# flags whose name is a constant (irrlichtrelay: allow-unauthenticated, data-dir, tokens-file)
+grep -rhoE '[A-Za-z]+(Flag|FlagName) *= *"[a-z-]+"' core/cmd --include='*.go' --exclude='*_test.go' | sort -u
 # irrlichd's manual flags — read the knownFlags slice, not the hasFlag call sites
 # (most are hasFlagIn(args, "...") in selectAction; grepping `hasFlag("` finds only --record)
 sed -n '/^var knownFlags = \[\]string{/,/^}/p' core/cmd/irrlichd/cli.go \

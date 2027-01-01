@@ -131,7 +131,7 @@ L low, I high.
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
   second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:173`).
 - The configuration page warns that the daemon has no authentication and
-  belongs only on trusted networks (`site/docs/configuration.html:395`).
+  belongs only on trusted networks (`site/docs/configuration.html:390`).
 
 - A daemon on a network address answers to its IP address. It answers to a host
   name other than `localhost` only when `IRRLICHT_ALLOWED_HOSTS` lists it
@@ -302,7 +302,7 @@ L low, I medium.
   `core/application/services/permission_shared_config_gate_test.go:62`).
 - Uninstalling with `install.sh --uninstall` removes the hook entries before it
   deletes the program (`site/install.sh:266`;
-  `tools/lib/install-uninstall_test.sh:208`).
+  `tools/lib/install-uninstall_test.sh:229`).
 - Which files each permission manages, and the tests behind it, are described
   in [testing-contracts.md](../testing-contracts.md).
 
@@ -339,7 +339,7 @@ L low with tokens on and medium without, I high.
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
 - `relay.sh` installs it with tokens on, on loopback, as its own restricted
-  system user (`site/relay.sh:533`).
+  system user (`site/relay.sh:541`).
 - Without tokens it answers only to host names it knows: loopback, its own
   address and the names it was started with
   (`core/cmd/irrlichtrelay/hostcheck.go:18`; `TestRelayServesKnownHostsOnly`,
@@ -386,7 +386,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:704`, line 771).
+  is notarized (`tools/build-release.sh:704`, line 772).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -416,7 +416,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:870`). The app inside it is signed.
+  (`tools/build-release.sh:871`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,

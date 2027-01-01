@@ -140,9 +140,11 @@ the `replaydata/agents/adapters.json` maturity + capability model.
   is why it is treated as a property of the catalog. `TestReadBoundaryClusterWindow_BothWallsAreMeasured`
   drives the window past each wall and is the calibration's committed mutation
   evidence; a window justified only from below could be raised to 1s with
-  nothing objecting. One recording remains in `knownZeroTransition` because
-  reaching it needs 69ms, i.e. it can only be bought by making two goldens
+  nothing objecting. Two recordings remain in `knownZeroTransition`. Reaching
+  the first needs 69ms, i.e. it can only be bought by making two goldens
   assert something false — the trade this whole line of work exists to refuse.
+  The second (#2034) has no readable transcript line before its only
+  transition, so the no-evidence guard refuses that transition.
 - Segmented transcripts (#2199): Vibe 3.x keeps a session as rolling journal
   segments and the daemon records each `file_size` relative to the segment it
   fired on, while the `mistral-vibe-v3` driver hands the rig ONE transcript,

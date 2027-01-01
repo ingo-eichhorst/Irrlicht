@@ -59,15 +59,15 @@ An adapter's `Source` variant determines how sessions are found at all. This is 
 `core/pkg/tailer/tailer.go`
 
 - **Re-opens by path each pass** (`TailAndProcess`, `tailer.go`). No long-lived fd. The cursor is a byte offset `t.lastOffset`, persisted across daemon restarts in the ledger (`ledger_state.go:99`; `LedgerSchemaVersion = 9` at `ledger_state.go:94` — bumping it discards ledgers and forces a full re-scan, which is the escape hatch for a parser fix).
-- **Shrink is treated as rotation** (`resolveStartPos`, `rotation_detect.go`): `fileSize < lastOffset` → re-read from byte 0 **and** `resetAccumulatorsForRotation()` (same file), which zeroes cumulative tokens/costs/tasks and calls the optional `ResetForRotation()` parser hook.
+- **A shrink or a changed fingerprint is treated as rotation** (`resolveStartPos`, `rotation_detect.go`): `fileSize < lastOffset`, or different bytes just below the offset (`resumePrefixChanged`, #1104) → re-read from byte 0 **and** `resetAccumulatorsForRotation()` (same file), which zeroes cumulative tokens/costs/tasks and calls the optional `ResetForRotation()` parser hook.
 
 ⚠️ **corrected (#1090) — do not repeat the claim that "inode/truncation concerns are already handled":**
 
-- **There is zero inode awareness.** No `Sys()`, no `syscall.Stat_t`, no `.Ino` anywhere in the tailer, the metrics adapter, or the fswatcher. The only signal is a size comparison.
-- **A same-size rewrite is invisible forever.** `fileSize == lastOffset` seeks to EOF and reads nothing; the offset never regresses. (Vibe's in-place `/rewind` escapes this only because it happens to *shrink*.)
-- **A rotation to a larger file resumes mid-stream.** `fileSize > lastOffset` seeks into the middle of the *new* file, drops the partial line as unparseable, and silently continues — with no reset, so old cumulative totals are carried onto new content.
+- **There is zero inode awareness.** No `Sys()`, no `syscall.Stat_t`, no `.Ino` anywhere in the tailer, the metrics adapter, or the fswatcher. The signals are the size and a fingerprint of up to 512 bytes ending at the offset.
+- **A size-neutral edit far behind the offset is invisible.** A rewrite that changes the last 512 bytes read (`resumeFingerprintWindow`) is detected and replayed from 0. An edit further back that changes neither the size nor that window is not.
+- **A rotation to a larger file is caught by the fingerprint**, not by the size. Without an anchor (a ledger from before #1104) or with an unreadable window, the tailer still resumes mid-stream and carries old cumulative totals onto new content.
 - **The tailer cache is keyed by path** (`ComputeMetrics`, `metrics/adapter.go`), so an inode swap at the same path reuses the same tailer *and the same stateful parser instance*.
-- The rotation reset also does **not** clear `openToolCalls`, `lastCWD`, `lastAssistantText`, `lastWasUserInterrupt`, `lastWasToolDenial`, or `metrics.LastEventType` — a rotation replays from 0 with stale classification anchors.
+- The rotation reset also does **not** clear `lastCWD`, `lastAssistantText`, `lastWasUserInterrupt`, `lastWasToolDenial`, or `metrics.LastEventType` — a rotation replays from 0 with stale classification anchors.
 
 ### The fswatcher
 
@@ -181,7 +181,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 |---|---|
 | claude-code | **explicit** — a `turn_done` event |
 | codex | **explicit** — `event_msg` payload `task_complete` (canonical) or `turn_aborted` (ESC/mid-flight error, emitted *instead of* `task_complete`) |
-| pi | **explicit** — assistant message with `stopReason == "stop"` |
+| pi | **explicit** — assistant message with `stopReason == "stop"` or `"error"` |
 | opencode | **explicit** — `step-finish` with a terminal `reason` |
 | mistral-vibe | *heuristic* — assistant message with no `tool_calls` |
 | kiro-cli | *heuristic* — text-only `AssistantMessage` (no `toolUse`) |
@@ -243,8 +243,8 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 - **Config**: `~/.pi/agent/settings.json` (model fallback)
 - **Process monitoring**: NONE
 - **Transcript format**: JSONL (similar event structure)
-- **`turn_done`**: explicit — an assistant message with **`stopReason == "stop"`**; any other `stopReason` (toolUse, etc.) is mid-turn `assistant` (`parser.go:116-122`).
-- **Cost**: the only adapter that sets `ProviderCostUSD` from a provider-reported figure (`tailer/event_types.go:300`); everything else is estimated from the capacity price map.
+- **`turn_done`**: explicit — an assistant message with **`stopReason == "stop"`**, or `"error"`, which also sets the session error (#1800); any other `stopReason` (toolUse, etc.) is mid-turn `assistant` (`parseAssistantMessage`, `parser.go`).
+- **Cost**: sets `ProviderCostUSD` from the provider-reported figure (`PerTurnContribution`, `tailer/event_types.go`), as aider, junie and opencode also do. Where none is reported, the cost is estimated from the capacity price map.
 
 ### 4. Gas Town Orchestrator (`gastown`)
 - **Detection**: `GT_ROOT` environment variable + `gt` binary
@@ -262,7 +262,7 @@ The single highest-value thing to know per adapter. **Seven adapters get an expl
 ### 5. Mistral Vibe (`mistral-vibe`)
 
 - **Transcript path**: `<root>/<session-dir>/messages.jsonl`, plus a **sibling `meta.json`** (tier (b) — load-bearing, see below). Vibe 3.x (and 2.25/2.26 installs in the `vibe_cli_unified_harness_rollout` experiment) writes `<root>/unified/<id>/journal/<16 digits>.jsonl` instead — see "Vibe 3.x unified sessions" below. `<root>` is `[session_logging].save_dir` when set, else `$VIBE_HOME/logs/session`, else `~/.vibe/logs/session` — see Env override and Config below.
-- **Session ID = the directory name, and irrlicht reads no naming shape.** ⚠️ **corrected (#1090):** there is no glob and no regex. `sessionIDFromPath` (`adapter.go:56-65`) accepts a file iff its basename is exactly `messages.jsonl`, then takes `filepath.Base(filepath.Dir(path))` as the ID. Upstream *does* mint `session_<ts>_<shortid>`, but **nothing in irrlicht parses it** — a bare `<session-id>` dir would work identically. Do not write that irrlicht depends on the timestamp pattern.
+- **Session ID = the directory name, and irrlicht reads no naming shape.** ⚠️ **corrected (#1090):** there is no glob and no regex. `sessionIDFromPath` (`adapter.go`) first matches 3.x journal segments (`unifiedSessionID`); otherwise it accepts a file iff its basename is exactly `messages.jsonl`, then takes `filepath.Base(filepath.Dir(path))` as the ID. Upstream *does* mint `session_<ts>_<shortid>`, but **nothing in irrlicht parses it** — a bare `<session-id>` dir would work identically. Do not write that irrlicht depends on the timestamp pattern.
 - **Env override**: **`VIBE_HOME`** (#1095, `adapter.go`) → `<VIBE_HOME>/logs/session`. **Absolute paths only** — a relative or `~`-prefixed value is logged and ignored, so irrlicht is narrower than upstream, which also `expanduser().resolve()`s those. One caveat of the two that `KIRO_HOME` below carries: irrlicht watches **exactly one** root. Vibe is the **exception to the boot-time-snapshot rule** — since #1115 its root resolves through `FilesUnderRoot.DirFunc` at watcher-build time (which the `PermissionService` reaches only after an observe grant, so the `config.toml` read happens under consent), so it re-resolves on every grant rather than freezing at `Agent()`. Upstream honors it in **source but not in its docs** (v2.19.1 `vibe/core/paths/_vibe_home.py`) — which is why the adapter was hardcoded until #1095; the old "Vibe documents no env var" comment read the docs, not the source. `adapter.go`'s `vibeHomeEnvVar` is the single assertion of this fact.
 - **Process**: `agent.CommandPattern{Regex: "(^|/)vibe( |$)|mistral-vibe/bin/python|(^|/)vibe-rs( |$)"}` → `pgrep -f` over the **full command line** (`adapter.go`, `agent.go`). The last alternative is Vibe 3's Rust binary (#2188). Vibe 2.x is a Python console-script with no `setproctitle`, so `ExactName{"vibe"}` would never fire. **`ExcludeArgv`: `isHelperArgv`** (#2188) rejects vibe-rs's helper processes — `vibe-app-server` and `vibe-background` — in their titled form and, when argv[0] is a Python interpreter, in their launch form, which matches the interpreter alternative until the title is set.
 - **PID discovery**: `DiscoverPIDByCWDAndCmdLineExcludingArgv` with `isHelperArgv` (`pid.go`) — cmdline regex, helpers dropped, then narrow by CWD.
@@ -277,7 +277,7 @@ Read on `turn_done` only; memoized by `(mtime, size)`; failures return last-good
 - `config.models[].alias` → per-model context window. ⚠️ **Sharp edge:** resolution matches `active_model` against `models[].alias`, **not** `models[].name` — in live 2.19.1 configs `name` is `"mistral-vibe-cli-latest"` (an unrelated product label) while `alias` is `"mistral-medium-3.5"`.
 - `stats.context_tokens` → `Tokens.Total`
 - `stats.session_prompt_tokens` / `stats.session_completion_tokens` → **cumulative**; the parser emits the delta
-- **Deliberately ignored**: `stats.input_price_per_million`, `output_price_per_million`, `session_cost`. Cost is priced from the capacity map instead (`mistral-medium-3.5` → `mistral/mistral-medium-3-5`, `aliases.go:205`). Changes to those three fields are non-events.
+- **Deliberately ignored**: `stats.input_price_per_million`, `output_price_per_million`, `session_cost`. Cost is priced from the capacity map instead (`mistral-medium-3.5` → `mistral/mistral-medium-3-5`, `aliases.go`). Changes to those three fields are non-events.
 
 #### Transcript parsing dependencies
 - **`role`** is mandatory — empty/unknown ⇒ the whole line is dropped. Only `user`, `assistant`, `tool` are handled.
@@ -319,7 +319,7 @@ Read on `turn_done` only; memoized by `(mtime, size)`; failures return last-good
 
 - **Transcript path**: `~/.kiro/sessions/cli/<uuid>.jsonl`, plus a **`<uuid>.json` sidecar** (tier (b)). Session ID = filename stem.
 - **`<uuid>.lock`**: exists upstream, ⚠️ **but irrlicht never reads it** — zero hits across `core/`. Liveness is `pgrep`, not the lock. Upstream could delete the lock mechanism entirely with **zero** impact. Non-event.
-- **Env override**: **`KIRO_HOME`** (#1074, `adapter.go:38-47`) → `<KIRO_HOME>/sessions/cli`. **Absolute paths only** — a relative or `~`-prefixed value is logged and ignored. Two caveats: it's a **boot-time snapshot** (changing it after the daemon starts does nothing until restart), and irrlicht watches **exactly one** root — mixing `KIRO_HOME`-set and unset sessions means only one set is ever seen.
+- **Env override**: **`KIRO_HOME`** (#1074, `sessionsDir` in `adapter.go`) → `<KIRO_HOME>/sessions/cli`. **Absolute paths only** — a relative or `~`-prefixed value is logged and ignored. Two caveats: it's a **boot-time snapshot** (changing it after the daemon starts does nothing until restart), and irrlicht watches **exactly one** root — mixing `KIRO_HOME`-set and unset sessions means only one set is ever seen.
 - **Process**: `agent.ExactName{"kiro-cli"}` → `pgrep -x`. Works because `kiro-cli chat` keeps `comm="kiro-cli"` on the parent; children (`kiro-cli-chat`, `bun tui.js`) and the always-running `kiro_cli_desktop` companion don't match.
 - **PID discovery**: `DiscoverPIDByCWD` — **CWD-match, not writer-match**, because kiro doesn't hold the `.jsonl` open between writes (lsof-based discovery is impossible). Falls back to the sidecar's top-level `cwd` when cwd is unknown.
 - **Headless writes no session file at all** — `kiro-cli chat --no-interactive` is **invisible to the daemon**. Only the TUI persists a transcript, and even then **lazily**, after the first prompt: a launched-but-unprompted kiro is process-visible but transcript-invisible. *(Attested by a live probe recorded in fixture prose, not by in-repo code.)*
@@ -385,7 +385,7 @@ The odd one out twice over: **SQLite-backed**, and one of the **two full tailer 
 - **PID discovery**: `DiscoverPID` (`pid.go:24-31`) looks first for a **client** whose cwd is the session's directory (`DiscoverPIDByCWDAndCmdLineExcludingArgv`, the service excluded), else the **2.x service** (`servicePIDFor`). It is deliberately not lsof-based, because opencode opens and closes the DB for each write.
   - Known trade-offs: two clients in the same CWD are indistinguishable, and a client-less session in a directory a client runs in binds to that client (`pid.go:20-23`).
 - **Orphan reaping** uses "no process of this adapter owns the CWD" rather than mtime staleness, since a shared WAL makes mtime meaningless.
-  - Known residual (#2106, `agents/maps.go:93-101`): the startup zombie sweep matches `pgrep -x opencode`, so it counts the 2.x service and misses an `opencode2` client.
+  - Known residual (#2106, `ProcessNames` in `agents/maps.go`): the startup zombie sweep matches `pgrep -x opencode`, so it counts the 2.x service and misses an `opencode2` client.
 
 #### Schema dependencies (1.x) — the break surface
 Three tables. Any rename/drop of a listed column is a hard break.
@@ -518,7 +518,7 @@ Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, ins
   - Then, only when that answer does not parse or selects no variant, the probe `opencode --version` (`shouldConfirmByProbe`, `:254-263`). For a variant declaration the probe can only **raise** the store's answer, never lower it (`:152-166`).
 
 #### opencode 2.x: known limits a user will notice
-- **Waiting lingers 6–11 s after a permission reply.** This is the cross-adapter #1366 waiting-exit dwell: `waitingExitDwell` is 6 s (`core/domain/session/state_dwell.go:28`), plus up to one 5 s `staleWorkingRefreshInterval` (`session_detector.go`). Only the waiting→working edge is debounced (`state_dwell.go:101-106`).
+- **Waiting lingers 6–11 s after a permission reply.** This is the cross-adapter #1366 waiting-exit dwell: `waitingExitDwell` is 6 s (`core/domain/session/state_dwell.go`), plus up to one 5 s `staleWorkingRefreshInterval` (`session_detector.go`). Only the waiting→working edge is debounced (`graceFor`, `state_dwell.go`).
   - So a post-reply turn shorter than the dwell goes straight from waiting to ready. That was **measured** in #2115's live run (turns ending 3.4 s and 4.6 s after the reply), not derived from code.
 - **Session forms (`form.*`) are not forwarded**, so a form that blocks the user does not show as waiting.
 - **The desktop and web-app process model is unmeasured.** Those sessions are assumed to be client-less.
@@ -588,9 +588,9 @@ Declared as `ManagedUserFile.Variants`, one `[Min, Max)` range per artifact, ins
 **Markdown, not JSONL — and the only adapter with no file-discovery path at all.**
 
 - **Transcript**: **`.aider.chat.history.md`** — a Markdown chat history, living in the **aider process's CWD**, not under `$HOME`.
-- **Source model**: `agent.FilesUnderCWD` — **the only adapter**. It carries a **basename only**; it structurally cannot express a path. **No root, no glob, and no fswatcher is constructed** (`wiring.go:71-75`). Discovery is a **stat poll of `<pid's CWD>/<filename>`** by the process scanner (1s, backing off to 5s when the PID set is stable): first sight → new session, size change → activity.
+- **Source model**: `agent.FilesUnderCWD` — **the only adapter**. It carries a **basename only**; it structurally cannot express a path. **No root, no glob, and no fswatcher is constructed** (`buildAgentWatchers`, `wiring.go`). Discovery is a **stat poll of `<pid's CWD>/<filename>`** by the process scanner (1s, backing off to 5s when the PID set is stable): first sight → new session, size change → activity.
 - ⚠️ **Consequence: if aider's process isn't matched, the transcript is never found**, no matter that it's sitting on disk. Every other adapter's watcher would still see the file. **aider's process matcher is a hard dependency of transcript detection**, not just of PID features.
-- **Process**: `agent.CommandPattern{Regex: "/aider"}` over the full command line — aider's real OS process is `python` invoking a console script (**the same problem as vibe**), so `pgrep -x aider` finds nothing. The leading slash anchors to the binary path and excludes wrappers (tmux, sh) that merely mention "aider". The `CommandPattern` path bypasses `pgrep -x` entirely (`wiring.go:99-103`), so the adapter's `ProcessName` const is never matched against running processes.
+- **Process**: `agent.CommandPattern{Regex: "/aider"}` over the full command line — aider's real OS process is `python` invoking a console script (**the same problem as vibe**), so `pgrep -x aider` finds nothing. The leading slash anchors to the binary path and excludes wrappers (tmux, sh) that merely mention "aider". The `CommandPattern` path bypasses `pgrep -x` entirely (`WithCommandLineMatch` in `buildAgentWatchers`, `wiring.go`), so the adapter's `ProcessName` const is never matched against running processes.
 - **Config**: ⚠️ **corrected (#1090): `~/.aider.conf.yml` is read nowhere in irrlicht** — zero matches repo-wide. It's purely how *the user* configures aider. **Corollary: if `> Model:` is absent from the transcript, irrlicht has no fallback model source for aider at all.**
 - **Session ID = `proc-<pid>`** — **session identity is the aider process, not the file.** An append-only `.md` needs no session boundary because the boundary *is* the process lifetime. Aider's own `# aider chat started at …` delimiter is **explicitly discarded**.
 
@@ -709,7 +709,7 @@ grant the hooks permission).
 | **Process change** | Binary renamed, wrapped under `node`/`python`, `setproctitle` adopted, CWD no longer accessible | HIGH — PID tracking fails; **total loss for aider** (no file fallback) and **opencode** (live-process discovery gate) |
 | **Prose/marker rewording** | `"The command failed"`, `"Request cancelled"`, `> Applied edit to`, `#### ` | HIGH — English-literal dependencies; localization breaks them silently |
 | **Sidecar/store schema change** | vibe `meta.json`, kiro `<uuid>.json`, antigravity `.db` | HIGH — model/tokens/cwd vanish silently; **cwd loss also kills PID binding** |
-| **File rotation without shrink** | In-place rewrite at same-or-larger size, inode swap at the same path | HIGH — silently mis-tailed; the tailer is size-only, with no inode awareness |
+| **File rotation without shrink** | In-place rewrite at same-or-larger size, inode swap at the same path | HIGH — mis-tailed where the 512-byte resume fingerprint cannot see the change; there is no inode awareness |
 | **Config path/format change** | Settings file moved or reformatted | LOW — only affects model fallback, and only for claude-code / pi / codex |
 | **New session type** | New agent mode, new transcript location | MEDIUM — sessions invisible until adapter added |
 | **New tool category** | New user-blocking tools added | MEDIUM — inert until aliased into the user-blocking list (`isUserBlockingToolName` / `session.isUserBlockingTool`) |
