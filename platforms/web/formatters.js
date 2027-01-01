@@ -76,6 +76,12 @@ export function co2TierTitle(tier) {
   return 'Estimated CO2e — no public per-model figure exists for this model, so a cross-model fallback average is used. Not a live measurement.';
 }
 
+// figureText is the text of a cost figure from planCost.js: a share of a plan
+// shows its 0, an API token cost of 0 shows nothing.
+export function figureText(cost) {
+  return cost.isShare ? planAmount(cost.usd) : formatCost(cost.usd);
+}
+
 // costCellDisplay resolves the per-session row's cost/CO2 slot (issue #829)
 // to its text + tooltip for the given display mode, keeping the mode
 // branching out of updateSessionRow's already-large row-rendering function.
@@ -86,7 +92,7 @@ export function costCellDisplay(metrics, mode, planUsage, basis) {
   }
   const cost = sessionCost(metrics.estimated_cost_usd, planUsage, basis);
   return {
-    text: cost.isShare ? planAmount(cost.usd) : formatCost(cost.usd),
+    text: figureText(cost),
     title: cost.note + ' Click to show CO2 estimate.',
   };
 }

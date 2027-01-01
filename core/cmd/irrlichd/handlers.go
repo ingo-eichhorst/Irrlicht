@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -114,12 +115,7 @@ func (c *costAttachCache) clear() { c.put(time.Time{}, outbound.WindowCosts{}) }
 //
 // finished is nil-tolerant too: with no store, ?include=finished_subagents
 // adds nothing.
-func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
-	return handleGetSessionsCached(&costAttachCache{}, repo, orchMonitor, tracker, hookHealth, observeGranted, finished)
-}
-
-// handleGetSessionsCached is handleGetSessions on the caller's cost cache.
-func handleGetSessionsCached(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
+func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessions, err := repo.ListAll()
 		if err != nil {
@@ -196,16 +192,11 @@ func attachGroupCosts(groups []*session.AgentGroup, costs outbound.WindowCosts) 
 // in but no share yet is a 0 here, not a gap: a client reads a gap as "no plan
 // price" and would show the API token cost.
 func planGroupCosts(g *session.AgentGroup, byTf map[string]map[string]float64) map[string]float64 {
-	plan := groupCosts(g, byTf)
+	plan := make(map[string]float64, len(g.Costs))
 	for tf := range g.Costs {
-		if _, ok := plan[tf]; ok {
-			continue
-		}
-		if plan == nil {
-			plan = make(map[string]float64, len(g.Costs))
-		}
 		plan[tf] = 0
 	}
+	maps.Copy(plan, groupCosts(g, byTf))
 	return plan
 }
 

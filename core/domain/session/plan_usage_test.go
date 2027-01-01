@@ -1,7 +1,6 @@
 package session
 
 import (
-	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -188,7 +187,7 @@ func TestValidPlanPrice(t *testing.T) {
 // a usage leaves the value it came from alone: that one may be on a session
 // another goroutine is reading.
 func TestPlanUsage_AddAndPrice(t *testing.T) {
-	first := PlanUsage{Provider: "p", AccountRef: "acct"}.Add("2026-03-31", 0.01)
+	first := PlanUsage{PlanAccount: PlanAccount{Provider: "p", Ref: "acct"}}.Add("2026-03-31", 0.01)
 	second := first.Add("2026-03-31", 0.01).Add("2026-04-01", 0.03)
 	if first.MonthShare != 0.01 || first.Days[0].Share != 0.01 || len(first.Days) != 1 {
 		t.Errorf("Add changed the usage it was called on: %+v", first)
@@ -249,7 +248,7 @@ func TestPlanShare_Property(t *testing.T) {
 			if len(parts) == 0 {
 				outside += rise
 			}
-			for id, p := range maps.All(parts) {
+			for id, p := range parts {
 				if p < 0 {
 					t.Fatalf("run %d: negative share %v for %s", run, p, id)
 				}

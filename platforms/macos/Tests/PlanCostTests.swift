@@ -148,7 +148,7 @@ final class PlanCostTests: XCTestCase {
     /// The copies the live patch path makes must not lose the share.
     func testTheShareSurvivesDecodingAndEveryCopy() throws {
         let s = try session()
-        XCTAssertEqual(s.planUsage, PlanUsageInfo(provider: "anthropic", accountRef: "acct-1234abcd", monthShare: 0.01, uncoveredUSD: 0.25, costUSD: 1))
+        XCTAssertEqual(s.planUsage, PlanUsageInfo(uncoveredUSD: 0.25, costUSD: 1))
         XCTAssertEqual(s.withState(.working).planUsage, s.planUsage)
         XCTAssertEqual(s.withChildren([]).planUsage, s.planUsage)
     }

@@ -3,10 +3,6 @@ import Foundation
 /// A session's share of its subscription (#2369), `session.PlanUsage` in
 /// core/domain/session/plan_usage.go.
 struct PlanUsageInfo: Codable, Equatable {
-    let provider: String
-    let accountRef: String
-    /// The share of a month of the plan used so far; 0.01 is 1%.
-    let monthShare: Double
     /// The API token cost of the time without a share.
     let uncoveredUSD: Double?
     /// The whole figure: the share at the plan's price plus `uncoveredUSD`. nil
@@ -14,9 +10,6 @@ struct PlanUsageInfo: Codable, Equatable {
     let costUSD: Double?
 
     enum CodingKeys: String, CodingKey {
-        case provider
-        case accountRef = "account_ref"
-        case monthShare = "month_share"
         case uncoveredUSD = "uncovered_usd"
         case costUSD = "cost_usd"
     }

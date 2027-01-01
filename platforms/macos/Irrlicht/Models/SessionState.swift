@@ -964,11 +964,7 @@ struct SessionMetrics: Codable {
         // Hide entirely when there's no session activity yet.
         guard totalTokens > 0 else { return nil }
         let cost = estimatedCostUSD ?? 0
-        if cost > 0 {
-            if cost < 0.01 { return "<$0.01" }
-            if cost >= 100 { return String(format: "$%.0f", cost) }
-            return String(format: "$%.2f", cost)
-        }
+        if cost > 0 { return PlanCost.cellText(cost) }
         // Cost is zero with tokens flowing. We only render the explicit
         // "—" placeholder when the daemon has positively told us cost
         // can't be computed (model has no LiteLLM pricing entry, signaled

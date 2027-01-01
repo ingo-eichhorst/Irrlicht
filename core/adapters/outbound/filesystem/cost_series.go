@@ -116,11 +116,13 @@ func addBand(out *outbound.CostSeriesResult, key string, idx, n int, d float64, 
 // tokens is always populated (all four kinds when unfiltered) and names which
 // token counters the tokens metric sums. groupByToken is true when the series
 // is keyed by token type (a row contributes bands, not a single group key).
+// planPrice is set for a cost query on the plan basis while a price is known.
 type seriesFilter struct {
 	projects     map[string]bool
 	providers    map[string]bool
 	tokens       map[string]bool
 	groupByToken bool
+	planPrice    outbound.PlanPricer
 }
 
 // resolveSeriesFilter materializes the query's cross-filters once per request so
@@ -193,14 +195,17 @@ func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesRe
 	if q.Metric == "tokens" {
 		out.TokenSplit = &outbound.TokenSplit{}
 	}
-	if q.PlanBasis && seriesMetricIsCost(q.Metric) && t.planPrices() != nil {
-		out.APITotals = map[string]float64{}
-	}
 	for i := range out.BucketStarts {
 		out.BucketStarts[i] = start + int64(i)*bucketSeconds
 	}
 
 	filter := resolveSeriesFilter(q)
+	if q.PlanBasis && seriesMetricIsCost(q.Metric) {
+		filter.planPrice = t.planPrices()
+	}
+	if filter.planPrice != nil {
+		out.APITotals = map[string]float64{}
+	}
 
 	entries, err := os.ReadDir(t.dir)
 	if err != nil {
@@ -234,9 +239,6 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 	// so accumulateGroupedDelta doesn't need them as five separate params
 	// (go:S107).
 	sc := &seriesScanCtx{out: out, q: q, f: f, fallback: fallback}
-	if out.APITotals != nil {
-		sc.planPrice = t.planPrices()
-	}
 	return scanCostFile(path, func(r snapshotRow) {
 		s := aggs[r.Session]
 		if s == nil {
@@ -244,8 +246,8 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 			aggs[r.Session] = s
 		}
 		apiCost := r.Cost
-		if sc.planPrice != nil {
-			r.Cost = s.plan.advance(r, sc.planPrice)
+		if f.planPrice != nil {
+			r.Cost = s.plan.advance(r, f.planPrice)
 		}
 		if scanSeriesRowExcluded(r, q, f, fallback) {
 			return
@@ -299,8 +301,6 @@ type seriesScanCtx struct {
 	q        outbound.SeriesQuery
 	f        seriesFilter
 	fallback string
-	// planPrice is set for a query on the plan basis, nil otherwise.
-	planPrice outbound.PlanPricer
 }
 
 // scanSeriesRowExcluded reports whether a row falls outside the query's scope

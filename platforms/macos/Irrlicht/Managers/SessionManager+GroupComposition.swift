@@ -48,7 +48,7 @@ extension SessionManager {
         let costs: [String: Double]?
         /// `costs` with the share of the plan's price for sessions on a
         /// subscription (#2369). Absent without a plan price.
-        let planCosts: [String: Double]?
+        var planCosts: [String: Double]? = nil
         /// Orchestrator workers in this group that no session is attached to
         /// (#2140): a free polecat, an idle pool slot. Not sessions — they
         /// never enter `sessionMap`, the menu bar or notifications. `var` so
@@ -72,14 +72,13 @@ extension SessionManager {
             case unattachedWorkers = "unattached_workers"
         }
 
-        init(name: String, type: String? = nil, status: String? = nil, agents: [SessionState]? = nil, groups: [AgentGroup]? = nil, costs: [String: Double]? = nil, planCosts: [String: Double]? = nil, unattachedWorkers: [UnattachedWorker]? = nil) {
+        init(name: String, type: String? = nil, status: String? = nil, agents: [SessionState]? = nil, groups: [AgentGroup]? = nil, costs: [String: Double]? = nil, unattachedWorkers: [UnattachedWorker]? = nil) {
             self.name = name
             self.type = type
             self.status = status
             self.agents = agents
             self.groups = groups
             self.costs = costs
-            self.planCosts = planCosts
             self.unattachedWorkers = unattachedWorkers
         }
     }

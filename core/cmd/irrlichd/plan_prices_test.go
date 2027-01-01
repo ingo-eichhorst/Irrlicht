@@ -51,7 +51,7 @@ func planMux(t *testing.T, more ...map[string]any) *http.ServeMux {
 	}
 	plans.Observe(s, account)
 	usd := 2.0
-	s.PlanUsage = &session.PlanUsage{Provider: account.Provider, AccountRef: account.Ref, MonthShare: 0.02, CostUSD: &usd}
+	s.PlanUsage = &session.PlanUsage{PlanAccount: account, MonthShare: 0.02, CostUSD: &usd}
 	if err := repo.Save(s); err != nil {
 		t.Fatal(err)
 	}

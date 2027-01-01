@@ -7,14 +7,14 @@ import { initPermissionsWizard, refreshPermissionsInBackground } from './permiss
 import {
   showQuotaForecast, setShowQuotaForecast, renderHeaderTitle, refreshProviderSettings, planAccountLabel,
 } from './quotaChips.js';
-import { PLAN_BASIS, planAmount, refreshPlanPrices, totalCost } from './planCost.js';
+import { PLAN_BASIS, refreshPlanPrices, totalCost } from './planCost.js';
 import {
   compoundSessionId, displaySessionId, sessionOrigin, sourceIdOf, localBareIds, isShadowedRemote, daemonSessionIds,
 } from './sessionIdentity.js';
 import { withoutRelayOnlySessions, remoteRootSessions, joinRelayWorkers } from './relayRows.js';
 import { relayFrameKind, seqGap, aggregateConnState, disconnectedBannerText, relayWsUrl } from './connectionProtocol.js';
 import {
-  stateIcon, shortModel, formatCost, costCellDisplay, fmtDuration, formatElapsed,
+  stateIcon, shortModel, formatCost, figureText, costCellDisplay, fmtDuration, formatElapsed,
   taskEtaPresentation, shortID, pressureClass, pressureColor, formatTokens, esc, activeSubagentCount,
   cacheBloatBadgeText, executionConfidenceChip, sessionLabel, sessionLabelTooltip,
 } from './formatters.js';
@@ -784,9 +784,8 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       // mixing a cumulative lifetime number with a per-window suffix would
       // misrepresent the value. macOS does the same.
       const cost = totalCost(windowed, group.plan_costs?.[currentTimeframe], settings.subscriptionCostBasis);
-      const costText = (cost.isShare || cost.usd > 0)
-        ? (cost.isShare ? planAmount(cost.usd) : formatCost(cost.usd)) + tf.suffix
-        : '';
+      const amount = figureText(cost);
+      const costText = amount && amount + tf.suffix;
       const costEl = el.querySelector('.group-cost');
       if (costEl.textContent !== costText) costEl.textContent = costText;
       const costTitle = cost.note + ' Click to cycle time frame.';

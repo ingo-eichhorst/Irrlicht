@@ -170,7 +170,7 @@ func planState(cost, share float64) *session.SessionState {
 	return &session.SessionState{
 		SessionID: "s1", ProjectName: "proj", FirstSeen: time.Now().Unix() - 3600,
 		Metrics:   &session.SessionMetrics{EstimatedCostUSD: cost},
-		PlanUsage: &session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: share},
+		PlanUsage: &session.PlanUsage{PlanAccount: session.PlanAccount{Provider: "anthropic", Ref: "acct-a"}, MonthShare: share},
 	}
 }
 
@@ -207,7 +207,7 @@ func TestRecordSnapshot_WritesANewShareAtOnce(t *testing.T) {
 
 func TestRecordPlanUsage_RepeatsTheLastRow(t *testing.T) {
 	tr := newTestTracker(t)
-	usage := session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: 0.04, UncoveredUSD: 1.5}
+	usage := session.PlanUsage{PlanAccount: session.PlanAccount{Provider: "anthropic", Ref: "acct-a"}, MonthShare: 0.04, UncoveredUSD: 1.5}
 	if err := tr.RecordPlanUsage("s1", usage); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestPlanUsageOf_ReadsTheRowsOfAnEarlierRun(t *testing.T) {
 	writeRow(t, tr, "proj", snapshotRow{TS: day(2), Session: "other", Project: "proj", Cost: 50, Account: planTestAccount, Share: 0.5})
 
 	got, err := tr.PlanUsageOf(planState(11, 0)) // 2 more since the last row
-	want := &session.PlanUsage{Provider: "anthropic", AccountRef: "acct-a", MonthShare: 0.75, UncoveredUSD: 5,
+	want := &session.PlanUsage{PlanAccount: session.PlanAccount{Provider: "anthropic", Ref: "acct-a"}, MonthShare: 0.75, UncoveredUSD: 5,
 		Days: []session.PlanDayShare{{Day: "2027-01-01", Share: 0.25}, {Day: "2027-01-02", Share: 0.5}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("usage = %+v, %v, want %+v", got, err, want)

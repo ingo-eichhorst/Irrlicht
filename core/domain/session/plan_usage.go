@@ -166,8 +166,7 @@ func SplitPlanShare(share float64, costs map[string]float64) map[string]float64 
 
 // PlanUsage is the part of its subscription a session has used.
 type PlanUsage struct {
-	Provider   string `json:"provider"`
-	AccountRef string `json:"account_ref"`
+	PlanAccount
 	// MonthShare is the cumulative share of one month of the plan: 0.01 is 1%
 	// of the monthly price.
 	MonthShare float64 `json:"month_share"`
@@ -193,7 +192,7 @@ func (u *PlanUsage) Account() PlanAccount {
 	if u == nil {
 		return PlanAccount{}
 	}
-	return PlanAccount{Provider: u.Provider, Ref: u.AccountRef}
+	return u.PlanAccount
 }
 
 // Add returns u with share counted on day. u itself is not changed.

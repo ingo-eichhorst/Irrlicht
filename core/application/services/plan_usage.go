@@ -229,7 +229,7 @@ func (s *planSession) usageOn(account session.PlanAccount) session.PlanUsage {
 	if s.usage.Account() == account {
 		return s.usage
 	}
-	return session.PlanUsage{Provider: account.Provider, AccountRef: account.Ref, UncoveredUSD: s.usage.UncoveredUSD}
+	return session.PlanUsage{PlanAccount: account, UncoveredUSD: s.usage.UncoveredUSD}
 }
 
 // addUncovered counts API token cost that no share will stand for. usd is

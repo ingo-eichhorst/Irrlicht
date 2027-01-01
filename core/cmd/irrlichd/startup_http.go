@@ -220,7 +220,7 @@ type registerSessionRoutesDeps struct {
 // separate from registerCoreRoutes because it needs orchMonitor.
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	costs := &costAttachCache{}
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessionsCached(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
 		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
 	if deps.PlanUsage != nil {
 		registerPlanPriceRoutes(mux, deps.PlanUsage, deps.PlanPrices, costs.clear, deps.Logger)

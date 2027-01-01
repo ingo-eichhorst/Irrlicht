@@ -346,8 +346,7 @@ func (t *CostTracker) PlanUsageOf(state *session.SessionState) (*session.PlanUsa
 		if r.Share > usage.MonthShare {
 			usage = usage.Add(session.PlanDay(r.TS), r.Share-usage.MonthShare)
 		}
-		account := session.PlanAccountOfKey(r.Account)
-		usage.Provider, usage.AccountRef = account.Provider, account.Ref
+		usage.PlanAccount = session.PlanAccountOfKey(r.Account)
 		usage.UncoveredUSD, cost = r.Uncovered, r.Cost
 	})
 	if err != nil || usage.Account().IsZero() {

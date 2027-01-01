@@ -148,7 +148,7 @@ function accountSuffix(chip) {
 // PlanCost.accountLabel in Swift.
 export function planAccountLabel(account) {
   const provider = account.provider === 'openai' ? 'OpenAI' : providerFallbackLabel(account.provider);
-  return [provider, productLabel(account.product), 'Account …' + account.account_ref.slice(-4)]
+  return [provider, productLabel(account.product), accountSuffix({ accountRef: account.account_ref })]
     .filter(Boolean).join(' · ');
 }
 
