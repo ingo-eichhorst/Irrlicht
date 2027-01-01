@@ -256,7 +256,11 @@ run_step() {
   # most arms — is data, not an abort. Toggling errexit here would leave it on
   # for the rest of the file, which is the option-you-cannot-see family the
   # sibling issues (#1633, #1635) are made of.
+  # LC_ALL=C because Homebrew's bash translates its messages: under a German
+  # locale it says "Kommando nicht gefunden", so the arm that wants $NOT_FOUND
+  # is red and the arms that want its absence can never fail.
   OUT=$(cd "$CHECKOUT" && env \
+          LC_ALL=C \
           RUNNER_TEMP="$RT" \
           SWT_REAL_LIB="$REAL_LIB" \
           SWT_LOG_SRC="$LOGDATA/$2.log" \

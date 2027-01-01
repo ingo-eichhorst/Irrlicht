@@ -54,6 +54,8 @@ want() { [[ -z "$ONLY" || "$ONLY" == "$1" ]] && { ran=$((ran + 1)); return 0; };
 # cannot be trapped or reset from inside it, and GitHub's macOS runner starts
 # steps with SIGPIPE ignored (go-test job 154060434001 printed
 # child-sigpipe=IGNORE for an unpinned run).
+# LC_ALL=C because Homebrew's bash translates the message the `set -u` case
+# reads.
 run_script() {
   local name="$1" body="$2" pre=()
   [[ -z "${RUN_SCRIPT_SIGPIPE:-}" ]] || pre=(perl -e '$SIG{PIPE} = shift; exec @ARGV' "$RUN_SCRIPT_SIGPIPE")
@@ -63,7 +65,7 @@ run_script() {
     printf 'source %q\n' "$LIB"
     printf '%s\n' "$body"
   } > "$TMP/$name.sh"
-  env HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/$name-runs" \
+  env LC_ALL=C HOME="$TMP/home" HERDR_SESSION=qa-none IRRLICHT_ONBOARD_RUNS_DIR="$TMP/$name-runs" \
     PATH="$TMP/bin:$PATH" ${pre[@]+"${pre[@]}"} bash "$TMP/$name.sh" > "$TMP/$name.out" 2>&1
   SCRIPT_RC=$?
 }

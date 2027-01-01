@@ -271,7 +271,8 @@ teardown_timings_json() { # <file>
     return 0
   fi
   capped=$(awk -F'\t' '$4 == "capped" {n++} END{print n+0}' "$f")
-  max=$(awk -F'\t' '{if ($3+0 > m) m = $3+0} END{printf "%.1f", m}' "$f")
+  # LC_ALL=C: awk prints "15,0" under a German locale, which is not JSON.
+  max=$(LC_ALL=C awk -F'\t' '{if ($3+0 > m) m = $3+0} END{printf "%.1f", m}' "$f")
   jq -nc --argjson rows "$rows" --argjson capped "$capped" --argjson max "$max" \
     '{status: "recorded", rows: $rows, capped: $capped, max_s: $max}'
 }

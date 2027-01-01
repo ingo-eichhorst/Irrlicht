@@ -22,8 +22,9 @@ want 'no output is not taken for it' 1 ''
 
 for b in "$BASH" "$(command -v bash)" /bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
   [[ -x "$b" ]] || continue
+  # LC_ALL=C: Homebrew's bash translates the complaint into the host's language.
   # shellcheck disable=SC2016  # expanded by the bash under test
-  want "what $b $("$b" -c 'echo "$BASH_VERSION"') prints" 0 "$("$b" -c '[ x -gt 1 ]' 2>&1)"
+  want "what $b $("$b" -c 'echo "$BASH_VERSION"') prints" 0 "$(LC_ALL=C "$b" -c '[ x -gt 1 ]' 2>&1)"
 done
 
 exit "$rc"
