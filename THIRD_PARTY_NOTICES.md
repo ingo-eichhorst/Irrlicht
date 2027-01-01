@@ -7,8 +7,8 @@ the work of others that Irrlicht uses, in three parts:
    binaries, the macOS app and the VS Code extension, with every licence in
    full. MIT, BSD and Apache-2.0 require their notice to travel with every copy,
    so every release archive carries this file.
-2. **Data copied from other projects**: tables in Irrlicht's own code that were
-   taken from another project, with its licence in full.
+2. **Data copied from other projects**: tables and test data in Irrlicht's own
+   code that were taken from another project, with its licence in full.
 3. **Provider catalogue sources**: projects whose provider names Irrlicht's
    catalogue lists. None of their code is in Irrlicht.
 
@@ -3284,13 +3284,82 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     and times in
     `replaydata/providers/google/fixtures/usage-paid.typed.json`, from
     `tests/fixtures/antigravity-quota-216/summary.json` at
-    `6c231cd0`.
+    `6c231cd0`;
+  - the limits and times in
+    `replaydata/providers/kimi/fixtures/usages-counters.typed.json`, from
+    `app/electron/quota/kimi.test.ts` at `6c231cd0`.
 - Notice:
 
   ```
   MIT License
 
   Copyright (c) 2026 AgentSeal
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+### Kimi Code
+
+- Repository: https://github.com/MoonshotAI/kimi-code
+- Licence: MIT
+- What was copied: the four limits in
+  `replaydata/providers/kimi/fixtures/usages-ratios.typed.json`, from
+  `packages/account/test/managed-usage.test.ts` at `fb9d7e33f5c6`.
+- Notice:
+
+  ```
+  MIT License
+
+  Copyright (c) 2026 Moonshot AI
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  ```
+
+### CodexBar test data
+
+- Repository: https://github.com/steipete/CodexBar
+- Licence: MIT
+- What was copied: the limits in
+  `replaydata/providers/kimi/fixtures/usages-both.published.json`, from
+  `Tests/CodexBarTests/KimiContradictoryUsageTests.swift` at `4fe80b989346`.
+- Notice:
+
+  ```
+  MIT License
+
+  Copyright (c) 2026 Peter Steinberger
 
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal

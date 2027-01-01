@@ -241,6 +241,17 @@ func ResetTooFarAhead(resetsAt int64, fetchedAt time.Time) bool {
 	return resetsAt > fetchedAt.Add(maxResetAhead).Unix()
 }
 
+// MonthMinutes is the length of the month that ends at reset, for
+// RateLimitWindow.WindowMinutes of a monthly limit. It begins on the same day of the
+// month before, or on that month's last day when it is shorter.
+func MonthMinutes(reset time.Time) int {
+	start := reset.AddDate(0, -1, 0)
+	if start.Day() != reset.Day() { // AddDate went on into the month of reset
+		start = start.AddDate(0, 0, -start.Day())
+	}
+	return int(reset.Sub(start).Minutes())
+}
+
 // Units for RateLimitWindow.Measure (issue #2011). They are different
 // counters: a number of one is never comparable with a number of the other,
 // nor with a token count.

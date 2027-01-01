@@ -1,0 +1,21 @@
+{
+  "usage": {
+    "limit": "100",
+    "used": "5",
+    "remaining": "95",
+    "resetTime": "2026-07-30T13:27:17.211Z"
+  },
+  "limits": [
+    {
+      "window": {
+        "duration": 300,
+        "timeUnit": "TIME_UNIT_MINUTE"
+      },
+      "detail": {
+        "limit": "100",
+        "remaining": "100",
+        "resetTime": "2026-07-23T23:27:17.211Z"
+      }
+    }
+  ]
+}

@@ -61,7 +61,7 @@ export function providerIconHTML(key) { return PROVIDER_ICON_SVG[key] || ''; }
 
 // The only value attribution_quality treats as resolvable evidence —
 // mirrors session.AttributionQualityConfirmed
-// (core/domain/session/billing_provider.go:71).
+// (core/domain/session/billing_provider.go).
 const ATTRIBUTION_QUALITY_CONFIRMED = 'confirmed';
 
 // `adapter` is accepted but unused: kept so the one call site (bucketChips)
@@ -127,6 +127,7 @@ function chipTierLabel(chip, fallback) {
 // "constructor" finds nothing.
 const PROVIDER_NAMES = new Map([
   ['deepseek', 'DeepSeek'],
+  ['kimi', 'Kimi Code'],
   ['minimax', 'MiniMax'],
   ['openrouter', 'OpenRouter'],
 ]);

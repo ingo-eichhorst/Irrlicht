@@ -224,8 +224,8 @@ func runDaemon() {
 
 	// The daemon's one AccountPoller (accountpoller.go: "exactly one
 	// AccountPoller per daemon"), shared by every account-quota provider:
-	// Muse (issue #2007), the routed providers (routedAccountProviders: issues
-	// #2010 and #2009), Mistral Vibe (issue #2012), the GitHub Copilot plan
+	// Muse (issue #2007), the routed providers (routedAccountProviders),
+	// Mistral Vibe (issue #2012), the GitHub Copilot plan
 	// (issue #2011) and the Antigravity plan (issue #2366). Revoke and Forget act only on a provider's own keys, so
 	// the providers cannot disturb each other's cached readings. Each
 	// provider's grant/revoke effects wire into the permission catalog below;

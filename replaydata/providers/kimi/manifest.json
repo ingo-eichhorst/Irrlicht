@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "id": "kimi",
+  "display_name": "Kimi — Kimi Code",
+  "_comment": [
+    "Issue #2367, epic #2365: the Kimi Code subscription. No coding-agent",
+    "adapter is called 'kimi'. A quota binds to a session only by an observed",
+    "route to api.kimi.com or api.kimi.ai, never by adapter or model. Kimi's",
+    "pay-as-you-go platform (api.moonshot.ai, api.moonshot.cn) is a separate",
+    "product; nothing here reads it. The pseudo-adapter holding the one consent",
+    "row for both hosts is 'kimi-account-api'.",
+    "",
+    "Nobody working on this had a Kimi Code plan, so we have not seen a real",
+    "answer, and every claim below is fixture-verified at best. The documentation",
+    "of Kimi's own coding agent does not name the address.",
+    "",
+    "Others have published answers. Three users of CodexBar (steipete/CodexBar,",
+    "issues 3694, 3754 and 4306, 2026-09-16 to 2026-10-06) got a 200 with a Kimi",
+    "Code API key, on api.kimi.com and api.kimi.ai. Each answer has used ratios",
+    "('usages') and counters ('usage' or 'limits'), and its 5-hour ratio is 0 while",
+    "the counter says 25, 1 and 100 of 100. Issue 3754 says that the counters agree",
+    "with Kimi's website. So the higher figure is shown, and a limit whose two",
+    "figures cannot both be read, or reset at different times, is left out.",
+    "",
+    "Live probe blocked on 2027-01-01: nobody working on this had a Kimi Code",
+    "plan.",
+    "Route: GET https://api.kimi.ai/coding/v1/usages, or the same path on",
+    "https://api.kimi.com, Bearer key.",
+    "Version: MoonshotAI/kimi-code at fb9d7e33f5c6e99e42efe91226c3baefe047495a,",
+    "packages/account/src/managed-usage.ts.",
+    "Command: KIMI_KEY_FILE=/path/to/key KIMI_HOST=api.kimi.ai go test",
+    "-tags live_probe ./core/adapters/outbound/kimiaccountapi/ -run TestLiveProbe -v",
+    "(KIMI_HOST=api.kimi.com for a key that is used with that host).",
+    "A blocked probe says nothing about what the route returns.",
+    "",
+    "Open until that probe runs:",
+    "- Which figures the server sends today: ratios, counters or both. An answer",
+    "  with neither is refused.",
+    "- Whether the console API key, the one a Claude Code settings file holds,",
+    "  works for this address today. It did for those three users. Kimi's own",
+    "  client sends its sign-in token.",
+    "- Whether a ratio of 0 is true when the answer has no counter for the limit.",
+    "  It is shown as 0 %, as in Kimi's own client.",
+    "- Whether a used figure can pass its limit. Such a limit is not shown.",
+    "- Whether the counters have other limits than the 5-hour and weekly one. They",
+    "  are not shown.",
+    "- Whether a reset can come in another form than RFC 3339. codeburn also reads",
+    "  seconds since 1970 and the name reset_at. Such a limit is not shown."
+  ],
+  "products": [
+    {
+      "id": "kimi-code",
+      "name": "Kimi Code",
+      "quota_scope": "account"
+    }
+  ],
+  "observation": {
+    "strategy": "account-api",
+    "destination_keys": ["kimi-account-api", "kimi-account-api-global"],
+    "implementation": {
+      "kind": "code-backed",
+      "package": "core/adapters/outbound/kimiaccountapi",
+      "permission_name": "kimi-account-api",
+      "permission_key": "account-api",
+      "tests": [
+        "core/adapters/outbound/kimiaccountapi/parser_test.go",
+        "core/adapters/outbound/kimiaccountapi/routing_test.go",
+        "core/adapters/outbound/routedkey/regions_test.go",
+        "core/application/services/kimiaccountsweep_test.go",
+        "core/cmd/irrlichd/kimiaccountapi_effects_test.go",
+        "core/cmd/irrlichd/routedaccountapi_effects_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/kimi-plan-quota-mutations_test.sh"
+      ]
+    }
+  },
+  "authentication": {
+    "method": "api-key",
+    "header": "Authorization",
+    "prefix": "Bearer "
+  },
+  "credential_resolvers": [
+    {
+      "kind": "file",
+      "location": "the Claude Code settings file that set the session's observed route: env.ANTHROPIC_AUTH_TOKEN, else env.ANTHROPIC_API_KEY, read only while that file names the same host as the route (api.kimi.com or api.kimi.ai)",
+      "format": "json"
+    }
+  ],
+  "platforms": ["darwin", "linux"],
+  "redaction": {
+    "allowed_fields": ["usages", "usage", "limits"],
+    "note": "RedactUsages re-marshals through the allowlist the parser decodes. It keeps the figures, resets and window lengths the parser reads, and replaces any value there that is not a number, a time or a known unit. The booster wallet, the membership, the user and the parallel limit are dropped."
+  },
+  "fixtures": [
+    {
+      "name": "usages-ratios-typed",
+      "kind": "shape",
+      "path": "fixtures/usages-ratios.typed.json",
+      "note": "Not a capture. The four limits of the payload in the test of Kimi's own client (MoonshotAI/kimi-code at fb9d7e33f5c6, packages/account/test/managed-usage.test.ts, MIT, see THIRD_PARTY_NOTICES.md). limit_month_code is in it to show that it is dropped."
+    },
+    {
+      "name": "usages-counters-typed",
+      "kind": "shape",
+      "path": "fixtures/usages-counters.typed.json",
+      "note": "Not a capture of ours. From the test 'decodes the live response shape' of codeburn (getagentseal/codeburn at 6c231cd0, app/electron/quota/kimi.test.ts, MIT, see THIRD_PARTY_NOTICES.md), without its user and parallel fields."
+    },
+    {
+      "name": "usages-both-published",
+      "kind": "shape",
+      "path": "fixtures/usages-both.published.json",
+      "note": "Not a capture of ours. The answer a user of CodexBar got on api.kimi.ai with the 5-hour limit used up, as it stands in CodexBar's test (steipete/CodexBar at 4fe80b989346, Tests/CodexBarTests/KimiContradictoryUsageTests.swift, MIT, see THIRD_PARTY_NOTICES.md)."
+    }
+  ],
+  "capabilities": {
+    "billing_mode": {
+      "claim": "unassessed",
+      "note": "No plan or tier is read. codeburn finds a membership level in the answer; it is dropped."
+    },
+    "quota_windows": {
+      "claim": "fixture-verified",
+      "evidence": [
+        "kimi-ratios-fixture",
+        "kimi-counters-fixture",
+        "kimi-both-fixture",
+        "kimi-parser-source"
+      ],
+      "note": "Every shown window of the three fixtures reaches GET /api/v1/sessions, per host, over a loopback stand-in for that host (kimiaccountapi_effects_test.go). The ratios give the 5-hour, weekly and monthly limit, the counters the 5-hour and the weekly."
+    },
+    "balance": {
+      "claim": "unassessed",
+      "note": "The booster wallet in the answer is out of scope for #2367 and is not read."
+    },
+    "account_identity": {
+      "claim": "unassessed",
+      "note": "codeburn's test has a user id in the answer; it is dropped. confirmed_account_ref stays empty."
+    }
+  },
+  "evidence": [
+    {
+      "id": "kimi-ratios-fixture",
+      "kind": "fixture",
+      "date": "2027-01-01",
+      "ref": "replaydata/providers/kimi/fixtures/usages-ratios.typed.json"
+    },
+    {
+      "id": "kimi-counters-fixture",
+      "kind": "fixture",
+      "date": "2027-01-01",
+      "ref": "replaydata/providers/kimi/fixtures/usages-counters.typed.json"
+    },
+    {
+      "id": "kimi-both-fixture",
+      "kind": "fixture",
+      "date": "2027-01-01",
+      "ref": "replaydata/providers/kimi/fixtures/usages-both.published.json"
+    },
+    {
+      "id": "kimi-parser-source",
+      "kind": "source",
+      "date": "2027-01-01",
+      "ref": "core/adapters/outbound/kimiaccountapi/parser.go",
+      "note": "Which limits are shown, and the refusals."
+    }
+  ]
+}

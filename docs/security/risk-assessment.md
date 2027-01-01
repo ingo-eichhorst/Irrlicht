@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
 | A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
-| A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
+| A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
 | A6 | Agent configuration files | Irrlicht writes hook entries into them. A wrong write can break an agent or change what it runs. |
@@ -185,12 +185,13 @@ L low, I high.
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
   | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:226`) | Sent to `api.z.ai` |
   | Claude Code settings file that routes to MiniMax | The MiniMax plan key (the same code) | Sent to `api.minimax.io` or `api.minimax.cn`, whichever the file and the route both name |
+  | Claude Code settings file that routes to Kimi | The Kimi key (the same code) | Sent to `api.kimi.com` or `api.kimi.ai`, whichever the file and the route both name |
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
   | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:109`) | Sent to `api.github.com` |
 
-- The last seven each have their own permission. Two of them can only be granted
+- The last eight each have their own permission. Two of them can only be granted
   by a person: the Copilot one
   (`core/adapters/outbound/copilotaccountapi/permission.go:53`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
@@ -298,7 +299,7 @@ L medium, I medium.
   `core/adapters/inbound/agents/transcript_fuzz_test.go:73`;
   `FuzzDecodeConfined`,
   `core/adapters/inbound/agents/hookjson/fuzz_test.go:20`; `FuzzQuotaResponse`,
-  `core/adapters/outbound/accountquota/responses_fuzz_test.go:54`). Their seeds
+  `core/adapters/outbound/accountquota/responses_fuzz_test.go:56`). Their seeds
   run in every `go test`; `.github/workflows/fuzz.yml` mutates them every night
   for four minutes each. An adapter without a seed fails the test. The first runs
   on 2026-12-27, between 20 and 70 seconds per target, found nothing.
@@ -472,10 +473,11 @@ table would show wrong costs.
 
 L medium, I medium. This is a legal and account risk rather than an attack.
 
-Four quota readings call addresses that Irrlicht took from other open source
+Five quota readings call addresses that Irrlicht took from other open source
 tools and not from a provider's API documentation. Their documentation was
-searched on 2026-12-25 (GitHub) and 2026-12-27 (the others), and none lists the
-address:
+searched on 2026-12-25 (GitHub), 2027-01-01 (Kimi) and 2026-12-27 (the others),
+and the address was not in it. Of Kimi's documentation, only that of its coding
+agent was searched:
 
 | Provider | Address | Where it is set |
 |---|---|---|
@@ -483,6 +485,7 @@ address:
 | Meta | `api.meta.ai/muse-code/key`, which the Muse CLI calls itself | `core/adapters/outbound/museaccountapi/destination.go:17` |
 | Z.ai | `api.z.ai/api/monitor/usage/quota/limit`, which Z.ai's own plugin for Claude Code calls itself | `core/adapters/outbound/zaiaccountapi/destination.go:26` |
 | GitHub | `api.github.com/copilot_internal/user`, which VS Code calls itself | `core/adapters/outbound/copilotaccountapi/destination.go:26` |
+| Kimi | `api.kimi.com/coding/v1/usages` and the same path on `api.kimi.ai`, which Kimi's own coding agent calls itself | `core/adapters/outbound/kimiaccountapi/destination.go:51`, line 52 |
 
 MiniMax, DeepSeek and OpenRouter are not in the table, because their addresses
 are documented for this use:
@@ -512,9 +515,11 @@ for #2366".
 
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. The terms were read on the same
-days, by a coding agent and not by a lawyer. None names these reads. Meta's come
-closest to forbidding one: the key of a coding subscription is for use only with
-the coding tool. The passages are in the
+days, by a coding agent and not by a lawyer; of Kimi's, only the community
+guidelines, on 2026-12-25. None names these reads. Meta's come closest to
+forbidding one: the key of a coding subscription is for use only with the coding
+tool. Kimi's guidelines say that its subscriptions are for interactive use only.
+The passages are in the
 [provider catalog](../providers/catalog.md), "Terms of the undocumented
 addresses".
 
@@ -524,6 +529,7 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/museaccountapi/permission.go:39`,
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
+`core/adapters/outbound/kimiaccountapi/permission.go:35`,
 `core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 

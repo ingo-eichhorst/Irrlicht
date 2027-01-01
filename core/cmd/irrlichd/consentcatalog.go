@@ -26,9 +26,10 @@ import (
 // second permission on claude-code, whose revoke would stop transcript watching),
 // and the worker-list orchestrator (issue #2148 — reads one status file),
 // one row per entry of routedAccountProviders (Z.ai's and MiniMax's
-// coding-plan quotas, issue #2010; DeepSeek's prepaid balance and OpenRouter's credits, issue
-// #2009 — each covers the key from the settings file that routed a session to
-// the provider, plus the egress to that provider), and Mistral Vibe's
+// coding-plan quotas, issue #2010; the Kimi Code plan quota, issue #2367;
+// DeepSeek's prepaid balance and OpenRouter's credits, issue #2009 — each
+// covers the key from the settings file that routed a session to the provider,
+// plus the egress to that provider), and Mistral Vibe's
 // browser-session permission (issue #2012 — the Chrome cookie and Keychain
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com

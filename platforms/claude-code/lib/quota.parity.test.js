@@ -333,7 +333,7 @@ test('the two model groups of an Antigravity plan are two buckets, as on the das
 // quotaBalance.test.js.
 describe('a bucket without a product is named by its provider', () => {
   test.each([
-    ['deepseek', 'DeepSeek'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'], ['anthropic', 'Anthropic'],
+    ['deepseek', 'DeepSeek'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'], ['anthropic', 'Anthropic'],
   ])('%s', (providerKey, name) => {
     expect(bucketTitle({ snapshot: {}, providerKey, accountRef: '' })).toBe(name + ' · unconfirmed');
   });

@@ -298,7 +298,7 @@ struct RateLimitInfo: Codable, Hashable {
 
     /// The only value `attributionQuality` treats as resolvable evidence —
     /// mirrors `session.AttributionQualityConfirmed`
-    /// (core/domain/session/billing_provider.go:71). Hardcoded rather than shared
+    /// (core/domain/session/billing_provider.go). Hardcoded rather than shared
     /// because Swift can't import a Go constant; kept as one named value
     /// rather than a bare literal so every read site says what it means.
     static let attributionQualityConfirmed = "confirmed"
@@ -531,7 +531,8 @@ struct RateLimitInfo: Codable, Hashable {
         providerNames[key] ?? key.capitalized
     }
 
-    static let providerNames = ["deepseek": "DeepSeek", "minimax": "MiniMax", "openrouter": "OpenRouter"]
+    static let providerNames = ["deepseek": "DeepSeek", "kimi": "Kimi Code", "minimax": "MiniMax",
+                                "openrouter": "OpenRouter"]
 
     /// What a bucket stands for, from its `bucketRef`: "Account …<last4>",
     /// "Account unconfirmed", or "API key #<last6>".

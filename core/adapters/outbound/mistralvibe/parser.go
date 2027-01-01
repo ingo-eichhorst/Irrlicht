@@ -177,7 +177,7 @@ func monthMinutes(reset time.Time) int {
 	if reset.IsZero() {
 		return nominalMonthMinutes
 	}
-	return int(reset.Sub(reset.AddDate(0, -1, 0)).Minutes())
+	return session.MonthMinutes(reset)
 }
 
 // accountRef is the only place ConfirmedAccountRef is decided for a Mistral
