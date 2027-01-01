@@ -15,18 +15,15 @@ function edit(source, target, replacement) {
   return source.replace(target, () => replacement);
 }
 
-// counter.dev loads on every page, whatever the visitor chose.
-export function loadsUnconditionally(source) {
-  return edit(source, 'if (choice === ACCEPTED) loadStatistics();', 'loadStatistics();');
+export function writesStorage(source) {
+  return edit(source, "  report('view');", "  localStorage.setItem('test', '1');\n  report('view');");
 }
 
-// "Ablehnen" closes the banner but leaves an earlier acceptance in place.
-export function ignoresWithdrawal(source) {
-  return edit(edit(source, '    withdraw();\n', ''), '    store(DECLINED);', '    ');
-}
-
-// Our own count goes on after "Ablehnen", with Do Not Track and with Global
-// Privacy Control.
 export function ignoresObjection(source) {
   return edit(source, '    if (objects()) return;\n', '');
+}
+
+// Visitors who pressed "Ablehnen" before counter.dev went are counted again.
+export function forgetsRefusal(source) {
+  return edit(source, ' || declined()', '');
 }

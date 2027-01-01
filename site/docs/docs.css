@@ -211,6 +211,20 @@ body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--te
 }
 .docs-content a:hover { border-color: var(--accent); }
 
+/* The objection to the visitor count in datenschutz.html. */
+.legal-button {
+  margin-right: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #a78bfa;
+  border-radius: 8px;
+  background: #1a1533;
+  color: #e8ecf4;
+  font: 500 0.95rem/1.3 'Outfit', sans-serif;
+  cursor: pointer;
+}
+.legal-button:hover { background: #2a2150; }
+.legal-button:focus-visible { outline: 2px solid #e8ecf4; outline-offset: 2px; }
+
 /* ─── Code ─── */
 .docs-content code {
   font-family: 'DM Mono', monospace;
