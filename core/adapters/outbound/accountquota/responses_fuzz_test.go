@@ -15,6 +15,7 @@ import (
 	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
+	"irrlicht/core/adapters/outbound/kimiaccountapi"
 	"irrlicht/core/adapters/outbound/minimaxaccountapi"
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
@@ -33,6 +34,7 @@ var quotaParsers = map[string]func([]byte) (any, error){
 	"deepseek": func(b []byte) (any, error) {
 		return deepseekaccountapi.BuildSnapshot(b, fuzzNow)
 	},
+	"kimi":               func(b []byte) (any, error) { return kimiaccountapi.BuildSnapshot(b, fuzzNow) },
 	"meta":               func(b []byte) (any, error) { return museaccountapi.BuildSnapshot(b, fuzzNow) },
 	"minimax":            func(b []byte) (any, error) { return minimaxaccountapi.BuildSnapshot(b, fuzzNow) },
 	"mistral":            func(b []byte) (any, error) { return mistralvibe.BuildSnapshot(b, fuzzNow) },
@@ -49,7 +51,7 @@ var fuzzNow = time.UnixMilli(1796729661813).UTC()
 // and a value it accepts must survive the JSON the daemon sends to the
 // dashboard, which has no infinity and no NaN. A window it accepts must not end
 // more than a year after the answer. Seeds are the answers in
-// replaydata/providers/ and three written here, each tried on every parser.
+// replaydata/providers/ and those written here, each tried on every parser.
 // .github/workflows/fuzz.yml mutates them every night.
 func FuzzQuotaResponse(f *testing.F) {
 	names := make([]string, 0, len(quotaParsers))
@@ -85,7 +87,7 @@ func FuzzQuotaResponse(f *testing.F) {
 	})
 }
 
-// quotaSeeds are the provider fixtures and three answers written here.
+// quotaSeeds are the provider fixtures and the answers written here.
 func quotaSeeds(f *testing.F) [][]byte {
 	f.Helper()
 	fixtures, err := filepath.Glob(filepath.Join("..", "..", "..", "..", "replaydata", "providers", "*", "fixtures", "*.json"))
@@ -97,6 +99,11 @@ func quotaSeeds(f *testing.F) [][]byte {
 		// no usage, and Mistral's is without its envelope.
 		[]byte(`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":1796731215},"weekly":{"used_percent":2.5,"window_duration_mins":10080,"resets_at":1797274352}}}`),
 		[]byte(`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"2027-01-01T00:00:00Z"}}}}]`),
+		// Kimi's fixtures end before fuzzNow, so these are its ratios, its counters and
+		// both again.
+		[]byte(`{"usages":{"limit_5h":{"used_ratio":0.3,"reset_time":"2026-12-08T15:00:00Z"},"limit_7d":{"used_ratio":"0.2","reset_time":"2026-12-14T00:00:00Z"},"limit_month_total":{"used_ratio":0.4,"reset_time":"2027-01-01T00:00:00Z"}}}`),
+		[]byte(`{"usage":{"limit":"100","used":"5","remaining":"95","resetTime":"2026-12-14T00:00:00Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":100,"remaining":60,"resetTime":"2026-12-08T15:00:00Z"}}]}`),
+		[]byte(`{"usage":{"limit":100,"used":19,"resetTime":"2026-12-14T00:00:01.45Z"},"usages":{"limit_7d":{"used_ratio":0,"reset_time":"2026-12-14T00:00:00Z"}}}`),
 		// Two finite numbers whose difference is not.
 		[]byte(`{"data":{"total_credits":1.7e308,"total_usage":-1.7e308}}`),
 	}
@@ -139,6 +146,7 @@ func TestQuotaParsers_RefuseAResetNobodyHas(t *testing.T) {
 	}{
 		"antigravity": {`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.5,"reset_time":"%s"}]}]}}}`, rfc3339},
 		"copilot":     {`{"token_based_billing":true,"access_type_sku":"plus_monthly_subscriber_quota","copilot_plan":"individual_pro","quota_snapshots":{"premium_interactions":{"entitlement":100,"quota_remaining":40,"unlimited":false,"quota_reset_at":%s}}}`, seconds},
+		"kimi":        {`{"usages":{"limit_7d":{"used_ratio":0.2,"reset_time":"%s"}}}`, rfc3339},
 		"meta":        {`{"is_subs_active":true,"subs_usage":{"window":{"used_percent":1,"resets_at":%s}}}`, seconds},
 		"minimax":     {`{"model_remains":[{"model_name":"general","current_weekly_used_percent":"8%%","current_weekly_total_percent":"100%%","current_weekly_status":1,"weekly_end_time":%s}],"base_resp":{"status_code":0}}`, millis},
 		"mistral":     {`[{"result":{"data":{"json":{"usage_percentage":0.08,"payg_enabled":false,"reset_at":"%s"}}}}]`, rfc3339},

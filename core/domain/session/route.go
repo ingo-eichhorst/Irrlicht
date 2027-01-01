@@ -61,7 +61,7 @@ type RouteObservation struct {
 
 	// SettingsFile is the settings file Source names, when Source is a
 	// settings layer backed by a file (issue #2010). routedkey.Reader reads
-	// the credential of a session routed to Z.ai, MiniMax, DeepSeek or OpenRouter
+	// the credential of a session routed to Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter
 	// from this exact file, never from another layer.
 	SettingsFile string `json:"settings_file,omitempty"`
 

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -169,6 +170,7 @@ func noReading(rl map[string]any) bool { return rl == nil }
 type hostStandIn struct {
 	mu       sync.Mutex
 	bodies   map[string]string // path -> body
+	status   int               // of an answer with a body; 0 is 200
 	requests []string          // "METHOD host/path authorization"
 	refused  []string
 }
@@ -181,8 +183,11 @@ func installHostStandIn(t *testing.T, host string, bodies map[string]string) *ho
 		defer s.mu.Unlock()
 		s.requests = append(s.requests, r.Method+" "+r.Host+r.URL.Path+" "+r.Header.Get("Authorization"))
 		body, ok := s.bodies[r.URL.Path]
-		if !ok {
+		switch {
+		case !ok:
 			w.WriteHeader(http.StatusForbidden)
+		case s.status != 0:
+			w.WriteHeader(s.status)
 		}
 		_, _ = w.Write([]byte(body))
 	}))
@@ -212,10 +217,83 @@ func installHostStandIn(t *testing.T, host string, bodies map[string]string) *ho
 	return s
 }
 
+// answerWith sets the status of every further answer that has a body.
+func (s *hostStandIn) answerWith(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = status
+}
+
 func (s *hostStandIn) seen() (requests, refused []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.requests...), append([]string(nil), s.refused...)
+}
+
+// planQuotaReading is one answer of a provider whose reading is quota windows, and
+// what the API has to show for it.
+type planQuotaReading struct {
+	provider   routedAccountProvider
+	product    string
+	host, path string // the reviewed address
+	route      string // the session's, naming host
+	key, body  string
+	windows    string // "300 min 8% until <reset>, …"
+}
+
+// reachesTheSessionJSON follows r from the response body to GET /api/v1/sessions
+// through the daemon's own wiring, and through the consent row's three states:
+// pending sends nothing, granted shows the quota, revoked takes it away. The stand-in
+// answers for r.host only, so a request to another one is a refused dial.
+func (r planQuotaReading) reachesTheSessionJSON(t *testing.T) {
+	standIn := installHostStandIn(t, r.host, map[string]string{r.path: r.body})
+	d := newRoutedAccountDaemon(t, r.provider, r.route, r.key)
+
+	d.sweepUntil("no reading while the permission is pending", noReading)
+	if requests, refused := standIn.seen(); len(requests)+len(refused) != 0 {
+		t.Fatalf("pending: %v sent, %v dialled before anyone granted the permission", requests, refused)
+	}
+
+	d.answer(true)
+	rl := d.sweepUntil("the quota", func(rl map[string]any) bool { return rl != nil })
+	r.assertShown(t, rl)
+	requests, refused := standIn.seen()
+	if len(requests) != 1 || requests[0] != "GET "+r.host+r.path+" Bearer "+r.key {
+		t.Errorf("requests = %q, want one GET of the reviewed address with the settings file's key", requests)
+	}
+	if len(refused) != 0 {
+		t.Errorf("dials to %v; the key belongs to %s", refused, r.host)
+	}
+	d.requireNoKeyStored(r.key)
+
+	d.answer(false)
+	d.sweepUntil("no reading after the revoke", noReading)
+	if after, _ := standIn.seen(); len(after) != len(requests) {
+		t.Errorf("%d request(s) after the revoke", len(after)-len(requests))
+	}
+}
+
+// assertShown checks that rl has r's windows and identity, and none of the fields
+// that an answer without a tier, an account and an amount cannot fill.
+func (r planQuotaReading) assertShown(t *testing.T, rl map[string]any) {
+	t.Helper()
+	reported, _ := rl["windows"].([]any)
+	var got []string
+	for _, w := range reported {
+		w := w.(map[string]any)
+		got = append(got, fmt.Sprintf("%v min %v%% until %.0f", w["window_minutes"], w["used_percent"], w["resets_at"]))
+	}
+	if s := strings.Join(got, ", "); s != r.windows {
+		t.Errorf("windows = %s, want %s", s, r.windows)
+	}
+	assertReadingFields(t, rl, map[string]any{
+		"provider": r.provider.key.ID, "product": r.product, "observation_source": "account_api", "attribution_quality": "confirmed",
+	})
+	for _, field := range []string{"plan_type", "confirmed_account_ref", "quota_id", "credits", "reached_type"} {
+		if v, present := rl[field]; present {
+			t.Errorf("%s = %v, but the response does not name one", field, v)
+		}
+	}
 }
 
 var opaqueQuotaID = regexp.MustCompile(`^[0-9a-f]{16}$`)

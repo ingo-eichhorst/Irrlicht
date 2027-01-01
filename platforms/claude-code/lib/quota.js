@@ -362,7 +362,9 @@ function productLabel(product) {
 }
 
 // Providers whose name is not their capitalised key, as in quotaChips.js.
-const PROVIDER_NAMES = new Map([['deepseek', 'DeepSeek'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter']]);
+const PROVIDER_NAMES = new Map([
+  ['deepseek', 'DeepSeek'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'],
+]);
 
 // bucketTitle mirrors the dashboard's chip heading: tier (the provider's own
 // name for the plan, then the product, then the plain tier word, then the

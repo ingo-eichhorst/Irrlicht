@@ -42,6 +42,11 @@ const (
 	// same hosts serve MiniMax's pay-as-you-go API. No adapter is named
 	// "minimax".
 	ProviderMinimax = "minimax"
+	// ProviderKimi is the Kimi Code subscription (issue #2367): a billing
+	// product, attributed to a session only by an observed route to api.kimi.com
+	// or api.kimi.ai. Kimi's pay-as-you-go platform has other hosts and is not
+	// read. No adapter is named "kimi".
+	ProviderKimi = "kimi"
 	// ProviderGitHubCopilot is a GitHub Copilot plan (issue #2011, epic #1977
 	// §10 work package F), the BILLED product, distinct from the "copilot"
 	// coding-agent adapter: that CLI can also run on the user's own model key,

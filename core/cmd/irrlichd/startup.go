@@ -182,9 +182,8 @@ type startBackgroundLoopsDeps struct {
 	// agy CLI (#2366).
 	AntigravityUsageSweeper *services.AntigravityUsageSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
-	// provider by their observed route, one per routedAccountProviders entry
-	// (Z.ai's and MiniMax's quotas, #2010; DeepSeek's and OpenRouter's
-	// balances, #2009). An entry is nil when its parts could not be built.
+	// provider by their observed route, one per routedAccountProviders entry.
+	// A sweeper is nil when its parts could not be built.
 	RoutedAccountSweepers []*services.RoutedAccountSweeper
 }
 

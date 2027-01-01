@@ -216,8 +216,10 @@ func (u userJSON) window(name string, fetchedAt time.Time) (session.RateLimitWin
 		return none("has its reset more than a year ahead")
 	}
 	return session.RateLimitWindow{
-		UsedPercent:   usedPercent(float64(*b.Entitlement), float64(*b.QuotaRemaining)),
-		WindowMinutes: monthMinutes(reset),
+		UsedPercent: usedPercent(float64(*b.Entitlement), float64(*b.QuotaRemaining)),
+		// GitHub's allowances are monthly and reset at 00:00 UTC on the first
+		// (docs.github.com, "Usage-based billing for individuals").
+		WindowMinutes: session.MonthMinutes(reset),
 		ResetsAt:      reset.Unix(),
 		Measure:       measure,
 		LimitKind:     session.LimitKindAllowance,
@@ -269,11 +271,4 @@ func (u userJSON) resetOf(b *bucketJSON) (time.Time, error) {
 		return t.UTC(), nil
 	}
 	return time.Time{}, nil
-}
-
-// monthMinutes is the length of the month that ends at reset. GitHub's
-// allowances are monthly and reset at 00:00 UTC on the first
-// (docs.github.com, "Usage-based billing for individuals").
-func monthMinutes(reset time.Time) int {
-	return int(reset.Sub(reset.AddDate(0, -1, 0)).Minutes())
 }

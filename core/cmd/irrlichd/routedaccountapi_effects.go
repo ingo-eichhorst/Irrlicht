@@ -18,6 +18,7 @@ import (
 var routedAccountProviders = []routedAccountProvider{
 	zaiAccountProvider,
 	minimaxAccountProvider,
+	kimiAccountProvider,
 	deepSeekAccountProvider,
 	openRouterAccountProvider,
 }

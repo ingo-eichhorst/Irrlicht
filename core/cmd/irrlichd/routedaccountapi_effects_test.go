@@ -13,6 +13,7 @@ import (
 
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/adapters/outbound/kimiaccountapi"
 	"irrlicht/core/adapters/outbound/minimaxaccountapi"
 	"irrlicht/core/adapters/outbound/openrouteraccountapi"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
@@ -130,6 +131,8 @@ var routedAccountBodies = map[string]string{
 	// Its reset is still to come: a MiniMax window that has reset is not published.
 	minimaxaccountapi.Name: `{"model_remains":[{"model_name":"general","current_interval_used_percent":"8%","current_interval_total_percent":"100%",` +
 		`"current_interval_status":1,"end_time":` + strconv.FormatInt(time.Now().Add(time.Hour).UnixMilli(), 10) + `,"current_weekly_status":3}],"base_resp":{"status_code":0}}`,
+	// Like MiniMax's, its window has to end after now.
+	kimiaccountapi.Name:       `{"usages":{"limit_5h":{"used_ratio":0.3,"reset_time":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}}}`,
 	openrouteraccountapi.Name: `{"data":{"byok_usage":0,"limit":5,"limit_remaining":4,"total_credits":9,"total_usage":1}}`,
 }
 

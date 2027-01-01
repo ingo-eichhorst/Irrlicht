@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/outbound/minimaxaccountapi"
-	"irrlicht/core/adapters/outbound/routedkey"
-	"irrlicht/core/domain/session"
 	outbound "irrlicht/core/ports/outbound"
 )
 
@@ -21,72 +19,24 @@ const (
 	minimaxPlanKey     = "sk-cp-not-a-real-key"
 )
 
-// minimaxRig is balanceRig with the production key reader over settings held
-// in memory, and a record of which destination each request went to.
-type minimaxRig struct {
-	*balanceRig
-	settings map[string]map[string]string // settings file -> env block
-	sent     []string                     // "destination key"
-	sentAt   []time.Time
-}
-
-func newMinimaxRig(t *testing.T) *minimaxRig {
+func newMinimaxRig(t *testing.T) *regionRig {
 	t.Helper()
-	r := &minimaxRig{settings: map[string]map[string]string{}}
-	reader, err := routedkey.NewReader(minimaxaccountapi.KeyProvider, func(path string, _ map[string]struct{}) (map[string]string, error) {
-		return r.settings[path], nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.balanceRig = newBalanceRig(t, func(deps RoutedAccountSweeperDeps) *RoutedAccountSweeper {
-		deps.Credentials, deps.Transport = reader, r
-		return NewMinimaxAccountSweeper(deps)
-	})
-	r.answer = func(string) (string, error) { return r.quota("8%", "19%"), nil }
+	r := newRegionRig(t, minimaxaccountapi.KeyProvider, NewMinimaxAccountSweeper)
+	r.answer = func(string) (string, error) { return minimaxQuota(r.clock, "8%", "19%"), nil }
 	return r
 }
 
-func (r *minimaxRig) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
-	r.sent = append(r.sent, req.DestinationKey+" "+req.Credential.Reveal())
-	r.sentAt = append(r.sentAt, r.clock)
-	return r.balanceRig.Fetch(ctx, req)
-}
-
-// addRoute stores a session routed to route by a settings file that names base
-// and holds key.
-func (r *minimaxRig) addRoute(id, route, base, key string) {
-	file := "/" + id + "/.claude/settings.local.json"
-	r.settings[file] = map[string]string{"ANTHROPIC_BASE_URL": base, "ANTHROPIC_AUTH_TOKEN": key}
-	r.save(&session.SessionState{SessionID: id, Adapter: "claude-code",
-		Route: &session.RouteObservation{Status: session.RouteObserved, Endpoint: route, Source: "settings:local", SettingsFile: file}})
-}
-
-// quota is a body whose windows reset one hour and five days from the rig's
-// clock.
-func (r *minimaxRig) quota(fiveHour, weekly string) string {
+// minimaxQuota is a body whose windows reset one hour and five days from now.
+func minimaxQuota(now time.Time, fiveHour, weekly string) string {
 	return fmt.Sprintf(`{"model_remains":[{"model_name":"general",`+
 		`"current_interval_used_percent":%q,"current_interval_total_percent":"100%%","current_interval_status":1,"end_time":%d,`+
 		`"current_weekly_used_percent":%q,"current_weekly_total_percent":"100%%","current_weekly_status":1,"weekly_end_time":%d}],`+
 		`"base_resp":{"status_code":0,"status_msg":"success"}}`,
-		fiveHour, r.clock.Add(time.Hour).UnixMilli(), weekly, r.clock.Add(120*time.Hour).UnixMilli())
+		fiveHour, now.Add(time.Hour).UnixMilli(), weekly, now.Add(120*time.Hour).UnixMilli())
 }
 
 func refusedWith(code int) string {
 	return fmt.Sprintf(`{"base_resp":{"status_code":%d,"status_msg":"RESPONSE-CONTENT"}}`, code)
-}
-
-// used is what a session shows: "8/19", or "nothing".
-func (r *minimaxRig) used(id string) string {
-	s := r.reading(id)
-	if s == nil {
-		return "nothing"
-	}
-	var out []string
-	for _, w := range s.Windows {
-		out = append(out, fmt.Sprint(w.UsedPercent))
-	}
-	return strings.Join(out, "/")
 }
 
 // Target of K4 in tools/lib/minimax-coding-plan-mutations_test.sh: each key goes to the region its own route names, also when one
@@ -139,7 +89,7 @@ func TestMinimaxAccountSweep_SendsNothingForAnyOtherKey(t *testing.T) {
 
 // minimaxFailing drives a session through one good reading and then an hour of
 // one failing answer, and returns the rig.
-func minimaxFailing(t *testing.T, failure func() (string, error)) *minimaxRig {
+func minimaxFailing(t *testing.T, failure func() (string, error)) *regionRig {
 	t.Helper()
 	r := newMinimaxRig(t)
 	r.addRoute("a", minimaxGlobalRoute, minimaxGlobalRoute, minimaxPlanKey)

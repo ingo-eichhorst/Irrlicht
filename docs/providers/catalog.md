@@ -66,11 +66,14 @@ candidate.
 
 ## Coding plans looked at for #2010, 2026-12-25
 
-Issue #2010 names four coding plans. Two are built, and their evidence is in
-their manifests: Z.ai ([`zai`](../../replaydata/providers/zai/manifest.json))
-and MiniMax ([`minimax`](../../replaydata/providers/minimax/manifest.json),
-from its documentation only). Kimi and Qwen are not built. This section says
-why; their census rows below stay `unassessed`.
+Issue #2010 names four coding plans. Three are built, and their evidence is in
+their manifests: Z.ai ([`zai`](../../replaydata/providers/zai/manifest.json)),
+MiniMax ([`minimax`](../../replaydata/providers/minimax/manifest.json), from its
+documentation only) and, since #2367, Kimi
+([`kimi`](../../replaydata/providers/kimi/manifest.json), only from published
+clients and from answers that others published). Qwen is not built. This section
+says what is open for Kimi, and why Qwen is not built; their census rows below
+stay `unassessed`.
 
 **A blocked probe is not a statement that the provider has no quota source.**
 It says what was asked, how, and what was missing.
@@ -89,11 +92,15 @@ curl -q -sS --max-time 15 --max-redirs 0 \
 | | |
 |---|---|
 | Route | `GET https://api.kimi.com/coding/v1/usages` (China), `GET https://api.kimi.ai/coding/v1/usages` (overseas), bearer token |
-| Source, with version | Kimi's own CLI only: [`MoonshotAI/kimi-code`](https://github.com/MoonshotAI/kimi-code) at `484ba055056b1eccc94d083589b0a80b79d097f1`, `packages/account/src/managed-usage.ts`. No Kimi documentation page that was read describes it |
+| Source, with version | Kimi's own CLI only: [`MoonshotAI/kimi-code`](https://github.com/MoonshotAI/kimi-code) at `fb9d7e33f5c6e99e42efe91226c3baefe047495a`, `packages/account/src/managed-usage.ts`. Its documentation, the `docs/` folder there, does not name the route. Kimi's other pages were not searched |
 | Probe | Both addresses: 401, `{"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}` |
-| Why it is not built | No account was available, and two things are open. First, whether the console API key in a Claude Code settings file works here. The current CLI sends its OAuth token. Two sources point to yes, neither tried here: the archived CLI (`MoonshotAI/kimi-cli` at `9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82`, `src/kimi_cli/auth/oauth.py`) sends the configured API key when it has no OAuth token, and CodexBar (third-party, `steipete/CodexBar` at `4fe80b9893462a85ea3a472f76afdcba2d913a27`, `docs/kimi.md`) recommends that key for this route. Second, the shape of today's answer: the archived CLI reads another one than the current CLI |
-| What would settle it | One GET of the route with a console API key: the best lead here |
-| Terms | "Kimi Code subscriptions are for interactive use only" ([community guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html)). Whether a usage query counts is not established |
+| Seen here | No real answer: nobody here had a plan. Everything about the answer is `fixture-verified` |
+| Seen by others | Three users of CodexBar published the answer that their Kimi Code API key got: [3694](https://github.com/steipete/CodexBar/issues/3694) on `api.kimi.com`, 2026-09-16, [3754](https://github.com/steipete/CodexBar/issues/3754) and [4306](https://github.com/steipete/CodexBar/issues/4306) on `api.kimi.ai`, 2026-09-19 and 2026-10-06. Each has used ratios and counters. In each the 5-hour ratio is 0 while the counter says 25, 1 and 100 of 100. The second says that the counters agree with Kimi's website |
+| What the answer holds | Used ratios: `usages.{limit_5h, limit_7d, limit_month_total, limit_month_code}`, each with `used_ratio` and `reset_time`. The current CLI reads only these. Counters: `usage` (weekly) and `limits[]`. The archived CLI (`MoonshotAI/kimi-cli` at `9ab1286b8fe4e6bcd116949a27ce5e0ac3389c82`, `src/kimi_cli/ui/shell/usage.py`) and [codeburn](https://github.com/getagentseal/codeburn) (`src/quota/kimi.ts` at `6c231cd0`) read only these. What the server sends today is open |
+| What Irrlicht shows | The ratio or the counter, whichever the answer has for a limit, and the higher one when it has both. CodexBar does the same. A limit whose two figures cannot both be read, or reset more than a minute apart, is left out. An answer with neither is refused |
+| Key | Open: whether the console API key in a Claude Code settings file works here today. It did for the three users above, CodexBar recommends it for this route (`docs/kimi.md` at `4fe80b9893462a85ea3a472f76afdcba2d913a27`), and the contributor of [getagentseal/codeburn#1211](https://github.com/getagentseal/codeburn/pull/1211) reports the same. The current CLI sends its OAuth token |
+| What would settle it | One GET of the route with a console API key. The command is in the manifest |
+| Terms | See "Terms of the undocumented addresses" below |
 
 Kimi's pay-as-you-go platform is a separate product on other hosts
 (`api.moonshot.ai`, `api.moonshot.cn`), and its balance is not the plan's quota.
@@ -152,7 +159,7 @@ Built. The evidence is in its manifest,
 
 ## Terms of the undocumented addresses, 2026-12-27
 
-Four quota readings use an address that the provider's documentation does not
+Five quota readings use an address that the provider's documentation does not
 list. This is what the providers' terms say about it, read by a coding agent and
 not by a lawyer. No passage names the read itself. The permission text of each
 reading tells the user that the provider may block it or act against the account.
@@ -163,6 +170,7 @@ reading tells the user that the provider may block it or act against the account
 | Meta | The key of a coding subscription "is for use only with the coding harness" and "may not be used to access the Services outside the coding harness or to circumvent your subscription's usage limits or billing" ([Meta Model API terms](https://dev.meta.ai/legal/terms-of-service), section 3.2, last updated 2026-12-02). Irrlicht sends the login that Muse Code stores, and the answer it reads holds that key, which it drops | The 204 pages in `dev.meta.ai/llms.txt`: no `muse-code/key` |
 | Z.ai | Forbidden are "automated means to access this service [...] for the purpose of accessing, obtaining, or monitoring any unauthorized data" ([terms of use](https://docs.z.ai/legal-agreement/terms-of-use)). The quota of the GLM Coding Plan is for use in supported tools. In favour of the read: Z.ai's [usage plugin for Claude Code](https://docs.z.ai/devpack/extension/usage-query-plugin) calls the same address (`zai-org/zai-coding-plugins` at `0446d0bb0bc5`, `query-usage.mjs`), and its coding agent describes it with an API key as the login (`zai-org/ZCode` at `82a618d43999`, `docs/coding-plan-quota-remaining-api.md`) | `docs.z.ai/llms-full.txt`: no `quota/limit` |
 | GitHub | See "GitHub Copilot, for #2011" above | As above |
+| Kimi | "Kimi Code subscriptions are for interactive use only" ([community guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html), read on 2026-12-25). Whether a usage query counts is not established. Kimi's terms of service were not read. In favour of the read: Kimi's own coding agent calls the same address | Only the documentation of its coding agent, the `docs/` folder of `MoonshotAI/kimi-code` at `fb9d7e33f5c6`, on 2027-01-01: no `usages` |
 
 ## Why `docs/`, not `replaydata/providers/`
 
