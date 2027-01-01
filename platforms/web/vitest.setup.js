@@ -31,6 +31,19 @@ export const SETUP_BODY = `
 `;
 document.body.innerHTML = SETUP_BODY;
 
+// A browser stops a page's timers when the page goes away. Here the timers are
+// Node's, and they outlive the jsdom page: vitest removes `document` at the end
+// of a test file, and irrlicht.js's 1 s tick could still fire before the worker
+// exited. That threw "document is not defined" and failed a run in which every
+// test had passed. So a callback does not run once the page is gone.
+// pageTimers.test.js covers this.
+for (const name of ['setTimeout', 'setInterval']) {
+  const start = globalThis[name];
+  globalThis[name] = (callback, ms, ...args) => start(() => {
+    if (typeof document !== 'undefined') callback(...args);
+  }, ms);
+}
+
 // Recent Node versions ship an experimental Web Storage global whose
 // `localStorage` getter returns undefined (with a warning) unless
 // --localstorage-file is passed — and because that key already exists on
