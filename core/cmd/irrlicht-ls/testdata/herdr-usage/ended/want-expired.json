@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "pane_id": "w1:p3",
+  "sampled_at": "2026-11-21T12:00:00Z",
+  "sessions": [],
+  "unavailable": {
+    "sessions": "the last session in this pane ended at 2026-11-21T11:25:00Z, and Irrlicht keeps a session's usage for 10 minutes after its end"
+  }
+}

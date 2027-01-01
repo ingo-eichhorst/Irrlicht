@@ -92,7 +92,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:208` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:209` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:260`, line 321
+  only: `core/cmd/irrlichd/startup_http.go:264`, line 325
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,7 +113,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:249`
+  `core/cmd/irrlichd/startup_http.go:253`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`

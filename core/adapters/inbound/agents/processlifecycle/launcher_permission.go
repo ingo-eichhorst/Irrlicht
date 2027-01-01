@@ -49,7 +49,12 @@ func LauncherPermissionDeclaration() agent.Agent {
 				"with its turn-end signal, so the pane is known without asking herdr " +
 				"to find it (#1936). Such a report is confirmed against herdr before " +
 				"it is used, and it is only stored while this permission is granted — " +
-				"turned off, it is discarded on arrival. Focusing " +
+				"turned off, it is discarded on arrival. When a session in a " +
+				"herdr pane ends, irrlicht keeps its last token and cost figures " +
+				"for 10 minutes, so that herdr's usage action can still show them. " +
+				"The session's id, agent, model, pane and times are kept with them, " +
+				"and no conversation text. Then only the pane and the end time are " +
+				"left, for a day (#2374). Focusing " +
 				"itself only happens when you " +
 				"click a session (kitty remote control / AppleScript, additionally " +
 				"gated by macOS automation prompts). Toggling off stops the capture " +

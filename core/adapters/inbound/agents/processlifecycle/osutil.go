@@ -212,7 +212,10 @@ func herdrClientLogPath(socketPath string) string {
 // candidate behind it. The sum is not restated here as a number, because a
 // number a doc carries and nothing produces drifts: it is
 // TestClientHostReadFitsTheLivenessSweepTick that measures it, against the sweep
-// cadence that has to accommodate it.
+// cadence that has to accommodate it. A pane whose environment cannot be read
+// is asked of herdr first (adoptHerdrPane), which that sum leaves out. A server
+// that accepts a request and does not answer costs herdrDialTimeout there, and
+// twice that when the pane was remembered on it.
 //
 // It used to say "never blocks longer than 2 seconds", and then, honestly,
 // that it said nothing at all. Every individual shellout was bounded at 2s and

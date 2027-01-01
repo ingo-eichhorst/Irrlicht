@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"time"
 
 	"irrlicht/core/ports/outbound"
 )
@@ -28,6 +29,10 @@ func (stubObserver) ParentPIDOf(context.Context, int) (int, error) {
 func (stubObserver) FindByName(string) ([]int, error)    { return nil, nil }
 func (stubObserver) FindByCmdline(string) ([]int, error) { return nil, nil }
 func (stubObserver) ArgvOf(int) ([]string, error)        { return nil, nil }
+
+func (stubObserver) StartedAt(pid int) (time.Time, error) {
+	return time.Time{}, fmt.Errorf("process observation unsupported on %s", runtime.GOOS)
+}
 
 func (stubObserver) CWDOf(pid int) (string, error) {
 	return "", fmt.Errorf("process observation unsupported on %s", runtime.GOOS)

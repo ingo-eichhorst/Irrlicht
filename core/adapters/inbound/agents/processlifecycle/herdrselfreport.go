@@ -1,5 +1,6 @@
 // herdrselfreport.go holds the herdr pane a process reported about ITSELF,
-// for the read that cannot see it from outside (#1936).
+// for the read that cannot see it from outside (#1936), and the pane the scan
+// found for a process that had not reported one (#2374).
 //
 // # Why a process can know something the daemon cannot
 //
@@ -24,9 +25,10 @@
 // dropped.
 //
 // The confirmation is one request on a known socket for a known pane, against
-// herdrPaneForPID's pane.list plus up to maxPaneCandidates process_info calls.
+// herdrPaneForPID's pane.list plus one process_info call per matching pane.
 // That difference, and not the correctness, is the reason to prefer the
-// self-report: the answer is the same, the work to reach it is not.
+// self-report: the answer is the same, the work to reach it is not. It is also
+// why a pane the scan found is remembered here (adoptHerdrPane).
 package processlifecycle
 
 import (
@@ -34,15 +36,15 @@ import (
 	"sync"
 )
 
-// maxRememberedPanes bounds the map. Entries are one per agent process
-// currently reporting itself, so the steady state is the number of live pi
-// sessions — single digits on the machine #1936 was measured on. The cap is a
-// guard against unbounded growth if eviction were ever to stop working, not a
-// budget anyone is expected to reach, and reaching it costs a self-report
-// rather than a pane: adoptHerdrPane falls through to the scan.
+// maxRememberedPanes bounds the map. An entry is one agent process that reported
+// its pane or that the scan found in one, and it can outlive the process: the
+// dead ones are all removed only when the map is full. Reaching the cap with
+// live ones costs an entry rather than a pane: adoptHerdrPane falls through to
+// the scan.
 const maxRememberedPanes = 512
 
-// herdrSelfReport is one process's own answer to "which pane am I in".
+// herdrSelfReport is the pane one process is in, by its own report or by the
+// scan (adoptHerdrPane).
 type herdrSelfReport struct {
 	paneID     string
 	socketPath string
@@ -65,7 +67,8 @@ var rememberedHerdrPanes = struct {
 	entries map[int]herdrSelfReport
 }{entries: map[int]herdrSelfReport{}}
 
-// RememberHerdrPane records the pane pid reported for itself. Exported because
+// RememberHerdrPane records the pane pid reported for itself, or the one the
+// scan found for it. Exported because
 // the caller is the daemon wiring (cmd/irrlichd), which routes it here from
 // the pi hook receiver under the launcher consent — the same gate every other
 // launcher-identity read is taken under.

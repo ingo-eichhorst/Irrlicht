@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"irrlicht/core/ports/outbound"
 )
@@ -138,6 +139,36 @@ func (linuxObserver) ArgvOf(pid int) ([]string, error) {
 		return nil, nil
 	}
 	return fields, nil
+}
+
+// StartedAt returns the time pid started. /proc/<pid>/stat has it as field 22,
+// in clock ticks since boot, and /proc/uptime has the seconds since boot. A tick
+// is 1/100 s in every value the kernel shows to programs (proc(5), USER_HZ).
+func (linuxObserver) StartedAt(pid int) (time.Time, error) {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("start time of pid %d: %w", pid, err)
+	}
+	uptime, err := os.ReadFile("/proc/uptime")
+	now := time.Now()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("start time of pid %d: %w", pid, err)
+	}
+	// Field 2 is the program's name in parentheses and may hold anything, so
+	// the fields are counted from the last one: the next is field 3.
+	_, rest, _ := strings.Cut(string(stat)[strings.LastIndexByte(string(stat), ')')+1:], " ")
+	fields := strings.Fields(rest)
+	up := strings.Fields(string(uptime))
+	if len(fields) < 20 || len(up) == 0 {
+		return time.Time{}, fmt.Errorf("start time of pid %d: unexpected /proc format", pid)
+	}
+	ticks, tickErr := strconv.ParseInt(fields[19], 10, 64)
+	seconds, upErr := strconv.ParseFloat(up[0], 64)
+	if err := errors.Join(tickErr, upErr); err != nil {
+		return time.Time{}, fmt.Errorf("start time of pid %d: %w", pid, err)
+	}
+	age := time.Duration(seconds*float64(time.Second)) - time.Duration(ticks)*(time.Second/100)
+	return now.Add(-age), nil
 }
 
 // CWDOf returns the working directory of pid via the /proc/<pid>/cwd symlink.

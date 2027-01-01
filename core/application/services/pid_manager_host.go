@@ -114,7 +114,7 @@ func (pm *PIDManager) launcherSourcePID(state *session.SessionState, pid int) in
 	if hook == nil || !pm.observeAllowed(state.Adapter) {
 		return pid
 	}
-	if pm.launcherReadAllowed != nil && !pm.launcherReadAllowed() {
+	if !pm.launcherGranted() {
 		return pid
 	}
 	if src := hook(state.CWD, state.TranscriptPath, pid); src > 0 {
@@ -258,4 +258,10 @@ func (pm *PIDManager) onSessionHost(adapter string, pid int) bool {
 // client spawned it, so its terminal is no session's.
 func (pm *PIDManager) hostedWithoutClient(adapter string, pid int) bool {
 	return pm.launcherPIDs[adapter] == nil && pm.onSessionHost(adapter, pid)
+}
+
+// launcherGranted reports whether the user allows the launcher capture. True
+// without a gate, as in most tests.
+func (pm *PIDManager) launcherGranted() bool {
+	return pm.launcherReadAllowed == nil || pm.launcherReadAllowed()
 }
