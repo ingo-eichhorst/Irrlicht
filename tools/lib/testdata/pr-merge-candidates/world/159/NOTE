@@ -1,3 +1,6 @@
-#151 with ars-gate IN_PROGRESS: CodeScene red explains UNSTABLE, but a
-pending advisory check still waits -> skip ci-pending:other. Synthetic in
-that one check.
+#152 with a second ars-gate run IN_PROGRESS beside the red one: the red run
+explains UNSTABLE, but a pending advisory check still waits -> skip
+ci-pending:other. Synthetic in that one check. Two runs of one workflow on one
+commit both stay in the rollup: #2247 lists CodeQL's "Analyze (go)" twice, from
+runs 50624262833 and 50624263767 on the same head (read 2027-01-01). For
+ars-gate itself no PR among the last 700 showed this.

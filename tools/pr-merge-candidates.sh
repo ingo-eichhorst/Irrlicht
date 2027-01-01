@@ -95,14 +95,16 @@ set -uo pipefail
 # required check never reported is not green, it is unknown.
 PRM_REQUIRED_CHECKS='["go-test","build-test"]'
 # The checks AGENTS.md and docs/ci-gates.md call advisory, not a merge gate,
-# and that ruleset does not require: the ARS architecture gate and CodeScene's
-# app check, which names the base branch in parentheses. The owner decided on
-# 2026-12-01 that a PR whose only red checks are these may merge (precedent:
-# #2169, #2173, #2191 and #2195 merged with CodeScene red). Matched by the
-# whole name, so a look-alike is an ordinary check. A pending advisory check
-# still waits. Every check on NEITHER list must be green, CodeQL and
-# the Swift and web tests included. A name on both lists is a refusal.
-PRM_ADVISORY_CHECKS='["ars-gate","CodeScene Code Health Review (main)"]'
+# and that ruleset does not require. Today that is one: the ARS architecture
+# gate. The owner decided on 2026-12-01 that a PR whose only red checks are
+# advisory may merge. Matched by the whole name, so a look-alike is an ordinary
+# check. A pending advisory check still waits. Every check on NEITHER list must
+# be green, CodeQL and the Swift and web tests included. A name on both lists
+# is a refusal.
+# CodeScene's app check was on this list until 2027-01-01 (#2364). If the app
+# ever posts it again, a red one is an ordinary red check and the PR waits
+# (row #166).
+PRM_ADVISORY_CHECKS='["ars-gate"]'
 # The macOS jobs CI skips when a `local-preflight` status covers them
 # (#2264, docs/ci-gates.md). A trusted PR's skip of one counts only once
 # tools/lib/local-preflight-verify.sh confirms the status; these names are

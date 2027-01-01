@@ -1,0 +1,5 @@
+CodeScene's check red, everything else green -> skip: it left the advisory list
+on 2027-01-01 (#2364), so a red one is an ordinary red check (ci-failed:other)
+and explains no UNSTABLE (not-clean). Synthetic: #104's rollup with CodeScene
+FAILURE, the conclusion #2195 carried when it merged (recorded 2026-12-01), and
+mergeStateStatus UNSTABLE, which is what GitHub reports for that rollup.
