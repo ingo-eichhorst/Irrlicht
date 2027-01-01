@@ -211,9 +211,12 @@ new_world() {
 worlds=0
 
 # start [argument...]: runs the script in the worktree. LEAK stands for anything
-# in the caller's environment.
+# in the caller's environment. A shell cannot trap a signal that was ignored when
+# it started, and a job started with `&` gets SIGINT ignored, so perl puts INT and
+# PIPE back first: the cases below then hold however this test was started.
 start() {
-    cd "$W/tree" && exec env -i HOME="$W/home" TMPDIR="$W/tmp" PATH="${USE_BIN:-$BIN}" LEAK=leak \
+    # shellcheck disable=SC2016  # perl's variables, not the shell's
+    cd "$W/tree" && exec perl -e '$SIG{$_} = "DEFAULT" for qw(INT PIPE); exec @ARGV or die' env -i HOME="$W/home" TMPDIR="$W/tmp" PATH="${USE_BIN:-$BIN}" LEAK=leak \
         STUB="$STUB" STUB_OS="${STUB_OS:-Darwin}" "$BASH" tools/repowise-scan.sh "$@" 2>&1 </dev/null
 }
 # run [argument...]: sets OUT, RC and CALLS.
@@ -337,6 +340,10 @@ done
 
 # ── The installed environment ────────────────────────────────────────────
 lock_sum() { shasum -a 256 "$LOCK" | cut -d' ' -f1; }
+# Without --relocatable, bin/repowise names the Python of the deleted run directory
+# once the environment has moved, and every later run fails.
+assert_has "$CALLS" "uv venv --no-config --no-python-downloads --python 3.13 --relocatable $RUN_DIR/" "install: makes an environment that can be moved, with a Python of this host"
+assert_has "$CALLS" "uv pip install --no-config " "install: ignores the host's uv settings"
 assert_has "$CALLS" " --require-hashes --only-binary :all: " "install: checks every hash and builds nothing"
 assert_has "$CALLS" " --cache-dir $RUN_DIR/" "install: leaves uv's own cache alone"
 assert_eq "$(cat "$STUB/installed-from")" "$(cat "$LOCK")" "install: installs from the lock file"
@@ -486,6 +493,19 @@ for signal in INT:130 TERM:143; do
     assert_lacks "$OUT" "$SCORED" "$name: prints no score"
 done
 mv "$STUB/init-hangs" "$STUB/init-returns"
+
+# A reader that is gone, as in `repowise-scan.sh 2>&1 | head -1`. Descriptor 4 is a
+# pipe nobody reads. Only a newer bash goes red here without the script's PIPE
+# trap, or with a plain `exit 141` in it: seen with 5.3.20, not with 3.2.57.
+mkfifo "$W/pipe"
+exec 3<>"$W/pipe" 4>"$W/pipe" 3>&-
+: >"$STUB/calls"
+(start >&4)
+RC=$?
+exec 4>&-
+if [[ $RC -ne 0 ]]; then pass "closed pipe: is a failure"; else fail "closed pipe: is a failure" "exit 0"; fi
+assert_eq "$(ls -d "$CACHE")" "$CACHE" "closed pipe: the run got as far as its temporary directory"
+assert_eq "$(leftovers)" "" "closed pipe: leaves no temporary files"
 
 # The last case, because its temporary directory stays.
 : >"$STUB/rm-fails"

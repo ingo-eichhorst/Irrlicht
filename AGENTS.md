@@ -124,9 +124,9 @@ Before marking a ticket done, run the full suite — every layer must pass:
 - Code health: no PR check. Two tools look at `main` from the build host, by
   hand or in the monthly clean-up: `tools/sonar-scan.sh` (read its file:line
   findings with `/ir:sonarqube-report`) and `tools/repowise-scan.sh`, which
-  prints a score and the weakest files, a hint and not a target. Never run
-  `repowise init` in a checkout: it installs Git hooks and edits Claude Code and
-  VS Code settings ([docs/ci-gates.md](docs/ci-gates.md)).
+  prints a score and the weakest files outside `tools/`, a hint and not a target.
+  Never run `repowise init` in a checkout: it installs Git hooks and edits Claude
+  Code and VS Code settings ([docs/ci-gates.md](docs/ci-gates.md)).
 - Merging with an advisory check red (owner decision 2026-12-01): a PR whose
   only red check is the one advisory check, `ars-gate`, may merge. GitHub
   reports such a PR as `mergeStateStatus` `UNSTABLE`, not `CLEAN`. `UNSTABLE`

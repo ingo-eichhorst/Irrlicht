@@ -10,8 +10,10 @@
 # A run scans a fresh clone in a temporary directory, never the working tree:
 # uncommitted and ignored files are not part of it. It took under two minutes on
 # the build host on 2027-01-01. replaydata/ is left out, because it holds
-# recordings. The scores go from 1 to 10 and count production code only: with
-# the tests in, the same commit scored 8.87 instead of 8.63.
+# recordings. The scores go from 1 to 10 and count what repowise takes for
+# production code: no tests, nothing under tools/ or examples/. So a weak script
+# in tools/ is never in the list. On 2027-01-01 that was 824 of 2598 files with
+# a score of 8.63; all files together scored 8.87.
 #
 # repowise and everything it needs come from tools/repowise-requirements.txt,
 # which pins each package by version and hash and says how to update it. They
@@ -74,6 +76,10 @@ clean_up() {
 trap clean_up EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# For `repowise-scan.sh | head -1`: bash 5.3 runs no EXIT trap when SIGPIPE ends
+# it. With stderr on the same pipe, its message about the first failed write
+# raises a second SIGPIPE, and an exit inside an exit skips the EXIT trap too.
+trap 'trap "" PIPE; exit 141' PIPE
 CACHE="$HOME/.cache/irrlicht/repowise"
 # sandbox-exec compares real paths, so a symlink on the way has to go.
 { mkdir -p "$CACHE" && CACHE=$(cd "$CACHE" && pwd -P); } || fail "could not make $CACHE"

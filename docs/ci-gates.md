@@ -107,7 +107,9 @@ CI parity section (chunking, the budget, and what it makes visible).
   owner decided on 2027-01-01 that it runs like Sonar.
   `tools/repowise-scan.sh [--top N]` scans a fresh clone of `origin/main` on the
   build host (macOS only, about two minutes) and prints the score for production
-  code, the hotspot score and the weakest files. It installs the pinned repowise
+  code, the hotspot score and the weakest files. Production code is repowise's
+  own choice: no tests, and nothing under `tools/` or `examples/`, so a weak script
+  there is never in the list. It installs the pinned repowise
   0.66.0 from `tools/repowise-requirements.txt` by hash into
   `~/.cache/irrlicht/repowise`, and runs it without network and with writes only
   into the run's own temporary directory. It covers Swift, which
