@@ -127,12 +127,12 @@ type BashOutputPoll struct {
 //
 // Only the identity-stamp subset of session.RateLimitSnapshot's issue #1994
 // additive fields is mirrored here — Provider, ObservationSource,
-// AttributionEvidence, and AttributionQuality — because those are the only
-// ones a parser in this package stamps today (codex/parser_ratelimit.go). The
-// rest (Product, ConfirmedAccountRef, QuotaScope, QuotaID, LastSuccessAt,
-// LastAttemptAt, RetrievalFailure) have no producer on this side of the
-// boundary yet; add them here when one exists rather than mirroring unused
-// fields speculatively.
+// AttributionEvidence, AttributionQuality, QuotaScope and QuotaID — because
+// those are the only ones a parser in this package stamps today
+// (codex/parser_ratelimit.go). The rest (Product, ConfirmedAccountRef,
+// LastSuccessAt, LastAttemptAt, RetrievalFailure) have no producer on this side
+// of the boundary yet; add them here when one exists rather than mirroring
+// unused fields speculatively.
 type RateLimitSnapshot struct {
 	Windows     []RateLimitWindow
 	PlanType    string
@@ -144,6 +144,8 @@ type RateLimitSnapshot struct {
 	ObservationSource   string
 	AttributionEvidence string
 	AttributionQuality  string
+	QuotaScope          string
+	QuotaID             string
 }
 
 // ProviderAnthropic and ProviderOpenAI mirror session.ProviderAnthropic and

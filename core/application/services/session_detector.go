@@ -133,6 +133,7 @@ type SessionDetector struct {
 	enricher       *metadataEnricher
 	pidMgr         *PIDManager
 	costTracker    outbound.CostTracker       // optional; nil = disabled
+	recordQuota    QuotaRecorder              // optional; nil = disabled (#2378)
 	autonomySpans  outbound.AutonomySpanStore // optional; nil = disabled (#1905)
 	historyTracker outbound.HistoryTracker    // optional; nil = disabled
 	cacheBloat     *CacheBloatDetector        // optional; nil = disabled (#374)

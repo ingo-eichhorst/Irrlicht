@@ -78,6 +78,10 @@ type AccountPoller struct {
 	mu    sync.Mutex
 	cache map[AccountQuotaKey]*pollEntry
 
+	// recordQuota takes the fresh readings of a plan (#2378), from snapshot.
+	// OpenRouter's do not get there: a balance has no allowance window.
+	recordQuota QuotaRecorder
+
 	// now is overridable so tests can drive pollFreshWindow/backoff without
 	// a real wall-clock wait.
 	now func() time.Time
@@ -87,6 +91,12 @@ type AccountPoller struct {
 // adapter's Poll calls.
 func NewAccountPoller() *AccountPoller {
 	return &AccountPoller{cache: map[AccountQuotaKey]*pollEntry{}, now: time.Now}
+}
+
+// SetQuotaRecorder wires where the polled quota readings are kept (#2378). nil
+// (the default) keeps none. Call before the first Poll.
+func (p *AccountPoller) SetQuotaRecorder(r QuotaRecorder) {
+	p.recordQuota = r
 }
 
 // Poll returns the current Observation for req.Key, fetching a fresh one

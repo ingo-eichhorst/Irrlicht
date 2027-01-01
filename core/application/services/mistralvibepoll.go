@@ -89,27 +89,5 @@ func MistralVibeRefresh(ctx context.Context, req MistralVibeRefreshRequest) (*se
 		}
 		return nil, errors.New("services: Mistral Vibe usage not available yet")
 	}
-	return mistralVibeSnapshot(obs, err)
-}
-
-// mistralVibeSnapshot parses the reading obs holds. err is the poll's own
-// error, which reaches here only beside a stale reading the poller still
-// serves: a stale reading is returned stamped with RetrievalFailure and with a
-// non-nil error.
-func mistralVibeSnapshot(obs Observation, err error) (*session.RateLimitSnapshot, error) {
-	snap, perr := mistralvibe.BuildSnapshot(obs.Body, obs.FetchedAt)
-	if perr != nil {
-		return nil, fmt.Errorf("services: parsing Mistral Vibe usage: %w", perr)
-	}
-	if !obs.LastAttempt.IsZero() {
-		snap.LastAttemptAt = obs.LastAttempt.Unix()
-	}
-	if !obs.Stale {
-		return &snap, nil
-	}
-	snap.RetrievalFailure = obs.FailureReason
-	if err == nil {
-		return &snap, fmt.Errorf("services: Mistral Vibe usage is stale: %s", obs.FailureReason)
-	}
-	return &snap, fmt.Errorf("services: polling Mistral Vibe usage (serving the last reading): %w", err)
+	return req.Poller.snapshot(obs, err, "Mistral Vibe usage", mistralvibe.BuildSnapshot)
 }

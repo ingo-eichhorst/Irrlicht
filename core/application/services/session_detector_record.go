@@ -19,6 +19,15 @@ func (d *SessionDetector) recordCost(state *session.SessionState) {
 	}
 }
 
+// recordQuotaReading hands the quota reading state carries to the recorder. A
+// plan that is polled gets there from its poll too, which is the only one of the
+// two that sees an unchanged answer.
+func (d *SessionDetector) recordQuotaReading(state *session.SessionState) {
+	if state.Metrics != nil {
+		d.recordQuota.record(state.Metrics.RateLimit)
+	}
+}
+
 // record emits a lifecycle event if recording is enabled. It assigns a
 // monotonic sequence number and fills in the timestamp if missing, and returns
 // that sequence number (0 when recording is off) so recordBypass can join its

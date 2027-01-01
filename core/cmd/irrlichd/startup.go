@@ -7,7 +7,9 @@ import (
 	"os"
 	"time"
 
+	"irrlicht/core/adapters/inbound/agents/codex"
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
+	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/git"
 	"irrlicht/core/adapters/outbound/mdns"
 	"irrlicht/core/adapters/outbound/recorder"
@@ -169,6 +171,8 @@ type startBackgroundLoopsDeps struct {
 	Cfg          config.Config
 	DemoMode     bool
 	Logger       outbound.Logger
+	// QuotaLog gets the past of Codex (#2378); nil when it could not be opened.
+	QuotaLog *filesystem.QuotaLog
 	// MuseAccountSweeper polls Meta's account API for live Muse sessions
 	// (#2057); nil when its transport could not be built.
 	MuseAccountSweeper *services.MuseAccountSweeper
@@ -213,6 +217,11 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		// check — demo mode has no real consent state, so a loop asking
 		// "is this granted" would be asking a fiction.
 		go deps.HookVerifier.Run(detectorCtx)
+		if deps.QuotaLog != nil {
+			go fillInCodexPast(detectorCtx, deps.QuotaLog, func() bool {
+				return deps.PermService.Granted(codex.AdapterName, codex.PermissionKeyTranscripts)
+			}, logger, codexPastCheckInterval)
+		}
 		// Started after PermService.Start for the same reason: the sweep
 		// reads the Muse account-API grant on every tick, and it is only real
 		// outside demo mode.

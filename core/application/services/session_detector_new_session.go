@@ -179,6 +179,7 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 		return false
 	}
 	d.recordCost(state)
+	d.recordQuotaReading(state)
 
 	// Record pre-session detection (proc-* IDs only — real transcript
 	// sessions are already covered by KindTranscriptNew in handleTranscriptEvent).

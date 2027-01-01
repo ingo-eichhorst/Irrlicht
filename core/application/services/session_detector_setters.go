@@ -78,6 +78,12 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 	d.costTracker = c
 }
 
+// SetQuotaRecorder wires where the quota readings of the sessions are kept
+// (#2378). nil (the default) keeps none. Call before Run.
+func (d *SessionDetector) SetQuotaRecorder(r QuotaRecorder) {
+	d.recordQuota = r
+}
+
 // SetAutonomySpanStore wires an optional AutonomySpanStore (#1905); closed
 // autonomy spans are appended to it as sessions leave `working`. Pass nil to
 // disable — the open-span bookkeeping on the session still runs, so a daemon
