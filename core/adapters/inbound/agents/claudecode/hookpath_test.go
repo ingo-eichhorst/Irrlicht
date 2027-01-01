@@ -100,8 +100,6 @@ func TestStatuslinePathConfined(t *testing.T) {
 				},
 			}
 		},
-		// A rate_limits block is required or the handler acks and returns
-		// before the ingest — the observation the contract keys on.
 		PayloadFor: func(transcriptPath string) string {
 			return `{"session_id":"abc","transcript_path":"` + transcriptPath +
 				`","rate_limits":{"five_hour":{"used_percentage":47,"resets_at":1778761800}}}`

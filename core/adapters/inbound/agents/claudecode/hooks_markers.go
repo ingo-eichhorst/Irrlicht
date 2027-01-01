@@ -13,8 +13,7 @@ import (
 
 // MarkerTarget is the narrow interface for hook-carried task-estimate
 // markers (#604) — the same method shape as the MetricsCollector port, so
-// the metrics adapter satisfies it directly (mirrors RateLimitIngester in
-// statusline.go). Nil disables the scan (tests).
+// the metrics adapter satisfies it directly. Nil disables the scan (tests).
 type MarkerTarget interface {
 	IngestTaskEstimate(transcriptPath string, est *session.TaskEstimate)
 	IngestTaskSummary(transcriptPath, text string, observedAt int64)

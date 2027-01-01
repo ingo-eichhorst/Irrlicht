@@ -7,6 +7,66 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
+// ReceiveClaudeStatusline reports whether a tracked session accepted the tick.
+// A nil snapshot means this tick supplied no usage. See TestStatuslineUpdatesIdleSession
+// for the HTTP path with only the statusline permission granted.
+func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath string, snap *session.RateLimitSnapshot) bool {
+	if sessionID == "" || transcriptPath == "" || (snap != nil && snap.Provider != session.ProviderAnthropic) {
+		return false
+	}
+	var saved *session.SessionState
+	accepted := false
+	d.pidMgr.WithSessionStateLock(func() {
+		st, err := d.repo.Load(sessionID)
+		if err != nil || st == nil || st.Adapter != "claude-code" || st.TranscriptPath != transcriptPath {
+			return
+		}
+		current, _ := storedQuota(st)
+		if current != nil && current.Provider != session.ProviderAnthropic {
+			return
+		}
+		if snap == nil {
+			if current == nil {
+				return
+			}
+			last := *current
+			last.RetrievalFailure = "missing_rate_limits"
+			last.LastSuccessAt = current.SampledAt
+			last.LastAttemptAt = d.nowFn().Unix()
+			snap = &last
+		}
+		if st.Metrics == nil {
+			st.Metrics = &session.SessionMetrics{}
+		}
+		st.Metrics.RateLimit = snap
+
+		// AccountBinder.Stamp calls TranscriptStart only for undecided bindings.
+		// Leave those to transcript processing (TestStatuslineAccountBinding).
+		if st.AccountBinding != nil && st.AccountBinding.Decided {
+			d.enricher.binder.Stamp(st)
+		}
+		next := st.Metrics.RateLimit
+		if current == nil || !sameRateLimitReading(current, next) {
+			st.Metrics.RateLimitForecastEta = nil
+			if err := d.repo.Save(st); err != nil {
+				d.log.LogError(logComponentSessionDetector, sessionID, "saving Claude statusline rate limit: "+err.Error())
+				return
+			}
+			saved = st
+		} else {
+			next = current
+		}
+		// A later transcript pass must see the same reading, including a failure
+		// marker (TestStatuslineFailureSurvivesMetricsRefresh).
+		d.metrics.IngestRateLimit(transcriptPath, next)
+		accepted = true
+	})
+	if saved != nil {
+		d.broadcast(outbound.PushTypeUpdated, saved)
+	}
+	return accepted
+}
+
 // SetProviderRateLimit puts snap on sessionID's Metrics.RateLimit, or clears
 // it when snap is nil, for a producer that observes quota outside the
 // transcript pipeline — the account sweeps (MuseAccountSweeper, issue #2057;

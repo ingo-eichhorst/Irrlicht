@@ -67,6 +67,106 @@ func TestSetProviderRateLimit_WritesAndBroadcasts(t *testing.T) {
 	}
 }
 
+func TestReceiveClaudeStatuslineUpdatesEveryState(t *testing.T) {
+	for _, state := range session.CanonicalStates() {
+		t.Run(state, func(t *testing.T) {
+			det, repo, bc := newRateLimitDetector(t)
+			old := &session.RateLimitSnapshot{Provider: session.ProviderAnthropic, Windows: []session.RateLimitWindow{{UsedPercent: 15, WindowMinutes: 300}}, SampledAt: 10}
+			path := "/tmp/claude/s.jsonl"
+			eta := int64(20)
+			_ = repo.Save(&session.SessionState{SessionID: "s", Adapter: "claude-code", TranscriptPath: path,
+				State: state, UpdatedAt: 123, Metrics: &session.SessionMetrics{RateLimit: old, RateLimitForecastEta: &eta}})
+			next := &session.RateLimitSnapshot{Provider: session.ProviderAnthropic, Windows: []session.RateLimitWindow{{UsedPercent: 100, WindowMinutes: 300}}, SampledAt: 11}
+			if !det.ReceiveClaudeStatusline("s", path, next) {
+				t.Fatal("statusline reading was discarded")
+			}
+			got, err := repo.Load("s")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.State != state || got.UpdatedAt != 123 {
+				t.Fatalf("statusline changed session activity: %+v", got)
+			}
+			if got.Metrics.RateLimit.Windows[0].UsedPercent != 100 {
+				t.Fatalf("stored quota = %+v", got.Metrics.RateLimit)
+			}
+			if got.Metrics.RateLimitForecastEta != nil {
+				t.Fatalf("stale forecast retained: %v", got.Metrics.RateLimitForecastEta)
+			}
+			if updatedBroadcasts(bc) != 1 {
+				t.Fatalf("broadcasts = %d", updatedBroadcasts(bc))
+			}
+			if !det.ReceiveClaudeStatusline("s", path, next) {
+				t.Fatal("duplicate reading was not accepted into the metrics cache")
+			}
+			if updatedBroadcasts(bc) != 1 {
+				t.Fatalf("duplicate reading broadcasts = %d", updatedBroadcasts(bc))
+			}
+		})
+	}
+}
+
+type statuslineAccountReader struct {
+	t   *testing.T
+	ref string
+}
+
+func (r *statuslineAccountReader) Provider() string { return session.ProviderAnthropic }
+func (r *statuslineAccountReader) ReadHomeAccount(*session.SessionState) (outbound.HomeAccountObservation, bool) {
+	return outbound.HomeAccountObservation{Home: "home", Ref: r.ref, Product: "team", ModTime: 1}, true
+}
+func (r *statuslineAccountReader) TranscriptStart(*session.SessionState) int64 {
+	r.t.Fatal("statusline attempted a transcript read")
+	return 0
+}
+
+func TestStatuslineAccountBinding(t *testing.T) {
+	det, repo, bc := newRateLimitDetector(t)
+	reader := &statuslineAccountReader{t: t, ref: "A"}
+	det.SetAccountBinder(services.NewAccountBinder(map[string]outbound.SessionAccountReader{"claude-code": reader}, nil, &mockLogger{}, nil))
+	const path = "/p/s.jsonl"
+	st := &session.SessionState{SessionID: "s", Adapter: "claude-code", TranscriptPath: path}
+	snap := &session.RateLimitSnapshot{Provider: session.ProviderAnthropic, SampledAt: 10, Windows: []session.RateLimitWindow{{WindowMinutes: 300, UsedPercent: 100}}}
+	_ = repo.Save(st)
+	if !det.ReceiveClaudeStatusline("s", path, snap) || rateLimitOf(t, repo, "s").ConfirmedAccountRef != "" {
+		t.Fatal("undecided account was attributed")
+	}
+	st.AccountBinding = &session.AccountBinding{Decided: true, Ref: "A", ConfirmedAt: 9}
+	_ = repo.Save(st)
+	if !det.ReceiveClaudeStatusline("s", path, snap) || rateLimitOf(t, repo, "s").ConfirmedAccountRef != "A" {
+		t.Fatal("missing account A")
+	}
+	det.ReceiveClaudeStatusline("s", path, snap)
+	if updatedBroadcasts(bc) != 2 {
+		t.Errorf("duplicate for confirmed account triggered another broadcast")
+	}
+	reader.ref = "B"
+	snap.SampledAt = 1 << 40
+	if !det.ReceiveClaudeStatusline("s", path, snap) || rateLimitOf(t, repo, "s").ConfirmedAccountRef != "" {
+		t.Fatal("continued to attribute new readings after account switch")
+	}
+}
+
+func TestStatuslineRejectsUnrelatedSessions(t *testing.T) {
+	det, repo, bc := newRateLimitDetector(t)
+	const path = "/p/s.jsonl"
+	snap := &session.RateLimitSnapshot{Provider: session.ProviderAnthropic, Windows: []session.RateLimitWindow{{UsedPercent: 9}}}
+	if det.ReceiveClaudeStatusline("s", path, snap) {
+		t.Fatal("created unknown session")
+	}
+	for _, st := range []*session.SessionState{
+		{SessionID: "s", Adapter: "other", TranscriptPath: path},
+		{SessionID: "s", Adapter: "claude-code", TranscriptPath: "/other/s.jsonl"},
+		{SessionID: "s", Adapter: "claude-code", TranscriptPath: path, Metrics: &session.SessionMetrics{RateLimit: metaSnap(4)}},
+	} {
+		_ = repo.Save(st)
+		saves := repo.savesCount()
+		if det.ReceiveClaudeStatusline("s", path, snap) || det.ReceiveClaudeStatusline("s", path, nil) || repo.savesCount() != saves || updatedBroadcasts(bc) != 0 {
+			t.Fatalf("unrelated session updated: %+v", st)
+		}
+	}
+}
+
 // Lock: re-applying the same reading (only timestamps differ) neither saves
 // nor broadcasts, so a sweep tick with a cached poll result is silent.
 func TestSetProviderRateLimit_SameReadingIsNoOp(t *testing.T) {

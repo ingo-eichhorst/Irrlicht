@@ -15,9 +15,12 @@ func domainRateLimitToTailer(src *session.RateLimitSnapshot) *tailer.RateLimitSn
 		return nil
 	}
 	dst := &tailer.RateLimitSnapshot{
-		PlanType:    src.PlanType,
-		ReachedType: src.ReachedType,
-		SampledAt:   src.SampledAt,
+		PlanType:         src.PlanType,
+		ReachedType:      src.ReachedType,
+		SampledAt:        src.SampledAt,
+		LastSuccessAt:    src.LastSuccessAt,
+		LastAttemptAt:    src.LastAttemptAt,
+		RetrievalFailure: src.RetrievalFailure,
 
 		// The issue #1994 identity stamp — carried through this boundary so
 		// a snapshot claudecode/statusline.go stamps (already domain-typed
@@ -55,9 +58,12 @@ func tailerRateLimitToDomain(src *tailer.RateLimitSnapshot) *session.RateLimitSn
 		return nil
 	}
 	dst := &session.RateLimitSnapshot{
-		PlanType:    src.PlanType,
-		ReachedType: src.ReachedType,
-		SampledAt:   src.SampledAt,
+		PlanType:         src.PlanType,
+		ReachedType:      src.ReachedType,
+		SampledAt:        src.SampledAt,
+		LastSuccessAt:    src.LastSuccessAt,
+		LastAttemptAt:    src.LastAttemptAt,
+		RetrievalFailure: src.RetrievalFailure,
 
 		// The issue #1994 identity stamp — carried through this boundary so
 		// a snapshot codex/parser_ratelimit.go stamps still carries it once it reaches

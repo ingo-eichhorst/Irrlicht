@@ -22,8 +22,9 @@ type rateLimitCall struct {
 	snap *session.RateLimitSnapshot
 }
 
-func (f *fakeRateLimitIngester) IngestRateLimit(path string, snap *session.RateLimitSnapshot) {
+func (f *fakeRateLimitIngester) ReceiveClaudeStatusline(_ string, path string, snap *session.RateLimitSnapshot) bool {
 	f.calls = append(f.calls, rateLimitCall{path: path, snap: snap})
+	return true
 }
 
 func (f *fakeRateLimitIngester) reset() {
@@ -58,7 +59,7 @@ func TestStatuslineHandler_IngestsRateLimits(t *testing.T) {
 		t.Fatalf("expected 200, got %d (%s)", rr.Code, rr.Body.String())
 	}
 	if len(target.calls) != 1 {
-		t.Fatalf("expected one IngestRateLimit call, got %d", len(target.calls))
+		t.Fatalf("expected one statusline call, got %d", len(target.calls))
 	}
 	call := target.calls[0]
 	if call.path != transcript {
@@ -105,7 +106,7 @@ func TestStatuslineHandler_StampsProviderIdentity(t *testing.T) {
 		t.Fatalf("expected 200, got %d (%s)", rr.Code, rr.Body.String())
 	}
 	if len(target.calls) != 1 {
-		t.Fatalf("expected one IngestRateLimit call, got %d", len(target.calls))
+		t.Fatalf("expected one statusline call, got %d", len(target.calls))
 	}
 	snap := target.calls[0].snap
 	if snap.Provider != session.ProviderAnthropic {
@@ -134,8 +135,8 @@ func TestStatuslineHandler_NoRateLimitsBlockIsOk(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200 for API-key path (no rate_limits), got %d", rr.Code)
 	}
-	if len(target.calls) != 0 {
-		t.Fatalf("expected no IngestRateLimit calls for absent block, got %d", len(target.calls))
+	if len(target.calls) != 1 || target.calls[0].snap != nil {
+		t.Fatalf("want a missing-data signal without a new snapshot, got %+v", target.calls)
 	}
 }
 

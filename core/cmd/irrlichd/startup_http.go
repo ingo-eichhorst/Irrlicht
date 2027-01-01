@@ -312,7 +312,7 @@ func registerHookRoutes(mux *http.ServeMux, detector *services.SessionDetector, 
 	post(claudecode.HookEndpointPath,
 		claudecode.NewHookHandler(detector, metricsCollector, permService, logger))
 	post(claudecode.StatuslineEndpointPath,
-		claudecode.NewStatuslineHandler(metricsCollector, permService, logger))
+		claudecode.NewStatuslineHandler(detector, permService, logger))
 	post(codex.HookEndpointPath, codex.NewHookHandler(detector, permService, logger))
 	post(copilot.HookEndpointPath, copilot.NewHookHandler(detector, permService, logger))
 	post(geminicli.HookEndpointPath, geminicli.NewHookHandler(detector, permService, logger))

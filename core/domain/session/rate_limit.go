@@ -45,9 +45,8 @@ type RateLimitSnapshot struct {
 	// the AccountBinder (core/application/services/account_binder.go,
 	// stampSnapshot) from the account the session's own agent home is logged
 	// into (#2095; readers: claudecode/account.go, codex/account.go).
-	// LastSuccessAt, LastAttemptAt and RetrievalFailure are populated only on
-	// a snapshot polled from an account API, a browser session or a command of
-	// the agent, and
+	// LastSuccessAt, LastAttemptAt and RetrievalFailure describe a poll or
+	// a Claude Code statusline update with missing data (#2382).
 	// QuotaScope and QuotaID only on a balance the routed-account sweep polled
 	// (DeepSeek and OpenRouter, #2009) and on a reading of one model group
 	// (Antigravity, #2366). Every field here is additive and
@@ -148,17 +147,13 @@ type RateLimitSnapshot struct {
 	AttributionQuality string `json:"attribution_quality,omitempty"`
 
 	// LastSuccessAt and LastAttemptAt are Unix seconds for the most recent
-	// successful and most recent attempted retrieval, for an observation
-	// source that polls rather than receiving a push. Equal to SampledAt
-	// for a transcript/hook source that only ever "succeeds" (there is no
-	// failed attempt to distinguish).
+	// successful and most recent attempted retrieval, when recorded.
 	LastSuccessAt int64 `json:"last_success_at,omitempty"`
 	LastAttemptAt int64 `json:"last_attempt_at,omitempty"`
 
-	// RetrievalFailure classifies the most recent failed attempt, when
-	// LastAttemptAt is after LastSuccessAt (e.g. "auth_expired",
-	// "rate_limited", "network"). Empty means the last attempt succeeded, or
-	// no attempt has failed yet.
+	// RetrievalFailure names a failed attempt (e.g. "auth_expired" or
+	// "missing_rate_limits"). A failure and a success can share a second.
+	// An empty value means no outstanding failure was recorded.
 	RetrievalFailure string `json:"retrieval_failure,omitempty"`
 }
 
