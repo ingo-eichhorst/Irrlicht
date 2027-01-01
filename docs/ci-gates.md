@@ -399,12 +399,15 @@ CI parity section (chunking, the budget, and what it makes visible).
   - **No function is blind-called.** Each has a named setup+call recipe;
     expected statuses are chosen DISTINCTIVE (0, 2, 3, 124) because a documented
     1 is indistinguishable from an errexit abort, which also exits 1. Anything
-    undrivable is named in `TW_EXEMPT_KEYS` with its reason — today three entries:
+    undrivable is named in `TW_EXEMPT_KEYS` with its reason:
     `swift_suite_run` on a non-Darwin host, inactive on macOS where the suite
     actually runs; `assert_mutation_is_red` (#1839), which drives
     `tools/mutate.sh` against a real tracked file and needs a clean worktree;
-    and `assert_swift_test_goes_red` (#2164), the same against a tracked Swift
-    file plus a full `swift test` build.
+    `assert_swift_test_goes_red` (#2164), the same against a tracked Swift
+    file plus a full `swift test` build; `judge` of `nightly-mutation-rig.sh`
+    (#2231) and the functions of `kiro-ide-mutations.sh` (#2192), two files
+    whose sourcing is already a run; and the `lpv_*` functions of
+    `local-preflight-verify.sh` (#2264), which is executed, never sourced.
     Recipe keys and exemption keys are existence-
     checked against the walk in BOTH directions, so a library that stopped
     being walked surfaces as its recipes naming nothing rather than as silence.
@@ -1624,7 +1627,7 @@ the run on 2026-12-25). The run is red, and its last lines say why, when:
 It is not a required check. A break in a check can sit on main until the next
 morning.
 
-**A PR that changes an XCTest suite.** Five suites call
+**A PR that changes an XCTest suite.** Some suites call
 `swift_mutation_skip_without_xctest`. On a host without XCTest (a Mac with only
 the Command Line Tools) preflight skips them by name, and no PR check runs
 them. On a Mac with Xcode, `tools/nightly-mutation-run.sh . <branch>` runs every

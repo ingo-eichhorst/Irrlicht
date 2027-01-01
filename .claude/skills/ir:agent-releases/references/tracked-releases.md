@@ -263,38 +263,38 @@ re-report them. Each corresponds to a finding filed in #1066/#1067/#1069/#1070 t
 a follow-up code assessment disproved or downgraded to already-safe.
 
 - **opencode `message.data.error`**: non-issue. irrlicht reads the SQLite `message.data`
-  column directly via a SQL join (`opencode/watcher.go:522-529`) and subscribes to no
+  column directly via a SQL join (`opencode/watcher_parts.go`) and subscribes to no
   upstream event stream at all, so the "stop legacy v2 event emission" change (#1066)
   cannot reach us. Open question preserved: whether upstream's projector rewrite changed
   what is *persisted* into `message.data` — a schema question, not an event one.
 - **opencode config**: irrlicht reads no opencode config file — zero references in the
   adapter. The `.jsonc` default-file change (#1066) is a confirmed no-op.
 - **opencode channel-scoped DB**: theoretical only. `parseTranscriptPath`
-  (`opencode/metrics.go:48-58`) is already filename-agnostic, so honoring a non-stable
+  (`opencode/metrics.go`) is already filename-agnostic, so honoring a non-stable
   channel's `opencode-<channel>.db` would be a resolve-once-in-`New()` change, not a
   glob. This machine's install is plain `opencode.db`. Not worth doing (#1066).
 - **codex unknown-type tolerance**: proven on disk, not theoretical. `~/.codex/sessions`
   on this machine already contains `world_state` ×17, `inter_agent_communication_metadata`
   ×22, `compacted` ×7 — none in the parser's switch, all hitting `default: Skip`
-  (`codex/parser.go:200-201`) with the daemon running against them today. Unknown
+  (`codex/parser.go`) with the daemon running against them today. Unknown
   *fields* are structurally impossible to break: decode targets a generic
-  `map[string]interface{}`, and `DisallowUnknownFields` appears nowhere in the codebase
+  `map[string]interface{}`, and `DisallowUnknownFields` appears only in test files
   (#1067's core paginated-thread-format watch item is unrelated and remains open — only
   this narrower "does an unrecognized `type` break the parser" question is settled).
 - **pi `session_info` / non-UUID ids**: both inert (#1070). Unknown types hit a catch-all
-  (`pi/parser.go:33-35`), with live proof being `custom_message` ×3 flowing harmlessly
+  (`pi/parser.go`), with live proof being `custom_message` ×3 flowing harmlessly
   through 204 local transcripts. Nothing validates the filename stem as a UUID
-  (`fswatcher/watcher.go:608-614` is a bare suffix trim, no format check).
-- **vibe tailer truncation (shrink only)**: a size-*shrink* is handled — no long-lived FD
-  is held across passes (`tailer.go:478` opens by path fresh every call, `:482` closes it),
-  and `fileSize < lastOffset` is detected as a rotation signal (`tailer.go:496-505`,
-  resetting via `:569`). ⚠️ **Scoped down in #1090 — do not read this as "inode/truncation
-  is handled".** There is zero inode awareness anywhere in the tailer; the only signal is a
-  size comparison. Neither an inode swap at the same path nor the v2.19.1
-  same-size-or-larger full-rewrite hazard (tracked above in the Mistral Vibe section,
-  2026-07-08 entry) is resolved — both remain open. See `monitoring-surface.md` §
+  (`extractSessionID` in `fswatcher/events.go` is a bare suffix trim, no format check).
+- **vibe tailer truncation**: handled. No long-lived FD is held across passes
+  (`TailAndProcess` in `tailer.go` opens by path fresh every call and closes it), and
+  `resolveStartPos` (`rotation_detect.go`) treats a shrink, or a changed fingerprint of the
+  up to 512 bytes below the offset (#1104), as a rotation. So the v2.19.1
+  same-size-or-larger full rewrite (tracked above in the Mistral Vibe section, 2026-07-08
+  entry) is detected when it changes those bytes. ⚠️ **Do not read this as "inodes are
+  handled" (#1090):** there is zero inode awareness anywhere in the tailer. See `monitoring-surface.md` §
   "The shared tailer — what it does and does NOT handle" for the full failure set.
 - **vibe tool renames**: no-op for the `todo` tool specifically — `vibe/parser.go` keys
-  on exactly one tool name, `"todo"` (parser.go:249), which has never changed across any
-  tagged release; its args are never read. (Distinct from the `read`/`read_file`/`edit`
+  on exactly one tool name, `"todo"`, which has never changed across any
+  tagged release. Its args are read too: `decodeTodoWriteArgs` turns a `write` call's
+  list into the session's tasks. (Distinct from the `read`/`read_file`/`edit`
   renames, which are real, HIGH, and already tracked above.)

@@ -142,8 +142,7 @@ if the button worked, and *especially* if it worked, because that narrows a fail
 that half.
 
 - **Expect:** a lock-screen banner within about 3 seconds (arc42 Q1).
-- Tap it. (Note: R6 says it should open on that session's last-known state. If the ledger read
-  path has not landed, it will just open the app — record which behavior you see.)
+- Tap it. (R6: it should open on that session's last-known state — record which behavior you see.)
 - **If nothing arrives**, press the test button first: it separates the two halves in one tap. A
   test notification that *does* arrive means delivery is fine and the fault is upstream of the
   dispatcher — the daemon's link, the observer, or policy. One that does not narrows it to signing,

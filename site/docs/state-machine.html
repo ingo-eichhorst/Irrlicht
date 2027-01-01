@@ -470,7 +470,7 @@
           <tr>
             <td><code>file_event</code></td>
             <td>Filesystem</td>
-            <td>Reserved for debounced create/write/remove/rename events on the agent's working directory (per <code>.specs/onboard-agent/07-10-recorder-fidelity.md</code>, WS08); the type is defined but emission is wired by a follow-up PR, not yet live.</td>
+            <td>Reserved in <code>core/domain/lifecycle/event.go</code> for debounced create/write/remove/rename events on the agent's working directory; the type is defined but emission is wired by a follow-up PR, not yet live.</td>
           </tr>
           <tr>
             <td><code>state_transition</code></td>
@@ -485,7 +485,7 @@
           <tr>
             <td><code>debounce_coalesced</code></td>
             <td>Debounce</td>
-            <td>Multiple rapid events within the debounce window are coalesced into one; <code>CoalescedCount</code> records how many, for faithful replay.</td>
+            <td>Multiple rapid events within the debounce window are coalesced into one; each coalesced event is recorded as one entry of this kind.</td>
           </tr>
           <tr>
             <td><code>debounce_terminal</code></td>

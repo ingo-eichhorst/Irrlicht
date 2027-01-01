@@ -219,7 +219,7 @@ Subagent sessions run independent state machines with the same states.
 
 | Axis | Values |
 |------|--------|
-| **Adapter** | `claude-code` / `codex` / `pi` / `aider` / `opencode` / `kiro-cli` / `gemini-cli` / `antigravity` / `mistral-vibe` / `copilot` / `hermes` / `junie` / `muse` / `dsh` -- identifies source agent |
+| **Adapter** | `claude-code` / `codex` / `pi` / `aider` / `opencode` / `kiro-cli` / `kiro-ide` / `gemini-cli` / `antigravity` / `mistral-vibe` / `copilot` / `hermes` / `junie` / `muse` / `dsh` -- identifies source agent |
 | **PressureLevel** | `safe` / `caution` / `warning` / `critical` -- context window utilization; `unknown` when there are no tokens or model yet, or no context window is known for the model |
 
 ---
@@ -244,7 +244,7 @@ There is no in-memory session store: `ListAll` reads the instances directory thr
 | Kiro IDE | `~/.kiro/sessions/<workspace-hash>/<session-id>/messages.jsonl` (plus a sibling `session.json`; relocatable via `$KIRO_HOME`) |
 | Gemini CLI | `~/.gemini/tmp/**/chats/*.jsonl` |
 | Antigravity | `~/.gemini/antigravity-cli/brain/**/transcript.jsonl` (CLI) and `~/.gemini/antigravity/brain/**/transcript.jsonl` (IDE) |
-| Mistral Vibe | `~/.vibe/logs/session/<session-id>/messages.jsonl` (plus a sibling `meta.json`) |
+| Mistral Vibe | 2.x: `~/.vibe/logs/session/<session-id>/messages.jsonl`; 3.x: `~/.vibe/logs/session/unified/<session-id>/journal/<16 digits>.jsonl` (both with a `meta.json` in the `<session-id>` folder) |
 | GitHub Copilot | `~/.copilot/session-state/<session-id>/events.jsonl` |
 | Hermes Agent | `~/.hermes/state.db` (SQLite, polled — no transcript files) |
 | Junie | `~/.junie/sessions/<session-id>/events.jsonl` (plus process sidecars under `~/.junie/processes/`) |

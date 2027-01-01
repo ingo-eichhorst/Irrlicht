@@ -74,13 +74,13 @@ In scope:
     recordings. `IRRLICHT_HOME` moves this folder.
   - `~/Library/Application Support/Irrlicht/`: logs, session state and cost
     history
-- Transcript parsing in the agent adapters (Claude Code, Codex, Pi, Aider, OpenCode, Kiro CLI, Gemini CLI, Antigravity, Mistral Vibe, GitHub Copilot, Hermes Agent, Junie, Muse, DeepSeek Harness), the Gas Town orchestrator, and the worker-list orchestrator's status file
+- Transcript parsing in the agent adapters (Claude Code, Codex, Pi, Aider, OpenCode, Kiro CLI, Gemini CLI, Antigravity, Mistral Vibe, GitHub Copilot, Hermes Agent, Junie, Muse, DeepSeek Harness, Kiro IDE), the Gas Town orchestrator, and the worker-list orchestrator's status file
 - Build and release scripts in `tools/`
 
 Out of scope:
 
 - Vulnerabilities in upstream coding agents (Claude Code, Codex, Pi, Aider,
-  OpenCode, Kiro CLI, Gemini CLI, Antigravity, Mistral Vibe, GitHub Copilot,
+  OpenCode, Kiro CLI, Kiro IDE, Gemini CLI, Antigravity, Mistral Vibe, GitHub Copilot,
   Hermes Agent, Junie, Muse, DeepSeek Harness, Gas Town) themselves — please report those to their respective projects
 - Issues that require an attacker already running code as your user on your Mac
 - Social-engineering or physical-access scenarios

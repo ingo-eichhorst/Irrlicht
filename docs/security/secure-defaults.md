@@ -73,7 +73,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
 | Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
-| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:648` | None |
+| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:649` | None |
 
 ## Relay
 
@@ -93,9 +93,9 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 | Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
 
 An installation with `relay.sh` differs: it turns tokens on, listens on loopback
-and runs under its own restricted system user (`site/relay.sh:533`, line 536).
+and runs under its own restricted system user (`site/relay.sh:541`, line 536).
 With `--domain` or `--tailscale` it also sets up TLS in front of the relay and
-limits browser origins to the public host name (line 516).
+limits browser origins to the public host name (line 524).
 `tools/lib/relay-install_test.sh` runs that installer.
 
 ## Companions

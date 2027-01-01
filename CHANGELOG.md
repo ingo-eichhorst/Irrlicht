@@ -12,18 +12,57 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
+## [0.6.13] — 2027-01-01
+
+### Kiro IDE, Antigravity and Vibe 3 sessions show the right state, and the installer checks the developer's signature
+
+### Also in this release
+
 **Changed: please read this before you upgrade**
-- A relay without tokens no longer starts on an address that other computers can reach. Start it with `--auth tokens-file`, or, if only trusted computers can reach the address, with the new `--allow-unauthenticated`. The default address `127.0.0.1` and installations made with `relay.sh` work as before
-- The `curl` installer for macOS refuses an app that is not signed by Irrlicht's developer, and it checks before it removes the installed one. Versions up to 0.4.6 are unsigned, so `--version` no longer installs them
+- A relay without tokens no longer starts on an address that other computers can reach. Start it with `--auth tokens-file`, or, if only trusted computers can reach the address, with the new `--allow-unauthenticated`. The default address `127.0.0.1` and installations made with `relay.sh` work as before (#2335)
+- The `curl` installer for macOS refuses an app that is not signed by Irrlicht's developer, and it checks before it removes the installed one. Versions up to 0.4.6 are unsigned, so `--version` no longer installs them (#2335)
 
 **Added**
-- `brew uninstall --zap --cask irrlicht` also takes Irrlicht's entries out of the settings of your coding agents
+- `brew uninstall --zap --cask irrlicht` also takes Irrlicht's entries out of the settings of your coding agents (#2335)
+- A Kiro IDE session shows how full its context is, and how large the context window is (#2346)
+
+**Fixed**
+- After a turn ends, the next turn shows `working` and a question shows `waiting` within a quarter of a second, instead of up to 2 seconds later (#2334, #2336)
+- A question in Mistral Vibe 3 stays `waiting`. It could switch to `ready` a few seconds after the first turn and stay there (#2334, #2336)
+- A session of the Antigravity CLI shows its folder and process from the start, not only after its first tool call (#2330, #2332)
+- A Kiro IDE chat leaves the list when Kiro was killed before Irrlicht started. It was listed as `working` for up to 30 minutes (#2350)
+- A finished Kiro IDE session is listed also when Irrlicht starts after Kiro has quit (#2346)
+- The macOS app shows how full the context is for agents that report a percentage but no token count, such as Kiro (#2348)
+- The hooks permission of Kiro CLI no longer reports an error only because you are logged out, and the one of GitHub Copilot is applied also when VS Code wrote the newest session (#2340, #2342)
+- A damaged Gemini CLI transcript line no longer stops Irrlicht, and a plan quota with an impossible reset date is ignored (#2349)
 
 **Security**
-- The standalone macOS daemon (`install.sh --daemon-only`) is signed by the developer, and the installer checks it. For 0.6.12 and older it says that there is no signature
-- The permission texts for the plan quotas of Mistral, Meta, Z.ai and GitHub Copilot say that the provider does not document the address and may object to the read
-- The readers for transcripts, hooks, settings files and quota answers are tested every night with random input
-- The build uses GitHub Actions by commit instead of by tag, so a moved tag cannot change it
+- The standalone macOS daemon (`install.sh --daemon-only`) is signed by the developer, and the installer checks it. For 0.6.12 and older it says that there is no signature (#2335)
+- The permission texts for the plan quotas of Mistral, Meta, Z.ai and GitHub Copilot say that the provider does not document the address and may object to the read (#2335)
+- The readers for transcripts, hooks, settings files and quota answers are tested every night with random input (#2335)
+- The build uses GitHub Actions by commit instead of by tag, so a moved tag cannot change it (#2335)
+
+**Website**
+- irrlicht.io counts visits only with our own counter. counter.dev and its consent banner are gone, and the privacy notice has a button to stop being counted (#2357)
+
+**Docs / Tooling**
+- Kiro IDE 1.7.76 and Mistral Vibe 3.2.9 are checked against recorded sessions: the core scenarios of Kiro IDE, and eight more scenarios of Vibe 3 (#2192, #2190, #2337, #2339, #2341, #2343, #2344, #2347)
+- The code was tidied up without changing what it does: large files are split by topic, and SonarQube Cloud reports no open finding (#2352, #2353, #2354, #2355, #2356, #2358)
+- Slow local checks run once per push instead of twice, and the tests also pass on a computer set to German (#2351, #2360)
+- Dependency update: `minimatch`, used only to build the VS Code extension (#2361)
+
+### Technical appendix
+
+- The first transcript event after a turn-end hook ends the open 2 s debounce window 250 ms later, so the finished turn's last records and the start of the next turn are read together, once. A session that is `working` after the hook keeps the old window. Vibe 3's hook also carries the turn's answer, and the receiver hands it on (#2334, #2336).
+- The Vibe 3 parser tells the journal record that only sets a session's title from a turn end by its times, and skips it. Its tokens and model still count. When a session moves on by two segments at once, the detector also reads the ones in between (#2334, #2336).
+- The folder of an Antigravity CLI conversation comes from its own store while neither a tool call nor `history.jsonl` names one. Its process is found also under its Homebrew name and in a terminal behind tmux, herdr or an SSH login. A root that holds a process keeps it against an older conversation and against one whose files show that it ended; both rules are opt-in and no other adapter declares them. A corrupt length in the protobuf reader ends the read instead of panicking (#2330, #2332).
+- `kiroide` reads the context window and the fill percentage from `session.json`, and recognises a finished session by the line that names its client, because the lease goes when Kiro quits (#2346). `DiscoverPID` answers `agent.ErrOwnerGone` when a lease written on this host names a process that has ended, and the PID manager then removes the chat about 3.5 s after it was listed. Anything that cannot be read proves nothing, and the row stays (#2350).
+- The Copilot adapter reads `copilotVersion` "0.0.0", the placeholder of VS Code's embedded runtime, as unknown, so the version gate probes the CLI instead of refusing. A due refresh of the Kiro CLI agent file asks `kiro-cli whoami --format json` first and is recorded as `logged_out` when nobody is logged in; a first grant while logged out still fails (#2340, #2342).
+- The nightly fuzz run found both faults of #2349: a Gemini CLI line whose type is no text panicked the parser, and no quota parser refused a reset far in the future.
+- The relay refuses to listen beyond loopback without tokens unless `--allow-unauthenticated` is set; it only warned before. The terms of the undocumented quota addresses are recorded in `docs/providers/catalog.md` (#2335).
+- Recording and replay: multi-session recordings carry one segment layout that names each segment's session (#2337). `known_failing` covers state phases only, and promotion refuses a flagged cell whose phases all pass (#2345). The Kiro IDE driver starts a Kiro of its own and scrubs its store before grading (#2341, #2344, #2347).
+- Tools: 86 `grep -q` checks that could lose a match under `pipefail` read their input with `<<<` (#2338). The nightly test hides an agent CLI instead of needing one the host lacks (#2231, #2331). SonarQube Cloud is scanned from the build host by `tools/sonar-scan.sh`, no longer by its own automatic analysis (#2354).
+- **Alias sync.** No change. Upstream codeburn still re-points five canonicals, left for maintainer review: `codex-auto-review` → `gpt-5.6-luna`, and the four GLM spellings → `z-ai/glm-5.2` / `z-ai/glm-5.3`. `gpt-4.1` is skipped as a self-mapping.
 
 ## [0.6.12] — 2026-12-26
 
@@ -2408,7 +2447,8 @@ Four distinct bugs caused long-running Claude Code sessions to bounce between
 - First bundled macOS installer `Irrlicht-0.2.0-mac-installer.pkg` containing
   the daemon, menu bar app, and auto-start LaunchAgent.
 
-[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.12...HEAD
+[Unreleased]: https://github.com/ingo-eichhorst/Irrlicht/compare/v0.6.13...HEAD
+[0.6.13]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.13
 [0.6.12]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.12
 [0.6.11]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.11
 [0.6.10]: https://github.com/ingo-eichhorst/Irrlicht/releases/tag/v0.6.10
