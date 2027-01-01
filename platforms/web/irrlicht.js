@@ -1,10 +1,13 @@
 import { isGroupCollapsed, toggleGroupCollapsed } from './collapsedGroups.js';
 import { isSummaryCollapsed, toggleSummaryCollapsed, getSummaryMode, toggleSummaryMode } from './collapsedSummaries.js';
-import { initHistoryTab, syncActivityChartVisibility, leaveActivityChartIfSelected } from './historyTab.js';
+import {
+  initHistoryTab, syncActivityChartVisibility, leaveActivityChartIfSelected, setHistoryCostBasis, reloadHistoryCosts,
+} from './historyTab.js';
 import { initPermissionsWizard, refreshPermissionsInBackground } from './permissionsWizard.js';
 import {
-  showQuotaForecast, setShowQuotaForecast, renderHeaderTitle, refreshProviderSettings,
+  showQuotaForecast, setShowQuotaForecast, renderHeaderTitle, refreshProviderSettings, planAccountLabel,
 } from './quotaChips.js';
+import { PLAN_BASIS, planAmount, refreshPlanPrices, totalCost } from './planCost.js';
 import {
   compoundSessionId, displaySessionId, sessionOrigin, sourceIdOf, localBareIds, isShadowedRemote, daemonSessionIds,
 } from './sessionIdentity.js';
@@ -137,6 +140,9 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     const SETTINGS_DEFAULTS = {
       debugMode: false,
       showCostDisplay: true,
+      // Cost of subscription sessions (#2369). Mirrors the macOS
+      // subscriptionCostBasis key.
+      subscriptionCostBasis: PLAN_BASIS,
       notifyOnReady: false,
       notifyOnWaiting: false,
       notifyOnContextPressure: false,
@@ -198,6 +204,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       document.body.classList.toggle('no-cost', !settings.showCostDisplay);
       document.body.classList.toggle('debug-mode', !!settings.debugMode);
       syncActivityChartVisibility(!!settings.enableActivityChart);
+      setHistoryCostBasis(settings.subscriptionCostBasis);
     }
     applySettings();
 
@@ -702,7 +709,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       el.innerHTML = '<span class="group-chevron">\u25BE</span>' +
         '<span class="group-name"></span>' +
         '<span class="group-status" style="display:none"></span>' +
-        '<span class="group-cost" title="Click to cycle time frame"></span>' +
+        '<span class="group-cost"></span>' +
         '<span class="group-count"></span>';
       // Collapse keys off the live path-qualified key (set in updateGroupHeader)
       // so reused header elements toggle the right rig, not a stale closure.
@@ -774,11 +781,14 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       // Hide the cost until the daemon has windowed data for this project —
       // mixing a cumulative lifetime number with a per-window suffix would
       // misrepresent the value. macOS does the same.
-      const costText = (typeof windowed === 'number' && windowed > 0)
-        ? formatCost(windowed) + tf.suffix
+      const cost = totalCost(windowed, group.plan_costs?.[currentTimeframe], settings.subscriptionCostBasis);
+      const costText = (cost.isShare || cost.usd > 0)
+        ? (cost.isShare ? planAmount(cost.usd) : formatCost(cost.usd)) + tf.suffix
         : '';
       const costEl = el.querySelector('.group-cost');
       if (costEl.textContent !== costText) costEl.textContent = costText;
+      const costTitle = cost.note + ' Click to cycle time frame.';
+      if (costEl.title !== costTitle) costEl.title = costTitle;
       const agents = group.agents || [];
       const totalAgents = agents.length + agents.reduce((n, a) => n + (a.children ? a.children.length : 0), 0);
       const countText = totalAgents + (totalAgents === 1 ? ' session' : ' sessions');
@@ -1057,7 +1067,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     // ↩ next to cost when the session's work was later git-reverted.
     function renderRowCost(el, metrics, agent) {
       const costEl = el.querySelector('.row-cost');
-      const { text: cost, title: costTitle } = costCellDisplay(metrics, costDisplayMode);
+      const { text: cost, title: costTitle } = costCellDisplay(metrics, costDisplayMode, agent.plan_usage, settings.subscriptionCostBasis);
       if (costEl.textContent !== cost) costEl.textContent = cost;
       if (costEl.title !== costTitle) costEl.title = costTitle;
 
@@ -2164,6 +2174,11 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
               g.costs = f.costs;
               changed = true;
             }
+            // Absent without a plan price (#2369), so taken over as absent too.
+            if (f && JSON.stringify(g.plan_costs) !== JSON.stringify(f.plan_costs)) {
+              g.plan_costs = f.plan_costs;
+              changed = true;
+            }
             (function mergeRateLimit(arr) {
               for (const a of arr || []) {
                 const fa = freshAgents.get(a.session_id);
@@ -2733,7 +2748,18 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
         el.checked = showQuotaForecast();
       }
       refreshProviderSettings();
+      refreshPlanPriceSettings();
       refreshPermNote();
+    }
+    // The plan price fields (#2369). A saved price changes the project totals
+    // and the history at once; the sessions' own figures come over the WebSocket.
+    function refreshPlanPriceSettings() {
+      const host = document.getElementById('settings-plan-prices');
+      if (!host) return;
+      refreshPlanPrices(host, planAccountLabel, () => {
+        rehydratePoll().catch(err => console.error('irrlicht: refresh after a plan price failed', err));
+        reloadHistoryCosts();
+      }).catch(err => console.error('irrlicht: plan prices failed', err));
     }
     function refreshPermNote() {
       const note = document.getElementById('settings-perm-note');
@@ -2828,6 +2854,8 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
         // Hiding the Activity button isn't enough if it's the chart on screen
         // right now — back out of it too (#1075).
         if (key === 'enableActivityChart' && !settings[key]) leaveActivityChartIfSelected();
+        // Every cost on screen follows the cost setting (#2369).
+        if (key === 'subscriptionCostBasis') render();
       });
     }
 

@@ -1,0 +1,129 @@
+{
+  "about": [
+    "What a client shows as the cost of a session on a subscription (#2369). ONE file, read by two suites, so the dashboard and the app cannot be held to different answers:",
+    "  platforms/web/planCost.test.js and platforms/macos/Tests/PlanCostTests.swift.",
+    "sessions[].plan_usage is SessionState.plan_usage as the daemon marshals it (core/domain/session/plan_usage.go). cost_usd is absent while the account has no price, and plan_usage itself while the session has no account with a reading.",
+    "totals[].plan_usd is a group's plan_costs entry, or a history answer's total beside its api_total. null means the daemon sent none.",
+    "basis is the setting. usd is the figure shown, is_share whether it holds a share of a plan's price, note the tooltip before the client's own words about the click.",
+    "prices[].usd is what a typed price is sent as: null removes the price, \"invalid\" is refused without a request."
+  ],
+  "texts": {
+    "title": "Cost of subscription sessions",
+    "plan": "Share of plan price",
+    "api": "API token price",
+    "hint": "A session on a subscription costs the share of the plan it used, an estimate. It keeps its API token price until you enter the monthly price of the plan below.",
+    "placeholder": "$ per month",
+    "noAccounts": "No subscription account is known yet. A price can be entered once an agent has reported how much of a signed-in account is used.",
+    "unavailable": "Plan prices could not be read from the Irrlicht daemon.",
+    "invalid": "Not saved: enter an amount above 0, such as 100 or 99.50.",
+    "refused": "Not saved: plan prices can only be changed on the computer that runs Irrlicht.",
+    "failed": "Not saved: the Irrlicht daemon did not accept the price."
+  },
+  "sessions": [
+    {
+      "name": "a session with a priced share shows the share",
+      "basis": "plan", "api_usd": 12.34,
+      "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0.01, "cost_usd": 1 },
+      "usd": 1, "is_share": true,
+      "note": "Share of the plan price since the account's first reading, an estimate. API token price: $12.34."
+    },
+    {
+      "name": "a share of 0 is a figure, not a gap",
+      "basis": "plan", "api_usd": 3.5,
+      "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0, "cost_usd": 0 },
+      "usd": 0, "is_share": true,
+      "note": "Share of the plan price since the account's first reading, an estimate. API token price: $3.50."
+    },
+    {
+      "name": "without a plan price the session keeps its API token price",
+      "basis": "plan", "api_usd": 12.34,
+      "plan_usage": { "provider": "openai", "account_ref": "acct-5678efab", "month_share": 0.01 },
+      "usd": 12.34, "is_share": false,
+      "note": "API token price. No plan price is entered for this account."
+    },
+    {
+      "name": "a session without a stored share shows its API token price",
+      "basis": "plan", "api_usd": 12.34, "plan_usage": null,
+      "usd": 12.34, "is_share": false,
+      "note": "API token price. No share of a plan is recorded for this session."
+    },
+    {
+      "name": "the setting switches a priced session back",
+      "basis": "api", "api_usd": 12.34,
+      "plan_usage": { "provider": "anthropic", "account_ref": "acct-1234abcd", "month_share": 0.00004, "cost_usd": 0.004 },
+      "usd": 12.34, "is_share": false,
+      "note": "API token price. Share of the plan price, an estimate: <$0.01."
+    },
+    {
+      "name": "the setting leaves an unpriced session alone",
+      "basis": "api", "api_usd": 12.34,
+      "plan_usage": { "provider": "openai", "account_ref": "acct-5678efab", "month_share": 0.01 },
+      "usd": 12.34, "is_share": false,
+      "note": "API token price."
+    }
+  ],
+  "totals": [
+    {
+      "name": "a total with shares shows the plan total",
+      "basis": "plan", "api_usd": 40, "plan_usd": 12.5,
+      "usd": 12.5, "is_share": true,
+      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time before a session's first recorded share counts at the API token price."
+    },
+    {
+      "name": "yield adds up whole sessions",
+      "basis": "plan", "api_usd": 40, "plan_usd": 12.5, "whole_sessions": true,
+      "usd": 12.5, "is_share": true,
+      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00."
+    },
+    {
+      "name": "a plan total of 0 is a figure, not a gap",
+      "basis": "plan", "api_usd": 40, "plan_usd": 0,
+      "usd": 0, "is_share": true,
+      "note": "Subscription sessions at their share of the plan price, an estimate. API token price: $40.00. Time before a session's first recorded share counts at the API token price."
+    },
+    {
+      "name": "a daemon that sends no plan total: no price, a relay, an older version",
+      "basis": "plan", "api_usd": 40, "plan_usd": null,
+      "usd": 40, "is_share": false,
+      "note": "API token price. There is no share of a plan price to show."
+    },
+    {
+      "name": "a total without a subscription session is no estimate",
+      "basis": "plan", "api_usd": 40, "plan_usd": 40.0000000001,
+      "usd": 40, "is_share": false,
+      "note": "API token price. There is no share of a plan price to show."
+    },
+    {
+      "name": "the setting switches the total back",
+      "basis": "api", "api_usd": 40, "plan_usd": 12.5,
+      "usd": 40, "is_share": false,
+      "note": "API token price. With subscription sessions at their share of the plan price, an estimate: $12.50."
+    },
+    {
+      "name": "the setting without a plan total",
+      "basis": "api", "api_usd": 40, "plan_usd": null,
+      "usd": 40, "is_share": false,
+      "note": "API token price."
+    }
+  ],
+  "prices": [
+    { "text": "100", "usd": 100 },
+    { "text": " 99.50 ", "usd": 99.5 },
+    { "text": "21,42", "usd": 21.42 },
+    { "text": "$20", "usd": 20 },
+    { "text": "", "usd": null },
+    { "text": "  ", "usd": null },
+    { "text": "0", "usd": "invalid" },
+    { "text": "0.00", "usd": "invalid" },
+    { "text": "-5", "usd": "invalid" },
+    { "text": "1,000", "usd": "invalid" },
+    { "text": "1e3", "usd": "invalid" },
+    { "text": "NaN", "usd": "invalid" },
+    { "text": "a hundred", "usd": "invalid" }
+  ],
+  "accounts": [
+    { "provider": "anthropic", "account_ref": "acct-1234abcd", "product": "claude_max", "label": "Anthropic · Claude Max · Account …abcd" },
+    { "provider": "openai", "account_ref": "acct-5678efab", "product": "plus", "label": "OpenAI · Plus · Account …efab" },
+    { "provider": "minimax", "account_ref": "acct-0000beef", "product": "", "label": "MiniMax · Account …beef" }
+  ]
+}

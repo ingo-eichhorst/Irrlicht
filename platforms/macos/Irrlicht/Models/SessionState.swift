@@ -509,7 +509,9 @@ struct RateLimitInfo: Codable, Hashable {
     /// product spelled with a capital is already a name, "OpenRouter key limit"
     /// or "GLM Coding Plan", and is shown as it is; only an identifier such as
     /// "claude_free" is title-cased.
-    var productLabel: String? {
+    var productLabel: String? { Self.productLabel(product) }
+
+    static func productLabel(_ product: String?) -> String? {
         guard let p = product, !p.isEmpty else { return nil }
         switch p {
         case "claude_team": return "Claude Team"
@@ -1240,6 +1242,9 @@ struct SessionState: Identifiable, Codable {
     let background: BackgroundAgent? // detached background agent marker (#744)
     let yieldState: String?     // yield verdict: "productive"/"reverted"/"unknown" (#373)
 
+    /// The session's share of its subscription (#2369); nil without one.
+    var planUsage: PlanUsageInfo? = nil
+
     // For duplicate handling (not stored in JSON, computed by SessionManager)
     var duplicateIndex: Int? = nil
 
@@ -1332,6 +1337,7 @@ struct SessionState: Identifiable, Codable {
         case launcher
         case background
         case yieldState = "yield_state"
+        case planUsage = "plan_usage"
     }
     
     // Custom decoder to handle multiple date formats and missing fields
@@ -1376,6 +1382,7 @@ struct SessionState: Identifiable, Codable {
         launcher = try container.decodeIfPresent(Launcher.self, forKey: .launcher)
         background = try container.decodeIfPresent(BackgroundAgent.self, forKey: .background)
         yieldState = try container.decodeIfPresent(String.self, forKey: .yieldState)
+        planUsage = try container.decodeIfPresent(PlanUsageInfo.self, forKey: .planUsage)
 
         // Handle firstSeen date (unix timestamp format)
         if let timestamp = try? container.decode(Double.self, forKey: .firstSeen) {
@@ -1600,6 +1607,7 @@ struct SessionState: Identifiable, Codable {
         )
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 
@@ -1624,6 +1632,7 @@ struct SessionState: Identifiable, Codable {
         )
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 

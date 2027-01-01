@@ -165,6 +165,7 @@ WEB_FILES=(
     formatters.js
     historyTab.js
     permissionsWizard.js
+    planCost.js
     pair-handoff.js
     quotaChips.js
     relayRows.js

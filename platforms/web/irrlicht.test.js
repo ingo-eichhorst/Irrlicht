@@ -259,7 +259,9 @@ describe('costCellDisplay', () => {
   const metrics = { estimated_cost_usd: 1.5, estimated_co2_grams: 30, co2_tier: 'provider_disclosed' }
 
   test('shows cost by default', () => {
-    expect(costCellDisplay(metrics, 'cost')).toEqual({ text: '$1.50', title: 'Click to show CO2 estimate' })
+    const { text, title } = costCellDisplay(metrics, 'cost')
+    expect(text).toBe('$1.50')
+    expect(title).toMatch(/^API token price\..* Click to show CO2 estimate\.$/)
   })
 
   test('shows CO2 with its tier tooltip in co2 mode', () => {

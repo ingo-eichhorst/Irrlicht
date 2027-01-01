@@ -1,3 +1,5 @@
+import { PLAN_BASIS, totalCost } from './planCost.js';
+
 // --- History tab (issue #369) ---
 // A top-level view (toggled by #history-tab-toggle) that charts historical
 // USD cost from GET /api/v1/history. Hard constraint: exactly one chart +
@@ -87,6 +89,8 @@ const historyState = {
   // Holds BOTH payloads: { duration, projects }.
   autonomyData: null,
   filters: { provider: [], token_type: [], project: [] },
+  // The "Cost of subscription sessions" setting (#2369); irrlicht.js owns it.
+  costBasis: PLAN_BASIS,
   known: { provider: [], project: [] },
   // DORA (#951) is inherently repo-scoped — needs exactly one project,
   // unlike cost/yield's implicit "all projects." Sourced from
@@ -292,7 +296,44 @@ export function historyQuery(state = historyState) {
   // DORA is repo-scoped — exactly one project, not the multi-select project
   // filter above (#951).
   if (state.chart === 'dora' && state.doraProject) p.set('project', state.doraProject);
+  if (COST_CHARTS.has(state.chart) && state.costBasis === PLAN_BASIS) p.set('cost_basis', 'plan');
   return p.toString();
+}
+
+// The charts that measure USD, and so follow the cost setting (#2369).
+const COST_CHARTS = new Set(['cost', 'models', 'providers', 'yield']);
+
+// setHistoryCostBasis takes the setting over and reloads a cost chart on
+// screen. Safe before initHistoryTab, which loads the restored tab itself.
+export function setHistoryCostBasis(basis) {
+  if (historyState.costBasis === basis) return;
+  historyState.costBasis = basis;
+  reloadHistoryCosts();
+}
+
+// reloadHistoryCosts fetches the chart on screen again when it shows costs.
+export function reloadHistoryCosts() {
+  if (historyTabOn() && COST_CHARTS.has(historyState.chart)) fetchHistory();
+}
+
+// syncHistoryCostNote gives the panel's amount the tooltip that says which kind
+// of figure it is (#2369). The daemon sends `api_total`, the total at the API
+// token price, only with cost_basis=plan. So on the API setting there is no
+// second figure to name.
+function syncHistoryCostNote() {
+  const { chart, data, costBasis } = historyState;
+  const isYield = chart === 'yield';
+  let note = '';
+  if (data && COST_CHARTS.has(chart)) {
+    const total = isYield ? data.total_cost : data.total;
+    const onPlan = costBasis === PLAN_BASIS && typeof data.api_total === 'number';
+    note = totalCost(onPlan ? data.api_total : total, onPlan ? total : undefined, costBasis, isYield).note;
+  }
+  // Yield's amounts are in the line below its percentage.
+  const totalEl = document.getElementById('history-total');
+  const lineEl = document.getElementById('history-forecast-line');
+  if (totalEl) totalEl.title = isYield ? '' : note;
+  if (lineEl) lineEl.title = isYield ? note : '';
 }
 
 // fetchAutonomy fetches BOTH elements. Either failing marks the whole section
@@ -421,6 +462,7 @@ function renderHistory() {
   syncGranularityRow();
   syncHistoryRangeRow();
   syncHistoryCO2Info();
+  syncHistoryCostNote();
   // The activity matrix is a grid, not a time-series line — it replaces the
   // shared canvas with its own scrollable DOM grid (see history-matrix-scroll).
   syncHistoryMatrixVisibility(historyState.chart === 'state');
