@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"irrlicht/core/domain/session"
+	"irrlicht/core/ports/outbound"
 )
 
 const (
@@ -66,6 +67,12 @@ type snapshotRow struct {
 	CumOut             int64   `json:"cum_out,omitempty"`
 	CumRead            int64   `json:"cum_read,omitempty"`
 	CumCreate          int64   `json:"cum_create,omitempty"`
+	// Account and Share are SessionState.PlanUsage (issue #2369): the
+	// subscription account (session.PlanAccount.Key) and the cumulative share
+	// of a month of its plan. Empty and 0 on rows written before the fields
+	// existed and on sessions without a confirmed account.
+	Account string  `json:"account,omitempty"`
+	Share   float64 `json:"share,omitempty"`
 }
 
 // providerForSession resolves the billing provider whose subscription/usage
@@ -157,6 +164,10 @@ type CostTracker struct {
 	// SetProviderResolver.
 	providerOf func(*session.SessionState) string
 
+	// planPrices returns the plan prices entered so far, nil while there are
+	// none. See SetPlanPrices.
+	planPrices func() outbound.PlanPricer
+
 	// mu guards fileMus and lastWrite.
 	mu        sync.Mutex
 	fileMus   map[string]*sync.Mutex // projectName → per-file write mutex
@@ -179,6 +190,7 @@ func NewCostTrackerWithDir(dir string) *CostTracker {
 	return &CostTracker{
 		dir:        dir,
 		providerOf: providerForSession,
+		planPrices: func() outbound.PlanPricer { return nil },
 		fileMus:    make(map[string]*sync.Mutex),
 		lastWrite:  make(map[string]snapshotRow),
 	}
@@ -202,6 +214,14 @@ func (t *CostTracker) SetProviderResolver(fn func(*session.SessionState) string)
 	}
 }
 
+// SetPlanPrices installs the source of the plan prices (issue #2369), read anew
+// for every query. Call once at wiring time, like SetProviderResolver.
+func (t *CostTracker) SetPlanPrices(fn func() outbound.PlanPricer) {
+	if fn != nil {
+		t.planPrices = fn
+	}
+}
+
 // modelForRow resolves a session's model name for a cost row: prefer the
 // live Metrics.ModelName (populated by the adapters/tailer as turns stream
 // in), falling back to the SessionState.Model field when ModelName is empty
@@ -215,103 +235,9 @@ func modelForRow(state *session.SessionState) string {
 	return state.Model
 }
 
-// RecordSnapshot appends a row for the session if cost, any cumulative token
-// count, or the resolved model has changed since the last stored row, and at
-// least costWriteInterval has elapsed since that row. No-ops on sessions
-// without metrics or a project name — nothing useful to store.
-func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
-	if state == nil || state.Metrics == nil {
-		return nil
-	}
-	project := projectKey(state.ProjectName)
-	if project == "" {
-		return nil
-	}
+// newRow is the snapshot row for state at ts. state must have metrics.
+func (t *CostTracker) newRow(state *session.SessionState, ts int64) snapshotRow {
 	m := state.Metrics
-
-	provider := t.providerOf(state)
-	row := snapshotRow{
-		TS:                 time.Now().Unix(),
-		Project:            state.ProjectName,
-		Branch:             state.GitBranch,
-		Provider:           provider,
-		AttributionQuality: attributionQualityForProvider(provider),
-		Model:              modelForRow(state),
-		Session:            state.SessionID,
-		Cost:               m.EstimatedCostUSD,
-		CO2Grams:           m.EstimatedCO2Grams,
-		CumIn:              m.CumInputTokens,
-		CumOut:             m.CumOutputTokens,
-		CumRead:            m.CumCacheReadTokens,
-		CumCreate:          m.CumCacheCreationTokens,
-	}
-
-	t.mu.Lock()
-	prev, hasPrev := t.lastWrite[state.SessionID]
-	if hasPrev {
-		unchanged := prev.Cost == row.Cost &&
-			prev.CO2Grams == row.CO2Grams &&
-			prev.CumIn == row.CumIn &&
-			prev.CumOut == row.CumOut &&
-			prev.CumRead == row.CumRead &&
-			prev.CumCreate == row.CumCreate &&
-			prev.Model == row.Model
-		if unchanged {
-			t.mu.Unlock()
-			return nil
-		}
-		if row.TS-prev.TS < int64(costWriteInterval/time.Second) {
-			t.mu.Unlock()
-			return nil
-		}
-	}
-	fm, ok := t.fileMus[project]
-	if !ok {
-		fm = &sync.Mutex{}
-		t.fileMus[project] = fm
-	}
-	t.lastWrite[state.SessionID] = row
-	t.mu.Unlock()
-
-	data, err := json.Marshal(row)
-	if err != nil {
-		return fmt.Errorf("marshal snapshot: %w", err)
-	}
-	data = append(data, '\n')
-
-	if err := os.MkdirAll(t.dir, 0700); err != nil {
-		return fmt.Errorf("create cost dir: %w", err)
-	}
-
-	fm.Lock()
-	defer fm.Unlock()
-	f, err := os.OpenFile(t.filePath(project), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("open cost file: %w", err)
-	}
-	defer f.Close()
-	if _, err := f.Write(data); err != nil {
-		return fmt.Errorf("append snapshot: %w", err)
-	}
-	return nil
-}
-
-// RecordBaseline writes a single snapshot row for an existing session using
-// FirstSeen as the timestamp. Used on daemon startup so the table has a
-// starting point for sessions that predate the tracker.
-func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
-	if state == nil || state.Metrics == nil {
-		return nil
-	}
-	project := projectKey(state.ProjectName)
-	if project == "" {
-		return nil
-	}
-	m := state.Metrics
-	ts := state.FirstSeen
-	if ts == 0 {
-		ts = time.Now().Unix()
-	}
 	provider := t.providerOf(state)
 	row := snapshotRow{
 		TS:                 ts,
@@ -328,9 +254,80 @@ func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
 	}
+	if u := state.PlanUsage; u != nil {
+		row.Account, row.Share = u.Account().Key(), u.MonthShare
+	}
+	return row
+}
 
+// samePlanUsage reports whether r and other carry the same share of the same
+// subscription.
+func (r snapshotRow) samePlanUsage(other snapshotRow) bool {
+	return r.Account == other.Account && r.Share == other.Share
+}
+
+// RecordSnapshot appends a row for the session if cost, any cumulative token
+// count, or the resolved model has changed since the last stored row, and at
+// least costWriteInterval has elapsed since that row. A changed share of a
+// subscription is written at once: it changes far less often than the cost,
+// and nothing would write it later if the session went idle. No-ops on
+// sessions without metrics or a project name — nothing useful to store.
+func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
+	if state == nil || state.Metrics == nil || projectKey(state.ProjectName) == "" {
+		return nil
+	}
+	row := t.newRow(state, time.Now().Unix())
+	return t.appendRow(row, func(prev snapshotRow, hasPrev bool) bool {
+		if !hasPrev || !prev.samePlanUsage(row) {
+			return true
+		}
+		unchanged := prev.Cost == row.Cost &&
+			prev.CO2Grams == row.CO2Grams &&
+			prev.CumIn == row.CumIn &&
+			prev.CumOut == row.CumOut &&
+			prev.CumRead == row.CumRead &&
+			prev.CumCreate == row.CumCreate &&
+			prev.Model == row.Model
+		return !unchanged && row.TS-prev.TS >= int64(costWriteInterval/time.Second)
+	})
+}
+
+// RecordBaseline writes a single snapshot row for an existing session using
+// FirstSeen as the timestamp. Used on daemon startup so the table has a
+// starting point for sessions that predate the tracker.
+func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
+	if state == nil || state.Metrics == nil || projectKey(state.ProjectName) == "" {
+		return nil
+	}
+	ts := state.FirstSeen
+	if ts == 0 {
+		ts = time.Now().Unix()
+	}
+	return t.appendRow(t.newRow(state, ts), func(_ snapshotRow, hasPrev bool) bool { return !hasPrev })
+}
+
+// RecordPlanUsage appends a row for a session that is no longer stored: its
+// last row with the new share (issue #2369). A no-op for a session this
+// tracker has written no row for.
+func (t *CostTracker) RecordPlanUsage(sessionID string, usage session.PlanUsage) error {
 	t.mu.Lock()
-	if _, exists := t.lastWrite[state.SessionID]; exists {
+	row, ok := t.lastWrite[sessionID]
+	t.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	row.TS = time.Now().Unix()
+	row.Account, row.Share = usage.Account().Key(), usage.MonthShare
+	return t.appendRow(row, func(prev snapshotRow, _ bool) bool { return !prev.samePlanUsage(row) })
+}
+
+// appendRow writes row to its project's file when due says so. due gets the
+// last row written for the session and runs under t.mu.
+func (t *CostTracker) appendRow(row snapshotRow, due func(prev snapshotRow, hasPrev bool) bool) error {
+	project := projectKey(row.Project)
+	t.mu.Lock()
+	prev, hasPrev := t.lastWrite[row.Session]
+	if !due(prev, hasPrev) {
 		t.mu.Unlock()
 		return nil
 	}
@@ -339,12 +336,12 @@ func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
 		fm = &sync.Mutex{}
 		t.fileMus[project] = fm
 	}
-	t.lastWrite[state.SessionID] = row
+	t.lastWrite[row.Session] = row
 	t.mu.Unlock()
 
 	data, err := json.Marshal(row)
 	if err != nil {
-		return fmt.Errorf("marshal baseline: %w", err)
+		return fmt.Errorf("marshal cost row: %w", err)
 	}
 	data = append(data, '\n')
 
@@ -359,8 +356,10 @@ func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
 		return fmt.Errorf("open cost file: %w", err)
 	}
 	defer f.Close()
-	_, err = f.Write(data)
-	return err
+	if _, err := f.Write(data); err != nil {
+		return fmt.Errorf("append cost row: %w", err)
+	}
+	return nil
 }
 
 // Prune rewrites each project file to drop rows older than olderThanDays.

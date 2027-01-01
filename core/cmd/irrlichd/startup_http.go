@@ -188,6 +188,10 @@ type registerSessionRoutesDeps struct {
 	CachedRepo  outbound.SessionRepository
 	OrchMonitor *services.OrchestratorMonitor
 	CostTracker outbound.CostTracker
+	// PlanUsage lists the subscriptions and their prices, PlanPrices changes
+	// one (#2369). A nil PlanUsage serves no /api/v1/plan-prices.
+	PlanUsage  *services.PlanUsageTracker
+	PlanPrices planPriceSetter
 	// FinishedSubagents serves removed child sessions' final usage on
 	// /api/v1/sessions?include=finished_subagents (#2061). nil serves none.
 	FinishedSubagents outbound.FinishedSubagentStore
@@ -215,8 +219,12 @@ type registerSessionRoutesDeps struct {
 // registerSessionRoutes wires the sessions/history/focus endpoints. Kept
 // separate from registerCoreRoutes because it needs orchMonitor.
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
+	costs := &costAttachCache{}
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessionsCached(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
 		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
+	if deps.PlanUsage != nil {
+		registerPlanPriceRoutes(mux, deps.PlanUsage, deps.PlanPrices, costs.clear, deps.Logger)
+	}
 
 	// History tab analytics (issue #369): trailing/calendar/custom-range cost
 	// series + linear forecast, computed from the cost snapshot files. #373 adds

@@ -92,6 +92,7 @@ func buildHistoryResponse(rangeKey, chart, group, scope string, s *outbound.Cost
 		Series:          []historyPoint{},
 		TopContributors: []historyContributor{},
 		Scope:           scope,
+		APITotal:        s.APITotal,
 	}
 
 	keys := sortKeysByValueDesc(s.Totals)

@@ -18,6 +18,9 @@ func (d *SessionDetector) seedFromDisk() {
 	}
 
 	d.seedProjectSessions(states)
+	if d.planUsage != nil {
+		d.planUsage.Seed(states)
+	}
 	d.seedReevaluateStates(states)
 	d.seedBackfillMetadata(states)
 

@@ -1,0 +1,268 @@
+// plan_usage.go is the rule that turns the quota percentages of a subscription
+// into each session's share of the plan's price (issue #2369). Pure functions
+// and values only: services.PlanUsageTracker keeps the state they work on.
+package session
+
+import (
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	// minutesPerMonth is a twelfth of a year of 365.25 days.
+	minutesPerMonth = 43830
+	// fullMonthMinutes is the shortest window that counts as a whole month,
+	// so 1% of a monthly window is exactly 1% of the monthly price.
+	fullMonthMinutes = 28 * 24 * 60
+	// minPlanRise is the smallest rise, in percentage points, that counts as
+	// one. Providers send 14.000000000000002 for 14 (RateLimitWindow).
+	minPlanRise = 0.001
+)
+
+// PlanAccount is one subscription login: the billing provider and the
+// account reference confirmed for it.
+type PlanAccount struct {
+	Provider string `json:"provider"`
+	Ref      string `json:"account_ref"`
+}
+
+// IsZero reports whether a names no account.
+func (a PlanAccount) IsZero() bool { return a.Provider == "" || a.Ref == "" }
+
+// Key is the account as one string, the form a cost row stores.
+func (a PlanAccount) Key() string {
+	if a.IsZero() {
+		return ""
+	}
+	return a.Provider + "/" + a.Ref
+}
+
+// Plan is the subscription behind one account.
+type Plan struct {
+	PlanAccount
+	// Product is the plan's name as the agent reports it, "" when it has none.
+	Product string     `json:"product,omitempty"`
+	Prices  PlanPrices `json:"prices,omitempty"`
+	// Window is the last reading counted. It is stored so that a restart does
+	// not count a rise a second time.
+	Window PlanWindow `json:"window"`
+}
+
+// PlanWindow is what one quota reading says about the account's longest
+// subscription-allowance window. The zero value means "no reading yet".
+type PlanWindow struct {
+	Minutes     int     `json:"window_minutes"`
+	ResetsAt    int64   `json:"resets_at"`
+	UsedPercent float64 `json:"used_percent"`
+	SampledAt   int64   `json:"sampled_at"`
+}
+
+// PlanWindowOf returns the longest subscription-allowance window of s. A
+// window with no reset time, or one that was already over when it was sampled,
+// does not count: an idle session goes on reporting the window it last saw.
+func PlanWindowOf(s *RateLimitSnapshot) (PlanWindow, bool) {
+	var longest PlanWindow
+	if s == nil {
+		return longest, false
+	}
+	for i := range s.Windows {
+		w := &s.Windows[i]
+		if !w.IsSubscriptionAllowance() || w.ResetsAt <= s.SampledAt || w.WindowMinutes <= longest.Minutes {
+			continue
+		}
+		longest = PlanWindow{
+			Minutes:     w.WindowMinutes,
+			ResetsAt:    w.ResetsAt,
+			UsedPercent: min(max(w.UsedPercent, 0), 100),
+			SampledAt:   s.SampledAt,
+		}
+	}
+	return longest, longest.Minutes > 0
+}
+
+// months is how much of a month the whole window is worth.
+func (w PlanWindow) months() float64 {
+	if w.Minutes >= fullMonthMinutes {
+		return 1
+	}
+	return float64(w.Minutes) / minutesPerMonth
+}
+
+// Advance folds the next reading of the same account into w, the reading
+// counted so far. It returns the reading to count from now on and the rise
+// between the two as a share of a month of the plan, 0 when there is none.
+//
+//   - The first reading only sets the starting point.
+//   - A reading that is not newer, or not higher than the highest one seen in
+//     its window, changes nothing: the readings of one account arrive through
+//     several sessions and out of order.
+//   - A reset time at least half a window later is the next window, which
+//     starts at 0; one at least half a window earlier is the window before.
+//   - A longer window takes over as a new starting point. A shorter one does
+//     so only once the longer one is over, because a provider may leave a
+//     window out of a reading.
+func (w PlanWindow) Advance(next PlanWindow) (PlanWindow, float64) {
+	if w.Minutes == 0 {
+		return next, 0
+	}
+	if next.SampledAt <= w.SampledAt {
+		return w, 0
+	}
+	// Codex reports 299 and 10079 for 300 and 10080 (RateLimitWindow).
+	switch longer := next.Minutes - w.Minutes; {
+	case longer > 1, longer < -1 && next.SampledAt >= w.ResetsAt:
+		return next, 0
+	case longer < -1:
+		return w, 0
+	}
+	half := int64(w.Minutes) * 60 / 2
+	moved := next.ResetsAt - w.ResetsAt
+	if moved <= -half {
+		return w, 0
+	}
+	counted := w.UsedPercent
+	if moved >= half {
+		counted = 0
+	} else if next.UsedPercent-counted < minPlanRise {
+		return w, 0
+	}
+	return next, (next.UsedPercent - counted) / 100 * next.months()
+}
+
+// SplitPlanShare divides share among sessions in proportion to the API token
+// cost each one added. costs holds only positive amounts.
+func SplitPlanShare(share float64, costs map[string]float64) map[string]float64 {
+	var total float64
+	for _, c := range costs {
+		total += c
+	}
+	parts := make(map[string]float64, len(costs))
+	if total <= 0 {
+		return parts
+	}
+	for id, c := range costs {
+		parts[id] = share * c / total
+	}
+	return parts
+}
+
+// PlanUsage is the part of its subscription a session has used.
+type PlanUsage struct {
+	Provider   string `json:"provider"`
+	AccountRef string `json:"account_ref"`
+	// MonthShare is the cumulative share of one month of the plan: 0.01 is 1%
+	// of the monthly price.
+	MonthShare float64 `json:"month_share"`
+	// Days splits MonthShare by the local day it was counted on, so that a
+	// price entered or changed later prices each day on its own.
+	Days []PlanDayShare `json:"days,omitempty"`
+	// CostUSD is the share at the prices of its days; nil while no price is
+	// known for the account.
+	CostUSD *float64 `json:"cost_usd,omitempty"`
+}
+
+// PlanDayShare is the share counted on one local day ("2027-01-01").
+type PlanDayShare struct {
+	Day   string  `json:"day"`
+	Share float64 `json:"share"`
+}
+
+// Account is the login the share belongs to; zero for a nil usage.
+func (u *PlanUsage) Account() PlanAccount {
+	if u == nil {
+		return PlanAccount{}
+	}
+	return PlanAccount{Provider: u.Provider, Ref: u.AccountRef}
+}
+
+// Add returns u with share counted on day. u itself is not changed.
+func (u PlanUsage) Add(day string, share float64) PlanUsage {
+	u.MonthShare += share
+	u.Days = slices.Clone(u.Days)
+	if n := len(u.Days); n > 0 && u.Days[n-1].Day == day {
+		u.Days[n-1].Share += share
+	} else {
+		u.Days = append(u.Days, PlanDayShare{Day: day, Share: share})
+	}
+	return u
+}
+
+// Priced returns u with CostUSD worked out from prices.
+func (u PlanUsage) Priced(prices PlanPrices) PlanUsage {
+	u.CostUSD = nil
+	if len(prices) == 0 {
+		return u
+	}
+	var usd float64
+	for _, d := range u.Days {
+		monthly, _ := prices.On(d.Day)
+		usd += d.Share * monthly
+	}
+	u.CostUSD = &usd
+	return u
+}
+
+// PlanPrice is a plan's monthly price from one local day on.
+type PlanPrice struct {
+	From       string  `json:"from"`
+	MonthlyUSD float64 `json:"monthly_usd"`
+}
+
+// PlanPrices is the price history of one account, earliest day first.
+type PlanPrices []PlanPrice
+
+// ValidPlanPrice reports whether usd can be a monthly price.
+func ValidPlanPrice(usd float64) bool {
+	return usd > 0 && !math.IsInf(usd, 1)
+}
+
+// PlanDay is the local day of a Unix time, the form prices and shares use.
+func PlanDay(ts int64) string {
+	return time.Unix(ts, 0).Format(time.DateOnly)
+}
+
+// On returns the price of day. A price holds until the next one, and the
+// first also holds for the days before it. ok is false without any price.
+func (p PlanPrices) On(day string) (usd float64, ok bool) {
+	if len(p) == 0 {
+		return 0, false
+	}
+	usd = p[0].MonthlyUSD
+	for _, price := range p {
+		if price.From <= day {
+			usd = price.MonthlyUSD
+		}
+	}
+	return usd, true
+}
+
+// At is On for a Unix time.
+func (p PlanPrices) At(ts int64) (usd float64, ok bool) {
+	if len(p) == 1 {
+		return p[0].MonthlyUSD, true // the same on every day
+	}
+	return p.On(PlanDay(ts))
+}
+
+// Current is the price entered last. ok is false without any price.
+func (p PlanPrices) Current() (usd float64, ok bool) {
+	if len(p) == 0 {
+		return 0, false
+	}
+	return p[len(p)-1].MonthlyUSD, true
+}
+
+// Set returns p with usd as the price from day on. It replaces a price that
+// starts on the same day, so a typing error can be corrected.
+func (p PlanPrices) Set(day string, usd float64) PlanPrices {
+	byDay := func(e PlanPrice, day string) int { return strings.Compare(e.From, day) }
+	out := slices.Clone(p)
+	i, found := slices.BinarySearchFunc(out, day, byDay)
+	if found {
+		out[i].MonthlyUSD = usd
+		return out
+	}
+	return slices.Insert(out, i, PlanPrice{From: day, MonthlyUSD: usd})
+}

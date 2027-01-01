@@ -78,6 +78,13 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 	d.costTracker = c
 }
 
+// SetPlanUsageTracker wires the tracker that gives each session its share of
+// the subscription it runs on (#2369). It needs an AccountBinder to know the
+// subscription. nil (the default) disables it. Call before Run.
+func (d *SessionDetector) SetPlanUsageTracker(t *PlanUsageTracker) {
+	d.planUsage = t
+}
+
 // SetAutonomySpanStore wires an optional AutonomySpanStore (#1905); closed
 // autonomy spans are appended to it as sessions leave `working`. Pass nil to
 // disable — the open-span bookkeeping on the session still runs, so a daemon

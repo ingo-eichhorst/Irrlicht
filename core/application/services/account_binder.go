@@ -143,6 +143,27 @@ func (b *AccountBinder) Stamp(state *session.SessionState) {
 	stampSnapshot(state, binding, obs, r.Provider())
 }
 
+// PlanAccountOf returns the subscription state runs on right now, zero when it
+// has no confirmed one. A session with another provider's quota runs on that
+// one's plan. A session without a quota of its own counts as long as no other
+// endpoint is set for it: most agents report their quota in a terminal session
+// only, and the others still use it.
+func (b *AccountBinder) PlanAccountOf(state *session.SessionState) session.PlanAccount {
+	if b == nil || state.AccountBinding == nil || b.readers[state.Adapter] == nil {
+		return session.PlanAccount{}
+	}
+	provider := b.readers[state.Adapter].Provider()
+	quotaOf := ""
+	if state.Metrics != nil && state.Metrics.RateLimit != nil {
+		quotaOf = state.Metrics.RateLimit.Provider
+	}
+	elsewhere := quotaOf == "" && state.Route != nil && state.Route.Status == session.RouteObserved
+	if elsewhere || (quotaOf != "" && quotaOf != provider) {
+		return session.PlanAccount{}
+	}
+	return session.PlanAccount{Provider: provider, Ref: state.AccountBinding.RefAt(b.now().Unix())}
+}
+
 // stampSnapshot replaces the session's rate-limit snapshot with a copy carrying
 // the account binding confirms for the reading's sample time.
 //

@@ -22,6 +22,8 @@ type seriesAgg struct {
 	prevOut    float64
 	prevRead   float64
 	prevCreate float64
+	prevAPI    float64
+	plan       planMeter // used only with SeriesQuery.PlanBasis
 }
 
 // advance seeds/updates a session's running baselines to the current row's
@@ -29,6 +31,7 @@ type seriesAgg struct {
 func (s *seriesAgg) advance(cv cumulativeSnapshot) {
 	s.prev = cv.metric
 	s.prevIn, s.prevOut, s.prevRead, s.prevCreate = cv.in, cv.out, cv.read, cv.create
+	s.prevAPI = cv.api
 	s.hasPrev = true
 }
 
@@ -190,6 +193,9 @@ func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesRe
 	if q.Metric == "tokens" {
 		out.TokenSplit = &outbound.TokenSplit{}
 	}
+	if q.PlanBasis && seriesMetricIsCost(q.Metric) && t.planPrices() != nil {
+		out.APITotal = new(float64)
+	}
 	for i := range out.BucketStarts {
 		out.BucketStarts[i] = start + int64(i)*bucketSeconds
 	}
@@ -228,14 +234,21 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 	// so accumulateGroupedDelta doesn't need them as five separate params
 	// (go:S107).
 	sc := &seriesScanCtx{out: out, q: q, f: f, fallback: fallback}
+	if out.APITotal != nil {
+		sc.planPrice = t.planPrices()
+	}
 	return scanCostFile(path, func(r snapshotRow) {
-		if scanSeriesRowExcluded(r, q, f, fallback) {
-			return
-		}
 		s := aggs[r.Session]
 		if s == nil {
 			s = &seriesAgg{}
 			aggs[r.Session] = s
+		}
+		apiCost := r.Cost
+		if sc.planPrice != nil {
+			r.Cost = s.plan.advance(r, sc.planPrice)
+		}
+		if scanSeriesRowExcluded(r, q, f, fallback) {
+			return
 		}
 		cv := cumulativeSnapshot{
 			metric: seriesMetricValue(r, q, f.tokens),
@@ -243,6 +256,7 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 			out:    float64(r.CumOut),
 			read:   float64(r.CumRead),
 			create: float64(r.CumCreate),
+			api:    apiCost,
 		}
 
 		if s.seedOrSkip(r, q, cv) {
@@ -255,6 +269,9 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 		sc.accumulateGroupedDelta(r, idx, n, s, cv)
 		if out.TokenSplit != nil {
 			accumulateTokenSplit(out.TokenSplit, f, s, cv)
+		}
+		if out.APITotal != nil {
+			*out.APITotal += max(0, cv.api-s.prevAPI)
 		}
 		s.advance(cv)
 	})
@@ -270,6 +287,7 @@ type cumulativeSnapshot struct {
 	out    float64
 	read   float64
 	create float64
+	api    float64 // API token cost, which metric is not on the plan basis
 }
 
 // seriesScanCtx bundles scanSeries' per-file constants (out, q, f, fallback)
@@ -281,6 +299,8 @@ type seriesScanCtx struct {
 	q        outbound.SeriesQuery
 	f        seriesFilter
 	fallback string
+	// planPrice is set for a query on the plan basis, nil otherwise.
+	planPrice outbound.PlanPricer
 }
 
 // scanSeriesRowExcluded reports whether a row falls outside the query's scope
@@ -300,6 +320,9 @@ func scanSeriesRowExcluded(r snapshotRow, q outbound.SeriesQuery, f seriesFilter
 	}
 	return false
 }
+
+// seriesMetricIsCost reports whether seriesMetricValue reads a row's cost.
+func seriesMetricIsCost(metric string) bool { return metric != "tokens" && metric != "co2" }
 
 // seriesMetricValue resolves a row's value on the query's selected metric:
 // the token sum over the filter's selected token kinds, the CO2 estimate, or
