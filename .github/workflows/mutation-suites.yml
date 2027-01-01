@@ -1,11 +1,12 @@
 name: Mutation suites
 
 # Runs every tools/lib/*-mutations_test.sh when someone starts it by hand, and
-# never on its own. The nightly run is on the build host, not on GitHub (owner
-# decision 2026-12-24): tools/nightly-mutation-run.sh, docs/ci-gates.md,
-# "Mutation suites". The suites break this repository's checks on purpose and
-# require each check to go red, so they test the checks and not the product. No
-# other workflow runs them, for any author: test.yml excludes them.
+# never on its own. The weekly run and the one before a release are on the build
+# host, not on GitHub (owner decisions 2026-12-24 and 2027-01-02):
+# tools/mutation-run.sh, docs/ci-gates.md, "Mutation suites". The suites break
+# this repository's checks on purpose and require each check to go red, so they
+# test the checks and not the product. No other workflow runs them, for any
+# author: test.yml excludes them.
 #
 # What is left for this workflow is a branch that changes a suite needing
 # XCTest, pushed from a Mac with only the Command Line Tools, which cannot run
@@ -67,4 +68,4 @@ jobs:
         run: test "$(command -v bash)" = /bin/bash
 
       - name: Run every mutation suite
-        run: /bin/bash tools/nightly-mutation-suites.sh
+        run: /bin/bash tools/mutation-suites.sh

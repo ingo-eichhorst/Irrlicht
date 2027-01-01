@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# nightly-mutation-suites.sh — run every tools/lib/*-mutations_test.sh, the
-# suites that prove this repository's checks can fail (#2237).
-# tools/nightly-mutation-run.sh runs it once a night on the build host, and
+# mutation-suites.sh — run every tools/lib/*-mutations_test.sh, the suites that
+# prove this repository's checks can fail (#2237). tools/mutation-run.sh runs it
+# on the build host, once a week and before a release, and
 # .github/workflows/mutation-suites.yml when started by hand; nothing else in CI
 # runs a mutation suite. tools/preflight.sh --chunk k/n runs the same suites in
 # slices.
@@ -26,7 +26,7 @@ cd "$ROOT" || exit 2
 # shellcheck source=lib/mutation-scope.sh
 . tools/lib/mutation-scope.sh || exit 2
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/nightly-mutation-suites.XXXXXX") || exit 2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/mutation-suites.XXXXXX") || exit 2
 trap 'rm -rf "$TMP"' EXIT
 TABLE=tools/lib/mutation-subjects.tsv
 # The one suite that leaves no line in $MUTATE_LOG: it injects its bounces into
@@ -42,7 +42,7 @@ rc=0
 # The output is kept as well, for failed_rows. Nothing here waits for tee to end:
 # a process that a suite leaves behind can hold the pipe open. The end mark shows
 # that tee has written everything before it.
-END_MARK="nightly-mutation-suites: end of the suites' output"
+END_MARK="mutation-suites: end of the suites' output"
 exec 3> >(tee "$TMP/out")
 shell_lib_suite_run tools/lib >&3 2>&1 || rc=$?
 echo "$END_MARK" >&3
@@ -90,7 +90,7 @@ for f in tools/lib/$MUTATION_SCOPE_PATTERN; do
   base=${f##*/}
   if grep -qxF -- "$base" <<<"$logged"; then
     [[ "$base" = "$EXEMPT_SUITE" ]] || continue
-    problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
+    problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it did: drop the exemption in tools/mutation-suites.sh"$'\n'
     continue
   fi
   [[ "$base" != "$EXEMPT_SUITE" ]] || continue
@@ -98,7 +98,7 @@ for f in tools/lib/$MUTATION_SCOPE_PATTERN; do
   problems="$problems$base mutated nothing through tools/mutate.sh, so it proved nothing"$'\n'
 done
 if [[ ! -e "tools/lib/$EXEMPT_SUITE" ]]; then
-  problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it is gone: drop the exemption in tools/nightly-mutation-suites.sh"$'\n'
+  problems="$problems$EXEMPT_SUITE is exempt from mutating through tools/mutate.sh, but it is gone: drop the exemption in tools/mutation-suites.sh"$'\n'
 fi
 
 # What each suite mutated, against its row. tools/mutate.sh takes a relative or
@@ -122,22 +122,22 @@ fi
 
 echo
 if [[ -z "$problems" ]]; then
-  echo "nightly-mutation-suites: every suite passed."
+  echo "mutation-suites: every suite passed."
   exit 0
 fi
 # Before the problems, because whoever starts this may keep only the end of a
-# long output: Factory kept the last 1,100 lines or so of the first red night,
-# and the row that failed was not among them.
+# long output: Factory kept the last 1,100 lines or so of the red run of
+# 2026-12-25, and the row that failed was not among them.
 failed=$(sed -n 's/^shell-lib-suite: FAILED://p' "$TMP/out" 2>/dev/null | tail -1)
 if [[ -n "$failed" ]]; then
-  echo "nightly-mutation-suites: what each failed suite said"
+  echo "mutation-suites: what each failed suite said"
   for f in $failed; do
     echo "-- $f"
     failed_rows "$f"
   done
 fi
-[[ "$captured" = 1 ]] || echo "nightly-mutation-suites: the output was not kept in full, so failed rows may be missing here"
-echo "nightly-mutation-suites: RED"
+[[ "$captured" = 1 ]] || echo "mutation-suites: the output was not kept in full, so failed rows may be missing here"
+echo "mutation-suites: RED"
 printf '%s' "$problems" | sed 's/^/  - /'
 [[ "$rc" -ne 0 ]] || rc=1
 exit "$rc"

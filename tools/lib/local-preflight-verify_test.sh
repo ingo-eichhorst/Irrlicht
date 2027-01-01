@@ -11,7 +11,7 @@
 #           each give "not covered" with a named reason. On the
 #           real list go-test is covered once every one of the host's go-test
 #           rows is, with none asked for the mutation suites (they run
-#           nightly, #2237), and not while one is excluded. The newest status
+#           weekly, #2237), and not while one is excluded. The newest status
 #           wins. On a push, a landed tree that is not the attested tree is
 #           not covered.
 #   decide  against a stubbed `gh` that logs every call and serves files: the
@@ -157,7 +157,7 @@ expect "a job the host has no row for" swift-build not-covered "has no row for m
 expect "the same status, a job it does cover" go-test covered
 
 # The real list, with every factory go-test row covered: go-test is covered,
-# although no row speaks for the mutation suites, which run nightly and not in
+# although no row speaks for the mutation suites, which run weekly and not in
 # go-test (#2237). One row excluded is still enough to refuse it.
 # judge_list <list> — judge a valid status attesting <list> itself.
 judge_list() {

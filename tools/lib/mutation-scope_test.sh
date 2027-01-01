@@ -17,22 +17,20 @@
 #   workflow  test.yml's "Test the shared shell libs" step, extracted and run
 #             against a scratch checkout, runs no mutation suite under any
 #             event; mutation-suites.yml has no schedule, is dispatchable,
-#             read-only and calls the nightly script.
-#   nightly   tools/nightly-mutation-suites.sh in a scratch repository: every
-#             suite runs, and a failure, a self-skip, an undeclared subject, a
-#             suite that mutated nothing, a stale exemption from that rule and
-#             an empty corpus are each red, by name.
-#   host      tools/nightly-mutation-run.sh in a scratch checkout: it runs
-#             origin/main as fetched and not the checkout, passes the answer on,
-#             removes its worktree, hands on no caller variable, finds bash 3.2
-#             as plain bash, and refuses when it cannot fetch.
+#             read-only and calls tools/mutation-suites.sh.
+#   judge     tools/mutation-suites.sh in a scratch repository: every suite
+#             runs, and a failure, a self-skip, an undeclared subject, a suite
+#             that mutated nothing, a stale exemption from that rule and an
+#             empty corpus are each red, by name.
+#   host      tools/mutation-run.sh in a scratch checkout: it runs origin/main
+#             as fetched and not the checkout, passes the answer on, removes its
+#             worktree, hands on no caller variable, finds bash 3.2 as plain
+#             bash, and refuses when it cannot fetch.
 #   preflight tools/preflight.sh in a scratch repository: the two tools gates
-#             split the corpus, an unscoped run skips the suites, --changed
-#             selects, --budget starts nothing uncached and names the --chunk
-#             calls, --chunk slices are disjoint and complete.
-#   budget    the same sandbox, slowed by stubs: a budget spent before the gate
-#             is a NOT RUN with the --chunk route, and the closing notes never
-#             advise a larger budget for this gate.
+#             split the corpus; without --chunk no suite starts, whatever the
+#             diff, the budget or the ledger, and the gate is a SKIP that fails
+#             nothing; --changed --chunk selects; --chunk slices are disjoint
+#             and complete, and a red suite in one fails the run.
 #   refuse    the same sandbox: bad --chunk values, and the flags --chunk
 #             cannot be combined with (--only <other>, --linux, --budget,
 #             --attest), are refused without running anything.
@@ -52,7 +50,7 @@ has() { [[ "$2" == *"$1"* ]]; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FAIL: mutation-scope_test needs $1" >&2; exit 1; }; }
 need git; need awk
 
-SECTIONS="runner select subjects gone workflow nightly host preflight budget refuse"
+SECTIONS="runner select subjects gone workflow judge host preflight refuse"
 ONLY_SECTIONS=${MUTATION_SCOPE_TEST_ONLY:-$SECTIONS}
 for s in $ONLY_SECTIONS; do
   case " $SECTIONS " in
@@ -305,10 +303,10 @@ if section workflow "test.yml's shell-lib step, extracted and run"; then
     grep -qE -- "$2" <<<"$nwf" && pass "$NWF $1" || fail "$NWF does not match: it no longer $1 (/$2/)"
   }
   if grep -qE '^  schedule:|cron:' <<<"$nwf"; then
-    fail "$NWF has a schedule: the nightly run is tools/nightly-mutation-run.sh on the build host"
+    fail "$NWF has a schedule: the weekly run is tools/mutation-run.sh on the build host"
   else pass "$NWF has no schedule"; fi
   n_has "can be dispatched on a branch" '^  workflow_dispatch:'
-  n_has "calls the nightly script under /bin/bash" '^        run: /bin/bash tools/nightly-mutation-suites\.sh$'
+  n_has "calls tools/mutation-suites.sh under /bin/bash" '^        run: /bin/bash tools/mutation-suites\.sh$'
   n_has "runs on macOS" '^    runs-on: macos-latest$'
   n_has "bounds the job" '^    timeout-minutes: [0-9]+$'
   n_has "has a concurrency group" '^  group: '
@@ -316,21 +314,21 @@ if section workflow "test.yml's shell-lib step, extracted and run"; then
     && pass "$NWF has no other trigger: no push, no pull_request" || fail "$NWF has a trigger besides workflow_dispatch"
   [[ "$(sed -n '/^permissions:/,/^$/p' <<<"$nwf")" == $'permissions:\n  contents: read' && "$(grep -c 'permissions:' <<<"$nwf")" == 1 ]] \
     && pass "$NWF may only read the contents" || fail "$NWF's permissions are not exactly 'contents: read'"
-  others=$(grep -lE 'nightly-mutation-suites|mutations_test\.sh' .github/workflows/*.yml | while IFS= read -r f; do
-    grep -qE 'nightly-mutation-suites|mutations_test\.sh' <<<"$(grep -vE '^[[:space:]]*#' "$f")" && echo "$f"; done)
+  others=$(grep -lE 'tools/mutation-suites\.sh|mutations_test\.sh' .github/workflows/*.yml | while IFS= read -r f; do
+    grep -qE 'tools/mutation-suites\.sh|mutations_test\.sh' <<<"$(grep -vE '^[[:space:]]*#' "$f")" && echo "$f"; done)
   [[ "$others" == "$NWF" ]] && pass "no other workflow runs a mutation suite" || { fail "workflows that run mutation suites"; echo "$others" | indent; }
 fi
 
 # =============================================================================
-if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; then
-  N="$TMP/nightly"
-  build_nightly() {
+if section judge "tools/mutation-suites.sh, in a scratch repository"; then
+  N="$TMP/judge"
+  build_judge() {
     rm -rf "${N:?}"
     new_repo "$N"
     mkdir -p "$N/tools/lib" "$N/src"
-    cp tools/nightly-mutation-suites.sh tools/mutate.sh "$N/tools/" &&
+    cp tools/mutation-suites.sh tools/mutate.sh "$N/tools/" &&
       cp "$LIB/shell-lib-suite.sh" "$LIB/mutation-scope.sh" "$N/tools/lib/" ||
-      { echo "FAIL: could not build the nightly sandbox" >&2; exit 1; }
+      { echo "FAIL: could not build the judge sandbox" >&2; exit 1; }
     printf 'one\n' >"$N/src/a.txt"; printf 'one\n' >"$N/src/b.txt"
     # a names its file relative to the root, b by its absolute path.
     printf 'echo "ran a strict=${MUTATION_FIXTURES_STRICT:-}" >>"$MS_LOG"\ntools/mutate.sh src/a.txt one two true\n' >"$N/tools/lib/a-mutations_test.sh"
@@ -341,19 +339,19 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
     printf 'echo "ran exempt" >>"$MS_LOG"\n' >"$N/tools/lib/$EXEMPT"
     printf 'a-mutations_test.sh\tsrc/a.txt\nb-mutations_test.sh\tsrc/\n%s\tsrc/\n' "$EXEMPT" >"$N/tools/lib/mutation-subjects.tsv"
   }
-  run_nightly() {
+  run_judge() {
     (cd "$N" && git add -A && git commit -qm x) >/dev/null
-    : >"$TMP/nightly.log"
-    OUT=$(cd "$TMP" && env -i PATH="$PATH" HOME="$TMP" MS_LOG="$TMP/nightly.log" "$BASH" "$N/tools/nightly-mutation-suites.sh" 2>&1)
+    : >"$TMP/judge.log"
+    OUT=$(cd "$TMP" && env -i PATH="$PATH" HOME="$TMP" MS_LOG="$TMP/judge.log" "$BASH" "$N/tools/mutation-suites.sh" 2>&1)
     ST=$?
-    RAN=$(cat "$TMP/nightly.log")
+    RAN=$(cat "$TMP/judge.log")
   }
-  build_nightly; run_nightly
+  build_judge; run_judge
   [[ "$ST" == 0 && "$RAN" == $'ran a strict=1\nran b\nran exempt' ]] && has "every suite passed" "$OUT" \
     && pass "all green: every suite ran, strict, no other test file did, exit 0" \
-    || { fail "a green night (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
+    || { fail "a green run (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
 
-  printf 'tools/mutate.sh src/a.txt one two true; exit 1\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  printf 'tools/mutate.sh src/a.txt one two true; exit 1\n' >"$N/tools/lib/a-mutations_test.sh"; run_judge
   [[ "$ST" == 1 ]] && has "ran b" "$RAN" && has "FAILED: a-mutations_test.sh" "$OUT" && has "RED" "$OUT" \
     && pass "a failing suite is red and named, and the suites after it still ran" \
     || { fail "a failing suite (exit $ST) ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | indent; }
@@ -361,109 +359,109 @@ if section nightly "tools/nightly-mutation-suites.sh, in a scratch repository"; 
   # A long log is kept only in part (Factory: about the last 1,100 lines), so
   # the rows that failed have to stand at its end.
   said() { sed -n '/: what each failed suite said$/,/: RED$/p' <<<"$OUT" | sed '1d;$d'; }
-  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "ok  row 1"' 'echo "FAIL: row 2 broke"' 'echo "      | its reason"' 'echo "ok  row 3"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "ok  row 1"' 'echo "FAIL: row 2 broke"' 'echo "      | its reason"' 'echo "ok  row 3"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_judge
   [[ "$ST" == 1 && "$(said)" == $'-- a-mutations_test.sh\nFAIL: row 2 broke\n      | its reason' ]] \
-    && pass "a red night repeats the failed rows and their reasons at the end, and nothing that passed" \
+    && pass "a red run repeats the failed rows and their reasons at the end, and nothing that passed" \
     || { fail "the repeated rows (exit $ST)"; echo "$OUT" | indent; }
-  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "it broke early"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  printf '%s\n' 'tools/mutate.sh src/a.txt one two true' 'echo "it broke early"' 'exit 1' >"$N/tools/lib/a-mutations_test.sh"; run_judge
   [[ "$ST" == 1 ]] && has $'-- a-mutations_test.sh\n' "$(said)" && has "it broke early" "$(said)" \
     && pass "...and the last lines of a suite that failed without a FAIL row" \
     || { fail "a failure without a FAIL row (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly
-  printf 'echo "no tool here" >"$SHELL_LIB_SUITE_SKIP_NOTE"; exit 77\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  build_judge
+  printf 'echo "no tool here" >"$SHELL_LIB_SUITE_SKIP_NOTE"; exit 77\n' >"$N/tools/lib/a-mutations_test.sh"; run_judge
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh skipped itself, so nothing graded it: no tool here" "$OUT" \
     && pass "a suite that skips itself is red and named" || { fail "a self-skip (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly
-  printf 'a-mutations_test.sh\tsrc/b.txt\nb-mutations_test.sh\tsrc/\n' >"$N/tools/lib/mutation-subjects.tsv"; run_nightly
+  build_judge
+  printf 'a-mutations_test.sh\tsrc/b.txt\nb-mutations_test.sh\tsrc/\n' >"$N/tools/lib/mutation-subjects.tsv"; run_judge
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh mutated src/a.txt, which its row in tools/lib/mutation-subjects.tsv does not list" "$OUT" &&
     ! has "b-mutations_test.sh mutated" "$OUT" \
     && pass "a suite that mutates a file its row does not list is red and named" || { fail "an undeclared subject (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly; printf 'exit 0\n' >"$N/tools/lib/a-mutations_test.sh"; run_nightly
+  build_judge; printf 'exit 0\n' >"$N/tools/lib/a-mutations_test.sh"; run_judge
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh mutated nothing" "$OUT" && ! has "b-mutations_test.sh mutated" "$OUT" && ! has "$EXEMPT" "$(sed -n '/: RED/,$p' <<<"$OUT")" \
     && pass "a suite that exits 0 without a mutation is red and named; the exempt one is not" \
     || { fail "a suite that mutated nothing (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly; printf 'tools/mutate.sh src/b.txt one two true\n' >"$N/tools/lib/$EXEMPT"; run_nightly
+  build_judge; printf 'tools/mutate.sh src/b.txt one two true\n' >"$N/tools/lib/$EXEMPT"; run_judge
   [[ "$ST" == 1 ]] && has "$EXEMPT is exempt from mutating through tools/mutate.sh, but it did" "$OUT" \
     && pass "an exempt suite that mutates after all is red: the exemption is stale" \
     || { fail "an exempt suite that mutates (exit $ST)"; echo "$OUT" | indent; }
-  build_nightly; rm "$N/tools/lib/$EXEMPT"; run_nightly
+  build_judge; rm "$N/tools/lib/$EXEMPT"; run_judge
   [[ "$ST" == 1 ]] && has "$EXEMPT is exempt from mutating through tools/mutate.sh, but it is gone" "$OUT" \
     && pass "an exemption for a suite that is gone is red" \
     || { fail "an exemption for a missing suite (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly; rm "$N/tools/lib/mutation-subjects.tsv"; run_nightly
+  build_judge; rm "$N/tools/lib/mutation-subjects.tsv"; run_judge
   [[ "$ST" != 0 ]] && has "could not be compared" "$OUT" && pass "a missing subjects table is red" \
     || { fail "a missing subjects table (exit $ST)"; echo "$OUT" | indent; }
-  build_nightly; : >"$N/tools/lib/mutation-subjects.tsv"; run_nightly
+  build_judge; : >"$N/tools/lib/mutation-subjects.tsv"; run_judge
   [[ "$ST" == 1 ]] && has "a-mutations_test.sh mutated src/a.txt" "$OUT" && pass "an empty subjects table is red" \
     || { fail "an empty subjects table (exit $ST)"; echo "$OUT" | indent; }
 
-  build_nightly; rm "$N"/tools/lib/*-mutations_test.sh; run_nightly
-  [[ "$ST" == 2 ]] && has "no *-mutations_test.sh files" "$OUT" && pass "no suite found is red, not a clean night" \
+  build_judge; rm "$N"/tools/lib/*-mutations_test.sh; run_judge
+  [[ "$ST" == 2 ]] && has "no *-mutations_test.sh files" "$OUT" && pass "no suite found is red, not a clean run" \
     || { fail "an empty corpus (exit $ST)"; echo "$OUT" | indent; }
 fi
 
 # =============================================================================
-if section host "tools/nightly-mutation-run.sh, in a scratch checkout"; then
+if section host "tools/mutation-run.sh, in a scratch checkout"; then
   H="$TMP/host"; UP="$H/upstream"; HC="$H/checkout"; HLOG="$H/ran.log"
   mkdir -p "$H/bin"
   printf '#!/bin/sh\necho "the caller'"'"'s bash" >>"%s"\nexit 99\n' "$HLOG" >"$H/bin/bash"
   chmod +x "$H/bin/bash"
-  # commit_night <label> <status> — a commit upstream whose night logs where and
+  # commit_run <label> <status> — a commit upstream whose judge logs where and
   # how it ran, dirties a tracked file as a killed mutation would, and answers
-  # <status>. The log's path is written in: no variable reaches the night.
-  commit_night() {
+  # <status>. The log's path is written in: no variable reaches the run.
+  commit_run() {
     mkdir -p "$UP/tools"
     { printf 'log="%s"; label=%s; status=%s\n' "$HLOG" "$1" "$2"
-      cat <<'NIGHT'
+      cat <<'JUDGE'
 echo "$label in $PWD bash=$(command -v bash) token=${FACTORY_TOKEN:-none} home=${HOME:+set}" >>"$log"
-echo dirty >>tools/nightly-mutation-suites.sh
+echo dirty >>tools/mutation-suites.sh
 exit "$status"
-NIGHT
-    } >"$UP/tools/nightly-mutation-suites.sh"
-    (cd "$UP" && git add -A && git commit -qm "$1") >/dev/null || { echo "FAIL: could not commit the night $1" >&2; exit 1; }
+JUDGE
+    } >"$UP/tools/mutation-suites.sh"
+    (cd "$UP" && git add -A && git commit -qm "$1") >/dev/null || { echo "FAIL: could not commit the run $1" >&2; exit 1; }
   }
   run_host() { # [<ref>]
     : >"$HLOG"
-    OUT=$(cd "$TMP" && FACTORY_TOKEN=secret PATH="$H/bin:$PATH" "$BASH" "$REPO_ROOT/tools/nightly-mutation-run.sh" "$HC" "$@" 2>&1)
+    OUT=$(cd "$TMP" && FACTORY_TOKEN=secret PATH="$H/bin:$PATH" "$BASH" "$REPO_ROOT/tools/mutation-run.sh" "$HC" "$@" 2>&1)
     ST=$?
     RAN=$(cat "$HLOG")
     LEFT=$(git -C "$HC" worktree list | wc -l | tr -d ' ')/$(find "$HC/.claude/worktrees" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')
   }
   new_repo "$UP"; (cd "$UP" && git checkout -qb main) || exit 1
-  commit_night old 0
+  commit_run old 0
   git clone -q "$UP" "$HC" 2>/dev/null || { echo "FAIL: could not clone the scratch upstream" >&2; exit 1; }
-  echo "local edit" >>"$HC/tools/nightly-mutation-suites.sh"
-  commit_night new 0
+  echo "local edit" >>"$HC/tools/mutation-suites.sh"
+  commit_run new 0
   before=$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)
 
   run_host
   [[ "$ST" == 0 && "$RAN" == "new in "* ]] && has "origin/main at $(git -C "$UP" rev-parse main)" "$OUT" \
     && pass "it runs the commit origin/main has now, and says which" \
-    || { fail "the night did not run origin/main's newest commit (exit $ST): $RAN"; echo "$OUT" | indent; }
-  has " in $(cd "$HC" && pwd -P)/.claude/worktrees/nightly-mutations." "$RAN" && [[ "$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)" == "$before" ]] \
+    || { fail "the run did not take origin/main's newest commit (exit $ST): $RAN"; echo "$OUT" | indent; }
+  has " in $(cd "$HC" && pwd -P)/.claude/worktrees/mutation-run." "$RAN" && [[ "$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)" == "$before" ]] \
     && pass "...in a worktree of its own: the checkout keeps its commit and its local edit" \
     || { fail "the checkout was used or changed: $RAN"; git -C "$HC" status --porcelain | indent; }
   has "token=none home=set" "$RAN" && pass "...without the caller's variables, but with HOME" \
-    || fail "the caller's variables reached the night: $RAN"
+    || fail "the caller's variables reached the run: $RAN"
   has "bash=/bin/bash " "$RAN" && pass "...where plain bash is /bin/bash, whatever the caller's PATH finds first" \
-    || fail "plain bash is not /bin/bash in the night: $RAN"
+    || fail "plain bash is not /bin/bash in the run: $RAN"
   [[ "$LEFT" == 1/0 ]] && pass "...and the worktree is gone afterwards, though a tracked file was dirty" \
     || fail "a worktree is left behind ($LEFT)"
 
-  commit_night red 1; run_host
+  commit_run red 1; run_host
   [[ "$ST" == 1 && "$RAN" == "red in "* && "$LEFT" == 1/0 ]] && has "exit 1 after" "$OUT" \
-    && pass "a red night is exit 1, and its worktree is gone too" || { fail "a red night (exit $ST, left $LEFT)"; echo "$OUT" | indent; }
+    && pass "a red run is exit 1, and its worktree is gone too" || { fail "a red run (exit $ST, left $LEFT)"; echo "$OUT" | indent; }
   run_host HEAD
   [[ "$ST" == 0 && "$RAN" == "old in "* ]] && pass "a given ref is run as it is, with nothing fetched" \
     || { fail "a given ref (exit $ST): $RAN"; echo "$OUT" | indent; }
 
   git -C "$HC" remote set-url origin "$H/gone"; run_host
-  [[ "$ST" == 2 && -z "$RAN" ]] && has "CANNOT RUN" "$OUT" && pass "no fetch, no night: exit 2, not a pass on a stale main" \
+  [[ "$ST" == 2 && -z "$RAN" ]] && has "CANNOT RUN" "$OUT" && pass "no fetch, no run: exit 2, not a pass on a stale main" \
     || { fail "a failed fetch (exit $ST) ran: $RAN"; echo "$OUT" | indent; }
   run_host no-such-ref
   [[ "$ST" == 2 && -z "$RAN" ]] && has "names no commit" "$OUT" && pass "an unknown ref is refused" \
@@ -552,24 +550,35 @@ build_sandbox() {
 
 if section preflight "tools/preflight.sh's two tools gates, in a scratch repository"; then
   build_sandbox
-  echo "-- an unscoped run: the plain files run, the suites are the nightly's --"
-  pf --only tools
-  if [[ "$(row "tools/lib shell-lib tests")" == PASS && "$(row "tools/lib mutation suites")" == SKIP && "$ST" == 0 &&
-        "$(ran a)" == 1 && -z "$(grep '^file [bcs]' <<<"$RAN")" ]]; then
-    pass "the first gate PASSes, the mutation suites are a SKIP, and only a ran"
-  else
-    fail "unscoped run: rows '$(row "tools/lib shell-lib tests")'/'$(row "tools/lib mutation suites")', exit $ST, ran: $(tr '\n' ' ' <<<"$RAN")"
-    echo "$OUT" | tail -40 | indent
-  fi
-  has "all 3 run nightly, on the build host (tools/nightly-mutation-run.sh)" "$OUT" && has "tools/preflight.sh --chunk 1/1 runs every one" "$OUT" \
-    && pass "...the SKIP says where they run, and how to run all of them here" || { fail "the unscoped SKIP gives no route"; echo "$OUT" | tail -30 | indent; }
+  # ordinary <label> <preflight args> — a run without --chunk: no suite starts,
+  # and the gate is one SKIP row that says where the suites run and how to
+  # start them, which fails nothing and is never a PASS or a NOT RUN.
+  ordinary() {
+    local label="$1"; shift
+    pf "$@"
+    if [[ "$ST" == 0 && "$(row "tools/lib mutation suites")" == SKIP && -z "$(grep '^file [bcs]' <<<"$RAN")" ]]; then
+      pass "$label: no suite starts, the gate is a SKIP, exit 0"
+    else
+      fail "$label: row '$(row "tools/lib mutation suites")', exit $ST, ran: $(tr '\n' ' ' <<<"$RAN")"
+      echo "$OUT" | tail -40 | indent
+    fi
+    has "all 3 run weekly on the build host and before a release (tools/mutation-run.sh)" "$OUT" &&
+      has "tools/preflight.sh --changed --chunk 1/1" "$OUT" && has "bash tools/lib/<x>-mutations_test.sh" "$OUT" \
+      && pass "...and the SKIP says where they run, and how to run them by hand" \
+      || { fail "$label: the SKIP gives no route"; echo "$OUT" | tail -30 | indent; }
+  }
+
+  echo "-- an ordinary run: the plain files run, no mutation suite does --"
+  ordinary "an unscoped run" --only tools
+  [[ "$(row "tools/lib shell-lib tests")" == PASS && "$(ran a)" == 1 ]] && pass "...while the first gate PASSes and ran a" \
+    || { fail "unscoped run: the first gate is '$(row "tools/lib shell-lib tests")'"; echo "$OUT" | tail -40 | indent; }
   has "found 1, skipped 0 (none), ran 1, failed 0, excluded 3 (*-mutations_test.sh)" "$OUT" \
     && pass "...the first gate's census names the three suites it leaves out" \
     || { fail "no 'excluded 3' in the first gate's census"; echo "$OUT" | grep 'shell-lib-suite:' | indent; }
 
   echo "-- --chunk 1/1 without --changed: every suite --"
-  # The ledger off: a strict pass would record c, which the --budget cases
-  # below need unrecorded.
+  # The ledger off: a strict pass would record b and c, and the --changed cases
+  # below are about suites with no record.
   pf PREFLIGHT_LEDGER=off --chunk 1/1
   if [[ "$ST" == 0 && "$(row "tools/lib mutation suites")" == PASS && "$(ran a)" == 0 && "$(ran b)" == 1 && "$(ran c)" == 1 ]] &&
      has "file b strict=1" "$RAN"; then
@@ -578,52 +587,52 @@ if section preflight "tools/preflight.sh's two tools gates, in a scratch reposit
     fail "--chunk 1/1 (exit $ST), ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | tail -40 | indent
   fi
 
-  echo "-- --changed: only what the diff can break --"
-  printf 'b2\n' >"$SB/src/b.txt"; commit "edit b's input"
-  pf --changed --only tools
+  echo "-- a diff that touches a suite's subject, as a push runs it --"
+  # a_test.sh sleeps when STUB_A_SLEEP is set, so the first gate can spend a
+  # budget before the mutation-suite gate is reached.
+  printf 'if [ -n "${STUB_A_SLEEP:-}" ]; then sleep "$STUB_A_SLEEP"; fi\necho "file a" >>"$MS_CALLS"; exit 0\n' >"$SB/tools/lib/a_test.sh"
+  printf 'b2\n' >"$SB/src/b.txt"; commit "edit b's subject"
+  ordinary "--changed" --changed --only tools
+  ordinary "--changed --budget" --changed --only tools --budget 300
+  ordinary "--changed --budget, no ledger" PREFLIGHT_LEDGER=off --changed --only tools --budget 300
+  pf STUB_A_SLEEP=5 PREFLIGHT_LEDGER=off --changed --only tools --budget 2
+  [[ "$(row "tools/lib shell-lib tests")" == TIMEOUT ]] || { fail "precondition: the first gate should TIMEOUT"; echo "$OUT" | tail -20 | indent; }
+  [[ "$(row "tools/lib mutation suites")" == SKIP && -z "$(grep '^file [bcs]' <<<"$RAN")" ]] &&
+    ! grep -qF "tools/lib mutation suites" <<<"$(sed -n '/did not finish inside the/,/NOT passes/p' <<<"$OUT")" \
+    && pass "a budget spent before it: still a SKIP, and not among the gates that did not finish" \
+    || { fail "a spent budget (row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -25 | indent; }
+
+  echo "-- --changed --chunk: only the suites the diff touches --"
+  pf PREFLIGHT_LEDGER=off --changed --chunk 1/1
   if [[ "$ST" == 0 && "$(row "tools/lib mutation suites")" == PASS && "$(ran b)" == 1 && "$(ran c)" == 0 ]] &&
      has "b-mutations_test.sh — src/b.txt is one of its subjects" "$OUT" &&
      has "== tools/lib/c-mutations_test.sh == SKIPPED: the diff touches none of its 1 subject(s)" "$OUT"; then
     pass "src/b.txt changed: b runs, c is skipped by name with its reason"
   else
-    fail "--changed selection (exit $ST), ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | tail -40 | indent
+    fail "--changed --chunk selection (exit $ST), ran: $(tr '\n' ' ' <<<"$RAN")"; echo "$OUT" | tail -40 | indent
   fi
-  has "file b strict=1" "$RAN" && pass "...and under --changed the suites run strict" || fail "--changed did not make the suites strict"
-  [[ "$(row "tools/lib shell-lib tests")" == SKIP ]] && pass "...while the first gate's trigger did not fire" \
-    || fail "the first gate ran for a change outside its trigger"
+  has "file b strict=1" "$RAN" && pass "...strict" || fail "--changed --chunk did not make the suites strict"
   has "== tools/lib/s-mutations_test.sh == SKIPPED: the diff touches none" "$OUT" \
     && pass "...and the unselected XCTest suite is skipped as unselected" || { fail "s was not skipped as unselected"; echo "$OUT" | tail -30 | indent; }
 
-  printf 'prose\n' >>"$SB/docs/readme.md"; commit "prose"
+  cp "$SB/tools/lib/b-mutations_test.sh" "$TMP/b.saved"
+  printf 'echo "FAIL: row 1"; exit 1\n' >"$SB/tools/lib/b-mutations_test.sh"; commit "a red suite"
+  pf --changed --chunk 1/1
+  [[ "$ST" != 0 && "$(row "tools/lib mutation suites")" == FAIL ]] && has "FAILED: b-mutations_test.sh" "$OUT" \
+    && pass "a red suite in a chunk: the gate is FAIL and names it, and the run fails" \
+    || { fail "a red suite in a chunk (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -30 | indent; }
+  cp "$TMP/b.saved" "$SB/tools/lib/b-mutations_test.sh"; commit "b again"
+
   (cd "$SB" && git update-ref refs/remotes/origin/main HEAD)
-  printf 'more prose\n' >>"$SB/docs/readme.md"; commit "more prose"
-  pf --changed --only tools
+  printf 'prose\n' >>"$SB/docs/readme.md"; commit "prose"
+  pf --changed --chunk 1/1
   [[ "$ST" == 0 && "$(row "tools/lib mutation suites")" == SKIP && -z "$(grep '^file [bcs]' <<<"$RAN")" ]] &&
     has "== tools/lib/b-mutations_test.sh == SKIPPED: the diff touches none" "$OUT" \
     && pass "a diff to no subject: the gate is SKIP, each suite named with its reason" \
     || { fail "a docs-only diff (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -30 | indent; }
 
-  echo "-- --budget: no uncached suite starts; the chunk calls are named --"
-  printf 'c2\n' >"$SB/src/c.txt"; commit "edit c's input"
-  pf --changed --only tools --budget 60
-  if [[ "$ST" != 0 && "$(row "tools/lib mutation suites")" == "NOT RUN" && "$(ran c)" == 0 ]] &&
-     has "    c-mutations_test.sh" "$OUT" && has "    tools/preflight.sh --changed --chunk 1/1" "$OUT" &&
-     has "no budget changes that" "$OUT"; then
-    pass "c has no record: NOT RUN, the run fails, and the chunk command is printed"
-  else
-    fail "budget with an uncached suite (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -30 | indent
-  fi
-  pf --changed --chunk 1/1
-  [[ "$ST" == 0 && "$(ran c)" == 1 ]] && has "file c strict=1" "$RAN" \
-    && pass "the printed chunk call runs it, strict" || { fail "--changed --chunk 1/1 (exit $ST)"; echo "$OUT" | tail -30 | indent; }
-  pf --changed --only tools --budget 60
-  [[ "$ST" == 0 && "$(row "tools/lib mutation suites")" == PASS && "$(ran c)" == 0 ]] &&
-    grep -qE '^== tools/lib/c-mutations_test.sh == CACHED [0-9a-f]{12}' <<<"$OUT" \
-    && pass "...after which the budgeted run passes from the ledger without running it" \
-    || { fail "after the chunk call the budgeted run (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -30 | indent; }
-
   echo "-- --chunk: disjoint slices that together run every selected suite --"
-  printf 'b3\n' >"$SB/src/b.txt"; printf 's\n' >"$SB/src/s.txt"
+  printf 'b3\n' >"$SB/src/b.txt"; printf 'c2\n' >"$SB/src/c.txt"; printf 's\n' >"$SB/src/s.txt"
   printf '# touched\n' >>"$SB/tools/lib/shell-lib-suite.sh"; commit "edit every subject"
   all=""
   # With the ledger off: chunk 2 must not find chunk 1's suites CACHED, or
@@ -680,45 +689,6 @@ if section preflight "tools/preflight.sh's two tools gates, in a scratch reposit
   pf PREFLIGHT_LEDGER=off --changed --chunk 1/1
   [[ "$ST" != 0 ]] && pass "no origin/main to diff against: the run fails rather than skipping every suite" \
     || { fail "an unreadable changed list left the run green"; echo "$OUT" | tail -30 | indent; }
-fi
-
-if section budget "what a NOT RUN under --budget advises"; then
-  build_sandbox
-  # a_test.sh sleeps when STUB_A_SLEEP is set, so phase 1 can spend a budget
-  # deterministically. The diff: a_test.sh (so phase 1's shell-lib gate is in
-  # scope) and src/b.txt (so b is selected, c and s not).
-  printf 'if [ -n "${STUB_A_SLEEP:-}" ]; then sleep "$STUB_A_SLEEP"; fi\necho "file a" >>"$MS_CALLS"; exit 0\n' >"$SB/tools/lib/a_test.sh"
-  printf 'b2\n' >"$SB/src/b.txt"
-  commit "a slowable a, and a change to b's subject"
-
-  # unfinished_names <out> — the "did not finish inside the budget" list.
-  unfinished_names() { sed -n '/did not finish inside the/,/NOT passes/p' <<<"$1"; }
-
-  echo "-- a budget spent before the gate: NOT RUN, with the --chunk route --"
-  # Recorded first, so only the spent budget can be why it does not start.
-  pf --changed --chunk 1/1
-  [[ "$ST" == 0 ]] || { fail "recording b (exit $ST)"; echo "$OUT" | tail -20 | indent; }
-  pf STUB_A_SLEEP=5 --changed --only tools --budget 2
-  if [[ "$ST" != 0 && "$(row "tools/lib mutation suites")" == "NOT RUN" && "$(ran b)" == 0 ]] &&
-     has "    tools/preflight.sh --changed --chunk 1/1" "$OUT" && has "no budget changes that" "$OUT"; then
-    pass "a spent budget: NOT RUN, and the note gives the --chunk route"
-  else
-    fail "a spent budget (exit $ST, row '$(row "tools/lib mutation suites")')"; echo "$OUT" | tail -25 | indent
-  fi
-  grep -qF "tools/lib mutation suites" <<<"$(unfinished_names "$OUT")" \
-    && fail "...and the 'larger budget' list names the mutation-suite gate" \
-    || pass "...and the 'larger budget' list names only the gates a budget can finish"
-
-  echo "-- no record: NOT RUN, and no 'larger budget' advice for it --"
-  pf PREFLIGHT_LEDGER=off --changed --only tools --budget 60
-  if [[ "$(row "tools/lib mutation suites")" == "NOT RUN" ]] && has "no budget changes that" "$OUT" &&
-     ! has "did not finish inside the" "$OUT" && ! has "PREPUSH_BUDGET=1800" "$OUT"; then
-    pass "b has no record: NOT RUN with its chunk calls, and nothing advises a larger budget"
-  else
-    fail "no record under --budget 60 (exit $ST)"; echo "$OUT" | tail -25 | indent
-  fi
-  has "mutation suites: 1 of 3 selected for this run:" "$OUT" && pass "...and its list says selected, not run" \
-    || { fail "no 'selected for this run' list"; echo "$OUT" | grep 'mutation suites:' | indent; }
 fi
 
 if section refuse "--chunk values and combinations preflight refuses"; then

@@ -213,7 +213,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     "want the opencode2 process"
 else
   echo "skip  processCmdPattern \\s mutation — $(uname -s) matches with Go's regexp, which has \\s;"
-  echo "      the defect is macOS pgrep's dialect (the nightly run is on macos-latest)"
+  echo "      the defect is macOS pgrep's dialect (the weekly run is on a Mac)"
 fi
 
 # ── 9. a schema switch keeps the other reader's cursors ──
