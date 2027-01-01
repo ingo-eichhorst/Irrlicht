@@ -6,6 +6,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
+	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
@@ -31,7 +32,7 @@ import (
 // browser-session permission (issue #2012 — the Chrome cookie and Keychain
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
-// egress).
+// egress), and the Antigravity plan quota (issue #2366 — the run of `agy usage`).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -62,7 +63,8 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 	}
 	return append(catalog,
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
-		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount))
+		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount),
+		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage))
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
@@ -83,18 +85,22 @@ type consentEffects struct {
 	StartMistralVibe, StopMistralVibe func() error
 	// The GitHub Copilot plan quota (copilotaccountapi_effects.go).
 	StartCopilotAccount, StopCopilotAccount func() error
+	// The Antigravity plan quota (antigravityusage_effects.go).
+	StartAntigravityUsage, StopAntigravityUsage func() error
 }
 
 // accountQuotaConsentEffects is the consentEffects of the account-quota
 // providers runDaemon builds over its one AccountPoller: Muse's account API,
-// the routed providers, Mistral Vibe's browser session and the GitHub Copilot
-// plan. runDaemon adds the orchestrator watchers' effects to it.
-func accountQuotaConsentEffects(muse museAccountAPI, routed []routedAccountAPI, vibe mistralVibeAPI, copilot copilotAccountAPI) consentEffects {
+// the routed providers, Mistral Vibe's browser session, the GitHub Copilot plan
+// and the Antigravity plan. runDaemon adds the orchestrator watchers' effects to
+// it.
+func accountQuotaConsentEffects(muse museAccountAPI, routed []routedAccountAPI, vibe mistralVibeAPI, copilot copilotAccountAPI, antigravity antigravityUsage) consentEffects {
 	return consentEffects{
 		StartMuseAccountAPI: muse.Start, StopMuseAccountAPI: muse.Stop,
 		RoutedAccounts:   routed,
 		StartMistralVibe: vibe.Start, StopMistralVibe: vibe.Stop,
 		StartCopilotAccount: copilot.Start, StopCopilotAccount: copilot.Stop,
+		StartAntigravityUsage: antigravity.Start, StopAntigravityUsage: antigravity.Stop,
 	}
 }
 
@@ -117,5 +123,6 @@ func declaredConsentCatalog() []agent.Agent {
 		RoutedAccounts:   routed,
 		StartMistralVibe: noop, StopMistralVibe: noop,
 		StartCopilotAccount: noop, StopCopilotAccount: noop,
+		StartAntigravityUsage: noop, StopAntigravityUsage: noop,
 	})
 }

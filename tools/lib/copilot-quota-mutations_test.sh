@@ -127,7 +127,7 @@ LOGIN_GO="core/adapters/outbound/copilotaccountapi/ghlogin.go"
 PERMISSION_GO="core/adapters/outbound/copilotaccountapi/permission.go"
 COVERAGE_GO="core/domain/session/allowance_coverage.go"
 EVIDENCE_GO="core/adapters/inbound/agents/copilot/billing.go"
-POLL_GO="core/application/services/copilotaccountpoll.go"
+REFRESH_GO="core/application/services/accountrefresh.go"
 SWEEP_GO="core/application/services/copilotaccountsweep.go"
 STARTUP_GO="core/cmd/irrlichd/startup.go"
 METRICS_GO="core/domain/session/metrics_merge.go"
@@ -329,7 +329,7 @@ assert_go_test_goes_red \
 # poll itself keeps a failure from reading as an unused plan.
 assert_go_test_goes_red \
   "Z1 a failed poll is shown as nothing used" \
-  "$POLL_GO" \
+  "$REFRESH_GO" \
   $'\t\t\treturn nil, fmt.Errorf("services: polling %s: %w", what, err)\n' \
   $'\t\t\treturn &session.RateLimitSnapshot{Provider: session.ProviderGitHubCopilot, Product: "a zero", AttributionQuality: session.AttributionQualityConfirmed, Windows: []session.RateLimitWindow{{Measure: session.MeasureAICredits, LimitKind: session.LimitKindAllowance}}}, fmt.Errorf("services: polling %s: %w", what, err) // mutated (#2011 fixture)\n' \
   "$SERVICES_PKG" \

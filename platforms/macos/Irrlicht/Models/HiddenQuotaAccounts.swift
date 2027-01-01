@@ -10,7 +10,8 @@ import Foundation
 /// and an account seen for the first time starts out shown.
 ///
 /// The keys are `RateLimitInfo.accountBucketKey` values, `<provider>|<ref>`,
-/// `<provider>|unconfirmed` or `<provider>|api_key:<quota id>`. That is the key
+/// `<provider>|unconfirmed`, `<provider>|model_group:<group>` or
+/// `<provider>|api_key:<quota id>`. That is the key
 /// the popover chips and the menu-bar pick already bucket by, so a key names exactly one chip. Each key
 /// maps to the tier label the account showed when it was hidden ("" when it
 /// had none). A hidden account that has stopped reporting has no live

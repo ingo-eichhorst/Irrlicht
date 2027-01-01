@@ -357,6 +357,7 @@ final class QuotaBalanceTests: XCTestCase {
                        ["DeepSeek", "MiniMax", "OpenRouter", "Anthropic"])
         XCTAssertEqual(["deepseek", "minimax", "openrouter", "zai"].map(SettingsView.quotaProviderLabel),
                        ["DeepSeek", "MiniMax", "OpenRouter", "zai"], "a provider with no entry keeps its raw key, as before")
+        XCTAssertEqual(SettingsView.quotaProviderLabel("google"), "Antigravity", "named by its product, like Claude and Muse")
         XCTAssertNotNil(ProviderIconRegistry.image(forKey: "deepseek"))
         XCTAssertNotNil(ProviderIconRegistry.image(forKey: "openrouter"))
     }

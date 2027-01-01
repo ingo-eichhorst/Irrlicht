@@ -305,6 +305,29 @@ describe("a bucket's plan is named by the provider that sells it (#2011)", () =>
   });
 });
 
+// The shape antigravityusage.BuildSnapshot writes (#2366): the week first, and no
+// account. A plan has one limit per model group, so each group is a bucket, and the
+// panel shows the one of its own session.
+test('the two model groups of an Antigravity plan are two buckets, as on the dashboard', () => {
+  const agy = (group, used, sampledAt) => session({
+    adapter: 'antigravity', provider: 'google', attribution_quality: 'confirmed', sampled_at: sampledAt,
+    product: `Antigravity (${group})`, quota_scope: 'model_group', quota_id: group,
+    windows: [
+      { used_percent: used, window_minutes: 10080, resets_at: FRESH + 86400, limit_kind: 'allowance' },
+      { used_percent: 25, window_minutes: 300, resets_at: FRESH, limit_kind: 'allowance' },
+    ],
+  });
+  const gemini = agy('Gemini', 2.98016, NOW_S - 5);
+  const claude = agy('Claude and GPT', 100, NOW_S - 300);
+  const buckets = bucketChips([gemini, claude], NOW_MS);
+  expect(buckets.map(b => b.key)).toEqual(webBucketChips([gemini, claude], NOW_MS).map(b => b.key));
+  const shown = [gemini, claude].map(own => quotaView(selectBucket(buckets, own), NOW_MS));
+  expect(shown.map(v => [v.title, ...v.windows.map(w => [w.label, w.usedPercent, w.resetsIn])])).toEqual([
+    ['Antigravity (Gemini) · unconfirmed', ['7d', 3, '1d 1h'], ['5h', 25, '1h 0m']],
+    ['Antigravity (Claude and GPT) · unconfirmed', ['7d', 100, '1d 1h'], ['5h', 25, '1h 0m']],
+  ]);
+});
+
 // A provider spelled unlike its key gets its own name where a reading has no
 // product; the others are capitalised. The dashboard's half is
 // quotaBalance.test.js.

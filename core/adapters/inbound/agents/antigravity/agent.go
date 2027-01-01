@@ -53,6 +53,7 @@ func Agent() agent.Agent {
 			RequireKnownHost: true,
 			HostGatePID:      hostGatePID,
 			MayClaimPID:      mayClaimPID,
+			ExcludeArgv:      isUsageRun,
 		},
 		Source: agent.FilesUnderRoot{
 			Dir:               cliBrainDir,

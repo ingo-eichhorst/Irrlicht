@@ -76,6 +76,7 @@ Event types are the `event_type` field in `events.log`.
 | No current Meta, Z.ai, MiniMax, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:256` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | No current Copilot reading, for example no login in `gh`, or a plan that is not shown | Once per run of failures and per grant. A refused answer is logged even inside a run of failed requests. | `core/application/services/copilotaccountsweep.go:179` |
+| No current Antigravity reading, for example `agy` is missing or not signed in | Once per run of failures and per grant, for the Gemini models and for the Claude and GPT models apart. Nothing that `agy` printed is logged. | `core/application/services/antigravityusagesweep.go:252` |
 | The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
 | **A credential read that succeeds** | **Not logged** | — |
 
@@ -97,7 +98,7 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
 | **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:727` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:348` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:350` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:182`, line 174 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
 | **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/hostcheck.go:40`, line 32 |

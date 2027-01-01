@@ -465,6 +465,9 @@ var applyWritesNoUserFile = map[string]string{
 	"github-copilot-account-api/account-api": "Apply only drops the login an earlier grant kept: it runs nothing " +
 		"and writes no shared user file. The sweep, while a session that Copilot charged is live, runs " +
 		"`gh auth token` (issue #2011)",
+	"antigravity-plan-quota/account-api": "Apply only counts the grant: it runs nothing and writes no shared " +
+		"user file. The sweep, while a conversation is open in agy, runs `agy usage`, which updates agy's own " +
+		"files below ~/.gemini (issue #2366)",
 	"zai-account-api/account-api": "Apply does nothing: a Z.ai key is read per session by the sweep, from " +
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"minimax-account-api/account-api": "Apply does nothing: a MiniMax key is read per session by the sweep, " +

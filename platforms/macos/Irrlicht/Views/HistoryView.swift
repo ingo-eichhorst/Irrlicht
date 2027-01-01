@@ -710,11 +710,11 @@ struct HistoryView: View {
 // HistoryView itself subscribed, that churn would re-evaluate the whole body
 // — including the Usage tab's Chart/Group menus — dismissing any open one.
 
-private struct HistoryQuotaTabContent: View {
+struct HistoryQuotaTabContent: View {
     @EnvironmentObject var sessionManager: SessionManager
 
     var body: some View {
-        let providers = quotaForecasts
+        let providers = Self.quotaForecasts(sessions: sessionManager.sessions, now: Date())
         if providers.isEmpty {
             Text("No subscription quota data yet.\nStart a Claude Pro/Max or ChatGPT session.")
                 .font(.callout)
@@ -733,14 +733,15 @@ private struct HistoryQuotaTabContent: View {
     /// its reported quota windows. Reads the live session snapshots (not the history API),
     /// so it's independent of the selected range. Mirrors the per-provider dedup
     /// in SessionListView.quotaChipData: one bucket per provider, the freshest
-    /// non-stale snapshot wins.
-    private var quotaForecasts: [QuotaProviderVM] {
-        let now = Date()
+    /// non-stale snapshot wins. A plan with a limit per group of models has one
+    /// per group, named by its product (#2366).
+    static func quotaForecasts(sessions: [SessionState], now: Date) -> [QuotaProviderVM] {
         struct Bucket { var info: RateLimitInfo; var eta: Date?; var stale: Bool }
         var byProvider: [String: Bucket] = [:]
-        for s in sessionManager.sessions {
+        for s in sessions {
             guard let rl = s.metrics?.rateLimit, !rl.windows.isEmpty else { continue }
-            let key = rl.bucketProviderKey(adapter: s.adapter)
+            let key = rl.modelGroup.isEmpty ? rl.bucketProviderKey(adapter: s.adapter)
+                                            : rl.accountBucketKey(adapter: s.adapter)
             let stale = rl.windows.contains { $0.resetsAt <= now }
             if let ex = byProvider[key] {
                 // Prefer a fresh snapshot over a stale one regardless of
@@ -770,7 +771,7 @@ private struct HistoryQuotaTabContent: View {
             return QuotaProviderVM(
                 id: key,
                 iconKey: b.info.providerKey,
-                planLabel: b.info.planTypeLabel,
+                planLabel: b.info.modelGroup.isEmpty ? b.info.planTypeLabel : b.info.productLabel,
                 windows: windows
             )
         }
@@ -783,7 +784,7 @@ private struct HistoryQuotaTabContent: View {
     /// consistent with the provider view's chip — else extrapolates the average
     /// pace since the window opened. nil when usage is on track to stay under
     /// the cap before reset.
-    private func projectedCap(window w: RateLimitWindowInfo, info: RateLimitInfo, eta: Date?, now: Date, start: Date) -> Date? {
+    private static func projectedCap(window w: RateLimitWindowInfo, info: RateLimitInfo, eta: Date?, now: Date, start: Date) -> Date? {
         if let eta, let imm = info.imminentWindow, imm.canonicalWindowMinutes == w.canonicalWindowMinutes,
            eta > now, eta <= w.resetsAt {
             return eta
@@ -1537,7 +1538,7 @@ struct QuotaWindowVM {
 /// A provider's live rate-limit forecast: brand identity + its window
 /// projections. Pure value type so the forecast strip is snapshot-testable.
 struct QuotaProviderVM: Identifiable {
-    let id: String          // providerKey ("anthropic"/"openai") or "unknown:<adapter>"
+    let id: String          // providerKey ("anthropic"/"openai"), "unknown:<adapter>", or a model group's bucket key
     let iconKey: String?    // ProviderIconRegistry key (nil → no icon)
     let planLabel: String?  // "Claude Max", "ChatGPT Plus", …
     let windows: [QuotaWindowVM]

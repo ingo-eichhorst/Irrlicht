@@ -103,7 +103,9 @@ func (c Credential) GoString() string { return "[redacted credential]" }
 // keychain (KeychainCredentialResolver, darwin-only; classified-unsupported
 // elsewhere). The browser-profile resolver (issue #2012,
 // mistralvibe.Session over core/adapters/outbound/chromecookies) implements
-// this same interface under its own browser-session permission.
+// this same interface under its own browser-session permission. A source that
+// holds no credential, because a program the user installed has the login
+// (antigravityusage.Program, issue #2366), resolves to the zero Credential.
 type CredentialResolver interface {
 	Resolve(ctx context.Context) (Credential, error)
 }
@@ -190,7 +192,10 @@ type AccountQuotaRequest struct {
 	DestinationKey string
 	// Credential is attached to the request per Auth. The zero Credential
 	// (Reveal() == "") is a caller error, not an unauthenticated request —
-	// this port has no notion of an anonymous account-quota fetch.
+	// this port has no notion of an anonymous account-quota fetch, and
+	// accountquota.HTTPTransport refuses it. Only a transport that runs a
+	// program instead of sending a request takes the zero Credential, and
+	// ignores it: that program has the login (antigravityusage.Program).
 	Credential Credential
 	Auth       AuthMethod
 
@@ -244,8 +249,10 @@ const (
 	QuotaFailureHTTPStatus QuotaFailureReason = "http_status"
 	// QuotaFailureProvider means the destination answered 2xx with a body that
 	// does not report success, and the credential is not known to be the cause.
-	// Only a services.PollRequest.CheckBody returns it (issue #2010): a
-	// transport hands a 2xx body on without judging what it says.
+	// For a request, only a services.PollRequest.CheckBody returns it (issue
+	// #2010): the HTTP transport hands a 2xx body on without judging what it
+	// says. A source that runs a program (issue #2366) returns it when the
+	// program is missing, fails, or prints no answer it knows.
 	QuotaFailureProvider QuotaFailureReason = "provider_error"
 	// QuotaFailureNetwork means the request could not complete for a
 	// transport-level reason not covered above (DNS, connection refused,
@@ -271,7 +278,9 @@ const (
 )
 
 // AccountQuotaTransport is the single reviewed way irrlicht reaches a
-// provider's account-quota endpoint over the network (issue #2003 §1.2).
+// provider's account-quota endpoint: over the network (issue #2003 §1.2), or by
+// running the program that has the login (issue #2366), which then does the
+// network part itself.
 // Implementations must never return an error whose text contains the
 // response body or the credential.
 type AccountQuotaTransport interface {

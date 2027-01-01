@@ -54,6 +54,11 @@ const (
 	// itself bills: OpenRouter also forwards requests billed to the user's
 	// own key at another provider. No adapter is named "openrouter".
 	ProviderOpenRouter = "openrouter"
+	// ProviderGoogle is the Google plan that Antigravity runs on (issue #2366),
+	// stamped with Product "Antigravity". A session gets it on the user's word,
+	// given with the permission, that agy's one login pays for it: agy's answer
+	// names no account. No adapter is named "google".
+	ProviderGoogle = "google"
 )
 
 // AttributionQualityConfirmed is the only AttributionQuality value that

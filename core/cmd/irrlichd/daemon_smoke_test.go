@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents"
+	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/application/services"
 )
@@ -74,6 +75,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		}
 		assertEveryRoutedSweepStarted(t, d)
 		assertSweepStarted(t, d, services.CopilotSweepStartedMessage, copilotaccountapi.Name)
+		assertSweepStarted(t, d, services.AntigravitySweepStartedMessage, antigravityusage.Name)
 
 		d.shutdown(t)
 	})
@@ -457,7 +459,7 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	if snap.Mode != "ask" {
 		t.Fatalf("permission mode = %q, want ask", snap.Mode)
 	}
-	// Every agent adapter with declared permissions, plus the thirteen daemon-
+	// Every agent adapter with declared permissions, plus the fourteen daemon-
 	// wide entries consentCatalog appends outside agents.All(): the Gas Town
 	// orchestrator, launcher-identity capture, the kitty config patch,
 	// endpoint-route observation (#2002), Muse's account-quota
@@ -465,9 +467,9 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	// (issue #2095), the worker-list orchestrator (issue #2148), Z.ai's
 	// and MiniMax's coding-plan quotas (issue #2010), DeepSeek's prepaid
 	// balance and OpenRouter's credits (issue #2009), Mistral Vibe's
-	// browser-session permission (issue #2012), and the GitHub Copilot plan
-	// quota (issue #2011).
-	if want := 13 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// browser-session permission (issue #2012), the GitHub Copilot plan
+	// quota (issue #2011), and the Antigravity plan quota (issue #2366).
+	if want := 14 + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

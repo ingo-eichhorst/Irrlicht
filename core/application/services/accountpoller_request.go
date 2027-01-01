@@ -98,6 +98,11 @@ type PollRequest struct {
 	// outbound.QuotaError's reason. nil takes every 2xx as a success. The
 	// error's text must repeat nothing from the body but a status code.
 	CheckBody func(body []byte) error
+
+	// Idle says that nobody uses the account at the moment. Poll then fetches only
+	// if it has not tried yet since the daemon started or the key was revoked or
+	// forgotten, and otherwise serves what it has, however old (issue #2366).
+	Idle bool
 }
 
 // cacheKeyFor is the ONLY place that decides what key admits req into the
