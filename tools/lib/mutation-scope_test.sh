@@ -25,7 +25,9 @@
 #   host      tools/mutation-run.sh in a scratch checkout: it runs origin/main
 #             as fetched and not the checkout, passes the answer on, removes its
 #             worktree, hands on no caller variable, finds bash 3.2 as plain
-#             bash, and refuses when it cannot fetch.
+#             bash, and refuses when it cannot fetch. And the release skill's
+#             step that reads the answer: only exit 0 on the release's own
+#             commit passes it.
 #   preflight tools/preflight.sh in a scratch repository: the two tools gates
 #             split the corpus; without --chunk no suite starts, whatever the
 #             diff, the budget or the ledger, and the gate is a SKIP that fails
@@ -406,7 +408,7 @@ if section judge "tools/mutation-suites.sh, in a scratch repository"; then
 fi
 
 # =============================================================================
-if section host "tools/mutation-run.sh, in a scratch checkout"; then
+if section host "tools/mutation-run.sh, in a scratch checkout, and the release step that reads it"; then
   H="$TMP/host"; UP="$H/upstream"; HC="$H/checkout"; HLOG="$H/ran.log"
   mkdir -p "$H/bin"
   printf '#!/bin/sh\necho "the caller'"'"'s bash" >>"%s"\nexit 99\n' "$HLOG" >"$H/bin/bash"
@@ -443,6 +445,7 @@ JUDGE
   [[ "$ST" == 0 && "$RAN" == "new in "* ]] && has "origin/main at $(git -C "$UP" rev-parse main)" "$OUT" \
     && pass "it runs the commit origin/main has now, and says which" \
     || { fail "the run did not take origin/main's newest commit (exit $ST): $RAN"; echo "$OUT" | indent; }
+  GREEN_OUT=$OUT GREEN_SHA=$(git -C "$UP" rev-parse main)
   has " in $(cd "$HC" && pwd -P)/.claude/worktrees/mutation-run." "$RAN" && [[ "$(git -C "$HC" rev-parse HEAD; git -C "$HC" status --porcelain)" == "$before" ]] \
     && pass "...in a worktree of its own: the checkout keeps its commit and its local edit" \
     || { fail "the checkout was used or changed: $RAN"; git -C "$HC" status --porcelain | indent; }
@@ -456,6 +459,7 @@ JUDGE
   commit_run red 1; run_host
   [[ "$ST" == 1 && "$RAN" == "red in "* && "$LEFT" == 1/0 ]] && has "exit 1 after" "$OUT" \
     && pass "a red run is exit 1, and its worktree is gone too" || { fail "a red run (exit $ST, left $LEFT)"; echo "$OUT" | indent; }
+  RED_OUT=$OUT RED_SHA=$(git -C "$UP" rev-parse main)
   run_host HEAD
   [[ "$ST" == 0 && "$RAN" == "old in "* ]] && pass "a given ref is run as it is, with nothing fetched" \
     || { fail "a given ref (exit $ST): $RAN"; echo "$OUT" | indent; }
@@ -463,9 +467,41 @@ JUDGE
   git -C "$HC" remote set-url origin "$H/gone"; run_host
   [[ "$ST" == 2 && -z "$RAN" ]] && has "CANNOT RUN" "$OUT" && pass "no fetch, no run: exit 2, not a pass on a stale main" \
     || { fail "a failed fetch (exit $ST) ran: $RAN"; echo "$OUT" | indent; }
+  NO_RUN_OUT=$OUT
   run_host no-such-ref
   [[ "$ST" == 2 && -z "$RAN" ]] && has "names no commit" "$OUT" && pass "an unknown ref is refused" \
     || { fail "an unknown ref (exit $ST) ran: $RAN"; echo "$OUT" | indent; }
+
+  # The release skill's step that reads the answer, extracted and run on what
+  # the script printed above. Its /tmp files are moved into this run's own
+  # directory, and it does not wait.
+  SKILL=".claude/skills/ir:release/SKILL.md"
+  R="$H/release"; mkdir -p "$R"
+  sed -n '/^### 7b-mutations\./,/^### 7b-guard\./p' "$SKILL" | sed -n '/^```bash$/,/^```$/p' | sed '/^```/d' >"$R/step.src"
+  sed "s|/tmp/|$R/|g" "$R/step.src" >"$R/step.sh"
+  grep -qF "$R/irrlicht-release-base.sha" "$R/step.sh" || fail "no step 7b-mutations that reads the release's commit in $SKILL"
+  # release_step <commit> [<log>] — the step's answer for a release cut from
+  # <commit>; without <log> nothing was ever started.
+  release_step() {
+    rm -f "$R"/irrlicht-release-*
+    printf '%s\n' "$1" >"$R/irrlicht-release-base.sha"
+    [[ $# -lt 2 ]] || printf '%s\n' "$2" >"$R/irrlicht-release-mutations-$1.log"
+    OUT=$("$BASH" -c 'sleep() { :; }; . "$0"' "$R/step.sh" 2>&1); ST=$?
+  }
+  release_stops() { # <label>
+    [[ "$ST" != 0 ]] && ! has "OK every mutation suite" "$OUT" && pass "a release stops on $1" \
+      || { fail "a release goes on with $1 (exit $ST)"; echo "$OUT" | indent; }
+  }
+  release_step "$GREEN_SHA" "$GREEN_OUT"
+  [[ "$ST" == 0 ]] && has "OK every mutation suite" "$OUT" && pass "a release goes on after a green run on its own commit" \
+    || { fail "a release stopped on a green run (exit $ST)"; echo "$OUT" | indent; }
+  release_step "$RED_SHA" "$RED_OUT"; release_stops "a red run"
+  release_step "$RED_SHA" "$GREEN_OUT"; release_stops "a green run on another commit"
+  release_step "$GREEN_SHA" "$NO_RUN_OUT"; release_stops "a run that could not judge"
+  release_step "$GREEN_SHA" "$(sed '$d' <<<"$GREEN_OUT")"; release_stops "a run that was killed"
+  release_step "$GREEN_SHA"; release_stops "no run at all"
+  grep -qF '> "/tmp/irrlicht-release-mutations-$BASE_SHA.log"' "$SKILL" && grep -qF 'tools/mutation-run.sh' "$SKILL" \
+    && pass "the skill starts the run into the log that step reads" || fail "$SKILL does not start tools/mutation-run.sh into that log"
 fi
 
 # =============================================================================

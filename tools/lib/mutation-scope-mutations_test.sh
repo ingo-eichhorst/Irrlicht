@@ -60,6 +60,7 @@ SLS=tools/lib/shell-lib-suite.sh
 PF=tools/preflight.sh
 JS=tools/mutation-suites.sh
 RS=tools/mutation-run.sh
+REL=.claude/skills/ir:release/SKILL.md
 NWF=.github/workflows/mutation-suites.yml
 
 # ── the runner: skip table and exclusion ──────────────────────────────────────
@@ -249,6 +250,20 @@ red host "57. a run in the checkout itself is caught" "$RS" \
   '(cd "$tree" && ' \
   '(cd "$root" && ' \
   "the checkout was used or changed"
+
+# ── the release skill's step that reads the answer ───────────────────────────
+red host "61. a release that goes on after a red run is caught" "$REL" \
+  '  "mutation-run: exit 0 after "*" at $BASE_SHA")' \
+  '  "mutation-run: exit "*" at $BASE_SHA")' \
+  "a release goes on with a red run"
+red host "62. a release that takes the answer for another commit is caught" "$REL" \
+  '  "mutation-run: exit 0 after "*" at $BASE_SHA")' \
+  '  "mutation-run: exit 0 after "*)' \
+  "a release goes on with a green run on another commit"
+red host "63. a release that goes on without an answer is caught" "$REL" \
+  $'start Step 1.6 again." >&2; exit 1 ;;' \
+  $'start Step 1.6 again." >&2 ;;' \
+  "a release goes on with no run at all"
 
 # ── preflight's mutation-suite gate ───────────────────────────────────────────
 red preflight "32. the cheap tools gate running the mutation suites too is caught" "$PF" \

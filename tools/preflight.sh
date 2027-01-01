@@ -1211,13 +1211,15 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # that could drop a rule. It sits before ir:test-mac/ so
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow entry after it, still matches.
+  # .claude/skills/ir:release/ joins it because mutation-scope_test.sh extracts
+  # and runs the step of that skill that stops a release on an unproven suite.
   # Every workflow file triggers it since workflow-action-pins_test.sh, which
   # reads all of them: a new `uses:` with a tag instead of a commit can appear in
   # any one. The entries above name what else is lost for some of them.
   # tools/homebrew-tap/ is in it because cask-zap_test.sh runs the cask's own
   # clean-up script.
   tools_skip_log_open
-  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/(workflows|actions)/|^tools/homebrew-tap/' \
+  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:release/|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/(workflows|actions)/|^tools/homebrew-tap/' \
                   "tools/lib shell-lib tests" shell_lib_tests
   tools_skip_log_close
 
