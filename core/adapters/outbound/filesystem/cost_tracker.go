@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -333,9 +334,13 @@ func (t *CostTracker) RecordPlanUsage(sessionID string, usage session.PlanUsage)
 // PlanUsageOf implements outbound.CostTracker. It reads the whole file of the
 // session's project.
 func (t *CostTracker) PlanUsageOf(state *session.SessionState) (*session.PlanUsage, error) {
+	id, err := json.Marshal(state.SessionID) // as the rows spell it
+	if err != nil {
+		return nil, err
+	}
 	var usage session.PlanUsage
 	var cost float64
-	err := scanCostFile(t.filePath(projectKey(state.ProjectName)), func(r snapshotRow) {
+	err = scanCostRows(t.filePath(projectKey(state.ProjectName)), bytes.Trim(id, `"`), func(r snapshotRow) {
 		if r.Session != state.SessionID {
 			return
 		}

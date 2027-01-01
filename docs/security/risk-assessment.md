@@ -290,7 +290,7 @@ L medium, I medium.
   `core/pkg/sqlitero/sqlitero_test.go:48`;
   `TestOpen_RefusesToSetJournalMode`, line 88).
 - The dashboard escapes text before it builds markup
-  (`platforms/web/formatters.js:331`). For the daemon error banner, a test
+  (`platforms/web/formatters.js:337`). For the daemon error banner, a test
   feeds in markup and checks that it stays text
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).

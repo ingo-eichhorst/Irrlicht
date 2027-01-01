@@ -258,8 +258,8 @@ func (p PlanPrices) On(day string) (usd float64, ok bool) {
 
 // At is On for a Unix time.
 func (p PlanPrices) At(ts int64) (usd float64, ok bool) {
-	if len(p) == 1 {
-		return p[0].MonthlyUSD, true // the same on every day
+	if len(p) < 2 {
+		return p.Current() // none, or the same on every day
 	}
 	return p.On(PlanDay(ts))
 }

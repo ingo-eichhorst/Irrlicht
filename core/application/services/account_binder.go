@@ -95,10 +95,15 @@ func sessionStart(state *session.SessionState, r outbound.SessionAccountReader) 
 	return ts
 }
 
+// Reads reports whether the sessions of adapter can have an account at all.
+func (b *AccountBinder) Reads(adapter string) bool {
+	return b != nil && b.readers[adapter] != nil
+}
+
 // SessionStart is the earliest Unix time state is known to have existed, 0
 // when that is unknown.
 func (b *AccountBinder) SessionStart(state *session.SessionState) int64 {
-	if b == nil || b.readers[state.Adapter] == nil {
+	if !b.Reads(state.Adapter) {
 		return 0
 	}
 	return sessionStart(state, b.readers[state.Adapter])
@@ -156,7 +161,7 @@ func (b *AccountBinder) Stamp(state *session.SessionState) {
 // has no confirmed one or something shows that another way of paying is in use.
 // parent is the session state is a subagent of, nil for none.
 func (b *AccountBinder) PlanAccountOf(state, parent *session.SessionState) session.PlanAccount {
-	if b == nil || state.AccountBinding == nil || b.readers[state.Adapter] == nil {
+	if !b.Reads(state.Adapter) || state.AccountBinding == nil {
 		return session.PlanAccount{}
 	}
 	provider := b.readers[state.Adapter].Provider()

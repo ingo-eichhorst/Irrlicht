@@ -725,3 +725,48 @@ func TestAccountBinder_PlanAccountOf(t *testing.T) {
 		t.Errorf("nil binder gave %+v", got)
 	}
 }
+
+// listCountingRepo counts the reads of the whole session store.
+type listCountingRepo struct {
+	outbound.SessionRepository
+	lists int
+}
+
+func (r *listCountingRepo) ListAll() ([]*session.SessionState, error) {
+	r.lists++
+	return r.SessionRepository.ListAll()
+}
+
+// Storing many shares at once reads the session store once, not once per
+// session: every save empties its cache, so the cost would grow with the square
+// of the sessions.
+func TestDetector_ManySharesTakeOneListing(t *testing.T) {
+	r := newPlanDetectorRig(t)
+	ids := []string{"s1", "s2", "s3", "s4", "s5", "s6"}
+	for _, id := range ids {
+		r.add(id)
+		r.pass(id, 0, 10)
+	}
+	repo := &listCountingRepo{SessionRepository: r.repo}
+	r.d.repo = repo
+	price := 100.0
+	if err := r.d.SetPlanPrice(planAcctA, &price); err != nil {
+		t.Fatal(err)
+	}
+	if repo.lists != 1 {
+		t.Errorf("a price for %d sessions read the store %d times, want once", len(ids), repo.lists)
+	}
+
+	for _, id := range ids {
+		r.pass(id, 1, 10)
+	}
+	repo.lists = 0
+	r.pass("s1", 2, 10)
+	without := repo.lists
+	repo.lists = 0
+	r.pass("s1", 3, 24)
+	if extra := repo.lists - without; extra != 1 {
+		t.Errorf("a rise shared by %d sessions read the store %d times more than a pass without one, want once", len(ids), extra)
+	}
+	r.expectCost("s2", 14.0/8)
+}

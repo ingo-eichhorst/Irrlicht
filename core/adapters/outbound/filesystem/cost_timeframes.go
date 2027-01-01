@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -179,15 +180,15 @@ func (t *CostTracker) scanWindows(path string, cutoffs map[string]int64, planPri
 		if r.Provider != "" {
 			s.provider = r.Provider
 		}
+		var planCost float64
+		if planPrice != nil {
+			planCost = s.meter.advance(r, planPrice)
+		}
 		for k, cutoff := range cutoffs {
 			updateWindowAgg(s.windows[k], r.TS, r.Cost, cutoff)
-		}
-		if planPrice == nil {
-			return
-		}
-		planCost := s.meter.advance(r, planPrice)
-		for k, cutoff := range cutoffs {
-			updateWindowAgg(s.planWindows[k], r.TS, planCost, cutoff)
+			if planPrice != nil {
+				updateWindowAgg(s.planWindows[k], r.TS, planCost, cutoff)
+			}
 		}
 	})
 	if err != nil {
@@ -266,6 +267,12 @@ func updateWindowAgg(w *windowAgg, ts int64, cost float64, cutoff int64) {
 // two row folds must stay in lockstep for a series' sum to match its window
 // total.
 func scanCostFile(path string, perRow func(snapshotRow)) error {
+	return scanCostRows(path, nil, perRow)
+}
+
+// scanCostRows is scanCostFile for the lines that contain text. The others are
+// not parsed, which is most of the work.
+func scanCostRows(path string, text []byte, perRow func(snapshotRow)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -279,7 +286,7 @@ func scanCostFile(path string, perRow func(snapshotRow)) error {
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
 		line := scanner.Bytes()
-		if len(line) == 0 {
+		if len(line) == 0 || !bytes.Contains(line, text) {
 			continue
 		}
 		var r snapshotRow
