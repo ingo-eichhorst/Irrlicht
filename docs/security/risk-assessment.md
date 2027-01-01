@@ -47,7 +47,7 @@ one machine, or making the daemon reachable from the internet.
 | ID | Asset | Why it matters |
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
-| A2 | Session and account metadata | Project paths, models, cost, account id and plan type. |
+| A2 | Session and account metadata | Project paths, models, cost, account id, plan type and how full each usage limit was. |
 | A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
@@ -91,7 +91,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:205` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:206` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -339,7 +339,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:68`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:70`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).

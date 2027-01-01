@@ -97,5 +97,5 @@ func MuseAccountRefresh(
 		}
 		return nil, errors.New("services: Muse account quota not available yet")
 	}
-	return snapshotFromObservation(obs, err, "Muse account quota", museaccountapi.BuildSnapshot)
+	return poller.snapshot(obs, err, "Muse account quota", museaccountapi.BuildSnapshot)
 }

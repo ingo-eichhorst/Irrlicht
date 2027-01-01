@@ -99,7 +99,7 @@ type RateLimitSnapshot struct {
 	// BalanceScope* constants (balance_coverage.go, issue #2009), and
 	// BalanceScopeRef reads the matching reference: ConfirmedAccountRef for
 	// "account", QuotaID for "api_key". On a plan with a limit per group of
-	// models it is QuotaScopeModelGroup.
+	// models it is QuotaScopeModelGroup, on a separate limit QuotaScopeLimit.
 	QuotaScope string `json:"quota_scope,omitempty"`
 
 	// AttributionEvidence names what established Provider (and
@@ -167,6 +167,12 @@ type RateLimitSnapshot struct {
 // its Gemini models and for its Claude and GPT models (#2366). The clients give each
 // group a chip of its own, so that a limit that is used up is never behind another.
 const QuotaScopeModelGroup = "model_group"
+
+// QuotaScopeLimit is the QuotaScope of a reading that is not about the plan's
+// general limits but about a separate one, which QuotaID names as the agent
+// does. Codex reports such limits for some models (codex/parser_ratelimit.go,
+// #2378). The clients show it like any reading of the plan.
+const QuotaScopeLimit = "limit"
 
 // RateLimitWindow is a single time-windowed bucket reading.
 type RateLimitWindow struct {

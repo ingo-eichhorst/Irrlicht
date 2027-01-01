@@ -161,7 +161,7 @@ func (p routedPoll) snapshot(ctx context.Context, d routedDestination) (*session
 	if !obs.HasValue {
 		return nil, err
 	}
-	snap, err := snapshotFromObservation(obs, err, "the "+p.account.label, d.build)
+	snap, err := p.poller.snapshot(obs, err, "the "+p.account.label, d.build)
 	if snap != nil && snap.Credits != nil && snap.QuotaScope == session.BalanceScopeAPIKey {
 		snap.QuotaID = obs.CredentialRef
 	}
