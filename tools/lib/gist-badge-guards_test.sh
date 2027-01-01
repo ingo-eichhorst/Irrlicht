@@ -1,27 +1,20 @@
 #!/usr/bin/env bash
-# gist-badge-guards_test.sh — the lock on the OTHER two gist-writing badge
-# steps: `.github/workflows/coverage.yml`'s "Update Gist with coverage" and
-# `.github/workflows/codescene-badge.yml`'s "Update Gist with code health
-# score" (#1710).
+# gist-badge-guards_test.sh — the lock on the OTHER gist-writing badge step:
+# `.github/workflows/coverage.yml`'s "Update Gist with coverage" (#1710).
 #
 # ---------------------------------------------------------------------------
-# Why this is a second file rather than a third arm of ars-badge-push_test.sh
+# Why this is a second file rather than another arm of ars-badge-push_test.sh
 #
 # That file's own header states the rule it was written under: "One harness per
 # workflow rather than one per step, because the steps share a workflow file, a
 # `workflow_step_shell` derivation, an assertion vocabulary and one preflight
 # trigger; splitting them would duplicate all four and let the copies
-# disagree." Folding two more workflows into it would break the first half of
+# disagree." Folding another workflow into it would break the first half of
 # that sentence while its filename already fails to describe its contents.
 #
-# The same rule, applied here, produces ONE file for TWO workflows rather than
-# two files: the unit these two share is not a workflow file, it is the
-# gist-write SHAPE — one `run:` step each, identical line for line apart from
-# the badge's name, its gist filename and the variable it renders. They share
-# the curl stub, the refusal vocabulary, the "nothing was sent" witness and
-# (after #1710 widens it) one preflight trigger. Two files would duplicate all
-# four and let the copies disagree, which is the outcome the rule exists to
-# avoid.
+# This file held two workflows until #2364 removed the second one. The tables
+# below stay keyed by workflow: a new badge with the same gist-write shape is a
+# new key, not a third harness.
 #
 # What is genuinely shared with ars-badge-push_test.sh is
 # `tools/lib/workflow-step.sh`, and that IS shared — the extraction and the
@@ -34,10 +27,10 @@
 # ---------------------------------------------------------------------------
 # What #1710 was
 #
-# Both steps declare no `shell:`, so the runner gives them `bash -e {0}` —
+# The step declares no `shell:`, so the runner gives it `bash -e {0}` —
 # errexit ONLY, no pipefail (see tools/lib/workflow-step.sh; the invocation is
 # DERIVED below, never typed here). Two defects followed from that, and both
-# were live on `main` while the badges they publish were the two that worked.
+# were live on `main` while the badge it publishes worked.
 #
 #   1. A TRANSPORT failure exited with no `::error::` at all. Under errexit an
 #      assignment from a failing command substitution aborts the step, so
@@ -57,8 +50,8 @@
 #
 # The fix is `.github/workflows/ars.yml`'s step, ported rather than redesigned:
 # `|| curl_status=$?` around the capture, and a `case`-based numeric-shape
-# check on `%{http_code}` before it is compared. The three gist-writing
-# workflows now carry one shape.
+# check on `%{http_code}` before it is compared. The gist-writing workflows
+# carry one shape.
 #
 # ---------------------------------------------------------------------------
 # The obligations, per workflow. G1-G6 are all NEW guards or NEW wording, so
@@ -90,19 +83,20 @@
 #       wrong reason.
 #
 # EVERY refusal additionally asserts that no OTHER refusal's wording is
-# present — all six, across both workflows, not only the three of the workflow
-# under test. A shared non-zero exit is satisfied by refusals that all fire
-# together, and by refusals that print the same sentence (#1677/#1678); the
-# cross-workflow half also catches the copy-paste this whole class came from,
-# a step naming the other badge's file.
+# present — all six: the three of the step under test and the three of ars.yml's
+# gist step, read back out of that workflow so that a needle nothing prints any
+# more is an error here and not a check that cannot fail. A shared non-zero exit
+# is satisfied by refusals that all fire together, and by refusals that print
+# the same sentence (#1677/#1678); the cross-workflow half also catches the
+# copy-paste this whole class came from, a step naming the other badge.
 #
 # ---------------------------------------------------------------------------
 # Two things about the harness that are load-bearing
 #
 # `curl` is shadowed by a shell FUNCTION, never a PATH shim a body could route
 # around, and this file is the only thing standing between it and the LIVE
-# badges gist — the one README's Coverage, CodeScene and ARS badges all render
-# from right now. A bad write breaks three badges at once. So: every arm
+# badges gist — the one README's Coverage and ARS badges both render from right
+# now. A bad write breaks both at once. So: every arm
 # installs the stub, `with_curl` refuses if the stub did not actually land in
 # the prelude, `.curl-calls` existing is the witness that a request was
 # attempted (its ABSENCE is what the refusal arms assert, since "the step
@@ -111,13 +105,12 @@
 # real gist id — with a positive control, since a sweep that found no calls at
 # all would pass it vacuously.
 #
-# The COMMITTED PRE-FIX bodies write to `/tmp/gist-payload.json` and
-# `/tmp/gist-response.json`, because that is what they did; they are verbatim
-# and are not going to be edited to suit a harness. That they cannot be
-# isolated per case is one of the reasons the fix moved both steps to
-# workspace-relative paths, which is also what ars.yml already used. Nothing in
-# this file reads those two paths, so the two pre-fix arms cannot contaminate
-# each other through them.
+# The COMMITTED PRE-FIX body writes to `/tmp/gist-payload.json` and
+# `/tmp/gist-response.json`, because that is what it did; it is verbatim and is
+# not going to be edited to suit a harness. That it cannot be isolated per case
+# is one of the reasons the fix moved the step to workspace-relative paths,
+# which is also what ars.yml already used. Nothing in this file reads those two
+# paths, so the two pre-fix arms cannot contaminate each other through them.
 set -uo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel)
@@ -134,7 +127,7 @@ need sed
 need grep
 need bash
 need tr
-# jq is not stubbed: the payload these steps build has to be REAL JSON, and
+# jq is not stubbed: the payload the step builds has to be REAL JSON, and
 # only jq can say so. `curl` deliberately is NOT needed — it is shadowed by a
 # shell function in every arm below, so nothing here can reach the network.
 need jq
@@ -145,7 +138,7 @@ need jq
 # shellcheck source=bash-operand-error.sh
 . tools/lib/bash-operand-error.sh
 
-# The live badges gist. Public (it is in README's three badge URLs), and named
+# The live badges gist. Public (it is in README's two gist badge URLs), and named
 # here so the sweep at the end can prove no arm ever addressed it.
 LIVE_GIST_ID='9f14c8e5f25c1ccf5d6500c1685fd9fb'
 
@@ -184,59 +177,53 @@ want_no_operand_error() { # label haystack
 }
 
 # ---------------------------------------------------------------------------
-# The two workflows, as data. An unknown key is a loud refusal rather than an
-# empty string, for the reason the refusal table below spells out: an empty
+# The workflow under test, as data. An unknown key is a loud refusal rather than
+# an empty string, for the reason the refusal table below spells out: an empty
 # value makes an assertion pass vacuously, so a typo would silently delete an
 # obligation instead of failing.
-KEYS='codescene coverage'
+KEYS='coverage'
 
 wf_file() {
   case "$1" in
-    codescene) printf '%s' '.github/workflows/codescene-badge.yml' ;;
-    coverage)  printf '%s' '.github/workflows/coverage.yml' ;;
+    coverage) printf '%s' '.github/workflows/coverage.yml' ;;
     *) echo "FAIL: gist-badge-guards_test — no workflow file for key '$1'" >&2; return 9 ;;
   esac
   return 0
 }
 wf_step() {
   case "$1" in
-    codescene) printf '%s' 'Update Gist with code health score' ;;
-    coverage)  printf '%s' 'Update Gist with coverage' ;;
+    coverage) printf '%s' 'Update Gist with coverage' ;;
     *) echo "FAIL: gist-badge-guards_test — no step name for key '$1'" >&2; return 9 ;;
   esac
   return 0
 }
-# The badge inputs the earlier steps of each job put into $GITHUB_ENV. The
-# values are the ones the two badges render as this is written, so a failure
-# message reads like the real thing.
+# The badge inputs the earlier steps of the job put into $GITHUB_ENV. The values
+# are the ones the badge rendered when this was written, so a failure message
+# reads like the real thing.
 wf_vars() {
   case "$1" in
-    codescene) printf '%s\n' 'SCORE=8.6' 'COLOR=brightgreen' ;;
-    coverage)  printf '%s\n' 'COVERAGE=78.7' 'COLOR=yellow' ;;
+    coverage) printf '%s\n' 'COVERAGE=78.7' 'COLOR=yellow' ;;
     *) echo "FAIL: gist-badge-guards_test — no job env for key '$1'" >&2; return 9 ;;
   esac
   return 0
 }
 wf_gistfile() {
   case "$1" in
-    codescene) printf '%s' 'codescene.json' ;;
-    coverage)  printf '%s' 'coverage.json' ;;
+    coverage) printf '%s' 'coverage.json' ;;
     *) echo "FAIL: gist-badge-guards_test — no gist filename for key '$1'" >&2; return 9 ;;
   esac
   return 0
 }
 wf_payload() {
   case "$1" in
-    codescene) printf '%s' '{"schemaVersion":1,"label":"code health","message":"8.6/10","color":"brightgreen"}' ;;
-    coverage)  printf '%s' '{"schemaVersion":1,"label":"coverage","message":"78.7%","color":"yellow"}' ;;
+    coverage) printf '%s' '{"schemaVersion":1,"label":"coverage","message":"78.7%","color":"yellow"}' ;;
     *) echo "FAIL: gist-badge-guards_test — no expected payload for key '$1'" >&2; return 9 ;;
   esac
   return 0
 }
 wf_success() {
   case "$1" in
-    codescene) printf '%s' 'Published code health badge to gist: 8.6/10' ;;
-    coverage)  printf '%s' 'Published coverage badge to gist: 78.7%' ;;
+    coverage) printf '%s' 'Published coverage badge to gist: 78.7%' ;;
     *) echo "FAIL: gist-badge-guards_test — no success line for key '$1'" >&2; return 9 ;;
   esac
   return 0
@@ -244,20 +231,21 @@ wf_success() {
 wf_prefix() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
 # ---------------------------------------------------------------------------
-# The refusal vocabulary — every refusal these two steps can print, across BOTH
-# workflows. A `case` rather than six variables read through `${!v}`: an
-# indirect expansion of a key that does not exist yields the EMPTY string, and
-# an empty needle makes `want_absent` pass vacuously, so a typo in a key name
-# would silently delete an obligation.
-REFUSALS='CODESCENE_NOSECRET CODESCENE_NOGISTID CODESCENE_GISTFAIL COVERAGE_NOSECRET COVERAGE_NOGISTID COVERAGE_GISTFAIL'
+# The refusal vocabulary — every refusal this step can print, and the ones
+# ars.yml's gist step prints for the same three failures. A `case` rather than
+# six variables read through `${!v}`: an indirect expansion of a key that does
+# not exist yields the EMPTY string, and an empty needle makes `want_absent`
+# pass vacuously, so a typo in a key name would silently delete an obligation.
+ARS_WF=.github/workflows/ars.yml
+REFUSALS='COVERAGE_NOSECRET COVERAGE_NOGISTID COVERAGE_GISTFAIL ARS_NOSECRET ARS_NOGISTID ARS_GISTFAIL'
 phrase() {
   case "$1" in
-    CODESCENE_NOSECRET) printf '%s' 'so the code health badge could not be published at all' ;;
-    CODESCENE_NOGISTID) printf '%s' 'there is no gist for the code health badge to be published to' ;;
-    CODESCENE_GISTFAIL) printf '%s' 'the code health badge gist update FAILED' ;;
-    COVERAGE_NOSECRET)  printf '%s' 'so the coverage badge could not be published at all' ;;
-    COVERAGE_NOGISTID)  printf '%s' 'there is no gist for the coverage badge to be published to' ;;
-    COVERAGE_GISTFAIL)  printf '%s' 'the coverage badge gist update FAILED' ;;
+    COVERAGE_NOSECRET) printf '%s' 'so the coverage badge could not be published at all' ;;
+    COVERAGE_NOGISTID) printf '%s' 'there is no gist for the coverage badge to be published to' ;;
+    COVERAGE_GISTFAIL) printf '%s' 'the coverage badge gist update FAILED' ;;
+    ARS_NOSECRET)      printf '%s' 'so the ARS badge could not be published at all' ;;
+    ARS_NOGISTID)      printf '%s' 'there is no gist for the ARS badge to be published to' ;;
+    ARS_GISTFAIL)      printf '%s' 'the ARS badge gist update FAILED' ;;
     *) echo "FAIL: gist-badge-guards_test — no refusal phrase for key '$1'" >&2; return 9 ;;
   esac
   return 0
@@ -305,13 +293,35 @@ for k in $REFUSALS; do
 done
 pass "the $(printf '%s\n' $REFUSALS | wc -l | tr -d ' ') refusal needles are non-empty and pairwise distinguishable"
 
-# ...and the same for the two success lines, which G6 asserts the ABSENCE of.
-cs_ok=$(wf_success codescene); cov_ok=$(wf_success coverage)
-if [[ -z "$cs_ok" || -z "$cov_ok" || "$cs_ok" == "$cov_ok" ]]; then
-  echo "FAIL: gist-badge-guards_test — the two success lines are empty or identical; G6's absence arm would pass vacuously" >&2
+# The ARS needles are only ever asserted ABSENT, so nothing below would notice
+# one that ars.yml no longer prints. Each must be in that workflow's own text,
+# and none of this step's may be: that is the same copy-paste the other way
+# round, and it also shows that the scan can answer no.
+for k in $REFUSALS; do
+  in_ars=no
+  grep -qF -- "$(phrase "$k")" "$ARS_WF" && in_ars=yes
+  case "$k $in_ars" in
+    ARS_*' yes' | COVERAGE_*' no') ;;
+    ARS_*)
+      echo "FAIL: gist-badge-guards_test — $ARS_WF does not print $k's needle [$(phrase "$k")]; every want_absent on it would pass vacuously" >&2
+      exit 1 ;;
+    *)
+      echo "FAIL: gist-badge-guards_test — $ARS_WF prints $k's needle [$(phrase "$k")], which is the coverage badge's sentence" >&2
+      exit 1 ;;
+  esac
+done
+pass "the ARS refusal needles are the ones $ARS_WF prints, and it prints none of the coverage badge's"
+
+# ...and the same for the success line, which G1 asserts the presence of and
+# G4-G6 the ABSENCE of: non-empty, and not the sentence the other gist step
+# prints, or a step publishing under the wrong badge's name would pass G1.
+ars_ok=$(sed -n 's/^ *echo "\(Published [^:]*:\).*/\1/p' "$ARS_WF")
+cov_ok=$(wf_success coverage)
+if [[ -z "$ars_ok" || -z "$cov_ok" || "$cov_ok" == "$ars_ok"* ]]; then
+  echo "FAIL: gist-badge-guards_test — the coverage and ARS success lines are empty or the same [$cov_ok] [$ars_ok]; the arms that look for one would prove nothing" >&2
   exit 1
 fi
-pass "the two success lines are non-empty and distinct"
+pass "the success line is non-empty and not the one $ARS_WF prints"
 
 # ---------------------------------------------------------------------------
 # The harness: a case directory holding exactly what the runner's workspace
@@ -365,8 +375,8 @@ run_step() { # <workdir> <shell-string> <body-file> [VAR=value ...] -> sets OUT 
   # not `-e`, so a non-zero inner status — the expected outcome of most arms
   # below — is data, not an abort.
   # LC_ALL=C because the step runs on a GitHub runner, never under this host's
-  # language: in a German locale printf '%.1f' refuses "8.6", and Homebrew's
-  # bash translates the complaint bash_operand_error looks for.
+  # language: Homebrew's bash translates the complaint bash_operand_error looks
+  # for.
   OUT=$(cd "$dir" && env LC_ALL=C "$@" "${STEP_ARGV[@]}" .step.sh 2>&1)
   ST=$?
   return 0
@@ -399,43 +409,10 @@ extract_body() { # <workflow> <step-name> <min-non-blank-lines> <outfile> -> 0 o
 }
 
 # ---------------------------------------------------------------------------
-# The PRE-FIX bodies, verbatim, as they stood on `main` at 326ba009. Committed
+# The PRE-FIX body, verbatim, as it stood on `main` at 326ba009. Committed
 # here rather than quoted in an issue, per AGENTS.md: "a number which documents
 # behaviour but is not produced by it drifts silently". Re-measured on every
 # run by G7.
-cat >"$TMP/prefix-codescene.sh" <<'OLD'
-if [ -z "$GIST_SECRET" ]; then
-  echo "::error::GIST_SECRET is not set in repository secrets"
-  exit 1
-fi
-if [ -z "$COVERAGE_GIST_ID" ]; then
-  echo "::error::COVERAGE_GIST_ID is not set in repository secrets"
-  exit 1
-fi
-MESSAGE=$(printf '%.1f/10' "$SCORE")
-BADGE_JSON="{\"schemaVersion\":1,\"label\":\"code health\",\"message\":\"${MESSAGE}\",\"color\":\"${COLOR}\"}"
-jq -n --arg content "$BADGE_JSON" '{"files":{"codescene.json":{"content":$content}}}' > /tmp/gist-payload.json
-# curl writes "000" to %{http_code} when no response was received (DNS/TLS/connect failure).
-http_code=$(curl -sS -o /tmp/gist-response.json -w '%{http_code}' \
-  --connect-timeout 10 --max-time 30 \
-  --retry 3 --retry-delay 2 --retry-all-errors \
-  -X PATCH \
-  -H "Authorization: token $GIST_SECRET" \
-  -H "Content-Type: application/json" \
-  -d @/tmp/gist-payload.json \
-  "https://api.github.com/gists/$COVERAGE_GIST_ID")
-echo "HTTP $http_code"
-if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-  echo "::error::Gist update failed (HTTP $http_code)"
-  if [ -s /tmp/gist-response.json ]; then
-    cat /tmp/gist-response.json
-  else
-    echo "(no response body — likely transport failure)"
-  fi
-  exit 1
-fi
-OLD
-
 cat >"$TMP/prefix-coverage.sh" <<'OLD'
 if [ -z "$GIST_SECRET" ]; then
   echo "::error::GIST_SECRET is not set in repository secrets"
@@ -478,7 +455,7 @@ for key in $KEYS; do
   GISTFILE=$(wf_gistfile "$key") || exit 1
   WANT_PAYLOAD=$(wf_payload "$key") || exit 1
   OKLINE=$(wf_success "$key") || exit 1
-  # The job env each step's earlier steps leave in $GITHUB_ENV, as an array so
+  # The job env the step's earlier steps leave in $GITHUB_ENV, as an array so
   # `run_step` can pass it through `env`.
   JOBENV=()
   while IFS= read -r line; do JOBENV+=("$line"); done < <(wf_vars "$key")
@@ -504,10 +481,9 @@ for key in $KEYS; do
   echo "   derived invocation: \`$GIST_SHELL\`"
 
   # A floor of 25, not "however many lines the fixed step has": the pre-fix
-  # bodies are 29 and 30 non-blank lines, so a higher floor would report the
-  # mutation that RESTORES one of them as "the scan has gone blind" rather than
-  # as G5/G6 going red — a negative result for the wrong reason reads as
-  # coverage it is not.
+  # body is 29 non-blank lines, so a higher floor would report the mutation that
+  # RESTORES it as "the scan has gone blind" rather than as G5/G6 going red — a
+  # negative result for the wrong reason reads as coverage it is not.
   BODY="$TMP/body-$key.sh"
   if ! extract_body "$WF" "$STEP" 25 "$BODY"; then
     continue
@@ -638,7 +614,7 @@ for key in $KEYS; do
 done
 
 # ---------------------------------------------------------------------------
-# The one assertion that is about this FILE rather than about the workflows:
+# The one assertion that is about this FILE rather than about the workflow:
 # not one arm above addressed the live badges gist. Its absence is checked with
 # a positive control, because a sweep that found no recorded calls at all would
 # pass it having looked at nothing.
@@ -655,8 +631,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# ...and preflight's `tools` gate has to FIRE on a diff touching only one of
-# these workflows, or under --changed (the pre-push hook's path) every
+# ...and preflight's `tools` gate has to FIRE on a diff touching only this
+# workflow, or under --changed (the pre-push hook's path) every
 # assertion above is skipped on precisely the commit that can break it. That is
 # #1591's, #1629's, #1639's and #1641's shape, each fixed by widening this same
 # trigger. The regex is EXTRACTED and matched rather than string-compared, so
@@ -675,7 +651,7 @@ else
          "one run_gate_scoped line starting ^tools/lib/" "no such line — the scan has gone blind, not the trigger wrong"
   else
     pass "read the tools-gate trigger regex from $PF"
-    for probe in .github/workflows/codescene-badge.yml .github/workflows/coverage.yml tools/lib/gist-badge-guards_test.sh; do
+    for probe in .github/workflows/coverage.yml tools/lib/gist-badge-guards_test.sh; do
       if grep -qE "$tools_re" <<<"$probe"; then
         pass "...it fires on a diff touching $probe"
       else

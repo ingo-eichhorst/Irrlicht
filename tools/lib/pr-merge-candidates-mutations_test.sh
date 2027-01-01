@@ -98,7 +98,7 @@ assert_mutation_is_red 'dropping the CLEAN requirement is caught' "$S" \
 assert_mutation_is_red 'refusing UNSTABLE with only an advisory check red is caught' "$S" \
   '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
   '  elif false then []' \
-  '#151 UNSTABLE, CodeScene red'
+  '#151 ars-gate red, no CodeScene check'
 
 assert_mutation_is_red 'accepting UNSTABLE without an advisory check red is caught' "$S" \
   '  elif .mergeable == "MERGEABLE" and .mergeStateStatus == "UNSTABLE" and advisory_failed($advisory) and checks_whole($max_checks) then []' \
@@ -152,14 +152,14 @@ assert_mutation_is_red 'matching an advisory name as a prefix is caught' "$S" \
   'def advisory($advisory): check_name as $n | $advisory | any(. as $a | $n | startswith($a));' \
   '#156 red look-alike of an advisory'
 
-assert_mutation_is_red 'dropping CodeScene from the advisory list is caught' "$S" \
-  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
+assert_mutation_is_red 'putting CodeScene back on the advisory list is caught' "$S" \
   $'PRM_ADVISORY_CHECKS=\'["ars-gate"]\'' \
-  '#151 UNSTABLE, CodeScene red'
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
+  '#166 UNSTABLE, CodeScene red'
 
 assert_mutation_is_red 'dropping ars-gate from the advisory list is caught' "$S" \
-  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
-  $'PRM_ADVISORY_CHECKS=\'["CodeScene Code Health Review (main)"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'[]\'' \
   '#152 UNSTABLE, ars-gate red'
 
 assert_mutation_is_red 'dropping the required/advisory overlap refusal is caught' "$S" \

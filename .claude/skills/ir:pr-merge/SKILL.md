@@ -133,8 +133,8 @@ Each PR carries a `decision`. The skill turns it into a verdict:
 
 Mergeable means `MERGEABLE` and `CLEAN`, or `MERGEABLE` and `UNSTABLE` with
 an advisory check red and fewer than 100 checks (gh reads at most 100, so a
-longer list may hide another red one). The advisory checks are `ars-gate` and
-`CodeScene Code Health Review (main)`. A red advisory check is never `ci-failed`.
+longer list may hide another red one). The only advisory check is `ars-gate`.
+A red advisory check is never `ci-failed`.
 A red or pending check of any other name skips the PR, a pending advisory
 check does too, and so does `UNSTABLE` with no advisory check red or with 100
 or more checks. AGENTS.md states the rule ("Merging with an advisory

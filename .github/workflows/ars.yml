@@ -7,8 +7,7 @@ on:
 
 # The badge is published by PATCHing a gist with a separate GIST_SECRET PAT,
 # not the workflow token — so the default token needs checkout and nothing
-# more. This is the shape codescene-badge.yml already had; ars.yml is the one
-# that did not.
+# more.
 #
 # It used to be `contents: write`, held for exactly one reason: a "Commit badge
 # update" step that committed the rewritten README.md and pushed it straight to
@@ -24,11 +23,10 @@ on:
 # on the runner and threw it away, for roughly four months (#1654). Before
 # #1647 made the failure loud it did that behind a green check.
 #
-# The badge now goes to the same gist coverage.yml and codescene-badge.yml
-# already write to, README stops being rewritten at all, and nothing in this
-# job writes to the repository — which also means the workflow token sitting
-# next to a third-party CLI (pinned by commit, but still) can no longer push
-# anything.
+# The badge now goes to the same gist coverage.yml already writes to, README
+# stops being rewritten at all, and nothing in this job writes to the
+# repository — which also means the workflow token sitting next to a
+# third-party CLI (pinned by commit, but still) can no longer push anything.
 permissions:
   contents: read
 
@@ -169,8 +167,8 @@ jobs:
       - name: Update Gist with ARS score
         env:
           GIST_SECRET: ${{ secrets.GIST_SECRET }}
-          # The same badges gist coverage.yml and codescene-badge.yml write to
-          # — this adds a third file to it, so #1654 needed no new secret.
+          # The same badges gist coverage.yml writes to — this adds a file to
+          # it, so #1654 needed no new secret.
           COVERAGE_GIST_ID: ${{ secrets.COVERAGE_GIST_ID }}
         run: |
           if [ -z "$GIST_SECRET" ]; then

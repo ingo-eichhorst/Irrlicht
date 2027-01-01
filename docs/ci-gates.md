@@ -6,11 +6,12 @@ contract family (those live in
 [testing-contracts.md](testing-contracts.md)) or a replay/Swift-specific
 suite (those live in [replay-testing.md](replay-testing.md) and
 [swift-testing.md](swift-testing.md)): the core `go test` + architecture +
-ARS score + CodeScene gates; the skill-file, static-site, POSIX-shell, and bash linters and
+ARS score gates, and the two code-health scans that are run by hand; the
+skill-file, static-site, POSIX-shell, and bash linters and
 the recording-driver teardown tripwire and the sourced-shell-library and
 shell-lib-suite-runner tripwires; the
-extract-and-execute harnesses over the ARS badge job, the two other gist
-badge jobs, the replaydata deletion guard, the Swift snapshot-evidence copy
+extract-and-execute harnesses over the ARS badge job, the coverage
+badge job, the replaydata deletion guard, the Swift snapshot-evidence copy
 step, and the Swift test-harness source step; the "which bash a workflow step
 gets" derivation; the web test suites; and `tools/preflight.sh`'s full Local
 CI parity section (chunking, the budget, and what it makes visible).
@@ -75,25 +76,19 @@ CI parity section (chunking, the budget, and what it makes visible).
   correct behaviour with a confusing symptom; rebase the PR and the checks
   appear.
   The ARS score is also what the README's ARS badge shows, and since #1654 it
-  is published the way the CodeScene one is: `.github/workflows/ars.yml`
+  is published the way the coverage one is: `.github/workflows/ars.yml`
   PATCHes a shields.io endpoint payload into the badges gist on every push to
   `main` and writes nothing to the repository. It used to commit a rewritten
   README.md and push it to `main` — which the `pull_request` rule above refused
   on every run from 2026-04-26 onward, silently until #1647.
-- Code health: CodeScene posts a "CodeScene Code Health Review" check on every
-  PR automatically (via the CodeScene GitHub App, configured on codescene.io
-  project 82148 — not a workflow in this repo). Like the ARS score, it's
-  advisory, not a merge gate: neither branch protection nor the "Protect
-  Main" ruleset requires it to pass — that ruleset's required contexts are
-  `go-test` and `build-test` and nothing else (bullet above). A red result is
-  a prompt to look closer, not something to chase to green before merging or
-  releasing. The
-  README's CodeScene badge shows the live score, auto-refreshed on every
-  push to `main` by `.github/workflows/codescene-badge.yml`. For concrete,
-  file:line-level findings (rule, message, fix effort) rather than a
-  hotspot/trend view, run `/ir:sonarqube-report`, which reads SonarQube
-  Cloud's issue list via `tools/sonarqube-report.sh` (needs `SONAR_TOKEN`
-  in a local `.env` — see `.env.example`).
+- Code health is no PR check. Two tools look at `main` instead, both from the
+  build host, by hand or in the monthly clean-up, never in CI: SonarQube Cloud
+  for concrete findings and repowise for a score (the next two bullets).
+  CodeScene did this job until #2364 (owner decision 2027-01-01) took it out of
+  the repo; its GitHub App posted its last PR check on #2257 (2026-12-21). Its
+  name is off the advisory list in `tools/pr-merge-candidates.sh`, which now
+  holds only `ars-gate`. If the app ever posts again, a red one counts like any
+  other red check, and the PR waits.
 - SonarQube Cloud is not a CI check (owner decision 2026-12-28, #2352): no
   workflow scans, and the project's automatic analysis is off, because the
   server refuses a local scan while it is on. `tools/sonar-scan.sh` scans a clean
@@ -105,6 +100,23 @@ CI parity section (chunking, the budget, and what it makes visible).
   `tools/sonar-scan.sh --trial` scans `HEAD` under a throwaway Sonar branch and
   deletes it, which proves the scan and its server-side task and nothing about
   findings. `tools/lib/sonar-scan_test.sh` drives each way a run can fail.
+  `/ir:sonarqube-report` reads the published findings (rule, message, file:line,
+  fix effort) through `tools/sonarqube-report.sh`, which needs `SONAR_TOKEN` in a
+  local `.env` — see `.env.example`.
+- repowise (#2364) gives a code-health score, and is no CI check either: the
+  owner decided on 2027-01-01 that it runs like Sonar.
+  `tools/repowise-scan.sh [--top N]` scans a fresh clone of `origin/main` on the
+  build host (macOS only, about two minutes) and prints the score for production
+  code, the hotspot score and the weakest files. It installs the pinned repowise
+  0.66.0 from `tools/repowise-requirements.txt` by hash into
+  `~/.cache/irrlicht/repowise`, and runs it without network and with writes only
+  into the run's own temporary directory. It covers Swift, which
+  `tools/ars-gate.sh` does not: that one scans `core/`. **The score is a hint, not
+  a target.** In the trial (#2364) it did not find the files with later bug fixes
+  better than the number of commits or the file size did, so a low score is a
+  reason to read a file, and alone no reason to refactor it.
+  **Never run a plain `repowise init` in a checkout**: it installs Git hooks and
+  edits Claude Code and VS Code settings. The script is the way to run it.
 
 - Skill files: `tools/skill-lint.sh` reads every `.md` under
   `.claude/skills/` plus any other tracked `SKILL.md` (there is one under
@@ -508,10 +520,10 @@ CI parity section (chunking, the budget, and what it makes visible).
   five retries could ever clear it. Every run since 2026-04-26 computed a
   score, rewrote README.md on the runner and threw it away: README read
   `8.1/10` while the scan returned `7.9/10`. Before #1647 made the failure
-  loud, it did that behind a green check. The fix is codescene-badge.yml's
+  loud, it did that behind a green check. The fix is the other gist badges'
   shape — the extract step builds a shields.io ENDPOINT payload, a new "Update
   Gist with ARS score" step PATCHes it into the same badges gist coverage.yml
-  and codescene-badge.yml already write to (no new secret: `GIST_SECRET` and
+  already writes to (no new secret: `GIST_SECRET` and
   `COVERAGE_GIST_ID` were already configured), and README's badge became an
   `img.shields.io/endpoint?url=…` pointing at `ars.json` in that gist. Nothing
   is committed, so nothing can be refused, and the job dropped from
@@ -563,14 +575,13 @@ CI parity section (chunking, the budget, and what it makes visible).
   `%{http_code}` with a bare `[ -z … ]` lets a non-numeric code print
   `integer expression expected` twice, evaluate FALSE, and reach the SUCCESS
   line: a failed publish reported as a publish. Both spellings were
-  codescene-badge.yml's and coverage.yml's, noted here rather than changed
-  there — which is what #1710 was filed about and has since fixed; the bullet
-  below is where those two now live.
-- The other two gist badge jobs: `tools/lib/gist-badge-guards_test.sh` is the
+  coverage.yml's, noted here rather than changed there — which is what #1710 was
+  filed about and has since fixed; the bullet below is where that step now lives.
+- The coverage badge job: `tools/lib/gist-badge-guards_test.sh` is the
   same extract-and-execute treatment for `coverage.yml`'s "Update Gist with
-  coverage" and `codescene-badge.yml`'s "Update Gist with code health score"
-  (#1710) — the two steps the bullet above found the defects in and left
-  alone. **Both were LIVE, on the two badges that were working.** A transport
+  coverage" (#1710) — the step the bullet above found the defects in and left
+  alone. (A second workflow with the same step sat beside it until #2364.)
+  **Both defects were LIVE, on a badge that was working.** A transport
   failure never reached its own refusal (errexit aborts at an assignment from
   a failing command substitution, so `http_code=$(curl …)` ended the step
   before the `echo` — measured, exit 6 with no `HTTP …` line and no
@@ -580,36 +591,33 @@ CI parity section (chunking, the budget, and what it makes visible).
   reported published on a run where the gist was never written). The second is
   #1654's own failure class, a silently frozen badge behind a green job, one
   workflow over. ars.yml's guards were ported rather than redesigned, so the
-  three gist-writing workflows carry ONE shape.
-  Four things are worth knowing. **It is one file for TWO workflows**, which
-  looks like a violation of ars-badge-push_test.sh's "one harness per
-  workflow" and is the same rule applied: what these two share is not a
-  workflow file but the gist-write SHAPE — one step each, identical apart from
-  the badge name, the gist filename and the rendered variable — plus the curl
-  stub, the refusal vocabulary and one preflight trigger, and two files would
-  duplicate all four and let the copies disagree. **The refusal table spans
-  both workflows**, six needles rather than three, so a step that grew the
-  other badge's sentence is caught — that copy-paste is where this whole class
-  came from. **The `000` comment was DELETED, not reworded**: it documented a
-  branch errexit made unreachable, and a comment describing a branch that
-  cannot execute is the reason nobody re-checks it. And both steps moved from
+  two gist-writing workflows carry ONE shape.
+  Three things are worth knowing. **The refusal table spans both gist-writing
+  workflows**, six needles rather than three: this step's own, and ars.yml's for
+  the same three failures, read back out of ars.yml so that a reworded one is an
+  error and not a check that cannot fail. So a step that grew the other badge's
+  sentence is caught, in either direction — that copy-paste is where this whole
+  class came from. **The `000` comment was DELETED, not reworded**: it documented
+  a branch errexit made unreachable, and a comment describing a branch that
+  cannot execute is the reason nobody re-checks it. And the step moved from
   `/tmp/gist-*.json` to workspace-relative paths, matching ars.yml — a shared
   absolute path is not isolable per case, so two arms would read each other's
   response file.
   Mutation evidence is seven deliberate mutations, each seen red and each
-  reverted: the capture guard and the shape check removed from EACH workflow
-  (four), coverage's refusal given codescene's sentence, its success line
-  deleted, and the preflight trigger narrowed back. The first pair is the one
-  to remember — dropping `|| curl_status=$?` leaves every STATUS arm green,
+  reverted (run again for #2364): the capture guard and the shape check removed
+  from coverage.yml, its refusal given the ARS sentence, its success line
+  deleted; and in ars.yml a refusal reworded, a refusal given the coverage
+  sentence, and the success line given the coverage name. The first one is the
+  one to remember — dropping `|| curl_status=$?` leaves every STATUS arm green,
   because the step still exits non-zero (7, from the abort); only the wording
   arms and the "reaching the line the abort used to skip" arm go red. That is
   #1644's measurement, reproduced two families on.
-  The two pre-fix bodies are committed verbatim and re-measured on every run
+  The pre-fix body is committed verbatim and re-measured on every run
   rather than quoted in the PR, which is the permanent vacuity guard: if
   errexit ever stopped aborting on a failed capture, or `[` stopped evaluating
   a bad integer as false, the guards would be protecting nothing and would
-  pass for the wrong reason. `preflight.sh`'s `tools` trigger gains both
-  workflows, its sixth widening for this reason (#1591, #1629, #1639, #1641,
+  pass for the wrong reason. `preflight.sh`'s `tools` trigger covers the
+  workflow, its sixth widening for this reason (#1591, #1629, #1639, #1641,
   #1645).
   **The decode is the guard that is easy to leave out**, and it is the same
   class of defect one level down. shields.io's STATIC-badge path is escaped
@@ -827,9 +835,9 @@ CI parity section (chunking, the budget, and what it makes visible).
   write files rather than piping, and its `curl` status is captured with
   `|| curl_status=$?`); the deletion guard sets its own
   `set -euo pipefail`; macos-swift.yml is on the `shell: bash` side already;
-  test.yml's is inside an `echo` message; and codescene-badge.yml's
-  `SCORE=$(… | jq -r …)` and coverage.yml's `pct=$(…)` are each followed
-  immediately by an explicit emptiness guard that does the work pipefail would.
+  test.yml's is inside an `echo` message; and coverage.yml's `pct=$(…)` is
+  followed immediately by an explicit emptiness guard that does the work pipefail
+  would, as was the one in the badge workflow #2364 removed.
 
 - Web (only when touching a `web/` tree): `npm test` in that tree. There are
   five independent suites, each with its own `node_modules`:
