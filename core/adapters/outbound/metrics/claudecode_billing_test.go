@@ -30,22 +30,27 @@ func TestClaudeCodeBilling_NotOnThePlan(t *testing.T) {
 	answer := func(id, model string) string {
 		return fmt.Sprintf(`{"type":"assistant","timestamp":"2026-08-05T17:30:44Z","requestId":"req_%[1]s","message":{"id":%[1]q,"role":"assistant","model":%[2]q,"stop_reason":"end_turn","content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":10,"output_tokens":1000}}}`+"\n", id, model)
 	}
+	const tick = "" // in then: a statusline without rate_limits
+	second := answer("msg_02", "claude-opus-4-6")
 	for name, tc := range map[string]struct {
 		transcript string
-		tick       bool // a statusline without rate_limits
+		then       []string // what follows, each a tick or more transcript
 		want       string
 	}{
-		"Anthropic's own name":             {user + answer("msg_01", "claude-opus-4-6"), false, ""},
-		"a dated name":                     {user + answer("msg_01", "claude-haiku-4-5-20251001"), false, ""},
-		"a local answer":                   {user + answer("msg_01", "<synthetic>"), false, ""},
-		"Bedrock's name":                   {user + answer("msg_01", "us.anthropic.claude-opus-4-6-v1"), false, session.BillingArrangementBYOK},
-		"Bedrock's name without a region":  {user + answer("msg_01", "anthropic.claude-haiku-4-5-20251001-v1:0"), false, session.BillingArrangementBYOK},
-		"Vertex's name":                    {user + answer("msg_01", "claude-sonnet-4-5@20250929"), false, session.BillingArrangementBYOK},
-		"Vertex's message id, plain name":  {user + answer("msg_vrtx_01", "claude-opus-4-6"), false, session.BillingArrangementBYOK},
-		"Bedrock's message id, plain name": {user + answer("msg_bdrk_01", "claude-opus-4-6"), false, session.BillingArrangementBYOK},
-		"a statusline without a quota":     {user + answer("msg_01", "claude-opus-4-6"), true, session.BillingArrangementBYOK},
-		// The first statusline comes before any answer, also on a subscription.
-		"a statusline before the first answer": {user, true, ""},
+		"Anthropic's own name":             {user + answer("msg_01", "claude-opus-4-6"), nil, ""},
+		"a dated name":                     {user + answer("msg_01", "claude-haiku-4-5-20251001"), nil, ""},
+		"a local answer":                   {user + answer("msg_01", "<synthetic>"), nil, ""},
+		"Bedrock's name":                   {user + answer("msg_01", "us.anthropic.claude-opus-4-6-v1"), nil, session.BillingArrangementBYOK},
+		"Bedrock's name without a region":  {user + answer("msg_01", "anthropic.claude-haiku-4-5-20251001-v1:0"), nil, session.BillingArrangementBYOK},
+		"Vertex's name":                    {user + answer("msg_01", "claude-sonnet-4-5@20250929"), nil, session.BillingArrangementBYOK},
+		"Vertex's message id, plain name":  {user + answer("msg_vrtx_01", "claude-opus-4-6"), nil, session.BillingArrangementBYOK},
+		"Bedrock's message id, plain name": {user + answer("msg_bdrk_01", "claude-opus-4-6"), nil, session.BillingArrangementBYOK},
+		// Before the first answer since it was started, Claude Code has no quota to
+		// report on a subscription either. A resumed session then has old answers.
+		"no quota before the first answer": {user, []string{tick}, ""},
+		"no quota after the first answer":  {user, []string{tick, second, tick}, session.BillingArrangementBYOK},
+		"no quota in a resumed session":    {user + answer("msg_01", "claude-opus-4-6"), []string{tick, tick}, ""},
+		"no quota after its next answer":   {user + answer("msg_01", "claude-opus-4-6"), []string{tick, second, tick}, session.BillingArrangementBYOK},
 	} {
 		t.Run(name, func(t *testing.T) {
 			transcript := filepath.Join(t.TempDir(), "s1.jsonl")
@@ -67,8 +72,17 @@ func TestClaudeCodeBilling_NotOnThePlan(t *testing.T) {
 			}
 			first := daemon()
 			arrangement(first)
-			if tc.tick {
-				first.IngestRateLimit(transcript, nil)
+			written := tc.transcript
+			for _, step := range tc.then {
+				if step == tick {
+					first.IngestRateLimit(transcript, nil)
+					continue
+				}
+				written += step
+				if err := os.WriteFile(transcript, []byte(written), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				arrangement(first)
 			}
 			if got := arrangement(first); got != tc.want {
 				t.Errorf("billing_arrangement = %q, want %q", got, tc.want)

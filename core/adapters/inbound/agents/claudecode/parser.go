@@ -26,6 +26,10 @@ type Parser struct {
 	// offPlan is set for good once something shows that no Claude subscription
 	// pays for the session (billing.go).
 	offPlan bool
+	// noQuotaSince is the last answer's requestId at the first statusline
+	// without a quota, nil before one. It is not saved: after a daemon restart
+	// the evidence takes one more answer.
+	noQuotaSince *string
 }
 
 // ParseLine parses a Claude Code JSONL line into a normalized ParsedEvent.

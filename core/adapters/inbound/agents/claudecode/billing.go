@@ -29,10 +29,15 @@ func servedByCloud(raw map[string]interface{}) bool {
 }
 
 // ObserveNoQuota implements agent.QuotaAbsenceObserver. A statusline without
-// rate_limits counts only after an answer: before the first one a subscription
-// session has none either.
+// rate_limits counts only once an answer has come since the first such one. On
+// a subscription too, Claude Code has no quota to report from its start to its
+// first answer, and a resumed session's transcript holds answers already.
 func (p *Parser) ObserveNoQuota() {
-	p.offPlan = p.offPlan || p.lastRequestID != ""
+	if p.noQuotaSince == nil {
+		since := p.lastRequestID
+		p.noQuotaSince = &since
+	}
+	p.offPlan = p.offPlan || p.lastRequestID != *p.noQuotaSince
 }
 
 // BillingArrangement implements agent.BillingEvidencer.

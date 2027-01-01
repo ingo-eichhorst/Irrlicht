@@ -272,14 +272,21 @@ assert_go_test_goes_red \
   $'\t\to.ObserveNoQuota()\n' \
   $'\t\t_ = o\n' \
   ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
-  'a_statusline_without_a_quota'
+  'no_quota_after_its_next_answer'
 assert_go_test_goes_red \
-  'but not before the first answer' \
+  'but not before an answer' \
   'core/adapters/inbound/agents/claudecode/billing.go' \
-  'p.offPlan = p.offPlan || p.lastRequestID != ""' \
+  'p.offPlan = p.offPlan || p.lastRequestID != *p.noQuotaSince' \
   'p.offPlan = true' \
   ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
-  'a_statusline_before_the_first_answer'
+  'no_quota_before_the_first_answer'
+assert_go_test_goes_red \
+  'and the answers of a resumed session do not count' \
+  'core/adapters/inbound/agents/claudecode/billing.go' \
+  'p.lastRequestID != *p.noQuotaSince' \
+  'p.lastRequestID != ""' \
+  ./core/adapters/outbound/metrics TestClaudeCodeBilling_NotOnThePlan \
+  'no_quota_in_a_resumed_session'
 assert_go_test_goes_red \
   'the sign outlives a daemon restart' \
   'core/adapters/inbound/agents/claudecode/parser.go' \

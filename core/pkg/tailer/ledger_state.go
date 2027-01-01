@@ -20,7 +20,7 @@ type ParserLedger struct {
 	Billing *BillingEvidence `json:"billing,omitempty"`
 	// OffPlan is what the Claude Code parser knows about its subscription not
 	// paying for the session (issue #2369). A ledger written before this field
-	// restores as false until the next answer or statusline shows it again.
+	// restores as false until an answer or a statusline shows it again.
 	OffPlan bool `json:"off_plan,omitempty"`
 }
 
