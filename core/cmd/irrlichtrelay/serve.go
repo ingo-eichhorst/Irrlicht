@@ -80,6 +80,9 @@ func buildMux(h *hub, services relayServices) *http.ServeMux {
 	// everything. version stays open as an unauthenticated health check.
 	mux.HandleFunc("GET /api/v1/sessions", requireToken(services.store, handleSessions(h)))
 	mux.HandleFunc("GET /api/v1/agents", requireToken(services.store, handleAgents(h)))
+	historyRoute := crossOrigin(h, requireToken(services.store, handleHistory(h)))
+	mux.HandleFunc("GET /api/v1/history", historyRoute)
+	mux.HandleFunc("OPTIONS /api/v1/history", historyRoute)
 	mux.HandleFunc("GET /api/v1/version", handleVersion(Version))
 	registerPushRoutes(mux, services)
 	registerPairingHandoffRoutes(mux, services.pairing)

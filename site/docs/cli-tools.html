@@ -244,7 +244,7 @@ ready    api-server   e5f6g7h8 gpt-5 3% 400k codex  (1m ago)</code></pre>
       <!-- ── irrlichtrelay ── -->
       <h2>irrlichtrelay</h2>
 
-      <p>The standalone relay server. Daemons push their session events to it over a WebSocket, and it fans them out to connected macOS/web clients while re-serving the dashboard and the daemon's HTTP API (<code>/api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>) from an in-memory cache.</p>
+      <p>The standalone relay server. Daemons push their session events and, unless it is turned off, their usage history to it over a WebSocket. It fans the events out to connected macOS/web clients and re-serves the dashboard and the daemon's HTTP API (<code>/api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>, and <code>/api/v1/history</code> by machine) from an in-memory cache.</p>
 
       <h3>Usage</h3>
 

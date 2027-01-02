@@ -283,8 +283,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "the history answering a filter with everybody's cost" \
   "core/cmd/irrlichd/history_request.go" \
-  $'\t\tRefs:          refs,\n' \
-  $'' \
+  $'\trefs, refsOK := historyRefFilter(w, q, chart)\n' \
+  $'\trefs, refsOK := historyRefFilter(w, q, chart)\n\trefs = nil\n' \
   "./core/cmd/irrlichd/" "TestRefFilterNarrowsTheNumbersOfBothRoutes" \
   'history with "ref=owner_run:one"'
 

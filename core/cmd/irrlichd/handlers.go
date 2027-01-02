@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"irrlicht/core/adapters/inbound/history"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
@@ -25,16 +26,9 @@ const (
 	contentTypeJSON   = "application/json"
 )
 
-// costTimeframeSeconds maps the four supported time-frame keys to their
-// trailing-window duration in seconds. These are rolling windows (not
-// calendar-aligned) and are embedded under each project group's "costs"
-// field in the /api/v1/sessions response.
-var costTimeframeSeconds = map[string]int64{
-	"day":   24 * 3600,
-	"week":  7 * 24 * 3600,
-	"month": 30 * 24 * 3600,
-	"year":  365 * 24 * 3600,
-}
+// costTimeframeSeconds are the time frames embedded under each project group's
+// "costs" field in the /api/v1/sessions response, with their length.
+var costTimeframeSeconds = history.TrailingSeconds
 
 // costAttachTTL bounds how stale the cached per-project cost maps may be
 // before the handler recomputes them. Well below either client's 30 s

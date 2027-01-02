@@ -12,6 +12,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/adapters/outbound/relay"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
@@ -135,13 +136,16 @@ func TestRefFilterNarrowsTheNumbersOfBothRoutes(t *testing.T) {
 }
 
 func TestRefFilterIsRefusedWhereItCannotApply(t *testing.T) {
-	history := handleGetHistory(nil, nil, nil, nil, nil)
+	// by_machine: the rows a relay has are without labels.
+	history := historyByMachine(filesystem.NewCostTrackerWithDir(t.TempDir()), relay.Identity{}, handleGetHistory(nil, nil, nil, nil, nil))
 	for target, want := range map[string]int{
 		"/api/v1/history?chart=cost&ref=owner_agent:builder":      http.StatusOK,
 		"/api/v1/history?chart=providers&ref=owner_agent:builder": http.StatusOK,
 		"/api/v1/history?chart=cost&ref=owner_agent":              http.StatusBadRequest,
 		"/api/v1/history?chart=agents&ref=owner_agent:builder":    http.StatusBadRequest,
 		"/api/v1/history?chart=yield&ref=owner_agent:builder":     http.StatusBadRequest,
+		"/api/v1/history?by_machine=1":                            http.StatusOK,
+		"/api/v1/history?by_machine=1&ref=owner_agent:builder":    http.StatusBadRequest,
 	} {
 		rec := httptest.NewRecorder()
 		history(rec, httptest.NewRequest(http.MethodGet, target, nil))
