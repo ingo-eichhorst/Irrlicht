@@ -11,14 +11,16 @@ import (
 	"irrlicht/core/adapters/outbound/git/gittest"
 )
 
-// TestMain owns the irrlichd and irrlicht-ls binaries the subprocess tests
-// share, so they are removed after the run rather than leaked into the temp dir. It also primes
-// git before any test runs; see package gittest (#2047).
+// TestMain owns the irrlichd, irrlicht-ls and irrlichtrelay binaries the
+// subprocess tests share, so they are removed after the run rather than leaked
+// into the temp dir. It also primes git before any test runs; see package gittest
+// (#2047).
 func TestMain(m *testing.M) {
 	gittest.PrimeOrExit()
 	code := m.Run()
 	sharedBin.remove()
 	sharedLS.remove()
+	sharedRelay.remove()
 	os.Exit(code)
 }
 
@@ -31,7 +33,7 @@ type sharedBinary struct {
 	err  error
 }
 
-var sharedBin, sharedLS sharedBinary
+var sharedBin, sharedLS, sharedRelay sharedBinary
 
 func (b *sharedBinary) remove() {
 	if b.dir != "" {
@@ -55,6 +57,12 @@ func buildIrrlichd(t *testing.T) string {
 func buildIrrlichtLS(t *testing.T) string {
 	t.Helper()
 	return sharedLS.build(t, "irrlicht-ls", "../irrlicht-ls")
+}
+
+// buildIrrlichtRelay does the same for the relay.
+func buildIrrlichtRelay(t *testing.T) string {
+	t.Helper()
+	return sharedRelay.build(t, "irrlichtrelay", "../irrlichtrelay")
 }
 
 func (b *sharedBinary) build(t *testing.T, name, pkg string) string {

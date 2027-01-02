@@ -276,9 +276,9 @@ func (r *numbersOnlyRig) spreadPlanShare(t *testing.T, addr string, resetsAt int
 	}
 }
 
-func publishTo(t *testing.T, addr string, to *helloRelay) {
+func publishTo(t *testing.T, addr, relayURL string) {
 	t.Helper()
-	sendJSON(t, http.MethodPut, addr, "/api/v1/relay/publish", map[string]any{"enabled": true, "url": to.url})
+	sendJSON(t, http.MethodPut, addr, "/api/v1/relay/publish", map[string]any{"enabled": true, "url": relayURL})
 }
 
 // requireWholeLog waits until the relay has the daemon's whole usage log, and

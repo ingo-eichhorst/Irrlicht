@@ -56,6 +56,9 @@
 #   A8  the daemon's own machine not marked, so that the dashboard takes the daemon
 #       for a relay, without "this machine" and without the plan basis
 #   A9  the answer kept in a cache on a client's disk
+# Phase 5 — numbers-only folders (#2372) in the history (irrlichd, a real relay)
+#   N1  a cost row that takes the session's title along
+#   N2  a listed folder's title that is put into a field the history has
 #
 # How the two clients add up and name the machines is held by
 # platforms/web/snapshots/historyMachinesCases.json, which historyMachines.test.js
@@ -167,6 +170,7 @@ DAEMON_BY_MACHINE_GO="core/cmd/irrlichd/history_by_machine.go"
 DAEMON_PKG="./core/cmd/irrlichd/"
 HUB_PKG="./core/cmd/irrlichtrelay/"
 HISTORY_PKG="./core/adapters/inbound/history/"
+NUMBERS_ONLY_GO="core/application/services/numbers_only.go"
 
 # ── Phase 1 ───────────────────────────────────────────────────────────────────
 
@@ -598,6 +602,29 @@ assert_go_test_goes_red \
   "$HUB_PKG" \
   "TestRelayHistoryRoute" \
   'may keep the names'
+
+# ── Phase 5 ───────────────────────────────────────────────────────────────────
+#
+# No text of any conversation is in the history, so the test has no control word
+# there. N1 shows that it finds the open folder's text, N2 the listed folder's.
+
+assert_go_test_goes_red \
+  "N1 a title in the cost log reddens the numbers-only test" \
+  "$TRACKER_GO" \
+  $'state.GitBranch,' \
+  $'m.SessionTitle, // mutated (#2385 fixture)' \
+  "$DAEMON_PKG" \
+  "TestNumbersOnlyFolder_TextReachesNoOutput" \
+  'text of the open folder in history relay chart=cost&group=branch: [zqopened-title]'
+
+assert_go_test_goes_red \
+  "N2 a listed folder's title kept as the branch reddens the numbers-only test" \
+  "$NUMBERS_ONLY_GO" \
+  $'\tstate.DropText()\n\treturn true\n' \
+  $'\tif m := state.Metrics; m != nil && m.SessionTitle != "" { // mutated (#2385 fixture)\n\t\tstate.GitBranch = m.SessionTitle\n\t}\n\tstate.DropText()\n\treturn true\n' \
+  "$DAEMON_PKG" \
+  "TestNumbersOnlyFolder_TextReachesNoOutput" \
+  'text of the listed folder in history relay chart=cost&group=branch: [zqlisted-title]'
 
 if [[ $fails -gt 0 ]]; then
   echo "relay-history-mutations: $fails mutation(s) did not behave as required" >&2

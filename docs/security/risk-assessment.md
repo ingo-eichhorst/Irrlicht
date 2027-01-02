@@ -621,8 +621,8 @@ the state that T1 and T7 describe.
 - A real daemon is run with one listed and one open folder and the same
   session in each. Every text field holds a marker word. The listed folder's
   words are in no route, stream, recording, log, stored file, diagnostics
-  bundle, message to a relay or state on a Herdr pane, and the numbers of both
-  sessions are equal
+  bundle, message to a relay, history answered by a relay or state on a Herdr
+  pane, and the numbers of both sessions are equal
   (`TestNumbersOnlyFolder_TextReachesNoOutput`,
   `core/cmd/irrlichd/numbers_only_live_daemon_test.go:26`).
 - What stays of a session and its subagents after their end is a fixed list of
@@ -641,7 +641,7 @@ the state that T1 and T7 describe.
   `core/application/services/numbers_only_test.go:295`).
 - Text stored before a folder was listed is removed at the next start, before
   the daemon answers anything (`TestNumbersOnlyFolder_ListedLater`,
-  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:168`).
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:172`).
 - The state does not depend on the dropped text: over every recorded session in
   `replaydata`, the state and the numbers are the same with and without it
   (`TestDropText_ChangesNoVerdictOnRecordedSessions`,
