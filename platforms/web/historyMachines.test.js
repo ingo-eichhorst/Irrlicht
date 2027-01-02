@@ -180,9 +180,11 @@ describe('loadUsage', () => {
 
     test('its own address wants a token that only the settings have', async () => {
       answers.own = 401;
-      const r = await load();
+      const memory = newMachineMemory();
+      const r = await load({ memory });
       expect(r.data.total).toBe(5);
       expect(r.list.some((m) => m.own)).toBe(false);
+      expect(memory.originIsRelay, 'so the other charts can say why they are not there').toBe(true);
     });
   });
 });

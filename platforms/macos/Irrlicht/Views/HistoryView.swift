@@ -133,7 +133,9 @@ struct HistoryView: View {
     // out, also one that is new.
     @State private var machines: [HistoryMachines.Entry] = []
     @State private var deselectedMachines: Set<String> = []
-    @State private var relayProblem = ""
+    /// What the answer on screen says about its machines. It changes with the answer,
+    /// not with the selection, which is ahead of it for a moment.
+    @State private var usageNote: HistoryMachines.Note?
     @State private var machineMemory = HistoryMachineMemory()
 
     init(onClose: @escaping () -> Void, relay: HistoryRelay? = nil, initialTab: HistoryTab = .usage) {
@@ -160,8 +162,7 @@ struct HistoryView: View {
     /// What the chart on screen says about its machines, nil without a relay.
     private var machinesNote: HistoryMachines.Note? {
         guard relay != nil, tab != .quota else { return nil }
-        guard usageRelay != nil else { return .ownOnly }
-        return HistoryMachines.note(machines, deselected: deselectedMachines, chart: chart, problem: relayProblem)
+        return usageRelay == nil ? .ownOnly : usageNote
     }
 
     private struct FetchKey: Equatable {
@@ -627,7 +628,6 @@ struct HistoryView: View {
             await fetchUsage(from: usageRelay)
             return
         }
-        machines = []
         if tab == .autonomy {
             await fetchAutonomy()
             return
@@ -705,7 +705,7 @@ struct HistoryView: View {
             if Task.isCancelled { return }
             machineMemory = memory
             machines = usage.list
-            relayProblem = usage.problem
+            usageNote = HistoryMachines.note(usage.list, deselected: deselectedMachines, chart: chart, problem: usage.problem)
             response = usage.response
             loadFailed = usage.response == nil
             if let r = usage.response, r.group == "project" {

@@ -601,7 +601,7 @@ struct SettingsView: View {
                                 LeadingToggle(
                                     isOn: $useRelayServer,
                                     label: "Relay server",
-                                    info: "Also connect to a relay to see sessions from other machines."
+                                    info: "Also connect to a relay to see sessions from other machines, and their usage in History."
                                 )
 
                                 LeadingToggle(

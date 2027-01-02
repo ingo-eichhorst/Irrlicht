@@ -281,13 +281,15 @@ async function loadMachines(query, relay, memory) {
     // a machine of the relay could be this one, and count twice.
     return { list: machineList({ own: { state: INCLUDED }, relay: { machines: [] } }), problem: 'own_too_old', head: null };
   }
+  // A daemon asks for no token, so the page comes from a relay that does.
+  if (origin.problem === 'refused') memory.originIsRelay = true;
   let own = null;
   let others = remote || origin;
   if (self) own = memory.own = { ...self };
   else if (origin.machines) {
     memory.originIsRelay = true;
     others = { ...origin, machines: [...new Map([...origin.machines, ...(remote?.machines || [])].map((m) => [m.daemon_id, m])).values()] };
-  } else if (origin.problem !== 'refused' && !memory.originIsRelay) own = { ...memory.own, state: 'own_no_answer' };
+  } else if (!memory.originIsRelay) own = { ...memory.own, state: 'own_no_answer' };
   for (const d of relay?.daemons || []) if (!memory.known.some((k) => k.daemon_id === d.daemon_id)) memory.known.push(d);
   if (others.machines) memory.known = others.machines.map(({ daemon_id, daemon_label }) => ({ daemon_id, daemon_label }));
   return {
