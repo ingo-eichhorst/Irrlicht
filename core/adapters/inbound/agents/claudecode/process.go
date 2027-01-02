@@ -54,8 +54,17 @@ func IsInfraArgv(argv []string) bool {
 // It sends no prompt and ends within a second, so nobody sits at it. Only the exact
 // arguments count, all of them and at the end: a claude that a program of the user's
 // drives over the same protocol is a session, and an npm install puts node and the
-// path of its script before them.
+// path of its script before them. The last argument is an empty one, which the reader of
+// /proc on Linux leaves out, so it is left out here on both sides.
 func isLimitsRun(argv []string) bool {
-	args := claudeusage.Args()
+	args := withoutEmptyEnd(claudeusage.Args())
+	argv = withoutEmptyEnd(argv)
 	return len(argv) > len(args) && slices.Equal(argv[len(argv)-len(args):], args)
+}
+
+func withoutEmptyEnd(argv []string) []string {
+	for len(argv) > 0 && argv[len(argv)-1] == "" {
+		argv = argv[:len(argv)-1]
+	}
+	return argv
 }

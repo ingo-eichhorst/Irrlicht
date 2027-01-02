@@ -212,14 +212,17 @@ func TestClaudeModelLimits_NothingWithoutAnAccountThatPays(t *testing.T) {
 	inferred.Metrics.RateLimit.AttributionQuality = "inferred"
 	other := claudeSession("another agent", fableID, "A")
 	other.Adapter = "pi"
-	s := newClaudeSweep(t, unconfirmed, noReading, inferred, other)
+	// Resumed with an API key: the reading is from before that.
+	byok := claudeSession("an API key now", fableID, "A")
+	byok.Metrics.BillingArrangement = session.BillingArrangementBYOK
+	s := newClaudeSweep(t, unconfirmed, noReading, inferred, other, byok)
 	s.sessions.all = append(s.sessions.all, &session.SessionState{SessionID: "no metrics", Adapter: "claude-code"}, nil)
 	s.tick()
 	for range 10 {
-		s.turn(unconfirmed, noReading, inferred, other)
+		s.turn(unconfirmed, noReading, inferred, other, byok)
 	}
 	s.expectRuns(t, "ten turns of each", 0)
-	expectShown(t, "ten turns", map[*session.SessionState]string{unconfirmed: "", noReading: "", inferred: "", other: ""})
+	expectShown(t, "ten turns", map[*session.SessionState]string{unconfirmed: "", noReading: "", inferred: "", other: "", byok: ""})
 }
 
 // TestClaudeModelLimits_NothingWithoutThePermission, and a revoke takes it back.
@@ -383,6 +386,56 @@ func TestClaudeModelLimits_AFailureShowsNothingNew(t *testing.T) {
 		hour()
 	}
 	expectShown(t, "a day of failures", map[*session.SessionState]string{st: ""})
+}
+
+// TestClaudeModelLimits_ALimitOutlivesTheDaemon: a daemon that starts knows nothing but
+// what its sessions show, and runs claude for none that is idle.
+func TestClaudeModelLimits_ALimitOutlivesTheDaemon(t *testing.T) {
+	st, other := claudeSession("fable", fableID, "A"), claudeSession("another account", fableID, "B")
+	before := newClaudeSweep(t, st)
+	before.tick()
+	before.turn(st)
+
+	s := newClaudeSweep(t, st, other)
+	s.clock = before.clock
+	s.answer = func(string) (string, error) { return failedRun(0) }
+	s.tick()
+	s.wait(60)
+	s.expectRuns(t, "an idle hour", 0)
+	expectShown(t, "an idle hour", map[*session.SessionState]string{st: "Fable 7%", other: ""})
+	s.turn(st)
+	s.expectRuns(t, "a turn", 1)
+	expectShown(t, "a failed run", map[*session.SessionState]string{st: "Fable 7%"})
+	s.wait(24 * 60)
+	expectShown(t, "a day", map[*session.SessionState]string{st: ""})
+
+	st.Metrics.ModelLimits = []session.ModelLimit{{Name: "Fable", UsedPercent: 7, ResetsAt: s.clock.Add(time.Hour).Unix(), SampledAt: s.clock.Unix()}}
+	revoked := newClaudeSweep(t, st)
+	revoked.clock, revoked.granted = s.clock, false
+	revoked.tick()
+	expectShown(t, "a start without the permission", map[*session.SessionState]string{st: ""})
+}
+
+// TestClaudeModelLimits_AnAnswerThatIsHalfUnderstood shows that half, keeps the earlier
+// figure for the other, and says so once.
+func TestClaudeModelLimits_AnAnswerThatIsHalfUnderstood(t *testing.T) {
+	fable, opus := claudeSession("fable", fableID, "A"), claudeSession("opus", opusID, "A")
+	s := newClaudeSweep(t, fable, opus)
+	s.answer = func(string) (string, error) {
+		return strings.Replace(limitsAnswer(s.clock, "Fable", 7), "]}", ","+strings.TrimPrefix(limitsAnswer(s.clock, "Opus", 50), `{"limits":[`), 1), nil
+	}
+	s.tick()
+	s.turn(fable)
+	expectShown(t, "the first answer", map[*session.SessionState]string{fable: "Fable 7%", opus: "Opus 50%"})
+	s.answer = func(string) (string, error) {
+		return strings.Replace(limitsAnswer(s.clock, "Fable", 9), "]}", `],"not_understood":true}`, 1), nil
+	}
+	for range 11 {
+		s.turn(fable)
+	}
+	s.expectRuns(t, "11 minutes of turns", 3)
+	expectShown(t, "an answer without Opus", map[*session.SessionState]string{fable: "Fable 9%", opus: "Opus 50%"})
+	s.expectLog(t, "a form Irrlicht does not know")
 }
 
 // TestClaudeModelLimits_ALimitThatIsGoneIsTakenAway: an answer without it is an answer.

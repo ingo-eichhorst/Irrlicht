@@ -118,7 +118,7 @@ func newClaudeDaemon(t *testing.T, mode, folder, account string, claude claudeSc
 		Metrics: agentwiring.BuildMetricsCollector(agents.All()), Broadcaster: push, Version: "test",
 	})
 	d.perms = services.NewPermissionService(services.PermissionServiceDeps{
-		Agents: []agent.Agent{claudeusage.PermissionDeclaration(usage.Start, usage.Stop), claudecode.AccountPermissionDeclaration()},
+		Agents: []agent.Agent{claudeusage.PermissionDeclaration(usage.Start, usage.Stop), claudecode.AccountPermissionDeclaration(), statusLineFeed()},
 		Store:  filesystem.NewPermissionStore(filepath.Join(d.home, "permissions")), Push: push, Log: d.log, Mode: mode,
 	})
 	d.perms.Start(context.Background())
@@ -128,6 +128,15 @@ func newClaudeDaemon(t *testing.T, mode, folder, account string, claude claudeSc
 	d.http = httptest.NewServer(mux)
 	t.Cleanup(d.http.Close)
 	return d
+}
+
+// statusLineFeed is the Claude Code adapter with its status line permission alone, which
+// here changes no settings file.
+func statusLineFeed() agent.Agent {
+	a := claudecode.Agent()
+	a.Permissions = slices.DeleteFunc(slices.Clone(a.Permissions), func(p agent.Permission) bool { return p.Key != claudecode.PermissionKeyStatusline })
+	a.Permissions[0].Apply, a.Permissions[0].Remove = nil, nil
+	return a
 }
 
 // signIn writes what claude notes about its login: for account, in folder.
@@ -182,9 +191,11 @@ func (d *claudeDaemon) answer(name, key string, grant bool) {
 	}
 }
 
-func (d *claudeDaemon) answerBoth(grant bool) {
-	d.answer(claudeusage.Name, agent.AccountAPIPermissionKey, grant)
-	d.answer(claudecode.AccountName, claudecode.PermissionKeyAccount, grant)
+// grantAll gives the three permissions that a limit needs.
+func (d *claudeDaemon) grantAll() {
+	d.answer(claudeusage.Name, agent.AccountAPIPermissionKey, true)
+	d.answer(claudecode.AccountName, claudecode.PermissionKeyAccount, true)
+	d.answer(claudecode.AdapterName, claudecode.PermissionKeyStatusline, true)
 }
 
 // tick runs one sweep and returns the limits the API then serves, by session.
@@ -239,7 +250,8 @@ func TestClaudeModelLimits_EndToEnd(t *testing.T) {
 	}{
 		{"before any answer", func() {}, 0, false},
 		{"granted without the account", func() { d.answer(claudeusage.Name, agent.AccountAPIPermissionKey, true) }, 0, false},
-		{"the account granted too", func() { d.answer(claudecode.AccountName, claudecode.PermissionKeyAccount, true) }, 1, true},
+		{"the account granted too", func() { d.answer(claudecode.AccountName, claudecode.PermissionKeyAccount, true) }, 0, false},
+		{"and the status line", func() { d.answer(claudecode.AdapterName, claudecode.PermissionKeyStatusline, true) }, 1, true},
 		{"another turn", func() {}, 1, true},
 		{"revoked", func() { d.answer(claudeusage.Name, agent.AccountAPIPermissionKey, false) }, 1, false},
 		{"granted again within 5 minutes", func() { d.answer(claudeusage.Name, agent.AccountAPIPermissionKey, true) }, 1, false},
@@ -301,7 +313,7 @@ func TestClaudeModelLimits_AFolderOfItsOwn(t *testing.T) {
 		claude := answeringClaude(t, time.Now().Add(24*time.Hour), percent)
 		d := newClaudeDaemon(t, config.PermissionModeAsk, folder, "acct-"+folder, claude)
 		d.session("s", folder, "claude-fable-5-2", "acct-"+folder)
-		d.answerBoth(true)
+		d.grantAll()
 		d.tick()
 		d.turn("s")
 		if got := d.tick()["s"]; len(got) != 1 || got[0].UsedPercent != float64(percent) {
@@ -332,7 +344,7 @@ func TestClaudeModelLimits_RevokeEndsARunningClaude(t *testing.T) {
 	claude := newClaudeScript(t, "exec sleep 60")
 	d := newClaudeDaemon(t, config.PermissionModeAsk, "", "acct-1", claude)
 	d.session("s", "", "claude-fable-5-2", "acct-1")
-	d.answerBoth(true)
+	d.grantAll()
 	d.tick()
 	d.turn("s")
 	ended := make(chan struct{})
@@ -357,7 +369,7 @@ func TestClaudeModelLimits_AFailureIsOneLine(t *testing.T) {
 	} {
 		d := newClaudeDaemon(t, config.PermissionModeAsk, "", "acct-1", newClaudeScript(t, body))
 		d.session("s", "", "claude-fable-5-2", "acct-1")
-		d.answerBoth(true)
+		d.grantAll()
 		d.tick()
 		d.log.lines = nil
 		for range 3 {

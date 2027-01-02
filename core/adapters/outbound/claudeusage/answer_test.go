@@ -67,7 +67,7 @@ func model(name any) map[string]any {
 }
 
 // TestKeep_ARowIsWholeOrNotKept: nothing that is missing is filled in, and a row that
-// is not understood does not take a good one with it.
+// is not understood does not take a good one with it, and is not forgotten either.
 func TestKeep_ARowIsWholeOrNotKept(t *testing.T) {
 	for name, c := range map[string]struct {
 		edit     map[string]any
@@ -101,8 +101,15 @@ func TestKeep_ARowIsWholeOrNotKept(t *testing.T) {
 			t.Errorf("%s: kept %s, %v, want an empty list", name, body, err)
 		}
 		body, err = Keep([]byte(`{"rate_limits_available":true,"rate_limits":{"limits":[` + bad + `,` + row(t, nil) + `]}}`))
-		if want := `{"limits":[{"name":"Fable","percent":40,"resets_at":"2027-01-09T07:00:00Z"}]}`; err != nil || string(body) != want {
+		want, wantErr := `{"limits":[{"name":"Fable","percent":40,"resets_at":"2027-01-09T07:00:00Z"}]}`, error(nil)
+		if c.forModel {
+			want, wantErr = strings.TrimSuffix(want, "}")+`,"not_understood":true}`, ErrNotUnderstood
+		}
+		if err != nil || string(body) != want {
 			t.Errorf("%s, beside a good row: kept %s, %v, want %s", name, body, err, want)
+		}
+		if limits, err := Limits(body, sampled); !errors.Is(err, wantErr) || len(limits) != 1 || limits[0].UsedPercent != 40 {
+			t.Errorf("%s, beside a good row: limits = %+v, %v, want the good one and %v", name, limits, err, wantErr)
 		}
 	}
 }
@@ -146,8 +153,8 @@ func TestLimits_TwoModelsAndTheirResets(t *testing.T) {
 		{Name: "Fable", UsedPercent: 12.5, WindowMinutes: 10080, ResetsAt: sampled.Unix() + 1, SampledAt: sampled.Unix()},
 		{Name: "Opus", UsedPercent: 100, WindowMinutes: 10080, ResetsAt: sampled.Unix() + 7*24*3600, SampledAt: sampled.Unix()},
 	}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("limits = %+v, %v, want %+v", got, err, want)
+	if !errors.Is(err, ErrNotUnderstood) || !slices.Equal(got, want) {
+		t.Errorf("limits = %+v, %v, want %+v and ErrNotUnderstood for the other three", got, err, want)
 	}
 	if got, err := Limits([]byte(`{"limits":[{"name":"Fable","percent":5,"resets_at":"`+at(0)+`"}]}`), sampled); !errors.Is(err, ErrNotUnderstood) {
 		t.Errorf("limits = %+v, %v for one that was reset already, want ErrNotUnderstood", got, err)

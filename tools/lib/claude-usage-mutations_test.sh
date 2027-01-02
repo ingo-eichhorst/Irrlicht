@@ -11,6 +11,7 @@
 #   C1 the sweep not asking for the grant; end to end
 #   C2 grant-all granting the permission; end to end
 #   C3 the daemon offering the row and not starting the sweep
+#   C4 the sweep not asking for the status line's permission; end to end
 # Phase 2 — the run of claude
 #   A1 the daemon's whole environment passed on, API keys among it
 #   A2 the user's settings loaded, and with them the hooks
@@ -21,14 +22,17 @@
 #   A7 the default folder named to claude, which then looks for another login
 # Phase 3 — the daemon's own run is no session
 #   O1 in the scanner and in the search for a session's process
+#   O2 as the process table of Linux shows it
 # Phase 4 — which limits
 #   L1 a kind of limit that is not known taken for a weekly one
 #   L2 a limit without a share shown as 0 %
+#   L3 a limit that is not understood forgotten beside a good one
 # Phase 5 — which session
 #   S1 a limit bound to every session
 #   S2 a folder that is signed in to another account
 #   S3 the login changed while claude ran
 #   S4 a session whose account is not confirmed
+#   S5 a session that changed to an API key
 # Phase 6 — how often
 #   T1 claude started again sooner than after 5 minutes
 #   T2 claude started for a session that nobody uses
@@ -133,6 +137,7 @@ ACCOUNT_GO="core/adapters/inbound/agents/claudecode/account.go"
 USAGE_PKG="./core/adapters/outbound/claudeusage/"
 SERVICES_PKG="./core/application/services/"
 DAEMON_PKG="./core/cmd/irrlichd/"
+CLAUDECODE_PKG="./core/adapters/inbound/agents/claudecode/"
 
 # ── Phase 1 ─────────────────────────────────────────────────────────────────
 
@@ -140,11 +145,21 @@ DAEMON_PKG="./core/cmd/irrlichd/"
 assert_go_test_goes_red \
   "C1 a sweep that does not ask for the grant runs claude unasked" \
   "$EFFECTS_GO" \
-  $'\t\t\treturn perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey)\n' \
-  $'\t\t\treturn perms != nil || perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey) // mutated (#2410 fixture)\n' \
+  $'\t\t\treturn perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey) &&\n' \
+  $'\t\t\treturn (true || perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey)) && // mutated (#2410 fixture)\n' \
   "$DAEMON_PKG" \
   "TestClaudeModelLimits_EndToEnd" \
   'revoked: a limit is shown'
+
+# C4: the consent text says that claude does not run without the status line.
+assert_go_test_goes_red \
+  "C4 claude runs although the status line is not switched on" \
+  "$EFFECTS_GO" \
+  $'\t\t\t\tperms.Granted(claudecode.AdapterName, claudecode.PermissionKeyStatusline)\n' \
+  $'\t\t\t\t(true || perms.Granted(claudecode.AdapterName, claudecode.PermissionKeyStatusline)) // mutated (#2410 fixture)\n' \
+  "$DAEMON_PKG" \
+  "TestClaudeModelLimits_EndToEnd" \
+  'the account granted too: a limit is shown'
 
 # C2: a grant-all daemon is the recording rig; nobody gave their word there.
 assert_go_test_goes_red \
@@ -250,6 +265,16 @@ assert_go_test_goes_red \
   "TestClaudeModelLimits_OwnRunIsNoSession" \
   'the scanner made a row for the daemon'
 
+# O2: on Linux the empty last argument is not read.
+assert_go_test_goes_red \
+  "O2 the run of the daemon is a session on Linux" \
+  "$PROCESS_GO" \
+  $'\targs := withoutEmptyEnd(claudeusage.Args())\n' \
+  $'\targs := claudeusage.Args() // mutated (#2410 fixture)\n' \
+  "$CLAUDECODE_PKG" \
+  "TestIsInfraArgv" \
+  'run_as_Linux_reads_it'
+
 # ── Phase 4 ─────────────────────────────────────────────────────────────────
 
 # L1: nothing says how long the window of a new kind is.
@@ -271,6 +296,16 @@ assert_go_test_goes_red \
   "$USAGE_PKG" \
   "TestKeep_ARowIsWholeOrNotKept" \
   'no share: kept'
+
+# L3: the log says why a limit is missing, also when another one is there.
+assert_go_test_goes_red \
+  "L3 nothing says that one of two limits was not understood" \
+  "$ANSWER_GO" \
+  $'\t\tkept.NotUnderstood = kept.NotUnderstood || (forModel && !ok)\n' \
+  $'\t\tkept.NotUnderstood = forModel && !ok // mutated (#2410 fixture)\n' \
+  "$USAGE_PKG" \
+  "TestKeep_ARowIsWholeOrNotKept" \
+  'beside a good row: kept'
 
 # ── Phase 5 ─────────────────────────────────────────────────────────────────
 
@@ -298,8 +333,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S3 an answer counts although the login changed while claude ran" \
   "$SWEEP_GO" \
-  $'err == nil && (!ok || after.Ref != account) {\n' \
-  $'err == nil && !ok && after.Ref != account { // mutated (#2410 fixture)\n' \
+  $'; !ok || after.Ref != account {\n' \
+  $'; !ok && after.Ref != account { // mutated (#2410 fixture)\n' \
   "$SERVICES_PKG" \
   "TestClaudeModelLimits_AFolderWithAnotherLogin" \
   'a switch of the account during the run: session fable shows "Fable 99%"'
@@ -308,8 +343,18 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S4 a session whose account is not confirmed shows a limit" \
   "$SWEEP_GO" \
-  $'\tif reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed {\n' \
-  $'\tif reading == nil { // mutated (#2410 fixture)\n' \
+  $'\tif reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed ||\n' \
+  $'\tif reading == nil || // mutated (#2410 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestClaudeModelLimits_NothingWithoutAnAccountThatPays" \
+  'after ten turns of each claude ran 2 times, want 0'
+
+# S5: the reading such a session has is from before.
+assert_go_test_goes_red \
+  "S5 a session that changed to an API key shows a limit" \
+  "$SWEEP_GO" \
+  $'\t\tst.Metrics.BillingArrangement == session.BillingArrangementBYOK {\n' \
+  $'\t\tst.Metrics.BillingArrangement == session.BillingArrangementBYOK+"x" { // mutated (#2410 fixture)\n' \
   "$SERVICES_PKG" \
   "TestClaudeModelLimits_NothingWithoutAnAccountThatPays" \
   'after ten turns of each claude ran 2 times, want 0'

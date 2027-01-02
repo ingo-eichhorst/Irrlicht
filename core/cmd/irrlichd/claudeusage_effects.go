@@ -65,7 +65,9 @@ func (u claudeUsage) withLoginOf(identityFile string) outbound.AccountQuotaTrans
 const claudeModelLimitsSweepInterval = time.Minute
 
 // sweeper builds the sweep over these parts, gated on the permission as perms reports
-// it. logins has a gate of its own, the consent to identify the account.
+// it, and on the one for the status line, whose readings show who pays: a session keeps
+// its last reading when that is turned off. logins has a gate of its own, the consent to
+// identify the account.
 func (u claudeUsage) sweeper(detector *services.SessionDetector, repo outbound.SessionRepository, logins outbound.SessionAccountReader, perms *services.PermissionService, logger outbound.Logger) *services.ClaudeModelLimitsSweeper {
 	return services.NewClaudeModelLimitsSweeper(services.ClaudeModelLimitsSweeperDeps{
 		Sessions: repo,
@@ -74,7 +76,8 @@ func (u claudeUsage) sweeper(detector *services.SessionDetector, repo outbound.S
 		Logins:   logins,
 		Program:  u.withLoginOf,
 		Granted: func() bool {
-			return perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey)
+			return perms.Granted(claudeusage.Name, agent.AccountAPIPermissionKey) &&
+				perms.Granted(claudecode.AdapterName, claudecode.PermissionKeyStatusline)
 		},
 		Grants:   u.grants.Load,
 		Adapter:  claudecode.AdapterName,

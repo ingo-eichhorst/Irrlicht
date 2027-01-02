@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -59,9 +60,9 @@ const (
 	maxOutputBytes = 256 << 10
 )
 
-// programPath is the PATH claude gets: the folders it is looked for in, because an
-// npm install of it can be a script that starts the node beside it. It never gets the
-// daemon's PATH, which others can set.
+// programPath is the PATH claude gets, with the folder that claude itself is in after
+// it, because an npm install of it can be a script that starts the node beside it. It
+// never gets the daemon's PATH, which others can set.
 const programPath = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"
 
 // passedOn are the variables claude gets from the daemon's environment when they are
@@ -182,16 +183,17 @@ func (p Program) run(ctx context.Context, claude string) (json.RawMessage, error
 func (p Program) command(ctx context.Context, claude string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, claude, Args()...)
 	cmd.Dir = p.WorkDir
-	cmd.Env = p.environment(os.Environ())
+	cmd.Env = p.environment(filepath.Dir(claude), os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = endGrace
 	return cmd
 }
 
-// environment is the part of env that claude gets, and what Irrlicht sets.
-func (p Program) environment(env []string) []string {
-	kept := append([]string{"PATH=" + programPath}, quiet...)
+// environment is the part of env that claude gets, which is in folder, and what
+// Irrlicht sets.
+func (p Program) environment(folder string, env []string) []string {
+	kept := append([]string{"PATH=" + programPath + ":" + folder}, quiet...)
 	if p.ConfigDir != "" {
 		kept = append(kept, configDirVariable+"="+p.ConfigDir)
 	}

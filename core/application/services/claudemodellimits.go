@@ -65,13 +65,14 @@ type ClaudeModelLimitsSweeperDeps struct {
 // line gives that only to a session that the subscription pays for, and the
 // AccountBinder names the account on it. So a session on an API key, one without a
 // status line, and one whose account is not confirmed show none, and claude does not
-// run for them.
+// run for them. A session that changes to an API key keeps its old reading, so that is
+// asked for too.
 type ClaudeModelLimitsSweeper struct {
 	deps ClaudeModelLimitsSweeperDeps
 	// The rest is touched only from the sweep goroutine.
 	used   map[string]sessionUse           // every session of the last tick, nil before the first
 	ran    map[string]time.Time            // when the last run of claude for an account ended
-	known  map[string][]session.ModelLimit // the last good answer about an account
+	known  map[string][]session.ModelLimit // what the last answers said about an account
 	failed map[string]string               // what was last logged about an account
 	grants int64                           // the grant that known and failed belong to
 	// listFailing marks a session-listing streak, which is logged once.
@@ -108,6 +109,7 @@ func (s *ClaudeModelLimitsSweeper) RunOnce(ctx context.Context) {
 	if !ok {
 		return
 	}
+	first := s.used == nil
 	s.noteUse(sessions)
 	if n := s.deps.Grants(); !s.deps.Granted() || n != s.grants {
 		s.grants = n
@@ -115,6 +117,9 @@ func (s *ClaudeModelLimitsSweeper) RunOnce(ctx context.Context) {
 		clear(s.failed)
 	}
 	if s.deps.Granted() {
+		if first {
+			s.takeOver(sessions)
+		}
 		for account, st := range s.accountsInUse(sessions) {
 			s.ask(ctx, account, st)
 			// A daemon that stops during the run changes nothing.
@@ -126,6 +131,30 @@ func (s *ClaudeModelLimitsSweeper) RunOnce(ctx context.Context) {
 	for _, st := range sessions {
 		s.show(st)
 	}
+}
+
+// takeOver makes known what the sessions show when the daemon starts. An idle session
+// is no reason to run claude, so nothing else would bring its limit back.
+func (s *ClaudeModelLimitsSweeper) takeOver(sessions []*session.SessionState) {
+	for _, st := range sessions {
+		if account := s.accountOf(st); account != "" {
+			s.known[account] = newerLimits(s.known[account], st.Metrics.ModelLimits)
+		}
+	}
+}
+
+// newerLimits is known with more put over it, by name, where more is not older.
+func newerLimits(known, more []session.ModelLimit) []session.ModelLimit {
+	all := slices.Clone(known)
+	for _, l := range more {
+		switch i := slices.IndexFunc(all, func(k session.ModelLimit) bool { return k.Name == l.Name }); {
+		case i < 0:
+			all = append(all, l)
+		case all[i].SampledAt <= l.SampledAt:
+			all[i] = l
+		}
+	}
+	return all
 }
 
 // list is every live session. ok is false when they could not be listed, which is
@@ -193,14 +222,16 @@ func (s *ClaudeModelLimitsSweeper) accountOf(st *session.SessionState) string {
 		return ""
 	}
 	reading := listedProviderSnapshot(st, session.ProviderAnthropic)
-	if reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed {
+	if reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed ||
+		st.Metrics.BillingArrangement == session.BillingArrangementBYOK {
 		return ""
 	}
 	return reading.ConfirmedAccountRef
 }
 
 // ask has claude run for account when it is time, and keeps a good answer. A failure
-// keeps the earlier one: how long that is shown is session.ModelLimitsOf's. st is a
+// keeps the earlier one, and so does an answer that is understood in part, for the rest
+// of it: how long that is shown is session.ModelLimitsOf's. st is a
 // session of the account. Its folder must be signed in to the account before and after
 // the run, because the answer does not say whose it is.
 func (s *ClaudeModelLimitsSweeper) ask(ctx context.Context, account string, st *session.SessionState) {
@@ -234,12 +265,13 @@ func (s *ClaudeModelLimitsSweeper) ask(ctx context.Context, account string, st *
 	if err == nil {
 		limits, err = claudeusage.Limits(obs.Body, obs.FetchedAt)
 	}
-	if after, ok := s.deps.Logins.ReadHomeAccount(st); err == nil && (!ok || after.Ref != account) {
-		err = errors.New("the folder was signed in to another account during the run")
+	if after, ok := s.deps.Logins.ReadHomeAccount(st); !ok || after.Ref != account {
+		limits, err = nil, errors.New("the folder was signed in to another account during the run")
 	}
-	if err == nil {
-		s.known[account] = limits
+	if err != nil {
+		limits = newerLimits(s.known[account], limits)
 	}
+	s.known[account] = limits
 	s.logOutcome(account, err)
 }
 

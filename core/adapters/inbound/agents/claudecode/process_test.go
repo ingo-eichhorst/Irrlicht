@@ -47,6 +47,12 @@ func TestIsInfraArgv(t *testing.T) {
 			want: true,
 		},
 		{
+			// The Linux argument reader cuts off an empty argument at the end.
+			name: "Irrlicht's own run as Linux reads it",
+			argv: append([]string{"claude"}, claudeusage.Args()[:len(claudeusage.Args())-1]...),
+			want: true,
+		},
+		{
 			name: "a claude that the user's own program drives over the same protocol is NOT excluded",
 			argv: []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
 			want: false,

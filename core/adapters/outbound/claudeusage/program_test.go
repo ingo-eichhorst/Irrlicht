@@ -121,7 +121,7 @@ func TestProgram_AsksOneQuestion(t *testing.T) {
 		t.Errorf("claude ran in %q, want Irrlicht's own folder %q", cwd, work)
 	}
 	env := strings.Split(recorded(t, dir, "env"), "\n")
-	for _, want := range []string{"HOME=" + home, "PATH=" + programPath, "HTTPS_PROXY=http://proxy:3128", "LC_ALL=C",
+	for _, want := range []string{"HOME=" + home, "PATH=" + programPath + ":" + dir, "HTTPS_PROXY=http://proxy:3128", "LC_ALL=C",
 		"CLAUDE_CONFIG_DIR=/home/of/a second account", "DISABLE_AUTOUPDATER=1", "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("claude did not get %s", want)

@@ -16,7 +16,7 @@ var (
 	ErrNoPlan = errors.New("claude is not signed in with a subscription")
 	// ErrNoLimits: claude has a subscription, but could not read its limits just now.
 	ErrNoLimits = errors.New("claude could not read the limits of the subscription")
-	// ErrNotUnderstood: the answer has a limit for a model, and none that can be read.
+	// ErrNotUnderstood: the answer has a limit for a model that cannot be read.
 	ErrNotUnderstood = errors.New("the answer of claude has limits for models in a form Irrlicht does not know")
 )
 
@@ -48,9 +48,11 @@ type rowJSON struct {
 	} `json:"scope"`
 }
 
-// keptJSON is all that is kept of an answer: the limits for single models.
+// keptJSON is all that is kept of an answer: the limits for single models, and whether
+// there was one more that could not be read.
 type keptJSON struct {
-	Limits []keptLimit `json:"limits"`
+	Limits        []keptLimit `json:"limits"`
+	NotUnderstood bool        `json:"not_understood,omitempty"`
 }
 
 type keptLimit struct {
@@ -72,15 +74,15 @@ func Keep(answer []byte) ([]byte, error) {
 	case a.RateLimits == nil || a.RateLimits.Limits == nil:
 		return nil, ErrNoLimits
 	}
-	kept, notUnderstood := keptJSON{Limits: []keptLimit{}}, false
+	kept := keptJSON{Limits: []keptLimit{}}
 	for _, raw := range *a.RateLimits.Limits {
 		limit, forModel, ok := keep(raw)
 		if ok {
 			kept.Limits = append(kept.Limits, limit)
 		}
-		notUnderstood = notUnderstood || (forModel && !ok)
+		kept.NotUnderstood = kept.NotUnderstood || (forModel && !ok)
 	}
-	if len(kept.Limits) == 0 && notUnderstood {
+	if len(kept.Limits) == 0 && kept.NotUnderstood {
 		return nil, ErrNotUnderstood
 	}
 	return json.Marshal(kept)
@@ -109,8 +111,8 @@ func keep(raw json.RawMessage) (limit keptLimit, forModel, ok bool) {
 }
 
 // Limits are the limits in body, which is what Keep kept. One that was reset before
-// the answer came, or that ends further ahead than any window lasts, is left out, and
-// where that leaves none, the answer is not understood.
+// the answer came, or that ends further ahead than any window lasts, is left out. When
+// one was left out, here or by Keep, the others come with ErrNotUnderstood.
 func Limits(body []byte, fetchedAt time.Time) ([]session.ModelLimit, error) {
 	var kept keptJSON
 	if json.Unmarshal(body, &kept) != nil || kept.Limits == nil {
@@ -120,6 +122,7 @@ func Limits(body []byte, fetchedAt time.Time) ([]session.ModelLimit, error) {
 	for _, l := range kept.Limits {
 		reset, err := time.Parse(time.RFC3339, l.ResetsAt)
 		if err != nil || !reset.After(fetchedAt) || session.ResetTooFarAhead(reset.Unix(), fetchedAt) {
+			kept.NotUnderstood = true
 			continue
 		}
 		limits = append(limits, session.ModelLimit{
@@ -127,8 +130,8 @@ func Limits(body []byte, fetchedAt time.Time) ([]session.ModelLimit, error) {
 			ResetsAt: reset.Unix(), SampledAt: fetchedAt.Unix(),
 		})
 	}
-	if len(limits) == 0 && len(kept.Limits) > 0 {
-		return nil, ErrNotUnderstood
+	if kept.NotUnderstood {
+		return limits, ErrNotUnderstood
 	}
 	return limits, nil
 }
