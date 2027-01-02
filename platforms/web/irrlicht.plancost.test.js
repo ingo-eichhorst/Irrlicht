@@ -74,7 +74,8 @@ const openSettings = async () => { $('#settings-toggle').click(); await settle()
 
 beforeAll(async () => {
   const html = readFileSync(join(WEB_DIR, 'index.html'), 'utf8')
-  document.body.innerHTML = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1].replace(/<script[\s\S]*?<\/script>/g, '')
+  // A script set through innerHTML never runs; irrlicht.js is imported below.
+  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML
   global.fetch = (url, init) => daemon.answer(String(url), init)
   // jsdom draws nothing: a context that takes every call the history chart makes.
   const canvas = new Proxy({}, { get: (_, key) => (key === 'measureText' ? () => ({ width: 0 }) : () => ({ addColorStop() {} })), set: () => true })
