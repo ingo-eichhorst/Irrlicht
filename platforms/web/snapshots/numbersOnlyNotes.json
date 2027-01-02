@@ -1,0 +1,11 @@
+{
+  "about": "What each client says about a numbers-only session (#2372), by the daemon's reason code in numbers_only. Read by the tests of the web dashboard, the macOS app and the Claude Code panel.",
+  "notes": {
+    "folder": "Numbers only: its folder is on your numbers-only list",
+    "parent": "Numbers only: the session that started it is numbers-only",
+    "unknown": "Numbers only: Irrlicht does not know its folder yet",
+    "settings": "Numbers only: Irrlicht could not read your numbers-only list",
+    "from-a-later-daemon": "Numbers only",
+    "toString": "Numbers only"
+  }
+}

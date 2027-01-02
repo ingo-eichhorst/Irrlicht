@@ -244,6 +244,11 @@ type SessionState struct {
 	// View bg agent living in the daemon pool). Nil for normal sessions (#744).
 	Background *BackgroundAgent `json:"background,omitempty"`
 
+	// NumbersOnly says that Irrlicht keeps no text of this session's
+	// conversation, and why: one of the NumbersOnly* reasons (#2372). Empty for
+	// every other session. Written by the services package's NumbersOnlyGate.
+	NumbersOnly string `json:"numbers_only,omitempty"`
+
 	// ParentSessionID links a subagent session to its spawning parent session.
 	// Derived from file path or heuristic matching in SessionDetector.
 	ParentSessionID string `json:"parent_session_id,omitempty"`
@@ -251,6 +256,11 @@ type SessionState struct {
 	// Subagents holds the aggregate state of all child sessions.
 	// Nil when this session has no children.
 	Subagents *subagentSummary `json:"subagents,omitempty"`
+
+	// Refs are labels another program put on the session, such as the agent or
+	// the run that owns it (#2373). A subagent has those of its parent. Left
+	// out when there are none.
+	Refs Refs `json:"refs,omitempty"`
 
 	// DaemonVersion records which irrlichd version created this session,
 	// enabling future data migrations when the schema evolves.

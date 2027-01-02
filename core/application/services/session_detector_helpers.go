@@ -111,6 +111,15 @@ func (d *SessionDetector) forgetSessionScopedState(sessionID string) {
 	d.idleMu.Lock()
 	delete(d.idleProjectRetryAttempts, sessionID)
 	d.idleMu.Unlock()
+
+	d.observeEnd(sessionID)
+}
+
+// observeEnd tells the transition observer that sessionID is gone (#2373).
+func (d *SessionDetector) observeEnd(sessionID string) {
+	if d.transitions != nil {
+		d.transitions(sessionID, "", "", time.Now())
+	}
 }
 
 // broadcast sends a push notification if a broadcaster is configured. For
@@ -232,6 +241,7 @@ func (d *SessionDetector) retirePreSession(sid, newSessionID, adapter, projectDi
 		d.pidMgr.onSessionSuperseded(sid, newSessionID)
 	}
 	_ = d.repo.Delete(sid)
+	d.observeEnd(sid)
 	adapterName := adapter
 	if state != nil {
 		adapterName = state.Adapter

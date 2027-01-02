@@ -68,6 +68,11 @@ type snapshotRow struct {
 	CumOut             int64   `json:"cum_out,omitempty"`
 	CumRead            int64   `json:"cum_read,omitempty"`
 	CumCreate          int64   `json:"cum_create,omitempty"`
+	// Refs are the session's labels by name when the row was written (#2373).
+	// Left out when it had none, as in every row written before this field
+	// existed. Their sources are on the session only: every scan decodes every
+	// row, and no filter asks for a source.
+	Refs map[string]string `json:"refs,omitempty"`
 	// Account, Share and Uncovered are SessionState.PlanUsage (issue #2369):
 	// the subscription account (session.PlanAccount.Key), the cumulative share
 	// of a month of its plan, and the part of Cost no share stands for. Empty
@@ -261,6 +266,7 @@ func (t *CostTracker) newRow(state *session.SessionState, ts int64) snapshotRow 
 		CumOut:             m.CumOutputTokens,
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
+		Refs:               state.Refs.Values(),
 	}
 	if state.PlanUsage != nil {
 		row.setPlanUsage(state.PlanUsage)
@@ -282,6 +288,15 @@ func (r snapshotRow) samePlanUsage(other snapshotRow) bool {
 // No-ops on sessions without metrics or a project name — nothing useful to
 // store.
 func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
+	return t.appendSnapshot(state, costWriteInterval)
+}
+
+// FlushSnapshot is RecordSnapshot without the wait since the last row.
+func (t *CostTracker) FlushSnapshot(state *session.SessionState) error {
+	return t.appendSnapshot(state, 0)
+}
+
+func (t *CostTracker) appendSnapshot(state *session.SessionState, minInterval time.Duration) error {
 	if state == nil || state.Metrics == nil || projectKey(state.ProjectName) == "" {
 		return nil
 	}
@@ -298,7 +313,7 @@ func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
 			prev.CumRead == row.CumRead &&
 			prev.CumCreate == row.CumCreate &&
 			prev.Model == row.Model
-		return !unchanged && row.TS-prev.TS >= int64(costWriteInterval/time.Second)
+		return !unchanged && row.TS-prev.TS >= int64(minInterval/time.Second)
 	})
 }
 

@@ -34,6 +34,10 @@ type SeriesQuery struct {
 	Projects      []string // cross-filter: keep only these projects (empty = all)
 	Providers     []string // cross-filter: keep only these providers (empty = all)
 	TokenTypes    []string // cross-filter: sum only these token kinds (empty = all)
+	// Refs keeps only what was spent under these refs (empty = all). A row whose
+	// refs do not match still moves its session's baseline, because a session's
+	// refs can change while it runs (#2373).
+	Refs session.RefFilter
 	// PlanBasis measures the cost metric on the plan basis (issue #2369): the
 	// share of a subscription's price wherever a session has one. Tokens and
 	// CO2 ignore it, and so does a tracker without a PlanPricer.
@@ -99,6 +103,16 @@ type CostTracker interface {
 	// written at once. Implementations may no-op when state lacks metrics or a
 	// project name.
 	RecordSnapshot(state *session.SessionState) error
+
+	// FlushSnapshot is RecordSnapshot without the debounce interval. It is for
+	// the moment before a session's refs change, so that what it has cost so far
+	// stays with the refs it had (#2373).
+	FlushSnapshot(state *session.SessionState) error
+
+	// RefCostsInWindows is CostsInWindows for what was spent under the refs of
+	// filter. A share of a subscription counts under the refs the session has
+	// when the share comes in, which is after the cost that caused it.
+	RefCostsInWindows(windowSeconds map[string]int64, filter session.RefFilter) (WindowCosts, error)
 
 	// RecordPlanUsage appends a row for a session the daemon has already
 	// removed, which got a share of its subscription afterwards (issue #2369).

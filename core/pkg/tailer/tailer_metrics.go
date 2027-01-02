@@ -20,6 +20,9 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	t.accumulateTokens(parsed)
 	if parsed.CWD != "" {
 		t.lastCWD = parsed.CWD
+		if !slices.Contains(t.metrics.PassCWDs, parsed.CWD) {
+			t.metrics.PassCWDs = append(t.metrics.PassCWDs, parsed.CWD)
+		}
 	}
 	if parsed.PermissionMode != "" {
 		t.metrics.PermissionMode = parsed.PermissionMode

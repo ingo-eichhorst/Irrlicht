@@ -93,6 +93,7 @@ func runDaemon() {
 	gtPath := resolveGTPath(logger)
 
 	fsRepo, cachedRepo := initSessionStorage(logger, cfg)
+	numbersOnly, settingsFaults := initNumbersOnly(logger, fsRepo)
 	home, _ := os.UserHomeDir()
 	planUsage := initPlanUsage(logger, home)
 	costTracker := initCostTracker(logger, fsRepo, planUsage.Pricer)
@@ -129,7 +130,7 @@ func runDaemon() {
 	// The metrics collector (parser map + aider/opencode overrides +
 	// Claude Code fallback) is wired by agentwiring.BuildMetricsCollector,
 	// the single source of truth shared with the agent-onboarding viewer.
-	metricsCollector := agentwiring.BuildMetricsCollector(allAgents)
+	metricsCollector := agentwiring.BuildMetricsCollector(allAgents, agentwiring.LedgersWithoutText(numbersOnly != nil))
 
 	// --- File-based SessionDetector (primary detection path) ---
 	// Forward-reference: detector is assigned before any callbacks can fire,
@@ -192,6 +193,7 @@ func runDaemon() {
 		Cfg:               cfg,
 		HookLiveness:      hookLiveness,
 		HookVerifier:      hookVerifier,
+		NumbersOnly:       numbersOnly,
 	})
 
 	// Static web UI: served from disk out of platforms/web/. The dashboard is
@@ -243,6 +245,7 @@ func runDaemon() {
 	antigravityPlan := antigravityUsageEffects(accountPoller)
 
 	effects := accountQuotaConsentEffects(museAPI, routedAPIs, vibeAPI, copilotAPI, antigravityPlan)
+	effects.RefPrefixes = loadRefPrefixes(dataDir(home), logger)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
 	// The worker-list watcher (#2148), consent-gated like Gas Town; its path
 	// is resolved once, at startup.
@@ -265,6 +268,7 @@ func runDaemon() {
 		FinishedSubagents: finishedSubagents,
 		FinishedSessions:  finishedSessions,
 		HistoryTracker:    historyTracker,
+		NumbersOnly:       numbersOnly,
 	}, setupPermissionServiceDeps{
 		Push:      push,
 		Logger:    logger,
@@ -297,6 +301,7 @@ func runDaemon() {
 		// never disagree about whether hooks are healthy.
 		HookHealth:     liveHookHealth(hookLiveness, hookVerifier),
 		ObserveGranted: permService.ObserveGranted,
+		StandingFaults: settingsFaults,
 		RelayIdentity:  rel.publishController.Identity(),
 	})
 
@@ -341,6 +346,8 @@ func runDaemon() {
 		defer setupRecording(detector, sockPath, logger)()
 	}
 
+	paneStateReporter := newPaneStateReporter(detector, cachedRepo, finishedSubagents, push, permService, logger)
+
 	sweepZombies(demoMode, detector, logger)
 
 	defer startBackgroundLoops(startBackgroundLoopsDeps{
@@ -358,6 +365,8 @@ func runDaemon() {
 		CopilotAccountSweeper:   copilotAPI.sweeper(detector, cachedRepo, permService, logger),
 		AntigravityUsageSweeper: antigravityPlan.sweeper(detector, cachedRepo, permService, logger),
 		RoutedAccountSweepers:   routedAccountSweepers(routedAPIs, detector, cachedRepo, permService, logger),
+		PaneLabelSweeper:        newPaneLabelSweeper(effects.RefPrefixes, detector, cachedRepo, permService, logger),
+		PaneStateReporter:       paneStateReporter,
 	})()
 
 	logger.LogInfo("startup", "", fmt.Sprintf("irrlichd %s listening on unix:%s and tcp:%s", Version, sockPath, resolvedAddr))

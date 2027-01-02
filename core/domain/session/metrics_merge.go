@@ -72,6 +72,7 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		EstimatedCO2Grams:           newM.EstimatedCO2Grams,
 		CO2Tier:                     newM.CO2Tier,
 		LastAssistantText:           newM.LastAssistantText,
+		LastTextAsks:                newM.LastTextAsks,
 		TaskSummary:                 newM.TaskSummary,
 		IntentHeadline:              newM.IntentHeadline,
 		QuestionHeadline:            newM.QuestionHeadline,
@@ -124,6 +125,8 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// trace (#2222) reads them off the merged metrics.
 		PassEventTypes: newM.PassEventTypes,
 		PassEventCount: newM.PassEventCount,
+		// Per-pass too; the numbers-only gate judges the merged metrics (#2372).
+		PassCWDs: newM.PassCWDs,
 
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the
@@ -160,6 +163,7 @@ func (m *SessionMetrics) KeepFinishedTurn(old *SessionMetrics) {
 	}
 	m.LastEventType = old.LastEventType
 	m.LastAssistantText = old.LastAssistantText
+	m.LastTextAsks = old.LastTextAsks
 	m.QuestionHeadline = old.QuestionHeadline
 	m.PendingQuestionMarker = old.PendingQuestionMarker
 	m.PendingWaitingCue = old.PendingWaitingCue

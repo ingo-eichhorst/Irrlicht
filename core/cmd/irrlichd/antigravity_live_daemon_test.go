@@ -162,18 +162,6 @@ func (c *agyConversation) endAfterIdling(t *testing.T) {
 	}
 }
 
-func appendLine(t *testing.T, path, line string) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if _, err := f.WriteString(line + "\n"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // startAgy runs a stand-in for the CLI in project, with the files it has open for
 // reading and writing, and returns its pid.
 func startAgy(t *testing.T, project, name string, open ...string) int {

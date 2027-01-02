@@ -84,6 +84,9 @@ func (m *SessionMetrics) IsWaitingForUserInput() bool {
 	if m.PendingWaitingCue {
 		return true
 	}
+	if m.LastTextAsks != nil { // numbers-only: the text is gone, its verdict is not
+		return *m.LastTextAsks
+	}
 	return ProseIndicatesWaiting(m.LastAssistantText)
 }
 

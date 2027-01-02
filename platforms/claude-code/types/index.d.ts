@@ -27,7 +27,7 @@ export type IrrlichtPanelDetail = {
   state: string
   elapsed: string
   cost: string
-  textKind: '' | 'question' | 'last reply'
+  textKind: '' | 'question' | 'last reply' | 'numbers only'
   text: string
   branch: string
 }
@@ -44,6 +44,8 @@ export type IrrlichtPanelRow = {
   context: string
   model: string
   adapterTag: string
+  /** True when the daemon keeps no text of this session (`numbers_only`). */
+  isNumbersOnly: boolean
   isHere: boolean
   detail: IrrlichtPanelDetail
 }

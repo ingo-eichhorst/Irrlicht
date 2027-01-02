@@ -17,6 +17,9 @@ const (
 	// present, consent is granted, and yet nothing is arriving — so that
 	// adapter's sessions have been demoted to transcript-tier classification.
 	DaemonErrorHookChannelSilent = "hook_channel_silent"
+	// DaemonErrorPrivacySettingsUnreadable: the numbers-only folders (#2372)
+	// cannot be read, so every session is treated as being in one.
+	DaemonErrorPrivacySettingsUnreadable = "privacy_settings_unreadable"
 )
 
 // DaemonError is one fault in Irrlicht's OWN machinery that has no session to
@@ -58,6 +61,16 @@ type DaemonError struct {
 	// error — carried verbatim rather than summarised, and empty when there is
 	// nothing to add.
 	Detail string `json:"detail,omitempty"`
+}
+
+// PrivacySettingsFault describes the settings error err to the user.
+func PrivacySettingsFault(err error) DaemonError {
+	return DaemonError{
+		Kind:    DaemonErrorPrivacySettingsUnreadable,
+		Scope:   "numbers_only_folders",
+		Message: "Irrlicht could not read your list of numbers-only folders, so no session shows its text. Correct the file and restart Irrlicht.",
+		Detail:  err.Error(),
+	}
 }
 
 // DaemonErrors derives the client-facing daemon-wide fault list from a hook

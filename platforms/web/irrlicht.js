@@ -545,6 +545,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       const prevSnap = { state: a.state, metrics: a.metrics ? { pressure_level: a.metrics.pressure_level } : null };
       const role = a.role, wn = a.worker_name, wid = a.worker_id, ch = a.children;
       Object.assign(a, s);
+      if (!s.numbers_only) delete a.numbers_only; // left out once a session is no longer covered (#2372)
       // Absent once the session has lost its account and had no share (#2369).
       a.plan_usage = s.plan_usage;
       if (role && !a.role) a.role = role;
@@ -975,6 +976,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       const labelEl = el.querySelector('.row-branch');
       setIfChanged(labelEl, 'textContent', sessionLabel(agent) || '—');
       setIfChanged(labelEl, 'title', sessionLabelTooltip(agent));
+      labelEl.classList.toggle('is-numbers-only', !!agent.numbers_only);
     }
 
     // Origin glyph (#538) — a cloud marks a session delivered by a relay
@@ -1707,13 +1709,13 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       if (tasks.length === 0) { el.style.display = 'none'; return; }
       el.style.display = '';
       const done = tasks.filter(t => t.status === 'completed').length;
-      // Signature avoids reflowing the dot strip when nothing has changed.
-      const states = tasks.map(t => safeTaskStatus(t.status)[0]).join('');
-      const sig = done + '/' + tasks.length + ':' + states;
+      // Signature avoids reflowing the dot strip when nothing has changed. The
+      // labels are part of it: a session can lose its text while it runs (#2372).
+      const taskLabel = (t) => (t.status === 'in_progress' && t.active_form) ? t.active_form : (t.subject || '');
+      const sig = JSON.stringify(tasks.map(t => [safeTaskStatus(t.status), taskLabel(t)]));
       if (el.dataset.sig === sig) return;
       el.dataset.sig = sig;
       const dotsEl = el.querySelector('.row-tasks-dots');
-      const taskLabel = (t) => (t.status === 'in_progress' && t.active_form) ? t.active_form : t.subject;
       const dotHtml = tasks.map(t =>
         '<span class="task-dot task-' + safeTaskStatus(t.status) + '" title="' + esc(taskLabel(t)) + '"></span>'
       ).join('');

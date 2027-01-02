@@ -58,4 +58,50 @@ final class SessionTitleTests: XCTestCase {
     func testUntitledTooltipNamesBranchAndSessionID() throws {
         XCTAssertEqual(try decodeSession(metrics: "").rowLabelTooltip, "develop · sess-title-1")
     }
+
+    // MARK: - Numbers only (#2372)
+
+    private func decodeNumbersOnly(_ reason: String?) throws -> SessionState {
+        let field = reason.map { #","numbers_only":"\#($0)""# } ?? ""
+        let json = #"{"session_id":"sess-title-1","state":"waiting","git_branch":"develop""# + field + "}"
+        return try JSONDecoder().decode(SessionState.self, from: Data(json.utf8))
+    }
+
+    func testOrdinarySessionHasNoNumbersOnlyNote() throws {
+        let s = try decodeNumbersOnly(nil)
+        XCTAssertNil(s.numbersOnlyNote)
+        XCTAssertEqual(s.rowLabelTooltip, "develop · sess-title-1")
+    }
+
+    func testNumbersOnlyRowKeepsTheBranchAndSaysWhy() throws {
+        let s = try decodeNumbersOnly("folder")
+        XCTAssertEqual(s.rowLabel, "develop")
+        XCTAssertEqual(s.rowLabelTooltip,
+                       "develop · sess-title-1 · Numbers only: its folder is on your numbers-only list")
+    }
+
+    func testEveryReasonHasItsWordsAndAnUnknownOneStillCounts() throws {
+        let url = URL(fileURLWithPath: #filePath)  // …/platforms/macos/Tests/<this file>
+            .deletingLastPathComponent()           // …/platforms/macos/Tests
+            .deletingLastPathComponent()           // …/platforms/macos
+            .deletingLastPathComponent()           // …/platforms
+            .appendingPathComponent("web/snapshots/numbersOnlyNotes.json")
+        let table = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let notes = try XCTUnwrap(table["notes"] as? [String: String])
+        for reason in ["folder", "parent", "unknown", "settings", "from-a-later-daemon"] {
+            XCTAssertNotNil(notes[reason], "numbersOnlyNotes.json lost the reason \(reason)")
+        }
+        for (reason, note) in notes {
+            XCTAssertEqual(try decodeNumbersOnly(reason).numbersOnlyNote, note)
+        }
+    }
+
+    /// The two copy helpers rebuild a session field by field, and the WebSocket
+    /// patch path uses both: a dropped reason would unmark the row.
+    func testCopiesKeepTheReason() throws {
+        let s = try decodeNumbersOnly("parent")
+        XCTAssertEqual(s.withState(.ready).numbersOnly, "parent")
+        XCTAssertEqual(s.withChildren([]).numbersOnly, "parent")
+        XCTAssertEqual(s.preservingRole(from: s).numbersOnly, "parent")
+    }
 }

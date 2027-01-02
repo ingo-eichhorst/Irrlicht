@@ -32,6 +32,8 @@ const redactedMarker = "[REDACTED]"
 // NewRedactor.
 type Redactor struct {
 	home string
+	// noArgv holds the processes whose arguments are left out (#2372).
+	noArgv map[int]bool
 }
 
 // NewRedactor returns a Redactor that rewrites home → "~". A home of "" or "/"

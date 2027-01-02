@@ -166,6 +166,58 @@ func TestPlanBasis_SeriesSumEqualsWindow(t *testing.T) {
 	}
 }
 
+// Two owners one after the other in one session on a subscription: each pays for
+// the shares that came in under its own label, and both together for all of them.
+func TestPlanBasis_FollowsTheLabels(t *testing.T) {
+	tr := newTestTracker(t)
+	now := time.Now().Unix()
+	under := func(run string) map[string]string { return map[string]string{"owner_run": run} }
+	for _, r := range []snapshotRow{
+		{TS: now - 9*3600, Session: "plan", Cost: 1, Uncovered: 1, Account: planTestAccount, Refs: under("one")},
+		{TS: now - 8*3600, Session: "plan", Cost: 5, Uncovered: 1, Share: 0.01, Account: planTestAccount, Refs: under("one")},
+		{TS: now - 7*3600, Session: "plan", Cost: 20, Uncovered: 1, Share: 0.04, Account: planTestAccount, Refs: under("two")},
+		{TS: now - 6*3600, Session: "plan", Cost: 30, Uncovered: 3, Share: 0.06, Account: planTestAccount, Refs: under("one")},
+		{TS: now - 9*3600, Session: "api", Cost: 1, Refs: under("two")},
+		{TS: now - 8*3600, Session: "api", Cost: 1.5, Refs: under("two")},
+	} {
+		r.Project = "proj"
+		writeRow(t, tr, "proj", r)
+	}
+	windows := map[string]int64{"day": 86400}
+	costs, err := tr.RefCostsInWindows(windows, session.RefFilter{"owner_run": "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if costs.PlanByProject != nil {
+		t.Errorf("plan costs %v without a price, want none", costs.PlanByProject)
+	}
+
+	tr.SetPlanPrices(fixedPlanPrice(100, math.MaxInt64, 0))
+	var sumAPI, sumPlan float64
+	// one: 0.01×100, then 0.02×100 and the 2 USD no share covers. two: 0.03×100
+	// and what the API session spent.
+	for run, want := range map[string]struct{ api, plan float64 }{"one": {14, 5}, "two": {15.5, 3.5}} {
+		filter := session.RefFilter{"owner_run": run}
+		costs, err := tr.RefCostsInWindows(windows, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		series, err := tr.CostSeries(outbound.SeriesQuery{
+			Start: now - 86400, End: now + 60, BucketSeconds: 3600, Group: "project", PlanBasis: true, Refs: filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectUSD(t, run+": API window", costs.ByProject["day"]["proj"], want.api)
+		expectUSD(t, run+": API series", series.APITotals["proj"], want.api)
+		expectUSD(t, run+": plan window", costs.PlanByProject["day"]["proj"], want.plan)
+		expectUSD(t, run+": plan series", series.Totals["proj"], want.plan)
+		sumAPI, sumPlan = sumAPI+costs.ByProject["day"]["proj"], sumPlan+costs.PlanByProject["day"]["proj"]
+	}
+	api, plan, _, _ := planTotals(t, tr, "proj", now)
+	expectUSD(t, "API cost of both", sumAPI, api)
+	expectUSD(t, "plan cost of both", sumPlan, plan)
+}
+
 // A question about one model leaves out the session's rows with another one. The
 // price of the share they added still holds for that share: 10% at $100, then 5%
 // at $200.
@@ -252,7 +304,7 @@ func TestRecordPlanUsage_RepeatsTheLastRow(t *testing.T) {
 	}
 	want := rows[0]
 	want.TS, want.Share, want.Uncovered = rows[1].TS, 0.04, 1.5
-	if rows[1] != want {
+	if !reflect.DeepEqual(rows[1], want) {
 		t.Errorf("row = %+v, want the last one with the new usage: %+v", rows[1], want)
 	}
 }

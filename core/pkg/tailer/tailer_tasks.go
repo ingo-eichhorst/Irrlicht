@@ -52,7 +52,7 @@ func (t *TranscriptTailer) reconcileTaskSnapshot(parsed *ParsedEvent) {
 			// the #282-style "Claude dropped a task it claimed to track"
 			// signal worth surfacing.
 			if t.tasks[i].Status != TaskStatusCompleted {
-				log.Printf("irrlicht/tailer: pruning %s task id=%s subject=%q (absent from task_reminder snapshot) in %s", t.tasks[i].Status, t.tasks[i].ID, t.tasks[i].Subject, t.path)
+				log.Printf("irrlicht/tailer: pruning %s task id=%s (absent from task_reminder snapshot) in %s", t.tasks[i].Status, t.tasks[i].ID, t.path)
 			}
 			continue
 		}

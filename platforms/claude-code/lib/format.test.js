@@ -65,6 +65,13 @@ describe('fitRow', () => {
     expect(fitRow(row, 24)).toBe('feature/a… [pi] ← here');
   });
 
+  // #2372: the lock is two columns wide, and stays like the tag and the marker.
+  test('a numbers-only row keeps its lock at every width', () => {
+    const locked = { ...row, isNumbersOnly: true };
+    expect(fitRow(locked, 80)).toBe('feature/a-very-long-branch-name 177K 17.7% opus-5.5 🔒 [pi] ← here');
+    expect(fitRow(locked, 27)).toBe('feature/a… 🔒 [pi] ← here');
+  });
+
   test('the text never exceeds the room after the dot while the tag and marker fit', () => {
     for (let width = 16; width <= 80; width++) {
       expect(fitRow(row, width).length, 'width ' + width).toBeLessThanOrEqual(width - 2);

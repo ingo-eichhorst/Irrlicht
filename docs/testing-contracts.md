@@ -642,7 +642,8 @@ below.
   quota (#2367), both of Z.ai's and Kimi's again for the login that Pi stores
   (#2396), DeepSeek's prepaid balance and OpenRouter's credits (#2009),
   Mistral Vibe's browser session (#2012), the GitHub Copilot plan quota (#2011),
-  and the Antigravity plan quota (#2366) at the time of writing;
+  the Antigravity plan quota (#2366), and the labels and the state on a Herdr
+  pane (#2373) at the time of writing;
   `consentCatalog` is the list — are appended outside the adapter registry,
   and
   projecting only the registry is exactly how the kitty config patch was
