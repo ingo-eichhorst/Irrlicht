@@ -2,6 +2,7 @@ import {
   agentRegistry, resolvedTheme, cycleUsageTimeframe, usageSpendForChip,
   COST_TIMEFRAMES, currentUsageTimeframe, collectFlatSessions,
 } from './irrlicht.js';
+import { accountSuffix, productLabel, providerFallbackLabel } from './planLabels.js';
 
 // --- Provider quota chips ---
 // Port of the macOS overlay's SessionListView.quotaChipView and
@@ -98,20 +99,6 @@ function plainTierLabel(planType) {
   return planType ? planType.charAt(0).toUpperCase() + planType.slice(1) : null;
 }
 
-const PRODUCT_LABELS = {
-  claude_team: 'Claude Team',
-  claude_max: 'Claude Max',
-  claude_pro: 'Claude Pro',
-  claude_enterprise: 'Claude Enterprise',
-};
-// Exported for quotaChips.test.js.
-export function productLabel(product) {
-  if (!product) return null;
-  if (PRODUCT_LABELS[product]) return PRODUCT_LABELS[product];
-  return product.split('_').filter(Boolean)
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-}
-
 // Tier label for a chip: the provider's own name for the plan, then the
 // product, then the plain tier word, then the provider's name (the overflow
 // and settings fallback). Callers that had no fallback before pass
@@ -121,35 +108,6 @@ function chipTierLabel(chip, fallback) {
       || productLabel(chip.snapshot.product)
       || plainTierLabel(chip.snapshot.plan_type)
       || (fallback ? providerFallbackLabel(chip.providerKey) : null);
-}
-// Providers whose name is not their capitalised key. Mirrors
-// RateLimitInfo.providerDisplayName in Swift. A Map, so a key such as
-// "constructor" finds nothing.
-const PROVIDER_NAMES = new Map([
-  ['deepseek', 'DeepSeek'],
-  ['kimi', 'Kimi Code'],
-  ['minimax', 'MiniMax'],
-  ['openrouter', 'OpenRouter'],
-]);
-// The provider's name, for a chip or row with no tier label: its own spelling
-// where PROVIDER_NAMES has one, else the capitalised key.
-function providerFallbackLabel(providerKey) {
-  return PROVIDER_NAMES.get(providerKey) || providerKey.charAt(0).toUpperCase() + providerKey.slice(1);
-}
-// "Account …<last 4 of ref>", or "Account unconfirmed" (#2095 D2). A chip for
-// one API key names no account: the daemon knows the key, not who owns it
-// (#2009).
-function accountSuffix(chip) {
-  if (chip.keyQuotaId) return keyQuotaLabel(chip.keyQuotaId);
-  return chip.accountRef ? 'Account …' + chip.accountRef.slice(-4) : 'Account unconfirmed';
-}
-
-// An account in the plan price list (#2369): provider, plan, account. Mirrors
-// PlanCost.accountLabel in Swift.
-export function planAccountLabel(account) {
-  const provider = account.provider === 'openai' ? 'OpenAI' : providerFallbackLabel(account.provider);
-  return [provider, productLabel(account.product), accountSuffix({ accountRef: account.account_ref })]
-    .filter(Boolean).join(' · ');
 }
 
 // --- One bucket per API key (#2009) ---
@@ -178,13 +136,6 @@ const MODEL_GROUP_PREFIX = 'model_group:';
 function modelGroupRefFor(snap) {
   if (snap.quota_scope !== QUOTA_SCOPE_MODEL_GROUP || !snap.quota_id || !providerKeyFor(snap)) return '';
   return MODEL_GROUP_PREFIX + snap.quota_id;
-}
-
-// "API key #<last 6 of the quota id>". The id is the daemon's own salted
-// fingerprint, so it is written with a '#' and never as "…abcd": that is how
-// a provider's own dashboard masks a key, and these are not its characters.
-function keyQuotaLabel(keyQuotaId) {
-  return 'API key #' + keyQuotaId.slice(-6);
 }
 
 function providerModeStorageKey(providerKey) {

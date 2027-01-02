@@ -1,10 +1,8 @@
 package filesystem
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -238,7 +236,7 @@ func (t *AutonomySpanTracker) SpansInWindow(q outbound.AutonomySpanQuery) (*outb
 			continue
 		}
 		fallback := strings.TrimSuffix(e.Name(), autonomyFileExt)
-		if err := scanSpanFile(filepath.Join(t.dir, e.Name()), func(r spanRow) {
+		if err := scanJSONLFile(filepath.Join(t.dir, e.Name()), func(r spanRow) {
 			foldSpanRow(r, fallback, q, res)
 		}); err != nil {
 			return nil, err
@@ -367,39 +365,6 @@ func foldSpanRow(r spanRow, fallback string, q outbound.AutonomySpanQuery, res *
 	})
 }
 
-// scanSpanFile streams one span file, invoking perRow for each parsed row. A
-// missing file and malformed lines are skipped — the same policy scanCostFile
-// applies to the cost log, for the same reason: one truncated tail line (a
-// crash mid-append) must not blind the reader to everything before it.
-func scanSpanFile(path string, perRow func(spanRow)) error {
-	f, err := os.Open(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, jsonlScanBufInitial), jsonlScanBufMax)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
-		var r spanRow
-		if err := json.Unmarshal(line, &r); err != nil {
-			continue
-		}
-		perRow(r)
-	}
-	if err := scanner.Err(); err != nil && err != io.EOF {
-		return err
-	}
-	return nil
-}
-
 // Prune rewrites each project file to drop spans that ENDED more than
 // olderThanDays ago. olderThanDays <= 0 is a no-op.
 //
@@ -474,7 +439,7 @@ func (t *AutonomySpanTracker) DropReconstructed() (int, error) {
 			var r spanRow
 			if err := json.Unmarshal(line, &r); err != nil {
 				// An unparseable line carries no source to read, so it cannot
-				// be shown to be reconstructed. Kept, matching scanSpanFile's
+				// be shown to be reconstructed. Kept, matching scanJSONLFile's
 				// rule that one bad line never destroys what surrounds it —
 				// and deleting on "I could not read it" is the one direction
 				// that loses measured data.

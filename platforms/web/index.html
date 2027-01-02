@@ -267,6 +267,7 @@
             <button type="button" data-chart="co2" title="Estimated CO2e footprint — modeled, not measured">CO2</button>
             <button type="button" data-chart="models">Models</button>
             <button type="button" data-chart="providers">Providers</button>
+            <button type="button" data-chart="plans" title="How much of each subscription was used in the past">Plans</button>
             <button type="button" data-chart="agents">Agents</button>
             <!-- hidden here so a default-off gate never flashes it; applySettings
                  unhides it. Keep in sync with SETTINGS_DEFAULTS.enableActivityChart. -->
@@ -367,6 +368,7 @@
                aggregate p95/p50/p5 chart over every project. Two elements, one
                Range control, one card that grows to hold both. -->
           <div class="history-autonomy-panels" id="history-autonomy-panels" hidden></div>
+          <div class="history-plans" id="history-plans" hidden></div>
           <div class="history-chart-empty" id="history-chart-empty">no cost data in this range yet</div>
           <a id="history-co2-info" class="history-co2-info" href="https://irrlicht.io/docs/co2-methodology.html" target="_blank" rel="noopener" title="How the CO2e estimate and its equivalents are calculated" hidden>How is this calculated?</a>
         </div>
