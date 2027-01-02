@@ -76,6 +76,13 @@ func (f *fakeHerdr) serve(conn net.Conn) {
 		f.calls = append(f.calls, req.Method)
 		f.mu.Unlock()
 
+		if req.Params == nil {
+			// herdr 0.8.0's own answer, its empty id included, whatever the
+			// method (measured on a separate server, 2027-01-02).
+			_, _ = conn.Write([]byte(`{"id":"","error":{"code":"invalid_request","message":"invalid request: missing field ` + "`params`" + `"}}` + "\n"))
+			continue
+		}
+
 		result, ok := f.result(req.Method, req.Params)
 		if !ok {
 			return

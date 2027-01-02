@@ -288,12 +288,17 @@ func dialHerdr(ctx context.Context, socketPath string) (net.Conn, bool) {
 	return conn, true
 }
 
+// writeCall sends call as one line. params is always there, as an empty object
+// when the call has none: herdr 0.8.0 answers a request without it with
+// invalid_request, also for pane.list, which takes no parameter (#2374).
 func writeCall(conn net.Conn, call herdrCall) bool {
-	request := map[string]any{"id": "irrlicht:" + call.method, "method": call.method}
-	if call.params != nil {
-		request["params"] = call.params
+	params := call.params
+	if params == nil {
+		params = map[string]any{}
 	}
-	body, err := json.Marshal(request)
+	body, err := json.Marshal(map[string]any{
+		"id": "irrlicht:" + call.method, "method": call.method, "params": params,
+	})
 	if err != nil {
 		return false
 	}
