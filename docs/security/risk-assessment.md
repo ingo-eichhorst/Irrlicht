@@ -365,9 +365,16 @@ L low with tokens on and medium without, I high.
   `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
   bounds it (`core/cmd/irrlichtrelay/usage_store.go:34`; `TestRelayHistoryIsNeverOnDisk`,
-  `core/cmd/irrlichtrelay/usage_log_test.go:1047`;
+  `core/cmd/irrlichtrelay/usage_log_test.go:1050`;
   `TestRelayHistoryDropsRowsWithTheConnection`, line 621;
   `TestUsageStoreLimits`, line 687).
+- Its answer tells a client not to store it
+  (`core/cmd/irrlichtrelay/history_handler.go:23`; `TestRelayHistoryRoute`,
+  `core/cmd/irrlichtrelay/usage_log_test.go:936`), and the macOS app asks without a
+  cache, so its token is not written to a cache file
+  (`platforms/macos/Irrlicht/Managers/HistoryMachinesClient.swift:41`;
+  `testTheRelayIsAskedWithoutACacheAndWithALimitForTheWholeAnswer`,
+  `platforms/macos/Tests/HistoryMachinesTests.swift:165`).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
@@ -379,8 +386,8 @@ L low with tokens on and medium without, I high.
   `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub_admission.go:49`
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586). The same rule decides
-  which page may read the history (`core/cmd/irrlichtrelay/history_handler.go:30`;
-  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:977`).
+  which page may read the history (`core/cmd/irrlichtrelay/history_handler.go:32`;
+  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:980`).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
@@ -440,7 +447,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:707`, line 775).
+  is notarized (`tools/build-release.sh:708`, line 776).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -470,7 +477,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:874`). The app inside it is signed.
+  (`tools/build-release.sh:875`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,

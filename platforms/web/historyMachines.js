@@ -1,3 +1,6 @@
+import { COST_CHARTS } from './planCost.js';
+import { timeText } from './planHistory.js';
+
 // History over several machines (#2385): which machines there are, what the
 // selected ones add up to, and which of them are missing.
 //
@@ -51,15 +54,6 @@ const NAMES_IN_A_LINE = 3;
 const TOP_CONTRIBUTORS = 5;
 const UNKNOWN_MIN_SHARE = 0.1;
 const MAX_FORECAST_BUCKETS = 60;
-// The charts that measure USD.
-const USD_CHARTS = new Set(['cost', 'models', 'providers']);
-
-// "Jan 2, 2027 09:00"
-function timeText(ts, timeZone) {
-  const at = new Date(ts * 1000);
-  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone }) + ' '
-    + at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
-}
 
 // The order of Go's strings, which are bytes of UTF-8. JavaScript's own order
 // differs for characters beyond U+FFFF.
@@ -121,7 +115,7 @@ export function machinesNote(list, deselected, { chart, problem = '', timeZone }
   if (!selected.length) included = MACHINES_TEXT.none;
   else if (selected.every((m) => m.own)) included = MACHINES_TEXT.ownOnly;
   else if (!withFigures.length) included = MACHINES_TEXT.noFigures;
-  else if (USD_CHARTS.has(chart)) included += ' · ' + MACHINES_TEXT.price;
+  else if (COST_CHARTS.has(chart)) included += ' · ' + MACHINES_TEXT.price;
   let left = '';
   if (missing.length) {
     left = MACHINES_TEXT.missing + names(missing.map((m) => m.name + ' (' + machineReason(m, timeZone) + ')'));
@@ -137,31 +131,22 @@ export function machinesTotal(text, note) {
   return (note?.incomplete ? '≥ ' : '') + text;
 }
 
-// The keys that more than one machine has.
-function sharedKeys(machines) {
-  const seen = new Set();
-  const shared = new Set();
-  for (const m of machines) {
-    for (const key of Object.keys(m.values.totals || {})) {
-      if (seen.has(key)) shared.add(key);
-      seen.add(key);
-    }
-  }
-  return shared;
-}
-
 // addUp returns Map(name → { total, buckets }) over the machines. A project has
 // one name on every machine, a session does not: two machines can have a process
-// with the same number.
+// with the same number. So a session that more than one machine has is named with
+// its machine.
 function addUp(head, machines) {
   const keys = new Map();
   const at = (name) => {
     if (!keys.has(name)) keys.set(name, { total: 0, buckets: new Array(head.bucket_starts.length).fill(0) });
     return keys.get(name);
   };
-  const ambiguous = head.group === 'session' ? sharedKeys(machines) : new Set();
+  const owners = new Map();
+  if (head.group === 'session') {
+    for (const m of machines) for (const key of Object.keys(m.values.totals || {})) owners.set(key, (owners.get(key) || 0) + 1);
+  }
   for (const m of machines) {
-    const nameOf = (key) => (ambiguous.has(key) ? key + ' · ' + m.name : key);
+    const nameOf = (key) => (owners.get(key) > 1 ? key + ' · ' + m.name : key);
     for (const [key, value] of Object.entries(m.values.totals || {})) at(nameOf(key)).total += value;
     for (const p of m.values.series || []) {
       // By its time, so a machine whose buckets have another width still counts.
@@ -215,7 +200,7 @@ export function combineMachines(head, selected, { range, forecast }) {
     const sum = (kind) => splits.reduce((n, s) => n + s[kind], 0);
     data.token_split = { input: sum('input'), output: sum('output'), cache: sum('cache') };
   }
-  if (forecast && USD_CHARTS.has(head.chart) && data.total > 0 && head.bucket_starts.length) data.forecast = forecastOf(head, data.total);
+  if (forecast && COST_CHARTS.has(head.chart) && data.total > 0 && head.bucket_starts.length) data.forecast = forecastOf(head, data.total);
   return data;
 }
 
@@ -237,36 +222,79 @@ export function machineQuery(tabQuery, now = new Date()) {
   return p.toString();
 }
 
-// ask returns the answer, or `{ problem }`.
-async function ask(url, options) {
+// The most that a figure and a time can be. A relay that sends more, or another
+// form, is broken, and must not take the tab with it.
+const MAX_VALUE = 1e15;
+const MAX_TIME = 253402300799; // the year 9999
+const isValue = (v) => typeof v === 'number' && v >= 0 && v <= MAX_VALUE;
+const isTime = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_TIME;
+
+function isMachine(m) {
+  const split = m?.token_split;
+  return typeof m?.daemon_id === 'string' && typeof m.state === 'string' && typeof (m.daemon_label ?? '') === 'string'
+    && isTime(m.last_contact ?? 0) && Object.values(m.totals || {}).every(isValue)
+    && Array.isArray(m.series || []) && (m.series || []).every((p) => isTime(p?.ts) && typeof p.project === 'string' && isValue(p.value))
+    && (!split || [split.input, split.output, split.cache].every(isValue));
+}
+
+// An answer without `machines` is of the plain form, and has no need to be more.
+function isAnswer(a) {
+  return !!a && typeof a === 'object' && (a.machines === undefined || (Array.isArray(a.machines) && a.machines.every(isMachine)
+    && isTime(a.start) && isTime(a.end) && isTime(a.bucket_seconds) && a.bucket_seconds > 0
+    && Array.isArray(a.bucket_starts) && a.bucket_starts.every(isTime)));
+}
+
+// ask returns the answer, or `{ problem }`. unreadable is the problem when the
+// browser gives no answer at all.
+async function ask(url, options, unreadable = 'no_answer') {
   try {
     const r = await fetch(url, options);
     if (r.status === 401 || r.status === 403) return { problem: 'refused' };
     // 404 from a relay before this route, 503 from one without a dashboard.
     if (r.status === 404 || r.status === 503) return { problem: 'no_history' };
-    return r.ok ? await r.json() : { problem: 'no_answer' };
+    const answer = r.ok ? await r.json() : null;
+    return isAnswer(answer) ? answer : { problem: 'no_answer' };
   } catch (e) {
     console.debug('irrlicht: no history from ' + url.split('?')[0], e);
-    return { problem: 'no_answer' };
+    return { problem: e.name === 'TypeError' ? unreadable : 'no_answer' };
   }
 }
 
 // A relay without a connection is not asked: the request would only run into its
-// time limit.
+// time limit. With one, a request that fails at once is most likely a relay from
+// before this route: its 404 lacks the header that lets a page on another address
+// read it.
 async function askRelay(relay, query) {
   if (!relay.connected) return { problem: 'not_connected' };
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), RELAY_TIMEOUT_MS);
   const answer = await ask(relay.url + '/api/v1/history?' + query, {
-    signal: stop.signal, headers: relay.token ? { Authorization: 'Bearer ' + relay.token } : {},
-  });
-  clearTimeout(timer);
-  return answer.problem || Array.isArray(answer.machines) ? answer : { problem: 'no_history' };
+    signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), headers: relay.token ? { Authorization: 'Bearer ' + relay.token } : {},
+  }, 'no_history');
+  return answer.problem || answer.machines ? answer : { problem: 'no_history' };
 }
 
-// newMachineMemory is what stays known from one request to the next.
+// newMachineMemory is what stays known from one request to the next. known has the
+// machines of each relay by its address.
 export function newMachineMemory() {
-  return { own: {}, known: [], relayUrl: '', originIsRelay: false };
+  return { own: {}, known: new Map(), originIsRelay: false };
+}
+
+// Two names of the loopback address are one relay.
+function sameAddress(a, b) {
+  const plain = (url) => url.replace(/\/\/(127\.0\.0\.1|\[::1\])(?=:|$)/, '//localhost');
+  return plain(a) === plain(b);
+}
+
+// ofBothRelays is the answer for a page that one relay serves and whose settings
+// name another: the machines of both, each once. Of a relay without an answer the
+// known ones are there with the reason, and without any it stands for them itself.
+function ofBothRelays(answers, known) {
+  const machines = answers.flatMap(([url, answer]) => {
+    if (answer.machines) return answer.machines;
+    const names = known.get(url) || [{ daemon_id: url, daemon_label: 'the machines of ' + url.split('/')[2].split('@').at(-1) }];
+    return names.map((k) => ({ ...k, state: answer.problem }));
+  });
+  machines.sort((a, b) => (a.state === INCLUDED) - (b.state === INCLUDED)); // the last one with an id counts
+  return { machines: [...new Map(machines.map((m) => [m.daemon_id, m])).values()] };
 }
 
 // loadMachines asks the page's own address and the relay. It returns the machines
@@ -274,7 +302,6 @@ export function newMachineMemory() {
 // window holds for all, null without any.
 async function loadMachines(query, relay, memory) {
   const [origin, remote] = await Promise.all([ask('/api/v1/history?' + query), relay && askRelay(relay, query)]);
-  if (relay && relay.url !== memory.relayUrl) Object.assign(memory, { known: [], relayUrl: relay.url });
   const self = origin.machines?.find((m) => m.self);
   if (!origin.problem && !origin.machines) {
     // A daemon from before by_machine answers in its plain form. It gives no id, so
@@ -282,20 +309,31 @@ async function loadMachines(query, relay, memory) {
     return { list: machineList({ own: { state: INCLUDED }, relay: { machines: [] } }), problem: 'own_too_old', head: null };
   }
   // A daemon asks for no token, so the page comes from a relay that does.
-  if (origin.problem === 'refused') memory.originIsRelay = true;
+  if (origin.problem === 'refused' || (origin.machines && !self)) memory.originIsRelay = true;
   let own = null;
-  let others = remote || origin;
-  if (self) own = memory.own = { ...self };
-  else if (origin.machines) {
-    memory.originIsRelay = true;
-    others = { ...origin, machines: [...new Map([...origin.machines, ...(remote?.machines || [])].map((m) => [m.daemon_id, m])).values()] };
+  if (self) {
+    own = self;
+    memory.own = { daemon_id: self.daemon_id, daemon_label: self.daemon_label };
   } else if (!memory.originIsRelay) own = { ...memory.own, state: 'own_no_answer' };
-  for (const d of relay?.daemons || []) if (!memory.known.some((k) => k.daemon_id === d.daemon_id)) memory.known.push(d);
-  if (others.machines) memory.known = others.machines.map(({ daemon_id, daemon_label }) => ({ daemon_id, daemon_label }));
+
+  const { known } = memory;
+  const answers = relay ? [[relay.url, remote]] : [];
+  if (!relay) answers.push([location.origin, origin]);
+  else if (memory.originIsRelay && !sameAddress(relay.url, location.origin)) answers.push([location.origin, origin]);
+  else if (memory.originIsRelay && !remote.machines && origin.machines) answers[0][1] = origin;
+  for (const [url, answer] of answers) {
+    if (answer.machines) known.set(url, answer.machines.map(({ daemon_id, daemon_label }) => ({ daemon_id, daemon_label })));
+    else if (url === relay?.url) {
+      const names = known.get(url) || [];
+      const more = relay.daemons.filter((d) => !names.some((k) => k.daemon_id === d.daemon_id));
+      if (more.length) known.set(url, [...names, ...more]);
+    }
+  }
+  const others = answers.length > 1 ? ofBothRelays(answers, known) : answers[0][1];
   return {
-    list: machineList({ own, relay: others, known: memory.known }),
+    list: machineList({ own, relay: others, known: known.get(answers[0][0]) }),
     problem: others.problem || '',
-    head: [origin, others].find((a) => a.machines) || null,
+    head: [origin, remote].find((a) => a?.machines) || null,
   };
 }
 
@@ -323,37 +361,4 @@ export async function loadUsage({ query, range, forecast, relay, deselected, mem
   if (ownOnly && selected[0].values) data = (await plainAnswer(query)).data;
   else if (head) data = combineMachines(head, selected, { range, forecast });
   return { data, list, problem };
-}
-
-// renderMachinesMenu fills the choice of machines: a checkbox for each, with the
-// reason at one that has no figures.
-export function renderMachinesMenu(details, list, deselected, onToggle) {
-  const selected = list.filter((m) => !deselected.has(m.id)).length;
-  details.querySelector('summary').textContent = selected === list.length ? 'All ' + list.length : selected + ' of ' + list.length;
-  details.querySelector('.menu').replaceChildren(...list.map((m) => {
-    const label = document.createElement('label');
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = !deselected.has(m.id);
-    box.addEventListener('change', () => onToggle(m.id, box.checked));
-    const name = document.createElement('span');
-    name.textContent = m.name;
-    label.append(box, name);
-    const reason = machineReason(m);
-    if (reason) {
-      const why = document.createElement('span');
-      why.className = 'history-machine-reason';
-      why.textContent = reason;
-      label.append(why);
-    }
-    return label;
-  }));
-}
-
-// renderMachinesNote writes what machinesNote says, or nothing for null.
-export function renderMachinesNote(el, note) {
-  el.hidden = !note;
-  const [included, missing] = el.children;
-  included.textContent = note?.included || '';
-  missing.textContent = note?.missing || '';
 }

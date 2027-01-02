@@ -22,38 +22,16 @@ final class HistoryMachinesTests: XCTestCase {
                 let id: String, label: String
                 enum CodingKeys: String, CodingKey { case id = "daemon_id", label = "daemon_label" }
             }
-            /// This machine, or only its state when there is no answer to name it.
-            struct Own: Decodable {
-                let machine: HistoryByMachineResponse.Machine
-                private enum CodingKeys: String, CodingKey { case id = "daemon_id", state }
-                init(from decoder: Decoder) throws {
-                    let c = try decoder.container(keyedBy: CodingKeys.self)
-                    machine = c.contains(.id) ? try HistoryByMachineResponse.Machine(from: decoder)
-                        : .init(daemonID: "", state: try c.decode(String.self, forKey: .state))
-                }
-            }
             struct Want: Decodable {
                 struct Machine: Decodable, Equatable { let id: String, name: String, own: Bool, reason: String }
-                struct Sum: Decodable {
-                    let range: String, chart: String, group: String, total: Double
-                    let series: [HistoryPoint]
-                    let topContributors: [HistoryContributor]
-                    let tokenSplit: HistoryTokenSplit?
-                    let scope: String?
-                    let machines: [HistoryMachinePart]
-                    enum CodingKeys: String, CodingKey {
-                        case range, chart, group, total, series, scope, machines
-                        case topContributors = "top_contributors", tokenSplit = "token_split"
-                    }
-                }
                 let machines: [Machine]
                 let note: HistoryMachines.Note
                 let total: String
-                let data: Sum
+                let data: HistoryResponse
             }
             let name: String
             let head: HistoryByMachineResponse
-            let own: Own?
+            let own: HistoryByMachineResponse.Machine?
             let relay: Relay
             let problem: String?
             let known: [Known]
@@ -81,7 +59,7 @@ final class HistoryMachinesTests: XCTestCase {
             let others = c.relay.machines ?? c.known.map {
                 .init(daemonID: $0.id, daemonLabel: $0.label, state: c.relay.problem ?? "")
             }
-            let list = HistoryMachines.list(own: c.own?.machine, others: others)
+            let list = HistoryMachines.list(own: c.own, others: others)
             XCTAssertEqual(list.map { .init(id: $0.id, name: $0.name, own: $0.own, reason: $0.reason(timeZone: utc)) },
                            c.want.machines, c.name)
             let chart = try XCTUnwrap(HistoryChart(rawValue: c.head.chart))
@@ -92,12 +70,7 @@ final class HistoryMachinesTests: XCTestCase {
 
             let selected = list.filter { !c.deselected.contains($0.id) }
             let got = HistoryMachines.combine(c.head, selected, range: "week")
-            let want = HistoryResponse(
-                range: c.want.data.range, chart: c.want.data.chart, group: c.want.data.group, start: c.head.start, end: c.head.end,
-                bucketSeconds: c.head.bucketSeconds, bucketStarts: c.head.bucketStarts, total: c.want.data.total,
-                series: c.want.data.series, topContributors: c.want.data.topContributors, tokenSplit: c.want.data.tokenSplit,
-                scope: c.want.data.scope, machines: c.want.data.machines)
-            XCTAssertEqual(HistoryExport.json(got), HistoryExport.json(want), c.name)
+            XCTAssertEqual(HistoryExport.json(got), HistoryExport.json(c.want.data), c.name)
         }
     }
 
@@ -113,13 +86,13 @@ final class HistoryMachinesTests: XCTestCase {
 
     // MARK: - The requests
 
-    private let relay = HistoryRelay(address: "ws://relay:9/", connected: true, machines: [:])
-    private let own = machine("me", "studio", 2, isSelf: true)
+    private nonisolated static let live = HistoryRelay(address: "ws://relay:9/", connected: true, machines: [:])
+    private let own = machine("me", "studio", 2)
     private let box = machine("box", "build-box", 3)
 
-    private nonisolated static func machine(_ id: String, _ label: String, _ value: Double, isSelf: Bool = false) -> String {
+    private nonisolated static func machine(_ id: String, _ label: String, _ value: Double) -> String {
         """
-        {"daemon_id": "\(id)", "daemon_label": "\(label)", \(isSelf ? #""self": true,"# : "") "state": "included",
+        {"daemon_id": "\(id)", "daemon_label": "\(label)", "state": "included",
          "series": [{"ts": 0, "project": "app", "value": \(value)}], "totals": {"app": \(value)}}
         """
     }
@@ -136,10 +109,14 @@ final class HistoryMachinesTests: XCTestCase {
     private final class World: @unchecked Sendable {
         var daemon: String?, remote: String?, remoteStatus = 200
         private(set) var asked: [URLRequest] = []
+        private(set) var relaySession: URLSession?
         private let lock = NSLock()
 
-        func send(_ request: URLRequest) async -> (data: Data, status: Int)? {
-            lock.withLock { asked.append(request) }
+        func send(_ request: URLRequest, _ session: URLSession) async -> (data: Data, status: Int)? {
+            lock.withLock {
+                asked.append(request)
+                if request.url!.host == "relay" { relaySession = session }
+            }
             let url = request.url!
             if url.host == "relay" { return remote.map { (Data($0.utf8), remoteStatus) } }
             if url.query!.contains("by_machine=1") { return daemon.map { (Data($0.utf8), 200) } }
@@ -159,13 +136,12 @@ final class HistoryMachinesTests: XCTestCase {
         return w
     }
 
-    private func usage(_ w: World, _ relay: HistoryRelay? = nil, deselected: Set<String> = [],
+    private func usage(_ w: World, _ relay: HistoryRelay? = live, deselected: Set<String> = [],
                        memory: inout HistoryMachineMemory) async throws -> HistoryMachinesClient.Usage {
-        let machineItems = try XCTUnwrap(HistoryRange.day.machineItems(chart: .cost, group: .project, scope: nil, customStart: nil, customEnd: nil))
-        let plainItems = HistoryRange.day.queryItems(chart: .cost, group: .project, scope: nil, forecast: false, customStart: nil, customEnd: nil)
+        let items = HistoryRange.day.queryItems(chart: .cost, group: .project, scope: nil, forecast: false, customStart: nil, customEnd: nil)
             + HistoryChart.cost.costBasisItems(.plan)
         return await HistoryMachinesClient.usage(
-            plainItems: plainItems, machineItems: machineItems, range: .day, relay: relay ?? self.relay, token: "secret",
+            items, range: .day, relay: relay, token: "secret",
             deselected: deselected, memory: &memory, send: w.send)
     }
 
@@ -182,6 +158,63 @@ final class HistoryMachinesTests: XCTestCase {
         XCTAssertEqual(theirs.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
         XCTAssertNil(mine.value(forHTTPHeaderField: "Authorization"))
         XCTAssertFalse(w.asked.contains { $0.url!.absoluteString.contains("secret") || $0.url!.absoluteString.contains("cost_basis") })
+    }
+
+    /// The shared session keeps requests and answers on disk in plain text, the token
+    /// with them. And `timeoutInterval` is only the pause between two parts of an answer.
+    func testTheRelayIsAskedWithoutACacheAndWithALimitForTheWholeAnswer() async throws {
+        let w = world()
+        var memory = HistoryMachineMemory()
+        _ = try await usage(w, memory: &memory)
+        let configuration = try XCTUnwrap(w.relaySession).configuration
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertEqual(configuration.timeoutIntervalForResource, 15)
+    }
+
+    /// Values that a conversion to a whole number, or a difference of two times, would
+    /// stop the app with.
+    func testABrokenRelayDoesNotStopTheApp() async throws {
+        let big = #"{"daemon_id": "box", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1}], "totals": {"app": -1e300}}"#
+        let far = #"{"daemon_id": "box", "state": "included", "series": [{"ts": 9000000000000000000, "project": "app", "value": 1}], "totals": {"app": 1}}"#
+        let split = #"{"daemon_id": "box", "state": "included", "series": [], "totals": {}, "token_split": {"input": 1e300, "output": 0, "cache": 0}}"#
+        let start = Self.answer([box]).replacingOccurrences(of: #""start": 0"#, with: #""start": -9000000000000000000"#)
+        let width = Self.answer([box]).replacingOccurrences(of: #""bucket_seconds": 3600"#, with: #""bucket_seconds": 0"#)
+        for remote in [Self.answer([big]), Self.answer([far]), Self.answer([split]), start, width] {
+            let w = world()
+            w.remote = remote
+            var memory = HistoryMachineMemory()
+            var u = try await usage(w, memory: &memory)
+            XCTAssertEqual(u.problem, "no_answer", remote)
+            XCTAssertEqual(u.response?.total, 1, remote)
+            w.daemon = nil
+            u = try await usage(w, memory: &memory)
+            XCTAssertNil(u.response, remote)
+        }
+    }
+
+    func testANameFromAnotherMachineIsNoFormulaInTheExportedFile() {
+        func csv(_ machines: [HistoryMachinePart]?) -> String {
+            HistoryExport.csv(HistoryResponse(
+                range: "day", chart: "cost", group: "project", start: 0, end: 1, bucketSeconds: 1, bucketStarts: [0], total: 1,
+                series: [HistoryPoint(ts: 0, project: "=1+1", value: 1), HistoryPoint(ts: 0, project: "@a,b", value: 1), HistoryPoint(ts: 0, project: "y\r=1", value: 1), HistoryPoint(ts: 0, project: "z\r\n=1", value: 1)],
+                topContributors: [], tokenSplit: nil, scope: nil, machines: machines))
+        }
+        let text = csv([])
+        for row in [",'=1+1,1.000000\n", ",\"'@a,b\",1.000000\n", ",\"y\r=1\",1.000000\n", ",\"z\r\n=1\",1.000000\n"] {
+            XCTAssertNotNil(text.range(of: row, options: .literal), row)
+        }
+        XCTAssertTrue(csv(nil).contains(",=1+1,"), "the names of this machine stay as they were")
+    }
+
+    func testWithoutARelayItIsTheOneRequestOfBefore() async throws {
+        let w = world()
+        var memory = HistoryMachineMemory()
+        let u = try await usage(w, nil, memory: &memory)
+        XCTAssertEqual(w.kinds, ["plain"])
+        XCTAssertEqual(w.asked.first?.url?.query, "chart=cost&group=project&forecast=false&range=day&cost_basis=plan")
+        XCTAssertEqual(u.response?.total, 1)
+        XCTAssertTrue(u.list.isEmpty)
     }
 
     func testWithOnlyThisMachineItIsThePlainAnswerAtTheCostSetting() async throws {
@@ -266,11 +299,12 @@ final class HistoryMachinesTests: XCTestCase {
     func testTheWindowOfTheRequest() throws {
         let now = Date(timeIntervalSince1970: 1_000_000)
         func window(_ range: HistoryRange, _ start: Int64? = nil, _ end: Int64? = nil) -> [String]? {
-            range.machineItems(chart: .tokens, group: .branch, scope: HistoryScope(field: .project, value: "a:b"),
-                               customStart: start, customEnd: end, now: now)?.map { "\($0.name)=\($0.value ?? "")" }
+            let items = range.queryItems(chart: .cost, group: .branch, scope: HistoryScope(field: .project, value: "a:b"), forecast: false,
+                                         customStart: start, customEnd: end) + HistoryChart.cost.costBasisItems(.plan)
+            return HistoryMachinesClient.machineItems(items, now: now)?.map { "\($0.name)=\($0.value ?? "")" }
         }
-        XCTAssertEqual(window(.week), ["by_machine=1", "chart=tokens", "group=branch", "start=395200", "end=1000000", "scope=project:a:b"])
-        XCTAssertEqual(window(.custom, 5, 9), ["by_machine=1", "chart=tokens", "group=branch", "start=5", "end=9", "scope=project:a:b"])
+        XCTAssertEqual(window(.week), ["chart=cost", "group=branch", "scope=project:a:b", "start=395200", "end=1000000", "by_machine=1"])
+        XCTAssertEqual(window(.custom, 5, 9), ["chart=cost", "group=branch", "scope=project:a:b", "start=5", "end=9", "by_machine=1"])
         XCTAssertNil(window(.custom))
     }
 
@@ -302,6 +336,25 @@ final class HistoryMachinesTests: XCTestCase {
         XCTAssertEqual(sut.historyRelay?.connected, true)
         defaults.set("", forKey: "relayServerURL")
         XCTAssertNil(sut.historyRelay)
+    }
+
+    func testAnotherRelayDoesNotGetTheMachinesOfTheLastOne() {
+        let defaults = InMemoryDefaults()
+        let sut = SessionManager(defaults: defaults)
+        defaults.set(false, forKey: "useLocalDaemon")
+        defaults.set(true, forKey: "useRelayServer")
+        defaults.set("one.invalid", forKey: "relayServerURL")
+        sut.reconcileSources()
+        sut.offlineDaemons = ["lap": "laptop"]
+        sut.reconcileSources()
+        XCTAssertEqual(sut.historyRelay?.machines, ["lap": "laptop"])
+        defaults.set("two.invalid", forKey: "relayServerURL")
+        sut.reconcileSources()
+        XCTAssertEqual(sut.historyRelay?.machines, [:])
+        sut.offlineDaemons = ["lap": "laptop"]
+        sut.relayTokenDidChange() // it can be for another workspace
+        XCTAssertEqual(sut.historyRelay?.machines, [:])
+        sut.stopRelay()
     }
 
     func testTheChartsOverMachines() {

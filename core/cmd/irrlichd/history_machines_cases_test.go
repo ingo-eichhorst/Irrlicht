@@ -50,7 +50,9 @@ func TestHistoryMachinesCasesFollowTheDaemon(t *testing.T) {
 		t.Errorf("the clients' ranges are %v days, the daemon's are %v", table.TrailingDays, days)
 	}
 
-	checked := 0
+	if len(table.Cases) < 25 {
+		t.Errorf("only %d cases: historyMachinesCases.json lost some", len(table.Cases))
+	}
 	for _, c := range table.Cases {
 		sum := &outbound.CostSeriesResult{
 			Start: c.Head.Start, End: c.Head.End, BucketSeconds: c.Head.BucketSeconds, BucketStarts: c.Head.BucketStarts,
@@ -73,10 +75,6 @@ func TestHistoryMachinesCasesFollowTheDaemon(t *testing.T) {
 		}
 		got := buildHistoryResponse("week", c.Head.Chart, c.Head.Group, c.Head.Scope, sum, url.Values{"forecast": {map[bool]string{true: "1", false: "0"}[c.Forecast]}})
 		compareHistoryMachinesCase(t, c.Name, got, c.Want.Data, c.Head.Group == "session")
-		checked++
-	}
-	if checked < 25 {
-		t.Errorf("only %d cases: historyMachinesCases.json lost some", checked)
 	}
 }
 
@@ -109,12 +107,10 @@ func addMachine(sum *outbound.CostSeriesResult, m history.Machine, keepApart boo
 	}
 }
 
-// compareHistoryMachinesCase compares everything but the window, which is an input
-// of the case. The names of sessions are the clients' own, so there only the
-// values count.
+// compareHistoryMachinesCase compares two answers. The names of sessions are the
+// clients' own, so there only the values count.
 func compareHistoryMachinesCase(t *testing.T, name string, got, want historyResponse, valuesOnly bool) {
 	t.Helper()
-	want.Start, want.End, want.BucketSeconds, want.BucketStarts = got.Start, got.End, got.BucketSeconds, got.BucketStarts
 	if valuesOnly {
 		for _, r := range []*historyResponse{&got, &want} {
 			for i := range r.Series {

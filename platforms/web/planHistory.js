@@ -33,7 +33,7 @@ function formatsFor(timeZone) {
 
 // "Dec 10, 2026", and with a time "Dec 10, 2026 09:00".
 function dateText(ts, timeZone) { return formatsFor(timeZone).date.format(ts * 1000); }
-function timeText(ts, timeZone) { return dateText(ts, timeZone) + ' ' + formatsFor(timeZone).time.format(ts * 1000); }
+export function timeText(ts, timeZone) { return dateText(ts, timeZone) + ' ' + formatsFor(timeZone).time.format(ts * 1000); }
 
 function count(n, one, many) { return (n || 'No') + ' ' + (n > 1 ? many : one); }
 
@@ -164,12 +164,6 @@ export function renderPlanHistory(host, data) {
 // Fills the side panel: every subscription with its average, then what the marks
 // mean. Without an answer it shows no figure, and none of the answer before.
 export function renderPlanHistoryPanel({ total, line, list }, data) {
-  if (!data) {
-    total.textContent = '—';
-    line.textContent = '';
-    list.replaceChildren();
-    return;
-  }
   const subscriptions = data.subscriptions;
   total.textContent = count(subscriptions.length, 'plan', 'plans');
   line.textContent = data.recording_since ? 'recording since ' + dateText(data.recording_since) : '';

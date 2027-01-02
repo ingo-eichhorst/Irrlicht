@@ -13,8 +13,9 @@ struct HistoryRelay: Equatable {
 
 /// What stays known from one request to the next.
 struct HistoryMachineMemory {
-    fileprivate var own: HistoryByMachineResponse.Machine?
-    fileprivate var known: [HistoryByMachineResponse.Machine] = []
+    fileprivate var own: (id: String, label: String?) = ("", nil)
+    /// Id to name.
+    fileprivate var known: [String: String] = [:]
     fileprivate var address = ""
 }
 
@@ -32,38 +33,64 @@ enum HistoryMachinesClient {
     }
 
     /// One request. nil without any answer.
-    typealias Send = (URLRequest) async -> (data: Data, status: Int)?
+    typealias Send = (URLRequest, URLSession) async -> (data: Data, status: Int)?
 
-    private static let relayTimeout: TimeInterval = 15
+    /// For the relay only. The shared session writes requests and answers to its cache
+    /// on disk, and with them the token and the names of every machine. The limit is for
+    /// the whole answer: that of a request is only the pause between two parts.
+    private static let relaySession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.urlCredentialStorage = nil
+        c.timeoutIntervalForResource = 15
+        return URLSession(configuration: c)
+    }()
 
-    static func send(_ request: URLRequest) async -> (data: Data, status: Int)? {
-        guard let (data, resp) = try? await URLSession.shared.data(for: request),
+    static func send(_ request: URLRequest, _ session: URLSession) async -> (data: Data, status: Int)? {
+        guard let (data, resp) = try? await session.data(for: request),
               let http = resp as? HTTPURLResponse else { return nil }
         return (data, http.statusCode)
     }
 
     /// The daemon's answer for this machine alone, at the cost setting of the user.
-    static func plain(_ items: [URLQueryItem], send: Send = send) async -> HistoryResponse? {
+    private static func plain(_ items: [URLQueryItem], send: Send) async -> HistoryResponse? {
         guard let url = url("\(DaemonEndpoint.httpBase)\(path)", items),
-              let answer = await send(URLRequest(url: url)), answer.status == 200 else { return nil }
+              let answer = await send(URLRequest(url: url), .shared), answer.status == 200 else { return nil }
         return try? JSONDecoder().decode(HistoryResponse.self, from: answer.data)
     }
 
-    /// With only this machine selected, the chart is the daemon's plain answer. As
-    /// soon as another machine is selected, every machine counts at the API token
-    /// price, because the share of a plan does not reach the relay.
-    static func usage(plainItems: [URLQueryItem], machineItems: [URLQueryItem], range: HistoryRange, relay: HistoryRelay,
-                      token: String, deselected: Set<String>, memory: inout HistoryMachineMemory, send: Send = send) async -> Usage {
-        guard let ownURL = url("\(DaemonEndpoint.httpBase)\(path)", machineItems) else { return Usage() }
+    /// The request that the daemon and the relay both get: `items`, which is that of
+    /// the chart, with the window in seconds and without what only the daemon can
+    /// answer. nil for a custom range that is not set yet.
+    static func machineItems(_ items: [URLQueryItem], now: Date = Date()) -> [URLQueryItem]? {
+        var out = items.filter { !["range", "forecast", "cost_basis"].contains($0.name) }
+        if let range = items.first(where: { $0.name == "range" })?.value {
+            guard let days = HistoryMachines.trailingDays[range] else { return nil }
+            let end = Int64(now.timeIntervalSince1970)
+            out += [URLQueryItem(name: "start", value: String(end - days * 86_400)), URLQueryItem(name: "end", value: String(end))]
+        }
+        return out + [URLQueryItem(name: "by_machine", value: "1")]
+    }
+
+    /// Without a relay, and with only this machine selected, the chart is the
+    /// daemon's plain answer to `items`. As soon as another machine is selected, every
+    /// machine counts at the API token price, because the share of a plan does not
+    /// reach the relay.
+    static func usage(_ items: [URLQueryItem], range: HistoryRange, relay: HistoryRelay?, token: String,
+                      deselected: Set<String>, memory: inout HistoryMachineMemory, send: Send = send) async -> Usage {
+        guard let relay, let machineItems = machineItems(items),
+              let ownURL = url("\(DaemonEndpoint.httpBase)\(path)", machineItems) else {
+            return Usage(response: await plain(items, send: send))
+        }
         async let asked = askRelay(relay, token: token, machineItems, send: send)
-        let own = await ask(URLRequest(url: ownURL), send: send)
+        let own = await ask(URLRequest(url: ownURL), .shared, send: send)
         let remote = await asked
 
         var usage = merge(own, remote, relay, &memory)
         let selected = usage.list.filter { !deselected.contains($0.id) }
         usage.isLoading = selected.contains { $0.state == "loading" }
         if let first = selected.first, first.values != nil, selected.allSatisfy(\.own) {
-            usage.response = await plain(plainItems, send: send)
+            usage.response = await plain(items, send: send)
         } else if let head = [own, remote].compactMap({ try? $0.get() }).first(where: { $0.machines != nil }) {
             usage.response = HistoryMachines.combine(head, selected, range: range.rawValue)
         }
@@ -90,15 +117,15 @@ enum HistoryMachinesClient {
         guard relay.connected else { return .failure(Problem(key: "not_connected")) }
         guard let endpoint = ElfdansPairingClient.endpointURL(relay.address, path: path),
               let url = url(endpoint.absoluteString, items) else { return .failure(Problem(key: "no_answer")) }
-        var request = URLRequest(url: url, timeoutInterval: relayTimeout)
+        var request = URLRequest(url: url)
         if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let answer = await ask(request, send: send)
+        let answer = await ask(request, relaySession, send: send)
         if case .success(let r) = answer, r.machines == nil { return .failure(Problem(key: "no_history")) }
         return answer
     }
 
-    private static func ask(_ request: URLRequest, send: Send) async -> Answer {
-        guard let answer = await send(request) else { return .failure(Problem(key: "no_answer")) }
+    private static func ask(_ request: URLRequest, _ session: URLSession, send: Send) async -> Answer {
+        guard let answer = await send(request, session) else { return .failure(Problem(key: "no_answer")) }
         switch answer.status {
         case 200: break
         case 401, 403: return .failure(Problem(key: "refused"))
@@ -106,7 +133,7 @@ enum HistoryMachinesClient {
         case 404, 503: return .failure(Problem(key: "no_history"))
         default: return .failure(Problem(key: "no_answer"))
         }
-        guard let r = try? JSONDecoder().decode(HistoryByMachineResponse.self, from: answer.data) else {
+        guard let r = try? JSONDecoder().decode(HistoryByMachineResponse.self, from: answer.data), r.isUsable else {
             return .failure(Problem(key: "no_answer"))
         }
         return .success(r)
@@ -114,7 +141,7 @@ enum HistoryMachinesClient {
 
     private static func merge(_ own: Answer, _ remote: Answer, _ relay: HistoryRelay, _ memory: inout HistoryMachineMemory) -> Usage {
         typealias Machine = HistoryByMachineResponse.Machine
-        if relay.address != memory.address { memory.known = []; memory.address = relay.address }
+        if relay.address != memory.address { memory.known = [:]; memory.address = relay.address }
         var mine: Machine
         switch own {
         case .success(let answer):
@@ -125,20 +152,18 @@ enum HistoryMachinesClient {
                 return Usage(list: list, problem: "own_too_old")
             }
             mine = machine
-            memory.own = machine
+            memory.own = (machine.daemonID, machine.daemonLabel)
         case .failure:
-            mine = Machine(daemonID: memory.own?.daemonID ?? "", daemonLabel: memory.own?.daemonLabel, state: "own_no_answer")
+            mine = Machine(daemonID: memory.own.id, daemonLabel: memory.own.label, state: "own_no_answer")
         }
-        for (id, name) in relay.machines where !memory.known.contains(where: { $0.daemonID == id }) {
-            memory.known.append(Machine(daemonID: id, daemonLabel: name, state: ""))
-        }
+        memory.known.merge(relay.machines) { known, _ in known }
         switch remote {
         case .success(let answer):
             let others = answer.machines ?? []
-            memory.known = others.map { Machine(daemonID: $0.daemonID, daemonLabel: $0.daemonLabel, state: "") }
+            memory.known = Dictionary(others.map { ($0.daemonID, $0.daemonLabel ?? "") }) { a, _ in a }
             return Usage(list: HistoryMachines.list(own: mine, others: others))
         case .failure(let problem):
-            let others = memory.known.map { Machine(daemonID: $0.daemonID, daemonLabel: $0.daemonLabel, state: problem.key) }
+            let others = memory.known.map { Machine(daemonID: $0.key, daemonLabel: $0.value, state: problem.key) }
             return Usage(list: HistoryMachines.list(own: mine, others: others), problem: problem.key)
         }
     }

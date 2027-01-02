@@ -7,8 +7,6 @@ struct HistoryByMachineResponse: Decodable {
     struct Machine: Decodable {
         let daemonID: String
         var daemonLabel: String? = nil
-        /// True for the machine whose daemon answers, never in a relay's answer.
-        var isSelf: Bool? = nil
         let state: String
         var lastContact: Int64? = nil
         var series: [HistoryPoint]? = nil
@@ -17,7 +15,7 @@ struct HistoryByMachineResponse: Decodable {
 
         enum CodingKeys: String, CodingKey {
             case state, series, totals
-            case daemonID = "daemon_id", daemonLabel = "daemon_label", isSelf = "self"
+            case daemonID = "daemon_id", daemonLabel = "daemon_label"
             case lastContact = "last_contact", tokenSplit = "token_split"
         }
     }
@@ -35,6 +33,20 @@ struct HistoryByMachineResponse: Decodable {
     enum CodingKeys: String, CodingKey {
         case chart, group, start, end, scope, machines
         case bucketSeconds = "bucket_seconds", bucketStarts = "bucket_starts"
+    }
+
+    /// False for an answer with a figure or a time that no history has. A relay that
+    /// sends one is broken, and the app would stop at the conversion of such a number.
+    var isUsable: Bool {
+        guard let machines else { return true }  // the plain form is not read any further
+        func isValue(_ v: Double) -> Bool { (0...1e15).contains(v) }
+        func isTime(_ t: Int64) -> Bool { (0...253_402_300_799).contains(t) }  // until the year 9999
+        return isTime(start) && isTime(end) && isTime(bucketSeconds) && bucketSeconds > 0 && bucketStarts.allSatisfy(isTime)
+            && machines.allSatisfy { m in
+                isTime(m.lastContact ?? 0) && (m.totals ?? [:]).values.allSatisfy(isValue)
+                    && (m.series ?? []).allSatisfy { isTime($0.ts) && isValue($0.value) }
+                    && (m.tokenSplit.map { [$0.input, $0.output, $0.cache].allSatisfy(isValue) } ?? true)
+            }
     }
 }
 
@@ -120,7 +132,9 @@ enum HistoryMachines {
         func reason(timeZone: TimeZone = .current) -> String {
             guard values == nil else { return "" }
             let reason = reasons[state] ?? Text.unknown
-            return lastContact == 0 ? reason : "\(reason), last contact \(HistoryMachines.time(lastContact, timeZone))"
+            if lastContact == 0 { return reason }
+            let at = Date(timeIntervalSince1970: TimeInterval(lastContact))
+            return "\(reason), last contact \(HistoryFormat.dayAndTime(at, timeZone: timeZone))"
         }
     }
 
@@ -137,15 +151,6 @@ enum HistoryMachines {
 
     /// The order of Go's strings, which are bytes of UTF-8.
     private static func precedes(_ a: String, _ b: String) -> Bool { a.utf8.lexicographicallyPrecedes(b.utf8) }
-
-    /// "Jan 2, 2027 09:00"
-    private static func time(_ ts: Int64, _ timeZone: TimeZone) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "MMM d, yyyy HH:mm"
-        return f.string(from: Date(timeIntervalSince1970: TimeInterval(ts)))
-    }
 
     // MARK: What stands at the chart
 

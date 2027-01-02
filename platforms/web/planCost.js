@@ -9,6 +9,8 @@
 // The setting's two values, stored as `subscriptionCostBasis`.
 export const PLAN_BASIS = 'plan';
 export const API_BASIS = 'api';
+// The history charts that measure USD, and so follow the setting.
+export const COST_CHARTS = new Set(['cost', 'models', 'providers', 'yield']);
 
 const PLAN_PRICES_PATH = '/api/v1/plan-prices';
 

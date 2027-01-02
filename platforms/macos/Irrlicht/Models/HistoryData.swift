@@ -189,23 +189,6 @@ enum HistoryRange: String, CaseIterable, Identifiable {
         }
         return items
     }
-
-    /// The request that the daemon and the relay both get (#2385): the same as
-    /// `queryItems`, with the window in seconds and without what only the daemon can
-    /// answer. nil for a custom range that is not set yet.
-    func machineItems(chart: HistoryChart, group: HistoryGroup, scope: HistoryScope?, customStart: Int64?, customEnd: Int64?,
-                      now: Date = Date()) -> [URLQueryItem]? {
-        let nowSeconds = Int64(now.timeIntervalSince1970)
-        let window = HistoryMachines.trailingDays[rawValue].map { (start: nowSeconds - $0 * 86_400, end: nowSeconds) }
-        guard let start = window?.start ?? customStart, let end = window?.end ?? customEnd else { return nil }
-        var items = [
-            URLQueryItem(name: "by_machine", value: "1"),
-            URLQueryItem(name: "chart", value: chart.rawValue), URLQueryItem(name: "group", value: group.rawValue),
-            URLQueryItem(name: "start", value: String(start)), URLQueryItem(name: "end", value: String(end)),
-        ]
-        if let scope { items.append(URLQueryItem(name: "scope", value: scope.query)) }
-        return items
-    }
 }
 
 /// Token kind for the `token_type` group axis and its band labels in the

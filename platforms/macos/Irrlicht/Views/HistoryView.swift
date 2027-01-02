@@ -520,20 +520,15 @@ struct HistoryView: View {
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csv(r)) },
                 onExportJSON: { save(ext: "json", text: HistoryExport.json(r)) }
             )
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
         }
     }
 
-    /// Usage tab, chart Plans (#2378). A failed request says so, because an old
-    /// answer or an empty one would look like a plan without use.
+    /// Usage tab, chart Plans (#2378).
     @ViewBuilder private var plansContent: some View {
-        if loadFailed {
-            loadFailedText
-        } else if let p = plansResponse {
+        if let p = plansResponse {
             HistoryPlansContentView(
                 data: p,
                 range: range,
@@ -555,8 +550,6 @@ struct HistoryView: View {
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csvState(s)) },
                 onExportJSON: { save(ext: "json", text: HistoryExport.json(s)) }
             )
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -569,8 +562,6 @@ struct HistoryView: View {
         if let duration = autonomyDuration, let d = autonomyProjects {
             HistoryAutonomyContentView(duration: duration, data: d, range: autonomyRange,
                                        selectedProject: $autonomyProject)
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -594,8 +585,6 @@ struct HistoryView: View {
             HistoryYieldContentView(data: y, range: range,
                                     costNote: PlanCost.historyNote(chart: .yieldRatio, total: y.totalCost,
                                                                    apiTotal: y.apiTotal, basis: costBasis))
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -612,8 +601,6 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity, minHeight: 220)
         } else if let d = doraResponse {
             HistoryDoraContentView(data: d)
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -648,8 +635,8 @@ struct HistoryView: View {
     private func fetch() async {
         guard tab != .quota else { return }  // quota reads the live snapshot, no fetch
         loadFailed = false
-        if let usageRelay {
-            await fetchUsage(from: usageRelay)
+        if tab == .usage, chart.addsUpOverMachines {
+            await fetchUsage()
             return
         }
         if tab == .autonomy {
@@ -698,38 +685,28 @@ struct HistoryView: View {
                 let decoded = try JSONDecoder().decode(HistoryYieldResponse.self, from: data)
                 if Task.isCancelled { return }
                 yieldResponse = decoded
-            } else if fetchChart == .plans {
+            } else {
                 let decoded = try JSONDecoder().decode(PlanHistoryResponse.self, from: data)
                 if Task.isCancelled { return }
                 plansResponse = decoded
-            } else {
-                let decoded = try JSONDecoder().decode(HistoryResponse.self, from: data)
-                if Task.isCancelled { return }
-                response = decoded
-                // Grows DORA's project picker vocabulary — no separate
-                // project-discovery fetch needed (#951).
-                if decoded.group == "project" {
-                    knownProjects = mergeKnownProjects(knownProjects, decoded.topContributors)
-                }
             }
         } catch {
             if !Task.isCancelled { loadFailed = true }
         }
     }
 
-    /// A Usage chart over the selected machines (#2385).
-    private func fetchUsage(from relay: HistoryRelay) async {
-        guard let machineItems = range.machineItems(chart: chart, group: effectiveGroup, scope: scope,
-                                                    customStart: appliedCustomStart, customEnd: appliedCustomEnd) else { return }
-        let plainItems = range.queryItems(chart: chart, group: effectiveGroup, scope: scope, forecast: false,
-                                          customStart: appliedCustomStart, customEnd: appliedCustomEnd)
+    /// A cost, token or CO2 chart, over the selected machines when there is a relay
+    /// (#2385).
+    private func fetchUsage() async {
+        let items = range.queryItems(chart: chart, group: effectiveGroup, scope: scope, forecast: false,
+                                     customStart: appliedCustomStart, customEnd: appliedCustomEnd)
             + chart.costBasisItems(costBasis)
+        let token = usageRelay == nil ? "" : KeychainStore.get(account: "relayToken")
         var isLoading = true
         while isLoading {
             var memory = machineMemory
             let usage = await HistoryMachinesClient.usage(
-                plainItems: plainItems, machineItems: machineItems, range: range, relay: relay,
-                token: KeychainStore.get(account: "relayToken"), deselected: deselectedMachines, memory: &memory)
+                items, range: range, relay: usageRelay, token: token, deselected: deselectedMachines, memory: &memory)
             if Task.isCancelled { return }
             machineMemory = memory
             machines = usage.list
@@ -737,7 +714,9 @@ struct HistoryView: View {
             response = usage.response
             loadFailed = usage.response == nil
             if let r = usage.response, r.group == "project" {
-                // DORA reads the git repos of this machine only.
+                // Grows DORA's project picker vocabulary — no separate
+                // project-discovery fetch needed (#951). DORA reads the git repos of
+                // this machine only.
                 let own = usage.list.first { $0.own }?.values?.totals ?? [:]
                 knownProjects = mergeKnownProjects(knownProjects, r.machines == nil ? r.topContributors
                     : own.map { HistoryContributor(label: $0.key, value: $0.value) })
@@ -2024,9 +2003,14 @@ enum HistoryExport {
     /// web `exportHistoryCSV` (ISO-8601 UTC timestamps, 6-decimal values).
     static func csv(_ data: HistoryResponse) -> String {
         var lines = ["bucket_start,project,value"]
+        // In a sum over machines a name can come from somebody else. One that begins
+        // like a formula gets a mark, so that a spreadsheet shows it and does not run it.
+        func name(_ s: String) -> String {
+            data.machines != nil && s.first.map { "=+-@\t\r".contains($0) } == true ? "'" + s : s
+        }
         for pt in data.series {
             let ts = iso.string(from: Date(timeIntervalSince1970: TimeInterval(pt.ts)))
-            lines.append("\(ts),\(cell(pt.project)),\(String(format: "%.6f", pt.value))")
+            lines.append("\(ts),\(cell(name(pt.project))),\(String(format: "%.6f", pt.value))")
         }
         return lines.joined(separator: "\n") + "\n"
     }
@@ -2078,7 +2062,7 @@ enum HistoryExport {
     }
 
     private static func cell(_ s: String) -> String {
-        if s.contains("\"") || s.contains(",") || s.contains("\n") {
+        if s.rangeOfCharacter(from: CharacterSet(charactersIn: "\",\r\n")) != nil {
             return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return s

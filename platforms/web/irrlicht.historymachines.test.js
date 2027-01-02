@@ -19,17 +19,26 @@ const studio = machine('me', 'studio', { app: 2 }, { self: true })
 const box = machine('box', 'build-box', { app: 3, 'only-there': 4 })
 const laptop = { daemon_id: 'lap', daemon_label: 'laptop', state: 'loading', series: null, totals: null }
 
-const world = { asked: [], daemonUp: true, relayAnswers: true, machines: [] }
+const world = { asked: [], daemonUp: true, relayAnswers: true, machines: [], servedByRelay: false, hold: null }
 function answer(url, init) {
   const ok = (body) => ({ ok: true, status: 200, json: async () => structuredClone(body) })
   const no = (status) => ({ ok: false, status, json: async () => null })
+  // The next answer comes when the test says so.
+  if (world.hold && url.includes('/api/v1/history')) {
+    const wait = world.hold
+    world.hold = null
+    const late = answer(url, init)
+    return wait.then(() => late)
+  }
   if (url.includes('/api/v1/history')) {
     world.asked.push({ url, token: init?.headers?.Authorization })
     const q = new URLSearchParams(url.split('?')[1])
     const chart = q.get('chart')
     if (url.startsWith('http://relay:9')) return world.relayAnswers ? ok({ ...head(chart), machines: world.machines }) : no(500)
     if (!world.daemonUp) return no(500)
+    if (world.servedByRelay) return q.get('by_machine') ? ok({ ...head(chart), machines: [box] }) : no(400)
     if (q.get('by_machine')) return ok({ ...head(chart), machines: [studio] })
+    if (chart === 'plans') return ok({ start: 0, end: 7200, recording_since: 0, subscriptions: [] })
     if (chart === 'yield') return ok({ range: 'day', chart, projects: [], total_cost: 0 })
     return ok({ ...head(chart), series: [{ ts: 0, project: 'app', value: 1 }], total: 1, api_total: 2, top_contributors: [{ label: 'app', value: 1 }] })
   }
@@ -83,7 +92,7 @@ beforeAll(async () => {
   await settle()
 })
 beforeEach(async () => {
-  Object.assign(world, { daemonUp: true, relayAnswers: true, machines: [machine('me', 'studio', { app: 2 }), box] })
+  Object.assign(world, { servedByRelay: false, hold: null, daemonUp: true, relayAnswers: true, machines: [machine('me', 'studio', { app: 2 }), box] })
   await useRelay(false)
   await chart('cost')
   world.asked.length = 0
@@ -92,7 +101,10 @@ beforeEach(async () => {
 describe('without a relay', () => {
   test('the page asks the one question of before, and says nothing of machines', async () => {
     await chart('cost')
-    expect(world.asked.map((a) => a.url)).toEqual(['/api/v1/history?chart=cost&group=project&forecast=true&range=day&cost_basis=plan'])
+    expect(world.asked).toHaveLength(1)
+    const [path, query] = world.asked[0].url.split('?')
+    expect([path, Object.fromEntries(new URLSearchParams(query))])
+      .toEqual(['/api/v1/history', { chart: 'cost', group: 'project', forecast: 'true', range: 'day', cost_basis: 'plan' }])
     expect(text('#history-total')).toBe('$1.00')
     expect(note()).toBeNull()
     expect($('#history-machines-row').hidden).toBe(true)
@@ -136,7 +148,10 @@ describe('with a relay', () => {
     expect(text('#history-total')).toBe('$7.00')
     expect(text('#history-machines summary')).toBe('1 of 2')
     await pick('build-box', false)
-    expect([text('#history-total'), text('#history-chart-empty')]).toEqual(['—', 'No machine is selected'])
+    for (const name of ['tokens', 'co2', 'cost']) {
+      await chart(name)
+      expect([text('#history-total'), text('#history-chart-empty'), text('#history-contrib')], name).toEqual(['—', 'No machine is selected', ''])
+    }
     await pick('studio', true)
     expect(text('#history-total'), 'at the cost setting').toBe('$1.00')
     expect($('#history-total').title).toContain('share of the plan price')
@@ -197,10 +212,134 @@ describe('with a relay', () => {
     expect(text('#history-filter-row details[data-dim="project"] .menu'), 'the filter has all').toContain('only-there')
   })
 
-  test.each(['agents', 'yield', 'autonomy', 'dora'])('%s says that it is for this machine only', async (name) => {
+  test.each(['agents', 'yield', 'autonomy', 'dora', 'plans'])('%s says that it is for this machine only', async (name) => {
     await openRelay()
     await chart(name)
     expect($('#history-machines-row').hidden).toBe(true)
     if (name !== 'autonomy') expect(note()).toEqual(['This machine only', ''])
+  })
+
+  // A percentage of a subscription is never added up over machines.
+  test('the use of the plans is asked from this machine only', async () => {
+    await openRelay()
+    world.asked.length = 0
+    await chart('plans')
+    expect(world.asked.map((a) => a.url)).toEqual(['/api/v1/history?chart=plans&range=day'])
+  })
+
+  const exported = async () => {
+    let blob
+    URL.createObjectURL = (b) => { blob = b; return 'blob:x' }
+    URL.revokeObjectURL = () => {}
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    $('#history-export-csv').click()
+    click.mockRestore()
+    return new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result.trim().split('\n').slice(1).map((l) => l.replace(/^[^,]*,/, ''))); r.readAsText(blob) })
+  }
+
+  test('a name from another machine is no formula in the exported file', async () => {
+    world.machines = [machine('box', 'build-box', { '=1+1': 4, '@a,b': 3, '-x': 2, 'y\r=1': 1 })]
+    await openRelay()
+    expect(await exported()).toEqual(["'=1+1,4.000000", '"\'@a,b",3.000000', "'-x,2.000000", 'app,2.000000', '"y\r=1",1.000000'])
+  })
+
+  test('a broken answer of the relay does not stop the tab', async () => {
+    await openRelay()
+    world.machines = [{ ...box, daemon_label: 7 }]
+    await chart('co2')
+    expect(text('#history-panel-title')).toContain('CO2')
+    expect(note()[1]).toContain('build-box (the relay does not answer)')
+  })
+
+  describe('requests that overtake each other', () => {
+    const held = () => { let go; world.hold = new Promise((r) => { go = r }); return go }
+
+    test('a late answer changes neither the figures nor the machines', async () => {
+      await openRelay()
+      const go = held()
+      $('#view-history button[data-chart="tokens"]').click()
+      world.machines = [machine('me', 'studio', { app: 2 })]
+      await chart('cost')
+      go()
+      await settle()
+      expect([text('#history-panel-title'), text('#history-total')]).toEqual(['Cost · Day', '$1.00'])
+      expect(text('#history-machines summary')).toBe('All 1')
+    })
+
+    test('a late failure does not show at DORA, which asks for nothing yet', async () => {
+      await openRelay()
+      Object.assign(world, { daemonUp: false, relayAnswers: false })
+      const go = held()
+      $('#view-history button[data-chart="tokens"]').click()
+      await chart('dora')
+      go()
+      await settle()
+      expect([text('#history-chart-empty'), text('#history-contrib')]).toEqual(['select a project to see DORA metrics', 'select a project above'])
+    })
+
+    test('a machine that is loading is asked for only while its chart is on screen, and once', async () => {
+      world.machines = [...world.machines, laptop]
+      await openRelay()
+      vi.useFakeTimers()
+      try {
+        const count = async (ms) => { world.asked.length = 0; await vi.advanceTimersByTimeAsync(ms); return world.asked.filter((a) => a.url.startsWith('/')).length }
+        $('#view-history button[data-chart="tokens"]').click()
+        $('#view-history button[data-chart="cost"]').click()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(await count(5000), 'one retry for the two requests').toBe(1)
+        $('#view-history button[data-chart="yield"]').click()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(await count(20000), 'another chart').toBe(0)
+        $('#view-history button[data-chart="cost"]').click()
+        await vi.advanceTimersByTimeAsync(100)
+        $('#history-tab-toggle').click()
+        world.asked.length = 0
+        expect(await count(20000), 'the tab is closed').toBe(0)
+        $('#history-tab-toggle').click()
+        await vi.advanceTimersByTimeAsync(100)
+      } finally { vi.useRealTimers() }
+    })
+
+    test('the tab asks again only when the relay has changed, and for a Usage chart', async () => {
+      const ws = await openRelay()
+      world.asked.length = 0
+      ws.simulateMessage({ type: 'daemon_status', daemon_id: 'box', daemon_label: 'build-box', status: 'connected' })
+      await settle()
+      expect(world.asked, 'nothing new').toEqual([])
+      await chart('yield')
+      world.asked.length = 0
+      ws.onclose({ code: 1006 })
+      await settle()
+      expect(world.asked, 'another chart').toEqual([])
+    })
+  })
+})
+
+// Last: the page remembers that a relay serves it.
+describe('a page that a relay serves', () => {
+  beforeEach(async () => {
+    world.servedByRelay = true
+    await chart('cost')
+  })
+
+  test('shows the machines of that relay, and says so', async () => {
+    expect([text('#history-total'), ...note()]).toEqual(['$7.00', 'Machines: build-box · at the API token price', ''])
+  })
+
+  test.each(['agents', 'yield', 'dora', 'plans'])('%s is not there, and not "this machine only"', async (name) => {
+    await chart(name)
+    expect(text('#history-chart-empty')).toBe('a relay does not have this chart: open the dashboard of the machine itself')
+    expect(note()).toBeNull()
+  })
+
+  test('its live list tells when a machine comes', async () => {
+    const ws = sockets.filter((s) => s.url.includes(location.host)).at(-1)
+    ws.simulateOpen()
+    ws.simulateMessage({ type: 'hello_ack', server: 'irrlichtrelay' })
+    await settle()
+    world.asked.length = 0
+    ws.simulateMessage({ type: 'snapshot', daemons: [{ daemon_id: 'box', daemon_label: 'build-box' }] })
+    await settle()
+    expect(world.asked.filter((a) => a.url.includes('by_machine=1'))).toHaveLength(1)
   })
 })

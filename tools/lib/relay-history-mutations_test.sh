@@ -53,7 +53,9 @@
 #   A5  a chart answered whose values cannot be added up
 #   A6  an answer that JSON cannot hold sent as an empty success
 #   A7  the plan basis asked for by machine, and answered at the API token price
-#   A8  the daemon's own machine not marked, so that a client counts it twice
+#   A8  the daemon's own machine not marked, so that the dashboard takes the daemon
+#       for a relay, without "this machine" and without the plan basis
+#   A9  the answer kept in a cache on a client's disk
 #
 # How the two clients add up and name the machines is held by
 # platforms/web/snapshots/historyMachinesCases.json, which historyMachines.test.js
@@ -587,6 +589,15 @@ assert_go_test_goes_red \
   "$DAEMON_PKG" \
   "TestHistoryByMachineIsTheDaemonsOwnAnswer" \
   'Self:false'
+
+assert_go_test_goes_red \
+  "A9 an answer that a client may cache reddens the route test" \
+  "$HANDLER_GO" \
+  $'w.Header().Set("Cache-Control", "no-store")' \
+  $'_ = w /* mutated: nothing said (#2385 fixture) */' \
+  "$HUB_PKG" \
+  "TestRelayHistoryRoute" \
+  'may keep the names'
 
 if [[ $fails -gt 0 ]]; then
   echo "relay-history-mutations: $fails mutation(s) did not behave as required" >&2

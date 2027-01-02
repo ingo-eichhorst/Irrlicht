@@ -100,7 +100,9 @@ extension SessionManager {
         // A torn-down link's stamp must not outlive it (#1953) — see
         // `stopWebSocket()`.
         lastRelayFrameAt = nil
+        // The next link can be to another relay or workspace, where neither is missing.
         relayDaemons.removeAll()
+        offlineDaemons.removeAll()
         if !relaySessionMap.isEmpty {
             relaySessionMap.removeAll()
             rebuildSessionsFromMap()

@@ -81,7 +81,7 @@ export function relayWsUrl(raw) {
 }
 
 // relayHttpUrl is the address of the relay's REST routes, from relayWsUrl's
-// result. Pure; exported for tests.
+// result.
 export function relayHttpUrl(wsUrl) {
   return wsUrl.replace(/^ws/i, 'http').replace(/\/api\/v1\/sessions\/stream$/, '');
 }

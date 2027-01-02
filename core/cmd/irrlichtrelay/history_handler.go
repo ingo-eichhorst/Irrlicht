@@ -19,6 +19,8 @@ func handleHistory(h *hub) http.HandlerFunc {
 			http.Error(w, "a relay answers for each machine: add by_machine=1", http.StatusBadRequest)
 			return
 		}
+		// The names of every machine are not for a cache on a client's disk.
+		w.Header().Set("Cache-Control", "no-store")
 		byMachine(w, r)
 	}
 }

@@ -1,6 +1,6 @@
-import { API_BASIS, PLAN_BASIS, totalCost } from './planCost.js';
+import { API_BASIS, COST_CHARTS, PLAN_BASIS, totalCost } from './planCost.js';
 import {
-  MACHINES_TEXT, loadUsage, machinesNote, machinesTotal, newMachineMemory, renderMachinesMenu, renderMachinesNote,
+  MACHINES_TEXT, loadUsage, machineReason, machinesNote, machinesTotal, newMachineMemory,
 } from './historyMachines.js';
 import { planHistoryCsvLines, renderPlanHistory, renderPlanHistoryPanel } from './planHistory.js';
 
@@ -324,9 +324,6 @@ export function historyQuery(state = historyState) {
   return p.toString();
 }
 
-// The charts that measure USD, and so follow the cost setting (#2369).
-const COST_CHARTS = new Set(['cost', 'models', 'providers', 'yield']);
-
 // setHistoryCostBasis takes the setting over and reloads a cost chart on
 // screen. Safe before initHistoryTab, which loads the restored tab itself.
 export function setHistoryCostBasis(basis) {
@@ -382,22 +379,26 @@ function fetchAutonomy() {
 }
 
 function loadHistory() {
+  clearTimeout(historyLoadingTimer);
   if (historyState.chart === 'autonomy') return fetchAutonomy();
   // DORA needs exactly one project — with none selected, there's nothing
   // to fetch at all (a distinct empty state, not a load failure or a
   // spinner; see renderDoraPanel).
   if (historyState.chart === 'dora' && !historyState.doraProject) {
+    historyFetchSeq++; // an answer on its way is for another chart
     historyState.data = null;
-    historyState.failed = false;
+    historyState.failed = historyMachines.memory.originIsRelay;
     renderHistory();
     return Promise.resolve();
   }
   const seq = ++historyFetchSeq;
-  return (USAGE_CHARTS.has(historyState.chart) ? loadHistoryUsage(seq) : fetch('/api/v1/history?' + historyQuery())
+  return (USAGE_CHARTS.has(historyState.chart) ? loadHistoryUsage() : fetch('/api/v1/history?' + historyQuery())
     .then(r => (r.ok ? r.json() : null))
-    .catch(() => null))
-    .then(data => {
+    .catch(() => null)
+    .then(data => ({ data })))
+    .then(({ data, list, problem }) => {
       if (seq !== historyFetchSeq) return; // superseded by a newer request
+      if (list) keepHistoryMachines(list, problem);
       historyState.data = data || null;
       historyState.failed = !data;
       // Grow the provider/project filter vocabularies from any response
@@ -422,20 +423,20 @@ function ownProjects() {
   return Object.keys(historyMachines.list.find((m) => m.own)?.values?.totals || {});
 }
 
-// loadHistoryUsage gets a Usage chart from this machine and from the relay, and
-// keeps the list of machines that came with it.
-async function loadHistoryUsage(seq) {
-  clearTimeout(historyLoadingTimer);
+// loadHistoryUsage gets a Usage chart from this machine and from the relay.
+function loadHistoryUsage() {
   const { range, forecast } = historyState;
   const { relay, deselected, memory } = historyMachines;
-  const { data, list, problem } = await loadUsage({ query: historyQuery(), range, forecast, relay: relay(), deselected, memory });
-  if (seq !== historyFetchSeq) return null;
+  return loadUsage({ query: historyQuery(), range, forecast, relay: relay(), deselected, memory });
+}
+
+// keepHistoryMachines takes the machines over that came with a chart.
+function keepHistoryMachines(list, problem) {
   Object.assign(historyMachines, { list, problem });
   // The relay does not say when it has the rest of a machine's history.
-  if (list.some((m) => m.state === 'loading' && !deselected.has(m.id))) {
-    historyLoadingTimer = setTimeout(() => { if (historyTabOn() && seq === historyFetchSeq) fetchHistory(); }, LOADING_RETRY_MS);
+  if (list.some((m) => m.state === 'loading' && !historyMachines.deselected.has(m.id))) {
+    historyLoadingTimer = setTimeout(() => { if (historyTabOn()) fetchHistory(); }, LOADING_RETRY_MS);
   }
-  return data;
 }
 
 // noteHistoryRelay loads a Usage chart again when the relay, its connection or its
@@ -469,8 +470,29 @@ function syncHistoryMachines() {
   const noteEl = document.getElementById('history-machines-note');
   if (!row || !noteEl) return;
   row.hidden = !usage || list.length === 0;
-  if (!row.hidden) renderMachinesMenu(document.getElementById('history-machines'), list, deselected, toggleHistoryMachine);
-  renderMachinesNote(noteEl, historyMachines.note);
+  if (!row.hidden) renderMachinesMenu(document.getElementById('history-machines'), list, deselected);
+  const [included, missing] = noteEl.children;
+  noteEl.hidden = !historyMachines.note;
+  included.textContent = historyMachines.note?.included || '';
+  missing.textContent = historyMachines.note?.missing || '';
+}
+
+// renderMachinesMenu fills the choice of machines: a checkbox for each, with the
+// reason at one that has no figures.
+function renderMachinesMenu(details, list, deselected) {
+  const selected = list.filter((m) => !deselected.has(m.id)).length;
+  details.querySelector('summary').textContent = selected === list.length ? 'All ' + list.length : selected + ' of ' + list.length;
+  details.querySelector('.menu').replaceChildren(...list.map((m) => {
+    const label = buildHistoryFilterOption(m.id, m.name, !deselected.has(m.id), toggleHistoryMachine);
+    const reason = machineReason(m);
+    if (reason) {
+      const why = document.createElement('span');
+      why.className = 'history-machine-reason';
+      why.textContent = reason;
+      label.append(why);
+    }
+    return label;
+  }));
 }
 
 // fetchHistory is how every control fires loadHistory: fire-and-forget, a
@@ -557,10 +579,6 @@ function paintActiveHistoryChart() {
 function renderPlansChart() {
   document.getElementById('history-chart-wrap').classList.remove('empty');
   renderPlanHistory(document.getElementById('history-plans'), historyState.data);
-  renderPlansPanel();
-}
-
-function renderPlansPanel() {
   document.getElementById('history-panel-title').textContent = 'Plans · ' + (RANGE_LABELS[historyState.range] || historyState.range);
   renderPlanHistoryPanel({
     total: document.getElementById('history-total'),
@@ -587,8 +605,8 @@ function renderHistory() {
   if (emptyEl) emptyEl.textContent = historyEmptyCaption();
   if (!historyState.data) {
     markHistoryCanvasEmpty();
-    if (historyState.chart === 'dora') renderDoraPanel();
-    else if (historyState.failed) renderHistoryFailedPanel();
+    if (historyState.failed) renderHistoryFailedPanel();
+    else if (historyState.chart === 'dora') renderDoraPanel();
     return;
   }
   paintActiveHistoryChart();
@@ -2687,7 +2705,6 @@ function wireDrillableRow(li, drillField, label) {
 // The synthetic "unknown" bucket and leaf axes aren't drillable.
 function renderContributorsPanel(data, listEl) {
   const contribs = data.top_contributors || [];
-  if (historyMachines.note?.empty) return;
   if (!contribs.length) {
     appendHistoryEmpty(listEl, historyState.chart === 'co2' ? 'no CO2 estimate in this range' : 'no spend in this range');
     return;
@@ -2726,6 +2743,7 @@ function renderHistoryPanel() {
   }
   if (!listEl) return;
   listEl.innerHTML = '';
+  if (note?.empty) return; // the chart says why
 
   if (historyState.chart === 'tokens') {
     renderTokensPanel(data, listEl);
@@ -2761,11 +2779,11 @@ function historyFilterOptions(dim) {
 }
 
 // buildHistoryFilterOption renders one filter dropdown's checkbox row.
-function buildHistoryFilterOption(dim, val, label, sel) {
+function buildHistoryFilterOption(val, label, checked, onChange) {
   const lab = document.createElement('label');
   const cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.value = val; cb.checked = sel.has(val);
-  cb.addEventListener('change', () => toggleHistoryFilter(dim, val, cb.checked));
+  cb.type = 'checkbox'; cb.value = val; cb.checked = checked;
+  cb.addEventListener('change', () => onChange(val, cb.checked));
   const span = document.createElement('span'); span.textContent = label;
   lab.append(cb, span);
   return lab;
@@ -2779,7 +2797,7 @@ function renderHistoryFilterDetail(det, dim, sel) {
     menu.innerHTML = '';
     const opts = historyFilterOptions(dim);
     for (const [val, label] of opts) {
-      menu.appendChild(buildHistoryFilterOption(dim, val, label, sel));
+      menu.appendChild(buildHistoryFilterOption(val, label, sel.has(val), (v, on) => toggleHistoryFilter(dim, v, on)));
     }
     if (!opts.length) appendHistoryEmpty(menu, 'none seen yet');
   }
@@ -3084,7 +3102,7 @@ function historyDownload(filename, mime, text) {
 }
 function historyCsvCell(s) {
   s = String(s);
-  return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+  return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
 }
 // Each *CsvLines builder returns the full CSV for one chart family, header
 // first. HISTORY_CSV_BUILDERS maps a chart to its builder; anything not listed
@@ -3139,10 +3157,13 @@ function doraCsvLines(d) {
   return lines;
 }
 
+// In a sum over machines a name can come from somebody else. One that begins like a
+// formula gets a mark, so that a spreadsheet shows it and does not run it.
 function seriesCsvLines(d) {
   const lines = ['bucket_start,project,value'];
+  const name = (s) => historyCsvCell(d.machines && /^[=+\-@\t\r]/.test(s) ? "'" + s : s);
   for (const pt of (d.series || [])) {
-    lines.push([new Date(pt.ts * 1000).toISOString(), historyCsvCell(pt.project), pt.value.toFixed(6)].join(','));
+    lines.push([new Date(pt.ts * 1000).toISOString(), name(pt.project), pt.value.toFixed(6)].join(','));
   }
   return lines;
 }
