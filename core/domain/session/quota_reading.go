@@ -35,8 +35,9 @@ type QuotaReading struct {
 
 // QuotaReadingOf is the reading to store for s. ok is false for one that says
 // nothing new about a subscription: one that is only repeated because the last
-// poll failed, one without a confirmed provider, and one without an allowance
-// window, such as a prepaid balance.
+// poll failed or Claude Code's statusline came without a quota, one without a
+// confirmed provider, and one without an allowance window, such as a prepaid
+// balance.
 func QuotaReadingOf(s *RateLimitSnapshot) (r QuotaReading, ok bool) {
 	if s == nil || s.RetrievalFailure != "" || s.Provider == "" || s.AttributionQuality != AttributionQualityConfirmed {
 		return QuotaReading{}, false

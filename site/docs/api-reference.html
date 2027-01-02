@@ -531,7 +531,7 @@ curl -X POST http://127.0.0.1:7837/api/v1/hooks/claudecode \
 
       <h3>POST /api/v1/hooks/claudecode/statusline</h3>
 
-      <p>Receiver for Claude Code's per-tick statusline JSON. Claude Code is configured (via <code>settings.json</code>'s <code>statusLine.command</code>) to pipe its statusline payload to a curl that POSTs here. The handler extracts the <code>rate_limits</code> block &mdash; subscription quota data available only to Claude.ai Pro/Max accounts &mdash; and routes it to the matching session's metrics. API-key, Bedrock, and Vertex users send no <code>rate_limits</code> block; the tick is acknowledged and nothing is recorded. Consent-gated behind the <code>statusline</code> permission &mdash; while pending or denied the payload is dropped with <code>200</code>.</p>
+      <p>Receiver for Claude Code's per-tick statusline JSON. Claude Code is configured (via <code>settings.json</code>'s <code>statusLine.command</code>) to pipe its statusline payload to a curl that POSTs here. The handler extracts the <code>rate_limits</code> block &mdash; subscription quota data available only to Claude.ai Pro/Max accounts &mdash; and routes it to the matching session's metrics. API-key, Bedrock, and Vertex users send no <code>rate_limits</code> block. Such a tick adds no reading: a session that has one keeps it, marked as the last known one, and the tick can count as a sign that no subscription pays. Consent-gated behind the <code>statusline</code> permission &mdash; while pending or denied the payload is dropped with <code>200</code>.</p>
 
       <p>Request body:</p>
 

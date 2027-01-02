@@ -95,6 +95,13 @@ func claudeReading(used float64, at time.Time) *session.RateLimitSnapshot {
 	}
 }
 
+// hourLater is the same reading of the same window, seen an hour after s.
+func hourLater(s *session.RateLimitSnapshot) *session.RateLimitSnapshot {
+	later := *s
+	later.SampledAt += 60 * 60
+	return &later
+}
+
 // A statusline without rate_limits after another answer shows that no subscription
 // pays (claudecode/billing.go), whatever reading the session has.
 func TestStatuslineWithoutQuota_ReachesTheEvidenceOfWhoPays(t *testing.T) {
@@ -163,6 +170,8 @@ func TestStatuslineReading_IsStoredInTheQuotaLog(t *testing.T) {
 		{"none, so the first is the last known", nil, []float64{10}},
 		{"the same reading again", claudeReading(10, now), []float64{10}},
 		{"a higher one", claudeReading(20, now), []float64{10, 20}},
+		{"the same value an hour later", hourLater(claudeReading(20, now)), []float64{10, 20, 20}},
+		{"none in that hour", nil, []float64{10, 20, 20}},
 	} {
 		r.tick(step.snap)
 		rows, err := log.Readings()
@@ -184,9 +193,8 @@ func TestStatuslineReading_IsStoredInTheQuotaLog(t *testing.T) {
 // session that was on an API key shows its limits only while the reading is fresh
 // (ClaudeModelLimitsSweeper.accountOf).
 func TestStatuslineReading_UnchangedKeepsItsOwnTime(t *testing.T) {
-	then := time.Now().Add(-2 * time.Hour)
-	first, again := claudeReading(40, then), claudeReading(40, then)
-	again.SampledAt = time.Now().Unix()
+	first := claudeReading(40, time.Now().Add(-2*time.Hour))
+	again := hourLater(first)
 	r := newStatuslineRig(t, nil)
 	r.tick(first)
 	saves := r.repo.savesCount()
@@ -195,6 +203,27 @@ func TestStatuslineReading_UnchangedKeepsItsOwnTime(t *testing.T) {
 	}
 	if got := r.compute().RateLimit; got == nil || got.SampledAt != again.SampledAt {
 		t.Errorf("the next pass gets %+v, want the reading of %d", got, again.SampledAt)
+	}
+
+	// When the status line then has none, that one is the last known.
+	r.tick(nil)
+	for where, got := range map[string]*session.RateLimitSnapshot{"the session": rateLimitOf(t, r.repo, "s"), "the next pass": r.compute().RateLimit} {
+		if got == nil || got.RetrievalFailure == "" || got.SampledAt != again.SampledAt || got.LastSuccessAt != again.SampledAt {
+			t.Errorf("%s has %+v, want the reading of %d as the last known", where, got, again.SampledAt)
+		}
+	}
+
+	// A session that begins again under the same id does not get that time.
+	st, err := r.repo.Load("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.HandleProcessExit(1, "s", "ended")
+	st.Metrics.RateLimit = first
+	r.save(st)
+	r.tick(nil)
+	if got := rateLimitOf(t, r.repo, "s"); got.RetrievalFailure == "" || got.SampledAt != first.SampledAt {
+		t.Errorf("begun again, the session has %+v, want its own reading of %d as the last known", got, first.SampledAt)
 	}
 }
 

@@ -36,8 +36,11 @@ func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath stri
 				return
 			}
 			last := *current
+			if seen, ok := d.statuslineSeenAt.Load(sessionID); ok {
+				last.SampledAt = max(last.SampledAt, seen.(int64))
+			}
 			last.RetrievalFailure = "missing_rate_limits"
-			last.LastSuccessAt = current.SampledAt
+			last.LastSuccessAt = last.SampledAt
 			last.LastAttemptAt = d.nowFn().Unix()
 			snap = &last
 		}
@@ -64,10 +67,12 @@ func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath stri
 		// marker (TestStatuslineFailureSurvivesMetricsRefresh) and the time of an
 		// unchanged one (TestStatuslineReading_UnchangedKeepsItsOwnTime).
 		d.metrics.IngestRateLimit(transcriptPath, next)
+		d.statuslineSeenAt.Store(sessionID, next.SampledAt)
+		// Also an unchanged one: the log stores it once an hour.
+		d.recordQuotaReading(st)
 		accepted = true
 	})
 	if saved != nil {
-		d.recordQuotaReading(saved)
 		d.broadcast(outbound.PushTypeUpdated, saved)
 	}
 	return accepted

@@ -112,6 +112,9 @@ func (d *SessionDetector) forgetSessionScopedState(sessionID string) {
 	delete(d.idleProjectRetryAttempts, sessionID)
 	d.idleMu.Unlock()
 
+	// When the statusline last gave a quota (#2382).
+	d.statuslineSeenAt.Delete(sessionID)
+
 	d.observeEnd(sessionID)
 }
 
