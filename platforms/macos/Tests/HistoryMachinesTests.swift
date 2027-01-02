@@ -289,10 +289,8 @@ final class HistoryMachinesTests: XCTestCase {
 
     /// The setting is nil-relay unless it is on and has an address, and the live list
     /// gives the names of the machines, connected or not.
-    func testTheRelayOfTheSettings() throws {
-        let suite = "HistoryMachinesTests"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testTheRelayOfTheSettings() {
+        let defaults = InMemoryDefaults()
         let sut = SessionManager(defaults: defaults)
         defaults.set("relay:9", forKey: "relayServerURL")
         XCTAssertNil(sut.historyRelay)
