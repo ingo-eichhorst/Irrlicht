@@ -16,22 +16,15 @@ func (t *ConcurrencyTracker) AgentsSeries(q outbound.SeriesQuery) (*outbound.Con
 	if bucketSeconds <= 0 || end <= start {
 		return emptyConcurrencyResult(start, end, bucketSeconds), nil
 	}
-	// Coarsen the bucket if the span would otherwise blow past the ceiling,
-	// keeping the allocation and payload bounded — same rule as CostSeries.
-	if span := end - start; span/bucketSeconds+1 > maxSeriesBuckets {
-		bucketSeconds = (span + maxSeriesBuckets - 1) / maxSeriesBuckets
-	}
-	n := int((end - start + bucketSeconds - 1) / bucketSeconds)
+	bucketSeconds, starts := q.Buckets()
+	n := len(starts)
 	out := &outbound.ConcurrencyResult{
 		Start:         start,
 		End:           end,
 		BucketSeconds: bucketSeconds,
-		BucketStarts:  make([]int64, n),
+		BucketStarts:  starts,
 		ByKey:         map[string][]float64{},
 		PeakByKey:     map[string]float64{},
-	}
-	for i := range out.BucketStarts {
-		out.BucketStarts[i] = start + int64(i)*bucketSeconds
 	}
 
 	timelines, err := t.loadTimelines()

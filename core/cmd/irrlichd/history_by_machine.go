@@ -14,19 +14,19 @@ import (
 // relay's answer and counts this machine once, by its id. Every other request
 // goes to next.
 func historyByMachine(tracker outbound.CostTracker, id relay.Identity, next http.HandlerFunc) http.HandlerFunc {
-	byMachine := history.ByMachine(func(_ *http.Request, query outbound.SeriesQuery) (*outbound.CostSeriesResult, []history.Machine, error) {
+	byMachine := history.ByMachine(func(_ *http.Request, query outbound.SeriesQuery) ([]history.Machine, error) {
 		if tracker == nil {
 			// Without by_machine this is an empty chart. Here it would say
 			// that the machine is included.
-			return nil, nil, errors.New("no cost tracker")
+			return nil, errors.New("no cost tracker")
 		}
 		series, err := tracker.CostSeries(query)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		m := history.Machine{DaemonID: id.DaemonID, DaemonLabel: id.DaemonLabel}
 		m.SetValues(series)
-		return series, []history.Machine{m}, nil
+		return []history.Machine{m}, nil
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		if history.AsksByMachine(r) {

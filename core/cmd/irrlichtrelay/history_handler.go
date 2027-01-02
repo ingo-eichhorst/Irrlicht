@@ -11,7 +11,7 @@ import (
 // (#2385). The relay adds nothing up. Which machines count is the client's
 // choice, and it may have the same machine from its own daemon.
 func handleHistory(h *hub) http.HandlerFunc {
-	byMachine := history.ByMachine(func(r *http.Request, query outbound.SeriesQuery) (*outbound.CostSeriesResult, []history.Machine, error) {
+	byMachine := history.ByMachine(func(r *http.Request, query outbound.SeriesQuery) ([]history.Machine, error) {
 		return h.usage.answer(workspaceOf(r), query, h.revoked)
 	})
 	return func(w http.ResponseWriter, r *http.Request) {

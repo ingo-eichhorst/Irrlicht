@@ -32,13 +32,6 @@ func (s *seriesAgg) advance(cv cumulativeSnapshot) {
 	s.hasPrev = true
 }
 
-// maxSeriesBuckets caps how many buckets CostSeries will allocate, so a wide
-// span paired with a tiny bucket (e.g. a custom range with ?bucket=1) can't
-// force a multi-gigabyte allocation. When the requested granularity would
-// exceed it, the bucket is coarsened to keep [start, end) covered within the
-// ceiling; the result reports the BucketSeconds actually used.
-const maxSeriesBuckets = 10000
-
 // rowKey returns a row's value on the requested group axis. For project an
 // empty value falls back to the filename (matching CostsInWindows); the other
 // axes return "" for a missing value, which the handler buckets as "unknown".
@@ -161,93 +154,65 @@ func resolveSeriesFilter(q outbound.SeriesQuery) seriesFilter {
 // yields the same (max − baseline) total CostsInWindows computes for the
 // matching trailing window. One pass over every cost file.
 func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesResult, error) {
-	return costSeries(q, t.eachCostLog)
+	logs, err := t.costLogs()
+	if err != nil {
+		return nil, err
+	}
+	return costSeries(q, logs)
 }
 
-// costLog is one cost log as the calculation sees it: its rows in the order
-// they were written, and its name.
+// costLog is one cost log as the calculation sees it: its name, and its rows in
+// the order they were written.
 type costLog struct {
 	name string
 	scan func(perRow func(snapshotRow)) error
 }
 
-// eachCostLog hands over the tracker's cost files, in os.ReadDir's order. A
-// missing directory has none.
-func (t *CostTracker) eachCostLog(each func(costLog) error) error {
+// costLogs lists the tracker's cost files, in os.ReadDir's order. A missing
+// directory has none.
+func (t *CostTracker) costLogs() ([]costLog, error) {
 	entries, err := os.ReadDir(t.dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
 	}
+	var logs []costLog
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), costFileExt) {
 			continue
 		}
 		path := filepath.Join(t.dir, e.Name())
-		scan := func(perRow func(snapshotRow)) error { return scanCostFile(path, perRow) }
-		if err := each(costLog{name: strings.TrimSuffix(e.Name(), costFileExt), scan: scan}); err != nil {
-			return err
-		}
+		logs = append(logs, costLog{
+			name: strings.TrimSuffix(e.Name(), costFileExt),
+			scan: func(perRow func(snapshotRow)) error { return scanCostFile(path, perRow) },
+		})
 	}
-	return nil
+	return logs, nil
 }
 
-// costSeries is the calculation behind CostSeries and CostSeriesOf. eachLog
-// hands over the logs to add up.
-func costSeries(q outbound.SeriesQuery, eachLog func(func(costLog) error) error) (*outbound.CostSeriesResult, error) {
-	start, end, bucketSeconds := q.Start, q.End, q.BucketSeconds
-	if bucketSeconds <= 0 || end <= start {
-		return &outbound.CostSeriesResult{
-			Start:         start,
-			End:           end,
-			BucketSeconds: bucketSeconds,
-			BucketStarts:  []int64{},
-			ByKey:         map[string][]float64{},
-			Totals:        map[string]float64{},
-		}, nil
-	}
-	// Bound the bucket count: coarsen the bucket if the span would otherwise
-	// blow past the ceiling, keeping the allocation (and JSON payload) bounded
-	// regardless of caller-supplied start/end/bucket.
-	if span := end - start; span/bucketSeconds+1 > maxSeriesBuckets {
-		bucketSeconds = ceilDiv(span, maxSeriesBuckets)
-	}
-	n := int(ceilDiv(end-start, bucketSeconds))
+// costSeries is the calculation behind CostSeries and CostSeriesOf.
+func costSeries(q outbound.SeriesQuery, logs []costLog) (*outbound.CostSeriesResult, error) {
 	out := &outbound.CostSeriesResult{
-		Start:         start,
-		End:           end,
-		BucketSeconds: bucketSeconds,
-		BucketStarts:  make([]int64, n),
-		ByKey:         map[string][]float64{},
-		Totals:        map[string]float64{},
+		Start:  q.Start,
+		End:    q.End,
+		ByKey:  map[string][]float64{},
+		Totals: map[string]float64{},
+	}
+	out.BucketSeconds, out.BucketStarts = q.Buckets()
+	if len(out.BucketStarts) == 0 {
+		return out, nil
 	}
 	if q.Metric == "tokens" {
 		out.TokenSplit = &outbound.TokenSplit{}
 	}
-	for i := range out.BucketStarts {
-		out.BucketStarts[i] = start + int64(i)*bucketSeconds
-	}
 
 	filter := resolveSeriesFilter(q)
 
-	if err := eachLog(func(log costLog) error {
-		return scanSeries(log, q, filter, bucketSeconds, n, out)
-	}); err != nil {
-		return nil, err
+	for _, log := range logs {
+		if err := scanSeries(log, q, filter, out.BucketSeconds, len(out.BucketStarts), out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
-}
-
-// ceilDiv is a/b rounded up, for positive a and b. Adding b-1 to a first would
-// overflow for the longest spans and buckets a request can name.
-func ceilDiv(a, b int64) int64 {
-	n := a / b
-	if a%b != 0 {
-		n++
-	}
-	return n
 }
 
 // scanSeries streams one cost log once and folds its sessions' per-bucket

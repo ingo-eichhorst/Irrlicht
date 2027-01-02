@@ -1,7 +1,5 @@
 package outbound
 
-import "errors"
-
 // UsageRow is one row of the cost log, in the form a daemon shares with a
 // relay (#2385). It has the columns the Usage charts are calculated from and no
 // others. A folder path, an account or text from a conversation is not among
@@ -36,9 +34,8 @@ type UsageLogReader interface {
 	// means that none are left for now: a later call returns what was written
 	// since.
 	//
-	// ErrUsageLogRewritten means that the rows returned so far are not the log
-	// any more. Every other error is a failure to read. After an error the
-	// reader is of no further use.
+	// After an error the rows returned so far do not count any more, and the
+	// reader is of no further use: open a new one.
 	Next(max int) (UsageLogPart, error)
 }
 
@@ -46,7 +43,3 @@ type UsageLogReader interface {
 type UsageLogSource interface {
 	OpenUsageLog() UsageLogReader
 }
-
-// ErrUsageLogRewritten is UsageLogReader.Next's answer when a log was replaced,
-// cut short or removed since it was read.
-var ErrUsageLogRewritten = errors.New("the cost log was rewritten since it was read")

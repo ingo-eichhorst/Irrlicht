@@ -65,21 +65,27 @@ func (c *PublishController) ShareHistory(usageLog outbound.UsageLogSource, histo
 	c.history = history
 }
 
-// SetHistory turns sharing the history on or off. value is the JSON value from
-// the request: one that is neither true nor false means off, and the log says
-// so. It takes effect with the next Apply.
-func (c *PublishController) SetHistory(value string) {
-	if c.history == nil {
-		return
-	}
-	if value != "true" && value != "false" {
-		c.history.logError(fmt.Sprintf("the history setting %q is neither true nor false: history is not shared", value))
-	}
-	c.history.Set(value == "true")
-}
-
 // Identity returns the daemon's relay identity.
 func (c *PublishController) Identity() Identity { return c.identity }
+
+// PublishConfig is what publishing is set to.
+type PublishConfig struct {
+	Enabled bool
+	URL     string
+	Token   string
+	// History turns sharing the history on or off. nil leaves that as it is.
+	History *bool
+}
+
+// HistoryChoice reads the JSON value of "history" in a publish request. One that
+// is neither true nor false means off, and the log says so.
+func (c *PublishController) HistoryChoice(value string) *bool {
+	on := value == "true"
+	if !on && value != "false" && c.logger != nil {
+		c.logger.LogError("relay-publish", "", fmt.Sprintf("the history setting %q is neither true nor false: history is not shared", value))
+	}
+	return &on
+}
 
 // SharesHistory reports whether a forwarder started now sends history.
 func (c *PublishController) SharesHistory() bool {
@@ -87,21 +93,24 @@ func (c *PublishController) SharesHistory() bool {
 }
 
 // Apply reconciles the running forwarder to the requested publish config.
-// enabled with a non-empty url starts (or reconfigures) the forwarder; either
-// flag falsy stops it. It is idempotent: re-applying the config already in
+// Enabled with a non-empty URL starts (or reconfigures) the forwarder; either
+// one falsy stops it. It is idempotent: re-applying the config already in
 // effect is a no-op, so the macOS app can POST on every settings nudge without
 // churning the relay link. A changed history switch counts as a changed config:
 // the relay drops the rows of a link that ends, and the new link says whether it
 // shares. Mutex-guarded so concurrent PUTs serialize.
-func (c *PublishController) Apply(enabled bool, url, token string) {
+func (c *PublishController) Apply(cfg PublishConfig) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	url = strings.TrimSpace(url)
-	token = strings.TrimSpace(token)
+	if cfg.History != nil && c.history != nil {
+		c.history.Set(*cfg.History)
+	}
+	url := strings.TrimSpace(cfg.URL)
+	token := strings.TrimSpace(cfg.Token)
 	// A blank URL means "off" even when the toggle is on — mirrors the macOS
 	// env builder's old semantics so an empty URL never activates a forwarder.
-	wantOn := enabled && url != ""
+	wantOn := cfg.Enabled && url != ""
 
 	if !wantOn {
 		if c.fwd == nil {

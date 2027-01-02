@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -121,13 +122,13 @@ func TestUsageLogReaderNoticesARewrittenLog(t *testing.T) {
 				}
 				change(t, path)
 				if max == 1 && name == "cut short" {
-					appendText(t, path, "") // 9 bytes is what was read: nothing was lost yet
+					// 9 bytes is what was read: nothing was lost yet.
 					if err := os.Truncate(path, 5); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if part, err := r.Next(max); !errors.Is(err, outbound.ErrUsageLogRewritten) {
-					t.Errorf("got %+v, %v, want ErrUsageLogRewritten", part, err)
+				if part, err := r.Next(max); !errors.Is(err, errUsageLogRewritten) {
+					t.Errorf("got %+v, %v, want errUsageLogRewritten", part, err)
 				}
 			})
 		}
@@ -181,10 +182,17 @@ func TestCostSeriesOfEqualsTheFiles(t *testing.T) {
 		tracker := NewCostTrackerWithDir(dir)
 		for i := 0; i < 200; i++ {
 			log := []string{"p", "p-q", "p.r", "z"}[rng.Intn(4)]
-			appendText(t, filepath.Join(dir, log+costFileExt), fmt.Sprintf(
-				"{\"ts\":%d,\"project\":%q,\"branch\":%q,\"provider\":%q,\"model\":%q,\"session\":\"s%d\",\"cost\":%g,\"co2_grams\":%g,\"cum_in\":%d,\"cum_out\":%d}\n",
-				i*50, []string{"", "same", log}[rng.Intn(3)], []string{"", "main"}[rng.Intn(2)], []string{"", "anthropic"}[rng.Intn(2)],
-				[]string{"", "m"}[rng.Intn(2)], rng.Intn(5), rng.Float64(), rng.Float64(), rng.Intn(9000), rng.Intn(900)))
+			row, err := json.Marshal(snapshotRow{
+				TS: int64(i * 50), Session: fmt.Sprint("s", rng.Intn(5)),
+				Project: []string{"", "same", log}[rng.Intn(3)], Branch: []string{"", "main"}[rng.Intn(2)],
+				Provider: []string{"", "anthropic"}[rng.Intn(2)], Model: []string{"", "m"}[rng.Intn(2)],
+				Cost: rng.Float64(), CO2Grams: rng.Float64(),
+				CumIn: rng.Int63n(9000), CumOut: rng.Int63n(900), CumRead: rng.Int63n(90000), CumCreate: rng.Int63n(900),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			appendText(t, filepath.Join(dir, log+costFileExt), string(row)+"\n")
 		}
 		logs := map[string][]outbound.UsageRow{}
 		readOn(t, tracker.OpenUsageLog(), 1+rng.Intn(50), logs)
@@ -198,6 +206,9 @@ func TestCostSeriesOfEqualsTheFiles(t *testing.T) {
 				got, err := CostSeriesOf(q, logs)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if len(want.Totals) == 0 || want.TokenSplit != nil && want.TokenSplit.Cache == 0 {
+					t.Fatalf("seed %d, %s by %s: nothing to compare: %+v", seed, metric, group, want)
 				}
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("seed %d, %s by %s: from memory %+v, from the files %+v", seed, metric, group, got, want)

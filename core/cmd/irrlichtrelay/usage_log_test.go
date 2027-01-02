@@ -37,15 +37,8 @@ type historyRelay struct {
 
 func newHistoryRelay(t *testing.T, origins ...string) *historyRelay {
 	t.Helper()
-	r := &historyRelay{tokensPath: filepath.Join(t.TempDir(), tokensFilename)}
-	if _, _, err := issueToken(r.tokensPath, "seed", "seed"); err != nil {
-		t.Fatalf("seed the tokens file: %v", err)
-	}
-	store, err := newAuthStore(r.tokensPath)
-	if err != nil {
-		t.Fatalf("newAuthStore: %v", err)
-	}
-	r.store = store
+	store, ddir, _ := newEnrollAuthStore(t, tokenSeed{label: "seed", workspace: "seed"})
+	r := &historyRelay{store: store, tokensPath: filepath.Join(ddir, tokensFilename)}
 	r.hub = newHubWithAuth(store, origins, defaultLimits())
 	srv := httptest.NewServer(buildMux(r.hub, relayServices{store: store}))
 	t.Cleanup(srv.Close)
@@ -153,11 +146,11 @@ type costRow struct {
 	Model    string  `json:"model,omitempty"`
 	Session  string  `json:"session"`
 	Cost     float64 `json:"cost"`
-	CO2      float64 `json:"co2_grams,omitempty"`
+	CO2      float64 `json:"co2,omitempty"`
 	In       int64   `json:"cum_in"`
 	Out      int64   `json:"cum_out"`
-	Read     int64   `json:"cum_cache_read"`
-	Create   int64   `json:"cum_cache_creation"`
+	Read     int64   `json:"cum_read"`
+	Create   int64   `json:"cum_create"`
 }
 
 // appendCostRows writes rows to <dir>/<log>.jsonl.
@@ -342,7 +335,7 @@ func TestRelayHistoryEqualsEachStore(t *testing.T) {
 				return hasState("d-a", history.StateIncluded)(m) && hasState("d-b", history.StateIncluded)(m)
 			})
 
-			compared := 0
+			compared, cache := map[string]float64{}, int64(0)
 			for request, query := range storeQueries() {
 				resp, got := r.machines(t, token, request)
 				if len(got) != 2 {
@@ -353,17 +346,22 @@ func TestRelayHistoryEqualsEachStore(t *testing.T) {
 				}
 				for id, dir := range dirs {
 					equalsStore(t, id+" "+request, dir, query, got[id])
-					compared += len(got[id].Totals)
+					for _, v := range got[id].Totals {
+						compared[query.Metric] += v
+					}
+					if split := got[id].TokenSplit; split != nil {
+						cache += int64(split.Cache)
+					}
 				}
 			}
-			if compared == 0 {
-				t.Fatal("not one value was compared")
+			if compared["cost"] == 0 || compared["tokens"] == 0 || compared["co2"] == 0 || cache == 0 {
+				t.Fatalf("compared only zeros: %v, %d cache tokens", compared, cache)
 			}
 		})
 	}
 }
 
-// storeTotal is a request for everything, and the sum of a machine's answer.
+// storeTotal is a request for everything, by session.
 var storeTotal = fmt.Sprintf("by_machine=1&group=session&start=%d&end=%d", storeStart, storeEnd)
 
 // TestRelayHistoryCountsLaterRowsOnce adds rows while the log is being sent and
@@ -567,6 +565,16 @@ func (r *historyRelay) storedRows() int {
 	return r.hub.usage.size
 }
 
+func (r *historyRelay) waitForStored(t *testing.T, want int, when string) {
+	t.Helper()
+	const limit = 10 * time.Second
+	for start := time.Now(); r.storedRows() != want; time.Sleep(5 * time.Millisecond) {
+		if time.Since(start) > limit {
+			t.Fatalf("%s the relay holds %d, want %d", when, r.storedRows(), want)
+		}
+	}
+}
+
 func TestRelayHistorySecondConnectionDoesNotDouble(t *testing.T) {
 	r := newHistoryRelay(t)
 	_, token := r.token(t, "ws")
@@ -584,12 +592,7 @@ func TestRelayHistorySecondConnectionDoesNotDouble(t *testing.T) {
 	}
 
 	first.Close()
-	const limit = 10 * time.Second
-	for start := time.Now(); r.storedRows() != one; time.Sleep(5 * time.Millisecond) {
-		if time.Since(start) > limit {
-			t.Fatalf("after the old connection ended the relay holds %d, want %d", r.storedRows(), one)
-		}
-	}
+	r.waitForStored(t, one, "after the old connection ended")
 	_, got = r.machines(t, token, storeTotal)
 	if got["d1"].State != history.StateIncluded || got["d1"].Totals["s"] != 10 {
 		t.Errorf("after the old connection ended: %+v, want 10 for s", got["d1"])
@@ -628,12 +631,7 @@ func TestRelayHistoryDropsRowsWithTheConnection(t *testing.T) {
 	empty(t, got["d1"])
 	sendFrame(t, c, usageRows("s", 1, nil))
 	expectClose4401(t, c)
-	const limit = 10 * time.Second
-	for start := time.Now(); r.storedRows() != 0; time.Sleep(5 * time.Millisecond) {
-		if time.Since(start) > limit {
-			t.Fatalf("the relay holds %d after it closed the revoked connection, want 0", r.storedRows())
-		}
-	}
+	r.waitForStored(t, 0, "after the relay closed the revoked connection")
 	if code, body, _ := r.get(t, daemonToken, storeTotal, nil); code != http.StatusUnauthorized {
 		t.Errorf("a revoked token reads the history: %d %s", code, body)
 	}
@@ -654,7 +652,7 @@ func hello(id string) relay.Hello {
 
 func storeStates(t *testing.T, s *usageStore) map[string]history.Machine {
 	t.Helper()
-	_, machines, err := s.answer("ws", outbound.SeriesQuery{
+	machines, err := s.answer("ws", outbound.SeriesQuery{
 		Start: storeStart, End: storeEnd, BucketSeconds: 86400, Group: "session", Metric: "cost",
 	}, func(string) bool { return false })
 	if err != nil {

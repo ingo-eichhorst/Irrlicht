@@ -29,15 +29,29 @@ final class PublishClientTests: XCTestCase {
 
     // MARK: - Share history (#2385)
 
-    func testSharingHistoryIsOnUntilTheUserTurnsItOff() {
+    /// An app whose switch nobody used must not send a choice: it would turn on
+    /// what somebody turned off at the daemon.
+    func testHistoryChoiceIsSentOnlyOnceTheUserMadeOne() throws {
         let defaults = InMemoryDefaults()
-        XCTAssertTrue(RelayHistorySharing.isOn(in: defaults), "a missing value means on")
-        defaults.set(false, forKey: RelayHistorySharing.key)
-        XCTAssertFalse(RelayHistorySharing.isOn(in: defaults))
-        defaults.set(true, forKey: RelayHistorySharing.key)
-        XCTAssertTrue(RelayHistorySharing.isOn(in: defaults))
+        XCTAssertNil(RelayHistorySharing.choice(in: defaults))
+        let untouched = PublishClient.Config(enabled: true, url: "ws://relay.example", token: "", history: nil)
+        let body = try XCTUnwrap(PublishClient.makeRequest(untouched)?.httpBody)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(Set(sent.keys), ["enabled", "url", "token"])
+
+        for choice in [false, true] {
+            defaults.set(choice, forKey: RelayHistorySharing.key)
+            XCTAssertEqual(RelayHistorySharing.choice(in: defaults), choice)
+        }
         defaults.set("perhaps", forKey: RelayHistorySharing.key)
-        XCTAssertFalse(RelayHistorySharing.isOn(in: defaults), "a value that cannot be read means off")
+        XCTAssertEqual(RelayHistorySharing.choice(in: defaults), false, "a value that cannot be read means off")
+    }
+
+    func testHistorySwitchShowsTheChoiceThenTheDaemonThenOn() {
+        XCTAssertTrue(RelayHistorySharing.shown(choice: nil, daemon: nil), "on by default")
+        XCTAssertFalse(RelayHistorySharing.shown(choice: nil, daemon: false), "turned off at the daemon")
+        XCTAssertFalse(RelayHistorySharing.shown(choice: false, daemon: true))
+        XCTAssertTrue(RelayHistorySharing.shown(choice: true, daemon: false))
     }
 
     /// The daemon sends the history from this release on, so Settings must not

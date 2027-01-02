@@ -68,7 +68,7 @@ func TestPublishStatusEndpoint_Enabled(t *testing.T) {
 	c := newTestController(t)
 	// 127.0.0.1:1 refuses fast, so no real relay is needed and the dial loop
 	// stays local; the test context cancels it at cleanup.
-	c.Apply(true, "ws://127.0.0.1:1", "")
+	c.Apply(relay.PublishConfig{Enabled: true, URL: "ws://127.0.0.1:1"})
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/relay/publish", nil)

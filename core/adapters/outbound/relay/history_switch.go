@@ -34,8 +34,7 @@ type HistorySwitch struct {
 	path   string
 	logger outbound.Logger
 	// locked: IRRLICHT_RELAY_HISTORY turned it off, and Set cannot turn it on.
-	// The app sends its own switch, which is on by default, to any daemon it
-	// finds running.
+	// Whoever set it on this machine has the last word over a request.
 	locked bool
 
 	mu sync.Mutex

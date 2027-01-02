@@ -378,16 +378,13 @@ func (f *Forwarder) startReadPump(conn *websocket.Conn) <-chan error {
 // one at a time and only while no push event waits: the broadcaster drops
 // events for a subscriber whose queue is full.
 func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch chan outbound.PushMessage, readErr <-chan error, usage *usageLogSender) error {
-	ticker := time.NewTicker(f.usageLogEvery)
-	defer ticker.Stop()
-	usagePending := usage != nil
-	idle := make(chan struct{})
-	close(idle)
+	var due <-chan time.Time // of the next part; nil: no history is sent
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	if usage != nil {
+		due = timer.C
+	}
 	for {
-		var sendUsage <-chan struct{}
-		if usagePending && len(ch) == 0 {
-			sendUsage = idle
-		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -408,30 +405,33 @@ func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch ch
 			}); err != nil {
 				return err
 			}
-		case <-ticker.C:
-			usagePending = usage != nil
-		case <-sendUsage:
-			more, err := f.sendUsageLog(conn, usage)
-			if err != nil {
-				return err
+		case <-due:
+			var wait time.Duration
+			if len(ch) == 0 {
+				var err error
+				if wait, err = f.sendUsageLog(conn, usage); err != nil {
+					return err
+				}
 			}
-			usagePending = more
+			timer.Reset(wait)
 		}
 	}
 }
 
-// sendUsageLog sends the next frame of the usage log. more is false when the
-// loop is to wait for the next tick: there is nothing left, or the log could
-// not be read.
-func (f *Forwarder) sendUsageLog(conn *websocket.Conn, usage *usageLogSender) (more bool, err error) {
+// sendUsageLog sends the next frame of the usage log. wait is how long until the
+// one after it: none while there is more, else until the log is looked at again.
+func (f *Forwarder) sendUsageLog(conn *websocket.Conn, usage *usageLogSender) (wait time.Duration, err error) {
 	frame, readErr := usage.next()
 	if readErr != nil {
 		f.logError(fmt.Sprintf("cannot read the cost log for the relay, next try in %s: %v", f.usageLogEvery, readErr))
 	}
 	if frame == nil {
-		return false, nil
+		return f.usageLogEvery, nil
 	}
-	return readErr == nil, f.write(conn, *frame)
+	if readErr != nil {
+		wait = f.usageLogEvery
+	}
+	return wait, f.write(conn, *frame)
 }
 
 func (f *Forwarder) write(conn *websocket.Conn, frame any) error {

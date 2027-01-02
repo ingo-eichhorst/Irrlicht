@@ -3,9 +3,10 @@ package history
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 
 	"irrlicht/core/ports/outbound"
@@ -72,26 +73,22 @@ var byMachineParams = map[string]bool{
 // AsksByMachine reports whether the request wants the answer machine by machine.
 func AsksByMachine(r *http.Request) bool { return r.URL.Query().Get("by_machine") == "1" }
 
-// Machines calculates query for every machine the caller may see. buckets is any
-// result of the query; the answer takes its window and its buckets from there.
-type Machines func(r *http.Request, query outbound.SeriesQuery) (buckets *outbound.CostSeriesResult, machines []Machine, err error)
-
-// ByMachine serves GET /api/v1/history?by_machine=1.
-func ByMachine(machines Machines) http.HandlerFunc {
+// ByMachine serves GET /api/v1/history?by_machine=1. calculate answers the query
+// for every machine the caller may see.
+func ByMachine(calculate func(r *http.Request, query outbound.SeriesQuery) ([]Machine, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		resp, query, err := parseByMachine(r.URL.Query())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		buckets, found, err := machines(r, query)
+		resp.Machines, err = calculate(r, query)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		resp.Start, resp.End = buckets.Start, buckets.End
-		resp.BucketSeconds, resp.BucketStarts = buckets.BucketSeconds, buckets.BucketStarts
-		resp.Machines = append([]Machine{}, found...)
+		resp.Start, resp.End = query.Start, query.End
+		resp.BucketSeconds, resp.BucketStarts = query.Buckets()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 	}
@@ -108,7 +105,7 @@ func parseByMachine(q url.Values) (resp ByMachineResponse, query outbound.Series
 	if chart == "" {
 		chart = "cost"
 	}
-	if !isUsageChart(chart) {
+	if !slices.Contains(usageCharts, chart) {
 		return resp, query, errors.New("by_machine=1 works for the charts " + strings.Join(usageCharts, ", ") +
 			": the values of any other chart cannot be added up over machines")
 	}
@@ -126,27 +123,13 @@ func parseByMachine(q url.Values) (resp ByMachineResponse, query outbound.Series
 	return resp, query, nil
 }
 
-func isUsageChart(chart string) bool {
-	for _, c := range usageCharts {
-		if c == chart {
-			return true
-		}
-	}
-	return false
-}
-
 // SetValues fills m with what series adds up to.
 func (m *Machine) SetValues(series *outbound.CostSeriesResult) {
 	m.State = StateIncluded
 	m.Totals = series.Totals
 	m.TokenSplit = series.TokenSplit
 	m.Series = []Point{}
-	keys := make([]string, 0, len(series.ByKey))
-	for k := range series.ByKey {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(series.ByKey)) {
 		for i, v := range series.ByKey[k] {
 			if v != 0 {
 				m.Series = append(m.Series, Point{TS: series.BucketStarts[i], Key: k, Value: v})

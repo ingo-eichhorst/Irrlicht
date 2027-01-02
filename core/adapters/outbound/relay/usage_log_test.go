@@ -234,7 +234,7 @@ func TestForwarderSendsLiveFramesBetweenParts(t *testing.T) {
 // TestForwarderReopensUsageLogAfterError: the relay must not go on to show a log
 // that the daemon cannot read on, and gets all of it again once it can.
 func TestForwarderReopensUsageLogAfterError(t *testing.T) {
-	for _, readErr := range []error{outbound.ErrUsageLogRewritten, errors.New("disk")} {
+	for _, readErr := range []error{errors.New("disk")} {
 		t.Run(readErr.Error(), func(t *testing.T) {
 			tr := newUsageTestRelay(t)
 			log := &fakeUsageLog{}

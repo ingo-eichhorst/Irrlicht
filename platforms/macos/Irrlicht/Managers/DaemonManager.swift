@@ -135,7 +135,7 @@ final class DaemonManager: ObservableObject {
     /// UI (and stall anything awaiting the run loop).
     private func pushPublishConfig() {
         let enabled = publishEnabled
-        let history = RelayHistorySharing.isOn(in: defaults)
+        let history = RelayHistorySharing.choice(in: defaults)
         let url = relayURL
         let publisher = publisher
         let keychain = keychain

@@ -345,19 +345,21 @@ L low with tokens on and medium without, I high.
 - With publishing, the daemon also sends its usage history of up to 400 days
   (#2385). This is on by default, by decision of the owner, and each machine can
   turn it off; a value that cannot be read means off
-  (`core/adapters/outbound/relay/history_switch.go:49`; `TestHistorySwitchStartValue`,
+  (`core/adapters/outbound/relay/history_switch.go:48`; `TestHistorySwitchStartValue`,
   `core/adapters/outbound/relay/history_switch_test.go:21`). What is sent is a fixed
   set of columns without a folder path, an account or text from a conversation
-  (`core/ports/outbound/usage_log.go:9`). A new column of the cost log is not sent
+  (`core/ports/outbound/usage_log.go:7`). A new column of the cost log is not sent
   until somebody adds it there (`TestUsageRowHasEveryColumn`,
-  `core/adapters/outbound/filesystem/usage_log_test.go:139`). An older app that
+  `core/adapters/outbound/filesystem/usage_log_test.go:140`). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
-  `core/cmd/irrlichd/relay_history_test.go:174`).
+  `core/cmd/irrlichd/relay_history_test.go:167`), and neither can a newer one whose
+  switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
+  `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
-  bounds it (`core/cmd/irrlichtrelay/usage_store.go:27`; `TestRelayHistoryIsNeverOnDisk`,
-  `core/cmd/irrlichtrelay/usage_log_test.go:899`;
-  `TestRelayHistoryDropsRowsWithTheConnection`, line 599;
-  `TestUsageStoreLimits`, line 670).
+  bounds it (`core/cmd/irrlichtrelay/usage_store.go:29`; `TestRelayHistoryIsNeverOnDisk`,
+  `core/cmd/irrlichtrelay/usage_log_test.go:915`;
+  `TestRelayHistoryDropsRowsWithTheConnection`, line 602;
+  `TestUsageStoreLimits`, line 668).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
@@ -370,7 +372,7 @@ L low with tokens on and medium without, I high.
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
   `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586). The same rule decides
   which page may read the history (`core/cmd/irrlichtrelay/history_handler.go:30`;
-  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:829`).
+  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:845`).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
@@ -387,7 +389,7 @@ L low with tokens on and medium without, I high.
 - A token sees its own workspace only (`TestWorkspaceIsolation`,
   `core/cmd/irrlichtrelay/hub_test.go:476`). That holds for the history and the
   names of machines too (`TestRelayHistoryOneWorkspaceNeverSeesAnother`,
-  `core/cmd/irrlichtrelay/usage_log_test.go:524`).
+  `core/cmd/irrlichtrelay/usage_log_test.go:522`).
 - Pairing and enrollment codes expire after 10 minutes, and 10 wrong tries in a
   minute lock redemption (`core/pkg/onetimecode/onetimecode.go:53`, line 63;
   `TestEnrollRedeemFailureWindowAnswers429ThroughRoute`,

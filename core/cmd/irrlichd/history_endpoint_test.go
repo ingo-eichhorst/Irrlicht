@@ -460,13 +460,14 @@ func TestHandleGetHistory_LongestSpans(t *testing.T) {
 		{"ts": 1000, "project": "proj-a", "session": "s1", "cost": 1.0},
 		{"ts": 5000, "project": "proj-a", "session": "s1", "cost": 3.0},
 	})
-	h := handleGetHistory(filesystem.NewCostTrackerWithDir(dir), nil, nil, nil, nil)
+	h := handleGetHistory(filesystem.NewCostTrackerWithDir(dir), nil, filesystem.NewConcurrencyTrackerWithDir(t.TempDir(), nil), nil, nil)
 	for _, tc := range []struct {
 		name, query string
 		code        int
 	}{
 		{"the longest span", "start=0&end=9223372036854775807&bucket=3600", http.StatusOK},
 		{"the longest bucket", "start=0&end=10000&bucket=9223372036854775807", http.StatusOK},
+		{"the longest span of agents", "chart=agents&start=0&end=9223372036854775807&bucket=3600", http.StatusOK},
 		{"a span that no int64 holds", "start=-9223372036854775808&end=9223372036854775807", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -480,7 +481,7 @@ func TestHandleGetHistory_LongestSpans(t *testing.T) {
 			if rec.Code != tc.code {
 				t.Fatalf("status %d, want %d: %s", rec.Code, tc.code, rec.Body)
 			}
-			if tc.code == http.StatusOK && !strings.Contains(rec.Body.String(), `"total":2`) {
+			if tc.code == http.StatusOK && !strings.Contains(tc.query, "agents") && !strings.Contains(rec.Body.String(), `"total":2`) {
 				t.Errorf("the answer misses the 2 of proj-a: %.300s", rec.Body)
 			}
 		})

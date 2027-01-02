@@ -2,6 +2,8 @@ package main
 
 import (
 	"log"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -86,7 +88,6 @@ func (s *usageStore) connect(workspace, tokenID string, hello relay.Hello) *usag
 	l := &usageLink{workspace: workspace, daemonID: hello.DaemonID, tokenID: tokenID, announced: hello.UsageLog}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.forgetLocked()
 	machines := s.workspaces[workspace]
 	if machines == nil {
 		machines = map[string]*usageMachine{}
@@ -108,12 +109,7 @@ func (s *usageStore) disconnect(l *usageLink) {
 	defer s.mu.Unlock()
 	s.clearLocked(l)
 	m := s.workspaces[l.workspace][l.daemonID]
-	for i, other := range m.links {
-		if other == l {
-			m.links = append(m.links[:i], m.links[i+1:]...)
-			break
-		}
-	}
+	m.links = slices.DeleteFunc(m.links, func(other *usageLink) bool { return other == l })
 	m.lastContact = s.now()
 	s.forgetLocked()
 }
@@ -154,7 +150,7 @@ func (s *usageStore) take(l *usageLink, frame relay.UsageLog, decodeErr error) {
 		s.clearLocked(l)
 		l.started, l.tooMuch = true, false
 	}
-	if !l.started || l.tooMuch {
+	if !l.started {
 		return
 	}
 	before := l.size
@@ -214,24 +210,20 @@ func (l *usageLink) state() string {
 // answer calculates query for every machine of the workspace, in the order of
 // their labels. revoked reports whether a token was withdrawn: the rows such a
 // connection sent do not count any more, also while it is still open.
-func (s *usageStore) answer(workspace string, query outbound.SeriesQuery, revoked func(tokenID string) bool) (*outbound.CostSeriesResult, []history.Machine, error) {
-	buckets, err := filesystem.CostSeriesOf(query, nil)
-	if err != nil {
-		return nil, nil, err
-	}
+func (s *usageStore) answer(workspace string, query outbound.SeriesQuery, revoked func(tokenID string) bool) ([]history.Machine, error) {
 	found := s.list(workspace, revoked)
 	machines := make([]history.Machine, 0, len(found))
 	for _, f := range found {
 		if f.State == history.StateIncluded {
 			series, err := filesystem.CostSeriesOf(query, f.logs)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			f.SetValues(series)
 		}
 		machines = append(machines, f.Machine)
 	}
-	return buckets, machines, nil
+	return machines, nil
 }
 
 // foundMachine is a machine before its values are calculated.
@@ -252,24 +244,19 @@ func (s *usageStore) list(workspace string, revoked func(tokenID string) bool) [
 			DaemonID: id, DaemonLabel: m.label, State: history.StateOffline,
 			Series: []history.Point{}, Totals: map[string]float64{},
 		}}
+		var live *usageLink
 		for _, l := range m.links {
 			if !revoked(l.tokenID) {
-				f.State = l.state()
-				f.logs = l.logs
+				live = l
 			}
 		}
-		if f.State == history.StateOffline {
+		switch {
+		case live != nil:
+			f.State, f.logs = live.state(), maps.Clone(live.logs)
+		case len(m.links) > 0: // open, with a withdrawn token
 			f.LastContact = s.now().Unix()
-			if len(m.links) == 0 {
-				f.LastContact = m.lastContact.Unix()
-			}
-		}
-		if f.State == history.StateIncluded {
-			logs := make(map[string][]outbound.UsageRow, len(f.logs))
-			for name, rows := range f.logs {
-				logs[name] = rows
-			}
-			f.logs = logs
+		default:
+			f.LastContact = m.lastContact.Unix()
 		}
 		found = append(found, f)
 	}

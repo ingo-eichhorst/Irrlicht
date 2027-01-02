@@ -34,10 +34,10 @@ func TestPublishControllerStartStop(t *testing.T) {
 		t.Fatal("a fresh controller must report disabled")
 	}
 
-	c.Apply(true, tr.url, "")
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url})
 	waitForControllerState(t, c, PublishConnected)
 
-	c.Apply(false, tr.url, "")
+	c.Apply(PublishConfig{URL: tr.url})
 	if enabled, _ := c.Status(); enabled {
 		t.Fatal("Apply(false) must stop publishing")
 	}
@@ -51,12 +51,12 @@ func TestPublishControllerIdempotent(t *testing.T) {
 	snap := func() ([]*session.SessionState, []AgentInfo) { return nil, nil }
 	c := NewPublishController(t.Context(), Identity{DaemonID: "d1"}, bc, snap, nil)
 
-	c.Apply(true, tr.url, "tok")
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url, Token: "tok"})
 	c.mu.Lock()
 	first := c.fwd
 	c.mu.Unlock()
 
-	c.Apply(true, tr.url, "tok")
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url, Token: "tok"})
 	c.mu.Lock()
 	second := c.fwd
 	c.mu.Unlock()
@@ -75,14 +75,14 @@ func TestPublishControllerReconfigure(t *testing.T) {
 	snap := func() ([]*session.SessionState, []AgentInfo) { return nil, nil }
 	c := NewPublishController(t.Context(), Identity{DaemonID: "d1"}, bc, snap, nil)
 
-	c.Apply(true, tr1.url, "")
+	c.Apply(PublishConfig{Enabled: true, URL: tr1.url})
 	select {
 	case <-tr1.conns:
 	case <-time.After(2 * time.Second):
 		t.Fatal("forwarder did not connect to the first relay")
 	}
 
-	c.Apply(true, tr2.url, "")
+	c.Apply(PublishConfig{Enabled: true, URL: tr2.url})
 	select {
 	case <-tr2.conns:
 	case <-time.After(2 * time.Second):
@@ -95,7 +95,7 @@ func TestPublishControllerReconfigure(t *testing.T) {
 func TestPublishControllerEmptyURLActsAsOff(t *testing.T) {
 	bc := newFakeBroadcaster()
 	c := NewPublishController(t.Context(), Identity{DaemonID: "d1"}, bc, nil, nil)
-	c.Apply(true, "   ", "tok")
+	c.Apply(PublishConfig{Enabled: true, URL: "   ", Token: "tok"})
 	if enabled, _ := c.Status(); enabled {
 		t.Fatal("enabled with a blank URL must not activate publishing")
 	}

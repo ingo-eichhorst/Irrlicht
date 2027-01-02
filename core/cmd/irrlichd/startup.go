@@ -72,7 +72,7 @@ func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRep
 	usageLog, _ := costTracker.(outbound.UsageLogSource)
 	r.publishController.ShareHistory(usageLog, relay.LoadHistorySwitch(dataDir(home), logger))
 	if relayURL := os.Getenv("IRRLICHT_RELAY_URL"); relayURL != "" {
-		r.publishController.Apply(true, relayURL, relay.LoadDaemonToken(dataDir(home)))
+		r.publishController.Apply(relay.PublishConfig{Enabled: true, URL: relayURL, Token: relay.LoadDaemonToken(dataDir(home))})
 	}
 	return r
 }

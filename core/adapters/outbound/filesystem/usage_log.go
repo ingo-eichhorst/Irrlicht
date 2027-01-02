@@ -3,6 +3,7 @@ package filesystem
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +19,10 @@ var _ outbound.UsageLogSource = (*CostTracker)(nil)
 func (t *CostTracker) OpenUsageLog() outbound.UsageLogReader {
 	return &usageLogReader{dir: t.dir, read: map[string]readMark{}}
 }
+
+// errUsageLogRewritten: a log was replaced, cut short or removed since it was
+// read, so the rows returned so far are not the log any more.
+var errUsageLogRewritten = errors.New("the cost log was rewritten since it was read")
 
 // readMark is how far one cost file has been read.
 type readMark struct {
@@ -71,17 +76,17 @@ func (r *usageLogReader) findUnread() error {
 			continue
 		}
 		info, err := e.Info()
-		if err != nil && !os.IsNotExist(err) {
-			return err
+		if os.IsNotExist(err) {
+			continue // removed since ReadDir; counted as missing below if it was read
 		}
 		if err != nil {
-			continue // removed since ReadDir; counted as missing below if it was read
+			return err
 		}
 		mark, known := r.read[e.Name()]
 		if known {
 			found++
 			if !mark.stillHolds(info) {
-				return outbound.ErrUsageLogRewritten
+				return errUsageLogRewritten
 			}
 		}
 		if info.Size() > mark.offset {
@@ -89,7 +94,7 @@ func (r *usageLogReader) findUnread() error {
 		}
 	}
 	if found < len(r.read) {
-		return outbound.ErrUsageLogRewritten
+		return errUsageLogRewritten
 	}
 	return nil
 }
@@ -108,7 +113,7 @@ func (r *usageLogReader) readRows(name string, max int) (rows []outbound.UsageRo
 	f, err := os.Open(filepath.Join(r.dir, name))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, false, outbound.ErrUsageLogRewritten
+			return nil, false, errUsageLogRewritten
 		}
 		return nil, false, err
 	}
@@ -119,7 +124,7 @@ func (r *usageLogReader) readRows(name string, max int) (rows []outbound.UsageRo
 	}
 	mark, known := r.read[name]
 	if known && !mark.stillHolds(info) {
-		return nil, false, outbound.ErrUsageLogRewritten
+		return nil, false, errUsageLogRewritten
 	}
 	if _, err := f.Seek(mark.offset, io.SeekStart); err != nil {
 		return nil, false, err
@@ -191,19 +196,15 @@ func CostSeriesOf(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow) (
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i]+costFileExt < names[j]+costFileExt })
-	return costSeries(q, func(each func(costLog) error) error {
-		for _, name := range names {
-			rows := logs[name]
-			scan := func(perRow func(snapshotRow)) error {
-				for _, row := range rows {
-					perRow(snapshotRowOf(row))
-				}
-				return nil
+	all := make([]costLog, 0, len(names))
+	for _, name := range names {
+		rows := logs[name]
+		all = append(all, costLog{name: name, scan: func(perRow func(snapshotRow)) error {
+			for _, row := range rows {
+				perRow(snapshotRowOf(row))
 			}
-			if err := each(costLog{name: name, scan: scan}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+			return nil
+		}})
+	}
+	return costSeries(q, all)
 }

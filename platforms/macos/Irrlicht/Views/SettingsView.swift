@@ -99,7 +99,7 @@ struct SettingsView: View {
     // Independent of useRelayServer (subscribe); both share relayServerURL + the
     // Keychain token.
     @AppStorage("publishToRelay") private var publishToRelay: Bool = false
-    @AppStorage(RelayHistorySharing.key) private var shareRelayHistory: Bool = true
+    @AppStorage(RelayHistorySharing.key) private var shareRelayHistory: Bool?
     @AppStorage("relayServerURL") private var relayServerURL: String = ""
     /// What the two switches say is sent. A release must never send more than
     /// this, so it changes together with the daemon (#2385).
@@ -609,7 +609,10 @@ struct SettingsView: View {
                                 )
 
                                 LeadingToggle(
-                                    isOn: $shareRelayHistory,
+                                    isOn: Binding(
+                                        get: { RelayHistorySharing.shown(choice: shareRelayHistory, daemon: publishStatus.history) },
+                                        set: { shareRelayHistory = $0 }
+                                    ),
                                     label: "Share history",
                                     info: Self.shareHistoryInfo
                                 )

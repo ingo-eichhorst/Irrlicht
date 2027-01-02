@@ -83,17 +83,10 @@ func (r *helloRelay) says(t *testing.T, when, want string) {
 // IRRLICHT_HOME, as a start of the daemon does.
 func startRelaySetup(t *testing.T, tracker outbound.CostTracker) *relaySetup {
 	t.Helper()
-	rel := setupRelay(&nopLogger{}, services.NewPushService(), emptySessions{}, nil, tracker)
+	rel := setupRelay(e2eLog{}, services.NewPushService(), emptySessions{}, nil, tracker)
 	t.Cleanup(rel.cancel)
 	return rel
 }
-
-type nopLogger struct{}
-
-func (*nopLogger) LogInfo(_, _, _ string)                                  {}
-func (*nopLogger) LogError(_, _, _ string)                                 {}
-func (*nopLogger) LogProcessingTime(_, _ string, _ int64, _ int, _ string) {}
-func (*nopLogger) Close() error                                            { return nil }
 
 // emptySessions is a session store without sessions.
 type emptySessions struct{ outbound.SessionRepository }
@@ -204,8 +197,11 @@ func TestPutPublishHistorySwitch(t *testing.T) {
 	if a := putPublish(t, again, older); a["history"] != false {
 		t.Errorf("after a restart of the daemon sharing is on again: %v", a)
 	}
-	if a := putPublish(t, again, with(`"yes"`)); a["history"] != false {
-		t.Errorf("a value that cannot be read: %v, want history off", a)
+	for _, value := range []string{`"true"`, "1", "null", "{}"} {
+		putPublish(t, again, with("true"))
+		if a := putPublish(t, again, with(value)); a["history"] != false {
+			t.Errorf("the value %s: %v, want history off", value, a)
+		}
 	}
 	if a := putPublish(t, again, with("true")); a["history"] != true {
 		t.Errorf("turned on: %v", a)
@@ -302,7 +298,7 @@ func TestHistoryByMachineRoute(t *testing.T) {
 	rel := startRelaySetup(t, tracker)
 	mux := http.NewServeMux()
 	registerSessionRoutes(mux, registerSessionRoutesDeps{
-		CachedRepo: emptySessions{}, CostTracker: tracker, Push: services.NewPushService(), Logger: &nopLogger{},
+		CachedRepo: emptySessions{}, CostTracker: tracker, Push: services.NewPushService(), Logger: e2eLog{},
 		SockPath: filepath.Join(t.TempDir(), "sock"), RelayIdentity: rel.publishController.Identity(),
 	})
 	rr := httptest.NewRecorder()

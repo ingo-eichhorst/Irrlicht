@@ -193,11 +193,11 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S6 reading an unreadable request as on reddens the controller test" \
   "$CONTROLLER_GO" \
-  $'c.history.Set(value == "true")' \
-  $'c.history.Set(value != "false") // mutated: unreadable means on (#2385 fixture)' \
+  $'\ton := value == "true"\n' \
+  $'\ton := value != "false" // mutated: unreadable means on (#2385 fixture)\n' \
   "$RELAY_PKG" \
-  "TestPublishControllerSharesHistoryByDefault" \
-  'shares the history'
+  "TestPublishControllerHistoryChoice" \
+  'want off and one line'
 
 assert_go_test_goes_red \
   "S7 keeping the old connection reddens the controller test" \
@@ -222,8 +222,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "D2 sending the log in one go reddens the live-event test" \
   "$FORWARDER_GO" \
-  $'\t\t\tusagePending = more\n' \
-  $'\t\t\tfor more { // mutated: the whole log first (#2385 fixture)\n\t\t\t\tif more, err = f.sendUsageLog(conn, usage); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t\tusagePending = false\n' \
+  $'\t\t\ttimer.Reset(wait)\n' \
+  $'\t\t\tfor wait == 0 { // mutated: the whole log first (#2385 fixture)\n\t\t\t\tvar err error\n\t\t\t\tif wait, err = f.sendUsageLog(conn, usage); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t\ttimer.Reset(wait)\n' \
   "$RELAY_PKG" \
   "TestForwarderSendsLiveFramesBetweenParts" \
   'the live event came only after the whole log'
@@ -415,8 +415,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "A5 answering any chart reddens the route test" \
   "$BY_MACHINE_GO" \
-  $'\tif !isUsageChart(chart) {' \
-  $'\tif !isUsageChart(chart) && false { // mutated: any chart (#2385 fixture)' \
+  $'\tif !slices.Contains(usageCharts, chart) {' \
+  $'\tif !slices.Contains(usageCharts, chart) && false { // mutated: any chart (#2385 fixture)' \
   "$HUB_PKG" \
   "TestRelayHistoryRoute" \
   'want 400 naming'

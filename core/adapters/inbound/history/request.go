@@ -5,6 +5,7 @@ package history
 import (
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +84,7 @@ func SetCrossFilters(q url.Values, query *outbound.SeriesQuery) error {
 	query.Providers = csvParam(q.Get("provider"))
 	query.TokenTypes = csvParam(q.Get("token_type"))
 	for _, t := range query.TokenTypes {
-		if !isTokenType(t) {
+		if !slices.Contains(outbound.TokenTypeKeys, t) {
 			return errors.New("invalid token_type: use input|output|cache_read|cache_creation")
 		}
 	}
@@ -96,15 +97,6 @@ func SetCrossFilters(q url.Values, query *outbound.SeriesQuery) error {
 		query.TokenTypes = nil
 	}
 	return nil
-}
-
-func isTokenType(s string) bool {
-	for _, k := range outbound.TokenTypeKeys {
-		if s == k {
-			return true
-		}
-	}
-	return false
 }
 
 // csvParam splits a comma-separated multi-value filter param into its trimmed,
@@ -124,14 +116,14 @@ func csvParam(s string) []string {
 // window via range. Missing range defaults to "day". A malformed explicit range
 // or an unknown range key is an error.
 func Window(q url.Values) (rangeKey string, start, end, bucketSeconds int64, err error) {
-	rangeKey, start, end, ok := window(q, time.Now())
+	rangeKey, start, end, ok := window(q)
 	if !ok {
 		return "", 0, 0, 0, errors.New("invalid range: use range=day|week|month|year|this-month or start&end (unix seconds)")
 	}
 	return rangeKey, start, end, windowBucketSeconds(q, end-start), nil
 }
 
-func window(q url.Values, now time.Time) (rangeKey string, start, end int64, ok bool) {
+func window(q url.Values) (rangeKey string, start, end int64, ok bool) {
 	if s := q.Get("start"); s != "" {
 		startN, err1 := strconv.ParseInt(s, 10, 64)
 		endN, err2 := strconv.ParseInt(q.Get("end"), 10, 64)
@@ -141,7 +133,7 @@ func window(q url.Values, now time.Time) (rangeKey string, start, end int64, ok 
 		}
 		return "custom", startN, endN, true
 	}
-	rk := q.Get("range")
+	rk, now := q.Get("range"), time.Now()
 	if rk == "" {
 		rk = "day"
 	}

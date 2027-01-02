@@ -17,9 +17,10 @@ enum PublishClient {
         let enabled: Bool
         let url: String
         let token: String
-        /// Whether the daemon also sends this Mac's history (#2385). A daemon
-        /// from before that ignores it.
-        let history: Bool
+        /// Whether the daemon also sends this Mac's history (#2385). Left out
+        /// while the user has not used the switch: the daemon then keeps what it
+        /// has, which is on unless somebody turned it off there.
+        let history: Bool?
     }
 
     /// Builds the PUT request. Internal (not private) so tests can assert the
@@ -51,12 +52,19 @@ enum PublishClient {
 }
 
 /// The switch "Share history" (#2385): whether publishing to a relay also sends
-/// this Mac's history. On until the user turns it off.
+/// this Mac's history.
 enum RelayHistorySharing {
     static let key = "shareRelayHistory"
 
-    static func isOn(in defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: key) == nil || defaults.bool(forKey: key)
+    /// What the user chose, or nil if they never used the switch.
+    static func choice(in defaults: UserDefaults) -> Bool? {
+        defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key)
+    }
+
+    /// What the switch shows: the choice, else what the daemon says it does,
+    /// else the daemon's default.
+    static func shown(choice: Bool?, daemon: Bool?) -> Bool {
+        choice ?? daemon ?? true
     }
 }
 

@@ -84,11 +84,11 @@ Event types are the `event_type` field in `events.log`.
 
 | Event | Logged | Where in the code |
 |---|---|---|
-| Publishing starts or stops | `relay-publish`, with the relay address, this daemon's name and id, and whether the history is shared | `core/adapters/outbound/relay/controller.go:146`, line 113 |
+| Publishing starts or stops | `relay-publish`, with the relay address, this daemon's name and id, and whether the history is shared | `core/adapters/outbound/relay/controller.go:155`, line 122 |
 | The relay rejects the daemon's token | `relay-forwarder`, as an error | `core/adapters/outbound/relay/forwarder.go:220` |
 | A relay without tokens refuses a host name it does not know | Relay log, with the caller's address and the name, at a limited rate. The daemon's `relay-forwarder` error carries the relay's answer. | `core/cmd/irrlichtrelay/hostcheck.go:35`, `core/adapters/outbound/relay/forwarder.go:347` |
-| The switch for sharing the history cannot be read or kept, or a request to turn it on is not followed | `relay-publish`, as an error | `core/adapters/outbound/relay/history_switch.go:49`, line 97; `core/adapters/outbound/relay/controller.go:69` |
-| The relay refuses a part of a daemon's history, or a history over the limit | Relay log, with the reason or the counts, without a name | `core/cmd/irrlichtrelay/usage_store.go:148`, line 164 |
+| The switch for sharing the history cannot be read or kept, or a request to turn it on is not followed | `relay-publish`, as an error | `core/adapters/outbound/relay/history_switch.go:48`, line 96; `core/adapters/outbound/relay/controller.go:82` |
+| The relay refuses a part of a daemon's history, or a history over the limit | Relay log, with the reason or the counts, without a name | `core/cmd/irrlichtrelay/usage_store.go:144`, line 160 |
 | The relay starts with tokens on | Relay log, with the number of tokens | `core/cmd/irrlichtrelay/serve.go:44` |
 | The relay listens beyond loopback without tokens, or refuses to | Relay log: a warning with `--allow-unauthenticated`, else the reason it did not start | `core/cmd/irrlichtrelay/serve_flags.go:136`, `core/cmd/irrlichtrelay/serve.go:163` |
 | Too many connections | Relay log, with the caller's address, at a limited rate | `core/cmd/irrlichtrelay/hub_admission.go:211` |
@@ -99,7 +99,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
-| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:741` |
+| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:744` |
 | The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:355` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:182`, line 174 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |

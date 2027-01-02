@@ -124,9 +124,11 @@ messages of the live channel are the small state strip of each session.
 - **It is on by default.** A daemon that publishes also sends its history. Each
   machine can turn that off: *Share history* in the macOS app,
   `IRRLICHT_RELAY_HISTORY=0` for a daemon without the app, or `"history": false`
-  in `PUT /api/v1/relay/publish`. A value that cannot be read means off. The
-  daemon keeps the choice in `<data-dir>/relay-history.json`. A change starts a
-  new connection, so the relay drops the rows at once.
+  in `PUT /api/v1/relay/publish`. A request without that field leaves the switch
+  as it is, and the app sends it only once the user has used the switch. A value
+  that cannot be read means off. The daemon keeps the choice in
+  `<data-dir>/relay-history.json`. A change starts a new connection, so the relay
+  drops the rows at once.
 - **Where it is kept:** in the relay's memory only, for the workspace of the
   daemon's token. The rows go when the connection ends, and they no longer count
   once the token is revoked. After a restart of the relay each daemon connects

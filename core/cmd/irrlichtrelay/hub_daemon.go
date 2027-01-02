@@ -30,9 +30,10 @@ func (h *hub) serveDaemon(conn *websocket.Conn, hello relay.Hello, tokenID, work
 		return
 	}
 
+	// Before the clients hear of the daemon: one may ask for the history at once.
+	link := h.usage.connect(workspace, tokenID, hello)
 	h.daemonConnected(workspace, id, label)
 	defer h.daemonDisconnected(workspace, id)
-	link := h.usage.connect(workspace, tokenID, hello)
 	defer h.usage.disconnect(link)
 
 	done := make(chan struct{})

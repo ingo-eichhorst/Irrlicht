@@ -108,7 +108,8 @@ func handleGetPublishStatus(controller *relay.PublishController) http.HandlerFun
 // mutates forwarder config and carries the relay token in its body.
 //
 // A body without "history" leaves that switch as it is: an app from before #2385
-// must not turn sharing on again.
+// must not turn sharing on again. A value that is neither true nor false means
+// off; the response says what holds.
 func handlePutPublishStatus(controller *relay.PublishController) http.HandlerFunc {
 	type publishConfigReq struct {
 		Enabled bool            `json:"enabled"`
@@ -122,10 +123,11 @@ func handlePutPublishStatus(controller *relay.PublishController) http.HandlerFun
 			http.Error(w, "invalid JSON body", http.StatusBadRequest)
 			return
 		}
+		cfg := relay.PublishConfig{Enabled: req.Enabled, URL: req.URL, Token: req.Token}
 		if req.History != nil {
-			controller.SetHistory(string(req.History))
+			cfg.History = controller.HistoryChoice(string(req.History))
 		}
-		controller.Apply(req.Enabled, req.URL, req.Token)
+		controller.Apply(cfg)
 		writePublishStatus(w, controller)
 	}
 }

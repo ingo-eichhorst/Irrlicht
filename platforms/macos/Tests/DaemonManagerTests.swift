@@ -100,7 +100,7 @@ final class DaemonManagerTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         let elapsed = Date().timeIntervalSince(start)
-        let expected = PublishClient.Config(enabled: true, url: "wss://relay.example.test", token: "tok-123", history: true)
+        let expected = PublishClient.Config(enabled: true, url: "wss://relay.example.test", token: "tok-123", history: nil)
         XCTAssertEqual(recorder.published, [expected, expected],
                        "two settings nudges must publish the trimmed current config twice "
                        + "(observed \(recorder.published.count) after \(String(format: "%.2f", elapsed))s)")
@@ -112,7 +112,7 @@ final class DaemonManagerTests: XCTestCase {
         let defaults = InMemoryDefaults()
         defaults.set(true, forKey: "publishToRelay")
         let keychain = KeychainSecrets(backend: InMemoryKeychainBackend())
-        for (stored, expected) in [(nil, true), (false, false), (nil, false), (true, true)] as [(Bool?, Bool)] {
+        for (stored, expected) in [(nil, nil), (false, false), (nil, false), (true, true)] as [(Bool?, Bool?)] {
             if let stored { defaults.set(stored, forKey: RelayHistorySharing.key) }
             let recorder = RecordingRelayPublisher()
             let manager = DaemonManager(publisher: recorder, defaults: defaults, keychain: keychain)

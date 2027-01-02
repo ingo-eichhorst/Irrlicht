@@ -161,13 +161,13 @@ func TestPublishControllerSharesHistoryByDefault(t *testing.T) {
 	dir := t.TempDir()
 	c := usageController(t, log, dir)
 
-	c.Apply(true, tr.url, "")
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url})
 	got := &received{}
 	got.read(t, tr, "the log of a daemon with nothing set", (*received).complete)
 	got.inOrder(t, 3)
 
-	c.SetHistory("false")
-	c.Apply(true, tr.url, "")
+	on, off := true, false
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url, History: &off})
 	if h := nextHello(t, tr); h.UsageLog != UsageLogNotShared {
 		t.Errorf("after the switch went off: hello says %q", h.UsageLog)
 	}
@@ -176,13 +176,13 @@ func TestPublishControllerSharesHistoryByDefault(t *testing.T) {
 	c.mu.Lock()
 	fwd := c.fwd
 	c.mu.Unlock()
-	c.Apply(true, tr.url, "")
+	c.Apply(PublishConfig{Enabled: true, URL: tr.url})
 	if c.fwd != fwd {
 		t.Error("the same settings started a new connection")
 	}
-	c.Apply(false, "", "")
+	c.Apply(PublishConfig{})
 	again := usageController(t, log, dir)
-	again.Apply(true, tr.url, "")
+	again.Apply(PublishConfig{Enabled: true, URL: tr.url})
 	if h := nextHello(t, tr); h.UsageLog != UsageLogNotShared {
 		t.Errorf("after a restart: hello says %q", h.UsageLog)
 	}
@@ -190,16 +190,24 @@ func TestPublishControllerSharesHistoryByDefault(t *testing.T) {
 		t.Errorf("the log was opened %d times while the switch was off", n)
 	}
 
-	again.SetHistory("true")
-	again.Apply(true, tr.url, "")
+	again.Apply(PublishConfig{Enabled: true, URL: tr.url, History: &on})
 	if h := nextHello(t, tr); h.UsageLog != UsageLogShared {
 		t.Errorf("after the switch went on: hello says %q", h.UsageLog)
 	}
+}
+
+func TestPublishControllerHistoryChoice(t *testing.T) {
+	log := &errorLog{}
+	c := NewPublishController(t.Context(), Identity{DaemonID: "d1"}, newFakeBroadcaster(), nil, log)
+	for value, want := range map[string]bool{"true": true, "false": false} {
+		if got := c.HistoryChoice(value); *got != want || len(log.lines) != 0 {
+			t.Errorf("%s: got %v, logged %v: want %v and no line", value, *got, log.lines, want)
+		}
+	}
 	for _, value := range []string{"null", `"true"`, "1", "{}"} {
-		again.SetHistory("true")
-		again.SetHistory(value)
-		if again.SharesHistory() {
-			t.Errorf("the value %s shares the history", value)
+		log.lines = nil
+		if got := c.HistoryChoice(value); *got || len(log.lines) != 1 {
+			t.Errorf("%s: got %v, logged %v: want off and one line", value, *got, log.lines)
 		}
 	}
 }
