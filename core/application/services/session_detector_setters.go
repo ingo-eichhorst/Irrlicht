@@ -169,6 +169,12 @@ func (d *SessionDetector) SetAccountBinder(b *AccountBinder) {
 	d.enricher.binder = b
 }
 
+// SetAccessRecorder installs the recorder of what each pass's tool calls touched
+// (#2375). Nil records nothing. Call it before Run.
+func (d *SessionDetector) SetAccessRecorder(r *AccessRecorder) {
+	d.enricher.access = r
+}
+
 // SetNumbersOnlyGate installs the gate that keeps the text of sessions in the
 // user's numbers-only folders out of everything the detector saves and sends
 // (#2372). nil (the default) covers nothing. Call before Run.

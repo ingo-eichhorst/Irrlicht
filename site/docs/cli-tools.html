@@ -169,6 +169,7 @@ irrlichd --record</code></pre>
         <li><code>--project &lt;substring&gt;</code> &mdash; Filter by project name (case-insensitive substring)</li>
         <li><code>--adapter &lt;name&gt;</code> &mdash; Filter by <a href="adapters.html">agent adapter</a> (the per-agent integration, e.g. <code>claude-code</code>, <code>codex</code>)</li>
         <li><code>--herdr-usage</code> &mdash; Answer herdr&rsquo;s <code>usage</code> plugin action and exit: print one JSON usage document (<code>"schema": 1</code>) for the herdr pane named in <code>$HERDR_PANE_ID</code> &mdash; the sessions launched in that pane with their tokens, cost and its pricing source, subagents and quota, and <code>null</code> wherever Irrlicht cannot vouch for a number. Unlike the other modes it reads the running daemon&rsquo;s <code>GET /api/v1/sessions</code>, resolved the same way as <code>irrlicht-focus</code> below. <code>$HERDR_SOCKET_PATH</code> picks one herdr server when the pane id is in use on several. Exits <code>0</code> on success, <code>1</code> when the daemon cannot answer, <code>2</code> when <code>HERDR_PANE_ID</code> is unset or the request cannot be answered as asked. Run by Irrlicht&rsquo;s herdr plugin (<code>platforms/herdr/irrlicht-usage/</code>), not by hand</li>
+        <li><code>--herdr-access</code> and <code>--herdr-access-names</code> &mdash; The same for herdr&rsquo;s <code>access</code> and <code>access-names</code> plugin actions: print <a href="configuration.html#access-record">what the sessions of the pane accessed</a>, in numbers or with names. They exit with <code>3</code> while you have not turned the record on</li>
       </ul>
 
       <h3>Flag Examples</h3>
@@ -199,7 +200,7 @@ ready    api-server   e5f6g7h8 gpt-5 3% 400k codex  (1m ago)</code></pre>
 
       <h3>Data Source</h3>
 
-      <p>Reads session JSON files from <code>~/Library/Application Support/Irrlicht/instances/</code> and builds the same hierarchical dashboard as the API. Works independently of the daemon &mdash; except <code>--herdr-usage</code>, which asks the running daemon.</p>
+      <p>Reads session JSON files from <code>~/Library/Application Support/Irrlicht/instances/</code> and builds the same hierarchical dashboard as the API. Works independently of the daemon &mdash; except the <code>--herdr-&hellip;</code> modes, which ask the running daemon.</p>
 
       <h3>Installation</h3>
 

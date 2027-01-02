@@ -140,6 +140,8 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// Per-pass too; the numbers-only gate judges the merged metrics (#2372).
 		PassCWDs: newM.PassCWDs,
 
+		PassAccess: newM.PassAccess,
+
 		// Copied verbatim, nil included: every metrics path republishes the
 		// whole accumulator each pass (the tailer from its sticky state, the
 		// opencode/hermes store folds from a full re-fold), so newM's value is

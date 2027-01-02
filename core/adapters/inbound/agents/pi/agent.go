@@ -128,9 +128,10 @@ func Agent() agent.Agent {
 	})
 }
 
-// withUsage adds what this adapter counts (#2061), declared beside the
+// withUsage adds what this adapter counts (#2061) and reads, declared beside the
 // parser, to its registration.
 func withUsage(a agent.Agent) agent.Agent {
 	a.Usage = usageCoverage()
+	a.ReadsAccess = true
 	return a
 }

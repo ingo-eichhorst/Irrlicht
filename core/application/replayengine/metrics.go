@@ -195,6 +195,7 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 		TranscriptPermissionResolvedThisPass: m.TranscriptPermissionResolvedThisPass,
 		PassEventTypes:                       copyStrings(m.PassEventTypes),
 		PassCWDs:                             copyStrings(m.PassCWDs),
+		PassAccess:                           m.PassAccess,
 		PassEventCount:                       m.PassEventCount,
 	}
 	// Execution confidence (#737): derived here so live and replay agree.

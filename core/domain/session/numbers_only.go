@@ -84,6 +84,7 @@ func (m *SessionMetrics) DropText() {
 		}
 		m.AppliedTaskDeltas = deltas
 	}
+	m.PassAccess = m.PassAccess.WithoutNames()
 }
 
 // SetLastAssistantText replaces the last message's text. On metrics whose text

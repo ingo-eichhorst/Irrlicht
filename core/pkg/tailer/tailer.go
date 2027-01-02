@@ -343,6 +343,7 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 	// Where to resume, and whether the previous contents' accumulators survive
 	// this pass. See rotation_detect.go.
 	startPos := t.resolveStartPos(file, fileSize)
+	t.startAccessPass(startPos == 0)
 
 	scan, err := t.scanTranscript(file, startPos, fileSize)
 	if err != nil {
@@ -376,6 +377,9 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 
 	// Compute current metrics.
 	t.computeMetrics()
+	if p := t.metrics.PassAccess; p != nil && p.FromStart {
+		p.Start = t.metrics.SessionStartAt
+	}
 	t.trimPassEventTypes()
 	t.metrics.SawUserBlockingToolClosedThisPass = scan.sawUserBlockingClosed
 	t.metrics.SawMidPassTurnBoundary = scan.sawMidPassTurnBoundary

@@ -26,6 +26,7 @@ var keptLedgerStrings = []string{
 	"LastEventType",
 	"ModelName",
 	"OpenBackgroundAgents",
+	"ParserState.CWD",
 	"ParserState.LastRequestID",
 	"ParserState.Provider", // one of the session.Provider constants, never the transcript's own word
 	"ParserState.UnsupportedFormatVersion",

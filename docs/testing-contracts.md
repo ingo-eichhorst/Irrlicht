@@ -1014,6 +1014,15 @@ below.
   every one of them an addition to coverage, none a lock on the predecessor's.
   A rewritten guard replays its predecessor's cases or it is not known to be a
   superset.
+- Accesses in tool calls (#2375): not a contract family — one test over the
+  recordings, `TestReadAccess_OnRecordedSessions`
+  (`core/adapters/inbound/agents/agentwiring/access_replay_test.go`). An adapter
+  whose parser says which files, hosts, databases and secrets a tool call names
+  sets `ReadsAccess` on its `agent.Agent`, and one that sets it must give calls
+  from its recordings. Without the flag the record of what agents accessed says
+  that the agent is not read, so a parser that reads calls and does not say so
+  fails. A tool or a command that is not known marks the call `Unknown`; it is
+  never left out and never guessed.
 - Probe costs in doc comments: `core/internal/costreport` is "Replay's measured
   figures" one layer down, for the numbers that justify a CONSTANT rather than
   describe a catalog — `shelloutTimeout`, `ancestryReads`, `clientHostBudget`,

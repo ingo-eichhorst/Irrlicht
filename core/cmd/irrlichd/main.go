@@ -254,6 +254,8 @@ func runDaemon() {
 	// is resolved once, at startup.
 	effects.StartWorkerlist, effects.StopWorkerlist = workerlistEffects(orchCtx, orchMonitor,
 		workerlist.ResolvePath(dataDir(home)), logger)
+	accessRecorder := newAccessRecorder(home, allAgents, logger)
+	effects.DeleteAccessRecord, effects.DropAccessNames = accessRecorder.DeleteAll, accessRecorder.DropNames
 	detector, permService := setupDetectorAndPermissions(mux, buildDetectorDeps{
 		DemoMode:          demoMode,
 		PWPort:            pwPort,
@@ -272,6 +274,7 @@ func runDaemon() {
 		FinishedSessions:  finishedSessions,
 		HistoryTracker:    historyTracker,
 		NumbersOnly:       numbersOnly,
+		Access:            accessRecorder,
 	}, setupPermissionServiceDeps{
 		Push:      push,
 		Logger:    logger,
@@ -283,6 +286,7 @@ func runDaemon() {
 	})
 
 	connectQuotaLog(quotaLog, logger, accountPoller, detector)
+	connectAccess(mux, accessRecorder, permService, cachedRepo, numbersOnly, logger)
 
 	// Register API endpoints that need orchMonitor.
 	registerSessionRoutes(mux, registerSessionRoutesDeps{

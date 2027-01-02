@@ -27,6 +27,7 @@ func (t *TranscriptTailer) applyMetadata(parsed *ParsedEvent) bool {
 	if parsed.PermissionMode != "" {
 		t.metrics.PermissionMode = parsed.PermissionMode
 	}
+	t.applyAccess(parsed)
 	// Applied here, on both routing paths: claudecode's title records are
 	// Skip=true, and only applyMetadata runs for those as well as for ordinary
 	// events (the #1256 trap). A title is a passive upgrade like away_summary

@@ -46,6 +46,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	if v, ok := raw["version"].(string); ok {
 		ev.AgentVersion = v
 	}
+	readAccess(raw, ev)
 
 	eventType := resolveEventType(raw)
 

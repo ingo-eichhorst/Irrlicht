@@ -3,6 +3,7 @@ package tailer
 import (
 	"time"
 
+	"irrlicht/core/domain/access"
 	"irrlicht/core/domain/session"
 )
 
@@ -195,6 +196,10 @@ type SessionMetrics struct {
 	// LastCWD alone does not show a directory that was entered and left again
 	// between two passes (#2372).
 	PassCWDs []string `json:"-"`
+
+	// PassAccess is what the tool calls of this pass touch (#2375), nil when the
+	// pass read none and did not begin at the transcript's first line.
+	PassAccess *access.Pass `json:"-"`
 
 	// LastAssistantText is the text content of the most recent assistant
 	// message, truncated to ~200 characters.

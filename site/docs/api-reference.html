@@ -368,6 +368,53 @@ curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</co
 
       <pre><code>curl -X POST http://127.0.0.1:7837/api/v1/permissions/reload | jq</code></pre>
 
+      <h3 id="access-record">GET /api/v1/access</h3>
+      <p>Returns what the tool calls of sessions used (<a href="configuration.html#access-record">What agents accessed</a>). Name each session with <code>session=ID</code>, up to 500 of them. With <code>names=1</code> the answer also has the names, if their permission is granted. <strong>Loopback only</strong>, and refused for web pages of other sites.</p>
+
+      <pre><code>curl "http://127.0.0.1:7837/api/v1/access?session=52d087d1-4c2e-4b8a-9f1e-0a7d3c5e6b21&amp;names=1" | jq</code></pre>
+
+      <pre><code>{
+  "schema": 1,
+  "sampled_at": "2027-01-02T12:00:00Z",
+  "sessions": [
+    {
+      "session_id": "52d087d1-4c2e-4b8a-9f1e-0a7d3c5e6b21",
+      "adapter": "claude-code",
+      "since": "2027-01-02T11:00:00Z",
+      "complete": true,
+      "last_at": "2027-01-02T11:58:00Z",
+      "calls": { "total": 3, "known_target": 2, "unknown_target": 1, "no_target": 0 },
+      "tools": [
+        { "tool": "Bash", "count": 2, "allowed": 1, "refused": 1, "outcome_unknown": 0, "last_at": "2027-01-02T11:58:00Z", "source": "tool_call" },
+        { "tool": "Read", "count": 1, "allowed": 1, "refused": 0, "outcome_unknown": 0, "last_at": "2027-01-02T11:02:00Z", "source": "tool_call" }
+      ],
+      "areas": [
+        { "area": "file", "count": 1, "allowed": 1, "refused": 0, "outcome_unknown": 0, "last_at": "2027-01-02T11:02:00Z", "uses": { "read": 1 }, "sources": { "tool_call": 1 } },
+        { "area": "network", "count": 1, "allowed": 1, "refused": 0, "outcome_unknown": 0, "last_at": "2027-01-02T11:30:00Z", "uses": { "reached": 1 }, "sources": { "from_command": 1 } }
+      ],
+      "targets": [
+        { "area": "network", "name": "api.example.com", "use": "reached", "source": "from_command", "count": 1, "allowed": 1, "refused": 0, "outcome_unknown": 0, "last_at": "2027-01-02T11:30:00Z", "first_at": "2027-01-02T11:30:00Z" },
+        { "area": "file", "name": "/work/app/main.go", "use": "read", "source": "tool_call", "count": 1, "allowed": 1, "refused": 0, "outcome_unknown": 0, "last_at": "2027-01-02T11:02:00Z", "first_at": "2027-01-02T11:02:00Z" }
+      ],
+      "unnamed": 0
+    }
+  ]
+}</code></pre>
+
+      <ul>
+        <li><strong><code>calls</code></strong> says for how many calls it is known what they used: <code>known_target</code>, <code>unknown_target</code> (all or a part of it could not be read, also when other targets of the call are listed) and <code>no_target</code> (nothing, for example a to-do list). It is <code>null</code> for a session that was not watched, never <code>0</code>, and <code>unavailable.calls</code> says why.</li>
+        <li><strong><code>areas</code></strong> has an entry for each of <code>file</code>, <code>network</code>, <code>database</code> and <code>secret</code> that was seen. One that is missing was not seen, which does not prove that it was not used. <code>uses</code> counts <code>read</code>, <code>written</code> and <code>reached</code>.</li>
+        <li><strong><code>outcome_unknown</code></strong> counts calls that have not ended, and those for which the transcript does not say whether they were allowed, or says it in words Irrlicht does not know.</li>
+        <li><strong><code>targets</code></strong> comes with <code>names=1</code>, the newest first. <code>unnamed</code> is how many of the uses in <code>areas</code> are in no entry, for example from before the names were turned on. When the names may not be told, <code>unavailable.targets</code> says why.</li>
+      </ul>
+
+      <p>Responses: <code>200</code> &middot; <code>400</code> without a session &middot; <code>403</code> from another machine, for a web page of another site, and while the permission is not granted. The body then names the permission.</p>
+
+      <h3>DELETE /api/v1/access</h3>
+      <p>Deletes the record of a session and its subagents with <code>?session=ID</code>, or of every session that ran in a folder or below it with <code>?folder=/full/path</code>. Returns <code>{"deleted": N}</code>. The session&rsquo;s id, its folder and the time of the deletion stay until the record would have expired, so that the same calls are not recorded again. It needs no permission. <strong>Loopback only</strong>, and refused for web pages of other sites.</p>
+
+      <pre><code>curl -X DELETE "http://127.0.0.1:7837/api/v1/access?folder=/Users/me/work/client"</code></pre>
+
       <h3>POST /api/v1/sessions/{id}/focus</h3>
 
       <p>Activates the host terminal or IDE window of the given session, bringing it to the foreground. This is the route the <code>irrlicht-focus</code> CLI calls; clicking a session row or notification in the macOS app focuses the window directly, without this route. The session ID is taken from the path; the request has no body. The daemon broadcasts the focus request and the macOS app activates the launching window. The route is localhost-only, and it rejects cross-origin browser requests.</p>

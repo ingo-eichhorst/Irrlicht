@@ -277,6 +277,18 @@ func UsageCoverages(agents []agent.Agent) map[string]*session.UsageCoverage {
 	return m
 }
 
+// AccessReaders is the set of adapters that declare agent.Agent.ReadsAccess
+// (#2375).
+func AccessReaders(agents []agent.Agent) map[string]bool {
+	m := map[string]bool{}
+	for _, a := range agents {
+		if a.ReadsAccess {
+			m[a.Identity.Name] = true
+		}
+	}
+	return m
+}
+
 // jsonLineParserOf returns the JSONLineParser carried inside an Agent's
 // FilesUnderRoot source (if any). Returns the parser and ok=true when
 // the Agent declares a FilesUnderRoot source with a JSONLineParser.

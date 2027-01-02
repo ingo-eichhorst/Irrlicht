@@ -1,10 +1,13 @@
 # Irrlicht usage — a herdr plugin
 
-One herdr plugin action, `usage`. Invoke it for a pane and it prints the token, cost and
-rate-limit usage of the agent sessions running in that pane, or of the one that has just
-ended there, as one JSON document in
-[Factory](https://github.com/ingo-eichhorst/factory)'s usage schema 1
-(`crates/factory-agents/src/usage.rs`).
+Three herdr plugin actions. Invoke one for a pane and it prints one JSON document about the
+agent sessions running in that pane, or about the one that has just ended there:
+
+- **`usage`** gives their token, cost and rate-limit usage, in
+  [Factory](https://github.com/ingo-eichhorst/factory)'s usage schema 1
+  (`crates/factory-agents/src/usage.rs`).
+- **`access`** gives what they accessed, in numbers, and **`access-names`** the same with
+  names. See [The access actions](#the-access-actions).
 
 ```sh
 herdr plugin install ingo-eichhorst/Irrlicht/platforms/herdr/irrlicht-usage
@@ -21,7 +24,10 @@ Irrlicht does not install the plugin or touch herdr's configuration.
 - **herdr 0.8.0 or later.**
 - **Irrlicht's "Terminal focus" permission** (launcher capture). Irrlicht learns which herdr
   pane a session runs in from that capture. Without it no session carries a pane, and the
-  action lists no session for any pane.
+  actions list no session for any pane.
+- **For `access` and `access-names`: Irrlicht's permission "Keep a record of what agents
+  accessed".** `access-names` also needs "Keep the names of what agents accessed". Both are
+  off until you grant them.
 
 ## Which pane
 
@@ -31,7 +37,7 @@ that way. The action never asks herdr which pane has focus. Pane ids repeat acro
 servers, so the action also matches `HERDR_SOCKET_PATH`, which herdr 0.8.0 passes to every
 plugin action.
 
-## What it prints
+## What `usage` prints
 
 - **`sessions[]`** has one entry per agent session in the pane. A subagent is listed under
   its parent's `subagents[]`, not as a separate entry.
@@ -87,6 +93,32 @@ usage (tokens, cost and pricing source), and `subagents[]` still lists it.
 - **Failed write:** the record is still served, but only until the daemon restarts. The daemon
   logs the failure.
 
+## The access actions
+
+```sh
+herdr plugin action invoke access --plugin irrlicht-usage
+```
+
+The document has `schema` (1), `pane_id`, `sampled_at` and `sessions[]`. Each entry, one for
+every session of the pane and for every subagent, is what Irrlicht's
+[`GET /api/v1/access`](https://irrlicht.io/docs/api-reference.html#access-record) answers:
+
+- **`tools[]`**: how often each tool was called, and how many calls were refused.
+- **`areas[]`**: the same for files, hosts on the network, databases and secrets.
+- **`calls`**: for how many calls it is known what they used. It is `null`, with the reason
+  in `unavailable.calls`, for a session that was not watched. It is never `0` for that.
+- **`targets[]`**, only with `access-names`: each file, host, database and secret by name.
+
+Irrlicht only watches and blocks nothing. What a shell command uses is worked out from its
+text, and what a script or program does by itself is not seen. So the document shows what was
+seen, and is no proof that nothing else was used. The exact rules are in
+[Irrlicht's documentation](https://irrlicht.io/docs/configuration.html#access-record).
+
+herdr 0.8.0 keeps the first 64 KB of what an action prints, so the document stays below
+60,000 bytes. The targets that were used longest ago are left out first, and a session's
+`left_out` counts them. Only then whole sessions are left out, from the end, and counted in
+`left_out_sessions`.
+
 ## The same numbers on the pane
 
 With its "Show session state on Herdr panes" permission, Irrlicht also writes the state,
@@ -98,9 +130,12 @@ the tokens, and the permission is not needed for this plugin.
 
 ## When it fails
 
+The access actions exit with 3 while the permission is not granted, and say so in their one
+line on stderr.
+
 If Irrlicht's daemon is unreachable or answers badly, the action exits non-zero with one
 line on stderr and prints nothing. It also does this when the pane id matches sessions on
 two herdr servers and no socket path tells them apart.
 
-An `irrlicht-ls` from before this mode existed fails the same way, with its usage text. The
+An `irrlicht-ls` from before the action's mode existed fails the same way, with its usage text. The
 action never writes anything, and its failure is contained in herdr's plugin log.

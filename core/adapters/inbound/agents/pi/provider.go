@@ -46,14 +46,15 @@ func providerOf(line map[string]interface{}) string {
 }
 
 // GetParserLedger implements tailer.ParserStateProvider, so that the provider
-// survives a restart of the daemon, which reads on from where it stopped.
+// and the working directory survive a restart of the daemon, which reads on from
+// where it stopped.
 func (p *Parser) GetParserLedger() tailer.ParserLedger {
-	return tailer.ParserLedger{Provider: p.provider}
+	return tailer.ParserLedger{Provider: p.provider, CWD: p.cwd}
 }
 
 // SetParserLedger implements tailer.ParserStateProvider.
-func (p *Parser) SetParserLedger(l tailer.ParserLedger) { p.provider = l.Provider }
+func (p *Parser) SetParserLedger(l tailer.ParserLedger) { p.provider, p.cwd = l.Provider, l.CWD }
 
 // ResetForRotation implements the tailer's rotationResetter: the rewritten file
-// is read again from its start, and may name no provider any more.
-func (p *Parser) ResetForRotation() { p.provider = "" }
+// is read again from its start, and may name no provider or directory any more.
+func (p *Parser) ResetForRotation() { p.provider, p.cwd = "", "" }

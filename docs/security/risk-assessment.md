@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 | ID | Asset | Why it matters |
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
-| A2 | Session and account metadata | Project paths, models, cost, account id, plan type, how full each usage limit was, and the plan price the user entered. |
+| A2 | Session and account metadata | Project paths, models, cost, account id, plan type, how full each usage limit was, and the plan price the user entered. If the user turned it on, also the record of which files, hosts, databases and secrets each session used. |
 | A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
@@ -644,12 +644,12 @@ the state that T1 and T7 describe.
 
 - For a covered session the daemon drops the text at the end of each read,
   before the session is stored, sent or recorded:
-  `core/application/services/metadata_enricher.go:165`. What is left is a fixed
+  `core/application/services/metadata_enricher.go:182`. What is left is a fixed
   list of fields, and a field added later fails a test until someone decides
   about it (`TestDropText_LeavesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:104`; for the ledgers on
+  `core/domain/session/numbers_only_test.go:111`; for the ledgers on
   disk `TestDropText_LeavesNoUnlistedLedgerText`,
-  `core/adapters/outbound/metrics/ledger_text_test.go:42`).
+  `core/adapters/outbound/metrics/ledger_text_test.go:43`).
 - A real daemon is run with one listed and one open folder and the same
   session in each. Every text field holds a marker word. The listed folder's
   words are in no route, stream, recording, log, stored file, diagnostics
@@ -660,7 +660,7 @@ the state that T1 and T7 describe.
 - What stays of a session and its subagents after their end is a fixed list of
   figures with the names of the models
   (`TestUsageSnapshot_TakesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:144`).
+  `core/domain/session/numbers_only_test.go:151`).
 - Doubt counts as covered: a folder that is not known yet, a parent session
   that cannot be found and a list that cannot be read
   (`TestNumbersOnlyGate_Reasons`,
@@ -696,6 +696,51 @@ OpenCode store one folder per session). The marker test uses Claude Code; the
 other agents share the same code after their parsers, and the test over recorded
 sessions covers them, except Aider.
 
+### T12. The record of what agents accessed tells too much, or is trusted too much
+
+L medium, I medium.
+
+The record is for a person, or a program that starts agents, who wants to see
+what an agent used. It is a new collection of sensitive names: a path can name a
+customer, and the name of a secret says where to look.
+
+- Nothing is recorded until the user grants it, names have a permission of their
+  own, and grant-all mode grants neither
+  (`TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll`,
+  `core/cmd/irrlichd/explicit_grant_test.go:21`).
+- Content has no field in the record. Each parser takes only the fields that name
+  a file, a URL or a command, and of a URL only the host is kept
+  (`core/domain/access/access.go:164`). Of a command, only words in a place where
+  the program takes a file, a host, a database or the name of a secret are meant
+  to be kept. As a second barrier, a word with a sign that scripts, queries and
+  web addresses have, such as `=` or `?`, is not taken for a file
+  (`core/domain/access/command.go:223`). A test puts a marker word in the other
+  places (`TestAddCommand_ContentIsNeverAName`, `core/domain/access/command_test.go:274`).
+  The id of a call is kept as a hash, and a tool's name only when it looks like one
+  (`TestRecord_KeepsNoTextAsIDOrTool`, `core/domain/access/record_test.go:235`).
+- A real daemon is run with a marker word in each text and in each name. The texts
+  are nowhere in the record, and the names are in no other route, stored file, log
+  or diagnostics bundle (`TestAccessRecord`,
+  `core/cmd/irrlichd/access_live_daemon_test.go:124`).
+- A session in a numbers-only folder (T11) has counts only. When a folder is
+  listed after a session in it has ended, the next start deletes the names of that
+  session (`TestConnectAccess_AsksTheFolderList`,
+  `core/cmd/irrlichd/access_live_daemon_test.go:314`).
+- Taking a permission back deletes what it allowed at once, and a record is
+  deleted 30 days after the session's last access
+  (`core/application/services/access_recorder_test.go:104`, line 292).
+- It is never in a message to a relay, and only programs on this machine can ask
+  for it (T1).
+
+Residual risk: every program on the machine can read the record, including
+programs of other local users. The record is made from what the agent writes down,
+so a hostile agent can leave things out or make them up, and what a script does by
+itself is not seen. It is no proof that something was not used, and it blocks
+nothing. Every answer counts the calls that could not be read, and the
+documentation says what is missing. What the words of a command mean is taken from
+a list of programs and their options. Where that list is wrong for a version of a
+program, or a secret is put where a name is expected, it is recorded as a name.
+
 ## Residual risks in short
 
 The handling below is a proposal. The maintainer decides by merging or changing
@@ -713,6 +758,7 @@ it.
 | An update of an action or a dependency could be malicious (T9) | Accept: actions are pinned to commits, and updates come as pull requests |
 | A provider may object to a quota read it does not document (T10) | Accept: off until granted, and the permission text says so. No lawyer has read the terms |
 | Names, paths and Herdr labels of a numbers-only session stay, and older logs and recordings keep their text (T11) | Accept: the documentation says so |
+| The record of accesses can be read by local programs, and misses what a script does by itself (T12) | Accept: off until granted, and the answer and the documentation say what it does not show |
 
 ## Next review
 

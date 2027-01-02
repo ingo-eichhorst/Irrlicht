@@ -120,7 +120,7 @@ func extractCodexInfoMetadata(info map[string]interface{}) (tokens *tailer.Token
 // GetParserLedger implements tailer.ParserStateProvider. Saves the cumulative
 // total_token_usage cursor so per-turn deltas are computed correctly after restart.
 func (p *Parser) GetParserLedger() tailer.ParserLedger {
-	return tailer.ParserLedger{CumCursor: &p.cursor}
+	return tailer.ParserLedger{CumCursor: &p.cursor, CWD: p.cwd}
 }
 
 // SetParserLedger implements tailer.ParserStateProvider. Restores the cursor
@@ -129,6 +129,7 @@ func (p *Parser) SetParserLedger(l tailer.ParserLedger) {
 	if l.CumCursor != nil {
 		p.cursor = *l.CumCursor
 	}
+	p.cwd = l.CWD
 }
 
 // extractOpenAIUsageBreakdown parses an OpenAI-style usage map into a UsageBreakdown,

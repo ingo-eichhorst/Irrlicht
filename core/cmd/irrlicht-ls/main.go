@@ -29,11 +29,17 @@ func main() {
 		showYield bool
 		f         filterSpec
 		usage     bool
+		access    bool
+		names     bool
 	)
 	// #2061: the herdr `usage` plugin action. It reads the live daemon over
 	// HTTP, never the state files below, and exits before they are opened.
 	flag.BoolVar(&usage, "herdr-usage", false,
 		"print the schema-1 usage document for the herdr pane in $HERDR_PANE_ID (herdr's usage plugin action) and exit")
+	flag.BoolVar(&access, "herdr-access", false,
+		"print what the sessions of the herdr pane in $HERDR_PANE_ID accessed, as counts in one schema-1 document (herdr's access plugin action), and exit")
+	flag.BoolVar(&names, "herdr-access-names", false,
+		"like --herdr-access, with the name of each file, host, database and secret (herdr's access-names plugin action)")
 	flag.BoolVar(&watch, "w", false, "watch mode — refresh every second")
 	flag.BoolVar(&watch, "watch", false, "watch mode — refresh every second")
 	flag.StringVar(&format, "format", "text", `output format: "text" or "json"`)
@@ -52,6 +58,10 @@ func main() {
 
 	if usage {
 		os.Exit(runHerdrUsage(defaultHerdrUsageEnv(os.Getenv), os.Stdout, os.Stderr))
+	}
+
+	if access || names {
+		os.Exit(runHerdrAccess(defaultHerdrAccessEnv(os.Getenv, names), os.Stdout, os.Stderr))
 	}
 
 	if err := validateFlags(format, f.state); err != nil {
