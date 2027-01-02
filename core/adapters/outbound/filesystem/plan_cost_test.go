@@ -166,6 +166,30 @@ func TestPlanBasis_SeriesSumEqualsWindow(t *testing.T) {
 	}
 }
 
+// A question about one model leaves out the session's rows with another one. The
+// price of the share they added still holds for that share: 10% at $100, then 5%
+// at $200.
+func TestPlanBasis_RowsLeftOutStillMoveTheShare(t *testing.T) {
+	tr := newTestTracker(t)
+	now := time.Now().Unix()
+	tr.SetPlanPrices(fixedPlanPrice(100, now-3*3600, 200))
+	for _, r := range []snapshotRow{
+		{TS: now - 6*3600, Model: "opus", Cost: 1},
+		{TS: now - 5*3600, Model: "sonnet", Cost: 5, Share: 0.10},
+		{TS: now - 2*3600, Model: "opus", Cost: 8, Share: 0.15},
+	} {
+		r.Session, r.Project, r.Account, r.Uncovered = "s1", "proj", planTestAccount, 1
+		writeRow(t, tr, "proj", r)
+	}
+	s, err := tr.CostSeries(outbound.SeriesQuery{
+		Start: now - 86400, End: now, BucketSeconds: 3600, Group: "project", ScopeField: "model", ScopeValue: "opus", PlanBasis: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectUSD(t, "plan total of one model", s.Totals["proj"], 20)
+	expectUSD(t, "API total of one model", s.APITotals["proj"], 7)
+}
+
 func planState(cost, share float64) *session.SessionState {
 	return &session.SessionState{
 		SessionID: "s1", ProjectName: "proj", FirstSeen: time.Now().Unix() - 3600,

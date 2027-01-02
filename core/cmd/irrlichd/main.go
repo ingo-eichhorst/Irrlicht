@@ -120,7 +120,7 @@ func runDaemon() {
 	// Outbound relay publishing (#722) — see setupRelay's doc comment for the
 	// full rationale. One-way since #1875: the daemon publishes telemetry and
 	// accepts no instruction back.
-	rel := setupRelay(logger, push, cachedRepo, allAgents)
+	rel := setupRelay(logger, push, cachedRepo, allAgents, costTracker)
 	defer rel.cancel()
 
 	// Shared adapters for SessionDetector.
@@ -293,6 +293,7 @@ func runDaemon() {
 		// never disagree about whether hooks are healthy.
 		HookHealth:     liveHookHealth(hookLiveness, hookVerifier),
 		ObserveGranted: permService.ObserveGranted,
+		RelayIdentity:  rel.publishController.Identity(),
 	})
 
 	// The watchdog's second collaborator, available only now: "is this channel

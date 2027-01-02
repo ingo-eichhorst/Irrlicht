@@ -35,13 +35,6 @@ func (s *seriesAgg) advance(cv cumulativeSnapshot) {
 	s.hasPrev = true
 }
 
-// maxSeriesBuckets caps how many buckets CostSeries will allocate, so a wide
-// span paired with a tiny bucket (e.g. a custom range with ?bucket=1) can't
-// force a multi-gigabyte allocation. When the requested granularity would
-// exceed it, the bucket is coarsened to keep [start, end) covered within the
-// ceiling; the result reports the BucketSeconds actually used.
-const maxSeriesBuckets = 10000
-
 // rowKey returns a row's value on the requested group axis. For project an
 // empty value falls back to the filename (matching CostsInWindows); the other
 // axes return "" for a missing value, which the handler buckets as "unknown".
@@ -166,80 +159,94 @@ func resolveSeriesFilter(q outbound.SeriesQuery) seriesFilter {
 // yields the same (max − baseline) total CostsInWindows computes for the
 // matching trailing window. One pass over every cost file.
 func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesResult, error) {
-	start, end, bucketSeconds := q.Start, q.End, q.BucketSeconds
-	if bucketSeconds <= 0 || end <= start {
-		return &outbound.CostSeriesResult{
-			Start:         start,
-			End:           end,
-			BucketSeconds: bucketSeconds,
-			BucketStarts:  []int64{},
-			ByKey:         map[string][]float64{},
-			Totals:        map[string]float64{},
-		}, nil
+	if _, starts := q.Buckets(); len(starts) == 0 {
+		return costSeries(q, nil, nil)
 	}
-	// Bound the bucket count: coarsen the bucket if the span would otherwise
-	// blow past the ceiling, keeping the allocation (and JSON payload) bounded
-	// regardless of caller-supplied start/end/bucket.
-	if span := end - start; span/bucketSeconds+1 > maxSeriesBuckets {
-		bucketSeconds = (span + maxSeriesBuckets - 1) / maxSeriesBuckets
-	}
-	n := int((end - start + bucketSeconds - 1) / bucketSeconds)
-	out := &outbound.CostSeriesResult{
-		Start:         start,
-		End:           end,
-		BucketSeconds: bucketSeconds,
-		BucketStarts:  make([]int64, n),
-		ByKey:         map[string][]float64{},
-		Totals:        map[string]float64{},
-	}
-	if q.Metric == "tokens" {
-		out.TokenSplit = &outbound.TokenSplit{}
-	}
-	for i := range out.BucketStarts {
-		out.BucketStarts[i] = start + int64(i)*bucketSeconds
-	}
-
-	filter := resolveSeriesFilter(q)
-	if q.PlanBasis && seriesMetricIsCost(q.Metric) {
-		filter.planPrice = t.planPrices()
-	}
-	if filter.planPrice != nil {
-		out.APITotals = map[string]float64{}
-	}
-
-	entries, err := os.ReadDir(t.dir)
+	logs, err := t.costLogs()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return out, nil
-		}
 		return nil, err
 	}
+	var planPrice outbound.PlanPricer
+	if q.PlanBasis && seriesMetricIsCost(q.Metric) {
+		planPrice = t.planPrices()
+	}
+	return costSeries(q, logs, planPrice)
+}
+
+// costLog is one cost log as the calculation sees it: its name, and its rows in
+// the order they were written.
+type costLog struct {
+	name string
+	scan func(perRow func(snapshotRow)) error
+}
+
+// costLogs lists the tracker's cost files, in os.ReadDir's order. A missing
+// directory has none.
+func (t *CostTracker) costLogs() ([]costLog, error) {
+	entries, err := os.ReadDir(t.dir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var logs []costLog
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), costFileExt) {
 			continue
 		}
-		fallback := strings.TrimSuffix(e.Name(), costFileExt)
-		if err := t.scanSeries(filepath.Join(t.dir, e.Name()), q, filter, bucketSeconds, n, fallback, out); err != nil {
+		path := filepath.Join(t.dir, e.Name())
+		logs = append(logs, costLog{
+			name: strings.TrimSuffix(e.Name(), costFileExt),
+			scan: func(perRow func(snapshotRow)) error { return scanCostFile(path, perRow) },
+		})
+	}
+	return logs, nil
+}
+
+// costSeries is the calculation behind CostSeries and CostSeriesOf. planPrice is
+// nil unless q asks for a cost on the plan basis and a price is known.
+func costSeries(q outbound.SeriesQuery, logs []costLog, planPrice outbound.PlanPricer) (*outbound.CostSeriesResult, error) {
+	out := &outbound.CostSeriesResult{
+		Start:  q.Start,
+		End:    q.End,
+		ByKey:  map[string][]float64{},
+		Totals: map[string]float64{},
+	}
+	out.BucketSeconds, out.BucketStarts = q.Buckets()
+	if len(out.BucketStarts) == 0 {
+		return out, nil
+	}
+	if q.Metric == "tokens" {
+		out.TokenSplit = &outbound.TokenSplit{}
+	}
+
+	filter := resolveSeriesFilter(q)
+	filter.planPrice = planPrice
+	if planPrice != nil {
+		out.APITotals = map[string]float64{}
+	}
+
+	for _, log := range logs {
+		if err := scanSeries(log, q, filter, out.BucketSeconds, len(out.BucketStarts), out); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// scanSeries streams one cost file once and folds its sessions' per-bucket
+// scanSeries streams one cost log once and folds its sessions' per-bucket
 // increments into out, keyed by the group value on each interval's end row and
 // filtered to the query's scope and cross-filters. A row whose group value is
 // empty is keyed under "" (the unknown bucket); for the project axis the empty
-// value falls back to the filename, mirroring CostsInWindows. When grouping by
+// value falls back to the log's name, mirroring CostsInWindows. When grouping by
 // token_type each in-range row contributes one band per selected token kind
 // instead of a single group key.
-func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFilter, bucketSeconds int64, n int, fallback string, out *outbound.CostSeriesResult) error {
+func scanSeries(log costLog, q outbound.SeriesQuery, f seriesFilter, bucketSeconds int64, n int, out *outbound.CostSeriesResult) error {
+	fallback := log.name
 	aggs := make(map[string]*seriesAgg)
 	// sc bundles the scan-wide constants (fixed for every row in this file)
 	// so accumulateGroupedDelta doesn't need them as five separate params
 	// (go:S107).
 	sc := &seriesScanCtx{out: out, q: q, f: f, fallback: fallback}
-	return scanCostFile(path, func(r snapshotRow) {
+	return log.scan(func(r snapshotRow) {
 		s := aggs[r.Session]
 		if s == nil {
 			s = &seriesAgg{}

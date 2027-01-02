@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"irrlicht/core/adapters/inbound/history"
 	"irrlicht/core/application/services"
 	"irrlicht/core/ports/outbound"
 )
@@ -205,15 +206,11 @@ func handleGetHistory(tracker outbound.CostTracker, sessions historySessionListe
 			return
 		}
 
-		projects, providers, tokenTypes, ok := historyCrossFilters(q, hq.group)
-		if !ok {
-			http.Error(w, "invalid token_type: use input|output|cache_read|cache_creation", http.StatusBadRequest)
+		hq.seriesQuery.Metric = hq.metric
+		if err := history.SetCrossFilters(q, &hq.seriesQuery); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		hq.seriesQuery.Metric = hq.metric
-		hq.seriesQuery.Projects = projects
-		hq.seriesQuery.Providers = providers
-		hq.seriesQuery.TokenTypes = tokenTypes
 
 		series, ok := fetchHistoryCostSeries(tracker, hq.seriesQuery)
 		if !ok {

@@ -526,15 +526,15 @@ func TestCostSeries_SumMatchesWindowTotal(t *testing.T) {
 
 // TestCostSeries_CapsBucketCount guards against a wide span + tiny bucket
 // forcing an unbounded allocation: the bucket is coarsened so the count stays
-// within maxSeriesBuckets while still covering [start, end).
+// within outbound.MaxSeriesBuckets while still covering [start, end).
 func TestCostSeries_CapsBucketCount(t *testing.T) {
 	tr := newTestTracker(t)
 	res, err := costSeriesByProject(tr, 0, 2_000_000_000, 1) // naive n would be ~2e9
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.BucketStarts) > maxSeriesBuckets {
-		t.Fatalf("bucket count %d exceeds cap %d", len(res.BucketStarts), maxSeriesBuckets)
+	if len(res.BucketStarts) > outbound.MaxSeriesBuckets {
+		t.Fatalf("bucket count %d exceeds cap %d", len(res.BucketStarts), outbound.MaxSeriesBuckets)
 	}
 	if res.BucketSeconds <= 1 {
 		t.Fatalf("bucket should have been coarsened above 1s, got %d", res.BucketSeconds)

@@ -411,6 +411,13 @@ assert_go_test_goes_red \
   ./core/adapters/outbound/filesystem TestPlanBasis_LeavesAPISessionsAlone \
   'differ from API costs'
 assert_go_test_goes_red \
+  'a row the question leaves out still moves the share' \
+  'core/adapters/outbound/filesystem/cost_series.go' \
+  'if f.planPrice != nil {' \
+  'if f.planPrice != nil && !scanSeriesRowExcluded(r, q, f, fallback) {' \
+  ./core/adapters/outbound/filesystem TestPlanBasis_RowsLeftOutStillMoveTheShare \
+  'plan total of one model = 30, want 20'
+assert_go_test_goes_red \
   'a group without a share yet is 0, not a missing price' \
   'core/cmd/irrlichd/handlers.go' \
   'g.PlanCosts = planGroupCosts(g, costs.PlanByProject)' \

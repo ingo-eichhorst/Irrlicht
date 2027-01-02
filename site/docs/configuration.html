@@ -278,13 +278,19 @@
             <td><code>IRRLICHT_RELAY_URL</code></td>
             <td>URL</td>
             <td>unset</td>
-            <td>Opt-in outbound relay: forward this daemon's session events to a standalone <code>irrlichtrelay</code> so remote clients can see them. Accepts a bare base (e.g. <code>ws://host:7839</code>); <code>http(s)://</code> is rewritten to <code>ws(s)://</code> and the stream path is appended automatically</td>
+            <td>Opt-in outbound relay: forward this daemon's session events, and its usage history unless <code>IRRLICHT_RELAY_HISTORY=0</code>, to a standalone <code>irrlichtrelay</code> so remote clients can see them. Accepts a bare base (e.g. <code>ws://host:7839</code>); <code>http(s)://</code> is rewritten to <code>ws(s)://</code> and the stream path is appended automatically</td>
           </tr>
           <tr>
             <td><code>IRRLICHT_RELAY_TOKEN</code></td>
             <td>String</td>
             <td>unset</td>
             <td>Bearer token for an auth-enabled relay. Overrides the <code>token</code> field of <code>$IRRLICHT_HOME/relay-token.json</code> (default <code>~/.local/share/irrlicht/relay-token.json</code>); leave unset against a no-auth relay</td>
+          </tr>
+          <tr>
+            <td><code>IRRLICHT_RELAY_HISTORY</code></td>
+            <td><code>1</code> or <code>0</code></td>
+            <td>on</td>
+            <td>Whether a daemon that publishes to a relay also sends its usage history: up to 400 days of costs, tokens and estimated CO2, with project, branch and model names and session ids. It has no folder paths and no text from a conversation. Everyone with a token for the same relay workspace can see it, and the relay keeps it in memory only. <code>0</code> sends live sessions only, and a request over the API cannot turn it on again. A value that cannot be read counts as <code>0</code>. <code>1</code> is the same as not setting it: the history goes along unless the last choice made over the API turned it off. In the macOS app the switch is <em>Share history</em> under Settings &rarr; Advanced Settings &rarr; Sources, and the app does not pass this variable on</td>
           </tr>
           <tr>
             <td><code>IRRLICHT_CACHE_BLOAT_THRESHOLD</code></td>

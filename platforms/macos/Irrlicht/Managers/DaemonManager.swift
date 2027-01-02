@@ -15,6 +15,7 @@ final class DaemonManager: ObservableObject {
     /// Bounded "PUT publish config once the daemon answers" task (issue #722),
     /// tracked so it can be cancelled on stop and never overlaps itself.
     private var publishSyncTask: Task<Void, Never>?
+    private var publishTask: Task<Void, Never>?
     private var restartCount = 0
     private let maxRestartDelay: TimeInterval = 30
 
@@ -98,15 +99,18 @@ final class DaemonManager: ObservableObject {
     /// stripped. The daemon self-seeds its forwarder from those vars at boot, so
     /// without this an app-spawned daemon would start publishing to a relay the
     /// user never configured in the UI until the app's corrective PUT landed.
+    /// `IRRLICHT_RELAY_HISTORY` goes too: the switch in Settings decides (#2385),
+    /// and a daemon started with it set to 0 does not follow that switch.
     static func buildDaemonEnv(base: [String: String], bindAddr: String) -> [String: String] {
         var env = base
         env["IRRLICHT_BIND_ADDR"] = bindAddr
         env.removeValue(forKey: "IRRLICHT_RELAY_URL")
         env.removeValue(forKey: "IRRLICHT_RELAY_TOKEN")
+        env.removeValue(forKey: "IRRLICHT_RELAY_HISTORY")
         return env
     }
 
-    /// Called by Settings when a publish-relevant setting changes (the toggle,
+    /// Called by Settings when a publish-relevant setting changes (a toggle,
     /// the relay URL, or the Keychain token — the last fires no UserDefaults
     /// notification, so Settings nudges us explicitly). POSTs the new config to
     /// the running daemon so it reconfigures its forwarder live — no relaunch,
@@ -126,21 +130,29 @@ final class DaemonManager: ObservableObject {
     /// single dropped request must not strand the daemon in the wrong publish
     /// state — nothing else re-pushes the config until the next settings change.
     ///
+    /// Configs arrive in the order of the changes: each one waits for the one
+    /// before it, which then tries no further. A late retry would otherwise turn
+    /// on again what the user has just turned off (#2385).
+    ///
     /// The UserDefaults flags are read on the main actor (cheap), but the
     /// Keychain token read and the network call run on a detached task: Keychain
     /// access can be slow, and blocking the main actor on it would stutter the
     /// UI (and stall anything awaiting the run loop).
     private func pushPublishConfig() {
         let enabled = publishEnabled
+        let history = RelayHistorySharing.choice(in: defaults)
         let url = relayURL
         let publisher = publisher
         let keychain = keychain
-        Task.detached {
+        let previous = publishTask
+        previous?.cancel()
+        publishTask = Task.detached {
+            await previous?.value
             let token = keychain.get(account: "relayToken")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let config = PublishClient.Config(enabled: enabled, url: url, token: token)
+            let config = PublishClient.Config(enabled: enabled, url: url, token: token, history: history)
             for attempt in 0..<3 {
-                if await publisher.publish(config) {
+                if await publisher.publish(config) || Task.isCancelled {
                     return
                 }
                 if attempt < 2 { try? await Task.sleep(nanoseconds: 300_000_000) }
