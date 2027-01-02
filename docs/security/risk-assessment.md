@@ -360,7 +360,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:70`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:71`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).

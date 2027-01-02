@@ -43,14 +43,14 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Hook body size | 1 MiB at most | `core/adapters/inbound/agents/hookjson/decode.go:49` | `TestDecodeConfined_OversizedBodyIsRefused` (`core/adapters/inbound/agents/hookjson/decode_test.go:237`) |
 | Path in a hook body | Must stay inside the agent's own directory | `core/adapters/inbound/agents/hookjson/confine.go:308` | `TestConfine_RejectionReasons` (`core/adapters/inbound/agents/hookjson/confine_test.go:31`) |
 | Agent databases | Opened read-only | `core/pkg/sqlitero/sqlitero.go:86` | `TestOpen_CannotWriteOrCreate` (`core/pkg/sqlitero/sqlitero_test.go:48`) |
-| Labels from Herdr panes, and state on them | Neither is read or written until its permission is granted, and grant-all mode grants neither | `core/adapters/inbound/agents/processlifecycle/herdrtokens_permission.go:35`, line 51 | `TestDaemonReadsNoLabelsUnlessGranted` (`core/cmd/irrlichd/herdr_labels_live_daemon_test.go:55`), `TestDaemonWritesNothingToHerdrUnlessGranted` (`core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:208`) |
+| Labels from Herdr panes, and state on them | Neither is read or written until its permission is granted, and grant-all mode grants neither | `core/adapters/inbound/agents/processlifecycle/herdrtokens_permission.go:35`, line 51 | `TestDaemonReadsNoLabelsUnlessGranted` (`core/cmd/irrlichd/herdr_labels_live_daemon_test.go:56`), `TestDaemonWritesNothingToHerdrUnlessGranted` (`core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:208`) |
 | Session recording | Off. `--record` or `IRRLICHT_RECORD=1` turns it on. | `core/cmd/irrlichd/main.go:77` | `TestRecordTrace` (`core/cmd/irrlichd/record_trace_test.go:19`) |
 
 ## Daemon: what leaves the machine
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:70` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
+| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:71` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
 | Quota requests with a credential | Off until their permission is granted | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestMistralVibeAPI_SweeperIsGatedOnTheDaemonsGrant` (`core/cmd/irrlichd/mistralvibe_effects_test.go:137`) |
 | Where such a request may go | A fixed list of HTTPS addresses | `core/adapters/outbound/accountquota/transport.go:137` | `TestHTTPTransport_UnknownDestinationRefusedBeforeAnyDial` (`core/adapters/outbound/accountquota/transport_test.go:313`), `TestNewHTTPTransport_RejectsNonHTTPS` (line 338) |
 | Redirects of such a request | All refused | `core/adapters/outbound/accountquota/transport.go:62` | `TestHTTPTransport_RefusesCrossHostRedirect` (`core/adapters/outbound/accountquota/transport_test.go:87`) |
@@ -63,7 +63,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Daemon log | Folder `0700`, file `0600` | `core/adapters/outbound/logging/logger.go:58`, line 66 | `TestLogger_FilePermissions` (`core/adapters/outbound/logging/logger_test.go:105`) |
 | Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
 | `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
-| `plans.json`: prices entered for a plan, account id and plan name | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/plan_store.go:57`, line 64 | `TestPlanStore_RoundTrip` (`core/adapters/outbound/filesystem/plan_cost_test.go:266`) pins the file |
+| `plans.json`: prices entered for a plan, account id and plan name | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/plan_store.go:57`, line 64 | `TestPlanStore_RoundTrip` (`core/adapters/outbound/filesystem/plan_cost_test.go:318`) pins the file |
 | Log of the quota readings | Folder `0700`, files `0600`, rows kept for 400 days | `core/adapters/outbound/filesystem/quota_log.go:177`, line 262 | `TestQuotaLog_FilesAreForTheUserOnly` (`core/adapters/outbound/filesystem/quota_log_test.go:254`), `TestQuotaLog_KeepsRowsFor400Days` (line 225) |
 | Daemon socket folder | `0700` | `core/cmd/irrlichd/startup_http.go:137` | None |
 | Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
