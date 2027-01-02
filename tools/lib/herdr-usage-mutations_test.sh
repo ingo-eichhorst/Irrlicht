@@ -456,7 +456,7 @@ assert_go_test_goes_red \
   "core/adapters/inbound/agents/codex/usage_coverage.go" \
   $'\t\treturn usageGaps{cacheWrites: cursor.Total() > 0}\n' \
   $'\t\treturn usageGaps{}\n' \
-  "./core/adapters/inbound/agents/codex/" "TestUsageCoverage" \
+  "./core/adapters/inbound/agents/codex/" "TestParser_UsageCoverageFollowsTheFile" \
   "cache_write"
 
 assert_go_test_goes_red \
