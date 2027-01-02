@@ -95,6 +95,7 @@ func runDaemon() {
 	fsRepo, cachedRepo := initSessionStorage(logger, cfg)
 	home, _ := os.UserHomeDir()
 	planUsage := initPlanUsage(logger, home)
+	accountUsage := initAccountUsage(logger, home, planUsage)
 	costTracker := initCostTracker(logger, fsRepo, planUsage.Pricer)
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
@@ -275,7 +276,8 @@ func runDaemon() {
 		Effects:   effects,
 	})
 
-	connectQuotaLog(quotaLog, logger, accountPoller, detector)
+	connectQuotaReaders(quotaLog, accountUsage.ObserveReading, logger, accountPoller, detector)
+	registerAccountsRoute(mux, permService, accountUsage)
 
 	// Register API endpoints that need orchMonitor.
 	registerSessionRoutes(mux, registerSessionRoutesDeps{

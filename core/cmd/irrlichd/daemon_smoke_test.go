@@ -466,9 +466,9 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	// Muse's account-quota permission (issue #2007), Claude Code's
 	// account-identity read (issue #2095), the worker-list orchestrator
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
-	// the GitHub Copilot plan quota (issue #2011), and the Antigravity plan
-	// quota (issue #2366).
-	if want := 10 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// the GitHub Copilot plan quota (issue #2011), the Antigravity plan quota
+	// (issue #2366), and the accounts document (issue #2374).
+	if want := 11 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

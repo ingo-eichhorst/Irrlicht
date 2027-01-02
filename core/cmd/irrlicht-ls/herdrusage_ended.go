@@ -30,6 +30,8 @@ func endedUsageFor(s *session.SessionState, childrenOf map[string][]*session.Ses
 	u := harnessUsageFor(s, descendants(s, childrenOf))
 	u.EndedAt = strPtr(rfc3339(s.UpdatedAt))
 	u.Unavailable["rate_limit"] = "the session has ended, and Irrlicht does not keep its rate-limit snapshot"
+	u.Unavailable["account_ref"] = "the session has ended, and Irrlicht does not keep its account"
+	u.Unavailable[planSharePath] = "the session has ended, and Irrlicht does not keep its plan share"
 	return u
 }
 

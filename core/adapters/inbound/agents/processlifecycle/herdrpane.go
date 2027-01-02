@@ -135,6 +135,21 @@ func paneOnSocket(ctx context.Context, socketPath string, pid int, cwd string) (
 	return "", true
 }
 
+// HerdrInstalled reports whether a herdr server has its control socket on this
+// machine: one of the named sessions, or the default one, which has its state one
+// directory up. It looks at names only and connects to nothing.
+func HerdrInstalled() bool {
+	dir := herdrSessionsDirFn()
+	if dir == "" {
+		return false
+	}
+	if len(herdrSocketPaths()) > 0 {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(filepath.Dir(dir), "herdr.sock"))
+	return err == nil
+}
+
 // herdrSocketPaths lists the control sockets of every herdr server with state
 // on this machine, in a stable order.
 //

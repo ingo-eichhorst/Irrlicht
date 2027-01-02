@@ -37,8 +37,12 @@
           }
         ]
       },
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
-        "active_seconds": "Irrlicht does not record per-session active time"
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
+        "active_seconds": "Irrlicht does not record per-session active time",
+        "plan_share": "Irrlicht has counted no share of a plan for this session"
       }
     }
   ]

@@ -45,6 +45,8 @@ func harnessUsageFor(s *session.SessionState, subs []*session.SessionState) harn
 	u.ElapsedSeconds = elapsedOf(m, u.Unavailable)
 	u.Unavailable["active_seconds"] = "Irrlicht does not record per-session active time"
 	u.RateLimit = rateLimitFor(m, u.Unavailable)
+	u.AccountRef = accountRefOf(s, u.Unavailable)
+	u.PlanShare = planShareOf(s, "", u.Unavailable)
 	return u
 }
 
@@ -81,7 +83,7 @@ func subagentsOf(subs []*session.SessionState, excludes bool, unavailable map[st
 		if hasKids[c.SessionID] && !excludes {
 			tokens, cost = withheld(reasons)
 		}
-		out = append(out, subagentUsage{SessionID: c.SessionID, Tokens: tokens, Cost: cost})
+		out = append(out, subagentUsage{SessionID: c.SessionID, Tokens: tokens, Cost: cost, PlanShare: planShareOf(c, reasons.prefix, unavailable)})
 	}
 	return out
 }

@@ -21,9 +21,13 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
         "cost.usd": "no price known for local-gemma",
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session"
       }
     },
@@ -45,8 +49,12 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session",
         "tokens.cache_read": "some turns reported only a provider cost, and their tokens were not counted",
         "tokens.cache_write": "some turns reported only a provider cost, and their tokens were not counted",
@@ -72,9 +80,13 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
         "cost.usd": "priced from only the token types the aider adapter reads",
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session",
         "tokens.cache_read": "the aider adapter does not read cache_read tokens from the agent's usage record",
         "tokens.cache_write": "the aider adapter does not read cache_write tokens from the agent's usage record"
@@ -98,11 +110,15 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
         "cost.usd": "priced from token counts the codex adapter does not declare",
         "elapsed_seconds": "no elapsed time measured for this session yet",
         "model": "no model name observed",
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session",
         "tokens.cache_read": "the codex adapter does not declare which token types it counts",
         "tokens.cache_write": "the codex adapter does not declare which token types it counts",
@@ -128,10 +144,14 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
         "elapsed_seconds": "no elapsed time measured for this session yet",
         "model": "no model name observed",
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session"
       }
     }

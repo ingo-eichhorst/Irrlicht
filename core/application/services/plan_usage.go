@@ -37,6 +37,8 @@ type PlanUsageTracker struct {
 	store outbound.PlanStore
 	log   outbound.Logger
 	now   func() time.Time
+	// onCost takes the cost each session adds on an account (#2374).
+	onCost CostRecorder
 
 	mu       sync.Mutex
 	loadErr  error // set when the stored plans could not be read
@@ -103,6 +105,15 @@ func NewPlanUsageTracker(store outbound.PlanStore, log outbound.Logger, now func
 	}
 	return t
 }
+
+// CostRecorder takes usd of API token cost that a session has just added on
+// account.
+type CostRecorder func(state *session.SessionState, account session.PlanAccount, usd float64)
+
+// SetCostRecorder wires what else needs the cost each session adds on an account
+// (#2374). r runs under the tracker's lock and must not call it back. nil (the
+// default) is none. Call before the first Observe.
+func (t *PlanUsageTracker) SetCostRecorder(r CostRecorder) { t.onCost = r }
 
 // Seed takes the stored sessions as starting points, so that what a session
 // adds while the daemon is down still counts as added.
@@ -188,6 +199,9 @@ func (t *PlanUsageTracker) Observe(state *session.SessionState, account session.
 		}
 		state.PlanUsage = t.priced(s.usage)
 		return nil
+	}
+	if t.onCost != nil && added > 0 {
+		t.onCost(state, account, added)
 	}
 	a := t.accounts[account]
 	if a == nil {

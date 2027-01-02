@@ -139,6 +139,14 @@ func initPlanUsage(logger outbound.Logger, home string) *services.PlanUsageTrack
 	return services.NewPlanUsageTracker(filesystem.NewPlanStore(dataDir(home)), logger, nil)
 }
 
+// initAccountUsage loads the limit windows of each account and has planUsage tell
+// it what each session costs (#2374).
+func initAccountUsage(logger outbound.Logger, home string, planUsage *services.PlanUsageTracker) *services.AccountUsageTracker {
+	usage := services.NewAccountUsageTracker(filesystem.NewAccountUsageStore(dataDir(home)), logger, nil)
+	planUsage.SetCostRecorder(usage.ObserveCost)
+	return usage
+}
+
 // initCostTracker opens the append-only per-project cost JSONL store,
 // backfills CO2 estimates onto pre-#829 rows, prunes rows older than 400 days
 // (so per-year queries stay fast), and records a baseline row for every

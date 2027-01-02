@@ -15,9 +15,9 @@ import (
 // types herdrusage.go writes with; they are an independent mirror, so a field
 // this mode adds, renames or retypes fails to decode below.
 //
-// Two fields are Irrlicht's own additions (#2374): a session's ended_at and the
-// document's unavailable. Factory's types at 09c439107 do not have them, and
-// its parser drops them: none of its usage types refuses unknown fields.
+// Some fields are Irrlicht's own additions (#2374), marked below. Factory's types
+// at 09c439107 do not have them, and its parser drops them: none of its usage
+// types refuses unknown fields.
 //
 // Two places it is stricter than Factory, on purpose:
 //   - DisallowUnknownFields: Factory's serde drops unknown fields, which is
@@ -40,6 +40,15 @@ type factorySubagentUsage struct {
 	SessionID string             `json:"session_id"`
 	Tokens    factoryTokenCounts `json:"tokens"`
 	Cost      factoryUsageCost   `json:"cost"`
+
+	PlanShare *irrlichtPlanShare `json:"plan_share"` // Irrlicht's addition
+}
+
+// irrlichtPlanShare is Irrlicht's addition.
+type irrlichtPlanShare struct {
+	MonthPercent *float64 `json:"month_percent"`
+	USD          *float64 `json:"usd"`
+	UncoveredUSD *float64 `json:"uncovered_usd"`
 }
 
 type factoryRateLimitWindow struct {
@@ -67,7 +76,10 @@ type factoryHarnessUsage struct {
 	RateLimit      *factoryRateLimit      `json:"rate_limit"`
 	Unavailable    map[string]string      `json:"unavailable"`
 
-	EndedAt *string `json:"ended_at"` // Irrlicht's addition
+	// Irrlicht's additions.
+	EndedAt    *string            `json:"ended_at"`
+	AccountRef *string            `json:"account_ref"`
+	PlanShare  *irrlichtPlanShare `json:"plan_share"`
 }
 
 type factorySessionUsage struct {
@@ -76,7 +88,12 @@ type factorySessionUsage struct {
 	SampledAt *string               `json:"sampled_at"`
 	Sessions  []factoryHarnessUsage `json:"sessions"`
 
-	Unavailable map[string]string `json:"unavailable"` // Irrlicht's addition
+	// Irrlicht's additions.
+	Unavailable map[string]string `json:"unavailable"`
+	Shortened   *struct {
+		Sessions  uint64 `json:"sessions"`
+		Subagents uint64 `json:"subagents"`
+	} `json:"shortened"`
 }
 
 // TestHerdrUsage_GoldensMatchFactorysSchema decodes every committed golden
@@ -88,8 +105,8 @@ func TestHerdrUsage_GoldensMatchFactorysSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(goldens) < 14 {
-		t.Fatalf("found %d goldens, want every case's (14); the glob must have missed them", len(goldens))
+	if len(goldens) < 15 {
+		t.Fatalf("found %d goldens, want every case's (15); the glob must have missed them", len(goldens))
 	}
 	for _, path := range goldens {
 		t.Run(path, func(t *testing.T) { checkGoldenMatchesFactory(t, path) })

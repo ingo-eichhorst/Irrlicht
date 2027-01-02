@@ -49,3 +49,10 @@ type PlanStore interface {
 	Load() ([]session.Plan, error)
 	Save([]session.Plan) error
 }
+
+// AccountUsageStore persists how full each limit window of each account is, and
+// which sessions filled it (#2374).
+type AccountUsageStore interface {
+	Load() ([]session.SubscriptionUsage, error)
+	Save([]session.SubscriptionUsage) error
+}

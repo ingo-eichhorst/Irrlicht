@@ -21,9 +21,13 @@
       "active_seconds": null,
       "subagents": [],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "ended_at": "2026-11-21T11:54:30Z",
       "unavailable": {
+        "account_ref": "the session has ended, and Irrlicht does not keep its account",
         "active_seconds": "Irrlicht does not record per-session active time",
+        "plan_share": "the session has ended, and Irrlicht does not keep its plan share",
         "rate_limit": "the session has ended, and Irrlicht does not keep its rate-limit snapshot"
       }
     }

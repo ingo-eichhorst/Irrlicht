@@ -44,13 +44,15 @@ type quotaSource interface {
 	SetQuotaRecorder(services.QuotaRecorder)
 }
 
-// connectQuotaLog has log store the readings of the account polls and of the
-// sessions, and reports the ones it cannot store. A nil log gets none.
-func connectQuotaLog(log *filesystem.QuotaLog, logger outbound.Logger, polls, sessions quotaSource) {
-	if log == nil {
-		return
-	}
+// connectQuotaReaders hands the readings of the account polls and of the
+// sessions to log, which reports the ones it cannot store, and to usage (#2374).
+// A nil log gets none.
+func connectQuotaReaders(log *filesystem.QuotaLog, usage services.QuotaRecorder, logger outbound.Logger, polls, sessions quotaSource) {
 	record := func(snap *session.RateLimitSnapshot) {
+		usage(snap)
+		if log == nil {
+			return
+		}
 		if err := log.Record(snap); err != nil {
 			logger.LogError(logComponentQuotaLog, "", err.Error())
 		}
