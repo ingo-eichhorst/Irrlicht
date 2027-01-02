@@ -381,7 +381,7 @@ L low with tokens on and medium without, I high.
   `core/cmd/irrlichd/relay_history_test.go:150`), and no label of a session. The
   live session frames do: a session's state names its account, its share of the
   plan (`core/domain/session/session.go:225`) and, where labels are read from
-  Herdr panes, those labels (line 258). An older app that
+  Herdr panes, those labels (line 263). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
   `core/cmd/irrlichd/relay_history_test.go:204`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
@@ -514,7 +514,7 @@ L medium, I high.
   (`.github/dependabot.yml:31`, line 67, line 95).
 - `tools/security-scan.sh` runs before every release. It checks Dependabot and
   CodeQL alerts, `govulncheck`, `gosec` and `npm audit`, and high or critical
-  findings stop the release (`.claude/skills/ir:release/SKILL.md:352`,
+  findings stop the release (`.claude/skills/ir:release/SKILL.md:393`,
   `tools/security-scan.sh:30`). A check that cannot run counts as a failure
   (`tools/security-scan.sh:52`).
 - `govulncheck` reports findings by their OSV id (`tools/security-scan.sh:264`).
@@ -615,9 +615,9 @@ the state that T1 and T7 describe.
   `core/application/services/metadata_enricher.go:165`. What is left is a fixed
   list of fields, and a field added later fails a test until someone decides
   about it (`TestDropText_LeavesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:102`; for the ledgers on
+  `core/domain/session/numbers_only_test.go:103`; for the ledgers on
   disk `TestDropText_LeavesNoUnlistedLedgerText`,
-  `core/adapters/outbound/metrics/ledger_text_test.go:41`).
+  `core/adapters/outbound/metrics/ledger_text_test.go:42`).
 - A real daemon is run with one listed and one open folder and the same
   session in each. Every text field holds a marker word. The listed folder's
   words are in no route, stream, recording, log, stored file, diagnostics
@@ -628,13 +628,13 @@ the state that T1 and T7 describe.
 - What stays of a session and its subagents after their end is a fixed list of
   figures with the names of the models
   (`TestUsageSnapshot_TakesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:142`).
+  `core/domain/session/numbers_only_test.go:143`).
 - Doubt counts as covered: a folder that is not known yet, a parent session
   that cannot be found and a list that cannot be read
   (`TestNumbersOnlyGate_Reasons`,
   `core/application/services/numbers_only_test.go:53`).
 - Subfolders, symbolic links, letter case and git worktrees are followed
-  (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:62`). A
+  (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:64`). A
   worktree that cannot be followed to its checkout counts as not known.
 - A session that enters a listed folder and leaves it between two reads is
   covered as well (`TestDetector_NumbersOnly_VisitWithinOneRead`,
