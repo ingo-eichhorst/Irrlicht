@@ -103,8 +103,7 @@ jobs:
           # exempt. Measured: two `integer expression expected` lines and
           # exit 0, i.e. the job reporting the badge published on a run where
           # the gist was never written. Same shape as ars.yml's step, so the
-          # three gist-writing workflows converge on one guard rather than
-          # three.
+          # two gist-writing workflows carry one guard shape.
           case "$http_code" in
             ''|*[!0-9]*) http_code_usable=0 ;;
             *)           http_code_usable=1 ;;

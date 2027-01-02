@@ -134,6 +134,7 @@ type SessionDetector struct {
 	pidMgr         *PIDManager
 	costTracker    outbound.CostTracker       // optional; nil = disabled
 	planUsage      *PlanUsageTracker          // optional; nil = disabled (#2369)
+	recordQuota    QuotaRecorder              // optional; nil = disabled (#2378)
 	autonomySpans  outbound.AutonomySpanStore // optional; nil = disabled (#1905)
 	historyTracker outbound.HistoryTracker    // optional; nil = disabled
 	cacheBloat     *CacheBloatDetector        // optional; nil = disabled (#374)

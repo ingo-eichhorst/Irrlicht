@@ -1,4 +1,4 @@
-advisory CodeScene red, everything else green -> review. Synthetic: #104's
-rollup with CodeScene FAILURE, the conclusion #2195 carried when it merged
-(recorded 2026-12-01), and mergeStateStatus UNSTABLE, which is what GitHub
-reports for that rollup but which a merged PR no longer shows.
+advisory ars-gate red in a rollup without CodeScene's check, everything else
+green -> review. This is the shape of a PR today: CodeScene's app posted its
+check last on #2257 (2026-12-21), and every other entry in this world still
+carries it, as recorded. Synthetic: #152's rollup minus that check.

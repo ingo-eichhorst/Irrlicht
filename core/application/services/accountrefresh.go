@@ -9,7 +9,18 @@ import (
 	"irrlicht/core/domain/session"
 )
 
-// snapshotFromObservation finishes an account-quota refresh once obs holds
+// QuotaRecorder keeps a quota reading for the history of its subscription
+// (issue #2378). It decides what is new: it gets the same reading many times.
+type QuotaRecorder func(*session.RateLimitSnapshot)
+
+// record hands snap to r, when there are both.
+func (r QuotaRecorder) record(snap *session.RateLimitSnapshot) {
+	if r != nil && snap != nil {
+		r(snap)
+	}
+}
+
+// snapshot finishes an account-quota refresh once obs holds
 // a value: build parses the body, SampledAt and LastSuccessAt are the
 // observation's own FetchedAt (build stamps them from it), LastAttemptAt is
 // the poller's last attempt, and a stale observation — a failure after an
@@ -17,8 +28,11 @@ import (
 // alongside a non-nil error, so a caller can keep showing it without it
 // passing for current (issue #2057). err is the Poll error, if any. what
 // names the quota in error text. Shared by MuseAccountRefresh,
-// routedPoll.snapshot and refreshPlan, each of which has its own no-value branch.
-func snapshotFromObservation(obs Observation, err error, what string,
+// MistralVibeRefresh, routedPoll.snapshot and refreshPlan, each of which has its own no-value branch.
+//
+// A reading that is not stale goes to the quota recorder, also an unchanged one:
+// the sweeps drop that before it reaches a session.
+func (p *AccountPoller) snapshot(obs Observation, err error, what string,
 	build func([]byte, time.Time) (session.RateLimitSnapshot, error)) (*session.RateLimitSnapshot, error) {
 	snap, perr := build(obs.Body, obs.FetchedAt)
 	if perr != nil {
@@ -36,6 +50,7 @@ func snapshotFromObservation(obs Observation, err error, what string,
 		}
 		return &snap, err
 	}
+	p.recordQuota.record(&snap)
 	return &snap, nil
 }
 
@@ -65,7 +80,7 @@ func refreshPlan(ctx context.Context, poller *AccountPoller, req PollRequest, wh
 			return nil, errors.New("services: " + what + " is not available yet")
 		}
 	}
-	return snapshotFromObservation(obs, err, what, func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error) {
+	return poller.snapshot(obs, err, what, func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error) {
 		snap, err := build(body, fetchedAt)
 		return snap, refusal(err)
 	})

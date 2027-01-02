@@ -227,13 +227,13 @@ assert_mutation_is_red 'dropping the check for one own PR from AGENTS.md is caug
 
 # ── The advisory merge rule (owner decision 2026-12-01) ─────────────────────
 assert_mutation_is_red 'an advisory check added to the classifier alone is caught' tools/pr-merge-candidates.sh \
-  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)"]\'' \
-  $'PRM_ADVISORY_CHECKS=\'["ars-gate","CodeScene Code Health Review (main)","swift-test"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate"]\'' \
+  $'PRM_ADVISORY_CHECKS=\'["ars-gate","swift-test"]\'' \
   "the classifier treats 'swift-test' as advisory, but AGENTS.md"
 
 assert_mutation_is_red 'AGENTS.md dropping an advisory name is caught' AGENTS.md \
-  '  only red checks are the two advisory ones above, `ars-gate` and' \
-  '  only red checks are the two advisory ones above, the ARS gate and' \
+  '  only red check is the one advisory check, `ars-gate`, may merge. GitHub' \
+  '  only red check is the one advisory check, the ARS gate, may merge. GitHub' \
   "the classifier treats 'ars-gate' as advisory, but AGENTS.md"
 
 assert_mutation_is_red 'AGENTS.md dropping the advisory merge rule is caught' AGENTS.md \
@@ -242,9 +242,9 @@ assert_mutation_is_red 'AGENTS.md dropping the advisory merge rule is caught' AG
   'AGENTS.md no longer states the advisory merge rule'
 
 assert_mutation_is_red 'the skill dropping an advisory name is caught' "$K" \
-  '`CodeScene Code Health Review (main)`. A red advisory check is never `ci-failed`.' \
-  'CodeScene. A red advisory check is never `ci-failed`.' \
-  "the classifier treats 'CodeScene Code Health Review (main)' as advisory, but the skill"
+  'The only advisory check is `ars-gate`.' \
+  'The only advisory check is the ARS gate.' \
+  "the classifier treats 'ars-gate' as advisory, but the skill"
 
 assert_mutation_is_red 'ir:exec gaining a merge is caught' .claude/skills/ir:exec/SKILL.md \
   'Do not merge. Do not recommend a merge or another execution mode.' \

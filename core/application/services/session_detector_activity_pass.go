@@ -34,6 +34,7 @@ func (d *SessionDetector) finalizeActivityPass(state *session.SessionState, ev a
 		return
 	}
 	d.recordCost(state)
+	d.recordQuotaReading(state)
 
 	d.broadcast(outbound.PushTypeUpdated, state)
 

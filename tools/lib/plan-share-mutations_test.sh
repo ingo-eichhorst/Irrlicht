@@ -191,6 +191,13 @@ assert_go_test_goes_red \
   ./core/domain/session TestPlanWindowOf_LongestSubscriptionAllowance \
   '--- FAIL: TestPlanWindowOf_LongestSubscriptionAllowance'
 assert_go_test_goes_red \
+  'a limit for some models is not the limit of the plan' \
+  'core/domain/session/plan_usage.go' \
+  'if s == nil || s.QuotaScope != "" {' \
+  'if s == nil {' \
+  ./core/domain/session TestPlanWindowOf_LongestSubscriptionAllowance \
+  'separate limit reading gave a window'
+assert_go_test_goes_red \
   'a monthly window is worth one month' \
   'core/domain/session/plan_usage.go' \
   'if w.Minutes >= fullMonthMinutes {' \

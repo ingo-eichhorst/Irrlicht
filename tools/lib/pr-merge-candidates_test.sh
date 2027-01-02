@@ -160,9 +160,9 @@ row 'commits API error'               148 hold   dependabot '["unreadable:commit
 row 'file name ending in a newline'   149 hold   trusted    '["sensitive:unusual-path"]'
 row 'a skill file (ir:<name>)'        150 review trusted    '[]'
 
-# Advisory checks (owner decision 2026-12-01): red advisory checks excuse
-# UNSTABLE and nothing else.
-row 'UNSTABLE, CodeScene red'         151 review trusted    '[]'
+# Advisory checks (owner decision 2026-12-01): a red advisory check excuses
+# UNSTABLE and nothing else. ars-gate is the only one (#2364).
+row 'ars-gate red, no CodeScene check' 151 review trusted   '[]'
 row 'UNSTABLE, ars-gate red'          152 review trusted    '[]'
 row 'UNSTABLE, no advisory red'       153 skip   trusted    '["not-clean:MERGEABLE/UNSTABLE"]'
 row 'advisory red, swift-test red'    154 skip   trusted    '["ci-failed:other"]'
@@ -174,6 +174,8 @@ row 'advisory red, 100 checks'        157 skip   trusted    '["not-clean:MERGEAB
 row 'advisory red, CONFLICTING'       158 skip   trusted    '["not-clean:CONFLICTING/UNSTABLE"]'
 row 'advisory red, advisory pending'  159 skip   trusted    '["ci-pending:other"]'
 row 'advisory red, 99 checks'         160 review trusted    '[]'
+# CodeScene's check is off the advisory list (#2364): red, it stops the PR.
+row 'UNSTABLE, CodeScene red'         166 skip   trusted    '["ci-failed:other","not-clean:MERGEABLE/UNSTABLE"]'
 
 # #131 carries one file per path rule, and several rules share a reason code
 # (three agent-config patterns, two agent-instructions ones), so pin the exact

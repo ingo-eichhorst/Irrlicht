@@ -7,7 +7,7 @@ import (
 	"irrlicht/core/pkg/tailer"
 )
 
-// domainRateLimitToTailer is the inbound counterpart to tailerRateLimitToDomain
+// domainRateLimitToTailer is the inbound counterpart to RateLimitToDomain
 // — used by IngestRateLimit when the HTTP layer hands us a domain-typed
 // snapshot that has to land inside the tailer's mirror type.
 func domainRateLimitToTailer(src *session.RateLimitSnapshot) *tailer.RateLimitSnapshot {
@@ -23,11 +23,13 @@ func domainRateLimitToTailer(src *session.RateLimitSnapshot) *tailer.RateLimitSn
 		// a snapshot claudecode/statusline.go stamps (already domain-typed
 		// when it reaches IngestRateLimit) survives its round trip through
 		// the tailer's own in-memory cache and back out via
-		// tailerRateLimitToDomain below.
+		// RateLimitToDomain below.
 		Provider:            src.Provider,
 		ObservationSource:   src.ObservationSource,
 		AttributionEvidence: src.AttributionEvidence,
 		AttributionQuality:  src.AttributionQuality,
+		QuotaScope:          src.QuotaScope,
+		QuotaID:             src.QuotaID,
 	}
 	if len(src.Windows) > 0 {
 		dst.Windows = make([]tailer.RateLimitWindow, len(src.Windows))
@@ -49,8 +51,8 @@ func domainRateLimitToTailer(src *session.RateLimitSnapshot) *tailer.RateLimitSn
 	return dst
 }
 
-// tailerRateLimitToDomain converts a tailer-side snapshot to its domain mirror.
-func tailerRateLimitToDomain(src *tailer.RateLimitSnapshot) *session.RateLimitSnapshot {
+// RateLimitToDomain converts a tailer-side snapshot to its domain mirror.
+func RateLimitToDomain(src *tailer.RateLimitSnapshot) *session.RateLimitSnapshot {
 	if src == nil {
 		return nil
 	}
@@ -66,6 +68,8 @@ func tailerRateLimitToDomain(src *tailer.RateLimitSnapshot) *session.RateLimitSn
 		ObservationSource:   src.ObservationSource,
 		AttributionEvidence: src.AttributionEvidence,
 		AttributionQuality:  src.AttributionQuality,
+		QuotaScope:          src.QuotaScope,
+		QuotaID:             src.QuotaID,
 	}
 	if len(src.Windows) > 0 {
 		dst.Windows = make([]session.RateLimitWindow, len(src.Windows))
@@ -138,7 +142,7 @@ func tailerRateLimitHistoryToDomain(src []tailer.RateLimitSnapshot) []session.Ra
 	}
 	dst := make([]session.RateLimitSnapshot, len(src))
 	for i := range src {
-		converted := tailerRateLimitToDomain(&src[i])
+		converted := RateLimitToDomain(&src[i])
 		dst[i] = *converted
 	}
 	return dst

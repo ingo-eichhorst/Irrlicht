@@ -138,7 +138,12 @@ func TestPlanWindowOf_LongestSubscriptionAllowance(t *testing.T) {
 	if want := (PlanWindow{Minutes: sevenDays, ResetsAt: later, UsedPercent: 20, SampledAt: planStart}); !ok || w != want {
 		t.Errorf("PlanWindowOf = %+v, %v, want %+v", w, ok, want)
 	}
-	for name, s := range map[string]*RateLimitSnapshot{"nil": nil, "empty": {SampledAt: planStart}} {
+	allowance := []RateLimitWindow{{WindowMinutes: sevenDays, ResetsAt: later, UsedPercent: 60}}
+	for name, s := range map[string]*RateLimitSnapshot{
+		"nil": nil, "empty": {SampledAt: planStart},
+		"separate limit": {SampledAt: planStart, Windows: allowance, QuotaScope: QuotaScopeLimit, QuotaID: "x"},
+		"model group":    {SampledAt: planStart, Windows: allowance, QuotaScope: QuotaScopeModelGroup, QuotaID: "x"},
+	} {
 		if w, ok := PlanWindowOf(s); ok {
 			t.Errorf("%s reading gave a window: %+v", name, w)
 		}

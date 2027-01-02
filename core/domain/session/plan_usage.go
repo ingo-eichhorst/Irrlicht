@@ -77,9 +77,11 @@ type PlanWindow struct {
 // PlanWindowOf returns the longest subscription-allowance window of s. A
 // window with no reset time, or one that was already over when it was sampled,
 // does not count: an idle session goes on reporting the window it last saw.
+// Nor does a reading with a QuotaScope: 1% of a limit for some models is not 1%
+// of the plan, and its reset time would pass for the plan's.
 func PlanWindowOf(s *RateLimitSnapshot) (PlanWindow, bool) {
 	var longest PlanWindow
-	if s == nil {
+	if s == nil || s.QuotaScope != "" {
 		return longest, false
 	}
 	for i := range s.Windows {

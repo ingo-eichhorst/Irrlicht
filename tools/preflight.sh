@@ -1229,15 +1229,13 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # assertion that an unreadable diff REFUSES rather than printing the pass
   # line lives entirely in this gate. Same story, fifth file: a commit editing
   # only that workflow is exactly the one that breaks it.
-  # .github/workflows/codescene-badge.yml and .github/workflows/coverage.yml
-  # join them for the sixth time (#1710), and as one entry rather than two:
-  # gist-badge-guards_test.sh EXTRACTS each of their gist-write steps and
-  # executes it, so the assertions that a transport failure is ANNOUNCED rather
-  # than aborting the step silently, and that a non-numeric `%{http_code}` is
-  # refused rather than falling through to the success line, live entirely in
-  # this gate. Both defects were live on `main` while the two badges they
-  # publish were the two that worked, so a commit editing only one of these
-  # workflows is exactly the one that breaks it.
+  # .github/workflows/coverage.yml joins them for the sixth time (#1710):
+  # gist-badge-guards_test.sh EXTRACTS its gist-write step and executes it, so
+  # the assertions that a transport failure is ANNOUNCED rather than aborting
+  # the step silently, and that a non-numeric `%{http_code}` is refused rather
+  # than falling through to the success line, live entirely in this gate. Both
+  # defects were live on `main` while the badge it publishes worked, so a commit
+  # editing only that workflow is exactly the one that breaks it.
   # AGENTS.md joins the trigger for a seventh reason (#1742):
   # agents-md-lint_test.sh holds AGENTS.md itself to a 400-line budget (it is
   # force-injected into every agent session via CLAUDE.md's `@AGENTS.md`

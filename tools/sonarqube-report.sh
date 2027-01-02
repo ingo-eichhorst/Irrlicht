@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # sonarqube-report.sh — fetch a SonarQube Cloud (sonarcloud.io) analysis
 # report for this repo's connected project, for agents/scripts to read.
-# Unlike CodeScene's API, this runs entirely locally: SONAR_TOKEN never
-# needs to be a CI secret, so there's no GitHub Actions round-trip.
+# It runs entirely locally: SONAR_TOKEN never needs to be a CI secret, so
+# there's no GitHub Actions round-trip.
 #
 # Requires (auto-loaded from a repo-root .env if present, or already
 # exported):
