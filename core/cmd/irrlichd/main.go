@@ -93,6 +93,7 @@ func runDaemon() {
 	gtPath := resolveGTPath(logger)
 
 	fsRepo, cachedRepo := initSessionStorage(logger, cfg)
+	numbersOnly, settingsFaults := initNumbersOnly(logger, fsRepo)
 	costTracker := initCostTracker(logger, fsRepo)
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
@@ -126,7 +127,7 @@ func runDaemon() {
 	// The metrics collector (parser map + aider/opencode overrides +
 	// Claude Code fallback) is wired by agentwiring.BuildMetricsCollector,
 	// the single source of truth shared with the agent-onboarding viewer.
-	metricsCollector := agentwiring.BuildMetricsCollector(allAgents)
+	metricsCollector := agentwiring.BuildMetricsCollector(allAgents, agentwiring.LedgersWithoutText(numbersOnly != nil))
 
 	// --- File-based SessionDetector (primary detection path) ---
 	// Forward-reference: detector is assigned before any callbacks can fire,
@@ -189,6 +190,7 @@ func runDaemon() {
 		Cfg:               cfg,
 		HookLiveness:      hookLiveness,
 		HookVerifier:      hookVerifier,
+		NumbersOnly:       numbersOnly,
 	})
 
 	// Static web UI: served from disk out of platforms/web/. The dashboard is
@@ -261,6 +263,7 @@ func runDaemon() {
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
 		HistoryTracker:    historyTracker,
+		NumbersOnly:       numbersOnly,
 	}, setupPermissionServiceDeps{
 		Push:      push,
 		Logger:    logger,
@@ -289,6 +292,7 @@ func runDaemon() {
 		// never disagree about whether hooks are healthy.
 		HookHealth:     liveHookHealth(hookLiveness, hookVerifier),
 		ObserveGranted: permService.ObserveGranted,
+		StandingFaults: settingsFaults,
 	})
 
 	// The watchdog's second collaborator, available only now: "is this channel

@@ -297,9 +297,26 @@ export function sessionLabel(s) {
 }
 
 // sessionLabelTooltip is the row label's hover text (#2210): the full title,
-// the branch and the session id, so rows on one branch can be told apart.
+// the branch and the session id, so rows on one branch can be told apart. A
+// numbers-only session says so, and why.
 export function sessionLabelTooltip(s) {
-  return [sessionTitle(s), s.git_branch, displaySessionId(s.session_id)].filter(Boolean).join(' · ');
+  return [sessionTitle(s), s.git_branch, displaySessionId(s.session_id), numbersOnlyNote(s.numbers_only)].filter(Boolean).join(' · ');
+}
+
+// Why a session keeps numbers only (#2372), by the daemon's reason code. The
+// tests hold the three clients to snapshots/numbersOnlyNotes.json.
+const NUMBERS_ONLY_REASONS = {
+  folder: 'its folder is on your numbers-only list',
+  parent: 'the session that started it is numbers-only',
+  unknown: 'Irrlicht does not know its folder yet',
+  settings: 'Irrlicht could not read your numbers-only list',
+};
+
+// numbersOnlyNote explains a session without text; '' for an ordinary one. A
+// reason this page does not know still says that the session has no text.
+export function numbersOnlyNote(reason) {
+  if (!reason) return '';
+  return Object.hasOwn(NUMBERS_ONLY_REASONS, reason) ? 'Numbers only: ' + NUMBERS_ONLY_REASONS[reason] : 'Numbers only';
 }
 
 export function pressureClass(level) {

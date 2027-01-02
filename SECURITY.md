@@ -102,7 +102,9 @@ unless relay publishing is turned on (`IRRLICHT_RELAY_URL`, or the app's
 publish setting via `PUT /api/v1/relay/publish`): the relay you run then
 receives the full session state, including short transcript excerpts such
 as `last_assistant_text` (about 200 characters of the latest assistant
-message).
+message). Sessions in [numbers-only folders](https://irrlicht.io/docs/configuration.html#numbers-only-folders)
+are the exception: the daemon drops their text before it stores or sends
+anything.
 Security-relevant areas include: any path traversal or TOCTOU around
 transcript watching, the loopback HTTP/WS surface, file-permission handling
 on the two state directories (including `permissions.json`), and the

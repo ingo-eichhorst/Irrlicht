@@ -20,14 +20,14 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 |---|---|---|---|
 | Listening address | `127.0.0.1:7837`. `IRRLICHT_BIND_ADDR` changes it. | `core/pkg/daemonaddr/daemonaddr.go:93` | `TestDefaultBindAddrIsLoopback` (`core/pkg/daemonaddr/daemonaddr_test.go:41`) |
 | Malformed `IRRLICHT_BIND_ADDR` | Falls back to the default address | `core/pkg/daemonaddr/daemonaddr.go:99` | `TestResolveBindAddr` (`core/pkg/daemonaddr/daemonaddr_test.go:48`) |
-| Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup_http.go:173` | None |
+| Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup_http.go:175` | None |
 | WebSocket stream | Loopback peers with a loopback `Origin`, or none | `core/adapters/outbound/websocket/hub.go:25` | `TestLoopbackCheckOrigin` (`core/adapters/outbound/websocket/hub_test.go:14`), `TestGate_WebSocketRejectsForeignOrigin` (`core/cmd/irrlichd/main_test.go:205`) |
-| Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/adapters/outbound/httputil/hostpolicy.go:45`; applied in `core/cmd/irrlichd/main.go:206` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
-| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:249`, line 258, line 310 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
-| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:73`, lines 76–87 and 265 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
+| Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/adapters/outbound/httputil/hostpolicy.go:45`; applied in `core/cmd/irrlichd/main.go:208` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
+| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:254`, line 263, line 315 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
+| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:75`, lines 78–89 and 270 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
-| Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup_http.go:127` | None |
-| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:238`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup_http.go:129` | None |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:243`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -42,6 +42,9 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Hook body size | 1 MiB at most | `core/adapters/inbound/agents/hookjson/decode.go:49` | `TestDecodeConfined_OversizedBodyIsRefused` (`core/adapters/inbound/agents/hookjson/decode_test.go:237`) |
 | Path in a hook body | Must stay inside the agent's own directory | `core/adapters/inbound/agents/hookjson/confine.go:308` | `TestConfine_RejectionReasons` (`core/adapters/inbound/agents/hookjson/confine_test.go:31`) |
 | Agent databases | Opened read-only | `core/pkg/sqlitero/sqlitero.go:86` | `TestOpen_CannotWriteOrCreate` (`core/pkg/sqlitero/sqlitero_test.go:48`) |
+| Numbers-only folders (`privacy.json`) | None listed, so sessions keep short excerpts of their text | `core/adapters/outbound/filesystem/numbers_only_folders.go:63` | `TestLoadNumbersOnlyFolders_Off` (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:209`) |
+| A `privacy.json` that cannot be read | Every session keeps numbers only | The same function | `TestLoadNumbersOnlyFolders_BrokenCoversAll` (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:226`), `TestNumbersOnlyFolder_UnreadableSettings` (`core/cmd/irrlichd/numbers_only_live_daemon_test.go:186`) |
+| A session whose folder is not known, while a folder is listed | Keeps numbers only | `core/application/services/numbers_only.go:71` | `TestNumbersOnlyGate_Reasons` (`core/application/services/numbers_only_test.go:53`) |
 | Session recording | Off. `--record` or `IRRLICHT_RECORD=1` turns it on. | `core/cmd/irrlichd/main.go:77` | `TestRecordTrace` (`core/cmd/irrlichd/record_trace_test.go:19`) |
 
 ## Daemon: what leaves the machine
@@ -62,7 +65,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
 | `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
 | Log of the quota readings | Folder `0700`, files `0600`, rows kept for 400 days | `core/adapters/outbound/filesystem/quota_log.go:177`, line 262 | `TestQuotaLog_FilesAreForTheUserOnly` (`core/adapters/outbound/filesystem/quota_log_test.go:254`), `TestQuotaLog_KeepsRowsFor400Days` (line 225) |
-| Daemon socket folder | `0700` | `core/cmd/irrlichd/startup_http.go:137` | None |
+| Daemon socket folder | `0700` | `core/cmd/irrlichd/startup_http.go:139` | None |
 | Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
 
 ## macOS app

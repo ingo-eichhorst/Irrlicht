@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -112,7 +113,9 @@ func (c *costAttachCache) put(now time.Time, byProject, byProvider map[string]ma
 //
 // finished is nil-tolerant too: with no store, ?include=finished_subagents
 // adds nothing.
-func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
+//
+// standing are the faults that hold until the daemon restarts.
+func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore, standing ...services.DaemonError) http.HandlerFunc {
 	cache := &costAttachCache{}
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessions, err := repo.ListAll()
@@ -132,9 +135,9 @@ func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.Or
 		// Every orchestrator the monitor holds gets its own group (#2148),
 		// in States()' adapter-name order.
 		groups := session.BuildDashboard(sessions, orchMonitor.States()...)
-		resp := sessionsResponse{Groups: groups}
+		resp := sessionsResponse{Groups: groups, DaemonErrors: slices.Clone(standing)}
 		if hookHealth != nil {
-			resp.DaemonErrors = services.DaemonErrors(hookHealth())
+			resp.DaemonErrors = append(resp.DaemonErrors, services.DaemonErrors(hookHealth())...)
 		}
 		if tracker != nil {
 			byProject, byProvider := costMaps(tracker, cache)

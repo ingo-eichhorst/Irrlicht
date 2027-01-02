@@ -54,6 +54,8 @@ type registerCoreRoutesDeps struct {
 	// built before this call, its consent collaborators injected after the
 	// permission service exists.
 	HookVerifier *services.HookEntryVerifier
+	// NumbersOnly keeps covered sessions' text out of the bundle (#2372).
+	NumbersOnly *services.NumbersOnlyGate
 }
 
 // registerCoreRoutes wires the always-on API surface: session state, the
@@ -83,7 +85,7 @@ func registerCoreRoutes(mux *http.ServeMux, deps registerCoreRoutesDeps) {
 	// per-PID liveness, trimmed logs, and config for bug reports. Localhost
 	// only — it carries session paths and (pre-redaction) process argv. Reads
 	// fsRepo directly for a fresh, uncached snapshot.
-	diagSvc := buildDiagnostics(deps.FSRepo, deps.AllAgents, deps.Cfg, liveHookHealth(deps.HookLiveness, deps.HookVerifier), liveProbeHealth())
+	diagSvc := buildDiagnostics(deps.FSRepo, deps.AllAgents, deps.Cfg, liveHookHealth(deps.HookLiveness, deps.HookVerifier), liveProbeHealth(), deps.NumbersOnly)
 	mux.HandleFunc("GET /debug/bundle", localhostOnly(handleDiagnosticsBundle(diagSvc)))
 }
 
@@ -210,13 +212,16 @@ type registerSessionRoutesDeps struct {
 	// reads of the rate-limit inheritance pass on /api/v1/sessions (#2095).
 	// nil fails closed: no wrapper file is read and nothing is inherited.
 	ObserveGranted func(adapter string) bool
+	// StandingFaults are daemon-wide faults found at start that last until a
+	// restart; /api/v1/sessions lists them before the hook faults.
+	StandingFaults []services.DaemonError
 }
 
 // registerSessionRoutes wires the sessions/history/focus endpoints. Kept
 // separate from registerCoreRoutes because it needs orchMonitor.
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
-		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
+		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents, deps.StandingFaults...))
 
 	// History tab analytics (issue #369): trailing/calendar/custom-range cost
 	// series + linear forecast, computed from the cost snapshot files. #373 adds

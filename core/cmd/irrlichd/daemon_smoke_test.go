@@ -135,6 +135,13 @@ func bootSmokeDaemon(t *testing.T, bin string, extraEnv ...string) *smokeDaemon 
 // daemon reads it at startup.
 func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...string) *smokeDaemon {
 	t.Helper()
+	return bootSmokeDaemonWriting(t, nil, bin, homeDir, stateDir, extraEnv...)
+}
+
+// bootSmokeDaemonWriting is bootSmokeDaemonIn with the daemon's own stdout and
+// stderr written to output (nil discards them).
+func bootSmokeDaemonWriting(t *testing.T, output io.Writer, bin, homeDir, stateDir string, extraEnv ...string) *smokeDaemon {
+	t.Helper()
 	d := &smokeDaemon{
 		homeDir:  homeDir,
 		stateDir: stateDir,
@@ -148,6 +155,7 @@ func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...
 	// See sanitizedChildEnv.
 	d.cmd.Env = append(sanitizedChildEnv(d.homeDir, d.stateDir), "IRRLICHT_BIND_ADDR=127.0.0.1:0")
 	d.cmd.Env = append(d.cmd.Env, extraEnv...)
+	d.cmd.Stdout, d.cmd.Stderr = output, output
 	if err := d.cmd.Start(); err != nil {
 		t.Fatalf("start daemon: %v", err)
 	}

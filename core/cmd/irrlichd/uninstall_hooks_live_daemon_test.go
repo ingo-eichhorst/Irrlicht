@@ -234,8 +234,8 @@ func seedGrantedHooksConsent(t *testing.T, stateDir string) {
 	seedGrantedConsent(t, stateDir, claudecode.PermissionKeyHooks)
 }
 
-// seedGrantedConsent writes a permissions.json granting one Claude Code
-// permission, for a daemon that is about to boot against stateDir.
+// seedGrantedConsent writes a permissions.json granting the given Claude Code
+// permissions, for a daemon that is about to boot against stateDir.
 //
 // Through the daemon's own store, not a hand-written JSON literal: the on-disk
 // shape (the filename, the version field, the nesting) belongs to
@@ -244,13 +244,15 @@ func seedGrantedHooksConsent(t *testing.T, stateDir string) {
 // fail at its vacuity guard complaining about the thing it seeded rather than
 // about the schema.
 //
-// One helper rather than one per key: Save replaces the whole set, so the three
-// live-daemon tests that need this were three byte-identical copies differing
+// One helper for any keys: Save replaces the whole set, so the first three
+// live-daemon tests that needed this were three byte-identical copies differing
 // only in a constant.
-func seedGrantedConsent(t *testing.T, stateDir, key string) {
+func seedGrantedConsent(t *testing.T, stateDir string, keys ...string) {
 	t.Helper()
 	set := permission.Set{}
-	set.Put(claudecode.AdapterName, key, permission.StateGranted)
+	for _, key := range keys {
+		set.Put(claudecode.AdapterName, key, permission.StateGranted)
+	}
 	if err := filesystem.NewPermissionStore(stateDir).Save(set); err != nil {
 		t.Fatalf("seed permissions store in %s: %v", stateDir, err)
 	}

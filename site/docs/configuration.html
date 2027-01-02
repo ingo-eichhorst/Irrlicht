@@ -437,6 +437,27 @@ launchctl setenv IRRLICHT_DEBUG 1
 
       <p>The current session list, connection state, and history buckets are written to <code>~/.irrlicht/debug-state.json</code> on every update. Useful when filing a bug report.</p>
 
+      <!-- ── Numbers-only folders ── -->
+      <h2 id="numbers-only-folders">Numbers-only folders</h2>
+
+      <p>For the folders you list, Irrlicht keeps the numbers of a session and none of its text. State, timing, tokens, cost, model, quota and ids stay. The title, the prompt, the question, the last message, task names and descriptions, the text of an error and tool input are dropped in the daemon, so they reach no client, relay, notification, recording, log or diagnostics bundle.</p>
+
+      <p>The list is off until you write it. Create <code>~/.local/share/irrlicht/privacy.json</code> (or <code>$IRRLICHT_HOME/privacy.json</code> when that is set) and restart Irrlicht:</p>
+
+      <pre><code>{
+  "numbers_only_folders": ["~/work/clients", "/Volumes/projects/secret"]
+}</code></pre>
+
+      <ul>
+        <li><strong>What is covered:</strong> the folder, everything below it, other paths that lead into it through a symbolic link, and the git worktrees of a repository in it. A subagent is covered when the session that started it is.</li>
+        <li><strong>How you see it:</strong> the session&rsquo;s row has a lock in the dashboard, the macOS app and the Claude Code panel. Its tooltip, or its details in the panel, says why. <code>irrlicht-ls</code> prints <code>[numbers only]</code>, and the API has the reason in <code>numbers_only</code>.</li>
+        <li><strong>When the folder is not known:</strong> a session counts as numbers-only until Irrlicht knows its folder, and a subagent also until Irrlicht knows the session that started it. This can happen in the first moments of any session while a folder is listed. A worktree of a repository made with <code>git init --separate-git-dir</code> also counts as not known, because nothing in it names the checkout.</li>
+        <li><strong>When a session changes its folder:</strong> from the moment it is seen in a listed folder it stays numbers-only until it ends, also after it leaves. A short visit counts too, because Irrlicht reads every folder that the transcript names. It misses a visit that was over before you listed the folder, one through a link or worktree that has been deleted since, and one that the agent does not write down: Hermes and OpenCode store one folder per session.</li>
+        <li><strong>When the file cannot be read:</strong> every session is numbers-only. The dashboard shows a banner with the reason, and the log has it too. Paths must be absolute or start with <code>~/</code>. A listed folder that does not exist covers nothing, and the log names it.</li>
+      </ul>
+
+      <p>The file is read once, when the daemon starts. That start also removes the text Irrlicht had stored for the sessions it covers. It does not change older logs and session recordings, a relay&rsquo;s copy from before, or the agent&rsquo;s own transcripts. Folder names, branch names and file paths are not text from the conversation, so they stay.</p>
+
       <!-- ── Filesystem Paths ── -->
       <h2>Filesystem Paths</h2>
 
@@ -446,6 +467,7 @@ launchctl setenv IRRLICHT_DEBUG 1
         <li><strong>Session instances:</strong> <code>~/Library/Application Support/Irrlicht/instances/</code></li>
         <li><strong>Plan usage readings:</strong> <code>~/Library/Application Support/Irrlicht/quota/</code> &mdash; how full each usage limit of your subscriptions was, and when. Kept for 400 days, one file per account. Providers report only the current value, so the past starts when this version first runs; for Codex, older session files fill in what came before</li>
         <li><strong>Permissions:</strong> <code>~/.local/share/irrlicht/permissions.json</code> &mdash; the per-agent consent answers behind the permission wizard. A missing file (or a missing key) means pending: the wizard re-asks and nothing is monitored until granted</li>
+        <li><strong>Numbers-only folders:</strong> <code>~/.local/share/irrlicht/privacy.json</code> &mdash; see <a href="#numbers-only-folders">Numbers-only folders</a></li>
         <li><strong>Logs:</strong> <code>~/Library/Application Support/Irrlicht/logs/</code></li>
         <li><strong>Unix socket:</strong> <code>~/.local/share/irrlicht/irrlichd.sock</code></li>
       </ul>

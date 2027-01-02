@@ -65,36 +65,27 @@ func (b *bundleBuilder) addRawFile(name, path string) {
 }
 
 func (s *DiagnosticsService) addInstances(b *bundleBuilder) {
-	s.copyDir(b, s.paths.InstancesDir, "instances/", func(name string) bool {
-		return strings.HasSuffix(name, ".json") && !strings.Contains(name, ".tmp")
-	})
+	if s.numbersOnly != nil {
+		s.addInstancesWithoutText(b)
+		return
+	}
+	s.copyDir(b, s.paths.InstancesDir, "instances/", isInstanceFile)
 }
 
-func (s *DiagnosticsService) addLedgers(b *bundleBuilder) {
+func (s *DiagnosticsService) addLedgers(b *bundleBuilder, sessions []*session.SessionState) {
+	if s.numbersOnly != nil {
+		s.addOpenLedgers(b, sessions)
+		return
+	}
 	s.copyDir(b, s.paths.LedgerDir, "ledgers/", func(name string) bool {
 		return strings.HasSuffix(name, ".ledger.json")
 	})
 }
 
 // copyDir copies every matching top-level file from dir into the bundle under
-// prefix. A missing dir is silently skipped; a readdir error is recorded.
+// prefix.
 func (s *DiagnosticsService) copyDir(b *bundleBuilder, dir, prefix string, match func(name string) bool) {
-	if dir == "" {
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			b.errf("%sreaddir %s: %v", prefix, dir, err)
-		}
-		return
-	}
-	for _, e := range entries {
-		if e.IsDir() || !match(e.Name()) {
-			continue
-		}
-		b.addRawFile(prefix+e.Name(), filepath.Join(dir, e.Name()))
-	}
+	s.eachFile(b, dir, prefix, match, b.addRawFile)
 }
 
 // addLogs writes a single, size-bounded events.log into the bundle.
@@ -155,11 +146,16 @@ type processInfo struct {
 	MatchesAdapterPattern bool     `json:"matches_adapter_pattern"`
 }
 
+// procInfo describes one process. The arguments of a numbers-only session, and
+// of any process in such a folder, are left out: a prompt can be among them.
 func (s *DiagnosticsService) procInfo(pid int, exclude func([]string) bool, red *Redactor) processInfo {
 	argv, _ := s.obs.ArgvOf(pid)
 	cwd, _ := s.obs.CWDOf(pid)
 	alive := s.isAlive(pid)
 	isInfra := exclude != nil && exclude(argv)
+	if red.noArgv[pid] || s.numbersOnly.CoversDir(cwd) {
+		argv = nil
+	}
 	return processInfo{
 		PID:                   pid,
 		Alive:                 alive,

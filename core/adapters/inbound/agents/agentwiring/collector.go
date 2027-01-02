@@ -45,8 +45,8 @@ func ParserFactories(adapters []agent.Agent) map[string]agents.ParserFactory {
 // boot from the given adapter slice. Claude Code's parser is the
 // documented fallback for unknown adapter names. Single source of truth
 // for core/cmd/irrlichd and the agent-onboarding viewer.
-func BuildMetricsCollector(adapters []agent.Agent) outbound.MetricsCollector {
-	return metrics.New(metrics.Registry{
+func BuildMetricsCollector(adapters []agent.Agent, opts ...Option) outbound.MetricsCollector {
+	r := metrics.Registry{
 		Parsers:          ParserFactories(adapters),
 		SubagentCounters: agents.SubagentCounters(adapters),
 		MetricsProviders: agents.MetricsProviders(adapters),
@@ -55,5 +55,17 @@ func BuildMetricsCollector(adapters []agent.Agent) outbound.MetricsCollector {
 		// Default headline compaction (issue #759). A future setting or LLM
 		// adapter swaps this one line.
 		Compactor: compaction.DeterministicCompactor{},
-	})
+	}
+	for _, opt := range opts {
+		opt(&r)
+	}
+	return metrics.New(r)
+}
+
+// Option changes how BuildMetricsCollector wires the collector.
+type Option func(*metrics.Registry)
+
+// LedgersWithoutText sets metrics.Registry.LedgersWithoutText (#2372).
+func LedgersWithoutText(on bool) Option {
+	return func(r *metrics.Registry) { r.LedgersWithoutText = on }
 }

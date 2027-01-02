@@ -181,7 +181,7 @@ irrlicht-ls --state waiting --adapter claude-code --format json</code></pre>
 
       <h3>Output Format</h3>
 
-      <p>Columns: state, project name, session ID (8 chars), model, context utilization (percent, color-coded by pressure level on a TTY; set <code>NO_COLOR</code> to disable) with context window, cost (USD), adapter, subagent badge, age. Child sessions are indented below their parent. When sessions span multiple projects, each project gets a header line with its session count. <code>waiting</code> sessions show the assistant's last message beneath the row; sessions with a task list show <code>N/M completed</code>.</p>
+      <p>Columns: state, project name, session ID (8 chars), model, context utilization (percent, color-coded by pressure level on a TTY; set <code>NO_COLOR</code> to disable) with context window, cost (USD), adapter, subagent badge, <code>[numbers only]</code> for a session in a <a href="configuration.html#numbers-only-folders">numbers-only folder</a>, age. Child sessions are indented below their parent. When sessions span multiple projects, each project gets a header line with its session count. <code>waiting</code> sessions show the assistant's last message beneath the row; sessions with a task list show <code>N/M completed</code>.</p>
 
       <p>Example output:</p>
 

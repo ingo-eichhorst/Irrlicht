@@ -183,6 +183,9 @@ func (pm *PIDManager) captureBackground(state *session.SessionState, pid int) bo
 	}
 	bg.Detached = detachedFromLauncher(state.Launcher)
 	state.Background = bg
+	if state.NumbersOnly != "" {
+		state.DropText() // the job's label says what it works on (#2372)
+	}
 	return true
 }
 

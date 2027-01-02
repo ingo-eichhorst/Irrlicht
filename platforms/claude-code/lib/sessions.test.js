@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
-  SESSION_STATES, adapterTag, dayCostUSD, flattenSessions, quotaSessions, sessionDetail, sessionSections, stateColor,
+  SESSION_STATES, adapterTag, dayCostUSD, flattenSessions, quotaSessions, sessionDetail, sessionRow, sessionSections, stateColor,
 } from './sessions.js';
 import { HERE_ID, SESSIONS_PAYLOAD } from './testdata/sessions.fixture.js';
+import table from '../../web/snapshots/numbersOnlyNotes.json';
 
 // LOCKS over the committed synthetic payload (testdata/sessions.fixture.js):
 // they pin how the group tree becomes the panel's rows.
@@ -137,5 +138,24 @@ describe('state colours', () => {
 
   test('adapterTag of a missing adapter is empty', () => {
     expect(adapterTag({})).toBe('');
+  });
+});
+
+// #2372: a numbers-only session arrives without text, so its details say why
+// instead of showing nothing.
+describe('numbers-only sessions', () => {
+  const session = (reason) => ({ session_id: 's', state: 'waiting', numbers_only: reason, git_branch: 'main', metrics: {} });
+
+  test('the row carries the mark, and an ordinary one does not', () => {
+    expect(sessionRow(session('folder'), 0, '').isNumbersOnly).toBe(true);
+    expect(sessionRow(session(undefined), 0, '').isNumbersOnly).toBe(false);
+  });
+
+  test('the details give the reason, in its own words', () => {
+    const reasons = Object.keys(table.notes);
+    expect(reasons).toEqual(expect.arrayContaining(['folder', 'parent', 'unknown', 'settings', 'from-a-later-daemon']));
+    for (const reason of reasons) {
+      expect(sessionDetail(session(reason))).toMatchObject({ textKind: 'numbers only', text: table.notes[reason] });
+    }
   });
 });

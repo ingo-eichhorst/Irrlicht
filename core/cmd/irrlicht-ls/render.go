@@ -144,7 +144,7 @@ func renderAgent(w io.Writer, a *session.Agent, depth int, useColor, showYield b
 }
 
 // formatRow renders a single session line:
-// state project id model ctx% Nk $cost adapter [N agents: Ww/Rr] (age ago)
+// state project id model ctx% Nk $cost adapter [N agents: Ww/Rr] [numbers only] (age ago)
 // With showYield, two columns are appended after the cost: the yield state and
 // the session's HEAD commit truncated to 7 chars (#373).
 func formatRow(a *session.Agent, useColor, showYield bool) string {
@@ -159,6 +159,9 @@ func formatRow(a *session.Agent, useColor, showYield bool) string {
 	}
 	sb.WriteString(" " + adapterName(s))
 	sb.WriteString(formatSubagentsSegment(s))
+	if s.NumbersOnly != "" {
+		sb.WriteString(" [numbers only]")
+	}
 	fmt.Fprintf(&sb, "  (%s ago)", age)
 	return sb.String()
 }
