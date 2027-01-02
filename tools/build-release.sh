@@ -163,6 +163,7 @@ WEB_FILES=(
     connectionProtocol.js
     domReconcile.js
     formatters.js
+    historyMachines.js
     historyTab.js
     permissionsWizard.js
     planCost.js

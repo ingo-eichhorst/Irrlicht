@@ -1,0 +1,463 @@
+{
+  "comment": "History over several machines (#2385). Read by platforms/web/historyMachines.test.js, platforms/macos/Tests/HistoryMachinesTests.swift and core/cmd/irrlichd/history_machines_cases_test.go.",
+  "trailing_days": {"day": 1, "week": 7, "month": 30, "year": 365},
+  "texts": {
+    "loading": "its history is still loading",
+    "offline": "offline",
+    "not_shared": "it does not share its history",
+    "too_old": "its Irrlicht is too old to share history",
+    "too_much": "too much history for the relay",
+    "not_connected": "the relay is not connected",
+    "no_answer": "the relay does not answer",
+    "no_history": "the relay sends no history",
+    "refused": "the relay refused the token",
+    "own_no_answer": "no answer",
+    "own_too_old": "the Irrlicht daemon of this machine is too old",
+    "unknown": "no figures",
+    "own": "this machine",
+    "ownOnly": "This machine only",
+    "none": "No machine is selected",
+    "noFigures": "No figures from the selected machines",
+    "price": "at the API token price",
+    "missing": "Not included: ",
+    "othersMissing": "Other machines are not included: "
+  },
+  "cases": [
+    {
+      "name": "two machines: a project shows both, with a forecast",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "forecast": {"projected": 5.1, "basis": "linear", "horizon_buckets": 2, "series": [{"ts": 36000, "value": 0.425},{"ts": 39600, "value": 0.425}]}}
+      }
+    },
+    {
+      "name": "this machine counts once when the relay has it too, and its own answer counts",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1}], "totals": {"app": 1}},{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "this machine counts once when the relay calls it offline",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "offline", "series": null, "totals": null, "last_contact": 1767344400},{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "one of three is not selected",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}},{"daemon_id": "cccc0003", "daemon_label": "laptop", "state": "included", "series": [{"ts": 32400, "project": "site", "value": 4}], "totals": {"site": 4}}]},
+      "deselected": ["bbbb0002"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""},{"id": "cccc0003", "name": "laptop", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), laptop · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 6, "series": [{"ts": 7200, "project": "site", "value": 0.5},{"ts": 32400, "project": "site", "value": 4},{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5}], "top_contributors": [{"label": "site", "value": 4.5},{"label": "app", "value": 1.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "cccc0003", "name": "laptop", "state": "included"}]}
+      }
+    },
+    {
+      "name": "this machine is not selected",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}},{"daemon_id": "cccc0003", "daemon_label": "laptop", "state": "included", "series": [{"ts": 32400, "project": "site", "value": 4}], "totals": {"site": 4}}]},
+      "deselected": ["aaaa0001"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""},{"id": "cccc0003", "name": "laptop", "own": false, "reason": ""}],
+        "note": {"included": "Machines: build-box, laptop · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 6.25, "series": [{"ts": 32400, "project": "site", "value": 4},{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "site", "value": 4},{"label": "app", "value": 2},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"},{"daemon_id": "cccc0003", "name": "laptop", "state": "included"}]}
+      }
+    },
+    {
+      "name": "only this machine is selected",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}},{"daemon_id": "cccc0003", "daemon_label": "laptop", "state": "included", "series": [{"ts": 32400, "project": "site", "value": 4}], "totals": {"site": 4}}]},
+      "deselected": ["bbbb0002", "cccc0003"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""},{"id": "cccc0003", "name": "laptop", "own": false, "reason": ""}],
+        "note": {"included": "This machine only", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"}]}
+      }
+    },
+    {
+      "name": "no machine is selected",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "deselected": ["aaaa0001", "bbbb0002"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "No machine is selected", "missing": "", "incomplete": false, "empty": "No machine is selected"},
+        "total": "—",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 0, "series": [], "top_contributors": [], "machines": []}
+      }
+    },
+    {
+      "name": "every reason of the relay",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "m1", "daemon_label": "a", "state": "loading", "series": null, "totals": null},{"daemon_id": "m2", "daemon_label": "b", "state": "offline", "series": null, "totals": null, "last_contact": 1798884000},{"daemon_id": "m3", "daemon_label": "c", "state": "not_shared", "series": null, "totals": null},{"daemon_id": "m4", "daemon_label": "d", "state": "too_old", "series": null, "totals": null},{"daemon_id": "m5", "daemon_label": "e", "state": "too_much", "series": null, "totals": null},{"daemon_id": "m6", "daemon_label": "f", "state": "asleep", "series": null, "totals": null}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "m1", "name": "a", "own": false, "reason": "its history is still loading"},{"id": "m2", "name": "b", "own": false, "reason": "offline, last contact Jan 2, 2027 10:00"},{"id": "m3", "name": "c", "own": false, "reason": "it does not share its history"},{"id": "m4", "name": "d", "own": false, "reason": "its Irrlicht is too old to share history"},{"id": "m5", "name": "e", "own": false, "reason": "too much history for the relay"},{"id": "m6", "name": "f", "own": false, "reason": "no figures"}],
+        "note": {"included": "Machines: studio (this machine) · at the API token price", "missing": "Not included: a (its history is still loading), b (offline, last contact Jan 2, 2027 10:00), c (it does not share its history) and 3 more", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "m1", "name": "a", "state": "loading"},{"daemon_id": "m2", "name": "b", "state": "offline"},{"daemon_id": "m3", "name": "c", "state": "not_shared"},{"daemon_id": "m4", "name": "d", "state": "too_old"},{"daemon_id": "m5", "name": "e", "state": "too_much"},{"daemon_id": "m6", "name": "f", "state": "asleep"}]}
+      }
+    },
+    {
+      "name": "three missing machines are all named",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "m1", "daemon_label": "a", "state": "loading", "series": null, "totals": null},{"daemon_id": "m3", "daemon_label": "c", "state": "not_shared", "series": null, "totals": null},{"daemon_id": "m4", "daemon_label": "d", "state": "too_old", "series": null, "totals": null}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "m1", "name": "a", "own": false, "reason": "its history is still loading"},{"id": "m3", "name": "c", "own": false, "reason": "it does not share its history"},{"id": "m4", "name": "d", "own": false, "reason": "its Irrlicht is too old to share history"}],
+        "note": {"included": "Machines: studio (this machine) · at the API token price", "missing": "Not included: a (its history is still loading), c (it does not share its history), d (its Irrlicht is too old to share history)", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "m1", "name": "a", "state": "loading"},{"daemon_id": "m3", "name": "c", "state": "not_shared"},{"daemon_id": "m4", "name": "d", "state": "too_old"}]}
+      }
+    },
+    {
+      "name": "a missing machine that is not selected is not missed",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}},{"daemon_id": "m2", "daemon_label": "b", "state": "offline", "series": null, "totals": null, "last_contact": 1798884000}]},
+      "deselected": ["m2"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "m2", "name": "b", "own": false, "reason": "offline, last contact Jan 2, 2027 10:00"},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "no selected machine has figures",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "m1", "daemon_label": "a", "state": "loading", "series": null, "totals": null}]},
+      "deselected": ["aaaa0001"],
+      "forecast": false,
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "m1", "name": "a", "own": false, "reason": "its history is still loading"}],
+        "note": {"included": "No figures from the selected machines", "missing": "Not included: a (its history is still loading)", "incomplete": true, "empty": "No figures from the selected machines"},
+        "total": "—",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 0, "series": [], "top_contributors": [], "machines": [{"daemon_id": "m1", "name": "a", "state": "loading"}]}
+      }
+    },
+    {
+      "name": "a known machine is named while the relay is not connected",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"problem": "not_connected"},
+      "known": [{"daemon_id": "bbbb0002", "daemon_label": "build-box"}],
+      "forecast": false,
+      "deselected": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": "the relay is not connected"}],
+        "note": {"included": "Machines: studio (this machine) · at the API token price", "missing": "Not included: build-box (the relay is not connected)", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "not_connected"}]}
+      }
+    },
+    {
+      "name": "the relay does not answer, and no other machine is known",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"problem": "no_answer"},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""}],
+        "note": {"included": "This machine only", "missing": "Other machines are not included: the relay does not answer", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"}]}
+      }
+    },
+    {
+      "name": "the relay is too old, and its machines are known from the live list",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"problem": "no_history"},
+      "known": [{"daemon_id": "aaaa0001", "daemon_label": "studio"},{"daemon_id": "bbbb0002", "daemon_label": "build-box"}],
+      "forecast": false,
+      "deselected": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": "the relay sends no history"}],
+        "note": {"included": "Machines: studio (this machine) · at the API token price", "missing": "Not included: build-box (the relay sends no history)", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "no_history"}]}
+      }
+    },
+    {
+      "name": "the relay refused the token",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"problem": "refused"},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""}],
+        "note": {"included": "This machine only", "missing": "Other machines are not included: the relay refused the token", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 1.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"}]}
+      }
+    },
+    {
+      "name": "the daemon of this machine is too old",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"state": "included"},
+      "relay": {"machines": []},
+      "problem": "own_too_old",
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "", "name": "This machine", "own": true, "reason": ""}],
+        "note": {"included": "This machine only", "missing": "Other machines are not included: the Irrlicht daemon of this machine is too old", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 0, "series": [], "top_contributors": [], "machines": [{"daemon_id": "", "name": "This machine", "state": "included"}]}
+      }
+    },
+    {
+      "name": "the daemon of this machine does not answer",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"state": "own_no_answer"},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "", "name": "This machine", "own": true, "reason": "no answer"},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: build-box · at the API token price", "missing": "Not included: This machine (no answer)", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 2.25, "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 2},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "", "name": "This machine", "state": "own_no_answer"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "a page that no daemon serves",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": null,
+      "relay": {"machines": [{"daemon_id": "cccc0003", "daemon_label": "laptop", "state": "included", "series": [{"ts": 32400, "project": "site", "value": 4}], "totals": {"site": 4}},{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""},{"id": "cccc0003", "name": "laptop", "own": false, "reason": ""}],
+        "note": {"included": "Machines: build-box, laptop · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 6.25, "series": [{"ts": 32400, "project": "site", "value": 4},{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "site", "value": 4},{"label": "app", "value": 2},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"},{"daemon_id": "cccc0003", "name": "laptop", "state": "included"}]}
+      }
+    },
+    {
+      "name": "rows without a provider: small on one machine, a tenth of all together",
+      "head": {"range": "custom", "chart": "providers", "group": "provider", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "", "value": 0.5},{"ts": 0, "project": "anthropic", "value": 9.5}], "totals": {"": 0.5, "anthropic": 9.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "", "value": 1.5},{"ts": 3600, "project": "anthropic", "value": 8.5}], "totals": {"": 1.5, "anthropic": 8.5}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "providers", "group": "provider", "total": 20, "series": [{"ts": 0, "project": "anthropic", "value": 9.5},{"ts": 3600, "project": "anthropic", "value": 8.5},{"ts": 0, "project": "unknown", "value": 0.5},{"ts": 3600, "project": "unknown", "value": 1.5}], "top_contributors": [{"label": "anthropic", "value": 18},{"label": "unknown", "value": 2}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "forecast": {"projected": 24, "basis": "linear", "horizon_buckets": 2, "series": [{"ts": 36000, "value": 2},{"ts": 39600, "value": 2}]}}
+      }
+    },
+    {
+      "name": "rows without a model: a tenth on one machine, too small together",
+      "head": {"range": "custom", "chart": "models", "group": "model", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "", "value": 0.5},{"ts": 0, "project": "opus", "value": 4.5}], "totals": {"": 0.5, "opus": 4.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "opus", "value": 8},{"ts": 3600, "project": "haiku", "value": 2}], "totals": {"opus": 8, "haiku": 2}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "models", "group": "model", "total": 14.5, "series": [{"ts": 0, "project": "opus", "value": 4.5},{"ts": 3600, "project": "opus", "value": 8},{"ts": 3600, "project": "haiku", "value": 2}], "top_contributors": [{"label": "opus", "value": 12.5},{"label": "haiku", "value": 2}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "forecast": {"projected": 17.4, "basis": "linear", "horizon_buckets": 2, "series": [{"ts": 36000, "value": 1.45},{"ts": 39600, "value": 1.45}]}}
+      }
+    },
+    {
+      "name": "tokens have a split and no price and no forecast",
+      "head": {"range": "custom", "chart": "tokens", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 300}], "totals": {"app": 300}, "self": true, "token_split": {"input": 100, "output": 50, "cache": 150}},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 0, "project": "app", "value": 30}], "totals": {"app": 30}, "token_split": {"input": 10, "output": 5, "cache": 15}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "tokens", "group": "project", "total": 330, "series": [{"ts": 0, "project": "app", "value": 330}], "top_contributors": [{"label": "app", "value": 330}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "token_split": {"input": 110, "output": 55, "cache": 165}}
+      }
+    },
+    {
+      "name": "CO2 has no price and no forecast",
+      "head": {"range": "custom", "chart": "co2", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "co2", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "the same session number on two machines is two sessions",
+      "head": {"range": "custom", "chart": "cost", "group": "session", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400], "scope": "project:app"},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "proc-7", "value": 1},{"ts": 0, "project": "s1", "value": 2}], "totals": {"proc-7": 1, "s1": 2}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 0, "project": "proc-7", "value": 4}], "totals": {"proc-7": 4}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "session", "total": 7, "series": [{"ts": 0, "project": "proc-7 · build-box", "value": 4},{"ts": 0, "project": "s1", "value": 2},{"ts": 0, "project": "proc-7 · studio (this machine)", "value": 1}], "top_contributors": [{"label": "proc-7 · build-box", "value": 4},{"label": "s1", "value": 2},{"label": "proc-7 · studio (this machine)", "value": 1}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "scope": "project:app"}
+      }
+    },
+    {
+      "name": "two machines with one name can be told apart",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "dddd0004-rest", "daemon_label": "build-box", "state": "offline", "series": null, "totals": null, "last_contact": 1798884000},{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 3600, "project": "app", "value": 2},{"ts": 7200, "project": "tools", "value": 0.25}], "totals": {"app": 2, "tools": 0.25}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box bbbb0002", "own": false, "reason": ""},{"id": "dddd0004-rest", "name": "build-box dddd0004", "own": false, "reason": "offline, last contact Jan 2, 2027 10:00"}],
+        "note": {"included": "Machines: studio (this machine), build-box bbbb0002 · at the API token price", "missing": "Not included: build-box dddd0004 (offline, last contact Jan 2, 2027 10:00)", "incomplete": true, "empty": ""},
+        "total": "≥ $1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 4.25, "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5},{"ts": 7200, "project": "tools", "value": 0.25}], "top_contributors": [{"label": "app", "value": 3.5},{"label": "site", "value": 0.5},{"label": "tools", "value": 0.25}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box bbbb0002", "state": "included"},{"daemon_id": "dddd0004-rest", "name": "build-box dddd0004", "state": "offline"}]}
+      }
+    },
+    {
+      "name": "a machine without a label is called by its id",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "eeee0005", "daemon_label": "", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1}], "totals": {"app": 1}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "eeee0005", "name": "eeee0005", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), eeee0005 · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 3, "series": [{"ts": 0, "project": "app", "value": 2},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 2.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "eeee0005", "name": "eeee0005", "state": "included"}]}
+      }
+    },
+    {
+      "name": "more than five names and equal values: by value, then by name",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "b", "value": 1},{"ts": 0, "project": "a", "value": 1},{"ts": 0, "project": "é", "value": 1},{"ts": 0, "project": "z", "value": 1}], "totals": {"b": 1, "a": 1, "é": 1, "z": 1}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 0, "project": "😀", "value": 1},{"ts": 0, "project": "～", "value": 1},{"ts": 3600, "project": "b", "value": 1}], "totals": {"😀": 1, "～": 1, "b": 1}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 7, "series": [{"ts": 0, "project": "b", "value": 1},{"ts": 3600, "project": "b", "value": 1},{"ts": 0, "project": "a", "value": 1},{"ts": 0, "project": "z", "value": 1},{"ts": 0, "project": "é", "value": 1},{"ts": 0, "project": "～", "value": 1},{"ts": 0, "project": "😀", "value": 1}], "top_contributors": [{"label": "b", "value": 2},{"label": "a", "value": 1},{"label": "z", "value": 1},{"label": "é", "value": 1},{"label": "～", "value": 1}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "buckets of another width keep the sum",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 3600, "project": "app", "value": 0.5},{"ts": 7200, "project": "site", "value": 0.5}], "totals": {"app": 1.5, "site": 0.5}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 0, "project": "app", "value": 1},{"ts": 5400, "project": "app", "value": 2}], "totals": {"app": 3}}]},
+      "forecast": false,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 5, "series": [{"ts": 0, "project": "app", "value": 2},{"ts": 3600, "project": "app", "value": 2.5},{"ts": 7200, "project": "site", "value": 0.5}], "top_contributors": [{"label": "app", "value": 4.5},{"label": "site", "value": 0.5}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    },
+    {
+      "name": "a long window: the forecast stops after 60 buckets",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 18600, "bucket_seconds": 60, "bucket_starts": [0,60,120,180,240,300,360,420,480,540,600,660,720,780,840,900,960,1020,1080,1140,1200,1260,1320,1380,1440,1500,1560,1620,1680,1740,1800,1860,1920,1980,2040,2100,2160,2220,2280,2340,2400,2460,2520,2580,2640,2700,2760,2820,2880,2940,3000,3060,3120,3180,3240,3300,3360,3420,3480,3540,3600,3660,3720,3780,3840,3900,3960,4020,4080,4140,4200,4260,4320,4380,4440,4500,4560,4620,4680,4740,4800,4860,4920,4980,5040,5100,5160,5220,5280,5340,5400,5460,5520,5580,5640,5700,5760,5820,5880,5940,6000,6060,6120,6180,6240,6300,6360,6420,6480,6540,6600,6660,6720,6780,6840,6900,6960,7020,7080,7140,7200,7260,7320,7380,7440,7500,7560,7620,7680,7740,7800,7860,7920,7980,8040,8100,8160,8220,8280,8340,8400,8460,8520,8580,8640,8700,8760,8820,8880,8940,9000,9060,9120,9180,9240,9300,9360,9420,9480,9540,9600,9660,9720,9780,9840,9900,9960,10020,10080,10140,10200,10260,10320,10380,10440,10500,10560,10620,10680,10740,10800,10860,10920,10980,11040,11100,11160,11220,11280,11340,11400,11460,11520,11580,11640,11700,11760,11820,11880,11940,12000,12060,12120,12180,12240,12300,12360,12420,12480,12540,12600,12660,12720,12780,12840,12900,12960,13020,13080,13140,13200,13260,13320,13380,13440,13500,13560,13620,13680,13740,13800,13860,13920,13980,14040,14100,14160,14220,14280,14340,14400,14460,14520,14580,14640,14700,14760,14820,14880,14940,15000,15060,15120,15180,15240,15300,15360,15420,15480,15540,15600,15660,15720,15780,15840,15900,15960,16020,16080,16140,16200,16260,16320,16380,16440,16500,16560,16620,16680,16740,16800,16860,16920,16980,17040,17100,17160,17220,17280,17340,17400,17460,17520,17580,17640,17700,17760,17820,17880,17940,18000,18060,18120,18180,18240,18300,18360,18420,18480,18540]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [{"ts": 0, "project": "app", "value": 100}], "totals": {"app": 100}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [{"ts": 60, "project": "app", "value": 100}], "totals": {"app": 100}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 200, "series": [{"ts": 0, "project": "app", "value": 100},{"ts": 60, "project": "app", "value": 100}], "top_contributors": [{"label": "app", "value": 200}], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}], "forecast": {"projected": 238.70967741935485, "basis": "linear", "horizon_buckets": 60, "series": [{"ts": 18600, "value": 0.6451612903225806},{"ts": 18660, "value": 0.6451612903225806},{"ts": 18720, "value": 0.6451612903225806},{"ts": 18780, "value": 0.6451612903225806},{"ts": 18840, "value": 0.6451612903225806},{"ts": 18900, "value": 0.6451612903225806},{"ts": 18960, "value": 0.6451612903225806},{"ts": 19020, "value": 0.6451612903225806},{"ts": 19080, "value": 0.6451612903225806},{"ts": 19140, "value": 0.6451612903225806},{"ts": 19200, "value": 0.6451612903225806},{"ts": 19260, "value": 0.6451612903225806},{"ts": 19320, "value": 0.6451612903225806},{"ts": 19380, "value": 0.6451612903225806},{"ts": 19440, "value": 0.6451612903225806},{"ts": 19500, "value": 0.6451612903225806},{"ts": 19560, "value": 0.6451612903225806},{"ts": 19620, "value": 0.6451612903225806},{"ts": 19680, "value": 0.6451612903225806},{"ts": 19740, "value": 0.6451612903225806},{"ts": 19800, "value": 0.6451612903225806},{"ts": 19860, "value": 0.6451612903225806},{"ts": 19920, "value": 0.6451612903225806},{"ts": 19980, "value": 0.6451612903225806},{"ts": 20040, "value": 0.6451612903225806},{"ts": 20100, "value": 0.6451612903225806},{"ts": 20160, "value": 0.6451612903225806},{"ts": 20220, "value": 0.6451612903225806},{"ts": 20280, "value": 0.6451612903225806},{"ts": 20340, "value": 0.6451612903225806},{"ts": 20400, "value": 0.6451612903225806},{"ts": 20460, "value": 0.6451612903225806},{"ts": 20520, "value": 0.6451612903225806},{"ts": 20580, "value": 0.6451612903225806},{"ts": 20640, "value": 0.6451612903225806},{"ts": 20700, "value": 0.6451612903225806},{"ts": 20760, "value": 0.6451612903225806},{"ts": 20820, "value": 0.6451612903225806},{"ts": 20880, "value": 0.6451612903225806},{"ts": 20940, "value": 0.6451612903225806},{"ts": 21000, "value": 0.6451612903225806},{"ts": 21060, "value": 0.6451612903225806},{"ts": 21120, "value": 0.6451612903225806},{"ts": 21180, "value": 0.6451612903225806},{"ts": 21240, "value": 0.6451612903225806},{"ts": 21300, "value": 0.6451612903225806},{"ts": 21360, "value": 0.6451612903225806},{"ts": 21420, "value": 0.6451612903225806},{"ts": 21480, "value": 0.6451612903225806},{"ts": 21540, "value": 0.6451612903225806},{"ts": 21600, "value": 0.6451612903225806},{"ts": 21660, "value": 0.6451612903225806},{"ts": 21720, "value": 0.6451612903225806},{"ts": 21780, "value": 0.6451612903225806},{"ts": 21840, "value": 0.6451612903225806},{"ts": 21900, "value": 0.6451612903225806},{"ts": 21960, "value": 0.6451612903225806},{"ts": 22020, "value": 0.6451612903225806},{"ts": 22080, "value": 0.6451612903225806},{"ts": 22140, "value": 0.6451612903225806}]}}
+      }
+    },
+    {
+      "name": "nothing in the window",
+      "head": {"range": "custom", "chart": "cost", "group": "project", "start": 0, "end": 36000, "bucket_seconds": 3600, "bucket_starts": [0,3600,7200,10800,14400,18000,21600,25200,28800,32400]},
+      "own": {"daemon_id": "aaaa0001", "daemon_label": "studio", "state": "included", "series": [], "totals": {}, "self": true},
+      "relay": {"machines": [{"daemon_id": "bbbb0002", "daemon_label": "build-box", "state": "included", "series": [], "totals": {}}]},
+      "forecast": true,
+      "deselected": [],
+      "known": [],
+      "want": {
+        "machines": [{"id": "aaaa0001", "name": "studio (this machine)", "own": true, "reason": ""},{"id": "bbbb0002", "name": "build-box", "own": false, "reason": ""}],
+        "note": {"included": "Machines: studio (this machine), build-box · at the API token price", "missing": "", "incomplete": false, "empty": ""},
+        "total": "$1.00",
+        "data": {"range": "week", "chart": "cost", "group": "project", "total": 0, "series": [], "top_contributors": [], "machines": [{"daemon_id": "aaaa0001", "name": "studio (this machine)", "state": "included"},{"daemon_id": "bbbb0002", "name": "build-box", "state": "included"}]}
+      }
+    }
+  ]
+}

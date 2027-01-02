@@ -38,6 +38,7 @@ type Point struct {
 type Machine struct {
 	DaemonID    string               `json:"daemon_id"`
 	DaemonLabel string               `json:"daemon_label"`
+	Self        bool                 `json:"self,omitempty"` // the machine whose daemon answers; never in a relay's answer
 	State       string               `json:"state"`
 	LastContact int64                `json:"last_contact,omitempty"` // StateOffline only, unix seconds
 	Series      []Point              `json:"series"`

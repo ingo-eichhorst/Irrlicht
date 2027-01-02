@@ -2,6 +2,7 @@ import { isGroupCollapsed, toggleGroupCollapsed } from './collapsedGroups.js';
 import { isSummaryCollapsed, toggleSummaryCollapsed, getSummaryMode, toggleSummaryMode } from './collapsedSummaries.js';
 import {
   initHistoryTab, syncActivityChartVisibility, leaveActivityChartIfSelected, setHistoryCostBasis, reloadHistoryCosts,
+  noteHistoryRelay,
 } from './historyTab.js';
 import { initPermissionsWizard, refreshPermissionsInBackground } from './permissionsWizard.js';
 import {
@@ -12,7 +13,7 @@ import {
   compoundSessionId, displaySessionId, sessionOrigin, sourceIdOf, localBareIds, isShadowedRemote, daemonSessionIds,
 } from './sessionIdentity.js';
 import { withoutRelayOnlySessions, remoteRootSessions, joinRelayWorkers } from './relayRows.js';
-import { relayFrameKind, seqGap, aggregateConnState, disconnectedBannerText, relayWsUrl } from './connectionProtocol.js';
+import { relayFrameKind, seqGap, aggregateConnState, disconnectedBannerText, relayHttpUrl, relayWsUrl } from './connectionProtocol.js';
 import {
   stateIcon, shortModel, formatCost, figureText, costCellDisplay, fmtDuration, formatElapsed,
   taskEtaPresentation, shortID, pressureClass, pressureColor, formatTokens, esc, activeSubagentCount,
@@ -2308,6 +2309,16 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       return '';
     }
 
+    // historyRelay tells the History tab where to ask for the other machines
+    // (#2385), null without a relay in the settings.
+    function historyRelay() {
+      const src = [...sources.values()].find((s) => s.kind === 'relay');
+      return src ? {
+        url: relayHttpUrl(src.wsUrl), token: src.token, connected: src.state === 'connected',
+        daemons: [...src.daemons].map(([daemon_id, d]) => ({ daemon_id, daemon_label: d.label })),
+      } : null;
+    }
+
     function desiredSources() {
       const out = [];
       if (settings.enableLocalSource) {
@@ -2708,6 +2719,8 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
       setDotLabel(aggregateConnState(states), states);
       const wrap = document.querySelector('.ws-status');
       if (wrap) wrap.title = sourceTooltipLines().join('\n');
+      // The Local source of a page that a relay serves lists machines too.
+      noteHistoryRelay([...(sources.get('local')?.daemons.keys() || [])]);
     }
 
     rebuildSources();
@@ -2895,7 +2908,7 @@ import { createElfdansDashboard } from './elfdansDashboard.js';
     // History tab (issue #369) — its controls, chart painting, and state all
     // live in historyTab.js; this call wires it up in the same relative spot
     // the inline code used to run.
-    initHistoryTab();
+    initHistoryTab({ relay: historyRelay });
 
     // Irrlicht Elfdans (docs/mobile-notifications-arc42.md) — safe to call
     // unconditionally: everything it does is feature-detected against this
