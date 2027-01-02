@@ -155,8 +155,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "hermes not naming the price table for a priced session" \
   "core/adapters/inbound/agents/hermes/metrics.go" \
-  $'\tif priced {\n\t\tm.PricingSource = cm.PriceTableSource()\n\t\treturn\n\t}\n' \
-  $'\tif priced {\n\t\treturn\n\t}\n' \
+  $'\t\tm.PricingSource = cm.PriceTableSource()\n' \
+  $'\n' \
   "./core/adapters/inbound/agents/hermes/" "TestPriceSession_RecordsCostProvenance" \
   "want 2, litellm, none"
 
@@ -499,8 +499,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "naming an account after an email address" \
   "core/domain/session/account_usage.go" \
-  $'strings.Contains(a.Ref, "@")' \
-  $'strings.Contains(a.Ref, "\\x00")' \
+  $'if a.IsZero() || strings.Contains(a.Ref, "@") {\n' \
+  $'if a.IsZero() {\n' \
   "$SESSION_PKG" "TestPublicRef" \
   ", want none"
 
