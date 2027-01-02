@@ -37,7 +37,7 @@ struct RelayEnrollmentField: View {
 
             switch phase {
             case .idle:
-                Text("Paste the URL printed by `irrlichtrelay enroll new` to connect and publish in one step.")
+                Text("Paste the URL printed by `irrlichtrelay enroll new` to connect and publish in one step. History goes along, unless \"Share history\" below is off.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             case .redeeming:

@@ -210,6 +210,8 @@ type registerSessionRoutesDeps struct {
 	// reads of the rate-limit inheritance pass on /api/v1/sessions (#2095).
 	// nil fails closed: no wrapper file is read and nothing is inherited.
 	ObserveGranted func(adapter string) bool
+	// RelayIdentity names this machine in a history answer by machine (#2385).
+	RelayIdentity relay.Identity
 }
 
 // registerSessionRoutes wires the sessions/history/focus endpoints. Kept
@@ -229,7 +231,8 @@ func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	concurrencyTracker := filesystem.NewConcurrencyTrackerWithDir(resolveRecordingsDir(deps.SockPath), deps.GitResolver)
 	// #1905 adds chart=autonomy_duration / chart=autonomy_spans, served from
 	// the always-on span log rather than the opt-in recordings.
-	mux.HandleFunc("GET /api/v1/history", handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans))
+	mux.HandleFunc("GET /api/v1/history", historyByMachine(deps.CostTracker, deps.RelayIdentity,
+		handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans)))
 
 	focusService := services.NewFocusService(deps.CachedRepo, deps.Push, deps.Logger)
 	// localhostOnly: focus raises a window on the machine the daemon runs on,

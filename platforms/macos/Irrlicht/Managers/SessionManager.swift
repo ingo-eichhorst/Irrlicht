@@ -407,6 +407,8 @@ class SessionManager: ObservableObject {
             "useRelayServer": false,
             // Publish direction (issue #718): off by default; shares relayServerURL.
             "publishToRelay": false,
+            // Publishing includes the history until the user says no (#2385).
+            RelayHistorySharing.key: true,
             "relayServerURL": "",
             // Context-fill alert threshold (#689): default 80% preserves the
             // historical first-alert point for existing users.

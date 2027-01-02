@@ -160,7 +160,7 @@ go build -o /usr/local/bin/irrlichtrelay ./cmd/irrlichtrelay</code></pre>
           <strong>Enroll the Mac with one URL</strong>
           <p>Start the relay with <code>--public-url https://&lt;your-relay&gt;</code>, then mint a one-time enrollment URL:</p>
           <pre><code>irrlichtrelay enroll new --public-url https://&lt;your-relay&gt; --label "laptop"</code></pre>
-          <p>In the macOS app, open <strong>Settings &rarr; Advanced Settings &rarr; Sources</strong>, paste the printed <code>https://&lt;your-relay&gt;/enroll/XXXX-XXXX</code> URL into the enrollment field and press <strong>Join</strong>. The app redeems the code for its own token, stores it in the Keychain, fills in the relay URL and turns on <strong>Publish to relay</strong> &mdash; the running daemon picks it up with no relaunch. The daemon dials <em>out</em>, so it needs no inbound port and works behind NAT.</p>
+          <p>In the macOS app, open <strong>Settings &rarr; Advanced Settings &rarr; Sources</strong>, paste the printed <code>https://&lt;your-relay&gt;/enroll/XXXX-XXXX</code> URL into the enrollment field and press <strong>Join</strong>. The app redeems the code for its own token, stores it in the Keychain, fills in the relay URL and turns on <strong>Publish to relay</strong> &mdash; the running daemon picks it up with no relaunch. Its usage history goes along unless <strong>Share history</strong> is off. The daemon dials <em>out</em>, so it needs no inbound port and works behind NAT.</p>
           <p>The code works once and expires after ten minutes. A code that is mistyped, expired or already used gets one answer by design, so the app says to mint a fresh one rather than guessing which. A relay started with <code>--auth off</code> has no token store and cannot enroll at all. Run <code>enroll new</code> as the same user and <code>IRRLICHT_HOME</code> the relay runs under. Without <code>--public-url</code> it prints only the bare code: paste that once the relay URL below is filled in with an <code>https://</code> or <code>wss://</code> address, or type <code>https://&lt;your-relay&gt;/enroll/</code> in front of it.</p>
         </li>
         <li>
@@ -248,7 +248,7 @@ irrlichtrelay token issue --label "my-browser"</code></pre>
         </thead>
         <tbody>
           <tr><td>Your Mac</td><td>Everything, exactly as before &mdash; the daemon is unchanged by any of this</td></tr>
-          <tr><td>Your relay</td><td>Full session state, which is already true of any relay you run: it caches what your daemon forwards so clients can render it. It also composes the payloads it pushes</td></tr>
+          <tr><td>Your relay</td><td>Full session state, which is already true of any relay you run: it caches what your daemon forwards so clients can render it. That includes each machine&rsquo;s usage history of up to 400 days, in memory only, unless <em>Share history</em> is off. It also composes the payloads it pushes</td></tr>
           <tr><td>Apple / Google&rsquo;s push service</td><td>The delivery endpoint, the <strong>timing</strong> of each message, and 2 KiB of ciphertext. Payload encryption is mandatory and terminates on the device, and every payload is padded to that same fixed size &mdash; so the length says nothing either</td></tr>
           <tr><td>Your phone</td><td>The structured payload: ids, labels, states. Never prose &mdash; the sentence you read on the lock screen is composed on the phone itself</td></tr>
         </tbody>

@@ -161,6 +161,42 @@ func resolveSeriesFilter(q outbound.SeriesQuery) seriesFilter {
 // yields the same (max − baseline) total CostsInWindows computes for the
 // matching trailing window. One pass over every cost file.
 func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesResult, error) {
+	return costSeries(q, t.eachCostLog)
+}
+
+// costLog is one cost log as the calculation sees it: its rows in the order
+// they were written, and its name.
+type costLog struct {
+	name string
+	scan func(perRow func(snapshotRow)) error
+}
+
+// eachCostLog hands over the tracker's cost files, in os.ReadDir's order. A
+// missing directory has none.
+func (t *CostTracker) eachCostLog(each func(costLog) error) error {
+	entries, err := os.ReadDir(t.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), costFileExt) {
+			continue
+		}
+		path := filepath.Join(t.dir, e.Name())
+		scan := func(perRow func(snapshotRow)) error { return scanCostFile(path, perRow) }
+		if err := each(costLog{name: strings.TrimSuffix(e.Name(), costFileExt), scan: scan}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// costSeries is the calculation behind CostSeries and CostSeriesOf. eachLog
+// hands over the logs to add up.
+func costSeries(q outbound.SeriesQuery, eachLog func(func(costLog) error) error) (*outbound.CostSeriesResult, error) {
 	start, end, bucketSeconds := q.Start, q.End, q.BucketSeconds
 	if bucketSeconds <= 0 || end <= start {
 		return &outbound.CostSeriesResult{
@@ -176,9 +212,9 @@ func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesRe
 	// blow past the ceiling, keeping the allocation (and JSON payload) bounded
 	// regardless of caller-supplied start/end/bucket.
 	if span := end - start; span/bucketSeconds+1 > maxSeriesBuckets {
-		bucketSeconds = (span + maxSeriesBuckets - 1) / maxSeriesBuckets
+		bucketSeconds = ceilDiv(span, maxSeriesBuckets)
 	}
-	n := int((end - start + bucketSeconds - 1) / bucketSeconds)
+	n := int(ceilDiv(end-start, bucketSeconds))
 	out := &outbound.CostSeriesResult{
 		Start:         start,
 		End:           end,
@@ -196,39 +232,39 @@ func (t *CostTracker) CostSeries(q outbound.SeriesQuery) (*outbound.CostSeriesRe
 
 	filter := resolveSeriesFilter(q)
 
-	entries, err := os.ReadDir(t.dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return out, nil
-		}
+	if err := eachLog(func(log costLog) error {
+		return scanSeries(log, q, filter, bucketSeconds, n, out)
+	}); err != nil {
 		return nil, err
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), costFileExt) {
-			continue
-		}
-		fallback := strings.TrimSuffix(e.Name(), costFileExt)
-		if err := t.scanSeries(filepath.Join(t.dir, e.Name()), q, filter, bucketSeconds, n, fallback, out); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }
 
-// scanSeries streams one cost file once and folds its sessions' per-bucket
+// ceilDiv is a/b rounded up, for positive a and b. Adding b-1 to a first would
+// overflow for the longest spans and buckets a request can name.
+func ceilDiv(a, b int64) int64 {
+	n := a / b
+	if a%b != 0 {
+		n++
+	}
+	return n
+}
+
+// scanSeries streams one cost log once and folds its sessions' per-bucket
 // increments into out, keyed by the group value on each interval's end row and
 // filtered to the query's scope and cross-filters. A row whose group value is
 // empty is keyed under "" (the unknown bucket); for the project axis the empty
-// value falls back to the filename, mirroring CostsInWindows. When grouping by
+// value falls back to the log's name, mirroring CostsInWindows. When grouping by
 // token_type each in-range row contributes one band per selected token kind
 // instead of a single group key.
-func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFilter, bucketSeconds int64, n int, fallback string, out *outbound.CostSeriesResult) error {
+func scanSeries(log costLog, q outbound.SeriesQuery, f seriesFilter, bucketSeconds int64, n int, out *outbound.CostSeriesResult) error {
+	fallback := log.name
 	aggs := make(map[string]*seriesAgg)
 	// sc bundles the scan-wide constants (fixed for every row in this file)
 	// so accumulateGroupedDelta doesn't need them as five separate params
 	// (go:S107).
 	sc := &seriesScanCtx{out: out, q: q, f: f, fallback: fallback}
-	return scanCostFile(path, func(r snapshotRow) {
+	return log.scan(func(r snapshotRow) {
 		if scanSeriesRowExcluded(r, q, f, fallback) {
 			return
 		}

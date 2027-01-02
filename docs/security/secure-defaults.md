@@ -23,11 +23,11 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup_http.go:173` | None |
 | WebSocket stream | Loopback peers with a loopback `Origin`, or none | `core/adapters/outbound/websocket/hub.go:25` | `TestLoopbackCheckOrigin` (`core/adapters/outbound/websocket/hub_test.go:14`), `TestGate_WebSocketRejectsForeignOrigin` (`core/cmd/irrlichd/main_test.go:205`) |
 | Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/adapters/outbound/httputil/hostpolicy.go:45`; applied in `core/cmd/irrlichd/main.go:206` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
-| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:249`, line 258, line 310 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
-| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:73`, lines 76–87 and 265 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
+| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:252`, line 261, line 313 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
+| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:73`, lines 76–87 and 268 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
 | Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup_http.go:127` | None |
-| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:238`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:241`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -48,7 +48,8 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:70` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
+| Publishing to a relay | Off until an address is set | `core/cmd/irrlichd/startup.go:74` | `TestPublishControllerEmptyURLActsAsOff` (`core/adapters/outbound/relay/controller_test.go:95`), `TestPublishStatusEndpoint_Disabled` (`core/cmd/irrlichd/publish_status_endpoint_test.go:41`) |
+| Usage history in what is published | **On** once publishing is on, by decision of the owner. Turn it off with *Share history* in the app or `IRRLICHT_RELAY_HISTORY=0`. A value that cannot be read means off. | `core/adapters/outbound/relay/history_switch.go:49` | `TestRelayHistoryWithNothingSet` (`core/cmd/irrlichd/relay_history_test.go:132`), `TestHistorySwitchStartValue` (`core/adapters/outbound/relay/history_switch_test.go:21`) |
 | Quota requests with a credential | Off until their permission is granted | `core/adapters/outbound/filesystem/permission_store.go:41` | `TestPermissionServiceFreshStateIsAllPendingAndInert` (`core/application/services/permission_service_test.go:189`), `TestMistralVibeAPI_SweeperIsGatedOnTheDaemonsGrant` (`core/cmd/irrlichd/mistralvibe_effects_test.go:137`) |
 | Where such a request may go | A fixed list of HTTPS addresses | `core/adapters/outbound/accountquota/transport.go:137` | `TestHTTPTransport_UnknownDestinationRefusedBeforeAnyDial` (`core/adapters/outbound/accountquota/transport_test.go:313`), `TestNewHTTPTransport_RejectsNonHTTPS` (line 338) |
 | Redirects of such a request | All refused | `core/adapters/outbound/accountquota/transport.go:62` | `TestHTTPTransport_RefusesCrossHostRedirect` (`core/adapters/outbound/accountquota/transport_test.go:87`) |
@@ -69,9 +70,10 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 
 | Default | Value | Set in | Pinned by |
 |---|---|---|---|
-| Address of a daemon the app starts | `127.0.0.1` | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:221` | `testBundledDaemonURLNilInTestHost` (`platforms/macos/Tests/DaemonManagerTests.swift:109`) checks it on the process the app asks for |
-| Relay settings inherited from the environment | Removed before the daemon starts | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:104` | `testBuildDaemonEnvStripsInheritedRelayVars` (`platforms/macos/Tests/DaemonManagerTests.swift:55`) |
+| Address of a daemon the app starts | `127.0.0.1` | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:225` | `testBundledDaemonURLNilInTestHost` (`platforms/macos/Tests/DaemonManagerTests.swift:132`) checks it on the process the app asks for |
+| Relay settings inherited from the environment | Removed before the daemon starts | `platforms/macos/Irrlicht/Managers/DaemonManager.swift:106` | `testBuildDaemonEnvStripsInheritedRelayVars` (`platforms/macos/Tests/DaemonManagerTests.swift:55`) |
 | Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
+| *Share history* when publishing | On | `platforms/macos/Irrlicht/Managers/PublishClient.swift:58` | `testSharingHistoryIsOnUntilTheUserTurnsItOff` (`platforms/macos/Tests/PublishClientTests.swift:32`) |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
 | Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
 | Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:649` | None |
@@ -90,6 +92,7 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 | Connections | 256 in total, 32 per address | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOverGlobalCap` (`core/cmd/irrlichtrelay/caps_test.go:56`) and `TestRelayRejectsOverPerIPCap` (line 68) pin the behaviour, `TestServeFlagDefaults` the numbers |
 | Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, `TestServeFlagDefaults` the number |
 | Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:85` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |
+| History kept for the daemons | In memory only; 300,000 rows per machine, 1,000,000 in total | `core/cmd/irrlichtrelay/usage_store.go:27` | `TestRelayHistoryIsNeverOnDisk` (`core/cmd/irrlichtrelay/usage_log_test.go:899`) and `TestUsageStoreLimits` (line 670) pin the behaviour, not the numbers |
 | Phone notifications | Off while tokens are off | `core/cmd/irrlichtrelay/push_handlers.go:142` | `TestPushRequiresAuthGuard` (`core/cmd/irrlichtrelay/push_handlers_test.go:161`) |
 | Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
 
@@ -108,8 +111,9 @@ limits browser origins to the public host name (line 524).
 
 ## Weaker than they could be
 
-Three defaults are looser than the rest: the relay's tokens and TLS, and the
-file mode of recordings. `relay.sh` tightens the first two: it always turns
-tokens on, and it sets up TLS when it is used with `--domain` or `--tailscale`.
-The last one matters only to people who turn recording on. The rows marked
+Four defaults are looser than the rest: the relay's tokens and TLS, the history
+that is published along with the sessions, and the file mode of recordings.
+`relay.sh` tightens the first two: it always turns tokens on, and it sets up TLS
+when it is used with `--domain` or `--tailscale`. Each machine can turn the third
+off. The last one matters only to people who turn recording on. The rows marked
 "None" are the places where a test is missing.

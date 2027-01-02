@@ -98,15 +98,18 @@ final class DaemonManager: ObservableObject {
     /// stripped. The daemon self-seeds its forwarder from those vars at boot, so
     /// without this an app-spawned daemon would start publishing to a relay the
     /// user never configured in the UI until the app's corrective PUT landed.
+    /// `IRRLICHT_RELAY_HISTORY` goes too: the switch in Settings decides (#2385),
+    /// and a daemon started with it set to 0 does not follow that switch.
     static func buildDaemonEnv(base: [String: String], bindAddr: String) -> [String: String] {
         var env = base
         env["IRRLICHT_BIND_ADDR"] = bindAddr
         env.removeValue(forKey: "IRRLICHT_RELAY_URL")
         env.removeValue(forKey: "IRRLICHT_RELAY_TOKEN")
+        env.removeValue(forKey: "IRRLICHT_RELAY_HISTORY")
         return env
     }
 
-    /// Called by Settings when a publish-relevant setting changes (the toggle,
+    /// Called by Settings when a publish-relevant setting changes (a toggle,
     /// the relay URL, or the Keychain token — the last fires no UserDefaults
     /// notification, so Settings nudges us explicitly). POSTs the new config to
     /// the running daemon so it reconfigures its forwarder live — no relaunch,
@@ -132,13 +135,14 @@ final class DaemonManager: ObservableObject {
     /// UI (and stall anything awaiting the run loop).
     private func pushPublishConfig() {
         let enabled = publishEnabled
+        let history = RelayHistorySharing.isOn(in: defaults)
         let url = relayURL
         let publisher = publisher
         let keychain = keychain
         Task.detached {
             let token = keychain.get(account: "relayToken")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let config = PublishClient.Config(enabled: enabled, url: url, token: token)
+            let config = PublishClient.Config(enabled: enabled, url: url, token: token, history: history)
             for attempt in 0..<3 {
                 if await publisher.publish(config) {
                     return

@@ -40,6 +40,17 @@ type testRelay struct {
 
 func newTestRelay(t *testing.T) *testRelay {
 	t.Helper()
+	return newTestRelayWithAck(t, HelloAck{Type: MsgHelloAck, AcceptedVersion: ProtocolVersion})
+}
+
+// newUsageTestRelay is a testRelay that says that it takes the usage log.
+func newUsageTestRelay(t *testing.T) *testRelay {
+	t.Helper()
+	return newTestRelayWithAck(t, HelloAck{Type: MsgHelloAck, AcceptedVersion: ProtocolVersion, UsageLog: true})
+}
+
+func newTestRelayWithAck(t *testing.T, ack HelloAck) *testRelay {
+	t.Helper()
 	tr := &testRelay{
 		frames: make(chan []byte, 64),
 		conns:  make(chan *websocket.Conn, 8),
@@ -54,7 +65,7 @@ func newTestRelay(t *testing.T) *testRelay {
 		// Mirror the real relay: acknowledge the daemon's hello so the forwarder
 		// declares the link up and proceeds to send its snapshot. (The forwarder
 		// now waits for this reply before sending the snapshot.)
-		_ = c.WriteJSON(HelloAck{Type: MsgHelloAck, AcceptedVersion: ProtocolVersion})
+		_ = c.WriteJSON(ack)
 		for {
 			_, data, err := c.ReadMessage()
 			if err != nil {

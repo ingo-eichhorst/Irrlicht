@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -448,5 +449,40 @@ func TestHandleGetHistory_NilTrackerEmpty(t *testing.T) {
 	// renders cleanly on a fresh install.
 	if resp.Series == nil {
 		t.Error("series should be a non-nil empty slice")
+	}
+}
+
+// TestHandleGetHistory_LongestSpans: a span or a bucket near the largest number
+// must not overflow. The relay answers the same request for anyone with a token.
+func TestHandleGetHistory_LongestSpans(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cost")
+	seedCostRows(t, dir, "proj-a", []map[string]any{
+		{"ts": 1000, "project": "proj-a", "session": "s1", "cost": 1.0},
+		{"ts": 5000, "project": "proj-a", "session": "s1", "cost": 3.0},
+	})
+	h := handleGetHistory(filesystem.NewCostTrackerWithDir(dir), nil, nil, nil, nil)
+	for _, tc := range []struct {
+		name, query string
+		code        int
+	}{
+		{"the longest span", "start=0&end=9223372036854775807&bucket=3600", http.StatusOK},
+		{"the longest bucket", "start=0&end=10000&bucket=9223372036854775807", http.StatusOK},
+		{"a span that no int64 holds", "start=-9223372036854775808&end=9223372036854775807", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("panic: %v", r)
+				}
+			}()
+			rec := httptest.NewRecorder()
+			h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/history?"+tc.query, nil))
+			if rec.Code != tc.code {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.code, rec.Body)
+			}
+			if tc.code == http.StatusOK && !strings.Contains(rec.Body.String(), `"total":2`) {
+				t.Errorf("the answer misses the 2 of proj-a: %.300s", rec.Body)
+			}
+		})
 	}
 }

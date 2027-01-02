@@ -31,11 +31,17 @@ type PublishController struct {
 	snapshot  SnapshotFunc
 	logger    outbound.Logger
 
+	// usageLog and history are set once by ShareHistory, before the first
+	// Apply. Without them no history is sent.
+	usageLog outbound.UsageLogSource
+	history  *HistorySwitch
+
 	mu     sync.Mutex
 	fwd    *Forwarder         // non-nil only while publishing is enabled
 	cancel context.CancelFunc // cancels fwd's Run; nil when stopped
 	url    string             // last applied (trimmed) url, for idempotency
 	token  string             // last applied (trimmed) token, for idempotency
+	shared bool               // whether fwd sends history, for idempotency
 }
 
 // NewPublishController builds a controller in the stopped state. parentCtx
@@ -52,11 +58,41 @@ func NewPublishController(parentCtx context.Context, id Identity, push outbound.
 	}
 }
 
+// ShareHistory gives the controller the usage log that a forwarder sends along
+// while the switch is on (#2385). Call it before the first Apply.
+func (c *PublishController) ShareHistory(usageLog outbound.UsageLogSource, history *HistorySwitch) {
+	c.usageLog = usageLog
+	c.history = history
+}
+
+// SetHistory turns sharing the history on or off. value is the JSON value from
+// the request: one that is neither true nor false means off, and the log says
+// so. It takes effect with the next Apply.
+func (c *PublishController) SetHistory(value string) {
+	if c.history == nil {
+		return
+	}
+	if value != "true" && value != "false" {
+		c.history.logError(fmt.Sprintf("the history setting %q is neither true nor false: history is not shared", value))
+	}
+	c.history.Set(value == "true")
+}
+
+// Identity returns the daemon's relay identity.
+func (c *PublishController) Identity() Identity { return c.identity }
+
+// SharesHistory reports whether a forwarder started now sends history.
+func (c *PublishController) SharesHistory() bool {
+	return c.usageLog != nil && c.history != nil && c.history.On()
+}
+
 // Apply reconciles the running forwarder to the requested publish config.
 // enabled with a non-empty url starts (or reconfigures) the forwarder; either
 // flag falsy stops it. It is idempotent: re-applying the config already in
 // effect is a no-op, so the macOS app can POST on every settings nudge without
-// churning the relay link. Mutex-guarded so concurrent PUTs serialize.
+// churning the relay link. A changed history switch counts as a changed config:
+// the relay drops the rows of a link that ends, and the new link says whether it
+// shares. Mutex-guarded so concurrent PUTs serialize.
 func (c *PublishController) Apply(enabled bool, url, token string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -78,8 +114,9 @@ func (c *PublishController) Apply(enabled bool, url, token string) {
 		return
 	}
 
+	shared := c.SharesHistory()
 	// Running with the same effective config — leave the link untouched.
-	if c.fwd != nil && c.url == url && c.token == token {
+	if c.fwd != nil && c.url == url && c.token == token && c.shared == shared {
 		return
 	}
 
@@ -87,19 +124,26 @@ func (c *PublishController) Apply(enabled bool, url, token string) {
 	if c.cancel != nil {
 		c.cancel()
 	}
-	fwd := NewForwarder(url, c.identity, ForwarderDeps{
+	deps := ForwarderDeps{
 		Token:    token,
 		Push:     c.push,
 		Snapshot: c.snapshot,
 		Logger:   c.logger,
-	})
+	}
+	history := "history not shared"
+	if shared {
+		deps.UsageLog = c.usageLog
+		history = "history shared"
+	}
+	fwd := NewForwarder(url, c.identity, deps)
 	ctx, cancel := context.WithCancel(c.parentCtx)
 	c.fwd = fwd
 	c.cancel = cancel
 	c.url = url
 	c.token = token
+	c.shared = shared
 	go fwd.Run(ctx)
-	c.logInfo(fmt.Sprintf("relay publishing → %s (daemon %q / %s)", fwd.Status().URL, c.identity.DaemonLabel, c.identity.DaemonID))
+	c.logInfo(fmt.Sprintf("relay publishing → %s (daemon %q / %s, %s)", fwd.Status().URL, c.identity.DaemonLabel, c.identity.DaemonID, history))
 }
 
 // Status reports whether publishing is enabled and, when it is, the live link

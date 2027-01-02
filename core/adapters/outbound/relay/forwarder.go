@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math/rand"
@@ -23,6 +24,10 @@ const forwardWriteTimeout = 10 * time.Second
 // answers immediately (a hello_ack on success, a CloseRevoked close on a bad
 // token), so this only guards against a hung or incompatible relay.
 const helloAckTimeout = 10 * time.Second
+
+// usageLogInterval is how often a connected daemon looks for rows that were
+// added to the cost log since it last sent some.
+const usageLogInterval = time.Minute
 
 // Publish link states reported by Status() and surfaced over the daemon's
 // /api/v1/relay/publish endpoint so the macOS app can show a publish-connection
@@ -107,7 +112,10 @@ type Forwarder struct {
 	token    string
 	push     outbound.PushBroadcaster
 	snapshot SnapshotFunc
+	usageLog outbound.UsageLogSource
 	logger   outbound.Logger
+
+	usageLogEvery time.Duration
 
 	dialer     *websocket.Dialer
 	minBackoff time.Duration
@@ -121,27 +129,39 @@ type Forwarder struct {
 // ForwarderDeps bundles NewForwarder's dependencies beyond the relay URL and
 // identity. Push and Snapshot are required; Logger may be nil. Token is sent
 // in the hello for an auth-enabled relay and may be empty (a no-auth relay
-// ignores it). Publishing is one-way: the forwarder never accepts an inbound
+// ignores it). UsageLog is the cost log to send along, or nil to send none
+// (#2385). Publishing is one-way: the forwarder never accepts an inbound
 // instruction, only telemetry outward (#1875).
 type ForwarderDeps struct {
 	Token    string
 	Push     outbound.PushBroadcaster
 	Snapshot SnapshotFunc
+	UsageLog outbound.UsageLogSource
 	Logger   outbound.Logger
+
+	// UsageLogEvery is how often the cost log is looked at for new rows;
+	// 0 means once a minute.
+	UsageLogEvery time.Duration
 }
 
 // NewForwarder builds a Forwarder targeting relayURL.
 func NewForwarder(relayURL string, id Identity, deps ForwarderDeps) *Forwarder {
+	if deps.UsageLogEvery <= 0 {
+		deps.UsageLogEvery = usageLogInterval
+	}
 	return &Forwarder{
 		url:        normalizeRelayURL(relayURL),
 		identity:   id,
 		token:      deps.Token,
 		push:       deps.Push,
 		snapshot:   deps.Snapshot,
+		usageLog:   deps.UsageLog,
 		logger:     deps.Logger,
 		dialer:     websocket.DefaultDialer,
 		minBackoff: time.Second,
 		maxBackoff: 30 * time.Second,
+
+		usageLogEvery: deps.UsageLogEvery,
 		// The forwarder is created only when publishing is enabled and Run()
 		// dials immediately, so "connecting" is the truthful initial state for a
 		// status read that races ahead of the first dial.
@@ -221,11 +241,11 @@ func (f *Forwarder) Run(ctx context.Context) {
 }
 
 // runOnce establishes one relay connection: hello → (await hello_ack) →
-// daemon_snapshot → forward the push stream until the relay drops, ctx cancels,
-// or a write fails.
+// daemon_snapshot → forward the push stream, and the usage log between its
+// frames, until the relay drops, ctx cancels, or a write fails.
 func (f *Forwarder) runOnce(ctx context.Context) error {
 	f.setState(PublishConnecting, "")
-	conn, err := f.handshake(ctx)
+	conn, ack, err := f.handshake(ctx)
 	if err != nil {
 		return err
 	}
@@ -251,7 +271,20 @@ func (f *Forwarder) runOnce(ctx context.Context) error {
 	f.logInfo(fmt.Sprintf("connected to relay %s as %q (%s)", f.url, f.identity.DaemonLabel, f.identity.DaemonID))
 
 	readErr := f.startReadPump(conn)
-	return f.forwardLoop(ctx, conn, ch, readErr)
+	return f.forwardLoop(ctx, conn, ch, readErr, f.newUsageLogSender(ack))
+}
+
+// newUsageLogSender returns the sender for a connection, or nil when this
+// daemon does not share its history or the relay did not say that it takes it.
+func (f *Forwarder) newUsageLogSender(ack HelloAck) *usageLogSender {
+	if f.usageLog == nil {
+		return nil
+	}
+	if !ack.UsageLog {
+		f.logInfo("the relay does not take history: only live sessions are sent")
+		return nil
+	}
+	return &usageLogSender{source: f.usageLog}
 }
 
 // handshake dials the relay and completes the hello/hello_ack exchange.
@@ -260,16 +293,21 @@ func (f *Forwarder) runOnce(ctx context.Context) error {
 // rejects the token closes here with CloseRevoked (4401) instead. Reading
 // this reply before sending the snapshot makes the auth verdict race-free:
 // Run classifies a CloseRevoked close as auth_failed regardless of whether
-// it arrives now or mid-stream. We don't act on the ack's contents (v1 has
-// nothing to negotiate), only on whether the relay accepted us. On error the
-// dialed connection, if any, is closed before returning.
-func (f *Forwarder) handshake(ctx context.Context) (*websocket.Conn, error) {
+// it arrives now or mid-stream. The ack is the only frame from the relay that is
+// read: it says whether the relay takes the usage log. One that cannot be read
+// says no. On error the dialed connection, if any, is closed before returning.
+func (f *Forwarder) handshake(ctx context.Context) (*websocket.Conn, HelloAck, error) {
+	var ack HelloAck
 	if err := validateDialURL(f.url); err != nil {
-		return nil, err
+		return nil, ack, err
 	}
 	conn, resp, err := f.dialer.DialContext(ctx, f.url, nil)
 	if err != nil {
-		return nil, withRelayAnswer(err, resp)
+		return nil, ack, withRelayAnswer(err, resp)
+	}
+	usageLog := UsageLogNotShared
+	if f.usageLog != nil {
+		usageLog = UsageLogShared
 	}
 
 	if err := conn.WriteJSON(Hello{
@@ -279,20 +317,25 @@ func (f *Forwarder) handshake(ctx context.Context) (*websocket.Conn, error) {
 		DaemonID:        f.identity.DaemonID,
 		DaemonLabel:     f.identity.DaemonLabel,
 		Token:           f.token,
+		UsageLog:        usageLog,
 	}); err != nil {
 		conn.Close()
-		return nil, err
+		return nil, ack, err
 	}
 
 	conn.SetReadLimit(maxRelayFrameBytes)
 	conn.SetReadDeadline(time.Now().Add(helloAckTimeout))
-	if _, _, err := conn.ReadMessage(); err != nil {
+	_, data, err := conn.ReadMessage()
+	if err != nil {
 		conn.Close()
-		return nil, err
+		return nil, ack, err
 	}
 	conn.SetReadDeadline(time.Time{}) // clear; the read pump reads with no deadline
+	if json.Unmarshal(data, &ack) != nil || ack.Type != MsgHelloAck {
+		ack = HelloAck{}
+	}
 
-	return conn, nil
+	return conn, ack, nil
 }
 
 // maxRelayAnswer bounds how much of a refusal's text withRelayAnswer keeps.
@@ -329,9 +372,22 @@ func (f *Forwarder) startReadPump(conn *websocket.Conn) <-chan error {
 
 // forwardLoop forwards push events to the relay until ctx is cancelled, the
 // read pump reports the relay dropped the connection (readErr), or a write
-// fails.
-func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch chan outbound.PushMessage, readErr <-chan error) error {
+// fails. usage is nil when no history is sent on this connection.
+//
+// This loop is the connection's only writer. The frames of the usage log go out
+// one at a time and only while no push event waits: the broadcaster drops
+// events for a subscriber whose queue is full.
+func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch chan outbound.PushMessage, readErr <-chan error, usage *usageLogSender) error {
+	ticker := time.NewTicker(f.usageLogEvery)
+	defer ticker.Stop()
+	usagePending := usage != nil
+	idle := make(chan struct{})
+	close(idle)
 	for {
+		var sendUsage <-chan struct{}
+		if usagePending && len(ch) == 0 {
+			sendUsage = idle
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -344,8 +400,7 @@ func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch ch
 			if !shouldForward(msg) {
 				continue
 			}
-			conn.SetWriteDeadline(time.Now().Add(forwardWriteTimeout))
-			if err := conn.WriteJSON(Push{
+			if err := f.write(conn, Push{
 				Type:   MsgPush,
 				Source: f.identity.DaemonID,
 				TS:     time.Now().Unix(),
@@ -353,8 +408,35 @@ func (f *Forwarder) forwardLoop(ctx context.Context, conn *websocket.Conn, ch ch
 			}); err != nil {
 				return err
 			}
+		case <-ticker.C:
+			usagePending = usage != nil
+		case <-sendUsage:
+			more, err := f.sendUsageLog(conn, usage)
+			if err != nil {
+				return err
+			}
+			usagePending = more
 		}
 	}
+}
+
+// sendUsageLog sends the next frame of the usage log. more is false when the
+// loop is to wait for the next tick: there is nothing left, or the log could
+// not be read.
+func (f *Forwarder) sendUsageLog(conn *websocket.Conn, usage *usageLogSender) (more bool, err error) {
+	frame, readErr := usage.next()
+	if readErr != nil {
+		f.logError(fmt.Sprintf("cannot read the cost log for the relay, next try in %s: %v", f.usageLogEvery, readErr))
+	}
+	if frame == nil {
+		return false, nil
+	}
+	return readErr == nil, f.write(conn, *frame)
+}
+
+func (f *Forwarder) write(conn *websocket.Conn, frame any) error {
+	conn.SetWriteDeadline(time.Now().Add(forwardWriteTimeout))
+	return conn.WriteJSON(frame)
 }
 
 func (f *Forwarder) snapshotState() ([]*session.SessionState, []AgentInfo) {

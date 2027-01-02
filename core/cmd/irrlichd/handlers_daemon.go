@@ -58,9 +58,11 @@ func handleGetAgents(allAgents []agent.Agent) http.HandlerFunc {
 
 // publishStatusResp is the shared shape of the GET and PUT
 // /api/v1/relay/publish responses: {"enabled":false} when publishing is off,
-// otherwise the forwarder's live link state.
+// otherwise the forwarder's live link state. History says whether the daemon
+// sends its history along (#2385).
 type publishStatusResp struct {
 	Enabled     bool   `json:"enabled"`
+	History     *bool  `json:"history,omitempty"`
 	URL         string `json:"url,omitempty"`
 	State       string `json:"state,omitempty"`
 	LastError   string `json:"lastError,omitempty"`
@@ -76,8 +78,10 @@ func writePublishStatus(w http.ResponseWriter, controller *relay.PublishControll
 		json.NewEncoder(w).Encode(publishStatusResp{Enabled: false})
 		return
 	}
+	history := controller.SharesHistory()
 	json.NewEncoder(w).Encode(publishStatusResp{
 		Enabled:     true,
+		History:     &history,
 		URL:         s.URL,
 		State:       s.State,
 		LastError:   s.LastError,
@@ -97,22 +101,29 @@ func handleGetPublishStatus(controller *relay.PublishController) http.HandlerFun
 }
 
 // handlePutPublishStatus reconfigures publishing on the running daemon (issue
-// #722): the macOS app PUTs {enabled,url,token} when its publish settings change
-// instead of relaunching the daemon. Apply is idempotent, so the app can POST on
+// #722): the macOS app PUTs {enabled,url,token,history} when its publish settings
+// change instead of relaunching the daemon. Apply is idempotent, so the app can POST on
 // every nudge. Responds with the resulting status (same shape as GET) so the
 // caller sees the effect immediately. Registered loopback-only in startup_http.go — it
 // mutates forwarder config and carries the relay token in its body.
+//
+// A body without "history" leaves that switch as it is: an app from before #2385
+// must not turn sharing on again.
 func handlePutPublishStatus(controller *relay.PublishController) http.HandlerFunc {
 	type publishConfigReq struct {
-		Enabled bool   `json:"enabled"`
-		URL     string `json:"url"`
-		Token   string `json:"token"`
+		Enabled bool            `json:"enabled"`
+		URL     string          `json:"url"`
+		Token   string          `json:"token"`
+		History json.RawMessage `json:"history"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req publishConfigReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid JSON body", http.StatusBadRequest)
 			return
+		}
+		if req.History != nil {
+			controller.SetHistory(string(req.History))
 		}
 		controller.Apply(req.Enabled, req.URL, req.Token)
 		writePublishStatus(w, controller)

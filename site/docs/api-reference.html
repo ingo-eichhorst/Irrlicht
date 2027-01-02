@@ -291,6 +291,11 @@
             <td>positive integer</td>
             <td>Forecast horizon in buckets; the default is about 20% of the visible buckets (at least 1, at most 60)</td>
           </tr>
+          <tr>
+            <td><code>by_machine</code></td>
+            <td><code>1</code></td>
+            <td>Returns the values of each machine instead of one finished answer, see below. For <code>cost</code>, <code>tokens</code>, <code>co2</code>, <code>models</code> and <code>providers</code> only, and not together with <code>forecast</code>, <code>forecast_buckets</code>, <code>granularity</code> or <code>window</code></td>
+          </tr>
         </tbody>
       </table>
 
@@ -299,8 +304,13 @@
       <pre><code># Weekly cost by project
 curl "http://127.0.0.1:7837/api/v1/history?chart=cost&group=project&range=week" | jq
 
+# The same from a relay, for every machine in the token's workspace
+curl -H "Authorization: Bearer $TOKEN" "https://relay.example.com/api/v1/history?by_machine=1&range=week" | jq
+
 # Activity Matrix: one row per project, one series per state, last 30 daily buckets
 curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</code></pre>
+
+      <p>With <code>by_machine=1</code> the answer has <code>range</code>, <code>chart</code>, <code>group</code>, <code>start</code>, <code>end</code>, <code>bucket_seconds</code>, <code>bucket_starts</code>, optionally <code>scope</code>, and <code>machines</code>. Each machine has <code>daemon_id</code>, <code>daemon_label</code>, <code>state</code>, <code>series</code> and <code>totals</code>, and <code>token_split</code> for <code>chart=tokens</code>. Nothing is added up over machines, no list is cut to the largest, and rows without a value on the group axis stay under the key <code>""</code>. A daemon returns itself as the only machine. A relay answers this request in the same form, for every machine in the caller&rsquo;s workspace, and no other history request. Its <code>state</code> is <code>included</code>, <code>loading</code>, <code>offline</code> (with <code>last_contact</code>), <code>not_shared</code>, <code>too_old</code> or <code>too_much</code>; only <code>included</code> comes with values. A parameter that is not in the table, or does not work with <code>by_machine</code>, returns <code>400</code>.</p>
 
       <h3>GET /api/v1/permissions</h3>
       <p>Returns the consent-first permission snapshot: the permission mode (<code>ask</code> or <code>grant-all</code>), and for every agent its detection status plus each declared permission with its state (<code>pending</code> / <code>granted</code> / <code>denied</code>), title, what it touches, and the feature it unlocks. The macOS app and web dashboard drive the permission wizard from this endpoint.</p>
@@ -400,11 +410,11 @@ curl -X POST http://127.0.0.1:7837/api/v1/activation/task-eta
 
       <h3>GET /api/v1/relay/publish</h3>
 
-      <p>Reports the daemon&rsquo;s outbound relay-publish state. When publishing is off it returns <code>{"enabled":false}</code>; when on, it returns the live forwarder link state: <code>{"enabled":true,"url":...,"state":...,"lastError":...,"daemonId":...,"daemonLabel":...}</code> (<code>lastError</code> only when the link has failed) where <code>state</code> is one of <code>connecting</code> / <code>connected</code> / <code>auth_failed</code> / <code>disconnected</code>. The macOS app polls this to render the &ldquo;Publishing&rdquo; status dot.</p>
+      <p>Reports the daemon&rsquo;s outbound relay-publish state. When publishing is off it returns <code>{"enabled":false}</code>; when on, it returns the live forwarder link state: <code>{"enabled":true,"history":...,"url":...,"state":...,"lastError":...,"daemonId":...,"daemonLabel":...}</code> (<code>lastError</code> only when the link has failed) where <code>state</code> is one of <code>connecting</code> / <code>connected</code> / <code>auth_failed</code> / <code>disconnected</code>, and <code>history</code> says whether the daemon shares its usage history. The macOS app polls this to render the &ldquo;Publishing&rdquo; status dot.</p>
 
       <h3>PUT /api/v1/relay/publish</h3>
 
-      <p>Reconfigures publishing on the running daemon (issue #722): <code>{"enabled":bool,"url":string,"token":string}</code>. The daemon starts, stops, or reconfigures its outbound forwarder live &mdash; no relaunch, no interruption to session monitoring &mdash; and returns the resulting status (same shape as the <code>GET</code>). Idempotent, so the app can re-send the current config freely. <strong>Loopback only</strong> (<code>127.0.0.1</code>): it mutates forwarder config and carries the relay token in its body, the same trust boundary as the other daemon-control endpoints. A standalone/headless daemon instead seeds publishing once at startup from <code>IRRLICHT_RELAY_URL</code> / <code>IRRLICHT_RELAY_TOKEN</code>.</p>
+      <p>Reconfigures publishing on the running daemon (issue #722): <code>{"enabled":bool,"url":string,"token":string,"history":bool}</code>. <code>history</code> turns sharing the usage history on or off; it is on by default. Without the field the last choice stays, also over a restart of the daemon. A value other than <code>true</code> or <code>false</code> means off. The daemon starts, stops, or reconfigures its outbound forwarder live &mdash; no relaunch, no interruption to session monitoring &mdash; and returns the resulting status (same shape as the <code>GET</code>). Idempotent, so the app can re-send the current config freely. <strong>Loopback only</strong> (<code>127.0.0.1</code>): it mutates forwarder config and carries the relay token in its body, the same trust boundary as the other daemon-control endpoints. A standalone/headless daemon instead seeds publishing once at startup from <code>IRRLICHT_RELAY_URL</code> / <code>IRRLICHT_RELAY_TOKEN</code>. While <code>IRRLICHT_RELAY_HISTORY=0</code> is set, <code>"history": true</code> is not followed.</p>
 
       <pre><code># Turn on publishing to a relay
 curl -X PUT http://127.0.0.1:7837/api/v1/relay/publish \
