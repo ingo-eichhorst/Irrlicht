@@ -304,9 +304,11 @@
       font-size: 9px;
       font-weight: 500;
       color: var(--muted);
-      width: 14px;
+      /* Set by buildQuotaChipDOM for a chip with a limit for a model (#2410). */
+      width: var(--quota-label-width, 14px);
       text-align: left;
     }
+    .quota-row-label--model { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .quota-bar {
       position: relative;
       height: 5px;

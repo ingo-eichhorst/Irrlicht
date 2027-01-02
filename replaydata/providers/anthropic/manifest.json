@@ -13,7 +13,21 @@
     "agent hands us the payload inside the permission its adapter already",
     "declares. That is why credential_resolvers is 'none' and",
     "destination_keys is empty, and it is the axis separation #1977 §8 asks",
-    "for — a transport axis is not a credential axis."
+    "for — a transport axis is not a credential axis.",
+    "",
+    "Issue #2410 added a second source, for the weekly limits that a plan has for",
+    "single models: Irrlicht runs the user's own claude and asks it with one control",
+    "request, get_usage. Claude Code holds the login and asks Anthropic, so no",
+    "credential is read and no request is sent there either. It has a consent row of",
+    "its own, the pseudo-adapter 'claude-code-model-limits' with the permission",
+    "'account-api', and the package core/adapters/outbound/claudeusage. A manifest",
+    "has one strategy, so the fields below still describe the status line; the",
+    "tests, the redaction, the fixtures and the evidence name both.",
+    "",
+    "Open: an account with limits for two models, and the name of a limit that has",
+    "more than one word. Both are tested with made-up rows only. One run settles it:",
+    "CLAUDE_USAGE_PROBE_OUT=/tmp/usage.json go test -tags live_probe",
+    "./core/adapters/outbound/claudeusage/ -run TestLiveProbe -count=1 -v"
   ],
   "products": [
     {
@@ -30,7 +44,16 @@
       "package": "core/adapters/inbound/agents/claudecode",
       "permission_name": "claude-code",
       "tests": [
-        "core/adapters/inbound/agents/claudecode/statusline_test.go"
+        "core/adapters/inbound/agents/claudecode/statusline_test.go",
+        "core/adapters/outbound/claudeusage/answer_test.go",
+        "core/adapters/outbound/claudeusage/program_test.go",
+        "core/adapters/outbound/claudeusage/live_probe_test.go",
+        "core/application/services/claudemodellimits_test.go",
+        "core/cmd/irrlichd/claudeusage_effects_test.go",
+        "core/cmd/irrlichd/claudeusage_ownrun_test.go"
+      ],
+      "mutation_fixtures": [
+        "tools/lib/claude-usage-mutations_test.sh"
       ]
     }
   },
@@ -44,8 +67,8 @@
   ],
   "platforms": ["darwin", "linux"],
   "redaction": {
-    "allowed_fields": ["five_hour", "seven_day"],
-    "note": "The statusline payload also carries session_id and transcript_path. Only the rate_limits block is retained, so the committed fixture is that block alone."
+    "allowed_fields": ["five_hour", "seven_day", "rate_limits_available", "rate_limits"],
+    "note": "The statusline payload also carries session_id and transcript_path. Only the rate_limits block is retained, so the committed fixture is that block alone. Of the answer to get_usage the committed fixture has the kind, the percentage, the reset and the model name of each limit, and nothing else."
   },
   "fixtures": [
     {
@@ -53,6 +76,12 @@
       "kind": "shape",
       "path": "fixtures/statusline-rate-limits.json",
       "note": "The rate_limits block, in the wire shape statusline.go documents and statusline_test.go exercises. A shape fixture, not a capture: grepping replaydata/ for five_hour returns no statusline payload. The one committed claudecode capture that mentions five_hour is the 1858-usage-limit-stuck-in-error regression transcript, and it carries a quotaLimits REJECTION object (rateLimitType/resetsAt on a 429), which is a different shape on a different route and is not what this handler reads."
+    },
+    {
+      "name": "model-limits",
+      "kind": "response",
+      "path": "fixtures/model-limits.redacted.json",
+      "note": "The limits in the answer Claude Code 2.1.358 gave to get_usage on 2027-01-02, for an account with one limit for a model."
     }
   ],
   "capabilities": {
@@ -62,8 +91,8 @@
     },
     "quota_windows": {
       "claim": "fixture-verified",
-      "evidence": ["claudecode-statusline-source", "claudecode-statusline-shape-fixture"],
-      "note": "five_hour maps to a 300-minute window and seven_day to 10080, each with an absolute reset. fixture-verified rather than live-verified: this repository holds no dated capture of a real statusline response, and #1977 §11.11 forbids claiming live verification from a fixture alone."
+      "evidence": ["claudecode-statusline-source", "claudecode-statusline-shape-fixture", "claude-get-usage-live-probe"],
+      "note": "five_hour maps to a 300-minute window and seven_day to 10080, each with an absolute reset. fixture-verified rather than live-verified: this repository holds no dated capture of a real statusline response, and #1977 §11.11 forbids claiming live verification from a fixture alone. The live probe is of the other source, and verifies the weekly limit for one model only."
     },
     "balance": {
       "claim": "unassessed",
@@ -87,6 +116,13 @@
       "kind": "fixture",
       "date": "2026-09-22",
       "ref": "replaydata/providers/anthropic/fixtures/statusline-rate-limits.json"
+    },
+    {
+      "id": "claude-get-usage-live-probe",
+      "kind": "live-probe",
+      "date": "2027-01-02",
+      "ref": "replaydata/providers/anthropic/fixtures/model-limits.redacted.json",
+      "note": "Claude Code 2.1.358 on macOS, signed in with a subscription: exit 0 after 0.5 s, 3364 bytes, three limits."
     }
   ]
 }

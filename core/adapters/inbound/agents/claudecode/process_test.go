@@ -1,6 +1,11 @@
 package claudecode
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"irrlicht/core/adapters/outbound/claudeusage"
+)
 
 func TestIsInfraArgv(t *testing.T) {
 	tests := []struct {
@@ -33,6 +38,31 @@ func TestIsInfraArgv(t *testing.T) {
 			},
 			want: true,
 		},
+
+		// --- the claude that Irrlicht runs itself (issue #2410) → excluded ---
+		{name: "Irrlicht's own run", argv: append([]string{"/opt/homebrew/bin/claude"}, claudeusage.Args()...), want: true},
+		{
+			name: "Irrlicht's own run of an npm install",
+			argv: append([]string{"node", "/usr/local/bin/claude"}, claudeusage.Args()...),
+			want: true,
+		},
+		{
+			// The Linux argument reader cuts off an empty argument at the end.
+			name: "Irrlicht's own run as Linux reads it",
+			argv: append([]string{"claude"}, claudeusage.Args()[:len(claudeusage.Args())-1]...),
+			want: true,
+		},
+		{
+			name: "a claude that the user's own program drives over the same protocol is NOT excluded",
+			argv: []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"},
+			want: false,
+		},
+		{
+			name: "one argument more than Irrlicht's own run is NOT excluded",
+			argv: slices.Concat([]string{"claude"}, claudeusage.Args(), []string{"hello"}),
+			want: false,
+		},
+		{name: "the arguments without a program are NOT excluded", argv: claudeusage.Args(), want: false},
 
 		// --- real interactive sessions → matched (not excluded) ---
 		{name: "plain claude", argv: []string{"claude"}, want: false},

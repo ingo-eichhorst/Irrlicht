@@ -106,3 +106,40 @@ describe('the quota is bucketed over the sessions the dashboard buckets', () => 
     expect(v.sections.map(s => s.name)).toEqual(['orchard', 'fleet / rig-a']);
   });
 });
+
+// Issue #2410: a plan can have a weekly limit for one model, which the daemon puts on
+// the sessions of that model. The panel is one session's, so it shows that one's.
+describe('the weekly limit of the model this session runs on', () => {
+  const NOW_S = NOW_MS / 1000;
+  const limit = (name, used, resetsAt) => ({ name, used_percent: used, window_minutes: 10080, resets_at: resetsAt, sampled_at: NOW_S });
+  const agent = (id, model_limits) => ({
+    session_id: id, state: 'ready', adapter: 'claude-code', metrics: {
+      model_limits,
+      rate_limit: {
+        windows: [{ used_percent: 20, window_minutes: 300, resets_at: NOW_S + 3600 }],
+        sampled_at: NOW_S, provider: 'anthropic', attribution_quality: 'confirmed', confirmed_account_ref: 'acct-test-0001',
+      },
+    },
+  });
+  const payload = {
+    groups: [{
+      name: 'orchard', agents: [
+        agent('sess-fable', [limit('Fable', 90.6, NOW_S + 86400), limit('Opus', 5, NOW_S)]),
+        agent('sess-opus'),
+      ],
+    }],
+  };
+  const quotaOf = id => buildView(payload, { hostPort: HOST, hereSessionId: id, nowMs: NOW_MS }).quota;
+
+  test('is a line under the windows, by name, until it is reset', () => {
+    expect(quotaOf('sess-fable').windows).toEqual([
+      { label: '5h', usedPercent: 20, tone: 'green', resetsIn: '1h 0m' },
+      { label: 'Fable', usedPercent: 91, tone: 'orange', resetsIn: '1d 0h' },
+    ]);
+  });
+
+  test('is not shown by a session of the same account on another model, nor without a session', () => {
+    expect(quotaOf('sess-opus').windows.map(w => w.label)).toEqual(['5h']);
+    expect(quotaOf(undefined).windows.map(w => w.label)).toEqual(['5h']);
+  });
+});

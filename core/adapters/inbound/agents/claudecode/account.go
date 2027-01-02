@@ -19,6 +19,10 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
+// identityFileName is the file in a configuration folder, or beside the default one,
+// that names the account (identityPathFor).
+const identityFileName = ".claude.json"
+
 // identityFile is the allowlist. Anything not named here is never decoded
 // into memory this package holds.
 type identityFile struct {
@@ -73,11 +77,22 @@ func identityPathFor(transcriptPath string) string {
 		return ""
 	}
 	identity, err := agentpaths.AbsRoot(agentpaths.FromEnv(
-		"claudecode", configDirEnvVar, ".claude.json", ".claude.json"))
+		"claudecode", configDirEnvVar, identityFileName, identityFileName))
 	if err != nil {
 		return ""
 	}
 	return identity
+}
+
+// ConfigDirOf is the CLAUDE_CONFIG_DIR a claude needs to use the login that
+// identityFile names, a Home that ReadHomeAccount gave. It is "" for Claude Code's
+// default folder, which must not be named: on macOS claude keeps the login of a folder
+// that the variable names under another Keychain item than the default one's.
+func ConfigDirOf(identityFile string) string {
+	if standard, err := agentpaths.AbsRoot(identityFileName); err == nil && identityFile == standard {
+		return ""
+	}
+	return filepath.Dir(identityFile)
 }
 
 // Provider implements outbound.SessionAccountReader: ~/.claude.json's

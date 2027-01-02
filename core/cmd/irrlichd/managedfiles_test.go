@@ -468,6 +468,9 @@ var applyWritesNoUserFile = map[string]string{
 	"antigravity-plan-quota/account-api": "Apply only counts the grant: it runs nothing and writes no shared " +
 		"user file. The sweep, while a conversation is open in agy, runs `agy usage`, which updates agy's own " +
 		"files below ~/.gemini (issue #2366)",
+	"claude-code-model-limits/account-api": "Apply only counts the grant: it runs nothing and writes no shared " +
+		"user file. The sweep, while a Claude Code session of a confirmed account is in use, runs claude, which " +
+		"updates Claude Code's own files such as ~/.claude.json (issue #2410)",
 	"zai-account-api/account-api": "Apply does nothing: a Z.ai key is read per session by the sweep, from " +
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"minimax-account-api/account-api": "Apply does nothing: a MiniMax key is read per session by the sweep, " +

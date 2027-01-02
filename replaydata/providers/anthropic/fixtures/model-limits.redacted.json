@@ -1,0 +1,29 @@
+{
+  "rate_limits_available": true,
+  "rate_limits": {
+    "limits": [
+      {
+        "kind": "session",
+        "percent": 31,
+        "resets_at": "2027-01-02T18:40:00+00:00",
+        "scope": null
+      },
+      {
+        "kind": "weekly_all",
+        "percent": 20,
+        "resets_at": "2027-01-09T07:00:00+00:00",
+        "scope": null
+      },
+      {
+        "kind": "weekly_scoped",
+        "percent": 0,
+        "resets_at": "2027-01-09T07:00:00+00:00",
+        "scope": {
+          "model": {
+            "display_name": "Fable"
+          }
+        }
+      }
+    ]
+  }
+}

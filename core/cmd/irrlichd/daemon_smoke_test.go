@@ -18,6 +18,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/application/services"
 )
@@ -76,6 +77,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		assertEveryRoutedSweepStarted(t, d)
 		assertSweepStarted(t, d, services.CopilotSweepStartedMessage, copilotaccountapi.Name)
 		assertSweepStarted(t, d, services.AntigravitySweepStartedMessage, antigravityusage.Name)
+		assertSweepStarted(t, d, services.ClaudeModelLimitsSweepStartedMessage, claudeusage.Name)
 
 		d.shutdown(t)
 	})
@@ -470,15 +472,15 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	// Every agent adapter with declared permissions, plus the daemon-wide entries
 	// consentCatalog appends outside agents.All(): one per routedAccountProviders
 	// entry and one per login of it that an agent stores (issue #2396), and these
-	// eleven: the Gas Town orchestrator, launcher-identity
+	// twelve: the Gas Town orchestrator, launcher-identity
 	// capture, the kitty config patch, endpoint-route observation (#2002),
 	// Muse's account-quota permission (issue #2007), Claude Code's
 	// account-identity read (issue #2095), the worker-list orchestrator
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
 	// the GitHub Copilot plan quota (issue #2011), the Antigravity plan
-	// quota (issue #2366), and the labels and the state on a Herdr pane
-	// (issue #2373).
-	want := 11 + countAgentsWithDeclaredPermissions()
+	// quota (issue #2366), the labels and the state on a Herdr pane
+	// (issue #2373), and Claude's weekly limits per model (issue #2410).
+	want := 12 + countAgentsWithDeclaredPermissions()
 	for _, provider := range routedAccountProviders {
 		want += 1 + len(provider.logins)
 	}

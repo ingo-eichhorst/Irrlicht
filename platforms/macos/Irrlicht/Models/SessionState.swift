@@ -675,6 +675,7 @@ struct SessionMetrics: Codable {
     let tasks: [SessionTask]?              // Claude Code task list (nil when TaskCreate never called)
     let rateLimit: RateLimitInfo?          // subscription-quota snapshot (nil for API-key / Bedrock / Vertex)
     let rateLimitForecastEta: Date?        // projected wall-clock time when the imminent window hits 100% (nil when unforecastable)
+    let modelLimits: [ModelLimitInfo]?     // weekly limits the plan has for this session's own model (#2410; nil for none)
     let taskEstimate: TaskEstimateInfo?    // agent-authored task progress from the in-band marker (issue #558)
     let taskCompletionEta: Date?           // projected task completion (nil when no marker / no progress yet)
     let cacheBloat: Bool?                  // cache-creation regression detected for this session (issue #374)
@@ -717,6 +718,7 @@ struct SessionMetrics: Codable {
         case tasks
         case rateLimit = "rate_limit"
         case rateLimitForecastEta = "rate_limit_forecast_eta"
+        case modelLimits = "model_limits"
         case taskEstimate = "task_estimate"
         case taskCompletionEta = "task_completion_eta"
         case cacheBloat = "cache_bloat"
@@ -753,6 +755,8 @@ struct SessionMetrics: Codable {
         } else {
             rateLimitForecastEta = nil
         }
+        // Lenient, like the next one: no metrics are lost over a limit.
+        modelLimits = (try? c.decodeIfPresent([ModelLimitInfo].self, forKey: .modelLimits)) ?? nil
         // Lenient: a malformed task_estimate (e.g. an unexpected field type)
         // must degrade to "no estimate", never throw and nuke the whole
         // SessionMetrics decode (which would blank the row's elapsed/tokens/
@@ -795,6 +799,7 @@ struct SessionMetrics: Codable {
         tasks: [SessionTask]?,
         rateLimit: RateLimitInfo? = nil,
         rateLimitForecastEta: Date? = nil,
+        modelLimits: [ModelLimitInfo]? = nil,
         taskEstimate: TaskEstimateInfo? = nil,
         taskCompletionEta: Date? = nil,
         cacheBloat: Bool? = nil,
@@ -824,6 +829,7 @@ struct SessionMetrics: Codable {
         self.tasks = tasks
         self.rateLimit = rateLimit
         self.rateLimitForecastEta = rateLimitForecastEta
+        self.modelLimits = modelLimits
         self.taskEstimate = taskEstimate
         self.taskCompletionEta = taskCompletionEta
         self.cacheBloat = cacheBloat
@@ -856,6 +862,7 @@ struct SessionMetrics: Codable {
         try c.encodeIfPresent(tasks, forKey: .tasks)
         try c.encodeIfPresent(rateLimit, forKey: .rateLimit)
         try c.encodeIfPresent(rateLimitForecastEta.map { $0.timeIntervalSince1970 }, forKey: .rateLimitForecastEta)
+        try c.encodeIfPresent(modelLimits, forKey: .modelLimits)
         try c.encodeIfPresent(taskEstimate, forKey: .taskEstimate)
         try c.encodeIfPresent(taskCompletionEta.map { $0.timeIntervalSince1970 }, forKey: .taskCompletionEta)
         try c.encodeIfPresent(cacheBloat, forKey: .cacheBloat)
