@@ -86,7 +86,7 @@ Event types are the `event_type` field in `events.log`.
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | No current Copilot reading, for example no login in `gh`, or a plan that is not shown | Once per run of failures and per grant. A refused answer is logged even inside a run of failed requests. | `core/application/services/copilotaccountsweep.go:179` |
 | No current Antigravity reading, for example `agy` is missing or not signed in | Once per run of failures and per grant, for the Gemini models and for the Claude and GPT models apart. Nothing that `agy` printed is logged. | `core/application/services/antigravityusagesweep.go:252` |
-| No current weekly limits per model for a Claude account, for example no login, a Claude Code that does not know the request, or one that does not answer in time | Once per run of failures with the same reason, and per grant. The line has no account and nothing that `claude` printed. | `core/application/services/claudemodellimits.go:255` |
+| No current weekly limits per model for a Claude account, for example no login, a Claude Code that does not know the request, or one that does not answer in time | Once per run of failures with the same reason, and per grant. The line has no account and nothing that `claude` printed. | `core/application/services/claudemodellimits.go:298` |
 | The app cannot read or write its relay token | Unified log, with the Keychain status number | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:152`, line 252 |
 | **A credential read that succeeds** | **Not logged** | — |
 

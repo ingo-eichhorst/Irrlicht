@@ -465,7 +465,7 @@ export function bucketChips(sessions, nowMs) {
 // its account run on. Of two answers about one model the newer counts, and a limit that
 // was reset since is left out. It is not part of bucketChips because the Claude Code
 // panel, whose buckets are held to these by quota.parity.test.js, shows one session.
-// Mirrors mergeModelLimits in SessionListView.swift.
+// Mirrors mergeIntoBuckets in SessionListView.swift.
 export function withModelLimits(chips, sessions, nowMs) {
   const byChip = new Map(chips.map(c => [c.key, new Map()]));
   for (const s of sessions) {

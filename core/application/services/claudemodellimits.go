@@ -5,7 +5,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -24,6 +23,10 @@ const (
 	// is longer than claudeRunInterval, so that claude runs once more after the last
 	// turn.
 	claudeUseWindow = 10 * time.Minute
+	// claudeRestampAge is how old the time of a limit on a session gets before an equal
+	// answer is written. Every write goes to all clients, and the time only says how long
+	// the limit may be shown without another answer (session.ModelLimitMaxAge).
+	claudeRestampAge = time.Hour
 )
 
 // ClaudeModelLimitsKey is the key account's limits are polled under.
@@ -65,8 +68,7 @@ type ClaudeModelLimitsSweeperDeps struct {
 // line gives that only to a session that the subscription pays for, and the
 // AccountBinder names the account on it. So a session on an API key, one without a
 // status line, and one whose account is not confirmed show none, and claude does not
-// run for them. A session that changes to an API key keeps its old reading, so that is
-// asked for too.
+// run for them.
 type ClaudeModelLimitsSweeper struct {
 	deps ClaudeModelLimitsSweeperDeps
 	// The rest is touched only from the sweep goroutine.
@@ -216,14 +218,19 @@ func (s *ClaudeModelLimitsSweeper) accountsInUse(sessions []*session.SessionStat
 	return accounts
 }
 
-// accountOf is the account whose limits st can show, or "".
+// accountOf is the account whose limits st can show, or "". A session that changed to an
+// API key keeps its last reading. But that it was on a key is never taken back either, so
+// this counts only until the status line gives a reading again.
 func (s *ClaudeModelLimitsSweeper) accountOf(st *session.SessionState) string {
 	if st.Adapter != s.deps.Adapter {
 		return ""
 	}
 	reading := listedProviderSnapshot(st, session.ProviderAnthropic)
-	if reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed ||
-		st.Metrics.BillingArrangement == session.BillingArrangementBYOK {
+	if reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed {
+		return ""
+	}
+	if st.Metrics.BillingArrangement == session.BillingArrangementBYOK &&
+		s.deps.Poller.now().Sub(time.Unix(reading.SampledAt, 0)) >= claudeUseWindow {
 		return ""
 	}
 	return reading.ConfirmedAccountRef
@@ -231,9 +238,9 @@ func (s *ClaudeModelLimitsSweeper) accountOf(st *session.SessionState) string {
 
 // ask has claude run for account when it is time, and keeps a good answer. A failure
 // keeps the earlier one, and so does an answer that is understood in part, for the rest
-// of it: how long that is shown is session.ModelLimitsOf's. st is a
-// session of the account. Its folder must be signed in to the account before and after
-// the run, because the answer does not say whose it is.
+// of it: how long that is shown is session.ModelLimitsOf's. st is a session of the
+// account. Its folder must be signed in to the account before and after the run, because
+// the answer does not say whose it is.
 func (s *ClaudeModelLimitsSweeper) ask(ctx context.Context, account string, st *session.SessionState) {
 	if last, ran := s.ran[account]; ran && s.deps.Poller.now().Sub(last) < claudeRunInterval {
 		return
@@ -249,6 +256,13 @@ func (s *ClaudeModelLimitsSweeper) ask(ctx context.Context, account string, st *
 		Resolver:       claudeusage.NoCredential{},
 		Transport:      s.deps.Program(login.Home),
 		DestinationKey: claudeusage.DestinationKey,
+		CheckBody: func([]byte) error {
+			if after, ok := s.deps.Logins.ReadHomeAccount(st); !ok || after.Ref != account {
+				return &outbound.QuotaError{Reason: outbound.QuotaFailureProvider,
+					Detail: "the folder was signed in to another account during the run"}
+			}
+			return nil
+		},
 	})
 	if err == nil && obs.FailureReason != "" {
 		return // claude did not run: the poller waits longer after each failure
@@ -264,9 +278,6 @@ func (s *ClaudeModelLimitsSweeper) ask(ctx context.Context, account string, st *
 	var limits []session.ModelLimit
 	if err == nil {
 		limits, err = claudeusage.Limits(obs.Body, obs.FetchedAt)
-	}
-	if after, ok := s.deps.Logins.ReadHomeAccount(st); !ok || after.Ref != account {
-		limits, err = nil, errors.New("the folder was signed in to another account during the run")
 	}
 	if err != nil {
 		limits = newerLimits(s.known[account], limits)
@@ -295,9 +306,19 @@ func (s *ClaudeModelLimitsSweeper) show(st *session.SessionState) {
 		return
 	}
 	limits := s.known[s.accountOf(st)]
-	if !slices.Equal(st.Metrics.ModelLimits, session.ModelLimitsOf(limits, st.Metrics.ModelName, s.deps.Poller.now())) {
+	if !sameModelLimits(st.Metrics.ModelLimits, session.ModelLimitsOf(limits, st.Metrics.ModelName, s.deps.Poller.now())) {
 		s.deps.Writer.SetModelLimits(st.SessionID, limits)
 	}
+}
+
+// sameModelLimits reports whether a session that shows stored need not be given next.
+func sameModelLimits(stored, next []session.ModelLimit) bool {
+	return slices.EqualFunc(stored, next, func(a, b session.ModelLimit) bool {
+		if b.SampledAt-a.SampledAt < int64(claudeRestampAge/time.Second) {
+			a.SampledAt = b.SampledAt
+		}
+		return a == b
+	})
 }
 
 const logComponentClaudeModelLimits = "claudemodellimits"
@@ -314,7 +335,7 @@ func (d *SessionDetector) SetModelLimits(sessionID string, limits []session.Mode
 			return
 		}
 		shown := session.ModelLimitsOf(limits, state.Metrics.ModelName, time.Now())
-		if slices.Equal(state.Metrics.ModelLimits, shown) {
+		if sameModelLimits(state.Metrics.ModelLimits, shown) {
 			return
 		}
 		state.Metrics.ModelLimits = shown

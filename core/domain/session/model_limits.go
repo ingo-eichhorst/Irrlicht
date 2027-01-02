@@ -54,7 +54,7 @@ func (l ModelLimit) IsFor(model string) bool {
 
 // words are the runs of letters and digits in s.
 func words(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return strings.FieldsFunc(s, func(r rune) bool { return !isWordRune(r) })
 }
 
 // ModelLimitsOf are those of limits that are for model and can be shown at now: not

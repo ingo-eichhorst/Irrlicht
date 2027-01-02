@@ -748,7 +748,7 @@ struct SessionListView: View {
         var imminent: RateLimitWindowInfo?
         var totalCostUSD: Double
         var mode: QuotaMode
-        /// By model name; `mergeModelLimits` fills it.
+        /// By model name.
         var modelLimits: [String: ModelLimitInfo] = [:]
         /// True when any window's resetsAt is at or before now — the
         /// snapshot describes a window the provider has rolled over
@@ -858,16 +858,10 @@ struct SessionListView: View {
                 isStale: snapIsStale
             )
         }
-        mergeModelLimits(session.metrics?.modelLimits ?? [], into: &buckets[key], now: now)
-    }
-
-    /// Keeps the newer of two answers about one model, and none that was reset since
-    /// (#2410). Mirrors the web's `withModelLimits`.
-    private static func mergeModelLimits(_ limits: [ModelLimitInfo], into bucket: inout ChipBucket?, now: Date) {
-        for limit in limits where limit.window.resetsAt > now {
-            if let known = bucket?.modelLimits[limit.name], known.sampledAt >= limit.sampledAt { continue }
-            bucket?.modelLimits[limit.name] = limit
-        }
+        // The newer of two answers about one model, and none that was reset since
+        // (#2410). Mirrors the web's `withModelLimits`.
+        let current = (session.metrics?.modelLimits ?? []).filter { $0.window.resetsAt > now }
+        buckets[key]?.modelLimits.merge(current.map { ($0.name, $0) }) { $0.sampledAt >= $1.sampledAt ? $0 : $1 }
     }
 
     /// Resolve which chip variant to render for a snapshot, honouring

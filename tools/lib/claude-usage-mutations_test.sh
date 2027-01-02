@@ -33,6 +33,8 @@
 #   S3 the login changed while claude ran
 #   S4 a session whose account is not confirmed
 #   S5 a session that changed to an API key
+#   S6 a session that came back from one
+#   S7 the limits that the sessions show when the daemon starts
 # Phase 6 — how often
 #   T1 claude started again sooner than after 5 minutes
 #   T2 claude started for a session that nobody uses
@@ -301,8 +303,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "L3 nothing says that one of two limits was not understood" \
   "$ANSWER_GO" \
-  $'\t\tkept.NotUnderstood = kept.NotUnderstood || (forModel && !ok)\n' \
-  $'\t\tkept.NotUnderstood = forModel && !ok // mutated (#2410 fixture)\n' \
+  $'\t\tkept.NotUnderstood = kept.NotUnderstood || !understood\n' \
+  $'\t\tkept.NotUnderstood = !understood // mutated (#2410 fixture)\n' \
   "$USAGE_PKG" \
   "TestKeep_ARowIsWholeOrNotKept" \
   'beside a good row: kept'
@@ -343,8 +345,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S4 a session whose account is not confirmed shows a limit" \
   "$SWEEP_GO" \
-  $'\tif reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed ||\n' \
-  $'\tif reading == nil || // mutated (#2410 fixture)\n' \
+  $'\tif reading == nil || reading.AttributionQuality != session.AttributionQualityConfirmed {\n' \
+  $'\tif reading == nil { // mutated (#2410 fixture)\n' \
   "$SERVICES_PKG" \
   "TestClaudeModelLimits_NothingWithoutAnAccountThatPays" \
   'after ten turns of each claude ran 2 times, want 0'
@@ -353,11 +355,31 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S5 a session that changed to an API key shows a limit" \
   "$SWEEP_GO" \
-  $'\t\tst.Metrics.BillingArrangement == session.BillingArrangementBYOK {\n' \
-  $'\t\tst.Metrics.BillingArrangement == session.BillingArrangementBYOK+"x" { // mutated (#2410 fixture)\n' \
+  $'\tif st.Metrics.BillingArrangement == session.BillingArrangementBYOK &&\n' \
+  $'\tif st.Metrics.BillingArrangement == session.BillingArrangementBYOK+"x" && // mutated (#2410 fixture)\n' \
   "$SERVICES_PKG" \
   "TestClaudeModelLimits_NothingWithoutAnAccountThatPays" \
   'after ten turns of each claude ran 2 times, want 0'
+
+# S6: whatever shows an API key is never taken back.
+assert_go_test_goes_red \
+  "S6 a session that came back to the plan shows no limit" \
+  "$SWEEP_GO" \
+  $'\t\ts.deps.Poller.now().Sub(time.Unix(reading.SampledAt, 0)) >= claudeUseWindow {\n' \
+  $'\t\ts.deps.Poller.now().Sub(time.Unix(reading.SampledAt, 0)) >= 0*claudeUseWindow { // mutated (#2410 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestClaudeModelLimits_AReadingIsNewerThanTheAPIKey" \
+  'a turn with a reading: session resumed on the plan shows ""'
+
+# S7: an idle session is no reason to run claude, so its limit must not need a run.
+assert_go_test_goes_red \
+  "S7 a restart of the daemon takes the limits away" \
+  "$SWEEP_GO" \
+  $'\t\tif first {\n' \
+  $'\t\tif first && ctx == nil { // mutated (#2410 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestClaudeModelLimits_ALimitOutlivesTheDaemon" \
+  'FAIL: TestClaudeModelLimits_ALimitOutlivesTheDaemon'
 
 # ── Phase 6 ─────────────────────────────────────────────────────────────────
 

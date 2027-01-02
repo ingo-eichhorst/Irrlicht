@@ -26,7 +26,6 @@ func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 // after this pass, so a limit is gone in the pass that sees another model. It reads
 // merged.ModelName, so it runs after carryForwardScalarFields.
 func carryForwardModelLimits(merged, oldM *SessionMetrics) {
-	merged.ModelLimits = nil
 	for _, l := range oldM.ModelLimits {
 		if l.IsFor(merged.ModelName) {
 			merged.ModelLimits = append(merged.ModelLimits, l)

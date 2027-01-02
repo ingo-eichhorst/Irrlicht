@@ -76,11 +76,11 @@ func Keep(answer []byte) ([]byte, error) {
 	}
 	kept := keptJSON{Limits: []keptLimit{}}
 	for _, raw := range *a.RateLimits.Limits {
-		limit, forModel, ok := keep(raw)
-		if ok {
-			kept.Limits = append(kept.Limits, limit)
+		limit, understood := keep(raw)
+		if limit != nil {
+			kept.Limits = append(kept.Limits, *limit)
 		}
-		kept.NotUnderstood = kept.NotUnderstood || (forModel && !ok)
+		kept.NotUnderstood = kept.NotUnderstood || !understood
 	}
 	if len(kept.Limits) == 0 && kept.NotUnderstood {
 		return nil, ErrNotUnderstood
@@ -88,26 +88,26 @@ func Keep(answer []byte) ([]byte, error) {
 	return json.Marshal(kept)
 }
 
-// keep reads one row. forModel says that it is a limit for a model, or cannot be read
-// at all; ok that it is a weekly one with everything a client shows. A value that is
-// missing is never filled in.
-func keep(raw json.RawMessage) (limit keptLimit, forModel, ok bool) {
+// keep reads one row. A limit that is not for a model is understood and not kept. One
+// that is has to be weekly and to have everything a client shows: a value that is missing
+// is never filled in.
+func keep(raw json.RawMessage) (limit *keptLimit, understood bool) {
 	var row rowJSON
 	if json.Unmarshal(raw, &row) != nil {
-		return keptLimit{}, true, false
+		return nil, false
 	}
 	if row.Scope == nil || row.Scope.Model == nil {
-		return keptLimit{}, false, false
+		return nil, true
 	}
 	name := strings.TrimSpace(row.Scope.Model.DisplayName)
 	if row.Kind != kindWeeklyOfModel || name == "" || row.ResetsAt == nil ||
 		row.Percent == nil || *row.Percent < 0 || *row.Percent > 100 {
-		return keptLimit{}, true, false
+		return nil, false
 	}
 	if _, err := time.Parse(time.RFC3339, *row.ResetsAt); err != nil {
-		return keptLimit{}, true, false
+		return nil, false
 	}
-	return keptLimit{Name: name, Percent: *row.Percent, ResetsAt: *row.ResetsAt}, true, true
+	return &keptLimit{Name: name, Percent: *row.Percent, ResetsAt: *row.ResetsAt}, true
 }
 
 // Limits are the limits in body, which is what Keep kept. One that was reset before

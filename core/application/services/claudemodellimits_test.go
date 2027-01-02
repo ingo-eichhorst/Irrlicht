@@ -186,6 +186,27 @@ func TestClaudeModelLimits_ALimitIsOnTheSessionsOfItsModel(t *testing.T) {
 	expectShown(t, "after both changed the model", map[*session.SessionState]string{fable: "", opus: "Fable 7%"})
 }
 
+// TestClaudeModelLimits_TheSameAnswerIsNoChange: a write goes to every client, so the
+// same figures are not written again after each run. They still do not get too old.
+func TestClaudeModelLimits_TheSameAnswerIsNoChange(t *testing.T) {
+	st := claudeSession("fable", fableID, "A")
+	s := newClaudeSweep(t, st)
+	same := limitsAnswer(s.clock, "Fable", 7)
+	s.answer = func(string) (string, error) { return same, nil }
+	s.tick()
+	for range 56 {
+		s.turn(st)
+	}
+	s.expectRuns(t, "56 minutes of turns", 12)
+	if s.sessions.writes != 1 {
+		t.Errorf("12 equal answers were written %d times, want once", s.sessions.writes)
+	}
+	for range 30 * 60 {
+		s.turn(st)
+	}
+	expectShown(t, "a day and 6 hours of the same answer", map[*session.SessionState]string{st: "Fable 7%"})
+}
+
 // TestClaudeModelLimits_EachAccountHasItsOwn: two accounts in two folders.
 func TestClaudeModelLimits_EachAccountHasItsOwn(t *testing.T) {
 	a, b := claudeSession("a", fableID, "A"), claudeSession("b", fableID, "B")
@@ -223,6 +244,20 @@ func TestClaudeModelLimits_NothingWithoutAnAccountThatPays(t *testing.T) {
 	}
 	s.expectRuns(t, "ten turns of each", 0)
 	expectShown(t, "ten turns", map[*session.SessionState]string{unconfirmed: "", noReading: "", inferred: "", other: "", byok: ""})
+}
+
+// TestClaudeModelLimits_AReadingIsNewerThanTheAPIKey: that a session was on an API key is
+// never taken back (claudecode/billing.go), so a reading that came since counts.
+func TestClaudeModelLimits_AReadingIsNewerThanTheAPIKey(t *testing.T) {
+	st := claudeSession("resumed on the plan", fableID, "A")
+	st.Metrics.BillingArrangement = session.BillingArrangementBYOK
+	s := newClaudeSweep(t, st)
+	s.tick()
+	st.Metrics.RateLimit.SampledAt = s.clock.Unix()
+	s.turn(st)
+	expectShown(t, "a turn with a reading", map[*session.SessionState]string{st: "Fable 7%"})
+	s.wait(10)
+	expectShown(t, "10 minutes without one", map[*session.SessionState]string{st: ""})
 }
 
 // TestClaudeModelLimits_NothingWithoutThePermission, and a revoke takes it back.
@@ -335,6 +370,9 @@ func TestClaudeModelLimits_AFolderWithAnotherLogin(t *testing.T) {
 	s.expectRuns(t, "a turn of the right account", 1)
 	expectShown(t, "a switch of the account during the run", map[*session.SessionState]string{st: ""})
 	s.expectLog(t, "another account during the run")
+	if kept := s.deps.Poller.cache[ClaudeModelLimitsKey("A")]; kept == nil || kept.obs.HasValue {
+		t.Errorf("the poller holds %+v, want no answer for A", kept)
+	}
 }
 
 func (s *claudeSweep) expectLog(t *testing.T, want ...string) {
