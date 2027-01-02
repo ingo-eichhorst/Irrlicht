@@ -239,9 +239,61 @@ func TestPaneLabelSweep_SubagentsHaveTheLabelsOfTheirParent(t *testing.T) {
 	r.panes["p1"] = map[string]string{"owner_agent": "planner"}
 	r.sweep()
 	r.want("the parent's changed", "grandchild", map[string]string{"owner_agent": "planner"})
-	delete(r.repo.states, "parent")
+	// A subagent has a launcher of its own. What its pane says once the parent
+	// is gone is about the session that runs there next.
+	r.repo.states["child"].Launcher = &session.Launcher{HerdrPaneID: "p1", HerdrSocketPath: labelSocket}
 	r.sweep()
-	r.want("the parent is gone", "child", map[string]string{"owner_agent": "planner"})
+	r.spend("child", 2)
+	delete(r.repo.states, "parent")
+	r.panes["p1"] = map[string]string{"owner_agent": "builder"}
+	r.sweep()
+	child, _ := r.repo.Load("child")
+	child.Metrics.EstimatedCostUSD = 7
+	if err := r.costs.FlushSnapshot(child); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"child", "grandchild"} {
+		r.want("the parent is gone", id, map[string]string{"owner_agent": "planner"})
+	}
+	r.wantSpent(session.RefFilter{"owner_agent": "planner"}, 7)
+	r.wantSpent(session.RefFilter{"owner_agent": "builder"}, 0)
+	r.granted = false
+	r.sweep()
+	r.want("the permission is withdrawn", "child", map[string]string{})
+}
+
+// A session's provider is often known only some rows in. Its cost belongs to
+// that provider with a filter, as it does without one.
+func TestRefCostsGoToTheProviderTheSessionHasNow(t *testing.T) {
+	r := newLabelRig(t)
+	provider := ""
+	r.costs.SetProviderResolver(func(*session.SessionState) string { return provider })
+	r.add("s", "", "p1")
+	r.panes = map[string]map[string]string{"p1": {"owner_run": "one"}}
+	r.spend("s", 1)
+	r.sweep()
+	st, _ := r.repo.Load("s")
+	for _, row := range []struct {
+		usd      float64
+		provider string
+	}{{4, ""}, {5, "anthropic"}} {
+		st.Metrics.EstimatedCostUSD, provider = row.usd, row.provider
+		if err := r.costs.FlushSnapshot(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	windows := map[string]int64{"day": 86400}
+	_, all, err := r.costs.CostsInWindows(windows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, labelled, err := r.costs.RefCostsInWindows(windows, session.RefFilter{"owner_run": "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all["day"]) != 1 || !maps.Equal(all["day"], labelled["day"]) {
+		t.Errorf("by provider: %v under a label that every row has, %v without", labelled["day"], all["day"])
+	}
 }
 
 // A subagent can be over before the next sweep, and its cost rows must name the

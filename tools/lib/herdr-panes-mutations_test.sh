@@ -272,6 +272,30 @@ assert_go_test_goes_red \
   "./core/cmd/irrlichd/" "TestRefFilterIsRefusedWhereItCannotApply" \
   "chart=agents"
 
+assert_go_test_goes_red \
+  "the history answering a filter with everybody's cost" \
+  "core/cmd/irrlichd/history_request.go" \
+  $'\t\tRefs:          refs,\n' \
+  $'' \
+  "./core/cmd/irrlichd/" "TestRefFilterNarrowsTheNumbersOfBothRoutes" \
+  'history with "ref=owner_run:one"'
+
+assert_go_test_goes_red \
+  "the sessions answering a filter with everybody's cost" \
+  "core/cmd/irrlichd/handlers.go" \
+  $'\tif len(refs) > 0 {\n\t\tp, pv, err := tracker.RefCostsInWindows(' \
+  $'\tif false {\n\t\tp, pv, err := tracker.RefCostsInWindows(' \
+  "./core/cmd/irrlichd/" "TestRefFilterNarrowsTheNumbersOfBothRoutes" \
+  'sessions with "ref=owner_run:one"'
+
+assert_go_test_goes_red \
+  "a subagent without its parent taking the labels of the next session" \
+  "core/application/services/panelabelsweep.go" \
+  $'\tif top.ParentSessionID != "" {\n' \
+  $'\tif false {\n' \
+  "./core/application/services/" "TestPaneLabelSweep_SubagentsHaveTheLabelsOfTheirParent" \
+  "the parent is gone"
+
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
   exit 1

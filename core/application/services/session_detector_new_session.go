@@ -216,7 +216,7 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 	if ShouldSynthesizeCatchUpTurn(liveSignal, state.Metrics) {
 		d.recordCatchUpTurn(ev.SessionID, state)
 	} else {
-		d.recordBypass("new-session", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, NewState: state.State, Reason: "new session created"})
+		d.recordBypass("new-session", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: ev.SessionID, NewState: state.State, Reason: "new session created", Inputs: birthInputs(state)})
 	}
 
 	d.broadcast(outbound.PushTypeCreated, state)
@@ -233,6 +233,18 @@ func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, 
 	return true
 }
 
+// birthInputs says which rule gave a session that waits from the start its
+// state, and is nil for any other. A session is classified while it is built,
+// before there is an event to put the rule on, and the same metrics give the
+// same verdict again.
+func birthInputs(state *session.SessionState) *lifecycle.ClassifierInputs {
+	verdict := ClassifyStateTiered(session.StateReady, state.Metrics)
+	if state.State != session.StateWaiting || verdict.State != state.State {
+		return nil
+	}
+	return withProvenance(classifierInputs(state.Metrics), verdict)
+}
+
 // recordCatchUpTurn emits the synthetic pair (into working, then out of it)
 // representing a turn that had already completed by the time this session
 // was first discovered (issue #996) — see ShouldSynthesizeCatchUpTurn.
@@ -247,14 +259,17 @@ func (d *SessionDetector) recordCatchUpTurn(sessionID string, state *session.Ses
 		settled = session.StateReady
 	}
 	d.log.LogInfo(logComponentSessionDetector, sessionID, SyntheticCatchUpTurnDoneReason)
-	inputs := classifierInputs(state.Metrics)
 	d.recordBypass("new-session-catch-up", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: sessionID,
 		NewState:  session.StateWorking,
 		Reason:    SyntheticCatchUpTurnStartReason,
-		Inputs:    inputs,
+		Inputs:    classifierInputs(state.Metrics),
 	})
+	inputs := birthInputs(state)
+	if inputs == nil {
+		inputs = classifierInputs(state.Metrics)
+	}
 	d.recordBypass("new-session-catch-up", lifecycle.Event{
 		Kind:      lifecycle.KindStateTransition,
 		SessionID: sessionID,

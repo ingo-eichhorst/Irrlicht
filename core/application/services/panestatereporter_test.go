@@ -229,7 +229,13 @@ func TestPaneStateReasonIsFromAList(t *testing.T) {
 	if got := waiting("a rule of tomorrow"); got["irr_reason"] != "" {
 		t.Errorf("an unknown rule gives the reason %q", got["irr_reason"])
 	}
-	for class, reason := range map[string]string{"provider": "provider", "rate_limit": "rate_limit", "": "other", "xyzzy of the agent": "other"} {
+	for class, reason := range map[string]string{
+		"provider": "provider", "rate_limit": "rate_limit", "": "other", "xyzzy of the agent": "other",
+		// Claude Code's own words for what other adapters already name.
+		"rate_limit_error": "rate_limit", "authentication_failed": "auth", "server_error": "provider",
+		"terminal_failed": "terminal_failed", "unsupported_transcript_version": "unsupported_transcript_version",
+		"malformed_retry_record": "malformed_retry_record",
+	} {
 		r.add("s", stateSocket, "w1:p1", func(st *session.SessionState) {
 			st.State, st.Metrics = session.StateError, &session.SessionMetrics{SessionError: &session.SessionError{Class: class, Message: "xyzzy"}}
 		})

@@ -46,12 +46,20 @@ var waitingReasons = map[string]string{
 	ruleAgentDone:                          "question",
 }
 
-// errorReasons are the error classes irrlicht's adapters name themselves. Some
-// adapters pass on the agent's own class, which is free text and could be
+// errorReasons names why a session is in error, by the class of its error. Each
+// class that irrlicht's adapters name themselves keeps its name, and the words
+// that recorded Claude Code sessions have for the same three get that name too.
+// Some adapters pass on the agent's own class, which is free text and could be
 // anything, so a class that is not here becomes reasonOther.
-var errorReasons = map[string]bool{
-	"provider": true, "rate_limit": true, "quota": true, "auth": true, "context_limit": true,
-	"query": true, "session_failed": true, "aborted": true, "task_failed": true, "turn_failed": true,
+var errorReasons = map[string]string{
+	"provider": "provider", "server_error": "provider",
+	"rate_limit": "rate_limit", "rate_limit_error": "rate_limit",
+	"auth": "auth", "authentication_failed": "auth",
+	"quota": "quota", "query": "query", "aborted": "aborted",
+	"session_failed": "session_failed", "task_failed": "task_failed",
+	"turn_failed": "turn_failed", "terminal_failed": "terminal_failed",
+	"unsupported_transcript_version": "unsupported_transcript_version",
+	"malformed_retry_record":         "malformed_retry_record",
 }
 
 // stateOrigin is when a session's state began and the rule that decided it.
@@ -103,8 +111,10 @@ func paneStateReason(st *session.SessionState, rule string) string {
 	case session.StateWaiting:
 		return waitingReasons[rule]
 	case session.StateError:
-		if st.Metrics != nil && st.Metrics.SessionError != nil && errorReasons[st.Metrics.SessionError.Class] {
-			return st.Metrics.SessionError.Class
+		if st.Metrics != nil && st.Metrics.SessionError != nil {
+			if reason, ok := errorReasons[st.Metrics.SessionError.Class]; ok {
+				return reason
+			}
 		}
 		return reasonOther
 	}

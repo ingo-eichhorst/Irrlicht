@@ -141,6 +141,10 @@ func (v paneLabelView) labelsOf(st *session.SessionState) (labels session.Refs, 
 		return nil, false
 	}
 	known := top.Refs.OfSource(session.RefSourceHerdrPaneToken)
+	if top.ParentSessionID != "" {
+		// Its pane may belong to another session by now.
+		return known, false
+	}
 	at, ok := herdrPaneOf(top)
 	if !ok {
 		if top.Launcher == nil {

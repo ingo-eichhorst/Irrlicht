@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/application/services"
+	"irrlicht/core/domain/session"
 )
 
 // TestDaemonTakesLabelsFromTheHerdrPane is #2373's first part on a built
@@ -78,6 +81,48 @@ func TestDaemonReadsNoLabelsUnlessGranted(t *testing.T) {
 			}
 			r.daemon.shutdown(t)
 		})
+	}
+}
+
+// TestRefFilterNarrowsTheNumbersOfBothRoutes: an accepted filter that changes
+// nothing would answer with everybody's cost as if it were one owner's.
+func TestRefFilterNarrowsTheNumbersOfBothRoutes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cost")
+	now := time.Now().Unix()
+	row := func(ago int64, usd float64, run string) map[string]any {
+		r := map[string]any{"ts": now - ago, "project": "demo", "session": "s", "cost": usd, "provider": "anthropic"}
+		if run != "" {
+			r["refs"] = map[string]string{"owner_run": run}
+		}
+		return r
+	}
+	seedCostRows(t, dir, "demo", []map[string]any{row(5000, 1, ""), row(4000, 3, "one"), row(3000, 7, "two")})
+	tracker := filesystem.NewCostTrackerWithDir(dir)
+	repo := filesystem.NewWithDir(t.TempDir())
+	if err := repo.Save(&session.SessionState{SessionID: "s", ProjectName: "demo", State: session.StateReady, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	sessions := handleGetSessions(repo, services.NewOrchestratorMonitor(nil, services.NewPushService(), nil), tracker, nil, nil, nil)
+	for filter, want := range map[string]float64{"": 6, "ref=owner_run:one": 2, "ref=owner_run:two": 4, "ref=owner_run:three": 0} {
+		_, history := doHistory(t, tracker, "chart=cost&range=day&"+filter)
+		if got := history.Total; got != want {
+			t.Errorf("history with %q: %v USD, want %v", filter, got, want)
+		}
+		rec := httptest.NewRecorder()
+		sessions(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sessions?"+filter, nil))
+		var resp sessionsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Groups) != 1 {
+			t.Fatalf("sessions with %q: %d groups, want the one project whatever the filter", filter, len(resp.Groups))
+		}
+		if got := resp.Groups[0].Costs["day"]; got != want {
+			t.Errorf("sessions with %q: the project cost %v USD, want %v", filter, got, want)
+		}
+		if got := resp.ProviderCosts["anthropic"]["day"]; got != want {
+			t.Errorf("sessions with %q: the provider cost %v USD, want %v", filter, got, want)
+		}
 	}
 }
 
