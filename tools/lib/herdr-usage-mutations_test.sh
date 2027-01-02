@@ -465,7 +465,7 @@ assert_go_test_goes_red \
   $'\tif written > 0 && t.capacityMgr != nil &&' \
   $'\tif false && written > 0 && t.capacityMgr != nil &&' \
   "$LS_PKG" "$PIPELINE" \
-  "cost.usd = 2.5, want null"
+  "want it to name \"gpt-writes-unpriced (cache writes)\""
 
 # ── The limits of every account (#2374) ─────────────────────────────────────
 ACCOUNTS_PKG=./core/adapters/inbound/accounts/
