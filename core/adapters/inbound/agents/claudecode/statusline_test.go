@@ -122,11 +122,13 @@ func TestStatuslineHandler_StampsProviderIdentity(t *testing.T) {
 	}
 }
 
+// A tick without the block is passed on as one without a quota (#2369).
 func TestStatuslineHandler_NoRateLimitsBlockIsOk(t *testing.T) {
 	target := &fakeRateLimitIngester{}
 	h := NewStatuslineHandler(target, nil, silentLogger{})
 
-	body := `{"session_id":"abc","transcript_path":"` + inTreeTranscript(t, "abc") + `"}`
+	transcript := inTreeTranscript(t, "abc")
+	body := `{"session_id":"abc","transcript_path":"` + transcript + `"}`
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/x", bytes.NewBufferString(body))
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -134,8 +136,8 @@ func TestStatuslineHandler_NoRateLimitsBlockIsOk(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200 for API-key path (no rate_limits), got %d", rr.Code)
 	}
-	if len(target.calls) != 0 {
-		t.Fatalf("expected no IngestRateLimit calls for absent block, got %d", len(target.calls))
+	if len(target.calls) != 1 || target.calls[0].path != transcript || target.calls[0].snap != nil {
+		t.Fatalf("IngestRateLimit calls for an absent block = %+v, want one with a nil snapshot", target.calls)
 	}
 }
 

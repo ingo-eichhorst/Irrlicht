@@ -45,13 +45,15 @@ type SessionMetrics struct {
 	// domain model is agnostic to how each adapter represents subagents.
 	OpenSubagents int `json:"open_subagents,omitempty"`
 
-	// BillingArrangement is who the transcript shows paying for the session's
-	// current model: one of the BillingArrangement* constants, or "" when it
-	// shows nothing (issue #2011). Only Copilot's parser reports one, and only
+	// BillingArrangement is who is shown to pay for the session's current model:
+	// one of the BillingArrangement* constants, or "" when nothing shows it
+	// (issue #2011). Two parsers report one. Copilot's reports only
 	// BillingArrangementPlanAllowance: its transcript can show that Copilot
-	// charged a request, and cannot name a request it did not charge. So "" is
-	// "not established", never "the user's own key". MergeMetrics drops a Copilot
-	// reading in the pass that turns this to "".
+	// charged a request, and cannot name a request it did not charge. Claude
+	// Code's reports only BillingArrangementBYOK (issue #2369): an API key,
+	// Bedrock or Vertex pays. So "" is "not established", never "the user's own
+	// key". MergeMetrics drops a Copilot reading in the pass that turns this to
+	// "".
 	BillingArrangement string `json:"billing_arrangement,omitempty"`
 
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count of

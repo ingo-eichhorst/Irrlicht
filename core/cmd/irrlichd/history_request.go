@@ -215,6 +215,11 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 	scopeField, scopeValue := parseHistoryScope(q.Get("scope"))
 	scopeEcho := historyScopeEcho(scopeField, scopeValue)
 
+	planBasis, bok := historyPlanBasis(w, q)
+	if !bok {
+		return historyQuery{}, false
+	}
+
 	rangeKey, start, end, bucketSeconds, wok := resolveHistoryWindow(w, q, chart)
 	if !wok {
 		return historyQuery{}, false
@@ -227,6 +232,7 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		Group:         group,
 		ScopeField:    scopeField,
 		ScopeValue:    scopeValue,
+		PlanBasis:     planBasis,
 	}
 
 	return historyQuery{
@@ -239,6 +245,21 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		end:         end,
 		seriesQuery: seriesQuery,
 	}, true
+}
+
+// historyPlanBasis reads ?cost_basis= (#2369): "plan" measures costs on the
+// plan basis, no value leaves them at the API token cost. Anything else is a
+// 400 and ok=false.
+func historyPlanBasis(w http.ResponseWriter, q url.Values) (planBasis, ok bool) {
+	switch q.Get("cost_basis") {
+	case "":
+		return false, true
+	case "plan":
+		return true, true
+	default:
+		http.Error(w, "invalid cost_basis: use cost_basis=plan or leave it out", http.StatusBadRequest)
+		return false, false
+	}
 }
 
 // parseHistoryScope parses a ?scope=field:value drilldown filter, used to

@@ -1553,6 +1553,20 @@
     .settings-modal .settings-label-text .settings-hint { color: var(--muted); font-size: 11px; }
     /* Relay URL row: label text stacked above a full-width text field. */
     .settings-modal label.settings-text-row { flex-direction: column; align-items: stretch; gap: 6px; cursor: default; }
+    /* A label with a select under it, and the plan price fields (#2369). */
+    .settings-modal label.settings-select-row { flex-direction: column; align-items: flex-start; gap: 6px; cursor: default; }
+    .settings-modal label.settings-select-row select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 12px;
+      padding: 3px 6px;
+      cursor: pointer;
+    }
+    .settings-modal label.plan-price-row { flex-wrap: wrap; align-items: center; cursor: default; }
+    .settings-modal label.plan-price-row .settings-text-input { width: 110px; }
+    .settings-modal label.plan-price-row .provider-empty { flex-basis: 100%; }
     .settings-modal .settings-text-input {
       width: 100%;
       box-sizing: border-box;

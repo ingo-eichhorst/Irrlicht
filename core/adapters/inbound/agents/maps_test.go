@@ -342,7 +342,11 @@ func TestParserSeamCensus(t *testing.T) {
 		// adapter. An adapter gaining it can get a plan's allowance on its
 		// sessions, so gaining it is a decision, not a side effect (#2011).
 		{"BillingEvidencer", func(p any) bool { _, ok := p.(agent.BillingEvidencer); return ok },
-			[]string{copilot.AdapterName}},
+			[]string{claudecode.AdapterName, copilot.AdapterName}},
+		// agent.QuotaAbsenceObserver — told by the metrics adapter when a
+		// statusline comes without a quota (#2369).
+		{"QuotaAbsenceObserver", func(p any) bool { _, ok := p.(agent.QuotaAbsenceObserver); return ok },
+			[]string{claudecode.AdapterName}},
 	}
 
 	all := agents.All()

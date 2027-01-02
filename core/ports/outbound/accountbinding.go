@@ -42,3 +42,10 @@ type HomeAccountStore interface {
 	Load() (map[string]session.HomeAccount, error)
 	Save(map[string]session.HomeAccount) error
 }
+
+// PlanStore persists what the daemon knows about each subscription account:
+// the prices the user entered and the last quota reading counted (#2369).
+type PlanStore interface {
+	Load() ([]session.Plan, error)
+	Save([]session.Plan) error
+}
