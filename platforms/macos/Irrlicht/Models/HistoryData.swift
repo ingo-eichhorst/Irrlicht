@@ -23,9 +23,11 @@ struct HistoryResponse: Codable {
     /// `total` at the API token price (#2369); only with `cost_basis=plan` and a
     /// known plan price.
     var apiTotal: Double? = nil
+    /// Only in a sum over machines (#2385), which the app makes itself.
+    var machines: [HistoryMachinePart]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case range, chart, group, start, end, total, series, scope
+        case range, chart, group, start, end, total, series, scope, machines
         case bucketSeconds = "bucket_seconds"
         case bucketStarts = "bucket_starts"
         case topContributors = "top_contributors"
@@ -245,6 +247,9 @@ enum HistoryChart: String, CaseIterable, Identifiable {
     /// True for the charts that measure USD, and so follow the "Cost of
     /// subscription sessions" setting (#2369).
     var followsCostBasis: Bool { [.cost, .models, .providers, .yieldRatio].contains(self) }
+
+    /// True for the charts that can be added up over machines (#2385).
+    var addsUpOverMachines: Bool { [.cost, .tokens, .co2, .models, .providers].contains(self) }
 
     /// What the setting adds to a request for this chart.
     func costBasisItems(_ basis: PlanCost.Basis) -> [URLQueryItem] {

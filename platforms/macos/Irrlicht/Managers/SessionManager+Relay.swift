@@ -100,7 +100,9 @@ extension SessionManager {
         // A torn-down link's stamp must not outlive it (#1953) — see
         // `stopWebSocket()`.
         lastRelayFrameAt = nil
+        // The next link can be to another relay or workspace, where neither is missing.
         relayDaemons.removeAll()
+        offlineDaemons.removeAll()
         if !relaySessionMap.isEmpty {
             relaySessionMap.removeAll()
             rebuildSessionsFromMap()
@@ -451,6 +453,12 @@ extension SessionManager {
     /// routing those sites through here a refactor rather than a change.
     var daemonLabels: [String: String] {
         offlineDaemons.merging(relayDaemons) { _, connected in connected }
+    }
+
+    /// The relay for the History view (#2385), nil without one in the settings.
+    var historyRelay: HistoryRelay? {
+        guard useRelayServer, !relayServerURL.isEmpty else { return nil }
+        return HistoryRelay(address: relayServerURL, connected: relayConnectionState == .connected, machines: daemonLabels)
     }
 
     /// The name to show for one daemon, falling back to its bare id.

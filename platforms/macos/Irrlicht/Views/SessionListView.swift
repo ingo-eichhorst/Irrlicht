@@ -308,7 +308,7 @@ struct SessionListView: View {
                     sessionManager: sessionManager
                 )
             } else if showHistory {
-                HistoryView(onClose: { showHistory = false })
+                HistoryView(onClose: { showHistory = false }, relay: sessionManager.historyRelay)
             } else if showPermissionsReview {
                 PermissionWizardView(mode: .review, onClose: { showPermissionsReview = false })
             } else if let locked = autoWizardAgents {

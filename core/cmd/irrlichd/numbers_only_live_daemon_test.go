@@ -26,6 +26,7 @@ import (
 func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	r := newNumbersOnlyRig(t)
 	r.list(t)
+	r.spentBefore(t)
 	server := r.openPanes(t)
 	stderr := &syncBuffer{}
 	d := bootSmokeDaemonWriting(t, stderr, r.bin, r.homeDir, r.stateDir, r.env...)
@@ -36,7 +37,7 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	// The daemon sends its usage log when it connects and then once a minute, so
 	// the log with these sessions goes to a second relay at the end.
 	live, late := newHelloRelay(t), newHelloRelay(t)
-	publishTo(t, d.addr, live)
+	publishTo(t, d.addr, live.url)
 
 	for _, s := range r.all() {
 		s.append(t, s.text(numbersOnlyOpening, start))
@@ -90,8 +91,10 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	}
 	r.runToTheEnd(t, d.addr, server, start)
 	r.spreadPlanShare(t, d.addr, resetsAt)
-	publishTo(t, d.addr, late)
-	late.requireWholeLog(t, append(r.all(), r.ends[:]...))
+	publishTo(t, d.addr, late.url)
+	sessions := append(r.all(), r.ends[:]...)
+	late.requireWholeLog(t, sessions)
+	out.collectHistory(t, d.addr, append(live.frames.bytes(), late.frames.bytes()...), sessions)
 	out.collectRoutes(t, d.addr)
 	for _, s := range r.ends {
 		out.add("irrlicht-ls --herdr-usage", herdrUsage(t, d.addr, s.pane(), r.herdrSocket()))
@@ -107,6 +110,7 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	for name, words := range out.words(listedWord) {
 		t.Errorf("text of the listed folder in %s: %v", name, words)
 	}
+	requireNoTextInHistory(t, out)
 	requireControlWords(t, out)
 	requireStores(t, out)
 }

@@ -1929,6 +1929,10 @@
     }
     .history-filter .menu label:hover { background: var(--surface-hover); color: var(--text-bright); }
     .history-filter .menu .history-empty-contrib { color: var(--muted); font-size: 10px; padding: 4px 6px; }
+    #history-machines .menu { width: max-content; max-width: min(480px, 80vw); }
+    .history-machine-reason { color: var(--muted); }
+    .history-machines-note { margin-top: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+    .history-machines-note .missing { color: var(--waiting); }
 
     .history-custom { display: inline-flex; align-items: center; gap: 6px; }
     .history-custom[hidden] { display: none; }
