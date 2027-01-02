@@ -44,6 +44,8 @@ type DiagnosticsService struct {
 	paths          DiagnosticsPaths
 	hookHealth     func() HookHealthSnapshot
 	probeHealth    func() ProbeHealthSnapshot
+	numbersOnly    *NumbersOnlyGate
+	ledgerFilename func(transcriptPath string) string
 }
 
 // UnknownHookEvent is one (adapter, event name) pair a hook receiver was sent
@@ -246,6 +248,12 @@ type DiagnosticsServiceDeps struct {
 	// the daemon's would be worse than publishing zeros, because they look
 	// plausible. probesView omits them and says so.
 	ProbeHealth func() ProbeHealthSnapshot
+	// NumbersOnly keeps the text of numbers-only sessions out of the bundle
+	// (#2372). Nil when no folder is listed.
+	NumbersOnly *NumbersOnlyGate
+	// LedgerFilename names a transcript's file in Paths.LedgerDir. Needed only
+	// with NumbersOnly, to tell whose ledger a file is.
+	LedgerFilename func(transcriptPath string) string
 }
 
 // NewDiagnosticsService wires the service.
@@ -261,6 +269,8 @@ func NewDiagnosticsService(deps DiagnosticsServiceDeps) *DiagnosticsService {
 		paths:          deps.Paths,
 		hookHealth:     deps.HookHealth,
 		probeHealth:    deps.ProbeHealth,
+		numbersOnly:    deps.NumbersOnly,
+		ledgerFilename: deps.LedgerFilename,
 	}
 }
 
@@ -283,10 +293,11 @@ func (s *DiagnosticsService) WriteBundle(w io.Writer) error {
 		b.errf("sessions.json: ListAll: %v", err)
 		sessions = nil
 	}
+	s.hideCoveredSessions(sessions, b.red)
 	b.addJSON("state.json", stateView(sessions, b.now))
 	b.addJSON("sessions.json", sessions)
 	s.addInstances(b)
-	s.addLedgers(b)
+	s.addLedgers(b, sessions)
 	b.addJSON("liveness.json", s.liveness(sessions, b.red))
 	b.addJSON("processes.json", s.processes(b.red))
 	b.addJSON("hooks.json", s.hooksView())

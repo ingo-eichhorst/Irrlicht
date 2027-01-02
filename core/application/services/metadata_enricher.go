@@ -24,6 +24,9 @@ type metadataEnricher struct {
 	// rollsSegments reports whether an adapter's transcript rolls into new
 	// segments (#2187). Nil means none does.
 	rollsSegments func(adapter string) bool
+	// numbersOnly drops the text of sessions in the folders the user listed
+	// (#2372). Nil when none is listed.
+	numbersOnly *NumbersOnlyGate
 }
 
 // baseNameOf is the non-git project-name fallback: the directory's own name,
@@ -135,8 +138,10 @@ func (e *metadataEnricher) EnrichNewSession(state *session.SessionState, ev agen
 	// Compute initial metrics (no-op for pre-sessions with no transcript).
 	// state.Adapter is already populated by the caller in onNewSession
 	// before this enricher runs.
+	var metricsCWD string
 	if m, _ := e.metrics.ComputeMetrics(ev.TranscriptPath, state.Adapter); m != nil {
 		state.Metrics = m
+		metricsCWD = m.LastCWD
 		// Some adapters (Gemini CLI) record the cwd only in the transcript
 		// body — not in a field GetCWDFromTranscript can read, the encoded
 		// path, or a sidecar — so the parser is the only source and surfaces
@@ -148,6 +153,22 @@ func (e *metadataEnricher) EnrichNewSession(state *session.SessionState, ev agen
 			state.CWD = m.LastCWD
 			e.adoptGitMetadata(state, m.LastCWD)
 		}
+	}
+	e.dropCoveredText(state, ev.TranscriptPath, metricsCWD)
+}
+
+// dropCoveredText ends every pass that read a transcript or learned a
+// directory: it asks whether the session is numbers-only now and, if so, takes
+// the text out again before the caller saves or broadcasts the session. The
+// ledger of the same pass is told the answer too. alsoIn is a directory the
+// transcript names that is not state.CWD, or "".
+func (e *metadataEnricher) dropCoveredText(state *session.SessionState, transcriptPath, alsoIn string) {
+	if e.numbersOnly == nil {
+		return
+	}
+	covered := e.numbersOnly.Apply(state, alsoIn)
+	if k, ok := e.metrics.(outbound.LedgerTextKeeper); ok {
+		k.KeepLedgerText(transcriptPath, !covered)
 	}
 }
 
@@ -256,6 +277,7 @@ func (e *metadataEnricher) RefreshOnActivity(state *session.SessionState, transc
 			state.ProjectName = baseNameOf(cwd)
 		}
 	}
+	e.dropCoveredText(state, transcriptPath, "")
 }
 
 // RefreshMetrics recomputes metrics from the transcript without touching
@@ -268,6 +290,7 @@ func (e *metadataEnricher) RefreshMetrics(state *session.SessionState) {
 	if m, _ := e.metrics.ComputeMetrics(state.TranscriptPath, state.Adapter); m != nil {
 		e.merge(state, m)
 	}
+	e.dropCoveredText(state, state.TranscriptPath, "")
 }
 
 // BackfillMetadata fills in missing ProjectName, CWD, and GitBranch for
@@ -296,6 +319,11 @@ func (e *metadataEnricher) backfillOne(state *session.SessionState) bool {
 		if cwd := e.git.GetCWDFromTranscript(state.TranscriptPath); cwd != "" {
 			state.CWD = cwd
 			updated = true
+			wasCovered := state.NumbersOnly != ""
+			e.dropCoveredText(state, state.TranscriptPath, "")
+			if wasCovered && state.NumbersOnly == "" {
+				e.RefreshMetrics(state) // the text may be shown now, and was dropped
+			}
 		}
 	}
 	if state.CWD == "" {

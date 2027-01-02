@@ -169,6 +169,13 @@ func (d *SessionDetector) SetAccountBinder(b *AccountBinder) {
 	d.enricher.binder = b
 }
 
+// SetNumbersOnlyGate installs the gate that keeps the text of sessions in the
+// user's numbers-only folders out of everything the detector saves and sends
+// (#2372). nil (the default) covers nothing. Call before Run.
+func (d *SessionDetector) SetNumbersOnlyGate(g *NumbersOnlyGate) {
+	d.enricher.numbersOnly = g
+}
+
 // SetHerdrPaneRecorder installs the seam that hands a session's own report of
 // its herdr pane to the launcher reader (#1936). Production wires
 // processlifecycle.RememberHerdrPane behind the launcher consent; nil (the

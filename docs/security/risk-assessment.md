@@ -92,7 +92,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:209` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:211` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:268`, line 329
+  only: `core/cmd/irrlichd/startup_http.go:274`, line 335
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,7 +113,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:257`
+  `core/cmd/irrlichd/startup_http.go:263`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -133,7 +133,7 @@ L low, I high.
 
 - It takes an explicit setting, `IRRLICHT_BIND_ADDR`
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
-  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:173`).
+  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:175`).
 - The configuration page warns that the daemon has no authentication and
   belongs only on trusted networks (`site/docs/configuration.html:390`).
 
@@ -291,7 +291,7 @@ L medium, I medium.
   `core/pkg/sqlitero/sqlitero_test.go:48`;
   `TestOpen_RefusesToSetJournalMode`, line 88).
 - The dashboard escapes text before it builds markup
-  (`platforms/web/formatters.js:337`). For the daemon error banner, a test
+  (`platforms/web/formatters.js:354`). For the daemon error banner, a test
   feeds in markup and checks that it stays text
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
@@ -374,12 +374,12 @@ L low with tokens on and medium without, I high.
   `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
   not carry what the cost log knows about a subscription account
   (`TestRelayHistoryNeverNamesTheAccount`,
-  `core/cmd/irrlichd/relay_history_test.go:147`), and no label of a session. The
+  `core/cmd/irrlichd/relay_history_test.go:150`), and no label of a session. The
   live session frames do: a session's state names its account, its share of the
   plan (`core/domain/session/session.go:225`) and, where labels are read from
   Herdr panes, those labels (line 258). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
-  `core/cmd/irrlichd/relay_history_test.go:201`), and neither can a newer one whose
+  `core/cmd/irrlichd/relay_history_test.go:204`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
   `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
@@ -589,6 +589,68 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 
+### T11. Text from a confidential project leaves the daemon
+
+L low, I high.
+
+This is about people who list numbers-only folders, for example because of a
+promise to a customer. Without a list, short excerpts of every session are in
+the state that T1 and T7 describe.
+
+- For a covered session the daemon drops the text at the end of each read,
+  before the session is stored, sent or recorded:
+  `core/application/services/metadata_enricher.go:165`. What is left is a fixed
+  list of fields, and a field added later fails a test until someone decides
+  about it (`TestDropText_LeavesNoUnlistedText`,
+  `core/domain/session/numbers_only_test.go:102`; for the ledgers on
+  disk `TestDropText_LeavesNoUnlistedLedgerText`,
+  `core/adapters/outbound/metrics/ledger_text_test.go:41`).
+- A real daemon is run with one listed and one open folder and the same
+  session in each. Every text field holds a marker word. The listed folder's
+  words are in no route, stream, recording, log, stored file, diagnostics
+  bundle, message to a relay or state on a Herdr pane, and the numbers of both
+  sessions are equal
+  (`TestNumbersOnlyFolder_TextReachesNoOutput`,
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:26`).
+- What stays of a session and its subagents after their end is a fixed list of
+  figures with the names of the models
+  (`TestUsageSnapshot_TakesNoUnlistedText`,
+  `core/domain/session/numbers_only_test.go:142`).
+- Doubt counts as covered: a folder that is not known yet, a parent session
+  that cannot be found and a list that cannot be read
+  (`TestNumbersOnlyGate_Reasons`,
+  `core/application/services/numbers_only_test.go:53`).
+- Subfolders, symbolic links, letter case and git worktrees are followed
+  (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:62`). A
+  worktree that cannot be followed to its checkout counts as not known.
+- A session that enters a listed folder and leaves it between two reads is
+  covered as well (`TestDetector_NumbersOnly_VisitWithinOneRead`,
+  `core/application/services/numbers_only_test.go:295`).
+- Text stored before a folder was listed is removed at the next start, before
+  the daemon answers anything (`TestNumbersOnlyFolder_ListedLater`,
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:168`).
+- The state does not depend on the dropped text: over every recorded session in
+  `replaydata`, the state and the numbers are the same with and without it
+  (`TestDropText_ChangesNoVerdictOnRecordedSessions`,
+  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:61`),
+  also when the daemon restarts after every line and has only the ledger to go
+  on (`TestLedgerWithoutText_ChangesNoVerdictAcrossRestarts`,
+  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:122`).
+
+Residual risk: folder, branch and project names, file paths and the ids of tasks
+and tools stay, and a name can say something too. So do the labels that another
+program wrote on the session's Herdr pane (T5): they are not text from the
+conversation, but what they say is up to that program. The usage history that
+goes to a relay (T7) has the covered sessions in it, with project and branch
+name, until *Share history* is turned off. The daemon still reads the transcript
+and holds its text in memory while it does. Older logs, recordings and a relay's
+earlier copy are not cleaned. A visit to a listed folder is missed when it was
+over before the folder was listed, when the link or worktree that led there has
+been deleted since, and when the agent does not write it down (Hermes and
+OpenCode store one folder per session). The marker test uses Claude Code; the
+other agents share the same code after their parsers, and the test over recorded
+sessions covers them, except Aider.
+
 ## Residual risks in short
 
 The handling below is a proposal. The maintainer decides by merging or changing
@@ -605,6 +667,7 @@ it.
 | A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Reduce: Mac downloads must carry the developer's signature. Open: account settings and immutable releases |
 | An update of an action or a dependency could be malicious (T9) | Accept: actions are pinned to commits, and updates come as pull requests |
 | A provider may object to a quota read it does not document (T10) | Accept: off until granted, and the permission text says so. No lawyer has read the terms |
+| Names, paths and Herdr labels of a numbers-only session stay, and older logs and recordings keep their text (T11) | Accept: the documentation says so |
 
 ## Next review
 

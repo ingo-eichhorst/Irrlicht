@@ -73,6 +73,15 @@ struct SessionRowView: View {
 
     private var displayMode: DisplayMode { DisplayMode(rawValue: displayModeRaw) ?? .context }
 
+    /// The row's label, with a lock ahead of it for a numbers-only session
+    /// (#2372). Inside the label's own column, so no other column moves; the
+    /// tooltip says why.
+    private var rowLabelText: Text {
+        let label = Text(session.rowLabel ?? "—")
+        guard session.numbersOnlyNote != nil else { return label }
+        return Text(Image(systemName: "lock.fill")).foregroundColor(.secondary) + Text(" ") + label
+    }
+
     /// ↩ shown next to cost when the session's work was later git-reverted (#373).
     @ViewBuilder private var yieldRevertGlyph: some View {
         if session.yieldState == "reverted" {
@@ -393,7 +402,7 @@ struct SessionRowView: View {
                 // present (subagent count and/or background-agent), so the
                 // context-bar column downstream starts at the same x on every row
                 // regardless of how many badges a row carries.
-                Text(session.rowLabel ?? "—")
+                rowLabelText
                     .font(.system(.caption, design: .monospaced))
                     .foregroundColor(.primary)
                     .lineLimit(1)

@@ -109,13 +109,17 @@ func saveLedger(path string, state tailer.LedgerState) {
 		return
 	}
 	ensureLedgerDir()
+	_ = writeLedger(path, state)
+}
+
+func writeLedger(path string, state tailer.LedgerState) error {
 	data, err := json.Marshal(state)
 	if err != nil {
-		return
+		return err
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
+		return err
 	}
-	_ = os.Rename(tmp, path)
+	return os.Rename(tmp, path)
 }

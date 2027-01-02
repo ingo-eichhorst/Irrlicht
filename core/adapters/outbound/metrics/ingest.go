@@ -119,7 +119,7 @@ func (a *Adapter) PurgeDeadBackgroundProcs(transcriptPath string, outputs []stri
 	}
 	lt.mu.Lock()
 	lt.t.PurgeBackgroundProcs(outputs)
-	saveLedger(lt.lp, lt.t.GetLedgerState())
+	lt.saveLedger()
 	lt.mu.Unlock()
 }
 
@@ -139,6 +139,6 @@ func (a *Adapter) PurgeDeadBackgroundPIDs(transcriptPath string, pids []string) 
 	}
 	lt.mu.Lock()
 	lt.t.PurgeBackgroundProcsByID(pids)
-	saveLedger(lt.lp, lt.t.GetLedgerState())
+	lt.saveLedger()
 	lt.mu.Unlock()
 }

@@ -194,6 +194,7 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 
 		TranscriptPermissionResolvedThisPass: m.TranscriptPermissionResolvedThisPass,
 		PassEventTypes:                       copyStrings(m.PassEventTypes),
+		PassCWDs:                             copyStrings(m.PassCWDs),
 		PassEventCount:                       m.PassEventCount,
 	}
 	// Execution confidence (#737): derived here so live and replay agree.
@@ -226,6 +227,8 @@ func (mc *MetricsConverter) Convert(m *tailer.SessionMetrics) *session.SessionMe
 	markerAuthored := m.TaskQuestion != nil && m.TaskQuestion.Text != ""
 	if markerAuthored {
 		questionSource = m.TaskQuestion.Text
+	}
+	if markerAuthored || (m.TaskQuestion != nil && m.TaskQuestion.TextDropped) {
 		// Only the deliberate irrlicht-question marker feeds the waiting-state
 		// classifier (issue #1138) — not the away_summary recap (a passive
 		// "here's what I was doing" note, not necessarily a question) and not

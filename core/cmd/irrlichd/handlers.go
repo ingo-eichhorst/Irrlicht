@@ -148,10 +148,12 @@ func (c *costAttachCache) clear() { c.put(time.Time{}, outbound.WindowCosts{}) }
 //
 // finished is nil-tolerant too: with none, ?include= adds nothing.
 //
+// standing are the faults that hold until the daemon restarts.
+//
 // ?ref=name:value narrows the costs of the groups and providers to what was
 // spent under those labels (#2373). The list of sessions stays whole: each one
 // has its refs, so a client can filter it.
-func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished *finishedUsage) http.HandlerFunc {
+func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished *finishedUsage, standing ...services.DaemonError) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		refs, err := session.ParseRefFilter(r.URL.Query()["ref"])
 		if err != nil {
@@ -175,9 +177,9 @@ func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, 
 		// Every orchestrator the monitor holds gets its own group (#2148),
 		// in States()' adapter-name order.
 		groups := session.BuildDashboard(sessions, orchMonitor.States()...)
-		resp := sessionsResponse{Groups: groups, Ref: refs.Strings()}
+		resp := sessionsResponse{Groups: groups, DaemonErrors: slices.Clone(standing), Ref: refs.Strings()}
 		if hookHealth != nil {
-			resp.DaemonErrors = services.DaemonErrors(hookHealth())
+			resp.DaemonErrors = append(resp.DaemonErrors, services.DaemonErrors(hookHealth())...)
 		}
 		if tracker != nil {
 			costs := costMaps(tracker, cache, refs)

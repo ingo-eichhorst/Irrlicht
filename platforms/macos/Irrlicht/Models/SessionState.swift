@@ -1238,6 +1238,9 @@ struct SessionState: Identifiable, Codable {
     let launcher: Launcher?     // terminal/IDE that spawned this session (optional)
     let background: BackgroundAgent? // detached background agent marker (#744)
     let yieldState: String?     // yield verdict: "productive"/"reverted"/"unknown" (#373)
+    /// Why the daemon keeps no text of this session (#2372); nil when it does.
+    /// A string rather than an enum, so a reason added later still counts.
+    var numbersOnly: String? = nil
 
     /// The session's share of its subscription (#2369); nil without one.
     var planUsage: PlanUsageInfo? = nil
@@ -1282,13 +1285,27 @@ struct SessionState: Identifiable, Codable {
     }
 
     /// The row label's tooltip (#2210): the full title, the branch and the
-    /// session id, so rows on one branch can be told apart. Mirrors
-    /// `sessionLabelTooltip` in platforms/web/formatters.js.
+    /// session id, so rows on one branch can be told apart. A numbers-only
+    /// session says so, and why. Mirrors `sessionLabelTooltip` in
+    /// platforms/web/formatters.js.
     var rowLabelTooltip: String {
-        [metrics?.sessionTitle, gitBranch, id]
+        [metrics?.sessionTitle, gitBranch, id, numbersOnlyNote]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+
+    /// Explains a session without text (#2372); nil for an ordinary one. The
+    /// tests hold the three clients to platforms/web/snapshots/numbersOnlyNotes.json.
+    var numbersOnlyNote: String? {
+        switch numbersOnly {
+        case nil, "": return nil
+        case "folder": return "Numbers only: its folder is on your numbers-only list"
+        case "parent": return "Numbers only: the session that started it is numbers-only"
+        case "unknown": return "Numbers only: Irrlicht does not know its folder yet"
+        case "settings": return "Numbers only: Irrlicht could not read your numbers-only list"
+        default: return "Numbers only"
+        }
     }
 
     /// Why this session failed, when `state == .error` (#1802).
@@ -1334,6 +1351,7 @@ struct SessionState: Identifiable, Codable {
         case launcher
         case background
         case yieldState = "yield_state"
+        case numbersOnly = "numbers_only"
         case planUsage = "plan_usage"
     }
     
@@ -1379,6 +1397,7 @@ struct SessionState: Identifiable, Codable {
         launcher = try container.decodeIfPresent(Launcher.self, forKey: .launcher)
         background = try container.decodeIfPresent(BackgroundAgent.self, forKey: .background)
         yieldState = try container.decodeIfPresent(String.self, forKey: .yieldState)
+        numbersOnly = try container.decodeIfPresent(String.self, forKey: .numbersOnly)
         planUsage = try container.decodeIfPresent(PlanUsageInfo.self, forKey: .planUsage)
 
         // Handle firstSeen date (unix timestamp format)
@@ -1602,6 +1621,7 @@ struct SessionState: Identifiable, Codable {
             children: newChildren, launcher: launcher,
             yieldState: yieldState
         )
+        copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
         copy.planUsage = planUsage
@@ -1627,6 +1647,7 @@ struct SessionState: Identifiable, Codable {
             // rather than a fifth field this copy could drop.
             yieldState: yieldState
         )
+        copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
         copy.planUsage = planUsage

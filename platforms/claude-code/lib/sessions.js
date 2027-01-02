@@ -72,7 +72,9 @@ export const DETAIL_TEXT_MAX = 200;
 // id (#2210).
 export function sessionDetail(session) {
   const m = metricsOf(session);
-  const { textKind, text } = detailText(m);
+  const { textKind, text } = session?.numbers_only
+    ? { textKind: 'numbers only', text: numbersOnlyNote(session.numbers_only) }
+    : detailText(m);
   return {
     state: session?.state || '',
     elapsed: fmtDuration(m.elapsed_seconds),
@@ -89,6 +91,21 @@ function detailText(m) {
   if (m.question_headline) return { textKind: 'question', text: m.question_headline };
   if (m.last_assistant_text) return { textKind: 'last reply', text: m.last_assistant_text };
   return { textKind: '', text: '' };
+}
+
+// Why a session keeps numbers only (#2372), by the daemon's reason code. The
+// tests hold the three clients to platforms/web/snapshots/numbersOnlyNotes.json.
+const NUMBERS_ONLY_REASONS = {
+  folder: 'its folder is on your numbers-only list',
+  parent: 'the session that started it is numbers-only',
+  unknown: 'Irrlicht does not know its folder yet',
+  settings: 'Irrlicht could not read your numbers-only list',
+};
+
+// numbersOnlyNote explains a session without text. A reason this panel does
+// not know still says that the session has none.
+function numbersOnlyNote(reason) {
+  return Object.hasOwn(NUMBERS_ONLY_REASONS, reason) ? 'Numbers only: ' + NUMBERS_ONLY_REASONS[reason] : 'Numbers only';
 }
 
 // detailCost is the session's estimated cost, or nothing when it reports none.
@@ -110,6 +127,7 @@ export function sessionRow(session, depth, hereSessionId) {
     context: formatPercent(m.context_utilization_percentage),
     model: shortModel(modelOf(session)),
     adapterTag: adapterTag(session),
+    isNumbersOnly: Boolean(session.numbers_only),
     isHere: isHere(session, hereSessionId),
     detail: sessionDetail(session),
   };
