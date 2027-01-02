@@ -136,6 +136,7 @@ type SessionDetector struct {
 	recordQuota    QuotaRecorder              // optional; nil = disabled (#2378)
 	autonomySpans  outbound.AutonomySpanStore // optional; nil = disabled (#1905)
 	historyTracker outbound.HistoryTracker    // optional; nil = disabled
+	transitions    TransitionObserver         // optional; nil = disabled
 	cacheBloat     *CacheBloatDetector        // optional; nil = disabled (#374)
 	hookLiveness   *HookLivenessWatchdog      // optional; nil = disabled (#1368)
 	metrics        outbound.MetricsCollector

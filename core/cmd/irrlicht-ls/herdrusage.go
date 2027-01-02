@@ -171,7 +171,9 @@ func buildUsageDoc(all []*session.SessionState, pane paneRequest, now time.Time)
 		SampledAt: now.UTC().Format(time.RFC3339),
 		Sessions:  []harnessUsage{},
 	}
-	for _, r := range rootsOf(matched) {
+	// The order matters: Factory picks "the first session whose adapter is X"
+	// (SessionUsage::session_for_adapter).
+	for _, r := range session.PaneRoots(matched) {
 		doc.Sessions = append(doc.Sessions, harnessUsageFor(r, descendants(r, childrenOf)))
 	}
 	return doc, nil

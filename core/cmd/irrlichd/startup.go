@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents/codex"
@@ -160,7 +161,8 @@ func sweepZombies(demoMode bool, detector *services.SessionDetector, logger outb
 // permissions (re-apply hook/statusline installs, start watchers) and
 // launches the detection poller. Effects run synchronously so a grant-all
 // daemon (demo/record/test) is fully monitoring before startup proceeds.
-// Returns the cancel func for the shared context; the caller defers it.
+// Returns a func that cancels the shared context and waits for the loop that has
+// something to clear up; the caller defers it.
 // startBackgroundLoopsDeps bundles startBackgroundLoops' dependencies.
 type startBackgroundLoopsDeps struct {
 	Detector     *services.SessionDetector
@@ -191,11 +193,14 @@ type startBackgroundLoopsDeps struct {
 	RoutedAccountSweepers []*services.RoutedAccountSweeper
 	// PaneLabelSweeper gives sessions the labels of their herdr pane (#2373).
 	PaneLabelSweeper *services.PaneLabelSweeper
+	// PaneStateReporter shows each session's state on its herdr pane (#2373).
+	PaneStateReporter *services.PaneStateReporter
 }
 
-func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
+func startBackgroundLoops(deps startBackgroundLoopsDeps) (stop func()) {
 	logger := deps.Logger
 	detectorCtx, detectorCancel := context.WithCancel(context.Background())
+	var paneStateReporting sync.WaitGroup
 	go func() {
 		if err := deps.Detector.Run(detectorCtx); err != nil && err != context.Canceled {
 			logger.LogError("session-detector", "", fmt.Sprintf("detector error: %v", err))
@@ -238,6 +243,11 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		}
 		go deps.AntigravityUsageSweeper.Run(detectorCtx)
 		go deps.PaneLabelSweeper.Run(detectorCtx)
+		paneStateReporting.Add(1)
+		go func() {
+			defer paneStateReporting.Done()
+			deps.PaneStateReporter.Run(detectorCtx)
+		}()
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)
@@ -250,7 +260,11 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		// OpenToolStalled fallback (#488) still covers a down/unreachable daemon.
 	}
 
-	return detectorCancel
+	return func() {
+		detectorCancel()
+		// It takes its tokens off the panes on the way out.
+		paneStateReporting.Wait()
+	}
 }
 
 // shutdown gracefully stops mDNS advertising and the HTTP server, bounded

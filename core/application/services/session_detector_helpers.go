@@ -27,6 +27,9 @@ func (d *SessionDetector) removeFromProjectSessions(sessionID string) {
 	if d.historyTracker != nil {
 		d.historyTracker.Remove(sessionID)
 	}
+	if d.transitions != nil {
+		d.transitions(sessionID, "", "", time.Now())
+	}
 	d.forgetSessionScopedState(sessionID)
 }
 

@@ -38,6 +38,7 @@ type Server struct {
 	refuse  string
 	calls   []string
 	tokens  map[string]map[string]token
+	ahead   time.Duration
 	reports []Report
 }
 
@@ -119,6 +120,17 @@ func (s *Server) Refuse(code string) {
 	defer s.mu.Unlock()
 	s.refuse = code
 }
+
+// Advance moves the server's clock on, so that a test need not wait for tokens
+// to expire.
+func (s *Server) Advance(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ahead += d
+}
+
+// now is the server's clock. Call it with mu held.
+func (s *Server) now() time.Time { return time.Now().Add(s.ahead) }
 
 // Calls returns how many requests for method the server has had.
 func (s *Server) Calls(method string) int {
@@ -237,7 +249,7 @@ func (s *Server) takeReport(id string, r Report) map[string]any {
 	if len(after) > maxPaneTokens {
 		return refusal(id, "metadata_token_limit", "pane metadata may contain at most 32 tokens")
 	}
-	s.putTokens(r.Pane, r.Tokens, time.Now().Add(r.TTL))
+	s.putTokens(r.Pane, r.Tokens, s.now().Add(r.TTL))
 	return map[string]any{"id": id, "result": map[string]any{"type": "ok"}}
 }
 
@@ -259,7 +271,7 @@ func (s *Server) putTokens(pane string, tokens map[string]string, until time.Tim
 func (s *Server) liveTokens(pane string) map[string]string {
 	out := map[string]string{}
 	for name, tok := range s.tokens[pane] {
-		if tok.until.IsZero() || time.Now().Before(tok.until) {
+		if tok.until.IsZero() || s.now().Before(tok.until) {
 			out[name] = tok.value
 		}
 	}
