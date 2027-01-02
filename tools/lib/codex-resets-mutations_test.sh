@@ -12,6 +12,7 @@
 #   C2 grant-all granting the permission; end to end
 #   C3 the daemon offering the row and not starting the sweep
 #   C4 a revoke leaving what is known
+#   C5 a new grant right after a revoke keeping it
 # Phase 2 — the run of codex
 #   R1 the API key of the daemon passed on
 #   R2 another home than the session's
@@ -179,11 +180,21 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "C4 a revoke leaves what is known" \
   "$SWEEP_GO" \
-  $'\t\ts.deps.Resets.Forget()\n' \
-  $'\t\t_ = s.deps.Resets.Forget // mutated (#2380 fixture)\n' \
+  $'\t} else {\n\t\ts.deps.Resets.Forget()\n' \
+  $'\t} else {\n\t\t_ = s.deps.Resets.Forget // mutated (#2380 fixture)\n' \
   "$SERVICES_PKG" \
   "TestCodexResetsSweep_RevokeRemovesAndForgets" \
   'granted again: a shows 2/0, want -'
+
+# C5: the revoke and the new grant came between two ticks.
+assert_go_test_goes_red \
+  "C5 a new grant shows what was known before the revoke" \
+  "$SWEEP_GO" \
+  $'\t\tclear(s.failing)\n\t\ts.deps.Resets.Forget()\n' \
+  $'\t\tclear(s.failing) // mutated (#2380 fixture)\n' \
+  "$SERVICES_PKG" \
+  "TestCodexResetsSweep_ANewGrantStartsAnew" \
+  'revoked and granted within a minute: a shows 2/0, want -'
 
 # ── Phase 2 ─────────────────────────────────────────────────────────────────
 

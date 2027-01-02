@@ -30,9 +30,9 @@ func codexResetsEffects(poller *services.AccountPoller) codexResets {
 // real codex.
 //
 // Start runs nothing: the first run is the sweep's, for an account that a listed
-// Codex session has a reading of. Stop revokes the poller's OpenAI entries, which
-// drops the answers and ends a run that is going on. The sweep takes the resets off
-// the sessions on its next tick.
+// Codex session has a reading of. Stop revokes the poller's OpenAI entries, which ends
+// a run that is going on. The sweep forgets the answers and takes the resets off the
+// sessions on its next tick, also when Start ran again before it.
 func newCodexResets(poller *services.AccountPoller, program codexProgram) codexResets {
 	r := codexResets{poller: poller, program: program, grants: new(atomic.Int64)}
 	r.Start = func() error {
@@ -61,9 +61,9 @@ type codexResets struct {
 const codexResetsSweepInterval = time.Minute
 
 // sweeper builds the sweep over these parts and has detector put what it learns on
-// the sessions, so it must be called before the first transcript pass. Both are gated on the permission as perms reports it, and on the one
-// to read Codex's sessions: without that, nobody looks any more which account a
-// session is on.
+// the sessions, so it must be called before the first transcript pass. Both are gated on
+// the permission as perms reports it, and on the one to read Codex's sessions: without
+// that, nobody looks any more which account a session is on.
 func (r codexResets) sweeper(detector *services.SessionDetector, repo outbound.SessionRepository, perms *services.PermissionService, logger outbound.Logger) *services.CodexResetsSweeper {
 	granted := func() bool {
 		return perms.Granted(codexresets.Name, agent.AccountAPIPermissionKey) && perms.ObserveGranted(codex.AdapterName)

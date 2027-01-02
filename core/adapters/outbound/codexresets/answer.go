@@ -95,9 +95,11 @@ func readable(raw json.RawMessage) []resetJSON {
 	return list
 }
 
-// cleanTitle is title on one line: without control characters, and without the
-// invisible ones that turn the direction of the text around it.
+// cleanTitle is title on one line, with one space between its words: without control
+// characters, and without the invisible ones that turn the direction of the text
+// around it.
 func cleanTitle(title string) string {
+	title = strings.Join(strings.Fields(title), " ") // also at U+2028, a line separator
 	title = strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) || unicode.Is(unicode.Cf, c) {
 			return -1

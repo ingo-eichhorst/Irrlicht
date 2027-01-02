@@ -150,8 +150,8 @@ func failed(reason outbound.QuotaFailureReason, detail string) (outbound.Account
 	return outbound.AccountQuotaResponse{}, &outbound.QuotaError{Reason: reason, Detail: detail}
 }
 
-// NoCredential is the resolver of a source that needs none: codex has the login, and
-// Irrlicht never reads it.
+// NoCredential is the resolver of a source that needs none: codex has the tokens, and
+// Irrlicht never reads them.
 type NoCredential struct{}
 
 // Resolve returns the zero Credential.

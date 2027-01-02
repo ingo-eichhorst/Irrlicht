@@ -46,7 +46,7 @@ type CodexResetsSweeperDeps struct {
 	Resets  *AccountLimitResets
 	Granted func() bool
 	// Grants counts the grants so far. Turning the permission off and on is how a
-	// user asks for a new try, so a failure after a new grant is logged anew.
+	// user asks for a new try, so a new grant forgets what was known and logs anew.
 	Grants   func() int64
 	Adapter  string
 	Log      outbound.Logger
@@ -99,6 +99,7 @@ func (s *CodexResetsSweeper) RunOnce(ctx context.Context) {
 		return
 	}
 	if s.deps.Granted() {
+		s.noteGrant()
 		for account, login := range s.accounts(sessions) {
 			s.poll(ctx, account, login)
 			// A daemon that stops during the run changes nothing.
@@ -113,6 +114,17 @@ func (s *CodexResetsSweeper) RunOnce(ctx context.Context) {
 		if st.Metrics != nil && st.Metrics.RateLimit != nil {
 			s.refresh(st)
 		}
+	}
+}
+
+// noteGrant starts anew when the permission was granted again since the last tick: with
+// nothing known, also when no tick saw the revoke before it, and with a new failure
+// streak.
+func (s *CodexResetsSweeper) noteGrant() {
+	if n := s.deps.Grants(); n != s.grants {
+		s.grants = n
+		clear(s.failing)
+		s.deps.Resets.Forget()
 	}
 }
 
@@ -209,7 +221,7 @@ func (s *CodexResetsSweeper) poll(ctx context.Context, account string, login cod
 	})
 	// A daemon that stops during the run, and a revoke during it, end codex. That is
 	// no failure, and the answer the poller may still hand back is not kept.
-	if ctx.Err() != nil || !s.deps.Granted() {
+	if ctx.Err() != nil || !s.deps.Granted() || s.deps.Grants() != s.grants {
 		return
 	}
 	if err == nil && obs.FailureReason != "" {
@@ -226,13 +238,9 @@ func (s *CodexResetsSweeper) poll(ctx context.Context, account string, login cod
 	s.logOutcome(account, err)
 }
 
-// logOutcome logs err once per account and failure streak. A new grant starts a new
-// streak. The line does not name the account.
+// logOutcome logs err once per account and failure streak. The line does not name the
+// account.
 func (s *CodexResetsSweeper) logOutcome(account string, err error) {
-	if n := s.deps.Grants(); n != s.grants {
-		s.grants = n
-		clear(s.failing)
-	}
 	if err != nil && !s.failing[account] {
 		s.deps.Log.LogInfo(logComponentCodexResetsSweep, "", "no current limit resets for a Codex account: "+err.Error())
 	}

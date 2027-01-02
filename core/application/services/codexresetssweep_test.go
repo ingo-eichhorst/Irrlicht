@@ -304,6 +304,20 @@ func TestCodexResetsSweep_RevokeRemovesAndForgets(t *testing.T) {
 	s.expect("granted again", 2, "-")
 }
 
+// TestCodexResetsSweep_ANewGrantStartsAnew, also when no tick saw the revoke before it.
+func TestCodexResetsSweep_ANewGrantStartsAnew(t *testing.T) {
+	s := newResetsSweep(t, codexSession("a", "home", "one"))
+	s.tick()
+	s.expect("granted", 1, "2/0")
+	s.deps.Poller.Revoke(session.ProviderOpenAI)
+	s.grants++
+	s.answer = func(context.Context, string, int) (string, error) {
+		return "", &outbound.QuotaError{Reason: outbound.QuotaFailureProvider}
+	}
+	s.tick()
+	s.expect("revoked and granted within a minute", 2, "-")
+}
+
 // TestCodexResetsSweep_RevokeDuringTheRun ends it and shows nothing of it.
 func TestCodexResetsSweep_RevokeDuringTheRun(t *testing.T) {
 	s := newResetsSweep(t, codexSession("a", "home", "one"))

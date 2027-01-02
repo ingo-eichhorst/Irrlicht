@@ -164,7 +164,8 @@ func TestProgram_SendsTheClosedList(t *testing.T) {
 
 // TestNoProductCodeNamesTheMethodThatUsesAReset: a used reset cannot be given back, so
 // nothing that ships, and no script here, may name the method. The scan covers the
-// product's source, the tools and the sites, and not this file, which names it.
+// product's source, the tools, the site and the scripts that drive real agents, and not
+// this file, which names it.
 func TestNoProductCodeNamesTheMethodThatUsesAReset(t *testing.T) {
 	forbidden := regexp.MustCompile(`(?i)reset[_-]?credits?["'/_. ]*consume|consume[_-]?account[_-]?rate[_-]?limit`)
 	if !forbidden.MatchString("account/rateLimitResetCredit/consume") || !forbidden.MatchString("ConsumeAccountRateLimitResetCreditParams") {
@@ -172,18 +173,18 @@ func TestNoProductCodeNamesTheMethodThatUsesAReset(t *testing.T) {
 	}
 	root := filepath.Join("..", "..", "..", "..")
 	read := map[string]int{}
-	for _, tree := range []string{"core", "platforms", "tools", "site"} {
+	for _, tree := range []string{"core", "platforms", "tools", "site", filepath.Join("replaydata", "agents")} {
 		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.IsDir() {
-				if slices.Contains([]string{"node_modules", ".build", ".vscode-test", "bin"}, d.Name()) {
+				if slices.Contains([]string{"node_modules", ".build", ".vscode-test", "bin", "recordings"}, d.Name()) {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if !slices.Contains([]string{".go", ".js", ".mjs", ".ts", ".tsx", ".swift", ".sh", ".html", ".json"}, filepath.Ext(path)) ||
+			if !slices.Contains([]string{".go", ".js", ".mjs", ".ts", ".tsx", ".swift", ".sh", ".py", ".html", ".json"}, filepath.Ext(path)) ||
 				strings.HasSuffix(path, filepath.Join("codexresets", "program_test.go")) {
 				return nil
 			}
@@ -278,29 +279,41 @@ func TestProgram_NothingRunsWithoutALoginOrAProgram(t *testing.T) {
 // TestProgram_IsBounded: a codex that hangs is ended at the time limit, before its
 // answer or after it. An answer that came is not lost with it.
 func TestProgram_IsBounded(t *testing.T) {
+	const hang = ": > 'DIR/hung'; exec sleep 300;"
 	for name, c := range map[string]struct {
 		onCount string
 		answers bool
 	}{
-		"before the answer": {"exec sleep 60", false},
-		"after the answer":  {say(strings.Replace(countAnswer, `"availableCount":2`, `"availableCount":0`, 1)) + "; exec sleep 60", true},
+		"before the answer": {hang, false},
+		"after the answer":  {say(strings.Replace(countAnswer, `"availableCount":2`, `"availableCount":0`, 1)) + "; " + hang, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			codex, dir := fakeCodex(t, say(helloAnswer), c.onCount, "")
-			codex.Timeout = 5 * time.Second // the script has to get as far as the hang
-			start := time.Now()
-			body, err := fetch(context.Background(), codex)
-			if took := time.Since(start); took > 40*time.Second {
-				t.Errorf("a hanging codex was waited for %s", took)
+			// A busy host can take seconds to start the script. A limit that came before
+			// the hang says nothing about it, so the next one is longer. The last one is
+			// judged whatever happened.
+			for limit := 5 * time.Second; ; limit *= 2 {
+				codex, dir := fakeCodex(t, say(helloAnswer), c.onCount, "")
+				codex.Timeout = limit
+				start := time.Now()
+				body, err := fetch(context.Background(), codex)
+				took := time.Since(start)
+				_, hung := os.Stat(filepath.Join(dir, "hung"))
+				if limit < 40*time.Second && (hung != nil || c.answers && err != nil) {
+					continue
+				}
+				if hung != nil || took > limit+30*time.Second {
+					t.Errorf("codex was ended after %s with a limit of %s (%v)", took, limit, hung)
+				}
+				if c.answers != (body != "") || c.answers != (err == nil) {
+					t.Errorf("body = %q, %v", body, err)
+				}
+				if !c.answers {
+					requireFailure(t, err, outbound.QuotaFailureTimeout, "")
+				}
+				requireGone(t, "codex", processIn(t, filepath.Join(dir, "pid")))
+				return
 			}
-			if c.answers != (body != "") || c.answers != (err == nil) {
-				t.Errorf("body = %q, %v", body, err)
-			}
-			if !c.answers {
-				requireFailure(t, err, outbound.QuotaFailureTimeout, "")
-			}
-			requireGone(t, "codex", processIn(t, filepath.Join(dir, "pid")))
 		})
 	}
 }

@@ -230,14 +230,14 @@ L low, I high.
   this permission (`TestAntigravityPlan_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/antigravityusage_effects_test.go:270`).
 - `codex` is run for the open limit resets of a subscription, and Irrlicht reads no
-  login for it: `codex` asks OpenAI itself. A used reset cannot be given back, so
+  token for it: `codex` asks OpenAI itself. A used reset cannot be given back, so
   what Irrlicht can send is a closed list of four messages
   (`core/adapters/outbound/codexresets/messages.go:17`;
   `TestProgram_SendsTheClosedList`,
   `core/adapters/outbound/codexresets/program_test.go:132`), and nothing in the
   product names the method that uses one
-  (`TestNoProductCodeNamesTheMethodThatUsesAReset`, line 168). `codex` is found
-  like `agy` (`TestInstalledCodex_LooksInFixedFoldersOnly`, line 353) and gets the
+  (`TestNoProductCodeNamesTheMethodThatUsesAReset`, line 169). `codex` is found
+  like `agy` (`TestInstalledCodex_LooksInFixedFoldersOnly`, line 390) and gets the
   same fixed list of environment variables with the session's `CODEX_HOME`
   (`TestProgram_RunsTheOneCommand`, line 84). It never runs for a home that is not
   signed in to the account it is asked about
@@ -246,7 +246,7 @@ L low, I high.
   another account is refused (`TestCodexLimitResets_AnotherAccountsAnswerIsRefused`,
   `core/cmd/irrlichd/codexresets_effects_test.go:327`). Nothing it prints is in an
   error (`TestProgram_FailuresAreClassifiedAndRepeatNothing`,
-  `core/adapters/outbound/codexresets/program_test.go:208`). Only a person can grant
+  `core/adapters/outbound/codexresets/program_test.go:209`). Only a person can grant
   this permission (`TestCodexLimitResets_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/codexresets_effects_test.go:347`).
 - The cookie query selects the named cookies and nothing else

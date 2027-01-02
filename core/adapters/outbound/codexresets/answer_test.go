@@ -111,8 +111,9 @@ func TestAnswer_Unknown(t *testing.T) {
 func TestCleanTitle(t *testing.T) {
 	for given, want := range map[string]string{
 		"Full reset (Weekly + 5 hr)":       "Full reset (Weekly + 5 hr)",
-		"  a\tb\r\nc\x00\x1b[31m ":         "abc[31m",
+		"  a\tb\r\nc\x00\x1b[31m ":         "a b c[31m",
 		"left\u202eright\u200b":            "leftright",
+		"Full\u2028reset\n(weekly)\u00a0":  "Full reset (weekly)",
 		strings.Repeat("ä", 79) + "bc":     strings.Repeat("ä", 79) + "b",
 		"\n":                               "",
 		strings.Repeat("x", 80) + "\u0007": strings.Repeat("x", 80),

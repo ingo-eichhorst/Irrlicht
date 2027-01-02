@@ -25,7 +25,8 @@ const (
 		"then at most once an hour while a session of the account was active in the last 10 minutes, and otherwise at most every 12 hours. " +
 		"The same goes after a failure. It never runs for a folder that is not signed in with ChatGPT. " +
 		"One run takes a second or two: codex asks OpenAI for your usage, and asks a second time for the expiry dates if a reset is open. " +
-		"Irrlicht sends no request of its own and never reads your login. codex may renew its login and update its own files in CODEX_HOME while it runs. " +
+		"Irrlicht sends no request of its own. Of Codex's login file it reads only which account is signed in, as the permission to read " +
+		"Codex's session transcripts says, and never a token. codex may renew its login and update its own files in CODEX_HOME while it runs. " +
 		"No prompt is sent and no session is started. " +
 		"Of the answer Irrlicht keeps the number of open resets and the status, title and expiry date of each, and drops everything else. " +
 		"The account id in the answer is compared with the one of your session, and an answer about another account is refused. " +
