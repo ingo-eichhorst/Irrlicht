@@ -304,6 +304,12 @@ type SessionDetector struct {
 	// it did before.
 	hookTurnEnds map[string]HookTurnEnd
 
+	// statuslineSeenAt holds, per session, the time of the last quota reading that
+	// Claude Code's statusline gave (sessionID → SampledAt, int64). An unchanged one
+	// is not saved with the session, so a statusline without a quota finds here when
+	// the last known reading was seen. In memory only.
+	statuslineSeenAt sync.Map
+
 	// bgLiveProbe answers "does this session still have a live background
 	// process?" from its output-file paths. Defaults to anyLiveOutputWriter
 	// (lsof); tests override it. See issue #445.

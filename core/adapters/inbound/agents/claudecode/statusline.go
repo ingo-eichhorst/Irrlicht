@@ -2,8 +2,7 @@
 // statusline JSON. Claude Code is configured (via settings.json's
 // statusLine.command) to pipe the statusline payload to a curl that POSTs
 // here. The handler extracts rate_limits (subscription quota data only
-// available to Claude.ai Pro/Max users) and pushes the snapshot through
-// to the tailer for the matching session.
+// available to Claude.ai Pro/Max users) and sends the reading to the session detector.
 //
 // Statusline JSON shape (Pro/Max account):
 //
@@ -16,8 +15,9 @@
 //	  }
 //	}
 //
-// API-key users, Bedrock, and Vertex don't get the rate_limits block — the
-// handler passes that on as a report without a quota.
+// An absent block can be normal for API keys, Bedrock and Vertex. The handler
+// passes that on as a report without a quota. An existing reading stays, marked
+// as last known, until another sample arrives.
 package claudecode
 
 import (
@@ -55,12 +55,11 @@ type statuslineWindow struct {
 	ResetsAt       int64   `json:"resets_at"`
 }
 
-// RateLimitIngester is the narrow interface the statusline handler depends
-// on. A nil snap is a tick without a rate_limits block. Satisfied by
-// outbound.MetricsCollector — broken out so tests can supply a fake without
-// depending on the broader port surface.
-type RateLimitIngester interface {
-	IngestRateLimit(transcriptPath string, snap *session.RateLimitSnapshot)
+// StatuslineReceiver validates and publishes a complete statusline update. A nil
+// snap is a tick without a rate_limits block.
+// The detector implements this so the cache and saved session change together.
+type StatuslineReceiver interface {
+	ReceiveClaudeStatusline(sessionID, transcriptPath string, snap *session.RateLimitSnapshot) bool
 }
 
 // logComponentStatuslineReceiver is the Logger component tag for the
@@ -70,8 +69,8 @@ const logComponentStatuslineReceiver = "statusline-receiver"
 // NewStatuslineHandler returns the HTTP handler for
 // POST /api/v1/hooks/claudecode/statusline. The handler returns 200 with an
 // empty body on success; on bad input or missing transcript_path it returns
-// the appropriate 4xx. It never blocks: target.IngestRateLimit is a no-op
-// when the session hasn't been seen yet, so the handler returns immediately.
+// the appropriate 4xx. It acknowledges rejected or untracked updates without
+// changing a session. A tracked update is saved and broadcast by the detector.
 //
 // The returned hookjson.HookHandler is an http.Handler carrying the confiner it
 // guards caller-supplied transcript paths with (issue #1390).
@@ -79,7 +78,7 @@ const logComponentStatuslineReceiver = "statusline-receiver"
 // gate is the consent check for the "statusline" permission; while not
 // granted the payload is dropped with 200. A nil gate means no gating —
 // used by tests.
-func NewStatuslineHandler(target RateLimitIngester, gate ConsentGranter, log outbound.Logger) hookjson.HookHandler {
+func NewStatuslineHandler(target StatuslineReceiver, gate ConsentGranter, log outbound.Logger) hookjson.HookHandler {
 	return hookjson.NewHandler(transcriptConfiner(),
 		hookjson.RequireConsent(gate, AdapterName, PermissionKeyStatusline),
 		func(consent hookjson.Consent, c *hookjson.PathConfiner, w http.ResponseWriter, r *http.Request) {
@@ -91,34 +90,20 @@ func NewStatuslineHandler(target RateLimitIngester, gate ConsentGranter, log out
 // the returned closure so the constructor reads like its two siblings in
 // hooks.go and the branching isn't counted at the closure's extra nesting
 // depth.
-func serveStatuslineRequest(target RateLimitIngester, consent hookjson.Consent, log outbound.Logger, confiner *hookjson.PathConfiner, w http.ResponseWriter, r *http.Request) {
+func serveStatuslineRequest(target StatuslineReceiver, consent hookjson.Consent, log outbound.Logger, confiner *hookjson.PathConfiner, w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// The ONE permission this receiver acts under, and the whole of what it
-	// declares (issue #1488). It owes no "transcripts" consent: the path it
-	// forwards is a map key for metrics.IngestRateLimit, never opened — #1466
-	// is about the READ, and there is none here. Because the set is published
-	// on the handler, that judgement is now stated in one place and the
-	// contract grades exactly it.
+	// The statusline permission covers the feed. Use the confined path to
+	// identify the session without opening its transcript (#1466, #1488).
 	if !consent.Granted(PermissionKeyStatusline) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 
-	// The statusline endpoint sits on the same local, unauthenticated mux
-	// as the hook receivers and takes the same caller-supplied path, so it
-	// is confined by the same rule (issue #1361). Its sink is a map lookup
-	// rather than an open, so this is not an arbitrary-read guard — it is
-	// what keeps this receiver keying the tailer map with the SAME spelling
-	// the hook receiver now uses. Two spellings of one file are two
-	// sessions, and the rate-limit snapshot would land on neither.
-	//
-	// This is the receiver #1361's first cut forgot, three lines from the one
-	// it was fixing. Going through DecodeConfined is what makes forgetting it
-	// a build failure rather than a review catch (issue #1389).
+	// Match the path spelling the hook receiver uses (TestStatuslinePathConfined).
 	var payload statuslinePayload
 	if !hookjson.DecodeConfined(w, r, log, logComponentStatuslineReceiver, consent, confiner, &payload,
 		func(p *statuslinePayload) string { return p.TranscriptPath },
@@ -130,13 +115,16 @@ func serveStatuslineRequest(target RateLimitIngester, consent hookjson.Consent, 
 
 	sessionID := sessionIDFromTranscriptPath(transcriptPath)
 	snap := statuslineToSnapshot(payload.RateLimits)
-	target.IngestRateLimit(payload.TranscriptPath, snap)
-	if snap == nil {
+	accepted := target.ReceiveClaudeStatusline(sessionID, transcriptPath, snap)
+	message := "discarded statusline update"
+	switch {
+	case snap == nil:
 		// API-key / Bedrock / Vertex users, or a subscription before its first answer.
-		log.LogInfo(logComponentStatuslineReceiver, sessionID, "received statusline tick with no rate_limits block")
-	} else {
-		log.LogInfo(logComponentStatuslineReceiver, sessionID, "ingested rate-limit snapshot")
+		message = "received statusline tick with no rate_limits block"
+	case accepted:
+		message = "accepted rate-limit snapshot"
 	}
+	log.LogInfo(logComponentStatuslineReceiver, sessionID, message)
 	w.WriteHeader(http.StatusOK)
 }
 

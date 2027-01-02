@@ -125,15 +125,17 @@ type BashOutputPoll struct {
 // adapter glue (core/adapters/outbound/metrics) converts to the domain type
 // at the same boundary it converts Task and SubagentCompletion.
 //
-// Only the identity-stamp subset of session.RateLimitSnapshot's issue #1994
-// additive fields is mirrored here — Provider, ObservationSource,
-// AttributionEvidence, AttributionQuality, QuotaScope and QuotaID — because
-// those are the only ones a parser in this package stamps today
-// (codex/parser_ratelimit.go). The rest (Product, ConfirmedAccountRef,
-// LastSuccessAt, LastAttemptAt, RetrievalFailure) have no producer on this side
-// of the boundary yet; add them here when one exists rather than mirroring
-// unused fields speculatively.
+// Of session.RateLimitSnapshot's additive fields (issue #1994) it has the identity
+// stamp, which a transcript parser sets too (codex/parser_ratelimit.go), and the
+// statusline's last-known marker, which has to outlive a transcript refresh
+// (TestStatuslineFailureSurvivesMetricsRefresh). Product and ConfirmedAccountRef
+// are not here: the detector binds the account after converting back to the domain
+// type.
 type RateLimitSnapshot struct {
+	LastSuccessAt    int64
+	LastAttemptAt    int64
+	RetrievalFailure string
+
 	Windows     []RateLimitWindow
 	PlanType    string
 	Credits     *CreditsSnapshot
