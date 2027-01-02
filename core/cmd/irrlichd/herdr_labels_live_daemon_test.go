@@ -14,6 +14,7 @@ import (
 	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
+	"irrlicht/core/ports/outbound"
 )
 
 // TestDaemonTakesLabelsFromTheHerdrPane is #2373's first part on a built
@@ -98,11 +99,15 @@ func TestRefFilterNarrowsTheNumbersOfBothRoutes(t *testing.T) {
 	}
 	seedCostRows(t, dir, "demo", []map[string]any{row(5000, 1, ""), row(4000, 3, "one"), row(3000, 7, "two")})
 	tracker := filesystem.NewCostTrackerWithDir(dir)
+	// No account here has a price, so the plan basis says the same.
+	tracker.SetPlanPrices(func() outbound.PlanPricer {
+		return func(string, int64) (float64, bool) { return 0, false }
+	})
 	repo := filesystem.NewWithDir(t.TempDir())
 	if err := repo.Save(&session.SessionState{SessionID: "s", ProjectName: "demo", State: session.StateReady, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	sessions := handleGetSessions(repo, services.NewOrchestratorMonitor(nil, services.NewPushService(), nil), tracker, nil, nil, nil)
+	sessions := handleGetSessions(&costAttachCache{}, repo, services.NewOrchestratorMonitor(nil, services.NewPushService(), nil), tracker, nil, nil, nil)
 	for filter, want := range map[string]float64{"": 6, "ref=owner_run:one": 2, "ref=owner_run:two": 4, "ref=owner_run:three": 0} {
 		_, history := doHistory(t, tracker, "chart=cost&range=day&"+filter)
 		if got := history.Total; got != want {
@@ -119,6 +124,9 @@ func TestRefFilterNarrowsTheNumbersOfBothRoutes(t *testing.T) {
 		}
 		if got := resp.Groups[0].Costs["day"]; got != want {
 			t.Errorf("sessions with %q: the project cost %v USD, want %v", filter, got, want)
+		}
+		if got := resp.Groups[0].PlanCosts["day"]; got != want {
+			t.Errorf("sessions with %q: the project cost %v USD on the plan basis, want %v", filter, got, want)
 		}
 		if got := resp.ProviderCosts["anthropic"]["day"]; got != want {
 			t.Errorf("sessions with %q: the provider cost %v USD, want %v", filter, got, want)

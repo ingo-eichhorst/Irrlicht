@@ -42,6 +42,12 @@ func (d *SessionDetector) refreshSubagentSummary(state *session.SessionState) {
 	if err != nil {
 		children = nil
 	}
+	d.summarizeSubagents(state, children)
+}
+
+// summarizeSubagents is refreshSubagentSummary for a caller that has listed the
+// sessions already.
+func (d *SessionDetector) summarizeSubagents(state *session.SessionState, children []*session.SessionState) {
 	state.Subagents = session.ComputeSubagentSummary(state, children)
 	session.ApplySubagentTaskEstimate(state, children, d.nowFn())
 }

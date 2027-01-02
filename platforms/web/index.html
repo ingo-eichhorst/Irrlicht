@@ -70,6 +70,17 @@
           <span class="settings-hint">Display the per-session running cost in each row. Click the figure to switch to an estimated CO2 footprint.</span>
         </span>
       </label>
+      <label class="settings-select-row">
+        <span class="settings-label-text">
+          <span class="settings-title">Cost of subscription sessions</span>
+          <span class="settings-hint">A session on a subscription costs the share of the plan it used, an estimate. It keeps its API token price until you enter the monthly price of the plan below.</span>
+        </span>
+        <select data-setting="subscriptionCostBasis">
+          <option value="plan">Share of plan price</option>
+          <option value="api">API token price</option>
+        </select>
+      </label>
+      <div id="settings-plan-prices"></div>
 
       <h2>Permissions</h2>
       <div class="settings-action-row">

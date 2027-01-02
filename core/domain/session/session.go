@@ -219,6 +219,11 @@ type SessionState struct {
 	// while consent was granted; the daemon drops it when consent is withdrawn.
 	AccountBinding *AccountBinding `json:"account_binding,omitempty"`
 
+	// PlanUsage is the share of its subscription this session has used (issue
+	// #2369). Set while AccountBinding names an account that has given a quota
+	// reading; services.PlanUsageTracker owns the value.
+	PlanUsage *PlanUsage `json:"plan_usage,omitempty"`
+
 	// PID of the Claude Code process that owns this session (set on SessionStart).
 	PID int `json:"pid,omitempty"`
 

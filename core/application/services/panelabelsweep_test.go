@@ -97,9 +97,9 @@ func (r *labelRig) want(when, id string, labels map[string]string) {
 func (r *labelRig) spentUnder(filter session.RefFilter) float64 {
 	r.t.Helper()
 	windows := map[string]int64{"day": 86400}
-	byProject, _, err := r.costs.RefCostsInWindows(windows, filter)
+	costs, err := r.costs.RefCostsInWindows(windows, filter)
 	if filter == nil {
-		byProject, _, err = r.costs.CostsInWindows(windows)
+		costs, err = r.costs.CostsInWindows(windows)
 	}
 	if err != nil {
 		r.t.Fatal(err)
@@ -108,7 +108,7 @@ func (r *labelRig) spentUnder(filter session.RefFilter) float64 {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if a, b := byProject["day"]["demo"], series.Totals["demo"]; math.Abs(a-b) > 1e-9 {
+	if a, b := costs.ByProject["day"]["demo"], series.Totals["demo"]; math.Abs(a-b) > 1e-9 {
 		r.t.Errorf("under %v the window says %v and the series %v", filter, a, b)
 	}
 	return series.Totals["demo"]
@@ -283,16 +283,16 @@ func TestRefCostsGoToTheProviderTheSessionHasNow(t *testing.T) {
 		}
 	}
 	windows := map[string]int64{"day": 86400}
-	_, all, err := r.costs.CostsInWindows(windows)
+	all, err := r.costs.CostsInWindows(windows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, labelled, err := r.costs.RefCostsInWindows(windows, session.RefFilter{"owner_run": "one"})
+	labelled, err := r.costs.RefCostsInWindows(windows, session.RefFilter{"owner_run": "one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all["day"]) != 1 || !maps.Equal(all["day"], labelled["day"]) {
-		t.Errorf("by provider: %v under a label that every row has, %v without", labelled["day"], all["day"])
+	if want, got := all.ByProvider["day"], labelled.ByProvider["day"]; len(want) != 1 || !maps.Equal(want, got) {
+		t.Errorf("by provider: %v under a label that every row has, %v without", got, want)
 	}
 }
 

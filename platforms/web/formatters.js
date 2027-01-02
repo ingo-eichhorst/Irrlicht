@@ -1,4 +1,5 @@
 import { displaySessionId } from './sessionIdentity.js';
+import { planAmount, sessionCost } from './planCost.js';
 
 // formatters.js — pure, stateless presentation helpers shared by row
 // rendering and the quota chips: duration/cost/token/percentage text,
@@ -75,14 +76,25 @@ export function co2TierTitle(tier) {
   return 'Estimated CO2e — no public per-model figure exists for this model, so a cross-model fallback average is used. Not a live measurement.';
 }
 
+// figureText is the text of a cost figure from planCost.js: a share of a plan
+// shows its 0, an API token cost of 0 shows nothing.
+export function figureText(cost) {
+  return cost.isShare ? planAmount(cost.usd) : formatCost(cost.usd);
+}
+
 // costCellDisplay resolves the per-session row's cost/CO2 slot (issue #829)
 // to its text + tooltip for the given display mode, keeping the mode
 // branching out of updateSessionRow's already-large row-rendering function.
-export function costCellDisplay(metrics, mode) {
+// In cost mode `planUsage` and `basis` decide which figure it is (#2369).
+export function costCellDisplay(metrics, mode, planUsage, basis) {
   if (mode === 'co2') {
     return { text: formatCO2(metrics.estimated_co2_grams), title: co2TierTitle(metrics.co2_tier) };
   }
-  return { text: formatCost(metrics.estimated_cost_usd), title: 'Click to show CO2 estimate' };
+  const cost = sessionCost(metrics.estimated_cost_usd, planUsage, basis);
+  return {
+    text: figureText(cost),
+    title: cost.note + ' Click to show CO2 estimate.',
+  };
 }
 
 export function fmtDuration(secs) {

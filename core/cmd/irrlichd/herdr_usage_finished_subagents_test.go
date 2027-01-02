@@ -233,7 +233,7 @@ func int64Is(p *int64, want int64) bool {
 func (f *fsuFixture) herdrUsageRootForPaneA(t *testing.T) fsuRoot {
 	push := services.NewPushService()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(f.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, f.store))
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, f.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, f.store))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
@@ -262,7 +262,7 @@ func TestHandleGetSessions_FinishedSubagentsOnlyOnRequest(t *testing.T) {
 	store := filesystem.NewFinishedSubagentStoreWithDir(dir)
 	store.Retain(session.FinishedSubagent{SessionID: "gone", ParentSessionID: "root", FinishedAt: time.Now().Unix()})
 	push := services.NewPushService()
-	h := handleGetSessions(filesystem.NewWithDir(t.TempDir()), services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, store)
+	h := handleGetSessions(&costAttachCache{}, filesystem.NewWithDir(t.TempDir()), services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, store)
 
 	get := func(target string) map[string]json.RawMessage {
 		rec := httptest.NewRecorder()

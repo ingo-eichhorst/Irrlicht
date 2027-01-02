@@ -38,6 +38,29 @@ type SeriesQuery struct {
 	// refs do not match still moves its session's baseline, because a session's
 	// refs can change while it runs (#2373).
 	Refs session.RefFilter
+	// PlanBasis measures the cost metric on the plan basis (issue #2369): the
+	// share of a subscription's price wherever a session has one. Tokens and
+	// CO2 ignore it, and so does a tracker without a PlanPricer.
+	PlanBasis bool
+}
+
+// PlanPricer returns the monthly price of a subscription account at a Unix
+// time. account is session.PlanAccount.Key, "" for a row without one. ok is
+// false when no price is known.
+//
+// It defines the plan basis: between two rows of a session counts the share of
+// the plan used since, at the later row's price, plus the API token cost since
+// that no share covers (session.PlanUsage.UncoveredUSD); where ok is false, the
+// whole API token cost.
+type PlanPricer func(account string, at int64) (monthlyUSD float64, ok bool)
+
+// WindowCosts is CostTracker.CostsInWindows' answer: USD per timeframe and
+// key. PlanByProject is ByProject on the plan basis, nil while no plan price
+// is known.
+type WindowCosts struct {
+	ByProject     map[string]map[string]float64
+	ByProvider    map[string]map[string]float64
+	PlanByProject map[string]map[string]float64
 }
 
 // TokenSplit holds the window's aggregate token throughput broken down by kind,
@@ -64,6 +87,9 @@ type CostSeriesResult struct {
 	ByKey         map[string][]float64 `json:"by_key"`
 	Totals        map[string]float64   `json:"totals"`
 	TokenSplit    *TokenSplit          `json:"token_split,omitempty"`
+	// APITotals is Totals at the API token cost. Set on the plan basis while a
+	// plan price is known, nil otherwise (issue #2369).
+	APITotals map[string]float64 `json:"api_totals,omitempty"`
 }
 
 // CostTracker persists per-session cost/token snapshots so clients can query
@@ -73,8 +99,9 @@ type CostTracker interface {
 	// RecordSnapshot appends a snapshot row for the session if either
 	// estimated cost or any cumulative token count has changed since the
 	// last stored row for that session, and at least a minimum debounce
-	// interval has elapsed. Implementations may no-op when state lacks
-	// metrics or a project name.
+	// interval has elapsed. A changed share of a subscription (PlanUsage) is
+	// written at once. Implementations may no-op when state lacks metrics or a
+	// project name.
 	RecordSnapshot(state *session.SessionState) error
 
 	// FlushSnapshot is RecordSnapshot without the debounce interval. It is for
@@ -83,15 +110,27 @@ type CostTracker interface {
 	FlushSnapshot(state *session.SessionState) error
 
 	// RefCostsInWindows is CostsInWindows for what was spent under the refs of
-	// filter.
-	RefCostsInWindows(windowSeconds map[string]int64, filter session.RefFilter) (byProject, byProvider map[string]map[string]float64, err error)
+	// filter. A share of a subscription counts under the refs the session has
+	// when the share comes in, which is after the cost that caused it.
+	RefCostsInWindows(windowSeconds map[string]int64, filter session.RefFilter) (WindowCosts, error)
+
+	// RecordPlanUsage appends a row for a session the daemon has already
+	// removed, which got a share of its subscription afterwards (issue #2369).
+	// Everything but the plan usage repeats the session's last row; without one
+	// it is a no-op.
+	RecordPlanUsage(sessionID string, usage session.PlanUsage) error
+
+	// PlanUsageOf returns what the rows of an earlier run say state has used of
+	// its subscription, nil when they name none (issue #2369). The API token
+	// cost state has added since the last of them counts as uncovered.
+	PlanUsageOf(state *session.SessionState) (*session.PlanUsage, error)
 
 	// CostsInWindows returns per-timeframe cost maps in a single pass over
 	// each cost file. The returned map keys mirror the caller-supplied
-	// windowSeconds keys. byProject keys each inner map by projectName;
-	// byProvider keys by billing provider ("anthropic"/"openai"), excluding
-	// rows with no known provider. Both axes come from one scan.
-	CostsInWindows(windowSeconds map[string]int64) (byProject, byProvider map[string]map[string]float64, err error)
+	// windowSeconds keys. ByProject keys each inner map by projectName;
+	// ByProvider keys by billing provider ("anthropic"/"openai"), with ""
+	// for rows with no known provider. All axes come from one scan.
+	CostsInWindows(windowSeconds map[string]int64) (WindowCosts, error)
 
 	// CostSeries returns a downsampled incremental time series over the query's
 	// [Start, End) window, bucketed into BucketSeconds-wide buckets and keyed by

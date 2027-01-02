@@ -173,7 +173,7 @@ func serveNonCostHistoryChart(w http.ResponseWriter, r *http.Request, hq history
 		serveHistoryAutonomyDurationChart(w, deps.autonomy, hq.rangeKey, hq.seriesQuery.BucketSeconds, hq.start, hq.end)
 	case "yield":
 		// A per-project aggregate over completed sessions, not a time series (#373).
-		writeHistoryJSON(w, buildYieldResponse(hq.rangeKey, hq.group, hq.start, hq.end, deps.sessions))
+		writeHistoryJSON(w, buildYieldResponse(hq.rangeKey, hq.group, hq.start, hq.end, hq.seriesQuery.PlanBasis, deps.sessions))
 	case "dora":
 		// A per-project period summary computed from git on request (#951).
 		serveHistoryDoraChart(r.Context(), w, deps.git, deps.sessions, r.URL.Query().Get("project"), hq)

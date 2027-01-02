@@ -99,8 +99,8 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
-| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:727` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:354` |
+| **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:729` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:358` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:182`, line 174 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
 | **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/hostcheck.go:40`, line 32 |
@@ -134,7 +134,7 @@ tool checks every log line.
 
 They are still personal data. They hold session ids, process ids, project names,
 project folders and other file paths
-(`core/application/services/session_detector_seed.go:144`), names of tools
+(`core/application/services/session_detector_seed.go:147`), names of tools
 an agent used, the relay address and the computer's name.
 
 The diagnostics bundle contains the newest part of the log, up to 10 MiB

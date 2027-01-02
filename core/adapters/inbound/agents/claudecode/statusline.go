@@ -17,7 +17,7 @@
 //	}
 //
 // API-key users, Bedrock, and Vertex don't get the rate_limits block — the
-// handler simply records nothing in that case.
+// handler passes that on as a report without a quota.
 package claudecode
 
 import (
@@ -56,8 +56,9 @@ type statuslineWindow struct {
 }
 
 // RateLimitIngester is the narrow interface the statusline handler depends
-// on. Satisfied by outbound.MetricsCollector — broken out so tests can
-// supply a fake without depending on the broader port surface.
+// on. A nil snap is a tick without a rate_limits block. Satisfied by
+// outbound.MetricsCollector — broken out so tests can supply a fake without
+// depending on the broader port surface.
 type RateLimitIngester interface {
 	IngestRateLimit(transcriptPath string, snap *session.RateLimitSnapshot)
 }
@@ -129,15 +130,13 @@ func serveStatuslineRequest(target RateLimitIngester, consent hookjson.Consent, 
 
 	sessionID := sessionIDFromTranscriptPath(transcriptPath)
 	snap := statuslineToSnapshot(payload.RateLimits)
-	if snap == nil {
-		// API-key / Bedrock / Vertex users — nothing to record. Ack and move on.
-		log.LogInfo(logComponentStatuslineReceiver, sessionID, "received statusline tick with no rate_limits block")
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
 	target.IngestRateLimit(payload.TranscriptPath, snap)
-	log.LogInfo(logComponentStatuslineReceiver, sessionID, "ingested rate-limit snapshot")
+	if snap == nil {
+		// API-key / Bedrock / Vertex users, or a subscription before its first answer.
+		log.LogInfo(logComponentStatuslineReceiver, sessionID, "received statusline tick with no rate_limits block")
+	} else {
+		log.LogInfo(logComponentStatuslineReceiver, sessionID, "ingested rate-limit snapshot")
+	}
 	w.WriteHeader(http.StatusOK)
 }
 

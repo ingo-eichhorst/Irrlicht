@@ -18,6 +18,11 @@ type AgentGroup struct {
 	// exists in the window.
 	Costs map[string]float64 `json:"costs,omitempty"`
 
+	// PlanCosts is Costs with the share of the plan's price in place of the
+	// API token cost wherever a session has one (issue #2369). Absent while no
+	// plan price is known.
+	PlanCosts map[string]float64 `json:"plan_costs,omitempty"`
+
 	// UnattachedWorkers are the named orchestrator workers in this group
 	// that no session is attached to — a free polecat, an idle pool slot
 	// (#2140). They are kept out of Agents on purpose: an older macOS app

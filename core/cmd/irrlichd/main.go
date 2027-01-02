@@ -93,7 +93,9 @@ func runDaemon() {
 	gtPath := resolveGTPath(logger)
 
 	fsRepo, cachedRepo := initSessionStorage(logger, cfg)
-	costTracker := initCostTracker(logger, fsRepo)
+	home, _ := os.UserHomeDir()
+	planUsage := initPlanUsage(logger, home)
+	costTracker := initCostTracker(logger, fsRepo, planUsage.Pricer)
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
 	quotaLog := initQuotaLog(logger)
@@ -239,7 +241,6 @@ func runDaemon() {
 	copilotAPI := copilotAccountAPIEffects(logger, accountPoller)
 	antigravityPlan := antigravityUsageEffects(accountPoller)
 
-	home, _ := os.UserHomeDir()
 	effects := accountQuotaConsentEffects(museAPI, routedAPIs, vibeAPI, copilotAPI, antigravityPlan)
 	effects.RefPrefixes = loadRefPrefixes(dataDir(home), logger)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
@@ -259,6 +260,7 @@ func runDaemon() {
 		Cfg:               cfg,
 		AllAgents:         allAgents,
 		CostTracker:       costTracker,
+		PlanUsage:         planUsage,
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
 		HistoryTracker:    historyTracker,
@@ -279,6 +281,8 @@ func runDaemon() {
 		CachedRepo:        cachedRepo,
 		OrchMonitor:       orchMonitor,
 		CostTracker:       costTracker,
+		PlanUsage:         planUsage,
+		PlanPrices:        detector,
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
 		SockPath:          sockPath,

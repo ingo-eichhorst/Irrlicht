@@ -138,6 +138,8 @@ struct SettingsView: View {
                         info: "Display estimated USD cost per session and per project group. Cost estimates are approximate."
                     )
 
+                    PlanCostSettings(onSaved: { sessionManager.scheduleRehydration() })
+
                     VStack(alignment: .leading, spacing: IrrSpacing.sp2) {
                         LeadingToggle(
                             isOn: $showQuotaForecast,

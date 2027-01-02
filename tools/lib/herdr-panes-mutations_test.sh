@@ -259,10 +259,18 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a window counting everybody's cost" \
   "core/adapters/outbound/filesystem/cost_refs.go" \
-  $' || !filter.Match(r.Refs) {' \
-  $' {' \
+  $'\t\tif !filter.Match(r.Refs) {\n' \
+  $'\t\tif false {\n' \
   "./core/application/services/" "TestPaneLabelSweep" \
   "the window says"
+
+assert_go_test_goes_red \
+  "a share of the plan going to whoever spends next" \
+  "core/adapters/outbound/filesystem/cost_refs.go" \
+  $'\t\tif planPrice != nil {\n\t\t\tbefore' \
+  $'\t\tif planPrice != nil && filter.Match(r.Refs) {\n\t\t\tbefore' \
+  "./core/adapters/outbound/filesystem/" "TestPlanBasis_FollowsTheLabels" \
+  "plan window"
 
 assert_go_test_goes_red \
   "a chart without labels answering as if filtered" \
@@ -283,8 +291,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "the sessions answering a filter with everybody's cost" \
   "core/cmd/irrlichd/handlers.go" \
-  $'\tif len(refs) > 0 {\n\t\tp, pv, err := tracker.RefCostsInWindows(' \
-  $'\tif false {\n\t\tp, pv, err := tracker.RefCostsInWindows(' \
+  $'\tif len(refs) > 0 {\n\t\tcosts, err := tracker.RefCostsInWindows(' \
+  $'\tif false {\n\t\tcosts, err := tracker.RefCostsInWindows(' \
   "./core/cmd/irrlichd/" "TestRefFilterNarrowsTheNumbersOfBothRoutes" \
   'sessions with "ref=owner_run:one"'
 
