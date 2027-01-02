@@ -221,6 +221,8 @@ func handleGetHistory(tracker outbound.CostTracker, sessions historySessionListe
 			return
 		}
 
-		writeHistoryJSON(w, buildHistoryResponse(hq.rangeKey, hq.chart, hq.group, hq.scopeEcho, series, q))
+		resp := buildHistoryResponse(hq.rangeKey, hq.chart, hq.group, hq.scopeEcho, series, q)
+		resp.Ref = hq.seriesQuery.Refs.Strings()
+		writeHistoryJSON(w, resp)
 	}
 }

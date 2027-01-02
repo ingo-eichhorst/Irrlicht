@@ -37,6 +37,7 @@ func (d *SessionDetector) buildNewSessionState(id agent.Identity, ev agent.Event
 		CWD:             ev.CWD,
 		DaemonVersion:   d.version,
 		ParentSessionID: parentID,
+		Refs:            d.parentRefs(parentID),
 		FirstSeen:       now,
 		UpdatedAt:       now,
 		Confidence:      "medium",

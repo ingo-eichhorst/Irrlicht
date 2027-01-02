@@ -97,6 +97,7 @@ type historyResponse struct {
 	TokenSplit      *historyTokenSplit   `json:"token_split,omitempty"` // chart=tokens only
 	Concurrency     *historyConcurrency  `json:"concurrency,omitempty"` // chart=agents only
 	Scope           string               `json:"scope,omitempty"`       // active drilldown filter "field:value"
+	Ref             []string             `json:"ref,omitempty"`         // active ?ref= filters "name:value" (#2373)
 }
 
 // historyYieldProject is one project's productive/reverted/unknown cost split

@@ -189,6 +189,8 @@ type startBackgroundLoopsDeps struct {
 	// provider by their observed route, one per routedAccountProviders entry.
 	// A sweeper is nil when its parts could not be built.
 	RoutedAccountSweepers []*services.RoutedAccountSweeper
+	// PaneLabelSweeper gives sessions the labels of their herdr pane (#2373).
+	PaneLabelSweeper *services.PaneLabelSweeper
 }
 
 func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
@@ -235,6 +237,7 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 			go deps.CopilotAccountSweeper.Run(detectorCtx)
 		}
 		go deps.AntigravityUsageSweeper.Run(detectorCtx)
+		go deps.PaneLabelSweeper.Run(detectorCtx)
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)

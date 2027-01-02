@@ -66,6 +66,9 @@ type snapshotRow struct {
 	CumOut             int64   `json:"cum_out,omitempty"`
 	CumRead            int64   `json:"cum_read,omitempty"`
 	CumCreate          int64   `json:"cum_create,omitempty"`
+	// Refs are the session's labels when the row was written (#2373). Left out
+	// when it had none, as in every row written before this field existed.
+	Refs session.Refs `json:"refs,omitempty"`
 }
 
 // providerForSession resolves the billing provider whose subscription/usage
@@ -220,6 +223,15 @@ func modelForRow(state *session.SessionState) string {
 // least costWriteInterval has elapsed since that row. No-ops on sessions
 // without metrics or a project name — nothing useful to store.
 func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
+	return t.appendSnapshot(state, costWriteInterval)
+}
+
+// FlushSnapshot is RecordSnapshot without the wait since the last row.
+func (t *CostTracker) FlushSnapshot(state *session.SessionState) error {
+	return t.appendSnapshot(state, 0)
+}
+
+func (t *CostTracker) appendSnapshot(state *session.SessionState, minInterval time.Duration) error {
 	if state == nil || state.Metrics == nil {
 		return nil
 	}
@@ -244,6 +256,7 @@ func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
 		CumOut:             m.CumOutputTokens,
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
+		Refs:               state.Refs,
 	}
 
 	t.mu.Lock()
@@ -260,7 +273,7 @@ func (t *CostTracker) RecordSnapshot(state *session.SessionState) error {
 			t.mu.Unlock()
 			return nil
 		}
-		if row.TS-prev.TS < int64(costWriteInterval/time.Second) {
+		if row.TS-prev.TS < int64(minInterval/time.Second) {
 			t.mu.Unlock()
 			return nil
 		}
@@ -327,6 +340,7 @@ func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
 		CumOut:             m.CumOutputTokens,
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
+		Refs:               state.Refs,
 	}
 
 	t.mu.Lock()

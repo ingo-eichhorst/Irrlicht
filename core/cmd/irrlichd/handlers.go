@@ -70,6 +70,10 @@ type sessionsResponse struct {
 	// `irrlicht-ls --herdr-usage`. Without the parameter the payload is what
 	// it always was, so no dashboard sees a change.
 	FinishedSubagents []session.FinishedSubagent `json:"finished_subagents,omitempty"`
+	// Ref repeats the ?ref= filters the costs in this payload are for (#2373).
+	// A daemon that does not know the parameter answers with everybody's costs
+	// and without this field.
+	Ref []string `json:"ref,omitempty"`
 }
 
 // includeFinishedSubagents is the /api/v1/sessions ?include= value that adds
@@ -112,9 +116,18 @@ func (c *costAttachCache) put(now time.Time, byProject, byProvider map[string]ma
 //
 // finished is nil-tolerant too: with no store, ?include=finished_subagents
 // adds nothing.
+//
+// ?ref=name:value narrows the costs of the groups and providers to what was
+// spent under those labels (#2373). The list of sessions stays whole: each one
+// has its refs, so a client can filter it.
 func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
 	cache := &costAttachCache{}
 	return func(w http.ResponseWriter, r *http.Request) {
+		refs, err := session.ParseRefFilter(r.URL.Query()["ref"])
+		if err != nil {
+			http.Error(w, "invalid ref: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 		sessions, err := repo.ListAll()
 		if err != nil {
 			http.Error(w, errInternalErrorMsg, http.StatusInternalServerError)
@@ -132,12 +145,12 @@ func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.Or
 		// Every orchestrator the monitor holds gets its own group (#2148),
 		// in States()' adapter-name order.
 		groups := session.BuildDashboard(sessions, orchMonitor.States()...)
-		resp := sessionsResponse{Groups: groups}
+		resp := sessionsResponse{Groups: groups, Ref: refs.Strings()}
 		if hookHealth != nil {
 			resp.DaemonErrors = services.DaemonErrors(hookHealth())
 		}
 		if tracker != nil {
-			byProject, byProvider := costMaps(tracker, cache)
+			byProject, byProvider := costMaps(tracker, cache, refs)
 			attachGroupCosts(groups, byProject)
 			resp.ProviderCosts = providerCostsByProvider(byProvider)
 		}
@@ -152,8 +165,16 @@ func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.Or
 // costMaps returns the per-project and per-provider trailing-window cost maps,
 // recomputing both via a single tracker scan when the cache is cold or stale.
 // Either map is nil if the scan failed; callers must tolerate nil. The single
-// scan keeps I/O bounded under concurrent polling.
-func costMaps(tracker outbound.CostTracker, cache *costAttachCache) (byProject, byProvider map[string]map[string]float64) {
+// scan keeps I/O bounded under concurrent polling. Costs narrowed to refs are
+// scanned anew every time: no dashboard polls them.
+func costMaps(tracker outbound.CostTracker, cache *costAttachCache, refs session.RefFilter) (byProject, byProvider map[string]map[string]float64) {
+	if len(refs) > 0 {
+		p, pv, err := tracker.RefCostsInWindows(costTimeframeSeconds, refs)
+		if err != nil {
+			return nil, nil
+		}
+		return p, pv
+	}
 	now := time.Now()
 	if p, pv, ok := cache.get(now); ok {
 		return p, pv

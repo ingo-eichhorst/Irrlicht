@@ -257,14 +257,21 @@ type herdrCall struct {
 // distinguishes only "answered" from "did not", because none of those failures
 // is evidence about which pane a process is in.
 func herdrRequest(ctx context.Context, socketPath string, call herdrCall, out any) bool {
+	ok, _ := herdrExchange(ctx, socketPath, call, out)
+	return ok
+}
+
+// herdrExchange is herdrRequest for a caller that also needs to know why herdr
+// said no. refusedWith is empty when it did not answer at all.
+func herdrExchange(ctx context.Context, socketPath string, call herdrCall, out any) (ok bool, refusedWith string) {
 	conn, ok := dialHerdr(ctx, socketPath)
 	if !ok {
-		return false
+		return false, ""
 	}
 	defer func() { _ = conn.Close() }()
 
 	if !writeCall(conn, call) {
-		return false
+		return false, ""
 	}
 	return readResult(conn, out)
 }
@@ -307,21 +314,25 @@ func writeCall(conn net.Conn, call herdrCall) bool {
 }
 
 // readResult decodes one response envelope and unmarshals its result into out.
+// refusedWith is the error code when the server sent an error instead.
 //
 // A streaming decoder rather than a read-to-EOF because the server keeps the
 // connection open for further requests, so EOF would only arrive at the
 // deadline.
-func readResult(conn net.Conn, out any) bool {
+func readResult(conn net.Conn, out any) (ok bool, refusedWith string) {
 	var envelope struct {
 		Result json.RawMessage `json:"result"`
+		Error  struct {
+			Code string `json:"code"`
+		} `json:"error"`
 	}
 	if err := json.NewDecoder(conn).Decode(&envelope); err != nil {
-		return false
+		return false, ""
 	}
 	if len(envelope.Result) == 0 {
-		return false
+		return false, envelope.Error.Code
 	}
-	return json.Unmarshal(envelope.Result, out) == nil
+	return json.Unmarshal(envelope.Result, out) == nil, ""
 }
 
 // adoptHerdrPane fills in a launcher's herdr pane when the environment read

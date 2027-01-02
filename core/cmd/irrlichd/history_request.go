@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
 )
 
@@ -212,6 +213,11 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		return historyQuery{}, false
 	}
 
+	refs, refsOK := historyRefFilter(w, q, chart)
+	if !refsOK {
+		return historyQuery{}, false
+	}
+
 	scopeField, scopeValue := parseHistoryScope(q.Get("scope"))
 	scopeEcho := historyScopeEcho(scopeField, scopeValue)
 
@@ -227,6 +233,7 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		Group:         group,
 		ScopeField:    scopeField,
 		ScopeValue:    scopeValue,
+		Refs:          refs,
 	}
 
 	return historyQuery{
@@ -239,6 +246,26 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		end:         end,
 		seriesQuery: seriesQuery,
 	}, true
+}
+
+// historyRefFilter reads ?ref=name:value (#2373), writing a 400 for a malformed
+// one and for a chart that is not made from cost rows: only those carry refs, and
+// an unfiltered answer would look like a filtered one.
+func historyRefFilter(w http.ResponseWriter, q url.Values, chart string) (session.RefFilter, bool) {
+	refs, err := session.ParseRefFilter(q["ref"])
+	if err != nil {
+		http.Error(w, "invalid ref: "+err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+	if len(refs) == 0 {
+		return nil, true
+	}
+	switch chart {
+	case "cost", "tokens", "co2", "models", "providers":
+		return refs, true
+	}
+	http.Error(w, "ref does not apply to chart="+chart, http.StatusBadRequest)
+	return nil, false
 }
 
 // parseHistoryScope parses a ?scope=field:value drilldown filter, used to

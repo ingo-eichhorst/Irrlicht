@@ -34,6 +34,10 @@ type SeriesQuery struct {
 	Projects      []string // cross-filter: keep only these projects (empty = all)
 	Providers     []string // cross-filter: keep only these providers (empty = all)
 	TokenTypes    []string // cross-filter: sum only these token kinds (empty = all)
+	// Refs keeps only what was spent under these refs (empty = all). A row whose
+	// refs do not match still moves its session's baseline, because a session's
+	// refs can change while it runs (#2373).
+	Refs session.RefFilter
 }
 
 // TokenSplit holds the window's aggregate token throughput broken down by kind,
@@ -72,6 +76,15 @@ type CostTracker interface {
 	// interval has elapsed. Implementations may no-op when state lacks
 	// metrics or a project name.
 	RecordSnapshot(state *session.SessionState) error
+
+	// FlushSnapshot is RecordSnapshot without the debounce interval. It is for
+	// the moment before a session's refs change, so that what it has cost so far
+	// stays with the refs it had (#2373).
+	FlushSnapshot(state *session.SessionState) error
+
+	// RefCostsInWindows is CostsInWindows for what was spent under the refs of
+	// filter.
+	RefCostsInWindows(windowSeconds map[string]int64, filter session.RefFilter) (byProject, byProvider map[string]map[string]float64, err error)
 
 	// CostsInWindows returns per-timeframe cost maps in a single pass over
 	// each cost file. The returned map keys mirror the caller-supplied

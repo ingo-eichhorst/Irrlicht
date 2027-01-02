@@ -248,6 +248,12 @@ func (t *CostTracker) scanSeries(path string, q outbound.SeriesQuery, f seriesFi
 		if s.seedOrSkip(r, q, cv) {
 			return
 		}
+		if !q.Refs.Match(r.Refs) {
+			// Spent under other labels: not in the answer, and not to be
+			// counted as an increase of the next row either.
+			s.advance(cv)
+			return
+		}
 
 		// The guards above filter rows to [Start, End), so the index is always
 		// within [0, n-1] — no clamp needed.
