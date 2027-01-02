@@ -274,6 +274,10 @@ struct RateLimitInfo: Codable, Hashable {
     /// core/domain/session/balance_coverage.go). Wire: `quota_scope`.
     let quotaScope: String?
 
+    /// The account's open limit resets (#2380); nil when the number is not known,
+    /// which is never the same as none. Wire: `resets`.
+    let resets: LimitResetsInfo?
+
     /// Which key or account `quotaScope` means. For an API key it is the
     /// daemon's own salted fingerprint, which changes with every daemon start.
     /// Wire: `quota_id`; `keyQuotaID` is the one reader.
@@ -294,6 +298,7 @@ struct RateLimitInfo: Codable, Hashable {
         case product
         case quotaScope = "quota_scope"
         case quotaID = "quota_id"
+        case resets
     }
 
     /// The only value `attributionQuality` treats as resolvable evidence —
@@ -313,7 +318,8 @@ struct RateLimitInfo: Codable, Hashable {
         attributionEvidence: String? = nil, observationSource: String? = nil,
         retrievalFailure: String? = nil,
         confirmedAccountRef: String? = nil, product: String? = nil,
-        quotaScope: String? = nil, quotaID: String? = nil
+        quotaScope: String? = nil, quotaID: String? = nil,
+        resets: LimitResetsInfo? = nil
     ) {
         self.windows = windows
         self.planType = planType
@@ -329,6 +335,7 @@ struct RateLimitInfo: Codable, Hashable {
         self.product = product
         self.quotaScope = quotaScope
         self.quotaID = quotaID
+        self.resets = resets
     }
 
     init(from decoder: Decoder) throws {
@@ -348,6 +355,9 @@ struct RateLimitInfo: Codable, Hashable {
         product = try c.decodeIfPresent(String.self, forKey: .product)
         quotaScope = try c.decodeIfPresent(String.self, forKey: .quotaScope)
         quotaID = try c.decodeIfPresent(String.self, forKey: .quotaID)
+        // A count that cannot be read is an unknown one. It must not cost the session
+        // its bars.
+        resets = try? c.decodeIfPresent(LimitResetsInfo.self, forKey: .resets)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -366,6 +376,7 @@ struct RateLimitInfo: Codable, Hashable {
         try c.encodeIfPresent(product, forKey: .product)
         try c.encodeIfPresent(quotaScope, forKey: .quotaScope)
         try c.encodeIfPresent(quotaID, forKey: .quotaID)
+        try c.encodeIfPresent(resets, forKey: .resets)
     }
 
     /// The window with the highest UsedPercent — the natural "next to hit

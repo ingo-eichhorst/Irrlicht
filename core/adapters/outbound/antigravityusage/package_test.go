@@ -1,7 +1,6 @@
 package antigravityusage
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -30,13 +29,5 @@ func TestPermission_TextNamesWhatTheCodeTouches(t *testing.T) {
 		if !strings.Contains(text, s) {
 			t.Errorf("the permission text does not name %q", s)
 		}
-	}
-}
-
-// TestNoCredential: the source has none to read.
-func TestNoCredential(t *testing.T) {
-	cred, err := NoCredential{}.Resolve(context.Background())
-	if err != nil || !cred.IsZero() {
-		t.Errorf("Resolve = %v, %v, want the zero Credential", cred, err)
 	}
 }

@@ -225,6 +225,38 @@ describe("an API key's bucket reads as the dashboard's (#2009)", () => {
   });
 });
 
+// The open limit resets (#2380), held to the same cases as the dashboard and macOS.
+describe('the open limit resets are the ones every client shows', () => {
+  const { now, cases } = balanceTable.resets;
+  const viewOf = resets => quotaView(bucketChips([session({
+    adapter: 'codex', provider: 'openai', attribution_quality: 'confirmed', confirmed_account_ref: 'acct-1234abcd',
+    sampled_at: now, windows: windows(3, FRESH), ...(resets ? { resets } : {}),
+  })], now * 1000)[0], now * 1000);
+  // The panel's "in 3d 4h" where the table has a date.
+  const until = (_, at) => {
+    const s = Math.max(0, at - now);
+    const [d, h, m] = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60];
+    return 'in ' + (d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`);
+  };
+
+  test('the table is not empty', () => expect(cases.length).toBeGreaterThanOrEqual(10));
+
+  for (const c of cases) {
+    test(c.name, () => {
+      const { resetLines, resetsSoon } = viewOf(c.resets);
+      expect(resetLines).toEqual(c.lines.map(l => l.replace(/\{(?:at|first):(\d+)\}/g, until)));
+      expect(resetsSoon).toBe(c.left !== null);
+    });
+  }
+
+  test('LOCK: the bars and notes are the same with and without them', () => {
+    const { resetLines, resetsSoon, ...rest } = viewOf(cases.find(c => c.name === '48 hours').resets);
+    const { resetLines: none, resetsSoon: never, ...before } = viewOf(undefined);
+    expect([resetLines.length, resetsSoon, none, never]).toEqual([2, true, [], false]);
+    expect(rest).toEqual(before);
+  });
+});
+
 describe('selectBucket', () => {
   const sessions = FIXTURES['two confirmed accounts on one provider'];
   const buckets = bucketChips(sessions, NOW_MS);

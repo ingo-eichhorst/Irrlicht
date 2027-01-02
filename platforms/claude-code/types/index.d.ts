@@ -20,6 +20,10 @@ export type IrrlichtPanelQuota = {
   creditsLine: string
   /** The note of a failed refresh, or '' when there is none to draw. */
   failureNote: string
+  /** The open limit resets: the count with the next expiry, then each one. Empty when unknown. */
+  resetLines: string[]
+  /** Whether one of them expires within 48 hours, which marks the first line. */
+  resetsSoon: boolean
 }
 
 /** What pressing a session's row reveals. */

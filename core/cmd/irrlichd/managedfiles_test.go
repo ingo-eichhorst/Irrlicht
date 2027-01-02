@@ -468,6 +468,9 @@ var applyWritesNoUserFile = map[string]string{
 	"antigravity-plan-quota/account-api": "Apply only counts the grant: it runs nothing and writes no shared " +
 		"user file. The sweep, while a conversation is open in agy, runs `agy usage`, which updates agy's own " +
 		"files below ~/.gemini (issue #2366)",
+	"codex-limit-resets/account-api": "Apply only counts the grant: it runs nothing and writes no shared user " +
+		"file. The sweep, for an account that a listed Codex session has a reading of, runs `codex app-server`, " +
+		"which updates Codex's own files in CODEX_HOME (issue #2380)",
 	"zai-account-api/account-api": "Apply does nothing: a Z.ai key is read per session by the sweep, from " +
 		"the settings file that routed it, never by Apply; nothing is written (issue #2010)",
 	"minimax-account-api/account-api": "Apply does nothing: a MiniMax key is read per session by the sweep, " +

@@ -629,14 +629,20 @@ struct SessionListView: View {
     /// hidden provider with its headline metric (mockup 3 in issue #309).
     private func quotaOverflowChip(hidden: [QuotaWidgetData]) -> some View {
         QuotaOverflowPill(hiddenCount: hidden.count)
-            .tooltip(hidden.map { Self.quotaOverflowSummary($0) }.joined(separator: "\n"))
+            .tooltip(hidden.map { Self.quotaOverflowSummary($0, now: formatNow()) }.joined(separator: "\n"))
     }
 
     /// One line in the overflow tooltip: "<plan or provider>: <headline>".
     /// Subscription chips show the imminent window's percent; usage chips
     /// show the cumulative spend headline, or an API key's balance (#2009). A
     /// key's line also names the key, because two keys share a provider.
-    static func quotaOverflowSummary(_ d: QuotaWidgetData) -> String {
+    /// The open limit resets follow, when there are any (#2380).
+    static func quotaOverflowSummary(_ d: QuotaWidgetData, now: Date) -> String {
+        let resets = QuotaResets(d.snapshot, now: now)?.chipText(.regular)
+        return quotaOverflowHeadline(d) + (resets.map { " · " + $0 } ?? "")
+    }
+
+    private static func quotaOverflowHeadline(_ d: QuotaWidgetData) -> String {
         var label = d.snapshot.tierLabel ?? RateLimitInfo.providerDisplayName(d.providerKey)
         if !d.snapshot.keyQuotaID.isEmpty {
             label += " · " + RateLimitInfo.accountLine(ref: d.snapshot.bucketRef)
@@ -997,30 +1003,33 @@ struct SessionListView: View {
                         .frame(width: 14, height: 14)
                         .foregroundColor(.primary)
                 }
-                switch d.mode {
-                case .subscription:
-                    if d.snapshot.windows.isEmpty {
-                        // Subscription forced (or auto-detected) but the snapshot
-                        // carries no rate-limit windows. Symmetric with the usage
-                        // zero-state: a short phrase rather than an empty chip.
-                        Text(density.isFlexible ? "no data" : "no subscription data")
-                            .font(.system(size: 9, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .frame(minWidth: density.usageMinWidth, alignment: .leading)
-                    } else {
-                        VStack(alignment: .leading, spacing: 1) {
-                            ForEach(d.snapshot.windows, id: \.windowMinutes) { window in
-                                QuotaWindowRow(window: window, density: density)
+                VStack(alignment: .leading, spacing: 1) {
+                    switch d.mode {
+                    case .subscription:
+                        if d.snapshot.windows.isEmpty {
+                            // Subscription forced (or auto-detected) but the snapshot
+                            // carries no rate-limit windows. Symmetric with the usage
+                            // zero-state: a short phrase rather than an empty chip.
+                            Text(density.isFlexible ? "no data" : "no subscription data")
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .frame(minWidth: density.usageMinWidth, alignment: .leading)
+                        } else {
+                            VStack(alignment: .leading, spacing: 1) {
+                                ForEach(d.snapshot.windows, id: \.windowMinutes) { window in
+                                    QuotaWindowRow(window: window, density: density)
+                                }
                             }
                         }
+                    case .usage:
+                        if let balance = QuotaBalance.bodyLines(d.snapshot, density: density) {
+                            QuotaBalanceBody(lines: balance, density: density)
+                        } else {
+                            quotaUsageBody(d, density: density)
+                        }
                     }
-                case .usage:
-                    if let balance = QuotaBalance.bodyLines(d.snapshot, density: density) {
-                        QuotaBalanceBody(lines: balance, density: density)
-                    } else {
-                        quotaUsageBody(d, density: density)
-                    }
+                    QuotaResetsLine(snapshot: d.snapshot, density: density)
                 }
             }
         }
@@ -1143,14 +1152,18 @@ struct SessionListView: View {
     /// makes, so "resets in 4h 12m", "26pt over pace" and the staleness note
     /// cannot describe three different instants.
     private func quotaTooltip(_ d: QuotaWidgetData, now: Date) -> String {
-        Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
-                               now: now, clock: formatClockTime).joined(separator: "\n")
+        // One formatter for all dates of this tooltip, and none when it has no date.
+        lazy var day = QuotaResetFormat.dayFormatter(timeZone: formatTimeZone, locale: formatLocale)
+        return Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
+                                      now: now, clock: formatClockTime, day: { day.string(from: $0) })
+            .joined(separator: "\n")
     }
 
     /// The whole tooltip, as a function of its inputs so that a test can read
-    /// it. `clock` formats the projected cap in the view's own time zone.
+    /// it. `clock` formats the projected cap, and `day` the expiry of a limit reset, in
+    /// the view's own time zone.
     static func quotaTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe,
-                                  now: Date, clock: (Date) -> String) -> [String] {
+                                  now: Date, clock: (Date) -> String, day: (Date) -> String) -> [String] {
         var lines = Self.quotaTooltipHeading(d)
         if Self.snapshotIsStale(d.snapshot, now: now) {
             lines.append("⚠️ snapshot pre-dates current window — waiting for next statusline tick")
@@ -1199,6 +1212,7 @@ struct SessionListView: View {
         if let reached = d.snapshot.reachedType, !reached.isEmpty {
             lines.append("⚠️ rate limit reached: \(reached)")
         }
+        lines += QuotaResets(d.snapshot, now: now)?.tooltipLines(date: day) ?? []
         return lines
     }
 

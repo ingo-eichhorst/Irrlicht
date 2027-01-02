@@ -301,6 +301,11 @@ export const register: Register = (on, options) => {
                 {quota.failureNote}
               </Text>
             )}
+            {quota.resetLines.map((line, i) => (
+              <Text key={'reset:' + i} color={i === 0 && quota.resetsSoon ? TONE_COLOR.orange : undefined} dimColor={i > 0} wrap="truncate-end">
+                {i > 0 ? '  ' + line : line}
+              </Text>
+            ))}
           </Box>
         )}
         {current.sections.length === 0 && <Text dimColor>No sessions.</Text>}

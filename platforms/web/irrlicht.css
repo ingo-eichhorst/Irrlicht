@@ -362,6 +362,15 @@
       font-size: 9px;
       color: var(--muted);
     }
+    /* Open limit resets (#2380): a line of its own under the bars, so that it
+       takes no width from them. --soon from 48 hours before one expires. */
+    .quota-resets {
+      font-size: 9px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .quota-resets--soon { color: var(--pressure-medium); font-weight: 600; }
     .quota-overflow {
       display: inline-flex;
       align-items: center;

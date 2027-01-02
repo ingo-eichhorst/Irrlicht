@@ -27,6 +27,11 @@ type RateLimitSnapshot struct {
 	// Claude Code never populates this; Codex does on API-key auth.
 	Credits *CreditsSnapshot `json:"credits,omitempty"`
 
+	// Resets are the limit resets the account has open (issue #2380). nil means
+	// that the number is not known. No transcript carries it: the daemon puts it on
+	// the readings of a confirmed account (services.AccountLimitResets).
+	Resets *LimitResets `json:"resets,omitempty"`
+
 	// ReachedType, when non-empty, signals that one of the windows has
 	// hit its cap. UI uses this to switch the display into a warning state.
 	ReachedType string `json:"reached_type,omitempty"`

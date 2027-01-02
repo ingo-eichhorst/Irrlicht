@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // trustedDirs are searched in order; all are root-owned and non-writable by
@@ -21,6 +22,10 @@ var trustedDirs = []string{
 	"/usr/local/bin",
 	"/opt/homebrew/bin",
 }
+
+// TrustedPath is trustedDirs as a PATH, for a program that starts others which are
+// installed beside it.
+func TrustedPath() string { return strings.Join(trustedDirs, ":") }
 
 // Resolve returns the absolute path of name found under one of trustedDirs,
 // or an error if it isn't present in any of them. Unlike exec.LookPath, it

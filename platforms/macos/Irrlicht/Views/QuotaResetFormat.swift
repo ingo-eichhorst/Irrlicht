@@ -38,6 +38,16 @@ enum QuotaResetFormat {
         return f.string(from: date)
     }
 
+    /// Day and short clock time — when a limit reset expires (#2380), which can be
+    /// weeks away.
+    static func dayFormatter(timeZone: TimeZone, locale: Locale) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = timeZone
+        f.setLocalizedDateFormatFromTemplate("MMMdjmm")
+        return f
+    }
+
     /// Coarse "time remaining" for the quota tooltip's "resets in …" — `"4h 12m"`,
     /// `"3d 7h"`, `"12m"`. Never negative: a reset already past reads `"0m"`,
     /// which is the state the chip's stale dimming is simultaneously reporting.

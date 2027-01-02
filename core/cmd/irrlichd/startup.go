@@ -185,6 +185,9 @@ type startBackgroundLoopsDeps struct {
 	// AntigravityUsageSweeper shows the Antigravity plan on the sessions of the
 	// agy CLI (#2366).
 	AntigravityUsageSweeper *services.AntigravityUsageSweeper
+	// CodexResetsSweeper shows the open limit resets of a Codex subscription on its
+	// sessions (#2380); nil in demo mode.
+	CodexResetsSweeper *services.CodexResetsSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
 	// provider by their observed route, one per routedAccountProviders entry.
 	// A sweeper is nil when its parts could not be built.
@@ -235,6 +238,7 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 			go deps.CopilotAccountSweeper.Run(detectorCtx)
 		}
 		go deps.AntigravityUsageSweeper.Run(detectorCtx)
+		go deps.CodexResetsSweeper.Run(detectorCtx)
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)

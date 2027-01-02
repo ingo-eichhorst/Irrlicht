@@ -13,6 +13,7 @@ import (
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/codexresets"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/mistralvibe"
@@ -73,19 +74,21 @@ func herdrPaneRecorder(permService *services.PermissionService) services.HerdrPa
 // which would be a read before consent, the GitHub Copilot plan quota (#2011),
 // which is offered while the Copilot CLI runs and not looked for in gh, and the
 // Antigravity plan quota (#2366), which is offered whenever the Antigravity row
-// itself is: while a process called agy runs, so not for Homebrew's (#2330).
+// itself is: while a process called agy runs, so not for Homebrew's (#2330), and the
+// limit resets of a Codex subscription (#2380), which are offered while codex runs.
 func setAdapterLiveProbes(permService *services.PermissionService, allAgents []agent.Agent) {
 	permService.SetDetectionProbe(claudecode.AccountName, adapterLiveProbe(allAgents, claudecode.AdapterName))
 	permService.SetDetectionProbe(mistralvibe.Name, adapterLiveProbe(allAgents, vibe.AdapterName))
 	permService.SetDetectionProbe(copilotaccountapi.Name, adapterLiveProbe(allAgents, copilot.AdapterName))
 	permService.SetDetectionProbe(antigravityusage.Name, adapterLiveProbe(allAgents, antigravity.AdapterName))
+	permService.SetDetectionProbe(codexresets.Name, adapterLiveProbe(allAgents, codex.AdapterName))
 }
 
 // adapterLiveProbe is the detection probe for a pseudo-adapter whose
 // permission is relevant exactly when the named agent adapter is running
 // (Claude Code's account-identity read, Mistral Vibe's browser-session read,
-// the plan quotas of GitHub Copilot and Antigravity), so it is detected by that agent's
-// live-process matcher.
+// the plan quotas of GitHub Copilot and Antigravity, Codex's limit resets), so it is
+// detected by that agent's live-process matcher.
 func adapterLiveProbe(allAgents []agent.Agent, adapterName string) func() bool {
 	var match agent.ProcessMatcher
 	for _, a := range allAgents {
