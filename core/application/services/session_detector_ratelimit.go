@@ -17,8 +17,9 @@ import (
 // It only ever touches a snapshot stamped with provider: a write refuses to
 // replace another provider's snapshot, and a clear leaves any other
 // provider's snapshot alone. It also refuses a reading that does not fit what
-// the stored session's transcript says about who pays (session.ReadingFits): a
-// sweep decides on a session it listed before its request. An id that is not in
+// the stored session's transcript says about its provider and about who pays
+// (session.ReadingFits): a sweep decides on a session it listed before its
+// request. An id that is not in
 // the repo when it loads
 // (reaped since the caller listed it) is a no-op. That does not cover a
 // delete landing between its Load and Save: PIDManager.deleteSession calls
@@ -53,11 +54,11 @@ func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap 
 		if err != nil || state == nil {
 			return
 		}
-		current, arrangement := storedQuota(state)
+		current := storedQuota(state)
 		if current != nil && current.Provider != provider {
 			return
 		}
-		if !session.ReadingFits(snap, arrangement) {
+		if !session.ReadingFits(snap, state.Metrics) {
 			return
 		}
 		if !replaceRateLimit(state, current, snap) {
@@ -76,13 +77,12 @@ func (d *SessionDetector) SetProviderRateLimit(sessionID, provider string, snap 
 	return true
 }
 
-// storedQuota returns the reading st carries and what its transcript says about
-// who pays, or nil and "" for a session without metrics.
-func storedQuota(st *session.SessionState) (current *session.RateLimitSnapshot, arrangement string) {
+// storedQuota returns the reading st carries, nil for a session without metrics.
+func storedQuota(st *session.SessionState) *session.RateLimitSnapshot {
 	if st.Metrics == nil {
-		return nil, ""
+		return nil
 	}
-	return st.Metrics.RateLimit, st.Metrics.BillingArrangement
+	return st.Metrics.RateLimit
 }
 
 // replaceRateLimit puts snap in place of current, the reading st carries, or

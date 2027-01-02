@@ -11,6 +11,7 @@ import (
 	"irrlicht/core/adapters/outbound/mistralvibe"
 	"irrlicht/core/adapters/outbound/museaccountapi"
 	"irrlicht/core/domain/agent"
+	"irrlicht/core/domain/session"
 )
 
 // consentCatalog returns every declaration the permission wizard offers: the
@@ -29,11 +30,13 @@ import (
 // coding-plan quotas, issue #2010; the Kimi Code plan quota, issue #2367;
 // DeepSeek's prepaid balance and OpenRouter's credits, issue #2009 — each
 // covers the key from the settings file that routed a session to the provider,
-// plus the egress to that provider), and Mistral Vibe's
+// plus the egress to that provider) and one per login of those providers that an
+// agent stores itself (Pi's for Z.ai and Kimi, issue #2396), and Mistral Vibe's
 // browser-session permission (issue #2012 — the Chrome cookie and Keychain
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
-// egress), and the Antigravity plan quota (issue #2366 — the run of `agy usage`).
+// egress), the Antigravity plan quota (issue #2366 — the run of `agy usage`), and
+// the two for herdr panes (issue #2373 — reading labels, writing session state).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -60,12 +63,13 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 		claudecode.AccountPermissionDeclaration(),
 		workerlist.PermissionDeclaration(fx.StartWorkerlist, fx.StopWorkerlist))
 	for _, api := range fx.RoutedAccounts {
-		catalog = append(catalog, api.provider.declaration(api.Start, api.Stop))
+		catalog = append(catalog, api.provider.declarations(api.Start, api.Stop)...)
 	}
 	return append(catalog,
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
 		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount),
-		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage))
+		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage),
+		processlifecycle.HerdrPermissionDeclaration(fx.RefPrefixes))
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
@@ -79,8 +83,8 @@ type consentEffects struct {
 	StartGastown, StopGastown               func() error
 	StartMuseAccountAPI, StopMuseAccountAPI func() error
 	StartWorkerlist, StopWorkerlist         func() error
-	// RoutedAccounts carries one entry, and so one consent row, per routed
-	// provider.
+	// RoutedAccounts carries one entry per routed provider, and so its consent
+	// rows (routedAccountProvider.declarations).
 	RoutedAccounts []routedAccountAPI
 	// Mistral Vibe's browser-session permission (mistralvibe_effects.go).
 	StartMistralVibe, StopMistralVibe func() error
@@ -88,6 +92,10 @@ type consentEffects struct {
 	StartCopilotAccount, StopCopilotAccount func() error
 	// The Antigravity plan quota (antigravityusage_effects.go).
 	StartAntigravityUsage, StopAntigravityUsage func() error
+	// RefPrefixes are the label names the herdr permission's text has to name.
+	// That permission has no effect of its own: the sweep and the reporter ask
+	// for it at every tick (herdrpanes.go).
+	RefPrefixes session.RefPrefixes
 }
 
 // accountQuotaConsentEffects is the consentEffects of the account-quota
@@ -125,5 +133,6 @@ func declaredConsentCatalog() []agent.Agent {
 		StartMistralVibe: noop, StopMistralVibe: noop,
 		StartCopilotAccount: noop, StopCopilotAccount: noop,
 		StartAntigravityUsage: noop, StopAntigravityUsage: noop,
+		RefPrefixes: session.DefaultRefPrefixes(),
 	})
 }

@@ -13,7 +13,7 @@ var openRouterAccountProvider = routedAccountProvider{
 	permission:   openrouteraccountapi.Name,
 	declaration:  openrouteraccountapi.PermissionDeclaration,
 	destinations: openrouteraccountapi.Destinations(),
-	newReader: func(read routedkey.EnvFileReader) (services.RoutedCredentialReader, error) {
+	newReader: func(read routedkey.EnvFileReader) (*routedkey.Reader, error) {
 		return routedkey.NewReader(openrouteraccountapi.KeyProvider, read)
 	},
 	newSweeper: services.NewOpenRouterAccountSweeper,

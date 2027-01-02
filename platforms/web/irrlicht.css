@@ -800,6 +800,20 @@
       min-width: 64px;
       max-width: 220px;
     }
+    /* A lock ahead of the label of a numbers-only session (#2372); the label's
+       tooltip says why. Inside the label, so no column moves. */
+    .row-branch.is-numbers-only::before {
+      content: '';
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      margin-right: 3px;
+      vertical-align: -1px;
+      background: var(--muted);
+      -webkit-mask: var(--lock-icon) center / contain no-repeat;
+      mask: var(--lock-icon) center / contain no-repeat;
+      --lock-icon: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"%3E%3Cpath d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/%3E%3C/svg%3E');
+    }
     /* Each leading badge (subagent count and/or background-agent) drops the
        branch column by one badge's width (14px + 6px gap = 20px) so the
        context-bar column downstream lines up across rows regardless of badge

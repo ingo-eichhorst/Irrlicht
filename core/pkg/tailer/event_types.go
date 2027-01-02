@@ -228,6 +228,9 @@ type TaskQuestion struct {
 	// ObservedAt is the unix-seconds timestamp of the transcript event the
 	// marker appeared in (replay-deterministic), used for latest-wins.
 	ObservedAt int64
+	// TextDropped is set in the ledger of a numbers-only session (#2372): a
+	// question was asked and still stands, and its text was not kept.
+	TextDropped bool `json:",omitempty"`
 }
 
 // AwaySummary mirrors Claude Code's own idle recap — a system transcript

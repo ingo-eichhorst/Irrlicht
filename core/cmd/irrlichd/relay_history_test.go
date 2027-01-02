@@ -24,10 +24,12 @@ import (
 
 // helloRelay takes connections as a relay that accepts the usage log. It hands
 // over each hello, and the first usage_log frame of each connection, as it came.
+// frames holds every later message of the daemon, one to a line.
 type helloRelay struct {
 	url    string
 	hellos chan relay.Hello
 	logs   chan []byte
+	frames syncBuffer
 }
 
 func newHelloRelay(t *testing.T) *helloRelay {
@@ -54,6 +56,7 @@ func newHelloRelay(t *testing.T) *helloRelay {
 			if err != nil {
 				return
 			}
+			_, _ = r.frames.Write(append(data[:len(data):len(data)], '\n'))
 			if relay.FrameType(data) == relay.MsgUsageLog && !sent {
 				sent = true
 				r.logs <- data

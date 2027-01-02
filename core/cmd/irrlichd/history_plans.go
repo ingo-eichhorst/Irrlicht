@@ -27,11 +27,15 @@ type historyPlansResponse struct {
 
 // historyPlans answers a history request for chart=plans and hands every other
 // one to next. Group, forecast, scope and filters mean nothing to this chart, so
-// it does not read them. log is nil when there is no place to store readings.
+// it does not read them; only ?ref= is refused, as for every chart without
+// labels (#2373). log is nil when there is no place to store readings.
 func historyPlans(log *filesystem.QuotaLog, logger outbound.Logger, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("chart") != chartPlans {
 			next(w, r)
+			return
+		}
+		if _, ok := historyRefFilter(w, r.URL.Query(), chartPlans); !ok {
 			return
 		}
 		rangeKey, start, end, _, ok := resolveHistoryWindow(w, r.URL.Query(), chartPlans)

@@ -92,7 +92,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:209` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:211` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:268`, line 329
+  only: `core/cmd/irrlichd/startup_http.go:274`, line 335
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,7 +113,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:257`
+  `core/cmd/irrlichd/startup_http.go:263`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -133,7 +133,7 @@ L low, I high.
 
 - It takes an explicit setting, `IRRLICHT_BIND_ADDR`
   (`core/pkg/daemonaddr/daemonaddr.go:73`). Announcing the daemon with mDNS is a
-  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:173`).
+  second one, `IRRLICHT_MDNS=1` (`core/cmd/irrlichd/startup_http.go:175`).
 - The configuration page warns that the daemon has no authentication and
   belongs only on trusted networks (`site/docs/configuration.html:390`).
 
@@ -184,18 +184,22 @@ L low, I high.
   |---|---|---|
   | Codex `auth.json` | `auth_mode` and `tokens.account_id` only (`core/adapters/inbound/agents/codex/account.go:23`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/codex/account_test.go:167`) | Naming the account a quota belongs to |
   | `~/.claude.json` | Account id and plan type only (`core/adapters/inbound/agents/claudecode/account.go:26`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/claudecode/account_test.go:74`) | The same |
-  | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:395`) | The same |
-  | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:433`) | The same |
+  | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:400`) | The same |
+  | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:438`) | The same |
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
-  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:226`) | Sent to `api.z.ai` |
+  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:240`) | Sent to `api.z.ai` |
   | Claude Code settings file that routes to MiniMax | The MiniMax plan key (the same code) | Sent to `api.minimax.io` or `api.minimax.cn`, whichever the file and the route both name |
   | Claude Code settings file that routes to Kimi | The Kimi key (the same code) | Sent to `api.kimi.com` or `api.kimi.ai`, whichever the file and the route both name |
+  | Pi `auth.json`, the `zai` entry of a session on that provider | The Z.ai key (`core/adapters/inbound/agents/pi/login.go:104`) | Sent to `api.z.ai` |
+  | Pi `auth.json`, the `kimi-coding` entry of a session on that provider | The Kimi key, or the access token of a sign-in (the same code) | Sent to `api.kimi.com` |
+  | Pi `models.json` | The addresses of those two providers, and whether a header replaces the login (`core/adapters/inbound/agents/pi/login.go:162`) | Deciding that the login is not sent: it is used somewhere else |
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
   | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:109`) | Sent to `api.github.com` |
 
-- The last eight each have their own permission. Two of them can only be granted
+- Each credential from the Muse one down has its own permission. Those of Pi's two
+  logins also cover its `models.json`. Two of them can only be granted
   by a person: the Copilot one
   (`core/adapters/outbound/copilotaccountapi/permission.go:53`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
@@ -291,11 +295,29 @@ L medium, I medium.
   `core/pkg/sqlitero/sqlitero_test.go:48`;
   `TestOpen_RefusesToSetJournalMode`, line 88).
 - The dashboard escapes text before it builds markup
-  (`platforms/web/formatters.js:337`). For the daemon error banner, a test
+  (`platforms/web/formatters.js:354`). For the daemon error banner, a test
   feeds in markup and checks that it stays text
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
 
+- Labels on a Herdr pane (#2373) can be written by any program that can talk to
+  that Herdr server, and Herdr does not say which one did. So a label never
+  decides anything: it is shown, stored with its source, and used to filter
+  costs. Only names with a listed beginning are taken over, at most 16 labels of
+  80 characters each (`core/domain/session/refs.go`). The path of the server comes
+  from the environment of an agent's process, so Irrlicht talks only to a socket
+  in Herdr's own directory
+  (`core/adapters/inbound/agents/processlifecycle/herdrtokens.go:91`;
+  `TestHerdrTokensOnlyInHerdrsDirectory`,
+  `core/adapters/inbound/agents/processlifecycle/herdrtokens_test.go:81`).
+- In the other direction Irrlicht writes numbers, times and words from a fixed
+  list to the pane, and no text of an agent, a user or a provider
+  (`core/application/services/panestate_tokens.go`;
+  `TestDaemonShowsTheStateOnTheHerdrPane`,
+  `core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:111`). Both directions
+  have a permission of their own, which only a person can grant
+  (`TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll`,
+  `core/cmd/irrlichd/explicit_grant_test.go:21`).
 - Five fuzz targets look for input that breaks a reader: the transcript parsers
   of every adapter, compressed transcripts, hook bodies, the installer that
   edits a user's settings file, and the providers' quota answers
@@ -343,7 +365,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:74`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:75`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - With publishing, the daemon also sends its usage history of up to 400 days
   (#2385). This is on by default, by decision of the owner, and each machine can
@@ -356,11 +378,12 @@ L low with tokens on and medium without, I high.
   `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
   not carry what the cost log knows about a subscription account
   (`TestRelayHistoryNeverNamesTheAccount`,
-  `core/cmd/irrlichd/relay_history_test.go:147`). The live session frames do: a
-  session's state names its account and its share of the plan
-  (`core/domain/session/session.go:225`). An older app that
+  `core/cmd/irrlichd/relay_history_test.go:150`), and no label of a session. The
+  live session frames do: a session's state names its account, its share of the
+  plan (`core/domain/session/session.go:225`) and, where labels are read from
+  Herdr panes, those labels (line 258). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
-  `core/cmd/irrlichd/relay_history_test.go:201`), and neither can a newer one whose
+  `core/cmd/irrlichd/relay_history_test.go:204`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
   `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
@@ -574,8 +597,72 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
 `core/adapters/outbound/kimiaccountapi/permission.go:35`,
+for the two plans on Pi `core/adapters/outbound/zaiaccountapi/permission_pi.go:36`
+and `core/adapters/outbound/kimiaccountapi/permission_pi.go:38`,
 `core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
+
+### T11. Text from a confidential project leaves the daemon
+
+L low, I high.
+
+This is about people who list numbers-only folders, for example because of a
+promise to a customer. Without a list, short excerpts of every session are in
+the state that T1 and T7 describe.
+
+- For a covered session the daemon drops the text at the end of each read,
+  before the session is stored, sent or recorded:
+  `core/application/services/metadata_enricher.go:165`. What is left is a fixed
+  list of fields, and a field added later fails a test until someone decides
+  about it (`TestDropText_LeavesNoUnlistedText`,
+  `core/domain/session/numbers_only_test.go:102`; for the ledgers on
+  disk `TestDropText_LeavesNoUnlistedLedgerText`,
+  `core/adapters/outbound/metrics/ledger_text_test.go:41`).
+- A real daemon is run with one listed and one open folder and the same
+  session in each. Every text field holds a marker word. The listed folder's
+  words are in no route, stream, recording, log, stored file, diagnostics
+  bundle, message to a relay or state on a Herdr pane, and the numbers of both
+  sessions are equal
+  (`TestNumbersOnlyFolder_TextReachesNoOutput`,
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:26`).
+- What stays of a session and its subagents after their end is a fixed list of
+  figures with the names of the models
+  (`TestUsageSnapshot_TakesNoUnlistedText`,
+  `core/domain/session/numbers_only_test.go:142`).
+- Doubt counts as covered: a folder that is not known yet, a parent session
+  that cannot be found and a list that cannot be read
+  (`TestNumbersOnlyGate_Reasons`,
+  `core/application/services/numbers_only_test.go:53`).
+- Subfolders, symbolic links, letter case and git worktrees are followed
+  (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:62`). A
+  worktree that cannot be followed to its checkout counts as not known.
+- A session that enters a listed folder and leaves it between two reads is
+  covered as well (`TestDetector_NumbersOnly_VisitWithinOneRead`,
+  `core/application/services/numbers_only_test.go:295`).
+- Text stored before a folder was listed is removed at the next start, before
+  the daemon answers anything (`TestNumbersOnlyFolder_ListedLater`,
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:168`).
+- The state does not depend on the dropped text: over every recorded session in
+  `replaydata`, the state and the numbers are the same with and without it
+  (`TestDropText_ChangesNoVerdictOnRecordedSessions`,
+  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:61`),
+  also when the daemon restarts after every line and has only the ledger to go
+  on (`TestLedgerWithoutText_ChangesNoVerdictAcrossRestarts`,
+  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:122`).
+
+Residual risk: folder, branch and project names, file paths and the ids of tasks
+and tools stay, and a name can say something too. So do the labels that another
+program wrote on the session's Herdr pane (T5): they are not text from the
+conversation, but what they say is up to that program. The usage history that
+goes to a relay (T7) has the covered sessions in it, with project and branch
+name, until *Share history* is turned off. The daemon still reads the transcript
+and holds its text in memory while it does. Older logs, recordings and a relay's
+earlier copy are not cleaned. A visit to a listed folder is missed when it was
+over before the folder was listed, when the link or worktree that led there has
+been deleted since, and when the agent does not write it down (Hermes and
+OpenCode store one folder per session). The marker test uses Claude Code; the
+other agents share the same code after their parsers, and the test over recorded
+sessions covers them, except Aider.
 
 ## Residual risks in short
 
@@ -593,6 +680,7 @@ it.
 | A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Reduce: Mac downloads must carry the developer's signature. Open: account settings and immutable releases |
 | An update of an action or a dependency could be malicious (T9) | Accept: actions are pinned to commits, and updates come as pull requests |
 | A provider may object to a quota read it does not document (T10) | Accept: off until granted, and the permission text says so. No lawyer has read the terms |
+| Names, paths and Herdr labels of a numbers-only session stay, and older logs and recordings keep their text (T11) | Accept: the documentation says so |
 
 ## Next review
 

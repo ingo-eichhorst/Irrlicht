@@ -310,7 +310,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "M1 the plan outlives the switch to the user's own model until the next sweep" \
   "$METRICS_GO" \
-  $'\tif ReadingFits(oldM.RateLimit, merged.BillingArrangement) {' \
+  $'\tif ReadingFits(oldM.RateLimit, merged) {' \
   $'\tif true { // mutated: reading always carried (#2011 fixture)' \
   "$DAEMON_PKG" \
   "TestCopilotPlan_EndToEnd" \
@@ -319,8 +319,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "M2 the plan is saved on a session that moved to the user's own model meanwhile" \
   "$WRITER_GO" \
-  $'\t\tif !session.ReadingFits(snap, arrangement) {' \
-  $'\t\tif false && !session.ReadingFits(snap, arrangement) { // mutated (#2011 fixture)' \
+  $'\t\tif !session.ReadingFits(snap, state.Metrics) {' \
+  $'\t\tif false && !session.ReadingFits(snap, state.Metrics) { // mutated (#2011 fixture)' \
   "$SERVICES_PKG" \
   "TestSetProviderRateLimit_CopilotNeedsTheStoredSessionsEvidence" \
   "switched: the plan was written to a session without evidence"

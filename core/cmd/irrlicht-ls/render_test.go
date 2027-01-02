@@ -90,6 +90,18 @@ func TestFormatRowNilMetrics(t *testing.T) {
 	}
 }
 
+// A numbers-only session (#2372) says so, because it has no question to show.
+func TestFormatRowNumbersOnly(t *testing.T) {
+	a := &session.Agent{SessionState: &session.SessionState{SessionID: "abc", State: session.StateWaiting}}
+	if got := formatRow(a, false, false); strings.Contains(got, "numbers only") {
+		t.Errorf("an ordinary session is marked: %q", got)
+	}
+	a.NumbersOnly = session.NumbersOnlyFolder
+	if got := formatRow(a, false, false); !strings.Contains(got, " claude-code [numbers only]  (") {
+		t.Errorf("row = %q, want the mark after the adapter", got)
+	}
+}
+
 func TestFormatRowFullMetrics(t *testing.T) {
 	s := fixture("abcd1234-rest", session.StateWorking, "proj")
 	s.Adapter = "codex"

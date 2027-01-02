@@ -9,7 +9,7 @@ import (
 // finishedTurnFields are the fields of SessionMetrics that KeepFinishedTurn
 // keeps.
 var finishedTurnFields = []string{
-	"LastEventType", "LastAssistantText", "QuestionHeadline", "PendingQuestionMarker",
+	"LastEventType", "LastAssistantText", "LastTextAsks", "QuestionHeadline", "PendingQuestionMarker",
 	"PendingWaitingCue", "SessionError", "TaskSummary", "IntentHeadline", "TaskEstimate",
 	"TaskCompletionEta", "ExecutionConfidence", "ExecutionConfidenceLow", "ExecutionConfidenceTooltip",
 }

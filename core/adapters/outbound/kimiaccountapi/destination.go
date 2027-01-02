@@ -56,7 +56,7 @@ const (
 // key against. It has no KeyPrefix: the docs folder of MoonshotAI/kimi-code at
 // fb9d7e33f5c6 does not say how a key of the plan begins.
 var KeyProvider = routedkey.Provider{ID: session.ProviderKimi, Package: "kimiaccountapi",
-	Host: Host, RegionHosts: []string{HostGlobal}}
+	Host: Host, RegionHosts: []string{HostGlobal}, PlanPaths: []string{"/coding/"}}
 
 // Destinations returns both reviewed outbound.FixedDestinations: plain GETs with no
 // body. The one header beside the key is the one that the test of Kimi's client

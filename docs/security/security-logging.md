@@ -56,6 +56,13 @@ Event types are the `event_type` field in `events.log`.
 | Consent is read again from disk | `permissions`, with the number of changes | `core/application/services/permission_answers.go:254` |
 | The daemon runs in grant-all mode | `permissions`, one summary at start | `core/application/services/permission_service.go:420` |
 
+### Numbers-only folders
+
+| Event | Logged | Where in the code |
+|---|---|---|
+| The list cannot be read | `numbers-only`, as an error with the reason. `daemon_errors` in `GET /api/v1/sessions` has it too. | `core/cmd/irrlichd/startup_privacy.go:26` |
+| A listed folder does not exist | `numbers-only`, as an error with the folder | `core/cmd/irrlichd/startup_privacy.go:20` |
+
 ### Hooks
 
 | Event | Logged | Where in the code |
@@ -66,6 +73,8 @@ Event types are the `event_type` field in `events.log`.
 | **A hook for a permission that is denied or unanswered** | **Not logged.** The receiver drops it quietly, so that a denied agent does not fill the log. | `core/adapters/inbound/agents/hookjson/decode.go:238` |
 | An unknown event name | Error the first time, then only counted | `core/adapters/inbound/agents/hookjson/unknown.go:140` |
 | Hook entries were changed or lost in an agent's configuration | `hooks`, with the file and the repair | `core/application/services/hook_reverify_repair.go:180` |
+| A Herdr server does not list its panes, or a pane takes no state | Once per run of failures, with the path of the server's socket and Herdr's error code. No label and no token is logged. | `core/application/services/panelabelsweep.go:113`, `core/application/services/panestatereporter.go:156` |
+| The list of labels to take over cannot be used | Once, at the start, with the reason | `core/cmd/irrlichd/herdrpanes.go:18` |
 | Number of hook requests per agent | Counted in memory only, lost on restart | `core/adapters/inbound/agents/hookjson/receipt.go:59` |
 
 ### Credentials and quota requests
@@ -73,7 +82,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
-| No current Meta, Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:256` |
+| No current Meta, Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:306` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | No current Copilot reading, for example no login in `gh`, or a plan that is not shown | Once per run of failures and per grant. A refused answer is logged even inside a run of failed requests. | `core/application/services/copilotaccountsweep.go:179` |
 | No current Antigravity reading, for example `agy` is missing or not signed in | Once per run of failures and per grant, for the Gemini models and for the Claude and GPT models apart. Nothing that `agy` printed is logged. | `core/application/services/antigravityusagesweep.go:252` |
@@ -100,8 +109,8 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
 | **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:746` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:363` |
-| The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:182`, line 174 |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:372` |
+| The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:184`, line 176 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
 | **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/hostcheck.go:40`, line 32 |
 | An entry in `IRRLICHT_ALLOWED_HOSTS` cannot be read as a host name | `startup`, as an error that names the entry | `core/cmd/irrlichd/hostcheck.go:25` |

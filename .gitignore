@@ -185,3 +185,5 @@ core/adapters/outbound/openrouteraccountapi/openrouteraccountapi_live_probe_resu
 core/adapters/outbound/minimaxaccountapi/minimaxaccountapi_live_probe_result.json
 # Default output of kimiaccountapi's go:build live_probe test (#2367).
 core/adapters/outbound/kimiaccountapi/live_probe_result.json
+# Default output of the go:build live_probe test for the plans on Pi (#2396).
+core/cmd/irrlichd/piplanquota_live_probe_result.json

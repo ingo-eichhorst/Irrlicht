@@ -79,6 +79,15 @@ func TestHistoryPlans_OnlyItsOwnChart(t *testing.T) {
 	}
 }
 
+// The readings carry no labels, so an answer to ?ref= would look filtered and
+// not be (#2373).
+func TestHistoryPlans_RefusesALabelFilter(t *testing.T) {
+	log, _, _ := openPlansLog(t)
+	if rec := getPlans(t, log, &capturingLogger{}, "chart=plans&range=day&ref=owner_agent:builder"); rec.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want 400: %s", rec.Code, rec.Body)
+	}
+}
+
 // Without a log the answer says that nothing is recorded. It must not look like
 // a log without readings.
 func TestHistoryPlans_WithoutALog(t *testing.T) {

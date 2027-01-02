@@ -66,7 +66,8 @@ func Agent() agent.Agent {
 					"file is ever modified. To share a Codex quota reading with a Pi " +
 					"session logged into the SAME ChatGPT account, it also reads two " +
 					"fields of the openai-codex block in ~/.pi/agent/auth.json: type and " +
-					"accountId. No token or other provider's entry is decoded or kept. " +
+					"accountId. Under this permission no token and no other provider's entry is " +
+					"decoded or kept. " +
 					"Toggling off stops all reading immediately.",
 			},
 			{

@@ -236,20 +236,27 @@ type herdrCall struct {
 // is evidence about which pane a process is in. An error member is also passed
 // to noteHerdrRefusal: it is the one failure that says the daemon asked wrongly.
 func herdrRequest(ctx context.Context, socketPath string, call herdrCall, out any) bool {
-	conn, ok := dialHerdr(ctx, socketPath)
-	if !ok {
-		return false
-	}
-	defer func() { _ = conn.Close() }()
-
-	if !writeCall(conn, call) {
-		return false
-	}
-	ok, refusedWith := readResult(conn, out)
+	ok, refusedWith := herdrExchange(ctx, socketPath, call, out)
 	if refusedWith != "" {
 		noteHerdrRefusal(socketPath, call.method, refusedWith)
 	}
 	return ok
+}
+
+// herdrExchange is herdrRequest for a caller that also needs to know why herdr
+// said no, and that logs it itself. refusedWith is empty when it did not answer
+// at all.
+func herdrExchange(ctx context.Context, socketPath string, call herdrCall, out any) (ok bool, refusedWith string) {
+	conn, ok := dialHerdr(ctx, socketPath)
+	if !ok {
+		return false, ""
+	}
+	defer func() { _ = conn.Close() }()
+
+	if !writeCall(conn, call) {
+		return false, ""
+	}
+	return readResult(conn, out)
 }
 
 // dialHerdr opens the control socket with a deadline already applied to the

@@ -4,6 +4,10 @@
 // provider's host, and hands it to the detector. It is MuseAccountSweeper's
 // shape with the binding decided by route evidence instead of the adapter
 // name. Extracted from the Z.ai sweep (issue #2010 phase 3) for issue #2009.
+//
+// An agent that names its provider in its own transcript and keeps the login
+// for it has no route. Its sessions are bound by that name instead
+// (RoutedLogin, issue #2396).
 package services
 
 import (
@@ -25,6 +29,18 @@ type RoutedCredentialReader interface {
 	Read(route *session.RouteObservation) (routedkey.Credential, error)
 }
 
+// RoutedLogin is an agent's own login for the provider: the second place, next
+// to a routed session's settings file, that a key can come from.
+type RoutedLogin struct {
+	// Adapter is the agent whose sessions use the login.
+	Adapter string
+	// Granted is bound to the permission of this login, not to the one of the
+	// settings-file key.
+	Granted func() bool
+	// Read returns the login of the session whose transcript it is given.
+	Read func(transcriptPath string) (routedkey.Credential, error)
+}
+
 // RoutedAccountSweeperDeps wires a RoutedAccountSweeper. Granted is bound to
 // the provider's own account-API permission.
 type RoutedAccountSweeperDeps struct {
@@ -34,6 +50,7 @@ type RoutedAccountSweeperDeps struct {
 	Credentials RoutedCredentialReader
 	Transport   outbound.AccountQuotaTransport
 	Granted     func() bool
+	Logins      []RoutedLogin
 	Log         outbound.Logger
 	Interval    time.Duration
 }
@@ -44,14 +61,16 @@ type RoutedAccountSweeperDeps struct {
 // a transcript pass can save over a write, and re-applying each tick restores
 // it.
 //
-// A session qualifies only by its route: Status observed and the endpoint's
-// parsed hostname exactly one of the provider's (routedkey.Provider.Routes).
-// The adapter name never qualifies a session, and neither does the transcript's
-// model, which on such a route can still be the requested Claude model (#2010
-// probe §2).
+// A session qualifies by its route: Status observed and the endpoint's parsed
+// hostname exactly one of the provider's (routedkey.Provider.Routes). A session
+// of an agent in Logins qualifies by the provider that its transcript names, and
+// by nothing else (binding). The adapter name alone never qualifies a session,
+// and neither does the transcript's model, which on such a route can still be
+// the requested Claude model (#2010 probe §2).
 //
 // The permission is checked before any key is read, and a key is read only
-// from the settings file that set the route. A session whose key cannot be
+// from the settings file that set the route, or from the agent's own login under
+// a permission of its own. A session whose key cannot be
 // read gets no reading, any it had is cleared, and one log line per streak
 // names the reason (routedkey.UnavailableError).
 //
@@ -114,11 +133,40 @@ func (s *RoutedAccountSweeper) Run(ctx context.Context) {
 	}
 }
 
-// bound reports whether st is bound to the provider: a top-level session
-// whose observed route names one of the provider's hosts.
-func (s *RoutedAccountSweeper) bound(st *session.SessionState) bool {
-	return st != nil && st.ParentSessionID == "" && st.Route != nil &&
-		st.Route.Status == session.RouteObserved && s.account.key.Routes(st.Route.Endpoint)
+// keySource is where a bound session's key comes from, and the permission that
+// covers reading it there and sending it.
+type keySource struct {
+	granted func() bool
+	read    func() (routedkey.Credential, error)
+	// ownLogin is routedPoll.ownLogin.
+	ownLogin bool
+}
+
+// binding returns the key source of st when st is bound to the provider, which
+// only a top-level session can be: by an observed route that names one of the
+// provider's hosts, or, for an agent with a login of its own, by the provider
+// that its transcript names.
+//
+// A session of such an agent on any other provider gets a source that is never
+// granted, so that the sweep clears what it still shows of this one: when a
+// restarted daemon no longer knows what the transcript said, nothing else would.
+func (s *RoutedAccountSweeper) binding(st *session.SessionState) (src keySource, bound bool) {
+	if st == nil || st.ParentSessionID != "" {
+		return keySource{}, false
+	}
+	for _, login := range s.deps.Logins {
+		if login.Adapter != st.Adapter {
+			continue
+		}
+		if st.Metrics == nil || st.Metrics.TranscriptProvider != s.account.key.ID {
+			return keySource{granted: func() bool { return false }}, true
+		}
+		return keySource{login.Granted, func() (routedkey.Credential, error) { return login.Read(st.TranscriptPath) }, true}, true
+	}
+	if st.Route == nil || st.Route.Status != session.RouteObserved || !s.account.key.Routes(st.Route.Endpoint) {
+		return keySource{}, false
+	}
+	return keySource{s.deps.Granted, func() (routedkey.Credential, error) { return s.deps.Credentials.Read(st.Route) }, false}, true
 }
 
 func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
@@ -138,7 +186,8 @@ func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !s.bound(st) {
+		src, bound := s.binding(st)
+		if !bound {
 			continue
 		}
 		seen[st.SessionID] = true
@@ -148,11 +197,11 @@ func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
 		// meanwhile must stop the next key read, not the next sweep's
 		// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead
 		// was seen red against a once-per-sweep read).
-		if !s.deps.Granted() {
+		if !src.granted() {
 			s.clear(st.SessionID, listed)
 			continue
 		}
-		s.reconcile(ctx, st, listed)
+		s.reconcile(ctx, st, src, listed)
 	}
 	for key := range prev {
 		if !s.keys[key] {
@@ -164,14 +213,14 @@ func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
 
 // reconcile reads st's key and brings the session's reading in line with the
 // poller's. The caller has just checked the grant.
-func (s *RoutedAccountSweeper) reconcile(ctx context.Context, st *session.SessionState, listed *session.RateLimitSnapshot) {
-	cred, err := s.deps.Credentials.Read(st.Route)
+func (s *RoutedAccountSweeper) reconcile(ctx context.Context, st *session.SessionState, src keySource, listed *session.RateLimitSnapshot) {
+	cred, err := src.read()
 	if err != nil {
 		s.logFailure(st.SessionID, err, false)
 		s.clear(st.SessionID, listed)
 		return
 	}
-	snap, err := s.reading(ctx, st.SessionID, cred)
+	snap, err := s.reading(ctx, st.SessionID, src, cred)
 	if err != nil {
 		s.logFailure(st.SessionID, err, snap != nil)
 	} else {
@@ -194,22 +243,23 @@ func (s *RoutedAccountSweeper) reconcile(ctx context.Context, st *session.Sessio
 	}
 }
 
-// reading polls the provider under cred, the key just read for this session,
-// and returns the snapshot the session may show, or nil.
+// reading polls the provider under cred, the key just read from src for this
+// session, and returns the snapshot the session may show, or nil.
 //
 // A snapshot carrying Credits is a balance, and a balance is attached only
 // when session.BalanceCovers says it covers this session. The two sides come
 // from different places: the snapshot's QuotaID names the key its body was
 // fetched with (routedPoll.snapshot, or readOpenRouter for its two bodies),
 // and the use's ScopeRef names cred.
-func (s *RoutedAccountSweeper) reading(ctx context.Context, sessionID string, cred routedkey.Credential) (*session.RateLimitSnapshot, error) {
+func (s *RoutedAccountSweeper) reading(ctx context.Context, sessionID string, src keySource, cred routedkey.Credential) (*session.RateLimitSnapshot, error) {
 	r, err := s.account.read(ctx, routedPoll{
 		account:   s.account,
 		poller:    s.deps.Poller,
 		transport: s.deps.Transport,
-		granted:   s.deps.Granted,
+		granted:   src.granted,
 		sessionID: sessionID,
 		cred:      cred,
+		ownLogin:  src.ownLogin,
 		polled:    func(key AccountQuotaKey) { s.keys[key] = true },
 	})
 	if r.snapshot == nil || r.snapshot.Credits == nil {

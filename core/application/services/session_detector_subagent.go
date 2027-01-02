@@ -405,7 +405,8 @@ func (d *SessionDetector) persistSummaryIfChanged(parent *session.SessionState, 
 // transition once its turn is done and no active children remain, then — if
 // it lands on ready — cleans up its now-finished children.
 func (d *SessionDetector) transitionParentAfterChildrenDone(parent *session.SessionState, parentID string) {
-	newState, reason := ClassifyState(parent.State, parent.Metrics)
+	verdict := ClassifyStateTiered(parent.State, parent.Metrics)
+	newState, reason := verdict.State, verdict.Reason
 	if newState == parent.State {
 		return
 	}
@@ -415,7 +416,8 @@ func (d *SessionDetector) transitionParentAfterChildrenDone(parent *session.Sess
 		d.log.LogInfo(logComponentSessionDetector, parentID,
 			fmt.Sprintf("children done, parent re-evaluated: %s", reason))
 	}
-	d.recordBypass("parent-reeval", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: newState, Reason: reason})
+	d.recordBypass("parent-reeval", lifecycle.Event{Kind: lifecycle.KindStateTransition, SessionID: parentID, PrevState: parent.State, NewState: newState, Reason: reason,
+		Inputs: withProvenance(classifierInputs(parent.Metrics), verdict)})
 	parent.State = newState
 	parent.UpdatedAt = now
 	// ClassifyState here reads no hook overlay, so whatever it decided is not
