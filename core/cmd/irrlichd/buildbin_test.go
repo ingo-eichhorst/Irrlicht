@@ -62,3 +62,14 @@ func buildIrrlichd(t *testing.T) string {
 	}
 	return sharedBin.path
 }
+
+// buildIrrlichtLS compiles irrlicht-ls for the tests that ask it about a daemon,
+// and returns its path.
+func buildIrrlichtLS(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "irrlicht-ls")
+	if out, err := exec.Command("go", "build", "-o", bin, "../irrlicht-ls").CombinedOutput(); err != nil {
+		t.Fatalf("go build irrlicht-ls: %v\n%s", err, out)
+	}
+	return bin
+}

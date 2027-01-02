@@ -369,15 +369,13 @@ func TestPaneStateRunFollowsPushesAndStops(t *testing.T) {
 	}
 	wait := func(state string) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if !pollUntil(5*time.Second, func() bool {
 			mu.Lock()
-			ok := onPane["/one"] == state && onPane["/silent"] == state
-			mu.Unlock()
-			if ok {
-				return
-			}
+			defer mu.Unlock()
+			return onPane["/one"] == state && onPane["/silent"] == state
+		}) {
+			t.Fatalf("the panes do not show %s", state)
 		}
-		t.Fatalf("the panes show %v, want %s", onPane, state)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

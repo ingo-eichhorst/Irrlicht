@@ -16,9 +16,10 @@ import (
 // Returns false once it has already written the response, in which case the
 // caller must return immediately.
 func historyChartKnown(w http.ResponseWriter, chart string) bool {
+	if isCostRowChart(chart) {
+		return true
+	}
 	switch chart {
-	case "cost", "tokens", "co2", "models", "providers":
-		// implemented (Phase 2); co2 added for issue #829
 	case "yield":
 		// implemented (#373) — handled after range resolution below
 	case "dora":
@@ -37,6 +38,16 @@ func historyChartKnown(w http.ResponseWriter, chart string) bool {
 		return false
 	}
 	return true
+}
+
+// isCostRowChart reports whether chart is a series made from cost rows.
+func isCostRowChart(chart string) bool {
+	switch chart {
+	case "cost", "tokens", "co2", "models", "providers":
+		// implemented (Phase 2); co2 added for issue #829
+		return true
+	}
+	return false
 }
 
 // historyGroupKnown validates the requested ?group= axis, writing a 400 and
@@ -257,15 +268,11 @@ func historyRefFilter(w http.ResponseWriter, q url.Values, chart string) (sessio
 		http.Error(w, "invalid ref: "+err.Error(), http.StatusBadRequest)
 		return nil, false
 	}
-	if len(refs) == 0 {
-		return nil, true
+	if len(refs) > 0 && !isCostRowChart(chart) {
+		http.Error(w, "ref does not apply to chart="+chart, http.StatusBadRequest)
+		return nil, false
 	}
-	switch chart {
-	case "cost", "tokens", "co2", "models", "providers":
-		return refs, true
-	}
-	http.Error(w, "ref does not apply to chart="+chart, http.StatusBadRequest)
-	return nil, false
+	return refs, true
 }
 
 // parseHistoryScope parses a ?scope=field:value drilldown filter, used to

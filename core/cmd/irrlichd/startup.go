@@ -243,11 +243,7 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) (stop func()) {
 		}
 		go deps.AntigravityUsageSweeper.Run(detectorCtx)
 		go deps.PaneLabelSweeper.Run(detectorCtx)
-		paneStateReporting.Add(1)
-		go func() {
-			defer paneStateReporting.Done()
-			deps.PaneStateReporter.Run(detectorCtx)
-		}()
+		paneStateReporting.Go(func() { deps.PaneStateReporter.Run(detectorCtx) })
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)

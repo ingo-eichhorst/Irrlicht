@@ -84,6 +84,9 @@ func TestRefsWithSourceReplacesOnlyThatSource(t *testing.T) {
 	if got := r.WithSource(RefSourceHerdrPaneToken, nil); !maps.Equal(got, Refs{"team": {"kept", "elsewhere"}}) {
 		t.Errorf("with the source cleared: %v, want only the other source's", got)
 	}
+	if got := r.OfSource("elsewhere"); !maps.Equal(got, Refs{"team": {"kept", "elsewhere"}}) {
+		t.Errorf("refs of the other source = %v, want only its own", got)
+	}
 }
 
 func TestRefFilter(t *testing.T) {
@@ -111,7 +114,7 @@ func TestRefFilter(t *testing.T) {
 			t.Errorf("ParseRefFilter(%q) error = %v, want ok %t", tc.params, err, tc.ok)
 			continue
 		}
-		if err == nil && f.Match(refs) != tc.match {
+		if err == nil && f.Match(refs.Values()) != tc.match {
 			t.Errorf("%q matches = %t, want %t", tc.params, !tc.match, tc.match)
 		}
 		if err == nil && len(tc.params) > 0 && f.Match(nil) {

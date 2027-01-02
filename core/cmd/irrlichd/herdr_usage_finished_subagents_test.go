@@ -238,11 +238,7 @@ func (f *fsuFixture) herdrUsageRootForPaneA(t *testing.T) fsuRoot {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 
-	bin := filepath.Join(t.TempDir(), "irrlicht-ls")
-	if out, err := exec.Command("go", "build", "-o", bin, "../irrlicht-ls").CombinedOutput(); err != nil {
-		t.Fatalf("go build irrlicht-ls: %v\n%s", err, out)
-	}
-	cmd := exec.Command(bin, "--herdr-usage")
+	cmd := exec.Command(buildIrrlichtLS(t), "--herdr-usage")
 	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "IRRLICHT_BIND_ADDR=" + u.Host,
 		"HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=/tmp/herdr-test/herdr.sock"}
 	stdout, err := cmd.Output()

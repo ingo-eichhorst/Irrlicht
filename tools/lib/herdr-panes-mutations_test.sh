@@ -218,8 +218,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "showing a cost that may count a subagent twice" \
   "core/application/services/panestatereporter.go" \
-  $'parents[st.SessionID] && !excludes' \
-  $'false && !excludes' \
+  $'parents[st.SessionID] && !session.ExcludesSubagents(st.Metrics)' \
+  $'false' \
   "./core/application/services/" "TestPaneStateCountsNoSubagentTwice" \
   "with a subagent there are 0 reports"
 
@@ -267,8 +267,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a chart without labels answering as if filtered" \
   "core/cmd/irrlichd/history_request.go" \
-  $'\tcase "cost", "tokens", "co2", "models", "providers":\n\t\treturn refs, true\n' \
-  $'\tdefault:\n\t\treturn refs, true\n' \
+  $'\tif len(refs) > 0 && !isCostRowChart(chart) {\n' \
+  $'\tif false {\n' \
   "./core/cmd/irrlichd/" "TestRefFilterIsRefusedWhereItCannotApply" \
   "chart=agents"
 

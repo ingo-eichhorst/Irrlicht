@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,11 +179,7 @@ func (r *herdrRig) refsInList() map[string]string {
 	if err := os.Symlink(filepath.Join(r.stateDir, "instances"), filepath.Join(support, "instances")); err != nil {
 		r.t.Fatal(err)
 	}
-	bin := filepath.Join(r.t.TempDir(), "irrlicht-ls")
-	if out, err := exec.Command("go", "build", "-o", bin, "../irrlicht-ls").CombinedOutput(); err != nil {
-		r.t.Fatalf("go build irrlicht-ls: %v\n%s", err, out)
-	}
-	cmd := exec.Command(bin, "--format", "json")
+	cmd := exec.Command(buildIrrlichtLS(r.t), "--format", "json")
 	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
 	out, err := cmd.Output()
 	if err != nil {
@@ -199,11 +194,4 @@ func (r *herdrRig) refsInList() map[string]string {
 		r.t.Fatalf("irrlicht-ls does not list the session: %s", out)
 	}
 	return refValues(row["refs"])
-}
-
-func serveStatus(t *testing.T, h http.HandlerFunc, target string) int {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, target, nil))
-	return rec.Code
 }

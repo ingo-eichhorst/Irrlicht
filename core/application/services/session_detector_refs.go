@@ -7,8 +7,8 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
-// SetSessionRefs makes refs the labels of sessionID (#2373) and reports whether
-// that changed, and so saved and broadcast, the session.
+// SetSessionRefs makes refs the labels sessionID has from source (#2373). Those
+// from other sources stay.
 //
 // A session's cost rows carry its refs, and the cost since its last row is
 // charged to the next one. So with closeOld the cost so far is written under the
@@ -18,11 +18,15 @@ import (
 // Like SetProviderRateLimit it loads and saves under the session-state lock,
 // leaves UpdatedAt alone, and expects its caller to come back: a save from a copy
 // that was listed earlier can undo it.
-func (d *SessionDetector) SetSessionRefs(sessionID string, refs session.Refs, closeOld bool) bool {
+func (d *SessionDetector) SetSessionRefs(sessionID, source string, refs session.Refs, closeOld bool) {
 	var saved *session.SessionState
 	d.pidMgr.WithSessionStateLock(func() {
 		state, err := d.repo.Load(sessionID)
-		if err != nil || state == nil || maps.Equal(state.Refs, refs) {
+		if err != nil || state == nil {
+			return
+		}
+		next := state.Refs.WithSource(source, refs)
+		if maps.Equal(state.Refs, next) {
 			return
 		}
 		if closeOld && d.costTracker != nil {
@@ -30,18 +34,16 @@ func (d *SessionDetector) SetSessionRefs(sessionID string, refs session.Refs, cl
 				d.log.LogError("cost-tracker", sessionID, err.Error())
 			}
 		}
-		state.Refs = refs
+		state.Refs = next
 		if err := d.repo.Save(state); err != nil {
 			d.log.LogError(logComponentSessionDetector, sessionID, "saving the session's labels: "+err.Error())
 			return
 		}
 		saved = state
 	})
-	if saved == nil {
-		return false
+	if saved != nil {
+		d.broadcast(outbound.PushTypeUpdated, saved)
 	}
-	d.broadcast(outbound.PushTypeUpdated, saved)
-	return true
 }
 
 // parentRefs are the labels a new subagent starts with. PaneLabelSweeper keeps

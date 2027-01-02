@@ -37,6 +37,12 @@ func VouchedTokens(m *SessionMetrics) (int64, bool) {
 	return countedTokens(m), true
 }
 
+// ExcludesSubagents reports whether m's adapter has established that a parent's
+// counts exclude its children's usage.
+func ExcludesSubagents(m *SessionMetrics) bool {
+	return m != nil && m.UsageCoverage != nil && m.UsageCoverage.ExcludesSubagents
+}
+
 // nothingCountedYet reports a declared adapter whose session has neither a
 // cost nor a counted token yet.
 func nothingCountedYet(m *SessionMetrics) bool {

@@ -112,7 +112,26 @@ func (r Refs) WithSource(source string, next Refs) Refs {
 	return out
 }
 
-// RefFilter is the refs a session or a cost row must have, all of them.
+// OfSource returns the refs of source.
+func (r Refs) OfSource(source string) Refs {
+	out := maps.Clone(r)
+	maps.DeleteFunc(out, func(_ string, ref Ref) bool { return ref.Source != source })
+	return out
+}
+
+// Values returns r without the sources, and nil when r is empty.
+func (r Refs) Values() map[string]string {
+	if len(r) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(r))
+	for name, ref := range r {
+		out[name] = ref.Value
+	}
+	return out
+}
+
+// RefFilter is the labels a cost row must have, all of them.
 type RefFilter map[string]string
 
 // ParseRefFilter reads filters of the form name:value. A name has no colon, so
@@ -135,11 +154,11 @@ func ParseRefFilter(params []string) (RefFilter, error) {
 	return out, nil
 }
 
-// Match reports whether refs have every label of f. An empty filter matches
-// everything; any other matches nothing that has no refs.
-func (f RefFilter) Match(refs Refs) bool {
+// Match reports whether labels, by name, have every one of f. An empty filter
+// matches everything; any other matches nothing that has no labels.
+func (f RefFilter) Match(labels map[string]string) bool {
 	for name, value := range f {
-		if refs[name].Value != value {
+		if labels[name] != value {
 			return false
 		}
 	}

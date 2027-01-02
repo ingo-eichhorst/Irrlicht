@@ -25,7 +25,7 @@ const logComponentPaneLabels = "pane-labels"
 
 // SessionRefWriter is the detector's SetSessionRefs.
 type SessionRefWriter interface {
-	SetSessionRefs(sessionID string, refs session.Refs, closeOld bool) bool
+	SetSessionRefs(sessionID, source string, refs session.Refs, closeOld bool)
 }
 
 // PaneTokensReader returns the tokens of every pane of the herdr server on
@@ -87,32 +87,29 @@ func (s *PaneLabelSweeper) RunOnce(ctx context.Context) {
 	}
 	read := make(map[string]bool, len(s.read))
 	for _, st := range sessions {
-		refs, fresh := view.refsOf(st)
-		if !maps.Equal(refs, st.Refs) {
-			s.deps.Writer.SetSessionRefs(st.SessionID, refs, s.read[st.SessionID] || len(st.Refs) > 0)
+		labels, fresh := view.labelsOf(st)
+		if !maps.Equal(labels, st.Refs.OfSource(session.RefSourceHerdrPaneToken)) {
+			s.deps.Writer.SetSessionRefs(st.SessionID, session.RefSourceHerdrPaneToken, labels, s.read[st.SessionID] || len(st.Refs) > 0)
 		}
 		read[st.SessionID] = fresh || s.read[st.SessionID]
 	}
 	s.read = read
 }
 
-// readServers reads every herdr server one of sessions runs on. A server that
-// did not answer is not in the result. All of it ends with the tick.
+// readServers reads every herdr server one of sessions runs on. One that did not
+// answer has no panes in the result. All of it ends with the tick.
 func (s *PaneLabelSweeper) readServers(ctx context.Context, sessions []*session.SessionState) map[string]map[string]map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, PaneLabelSweepInterval)
 	defer cancel()
 	servers := map[string]map[string]map[string]string{}
-	asked := map[string]bool{}
 	for _, st := range sessions {
 		at, ok := herdrPaneOf(st)
-		if !ok || asked[at.socket] {
+		if _, asked := servers[at.socket]; !ok || asked {
 			continue
 		}
-		asked[at.socket] = true
 		panes, answered := s.deps.Read(ctx, at.socket)
-		if answered {
-			servers[at.socket] = panes
-		} else if !s.silent[at.socket] && ctx.Err() == nil {
+		servers[at.socket] = panes
+		if !answered && !s.silent[at.socket] && ctx.Err() == nil {
 			s.deps.Log.LogError(logComponentPaneLabels, "", "a herdr server did not list its panes; the sessions on it keep their labels: "+at.socket)
 		}
 		s.silent[at.socket] = !answered
@@ -128,10 +125,10 @@ type paneLabelView struct {
 	prefixes session.RefPrefixes
 }
 
-// refsOf returns the refs st should have, and whether they come from a pane that
+// labelsOf returns the labels st should have from a pane, and whether that pane
 // was read just now. A subagent has those of its parent, and keeps them when the
 // parent is gone. A session whose pane was not read keeps its own.
-func (v paneLabelView) refsOf(st *session.SessionState) (refs session.Refs, fresh bool) {
+func (v paneLabelView) labelsOf(st *session.SessionState) (labels session.Refs, fresh bool) {
 	top := st
 	for range v.byID { // as long as the chain of parents can be
 		parent := v.byID[top.ParentSessionID]
@@ -141,23 +138,23 @@ func (v paneLabelView) refsOf(st *session.SessionState) (refs session.Refs, fres
 		top = parent
 	}
 	if v.servers == nil {
-		return top.Refs.WithSource(session.RefSourceHerdrPaneToken, nil), false
+		return nil, false
 	}
+	known := top.Refs.OfSource(session.RefSourceHerdrPaneToken)
 	at, ok := herdrPaneOf(top)
 	if !ok {
 		if top.Launcher == nil {
-			return top.Refs, false
+			return known, false
 		}
 		// Known to run elsewhere, for example resumed by hand in another
 		// terminal: what it does there is not the pane owner's.
-		return top.Refs.WithSource(session.RefSourceHerdrPaneToken, nil), true
+		return nil, true
 	}
 	tokens, listed := v.servers[at.socket][at.pane]
 	if !listed {
-		return top.Refs, false
+		return known, false
 	}
-	labels := v.prefixes.RefsFrom(session.RefSourceHerdrPaneToken, tokens)
-	return top.Refs.WithSource(session.RefSourceHerdrPaneToken, labels), true
+	return v.prefixes.RefsFrom(session.RefSourceHerdrPaneToken, tokens), true
 }
 
 // herdrPane is one pane of one herdr server. A pane id alone names a pane on

@@ -66,7 +66,7 @@ Event types are the `event_type` field in `events.log`.
 | **A hook for a permission that is denied or unanswered** | **Not logged.** The receiver drops it quietly, so that a denied agent does not fill the log. | `core/adapters/inbound/agents/hookjson/decode.go:238` |
 | An unknown event name | Error the first time, then only counted | `core/adapters/inbound/agents/hookjson/unknown.go:140` |
 | Hook entries were changed or lost in an agent's configuration | `hooks`, with the file and the repair | `core/application/services/hook_reverify_repair.go:180` |
-| A Herdr server does not list its panes, or a pane takes no state | Once per run of failures, with the path of the server's socket and Herdr's error code. No label and no token is logged. | `core/application/services/panelabelsweep.go:116`, `core/application/services/panestatereporter.go:157` |
+| A Herdr server does not list its panes, or a pane takes no state | Once per run of failures, with the path of the server's socket and Herdr's error code. No label and no token is logged. | `core/application/services/panelabelsweep.go:113`, `core/application/services/panestatereporter.go:156` |
 | The list of labels to take over cannot be used | Once, at the start, with the reason | `core/cmd/irrlichd/herdrpanes.go:18` |
 | Number of hook requests per agent | Counted in memory only, lost on restart | `core/adapters/inbound/agents/hookjson/receipt.go:59` |
 

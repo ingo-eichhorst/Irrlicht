@@ -37,7 +37,6 @@ func (d *SessionDetector) buildNewSessionState(id agent.Identity, ev agent.Event
 		CWD:             ev.CWD,
 		DaemonVersion:   d.version,
 		ParentSessionID: parentID,
-		Refs:            d.parentRefs(parentID),
 		FirstSeen:       now,
 		UpdatedAt:       now,
 		Confidence:      "medium",
@@ -174,6 +173,7 @@ func shouldClassifyAtBirth(state *session.SessionState) bool {
 // clearing out any pre-session placeholder for the same project. Returns
 // false if the save failed (already logged), so the caller stops there.
 func (d *SessionDetector) finalizeNewSession(id agent.Identity, ev agent.Event, state *session.SessionState, retirePreSessions bool) bool {
+	state.Refs = d.parentRefs(state.ParentSessionID)
 	if err := d.repo.Save(state); err != nil {
 		d.log.LogError(logComponentSessionDetector, ev.SessionID,
 			fmt.Sprintf("failed to save new session: %v", err))

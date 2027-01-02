@@ -127,16 +127,11 @@ func TestDaemonShowsTheStateOnTheHerdrPane(t *testing.T) {
 	r.hook("PostToolUse")
 	r.waitForTokens("after the answer", soon, map[string]string{"irr_state": "working", "irr_reason": ""})
 
-	burst := time.Now()
 	for range 5 {
 		r.hook("PostToolUse")
 		r.hook("PermissionRequest")
 	}
-	took := time.Since(burst)
 	r.waitForTokens("after ten changes", soon, map[string]string{"irr_state": "waiting", "irr_reason": "permission_prompt"})
-	if took > time.Second {
-		t.Logf("the ten changes took %s", took)
-	}
 	r.hook("PostToolUse")
 	r.waitForTokens("after the last answer", soon, map[string]string{"irr_state": "working"})
 

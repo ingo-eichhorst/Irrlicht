@@ -3,6 +3,7 @@ package main
 import (
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,7 +82,6 @@ func TestDaemonReadsNoLabelsUnlessGranted(t *testing.T) {
 }
 
 func TestRefFilterIsRefusedWhereItCannotApply(t *testing.T) {
-	get := func(h http.HandlerFunc, target string) int { return serveStatus(t, h, target) }
 	history := handleGetHistory(nil, nil, nil, nil, nil)
 	for target, want := range map[string]int{
 		"/api/v1/history?chart=cost&ref=owner_agent:builder":      http.StatusOK,
@@ -90,8 +90,10 @@ func TestRefFilterIsRefusedWhereItCannotApply(t *testing.T) {
 		"/api/v1/history?chart=agents&ref=owner_agent:builder":    http.StatusBadRequest,
 		"/api/v1/history?chart=yield&ref=owner_agent:builder":     http.StatusBadRequest,
 	} {
-		if got := get(history, target); got != want {
-			t.Errorf("%s: %d, want %d", target, got, want)
+		rec := httptest.NewRecorder()
+		history(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", target, rec.Code, want)
 		}
 	}
 }

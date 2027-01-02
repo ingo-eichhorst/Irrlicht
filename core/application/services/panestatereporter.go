@@ -51,15 +51,14 @@ type PaneStateReporterDeps struct {
 // each with all seven tokens: herdr lets every token end for itself.
 type PaneStateReporter struct {
 	deps PaneStateReporterDeps
-	// changed is set when a session may have changed since the last look.
+	// changed is set when a session may have changed since the last look that
+	// reported, and so also before the first one.
 	changed atomic.Bool
 
 	mu      sync.Mutex
 	origins map[string]stateOrigin // by session id
 
-	// on is the permission at the last look and panes what was reported. Both
-	// are touched only from the goroutine of Run.
-	on    bool
+	// panes is what was reported, touched only from the goroutine of Run.
 	panes map[herdrPane]*paneReport
 }
 
@@ -72,7 +71,9 @@ type paneReport struct {
 
 // NewPaneStateReporter builds a reporter; Run starts it.
 func NewPaneStateReporter(deps PaneStateReporterDeps) *PaneStateReporter {
-	return &PaneStateReporter{deps: deps, origins: map[string]stateOrigin{}, panes: map[herdrPane]*paneReport{}}
+	r := &PaneStateReporter{deps: deps, origins: map[string]stateOrigin{}, panes: map[herdrPane]*paneReport{}}
+	r.changed.Store(true)
+	return r
 }
 
 // ObserveTransition is a TransitionObserver. It keeps what the stored session
@@ -125,13 +126,11 @@ func (r *PaneStateReporter) watch(ctx context.Context, messages <-chan outbound.
 func (r *PaneStateReporter) RunOnce(ctx context.Context) {
 	if !r.deps.Granted() {
 		r.removeAll(ctx)
-		r.on = false
+		r.changed.Store(true)
 		return
 	}
 	now := r.deps.Now()
-	changed := r.changed.Swap(false) || !r.on
-	r.on = true
-	if !changed && !r.renewalDue(now) {
+	if !r.changed.Swap(false) && !r.renewalDue(now) {
 		return
 	}
 	want, err := r.wanted(now)
@@ -226,8 +225,8 @@ func (r *PaneStateReporter) wanted(now time.Time) (map[herdrPane]map[string]stri
 			continue // each the parent of the other: nothing says which is the root
 		}
 		st := roots[0]
-		excludes := st.Metrics != nil && st.Metrics.UsageCoverage != nil && st.Metrics.UsageCoverage.ExcludesSubagents
-		want[pane] = paneStateTokens(st, r.origins[st.SessionID], parents[st.SessionID] && !excludes, now)
+		countsSubagents := parents[st.SessionID] && !session.ExcludesSubagents(st.Metrics)
+		want[pane] = paneStateTokens(st, r.origins[st.SessionID], countsSubagents, now)
 	}
 	return want, nil
 }

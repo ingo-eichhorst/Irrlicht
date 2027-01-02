@@ -66,9 +66,11 @@ type snapshotRow struct {
 	CumOut             int64   `json:"cum_out,omitempty"`
 	CumRead            int64   `json:"cum_read,omitempty"`
 	CumCreate          int64   `json:"cum_create,omitempty"`
-	// Refs are the session's labels when the row was written (#2373). Left out
-	// when it had none, as in every row written before this field existed.
-	Refs session.Refs `json:"refs,omitempty"`
+	// Refs are the session's labels by name when the row was written (#2373).
+	// Left out when it had none, as in every row written before this field
+	// existed. Their sources are on the session only: every scan decodes every
+	// row, and no filter asks for a source.
+	Refs map[string]string `json:"refs,omitempty"`
 }
 
 // providerForSession resolves the billing provider whose subscription/usage
@@ -256,7 +258,7 @@ func (t *CostTracker) appendSnapshot(state *session.SessionState, minInterval ti
 		CumOut:             m.CumOutputTokens,
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
-		Refs:               state.Refs,
+		Refs:               state.Refs.Values(),
 	}
 
 	t.mu.Lock()
@@ -340,7 +342,7 @@ func (t *CostTracker) RecordBaseline(state *session.SessionState) error {
 		CumOut:             m.CumOutputTokens,
 		CumRead:            m.CumCacheReadTokens,
 		CumCreate:          m.CumCacheCreationTokens,
-		Refs:               state.Refs,
+		Refs:               state.Refs.Values(),
 	}
 
 	t.mu.Lock()
