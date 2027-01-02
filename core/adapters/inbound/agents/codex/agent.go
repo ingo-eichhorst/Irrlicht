@@ -72,7 +72,8 @@ func Agent() agent.Agent {
 					"so app-server processes get no row, and reads their working " +
 					"directories to tie a session hosted by the shared app-server to " +
 					"the terminal running codex in its directory, and to end it when " +
-					"codex exits there. With DSH consent, checks " +
+					"codex exits there. Reads the usage limits in older session files " +
+					"once, to show how much of the plan was used before. With DSH consent, checks " +
 					"process arguments and parent PIDs to avoid duplicate one-shot child rows. " +
 					"To attribute a session's quota to one account, it also reads two fields " +
 					"from the auth.json beside that session's sessions/ folder " +

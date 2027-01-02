@@ -96,6 +96,7 @@ func runDaemon() {
 	costTracker := initCostTracker(logger, fsRepo)
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
+	quotaLog := initQuotaLog(logger)
 	historyTracker, historyCancel := startHistoryTracker(logger)
 	defer historyCancel()
 
@@ -270,6 +271,8 @@ func runDaemon() {
 		Effects:   effects,
 	})
 
+	connectQuotaLog(quotaLog, logger, accountPoller, detector)
+
 	// Register API endpoints that need orchMonitor.
 	registerSessionRoutes(mux, registerSessionRoutesDeps{
 		CachedRepo:        cachedRepo,
@@ -340,6 +343,7 @@ func runDaemon() {
 		Cfg:                     cfg,
 		DemoMode:                demoMode,
 		Logger:                  logger,
+		QuotaLog:                quotaLog,
 		MuseAccountSweeper:      museAPI.sweeper(detector, cachedRepo, permService, logger),
 		MistralVibeSweeper:      vibeAPI.sweeper(detector, cachedRepo, permService, logger),
 		CopilotAccountSweeper:   copilotAPI.sweeper(detector, cachedRepo, permService, logger),

@@ -182,7 +182,7 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	result.OpenSubagents = a.countOpenSubagents(adapter, m, lt.p)
 	result.BillingArrangement = billingArrangement(lt.p)
 	if m.RateLimit != nil {
-		result.RateLimit = tailerRateLimitToDomain(m.RateLimit)
+		result.RateLimit = RateLimitToDomain(m.RateLimit)
 		history := tailerRateLimitHistoryToDomain(m.RateLimitHistory)
 		if eta := session.ForecastCap(history, time.Now()); eta != nil {
 			etaUnix := eta.Unix()
