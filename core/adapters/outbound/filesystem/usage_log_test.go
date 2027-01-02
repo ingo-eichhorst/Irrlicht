@@ -140,6 +140,9 @@ func TestUsageLogReaderNoticesARewrittenLog(t *testing.T) {
 func TestUsageRowHasEveryColumn(t *testing.T) {
 	notShared := map[string]string{
 		"AttributionQuality": "says how the provider was found out; no chart reads it",
+		"Account":            "names the subscription account that paid; the history does not say it",
+		"Share":              "a part of that account's plan, which means nothing without the account and its price",
+		"Uncovered":          "the part of Cost that no share covers; Cost itself is shared",
 	}
 	shared := reflect.TypeOf(outbound.UsageRow{})
 	row := reflect.TypeOf(snapshotRow{})
@@ -173,16 +176,40 @@ func TestUsageRowHasEveryColumn(t *testing.T) {
 	}
 }
 
+// TestCostSeriesWithoutARangeReadsNothing: a range without a length is an empty
+// chart, also while the cost logs cannot be read.
+func TestCostSeriesWithoutARangeReadsNothing(t *testing.T) {
+	notADir := filepath.Join(t.TempDir(), "cost")
+	appendText(t, notADir, "a file where the directory should be")
+	tracker := NewCostTrackerWithDir(notADir)
+	got, err := tracker.CostSeries(outbound.SeriesQuery{Start: 1000, End: 1000, BucketSeconds: 60, Group: "project"})
+	if err != nil || got == nil || len(got.BucketStarts) != 0 || got.BucketStarts == nil {
+		t.Errorf("no range: %+v, %v, want an empty series", got, err)
+	}
+	if _, err := tracker.CostSeries(outbound.SeriesQuery{Start: 1000, End: 2000, BucketSeconds: 60, Group: "project"}); err == nil {
+		t.Error("a range over logs that cannot be read gives no error")
+	}
+}
+
 // TestCostSeriesOfEqualsTheFiles compares both ways into the calculation over
 // random logs, one of whose names sorts differently with and without ".jsonl".
+// Half of the rows have a share of a priced plan, which only the files know: a
+// question on the plan basis gets the API token price from memory.
 func TestCostSeriesOfEqualsTheFiles(t *testing.T) {
 	for seed := int64(0); seed < 25; seed++ {
 		rng := rand.New(rand.NewSource(seed))
 		dir := t.TempDir()
 		tracker := NewCostTrackerWithDir(dir)
+		tracker.SetPlanPrices(fixedPlanPrice(100, 1<<40, 100))
+		share := 0.0
 		for i := 0; i < 200; i++ {
 			log := []string{"p", "p-q", "p.r", "z"}[rng.Intn(4)]
+			account := []string{"", planTestAccount}[rng.Intn(2)]
+			if account != "" {
+				share += rng.Float64() / 10
+			}
 			row, err := json.Marshal(snapshotRow{
+				Account: account, Share: share, Uncovered: rng.Float64() / 2,
 				TS: int64(i * 50), Session: fmt.Sprint("s", rng.Intn(5)),
 				Project: []string{"", "same", log}[rng.Intn(3)], Branch: []string{"", "main"}[rng.Intn(2)],
 				Provider: []string{"", "anthropic"}[rng.Intn(2)], Model: []string{"", "m"}[rng.Intn(2)],
@@ -212,6 +239,13 @@ func TestCostSeriesOfEqualsTheFiles(t *testing.T) {
 				}
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("seed %d, %s by %s: from memory %+v, from the files %+v", seed, metric, group, got, want)
+				}
+				q.PlanBasis = true
+				if got, err := CostSeriesOf(q, logs, 1_000_000); err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("seed %d, %s by %s on the plan basis: from memory %+v (%v), want the API token price %+v", seed, metric, group, got, err, want)
+				}
+				if plan, err := tracker.CostSeries(q); err != nil || (metric == "cost") == reflect.DeepEqual(plan.Totals, want.Totals) {
+					t.Fatalf("seed %d, %s by %s: the files on the plan basis give %+v (%v), the API token price gives %+v", seed, metric, group, plan, err, want)
 				}
 			}
 		}

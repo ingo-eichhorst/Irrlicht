@@ -236,3 +236,15 @@ func TestAccountPermission_GateContract(t *testing.T) {
 		Observe: func() bool { return touches.Load() > 0 },
 	})
 }
+
+// A subagent's transcript lies below its parent's, in the same home, so the
+// subagent is bound to the same account (#2369 charges it to that plan).
+func TestAccountReader_SubagentTranscriptHasTheParentsHome(t *testing.T) {
+	_, tr := rig(t, identityJSON)
+	r := NewAccountReader(always)
+	parent, ok := r.ReadHomeAccount(sess(tr))
+	child, childOK := r.ReadHomeAccount(sess(filepath.Join(strings.TrimSuffix(tr, ".jsonl"), "subagents", "agent-1.jsonl")))
+	if !ok || !childOK || child != parent || child.Ref == "" {
+		t.Errorf("subagent account = %+v, %v, want the parent's %+v, %v", child, childOK, parent, ok)
+	}
+}

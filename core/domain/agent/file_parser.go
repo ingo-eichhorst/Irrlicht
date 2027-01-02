@@ -91,12 +91,19 @@ type SubagentCounter interface {
 	OpenSubagents(m *tailer.SessionMetrics) int
 }
 
-// BillingEvidencer is an optional refinement on LineParser. An adapter whose
-// transcript shows who was charged for the session's current model implements
-// it (GitHub Copilot, issue #2011). The answer is one of the
+// BillingEvidencer is an optional refinement on LineParser. An adapter that can
+// see who is charged for the session's current model implements it (GitHub
+// Copilot, issue #2011; Claude Code, issue #2369). The answer is one of the
 // session.BillingArrangement* constants, or "" when nothing shows it. It lands
-// on SessionMetrics.BillingArrangement and on no other signal: state, tokens
-// and cost never read it.
+// on SessionMetrics.BillingArrangement and on no other signal: state and tokens
+// never read it, and the API token cost does not either.
 type BillingEvidencer interface {
 	BillingArrangement() string
+}
+
+// QuotaAbsenceObserver is an optional refinement on LineParser for an agent
+// that reports its quota outside the transcript (Claude Code's statusline).
+// ObserveNoQuota is called for a report that came without one.
+type QuotaAbsenceObserver interface {
+	ObserveNoQuota()
 }

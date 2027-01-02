@@ -48,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 | ID | Asset | Why it matters |
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
-| A2 | Session and account metadata | Project paths, models, cost, account id, plan type and how full each usage limit was. |
+| A2 | Session and account metadata | Project paths, models, cost, account id, plan type, how full each usage limit was, and the plan price the user entered. |
 | A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
@@ -92,7 +92,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:206` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:208` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:252`, line 313
+  only: `core/cmd/irrlichd/startup_http.go:260`, line 321
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,12 +113,15 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:241`
+  `core/cmd/irrlichd/startup_http.go:249`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
   (`TestFocusHandler_CrossOrigin`,
   `core/adapters/inbound/sessions/focus_test.go:68`).
+- Changing a plan price is refused the same way, for other machines and for
+  requests from other sites: `core/cmd/irrlichd/plan_prices.go:45`
+  (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:120`).
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The
@@ -288,7 +291,7 @@ L medium, I medium.
   `core/pkg/sqlitero/sqlitero_test.go:48`;
   `TestOpen_RefusesToSetJournalMode`, line 88).
 - The dashboard escapes text before it builds markup
-  (`platforms/web/formatters.js:325`). For the daemon error banner, a test
+  (`platforms/web/formatters.js:337`). For the daemon error banner, a test
   feeds in markup and checks that it stays text
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
@@ -350,9 +353,14 @@ L low with tokens on and medium without, I high.
   set of columns without a folder path, an account or text from a conversation
   (`core/ports/outbound/usage_log.go:7`). A new column of the cost log is not sent
   until somebody adds it there (`TestUsageRowHasEveryColumn`,
-  `core/adapters/outbound/filesystem/usage_log_test.go:140`). An older app that
+  `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
+  not carry what the cost log knows about a subscription account
+  (`TestRelayHistoryNeverNamesTheAccount`,
+  `core/cmd/irrlichd/relay_history_test.go:147`). The live session frames do: a
+  session's state names its account and its share of the plan
+  (`core/domain/session/session.go:225`). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
-  `core/cmd/irrlichd/relay_history_test.go:167`), and neither can a newer one whose
+  `core/cmd/irrlichd/relay_history_test.go:201`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
   `platforms/macos/Tests/PublishClientTests.swift:34`).
 - The relay keeps that history in memory only, drops it with the connection, and
@@ -432,7 +440,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:704`, line 772).
+  is notarized (`tools/build-release.sh:705`, line 773).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -462,7 +470,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:871`). The app inside it is signed.
+  (`tools/build-release.sh:872`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,

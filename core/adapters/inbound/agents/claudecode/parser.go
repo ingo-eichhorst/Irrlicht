@@ -23,6 +23,13 @@ type Parser struct {
 	// when the requestId changes we emit it as a completed Contribution.
 	lastRequestID  string
 	pendingContrib *tailer.PerTurnContribution
+	// offPlan is set for good once something shows that no Claude subscription
+	// pays for the session (billing.go).
+	offPlan bool
+	// noQuotaSince is the last answer's requestId at the first statusline
+	// without a quota, nil before one. It is not saved: after a daemon restart
+	// the evidence takes one more answer.
+	noQuotaSince *string
 }
 
 // ParseLine parses a Claude Code JSONL line into a normalized ParsedEvent.
@@ -46,6 +53,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 		return ev
 	}
 
+	p.offPlan = p.offPlan || servedByCloud(raw)
 	ev.ModelName, ev.ContextWindow = extractClaudeCodeModel(raw)
 	ev.Tokens = extractClaudeCodeTokens(raw)
 	p.applyRequestIDContribution(raw, ev)
@@ -232,9 +240,10 @@ func (p *Parser) PendingContribution() *tailer.PerTurnContribution {
 }
 
 // GetParserLedger implements tailer.ParserStateProvider. Saves lastRequestID so
-// the dedup cursor resumes at the correct turn boundary after a daemon restart.
+// the dedup cursor resumes at the correct turn boundary after a daemon restart,
+// and offPlan, whose evidence lies before that boundary.
 func (p *Parser) GetParserLedger() tailer.ParserLedger {
-	return tailer.ParserLedger{LastRequestID: p.lastRequestID}
+	return tailer.ParserLedger{LastRequestID: p.lastRequestID, OffPlan: p.offPlan}
 }
 
 // SetParserLedger implements tailer.ParserStateProvider. Restores the dedup
@@ -242,6 +251,7 @@ func (p *Parser) GetParserLedger() tailer.ParserLedger {
 // will be re-emitted as a new Contribution when the next requestId arrives.
 func (p *Parser) SetParserLedger(l tailer.ParserLedger) {
 	p.lastRequestID = l.LastRequestID
+	p.offPlan = l.OffPlan
 }
 
 // CountOpenSubagents returns the number of in-process Claude Code sub-agents

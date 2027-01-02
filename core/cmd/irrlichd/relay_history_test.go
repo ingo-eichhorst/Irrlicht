@@ -23,16 +23,16 @@ import (
 )
 
 // helloRelay takes connections as a relay that accepts the usage log. It hands
-// over each hello, and the first usage_log frame of each connection.
+// over each hello, and the first usage_log frame of each connection, as it came.
 type helloRelay struct {
 	url    string
 	hellos chan relay.Hello
-	logs   chan relay.UsageLog
+	logs   chan []byte
 }
 
 func newHelloRelay(t *testing.T) *helloRelay {
 	t.Helper()
-	r := &helloRelay{hellos: make(chan relay.Hello, 16), logs: make(chan relay.UsageLog, 16)}
+	r := &helloRelay{hellos: make(chan relay.Hello, 16), logs: make(chan []byte, 16)}
 	up := websocket.Upgrader{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		c, err := up.Upgrade(w, req, nil)
@@ -54,10 +54,9 @@ func newHelloRelay(t *testing.T) *helloRelay {
 			if err != nil {
 				return
 			}
-			var u relay.UsageLog
-			if relay.FrameType(data) == relay.MsgUsageLog && !sent && json.Unmarshal(data, &u) == nil {
+			if relay.FrameType(data) == relay.MsgUsageLog && !sent {
 				sent = true
-				r.logs <- u
+				r.logs <- data
 			}
 		}
 	}))
@@ -129,10 +128,45 @@ func TestRelayHistoryWithNothingSet(t *testing.T) {
 	startRelaySetup(t, tracker)
 	r.says(t, "nothing set", relay.UsageLogShared)
 	select {
-	case u := <-r.logs:
+	case frame := <-r.logs:
+		var u relay.UsageLog
+		if err := json.Unmarshal(frame, &u); err != nil {
+			t.Fatalf("%s: %v", frame, err)
+		}
 		part, err := u.Part()
 		if err != nil || !u.Start || len(part.Rows) != 2 || part.Rows[1].Cost != 3 {
 			t.Errorf("the first part is %+v (%v), want the two rows of the log", u, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no usage log within 10 s")
+	}
+}
+
+// TestRelayHistoryNeverNamesTheAccount: the cost log knows which subscription
+// account paid for a row (#2369). Nothing of that is in the history it sends.
+func TestRelayHistoryNeverNamesTheAccount(t *testing.T) {
+	tracker := relayHome(t)
+	seedCostRows(t, filepath.Join(os.Getenv("IRRLICHT_HOME"), "cost"), "paid", []map[string]any{
+		{"ts": 1000, "project": "paid", "session": "s", "provider": "anthropic", "cost": 1.0},
+		{"ts": 2000, "project": "paid", "session": "s", "provider": "anthropic", "cost": 3.0,
+			"account": "anthropic/acct-secret", "share": 0.8125, "uncovered": 0.4375},
+	})
+	// The daemon sends the logs one after the other, so "paid" alone is the first.
+	if err := os.Remove(filepath.Join(os.Getenv("IRRLICHT_HOME"), "cost", "proj.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	r := newHelloRelay(t)
+	t.Setenv("IRRLICHT_RELAY_URL", r.url)
+	startRelaySetup(t, tracker)
+	select {
+	case frame := <-r.logs:
+		if !strings.Contains(string(frame), `"paid"`) || !strings.Contains(string(frame), "anthropic") {
+			t.Fatalf("the frame does not hold the rows of the account: %s", frame)
+		}
+		for _, private := range []string{"acct-secret", "0.8125", "0.4375", "account", "share", "uncovered"} {
+			if strings.Contains(string(frame), private) {
+				t.Errorf("the frame has %q, which must stay on the machine: %s", private, frame)
+			}
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no usage log within 10 s")
@@ -235,7 +269,7 @@ func TestHistoryByMachineIsTheDaemonsOwnAnswer(t *testing.T) {
 
 	for _, query := range []string{
 		"start=0&end=10000", "start=0&end=10000&chart=tokens", "start=0&end=10000&chart=providers", "chart=nope",
-		"start=0&end=10000&by_machine=0", "chart=agents&start=0&end=10000",
+		"start=0&end=10000&by_machine=0", "chart=agents&start=0&end=10000", "start=0&end=10000&cost_basis=plan",
 	} {
 		wantCode, want := get(plain, query)
 		if code, body := get(h, query); code != wantCode || body != want {
@@ -284,6 +318,9 @@ func TestHistoryByMachineIsTheDaemonsOwnAnswer(t *testing.T) {
 
 	if code, body := get(h, "chart=agents&by_machine=1"); code != http.StatusBadRequest || !strings.Contains(body, "cannot be added up") {
 		t.Errorf("agents by machine: %d %s, want 400 with the reason", code, body)
+	}
+	if code, body := get(h, "by_machine=1&cost_basis=plan"); code != http.StatusBadRequest || !strings.Contains(body, "cost_basis") {
+		t.Errorf("the plan basis by machine: %d %s, want 400 naming cost_basis: these values are at the API token price", code, body)
 	}
 	without := historyByMachine(nil, relay.Identity{DaemonID: "d1"}, plain)
 	if code, _ := get(without, "by_machine=1"); code != http.StatusInternalServerError {

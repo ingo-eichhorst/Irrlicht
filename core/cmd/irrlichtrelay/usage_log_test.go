@@ -955,7 +955,7 @@ func TestRelayHistoryRoute(t *testing.T) {
 		"autonomy_projects":        {token, query + "&chart=autonomy_projects", http.StatusBadRequest, "cannot be added up over machines"},
 		"autonomy_duration":        {token, query + "&chart=autonomy_duration", http.StatusBadRequest, "cannot be added up over machines"},
 		"a chart that is not one":  {token, query + "&chart=nope", http.StatusBadRequest, "cannot be added up over machines"},
-		"an unknown parameter":     {token, query + "&cost_basis=plan", http.StatusBadRequest, "cost_basis"},
+		"the plan basis":           {token, query + "&cost_basis=plan", http.StatusBadRequest, "cost_basis"},
 		"an unknown group":         {token, query + "&group=planet", http.StatusBadRequest, "unknown group: planet"},
 		"cost by token type":       {token, query + "&group=token_type", http.StatusBadRequest, "requires chart=tokens"},
 		"an unknown token type":    {token, query + "&token_type=free", http.StatusBadRequest, "invalid token_type"},

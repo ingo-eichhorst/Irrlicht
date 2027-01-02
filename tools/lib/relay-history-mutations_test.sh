@@ -22,6 +22,7 @@
 #   D6  a new column of the cost log that nobody decided about
 #   D7  a stopped forwarder that sends on
 #   D8  a log that cannot be read sent again every minute
+#   D9  the subscription account sent in place of the provider
 # Phase 3 — what the relay keeps (irrlichtrelay/usage_store.go)
 #   R1  a half-sent log shown as complete
 #   R2  a log that is opened again added to the old rows
@@ -51,6 +52,7 @@
 #   A4  an unknown parameter ignored
 #   A5  a chart answered whose values cannot be added up
 #   A6  an answer that JSON cannot hold sent as an empty success
+#   A7  the plan basis asked for by machine, and answered at the API token price
 #
 # Shape follows tools/lib/kimi-plan-quota-mutations_test.sh: tools/mutate.sh applies
 # each mutation and restores byte-for-byte without touching git.
@@ -305,6 +307,15 @@ assert_go_test_goes_red \
   "TestUsageLogSenderWaitsLonger" \
   'after failure 2'
 
+assert_go_test_goes_red \
+  "D9 sending the subscription account reddens the account test" \
+  "$READER_GO" \
+  $'func (r snapshotRow) usageRow() outbound.UsageRow {\n' \
+  $'func (r snapshotRow) usageRow() outbound.UsageRow {\n\tr.Provider = r.Account // mutated: who paid (#2385 fixture)\n' \
+  "$DAEMON_PKG" \
+  "TestRelayHistoryNeverNamesTheAccount" \
+  'the frame has "acct-secret"'
+
 # ── Phase 3 ───────────────────────────────────────────────────────────────────
 
 assert_go_test_goes_red \
@@ -551,6 +562,15 @@ assert_go_test_goes_red \
   "$HISTORY_PKG" \
   "TestByMachineSaysThatItCannotAnswer" \
   'want 500 and a text'
+
+assert_go_test_goes_red \
+  "A7 taking cost_basis by machine reddens the daemon's answer test" \
+  "$BY_MACHINE_GO" \
+  $'\t"by_machine": true, "chart": true,' \
+  $'\t"cost_basis": true, "by_machine": true, "chart": true,' \
+  "$DAEMON_PKG" \
+  "TestHistoryByMachineIsTheDaemonsOwnAnswer" \
+  'want 400 naming cost_basis'
 
 if [[ $fails -gt 0 ]]; then
   echo "relay-history-mutations: $fails mutation(s) did not behave as required" >&2

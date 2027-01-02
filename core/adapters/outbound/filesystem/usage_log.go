@@ -208,6 +208,9 @@ func countKeys(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow) int 
 // the rows of a whole cost directory both give the same result to the last bit,
 // because the logs are added up in the order os.ReadDir lists their files.
 //
+// Every cost is at the API token price, also with q.PlanBasis: a UsageRow has no
+// subscription and no share of one, and there are no plan prices here.
+//
 // It gives ErrTooManyValues when the result would have more than maxValues
 // values, buckets without one included: those are allocated too.
 func CostSeriesOf(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow, maxValues int) (*outbound.CostSeriesResult, error) {
@@ -229,5 +232,5 @@ func CostSeriesOf(q outbound.SeriesQuery, logs map[string][]outbound.UsageRow, m
 			return nil
 		}})
 	}
-	return costSeries(q, all)
+	return costSeries(q, all, nil)
 }

@@ -20,6 +20,9 @@ struct HistoryResponse: Codable {
     let topContributors: [HistoryContributor]
     let tokenSplit: HistoryTokenSplit? // chart=tokens only
     let scope: String?                 // active drilldown filter "field:value"
+    /// `total` at the API token price (#2369); only with `cost_basis=plan` and a
+    /// known plan price.
+    var apiTotal: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case range, chart, group, start, end, total, series, scope
@@ -27,6 +30,7 @@ struct HistoryResponse: Codable {
         case bucketStarts = "bucket_starts"
         case topContributors = "top_contributors"
         case tokenSplit = "token_split"
+        case apiTotal = "api_total"
     }
 
     /// Mirrors the web `hasData` gate: a non-empty window with spend. Drives the
@@ -66,6 +70,8 @@ struct HistoryYieldResponse: Codable {
     let totalCost: Double
     let yieldRatio: Double
     let projects: [HistoryYieldProject]
+    /// `totalCost` at the API token price (#2369); only when a share was counted.
+    var apiTotal: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case range, projects
@@ -74,6 +80,7 @@ struct HistoryYieldResponse: Codable {
         case unknownCost = "unknown_cost"
         case totalCost = "total_cost"
         case yieldRatio = "yield"
+        case apiTotal = "api_total"
     }
 
     /// Anything to show: attributable spend, or unattributed (non-git) spend.
@@ -228,6 +235,15 @@ enum HistoryChart: String, CaseIterable, Identifiable {
 
     /// True for the USD metrics (everything but tokens and co2) — they render a $ axis.
     var isCost: Bool { self != .tokens && self != .co2 && self != .state }
+
+    /// True for the charts that measure USD, and so follow the "Cost of
+    /// subscription sessions" setting (#2369).
+    var followsCostBasis: Bool { [.cost, .models, .providers, .yieldRatio].contains(self) }
+
+    /// What the setting adds to a request for this chart.
+    func costBasisItems(_ basis: PlanCost.Basis) -> [URLQueryItem] {
+        followsCostBasis && basis == .plan ? [URLQueryItem(name: "cost_basis", value: "plan")] : []
+    }
 
     /// True for the co2 metric — renders a CO2e axis (mg/g/kg), not $ or tokens.
     var isCO2: Bool { self == .co2 }

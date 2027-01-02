@@ -46,6 +46,9 @@ extension SessionManager {
         /// ("day", "week", "month", "year"). Present on non-orchestrator
         /// top-level groups.
         let costs: [String: Double]?
+        /// `costs` with the share of the plan's price for sessions on a
+        /// subscription (#2369). Absent without a plan price.
+        var planCosts: [String: Double]? = nil
         /// Orchestrator workers in this group that no session is attached to
         /// (#2140): a free polecat, an idle pool slot. Not sessions — they
         /// never enter `sessionMap`, the menu bar or notifications. `var` so
@@ -65,6 +68,7 @@ extension SessionManager {
         // SessionManager+Hydration.swift is a plain `JSONDecoder()`.
         enum CodingKeys: String, CodingKey {
             case name, type, status, agents, groups, costs
+            case planCosts = "plan_costs"
             case unattachedWorkers = "unattached_workers"
         }
 

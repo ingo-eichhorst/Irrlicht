@@ -133,11 +133,18 @@ func pruneDeadProcSessions(fsRepo *filesystem.SessionRepository, logger outbound
 	}
 }
 
+// initPlanUsage loads the subscriptions, their prices and the last quota
+// reading counted for each (#2369).
+func initPlanUsage(logger outbound.Logger, home string) *services.PlanUsageTracker {
+	return services.NewPlanUsageTracker(filesystem.NewPlanStore(dataDir(home)), logger, nil)
+}
+
 // initCostTracker opens the append-only per-project cost JSONL store,
 // backfills CO2 estimates onto pre-#829 rows, prunes rows older than 400 days
 // (so per-year queries stay fast), and records a baseline row for every
 // existing session so rates are computable without waiting for new activity.
-func initCostTracker(logger outbound.Logger, fsRepo *filesystem.SessionRepository) outbound.CostTracker {
+// planPrices supplies the prices for costs on the plan basis (#2369).
+func initCostTracker(logger outbound.Logger, fsRepo *filesystem.SessionRepository, planPrices func() outbound.PlanPricer) outbound.CostTracker {
 	var costTracker *filesystem.CostTracker
 	if dir := stateStoreDir("cost"); dir != "" {
 		costTracker = filesystem.NewCostTrackerWithDir(dir)
@@ -167,6 +174,7 @@ func initCostTracker(logger outbound.Logger, fsRepo *filesystem.SessionRepositor
 	costTracker.SetProviderResolver(func(s *session.SessionState) string {
 		return services.ProviderForSession(s)
 	})
+	costTracker.SetPlanPrices(planPrices)
 	if err := costTracker.Prune(costRetentionDays); err != nil {
 		logger.LogError("startup", "", fmt.Sprintf("cost tracker prune failed: %v", err))
 	}

@@ -117,7 +117,9 @@ messages of the live channel are the small state strip of each session.
 - **What a row has:** time, project, branch, provider, model, session id, cost,
   estimated CO2 and four token counts. The columns `project` to `session` are
   positions in `names`. A row has no folder path, no account and no text from a
-  conversation. The daemon keeps its cost log for up to 400 days, and all of it
+  conversation. It also leaves out what the cost log knows about a subscription:
+  the account, the share of its plan that was used, and the cost no share covers.
+  The daemon keeps its cost log for up to 400 days, and all of it
   is sent.
 - **When it is sent:** after `daemon_snapshot`, in parts of at most 500 rows, and
   only while no live frame waits. Then the daemon looks once a minute for rows
@@ -243,6 +245,11 @@ its local daemon, and counts it once by `daemon_id`.
       "last_contact": 1778790000, "series": [], "totals": {} } ] }
 ```
 
+Every cost is at the API token price, for a subscription session too. The rows of
+the history have neither the share of the plan nor its price, so a request with
+`cost_basis` gets `400`. A client must not add these values to a daemon's answer for
+`cost_basis=plan`.
+
 The key `""` holds the rows without a value on the group axis. The daemon's plain
 answer hides them when they are less than 10 % of the total. Here they stay,
 because only the sum over all machines tells how large the share is.
@@ -265,7 +272,7 @@ a machine is unknown until it connects again, so an answer cannot name it.
 Any other chart gets `400` with the reason, as its values cannot be added up over
 machines, and so does a parameter that the relay does not know. Without
 `by_machine=1` the answer is `400` too. The daemon answers the same request in
-the same form, with itself as the only machine.
+the same form, with itself as the only machine, and also at the API token price.
 
 By default a browser may open the WebSocket only from a loopback `Origin`, on
 any port, so the dashboard a daemon serves on `localhost:7837` can stream from a
