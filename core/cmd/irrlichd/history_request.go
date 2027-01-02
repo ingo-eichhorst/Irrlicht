@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/inbound/history"
+	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
 )
 
@@ -14,9 +15,10 @@ import (
 // Returns false once it has already written the response, in which case the
 // caller must return immediately.
 func historyChartKnown(w http.ResponseWriter, chart string) bool {
+	if isCostRowChart(chart) {
+		return true
+	}
 	switch chart {
-	case "cost", "tokens", "co2", "models", "providers":
-		// implemented (Phase 2); co2 added for issue #829
 	case "yield":
 		// implemented (#373) — handled after range resolution below
 	case "dora":
@@ -35,6 +37,16 @@ func historyChartKnown(w http.ResponseWriter, chart string) bool {
 		return false
 	}
 	return true
+}
+
+// isCostRowChart reports whether chart is a series made from cost rows.
+func isCostRowChart(chart string) bool {
+	switch chart {
+	case "cost", "tokens", "co2", "models", "providers":
+		// implemented (Phase 2); co2 added for issue #829
+		return true
+	}
+	return false
 }
 
 // handleGetHistory serves GET /api/v1/history?range=&chart=&group=&start=&end=
@@ -122,6 +134,11 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		return historyQuery{}, false
 	}
 
+	refs, refsOK := historyRefFilter(w, q, chart)
+	if !refsOK {
+		return historyQuery{}, false
+	}
+
 	scopeField, scopeValue, scopeEcho := history.Scope(q.Get("scope"))
 
 	planBasis, bok := historyPlanBasis(w, q)
@@ -141,6 +158,7 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		Group:         group,
 		ScopeField:    scopeField,
 		ScopeValue:    scopeValue,
+		Refs:          refs,
 		PlanBasis:     planBasis,
 	}
 
@@ -154,6 +172,22 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		end:         end,
 		seriesQuery: seriesQuery,
 	}, true
+}
+
+// historyRefFilter reads ?ref=name:value (#2373), writing a 400 for a malformed
+// one and for a chart that is not made from cost rows: only those carry refs, and
+// an unfiltered answer would look like a filtered one.
+func historyRefFilter(w http.ResponseWriter, q url.Values, chart string) (session.RefFilter, bool) {
+	refs, err := session.ParseRefFilter(q["ref"])
+	if err != nil {
+		http.Error(w, "invalid ref: "+err.Error(), http.StatusBadRequest)
+		return nil, false
+	}
+	if len(refs) > 0 && !isCostRowChart(chart) {
+		http.Error(w, "ref does not apply to chart="+chart, http.StatusBadRequest)
+		return nil, false
+	}
+	return refs, true
 }
 
 // historyPlanBasis reads ?cost_basis= (#2369): "plan" measures costs on the

@@ -518,6 +518,7 @@ struct RateLimitInfo: Codable, Hashable {
         case "claude_max": return "Claude Max"
         case "claude_pro": return "Claude Pro"
         case "claude_enterprise": return "Claude Enterprise"
+        case "mistral-vibe": return "Mistral Vibe"
         default: return p.contains(where: \.isUppercase) ? p : p.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
@@ -533,8 +534,8 @@ struct RateLimitInfo: Codable, Hashable {
         providerNames[key] ?? key.capitalized
     }
 
-    static let providerNames = ["deepseek": "DeepSeek", "kimi": "Kimi Code", "minimax": "MiniMax",
-                                "openrouter": "OpenRouter"]
+    static let providerNames = ["deepseek": "DeepSeek", "github-copilot": "GitHub Copilot", "kimi": "Kimi Code",
+                                "minimax": "MiniMax", "openrouter": "OpenRouter"]
 
     /// What a bucket stands for, from its `bucketRef`: "Account …<last4>",
     /// "Account unconfirmed", or "API key #<last6>".

@@ -540,7 +540,8 @@ _gate_ledger_package_reads() {
       tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
       .github/workflows/macos-swift.yml platforms/web/snapshots/quotaBalanceCases.json \
-      platforms/web/snapshots/planCostCases.json platforms/web/snapshots/numbersOnlyNotes.json ;;
+      platforms/web/snapshots/planCostCases.json platforms/web/snapshots/planHistoryCases.json \
+      platforms/web/snapshots/numbersOnlyNotes.json ;;
     *) ;; # the tests of any other package read only their own tree
   esac
   return 0

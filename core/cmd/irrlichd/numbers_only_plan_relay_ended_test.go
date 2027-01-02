@@ -1,13 +1,15 @@
 // numbers_only_plan_relay_ended_test.go drives the made-up sessions of
 // numbers_only_rig_test.go into the outputs that take more than a transcript:
-// the plan share and the quota log (#2369, #2378), the relay (#2385), and the
-// records of sessions and subagents that have ended (#2061, #2374).
+// the plan share and the quota log (#2369, #2378), the relay (#2385), the herdr
+// pane (#2373), and the records of sessions and subagents that have ended (#2061,
+// #2374).
 package main
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +23,7 @@ import (
 	"irrlicht/core/adapters/inbound/agents/claudecode"
 	"irrlicht/core/adapters/outbound/relay"
 	"irrlicht/core/domain/session"
+	"irrlicht/core/internal/fakeherdr"
 	"irrlicht/core/internal/fakeproc"
 )
 
@@ -109,11 +112,51 @@ func endedRecordsOf(t *testing.T, addr string, s numbersOnlySession) (found ende
 	return found
 }
 
+// What another program wrote on the herdr pane of each session of r.ends: a
+// label that the session keeps, whatever its folder, and a token that is not for
+// irrlicht and is named after the session's word.
+const (
+	paneLabel     = "owner_agent"
+	paneOwner     = "builder"
+	paneOtherText = "title"
+)
+
 // pane is the herdr pane s's process runs in. Its name must not hold s.word.
 func (s numbersOnlySession) pane() string { return "w1:" + s.id[:8] }
 
 func (r *numbersOnlyRig) herdrSocket() string {
-	return filepath.Join(r.homeDir, ".config", "herdr", "sessions", "t", "herdr.sock")
+	return filepath.Join(r.homeDir, ".config", "herdr", "herdr.sock")
+}
+
+// openPanes starts a herdr server with a pane for each session of r.ends.
+func (r *numbersOnlyRig) openPanes(t *testing.T) *fakeherdr.Server {
+	t.Helper()
+	server := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{}}
+	for _, s := range r.ends {
+		server.Panes[s.pane()] = fakeherdr.Pane{}
+		server.SetTokens(s.pane(), map[string]string{paneLabel: paneOwner, paneOtherText: "About " + s.word + "-pane"})
+	}
+	if err := os.MkdirAll(filepath.Dir(r.herdrSocket()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	server.Listen(t, r.herdrSocket())
+	return server
+}
+
+// waitForPane waits until irrlicht's tokens on the pane of s say that it waits
+// for an answer, and returns them without the time.
+func waitForPane(t *testing.T, server *fakeherdr.Server, s numbersOnlySession) map[string]string {
+	t.Helper()
+	var got map[string]string
+	if !pollUntil(t, 20*time.Second, 50*time.Millisecond, func() bool {
+		got = server.Tokens(s.pane())
+		return got["irr_state"] == session.StateWaiting && got["irr_reason"] == "question"
+	}) {
+		t.Fatalf("the pane of %s has %v after 20 s, want it to wait for an answer", s.word, got)
+	}
+	delete(got, "irr_since")
+	delete(got, paneOtherText)
+	return got
 }
 
 // startClaude starts s's process in its herdr pane, as a background agent whose
@@ -146,30 +189,48 @@ func (s numbersOnlySession) subagent() numbersOnlySession {
 	return sub
 }
 
-// runToTheEnd runs the sessions of r.ends with a subagent each until nothing is
-// left of them but their records, and compares the records' figures.
-func (r *numbersOnlyRig) runToTheEnd(t *testing.T, addr string, start time.Time) {
+// runToTheEnd runs the sessions of r.ends, each in a herdr pane and with a
+// subagent, until nothing is left of them but their records. On the way it
+// compares what their panes show, and at the end the records' figures.
+func (r *numbersOnlyRig) runToTheEnd(t *testing.T, addr string, server *fakeherdr.Server, start time.Time) {
 	t.Helper()
-	var usage [2]endedRecords
+	var processes [2]*exec.Cmd
 	for i, s := range r.ends {
-		process, sub := r.startClaude(t, s), s.subagent()
+		processes[i] = r.startClaude(t, s)
 		s.append(t, s.text(numbersOnlyOpening+numbersOnlyWorking, start))
-		waitForRow(t, addr, s, "working in its pane", func(row map[string]any) bool {
+	}
+	for _, s := range r.ends {
+		waitForRow(t, addr, s, "working in its pane, with the label", func(row map[string]any) bool {
 			launcher, _ := row["launcher"].(map[string]any)
-			return hasState(session.StateWorking)(row) && launcher["herdr_pane_id"] == s.pane()
+			return hasState(session.StateWorking)(row) && launcher["herdr_pane_id"] == s.pane() &&
+				maps.Equal(refValues(row["refs"]), map[string]string{paneLabel: paneOwner})
 		})
+		sub := s.subagent()
 		sub.append(t, sub.text(numbersOnlyOpening+numbersOnlyWorking, start))
 		waitForRow(t, addr, sub, "working as a subagent", func(row map[string]any) bool {
 			return hasState(session.StateWorking)(row) && row["parent_session_id"] == s.id
 		})
 		sub.append(t, sub.text(numbersOnlyEnds, start))
 		s.append(t, s.text(numbersOnlyEnds, start))
+	}
+
+	var panes [2]map[string]string
+	for i, s := range r.ends {
 		if !pollUntil(t, 30*time.Second, 50*time.Millisecond, func() bool { return endedRecordsOf(t, addr, s).Subagent != nil }) {
 			t.Fatalf("30 s after the end of its turn nothing is kept of %s's subagent", s.word)
 		}
 		waitForRow(t, addr, s, "ready", hasState(session.StateReady))
-		_ = process.Process.Kill()
-		_ = process.Wait()
+		s.append(t, s.text(numbersOnlyOpening+numbersOnlyWorking+numbersOnlyAsks, start.Add(5*time.Second)))
+		panes[i] = waitForPane(t, server, s)
+	}
+	if !maps.Equal(panes[0], panes[1]) || panes[1]["irr_cost_usd"] == "" {
+		t.Errorf("the two folders' sessions did the same, and their panes show %v and %v", panes[0], panes[1])
+	}
+
+	var usage [2]endedRecords
+	for i, s := range r.ends {
+		_ = processes[i].Process.Kill()
+		_ = processes[i].Wait()
 		if !pollUntil(t, 30*time.Second, 50*time.Millisecond, func() bool {
 			usage[i] = endedRecordsOf(t, addr, s)
 			return usage[i].Root != nil
@@ -199,7 +260,7 @@ func (r *numbersOnlyRig) spreadPlanShare(t *testing.T, addr string, resetsAt int
 		s.append(t, s.text(`{"type":"ai-title","aiTitle":"Fix MARK-title","sessionId":"SID"}`, time.Now()))
 	}
 	for _, s := range r.asks {
-		waitForRow(t, addr, s, "a share of the plan", hasPlanShare(0.001))
+		waitForRow(t, addr, s, "a share of the plan", hasPlanShare(0.0001))
 	}
 	sendJSON(t, http.MethodPut, addr, "/api/v1/plan-prices", map[string]any{
 		"provider": session.ProviderAnthropic, "account_ref": numbersOnlyAccount, "monthly_usd": 100,
@@ -257,7 +318,7 @@ func requireStores(t *testing.T, out outputs) {
 	for store, holds := range map[string]string{
 		"file quota/":                 numbersOnlyAccount,
 		"file plans.json":             numbersOnlyAccount,
-		"file cost/":                  numbersOnlyAccount,
+		"file cost/":                  paneLabel,
 		"file finished-sessions.json": `"usage"`,
 		"file finished-subagents/":    `"usage"`,
 	} {

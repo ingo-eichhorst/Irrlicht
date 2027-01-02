@@ -86,6 +86,9 @@ var keptStrings = []string{
 	"PlanUsage.Provider",
 	"PlanUsage.Ref",
 	"ProjectName",
+	"Refs.Source", // labels are written by the program that owns the pane, not in the conversation
+	"Refs.Value",
+	"Refs.key",
 	"Route.Endpoint",
 	"Route.SettingsFile",
 	"Route.Source",

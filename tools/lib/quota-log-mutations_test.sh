@@ -4,7 +4,7 @@
 # run red (docs/testing-philosophy.md), so each one is broken on purpose here
 # and its target test must go red with its own message.
 #
-# Phase 1 — what a row is (filesystem/quota_log.go)
+# Phase 1 — what a row is (session/quota_reading.go, filesystem/quota_log.go)
 #   V1 a changed percentage not seen as new
 #   V2 an unchanged value never stored again
 #   V3 99.96 stored as the same value as 100
@@ -127,6 +127,7 @@ assert_go_test_goes_red() {
 }
 
 LOG_GO="core/adapters/outbound/filesystem/quota_log.go"
+READING_GO="core/domain/session/quota_reading.go"
 HISTORY_GO="core/adapters/inbound/agents/codex/limit_history.go"
 ROOT_GO="core/adapters/inbound/agents/codex/hookinstaller.go"
 LIMITS_GO="core/adapters/inbound/agents/codex/parser_ratelimit.go"
@@ -145,7 +146,7 @@ DAEMON_PKG="./core/cmd/irrlichd/"
 
 assert_go_test_goes_red \
   "V1 a changed percentage is not seen as new" \
-  "$LOG_GO" \
+  "$READING_GO" \
   'math.Floor(w.UsedPercent*10), w.ResetsAt/60' \
   'math.Floor(w.UsedPercent*0), w.ResetsAt/60' \
   "$LOG_PKG" \
@@ -155,7 +156,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "V2 an unchanged value is never stored again" \
   "$LOG_GO" \
-  'return !stored || r.TS/quotaRepeatSeconds > last/quotaRepeatSeconds' \
+  'return !stored || r.Hour() > last' \
   'return !stored || last < 0' \
   "$LOG_PKG" \
   "TestQuotaLog_ARowPerValueAndHour" \
@@ -163,7 +164,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "V3 99.96 is stored as the same value as 100" \
-  "$LOG_GO" \
+  "$READING_GO" \
   'math.Floor(w.UsedPercent*10), w.ResetsAt/60' \
   'math.Round(w.UsedPercent*10), w.ResetsAt/60' \
   "$LOG_PKG" \
@@ -172,7 +173,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "V4 a reset time that moves by seconds is seen as new" \
-  "$LOG_GO" \
+  "$READING_GO" \
   'math.Floor(w.UsedPercent*10), w.ResetsAt/60' \
   'math.Floor(w.UsedPercent*10), w.ResetsAt' \
   "$LOG_PKG" \
@@ -181,7 +182,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "V5 a limit that is no allowance is stored" \
-  "$LOG_GO" \
+  "$READING_GO" \
   'if s.Windows[i].IsSubscriptionAllowance() {' \
   'if s.Windows[i].UsedPercent >= 0 {' \
   "$LOG_PKG" \
@@ -208,7 +209,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "V8 a stored reading that lost its product is stored again" \
-  "$LOG_GO" \
+  "$READING_GO" \
   'fmt.Fprintf(h, "%q", r.PlanType)' \
   'fmt.Fprintf(h, "%q %q", r.Product, r.PlanType)' \
   "$LOG_PKG" \
@@ -226,7 +227,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "V10 a reading that a failed poll repeats is stored" \
-  "$LOG_GO" \
+  "$READING_GO" \
   's == nil || s.RetrievalFailure != "" || ' \
   's == nil || ' \
   "$LOG_PKG" \
@@ -237,7 +238,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "I1 two accounts are counted as one subscription" \
-  "$LOG_GO" \
+  "$READING_GO" \
   '[]string{r.Provider, r.AccountRef, r.QuotaScope, r.QuotaID}' \
   '[]string{r.Provider, r.QuotaScope, r.QuotaID}' \
   "$LOG_PKG" \
@@ -246,7 +247,7 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "I2 two model groups are counted as one subscription" \
-  "$LOG_GO" \
+  "$READING_GO" \
   '[]string{r.Provider, r.AccountRef, r.QuotaScope, r.QuotaID}' \
   '[]string{r.Provider, r.AccountRef, r.QuotaScope}' \
   "$LOG_PKG" \
@@ -255,8 +256,8 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "I3 the name of an API key is taken for a model group" \
-  "$LOG_GO" \
-  'if s.QuotaScope == session.QuotaScopeModelGroup || s.QuotaScope == session.QuotaScopeLimit {' \
+  "$READING_GO" \
+  'if s.QuotaScope == QuotaScopeModelGroup || s.QuotaScope == QuotaScopeLimit {' \
   'if s.QuotaID != "" {' \
   "$LOG_PKG" \
   "TestQuotaLog_NeverMixesSubscriptions" \
@@ -264,8 +265,8 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "I4 a separate limit is counted as the general one" \
-  "$LOG_GO" \
-  ' || s.QuotaScope == session.QuotaScopeLimit {' \
+  "$READING_GO" \
+  ' || s.QuotaScope == QuotaScopeLimit {' \
   ' {' \
   "$LOG_PKG" \
   "TestQuotaLog_FillInCodexPast" \

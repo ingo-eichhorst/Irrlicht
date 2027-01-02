@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -14,6 +15,30 @@ const (
 	jsonlScanBufInitial = 64 * 1024
 	jsonlScanBufMax     = 4 * 1024 * 1024
 )
+
+// scanJSONLFile streams one file, invoking perRow for each parsed row. A missing
+// file and malformed lines are skipped: one truncated tail line (a crash
+// mid-append) must not blind the reader to everything before it.
+func scanJSONLFile[T any](path string, perRow func(T)) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, jsonlScanBufInitial), jsonlScanBufMax)
+	for scanner.Scan() {
+		var r T
+		if json.Unmarshal(scanner.Bytes(), &r) == nil {
+			perRow(r)
+		}
+	}
+	return scanner.Err()
+}
 
 // pruneJSONLFile rewrites path keeping only the lines for which keep returns
 // true, via a temp file plus an atomic rename; the file is removed outright

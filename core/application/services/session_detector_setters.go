@@ -124,6 +124,16 @@ func (d *SessionDetector) SetHistoryTracker(h outbound.HistoryTracker) {
 	d.historyTracker = h
 }
 
+// TransitionObserver is told of every state change as it is recorded, which is
+// before the session is saved. rule is the id of the classifier rule that decided
+// it, or "" when none did. state is "" once the session is gone.
+type TransitionObserver func(sessionID, state, rule string, at time.Time)
+
+// SetTransitionObserver installs fn. Call before Run.
+func (d *SessionDetector) SetTransitionObserver(fn TransitionObserver) {
+	d.transitions = fn
+}
+
 // SetCacheBloatDetector wires the optional cache-creation regression detector
 // (#374). When set, each processActivity pass drives it so it can flag a
 // session whose cache-creation per turn regresses against the project baseline.

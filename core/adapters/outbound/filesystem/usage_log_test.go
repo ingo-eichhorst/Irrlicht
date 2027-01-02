@@ -143,6 +143,7 @@ func TestUsageRowHasEveryColumn(t *testing.T) {
 		"Account":            "names the subscription account that paid; the history does not say it",
 		"Share":              "a part of that account's plan, which means nothing without the account and its price",
 		"Uncovered":          "the part of Cost that no share covers; Cost itself is shared",
+		"Refs":               "an orchestrator's labels, read for this machine only; a request by machine refuses ?ref=",
 	}
 	shared := reflect.TypeOf(outbound.UsageRow{})
 	row := reflect.TypeOf(snapshotRow{})
@@ -171,7 +172,7 @@ func TestUsageRowHasEveryColumn(t *testing.T) {
 		}
 	}
 	want := full.Interface().(snapshotRow)
-	if got := snapshotRowOf(want.usageRow()); got != want {
+	if got := snapshotRowOf(want.usageRow()); !reflect.DeepEqual(got, want) {
 		t.Errorf("there and back: %+v, want %+v", got, want)
 	}
 }

@@ -33,12 +33,21 @@ func (d *SessionDetector) recordQuotaReading(state *session.SessionState) {
 // that sequence number (0 when recording is off) so recordBypass can join its
 // trace line to exactly this event.
 func (d *SessionDetector) record(ev lifecycle.Event) int64 {
-	if ev.Kind == lifecycle.KindStateTransition && ev.NewState != "" && d.historyTracker != nil {
+	if ev.Kind == lifecycle.KindStateTransition && ev.NewState != "" {
 		ts := ev.Timestamp
 		if ts.IsZero() {
 			ts = time.Now()
 		}
-		d.historyTracker.OnTransition(ev.SessionID, ev.NewState, ts)
+		if d.historyTracker != nil {
+			d.historyTracker.OnTransition(ev.SessionID, ev.NewState, ts)
+		}
+		if d.transitions != nil {
+			rule := ""
+			if ev.Inputs != nil {
+				rule = ev.Inputs.DecidedByRule
+			}
+			d.transitions(ev.SessionID, ev.NewState, rule, ts)
+		}
 	}
 	if d.recorder == nil {
 		return 0

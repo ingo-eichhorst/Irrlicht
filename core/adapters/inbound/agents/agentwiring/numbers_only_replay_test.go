@@ -89,8 +89,9 @@ func isRecordedTranscript(name string) bool {
 	return name == "transcript.jsonl" || name == "transcript.jsonl.zstd"
 }
 
-// requireSameStates compares the state that follows from two metrics, from
-// every state the session could be in.
+// requireSameStates compares the verdict that follows from two metrics, from
+// every state the session could be in: the state, and the rule behind it, which
+// is the reason a herdr pane shows (#2373).
 func requireSameStates(t *testing.T, name string, point int, with, without *session.SessionMetrics) {
 	t.Helper()
 	for _, state := range session.CanonicalStates() {

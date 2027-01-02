@@ -9,6 +9,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,6 +26,7 @@ import (
 func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	r := newNumbersOnlyRig(t)
 	r.list(t)
+	server := r.openPanes(t)
 	stderr := &syncBuffer{}
 	d := bootSmokeDaemonWriting(t, stderr, r.bin, r.homeDir, r.stateDir, r.env...)
 	stream := recordStream(t, d.addr)
@@ -86,7 +88,7 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 		open := waitForRow(t, d.addr, pair[1], "state "+state, hasState(state))
 		requireSameNumbers(t, "in state "+state, listed, open)
 	}
-	r.runToTheEnd(t, d.addr, start)
+	r.runToTheEnd(t, d.addr, server, start)
 	r.spreadPlanShare(t, d.addr, resetsAt)
 	publishTo(t, d.addr, late)
 	late.requireWholeLog(t, append(r.all(), r.ends[:]...))
@@ -99,6 +101,7 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	out.collectFiles(t, r)
 	out.add("websocket", stream.bytes())
 	out.add("relay", append(live.frames.bytes(), late.frames.bytes()...))
+	out.add("herdr pane", fmt.Append(nil, server.Reports()))
 	out.add("stderr", stderr.bytes())
 
 	for name, words := range out.words(listedWord) {

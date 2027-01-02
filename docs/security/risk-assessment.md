@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:270`, line 331
+  only: `core/cmd/irrlichd/startup_http.go:274`, line 335
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,7 +113,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:259`
+  `core/cmd/irrlichd/startup_http.go:263`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -296,6 +296,24 @@ L medium, I medium.
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
 
+- Labels on a Herdr pane (#2373) can be written by any program that can talk to
+  that Herdr server, and Herdr does not say which one did. So a label never
+  decides anything: it is shown, stored with its source, and used to filter
+  costs. Only names with a listed beginning are taken over, at most 16 labels of
+  80 characters each (`core/domain/session/refs.go`). The path of the server comes
+  from the environment of an agent's process, so Irrlicht talks only to a socket
+  in Herdr's own directory
+  (`core/adapters/inbound/agents/processlifecycle/herdrtokens.go:91`;
+  `TestHerdrTokensOnlyInHerdrsDirectory`,
+  `core/adapters/inbound/agents/processlifecycle/herdrtokens_test.go:81`).
+- In the other direction Irrlicht writes numbers, times and words from a fixed
+  list to the pane, and no text of an agent, a user or a provider
+  (`core/application/services/panestate_tokens.go`;
+  `TestDaemonShowsTheStateOnTheHerdrPane`,
+  `core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:111`). Both directions
+  have a permission of their own, which only a person can grant
+  (`TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll`,
+  `core/cmd/irrlichd/explicit_grant_test.go:21`).
 - Five fuzz targets look for input that breaks a reader: the transcript parsers
   of every adapter, compressed transcripts, hook bodies, the installer that
   edits a user's settings file, and the providers' quota answers
@@ -343,7 +361,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:74`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:75`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - With publishing, the daemon also sends its usage history of up to 400 days
   (#2385). This is on by default, by decision of the owner, and each machine can
@@ -356,9 +374,10 @@ L low with tokens on and medium without, I high.
   `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
   not carry what the cost log knows about a subscription account
   (`TestRelayHistoryNeverNamesTheAccount`,
-  `core/cmd/irrlichd/relay_history_test.go:150`). The live session frames do: a
-  session's state names its account and its share of the plan
-  (`core/domain/session/session.go:225`). An older app that
+  `core/cmd/irrlichd/relay_history_test.go:150`), and no label of a session. The
+  live session frames do: a session's state names its account, its share of the
+  plan (`core/domain/session/session.go:225`) and, where labels are read from
+  Herdr panes, those labels (line 258). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
   `core/cmd/irrlichd/relay_history_test.go:204`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
@@ -440,7 +459,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:705`, line 773).
+  is notarized (`tools/build-release.sh:707`, line 775).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -470,7 +489,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:872`). The app inside it is signed.
+  (`tools/build-release.sh:874`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,
@@ -583,19 +602,20 @@ the state that T1 and T7 describe.
   `core/application/services/metadata_enricher.go:165`. What is left is a fixed
   list of fields, and a field added later fails a test until someone decides
   about it (`TestDropText_LeavesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:99`; for the ledgers on
+  `core/domain/session/numbers_only_test.go:102`; for the ledgers on
   disk `TestDropText_LeavesNoUnlistedLedgerText`,
   `core/adapters/outbound/metrics/ledger_text_test.go:41`).
 - A real daemon is run with one listed and one open folder and the same
   session in each. Every text field holds a marker word. The listed folder's
   words are in no route, stream, recording, log, stored file, diagnostics
-  bundle or message to a relay, and the numbers of both sessions are equal
+  bundle, message to a relay or state on a Herdr pane, and the numbers of both
+  sessions are equal
   (`TestNumbersOnlyFolder_TextReachesNoOutput`,
-  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:25`).
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:26`).
 - What stays of a session and its subagents after their end is a fixed list of
   figures with the names of the models
   (`TestUsageSnapshot_TakesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:139`).
+  `core/domain/session/numbers_only_test.go:142`).
 - Doubt counts as covered: a folder that is not known yet, a parent session
   that cannot be found and a list that cannot be read
   (`TestNumbersOnlyGate_Reasons`,
@@ -608,26 +628,28 @@ the state that T1 and T7 describe.
   `core/application/services/numbers_only_test.go:295`).
 - Text stored before a folder was listed is removed at the next start, before
   the daemon answers anything (`TestNumbersOnlyFolder_ListedLater`,
-  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:165`).
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:168`).
 - The state does not depend on the dropped text: over every recorded session in
   `replaydata`, the state and the numbers are the same with and without it
   (`TestDropText_ChangesNoVerdictOnRecordedSessions`,
   `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:61`),
   also when the daemon restarts after every line and has only the ledger to go
   on (`TestLedgerWithoutText_ChangesNoVerdictAcrossRestarts`,
-  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:121`).
+  `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:122`).
 
 Residual risk: folder, branch and project names, file paths and the ids of tasks
-and tools stay, and a name can say something too. The usage history that goes to
-a relay (T7) has the covered sessions in it, with project and branch name, until
-*Share history* is turned off. The daemon still reads the
-transcript and holds its text in memory while it does. Older logs, recordings
-and a relay's earlier copy are not cleaned. A visit to a listed folder is missed
-when it was over before the folder was listed, when the link or worktree that
-led there has been deleted since, and when the agent does not write it down
-(Hermes and OpenCode store one folder per session). The marker test uses
-Claude Code; the other agents share the same code after their parsers, and the
-test over recorded sessions covers them, except Aider.
+and tools stay, and a name can say something too. So do the labels that another
+program wrote on the session's Herdr pane (T5): they are not text from the
+conversation, but what they say is up to that program. The usage history that
+goes to a relay (T7) has the covered sessions in it, with project and branch
+name, until *Share history* is turned off. The daemon still reads the transcript
+and holds its text in memory while it does. Older logs, recordings and a relay's
+earlier copy are not cleaned. A visit to a listed folder is missed when it was
+over before the folder was listed, when the link or worktree that led there has
+been deleted since, and when the agent does not write it down (Hermes and
+OpenCode store one folder per session). The marker test uses Claude Code; the
+other agents share the same code after their parsers, and the test over recorded
+sessions covers them, except Aider.
 
 ## Residual risks in short
 
@@ -645,7 +667,7 @@ it.
 | A hijacked GitHub account or domain could ship code to `curl` installs (T8) | Reduce: Mac downloads must carry the developer's signature. Open: account settings and immutable releases |
 | An update of an action or a dependency could be malicious (T9) | Accept: actions are pinned to commits, and updates come as pull requests |
 | A provider may object to a quota read it does not document (T10) | Accept: off until granted, and the permission text says so. No lawyer has read the terms |
-| Names and paths of a numbers-only session stay, and older logs and recordings keep their text (T11) | Accept: the documentation says so |
+| Names, paths and Herdr labels of a numbers-only session stay, and older logs and recordings keep their text (T11) | Accept: the documentation says so |
 
 ## Next review
 

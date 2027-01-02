@@ -110,7 +110,7 @@ func newNumbersOnlyRig(t *testing.T) *numbersOnlyRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &numbersOnlyRig{bin: buildIrrlichd(t), homeDir: t.TempDir(), stateDir: shortTempDir(t)}
+	r := &numbersOnlyRig{bin: buildIrrlichd(t), homeDir: shortTempDir(t), stateDir: shortTempDir(t)}
 	pair := func(app, number string) [2]numbersOnlySession {
 		var out [2]numbersOnlySession
 		for i, f := range []struct{ dir, word, id string }{{"listed", listedWord, "a"}, {"opened", openWord, "b"}} {
@@ -139,6 +139,8 @@ func newNumbersOnlyRig(t *testing.T) *numbersOnlyRig {
 	}
 	consent.Put(claudecode.AccountName, claudecode.PermissionKeyAccount, permission.StateGranted)
 	consent.Put(processlifecycle.LauncherName, processlifecycle.PermissionKeyLauncherEnv, permission.StateGranted)
+	consent.Put(processlifecycle.HerdrName, processlifecycle.PermissionKeyPaneLabels, permission.StateGranted)
+	consent.Put(processlifecycle.HerdrName, processlifecycle.PermissionKeyPaneState, permission.StateGranted)
 	if err := filesystem.NewPermissionStore(r.stateDir).Save(consent); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +206,8 @@ func (o outputs) collectRoutes(t *testing.T, addr string) {
 	for _, path := range []string{
 		"/state", "/api/v1/sessions", "/api/v1/agents", "/api/v1/permissions", "/api/v1/relay/publish", "/api/v1/plan-prices",
 		"/api/v1/sessions?include=finished_subagents&include=finished_sessions",
-		"/api/v1/history?range=day&by_machine=1", "/api/v1/history?range=day&cost_basis=plan",
+		"/api/v1/history?range=day&by_machine=1", "/api/v1/history?range=day&cost_basis=plan", "/api/v1/history?range=day&chart=plans",
+		"/api/v1/sessions?ref=" + paneLabel + ":" + paneOwner, "/api/v1/history?range=day&ref=" + paneLabel + ":" + paneOwner,
 		"/api/v1/history?range=day", "/api/v1/history?range=day&chart=agents", "/api/v1/history?range=day&chart=yield",
 		"/api/v1/history?range=day&chart=autonomy", "/api/v1/history?range=day&chart=activity",
 	} {

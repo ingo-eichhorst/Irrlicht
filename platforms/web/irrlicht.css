@@ -1949,6 +1949,8 @@
       font-family: var(--font-mono); font-size: 10px; color: var(--muted); cursor: pointer;
     }
 
+    .history-forecast-toggle[hidden] { display: none; }
+
     /* Drilldown breadcrumb (#750). Sits above the chart; back-navigates the
        single-level scope filter. */
     .history-breadcrumb {
@@ -2168,6 +2170,39 @@
     .hsm-tooltip-key { display: flex; align-items: center; gap: 6px; color: var(--muted); }
     .hsm-tooltip-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
     .hsm-tooltip-val { color: var(--text-bright); font-weight: 600; }
+
+    /* Plans (#2378): one block per subscription. A window is a pale track with
+       its use in it, so 0% still shows a track. A time without a window is
+       hatched. The card grows with the number of blocks. */
+    .history-chart-wrap.plans { height: auto; min-height: 220px; }
+    .plan-block + .plan-block { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .plan-head, .plan-axis { display: flex; justify-content: space-between; gap: 10px; }
+    .plan-name { font-size: 12px; font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
+    .plan-length, .plan-axis, .plan-summary, .plan-note, .plan-percent, .plan-gap-text { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+    .plan-length { white-space: nowrap; }
+    .plan-plot { position: relative; height: 110px; margin: 6px 0 4px; overflow: hidden; }
+    .plan-window, .plan-gap { position: absolute; bottom: 0; min-width: 3px; container-type: inline-size; }
+    .plan-window { top: 0; }
+    .plan-gap { top: 16px; }
+    .plan-percent { height: 16px; line-height: 14px; text-align: center; white-space: nowrap; color: var(--text); }
+    .plan-track { position: absolute; top: 16px; bottom: 0; left: 0; right: 1px; background: var(--ctx-bar-track); }
+    .plan-fill { position: absolute; bottom: 0; left: 0; right: 0; min-height: 2px; background: var(--working); border-radius: 3px 3px 0 0; }
+    .plan-window:hover .plan-track { outline: 1px solid var(--text); outline-offset: -1px; }
+    .plan-window.full .plan-fill { background: var(--pressure-high); }
+    .plan-window.running .plan-fill, .history-contrib .dot.plan-key-running { opacity: 0.45; }
+    .history-contrib .dot.plan-key-running { background: var(--working); }
+    .plan-gap, .history-contrib .dot.plan-key-gap { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 45%, transparent) 0 1px, transparent 1px 5px); }
+    .plan-gap-text { display: flex; align-items: center; justify-content: center; height: 100%; }
+    .plan-gap-text span { padding: 0 4px; background: var(--surface); }
+    /* A label that its span has no room for is left to the tooltip. */
+    @container (max-width: 38px) { .plan-percent { visibility: hidden; } }
+    @container (max-width: 80px) { .plan-gap-text { display: none; } }
+    .plan-summary { margin-top: 6px; line-height: 1.5; color: var(--text); }
+    .plan-note { margin-top: 3px; line-height: 1.5; }
+    .plan-empty { display: flex; align-items: center; justify-content: center; min-height: 198px; padding: 0 24px; text-align: center; font-size: 12px; color: var(--muted); }
+    .history-contrib li.plan-average .label, .history-contrib li.plan-key .label { white-space: normal; }
+    .history-contrib li.plan-key { font-size: 10px; }
+    .history-chart-wrap.plans ~ .history-panel .history-forecast-line { color: var(--muted); }
 
     .history-panel {
       flex: 0 0 260px; display: flex; flex-direction: column;

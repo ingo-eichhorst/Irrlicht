@@ -1533,8 +1533,9 @@ if want swift; then
   # quotaBalanceCases.json and numbersOnlyNotes.json are the tables that
   # QuotaBalanceTests (#2009) and SessionTitleTests (#2372) share with the
   # dashboard and the Claude Code panel, planCostCases.json the one
-  # PlanCostTests shares with the dashboard (#2369).
-  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/(quotaBalanceCases|planCostCases|numbersOnlyNotes)\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
+  # PlanCostTests shares with the dashboard (#2369), planHistoryCases.json the one
+  # of PlanHistoryTests (#2378).
+  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/((quotaBalance|planCost|planHistory)Cases|numbersOnlyNotes)\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # A Mac with the Command Line Tools and no Xcode has `swift` but no
     # XCTest.framework, so `swift test` cannot run there at all — not today,
