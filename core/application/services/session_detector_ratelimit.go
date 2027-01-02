@@ -7,9 +7,10 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
-// ReceiveClaudeStatusline reports whether a tracked session accepted the tick.
-// A nil snapshot means this tick supplied no usage. See TestStatuslineUpdatesIdleSession
-// for the HTTP path with only the statusline permission granted.
+// ReceiveClaudeStatusline reports whether a tracked session has the tick's reading
+// now, a new one or the last known one. A nil snapshot means this tick supplied no
+// usage. See TestStatuslineUpdatesIdleSession for the HTTP path with only the
+// statusline permission granted.
 func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath string, snap *session.RateLimitSnapshot) bool {
 	if sessionID == "" || transcriptPath == "" || (snap != nil && snap.Provider != session.ProviderAnthropic) {
 		return false
@@ -20,6 +21,11 @@ func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath stri
 		st, err := d.repo.Load(sessionID)
 		if err != nil || st == nil || st.Adapter != "claude-code" || st.TranscriptPath != transcriptPath {
 			return
+		}
+		if snap == nil {
+			// It can show that no subscription pays (agent.QuotaAbsenceObserver),
+			// whatever reading the session has.
+			d.metrics.IngestRateLimit(transcriptPath, nil)
 		}
 		current := storedQuota(st)
 		if current != nil && current.Provider != session.ProviderAnthropic {
@@ -53,15 +59,15 @@ func (d *SessionDetector) ReceiveClaudeStatusline(sessionID, transcriptPath stri
 				return
 			}
 			saved = st
-		} else {
-			next = current
 		}
 		// A later transcript pass must see the same reading, including a failure
-		// marker (TestStatuslineFailureSurvivesMetricsRefresh).
+		// marker (TestStatuslineFailureSurvivesMetricsRefresh) and the time of an
+		// unchanged one (TestStatuslineReading_UnchangedKeepsItsOwnTime).
 		d.metrics.IngestRateLimit(transcriptPath, next)
 		accepted = true
 	})
 	if saved != nil {
+		d.recordQuotaReading(saved)
 		d.broadcast(outbound.PushTypeUpdated, saved)
 	}
 	return accepted
