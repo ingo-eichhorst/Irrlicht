@@ -2,9 +2,10 @@ import { describe, expect, test } from 'vitest';
 import {
   quotaWindowLabel, providerKeyFor, usageCreditsLine, providerIconHTML,
   quotaChipLayout, buildQuotaChipDOM, buildQuotaRowDOM, buildOverflowChipDOM, applyStripDensity,
-  bucketChips, productLabel, quotaTooltip, providerRowChips,
+  bucketChips, quotaTooltip, providerRowChips,
   hiddenQuotaAccounts, visibleChips, accountRows, refreshProviderSettings,
 } from './quotaChips.js';
+import { productLabel } from './planLabels.js';
 
 describe('quotaWindowLabel', () => {
   test('labels a Codex single-weekly snapshot without inferring a five-hour window', () => {

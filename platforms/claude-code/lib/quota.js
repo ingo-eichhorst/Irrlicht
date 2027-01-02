@@ -353,6 +353,7 @@ const PRODUCT_LABELS = {
   claude_max: 'Claude Max',
   claude_pro: 'Claude Pro',
   claude_enterprise: 'Claude Enterprise',
+  'mistral-vibe': 'Mistral Vibe',
 };
 
 function productLabel(product) {
@@ -363,7 +364,8 @@ function productLabel(product) {
 
 // Providers whose name is not their capitalised key, as in quotaChips.js.
 const PROVIDER_NAMES = new Map([
-  ['deepseek', 'DeepSeek'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'],
+  ['deepseek', 'DeepSeek'], ['github-copilot', 'GitHub Copilot'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'],
+  ['openrouter', 'OpenRouter'],
 ]);
 
 // bucketTitle mirrors the dashboard's chip heading: tier (the provider's own

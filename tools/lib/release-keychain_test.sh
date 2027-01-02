@@ -57,8 +57,10 @@ SEARCH_BEFORE=$(security list-keychains -d user)
 # each step, and this watchdog fails the file instead of the job's six-hour
 # timeout. Every process holding the temp dir is killed, then this shell; its
 # TERM trap exits 1 and the EXIT trap cleans up.
+# `|| exit`: cleanup ends the sleep first, so that it does not outlive this file.
+# Without it the watchdog could go on from there and fail a run that had passed.
 WATCHDOG_SECS=${RELEASE_KEYCHAIN_TEST_WATCHDOG_SECS:-180}
-( sleep "$WATCHDOG_SECS"
+( sleep "$WATCHDOG_SECS" || exit
   echo "FAIL: $NAME — still running after ${WATCHDOG_SECS}s; killing it (a keychain call is waiting on something)"
   pkill -f "$TMP"
   kill -TERM $$ ) 2>/dev/null &

@@ -123,8 +123,8 @@ assert_go_test_goes_red() {
 assert_go_test_goes_red \
   'a value below the highest one is not taken as the new level' \
   'core/domain/session/plan_usage.go' \
-  '} else if next.UsedPercent-counted < minPlanRise {' \
-  '} else if next.UsedPercent == counted {' \
+  'if next.UsedPercent-counted < minPlanRise {' \
+  'if next.UsedPercent == counted {' \
   ./core/domain/session TestPlanWindowAdvance \
   'a_lower_value_is_ignored_and_not_counted_again'
 assert_go_test_goes_red \

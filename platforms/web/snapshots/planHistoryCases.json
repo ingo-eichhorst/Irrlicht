@@ -1,0 +1,153 @@
+{
+  "about": [
+    "What a client says about the past use of each subscription (#2378). ONE file, read by two suites, so the dashboard and the app cannot be held to different answers:",
+    "  platforms/web/planHistory.test.js and platforms/macos/Tests/PlanHistoryTests.swift.",
+    "cases[].response is an answer of GET /api/v1/history?chart=plans (core/cmd/irrlichd/history_plans.go, core/domain/session/plan_history.go). Times are read in UTC.",
+    "blocks is one entry per subscription: label, length, summary and note are its lines, average the figure for the list of subscriptions, windows[].label stands above a bar, text is a tooltip.",
+    "csv is the export. A gap has no percentage in it."
+  ],
+  "texts": {
+    "running": "Running window, not in the average",
+    "gap": "No reading",
+    "atLeast": "≥ means at least: no reading is stored from the last hour of the window, so more may have been used.",
+    "unconfirmed": "These readings name no account, so they can come from more than one.",
+    "noLog": "Nothing is recorded: the Irrlicht daemon cannot store the readings of your plans."
+  },
+  "cases": [
+    {
+      "name": "three subscriptions",
+      "response": {
+        "range": "month", "chart": "plans", "start": 1796083200, "end": 1798761600, "recording_since": 1796547600,
+        "subscriptions": [
+          {
+            "provider": "anthropic", "account_ref": "acct-1234abcd", "product": "claude_max", "plan_type": "max",
+            "window_minutes": 10080, "first_reading": 1796547600, "last_reading": 1798758000,
+            "average_percent": 63.4, "average_at_least": true, "finished_windows": 3, "full_windows": 1, "days_without_reading": 5,
+            "windows": [
+              { "start": 1796547600, "end": 1797152400, "used_percent": 41, "last_reading": 1797098400, "at_least": true },
+              { "start": 1797152400, "end": 1797757200, "used_percent": 100, "last_reading": 1797752000 },
+              { "start": 1797757200, "end": 1798016400, "used_percent": 29.9, "last_reading": 1798016000 },
+              { "start": 1798448400, "end": 1799053200, "used_percent": 0, "last_reading": 1798758000, "running": true }
+            ],
+            "gaps": [{ "start": 1796083200, "end": 1796547600 }, { "start": 1798016400, "end": 1798448400 }]
+          },
+          {
+            "provider": "openai", "account_ref": "acct-5678efab", "quota_scope": "limit", "quota_id": "codex_other", "plan_type": "plus",
+            "window_minutes": 299, "first_reading": 1798740000, "last_reading": 1798740000,
+            "finished_windows": 0, "full_windows": 0, "days_without_reading": 0,
+            "windows": [{ "start": 1798740000, "end": 1798757940, "used_percent": 12.5, "last_reading": 1798740000, "running": true }],
+            "gaps": [{ "start": 1796083200, "end": 1798740000 }]
+          },
+          {
+            "provider": "openai", "plan_type": "plus",
+            "window_minutes": 10079, "first_reading": 1772359200, "last_reading": 1796540000, "filled_in_until": 1796540000,
+            "average_percent": 7, "finished_windows": 1, "full_windows": 2, "days_without_reading": 1,
+            "windows": [{ "start": 1796083200, "end": 1796687940, "used_percent": 7, "last_reading": 1796687000 }],
+            "gaps": [{ "start": 1796687940, "end": 1798761600 }]
+          }
+        ]
+      },
+      "empty": "",
+      "blocks": [
+        {
+          "label": "Anthropic · Claude Max · Account …abcd",
+          "length": "7-day windows",
+          "average": "≥63.4%",
+          "summary": "Average at least 63.4% · 1 window reached 100% · 5 days without a reading · Readings since Dec 6, 2026",
+          "note": "",
+          "windows": [
+            { "label": "≥41%", "text": "Dec 6, 2026 09:00 – Dec 13, 2026 09:00: at least 41% used, last reading Dec 12, 2026 18:00" },
+            { "label": "100%", "text": "Dec 13, 2026 09:00 – Dec 20, 2026 09:00: 100% used, last reading Dec 20, 2026 07:33" },
+            { "label": "29.9%", "text": "Dec 20, 2026 09:00 – Dec 23, 2026 09:00: 29.9% used, last reading Dec 23, 2026 08:53" },
+            { "label": "0%", "text": "Dec 28, 2026 09:00 – Jan 4, 2027 09:00: 0% used so far, last reading Dec 31, 2026 23:00" }
+          ],
+          "gaps": [
+            "Dec 1, 2026 00:00 – Dec 6, 2026 09:00: no reading",
+            "Dec 23, 2026 09:00 – Dec 28, 2026 09:00: no reading"
+          ]
+        },
+        {
+          "label": "OpenAI · Plus · Account …efab · Limit codex_other",
+          "length": "5-hour windows",
+          "average": "—",
+          "summary": "No finished window · No window reached 100% · No day without a reading · Readings since Dec 31, 2026",
+          "note": "",
+          "windows": [
+            { "label": "12.5%", "text": "Dec 31, 2026 18:00 – Dec 31, 2026 22:59: 12.5% used so far, last reading Dec 31, 2026 18:00" }
+          ],
+          "gaps": ["Dec 1, 2026 00:00 – Dec 31, 2026 18:00: no reading"]
+        },
+        {
+          "label": "OpenAI · Plus · Account unconfirmed",
+          "length": "7-day windows",
+          "average": "7%",
+          "summary": "Average 7% · 2 windows reached 100% · 1 day without a reading · Readings since Mar 1, 2026",
+          "note": "These readings name no account, so they can come from more than one. Readings up to Dec 6, 2026 are from old session files.",
+          "windows": [
+            { "label": "7%", "text": "Dec 1, 2026 00:00 – Dec 7, 2026 23:59: 7% used, last reading Dec 7, 2026 23:43" }
+          ],
+          "gaps": ["Dec 7, 2026 23:59 – Jan 1, 2027 00:00: no reading"]
+        }
+      ],
+      "csv": [
+        "provider,account_ref,limit,kind,start,end,used_percent,at_least,running",
+        "anthropic,acct-1234abcd,,gap,2026-12-01T00:00:00.000Z,2026-12-06T09:00:00.000Z,,,",
+        "anthropic,acct-1234abcd,,window,2026-12-06T09:00:00.000Z,2026-12-13T09:00:00.000Z,41,true,false",
+        "anthropic,acct-1234abcd,,window,2026-12-13T09:00:00.000Z,2026-12-20T09:00:00.000Z,100,false,false",
+        "anthropic,acct-1234abcd,,window,2026-12-20T09:00:00.000Z,2026-12-23T09:00:00.000Z,29.9,false,false",
+        "anthropic,acct-1234abcd,,gap,2026-12-23T09:00:00.000Z,2026-12-28T09:00:00.000Z,,,",
+        "anthropic,acct-1234abcd,,window,2026-12-28T09:00:00.000Z,2027-01-04T09:00:00.000Z,0,false,true",
+        "openai,acct-5678efab,codex_other,gap,2026-12-01T00:00:00.000Z,2026-12-31T18:00:00.000Z,,,",
+        "openai,acct-5678efab,codex_other,window,2026-12-31T18:00:00.000Z,2026-12-31T22:59:00.000Z,12.5,false,true",
+        "openai,,,window,2026-12-01T00:00:00.000Z,2026-12-07T23:59:00.000Z,7,false,false",
+        "openai,,,gap,2026-12-07T23:59:00.000Z,2027-01-01T00:00:00.000Z,,,"
+      ]
+    },
+    {
+      "name": "no reading yet",
+      "response": { "range": "week", "chart": "plans", "start": 1796083200, "end": 1798761600, "recording_since": 1796547600, "subscriptions": [] },
+      "empty": "Recording since Dec 6, 2026. No agent has reported yet how much of a plan is used.",
+      "blocks": [],
+      "csv": ["provider,account_ref,limit,kind,start,end,used_percent,at_least,running"]
+    },
+    {
+      "name": "no log",
+      "response": { "range": "week", "chart": "plans", "start": 1796083200, "end": 1798761600, "recording_since": 0, "subscriptions": [] },
+      "empty": "Nothing is recorded: the Irrlicht daemon cannot store the readings of your plans.",
+      "blocks": [],
+      "csv": ["provider,account_ref,limit,kind,start,end,used_percent,at_least,running"]
+    },
+    {
+      "name": "names that are not their capitalised key",
+      "response": {
+        "range": "month", "chart": "plans", "start": 1796083200, "end": 1798761600, "recording_since": 1796547600,
+        "subscriptions": [
+          {
+            "provider": "github-copilot", "account_ref": "acct-1234abcd", "product": "Copilot Free",
+            "window_minutes": 43200, "first_reading": 1796547600, "last_reading": 1796547600,
+            "finished_windows": 0, "full_windows": 0, "days_without_reading": 0, "windows": [], "gaps": []
+          },
+          {
+            "provider": "mistral", "account_ref": "acct-5678efab", "product": "mistral-vibe",
+            "window_minutes": 43200, "first_reading": 1796547600, "last_reading": 1796547600,
+            "finished_windows": 0, "full_windows": 0, "days_without_reading": 0, "windows": [], "gaps": []
+          }
+        ]
+      },
+      "empty": "",
+      "blocks": [
+        {
+          "label": "GitHub Copilot · Copilot Free · Account …abcd", "length": "30-day windows", "average": "—",
+          "summary": "No finished window · No window reached 100% · No day without a reading · Readings since Dec 6, 2026",
+          "note": "", "windows": [], "gaps": []
+        },
+        {
+          "label": "Mistral · Mistral Vibe · Account …efab", "length": "30-day windows", "average": "—",
+          "summary": "No finished window · No window reached 100% · No day without a reading · Readings since Dec 6, 2026",
+          "note": "", "windows": [], "gaps": []
+        }
+      ],
+      "csv": ["provider,account_ref,limit,kind,start,end,used_percent,at_least,running"]
+    }
+  ]
+}

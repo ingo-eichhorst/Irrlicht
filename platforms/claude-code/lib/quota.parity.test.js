@@ -22,9 +22,10 @@
 import '../../web/vitest.setup.js';
 import '../../web/irrlicht.js';
 import {
-  accountRows as webAccountRows, bucketChips as webBucketChips, buildQuotaRowDOM, productLabel as webProductLabel,
+  accountRows as webAccountRows, bucketChips as webBucketChips, buildQuotaRowDOM,
   quotaTooltip as webTooltip,
 } from '../../web/quotaChips.js';
+import { productLabel as webProductLabel } from '../../web/planLabels.js';
 import balanceTable from '../../web/snapshots/quotaBalanceCases.json';
 
 import { readFileSync } from 'node:fs';
@@ -287,7 +288,7 @@ describe("a window's bar tone is the dashboard's", () => {
 // this one was seen red with productLabel's `.map(capitalize)` replaced by
 // `.map(w => w)`.
 describe("a bucket's product label is the dashboard's", () => {
-  for (const product of ['claude_max', 'some_new_plan', 'two__words_']) {
+  for (const product of ['claude_max', 'mistral-vibe', 'some_new_plan', 'two__words_']) {
     test(product, () => {
       expect(bucketTitle({ snapshot: { product }, providerKey: 'anthropic', accountRef: '' }))
         .toBe(webProductLabel(product) + ' · unconfirmed');

@@ -11,9 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,63 +32,11 @@ const (
 	// codexPastFile holds what FillInCodexPast wrote, apart from the live
 	// readings: it is written in one piece or not at all.
 	codexPastFile = "openai_filled-in" + quotaFileExt
-	// quotaRepeatSeconds is how often an unchanged value gets another row. It is
-	// what tells "still 40%" from "nobody looked".
-	quotaRepeatSeconds = 3600
 )
 
-// quotaRow is one line of the log: one reading of one subscription.
-type quotaRow struct {
-	TS       int64  `json:"ts"`
-	Provider string `json:"provider"`
-	// AccountRef is the confirmed account, empty when none was confirmed. Such
-	// readings can come from more than one account.
-	AccountRef string `json:"account_ref,omitempty"`
-	// QuotaScope and QuotaID name the part of the plan the reading is about:
-	// session.QuotaScopeModelGroup or session.QuotaScopeLimit. Empty for a
-	// reading of the whole plan.
-	QuotaScope string `json:"quota_scope,omitempty"`
-	QuotaID    string `json:"quota_id,omitempty"`
-	Product    string `json:"product,omitempty"`
-	PlanType   string `json:"plan_type,omitempty"`
-	// Windows are the allowance windows as they were reported.
-	Windows []session.RateLimitWindow `json:"windows"`
-	// FilledIn marks a reading taken from an old session file.
-	FilledIn bool `json:"filled_in,omitempty"`
-}
-
-// quotaRowOf is the row for s. ok is false for a reading that says nothing new
-// about a subscription: one that is only repeated because the last poll failed,
-// one without a confirmed provider, and one without an allowance window, such as
-// a prepaid balance.
-func quotaRowOf(s *session.RateLimitSnapshot) (row quotaRow, ok bool) {
-	if s == nil || s.RetrievalFailure != "" || s.Provider == "" || s.AttributionQuality != session.AttributionQualityConfirmed {
-		return quotaRow{}, false
-	}
-	row = quotaRow{
-		TS: s.SampledAt, Provider: s.Provider, AccountRef: s.ConfirmedAccountRef,
-		Product: s.Product, PlanType: s.PlanType,
-	}
-	// Any other scope goes with an id that changes at each start of the daemon.
-	if s.QuotaScope == session.QuotaScopeModelGroup || s.QuotaScope == session.QuotaScopeLimit {
-		row.QuotaScope, row.QuotaID = s.QuotaScope, s.QuotaID
-	}
-	for i := range s.Windows {
-		if s.Windows[i].IsSubscriptionAllowance() {
-			row.Windows = append(row.Windows, s.Windows[i])
-		}
-	}
-	return row, len(row.Windows) > 0
-}
-
-// subscription is what r is a reading of.
-func (r quotaRow) subscription() string {
-	return strings.Join([]string{r.Provider, r.AccountRef, r.QuotaScope, r.QuotaID}, "\x00")
-}
-
-// fileName is the file of r's subscription. Two subscriptions may share one,
+// quotaFileName is the file of r's subscription. Two subscriptions may share one,
 // because the name replaces characters: the rows say whose they are.
-func (r quotaRow) fileName() string {
+func quotaFileName(r session.QuotaReading) string {
 	account := r.AccountRef
 	if account == "" {
 		account = "unconfirmed"
@@ -102,23 +48,7 @@ func (r quotaRow) fileName() string {
 	return projectKey(name) + quotaFileExt
 }
 
-// value identifies what r reports, apart from when. Providers send
-// 14.000000000000002 for 14 and a reset time that moves by seconds, so a tenth
-// of a percent and a minute are the smallest changes. The percentage is rounded
-// down: 99.96 must not pass for 100.
-//
-// The product is left out. It comes from the account's login, and a session goes
-// on reporting the same reading without it once somebody else is logged in.
-func (r quotaRow) value() uint64 {
-	h := fnv.New64a()
-	fmt.Fprintf(h, "%q", r.PlanType)
-	for _, w := range r.Windows {
-		fmt.Fprintf(h, " %d %.0f %d %q %q", w.WindowMinutes, math.Floor(w.UsedPercent*10), w.ResetsAt/60, w.Measure, w.LimitKind)
-	}
-	return h.Sum64()
-}
-
-// quotaSeen is the time of the last row per subscription and value. It holds
+// quotaSeen is the hour of the last row per subscription and value. It holds
 // every value and not only the last one: an idle session goes on reporting an
 // old one, in turn with the sessions that have the current one.
 type quotaSeen map[quotaKey]int64
@@ -128,16 +58,16 @@ type quotaKey struct {
 	value        uint64
 }
 
-func (r quotaRow) key() quotaKey { return quotaKey{r.subscription(), r.value()} }
+func quotaKeyOf(r session.QuotaReading) quotaKey { return quotaKey{r.Subscription(), r.Value()} }
 
 // note remembers r as stored.
-func (q quotaSeen) note(r quotaRow) { q[r.key()] = max(q[r.key()], r.TS) }
+func (q quotaSeen) note(r session.QuotaReading) { q[quotaKeyOf(r)] = max(q[quotaKeyOf(r)], r.Hour()) }
 
 // isNews reports whether r says more than the rows stored: a value that has
 // none, or one whose last row is from an earlier hour.
-func (q quotaSeen) isNews(r quotaRow) bool {
-	last, stored := q[r.key()]
-	return !stored || r.TS/quotaRepeatSeconds > last/quotaRepeatSeconds
+func (q quotaSeen) isNews(r session.QuotaReading) bool {
+	last, stored := q[quotaKeyOf(r)]
+	return !stored || r.Hour() > last
 }
 
 // quotaState is what the log has to know beside its rows.
@@ -177,21 +107,15 @@ func OpenQuotaLog(dir string, keepDays int, now time.Time) (*QuotaLog, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create quota dir: %w", err)
 	}
-	entries, err := os.ReadDir(dir)
+	files, err := quotaLogFiles(dir)
 	if err != nil {
-		return nil, fmt.Errorf("list quota dir: %w", err)
-	}
-	var files []string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), quotaFileExt) {
-			files = append(files, filepath.Join(dir, e.Name()))
-		}
+		return nil, err
 	}
 	errs := []error{l.loadState(now, len(files) > 0)}
 	oldest := now.AddDate(0, 0, -keepDays).Unix()
 	for _, path := range files {
 		err := pruneJSONLFile(path, func(line []byte) bool {
-			var r quotaRow
+			var r session.QuotaReading
 			if json.Unmarshal(line, &r) != nil || r.TS < oldest {
 				return false
 			}
@@ -205,6 +129,21 @@ func OpenQuotaLog(dir string, keepDays int, now time.Time) (*QuotaLog, error) {
 		}
 	}
 	return l, errors.Join(errs...)
+}
+
+// quotaLogFiles lists the files in dir that hold readings.
+func quotaLogFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list quota dir: %w", err)
+	}
+	var files []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), quotaFileExt) {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files, nil
 }
 
 // loadState reads the state, or writes the first one. In place of one that is
@@ -246,7 +185,7 @@ func (l *QuotaLog) Since() time.Time {
 // Record stores s when it says something new. A reading without an allowance
 // window and one from before the log began are left out.
 func (l *QuotaLog) Record(s *session.RateLimitSnapshot) error {
-	row, ok := quotaRowOf(s)
+	row, ok := session.QuotaReadingOf(s)
 	if !ok {
 		return nil
 	}
@@ -259,7 +198,7 @@ func (l *QuotaLog) Record(s *session.RateLimitSnapshot) error {
 	if err != nil {
 		return fmt.Errorf("marshal quota reading: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(l.dir, row.fileName()), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(l.dir, quotaFileName(row)), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open quota log: %w", err)
 	}
@@ -269,6 +208,28 @@ func (l *QuotaLog) Record(s *session.RateLimitSnapshot) error {
 	}
 	l.seen.note(row)
 	return nil
+}
+
+// Readings returns every stored reading, oldest first. It does not wait for
+// Record: a line that is being written is either there or not.
+func (l *QuotaLog) Readings() ([]session.QuotaReading, error) {
+	files, err := quotaLogFiles(l.dir)
+	if err != nil {
+		return nil, err
+	}
+	var readings []session.QuotaReading
+	for _, path := range files {
+		err := scanJSONLFile(path, func(r session.QuotaReading) { readings = append(readings, r) })
+		if err != nil {
+			return nil, fmt.Errorf("read quota log: %w", err)
+		}
+	}
+	sortQuotaReadings(readings)
+	return readings, nil
+}
+
+func sortQuotaReadings(readings []session.QuotaReading) {
+	slices.SortStableFunc(readings, func(a, b session.QuotaReading) int { return cmp.Compare(a.TS, b.TS) })
 }
 
 // CodexPastDone reports whether FillInCodexPast has run.
@@ -287,9 +248,9 @@ func (l *QuotaLog) FillInCodexPast(read func(found func(*session.RateLimitSnapsh
 		return 0, nil
 	}
 	since := l.Since().Unix()
-	var rows []quotaRow
+	var rows []session.QuotaReading
 	err := read(func(s *session.RateLimitSnapshot) {
-		if row, ok := quotaRowOf(s); ok && row.TS < since {
+		if row, ok := session.QuotaReadingOf(s); ok && row.TS < since {
 			row.AccountRef, row.FilledIn = "", true
 			rows = append(rows, row)
 		}
@@ -298,7 +259,7 @@ func (l *QuotaLog) FillInCodexPast(read func(found func(*session.RateLimitSnapsh
 		return 0, err
 	}
 	// The files come in any order.
-	slices.SortFunc(rows, func(a, b quotaRow) int { return cmp.Compare(a.TS, b.TS) })
+	sortQuotaReadings(rows)
 	seen, stored := quotaSeen{}, 0
 	var data []byte
 	for _, r := range rows {

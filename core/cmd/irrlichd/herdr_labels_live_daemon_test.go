@@ -144,6 +144,7 @@ func TestRefFilterIsRefusedWhereItCannotApply(t *testing.T) {
 		"/api/v1/history?chart=cost&ref=owner_agent":              http.StatusBadRequest,
 		"/api/v1/history?chart=agents&ref=owner_agent:builder":    http.StatusBadRequest,
 		"/api/v1/history?chart=yield&ref=owner_agent:builder":     http.StatusBadRequest,
+		"/api/v1/history?chart=plans&ref=owner_agent:builder":     http.StatusBadRequest,
 		"/api/v1/history?by_machine=1":                            http.StatusOK,
 		"/api/v1/history?by_machine=1&ref=owner_agent:builder":    http.StatusBadRequest,
 	} {

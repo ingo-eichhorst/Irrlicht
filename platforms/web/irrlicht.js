@@ -5,8 +5,9 @@ import {
 } from './historyTab.js';
 import { initPermissionsWizard, refreshPermissionsInBackground } from './permissionsWizard.js';
 import {
-  showQuotaForecast, setShowQuotaForecast, renderHeaderTitle, refreshProviderSettings, planAccountLabel,
+  showQuotaForecast, setShowQuotaForecast, renderHeaderTitle, refreshProviderSettings,
 } from './quotaChips.js';
+import { planAccountLabel } from './planLabels.js';
 import { PLAN_BASIS, refreshPlanPrices, totalCost } from './planCost.js';
 import {
   compoundSessionId, displaySessionId, sessionOrigin, sourceIdOf, localBareIds, isShadowedRemote, daemonSessionIds,
