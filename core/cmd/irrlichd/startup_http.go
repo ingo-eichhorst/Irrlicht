@@ -198,6 +198,9 @@ type registerSessionRoutesDeps struct {
 	// QuotaLog backs the History view's chart Plans (#2378). nil says that no
 	// readings are stored.
 	QuotaLog *filesystem.QuotaLog
+	// FinishedSessions serves the sessions that ended in a herdr pane on
+	// ?include=finished_sessions (#2374). nil serves none.
+	FinishedSessions outbound.FinishedSessionStore
 	// AutonomySpans backs the History view's Autonomy section (#1905). nil is
 	// valid and yields empty-but-valid payloads.
 	AutonomySpans outbound.AutonomySpanStore
@@ -226,7 +229,8 @@ type registerSessionRoutesDeps struct {
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	costs := &costAttachCache{}
 	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
-		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
+		deps.HookHealth, deps.ObserveGranted,
+		&finishedUsage{subagents: deps.FinishedSubagents, sessions: deps.FinishedSessions, log: deps.Logger}))
 	if deps.PlanUsage != nil {
 		registerPlanPriceRoutes(mux, deps.PlanUsage, deps.PlanPrices, costs.clear, deps.Logger)
 	}

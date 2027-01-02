@@ -11,6 +11,7 @@ package services
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"irrlicht/core/domain/agent"
@@ -144,6 +145,12 @@ type SessionDetector struct {
 	// finishedSubagents keeps the final usage of removed child sessions
 	// (#2061). Optional; nil = nothing retained.
 	finishedSubagents outbound.FinishedSubagentStore
+
+	// finishedSessions keeps the final usage of sessions that ended in a herdr
+	// pane (#2374). Optional; nil = nothing retained. seeded turns true when
+	// Run has finished its startup cleanup.
+	finishedSessions outbound.FinishedSessionStore
+	seeded           atomic.Bool
 
 	// projectSessions tracks sessionID → projectDir for pre-session cleanup.
 	mu              sync.Mutex

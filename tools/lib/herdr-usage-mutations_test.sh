@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# herdr-usage-mutations_test.sh — committed mutation fixtures for issue #2061.
+# herdr-usage-mutations_test.sh — committed mutation fixtures for issues #2061
+# and #2374 (its last three sections).
 #
 # #2061 adds cost and token provenance to the daemon (Phase A) and the
 # `irrlicht-ls --herdr-usage` mode that turns it into Factory's schema-1 usage
@@ -254,6 +255,192 @@ assert_go_test_goes_red \
   $'\tif false && want == "" && len(sockets) > 1 {\n' \
   "$LS_PKG" "TestHerdrUsage_SamePaneOnTwoServersIsRefused" \
   "exit 0, want 2"
+
+# ── Herdr refusing a request (#2374) ────────────────────────────────────────
+# herdr 0.8.0 refused the daemon's pane.list for as long as it has existed, and
+# nothing said so. The line in the log is what makes the next such case visible.
+LIFECYCLE_PKG=./core/adapters/inbound/agents/processlifecycle/
+REFUSAL=TestHerdrRefusalIsLoggedOncePerServerAndCode
+
+assert_go_test_goes_red \
+  "not logging a herdr refusal" \
+  "core/adapters/inbound/agents/processlifecycle/herdrpane.go" \
+  $'\t\tnoteHerdrRefusal(socketPath, call.method, refusedWith)\n' \
+  $'\n' \
+  "$LIFECYCLE_PKG" "$REFUSAL" \
+  "want one per server"
+
+assert_go_test_goes_red \
+  "logging a herdr refusal every time" \
+  "core/adapters/inbound/agents/processlifecycle/herdrrefusal.go" \
+  $'\therdrRefusals.logged[refusal] = true\n' \
+  $'\n' \
+  "$LIFECYCLE_PKG" "$REFUSAL" \
+  "want one per server"
+
+assert_go_test_goes_red \
+  "letting an ordinary refusal use up the server's only line" \
+  "core/adapters/inbound/agents/processlifecycle/herdrrefusal.go" \
+  $'herdrRefusal{socketPath: socketPath, code: code}\n' \
+  $'herdrRefusal{socketPath: socketPath}\n' \
+  "$LIFECYCLE_PKG" "$REFUSAL" \
+  "want a line for each of the third server's two codes"
+
+assert_go_test_goes_red \
+  "the daemon not wiring the refusal log" \
+  "core/cmd/irrlichd/startup_permissions.go" \
+  $'\tprocesslifecycle.LogHerdrRefusals(logger)\n' \
+  $'\n' \
+  "./core/cmd/irrlichd/" "TestDaemon_LogsAHerdrServerThatRefuses" \
+  "the daemon did not log herdr server"
+
+assert_go_test_goes_red \
+  "sending pane.list without params" \
+  "core/adapters/inbound/agents/processlifecycle/herdrpane.go" \
+  $'"id": "irrlicht:" + call.method, "method": call.method, "params": params,\n' \
+  $'"id": "irrlicht:" + call.method, "method": call.method,\n' \
+  "./core/cmd/irrlichd/" "TestHerdrUsage_PiIsAnsweredInItsFirstTurnAndAfterItsProcessEnded" \
+  "into pi's first turn usage is"
+
+assert_go_test_goes_red \
+  "scanning again for a pane that was found" \
+  "core/adapters/inbound/agents/processlifecycle/herdrpane.go" \
+  $'\tRememberHerdrPane(pid, pane, socketPath)\n' \
+  $'\n' \
+  "$LIFECYCLE_PKG" "TestAdoptHerdrPaneScansOnce" \
+  "over 3 reads, want 1"
+
+# ── The process of a pi session that has just begun (#2374) ─────────────────
+PI_PID=TestDiscoverPID_FindsThePiANewSessionWasStartedIn
+
+assert_go_test_goes_red \
+  "leaving a new pi session without its process until the refresh" \
+  "core/adapters/inbound/agents/pi/pid.go" \
+  $'\t\treturn startedFor(transcriptPath)\n' \
+  $'\t\treturn 0, nil\n' \
+  "./core/adapters/inbound/agents/pi/" "$PI_PID" \
+  "session of this pi: pid 0"
+
+# Any pi in the directory would do then, and the session it really runs is
+# removed as replaced.
+assert_go_test_goes_red \
+  "giving a new session a pi that was not started for it" \
+  "core/adapters/inbound/agents/processlifecycle/discovery.go" \
+  $'if started.After(at) || at.Sub(started) > within {\n' \
+  $'if started.IsZero() {\n' \
+  "./core/adapters/inbound/agents/pi/" "$PI_PID" \
+  "this pi had run for longer: pid"
+
+assert_go_test_goes_red \
+  "giving a new session a pi that has one already" \
+  "core/adapters/inbound/agents/pi/pid.go" \
+  $'\twithin := min(headerDelay, header.Timestamp.Sub(previousSession(transcriptPath, header.Timestamp)))\n' \
+  $'\twithin := headerDelay\n' \
+  "./core/adapters/inbound/agents/pi/" "$PI_PID" \
+  "this pi has a session already: pid"
+
+# ── Sessions that ended in a pane (#2374) ───────────────────────────────────
+SERVICES_PKG=./core/application/services/
+STORE_PKG=./core/adapters/outbound/filesystem/
+STORE=core/adapters/outbound/filesystem/finished_sessions.go
+
+assert_go_test_goes_red \
+  "not retaining an ended session leaves the pane empty" \
+  "core/application/services/session_detector_finished_subagents.go" \
+  $'\td.retainFinishedSession(state)\n' \
+  $'\n' \
+  "./core/cmd/irrlichd/" "TestHerdrUsage_PiIsAnsweredInItsFirstTurnAndAfterItsProcessEnded" \
+  "after the process ended usage is"
+
+assert_go_test_goes_red \
+  "retaining a session that ended while no daemon ran" \
+  "core/application/services/session_detector_finished_sessions.go" \
+  $'|| !d.seeded.Load() ||' \
+  $'||' \
+  "$SERVICES_PKG" "TestSessionDetector_ASessionThatEndedWithoutADaemonIsNotRetained" \
+  "want none"
+
+assert_go_test_goes_red \
+  "retaining an ended session without the launcher permission" \
+  "core/application/services/session_detector_finished_sessions.go" \
+  $' || !d.pidMgr.launcherGranted() {\n' \
+  $' {\n' \
+  "$SERVICES_PKG" "TestSessionDetector_AnEndedSessionIsNotRetainedWithoutTheLauncherPermission" \
+  "want none without the permission"
+
+assert_go_test_goes_red \
+  "not telling the store which sessions are running" \
+  "core/cmd/irrlichd/handlers.go" \
+  $'finished.addTo(&resp, r.URL.Query()["include"], sessions)\n' \
+  $'finished.addTo(&resp, r.URL.Query()["include"], nil)\n' \
+  "./core/cmd/irrlichd/" "TestHandleGetSessions_AnEndedSessionBehindARunningOneStaysGone" \
+  "beside the running session 1 ended ones were served"
+
+assert_go_test_goes_red \
+  "not repeating a write that failed" \
+  "$STORE" \
+  $'\tif unchanged && !s.unsaved {\n' \
+  $'\tif unchanged {\n' \
+  "$STORE_PKG" "TestFinishedSessionStore_AFailedWriteIsRepeated" \
+  "want one not to come back"
+
+assert_go_test_goes_red \
+  "leaving an expired session on disk until somebody asks" \
+  "core/application/services/session_detector_run.go" \
+  $'\t\t\td.expireFinishedSessions()\n' \
+  $'\n' \
+  "$SERVICES_PKG" "TestSessionDetector_AnEndedSessionsUsageLeavesTheDiskUnasked" \
+  "want the pane and no session"
+
+assert_go_test_goes_red \
+  "keeping an ended session's usage past its 10 minutes" \
+  "$STORE" \
+  $'\t\tif age >= session.FinishedSessionRetention {\n' \
+  $'\t\tif false {\n' \
+  "$STORE_PKG" "TestFinishedSessionStore_KeepsUsageForTenMinutes" \
+  "want only the pane and the time"
+
+# A record that is only left out beside a running session comes back once that
+# session is gone, and a reader of differences charges it to the next run.
+assert_go_test_goes_red \
+  "hiding a record behind a running session instead of dropping it" \
+  "$STORE" \
+  $'\terr := s.storeLocked(next)\n\treturn s.records, err' \
+  $'\treturn next, nil' \
+  "$STORE_PKG" "TestFinishedSessionStore_ARecordBehindARunningSessionIsGoneForGood" \
+  "want one not to come back"
+
+assert_go_test_goes_red \
+  "keeping an earlier agent's session beside the next one's" \
+  "$STORE" \
+  $' || old.InPane(pane) && old.FinishedAt <= rec.FirstSeen {\n' \
+  $' {\n\t\t\t_ = pane\n' \
+  "$STORE_PKG" "TestFinishedSessionStore_TheNextAgentOfThePaneReplacesTheRecord" \
+  "one had ended before they began"
+
+assert_go_test_goes_red \
+  "listing an ended session beside the one that runs" \
+  "core/cmd/irrlicht-ls/herdrusage.go" \
+  $'\tif len(doc.Sessions) > 0 {\n\t\treturn doc, nil\n\t}\n' \
+  $'\n' \
+  "$LS_PKG" "TestHerdrUsage_Goldens/ended_but_another_one_runs" \
+  "document differs from testdata/herdr-usage/ended/want-live.json"
+
+assert_go_test_goes_red \
+  "an empty document without its reason" \
+  "core/cmd/irrlicht-ls/herdrusage.go" \
+  $'\t\tdoc.Unavailable = map[string]string{"sessions": noSessionReason(ended)}\n' \
+  $'\n' \
+  "$LS_PKG" "TestHerdrUsage_Goldens/empty_pane" \
+  "document differs from testdata/herdr-usage/two-panes/want-empty.json"
+
+assert_go_test_goes_red \
+  "saying nothing ran in a pane whose session ended long ago" \
+  "core/cmd/irrlicht-ls/herdrusage_ended.go" \
+  $'\tif len(ended) == 0 {\n' \
+  $'\tif len(ended) < 2 {\n' \
+  "$LS_PKG" "TestHerdrUsage_Goldens/ended_too_long_ago" \
+  "document differs from testdata/herdr-usage/ended/want-expired.json"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"

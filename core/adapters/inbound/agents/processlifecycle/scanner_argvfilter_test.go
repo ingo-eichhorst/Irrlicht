@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"irrlicht/core/domain/agent"
 )
@@ -15,6 +16,8 @@ type fakeObserver struct {
 	pids []int
 	cwd  map[int]string
 	argv map[int][]string
+
+	started map[int]time.Time
 }
 
 func (f fakeObserver) FindByName(string) ([]int, error) { return f.pids, nil }
@@ -24,7 +27,13 @@ func (f fakeObserver) ParentPIDOf(context.Context, int) (int, error) {
 func (f fakeObserver) FindByCmdline(string) ([]int, error) { return nil, nil }
 func (f fakeObserver) ArgvOf(pid int) ([]string, error)    { return f.argv[pid], nil }
 func (f fakeObserver) CWDOf(pid int) (string, error)       { return f.cwd[pid], nil }
-func (f fakeObserver) WriterOf(string) (int, error)        { return 0, nil }
+func (f fakeObserver) StartedAt(pid int) (time.Time, error) {
+	if at, ok := f.started[pid]; ok {
+		return at, nil
+	}
+	return time.Time{}, fmt.Errorf("no start time for pid %d", pid)
+}
+func (f fakeObserver) WriterOf(string) (int, error) { return 0, nil }
 func (f fakeObserver) HoldsForWriting(int, string) (bool, error) {
 	return false, nil
 }

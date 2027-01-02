@@ -10,25 +10,27 @@ import (
 
 // fetchSessions reads the daemon's live session list and flattens its group
 // tree. The live endpoint, not the on-disk state files, because the handler
-// applies the rate-limit inheritance pass the files never see.
-func fetchSessions(env herdrUsageEnv) ([]*session.SessionState, error) {
+// applies the rate-limit inheritance pass the files never see. finished are the
+// daemon's records of sessions that ended in a herdr pane (#2374).
+func fetchSessions(env herdrUsageEnv) (all []*session.SessionState, finished []session.FinishedSession, err error) {
 	// #nosec G107 -- the URL is the local daemon's, from daemonaddr.ClientURL.
 	resp, err := env.client.Get(env.url) //nolint:noctx
 	if err != nil {
-		return nil, fmt.Errorf("daemon unreachable at %s: %v", env.url, err)
+		return nil, nil, fmt.Errorf("daemon unreachable at %s: %v", env.url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("daemon at %s answered %s", env.url, resp.Status)
+		return nil, nil, fmt.Errorf("daemon at %s answered %s", env.url, resp.Status)
 	}
 	var payload struct {
 		Groups            []*session.AgentGroup      `json:"groups"`
 		FinishedSubagents []session.FinishedSubagent `json:"finished_subagents"`
+		FinishedSessions  []session.FinishedSession  `json:"finished_sessions"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("unreadable answer from daemon at %s: %v", env.url, err)
+		return nil, nil, fmt.Errorf("unreadable answer from daemon at %s: %v", env.url, err)
 	}
-	return withFinishedSubagents(flattenGroups(nil, payload.Groups), payload.FinishedSubagents), nil
+	return withFinishedSubagents(flattenGroups(nil, payload.Groups), payload.FinishedSubagents), payload.FinishedSessions, nil
 }
 
 // withFinishedSubagents adds the daemon's records of removed child sessions

@@ -100,7 +100,7 @@ Event types are the `event_type` field in `events.log`.
 |---|---|---|
 | The updater starts | Unified log, with whether automatic checks are on | `platforms/macos/Irrlicht/Managers/UpdateManager.swift:97` |
 | **A single update check and its result** | **Not logged by Irrlicht.** Sparkle keeps the time of the last check, and Settings shows it. | `platforms/macos/Irrlicht/Views/SettingsView.swift:746` |
-| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:360` |
+| The daemon starts listening | `startup`, with the address | `core/cmd/irrlichd/main.go:363` |
 | The daemon announces itself with mDNS, or does not | `startup` | `core/cmd/irrlichd/startup_http.go:182`, line 174 |
 | Another program asks to focus a session | `focus` | `core/application/services/focus_service.go:47` |
 | **The daemon refuses a request with `403`**, because the caller is not on loopback or the `Host` name is not one it knows | **Not logged** | `core/cmd/irrlichd/hostcheck.go:40`, line 32 |
@@ -140,7 +140,7 @@ an agent used, the relay address and the computer's name.
 The diagnostics bundle contains the newest part of the log, up to 10 MiB
 (`core/application/services/diagnostics_service.go:19`). It replaces the home
 folder with `~` and masks common token shapes (`TestWriteBundleRedaction`,
-`core/application/services/diagnostics_service_test.go:194`). The masking knows
+`core/application/services/diagnostics_service_test.go:197`). The masking knows
 a few shapes only (`core/application/services/diagnostics_redact.go:8`), so read
 a bundle before you share it.
 

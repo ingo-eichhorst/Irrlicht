@@ -234,6 +234,21 @@ func initFinishedSubagentStore(logger outbound.Logger) outbound.FinishedSubagent
 // finishedSubagentsStateDir is that store's subdirectory under IRRLICHT_HOME.
 const finishedSubagentsStateDir = "finished-subagents"
 
+// initFinishedSessionStore opens the store of the sessions that ended in a
+// herdr pane (#2374), in the same place as the one above, or returns nil, which
+// disables it.
+func initFinishedSessionStore(logger outbound.Logger) outbound.FinishedSessionStore {
+	if file := stateStoreDir(filesystem.FinishedSessionsFileName); file != "" {
+		return filesystem.NewFinishedSessionStoreWithPath(file)
+	}
+	store, err := filesystem.NewFinishedSessionStore()
+	if err != nil {
+		logger.LogError("startup", "", fmt.Sprintf("failed to init finished-session store: %v", err))
+		return nil
+	}
+	return store
+}
+
 // autonomyStateDir is the span log's subdirectory under the data dir; it
 // mirrors the cost log's "cost".
 const autonomyStateDir = "autonomy"
