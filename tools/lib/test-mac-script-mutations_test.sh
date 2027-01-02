@@ -37,11 +37,9 @@
 #
 # COST. Each row runs the lock test scoped to the ONE case it is about (see
 # red_case below). Running every case per row instead cost 194s here and took
-# the whole `tools` gate from 116s to 327s — against a 540s budget the pre-push
-# hook shares with every other gate, which is a regression for every push in
-# the repo, not just this one. Measured with:
+# the whole `tools` gate, which still ran the mutation suites then, from 116s to
+# 327s. Now it is the weekly run and the release that would pay. Measured with:
 #     S=$(date +%s); MUTATION_FIXTURES_STRICT=1 bash tools/lib/test-mac-script-mutations_test.sh >/dev/null 2>&1; echo $(( $(date +%s) - S ))
-#     S=$(date +%s); tools/preflight.sh --only tools >/dev/null 2>&1; echo $(( $(date +%s) - S ))
 # Re-measure rather than trusting these numbers after adding rows.
 
 set -uo pipefail

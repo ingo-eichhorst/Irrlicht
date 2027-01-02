@@ -40,7 +40,7 @@
 #
 # Structure, the dirty-tree rule and the build-break check are copied from
 # tools/lib/execution-confidence-swift-mutations_test.sh. Runs on
-# macOS only (tools/nightly-mutation-run.sh, nightly) — `swift` is not
+# macOS only (tools/mutation-run.sh, weekly) — `swift` is not
 # installed on the Linux job.
 
 set -uo pipefail

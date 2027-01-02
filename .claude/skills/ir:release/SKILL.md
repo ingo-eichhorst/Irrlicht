@@ -55,7 +55,7 @@ until we sync.
 
 1. Fetch upstream and diff against the in-repo map (see
    `.claude/skills/ir:refresh-aliases/SKILL.md` for the full workflow).
-2. If the diff is empty: continue to Step 2. No-op is the common case.
+2. If the diff is empty: continue to Step 1.6. No-op is the common case.
 3. If **Added** entries exist: append them to `core/pkg/capacity/aliases.go`
    in the appropriate grouping section, preserving the per-group comments.
    The table-driven test (`TestModelAliases_ResolveToCanonical`) auto-covers
@@ -81,6 +81,31 @@ CHANGELOG / release notes drafted in Step 2 — phrase it as
 "price non-Anthropic-frontend sessions correctly: added N new aliases
 synced from codeburn (Cursor / OMP / Antigravity / …)" so users on
 those frontends know the gap closed.
+
+## Step 1.6: Start the Mutation Gate (mandatory)
+
+No push and no PR check runs the mutation suites, the files that prove this
+repository's checks can fail. They run once a week and here (owner decision
+2027-01-02; `docs/ci-gates.md`, "Mutation suites"). Every one must be green on
+the commit this release is cut from, and the release merges, tags and publishes
+nothing before that answer is in (Step 7b-mutations). All of them took 152
+minutes the first time, so start them now, in the background, and go on with
+Step 2:
+
+```bash
+BASE_SHA=$(cat /tmp/irrlicht-release-base.sha)
+nohup tools/mutation-run.sh "$(git rev-parse --show-toplevel)" "$BASE_SHA" \
+  > "/tmp/irrlicht-release-mutations-$BASE_SHA.log" 2>&1 </dev/null &
+echo $! > "/tmp/irrlicht-release-mutations-$BASE_SHA.pid"
+```
+
+The script works in a worktree of its own, so this checkout stays free for the
+steps below. They run slower beside it.
+
+The weekly run on the build host may stand in for this one only when the last
+line of its output names `exit 0` and exactly `$BASE_SHA`. Then save that output
+as the log file above instead of starting a run. A green run on any other
+commit, however close, does not count.
 
 ## Step 2: Gather Changes
 
@@ -1148,12 +1173,49 @@ gh pr view --json mergeable,mergeStateStatus \
   --jq '"mergeable=\(.mergeable) state=\(.mergeStateStatus)"'
 ```
 
+### 7b-mutations. Mutation gate — the answer from Step 1.6
+
+**Load-bearing — do not skip.** Nothing else has run these suites on this
+commit. Give the call a 600 s timeout: it waits up to nine minutes for the
+answer. On `NO ANSWER`, run it again while the run is still going.
+
+```bash
+BASE_SHA=$(cat /tmp/irrlicht-release-base.sha)
+LOG="/tmp/irrlicht-release-mutations-$BASE_SHA.log"
+LAST=""
+for _ in $(seq 1 18); do
+  LAST=$(tail -n 1 "$LOG" 2>/dev/null)
+  case "$LAST" in "mutation-run: exit "*|"mutation-run: CANNOT RUN"*) break ;; esac
+  sleep 30
+done
+case "$LAST" in
+  "mutation-run: exit 0 after "*" at $BASE_SHA")
+    echo "OK every mutation suite is green on $BASE_SHA" ;;
+  "mutation-run: exit "*|"mutation-run: CANNOT RUN"*)
+    echo "FAIL: $LAST" >&2
+    echo "DO NOT MERGE THE RELEASE PR. The end of $LOG says what failed." >&2; exit 1 ;;
+  *)
+    echo "NO ANSWER for $BASE_SHA in $LOG. DO NOT MERGE THE RELEASE PR." >&2
+    echo "Still running: wait. Not running any more, or never started: start Step 1.6 again." >&2; exit 1 ;;
+esac
+```
+
+Only `OK` lets the release go on. Each of these stops it:
+
+- **Exit 1, a red run.** A check of this repository no longer catches what it
+  is there for, or a mutation lost its anchor. Fix it on `main` in a PR of its
+  own. That moves `main`, so follow the recovery in 7b-guard.
+- **Exit 2, or `CANNOT RUN`.** The suites were not judged. That is no pass:
+  clear the cause and start Step 1.6 again.
+- **No answer.** `kill -0 "$(cat "/tmp/irrlicht-release-mutations-$BASE_SHA.pid")"`
+  succeeds while the run is still going.
+
 ### 7b-guard. Race check — has `origin/main` moved since Step 1?
 
 **Load-bearing — do not skip.** If a maintainer squash-merged another
-PR into `main` while you were building artifacts (~5 min window for
-Swift + DMG), the squash-merge in Step 7b-merge will silently land your
-release commit on top of that PR. The v$NEW_VERSION tag will then
+PR into `main` while you were building artifacts or waiting for the
+mutation gate (hours), the squash-merge in Step 7b-merge will silently land
+your release commit on top of that PR. The v$NEW_VERSION tag will then
 include code you never built artifacts for, never tested in this run,
 and never mentioned in the release notes. v0.4.5 shipped through this
 exact race and required an amend PR + force-pushed tag to recover.
@@ -1185,8 +1247,10 @@ if [ "$BASE_SHA" != "$CURRENT_MAIN" ]; then
   echo "  5. Force-push the rebased branch:"
   echo "       tools/push-attested.sh --force-with-lease"
   echo "     The existing PR will update — do NOT re-run gh pr create."
-  echo "  6. Update BASE_SHA, then re-run this guard:"
+  echo "  6. Update BASE_SHA:"
   echo "       git rev-parse origin/main > /tmp/irrlicht-release-base.sha"
+  echo "  7. Start the mutation gate again (Step 1.6): the old answer is for the old"
+  echo "     base. Wait for the new one (Step 7b-mutations), then re-run this guard"
   echo "     and proceed to Step 7b-merge once it reports unchanged."
   exit 1
 fi

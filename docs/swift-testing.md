@@ -44,11 +44,11 @@ timeout/witness design.
   runner's self-skip status instead of failing every mutation as a build break.
   Under `CI` or `MUTATION_FIXTURES_STRICT` it fails rather than skips, and on
   `unknown` or `available` the fixture runs as before.
-  `tools/preflight.sh --changed` selects one only when the diff touches its
-  subjects, and on an `absent` host lists it in a `tools/lib fixtures that
-  skipped themselves` `SKIP` row. No PR check runs them: they run nightly on the
-  build host, so a PR that changes one is tested on a Mac with Xcode, or from
-  one without by starting that workflow on its branch
+  `tools/preflight.sh --chunk k/n` runs them by hand, and on an `absent` host
+  lists them in a `tools/lib fixtures that skipped themselves` `SKIP` row. No
+  push and no PR check runs them: they run weekly on the build host and before a
+  release. So whoever changes one runs that file on a Mac with Xcode, or from a
+  Mac without by starting that workflow on the pushed branch
   (`gh workflow run mutation-suites.yml --ref <branch>`; docs/ci-gates.md,
   "Mutation suites"). `tools/lib/swift-fixture-xctest-skip_test.sh`
   fails any `tools/lib` file that builds Swift without calling it first.
