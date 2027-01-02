@@ -43,6 +43,7 @@ func newMergedMetrics(newM *SessionMetrics) *SessionMetrics {
 		// Recomputed every pass, and "" is a real verdict (the evidence is gone
 		// after a model change), so it is copied verbatim too (#2011).
 		BillingArrangement: newM.BillingArrangement,
+		TranscriptProvider: newM.TranscriptProvider,
 		// PendingBackgroundAgentCount is already sticky one layer down (the
 		// tailer carries the last-observed value across passes with no fresh
 		// turn_duration event), and 0 is a legitimate, must-not-be-overridden
@@ -313,8 +314,9 @@ func carryForwardOverlayState(merged, oldM *SessionMetrics) {
 	}
 	// Rate-limit snapshots arrive sporadically — preserve the previous one
 	// across passes that didn't observe a fresh sample. A Copilot reading goes,
-	// with its forecast, in the pass that no longer finds Copilot paying.
-	if ReadingFits(oldM.RateLimit, merged.BillingArrangement) {
+	// with its forecast, in the pass that no longer finds Copilot paying, and any
+	// reading goes in the pass that finds the transcript on another provider.
+	if ReadingFits(oldM.RateLimit, merged) {
 		if merged.RateLimit == nil && oldM.RateLimit != nil {
 			merged.RateLimit = oldM.RateLimit
 		}

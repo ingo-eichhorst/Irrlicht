@@ -56,6 +56,12 @@ type SessionMetrics struct {
 	// "".
 	BillingArrangement string `json:"billing_arrangement,omitempty"`
 
+	// TranscriptProvider is the provider that the session's own transcript names
+	// for its current model: a Provider* constant, ProviderOther, or "" when it
+	// names none (issue #2396). Only Pi's parser reports it. A reading of any
+	// other provider does not fit the session (ReadingFits).
+	TranscriptProvider string `json:"transcript_provider,omitempty"`
+
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count of
 	// still-running background subagents (Agent-tool launches), read from the
 	// transcript's turn_duration system event. It is a second, independent

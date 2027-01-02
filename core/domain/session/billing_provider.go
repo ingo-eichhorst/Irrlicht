@@ -29,11 +29,12 @@ const (
 	// prepaid credits.
 	ProviderMistral = "mistral"
 	// ProviderZai is Z.ai's GLM Coding Plan (issue #2010, epic #1977 §10
-	// work package F) — a billing product, attributed to a session only by
-	// an observed route to api.z.ai. No adapter is named "zai": Z.ai is
-	// reached through Claude Code with ANTHROPIC_BASE_URL, and the
-	// transcript then still names the requested Claude model (#2010 probe
-	// §2), so neither the adapter nor the model is evidence for it.
+	// work package F) — a billing product, attributed to a session by an
+	// observed route to api.z.ai, or by the provider that Pi's transcript names
+	// (TranscriptProvider, issue #2396). No adapter is named "zai". Claude Code
+	// reaches Z.ai with ANTHROPIC_BASE_URL, and its transcript then still names
+	// the requested Claude model (#2010 probe §2), so neither the adapter nor
+	// the model is evidence for it.
 	ProviderZai = "zai"
 	// ProviderMinimax is MiniMax's coding plan (issue #2010, epic #1977 §10
 	// work package F), sold as M Plan and earlier as Token Plan: a billing
@@ -43,9 +44,10 @@ const (
 	// "minimax".
 	ProviderMinimax = "minimax"
 	// ProviderKimi is the Kimi Code subscription (issue #2367): a billing
-	// product, attributed to a session only by an observed route to api.kimi.com
-	// or api.kimi.ai. Kimi's pay-as-you-go platform has other hosts and is not
-	// read. No adapter is named "kimi".
+	// product, attributed to a session by an observed route to api.kimi.com or
+	// api.kimi.ai, or by the provider that Pi's transcript names
+	// (TranscriptProvider, issue #2396). Kimi's pay-as-you-go platform has other
+	// hosts and is not read. No adapter is named "kimi".
 	ProviderKimi = "kimi"
 	// ProviderGitHubCopilot is a GitHub Copilot plan (issue #2011, epic #1977
 	// §10 work package F), the BILLED product, distinct from the "copilot"
@@ -65,6 +67,12 @@ const (
 	// names no account. No adapter is named "google".
 	ProviderGoogle = "google"
 )
+
+// ProviderOther is SessionMetrics.TranscriptProvider when the transcript names a
+// provider that has no constant above, or names one in a form its parser cannot
+// read (issue #2396). No snapshot is stamped with it, so no reading fits a
+// session that has it.
+const ProviderOther = "other"
 
 // AttributionQualityConfirmed is the only AttributionQuality value that
 // ProviderForSession (core/application/services/quotainherit.go) treats as

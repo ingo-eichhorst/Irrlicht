@@ -14,7 +14,7 @@ var deepSeekAccountProvider = routedAccountProvider{
 	permission:   deepseekaccountapi.Name,
 	declaration:  deepseekaccountapi.PermissionDeclaration,
 	destinations: []outbound.FixedDestination{deepseekaccountapi.Destination()},
-	newReader: func(read routedkey.EnvFileReader) (services.RoutedCredentialReader, error) {
+	newReader: func(read routedkey.EnvFileReader) (routedKeyReader, error) {
 		return routedkey.NewReader(deepseekaccountapi.KeyProvider, read)
 	},
 	newSweeper: services.NewDeepSeekAccountSweeper,

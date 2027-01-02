@@ -6,8 +6,11 @@ import (
 )
 
 // KeyProvider is what routedkey matches a Z.ai session's route and settings
-// file against.
-var KeyProvider = routedkey.Provider{ID: session.ProviderZai, Package: "zaiaccountapi", Host: Host}
+// file, or an agent's own login, against. The plan is used at /api/coding/ (Pi)
+// and at /api/anthropic (Claude Code, #2010 probe). /api/paas/v4 on the same host
+// is the pay-as-you-go API.
+var KeyProvider = routedkey.Provider{ID: session.ProviderZai, Package: "zaiaccountapi", Host: Host,
+	PlanPaths: []string{"/api/coding/", "/api/anthropic/"}}
 
 // Reasons a CredentialUnavailableError carries, under the names this package
 // had before routedkey held them.

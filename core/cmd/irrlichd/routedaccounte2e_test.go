@@ -35,7 +35,7 @@ func zaiAccountAPIEffects(logger outbound.Logger, poller *services.AccountPoller
 	return routedAccountAPIEffects(zaiAccountProvider, logger, poller)
 }
 
-func newZaiAccountAPI(poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials services.ZaiCredentialReader) routedAccountAPI {
+func newZaiAccountAPI(poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials routedKeyReader) routedAccountAPI {
 	return newRoutedAccountAPI(zaiAccountProvider, poller, transport, credentials)
 }
 

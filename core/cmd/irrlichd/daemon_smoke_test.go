@@ -461,14 +461,19 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	}
 	// Every agent adapter with declared permissions, plus the daemon-wide entries
 	// consentCatalog appends outside agents.All(): one per routedAccountProviders
-	// entry, and these ten: the Gas Town orchestrator, launcher-identity
+	// entry and one per login of it that an agent stores (issue #2396), and these
+	// ten: the Gas Town orchestrator, launcher-identity
 	// capture, the kitty config patch, endpoint-route observation (#2002),
 	// Muse's account-quota permission (issue #2007), Claude Code's
 	// account-identity read (issue #2095), the worker-list orchestrator
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
 	// the GitHub Copilot plan quota (issue #2011), and the Antigravity plan
 	// quota (issue #2366).
-	if want := 10 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	want := 10 + countAgentsWithDeclaredPermissions()
+	for _, provider := range routedAccountProviders {
+		want += 1 + len(provider.logins)
+	}
+	if len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

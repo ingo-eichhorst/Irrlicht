@@ -13,8 +13,9 @@ var zaiAccountProvider = routedAccountProvider{
 	permission:   zaiaccountapi.Name,
 	declaration:  zaiaccountapi.PermissionDeclaration,
 	destinations: []outbound.FixedDestination{zaiaccountapi.Destination()},
-	newReader: func(read routedkey.EnvFileReader) (services.RoutedCredentialReader, error) {
+	newReader: func(read routedkey.EnvFileReader) (routedKeyReader, error) {
 		return zaiaccountapi.NewCredentialReader(read)
 	},
 	newSweeper: services.NewZaiAccountSweeper,
+	logins:     []routedAccountLogin{piAccountLogin(zaiaccountapi.NamePi, zaiaccountapi.PiPermissionDeclaration)},
 }

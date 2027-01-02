@@ -12,7 +12,9 @@ import (
 // Pi nests role, stopReason, content, and usage inside a "message" object:
 //
 //	{"type": "message", "message": {"role": "assistant", "stopReason": "stop", ...}}
-type Parser struct{}
+type Parser struct {
+	provider string // see provider.go
+}
 
 // ParseLine parses a Pi JSONL line into a normalized ParsedEvent.
 func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
@@ -28,7 +30,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 		return ev
 	}
 
-	if handleNonMessageEvent(ev, eventType, raw) {
+	if p.handleNonMessageEvent(ev, eventType, raw) {
 		return ev
 	}
 
@@ -49,6 +51,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	switch role {
 	case "assistant":
 		parseAssistantMessage(ev, piMsg)
+		p.noteAnswer(piMsg)
 
 	case "user":
 		ev.EventType = "user_message"
@@ -78,7 +81,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 // handleNonMessageEvent handles the Pi top-level event types that aren't a
 // "message" envelope. It mutates ev in place and reports whether eventType
 // was one of these (in which case ParseLine should return immediately).
-func handleNonMessageEvent(ev *tailer.ParsedEvent, eventType string, raw map[string]interface{}) bool {
+func (p *Parser) handleNonMessageEvent(ev *tailer.ParsedEvent, eventType string, raw map[string]interface{}) bool {
 	switch eventType {
 	case "session":
 		handleSessionEvent(ev, raw)
@@ -90,6 +93,7 @@ func handleNonMessageEvent(ev *tailer.ParsedEvent, eventType string, raw map[str
 			ev.ModelName = tailer.NormalizeModelName(model)
 		}
 		applyPiModelChangeProvider(ev, raw)
+		p.noteModelChange(raw)
 		ev.Skip = true
 		return true
 
@@ -124,13 +128,14 @@ const (
 	piProviderRouteMapped    piProviderRouteState = "mapped"    // string, resolves to a canonical provider
 )
 
-// piProviderRoutes maps Pi's own route names — as recorded verbatim in
-// model_change's "provider" field — to Irrlicht's canonical billing-provider
-// IDs (issue #2005 §9 question 2: the route name is not itself an Irrlicht
-// provider ID, so the mapping is an explicit literal table, never a string
-// match). "openai-codex" is the only route name verified in a Pi transcript —
-// committed at replaydata/agents/pi/regressions/model-switch — so the table
-// has exactly one entry rather than a guessed set.
+// piProviderRoutes maps the route names that make a model_change an identity
+// stamp on the session (applyPiModelChangeProvider) to Irrlicht's canonical
+// billing-provider IDs (issue #2005 §9 question 2: the route name is not itself
+// an Irrlicht provider ID, so the mapping is an explicit literal table, never a
+// string match). "openai-codex" is the only one, because that stamp exists for
+// the shared Codex quota. The plans with a quota of their own are in
+// planProviders (provider.go) and are not stamped: the tailer would put the
+// stamp over the quota reading again at every transcript pass.
 var piProviderRoutes = map[string]string{
 	"openai-codex": tailer.ProviderOpenAI,
 }

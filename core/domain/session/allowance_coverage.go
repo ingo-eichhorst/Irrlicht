@@ -50,14 +50,30 @@ func AllowanceCovers(snap *RateLimitSnapshot, use AllowanceUse) bool {
 }
 
 // ReadingFits reports whether snap may be on a session whose transcript
-// established arrangement. A Copilot session can change who pays while it runs,
-// so a Copilot reading fits only while AllowanceCovers holds. Every other
-// provider's reading fits: its producer decides where it goes.
+// established what m says; a nil m says nothing. A session can change both while
+// it runs:
 //
-// MergeMetrics asks it before it carries a reading over a transcript pass, and
-// SessionDetector.SetProviderRateLimit before it saves one.
-func ReadingFits(snap *RateLimitSnapshot, arrangement string) bool {
-	if snap == nil || snap.Provider != ProviderGitHubCopilot {
+//   - its provider. A reading fits only the provider that the transcript names,
+//     when it names one (TranscriptProvider, issue #2396);
+//   - who pays. A Copilot reading fits only while AllowanceCovers holds. Every
+//     other provider's reading fits: its producer decides where it goes.
+//
+// MergeMetrics asks it before it carries a reading over a transcript pass,
+// SessionDetector.SetProviderRateLimit before it saves one, the metrics adapter
+// before it puts a transcript's own reading on a session, and InheritRateLimits
+// before it shares one.
+func ReadingFits(snap *RateLimitSnapshot, m *SessionMetrics) bool {
+	if snap == nil {
+		return true
+	}
+	var arrangement string
+	if m != nil {
+		arrangement = m.BillingArrangement
+		if m.TranscriptProvider != "" && m.TranscriptProvider != snap.Provider {
+			return false
+		}
+	}
+	if snap.Provider != ProviderGitHubCopilot {
 		return true
 	}
 	return AllowanceCovers(snap, AllowanceUse{Provider: ProviderGitHubCopilot, Arrangement: arrangement})
