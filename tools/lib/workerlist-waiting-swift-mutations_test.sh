@@ -19,7 +19,7 @@
 # Each was run with these exact anchors through tools/mutate.sh before this
 # file was written, and went red with the messages asserted below.
 #
-# Runs on macOS only (tools/nightly-mutation-run.sh, nightly) — `swift` is
+# Runs on macOS only (tools/mutation-run.sh, weekly) — `swift` is
 # not installed on the Linux job. The assert lives in swift-mutation-assert.sh.
 
 set -uo pipefail

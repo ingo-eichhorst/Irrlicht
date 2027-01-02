@@ -17,7 +17,7 @@
 # tools/lib/sessionlistview-resolvechipmode-mutations_test.sh (the #1995
 # Swift fixture this copies): tools/mutate.sh applies and restores each
 # mutation byte-for-byte, and a build break never reads as a catch. Runs on
-# macOS only (tools/nightly-mutation-run.sh, nightly) — swift is not installed
+# macOS only (tools/mutation-run.sh, weekly) — swift is not installed
 # on the Linux job.
 
 set -uo pipefail

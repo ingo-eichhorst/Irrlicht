@@ -31,6 +31,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"irrlicht/core/domain/session"
@@ -54,22 +55,6 @@ func defaultHerdrSessionsDir() string {
 // latency budget: a herdr that has stopped leaves its socket file behind, and
 // without a deadline the connect would block on it.
 const herdrDialTimeout = 2 * time.Second
-
-// maxPaneCandidates bounds how many panes are asked for their process list
-// after the cwd filter has narrowed them.
-//
-// The filter is what makes this small: `pane.list` returns every pane on the
-// server (19 on the machine where #1934 was measured), and the ones sharing a
-// working directory with the session are typically one to three. The cap is
-// the guard for the case the filter cannot narrow — many panes opened in one
-// directory — and its cost when it truncates is a session that keeps no pane,
-// which is exactly today's behaviour.
-//
-// cwd is used ONLY to choose which panes to ask about. It is never the answer:
-// two sessions can share a working directory, so the pane is decided by an
-// exact pid match against pane.process_info. That distinction is the whole
-// reason this resolves rather than guesses.
-const maxPaneCandidates = 8
 
 // herdrPane is the subset of herdr's `pane.list` entries this file reads.
 type herdrPane struct {
@@ -119,12 +104,26 @@ func herdrPaneForPID(ctx context.Context, pid int, cwd string) (paneID, socketPa
 // The two returns are independent on purpose: ("", true) is a server that
 // answered and does not hold the process, which is evidence; ("", false) is a
 // server that could not be reached, which is not.
+//
+// One herdrDialTimeout bounds all of it, not each request: PID discovery holds
+// the PIDManager's assignMu while it waits for this. The number of panes is not
+// bounded. It was, at 8, and in a directory with more panes an agent in a new
+// one got no pane (#2374). Asking took 0.3 to 0.6 ms per pane, over the 11
+// panes of a herdr 0.8.0 on 2027-01-01.
+//
+// That server's pane.list named older panes first, and the process asked about
+// is mostly a new one, so the list is walked from its end.
 func paneOnSocket(ctx context.Context, socketPath string, pid int, cwd string) (paneID string, answered bool) {
+	ctx, cancel := context.WithTimeout(ctx, herdrDialTimeout)
+	defer cancel()
 	panes, ok := herdrPanes(ctx, socketPath)
 	if !ok {
 		return "", false
 	}
-	for _, pane := range candidatePanes(panes, cwd) {
+	for _, pane := range slices.Backward(panes) {
+		if !paneMatchesCWD(pane, cwd) {
+			continue
+		}
 		info, ok := herdrPaneProcessInfo(ctx, socketPath, pane.PaneID)
 		if !ok {
 			continue
@@ -157,32 +156,6 @@ func herdrSocketPaths() []string {
 	return matches
 }
 
-// candidatePanes narrows the panes worth asking about to those whose working
-// directory matches the session's, capped at maxPaneCandidates.
-//
-// Both cwd fields are compared because they answer different questions and
-// either can be the match: `cwd` is where the pane's shell sits, and
-// `foreground_cwd` is where its running process does. They agree for an agent
-// started in place and diverge when the agent was started after a cd.
-//
-// An empty cwd disables the filter rather than matching nothing: a session
-// whose directory Irrlicht does not know is exactly the case where asking a
-// bounded number of panes is still better than giving up, and the pid match
-// downstream is what decides either way.
-func candidatePanes(panes []herdrPane, cwd string) []herdrPane {
-	var out []herdrPane
-	for _, p := range panes {
-		if !paneMatchesCWD(p, cwd) {
-			continue
-		}
-		out = append(out, p)
-		if len(out) == maxPaneCandidates {
-			break
-		}
-	}
-	return out
-}
-
 // paneMatchesCWD reports whether a pane is worth asking about for a session in
 // cwd.
 //
@@ -193,7 +166,12 @@ func candidatePanes(panes []herdrPane, cwd string) []herdrPane {
 //
 // An unknown cwd matches everything rather than nothing. A session whose
 // directory irrlicht cannot read is exactly the case where a bounded scan is
-// still better than giving up, and the pid match downstream decides either way.
+// still better than giving up.
+//
+// cwd is used ONLY to choose which panes to ask about. It is never the answer:
+// two sessions can share a working directory, so the pane is decided by an
+// exact pid match against pane.process_info. That distinction is the whole
+// reason this resolves rather than guesses.
 func paneMatchesCWD(p herdrPane, cwd string) bool {
 	if cwd == "" {
 		return true
@@ -255,14 +233,19 @@ type herdrCall struct {
 // Returns false for every failure — no such socket, nothing listening, a
 // timeout, a protocol error, an error member instead of a result. The caller
 // distinguishes only "answered" from "did not", because none of those failures
-// is evidence about which pane a process is in.
+// is evidence about which pane a process is in. An error member is also passed
+// to noteHerdrRefusal: it is the one failure that says the daemon asked wrongly.
 func herdrRequest(ctx context.Context, socketPath string, call herdrCall, out any) bool {
-	ok, _ := herdrExchange(ctx, socketPath, call, out)
+	ok, refusedWith := herdrExchange(ctx, socketPath, call, out)
+	if refusedWith != "" {
+		noteHerdrRefusal(socketPath, call.method, refusedWith)
+	}
 	return ok
 }
 
 // herdrExchange is herdrRequest for a caller that also needs to know why herdr
-// said no. refusedWith is empty when it did not answer at all.
+// said no, and that logs it itself. refusedWith is empty when it did not answer
+// at all.
 func herdrExchange(ctx context.Context, socketPath string, call herdrCall, out any) (ok bool, refusedWith string) {
 	conn, ok := dialHerdr(ctx, socketPath)
 	if !ok {
@@ -338,9 +321,10 @@ func readResult(conn net.Conn, out any) (ok bool, refusedWith string) {
 // adoptHerdrPane fills in a launcher's herdr pane when the environment read
 // could not, leaving everything else alone.
 //
-// A no-op unless the pane is genuinely missing, so a session whose environment
-// WAS readable never pays for this and never has its own answer second-guessed:
-// the environment is the more direct evidence, and this is the fallback.
+// A no-op for a session whose environment named a herdr or tmux pane: the
+// environment is the more direct evidence, and this is the fallback. A tmux
+// session would otherwise pay on every liveness sweep for a scan that cannot
+// find it.
 //
 // The socket path is adopted alongside the pane id because they are one fact.
 // clientHostFor needs both to reach the herdr client, and a pane id without its
@@ -355,13 +339,16 @@ func readResult(conn net.Conn, out any) (ok bool, refusedWith string) {
 //     narrows by working directory. It is what covers every agent that runs no
 //     irrlicht extension, which today is every Node agent except pi.
 //
-// Only pi can take the first branch, so the second is not a fallback in the
-// sense of a rare path — it stays the ordinary one. What the first removes is
-// the scan's two failure modes for the one agent that can avoid them: a
-// working directory that no longer matches the pane's, and more panes sharing
-// a directory than maxPaneCandidates admits.
+// What the scan found is remembered like a report, so the liveness sweeps that
+// follow confirm that pane with one request and do not scan again.
+//
+// Only pi can report, and only at the end of a turn, so the scan is how every
+// session with an unreadable environment is found at first. The report removes its
+// failure mode of a working directory that no longer matches the pane's. A scan
+// that finds nothing is not repeated, and pi's report at the end of the turn is
+// then the next chance.
 func adoptHerdrPane(l *session.Launcher, pid int) {
-	if l == nil || l.HerdrPaneID != "" {
+	if l == nil || l.HerdrPaneID != "" || l.TmuxPane != "" {
 		return
 	}
 	ctx := context.Background()
@@ -376,12 +363,13 @@ func adoptHerdrPane(l *session.Launcher, pid int) {
 	}
 	l.HerdrPaneID = pane
 	l.HerdrSocketPath = socketPath
+	RememberHerdrPane(pid, pane, socketPath)
 }
 
 // cwdForPaneMatch reads the process's working directory to narrow which panes
 // are asked about, and returns "" when it cannot.
 //
-// "" is not a failure here: candidatePanes treats it as "do not filter" and
+// "" is not a failure here: paneMatchesCWD treats it as "do not filter" and
 // falls back to the bounded scan, which still decides by pid. Reading through
 // the osProc seam rather than shelling out keeps this off the probe budget,
 // matching how discovery.go reads a pid's directory.

@@ -104,7 +104,7 @@ else
   fi
   say "2/3 push to $remote/$branch"
   PUSH_ATTESTED="$head" PREPUSH_BUDGET="$budget" git push ${LEASE:+"$LEASE"} -u "$remote" "$branch" ||
-    die 1 "git push failed (above). If it names tools/preflight.sh --changed --chunk commands, run those first: no budget starts a mutation suite. Then, as for any TIMEOUT or NOT RUN, run this command again."
+    die 1 "git push failed (above). FAIL: fix it. TIMEOUT or NOT RUN: run this command again, it keeps the gates that passed."
 fi
 
 # 3. post, straight away

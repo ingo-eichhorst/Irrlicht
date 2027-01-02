@@ -195,6 +195,7 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 		}
 		return processlifecycle.ReadLauncherEnv(pid)
 	})
+	processlifecycle.LogHerdrRefusals(logger)
 	// Observe a session's provider endpoint at the same first-PID-assignment
 	// point as launcher capture, gated on its OWN permission (#2002) — never
 	// the launcher grant above, and never read at all while denied.

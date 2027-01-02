@@ -11,28 +11,29 @@ import (
 	"irrlicht/core/adapters/outbound/git/gittest"
 )
 
-// TestMain owns the one irrlichd binary the subprocess tests share, so it is
-// removed after the run rather than leaked into the temp dir. It also primes
+// TestMain owns the irrlichd and irrlicht-ls binaries the subprocess tests
+// share, so they are removed after the run rather than leaked into the temp dir. It also primes
 // git before any test runs; see package gittest (#2047).
 func TestMain(m *testing.M) {
 	gittest.PrimeOrExit()
 	code := m.Run()
 	sharedBin.remove()
+	sharedLS.remove()
 	os.Exit(code)
 }
 
-// daemonBinary is the lazily built irrlichd shared by every test that needs a
-// real process.
-type daemonBinary struct {
+// sharedBinary is a lazily built program shared by every test that needs a real
+// process.
+type sharedBinary struct {
 	once sync.Once
 	dir  string
 	path string
 	err  error
 }
 
-var sharedBin daemonBinary
+var sharedBin, sharedLS sharedBinary
 
-func (b *daemonBinary) remove() {
+func (b *sharedBinary) remove() {
 	if b.dir != "" {
 		_ = os.RemoveAll(b.dir)
 	}
@@ -47,29 +48,28 @@ func (b *daemonBinary) remove() {
 // 0.8s of a suite that otherwise finishes in a fraction of a second.
 func buildIrrlichd(t *testing.T) string {
 	t.Helper()
-	sharedBin.once.Do(func() {
-		sharedBin.dir, sharedBin.err = os.MkdirTemp("", "irrlichd-build")
-		if sharedBin.err != nil {
-			return
-		}
-		sharedBin.path = filepath.Join(sharedBin.dir, "irrlichd")
-		if out, err := exec.Command("go", "build", "-o", sharedBin.path, ".").CombinedOutput(); err != nil {
-			sharedBin.err = fmt.Errorf("%w\n%s", err, out)
-		}
-	})
-	if sharedBin.err != nil {
-		t.Fatalf("build irrlichd: %v", sharedBin.err)
-	}
-	return sharedBin.path
+	return sharedBin.build(t, "irrlichd", ".")
 }
 
-// buildIrrlichtLS compiles irrlicht-ls for the tests that ask it about a daemon,
-// and returns its path.
+// buildIrrlichtLS does the same for the irrlicht-ls command.
 func buildIrrlichtLS(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "irrlicht-ls")
-	if out, err := exec.Command("go", "build", "-o", bin, "../irrlicht-ls").CombinedOutput(); err != nil {
-		t.Fatalf("go build irrlicht-ls: %v\n%s", err, out)
+	return sharedLS.build(t, "irrlicht-ls", "../irrlicht-ls")
+}
+
+func (b *sharedBinary) build(t *testing.T, name, pkg string) string {
+	t.Helper()
+	b.once.Do(func() {
+		if b.dir, b.err = os.MkdirTemp("", name+"-build"); b.err != nil {
+			return
+		}
+		b.path = filepath.Join(b.dir, name)
+		if out, err := exec.Command("go", "build", "-o", b.path, pkg).CombinedOutput(); err != nil {
+			b.err = fmt.Errorf("%w\n%s", err, out)
+		}
+	})
+	if b.err != nil {
+		t.Fatalf("build %s: %v", name, b.err)
 	}
-	return bin
+	return b.path
 }

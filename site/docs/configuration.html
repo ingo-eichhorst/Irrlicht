@@ -450,6 +450,7 @@ launchctl setenv IRRLICHT_DEBUG 1
 
       <ul>
         <li><strong>Session instances:</strong> <code>~/Library/Application Support/Irrlicht/instances/</code></li>
+        <li><strong>Ended sessions:</strong> <code>~/Library/Application Support/Irrlicht/finished-sessions.json</code> &mdash; the final figures of a session that ended in a herdr pane, kept for 10 minutes, and its pane and end time, kept for a day</li>
         <li><strong>Plan usage readings:</strong> <code>~/Library/Application Support/Irrlicht/quota/</code> &mdash; how full each usage limit of your subscriptions was, and when. Kept for 400 days, one file per account. Providers report only the current value, so the past starts when this version first runs; for Codex, older session files fill in what came before</li>
         <li><strong>Permissions:</strong> <code>~/.local/share/irrlicht/permissions.json</code> &mdash; the per-agent consent answers behind the permission wizard. A missing file (or a missing key) means pending: the wizard re-asks and nothing is monitored until granted</li>
         <li><strong>Labels to take over:</strong> <code>~/.local/share/irrlicht/refs.json</code> &mdash; optional, see <a href="#herdr">Herdr</a></li>

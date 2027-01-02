@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"irrlicht/core/domain/session"
+	"irrlicht/core/internal/fakeherdr"
 )
 
 // resetHerdrSelfReports empties the package-level map around one test, both
@@ -35,11 +36,11 @@ const deadPID = 4_000_000
 func TestSelfReportedPaneSkipsTheScan(t *testing.T) {
 	resetHerdrSelfReports(t)
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w1:p1": {cwd: "/work/a", foregroundCWD: "/work/a", shellPID: 100, foreground: []int{101}},
-		"w1:p2": {cwd: "/work/b", foregroundCWD: "/work/b", shellPID: 200, foreground: []int{201}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w1:p1": {CWD: "/work/a", ForegroundCWD: "/work/a", ShellPID: 100, Foreground: []int{101}},
+		"w1:p2": {CWD: "/work/b", ForegroundCWD: "/work/b", ShellPID: 200, Foreground: []int{201}},
 	}}
-	sock := f.start(dir, "factory")
+	sock := startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	RememberHerdrPane(201, "w1:p2", sock)
@@ -50,11 +51,11 @@ func TestSelfReportedPaneSkipsTheScan(t *testing.T) {
 	if l.HerdrPaneID != "w1:p2" || l.HerdrSocketPath != sock {
 		t.Fatalf("adopted pane %q on %q, want w1:p2 on %q", l.HerdrPaneID, l.HerdrSocketPath, sock)
 	}
-	if n := f.methodCalls("pane.list"); n != 0 {
+	if n := f.Calls("pane.list"); n != 0 {
 		t.Errorf("pane.list called %d times — a confirmed self-report names the pane, "+
 			"so enumerating the server's panes is exactly the work it exists to avoid", n)
 	}
-	if n := f.methodCalls("pane.process_info"); n != 1 {
+	if n := f.Calls("pane.process_info"); n != 1 {
 		t.Errorf("pane.process_info called %d times, want exactly 1: the report is "+
 			"confirmed on the pane it names and no other", n)
 	}
@@ -67,11 +68,11 @@ func TestSelfReportedPaneSkipsTheScan(t *testing.T) {
 func TestSelfReportedPaneIsConfirmedNotBelieved(t *testing.T) {
 	resetHerdrSelfReports(t)
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w1:p1": {cwd: "/work/a", foregroundCWD: "/work/a", shellPID: 100, foreground: []int{101}},
-		"w1:p2": {cwd: "/work/b", foregroundCWD: "/work/b", shellPID: 200, foreground: []int{201}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w1:p1": {CWD: "/work/a", ForegroundCWD: "/work/a", ShellPID: 100, Foreground: []int{101}},
+		"w1:p2": {CWD: "/work/b", ForegroundCWD: "/work/b", ShellPID: 200, Foreground: []int{201}},
 	}}
-	sock := f.start(dir, "factory")
+	sock := startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	// pid 101 lives in w1:p1; the stale entry claims w1:p2. This is the shape
@@ -122,11 +123,11 @@ func TestSelfReportedPaneKeepsAReportItCouldNotCheck(t *testing.T) {
 func TestSelfReportedPaneFallsBackToTheScan(t *testing.T) {
 	resetHerdrSelfReports(t)
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w1:p1": {cwd: "/work/a", foregroundCWD: "/work/a", shellPID: 100, foreground: []int{101}},
-		"w1:p2": {cwd: "/work/b", foregroundCWD: "/work/b", shellPID: 200, foreground: []int{201}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w1:p1": {CWD: "/work/a", ForegroundCWD: "/work/a", ShellPID: 100, Foreground: []int{101}},
+		"w1:p2": {CWD: "/work/b", ForegroundCWD: "/work/b", ShellPID: 200, Foreground: []int{201}},
 	}}
-	sock := f.start(dir, "factory")
+	sock := startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	RememberHerdrPane(101, "w1:p2", sock) // wrong pane for this pid

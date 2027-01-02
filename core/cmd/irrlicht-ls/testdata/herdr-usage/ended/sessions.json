@@ -1,0 +1,188 @@
+{
+  "groups": [
+    {
+      "name": "demo",
+      "agents": [
+        {
+          "version": 1,
+          "session_id": "pi-live",
+          "state": "working",
+          "adapter": "pi",
+          "cwd": "/tmp/demo",
+          "project_name": "demo",
+          "first_seen": 1795261800,
+          "updated_at": 1795261900,
+          "confidence": "high",
+          "event_count": 3,
+          "last_event": "assistant",
+          "launcher": {
+            "herdr_pane_id": "w1:p2",
+            "herdr_socket_path": "/tmp/herdr-a/herdr.sock"
+          },
+          "metrics": {
+            "model_name": "claude-haiku-4-5",
+            "elapsed_seconds": 42,
+            "cum_input_tokens": 7,
+            "cum_output_tokens": 8,
+            "cum_cache_read_tokens": 9,
+            "cum_cache_creation_tokens": 0,
+            "estimated_cost_usd": 0.002,
+            "pricing_source": "litellm@2026-12-20",
+            "usage_coverage": {
+              "token_types": [
+                "input",
+                "output",
+                "cache_read",
+                "cache_write"
+              ],
+              "excludes_subagents": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "finished_subagents": [
+    {
+      "session_id": "pi-child-gone",
+      "parent_session_id": "pi-ended",
+      "adapter": "pi",
+      "first_seen": 1795262000,
+      "finished_at": 1795262050,
+      "usage": {
+        "model_name": "claude-haiku-4-5",
+        "elapsed_seconds": 42,
+        "cum_input_tokens": 10,
+        "cum_output_tokens": 20,
+        "cum_cache_read_tokens": 300,
+        "cum_cache_creation_tokens": 0,
+        "estimated_cost_usd": 0.01,
+        "pricing_source": "litellm@2026-12-20",
+        "usage_coverage": {
+          "token_types": [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write"
+          ],
+          "excludes_subagents": true
+        }
+      }
+    }
+  ],
+  "finished_sessions": [
+    {
+      "herdr_pane_id": "w1:p1",
+      "herdr_socket_path": "/tmp/herdr-a/herdr.sock",
+      "finished_at": 1795262100,
+      "session_id": "pi-ended",
+      "adapter": "pi",
+      "first_seen": 1795262040,
+      "usage": {
+        "model_name": "claude-haiku-4-5",
+        "elapsed_seconds": 42,
+        "cum_input_tokens": 600,
+        "cum_output_tokens": 200,
+        "cum_cache_read_tokens": 400,
+        "cum_cache_creation_tokens": 0,
+        "estimated_cost_usd": 0.00164,
+        "pricing_source": "litellm@2026-12-20",
+        "usage_coverage": {
+          "token_types": [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write"
+          ],
+          "excludes_subagents": true
+        }
+      }
+    },
+    {
+      "herdr_pane_id": "w1:p2",
+      "herdr_socket_path": "/tmp/herdr-a/herdr.sock",
+      "finished_at": 1795262090,
+      "session_id": "pi-ended-before-the-live-one",
+      "adapter": "pi",
+      "first_seen": 1795262030,
+      "usage": {
+        "model_name": "claude-haiku-4-5",
+        "elapsed_seconds": 42,
+        "cum_input_tokens": 999,
+        "cum_output_tokens": 999,
+        "cum_cache_read_tokens": 999,
+        "cum_cache_creation_tokens": 0,
+        "estimated_cost_usd": 9.99,
+        "pricing_source": "litellm@2026-12-20",
+        "usage_coverage": {
+          "token_types": [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write"
+          ],
+          "excludes_subagents": true
+        }
+      }
+    },
+    {
+      "herdr_pane_id": "w1:p4",
+      "herdr_socket_path": "/tmp/herdr-a/herdr.sock",
+      "finished_at": 1795262080,
+      "session_id": "pi-on-a",
+      "adapter": "pi",
+      "first_seen": 1795262020,
+      "usage": {
+        "model_name": "claude-haiku-4-5",
+        "elapsed_seconds": 42,
+        "cum_input_tokens": 1,
+        "cum_output_tokens": 1,
+        "cum_cache_read_tokens": 1,
+        "cum_cache_creation_tokens": 0,
+        "estimated_cost_usd": 0.1,
+        "pricing_source": "litellm@2026-12-20",
+        "usage_coverage": {
+          "token_types": [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write"
+          ],
+          "excludes_subagents": true
+        }
+      }
+    },
+    {
+      "herdr_pane_id": "w1:p4",
+      "herdr_socket_path": "/tmp/herdr-b/herdr.sock",
+      "finished_at": 1795262070,
+      "session_id": "pi-on-b",
+      "adapter": "pi",
+      "first_seen": 1795262010,
+      "usage": {
+        "model_name": "claude-haiku-4-5",
+        "elapsed_seconds": 42,
+        "cum_input_tokens": 2,
+        "cum_output_tokens": 2,
+        "cum_cache_read_tokens": 2,
+        "cum_cache_creation_tokens": 0,
+        "estimated_cost_usd": 0.2,
+        "pricing_source": "litellm@2026-12-20",
+        "usage_coverage": {
+          "token_types": [
+            "input",
+            "output",
+            "cache_read",
+            "cache_write"
+          ],
+          "excludes_subagents": true
+        }
+      }
+    },
+    {
+      "herdr_pane_id": "w1:p3",
+      "herdr_socket_path": "/tmp/herdr-a/herdr.sock",
+      "finished_at": 1795260300
+    }
+  ]
+}

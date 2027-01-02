@@ -111,7 +111,9 @@ These gates are load-bearing and each one's failure mode is silence rather than
 an error. `tools/lib/test-mac-script_test.sh` drives the script against stubs
 and asserts every one of them;
 `tools/lib/test-mac-script-mutations_test.sh` breaks each in turn and requires
-that lock test to go red. Both run inside `tools/preflight.sh --only tools`.
+that lock test to go red. The first runs inside `tools/preflight.sh --only
+tools`, the second weekly and before a release (`docs/ci-gates.md`,
+"Mutation suites").
 
 - An unrecognised `MODE`/`TARGET` is refused, not defaulted — a typo like
   `seperate` would otherwise no-op every later step instead of erroring.

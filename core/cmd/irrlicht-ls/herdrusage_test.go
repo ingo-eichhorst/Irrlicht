@@ -86,8 +86,15 @@ func TestHerdrUsage_Goldens(t *testing.T) {
 		// FirstSeen and so would sort first; a record of another root's
 		// child is not listed.
 		{"finished subagents", "finished-subagents", "w1:p1", "", "want.json"},
-		// A pane with no session: a valid document with no sessions.
+		// A pane with no session: a valid document with no sessions, and why.
 		{"empty pane", "two-panes", "w9:p9", "", "want-empty.json"},
+		// Sessions that ended (#2374): the last figures with the end time and
+		// the finished subagent; a running session in the pane answers alone;
+		// past the retention time only the reason is left.
+		{"ended", "ended", "w1:p1", "", "want-ended.json"},
+		{"ended but another one runs", "ended", "w1:p2", "", "want-live.json"},
+		{"ended too long ago", "ended", "w1:p3", "", "want-expired.json"},
+		{"ended on two servers", "ended", "w1:p4", "/tmp/herdr-b/herdr.sock", "want-socket-b.json"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { checkUsageGolden(t, tc) })
@@ -135,17 +142,20 @@ func readUsageGolden(t *testing.T, goldenPath string, got []byte) []byte {
 
 // TestHerdrUsage_SamePaneOnTwoServersIsRefused: with no socket to tell them
 // apart, a pane id seen on two herdr servers is an error, not a guess.
+// The same holds for sessions that have ended.
 func TestHerdrUsage_SamePaneOnTwoServersIsRefused(t *testing.T) {
-	srv := serveFixture(t, filepath.Join("testdata", "herdr-usage", "two-sockets", "sessions.json"))
-	code, stdout, stderr := runUsage(usageEnv(srv.URL+"/api/v1/sessions", "w1:p1", ""))
-	if code != 2 {
-		t.Errorf("exit %d, want 2", code)
-	}
-	if stdout != "" {
-		t.Errorf("stdout %q, want nothing", stdout)
-	}
-	if !strings.Contains(stderr, "ambiguous pane w1:p1") || strings.Count(stderr, "\n") != 1 {
-		t.Errorf("stderr %q, want one line naming the ambiguous pane", stderr)
+	for fixture, pane := range map[string]string{"two-sockets": "w1:p1", "ended": "w1:p4"} {
+		srv := serveFixture(t, filepath.Join("testdata", "herdr-usage", fixture, "sessions.json"))
+		code, stdout, stderr := runUsage(usageEnv(srv.URL+"/api/v1/sessions", pane, ""))
+		if code != 2 {
+			t.Errorf("%s: exit %d, want 2", fixture, code)
+		}
+		if stdout != "" {
+			t.Errorf("%s: stdout %q, want nothing", fixture, stdout)
+		}
+		if !strings.Contains(stderr, "ambiguous pane "+pane) || strings.Count(stderr, "\n") != 1 {
+			t.Errorf("%s: stderr %q, want one line naming the ambiguous pane", fixture, stderr)
+		}
 	}
 }
 

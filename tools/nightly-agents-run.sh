@@ -7,7 +7,7 @@
 # Everything after <repo> goes to tools/onboarding-factory/scripts/
 # nightly-scheduled.sh, which does the work and has the exit codes. A schedule
 # starts this one (docs/onboarding-nightly.md has the command); it does not
-# schedule itself. It has the contract of tools/nightly-mutation-run.sh:
+# schedule itself. It has the contract of tools/mutation-run.sh:
 #
 #   - its own worktree of origin/main, fetched first, because the night's ref must
 #     not move while it runs. It is removed afterwards, whatever the outcome. A

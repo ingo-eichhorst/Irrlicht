@@ -226,6 +226,20 @@ func int64Is(p *int64, want int64) bool {
 	return p != nil && *p == want
 }
 
+// herdrUsage runs `irrlicht-ls --herdr-usage` for one pane, as the herdr plugin
+// does, against the daemon at addr.
+func herdrUsage(t *testing.T, addr, pane, socket string) []byte {
+	t.Helper()
+	cmd := exec.Command(buildIrrlichtLS(t), "--herdr-usage")
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "IRRLICHT_BIND_ADDR=" + addr,
+		"HERDR_PANE_ID=" + pane, "HERDR_SOCKET_PATH=" + socket}
+	stdout, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("irrlicht-ls --herdr-usage: %v", err)
+	}
+	return stdout
+}
+
 // herdrUsageRootForPaneA serves the fixture's repository and store on the
 // real /api/v1/sessions handler, runs a freshly built `irrlicht-ls
 // --herdr-usage` for pane w1:p1 against it, and returns the document's one
@@ -233,18 +247,12 @@ func int64Is(p *int64, want int64) bool {
 func (f *fsuFixture) herdrUsageRootForPaneA(t *testing.T) fsuRoot {
 	push := services.NewPushService()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, f.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, f.store))
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, f.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, &finishedUsage{subagents: f.store}))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 
-	cmd := exec.Command(buildIrrlichtLS(t), "--herdr-usage")
-	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "IRRLICHT_BIND_ADDR=" + u.Host,
-		"HERDR_PANE_ID=w1:p1", "HERDR_SOCKET_PATH=/tmp/herdr-test/herdr.sock"}
-	stdout, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("irrlicht-ls --herdr-usage: %v", err)
-	}
+	stdout := herdrUsage(t, u.Host, "w1:p1", "/tmp/herdr-test/herdr.sock")
 	var doc struct {
 		Sessions []fsuRoot `json:"sessions"`
 	}
@@ -262,7 +270,7 @@ func TestHandleGetSessions_FinishedSubagentsOnlyOnRequest(t *testing.T) {
 	store := filesystem.NewFinishedSubagentStoreWithDir(dir)
 	store.Retain(session.FinishedSubagent{SessionID: "gone", ParentSessionID: "root", FinishedAt: time.Now().Unix()})
 	push := services.NewPushService()
-	h := handleGetSessions(&costAttachCache{}, filesystem.NewWithDir(t.TempDir()), services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, store)
+	h := handleGetSessions(&costAttachCache{}, filesystem.NewWithDir(t.TempDir()), services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, &finishedUsage{subagents: store})
 
 	get := func(target string) map[string]json.RawMessage {
 		rec := httptest.NewRecorder()

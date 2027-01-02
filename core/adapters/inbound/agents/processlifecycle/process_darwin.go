@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -84,6 +85,15 @@ func (darwinObserver) ArgvOf(pid int) ([]string, error) {
 		return nil, nil
 	}
 	return parseProcargs2Argv(buf), nil
+}
+
+// StartedAt returns the time pid started, from the kernel's process table.
+func (darwinObserver) StartedAt(pid int) (time.Time, error) {
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("start time of pid %d: %w", pid, err)
+	}
+	return time.Unix(info.Proc.P_starttime.Unix()), nil
 }
 
 // CWDOf returns the working directory of pid via `lsof -d cwd`.

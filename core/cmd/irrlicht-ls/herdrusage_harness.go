@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"time"
 
 	"irrlicht/core/domain/session"
 )
@@ -165,7 +164,7 @@ func rateLimitOf(rl *session.RateLimitSnapshot) *rateLimit {
 		used := w.UsedPercent
 		win.UsedPercent = &used
 		if w.ResetsAt > 0 {
-			win.ResetsAt = strPtr(time.Unix(w.ResetsAt, 0).UTC().Format(time.RFC3339))
+			win.ResetsAt = strPtr(rfc3339(w.ResetsAt))
 		}
 		out.Windows = append(out.Windows, win)
 	}

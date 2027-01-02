@@ -41,19 +41,25 @@ type usageDoc struct {
 	PaneID    string         `json:"pane_id"`
 	SampledAt string         `json:"sampled_at"`
 	Sessions  []harnessUsage `json:"sessions"`
+	// Unavailable says why Sessions is empty, under "sessions". A document
+	// that lists a session does not have it.
+	Unavailable map[string]string `json:"unavailable,omitempty"`
 }
 
 type harnessUsage struct {
-	SessionID      string            `json:"session_id"`
-	Adapter        *string           `json:"adapter"`
-	Model          *string           `json:"model"`
-	Tokens         tokenCounts       `json:"tokens"`
-	Cost           usageCost         `json:"cost"`
-	ElapsedSeconds *float64          `json:"elapsed_seconds"`
-	ActiveSeconds  *float64          `json:"active_seconds"`
-	Subagents      []subagentUsage   `json:"subagents"`
-	RateLimit      *rateLimit        `json:"rate_limit"`
-	Unavailable    map[string]string `json:"unavailable,omitempty"`
+	SessionID      string          `json:"session_id"`
+	Adapter        *string         `json:"adapter"`
+	Model          *string         `json:"model"`
+	Tokens         tokenCounts     `json:"tokens"`
+	Cost           usageCost       `json:"cost"`
+	ElapsedSeconds *float64        `json:"elapsed_seconds"`
+	ActiveSeconds  *float64        `json:"active_seconds"`
+	Subagents      []subagentUsage `json:"subagents"`
+	RateLimit      *rateLimit      `json:"rate_limit"`
+	// EndedAt is when Irrlicht saw the session end (#2374). A session that is
+	// still running does not have it.
+	EndedAt     *string           `json:"ended_at,omitempty"`
+	Unavailable map[string]string `json:"unavailable,omitempty"`
 }
 
 type tokenCounts struct {
@@ -115,7 +121,7 @@ func runHerdrUsage(env herdrUsageEnv, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintln(stderr, "irrlicht-ls --herdr-usage: HERDR_PANE_ID is not set; herdr sets it for a plugin action")
 		return 2
 	}
-	all, err := fetchSessions(env)
+	all, finished, err := fetchSessions(env)
 	if err != nil {
 		msg := err.Error()
 		if env.warning != "" {
@@ -124,7 +130,7 @@ func runHerdrUsage(env herdrUsageEnv, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintf(stderr, "irrlicht-ls --herdr-usage: %s\n", oneLine(msg))
 		return 1
 	}
-	doc, err := buildUsageDoc(all, paneRequest{paneID: env.paneID, socketPath: env.socketPath}, env.now())
+	doc, err := buildUsageDoc(all, finished, paneRequest{paneID: env.paneID, socketPath: env.socketPath}, env.now())
 	if err != nil {
 		fmt.Fprintf(stderr, "irrlicht-ls --herdr-usage: %s\n", oneLine(err.Error()))
 		return 2
@@ -145,10 +151,11 @@ func defaultHerdrUsageEnv(getenv func(string) string) herdrUsageEnv {
 	return herdrUsageEnv{
 		paneID:     getenv("HERDR_PANE_ID"),
 		socketPath: getenv("HERDR_SOCKET_PATH"),
-		url:        daemonaddr.ClientURL("/api/v1/sessions?include=finished_subagents"),
-		warning:    daemonaddr.ClientConfigWarning(),
-		client:     &http.Client{Timeout: herdrUsageTimeout},
-		now:        time.Now,
+		// A daemon from before finished_sessions reads the first include only.
+		url:     daemonaddr.ClientURL("/api/v1/sessions?include=finished_subagents&include=finished_sessions"),
+		warning: daemonaddr.ClientConfigWarning(),
+		client:  &http.Client{Timeout: herdrUsageTimeout},
+		now:     time.Now,
 	}
 }
 
@@ -158,8 +165,9 @@ func oneLine(s string) string {
 }
 
 // buildUsageDoc answers for one pane: every root session running in it, each
-// with its child sessions listed as subagents.
-func buildUsageDoc(all []*session.SessionState, pane paneRequest, now time.Time) (usageDoc, error) {
+// with its child sessions listed as subagents. Only when none runs there does
+// it answer with the sessions that ended there.
+func buildUsageDoc(all []*session.SessionState, finished []session.FinishedSession, pane paneRequest, now time.Time) (usageDoc, error) {
 	matched, err := sessionsInPane(all, pane)
 	if err != nil {
 		return usageDoc{}, err
@@ -175,6 +183,21 @@ func buildUsageDoc(all []*session.SessionState, pane paneRequest, now time.Time)
 	// (SessionUsage::session_for_adapter).
 	for _, r := range session.PaneRoots(matched) {
 		doc.Sessions = append(doc.Sessions, harnessUsageFor(r, descendants(r, childrenOf)))
+	}
+	if len(doc.Sessions) > 0 {
+		return doc, nil
+	}
+	ended, err := sessionsInPane(endedStates(finished), pane)
+	if err != nil {
+		return usageDoc{}, err
+	}
+	for _, s := range ended {
+		if s.SessionID != "" {
+			doc.Sessions = append(doc.Sessions, endedUsageFor(s, childrenOf))
+		}
+	}
+	if len(doc.Sessions) == 0 {
+		doc.Unavailable = map[string]string{"sessions": noSessionReason(ended)}
 	}
 	return doc, nil
 }

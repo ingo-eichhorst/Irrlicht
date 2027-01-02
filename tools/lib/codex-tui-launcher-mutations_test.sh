@@ -293,8 +293,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "PIDsByCWDExcludingArgv comparing a symlinked cwd as given" \
   "$DISCOVERY_FILE" \
-  $'\tcwd = canonicalCWD(cwd)\n' \
-  '' \
+  $'\tcwd = canonicalCWD(cwd)\n\tmyPID := os.Getpid()\n' \
+  $'\tmyPID := os.Getpid()\n' \
   "$PROCLIFE" \
   "$SCAN/^every_match\$" \
   "--- FAIL: TestPIDsByCWDExcludingArgv/every_match"
@@ -323,7 +323,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "the LauncherPID hook ignoring the launcher-read gate" \
   "$PM_HOST_FILE" \
-  'if pm.launcherReadAllowed != nil && !pm.launcherReadAllowed() {' \
+  'if !pm.launcherGranted() {' \
   'if false {' \
   "$SERVICES" \
   '^TestLauncherPIDHookSkippedWhileLauncherReadIsDenied$' \

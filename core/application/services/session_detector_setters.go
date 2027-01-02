@@ -112,6 +112,12 @@ func (d *SessionDetector) SetFinishedSubagentStore(s outbound.FinishedSubagentSt
 	d.finishedSubagents = s
 }
 
+// SetFinishedSessionStore wires the store that keeps the final usage of a
+// session that ended in a herdr pane (#2374). Pass nil to disable.
+func (d *SessionDetector) SetFinishedSessionStore(s outbound.FinishedSessionStore) {
+	d.finishedSessions = s
+}
+
 // SetHistoryTracker wires an optional HistoryTracker that records per-session
 // state-transition timelines in memory. Pass nil to disable.
 func (d *SessionDetector) SetHistoryTracker(h outbound.HistoryTracker) {

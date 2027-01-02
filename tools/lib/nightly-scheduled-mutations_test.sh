@@ -278,13 +278,7 @@ assert_sh_red "a failed pull request silent" "$SCHED_SH" \
   "$SCHED_TEST pr" "FAIL: a push that failed is exit 2 and opens none — expected [2 0] got [0 0]"
 assert_sh_red "the gates inherit the notifier" "$SCHED_SH" \
   $'env -u IRRLICHT_NIGHTLY_NOTIFY ' $'env ' \
-  "$SCHED_TEST pr" "FAIL: the push saw no notifier" "FAIL: the mutation suites the commit selects ran once, unbounded and without a notifier or an annotator"
-assert_sh_red "a push without the mutation suites" "$SCHED_SH" \
-  $'  gates tools/preflight.sh --changed --chunk 1/1; rc=$?' $'  rc=0' \
-  "$SCHED_TEST pr" "FAIL: a night whose cells all held is exit 0 — expected [0 yellow] got [2 could_not_run]" "FAIL: it opens one pull request — expected [1] got [0]"
-assert_sh_red "a mutation suite that did not pass ignored" "$SCHED_SH" \
-  $'  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites' $'  true || { PR_WHY="the mutation suites' \
-  "$SCHED_TEST pr" "FAIL: a mutation suite that did not pass is exit 2, and nothing is pushed — expected [2 0 0] got [2 1 0]"
+  "$SCHED_TEST pr" "FAIL: the push saw no notifier and no annotator"
 assert_sh_red "what held not told" "$SCHED_SH" \
   $'| if . == [] then [] else ["No red cell' $'| if true then [] else ["No red cell' \
   "$SCHED_TEST pr" "FAIL: beside what held"
