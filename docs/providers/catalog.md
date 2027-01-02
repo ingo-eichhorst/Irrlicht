@@ -175,6 +175,28 @@ Built. The evidence is in its manifest,
 | Against it | Two answers in Google's forum on 2026-11-23 say that an app which runs `agy -p /usage` is "not supported under consumer plans" ([1](https://discuss.ai.google.dev/t/203283), [2](https://discuss.ai.google.dev/t/203369)); the second adds that polling it "carries risk under our Terms of Service and automated abuse protections". [A third](https://discuss.ai.google.dev/t/208545), of 2026-12-09, calls running `agy -p` from another harness permitted. `agy usage` gives the same output as `agy -p "/usage"`. The permission text names this risk |
 | When it runs | While a conversation that can show a reading is in use: it appeared, or its transcript grew, within about the last 10 minutes. At most every 5 minutes after a good answer. A limit changes when it is used, and one of the forum answers warns about polling, so a conversation that is only open gets one run after the grant and one after each start of the daemon, and keeps its reading. When a window of that reading resets, the clients draw it dimmed and say that it is older than the current window |
 
+## Claude's weekly limits per model, for #2410, 2027-01-02
+
+Built, as a second source beside Claude Code's status line, which names only the
+5-hour and the general weekly limit. The evidence is in the manifest
+[`anthropic`](../../replaydata/providers/anthropic/manifest.json). The census
+rows for `claude` below stay `unassessed`, as for the other built providers.
+
+| | |
+|---|---|
+| Route | The user's own `claude`, in the mode in which another program drives it (`-p --input-format stream-json --output-format stream-json`), and one control request, `get_usage`. Claude Code asks Anthropic with its own login; Irrlicht sends no request and reads no credential |
+| Source, with version | The types of Anthropic's own SDK, `@anthropic-ai/claude-agent-sdk` 0.3.358, read on 2027-01-02. They mark the request as experimental. They also have a list `model_scoped` of the same limits, which Irrlicht does not use, because it has no kind to tell a weekly limit by |
+| Probe | Claude Code 2.1.358 on macOS with a subscription, 2027-01-02: exit 0 after 0.5 s, an answer of 3364 bytes with three limits (`session`, `weekly_all`, and one `weekly_scoped` for Fable). In an empty configuration folder: exit 0, and `rate_limits` is `null` |
+| Names | The server's own, in `scope.model.display_name`. No list of them is kept. The older fields `seven_day_opus` and `seven_day_sonnet` were `null` |
+| Side effects | No transcript, no project entry, and hooks in the settings file of the configuration folder did not run. Claude Code writes files of its own: in an empty configuration folder its first `.claude.json` with a backup, and it may renew its login. The permission text says so |
+| Session | One on a model whose id has the limit's name in it, word for word: `Fable` is for `claude-fable-5-2`. Its own status line must have shown that the subscription pays, and its account must be confirmed. Any other session shows no limit of a model |
+| Account | The answer is not read for it. Irrlicht compares the login of the configuration folder before and after the run with the account of the session |
+| Seen here | One account with one limit for a model. Two limits, and a name of more than one word, are `fixture-verified` |
+| Terms | Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance), as quoted in #2410, says that developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". That rules out sending the login to Anthropic's usage address, as some other tools do. The page does not restrict a user who runs the unmodified Claude Code with their own subscription |
+| Not used | `claude -p "/usage"`, which gives the same limits in a documented form. It took 10 to 18 seconds, because it also reads the local transcripts |
+| When it runs | At most every 5 minutes for one account, also after a failure, and only while a session of that account is in use, which is until 10 minutes after its transcript last grew. Claude Code's documentation says that the address behind the request is itself rate limited |
+| What would settle the rest | One run of the test that the manifest names, by a person whose plan has limits for two models |
+
 ## Terms of the undocumented addresses, 2026-12-27
 
 Five quota readings use an address that the provider's documentation does not

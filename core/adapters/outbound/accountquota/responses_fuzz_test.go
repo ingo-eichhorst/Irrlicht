@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/deepseekaccountapi"
 	"irrlicht/core/adapters/outbound/kimiaccountapi"
@@ -27,6 +28,13 @@ import (
 // quotaParsers reads a provider's answer about the user's quota. Each value is
 // what the daemon goes on to use.
 var quotaParsers = map[string]func([]byte) (any, error){
+	"anthropic": func(b []byte) (any, error) {
+		kept, err := claudeusage.Keep(b)
+		if err != nil {
+			return nil, err
+		}
+		return claudeusage.Limits(kept, fuzzNow)
+	},
 	"antigravity": func(b []byte) (any, error) {
 		return antigravityusage.BuildSnapshot(b, antigravityusage.PoolGemini, fuzzNow)
 	},
@@ -118,16 +126,23 @@ func quotaSeeds(f *testing.F) [][]byte {
 }
 
 // checkWindowsEndWithinAYear fails t when got, what name's parser made of body,
-// is a snapshot with a window that ends more than a year after fuzzNow.
+// has a window that ends more than a year after fuzzNow.
 func checkWindowsEndWithinAYear(t *testing.T, name string, body []byte, got any) {
 	t.Helper()
-	snap, ok := got.(session.RateLimitSnapshot)
-	if !ok {
-		return
+	var resets []int64
+	switch got := got.(type) {
+	case session.RateLimitSnapshot:
+		for _, w := range got.Windows {
+			resets = append(resets, w.ResetsAt)
+		}
+	case []session.ModelLimit:
+		for _, l := range got {
+			resets = append(resets, l.ResetsAt)
+		}
 	}
-	for _, w := range snap.Windows {
-		if w.ResetsAt > fuzzNow.AddDate(1, 0, 1).Unix() {
-			t.Fatalf("%s: accepted a window that ends in the year %d\n%s", name, time.Unix(w.ResetsAt, 0).UTC().Year(), body)
+	for _, reset := range resets {
+		if reset > fuzzNow.AddDate(1, 0, 1).Unix() {
+			t.Fatalf("%s: accepted a window that ends in the year %d\n%s", name, time.Unix(reset, 0).UTC().Year(), body)
 		}
 	}
 }

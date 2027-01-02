@@ -14,6 +14,7 @@ import (
 	gastownadapter "irrlicht/core/adapters/inbound/orchestrators/gastown"
 	"irrlicht/core/adapters/inbound/orchestrators/workerlist"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/mistralvibe"
@@ -69,14 +70,15 @@ func herdrPaneRecorder(permService *services.PermissionService) services.HerdrPa
 
 // setAdapterLiveProbes registers the detection probes of the pseudo-adapters
 // whose rows are offered while their agent runs: Claude Code's
-// account-identity read, Mistral Vibe's browser-session read (#2012),
-// offered while a vibe process runs and never keyed on Chrome's directory,
-// which would be a read before consent, the GitHub Copilot plan quota (#2011),
+// account-identity read and its weekly limits per model (#2410), Mistral Vibe's
+// browser-session read (#2012), offered while a vibe process runs and never keyed on
+// Chrome's directory, which would be a read before consent, the GitHub Copilot plan quota (#2011),
 // which is offered while the Copilot CLI runs and not looked for in gh, and the
 // Antigravity plan quota (#2366), which is offered whenever the Antigravity row
 // itself is: while a process called agy runs, so not for Homebrew's (#2330).
 func setAdapterLiveProbes(permService *services.PermissionService, allAgents []agent.Agent) {
 	permService.SetDetectionProbe(claudecode.AccountName, adapterLiveProbe(allAgents, claudecode.AdapterName))
+	permService.SetDetectionProbe(claudeusage.Name, adapterLiveProbe(allAgents, claudecode.AdapterName))
 	permService.SetDetectionProbe(mistralvibe.Name, adapterLiveProbe(allAgents, vibe.AdapterName))
 	permService.SetDetectionProbe(copilotaccountapi.Name, adapterLiveProbe(allAgents, copilot.AdapterName))
 	permService.SetDetectionProbe(antigravityusage.Name, adapterLiveProbe(allAgents, antigravity.AdapterName))
@@ -100,16 +102,21 @@ func adapterLiveProbe(allAgents []agent.Agent, adapterName string) func() bool {
 	}
 }
 
+// claudeAccountReader reads which account a Claude Code folder is signed in to, gated
+// on its own consent.
+func claudeAccountReader(permService *services.PermissionService) *claudecode.AccountReader {
+	return claudecode.NewAccountReader(func() bool {
+		return permService.Granted(claudecode.AccountName, claudecode.PermissionKeyAccount)
+	})
+}
+
 // accountBinderFor builds the AccountBinder that attributes Claude Code and
 // Codex quota snapshots to the account their home is logged into (#2095),
 // each gated on its own consent.
 func accountBinderFor(permService *services.PermissionService, home string, logger outbound.Logger) *services.AccountBinder {
-	accountReader := claudecode.NewAccountReader(func() bool {
-		return permService.Granted(claudecode.AccountName, claudecode.PermissionKeyAccount)
-	})
 	return services.NewAccountBinder(
 		map[string]outbound.SessionAccountReader{
-			claudecode.AdapterName: accountReader,
+			claudecode.AdapterName: claudeAccountReader(permService),
 			// Codex is attributed to the auth.json beside the session's
 			// own sessions/ folder, gated on codex's observe consent.
 			codex.AdapterName: codex.NewAccountReader(func() bool { return permService.ObserveGranted(codex.AdapterName) }),

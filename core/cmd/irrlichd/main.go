@@ -245,6 +245,9 @@ func runDaemon() {
 	antigravityPlan := antigravityUsageEffects(accountPoller)
 
 	effects := accountQuotaConsentEffects(museAPI, routedAPIs, vibeAPI, copilotAPI, antigravityPlan)
+	// Claude's weekly limits per model (issue #2410).
+	claudeLimits := claudeUsageEffects(accountPoller, dataDir(home))
+	effects.StartClaudeUsage, effects.StopClaudeUsage = claudeLimits.Start, claudeLimits.Stop
 	effects.RefPrefixes = loadRefPrefixes(dataDir(home), logger)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
 	// The worker-list watcher (#2148), consent-gated like Gas Town; its path
@@ -368,6 +371,7 @@ func runDaemon() {
 		MistralVibeSweeper:      vibeAPI.sweeper(detector, cachedRepo, permService, logger),
 		CopilotAccountSweeper:   copilotAPI.sweeper(detector, cachedRepo, permService, logger),
 		AntigravityUsageSweeper: antigravityPlan.sweeper(detector, cachedRepo, permService, logger),
+		ClaudeLimitsSweeper:     claudeLimits.sweeper(detector, cachedRepo, claudeAccountReader(permService), permService, logger),
 		RoutedAccountSweepers:   routedAccountSweepers(routedAPIs, detector, cachedRepo, permService, logger),
 		PaneLabelSweeper:        newPaneLabelSweeper(effects.RefPrefixes, detector, cachedRepo, permService, logger),
 		PaneStateReporter:       paneStateReporter,

@@ -18,7 +18,19 @@ func MergeMetrics(newM, oldM *SessionMetrics) *SessionMetrics {
 	carryForwardScalarFields(merged, oldM)
 	carryForwardCumulativeCounters(merged, oldM)
 	carryForwardOverlayState(merged, oldM)
+	carryForwardModelLimits(merged, oldM)
 	return merged
+}
+
+// carryForwardModelLimits keeps the limits that are for the model the session has
+// after this pass, so a limit is gone in the pass that sees another model. It reads
+// merged.ModelName, so it runs after carryForwardScalarFields.
+func carryForwardModelLimits(merged, oldM *SessionMetrics) {
+	for _, l := range oldM.ModelLimits {
+		if l.IsFor(merged.ModelName) {
+			merged.ModelLimits = append(merged.ModelLimits, l)
+		}
+	}
 }
 
 // newMergedMetrics copies the fields a fresh tailer pass always recomputes

@@ -149,4 +149,34 @@ func TestProcessActivity_NeverResurrectsAClearedProviderSnapshot(t *testing.T) {
 	}
 }
 
+// TestProcessActivity_NeverResurrectsClearedModelLimits is the same for the limits per
+// model (#2410), which a pass carries over from the copy it loaded.
+func TestProcessActivity_NeverResurrectsClearedModelLimits(t *testing.T) {
+	repo := newGatedLoadRepo()
+	_ = repo.Save(&session.SessionState{SessionID: "c1", Adapter: "claude-code", State: session.StateReady, PID: os.Getpid(),
+		Metrics: &session.SessionMetrics{ModelName: "claude-fable-5-2", ModelLimits: []session.ModelLimit{{Name: "Fable"}}}})
+	d := NewSessionDetector(nil, SessionDetectorDeps{Repo: repo, Log: bornLog{}, Git: lostUpdateGit{}, Metrics: emptyMetrics{}})
+	repo.arm("c1")
+	passDone, clearDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		d.processActivity(agent.Identity{}, agent.Event{SessionID: "c1"}, passOrigin{})
+		close(passDone)
+	}()
+	waitClosed(t, repo.loaded, 5*time.Second, "the pass's load")
+	go func() {
+		d.SetModelLimits("c1", nil)
+		close(clearDone)
+	}()
+	select {
+	case <-clearDone: // only without the lock
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(repo.proceed)
+	waitClosed(t, passDone, 5*time.Second, "the pass")
+	waitClosed(t, clearDone, 5*time.Second, "the clear")
+	if got, err := repo.Load("c1"); err != nil || got.Metrics.ModelLimits != nil {
+		t.Fatalf("the limits are back after they were taken away: %+v, %v", got.Metrics.ModelLimits, err)
+	}
+}
+
 var _ outbound.SessionRepository = (*gatedLoadRepo)(nil)

@@ -224,4 +224,7 @@ func stampSnapshot(state *session.SessionState, binding session.AccountBinding, 
 		cp.Product = obs.Product
 	}
 	state.Metrics.RateLimit = &cp
+	if cp.ConfirmedAccountRef == "" {
+		state.Metrics.ModelLimits = nil // they were the account's (#2410)
+	}
 }

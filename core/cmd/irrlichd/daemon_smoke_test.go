@@ -18,6 +18,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/application/services"
 )
@@ -76,6 +77,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		assertEveryRoutedSweepStarted(t, d)
 		assertSweepStarted(t, d, services.CopilotSweepStartedMessage, copilotaccountapi.Name)
 		assertSweepStarted(t, d, services.AntigravitySweepStartedMessage, antigravityusage.Name)
+		assertSweepStarted(t, d, services.ClaudeModelLimitsSweepStartedMessage, claudeusage.Name)
 
 		d.shutdown(t)
 	})
@@ -477,8 +479,9 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
 	// the GitHub Copilot plan quota (issue #2011), the Antigravity plan
 	// quota (issue #2366), the labels and the state on a Herdr pane
-	// (issue #2373), and the record of what agents accessed (issue #2375).
-	want := 12 + countAgentsWithDeclaredPermissions()
+	// (issue #2373), Claude's weekly limits per model (issue #2410), and the record
+	// of what agents accessed (issue #2375).
+	want := 13 + countAgentsWithDeclaredPermissions()
 	for _, provider := range routedAccountProviders {
 		want += 1 + len(provider.logins)
 	}

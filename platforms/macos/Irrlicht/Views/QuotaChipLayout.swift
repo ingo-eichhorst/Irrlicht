@@ -49,6 +49,22 @@ enum QuotaChipDensity: String, Equatable {
     static let maxBarWidth: CGFloat = 60
 
     var showsWindowLabel: Bool { self != .dense }
+
+    /// Width of a window's label, "5h".
+    static let windowLabelWidth: CGFloat = 14
+
+    /// Width of every label in a chip that has a limit for each model in `names` (#2410):
+    /// the longest name's, in the row's 9pt monospaced type, where a character takes a
+    /// quarter of the 22.25pt measured for "100%" (see `percentWidth`). The bars give the
+    /// width, so the chip stays as wide as it was, and a name that would leave them less
+    /// than 25pt, or in a flexible tier less than the dense tier's least, is cut off.
+    func labelWidth(forNames names: [String]) -> CGFloat {
+        guard let longest = names.map(\.count).max() else { return Self.windowLabelWidth }
+        let least = isFlexible ? QuotaChipDensity.dense.minBarWidth : 25
+        let spare = max(0, (fixedBarWidth ?? minBarWidth) - least)
+        let needed = (CGFloat(longest) * 22.25 / 4).rounded(.up)
+        return min(Self.windowLabelWidth + spare, max(Self.windowLabelWidth, needed))
+    }
     var showsResetLabel: Bool { self == .regular }
 
     /// Width of the percent label. 28 before #2063; 23 in the flexible tiers,
