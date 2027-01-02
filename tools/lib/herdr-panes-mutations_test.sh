@@ -136,8 +136,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "a report carrying an error class the agent made up" \
   "core/application/services/panestate_tokens.go" \
-  $'st.Metrics.SessionError != nil && errorReasons[st.Metrics.SessionError.Class] {' \
-  $'st.Metrics.SessionError != nil {' \
+  $'reason, ok := errorReasons[st.Metrics.SessionError.Class]; ok {' \
+  $'reason, ok := st.Metrics.SessionError.Class, true; ok {' \
   "./core/cmd/irrlichd/" "TestDaemonShowsTheStateOnTheHerdrPane" \
   "a report has text of the session in it"
 
