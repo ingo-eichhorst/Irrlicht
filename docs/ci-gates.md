@@ -1584,9 +1584,8 @@ of the step, against 221 s for the other 55 files. These are the job log's
 per-file header timestamps, differenced.
 
 So no push and no PR check runs any of them. All of them run **once a week and
-before a release** (owner decision 2027-01-02: "The mutation tests do not have
-to run with every run. Once a week and before a release is enough."). It replaces
-the decisions of 2026-12-22 (the suites a diff touches run before every push) and
+before a release** (owner decision 2027-01-02: once a week and before a release
+is enough, they do not have to run every time). It replaces the decisions of 2026-12-22 (the suites a diff touches run before every push) and
 2026-12-24 (all of them run every night). Both runs are on the build host, not on
 GitHub, which is what stays of the latter.
 
