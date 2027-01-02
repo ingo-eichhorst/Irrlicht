@@ -138,6 +138,8 @@ func (s *RoutedAccountSweeper) Run(ctx context.Context) {
 type keySource struct {
 	granted func() bool
 	read    func() (routedkey.Credential, error)
+	// ownLogin is routedPoll.ownLogin.
+	ownLogin bool
 }
 
 // binding returns the key source of st when st is bound to the provider, which
@@ -159,12 +161,12 @@ func (s *RoutedAccountSweeper) binding(st *session.SessionState) (src keySource,
 		if st.Metrics == nil || st.Metrics.TranscriptProvider != s.account.key.ID {
 			return keySource{granted: func() bool { return false }}, true
 		}
-		return keySource{login.Granted, func() (routedkey.Credential, error) { return login.Read(st.TranscriptPath) }}, true
+		return keySource{login.Granted, func() (routedkey.Credential, error) { return login.Read(st.TranscriptPath) }, true}, true
 	}
 	if st.Route == nil || st.Route.Status != session.RouteObserved || !s.account.key.Routes(st.Route.Endpoint) {
 		return keySource{}, false
 	}
-	return keySource{s.deps.Granted, func() (routedkey.Credential, error) { return s.deps.Credentials.Read(st.Route) }}, true
+	return keySource{s.deps.Granted, func() (routedkey.Credential, error) { return s.deps.Credentials.Read(st.Route) }, false}, true
 }
 
 func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
@@ -257,6 +259,7 @@ func (s *RoutedAccountSweeper) reading(ctx context.Context, sessionID string, sr
 		granted:   src.granted,
 		sessionID: sessionID,
 		cred:      cred,
+		ownLogin:  src.ownLogin,
 		polled:    func(key AccountQuotaKey) { s.keys[key] = true },
 	})
 	if r.snapshot == nil || r.snapshot.Credits == nil {

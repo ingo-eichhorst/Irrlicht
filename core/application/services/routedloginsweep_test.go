@@ -11,6 +11,7 @@ import (
 	"irrlicht/core/adapters/outbound/routedkey"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
 	"irrlicht/core/domain/session"
+	"irrlicht/core/ports/outbound"
 )
 
 const zaiRoute = "https://api.z.ai/api/anthropic"
@@ -186,5 +187,46 @@ func TestRoutedLogin_AFailedLoginIsLoggedOnce(t *testing.T) {
 	}
 	if log, want := strings.Join(l.log.info, "\n"), "no current Z.ai quota reading: zaiaccountapi: credential unavailable: no-login"; log != want {
 		t.Errorf("log = %q, want %q", log, want)
+	}
+}
+
+// A login that the provider refuses shows nothing, also after a reading. A
+// Claude Code session keeps its last reading with a mark, as before (#2010).
+func TestRoutedLogin_ARefusedLoginTakesTheReadingAway(t *testing.T) {
+	l := newLoginRig(t)
+	l.addRoute("a-claude", zaiRoute, zaiRoute, "shared")
+	l.addPi("b-pi", session.ProviderZai, "shared")
+	l.tick(0)
+	good := l.answer
+	l.answer = func(string) (string, error) {
+		return "", &outbound.QuotaError{Reason: outbound.QuotaFailureAuthRejected}
+	}
+	l.tick(6 * time.Minute)
+	if claude, pi := l.used("a-claude"), l.used("b-pi"); claude != "10" || pi != "nothing" {
+		t.Errorf("refused: Claude Code shows %s and Pi %s, want 10 and nothing", claude, pi)
+	}
+	// The next sweep is inside the poller's backoff and sends nothing.
+	l.tick(time.Second)
+	if pi := l.used("b-pi"); pi != "nothing" {
+		t.Errorf("while the poller waits, Pi shows %s, want nothing", pi)
+	}
+	l.answer = good
+	l.tick(time.Minute)
+	if pi := l.used("b-pi"); pi != "10" {
+		t.Errorf("accepted again: Pi shows %s, want 10", pi)
+	}
+}
+
+// A failure that says nothing about the login keeps the last reading, marked.
+func TestRoutedLogin_AFailedRequestKeepsTheReading(t *testing.T) {
+	l := newLoginRig(t)
+	l.addPi("a", session.ProviderZai, "key")
+	l.tick(0)
+	l.answer = func(string) (string, error) {
+		return "", &outbound.QuotaError{Reason: outbound.QuotaFailureNetwork}
+	}
+	l.tick(6 * time.Minute)
+	if r := l.reading("a"); r == nil || r.RetrievalFailure != string(outbound.QuotaFailureNetwork) {
+		t.Errorf("reading = %+v, want the last one, marked with the failure", r)
 	}
 }

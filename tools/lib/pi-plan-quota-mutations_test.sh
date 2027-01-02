@@ -10,6 +10,7 @@
 #   P3  Pi's login read under the permission for Claude Code's settings files
 #   P4  the sweep asking the settings key's permission for every source
 #   P5  a session that left the provider keeping the reading
+#   P6  a refused login keeping the last reading
 # Phase 2 — which login, for which address
 #   L1  the login sent although Pi uses it at another host
 #   L2  the login sent although Pi uses it at the pay-as-you-go path
@@ -112,6 +113,7 @@ assert_go_test_goes_red() {
 }
 
 SWEEP_GO="core/application/services/routedaccountsweep.go"
+POLL_GO="core/application/services/routedaccountpoll.go"
 INHERIT_GO="core/application/services/quotainherit.go"
 WIRING_GO="core/cmd/irrlichd/routedaccountapi_effects.go"
 KEY_GO="core/adapters/outbound/routedkey/login.go"
@@ -170,6 +172,15 @@ assert_go_test_goes_red \
   "$SERVICES_PKG" \
   "TestRoutedLogin_ASessionThatLeftTheProviderLosesTheReading" \
   'the session shows 99 after [], want nothing and no request'
+
+assert_go_test_goes_red \
+  "P6 keeping the last reading of a refused login reddens its test" \
+  "$POLL_GO" \
+  $'\tif p.ownLogin && obs.FailureReason == string(outbound.QuotaFailureAuthRejected) {' \
+  $'\tif false { // mutated: the last reading stays (#2396 fixture)' \
+  "$SERVICES_PKG" \
+  "TestRoutedLogin_ARefusedLoginTakesTheReadingAway" \
+  'refused: Claude Code shows 10 and Pi 10, want 10 and nothing'
 
 # ── Phase 2 ───────────────────────────────────────────────────────────────────
 

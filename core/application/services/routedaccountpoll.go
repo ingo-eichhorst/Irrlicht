@@ -101,6 +101,10 @@ type routedPoll struct {
 	granted   func() bool
 	sessionID string
 	cred      routedkey.Credential
+	// ownLogin says that cred is an agent's own login. Once the provider refuses
+	// it, its last reading is not shown any more (#2396). A settings file's key
+	// keeps it, marked (#2010).
+	ownLogin bool
 	// polled, when set, is told every poll key used, so the sweep can forget
 	// the ones no session uses any more.
 	polled func(AccountQuotaKey)
@@ -160,6 +164,9 @@ func (p routedPoll) snapshot(ctx context.Context, d routedDestination) (*session
 	obs, err := p.observe(ctx, d)
 	if !obs.HasValue {
 		return nil, err
+	}
+	if p.ownLogin && obs.FailureReason == string(outbound.QuotaFailureAuthRejected) {
+		return nil, fmt.Errorf("services: %s not available: %s", p.account.label, obs.FailureReason)
 	}
 	snap, err := p.poller.snapshot(obs, err, "the "+p.account.label, d.build)
 	if snap != nil && snap.Credits != nil && snap.QuotaScope == session.BalanceScopeAPIKey {
