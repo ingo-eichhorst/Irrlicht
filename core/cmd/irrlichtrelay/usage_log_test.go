@@ -966,9 +966,12 @@ func TestRelayHistoryRoute(t *testing.T) {
 			http.StatusOK, `"bucket_starts":[0]`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			code, body, _ := r.get(t, tc.token, tc.query, nil)
+			code, body, header := r.get(t, tc.token, tc.query, nil)
 			if code != tc.code || !strings.Contains(body, tc.names) {
 				t.Errorf("status %d body %q, want %d naming %q", code, body, tc.code, tc.names)
+			}
+			if got := header.Get("Cache-Control"); code == http.StatusOK && got != "no-store" {
+				t.Errorf("Cache-Control %q: a client may keep the names of every machine on its disk", got)
 			}
 		})
 	}

@@ -46,7 +46,8 @@ enum ElfdansPairingClient {
         }
     }
 
-    static func endpointURL(_ raw: String) -> URL? {
+    /// A REST route of the relay whose address is in the settings.
+    static func endpointURL(_ raw: String, path: String = path) -> URL? {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
         if !value.contains("://") { value = "ws://" + value }

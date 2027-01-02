@@ -293,7 +293,7 @@ func TestHistoryByMachineIsTheDaemonsOwnAnswer(t *testing.T) {
 			t.Fatalf("%s: %d %s (%v)", chart, code, body, err)
 		}
 		m := byMachine.Machines[0]
-		if m.DaemonID != "d1" || m.DaemonLabel != "This one" || m.State != history.StateIncluded {
+		if m.DaemonID != "d1" || m.DaemonLabel != "This one" || !m.Self || m.State != history.StateIncluded {
 			t.Errorf("%s: machine %+v", chart, m)
 		}
 		if !reflect.DeepEqual(byMachine.BucketStarts, own.BucketStarts) || byMachine.Group != own.Group || byMachine.Range != own.Range {

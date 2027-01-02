@@ -273,6 +273,21 @@ Any other chart gets `400` with the reason, as its values cannot be added up ove
 machines, and so does a parameter that the relay does not know. Without
 `by_machine=1` the answer is `400` too. The daemon answers the same request in
 the same form, with itself as the only machine, and also at the API token price.
+Its machine has `"self": true`, which a relay never sends.
+
+The macOS app and the dashboard send this request to the local daemon and to the
+relay, for the same window, and add the selected machines up themselves: all of
+them, unless the user takes some out. The relay gets the token in the
+`Authorization` header. Its answer has `Cache-Control: no-store`, and the app asks
+without a cache, so neither the token nor the names of the machines get to the
+client's disk. A client takes no answer with a figure or a time that no history can
+have: that counts as no answer. Both finish the sum by the daemon's rules, which
+`platforms/web/snapshots/historyMachinesCases.json` holds for the three of them.
+A selected machine without values is named with its `state`, and the total is then
+marked with `≥`. With only the local machine selected, they show the daemon's plain
+answer, at the user's cost setting. A percentage of a subscription is never added up.
+A dashboard that one relay serves and whose settings name another relay shows the
+machines of both, each once.
 
 By default a browser may open the WebSocket only from a loopback `Origin`, on
 any port, so the dashboard a daemon serves on `localhost:7837` can stream from a

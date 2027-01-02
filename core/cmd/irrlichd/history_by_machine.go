@@ -11,8 +11,9 @@ import (
 
 // historyByMachine answers a history request with by_machine=1 in the relay's
 // form, with this machine as the only one (#2385). A client puts it beside a
-// relay's answer and counts this machine once, by its id. Every other request
-// goes to next.
+// relay's answer and counts this machine once, by its id. Self tells it that a
+// daemon answers, and not a relay that serves the client's page. Every other
+// request goes to next.
 func historyByMachine(tracker outbound.CostTracker, id relay.Identity, next http.HandlerFunc) http.HandlerFunc {
 	byMachine := history.ByMachine(func(_ *http.Request, query outbound.SeriesQuery) ([]history.Machine, error) {
 		if tracker == nil {
@@ -24,7 +25,7 @@ func historyByMachine(tracker outbound.CostTracker, id relay.Identity, next http
 		if err != nil {
 			return nil, err
 		}
-		m := history.Machine{DaemonID: id.DaemonID, DaemonLabel: id.DaemonLabel}
+		m := history.Machine{DaemonID: id.DaemonID, DaemonLabel: id.DaemonLabel, Self: true}
 		m.SetValues(series)
 		return []history.Machine{m}, nil
 	})

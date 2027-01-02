@@ -44,7 +44,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Path in a hook body | Must stay inside the agent's own directory | `core/adapters/inbound/agents/hookjson/confine.go:308` | `TestConfine_RejectionReasons` (`core/adapters/inbound/agents/hookjson/confine_test.go:31`) |
 | Agent databases | Opened read-only | `core/pkg/sqlitero/sqlitero.go:86` | `TestOpen_CannotWriteOrCreate` (`core/pkg/sqlitero/sqlitero_test.go:48`) |
 | Numbers-only folders (`privacy.json`) | None listed, so sessions keep short excerpts of their text | `core/adapters/outbound/filesystem/numbers_only_folders.go:63` | `TestLoadNumbersOnlyFolders_Off` (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:209`) |
-| A `privacy.json` that cannot be read | Every session keeps numbers only | The same function | `TestLoadNumbersOnlyFolders_BrokenCoversAll` (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:226`), `TestNumbersOnlyFolder_UnreadableSettings` (`core/cmd/irrlichd/numbers_only_live_daemon_test.go:208`) |
+| A `privacy.json` that cannot be read | Every session keeps numbers only | The same function | `TestLoadNumbersOnlyFolders_BrokenCoversAll` (`core/adapters/outbound/filesystem/numbers_only_folders_test.go:226`), `TestNumbersOnlyFolder_UnreadableSettings` (`core/cmd/irrlichd/numbers_only_live_daemon_test.go:212`) |
 | A session whose folder is not known, while a folder is listed | Keeps numbers only | `core/application/services/numbers_only.go:71` | `TestNumbersOnlyGate_Reasons` (`core/application/services/numbers_only_test.go:53`) |
 | Labels from Herdr panes, and state on them | Neither is read or written until its permission is granted, and grant-all mode grants neither | `core/adapters/inbound/agents/processlifecycle/herdrtokens_permission.go:35`, line 51 | `TestDaemonReadsNoLabelsUnlessGranted` (`core/cmd/irrlichd/herdr_labels_live_daemon_test.go:57`), `TestDaemonWritesNothingToHerdrUnlessGranted` (`core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:208`) |
 | Session recording | Off. `--record` or `IRRLICHT_RECORD=1` turns it on. | `core/cmd/irrlichd/main.go:77` | `TestRecordTrace` (`core/cmd/irrlichd/record_trace_test.go:19`) |
@@ -84,7 +84,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | *Share history* when publishing | Not set, which leaves it to the daemon: on | `platforms/macos/Irrlicht/Managers/PublishClient.swift:60` | `testHistoryChoiceIsSentOnlyOnceTheUserMadeOne` (`platforms/macos/Tests/PublishClientTests.swift:34`) |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
 | Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
-| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:652` | None |
+| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:653` | None |
 
 ## Relay
 
@@ -100,7 +100,7 @@ These are the defaults of `irrlichtrelay serve` started by hand.
 | Connections | 256 in total, 32 per address | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOverGlobalCap` (`core/cmd/irrlichtrelay/caps_test.go:56`) and `TestRelayRejectsOverPerIPCap` (line 68) pin the behaviour, `TestServeFlagDefaults` the numbers |
 | Message size from a client | 1 MiB at most | `core/cmd/irrlichtrelay/hub_admission.go:30` | `TestRelayRejectsOversizedFrame` (`core/cmd/irrlichtrelay/caps_test.go:150`) pins the behaviour, `TestServeFlagDefaults` the number |
 | Stored tokens | Hashed, file `0600` | `core/cmd/irrlichtrelay/tokens.go:85` | `TestTokensFileHashedAtRest` (`core/cmd/irrlichtrelay/tokens_test.go:95`), `TestTokensFileMode0600` (line 116) |
-| History kept for the daemons | In memory only; 300,000 rows per machine, 1,000,000 in total, and 5,000,000 values for one machine in an answer | `core/cmd/irrlichtrelay/usage_store.go:34` | `TestRelayHistoryIsNeverOnDisk` (`core/cmd/irrlichtrelay/usage_log_test.go:1047`) and `TestUsageStoreLimits` (line 687) pin the behaviour, not the numbers |
+| History kept for the daemons | In memory only; 300,000 rows per machine, 1,000,000 in total, and 5,000,000 values for one machine in an answer | `core/cmd/irrlichtrelay/usage_store.go:34` | `TestRelayHistoryIsNeverOnDisk` (`core/cmd/irrlichtrelay/usage_log_test.go:1050`) and `TestUsageStoreLimits` (line 687) pin the behaviour, not the numbers |
 | Phone notifications | Off while tokens are off | `core/cmd/irrlichtrelay/push_handlers.go:142` | `TestPushRequiresAuthGuard` (`core/cmd/irrlichtrelay/push_handlers_test.go:161`) |
 | Host names answered without tokens | Loopback, the `--addr` host, the address a request arrives on, and the hosts in `--origin-allowlist` and `--public-url`. With tokens on, any name. | `core/cmd/irrlichtrelay/hostcheck.go:18` | `TestRelayServesKnownHostsOnly` (`core/cmd/irrlichtrelay/hostcheck_live_test.go:81`), `TestRelayWithTokensServesAnyHost` (line 138), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
 

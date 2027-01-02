@@ -161,7 +161,7 @@
           <input type="checkbox" data-setting="enableRelaySource">
           <span class="settings-label-text">
             <span class="settings-title">Relay server</span>
-            <span class="settings-hint">Also connect to a relay to see other machines' sessions.</span>
+            <span class="settings-hint">Also connect to a relay to see other machines' sessions and their usage in History.</span>
           </span>
         </label>
         <label class="settings-text-row">
@@ -335,6 +335,14 @@
             <button type="button" data-group="token_type" title="Stack by token kind (tokens metric)">Token type</button>
           </fieldset>
         </div>
+        <!-- Shown with a relay only (#2385): the machines whose usage is added up. -->
+        <div class="history-ctl-row" id="history-machines-row" hidden>
+          <span class="history-ctl-label">Machines</span>
+          <details class="history-filter" id="history-machines">
+            <summary></summary>
+            <div class="menu"></div>
+          </details>
+        </div>
         <div class="history-ctl-row" id="history-filter-row">
           <span class="history-ctl-label">Filter</span>
           <details class="history-filter" data-dim="provider">
@@ -382,6 +390,10 @@
             <button type="button" id="history-export-json">JSON</button>
           </div>
         </aside>
+      </div>
+      <div class="history-machines-note" id="history-machines-note" aria-live="polite" hidden>
+        <div></div>
+        <div class="missing"></div>
       </div>
     </section>
   </main>
