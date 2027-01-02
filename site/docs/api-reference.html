@@ -437,6 +437,16 @@ curl -X PUT http://127.0.0.1:7837/api/v1/relay/publish \
 curl -X PUT http://127.0.0.1:7837/api/v1/plan-prices \
   -d '{"provider":"anthropic","account_ref":"...","monthly_usd":100}'</code></pre>
 
+      <h3 id="accounts">GET /api/v1/accounts</h3>
+
+      <p>Returns how full the limits of every account are, for a program that wants to know before it starts an agent: <code>schema</code> (<code>1</code>), <code>sampled_at</code> and <code>accounts</code>. Each account has <code>provider</code>, <code>account_ref</code>, <code>plan_type</code>, <code>source</code> (how Irrlicht learned it), for a part of a plan also <code>limit_scope</code> and <code>limit_id</code>, and <code>windows</code>. Each window has <code>window_minutes</code>, sometimes <code>measure</code>, <code>used_percent</code>, <code>resets_at</code>, <code>expired</code>, <code>sampled_at</code>, <code>age_seconds</code>, <code>sessions</code> (the sessions that used it: <code>session_id</code>, <code>parent_session_id</code> for a subagent, and <code>points</code>, percent of the window), <code>sessions_since</code> and <code>unattributed_points</code> (what no session stands for). A value Irrlicht cannot vouch for is <code>null</code>, with the reason in the account&rsquo;s <code>unavailable</code> under the field&rsquo;s path, such as <code>windows.0.used_percent</code>. A window that has ended passes on no figure.</p>
+
+      <p><code>account_ref</code> is a code made from the account&rsquo;s id, the same at all times and on every machine. It is not the id that <code>/api/v1/plan-prices</code> and <code>/api/v1/sessions</code> use. The <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/platforms/herdr/irrlicht-usage/README.md" target="_blank" rel="noopener noreferrer">Herdr plugin&rsquo;s README</a> says how the points are worked out and what they cannot tell.</p>
+
+      <p>Answers <code>403</code> until the user grants the permission &ldquo;Tell other programs how full your accounts are&rdquo;. Only an explicit answer grants it, never <code>grant-all</code>. <strong>Loopback only</strong>, and refused for cross-origin browser requests. The daemon asks no provider for it.</p>
+
+      <pre><code>curl http://127.0.0.1:7837/api/v1/accounts | jq</code></pre>
+
       <h3>POST /api/v1/hooks/claudecode</h3>
 
       <p>Receiver for Claude Code hook events (the permission-request integration). Claude Code is configured to POST here on <code>PermissionRequest</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>PostToolUseFailure</code>, <code>PreCompact</code>, <code>Stop</code>, and <code>Notification</code> events; the daemon uses them to surface user-blocking state (permission gates, <code>AskUserQuestion</code> / <code>ExitPlanMode</code> overlays, and blocking <code>Notification</code> dialog types such as <code>permission_prompt</code>), to force <code>working</code> during a manual <code>/compact</code>, and to take <code>Stop</code> as the authoritative turn-done signal. Consent-gated behind the <code>hooks</code> permission &mdash; while pending or denied the payload is dropped with <code>200</code>. The session is keyed off the <code>transcript_path</code> filename, not <code>session_id</code>.</p>

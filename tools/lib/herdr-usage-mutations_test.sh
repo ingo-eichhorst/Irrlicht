@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # herdr-usage-mutations_test.sh — committed mutation fixtures for issues #2061
-# and #2374 (its last three sections).
+# and #2374 (everything from "Herdr refusing a request" on).
 #
 # #2061 adds cost and token provenance to the daemon (Phase A) and the
 # `irrlicht-ls --herdr-usage` mode that turns it into Factory's schema-1 usage
@@ -106,8 +106,8 @@ PIPELINE=TestHerdrUsage_PipelineKeepsUnknownsNull
 assert_go_test_goes_red \
   "not marking an unpriced model prints its partial cost instead of null" \
   "core/pkg/tailer/cost_provenance.go" \
-  $'\tp.unpriced[model] = true\n' \
-  $'\t_ = model\n' \
+  $'\tp.unpriced[name] = true\n' \
+  $'\t_ = name\n' \
   "$LS_PKG" "$PIPELINE" \
   "want null: local-unpriced's tokens were never priced"
 
@@ -441,6 +441,133 @@ assert_go_test_goes_red \
   $'\tif len(ended) < 2 {\n' \
   "$LS_PKG" "TestHerdrUsage_Goldens/ended_too_long_ago" \
   "document differs from testdata/herdr-usage/ended/want-expired.json"
+
+# ── What a Codex session's usage counts (#2374) ─────────────────────────────
+assert_go_test_goes_red \
+  "not noticing usage without a count of cache writes" \
+  "core/adapters/inbound/agents/codex/parser.go" \
+  $'\tp.gaps.note(raw, ev.Tokens, cumBreakdown)\n' \
+  $'\n' \
+  "$LS_PKG" "$PIPELINE" \
+  "tokens.cache_write = 0, want <nil>"
+
+assert_go_test_goes_red \
+  "forgetting after a restart what was not counted before it" \
+  "core/adapters/inbound/agents/codex/usage_coverage.go" \
+  $'\t\treturn usageGaps{cacheWrites: cursor.Total() > 0}\n' \
+  $'\t\treturn usageGaps{}\n' \
+  "./core/adapters/inbound/agents/codex/" "TestUsageCoverage" \
+  "cache_write"
+
+assert_go_test_goes_red \
+  "a cost without the cache writes that have no price" \
+  "core/pkg/tailer/cost_provenance.go" \
+  $'\tif written > 0 && t.capacityMgr != nil &&' \
+  $'\tif false && written > 0 && t.capacityMgr != nil &&' \
+  "$LS_PKG" "$PIPELINE" \
+  "cost.usd = 2.5, want null"
+
+# ── The limits of every account (#2374) ─────────────────────────────────────
+ACCOUNTS_PKG=./core/adapters/inbound/accounts/
+SESSION_PKG=./core/domain/session/
+ACCOUNTS_DOC=core/domain/session/accounts_document.go
+
+assert_go_test_goes_red \
+  "answering without the user's permission" \
+  "core/adapters/inbound/accounts/handler.go" \
+  $'\t\tif !granted() {\n' \
+  $'\t\tif false && !granted() {\n' \
+  "$ACCOUNTS_PKG" "TestHandler" \
+  "without the permission: 200"
+
+assert_go_test_goes_red \
+  "letting grant-all open the accounts to other programs" \
+  "core/adapters/inbound/accounts/permission.go" \
+  $'\t\t\tRequiresExplicitGrant: true,\n' \
+  $'\n' \
+  "./core/cmd/irrlichd/" "TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll" \
+  "antigravity-plan-quota/account-api"
+
+assert_go_test_goes_red \
+  "answering other machines" \
+  "core/cmd/irrlichd/accounts.go" \
+  $'localhostOnly(accounts.NewHandler(' \
+  $'(accounts.NewHandler(' \
+  "./core/cmd/irrlichd/" "TestAccountsRouteAnswersLoopbackOnly" \
+  "from 192.0.2.10:54321: 200, want 403"
+
+assert_go_test_goes_red \
+  "naming an account after an email address" \
+  "core/domain/session/account_usage.go" \
+  $'strings.Contains(a.Ref, "@")' \
+  $'strings.Contains(a.Ref, "\\x00")' \
+  "$SESSION_PKG" "TestPublicRef" \
+  ", want none"
+
+assert_go_test_goes_red \
+  "passing on the figure of a window that has ended" \
+  "$ACCOUNTS_DOC" \
+  $'\tover := w.Over(now)\n' \
+  $'\tover := false && w.Over(now)\n' \
+  "$SESSION_PKG" "TestBuildAccountsDocument_Unknowns" \
+  "nulls with"
+
+assert_go_test_goes_red \
+  "sharing a window whose account is not confirmed" \
+  "$ACCOUNTS_DOC" \
+  $'\tcase unconfirmed:\n' \
+  $'\tcase false && unconfirmed:\n' \
+  "$SESSION_PKG" "TestBuildAccountsDocument_Unknowns" \
+  "nulls with"
+
+assert_go_test_goes_red \
+  "a lower reading of an idle session renewing the age" \
+  "core/domain/session/account_usage.go" \
+  $'\t\tif next.UsedPercent > w.UsedPercent-minPlanRise && ' \
+  $'\t\tif ' \
+  "$SERVICES_PKG" "TestAccountUsage_IdleSessionsChangeNothing" \
+  ": window = "
+
+assert_go_test_goes_red \
+  "giving the cost of the window before to the new one" \
+  "core/application/services/account_usage.go" \
+  $'\t\tw.dropCostsBefore(taken.SharedSince)\n' \
+  $'\n' \
+  "$SERVICES_PKG" "TestAccountUsage_ANewWindowStartsAtZero" \
+  "sessions = "
+
+assert_go_test_goes_red \
+  "overwriting stored windows that could not be read" \
+  "core/application/services/account_usage.go" \
+  $'\tif t.loadErr != nil {\n\t\treturn // reported at the start\n' \
+  $'\tif false {\n\t\treturn // reported at the start\n' \
+  "$SERVICES_PKG" "TestAccountUsage_NeverOverwritesWhatItCouldNotRead" \
+  "saves over a file that could not be read"
+
+assert_go_test_goes_red \
+  "the daemon not telling the windows what a session costs" \
+  "core/cmd/irrlichd/startup_storage.go" \
+  $'\tplanUsage.SetCostRecorder(usage.ObserveCost)\n' \
+  $'\n' \
+  "./core/cmd/irrlichd/" "TestDaemonSharesAWindowAmongItsSessions" \
+  "and 10 unattributed"
+
+# herdr cuts off what is longer, which leaves half a JSON document.
+assert_go_test_goes_red \
+  "printing an accounts document longer than herdr keeps" \
+  "core/cmd/irrlicht-ls/herdroutput.go" \
+  $'\tif len(out) > limit {\n' \
+  $'\tif false && len(out) > limit {\n' \
+  "$LS_PKG" "TestHerdrAccounts_StaysWithinTheLimit|TestHerdrUsage_StaysWithinTheLimit" \
+  "bytes of at most 60000"
+
+assert_go_test_goes_red \
+  "exit 1 instead of 3 while the permission is missing" \
+  "core/cmd/irrlicht-ls/herdraccounts.go" \
+  $'\t\treturn doc, exitNotAllowed, fmt.Errorf("%s", reason)\n' \
+  $'\t\treturn doc, 1, fmt.Errorf("%s", reason)\n' \
+  "$LS_PKG" "TestHerdrAccounts_FailuresAreOneStderrLine" \
+  "no permission: exit 1"
 
 if [[ $fails -gt 0 ]]; then
   echo "$NAME: $fails FAILED"
