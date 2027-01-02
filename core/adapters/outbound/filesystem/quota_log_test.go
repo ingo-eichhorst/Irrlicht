@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,20 +57,20 @@ func recordQuota(t *testing.T, l *QuotaLog, readings ...*session.RateLimitSnapsh
 }
 
 // quotaFiles is every row in dir, by file name.
-func quotaFiles(t *testing.T, dir string) map[string][]quotaRow {
+func quotaFiles(t *testing.T, dir string) map[string][]session.QuotaReading {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(dir, "*"+quotaFileExt))
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string][]quotaRow{}
+	files := map[string][]session.QuotaReading{}
 	for _, p := range paths {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for sc := bufio.NewScanner(bytes.NewReader(data)); sc.Scan(); {
-			var r quotaRow
+			var r session.QuotaReading
 			if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 				t.Fatalf("%s: %v", p, err)
 			}
@@ -230,6 +231,44 @@ func TestQuotaLog_KeepsRowsFor400Days(t *testing.T) {
 	}
 	if got := toJSON(t, quotaPercents(t, dir, "anthropic_a.jsonl")); got != "[41]" {
 		t.Errorf("rows = %s, want [41]", got)
+	}
+}
+
+// Readings gives back what every file holds, in the order of time.
+func TestQuotaLog_Readings(t *testing.T) {
+	dir := t.TempDir()
+	l := openQuotaLog(t, dir)
+	recordQuota(t, l, quotaReading(7, 43), quotaReading(5, 41, func(s *session.RateLimitSnapshot) { s.ConfirmedAccountRef = "b" }))
+	fillInQuota(t, l, 1, quotaReading(-10, 3))
+	// A line that is being written does not hide the ones before it.
+	f, err := os.OpenFile(filepath.Join(dir, "anthropic_a.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"ts":18000`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	got, err := l.Readings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, r := range got {
+		rows = append(rows, fmt.Sprintf("%d %q %v%% %v", r.TS-quotaDay.Unix(), r.AccountRef, r.Windows[0].UsedPercent, r.FilledIn))
+	}
+	want := []string{`-10 "" 3% true`, `5 "b" 41% false`, `7 "a" 43% false`}
+	if !slices.Equal(rows, want) {
+		t.Errorf("Readings = %q, want %q", rows, want)
+	}
+
+	// A file that cannot be read must not look like a subscription without use.
+	if err := os.WriteFile(filepath.Join(dir, "other.jsonl"), nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := l.Readings(); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("with an unreadable file: %d readings and the error %v, want the permission error", len(got), err)
 	}
 }
 

@@ -100,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:264`, line 325
+  only: `core/cmd/irrlichd/startup_http.go:268`, line 329
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -113,7 +113,7 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:253`
+  `core/cmd/irrlichd/startup_http.go:257`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
@@ -440,7 +440,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:705`, line 773).
+  is notarized (`tools/build-release.sh:707`, line 775).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -470,7 +470,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:872`). The app inside it is signed.
+  (`tools/build-release.sh:874`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,

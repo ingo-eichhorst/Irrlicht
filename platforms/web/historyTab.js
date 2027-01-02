@@ -1,4 +1,5 @@
 import { PLAN_BASIS, totalCost } from './planCost.js';
+import { planHistoryCsvLines, renderPlanHistory, renderPlanHistoryPanel } from './planHistory.js';
 
 // --- History tab (issue #369) ---
 // A top-level view (toggled by #history-tab-toggle) that charts historical
@@ -13,7 +14,7 @@ const HISTORY_COLORS = [
   '#5E5CE6', '#FFD60A', '#30D158', '#BF5AF2', '#64D2FF',
 ];
 const RANGE_LABELS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year', 'this-month': 'This Month', custom: 'Custom' };
-export const CHART_LABELS = { cost: 'Cost', tokens: 'Tokens', co2: 'CO2', models: 'Models', providers: 'Providers', agents: 'Agents', state: 'Activity', yield: 'Yield', dora: 'DORA', autonomy: 'Autonomy' };
+export const CHART_LABELS = { cost: 'Cost', tokens: 'Tokens', co2: 'CO2', models: 'Models', providers: 'Providers', plans: 'Plans', agents: 'Agents', state: 'Activity', yield: 'Yield', dora: 'DORA', autonomy: 'Autonomy' };
 // Autonomy (#1905). `autonomy` is a CLIENT-SIDE pseudo-chart name that fans out
 // into the daemon's TWO real charts, both over the same window:
 //
@@ -62,6 +63,10 @@ export const DRILL_NEXT = { project: 'branch', branch: 'session', provider: 'mod
 // Cross-filter dimensions and the fixed token-type vocabulary. A dimension
 // is never both the active group and a filter (the grouped one is hidden).
 const HISTORY_FILTER_DIMS = ['provider', 'token_type', 'project'];
+// Charts with nothing to group or filter by.
+const UNGROUPED_CHARTS = new Set(['autonomy', 'plans']);
+// Charts drawn as elements of their own, in place of the shared canvas.
+const CANVASLESS_CHARTS = new Set(['state', 'plans']);
 const TOKEN_TYPE_OPTIONS = [['input', 'Input'], ['output', 'Output'], ['cache_read', 'Cache read'], ['cache_creation', 'Cache create']];
 const TOKEN_TYPE_LABEL = { input: 'Input', output: 'Output', cache_read: 'Cache read', cache_creation: 'Cache create' };
 // scope is null or { field, value } — a single-level drilldown filter.
@@ -288,10 +293,11 @@ export function autonomyQuery(element, state = historyState) {
 export function historyQuery(state = historyState) {
   const p = new URLSearchParams();
   p.set('chart', state.chart);
+  setHistoryWindowParams(p, state);
+  if (UNGROUPED_CHARTS.has(state.chart)) return p.toString(); // its window, and nothing else
   p.set('group', state.group);
   p.set('forecast', state.forecast ? 'true' : 'false');
   if (state.scope) p.set('scope', state.scope.field + ':' + state.scope.value);
-  setHistoryWindowParams(p, state);
   setHistoryFilterParams(p, state);
   // DORA is repo-scoped — exactly one project, not the multi-select project
   // filter above (#951).
@@ -416,6 +422,8 @@ function historyEmptyCaption() {
       // empty view has to say which of the two it is (#1905). The full
       // sentence lives in the side panel; this is the canvas overlay.
       return autonomyEverRecorded() ? 'no runs in this range' : 'not collecting yet — runs appear as sessions run';
+    case 'plans':
+      return 'the use of your plans could not be loaded'; // "none" has its own text
     default:
       return 'no cost data in this range yet';
   }
@@ -449,10 +457,30 @@ function paintActiveHistoryChart() {
       renderAutonomyPanel();
       renderAutonomySidePanel();
       break;
+    case 'plans':
+      renderPlansChart();
+      break;
     default:
       paintHistoryChart();
       renderHistoryPanel();
   }
+}
+
+// renderPlansChart draws the past use of each subscription (#2378) as elements
+// of its own, in place of the shared canvas.
+function renderPlansChart() {
+  document.getElementById('history-chart-wrap').classList.remove('empty');
+  renderPlanHistory(document.getElementById('history-plans'), historyState.data);
+  renderPlansPanel();
+}
+
+function renderPlansPanel() {
+  document.getElementById('history-panel-title').textContent = 'Plans · ' + (RANGE_LABELS[historyState.range] || historyState.range);
+  renderPlanHistoryPanel({
+    total: document.getElementById('history-total'),
+    line: document.getElementById('history-forecast-line'),
+    list: document.getElementById('history-contrib'),
+  }, historyState.data);
 }
 
 function renderHistory() {
@@ -467,11 +495,13 @@ function renderHistory() {
   // shared canvas with its own scrollable DOM grid (see history-matrix-scroll).
   syncHistoryMatrixVisibility(historyState.chart === 'state');
   syncAutonomyRows(historyState.chart === 'autonomy');
+  syncPlansChart(historyState.chart === 'plans');
   const emptyEl = document.getElementById('history-chart-empty');
   if (emptyEl) emptyEl.textContent = historyEmptyCaption();
   if (!historyState.data) {
     markHistoryCanvasEmpty();
     if (historyState.chart === 'dora') renderDoraPanel();
+    if (historyState.chart === 'plans') renderPlansPanel();
     return;
   }
   paintActiveHistoryChart();
@@ -486,8 +516,8 @@ function syncHistoryMatrixVisibility(isState) {
   const isAutonomy = historyState.chart === 'autonomy';
   // Autonomy KEEPS the shared canvas — that is where its aggregate percentile
   // chart is drawn — and adds its project panel underneath, inside the same
-  // card. Only chart=state replaces the canvas outright.
-  if (canvas) canvas.hidden = isState;
+  // card.
+  if (canvas) canvas.hidden = CANVASLESS_CHARTS.has(historyState.chart);
   if (matrixScroll) matrixScroll.hidden = !isState;
   const panels = document.getElementById('history-autonomy-panels');
   if (panels) panels.hidden = !isAutonomy;
@@ -522,9 +552,20 @@ function syncAutonomyRows(isAutonomy) {
   const groupRow = document.getElementById('history-group-sel')?.closest('.history-ctl-row');
   // Group and the cross-filters do not apply to the panels - the section has no
   // stacking axis at all, and its own axis is the project.
-  if (groupRow) groupRow.hidden = isAutonomy;
+  const ungrouped = UNGROUPED_CHARTS.has(historyState.chart);
+  if (groupRow) groupRow.hidden = ungrouped;
   const filterRow = document.getElementById('history-filter-row');
-  if (filterRow) filterRow.hidden = isAutonomy;
+  if (filterRow) filterRow.hidden = ungrouped;
+}
+
+// syncPlansChart shows the blocks of the chart Plans only while it is active, and
+// the forecast switch only while it is not.
+function syncPlansChart(isPlans) {
+  document.getElementById('history-chart-wrap')?.classList.toggle('plans', isPlans);
+  const plans = document.getElementById('history-plans');
+  if (plans) plans.hidden = !isPlans || !historyState.data;
+  const forecast = document.querySelector('.history-forecast-toggle');
+  if (forecast) forecast.hidden = isPlans;
 }
 
 // syncGranularityRow shows the granularity zoom-level control only while
@@ -3033,6 +3074,7 @@ const HISTORY_CSV_BUILDERS = {
   state: stateCsvLines,
   dora: doraCsvLines,
   autonomy: autonomyCsvLines,
+  plans: (d) => planHistoryCsvLines(d, historyCsvCell),
 };
 
 function exportHistoryCSV() {
@@ -3176,6 +3218,7 @@ export function initHistoryTab() {
 
   window.addEventListener('resize', () => {
     if (!historyTabOn() || !historyState.data) return;
+    if (CANVASLESS_CHARTS.has(historyState.chart)) return; // its elements follow the width
     if (historyResizeRAF) cancelAnimationFrame(historyResizeRAF);
     // Autonomy repaints BOTH of its elements: the panel is its own
     // width-dependent canvas, so the shared painter alone would leave a stale
