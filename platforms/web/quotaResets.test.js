@@ -40,7 +40,7 @@ function said(impl, resets) {
     lines: tooltip.slice(without.length).split('\n').slice(1),
   };
 }
-const wanted = (c) => ({ chip: c.chip, soon: c.soon, lines: c.lines.map((l) => written(l, c.left)) });
+const wanted = (c) => ({ chip: c.chip, soon: c.left !== null, lines: c.lines.map((l) => written(l, c.left)) });
 
 describe('the shared cases (#2380)', () => {
   test('they hold what the clients owe an answer for', () => {

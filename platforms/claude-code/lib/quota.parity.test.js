@@ -245,7 +245,7 @@ describe('the open limit resets are the ones every client shows', () => {
     test(c.name, () => {
       const { resetLines, resetsSoon } = viewOf(c.resets);
       expect(resetLines).toEqual(c.lines.map(l => l.replace(/\{(?:at|first):(\d+)\}/g, until)));
-      expect(resetsSoon).toBe(c.soon);
+      expect(resetsSoon).toBe(c.left !== null);
     });
   }
 

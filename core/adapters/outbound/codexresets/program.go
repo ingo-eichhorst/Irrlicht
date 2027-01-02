@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/outbound/agentcli"
+	"irrlicht/core/pkg/pathutil"
 	"irrlicht/core/ports/outbound"
 )
 
@@ -40,7 +41,7 @@ const (
 
 // programPath is the PATH codex gets: the folders it is looked for in, because npm's
 // codex is a script that starts the node beside it.
-const programPath = agentcli.SystemPath + ":/usr/local/bin:/opt/homebrew/bin"
+var programPath = pathutil.TrustedPath()
 
 // homeVariable tells codex which folder its login is in.
 const homeVariable = "CODEX_HOME"
@@ -65,21 +66,21 @@ type Program struct {
 // and no error repeats anything codex printed.
 func (p Program) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
 	if req.DestinationKey != DestinationKey {
-		return failed(outbound.QuotaFailureUnknownDestination, "")
+		return agentcli.Failed(outbound.QuotaFailureUnknownDestination, "")
 	}
 	if p.Home == "" || p.Account == "" {
-		return failed(outbound.QuotaFailureProvider, "there is no ChatGPT login to ask about")
+		return agentcli.Failed(outbound.QuotaFailureProvider, "there is no ChatGPT login to ask about")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return failed(outbound.QuotaFailureProvider, "there is no home folder to run codex in")
+		return agentcli.Failed(outbound.QuotaFailureProvider, "there is no home folder to run codex in")
 	}
 	if p.Find == nil {
-		return failed(outbound.QuotaFailureProvider, errNoCodex.Error())
+		return agentcli.Failed(outbound.QuotaFailureProvider, errNoCodex.Error())
 	}
 	codex, err := p.Find()
 	if err != nil {
-		return failed(outbound.QuotaFailureProvider, errNoCodex.Error())
+		return agentcli.Failed(outbound.QuotaFailureProvider, errNoCodex.Error())
 	}
 	timeout := p.Timeout
 	if timeout <= 0 {
@@ -89,11 +90,11 @@ func (p Program) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (o
 	defer cancel()
 	kept, err := p.run(bounded, codex, home)
 	if err != nil {
-		return failed(runFailure(ctx, bounded, err))
+		return agentcli.Failed(runFailure(ctx, bounded, err))
 	}
 	body, err := json.Marshal(keptJSON{Resets: kept})
 	if err != nil {
-		return failed(outbound.QuotaFailureInternal, "")
+		return agentcli.Failed(outbound.QuotaFailureInternal, "")
 	}
 	return outbound.AccountQuotaResponse{StatusCode: 200, Body: body}, nil
 }
@@ -138,23 +139,8 @@ func runFailure(caller, bounded context.Context, err error) (outbound.QuotaFailu
 		return outbound.QuotaFailureNetwork, "the run of codex was cancelled"
 	case errors.Is(err, errTooLong):
 		return outbound.QuotaFailureResponseTooLarge, ""
-	case errors.Is(err, errOtherAccount), errors.Is(err, errNoCount), errors.Is(err, errRefused), errors.Is(err, errNotRun):
-		return outbound.QuotaFailureProvider, err.Error()
-	case errors.Is(bounded.Err(), context.DeadlineExceeded):
+	case errors.Is(err, errNoAnswer) && errors.Is(bounded.Err(), context.DeadlineExceeded):
 		return outbound.QuotaFailureTimeout, "codex did not answer in time"
 	}
-	return outbound.QuotaFailureProvider, errNoAnswer.Error()
-}
-
-func failed(reason outbound.QuotaFailureReason, detail string) (outbound.AccountQuotaResponse, error) {
-	return outbound.AccountQuotaResponse{}, &outbound.QuotaError{Reason: reason, Detail: detail}
-}
-
-// NoCredential is the resolver of a source that needs none: codex has the tokens, and
-// Irrlicht never reads them.
-type NoCredential struct{}
-
-// Resolve returns the zero Credential.
-func (NoCredential) Resolve(context.Context) (outbound.Credential, error) {
-	return outbound.Credential{}, nil
+	return outbound.QuotaFailureProvider, err.Error()
 }

@@ -168,7 +168,7 @@ func (p *AccountPoller) poll(ctx context.Context, req PollRequest) (Observation,
 		return obs, nil
 	}
 
-	if tried := !e.obs.LastAttempt.IsZero(); tried && (req.Idle || now.Sub(e.obs.LastAttempt) < req.MinInterval) {
+	if last := e.obs.LastAttempt; !last.IsZero() && now.Sub(last) < req.MinInterval {
 		obs := e.obs
 		p.mu.Unlock()
 		return obs, nil

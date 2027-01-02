@@ -254,7 +254,7 @@ func TestCodexResetsSweep_AccountsNeverMix(t *testing.T) {
 	s.tick()
 	s.expect("two accounts", 2, "1/0", "2/0", "-", "1/0", "2/0", "-")
 	for _, run := range s.runs {
-		if run != "/home one" && run != "/other two" {
+		if run != "/home/auth.json one" && run != "/other/auth.json two" {
 			t.Errorf("codex was asked about the wrong account: %s", run)
 		}
 	}
@@ -364,13 +364,9 @@ func TestCodexResetsSweep_RunStopsWithItsContext(t *testing.T) {
 	}
 }
 
-type failingList struct{}
-
-func (failingList) ListAll() ([]*session.SessionState, error) { return nil, errors.New("disk on fire") }
-
 func TestCodexResetsSweep_ListFailureIsLoggedOnce(t *testing.T) {
 	s := newResetsSweep(t)
-	s.deps.Sessions = failingList{}
+	s.deps.Sessions = listerFunc(func() ([]*session.SessionState, error) { return nil, errors.New("disk on fire") })
 	s.tick()
 	s.tick()
 	if len(s.log.errs) != 1 || !strings.Contains(s.log.errs[0], "disk on fire") {
@@ -384,7 +380,7 @@ func TestAccountLimitResets_SurviveEveryTranscriptPass(t *testing.T) {
 	built := &session.RateLimitSnapshot{Provider: session.ProviderOpenAI, ConfirmedAccountRef: "one"}
 	e := newMetadataEnricher(&enricherGit{rootAnswered: true}, sameReading{snap: built})
 	e.resets = NewAccountLimitResets(func() bool { return true })
-	e.resets.Learn("one", session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
+	e.resets.Learn(AccountKey{Provider: session.ProviderOpenAI, AccountID: "one"}, session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
 	for name, pass := range map[string]func(*session.SessionState){
 		"EnrichNewSession": func(st *session.SessionState) {
 			e.EnrichNewSession(st, agent.Event{SessionID: st.SessionID, TranscriptPath: "/t.jsonl"})
@@ -421,7 +417,7 @@ func TestAccountLimitResets_NilIsNone(t *testing.T) {
 		t.Error("a nil store changed a reading")
 	}
 	never := NewAccountLimitResets(nil)
-	never.Learn("one", session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
+	never.Learn(AccountKey{Provider: session.ProviderOpenAI, AccountID: "one"}, session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
 	if never.Stamp(st) || st.Metrics.RateLimit.Resets != nil {
 		t.Error("resets are shown without a grant")
 	}

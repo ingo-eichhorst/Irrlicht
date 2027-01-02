@@ -6,7 +6,7 @@ import (
 	"irrlicht/core/adapters/outbound/agentcli"
 )
 
-// errNoCodex is InstalledCodex's answer when codex is in none of the folders.
+// errNoCodex is what a run without codex fails with.
 var errNoCodex = errors.New("codexresets: codex is in none of the places Irrlicht looks for it")
 
 // installerFolder is where Codex's own installer puts it, below the home folder:
@@ -20,9 +20,5 @@ const installerFolder = ".local/bin"
 // Only the daemon's wiring may name this function, because a Program that has it
 // runs the real codex (TestInstalledCodex_OnlyTheDaemonsWiringNamesIt).
 func InstalledCodex() (string, error) {
-	path, err := agentcli.Find("codex", installerFolder)
-	if err != nil {
-		return "", errNoCodex
-	}
-	return path, nil
+	return agentcli.Find("codex", installerFolder)
 }

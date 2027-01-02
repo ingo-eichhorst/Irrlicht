@@ -57,18 +57,18 @@ type Program struct {
 // error is not collected, and no error repeats anything agy printed.
 func (p Program) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (outbound.AccountQuotaResponse, error) {
 	if req.DestinationKey != DestinationKey {
-		return failed(outbound.QuotaFailureUnknownDestination, "")
+		return agentcli.Failed(outbound.QuotaFailureUnknownDestination, "")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return failed(outbound.QuotaFailureProvider, "there is no home folder to run agy in")
+		return agentcli.Failed(outbound.QuotaFailureProvider, "there is no home folder to run agy in")
 	}
 	if p.Find == nil {
-		return failed(outbound.QuotaFailureProvider, errNoAgy.Error())
+		return agentcli.Failed(outbound.QuotaFailureProvider, errNoAgy.Error())
 	}
 	agy, err := p.Find()
 	if err != nil {
-		return failed(outbound.QuotaFailureProvider, errNoAgy.Error())
+		return agentcli.Failed(outbound.QuotaFailureProvider, errNoAgy.Error())
 	}
 	timeout := p.Timeout
 	if timeout <= 0 {
@@ -78,14 +78,14 @@ func (p Program) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (o
 	defer cancel()
 	out := &shellout.CappedBuffer{Limit: maxAnswerBytes}
 	if err := command(bounded, agy, home, out).Run(); err != nil {
-		return failed(runFailure(ctx, bounded, err))
+		return agentcli.Failed(runFailure(ctx, bounded, err))
 	}
 	if out.Overflowed() {
-		return failed(outbound.QuotaFailureResponseTooLarge, "")
+		return agentcli.Failed(outbound.QuotaFailureResponseTooLarge, "")
 	}
 	body, err := Redact(out.Bytes())
 	if err != nil {
-		return failed(outbound.QuotaFailureProvider, err.Error())
+		return agentcli.Failed(outbound.QuotaFailureProvider, err.Error())
 	}
 	return outbound.AccountQuotaResponse{StatusCode: 200, Body: body}, nil
 }
@@ -110,17 +110,4 @@ func runFailure(caller, bounded context.Context, err error) (outbound.QuotaFailu
 		return outbound.QuotaFailureProvider, "agy gave no usage: it is not signed in, or it is too old to have `agy usage`"
 	}
 	return outbound.QuotaFailureProvider, "agy could not be run"
-}
-
-func failed(reason outbound.QuotaFailureReason, detail string) (outbound.AccountQuotaResponse, error) {
-	return outbound.AccountQuotaResponse{}, &outbound.QuotaError{Reason: reason, Detail: detail}
-}
-
-// NoCredential is the resolver of a source that needs none: agy has the login,
-// and Irrlicht never reads it.
-type NoCredential struct{}
-
-// Resolve returns the zero Credential.
-func (NoCredential) Resolve(context.Context) (outbound.Credential, error) {
-	return outbound.Credential{}, nil
 }

@@ -335,13 +335,11 @@
     "now": 1900000000,
     "cases": [
       { "name": "unknown: no answer, or none that may be shown",
-        "soon": false,
         "left": null,
         "chip": null,
         "lines": [] },
       { "name": "none open, and the provider said so",
         "resets": {"available": 0, "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": null,
         "lines": [
@@ -349,7 +347,6 @@
         ] },
       { "name": "one",
         "resets": {"available": 1, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1901047600}], "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": {"regular": "1 reset", "compact": "1 reset", "tight": "1 reset", "dense": "1↻"},
         "lines": [
@@ -358,7 +355,6 @@
         ] },
       { "name": "several: dates, one without an end, one without a title, one without details",
         "resets": {"available": 4, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1901047600}, {"expires_at": 1902592000}, {"title": "Gift"}], "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": {"regular": "4 resets", "compact": "4 resets", "tight": "4 resets", "dense": "4↻"},
         "lines": [
@@ -370,7 +366,6 @@
         ] },
       { "name": "only the count is known",
         "resets": {"available": 3, "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": {"regular": "3 resets", "compact": "3 resets", "tight": "3 resets", "dense": "3↻"},
         "lines": [
@@ -379,7 +374,6 @@
         ] },
       { "name": "one that does not expire",
         "resets": {"available": 1, "list": [{"title": "Gift"}], "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": {"regular": "1 reset", "compact": "1 reset", "tight": "1 reset", "dense": "1↻"},
         "lines": [
@@ -388,7 +382,6 @@
         ] },
       { "name": "a second more than 48 hours",
         "resets": {"available": 1, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1900172801}], "sampled_at": 1899999940},
-        "soon": false,
         "left": null,
         "chip": {"regular": "1 reset", "compact": "1 reset", "tight": "1 reset", "dense": "1↻"},
         "lines": [
@@ -397,7 +390,6 @@
         ] },
       { "name": "48 hours",
         "resets": {"available": 1, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1900172800}], "sampled_at": 1899999940},
-        "soon": true,
         "left": "48h",
         "chip": {"regular": "1 reset · 48h left", "compact": "1 reset · 48h left", "tight": "1 reset 48h", "dense": "1↻ 48h"},
         "lines": [
@@ -406,7 +398,6 @@
         ] },
       { "name": "the first of two within 48 hours",
         "resets": {"available": 2, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1900113400}, {"title": "Full reset (Weekly + 5 hr)", "expires_at": 1901047600}], "sampled_at": 1899999940},
-        "soon": true,
         "left": "31h",
         "chip": {"regular": "2 resets · 31h left", "compact": "2 resets · 31h left", "tight": "2 resets 31h", "dense": "2↻ 31h"},
         "lines": [
@@ -416,7 +407,6 @@
         ] },
       { "name": "less than an hour",
         "resets": {"available": 1, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1900001559}], "sampled_at": 1899999940},
-        "soon": true,
         "left": "25m",
         "chip": {"regular": "1 reset · 25m left", "compact": "1 reset · 25m left", "tight": "1 reset 25m", "dense": "1↻ 25m"},
         "lines": [
@@ -425,7 +415,6 @@
         ] },
       { "name": "just expired: the daemon has not taken it away yet",
         "resets": {"available": 1, "list": [{"title": "Full reset (Weekly + 5 hr)", "expires_at": 1899999995}], "sampled_at": 1899999940},
-        "soon": true,
         "left": "0m",
         "chip": {"regular": "1 reset · 0m left", "compact": "1 reset · 0m left", "tight": "1 reset 0m", "dense": "1↻ 0m"},
         "lines": [

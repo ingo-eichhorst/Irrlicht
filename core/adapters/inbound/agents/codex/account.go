@@ -71,6 +71,10 @@ func authPathFor(transcriptPath string) string {
 	return filepath.Join(filepath.Dir(dir), "auth.json")
 }
 
+// HomeOf is the CODEX_HOME of identityFile, the Home of an observation that
+// ReadHomeAccount returned.
+func HomeOf(identityFile string) string { return filepath.Dir(identityFile) }
+
 // Provider implements outbound.SessionAccountReader: Codex's auth.json
 // login is an OpenAI account.
 func (r *AccountReader) Provider() string { return session.ProviderOpenAI }

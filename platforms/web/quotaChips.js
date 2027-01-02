@@ -674,14 +674,15 @@ const RESETS_SOON_SECONDS = 48 * 3600;
 // still open is the daemon's to decide; it sends the next one to expire first.
 // The wording is checked by the `resets` cases of snapshots/quotaBalanceCases.json,
 // which the dashboard, macOS's QuotaResets and the Claude Code panel all run.
-export function resetsView(snap, nowMs) {
+function resetsView(snap, nowMs) {
   const resets = snap.resets;
   if (!resets || typeof resets.available !== 'number') return null;
   const list = resets.list || [];
   const first = list[0]?.expires_at || 0;
   const untilFirst = first - nowMs / 1000;
   const soon = first > 0 && untilFirst <= RESETS_SOON_SECONDS;
-  return { count: resets.available, list, first, soon, left: soon ? formatTimeLeft(untilFirst) : '' };
+  // left is "" unless the next one expires soon.
+  return { count: resets.available, list, first, left: soon ? formatTimeLeft(untilFirst) : '' };
 }
 
 // formatTimeLeft is a short "31h" or "25m": only times of at most 48 hours get here.
@@ -696,28 +697,26 @@ function countedResets(count) {
 
 // The line under a chip's bars, "" for none. The narrow tiers shorten it, so that it
 // stays within the narrowest row of bars (#2063).
-export function resetsChipText(view, density) {
+function resetsChipText(view, density) {
   if (!view || view.count <= 0) return '';
-  if (density === 'dense') return view.count + '↻' + (view.soon ? ' ' + view.left : '');
-  if (!view.soon) return countedResets(view.count);
+  if (density === 'dense') return view.count + '↻' + (view.left ? ' ' + view.left : '');
+  if (!view.left) return countedResets(view.count);
   return countedResets(view.count) + (density === 'tight' ? ' ' + view.left : ' · ' + view.left + ' left');
 }
 
-function formatResetDate(unixSec) {
-  return new Date(unixSec * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-}
-
 // The tooltip's lines: the count with the next expiry, then each reset.
-export function resetsTooltipLines(view) {
+function resetsTooltipLines(view) {
   if (!view) return [];
   if (view.count <= 0) return ['No resets open'];
-  let head = (view.soon ? '⚠️ ' : '') + countedResets(view.count) + ' open';
+  const format = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const date = unixSec => format.format(unixSec * 1000);
+  let head = (view.left ? '⚠️ ' : '') + countedResets(view.count) + ' open';
   if (view.first > 0) {
-    head += (view.count === 1 ? ' · expires ' : ' · first expires ') + formatResetDate(view.first)
-      + (view.soon ? ' (' + view.left + ' left)' : '');
+    head += (view.count === 1 ? ' · expires ' : ' · first expires ') + date(view.first)
+      + (view.left ? ' (' + view.left + ' left)' : '');
   }
   const lines = view.list.map(r => (r.title || 'Reset')
-    + (r.expires_at > 0 ? ' · expires ' + formatResetDate(r.expires_at) : ' · does not expire'));
+    + (r.expires_at > 0 ? ' · expires ' + date(r.expires_at) : ' · does not expire'));
   const unlisted = view.count - view.list.length;
   return [head, ...lines, ...(unlisted > 0 ? [unlisted + ' without details'] : [])];
 }
@@ -882,7 +881,7 @@ function appendResetsLine(body, view, density) {
   const text = resetsChipText(view, density);
   if (!text) return;
   const line = document.createElement('span');
-  line.className = 'quota-resets' + (view.soon ? ' quota-resets--soon' : '');
+  line.className = 'quota-resets' + (view.left ? ' quota-resets--soon' : '');
   line.textContent = text;
   body.appendChild(line);
 }

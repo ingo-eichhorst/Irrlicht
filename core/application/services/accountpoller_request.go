@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"irrlicht/core/ports/outbound"
@@ -100,17 +101,17 @@ type PollRequest struct {
 	// error's text must repeat nothing from the body but a status code.
 	CheckBody func(body []byte) error
 
-	// Idle says that nobody uses the account at the moment. Poll then fetches only
-	// if it has not tried yet since the daemon started or the key was revoked or
-	// forgotten, and otherwise serves what it has, however old (issue #2366).
-	Idle bool
-
 	// MinInterval is the least time between two fetches, whether the first one
 	// worked or not, for a source that is asked less often than pollFreshWindow and
-	// the backoff would (issue #2380). Within it Poll serves what it has. Zero
-	// leaves those two alone in charge.
+	// the backoff would (issues #2366 and #2380). Within it Poll serves what it has,
+	// however old. Zero leaves those two alone in charge.
 	MinInterval time.Duration
 }
+
+// onlyOnce is the MinInterval of an account that nobody uses at the moment: Poll
+// fetches if it has not tried yet since the daemon started or the key was revoked or
+// forgotten, and not again.
+const onlyOnce = time.Duration(math.MaxInt64)
 
 // cacheKeyFor is the ONLY place that decides what key admits req into the
 // cache/dedup map — every call in Poll and doFetch threads its RESULT

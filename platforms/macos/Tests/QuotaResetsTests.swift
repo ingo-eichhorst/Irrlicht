@@ -71,10 +71,24 @@ final class QuotaResetsTests: XCTestCase {
         }
     }
 
+    /// The chip's whole tooltip has them, as its last lines.
+    func testTheChipsTooltipEndsWithThem() throws {
+        let (now, _) = try loadTable()
+        func tooltip(_ resets: Any?) throws -> [String] {
+            let sessions = [session("s1", try reading(resets), now: now)]
+            let chip = try XCTUnwrap(SessionListView.quotaChipData(sessions: sessions, hiddenAccounts: [], now: now).first)
+            return SessionListView.quotaTooltipLines(chip, providerSpend: 0, frame: .day, now: now, clock: { _ in "*" }, day: { _ in "then" })
+        }
+        let without = try tooltip(nil)
+        XCTAssertEqual(try tooltip(["available": 1, "list": [["expires_at": 1_900_500_000]]]),
+                       without + ["1 reset open · expires then", "Reset · expires then"])
+        XCTAssertEqual(try tooltip(["available": 0]), without + ["No resets open"])
+    }
+
     func testAnExpiryNamesItsDayInTheViewsOwnZoneAndLanguage() {
         let at = Date(timeIntervalSince1970: 1_900_000_000)  // 2030-03-17 17:46:40 UTC
         let text = { (zone: String, locale: String) in
-            QuotaResetFormat.day(at, timeZone: TimeZone(identifier: zone)!, locale: Locale(identifier: locale))
+            QuotaResetFormat.dayFormatter(timeZone: TimeZone(identifier: zone)!, locale: Locale(identifier: locale)).string(from: at)
         }
         XCTAssertTrue(text("UTC", "en_GB").contains("17 Mar"), text("UTC", "en_GB"))
         XCTAssertTrue(text("UTC", "en_GB").contains("17:46"), text("UTC", "en_GB"))

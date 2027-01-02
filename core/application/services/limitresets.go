@@ -19,17 +19,17 @@ type AccountLimitResets struct {
 	now     func() time.Time
 
 	mu    sync.Mutex
-	known map[string]session.LimitResets // by the account's confirmed id
+	known map[AccountKey]session.LimitResets
 }
 
 // NewAccountLimitResets keeps nothing yet. granted is asked each time something is
 // shown, so that nothing is after a revoke; nil means never granted.
 func NewAccountLimitResets(granted func() bool) *AccountLimitResets {
-	return &AccountLimitResets{granted: granted, now: time.Now, known: map[string]session.LimitResets{}}
+	return &AccountLimitResets{granted: granted, now: time.Now, known: map[AccountKey]session.LimitResets{}}
 }
 
 // Learn replaces what is known of account.
-func (a *AccountLimitResets) Learn(account string, resets session.LimitResets) {
+func (a *AccountLimitResets) Learn(account AccountKey, resets session.LimitResets) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.known[account] = resets
@@ -43,8 +43,8 @@ func (a *AccountLimitResets) Forget() {
 }
 
 // of is what can be shown for account right now, or nil when that is unknown.
-func (a *AccountLimitResets) of(account string) *session.LimitResets {
-	if account == "" || a.granted == nil || !a.granted() {
+func (a *AccountLimitResets) of(account AccountKey) *session.LimitResets {
+	if account.AccountID == "" || a.granted == nil || !a.granted() {
 		return nil
 	}
 	a.mu.Lock()
@@ -67,14 +67,12 @@ func (a *AccountLimitResets) Stamp(st *session.SessionState) (changed bool) {
 	if a == nil || st == nil || st.Metrics == nil || st.Metrics.RateLimit == nil {
 		return false
 	}
-	var resets *session.LimitResets
-	if rl := st.Metrics.RateLimit; rl.Provider == session.ProviderOpenAI {
-		resets = a.of(rl.ConfirmedAccountRef)
-	}
-	if reflect.DeepEqual(st.Metrics.RateLimit.Resets, resets) {
+	shared := st.Metrics.RateLimit
+	resets := a.of(AccountKey{Provider: shared.Provider, AccountID: shared.ConfirmedAccountRef})
+	if reflect.DeepEqual(shared.Resets, resets) {
 		return false
 	}
-	reading := *st.Metrics.RateLimit
+	reading := *shared
 	reading.Resets = resets
 	st.Metrics.RateLimit = &reading
 	return true

@@ -6,7 +6,7 @@ import (
 	"irrlicht/core/adapters/outbound/agentcli"
 )
 
-// errNoAgy is InstalledAgy's answer when agy is in none of the folders.
+// errNoAgy is what a run without agy fails with.
 var errNoAgy = errors.New("antigravityusage: agy is in none of the places Irrlicht looks for it")
 
 // installerFolder is where agy's own installer puts it, below the home folder:
@@ -19,9 +19,5 @@ const installerFolder = ".local/bin"
 // Only the daemon's wiring may name this function, because a Program that has it
 // runs the real agy (TestInstalledAgy_OnlyTheDaemonsWiringNamesIt).
 func InstalledAgy() (string, error) {
-	path, err := agentcli.Find("agy", installerFolder)
-	if err != nil {
-		return "", errNoAgy
-	}
-	return path, nil
+	return agentcli.Find("agy", installerFolder)
 }

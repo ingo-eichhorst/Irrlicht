@@ -1,6 +1,7 @@
 package codexresets
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -167,8 +168,21 @@ func TestProgram_SendsTheClosedList(t *testing.T) {
 // product's source, the tools, the site and the scripts that drive real agents, and not
 // this file, which names it.
 func TestNoProductCodeNamesTheMethodThatUsesAReset(t *testing.T) {
-	forbidden := regexp.MustCompile(`(?i)reset[_-]?credits?["'/_. ]*consume|consume[_-]?account[_-]?rate[_-]?limit`)
-	if !forbidden.MatchString("account/rateLimitResetCredit/consume") || !forbidden.MatchString("ConsumeAccountRateLimitResetCreditParams") {
+	pattern := regexp.MustCompile(`reset[_-]?credits?["'/_. ]*consume|consume[_-]?account[_-]?rate[_-]?limit`)
+	// The pattern alone takes minutes over all of this under -race, and few lines have
+	// the word that every match has.
+	forbidden := func(src []byte) []byte {
+		for line := range bytes.Lines(bytes.ToLower(src)) {
+			if !bytes.Contains(line, []byte("consume")) {
+				continue
+			}
+			if found := pattern.Find(line); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	if forbidden([]byte("a\naccount/rateLimitResetCredit/consume")) == nil || forbidden([]byte("ConsumeAccountRateLimitResetCreditParams")) == nil {
 		t.Fatal("vacuity: the pattern does not match the method's own name")
 	}
 	root := filepath.Join("..", "..", "..", "..")
@@ -193,7 +207,7 @@ func TestNoProductCodeNamesTheMethodThatUsesAReset(t *testing.T) {
 				return err
 			}
 			read[tree]++
-			if found := forbidden.Find(src); found != nil {
+			if found := forbidden(src); found != nil {
 				t.Errorf("%s names the method that uses a reset: %s", path, found)
 			}
 			return nil
@@ -220,18 +234,17 @@ func TestProgram_FailuresAreClassifiedAndRepeatNothing(t *testing.T) {
 		"an unknown command":       {"echo '" + secret + "' >&2; exit 2", "", outbound.QuotaFailureProvider, "ended without an answer"},
 		"broken JSON":              {say(helloAnswer), "printf '{\"id\":2,\"result\":{\"" + secret + "'; exit 0", outbound.QuotaFailureProvider, "ended without an answer"},
 		"killed":                   {"kill -9 $$", "", outbound.QuotaFailureProvider, "ended without an answer"},
-		"too much on one line":     {say(helloAnswer), "head -c 300000 /dev/zero; exec sleep 60;", outbound.QuotaFailureResponseTooLarge, ""},
+		"too much on one line":     {say(helloAnswer), "head -c 300000 /dev/zero; : > 'DIR/hung'; exec sleep 60;", outbound.QuotaFailureResponseTooLarge, ""},
 		"too much in many lines":   {say(helloAnswer), "yes '" + notification + "'", outbound.QuotaFailureResponseTooLarge, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			codex, dir := fakeCodex(t, c.onHello, c.onCount+" :", ":")
-			start := time.Now()
 			body, err := fetch(context.Background(), codex)
 			requireFailure(t, err, c.want, c.detail)
-			// The one that sleeps would last until the time limit, patient.
-			if took := time.Since(start); took > patient-5*time.Second {
-				t.Errorf("codex was waited for %s after it gave no answer", took)
+			// The one that hangs would last until the time limit, patient.
+			if hung, err := os.Stat(filepath.Join(dir, "hung")); err == nil && time.Since(hung.ModTime()) > 20*time.Second {
+				t.Errorf("codex was waited for %s after it gave no answer", time.Since(hung.ModTime()))
 			}
 			requireGone(t, "codex", processIn(t, filepath.Join(dir, "pid")))
 			if body != "" {
@@ -280,6 +293,12 @@ func TestProgram_NothingRunsWithoutALoginOrAProgram(t *testing.T) {
 // answer or after it. An answer that came is not lost with it.
 func TestProgram_IsBounded(t *testing.T) {
 	const hang = ": > 'DIR/hung'; exec sleep 300;"
+	quick, _ := fakeCodex(t, say(helloAnswer), say(countAnswer), say(detailsAnswer))
+	start := time.Now()
+	if _, err := fetch(context.Background(), quick); err != nil {
+		t.Fatal(err)
+	}
+	answering := time.Since(start)
 	for name, c := range map[string]struct {
 		onCount string
 		answers bool
@@ -292,7 +311,7 @@ func TestProgram_IsBounded(t *testing.T) {
 			// A busy host can take seconds to start the script. A limit that came before
 			// the hang says nothing about it, so the next one is longer. The last one is
 			// judged whatever happened.
-			for limit := 5 * time.Second; ; limit *= 2 {
+			for limit := max(500*time.Millisecond, 2*answering); ; limit *= 2 {
 				codex, dir := fakeCodex(t, say(helloAnswer), c.onCount, "")
 				codex.Timeout = limit
 				start := time.Now()
@@ -336,7 +355,6 @@ func TestProgram_ACancelEndsEverythingCodexStarted(t *testing.T) {
 // TestProgram_ACancelEndsTheReadOfAnOutputHeldOpen, here by a process that left codex's
 // group, so that the cancel does not end it. The next poll waits for this one.
 func TestProgram_ACancelEndsTheReadOfAnOutputHeldOpen(t *testing.T) {
-	const held = 60 * time.Second
 	codex, dir := fakeCodex(t, say(helloAnswer),
 		`perl -MPOSIX -e 'POSIX::setsid(); open(F, ">DIR/child"); print F "$$\n"; close F; sleep 60' & wait`, "")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -352,8 +370,8 @@ func TestProgram_ACancelEndsTheReadOfAnOutputHeldOpen(t *testing.T) {
 	select {
 	case err := <-done:
 		requireFailure(t, err, outbound.QuotaFailureNetwork, "cancelled")
-	case <-time.After(held / 2):
-		t.Fatalf("the output was still read %s after the cancel", held/2)
+	case <-time.After(15 * time.Second): // the child sleeps for 60
+		t.Fatal("the output was still read 15s after the cancel")
 	}
 }
 

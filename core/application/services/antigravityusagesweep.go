@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"irrlicht/core/adapters/outbound/agentcli"
 	"irrlicht/core/adapters/outbound/antigravityusage"
 	"irrlicht/core/domain/session"
 	outbound "irrlicht/core/ports/outbound"
@@ -59,7 +60,7 @@ type AntigravityUsageSweeperDeps struct {
 // Nor does a tick on which none of them was in use lately: a limit changes when it
 // is used, and an answer in Google's forum calls automated polling a risk
 // (docs/providers/catalog.md). Only the first run after a grant or a start of the
-// daemon needs no use (PollRequest.Idle).
+// daemon needs no use (onlyOnce).
 type AntigravityUsageSweeper struct {
 	deps AntigravityUsageSweeperDeps
 	// use is which conversations were in use lately.
@@ -108,14 +109,17 @@ func (s *AntigravityUsageSweeper) RunOnce(ctx context.Context) {
 		s.deps.Poller.Forget(AntigravityUsageKey())
 	}
 	s.use.note(sessions, s.deps.Poller.now())
-	idle := !slices.ContainsFunc(sessions, func(st *session.SessionState) bool {
+	interval := onlyOnce
+	if slices.ContainsFunc(sessions, func(st *session.SessionState) bool {
 		return s.inUse(st) && s.poolOf(st) != antigravityusage.PoolNone
-	})
+	}) {
+		interval = 0
+	}
 	readings := map[antigravityusage.Pool]*session.RateLimitSnapshot{antigravityusage.PoolNone: nil}
 	for _, st := range sessions {
 		pool := s.poolOf(st)
 		if _, asked := readings[pool]; !asked {
-			readings[pool] = s.reading(ctx, pool, st.SessionID, idle)
+			readings[pool] = s.reading(ctx, pool, st.SessionID, interval)
 		}
 		// A daemon that stops during the run changes nothing.
 		if ctx.Err() != nil {
@@ -164,16 +168,16 @@ func (s *AntigravityUsageSweeper) poolOf(st *session.SessionState) antigravityus
 }
 
 // reading is what the poller has now for pool, or nil. sessionID is the session it
-// is asked for, carried for attribution only. idle is PollRequest.Idle.
-func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityusage.Pool, sessionID string, idle bool) *session.RateLimitSnapshot {
+// is asked for, carried for attribution only.
+func (s *AntigravityUsageSweeper) reading(ctx context.Context, pool antigravityusage.Pool, sessionID string, interval time.Duration) *session.RateLimitSnapshot {
 	snap, err := refreshPlan(ctx, s.deps.Poller, PollRequest{
 		Key:            AntigravityUsageKey(),
 		SessionID:      sessionID,
 		Granted:        s.deps.Granted,
-		Resolver:       antigravityusage.NoCredential{},
+		Resolver:       agentcli.NoCredential{},
 		Transport:      s.deps.Transport,
 		DestinationKey: antigravityusage.DestinationKey,
-		Idle:           idle,
+		MinInterval:    interval,
 	}, "the Antigravity plan usage", func(body []byte, fetchedAt time.Time) (session.RateLimitSnapshot, error) {
 		return antigravityusage.BuildSnapshot(body, pool, fetchedAt)
 	})

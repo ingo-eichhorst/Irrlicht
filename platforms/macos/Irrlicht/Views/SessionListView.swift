@@ -1152,18 +1152,18 @@ struct SessionListView: View {
     /// makes, so "resets in 4h 12m", "26pt over pace" and the staleness note
     /// cannot describe three different instants.
     private func quotaTooltip(_ d: QuotaWidgetData, now: Date) -> String {
-        let lines = Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
-                                           now: now, clock: formatClockTime)
-        let resets = QuotaResets(d.snapshot, now: now)?.tooltipLines {
-            QuotaResetFormat.day($0, timeZone: formatTimeZone, locale: formatLocale)
-        }
-        return (lines + (resets ?? [])).joined(separator: "\n")
+        // One formatter for all dates of this tooltip, and none when it has no date.
+        lazy var day = QuotaResetFormat.dayFormatter(timeZone: formatTimeZone, locale: formatLocale)
+        return Self.quotaTooltipLines(d, providerSpend: providerSpend(d), frame: usageCostTimeframe,
+                                      now: now, clock: formatClockTime, day: { day.string(from: $0) })
+            .joined(separator: "\n")
     }
 
     /// The whole tooltip, as a function of its inputs so that a test can read
-    /// it. `clock` formats the projected cap in the view's own time zone.
+    /// it. `clock` formats the projected cap, and `day` the expiry of a limit reset, in
+    /// the view's own time zone.
     static func quotaTooltipLines(_ d: QuotaWidgetData, providerSpend: Double, frame: CostTimeframe,
-                                  now: Date, clock: (Date) -> String) -> [String] {
+                                  now: Date, clock: (Date) -> String, day: (Date) -> String) -> [String] {
         var lines = Self.quotaTooltipHeading(d)
         if Self.snapshotIsStale(d.snapshot, now: now) {
             lines.append("⚠️ snapshot pre-dates current window — waiting for next statusline tick")
@@ -1212,6 +1212,7 @@ struct SessionListView: View {
         if let reached = d.snapshot.reachedType, !reached.isEmpty {
             lines.append("⚠️ rate limit reached: \(reached)")
         }
+        lines += QuotaResets(d.snapshot, now: now)?.tooltipLines(date: day) ?? []
         return lines
     }
 

@@ -111,7 +111,7 @@ final class QuotaBalanceTests: XCTestCase {
     }
 
     private func tooltip(_ chip: SessionListView.QuotaWidgetData, providerSpend: Double = 0) -> [String] {
-        SessionListView.quotaTooltipLines(chip, providerSpend: providerSpend, frame: .day, now: now, clock: { _ in "*" })
+        SessionListView.quotaTooltipLines(chip, providerSpend: providerSpend, frame: .day, now: now, clock: { _ in "*" }, day: { _ in "*" })
     }
 
     func testTheTooltip() throws {

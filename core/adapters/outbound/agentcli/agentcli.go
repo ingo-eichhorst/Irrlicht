@@ -17,6 +17,7 @@ import (
 
 	"irrlicht/core/pkg/pathutil"
 	"irrlicht/core/pkg/shellout"
+	"irrlicht/core/ports/outbound"
 )
 
 // SystemPath is the PATH of a program that needs nothing outside the system's own
@@ -78,4 +79,19 @@ func Command(ctx context.Context, program, folder string, env []string, args ...
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = shellout.WaitDelay
 	return cmd
+}
+
+// NoCredential is the resolver of a source that needs none: the program has the
+// tokens, and Irrlicht never reads them.
+type NoCredential struct{}
+
+// Resolve returns the zero Credential.
+func (NoCredential) Resolve(context.Context) (outbound.Credential, error) {
+	return outbound.Credential{}, nil
+}
+
+// Failed is what an AccountQuotaTransport returns for a run that gave no answer.
+// detail must repeat nothing that the program printed.
+func Failed(reason outbound.QuotaFailureReason, detail string) (outbound.AccountQuotaResponse, error) {
+	return outbound.AccountQuotaResponse{}, &outbound.QuotaError{Reason: reason, Detail: detail}
 }

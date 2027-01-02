@@ -12,8 +12,8 @@ import (
 	"irrlicht/core/ports/outbound"
 )
 
-// codexProgram is codex in the home folder codexHome, asked about account.
-type codexProgram func(codexHome, account string) outbound.AccountQuotaTransport
+// codexProgram is codex, asked about account with the login in identityFile.
+type codexProgram func(identityFile, account string) outbound.AccountQuotaTransport
 
 // codexResetsEffects builds the limit resets of Codex subscriptions (issue #2380)
 // once per daemon over its one AccountPoller: the run of `codex app-server`, the
@@ -21,8 +21,8 @@ type codexProgram func(codexHome, account string) outbound.AccountQuotaTransport
 // polls through them. It is the one place that names the finder of the installed
 // codex.
 func codexResetsEffects(poller *services.AccountPoller) codexResets {
-	return newCodexResets(poller, func(codexHome, account string) outbound.AccountQuotaTransport {
-		return codexresets.Program{Find: codexresets.InstalledCodex, Home: codexHome, Account: account}
+	return newCodexResets(poller, func(identityFile, account string) outbound.AccountQuotaTransport {
+		return codexresets.Program{Find: codexresets.InstalledCodex, Home: codex.HomeOf(identityFile), Account: account}
 	})
 }
 

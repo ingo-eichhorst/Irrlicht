@@ -159,7 +159,7 @@ func TestRefreshLimitResets_SavesAndBroadcastsOnlyAChange(t *testing.T) {
 	_ = repo.Save(&session.SessionState{SessionID: "s1", Adapter: "codex", State: session.StateReady, UpdatedAt: 7,
 		Metrics: &session.SessionMetrics{RateLimit: reading}})
 
-	resets.Learn("one", session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
+	resets.Learn(services.AccountKey{Provider: session.ProviderOpenAI, AccountID: "one"}, session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
 	for _, step := range []struct {
 		when       string
 		do         func()

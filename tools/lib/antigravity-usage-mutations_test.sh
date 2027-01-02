@@ -327,8 +327,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S4 agy runs on for a conversation that nobody uses" \
   "$SWEEP_GO" \
-  $'\t\tIdle:           idle,\n' \
-  $'\t\tIdle:           false, // mutated (#2366 fixture)\n' \
+  $'\tinterval := onlyOnce\n' \
+  $'\tinterval := 0 * onlyOnce // mutated (#2366 fixture)\n' \
   "$SERVICES_PKG" \
   "TestAntigravityUsageSweep_AnIdleConversationDoesNotRunAgy" \
   'an hour of an open, idle conversation: agy ran 13 times, want 1'

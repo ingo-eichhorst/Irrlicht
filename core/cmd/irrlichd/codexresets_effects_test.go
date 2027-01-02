@@ -75,8 +75,8 @@ func codexSays(account string, expires int64) string {
 
 // program is the production runner over the script. Its timeout is a ceiling for a
 // busy host, not a measured time.
-func (c codexScript) program(home, account string) outbound.AccountQuotaTransport {
-	return codexresets.Program{Find: func() (string, error) { return c.path, nil }, Home: home, Account: account, Timeout: 60 * time.Second}
+func (c codexScript) program(identityFile, account string) outbound.AccountQuotaTransport {
+	return codexresets.Program{Find: func() (string, error) { return c.path, nil }, Home: codex.HomeOf(identityFile), Account: account, Timeout: 60 * time.Second}
 }
 
 func (c codexScript) runs() []string {

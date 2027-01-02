@@ -6,9 +6,9 @@ package services
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"time"
 
+	"irrlicht/core/adapters/outbound/agentcli"
 	"irrlicht/core/adapters/outbound/codexresets"
 	"irrlicht/core/domain/session"
 	outbound "irrlicht/core/ports/outbound"
@@ -41,8 +41,9 @@ type CodexResetsSweeperDeps struct {
 	Poller   *AccountPoller
 	// Logins says which account the home of a session is logged in to now.
 	Logins outbound.SessionAccountReader
-	// Program is codex in the home folder codexHome, asked about account.
-	Program func(codexHome, account string) outbound.AccountQuotaTransport
+	// Program is codex, asked about account with the login in identityFile, which is
+	// the Home of what Logins said.
+	Program func(identityFile, account string) outbound.AccountQuotaTransport
 	Resets  *AccountLimitResets
 	Granted func() bool
 	// Grants counts the grants so far. Turning the permission off and on is how a
@@ -111,8 +112,9 @@ func (s *CodexResetsSweeper) RunOnce(ctx context.Context) {
 		s.deps.Resets.Forget()
 	}
 	for _, st := range sessions {
-		if st.Metrics != nil && st.Metrics.RateLimit != nil {
-			s.refresh(st)
+		// st is this tick's own copy. The detector decides again, on the one it loads.
+		if s.deps.Resets.Stamp(st) {
+			s.deps.Writer.RefreshLimitResets(st.SessionID)
 		}
 	}
 }
@@ -125,17 +127,6 @@ func (s *CodexResetsSweeper) noteGrant() {
 		s.grants = n
 		clear(s.failing)
 		s.deps.Resets.Forget()
-	}
-}
-
-// refresh has the detector update st when the resets st was listed with are not the
-// ones to show now. The detector decides again, on the session it then loads.
-func (s *CodexResetsSweeper) refresh(st *session.SessionState) {
-	listed := *st
-	metrics := *st.Metrics
-	listed.Metrics = &metrics
-	if s.deps.Resets.Stamp(&listed) {
-		s.deps.Writer.RefreshLimitResets(st.SessionID)
 	}
 }
 
@@ -161,9 +152,8 @@ func (s *CodexResetsSweeper) list() (sessions []*session.SessionState, ok bool) 
 
 // codexLogin is where codex can be asked about an account.
 type codexLogin struct {
-	home      string // the CODEX_HOME that is logged in to the account
-	sessionID string // a session of it, for attribution only
-	inUse     bool   // whether any session of the account was in use lately
+	identityFile string // of a home that is logged in to the account, or ""
+	inUse        bool   // whether any session of the account was in use lately
 }
 
 // accounts are the accounts to ask about: each one that a Codex session's reading is
@@ -181,9 +171,9 @@ func (s *CodexResetsSweeper) accounts(sessions []*session.SessionState) map[stri
 		}
 		login := accounts[account]
 		login.inUse = login.inUse || s.use.inUse(st, now)
-		if login.home == "" {
+		if login.identityFile == "" {
 			if seen, ok := s.deps.Logins.ReadHomeAccount(st); ok && seen.Ref == account {
-				login.home, login.sessionID = filepath.Dir(seen.Home), st.SessionID
+				login.identityFile = seen.Home
 			}
 		}
 		accounts[account] = login
@@ -203,7 +193,7 @@ func confirmedOpenAIAccount(st *session.SessionState) string {
 // time, and keeps a good answer. A failure keeps the earlier one: how long that is
 // shown is LimitResets.At's.
 func (s *CodexResetsSweeper) poll(ctx context.Context, account string, login codexLogin) {
-	if login.home == "" {
+	if login.identityFile == "" {
 		return
 	}
 	interval := codexResetsIdleInterval
@@ -212,10 +202,9 @@ func (s *CodexResetsSweeper) poll(ctx context.Context, account string, login cod
 	}
 	obs, err := s.deps.Poller.Poll(ctx, PollRequest{
 		Key:            CodexResetsKey(account),
-		SessionID:      login.sessionID,
 		Granted:        s.deps.Granted,
-		Resolver:       codexresets.NoCredential{},
-		Transport:      s.deps.Program(login.home, account),
+		Resolver:       agentcli.NoCredential{},
+		Transport:      s.deps.Program(login.identityFile, account),
 		DestinationKey: codexresets.DestinationKey,
 		MinInterval:    interval,
 	})
@@ -230,7 +219,7 @@ func (s *CodexResetsSweeper) poll(ctx context.Context, account string, login cod
 	if obs.HasValue {
 		resets, unreadable := codexresets.Build(obs.Body, obs.FetchedAt)
 		if unreadable == nil {
-			s.deps.Resets.Learn(account, resets)
+			s.deps.Resets.Learn(AccountKey{Provider: session.ProviderOpenAI, AccountID: account}, resets)
 		} else {
 			err = unreadable
 		}

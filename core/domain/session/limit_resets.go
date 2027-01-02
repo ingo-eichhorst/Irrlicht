@@ -57,7 +57,7 @@ func (r LimitResets) At(now time.Time) *LimitResets {
 	if now.Sub(time.Unix(r.SampledAt, 0)) >= LimitResetsMaxAge {
 		return nil
 	}
-	open := make([]LimitReset, 0, len(r.List))
+	var open []LimitReset
 	for _, reset := range r.List {
 		if reset.ExpiresAt == 0 || reset.ExpiresAt > now.Unix() {
 			open = append(open, reset)
@@ -70,8 +70,5 @@ func (r LimitResets) At(now time.Time) *LimitResets {
 		}
 	}
 	r.List = open
-	if len(open) == 0 {
-		r.List = nil
-	}
 	return &r
 }

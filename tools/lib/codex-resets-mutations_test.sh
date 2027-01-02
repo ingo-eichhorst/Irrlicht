@@ -266,7 +266,7 @@ assert_go_test_goes_red \
   $'\tstop := context.AfterFunc(ctx, func() {}) // mutated (#2380 fixture)\n' \
   "$RESETS_PKG" \
   "TestProgram_ACancelEndsTheReadOfAnOutputHeldOpen" \
-  'the output was still read 30s after the cancel'
+  'the output was still read 15s after the cancel'
 
 # ── Phase 3 ─────────────────────────────────────────────────────────────────
 
@@ -376,8 +376,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S6 codex runs every five minutes" \
   "$POLLER_GO" \
-  $'(req.Idle || now.Sub(e.obs.LastAttempt) < req.MinInterval)' \
-  $'(req.Idle || now.Sub(e.obs.LastAttempt) < 0*req.MinInterval) /* mutated (#2380 fixture) */' \
+  $'now.Sub(last) < req.MinInterval' \
+  $'now.Sub(last) < 0*req.MinInterval /* mutated (#2380 fixture) */' \
   "$SERVICES_PKG" \
   "TestCodexResetsSweep_HowOftenCodexRuns" \
   'a minute less than 12 idle hours: codex ran'

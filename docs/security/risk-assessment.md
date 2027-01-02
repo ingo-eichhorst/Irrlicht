@@ -219,7 +219,7 @@ L low, I high.
   `TestInstalledAgy_LooksInFixedFoldersOnly`,
   `core/adapters/outbound/antigravityusage/program_test.go:223`). It gets a fixed list of
   environment variables, no API key among them
-  (`core/adapters/outbound/agentcli/agentcli.go:50`;
+  (`core/adapters/outbound/agentcli/agentcli.go:51`;
   `TestProgram_RunsTheOneCommand`,
   `core/adapters/outbound/antigravityusage/program_test.go:64`). Of its answer only the
   limits are kept, and nothing it prints is in an error
@@ -234,19 +234,19 @@ L low, I high.
   what Irrlicht can send is a closed list of four messages
   (`core/adapters/outbound/codexresets/messages.go:17`;
   `TestProgram_SendsTheClosedList`,
-  `core/adapters/outbound/codexresets/program_test.go:132`), and nothing in the
+  `core/adapters/outbound/codexresets/program_test.go:133`), and nothing in the
   product names the method that uses one
-  (`TestNoProductCodeNamesTheMethodThatUsesAReset`, line 169). `codex` is found
-  like `agy` (`TestInstalledCodex_LooksInFixedFoldersOnly`, line 390) and gets the
+  (`TestNoProductCodeNamesTheMethodThatUsesAReset`, line 170). `codex` is found
+  like `agy` (`TestInstalledCodex_LooksInFixedFoldersOnly`, line 408) and gets the
   same fixed list of environment variables with the session's `CODEX_HOME`
-  (`TestProgram_RunsTheOneCommand`, line 84). It never runs for a home that is not
+  (`TestProgram_RunsTheOneCommand`, line 85). It never runs for a home that is not
   signed in to the account it is asked about
   (`TestCodexResetsSweep_AHomeWithAnotherLoginIsNotAsked`,
   `core/application/services/codexresetssweep_test.go:266`), and an answer about
   another account is refused (`TestCodexLimitResets_AnotherAccountsAnswerIsRefused`,
   `core/cmd/irrlichd/codexresets_effects_test.go:327`). Nothing it prints is in an
   error (`TestProgram_FailuresAreClassifiedAndRepeatNothing`,
-  `core/adapters/outbound/codexresets/program_test.go:209`). Only a person can grant
+  `core/adapters/outbound/codexresets/program_test.go:223`). Only a person can grant
   this permission (`TestCodexLimitResets_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/codexresets_effects_test.go:347`).
 - The cookie query selects the named cookies and nothing else
