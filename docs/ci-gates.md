@@ -1585,9 +1585,10 @@ per-file header timestamps, differenced.
 
 So no push and no PR check runs any of them. All of them run **once a week and
 before a release** (owner decision 2027-01-02: once a week and before a release
-is enough, they do not have to run every time). It replaces the decisions of 2026-12-22 (the suites a diff touches run before every push) and
-2026-12-24 (all of them run every night). Both runs are on the build host, not on
-GitHub, which is what stays of the latter.
+is enough, they do not have to run every time). It replaces the decisions of
+2026-12-22 (the suites a diff touches run before every push) and 2026-12-24 (all
+of them run every night). Both runs are on the build host, not on GitHub, which is
+what stays of the latter.
 
 | Where | What runs |
 |---|---|
