@@ -3,6 +3,7 @@ package services_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -453,5 +454,42 @@ func TestSessionDetector_RecordsEachPass(t *testing.T) {
 		if seen <= i || d.Calls == nil || d.Calls.Total != seen || len(d.Targets) != 1 || d.Targets[0].Count != seen {
 			t.Errorf("after %d passes: %+v", seen, d)
 		}
+	}
+}
+
+// The daemon reads transcripts while a program asks. What it gets is written out
+// after the recorder let go of its lock. Run with -race, as the Go gate does.
+func TestAccessRecorder_AskedWhileItRecords(t *testing.T) {
+	r := newAccessRig(t, true, true)
+	unknown := func(string) *session.SessionState { return nil }
+	pass := func(n int) *session.SessionState {
+		return &session.SessionState{SessionID: "s", Adapter: "reads", TranscriptPath: "/t/s", Metrics: &session.SessionMetrics{
+			PassAccess: &access.Pass{Calls: []access.Call{{ID: fmt.Sprint(n), Tool: "Read", At: r.now,
+				Targets: []access.Target{{Area: access.File, Name: fmt.Sprintf("/w/%d", n%5), Use: []access.Use{access.Read, access.Write}[n%2], Source: access.FromToolCall}}}}},
+		}}
+	}
+	const passes = 300
+	r.Observe(pass(0))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := 1; n < passes; n++ {
+			r.Observe(pass(n))
+		}
+	}()
+	asked := 0
+	for running := true; running; asked++ {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		doc, ok := r.Document([]string{"s"}, true, unknown)
+		if _, err := json.Marshal(doc); err != nil || !ok {
+			t.Fatalf("ok %v, error %v", ok, err)
+		}
+	}
+	if got := r.calls("s"); got != passes || asked < 2 {
+		t.Errorf("%d calls after %d answers, want %d calls and answers in between", got, asked, passes)
 	}
 }

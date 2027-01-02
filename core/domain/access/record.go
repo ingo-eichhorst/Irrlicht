@@ -2,6 +2,8 @@ package access
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"time"
 )
@@ -47,7 +49,7 @@ type Record struct {
 	Tools   map[string]*Tally   `json:"tools,omitempty"`
 	Areas   map[Area]*AreaTally `json:"areas,omitempty"`
 	Entries []*Entry            `json:"entries,omitempty"`
-	// Open are calls whose decision has not been seen.
+	// Open are calls whose decision has not been seen, by the key of their id.
 	Open []Call `json:"open,omitempty"`
 }
 
@@ -163,7 +165,7 @@ func (r *Record) call(c Call, now time.Time) bool {
 	if c.At.IsZero() {
 		c.At = now
 	}
-	c.Tool = ToolName(c.Tool)
+	c.ID, c.Tool = callKey(c.ID), ToolName(c.Tool)
 	if c.ID != "" && slices.ContainsFunc(r.Open, func(o Call) bool { return o.ID == c.ID }) {
 		return false // the same call on a second line
 	}
@@ -198,8 +200,19 @@ func (r *Record) call(c Call, now time.Time) bool {
 	return true
 }
 
+// callKey stands for the id of a call. An id comes from outside and could be any
+// text, and it is stored, so a hash of it is.
+func callKey(id string) string {
+	if id == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:8])
+}
+
 func (r *Record) decide(d Decision) bool {
-	i := slices.IndexFunc(r.Open, func(c Call) bool { return c.ID == d.ID })
+	key := callKey(d.ID)
+	i := slices.IndexFunc(r.Open, func(c Call) bool { return c.ID == key })
 	if i < 0 {
 		return false
 	}

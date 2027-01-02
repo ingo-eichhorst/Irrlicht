@@ -230,6 +230,29 @@ func TestRecord_Document(t *testing.T) {
 	}
 }
 
+// The id of a call and the name of a tool come from outside, so either could be a
+// text. Two reads of one call still have to meet.
+func TestRecord_KeepsNoTextAsIDOrTool(t *testing.T) {
+	const id = "MARK mail a@b.example"
+	r := newTestRecord()
+	for _, c := range []Call{{ID: id, Tool: "/home/MARK/notes.txt", At: at(1)}, {ID: id, Tool: "Read", At: at(1)}, {ID: id + "2", Tool: "Read", At: at(2)}} {
+		r.Add(&Pass{Calls: []Call{c}}, at(100))
+	}
+	if got := asJSON(t, r); strings.Contains(got, "MARK") {
+		t.Fatalf("a text is kept: %s", got)
+	}
+	if r.Calls.Total != 2 || r.Tools["other"].Count != 1 {
+		t.Errorf("calls %+v tools %s, want the repeated id to count once", r.Calls, asJSON(t, r.Tools))
+	}
+	var again Record
+	if err := json.Unmarshal([]byte(asJSON(t, r)), &again); err != nil {
+		t.Fatal(err)
+	}
+	if !again.Add(&Pass{Decisions: []Decision{{ID: id, Known: true}}}, at(100)) || again.Tools["other"].Allowed != 1 {
+		t.Errorf("a decision does not find its call after a restart: %s", asJSON(t, again))
+	}
+}
+
 // An answer is written out after the lock on the record is released, so it must
 // share nothing with it: reading a map while another goroutine writes it ends the
 // whole daemon.

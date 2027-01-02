@@ -677,6 +677,8 @@ customer, and the name of a secret says where to look.
   web addresses have, such as `=` or `?`, is not taken for a file
   (`core/domain/access/command.go:220`). A test puts a marker word in the other
   places (`TestAddCommand_ContentIsNeverAName`, `core/domain/access/command_test.go:268`).
+  The id of a call is kept as a hash, and a tool's name only when it looks like one
+  (`TestRecord_KeepsNoTextAsIDOrTool`, `core/domain/access/record_test.go:235`).
 - A real daemon is run with a marker word in each text and in each name. The texts
   are nowhere in the record, and the names are in no other route, stored file, log
   or diagnostics bundle (`TestAccessRecord`,
@@ -687,7 +689,7 @@ customer, and the name of a secret says where to look.
   `core/cmd/irrlichd/access_live_daemon_test.go:314`).
 - Taking a permission back deletes what it allowed at once, and a record is
   deleted 30 days after the session's last access
-  (`core/application/services/access_recorder_test.go:103`, line 291).
+  (`core/application/services/access_recorder_test.go:104`, line 292).
 - It is never in a message to a relay, and only programs on this machine can ask
   for it (T1).
 

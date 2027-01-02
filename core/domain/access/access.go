@@ -180,7 +180,7 @@ func cleanHost(h string) string {
 	return h
 }
 
-var toolName = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,128}$`)
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 // ToolName is name when it looks like the name of a tool, else "other": an agent
 // can ask for a tool that does not exist, by any text.
