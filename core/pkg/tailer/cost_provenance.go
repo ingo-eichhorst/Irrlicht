@@ -25,10 +25,22 @@ func (p *costProvenance) bucket(model string, tokens int64, priced bool) {
 		p.usedTable = true
 		return
 	}
+	p.addUnpriced(model)
+}
+
+func (p *costProvenance) addUnpriced(name string) {
 	if p.unpriced == nil {
 		p.unpriced = make(map[string]bool)
 	}
-	p.unpriced[model] = true
+	p.unpriced[name] = true
+}
+
+// noteUnpricedCacheWrites names model's cache writes as unpriced when it is a
+// priced model whose table entry has no rate for them (#2374).
+func (t *TranscriptTailer) noteUnpricedCacheWrites(p *costProvenance, model string, written int64) {
+	if written > 0 && t.capacityMgr != nil && t.capacityMgr.LacksCacheWritePrice(model) {
+		p.addUnpriced(model + session.UnpricedCacheWrites)
+	}
 }
 
 // publishCostProvenance writes the pass's provenance onto t.metrics:

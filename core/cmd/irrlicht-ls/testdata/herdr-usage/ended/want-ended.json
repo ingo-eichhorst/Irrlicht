@@ -31,14 +31,20 @@
           "cost": {
             "usd": 0.01,
             "pricing_source": "litellm@2026-12-20"
-          }
+          },
+          "plan_share": null
         }
       ],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "ended_at": "2026-11-21T11:55:00Z",
       "unavailable": {
+        "account_ref": "the session has ended, and Irrlicht does not keep its account",
         "active_seconds": "Irrlicht does not record per-session active time",
-        "rate_limit": "the session has ended, and Irrlicht does not keep its rate-limit snapshot"
+        "plan_share": "the session has ended, and Irrlicht does not keep its plan share",
+        "rate_limit": "the session has ended, and Irrlicht does not keep its rate-limit snapshot",
+        "subagents.0.plan_share": "the session has ended, and Irrlicht does not keep its plan share"
       }
     }
   ]

@@ -1,0 +1,186 @@
+{
+  "groups": [
+    {
+      "name": "demo",
+      "agents": [
+        {
+          "session_id": "plan-priced",
+          "state": "working",
+          "adapter": "claude-code",
+          "first_seen": 1795258800,
+          "launcher": {
+            "herdr_pane_id": "w1:p1"
+          },
+          "plan_usage": {
+            "provider": "anthropic",
+            "account_ref": "acct-a",
+            "month_share": 0.0125,
+            "days": [
+              {
+                "day": "2026-11-21",
+                "share": 0.0125
+              }
+            ],
+            "uncovered_usd": 0.5,
+            "cost_usd": 1.75
+          },
+          "metrics": {
+            "elapsed_seconds": 60,
+            "model_name": "claude-sonnet-4-5",
+            "cum_input_tokens": 10,
+            "cum_output_tokens": 20,
+            "estimated_cost_usd": 4,
+            "pricing_source": "litellm@2026-11-20",
+            "usage_coverage": {
+              "token_types": [
+                "input",
+                "output",
+                "cache_read",
+                "cache_write"
+              ],
+              "excludes_subagents": true
+            },
+            "rate_limit": {
+              "sampled_at": 1795262000,
+              "provider": "anthropic",
+              "confirmed_account_ref": "acct-a",
+              "attribution_quality": "confirmed",
+              "windows": [
+                {
+                  "used_percent": 12,
+                  "window_minutes": 300,
+                  "resets_at": 1795270000
+                }
+              ]
+            }
+          },
+          "children": [
+            {
+              "session_id": "plan-child",
+              "parent_session_id": "plan-priced",
+              "state": "ready",
+              "adapter": "claude-code",
+              "first_seen": 1795258900,
+              "plan_usage": {
+                "provider": "anthropic",
+                "account_ref": "acct-a",
+                "month_share": 0.001,
+                "cost_usd": 0.1
+              },
+              "metrics": {
+                "elapsed_seconds": 5,
+                "cum_input_tokens": 1,
+                "estimated_cost_usd": 0.01,
+                "pricing_source": "litellm@2026-11-20",
+                "usage_coverage": {
+                  "token_types": [
+                    "input",
+                    "output",
+                    "cache_read",
+                    "cache_write"
+                  ],
+                  "excludes_subagents": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "session_id": "plan-unpriced-email",
+          "state": "ready",
+          "adapter": "codex",
+          "first_seen": 1795258700,
+          "launcher": {
+            "herdr_pane_id": "w1:p1"
+          },
+          "plan_usage": {
+            "provider": "openai",
+            "account_ref": "who@example.com",
+            "month_share": 0.02
+          },
+          "metrics": {
+            "elapsed_seconds": 60,
+            "model_name": "gpt-5.6",
+            "cum_input_tokens": 10,
+            "cum_output_tokens": 20,
+            "estimated_cost_usd": 1,
+            "pricing_source": "litellm@2026-11-20",
+            "usage_coverage": {
+              "token_types": [
+                "input",
+                "output",
+                "cache_read",
+                "cache_write"
+              ],
+              "excludes_subagents": true
+            },
+            "rate_limit": {
+              "sampled_at": 1795262000,
+              "provider": "openai",
+              "confirmed_account_ref": "who@example.com",
+              "attribution_quality": "confirmed",
+              "windows": [
+                {
+                  "used_percent": 3,
+                  "window_minutes": 10080,
+                  "resets_at": 1795300000
+                }
+              ]
+            }
+          }
+        },
+        {
+          "session_id": "plan-account-changed",
+          "state": "working",
+          "adapter": "claude-code",
+          "first_seen": 1795258600,
+          "launcher": {
+            "herdr_pane_id": "w1:p1"
+          },
+          "plan_usage": {
+            "provider": "anthropic",
+            "account_ref": "acct-a",
+            "month_share": 0.0125,
+            "days": [
+              {
+                "day": "2026-11-21",
+                "share": 0.0125
+              }
+            ],
+            "uncovered_usd": 0.5,
+            "cost_usd": 1.75
+          },
+          "metrics": {
+            "elapsed_seconds": 60,
+            "model_name": "claude-sonnet-4-5",
+            "cum_input_tokens": 10,
+            "cum_output_tokens": 20,
+            "estimated_cost_usd": 4,
+            "pricing_source": "litellm@2026-11-20",
+            "usage_coverage": {
+              "token_types": [
+                "input",
+                "output",
+                "cache_read",
+                "cache_write"
+              ],
+              "excludes_subagents": true
+            },
+            "rate_limit": {
+              "sampled_at": 1795262000,
+              "provider": "anthropic",
+              "attribution_quality": "confirmed",
+              "windows": [
+                {
+                  "used_percent": 12,
+                  "window_minutes": 300,
+                  "resets_at": 1795270000
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -13,7 +13,8 @@ import (
 // a session with no tokens yet records neither.
 func TestPriceSession_RecordsCostProvenance(t *testing.T) {
 	cm := capacity.NewForTest(map[string]capacity.ModelCapacity{
-		"priced-model": {ContextWindow: 1000, Pricing: &capacity.ModelPricing{InputPerMTok: 2}},
+		"priced-model":   {ContextWindow: 1000, Pricing: &capacity.ModelPricing{InputPerMTok: 2}},
+		"no-write-price": {ContextWindow: 1000, Pricing: &capacity.ModelPricing{InputPerMTok: 2, CacheCreationPerMTok: 2, CacheCreationUnpriced: true}},
 	})
 
 	priced := &session.SessionMetrics{ModelName: "priced-model", CumInputTokens: 1_000_000}
@@ -27,6 +28,12 @@ func TestPriceSession_RecordsCostProvenance(t *testing.T) {
 	priceSession(cm, "gpt-5.6-luna", unpriced)
 	if unpriced.PricingSource != "" || !reflect.DeepEqual(unpriced.UnpricedModels, []string{"gpt-5.6-luna"}) {
 		t.Errorf("unpriced: source %q, unpriced %q; want none and [gpt-5.6-luna]", unpriced.PricingSource, unpriced.UnpricedModels)
+	}
+
+	writes := &session.SessionMetrics{ModelName: "no-write-price", CumInputTokens: 500, CumCacheCreationTokens: 1}
+	priceSession(cm, "no-write-price", writes)
+	if writes.PricingSource != "litellm" || !reflect.DeepEqual(writes.UnpricedModels, []string{"no-write-price (cache writes)"}) {
+		t.Errorf("cache writes without a price: source %q, unpriced %q; want litellm and them", writes.PricingSource, writes.UnpricedModels)
 	}
 
 	empty := &session.SessionMetrics{ModelName: "priced-model"}

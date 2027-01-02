@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "pane_id": "w1:p1",
+  "sampled_at": "2026-11-21T12:00:00Z",
+  "sessions": [
+    {
+      "session_id": "plan-account-changed",
+      "adapter": "claude-code",
+      "model": "claude-sonnet-4-5",
+      "tokens": {
+        "input": 10,
+        "output": 20,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "cost": {
+        "usd": 4,
+        "pricing_source": "litellm@2026-11-20"
+      },
+      "elapsed_seconds": 60,
+      "active_seconds": null,
+      "subagents": [],
+      "rate_limit": {
+        "provider": "anthropic",
+        "plan_type": null,
+        "attribution_quality": "confirmed",
+        "windows": [
+          {
+            "window_minutes": 300,
+            "used_percent": 12,
+            "resets_at": "2026-11-21T14:06:40Z"
+          }
+        ]
+      },
+      "account_ref": null,
+      "plan_share": {
+        "month_percent": 1.25,
+        "usd": 1.25,
+        "uncovered_usd": 0.5
+      },
+      "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
+        "active_seconds": "Irrlicht does not record per-session active time"
+      }
+    },
+    {
+      "session_id": "plan-priced",
+      "adapter": "claude-code",
+      "model": "claude-sonnet-4-5",
+      "tokens": {
+        "input": 10,
+        "output": 20,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "cost": {
+        "usd": 4,
+        "pricing_source": "litellm@2026-11-20"
+      },
+      "elapsed_seconds": 60,
+      "active_seconds": null,
+      "subagents": [
+        {
+          "session_id": "plan-child",
+          "tokens": {
+            "input": 1,
+            "output": 0,
+            "cache_read": 0,
+            "cache_write": 0
+          },
+          "cost": {
+            "usd": 0.01,
+            "pricing_source": "litellm@2026-11-20"
+          },
+          "plan_share": {
+            "month_percent": 0.1,
+            "usd": 0.1,
+            "uncovered_usd": 0
+          }
+        }
+      ],
+      "rate_limit": {
+        "provider": "anthropic",
+        "plan_type": null,
+        "attribution_quality": "confirmed",
+        "windows": [
+          {
+            "window_minutes": 300,
+            "used_percent": 12,
+            "resets_at": "2026-11-21T14:06:40Z"
+          }
+        ]
+      },
+      "account_ref": "anthropic:36f6dc10ea966cde",
+      "plan_share": {
+        "month_percent": 1.25,
+        "usd": 1.25,
+        "uncovered_usd": 0.5
+      },
+      "unavailable": {
+        "active_seconds": "Irrlicht does not record per-session active time"
+      }
+    },
+    {
+      "session_id": "plan-unpriced-email",
+      "adapter": "codex",
+      "model": "gpt-5.6",
+      "tokens": {
+        "input": 10,
+        "output": 20,
+        "cache_read": 0,
+        "cache_write": 0
+      },
+      "cost": {
+        "usd": 1,
+        "pricing_source": "litellm@2026-11-20"
+      },
+      "elapsed_seconds": 60,
+      "active_seconds": null,
+      "subagents": [],
+      "rate_limit": {
+        "provider": "openai",
+        "plan_type": null,
+        "attribution_quality": "confirmed",
+        "windows": [
+          {
+            "window_minutes": 10080,
+            "used_percent": 3,
+            "resets_at": "2026-11-21T22:26:40Z"
+          }
+        ]
+      },
+      "account_ref": null,
+      "plan_share": {
+        "month_percent": 2,
+        "usd": null,
+        "uncovered_usd": 0
+      },
+      "unavailable": {
+        "account_ref": "the account id holds an email address, which Irrlicht does not pass on",
+        "active_seconds": "Irrlicht does not record per-session active time",
+        "plan_share.usd": "no price is entered for this plan in Irrlicht"
+      }
+    }
+  ]
+}

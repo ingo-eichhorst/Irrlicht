@@ -10,18 +10,21 @@ func (p *Parser) applyCumulativeContribution(cumBreakdown *tailer.UsageBreakdown
 	if cumBreakdown == nil {
 		return
 	}
-	// Split the growth of the whole prompt (net input plus cached) rather than
-	// diffing each bucket. A cursor persisted before cached_input_tokens was
-	// read (#2233) holds the whole prompt in Input and 0 in CacheRead; bucket
-	// diffs against it would drop new input and count old cached tokens again.
-	prompt := max(0, cumBreakdown.Input+cumBreakdown.CacheRead-p.cursor.Input-p.cursor.CacheRead)
+	// Split the growth of the whole prompt (net input, cache reads and cache
+	// writes) rather than diffing each bucket. A cursor persisted before
+	// cached_input_tokens was read (#2233) holds the whole prompt in Input and 0
+	// in CacheRead; bucket diffs against it would drop new input and count old
+	// cached tokens again. The same goes for cache writes (#2374).
+	prompt := max(0, promptTokens(*cumBreakdown)-promptTokens(p.cursor))
 	cached := min(prompt, max(0, cumBreakdown.CacheRead-p.cursor.CacheRead))
+	written := min(prompt-cached, max(0, cumBreakdown.CacheCreation5m-p.cursor.CacheCreation5m))
 	delta := tailer.UsageBreakdown{
-		Input:     prompt - cached,
-		Output:    max(0, cumBreakdown.Output-p.cursor.Output),
-		CacheRead: cached,
+		Input:           prompt - cached - written,
+		Output:          max(0, cumBreakdown.Output-p.cursor.Output),
+		CacheRead:       cached,
+		CacheCreation5m: written,
 	}
-	if delta.Input > 0 || delta.Output > 0 || delta.CacheRead > 0 {
+	if delta.Total() > 0 {
 		ev.Contribution = &tailer.PerTurnContribution{
 			Model: ev.ModelName,
 			Usage: delta,
@@ -29,6 +32,11 @@ func (p *Parser) applyCumulativeContribution(cumBreakdown *tailer.UsageBreakdown
 		p.cursor = *cumBreakdown
 	}
 	ev.CumulativeTokens = ev.Tokens
+}
+
+// promptTokens is the whole input of u: Codex's input_tokens.
+func promptTokens(u tailer.UsageBreakdown) int64 {
+	return u.Input + u.CacheRead + u.CacheCreation5m
 }
 
 // extractCodexMetadata extracts model, context window, and token info from Codex events.
@@ -118,9 +126,10 @@ func extractCodexInfoMetadata(info map[string]interface{}) (tokens *tailer.Token
 }
 
 // GetParserLedger implements tailer.ParserStateProvider. Saves the cumulative
-// total_token_usage cursor so per-turn deltas are computed correctly after restart.
+// total_token_usage cursor so per-turn deltas are computed correctly after
+// restart, and what was not counted up to it.
 func (p *Parser) GetParserLedger() tailer.ParserLedger {
-	return tailer.ParserLedger{CumCursor: &p.cursor}
+	return tailer.ParserLedger{CumCursor: &p.cursor, UsageGaps: &p.gaps}
 }
 
 // SetParserLedger implements tailer.ParserStateProvider. Restores the cursor
@@ -129,10 +138,17 @@ func (p *Parser) SetParserLedger(l tailer.ParserLedger) {
 	if l.CumCursor != nil {
 		p.cursor = *l.CumCursor
 	}
+	if l.UsageGaps != nil {
+		p.gaps = *l.UsageGaps
+	} else {
+		// From before the gaps were kept: nobody looked for cache writes then.
+		p.gaps = tailer.UsageGaps{CacheWrites: p.cursor.Total() > 0}
+	}
 }
 
 // extractOpenAIUsageBreakdown parses an OpenAI-style usage map into a UsageBreakdown,
-// including the cached share of the input for accurate cache-hit pricing.
+// including the cached share of the input for accurate cache-hit pricing and the
+// share written to the cache, which has a price of its own.
 func extractOpenAIUsageBreakdown(usage map[string]interface{}) *tailer.UsageBreakdown {
 	bd := &tailer.UsageBreakdown{}
 	hasData := false
@@ -163,6 +179,10 @@ func extractOpenAIUsageBreakdown(usage map[string]interface{}) *tailer.UsageBrea
 
 	if !hasData {
 		return nil
+	}
+	if v, ok := usage[cacheWriteField].(float64); ok && v > 0 {
+		bd.CacheCreation5m = min(int64(v), bd.Input)
+		bd.Input -= bd.CacheCreation5m
 	}
 	return bd
 }

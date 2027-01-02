@@ -337,6 +337,9 @@ func priceSession(cm *capacity.CapacityManager, rawModel string, m *session.Sess
 	}
 	if priced {
 		m.PricingSource = cm.PriceTableSource()
+		if m.CumCacheCreationTokens > 0 && cm.LacksCacheWritePrice(m.ModelName) {
+			m.UnpricedModels = []string{rawModel + session.UnpricedCacheWrites}
+		}
 		return
 	}
 	m.UnpricedModels = []string{rawModel}

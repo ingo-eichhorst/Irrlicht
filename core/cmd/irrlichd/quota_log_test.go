@@ -237,10 +237,13 @@ func TestInitQuotaLog_ReportsAFailure(t *testing.T) {
 		t.Errorf("log = %v, want none", log)
 	}
 	requireOneError(t, logger, "quota log: ")
-	polls, sessions := &fakeQuotaSource{}, &fakeQuotaSource{}
-	connectQuotaLog(log, logger, polls, sessions)
-	if polls.record != nil || sessions.record != nil {
-		t.Error("there is a recorder without a log")
+	// The account windows still get every reading (#2374).
+	polls, sessions, used := &fakeQuotaSource{}, &fakeQuotaSource{}, 0
+	connectQuotaReaders(log, func(*session.RateLimitSnapshot) { used++ }, logger, polls, sessions)
+	polls.record(&session.RateLimitSnapshot{})
+	sessions.record(&session.RateLimitSnapshot{})
+	if used != 2 || len(logger.errors) != 1 {
+		t.Errorf("without a log %d of 2 readings arrived, and the errors are %q", used, logger.errors)
 	}
 }
 
@@ -251,11 +254,12 @@ func (s *fakeQuotaSource) SetQuotaRecorder(r services.QuotaRecorder) { s.record 
 // Both sources are needed: a session does not see an unchanged poll, and the
 // polls do not see Claude Code and Codex. main.go hands over both, or does not
 // compile.
-func TestConnectQuotaLog_StoresFromBothSources(t *testing.T) {
+func TestConnectQuotaReaders_StoresFromBothSources(t *testing.T) {
 	log, stateDir := openTestQuotaLog(t)
 	logger := &capturingLogger{}
 	polls, sessions := &fakeQuotaSource{}, &fakeQuotaSource{}
-	connectQuotaLog(log, logger, polls, sessions)
+	used := 0
+	connectQuotaReaders(log, func(*session.RateLimitSnapshot) { used++ }, logger, polls, sessions)
 	for i, s := range []*fakeQuotaSource{polls, sessions} {
 		if s.record == nil {
 			t.Fatalf("source %d got no recorder", i)
@@ -265,8 +269,8 @@ func TestConnectQuotaLog_StoresFromBothSources(t *testing.T) {
 			Windows: []session.RateLimitWindow{{UsedPercent: float64(10 + i), WindowMinutes: 300}},
 		})
 	}
-	if got, want := storedQuota(t, stateDir), `p "" 10% false, p "" 11% false`; got != want {
-		t.Errorf("the log holds [%s], want [%s]", got, want)
+	if got, want := storedQuota(t, stateDir), `p "" 10% false, p "" 11% false`; got != want || used != 2 {
+		t.Errorf("the log holds [%s], want [%s]; the account windows got %d of 2 readings", got, want, used)
 	}
 
 	// A reading that cannot be stored is reported.

@@ -34,8 +34,8 @@ func accountUsage(m *session.SessionMetrics, r nullReasons) (tokenCounts, usageC
 	return tokensOf(m, r), costOf(m, r)
 }
 
-// tokensOf prints a counted token type, and nulls one the adapter does not
-// declare, does not read, or whose turns went uncounted.
+// tokensOf prints a counted token type, and nulls one that the adapter does not
+// declare, that it does not read in this session, or whose turns went uncounted.
 func tokensOf(m *session.SessionMetrics, r nullReasons) tokenCounts {
 	var tokens tokenCounts
 	cov := m.UsageCoverage
@@ -47,7 +47,7 @@ func tokensOf(m *session.SessionMetrics, r nullReasons) tokenCounts {
 		case m.TokensUnobserved:
 			r.into[key] = "some turns reported only a provider cost, and their tokens were not counted"
 		case !cov.Observes(f.typ):
-			r.into[key] = fmt.Sprintf("the %s adapter does not read %s tokens from the agent's usage record", r.adapter, f.name)
+			r.into[key] = fmt.Sprintf("the usage Irrlicht reads of this %s session has no complete count of %s tokens", r.adapter, f.name)
 		default:
 			v := f.value(m)
 			*f.slot(&tokens) = &v
@@ -90,7 +90,7 @@ func unvouchedCost(m *session.SessionMetrics, adapter string) string {
 	case fromTable && cov == nil:
 		return fmt.Sprintf("priced from token counts the %s adapter does not declare", adapter)
 	case fromTable && !cov.ObservesAll():
-		return fmt.Sprintf("priced from only the token types the %s adapter reads", adapter)
+		return fmt.Sprintf("priced without a complete count of every token type of this %s session", adapter)
 	}
 	return ""
 }

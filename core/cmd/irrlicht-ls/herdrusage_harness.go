@@ -44,7 +44,9 @@ func harnessUsageFor(s *session.SessionState, subs []*session.SessionState) harn
 
 	u.ElapsedSeconds = elapsedOf(m, u.Unavailable)
 	u.Unavailable["active_seconds"] = "Irrlicht does not record per-session active time"
-	u.RateLimit = rateLimitFor(m, u.Unavailable)
+	u.RateLimit = rateLimitFor(s, u.Unavailable)
+	u.AccountRef = accountRefOf(s, u.Unavailable)
+	u.PlanShare = planShareOf(s, "", u.Unavailable)
 	return u
 }
 
@@ -54,12 +56,12 @@ func excludesSubagents(m *session.SessionMetrics) bool {
 	return m != nil && m.UsageCoverage != nil && m.UsageCoverage.ExcludesSubagents
 }
 
-// rateLimitFor maps m's quota snapshot, or records why there is none.
-func rateLimitFor(m *session.SessionMetrics, unavailable map[string]string) *rateLimit {
-	if m != nil && m.RateLimit != nil {
+// rateLimitFor maps s's quota snapshot, or records why there is none.
+func rateLimitFor(s *session.SessionState, unavailable map[string]string) *rateLimit {
+	if m := s.Metrics; m != nil && m.RateLimit != nil {
 		return rateLimitOf(m.RateLimit)
 	}
-	unavailable["rate_limit"] = "no rate-limit snapshot observed for this session"
+	unavailable["rate_limit"] = whyMissing(s, "rate-limit snapshot", "no rate-limit snapshot observed for this session")
 	return nil
 }
 
@@ -81,7 +83,7 @@ func subagentsOf(subs []*session.SessionState, excludes bool, unavailable map[st
 		if hasKids[c.SessionID] && !excludes {
 			tokens, cost = withheld(reasons)
 		}
-		out = append(out, subagentUsage{SessionID: c.SessionID, Tokens: tokens, Cost: cost})
+		out = append(out, subagentUsage{SessionID: c.SessionID, Tokens: tokens, Cost: cost, PlanShare: planShareOf(c, reasons.prefix, unavailable)})
 	}
 	return out
 }

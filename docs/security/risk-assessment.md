@@ -92,7 +92,7 @@ L medium, I high.
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:209` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:210` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -122,6 +122,17 @@ L medium, I high.
 - Changing a plan price is refused the same way, for other machines and for
   requests from other sites: `core/cmd/irrlichd/plan_prices.go:45`
   (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:120`).
+- How full the accounts are, and which sessions used them, is told only to this
+  machine: `core/cmd/irrlichd/accounts.go:15`
+  (`TestAccountsRouteAnswersLoopbackOnly`, `core/cmd/irrlichd/accounts_live_test.go:101`),
+  and only while the user's permission for it stands, which the daemon checks on
+  every request: `core/adapters/inbound/accounts/handler.go:23` (`TestHandler`,
+  `core/adapters/inbound/accounts/handler_test.go:13`; `TestDaemonAnswersAccounts`,
+  `core/cmd/irrlichd/accounts_live_test.go:44`). `grant-all` does not grant it. An
+  account is named by a part of a SHA-256 of its id, and not at all when the id
+  holds an email address: `core/domain/session/account_usage.go:20`
+  (`TestPublicRef`, `core/domain/session/accounts_document_test.go:178`). Who already
+  knows an id can work out its name.
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The

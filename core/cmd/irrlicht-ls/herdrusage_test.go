@@ -45,6 +45,7 @@ func usageEnv(url, pane, socket string) herdrUsageEnv {
 		url:        url,
 		client:     &http.Client{Timeout: 2 * time.Second},
 		now:        usageClock,
+		limit:      herdrOutputLimit,
 	}
 }
 
@@ -94,6 +95,9 @@ func TestHerdrUsage_Goldens(t *testing.T) {
 		{"ended", "ended", "w1:p1", "", "want-ended.json"},
 		{"ended but another one runs", "ended", "w1:p2", "", "want-live.json"},
 		{"ended too long ago", "ended", "w1:p3", "", "want-expired.json"},
+		// The account and the plan share (#2374): with a price and without one,
+		// and an account id that must not be passed on.
+		{"plan", "plan", "w1:p1", "", "want.json"},
 		{"ended on two servers", "ended", "w1:p4", "/tmp/herdr-b/herdr.sock", "want-socket-b.json"},
 	}
 	for _, tc := range cases {

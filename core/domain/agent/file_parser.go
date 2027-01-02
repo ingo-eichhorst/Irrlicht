@@ -3,6 +3,7 @@ package agent
 import (
 	"time"
 
+	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
 )
 
@@ -99,6 +100,13 @@ type SubagentCounter interface {
 // never read it, and the API token cost does not either.
 type BillingEvidencer interface {
 	BillingArrangement() string
+}
+
+// UsageCoverer is an optional refinement on LineParser for an agent whose
+// session files do not all count the same (Codex, issue #2374). The answer
+// stands in for the adapter's own Agent.Usage on this session.
+type UsageCoverer interface {
+	UsageCoverage() *session.UsageCoverage
 }
 
 // QuotaAbsenceObserver is an optional refinement on LineParser for an agent

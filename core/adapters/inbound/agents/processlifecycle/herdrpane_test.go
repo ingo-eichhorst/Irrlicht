@@ -247,3 +247,38 @@ func TestAdoptHerdrPaneTolerNilLauncher(t *testing.T) {
 	useSessionsDir(t, shortTempDir(t))
 	adoptHerdrPane(nil, 1) // must not panic
 }
+
+// Irrlicht offers the accounts permission (#2374) only where herdr is. A server
+// has its socket in its session's directory, and the default one beside them.
+func TestHerdrInstalled(t *testing.T) {
+	for _, tc := range []struct {
+		name, socket string
+		want         bool
+	}{
+		{"nothing of herdr's", "", false},
+		{"a named session", "sessions/work/herdr.sock", true},
+		{"the default session", "herdr.sock", true},
+		{"a session directory without a socket", "sessions/work/other", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			useSessionsDir(t, filepath.Join(home, "sessions"))
+			if tc.socket != "" {
+				path := filepath.Join(home, tc.socket)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := HerdrInstalled(); got != tc.want {
+				t.Errorf("HerdrInstalled = %v, want %v", got, tc.want)
+			}
+			useSessionsDir(t, "")
+			if HerdrInstalled() {
+				t.Error("installed without a home directory")
+			}
+		})
+	}
+}

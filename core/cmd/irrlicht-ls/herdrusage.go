@@ -15,7 +15,6 @@ package main
 // never written as zero.
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,6 +43,8 @@ type usageDoc struct {
 	// Unavailable says why Sessions is empty, under "sessions". A document
 	// that lists a session does not have it.
 	Unavailable map[string]string `json:"unavailable,omitempty"`
+	// Shortened is set when entries were left out to stay within herdr's limit.
+	Shortened *session.LeftOut `json:"shortened,omitempty"`
 }
 
 type harnessUsage struct {
@@ -56,6 +57,9 @@ type harnessUsage struct {
 	ActiveSeconds  *float64        `json:"active_seconds"`
 	Subagents      []subagentUsage `json:"subagents"`
 	RateLimit      *rateLimit      `json:"rate_limit"`
+	// AccountRef names the account as the accounts document does (#2374).
+	AccountRef *string    `json:"account_ref"`
+	PlanShare  *planShare `json:"plan_share"`
 	// EndedAt is when Irrlicht saw the session end (#2374). A session that is
 	// still running does not have it.
 	EndedAt     *string           `json:"ended_at,omitempty"`
@@ -78,6 +82,17 @@ type subagentUsage struct {
 	SessionID string      `json:"session_id"`
 	Tokens    tokenCounts `json:"tokens"`
 	Cost      usageCost   `json:"cost"`
+	PlanShare *planShare  `json:"plan_share"`
+}
+
+// planShare is what a session used of the subscription it runs on (#2369).
+type planShare struct {
+	// MonthPercent is the share in percent of one month of the plan.
+	MonthPercent float64 `json:"month_percent"`
+	// USD is that share at the plan's price.
+	USD *float64 `json:"usd"`
+	// UncoveredUSD is the API token cost the share does not stand for.
+	UncoveredUSD float64 `json:"uncovered_usd"`
 }
 
 type rateLimit struct {
@@ -102,6 +117,7 @@ type herdrUsageEnv struct {
 	warning    string // daemonaddr.ClientConfigWarning, folded into an error line
 	client     *http.Client
 	now        func() time.Time
+	limit      int // bytes of output
 }
 
 // runHerdrUsage writes the usage document to stdout and returns the exit
@@ -135,12 +151,12 @@ func runHerdrUsage(env herdrUsageEnv, stdout, stderr io.Writer) (code int) {
 		fmt.Fprintf(stderr, "irrlicht-ls --herdr-usage: %s\n", oneLine(err.Error()))
 		return 2
 	}
-	out, err := json.MarshalIndent(doc, "", "  ")
+	out, err := fitted(env.limit, doc.entries(), func(n int) any { return doc.without(n) })
 	if err != nil {
 		fmt.Fprintf(stderr, "irrlicht-ls --herdr-usage: %s\n", oneLine(err.Error()))
 		return 1
 	}
-	if _, err := stdout.Write(append(out, '\n')); err != nil {
+	if _, err := stdout.Write(out); err != nil {
 		return 1
 	}
 	return 0
@@ -156,6 +172,7 @@ func defaultHerdrUsageEnv(getenv func(string) string) herdrUsageEnv {
 		warning: daemonaddr.ClientConfigWarning(),
 		client:  &http.Client{Timeout: herdrUsageTimeout},
 		now:     time.Now,
+		limit:   herdrOutputLimit,
 	}
 }
 

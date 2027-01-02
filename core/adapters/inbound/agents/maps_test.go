@@ -343,6 +343,10 @@ func TestParserSeamCensus(t *testing.T) {
 		// sessions, so gaining it is a decision, not a side effect (#2011).
 		{"BillingEvidencer", func(p any) bool { _, ok := p.(agent.BillingEvidencer); return ok },
 			[]string{claudecode.AdapterName, copilot.AdapterName}},
+		// agent.UsageCoverer — read off the live parser in place of the adapter's
+		// own declaration, so gaining it decides which counts are shown (#2374).
+		{"UsageCoverer", func(p any) bool { _, ok := p.(agent.UsageCoverer); return ok },
+			[]string{codex.AdapterName}},
 		// agent.QuotaAbsenceObserver — told by the metrics adapter when a
 		// statusline comes without a quota (#2369).
 		{"QuotaAbsenceObserver", func(p any) bool { _, ok := p.(agent.QuotaAbsenceObserver); return ok },

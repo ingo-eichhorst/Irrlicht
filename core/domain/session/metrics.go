@@ -207,7 +207,8 @@ type SessionMetrics struct {
 	// them ("" for tokens that carried no model name). Non-empty means
 	// EstimatedCostUSD understates the cost. Recomputed on every pass from the
 	// per-model token buckets, so a model the price table learns later drops
-	// out of the list on the next pass.
+	// out of the list on the next pass. A model that is priced except for its
+	// cache writes is listed with UnpricedCacheWrites after its name.
 	UnpricedModels []string `json:"unpriced_models,omitempty"`
 
 	// TokensUnobserved is true when some turn reported a provider cost, which

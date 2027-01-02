@@ -37,6 +37,8 @@ type PlanUsageTracker struct {
 	store outbound.PlanStore
 	log   outbound.Logger
 	now   func() time.Time
+	// onCost takes the cost each session adds on an account (#2374).
+	onCost CostRecorder
 
 	mu       sync.Mutex
 	loadErr  error // set when the stored plans could not be read
@@ -56,9 +58,25 @@ type planAccount struct {
 	rises []planRise
 }
 
+// planRise is one rise of a window: a share of a month here, points of the window
+// in AccountUsageTracker.
 type planRise struct {
 	share float64
 	at    time.Time
+}
+
+// recentRises drops the rises that have waited for a session for too long.
+func recentRises(rises []planRise, now time.Time) []planRise {
+	return slices.DeleteFunc(rises, func(r planRise) bool { return now.Sub(r.at) > planRiseGrace })
+}
+
+// splitRises divides rises among the sessions in costs.
+func splitRises(rises []planRise, costs map[string]float64) map[string]float64 {
+	var share float64
+	for _, r := range rises {
+		share += r.share
+	}
+	return session.SplitPlanShare(share, costs)
 }
 
 type planSession struct {
@@ -103,6 +121,15 @@ func NewPlanUsageTracker(store outbound.PlanStore, log outbound.Logger, now func
 	}
 	return t
 }
+
+// CostRecorder takes usd of API token cost that a session has just added on
+// account.
+type CostRecorder func(state *session.SessionState, account session.PlanAccount, usd float64)
+
+// SetCostRecorder wires what else needs the cost each session adds on an account
+// (#2374). r runs under the tracker's lock and must not call it back. nil (the
+// default) is none. Call before the first Observe.
+func (t *PlanUsageTracker) SetCostRecorder(r CostRecorder) { t.onCost = r }
 
 // Seed takes the stored sessions as starting points, so that what a session
 // adds while the daemon is down still counts as added.
@@ -189,12 +216,15 @@ func (t *PlanUsageTracker) Observe(state *session.SessionState, account session.
 		state.PlanUsage = t.priced(s.usage)
 		return nil
 	}
+	if t.onCost != nil && added > 0 {
+		t.onCost(state, account, added)
+	}
 	a := t.accounts[account]
 	if a == nil {
 		a = &planAccount{costs: map[string]float64{}}
 		t.accounts[account] = a
 	}
-	a.rises = slices.DeleteFunc(a.rises, func(r planRise) bool { return now.Sub(r.at) > planRiseGrace })
+	a.rises = recentRises(a.rises, now)
 	if a.window.Minutes == 0 {
 		// Until the first reading, this one included, there is nothing to take
 		// a share of.
@@ -260,7 +290,7 @@ func (t *PlanUsageTracker) takeReading(a *planAccount, account session.PlanAccou
 	}
 	rl := state.Metrics.RateLimit
 	reading, ok := session.PlanWindowOf(rl)
-	if !ok || (session.PlanAccount{Provider: rl.Provider, Ref: rl.ConfirmedAccountRef}) != account {
+	if !ok || rl.ConfirmedAccount() != account {
 		return
 	}
 	if reading.SampledAt > now.Add(planClockSkew).Unix() || session.ResetTooFarAhead(reading.ResetsAt, now) {
@@ -286,11 +316,7 @@ func (a *planAccount) split() map[string]float64 {
 	if len(a.rises) == 0 || len(a.costs) == 0 {
 		return nil
 	}
-	var share float64
-	for _, r := range a.rises {
-		share += r.share
-	}
-	parts := session.SplitPlanShare(share, a.costs)
+	parts := splitRises(a.rises, a.costs)
 	a.rises = nil
 	clear(a.costs)
 	return parts

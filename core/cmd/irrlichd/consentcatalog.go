@@ -1,6 +1,7 @@
 package main
 
 import (
+	"irrlicht/core/adapters/inbound/accounts"
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/inbound/agents/claudecode"
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
@@ -33,7 +34,9 @@ import (
 // browser-session permission (issue #2012 — the Chrome cookie and Keychain
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
-// egress), and the Antigravity plan quota (issue #2366 — the run of `agy usage`).
+// egress), and the Antigravity plan quota (issue #2366 — the run of `agy usage`),
+// and the accounts document for other local programs (issue #2374 — it reads
+// nothing and answers GET /api/v1/accounts).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -65,7 +68,8 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 	return append(catalog,
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
 		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount),
-		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage))
+		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage),
+		accounts.PermissionDeclaration())
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions

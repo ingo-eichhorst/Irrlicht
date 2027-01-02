@@ -31,7 +31,8 @@
           "cost": {
             "usd": 0.01,
             "pricing_source": "litellm@2026-11-20"
-          }
+          },
+          "plan_share": null
         },
         {
           "session_id": "cc-grandchild-gone",
@@ -44,7 +45,8 @@
           "cost": {
             "usd": 0.001,
             "pricing_source": "litellm@2026-11-20"
-          }
+          },
+          "plan_share": null
         },
         {
           "session_id": "cc-child-live",
@@ -57,13 +59,21 @@
           "cost": {
             "usd": 0.003,
             "pricing_source": "litellm@2026-11-20"
-          }
+          },
+          "plan_share": null
         }
       ],
       "rate_limit": null,
+      "account_ref": null,
+      "plan_share": null,
       "unavailable": {
+        "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
-        "rate_limit": "no rate-limit snapshot observed for this session"
+        "plan_share": "Irrlicht has counted no share of a plan for this session",
+        "rate_limit": "no rate-limit snapshot observed for this session",
+        "subagents.0.plan_share": "the session has ended, and Irrlicht does not keep its plan share",
+        "subagents.1.plan_share": "the session has ended, and Irrlicht does not keep its plan share",
+        "subagents.2.plan_share": "Irrlicht has counted no share of a plan for this session"
       }
     }
   ]

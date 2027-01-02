@@ -167,6 +167,7 @@ func (t *TranscriptTailer) computeCumulativeTokensPriced(pending *PerTurnContrib
 			priced = ok
 		}
 		prov.bucket(model, bd.Total(), priced)
+		t.noteUnpricedCacheWrites(&prov, model, bd.CacheCreation5m+bd.CacheCreation1h)
 		grams, tier := capacity.EstimateCO2Grams(model, bd.Total())
 		co2Grams += grams
 		co2Tier = capacity.WeakerCO2Tier(co2Tier, tier)
@@ -227,5 +228,6 @@ func (t *TranscriptTailer) computeCumulativeTokensLegacy() {
 	}
 	prov.bucket(t.metrics.ModelName,
 		effectiveCumInput+effectiveCumOutput+effectiveCumCacheRead+effectiveCumCacheCreate, priced)
+	t.noteUnpricedCacheWrites(&prov, t.metrics.ModelName, effectiveCumCacheCreate)
 	t.publishCostProvenance(prov)
 }

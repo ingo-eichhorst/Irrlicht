@@ -32,27 +32,32 @@ func manifestField(t *testing.T, manifest, key string) string {
 	return m[1]
 }
 
-// TestHerdrPlugin_ManifestDeclaresTheUsageAction pins the parts of the
-// manifest Factory and herdr depend on: the action id Factory looks for, a
-// pane context, the herdr floor the socket contract was verified on, and the
-// one platform irrlicht-ls ships for.
-func TestHerdrPlugin_ManifestDeclaresTheUsageAction(t *testing.T) {
+// manifestTables returns the manifest's part before its actions, and the table
+// of each action in order: usage, then accounts.
+func manifestTables(t *testing.T) (plugin string, actions []string) {
+	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(pluginDir, "herdr-plugin.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := string(raw)
-	if strings.Count(manifest, "[[actions]]") != 1 {
-		t.Errorf("want exactly one action, got %d", strings.Count(manifest, "[[actions]]"))
+	tables := strings.Split(string(raw), "[[actions]]")
+	if len(tables) != 3 {
+		t.Fatalf("herdr-plugin.toml has %d actions, want usage and accounts", len(tables)-1)
 	}
-	at := strings.Index(manifest, "[[actions]]")
-	if at < 0 {
-		t.Fatal("herdr-plugin.toml has no [[actions]] table")
-	}
-	plugin, action := manifest[:at], manifest[at:]
+	return tables[0], tables[1:]
+}
+
+// TestHerdrPlugin_ManifestDeclaresItsActions pins the parts of the manifest
+// Factory and herdr depend on: the action ids Factory looks for, their contexts
+// (accounts needs no pane), the herdr floor the socket contract was verified on,
+// and the one platform irrlicht-ls ships for.
+func TestHerdrPlugin_ManifestDeclaresItsActions(t *testing.T) {
+	plugin, actions := manifestTables(t)
 	for _, c := range []struct{ section, key, want string }{
-		{action, "id", `"usage"`},
-		{action, "contexts", `["pane"]`},
+		{actions[0], "id", `"usage"`},
+		{actions[0], "contexts", `["pane"]`},
+		{actions[1], "id", `"accounts"`},
+		{actions[1], "contexts", `["global"]`},
 		{plugin, "min_herdr_version", `"0.8.0"`},
 		{plugin, "platforms", `["macos"]`},
 	} {
@@ -62,16 +67,13 @@ func TestHerdrPlugin_ManifestDeclaresTheUsageAction(t *testing.T) {
 	}
 }
 
-// pluginCommand reads the action's command array from the manifest.
-func pluginCommand(t *testing.T) []string {
+// pluginCommand reads the command array of action n from the manifest.
+func pluginCommand(t *testing.T, n int) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(pluginDir, "herdr-plugin.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, actions := manifestTables(t)
 	var argv []string
 	// A TOML array of basic strings is valid JSON.
-	if err := json.Unmarshal([]byte(manifestField(t, string(raw), "command")), &argv); err != nil || len(argv) == 0 {
+	if err := json.Unmarshal([]byte(manifestField(t, actions[n], "command")), &argv); err != nil || len(argv) == 0 {
 		t.Fatalf("command is not a string array: %v", err)
 	}
 	return argv
@@ -87,22 +89,25 @@ func buildIrrlichtLs(t *testing.T) string {
 	return bin
 }
 
-// runPlugin runs the manifest's command with herdr's plugin-action variables
+// runPlugin runs the usage action's command with herdr's plugin-action variables
 // plus extra, and nothing else from this process's environment.
 func runPlugin(t *testing.T, extra ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	return runPluginAction(t, 0, append([]string{"HERDR_PLUGIN_ACTION_ID=usage", "HERDR_PANE_ID=w1:p1"}, extra...)...)
+}
+
+func runPluginAction(t *testing.T, n int, extra ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	root, err := filepath.Abs(pluginDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := pluginCommand(t)
+	argv := pluginCommand(t, n)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append([]string{
 		"HOME=" + t.TempDir(),
 		"HERDR_PLUGIN_ROOT=" + root,
 		"HERDR_PLUGIN_ID=irrlicht-usage",
-		"HERDR_PLUGIN_ACTION_ID=usage",
-		"HERDR_PANE_ID=w1:p1",
 	}, extra...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -189,5 +194,10 @@ func TestHerdrPlugin_FindsIrrlichtLs(t *testing.T) {
 	code, stdout, _ = runPlugin(t, "PATH="+stubDir+":/usr/bin:/bin")
 	if code != 3 || stdout != "stub --herdr-usage\n" {
 		t.Errorf("irrlicht-ls on PATH: exit %d, stdout %q; want the stub's 3 and %q", code, stdout, "stub --herdr-usage\n")
+	}
+	// The accounts action gets no pane from herdr (#2374).
+	code, stdout, _ = runPluginAction(t, 1, "HERDR_PLUGIN_ACTION_ID=accounts", "PATH="+stubDir+":/usr/bin:/bin")
+	if code != 3 || stdout != "stub --herdr-accounts\n" {
+		t.Errorf("accounts action: exit %d, stdout %q; want the stub's 3 and %q", code, stdout, "stub --herdr-accounts\n")
 	}
 }

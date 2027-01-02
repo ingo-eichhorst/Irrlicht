@@ -12,8 +12,11 @@ import (
 )
 
 const (
-	cacheTTL  = 24 * time.Hour
-	cacheFile = "model-capacity-cache.json"
+	cacheTTL = 24 * time.Hour
+	// cacheVersion names what a cache file's entries say. Since v3 they tell a
+	// cache-write rate of 0 from none (ModelPricing.CacheCreationUnpriced).
+	cacheVersion = "remote-v3"
+	cacheFile    = "model-capacity-cache.json"
 )
 
 // liteLLMURL is a var (not const) so tests can redirect fetches to an
@@ -31,12 +34,13 @@ func SetLiteLLMURLForTest(t interface{ Cleanup(func()) }, url string) {
 
 // liteLLMEntry represents a single model entry from LiteLLM's JSON.
 type liteLLMEntry struct {
-	MaxInputTokens              int64   `json:"max_input_tokens"`
-	MaxOutputTokens             int64   `json:"max_output_tokens"`
-	InputCostPerToken           float64 `json:"input_cost_per_token"`
-	OutputCostPerToken          float64 `json:"output_cost_per_token"`
-	CacheReadInputTokenCost     float64 `json:"cache_read_input_token_cost"`
-	CacheCreationInputTokenCost float64 `json:"cache_creation_input_token_cost"`
+	MaxInputTokens          int64   `json:"max_input_tokens"`
+	MaxOutputTokens         int64   `json:"max_output_tokens"`
+	InputCostPerToken       float64 `json:"input_cost_per_token"`
+	OutputCostPerToken      float64 `json:"output_cost_per_token"`
+	CacheReadInputTokenCost float64 `json:"cache_read_input_token_cost"`
+	// CacheCreationInputTokenCost is nil where the entry has none.
+	CacheCreationInputTokenCost *float64 `json:"cache_creation_input_token_cost"`
 	// CacheCreation1hInputTokenCost is the Anthropic ephemeral 1-hour cache write
 	// rate. Absent from most LiteLLM entries; zero means fall back to the 5m rate.
 	CacheCreation1hInputTokenCost float64 `json:"cache_creation_input_token_cost_above_1hr"`
@@ -106,7 +110,7 @@ func parseLiteLLMData(data []byte) (*capacityConfig, error) {
 	}
 
 	config := &capacityConfig{
-		Version:     "remote-v2",
+		Version:     cacheVersion,
 		LastUpdated: time.Now().Format("2006-01-02"),
 		Models:      make(map[string]ModelCapacity),
 	}
@@ -175,15 +179,19 @@ func parseLiteLLMEntry(key string, rawEntry json.RawMessage) (mc ModelCapacity, 
 	// Convert per-token pricing to per-million-token pricing.
 	if entry.InputCostPerToken > 0 || entry.OutputCostPerToken > 0 {
 		p := &ModelPricing{
-			InputPerMTok:         entry.InputCostPerToken * 1_000_000,
-			OutputPerMTok:        entry.OutputCostPerToken * 1_000_000,
-			CacheReadPerMTok:     entry.CacheReadInputTokenCost * 1_000_000,
-			CacheCreationPerMTok: entry.CacheCreationInputTokenCost * 1_000_000,
+			InputPerMTok:     entry.InputCostPerToken * 1_000_000,
+			OutputPerMTok:    entry.OutputCostPerToken * 1_000_000,
+			CacheReadPerMTok: entry.CacheReadInputTokenCost * 1_000_000,
+		}
+		if rate := entry.CacheCreationInputTokenCost; rate != nil {
+			p.CacheCreationPerMTok = *rate * 1_000_000
+		} else if entry.CacheCreation1hInputTokenCost <= 0 {
+			p.withoutCacheWriteRate()
 		}
 		// When LiteLLM publishes the 1h rate, populate both sub-rates.
 		// CacheCreationPerMTok stays equal to the 5m rate as the legacy fallback.
 		if entry.CacheCreation1hInputTokenCost > 0 {
-			p.CacheCreation5mPerMTok = entry.CacheCreationInputTokenCost * 1_000_000
+			p.CacheCreation5mPerMTok = p.CacheCreationPerMTok
 			p.CacheCreation1hPerMTok = entry.CacheCreation1hInputTokenCost * 1_000_000
 		}
 		mc.Pricing = p
@@ -239,7 +247,20 @@ func loadCachedRemoteData() *capacityConfig {
 		return nil
 	}
 
+	if cached.Config.Version != cacheVersion {
+		cached.Config.forgetZeroCacheWriteRates()
+	}
 	return &cached.Config
+}
+
+// forgetZeroCacheWriteRates marks every cache-write rate of 0 as no rate: the
+// file is from before cacheVersion, and does not say which of the two it was.
+func (c *capacityConfig) forgetZeroCacheWriteRates() {
+	for _, m := range c.Models {
+		if p := m.Pricing; p != nil && p.CacheCreationPerMTok == 0 && p.CacheCreation5mPerMTok == 0 && p.CacheCreation1hPerMTok == 0 {
+			p.withoutCacheWriteRate()
+		}
+	}
 }
 
 // saveCachedData writes capacity config to the cache file.
@@ -266,7 +287,8 @@ func saveCachedData(config *capacityConfig) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-// IsCacheStale returns true if the cache doesn't exist or has expired.
+// IsCacheStale returns true if the cache doesn't exist, has expired, or was
+// written by a version whose entries say less (cacheVersion).
 func IsCacheStale() bool {
 	path, err := cachePath()
 	if err != nil {
@@ -283,5 +305,5 @@ func IsCacheStale() bool {
 		return true
 	}
 
-	return time.Since(cached.FetchedAt) > cacheTTL
+	return cached.Config.Version != cacheVersion || time.Since(cached.FetchedAt) > cacheTTL
 }

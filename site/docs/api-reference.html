@@ -437,6 +437,16 @@ curl -X PUT http://127.0.0.1:7837/api/v1/relay/publish \
 curl -X PUT http://127.0.0.1:7837/api/v1/plan-prices \
   -d '{"provider":"anthropic","account_ref":"...","monthly_usd":100}'</code></pre>
 
+      <h3 id="accounts">GET /api/v1/accounts</h3>
+
+      <p>Returns how full the limits of every account are, for a program that wants to know before it starts an agent: <code>schema</code> (<code>1</code>), <code>sampled_at</code> and <code>accounts</code>. Each account has <code>provider</code>, <code>account_ref</code>, <code>plan_type</code>, <code>source</code> (how Irrlicht learned it), for a part of a plan also <code>limit_scope</code> and <code>limit_id</code>, and <code>windows</code>. Each window has <code>window_minutes</code>, sometimes <code>measure</code>, <code>used_percent</code>, <code>resets_at</code>, <code>expired</code>, <code>sampled_at</code>, <code>age_seconds</code>, <code>sessions</code> (the sessions that used it: <code>session_id</code>, <code>parent_session_id</code> for a subagent, and <code>points</code>, percent of the window), <code>sessions_since</code> and <code>unattributed_points</code> (what no session stands for). A value Irrlicht cannot vouch for is <code>null</code>, with the reason in the account&rsquo;s <code>unavailable</code> under the field&rsquo;s path, such as <code>windows.0.used_percent</code>. A window that has ended passes on no figure.</p>
+
+      <p><code>account_ref</code> is a code made from the account&rsquo;s id, the same at all times and on every machine. It is not the id that <code>/api/v1/plan-prices</code> and <code>/api/v1/sessions</code> use. The <a href="https://github.com/ingo-eichhorst/Irrlicht/blob/main/platforms/herdr/irrlicht-usage/README.md" target="_blank" rel="noopener noreferrer">Herdr plugin&rsquo;s README</a> says how the points are worked out and what they cannot tell.</p>
+
+      <p>Answers <code>403</code> until the user grants the permission &ldquo;Tell other programs how full your accounts are&rdquo;. Only an explicit answer grants it, never <code>grant-all</code>. <strong>Loopback only</strong>, and refused for cross-origin browser requests. The daemon asks no provider for it.</p>
+
+      <pre><code>curl http://127.0.0.1:7837/api/v1/accounts | jq</code></pre>
+
       <h3>POST /api/v1/hooks/claudecode</h3>
 
       <p>Receiver for Claude Code hook events (the permission-request integration). Claude Code is configured to POST here on <code>PermissionRequest</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>PostToolUseFailure</code>, <code>PreCompact</code>, <code>Stop</code>, and <code>Notification</code> events; the daemon uses them to surface user-blocking state (permission gates, <code>AskUserQuestion</code> / <code>ExitPlanMode</code> overlays, and blocking <code>Notification</code> dialog types such as <code>permission_prompt</code>), to force <code>working</code> during a manual <code>/compact</code>, and to take <code>Stop</code> as the authoritative turn-done signal. Consent-gated behind the <code>hooks</code> permission &mdash; while pending or denied the payload is dropped with <code>200</code>. The session is keyed off the <code>transcript_path</code> filename, not <code>session_id</code>.</p>
@@ -971,7 +981,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>unpriced_models</code></td>
             <td>[]string</td>
-            <td>Models whose tokens are counted in the <code>cum_*</code> fields but added nothing to <code>estimated_cost_usd</code> because no price is known for them (<code>""</code> for tokens that carried no model name). Non-empty means the cost is understated; absent when every counted token was priced</td>
+            <td>Models whose tokens are counted in the <code>cum_*</code> fields but added nothing to <code>estimated_cost_usd</code> because no price is known for them (<code>""</code> for tokens that carried no model name). An entry that ends in <code>&nbsp;(cache writes)</code> is a model that has a price, but none for its cache writes: those are in the estimate at the price of plain input. Non-empty means the cost is not complete; absent when every counted token was priced</td>
           </tr>
           <tr>
             <td><code>tokens_unobserved</code></td>
@@ -981,7 +991,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>usage_coverage</code></td>
             <td>object</td>
-            <td>The adapter&rsquo;s declaration of what its usage accounting counts: <code>token_types</code> (any of <code>input</code>, <code>output</code>, <code>cache_read</code>, <code>cache_write</code> &mdash; a type missing here is never counted for this adapter, so its <code>cum_*</code> value is 0 by omission, not by measurement) and <code>excludes_subagents</code> (true when the parent&rsquo;s counts are known to exclude its child sessions). Absent when the adapter declares nothing</td>
+            <td>What the usage accounting of this session counts, as its adapter declares it: <code>token_types</code> (any of <code>input</code>, <code>output</code>, <code>cache_read</code>, <code>cache_write</code> &mdash; the <code>cum_*</code> value of a type missing here is 0 by omission or not exact, and no measurement). For Codex it depends on the session: one with usage from before Codex wrote down its cache writes lacks <code>input</code> and <code>cache_write</code>, because its input count can hold them; and <code>excludes_subagents</code> (true when the parent&rsquo;s counts are known to exclude its child sessions). Absent when the adapter declares nothing</td>
           </tr>
           <tr>
             <td><code>completed_turns</code></td>
