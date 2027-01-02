@@ -321,3 +321,167 @@ func TestPiPlanQuota_AGrantedPiSessionShowsItsProvidersWindows(t *testing.T) {
 		})
 	}
 }
+
+// on brings up a daemon with one session on plan, its login stored, and a
+// reading from an earlier run on the session. So a sweep that may show nothing
+// has something to do that the test can see: take that reading away.
+func (plan piPlan) on(t *testing.T) *piPlanDaemon {
+	t.Helper()
+	d := newPiPlanDaemon(t)
+	d.stores("auth.json", plan.login)
+	d.writes(plan.model, piHeader(filepath.Dir(d.transcript)), piModelChange(plan.provider, plan.model), piAnswer(plan.provider, plan.model))
+	st, err := d.repo.Load(piSessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Metrics.RateLimit = &session.RateLimitSnapshot{Provider: st.Metrics.TranscriptProvider,
+		AttributionQuality: session.AttributionQualityConfirmed, Windows: []session.RateLimitWindow{{UsedPercent: 99, WindowMinutes: 300}}}
+	if err := d.repo.Save(st); err != nil {
+		t.Fatal(err)
+	}
+	if d.shown() == "" {
+		t.Fatal("the session does not show the earlier reading; its removal would prove nothing")
+	}
+	return d
+}
+
+// requireSilence: no request was sent and no other host dialled.
+func requireSilence(t *testing.T, standIn *hostStandIn, when string) {
+	t.Helper()
+	if requests, refused := standIn.seen(); len(requests)+len(refused) != 0 {
+		t.Errorf("%s: sent %q, dialled %v; want neither", when, requests, refused)
+	}
+}
+
+// Pi's file has a permission of its own. The stored entry is one that no reader
+// accepts, so reading it before the grant would leave its reason in the log.
+func TestPiPlanQuota_NothingIsReadBeforeItsOwnPermission(t *testing.T) {
+	for name, own := range map[string]string{"zai": zaiaccountapi.NamePi, "kimi-coding": kimiaccountapi.NamePi} {
+		t.Run(name, func(t *testing.T) {
+			plan := map[string]piPlan{"zai": piZaiPlan(t), "kimi-coding": piKimiPlan(t)}[name]
+			plan.login = fmt.Sprintf(`{%q:{"type":"wallet","key":%q}}`, plan.provider, plan.key)
+			standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
+			d := plan.on(t)
+			// The provider's row for Claude Code's settings files covers no file of Pi.
+			if err := d.perms.Answer([]services.PermissionAnswer{{Agent: plan.permission, Permission: agent.AccountAPIPermissionKey, Grant: true}}); err != nil {
+				t.Fatal(err)
+			}
+			d.shows("")
+			if lines := d.log.holding("credential unavailable"); len(lines) != 0 {
+				t.Errorf("Pi's login was read before anyone granted %s: %q", own, lines)
+			}
+			requireSilence(t, standIn, "pending")
+
+			if err := d.perms.Answer([]services.PermissionAnswer{{Agent: own, Permission: agent.AccountAPIPermissionKey, Grant: true}}); err != nil {
+				t.Fatal(err)
+			}
+			d.sweepsUntil("the reason in the log", func() bool { return len(d.log.holding("pi-login-of-an-unknown-kind")) == 1 })
+			requireSilence(t, standIn, "a login of an unknown kind")
+		})
+	}
+}
+
+// Every case shows nothing and leaves one line that names the reason.
+func TestPiPlanQuota_WhatCannotBeReadShowsNothing(t *testing.T) {
+	zai, kimi := piZaiPlan(t), piKimiPlan(t)
+	elsewhere := `{"providers":{"zai":{"baseUrl":"https://proxy.example/v1"}}}`
+	expired := fmt.Sprintf(`{"kimi-coding":{"type":"oauth","access":%q,"refresh":"made-up-refresh","expires":%d}}`, piKimiKey, time.Now().Add(-time.Minute).UnixMilli())
+	for name, tc := range map[string]struct {
+		plan                piPlan
+		login, models, body string
+		status              int
+		reason              string
+		requests            int
+	}{
+		"the address was changed to another host": {zai, zai.login, elsewhere, zai.body, 0, "login-is-used-at-an-address-that-is-not-the-plan-of-zai", 0},
+		"no stored login":                         {zai, `{}`, "", zai.body, 0, "pi-has-no-stored-login", 0},
+		"an expired sign-in":                      {kimi, expired, "", kimi.body, 0, "pi-login-expired", 0},
+		"Z.ai refuses the login":                  {zai, zai.login, "", `{"code":401}`, http.StatusUnauthorized, "401", 1},
+		"Kimi refuses the login":                  {kimi, kimi.login, "", kimiRefusal, http.StatusUnauthorized, "401", 1},
+		"Z.ai answers something else":             {zai, zai.login, "", `{"code":200,"success":true,"data":{"limits":"many"}}`, 0, "zaiaccountapi", 1},
+		"Kimi answers something else":             {kimi, kimi.login, "", `{"usages":7}`, 0, "kimiaccountapi", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			standIn := installHostStandIn(t, tc.plan.host, map[string]string{tc.plan.path: tc.body})
+			standIn.answerWith(tc.status)
+			tc.plan.login = tc.login
+			d := tc.plan.on(t)
+			if tc.models != "" {
+				d.stores("models.json", tc.models)
+			}
+			d.grants(tc.plan.permission, true)
+			d.shows("")
+
+			lines := d.log.holding("no current")
+			if len(lines) != 1 || !strings.Contains(lines[0], tc.reason) {
+				t.Errorf("log = %q, want one line that names %s", lines, tc.reason)
+			}
+			for _, secret := range []string{tc.plan.key, "made-up-refresh"} {
+				if found := d.log.holding(secret); len(found) != 0 {
+					t.Errorf("the log holds a secret: %q", found)
+				}
+			}
+			requests, refused := standIn.seen()
+			if len(requests) != tc.requests || len(refused) != 0 {
+				t.Errorf("requests = %q, other dials = %v; want %d and none", requests, refused, tc.requests)
+			}
+		})
+	}
+}
+
+// The reading follows the provider of the session's model: it goes in the very
+// transcript pass that finds another one, without waiting for a sweep.
+func TestPiPlanQuota_TheReadingFollowsTheProvider(t *testing.T) {
+	plan := piZaiPlan(t)
+	standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
+	d := newPiPlanDaemon(t)
+	d.stores("auth.json", plan.login)
+	d.grants(plan.permission, true)
+
+	// The Codex route is stamped on the session, and has to make way.
+	d.writes(piOpenAIModel, piHeader(filepath.Dir(d.transcript)), piModelChange("openai-codex", piOpenAIModel))
+	if got := d.shown(); got != session.ProviderOpenAI {
+		t.Fatalf("on openai-codex the session shows %q, want the provider alone", got)
+	}
+	d.writes(plan.model, piModelChange(plan.provider, plan.model))
+	d.shows(plan.shown)
+
+	d.writes("claude-haiku-5-5", piModelChange("anthropic", "claude-haiku-5-5"))
+	if got := d.shown(); got != "" {
+		t.Errorf("after the change to another provider the session still shows %q", got)
+	}
+	d.writes(plan.model, piModelChange(plan.provider, plan.model), piAnswer(plan.provider, plan.model))
+	d.shows(plan.shown)
+
+	if requests, _ := standIn.seen(); len(requests) != 1 {
+		t.Errorf("%d requests, want one: the reading was fresh all the time", len(requests))
+	}
+}
+
+// A restarted daemon reads on from where it stopped. It still knows the provider,
+// and polls with a fingerprint of its own.
+func TestPiPlanQuota_SurvivesARestartAndEndsWithTheGrant(t *testing.T) {
+	plan := piKimiPlan(t)
+	standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
+	d := plan.on(t)
+	d.grants(plan.permission, true)
+	d.shows(plan.shown)
+
+	d.start()
+	d.writes("kimi-k2-thinking", piLine{"type": "message", "timestamp": piNow(), "message": map[string]any{
+		"role": "assistant", "model": "kimi-k2-thinking", "stopReason": "stop", "content": []any{}}})
+	if got := d.shown(); got != plan.shown {
+		t.Errorf("after the restart the session shows %q, want %q", got, plan.shown)
+	}
+	d.sweepsUntil("a poll by the restarted daemon", func() bool { requests, _ := standIn.seen(); return len(requests) == 2 })
+
+	d.grants(plan.permission, false)
+	d.shows("")
+	if requests, _ := standIn.seen(); len(requests) != 2 {
+		t.Errorf("%d requests, want none after the revoke", len(requests)-2)
+	}
+	stored, err := os.ReadFile(filepath.Join(d.agentDir, "auth.json"))
+	if err != nil || string(stored) != plan.login {
+		t.Errorf("Pi's login file is %q (%v), want it unchanged", stored, err)
+	}
+}

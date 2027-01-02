@@ -146,3 +146,20 @@ func TestSetProviderRateLimit_CopilotNeedsTheStoredSessionsEvidence(t *testing.T
 		t.Error("the plan was refused on a session Copilot charged")
 	}
 }
+
+// A sweep decides on a session it listed before its request. By the time the
+// answer is there, the transcript may name another provider.
+func TestSetProviderRateLimit_RefusesAReadingOfAProviderTheSessionLeft(t *testing.T) {
+	det, repo, _ := newRateLimitDetector(t)
+	reading := &session.RateLimitSnapshot{Provider: session.ProviderZai, AttributionQuality: session.AttributionQualityConfirmed,
+		Windows: []session.RateLimitWindow{{UsedPercent: 25}}}
+	for id, provider := range map[string]string{"left": session.ProviderOther, "stayed": session.ProviderZai} {
+		_ = repo.Save(&session.SessionState{SessionID: id, Adapter: "pi", Metrics: &session.SessionMetrics{TranscriptProvider: provider}})
+	}
+	if det.SetProviderRateLimit("left", session.ProviderZai, reading) || rateLimitOf(t, repo, "left") != nil {
+		t.Error("the reading was written to a session that has left the provider")
+	}
+	if !det.SetProviderRateLimit("stayed", session.ProviderZai, reading) {
+		t.Error("the reading was refused on a session that is on the provider")
+	}
+}

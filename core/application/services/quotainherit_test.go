@@ -504,3 +504,20 @@ func TestInheritRateLimits_PiIdentityStampDoesNotBlockQuotaDonation(t *testing.T
 		t.Errorf("ProviderForSession(pi) = %q, want %q — donation must not lose the confirmed provider stamp", ProviderForSession(pi), ProviderOpenAI)
 	}
 }
+
+// Issue #2396: a Codex login in auth.json says nothing about a Pi session whose
+// transcript names another provider. On the commit before the fix (59dfd6c07) a
+// Pi session on zai showed the Codex quota. The other two rows are locks.
+func TestInheritRateLimits_PiOnAnotherProviderDoesNotShowTheCodexQuota(t *testing.T) {
+	home := stageAuth(t, map[string]any{
+		".pi/agent/auth.json": map[string]any{"openai-codex": map[string]any{"type": "oauth", "accountId": "acct-shared"}},
+	})
+	for provider, inherits := range map[string]bool{session.ProviderZai: false, session.ProviderOther: false, session.ProviderOpenAI: true, "": true} {
+		pi := emptyWrapper("pi", "pi-1")
+		pi.Metrics.TranscriptProvider = provider
+		InheritRateLimits([]*session.SessionState{donorCodex(1000, 22, "acct-shared"), pi}, home, allowAll)
+		if got := pi.Metrics.RateLimit != nil; got != inherits {
+			t.Errorf("provider %q: shows the Codex quota = %v, want %v", provider, got, inherits)
+		}
+	}
+}
