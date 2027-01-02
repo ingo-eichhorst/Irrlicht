@@ -545,6 +545,22 @@ assert_go_test_goes_red \
   "saves over a file that could not be read"
 
 assert_go_test_goes_red \
+  "one entry for all logins whose account is not confirmed" \
+  "core/application/services/account_usage.go" \
+  $'\tif i := session.LoginOf(logins, read); i >= 0 {\n\t\treturn logins[i].Login, true\n' \
+  $'\tif i := session.LoginOf(logins, read); i >= -1 {\n\t\treturn logins[max(i, 0)].Login, true\n' \
+  "$SERVICES_PKG" "TestAccountUsage_UnconfirmedLoginsStayApart" \
+  "logins listed, want"
+
+assert_go_test_goes_red \
+  "trusting the zeros of a price cache from before they meant something" \
+  "core/pkg/capacity/remote.go" \
+  $'\tif cached.Config.Version != cacheVersion {\n' \
+  $'\tif false && cached.Config.Version != cacheVersion {\n' \
+  "./core/pkg/capacity/" "TestACacheFromBeforeTheFlagKnowsNoZeroRate" \
+  "LacksCacheWritePrice(zero) = false, want true"
+
+assert_go_test_goes_red \
   "the daemon not telling the windows what a session costs" \
   "core/cmd/irrlichd/startup_storage.go" \
   $'\tplanUsage.SetCostRecorder(usage.ObserveCost)\n' \

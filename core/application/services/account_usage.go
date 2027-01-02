@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -98,6 +99,11 @@ func (t *AccountUsageTracker) ObserveReading(s *session.RateLimitSnapshot) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if subject.AccountRef == "" {
+		if subject.Login, ok = t.loginOf(subject, read, now); !ok {
+			return
+		}
+	}
 	a := t.subjects[subject]
 	if a == nil {
 		a = &accountUsage{SubscriptionUsage: session.SubscriptionUsage{QuotaSubject: subject}}
@@ -121,6 +127,27 @@ func (t *AccountUsageTracker) ObserveReading(s *session.RateLimitSnapshot) {
 	if changed || (aged && now.Sub(t.savedAt) >= accountAgeSaveInterval) {
 		t.save(now)
 	}
+}
+
+// loginOf numbers the unconfirmed login that the windows in read are of, a new
+// one when it is none of those known (session.LoginOf). ok is false for a reading
+// of none of them that is over by now: an old session goes on repeating it. The
+// caller holds t.mu.
+func (t *AccountUsageTracker) loginOf(subject session.QuotaSubject, read []session.UsedWindow, now time.Time) (login int, ok bool) {
+	var logins []session.SubscriptionUsage
+	for s, a := range t.subjects {
+		if subject.Login = s.Login; s == subject {
+			logins = append(logins, a.stored())
+		}
+	}
+	if len(logins) == 0 {
+		return 0, true
+	}
+	slices.SortFunc(logins, func(x, y session.SubscriptionUsage) int { return x.Login - y.Login })
+	if i := session.LoginOf(logins, read); i >= 0 {
+		return logins[i].Login, true
+	}
+	return logins[len(logins)-1].Login + 1, slices.ContainsFunc(read, func(w session.UsedWindow) bool { return !w.Over(now.Unix()) })
 }
 
 // ObserveCost takes in usd of API token cost that a session has added on
@@ -272,7 +299,7 @@ func (t *AccountUsageTracker) accounts(now time.Time) []session.SubscriptionUsag
 		key := func(u session.SubscriptionUsage) string {
 			return strings.Join([]string{u.Provider, u.AccountRef, u.Scope, u.ID}, "\x00")
 		}
-		return strings.Compare(key(x), key(y))
+		return cmp.Or(strings.Compare(key(x), key(y)), x.Login-y.Login)
 	})
 	return out
 }

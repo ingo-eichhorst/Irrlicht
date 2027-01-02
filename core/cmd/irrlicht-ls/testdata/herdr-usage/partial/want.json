@@ -85,11 +85,11 @@
       "unavailable": {
         "account_ref": "Irrlicht could not confirm which account this session runs on",
         "active_seconds": "Irrlicht does not record per-session active time",
-        "cost.usd": "priced from only the token types the aider adapter reads",
+        "cost.usd": "priced without a complete count of every token type of this aider session",
         "plan_share": "Irrlicht has counted no share of a plan for this session",
         "rate_limit": "no rate-limit snapshot observed for this session",
-        "tokens.cache_read": "the aider adapter does not read cache_read tokens from the agent's usage record",
-        "tokens.cache_write": "the aider adapter does not read cache_write tokens from the agent's usage record"
+        "tokens.cache_read": "the usage Irrlicht reads of this aider session has no complete count of cache_read tokens",
+        "tokens.cache_write": "the usage Irrlicht reads of this aider session has no complete count of cache_write tokens"
       }
     },
     {

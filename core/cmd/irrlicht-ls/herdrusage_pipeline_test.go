@@ -62,7 +62,7 @@ func newUsagePipeline(t *testing.T) *usagePipeline {
 	// A dated price table. capacity.DefaultCapacityManager reads it
 	// once per process, so nothing else in this package may price first.
 	priceTable := filepath.Join(home, "prices.json")
-	if err := os.WriteFile(priceTable, []byte(`{"fetched_at":"2026-11-20T00:00:00Z","config":{"version":"remote-v2",
+	if err := os.WriteFile(priceTable, []byte(`{"fetched_at":"2026-11-20T00:00:00Z","config":{"version":"remote-v3",
 		"last_updated":"2026-11-20","models":{"claude-sonnet-4-5":{"context_window":200000,
 		"pricing":{"input_per_mtok":3,"output_per_mtok":15,"cache_read_per_mtok":0.3,"cache_creation_per_mtok":3.75}},
 		"gpt-writes-priced":{"context_window":200000,

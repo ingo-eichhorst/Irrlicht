@@ -2,7 +2,11 @@ package capacity
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 // TestLacksCacheWritePrice: no rate in the entry is not a rate of 0 (#2374).
@@ -28,6 +32,53 @@ func TestLacksCacheWritePrice(t *testing.T) {
 	} {
 		if got := cm.LacksCacheWritePrice(name); got != want {
 			t.Errorf("LacksCacheWritePrice(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Writes without a rate are input tokens that nobody discounts or surcharges, so
+// the estimate takes the input rate for them, as it did when the writes were not
+// told apart (#2374).
+func TestUnpricedCacheWritesCostTheInputRate(t *testing.T) {
+	cm := NewForTest(map[string]ModelCapacity{
+		"none": {Pricing: &ModelPricing{InputPerMTok: 5, CacheCreationUnpriced: true}},
+		"zero": {Pricing: &ModelPricing{InputPerMTok: 5}},
+	})
+	for model, want := range map[string]float64{"none": 10, "zero": 0} {
+		if got, _ := cm.PricedCostUSD(Tokens{Model: model, CacheCreation: 2_000_000}); got != want {
+			t.Errorf("PricedCostUSD(%s) = %v, want %v", model, got, want)
+		}
+		if got, _ := cm.PricedCostFromBreakdown(TokenBreakdown{Model: model, CacheCreate5m: 1_000_000, CacheCreate1h: 1_000_000}); got != want {
+			t.Errorf("PricedCostFromBreakdown(%s) = %v, want %v", model, got, want)
+		}
+	}
+}
+
+// A cache file from before the flag says 0 for "no rate" and for "free". It is
+// fetched again, and until that works its zeros are no prices.
+func TestACacheFromBeforeTheFlagKnowsNoZeroRate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.json")
+	t.Setenv("IRRLICHT_MODEL_CAPACITY_CACHE", path)
+	for _, tc := range []struct {
+		version string
+		want    bool // stale, and the 0 is no price
+	}{{"remote-v2", true}, {cacheVersion, false}} {
+		text := fmt.Sprintf(`{"fetched_at":%q,"config":{"version":%q,"models":{
+			"zero":{"pricing":{"input_per_mtok":5,"cache_creation_per_mtok":0}},
+			"priced":{"pricing":{"input_per_mtok":5,"cache_creation_per_mtok":6}},
+			"only-hour":{"pricing":{"input_per_mtok":5,"cache_creation_1h_per_mtok":9}},
+			"no-pricing":{}}}}`, time.Now().Format(time.RFC3339), tc.version)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := IsCacheStale(); got != tc.want {
+			t.Errorf("%s: stale = %v, want %v", tc.version, got, tc.want)
+		}
+		cm := NewForTest(loadCachedRemoteData().Models)
+		for model, want := range map[string]bool{"zero": tc.want, "priced": false, "only-hour": false, "no-pricing": false} {
+			if got := cm.LacksCacheWritePrice(model); got != want {
+				t.Errorf("%s: LacksCacheWritePrice(%s) = %v, want %v", tc.version, model, got, want)
+			}
 		}
 	}
 }

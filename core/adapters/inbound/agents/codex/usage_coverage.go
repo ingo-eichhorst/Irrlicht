@@ -21,9 +21,9 @@ const cacheWriteField = "cache_write_input_tokens"
 // (Parser.UsageCoverage).
 //
 // Subagents: each one writes a session file of its own, and neither file holds
-// the other's tokens. Checked on 2027-01-02 with the numbers of 1,027 local
-// session files: in every one the total is the sum of its own turns. Among them
-// were 17 parents with a subagent's file and 123 subagents, which all start at 0.
+// the other's tokens. Checked on 2027-01-02 with local session files of parents
+// and of subagents: the total in each is the sum of its own turns, and every
+// subagent's starts at 0.
 func usageCoverage() *session.UsageCoverage {
 	return &session.UsageCoverage{TokenTypes: session.TokenTypes(), ExcludesSubagents: true}
 }
@@ -31,7 +31,8 @@ func usageCoverage() *session.UsageCoverage {
 // usageGaps is what the usage a parser has read did not count.
 type usageGaps struct {
 	// cacheWrites: some usage came without cacheWriteField. Codex began to write
-	// it during 2026, and a session from before can go on after it.
+	// it during 2026, and a session from before can go on after it. Such an input
+	// count can hold cache writes, so it cannot be vouched for either.
 	cacheWrites bool
 	// totals: some usage came without total_token_usage. The cached part of such
 	// an input is not read, so none of the counts can be vouched for.
@@ -65,7 +66,9 @@ func (g usageGaps) counted() []session.TokenType {
 	case g.totals:
 		return []session.TokenType{}
 	case g.cacheWrites:
-		return slices.DeleteFunc(session.TokenTypes(), func(t session.TokenType) bool { return t == session.TokenCacheWrite })
+		return slices.DeleteFunc(session.TokenTypes(), func(t session.TokenType) bool {
+			return t == session.TokenCacheWrite || t == session.TokenInput
+		})
 	}
 	return session.TokenTypes()
 }

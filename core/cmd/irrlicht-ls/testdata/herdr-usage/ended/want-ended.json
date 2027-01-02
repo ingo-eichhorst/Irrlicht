@@ -44,7 +44,7 @@
         "active_seconds": "Irrlicht does not record per-session active time",
         "plan_share": "the session has ended, and Irrlicht does not keep its plan share",
         "rate_limit": "the session has ended, and Irrlicht does not keep its rate-limit snapshot",
-        "subagents.0.plan_share": "Irrlicht has counted no share of a plan for this session"
+        "subagents.0.plan_share": "the session has ended, and Irrlicht does not keep its plan share"
       }
     }
   ]

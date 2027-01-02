@@ -12,8 +12,11 @@ import (
 )
 
 const (
-	cacheTTL  = 24 * time.Hour
-	cacheFile = "model-capacity-cache.json"
+	cacheTTL = 24 * time.Hour
+	// cacheVersion names what a cache file's entries say. Since v3 they tell a
+	// cache-write rate of 0 from none (ModelPricing.CacheCreationUnpriced).
+	cacheVersion = "remote-v3"
+	cacheFile    = "model-capacity-cache.json"
 )
 
 // liteLLMURL is a var (not const) so tests can redirect fetches to an
@@ -107,7 +110,7 @@ func parseLiteLLMData(data []byte) (*capacityConfig, error) {
 	}
 
 	config := &capacityConfig{
-		Version:     "remote-v2",
+		Version:     cacheVersion,
 		LastUpdated: time.Now().Format("2006-01-02"),
 		Models:      make(map[string]ModelCapacity),
 	}
@@ -244,7 +247,20 @@ func loadCachedRemoteData() *capacityConfig {
 		return nil
 	}
 
+	if cached.Config.Version != cacheVersion {
+		cached.Config.forgetZeroCacheWriteRates()
+	}
 	return &cached.Config
+}
+
+// forgetZeroCacheWriteRates marks every cache-write rate of 0 as no rate: the
+// file is from before cacheVersion, and does not say which of the two it was.
+func (c *capacityConfig) forgetZeroCacheWriteRates() {
+	for _, m := range c.Models {
+		if p := m.Pricing; p != nil && p.CacheCreationPerMTok == 0 && p.CacheCreation5mPerMTok == 0 && p.CacheCreation1hPerMTok == 0 {
+			p.CacheCreationUnpriced = true
+		}
+	}
 }
 
 // saveCachedData writes capacity config to the cache file.
@@ -271,7 +287,8 @@ func saveCachedData(config *capacityConfig) error {
 	return os.WriteFile(path, data, 0644)
 }
 
-// IsCacheStale returns true if the cache doesn't exist or has expired.
+// IsCacheStale returns true if the cache doesn't exist, has expired, or was
+// written by a version whose entries say less (cacheVersion).
 func IsCacheStale() bool {
 	path, err := cachePath()
 	if err != nil {
@@ -288,5 +305,5 @@ func IsCacheStale() bool {
 		return true
 	}
 
-	return time.Since(cached.FetchedAt) > cacheTTL
+	return cached.Config.Version != cacheVersion || time.Since(cached.FetchedAt) > cacheTTL
 }

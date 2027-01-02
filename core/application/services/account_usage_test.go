@@ -252,6 +252,7 @@ func TestAccountUsage_ARestartKeepsThePoints(t *testing.T) {
 // Whatever comes in whatever order, the sessions never have more points than the
 // window has percent, so the unattributed part is never a negative number.
 func TestAccountUsage_PointsNeverExceedTheWindow(t *testing.T) {
+	idle := 0
 	for seed := range uint64(200) {
 		rnd := rand.New(rand.NewPCG(seed, 2374))
 		r := newUsageRig(t)
@@ -266,7 +267,11 @@ func TestAccountUsage_PointsNeverExceedTheWindow(t *testing.T) {
 			cost[id] += float64(rnd.IntN(3))
 			var reading *session.RateLimitSnapshot
 			if rnd.IntN(2) == 0 {
-				reading = r.limits(planAcctA, map[int]float64{300: float64(rnd.IntN(101))}, map[int]time.Time{300: end.Add(time.Duration(rnd.IntN(200)) * time.Second)})
+				resets := map[int]time.Time{300: end.Add(time.Duration(rnd.IntN(200)) * time.Second)}
+				if rnd.IntN(8) == 0 {
+					resets = nil
+				}
+				reading = r.limits(planAcctA, map[int]float64{300: float64(rnd.IntN(101))}, resets)
 				reading.SampledAt -= int64(rnd.IntN(120))
 			}
 			r.pass(id, "", planAcctA, cost[id], reading)
@@ -288,8 +293,11 @@ func TestAccountUsage_PointsNeverExceedTheWindow(t *testing.T) {
 			}
 		}
 		if given == 0 {
-			t.Fatalf("vacuity: seed %d gave no session any point", seed)
+			idle++ // a first reading near 100 leaves nothing to rise
 		}
+	}
+	if idle > 10 {
+		t.Fatalf("vacuity: %d of 200 seeds gave no session any point", idle)
 	}
 }
 
@@ -401,4 +409,110 @@ func TestAccountUsage_NeverOverwritesWhatItCouldNotRead(t *testing.T) {
 	if n := len(tr.Accounts()); n != 1 {
 		t.Errorf("%d accounts, want the one read since", n)
 	}
+}
+
+// Irrlicht often cannot tell which login a polled quota is of. Two of them must
+// not overwrite each other: the full one would vanish behind the empty one.
+func TestAccountUsage_UnconfirmedLoginsStayApart(t *testing.T) {
+	type login struct {
+		used   float64
+		resets time.Duration
+	}
+	for _, tc := range []struct {
+		name   string
+		logins []login
+	}{
+		{"resets hours apart", []login{{95, 2 * time.Hour}, {5, 4 * time.Hour}}},
+		{"resets within the hour", []login{{95, 2 * time.Hour}, {5, 2*time.Hour + 20*time.Minute}}},
+		{"one of them unused", []login{{95, 2 * time.Hour}, {0, 4 * time.Hour}, {40, 3 * time.Hour}}},
+	} {
+		r := newUsageRig(t)
+		start := r.now
+		unconfirmed := session.PlanAccount{Provider: "zai"}
+		for range 3 {
+			for _, l := range tc.logins {
+				r.wait(time.Minute)
+				r.tr.ObserveReading(r.limits(unconfirmed, map[int]float64{300: l.used}, map[int]time.Time{300: start.Add(l.resets)}))
+			}
+			r.restart()
+		}
+		got := map[float64]bool{}
+		for _, a := range session.BuildAccountsDocument(r.tr.Accounts(), r.now).Accounts {
+			got[*a.Windows[0].UsedPercent] = true
+		}
+		if len(r.tr.Accounts()) != len(tc.logins) {
+			t.Errorf("%s: %d logins listed, want %d", tc.name, len(r.tr.Accounts()), len(tc.logins))
+		}
+		for _, l := range tc.logins {
+			if !got[l.used] {
+				t.Errorf("%s: no login at %v%% in %v", tc.name, l.used, got)
+			}
+		}
+	}
+}
+
+// One login stays one entry, whatever its windows do.
+func TestAccountUsage_OneUnconfirmedLoginStaysOne(t *testing.T) {
+	r := newUsageRig(t)
+	unconfirmed := session.PlanAccount{Provider: "zai"}
+	week := r.now.Add(6 * 24 * time.Hour)
+	read := func(short, long float64, shortEnds time.Time) {
+		r.tr.ObserveReading(r.limits(unconfirmed, map[int]float64{300: short, 10080: long}, map[int]time.Time{300: shortEnds, 10080: week}))
+	}
+	// An unused window begins anew with every reading.
+	for range 3 {
+		r.wait(20 * time.Minute)
+		week = r.now.Add(7 * 24 * time.Hour)
+		read(0, 0, r.now.Add(5*time.Hour))
+	}
+	first := r.now.Add(5 * time.Hour)
+	read(10, 2, first)
+	r.wait(time.Minute)
+	read(8, 2, first.Add(4*time.Minute)) // an idle session, and the drift of one window's reset
+	r.wait(time.Hour)
+	read(1, 3, r.now.Add(5*time.Hour)) // the short window ended early
+	r.wait(8 * 24 * time.Hour)
+	week = r.now.Add(7 * 24 * time.Hour)
+	read(4, 1, r.now.Add(5*time.Hour)) // both ended long ago
+	if got := r.tr.Accounts(); len(got) != 1 {
+		t.Errorf("%d logins listed, want 1: %+v", len(got), got)
+	}
+	// What an old session last saw is no login of its own.
+	old := r.limits(unconfirmed, map[int]float64{300: 99}, map[int]time.Time{300: r.now.Add(-time.Hour)})
+	old.SampledAt = r.now.Add(-2 * time.Hour).Unix()
+	r.tr.ObserveReading(old)
+	if got := r.tr.Accounts(); len(got) != 1 || got[0].Windows[0].UsedPercent == 99 {
+		t.Errorf("after an old reading: %+v", got)
+	}
+}
+
+// A reading without a reset time ends a window too: what the sessions did in it
+// is not given out in the next one.
+func TestAccountUsage_AReadingWithoutAResetEndsTheWindow(t *testing.T) {
+	r := newUsageRig(t)
+	first := map[int]time.Time{300: r.now.Add(time.Minute)}
+	r.pass("old", "", planAcctA, 0, r.limits(planAcctA, map[int]float64{300: 10}, first))
+	r.wait(30 * time.Second)
+	r.tr.ObserveReading(r.limits(planAcctA, map[int]float64{300: 50}, first)) // no session yet
+	r.wait(40 * time.Second)
+	r.tr.ObserveReading(r.limits(planAcctA, map[int]float64{300: 0}, nil))
+	next := map[int]time.Time{300: r.now.Add(5 * time.Hour)}
+	r.tr.ObserveReading(r.limits(planAcctA, map[int]float64{300: 1}, next))
+	r.pass("new", "", planAcctA, 0, nil)
+	r.pass("new", "", planAcctA, 1, nil)
+	r.expect(r.window(planAcctA, 300), 1, 1, nil)
+}
+
+func TestAccountUsage_CostFromBeforeAReadingWithoutAReset(t *testing.T) {
+	r := newUsageRig(t)
+	r.pass("old", "", planAcctA, 0, r.limits(planAcctA, map[int]float64{300: 10}, map[int]time.Time{300: r.now.Add(3 * time.Minute)}))
+	r.pass("old", "", planAcctA, 9, nil)
+	r.wait(5 * time.Minute)
+	r.tr.ObserveReading(r.limits(planAcctA, map[int]float64{300: 0}, nil))
+	r.wait(5 * time.Minute)
+	next := map[int]time.Time{300: r.now.Add(5 * time.Hour)}
+	r.pass("new", "", planAcctA, 0, r.limits(planAcctA, map[int]float64{300: 1}, next))
+	r.wait(time.Minute)
+	r.pass("new", "", planAcctA, 1, r.limits(planAcctA, map[int]float64{300: 11}, next))
+	r.expect(r.window(planAcctA, 300), 11, 1, map[string]float64{"new": 10})
 }

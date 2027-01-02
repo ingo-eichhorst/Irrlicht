@@ -45,12 +45,14 @@ plugin action.
   `litellm@<price table date>`, `provider-reported`, or both.
 - **`elapsed_seconds`** is the time between the session's first and last observed event.
 - **`rate_limit`** is the provider's own quota windows, when Irrlicht has seen any.
-- **`account_ref`** names the account the session runs on, as `accounts` does.
+- **`account_ref`** names the account the session runs on, as `accounts` does. It is `null`
+  when Irrlicht cannot confirm that account, for example after another login in the same
+  home.
 - **`plan_share`** is what the session used of the subscription it runs on:
   `month_percent` in percent of one month of the plan, `usd` the same at the price entered
   for the plan in Irrlicht, and `uncovered_usd` the API token cost that the share does not
   stand for. `cost.usd` stays the API-equivalent cost of the whole session. Each entry of
-  `subagents[]` has its own.
+  `subagents[]` has its own while the subagent runs; it is not kept after that.
 
 When Irrlicht cannot vouch for a number, the number is `null`, never `0`. The reason goes
 under `unavailable`, keyed by the field's dotted path. For example:
@@ -62,7 +64,8 @@ under `unavailable`, keyed by the field's dotted path. For example:
 - a parent whose adapter has not established that its counts exclude its subagents leaves
   its own counts null;
 - a Codex session with usage from before Codex wrote down how many tokens went into the
-  cache leaves `tokens.cache_write` and `cost.usd` null;
+  cache leaves `tokens.cache_write`, `tokens.input` (which can hold them) and `cost.usd`
+  null;
 - cache writes of a model for which the price table has no write price leave `cost.usd` null.
 
 ## Sessions that have ended
@@ -162,7 +165,9 @@ the rise before, in proportion to that cost. So points are an estimate: what ano
 uses between two turns of a session here is counted to that session.
 
 **What stays unknown.** Irrlicht confirms the account of Claude Code and Codex sessions only.
-For every other reading `account_ref` and `sessions` are `null`, with the reason. An agent
+For every other reading `account_ref` and `sessions` are `null`, with the reason. Several
+such logins of one provider are entries of their own, told apart by when their windows reset,
+so two that reset at the same time are one entry, with the higher value. An agent
 that sits idle can report its last value again, which then looks fresh. An account without a
 reading for 35 days is no longer listed.
 

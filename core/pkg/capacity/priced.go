@@ -32,6 +32,9 @@ func (cm *CapacityManager) PricedCostUSD(t Tokens) (float64, bool) {
 		return 0, false
 	}
 	p := capacity.Pricing
+	if p.CacheCreationUnpriced {
+		t.Input, t.CacheCreation = t.Input+t.CacheCreation, 0
+	}
 	cost := float64(t.Input)*p.InputPerMTok +
 		float64(t.Output)*p.OutputPerMTok +
 		float64(t.CacheRead)*p.CacheReadPerMTok +
@@ -48,6 +51,9 @@ func (cm *CapacityManager) PricedCostFromBreakdown(b TokenBreakdown) (float64, b
 		return 0, false
 	}
 	p := capacity.Pricing
+	if p.CacheCreationUnpriced {
+		b.Input, b.CacheCreate5m, b.CacheCreate1h = b.Input+b.CacheCreate5m+b.CacheCreate1h, 0, 0
+	}
 
 	// Choose cache-creation rate: prefer sub-rates when populated.
 	var cacheCreateCost float64
@@ -66,8 +72,8 @@ func (cm *CapacityManager) PricedCostFromBreakdown(b TokenBreakdown) (float64, b
 }
 
 // LacksCacheWritePrice reports whether the price table has the model but names no
-// rate for its cache writes. What PricedCostUSD and PricedCostFromBreakdown
-// return for such a model leaves its cache writes out.
+// rate for its cache writes. PricedCostUSD and PricedCostFromBreakdown take the
+// input rate for them then, which is an estimate and not a price.
 func (cm *CapacityManager) LacksCacheWritePrice(model string) bool {
 	p := cm.GetModelCapacity(model).Pricing
 	return p != nil && p.CacheCreationUnpriced

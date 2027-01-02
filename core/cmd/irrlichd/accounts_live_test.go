@@ -149,7 +149,7 @@ func TestDaemonSharesAWindowAmongItsSessions(t *testing.T) {
 	for path, text := range map[string]string{
 		filepath.Join(codexHome, "auth.json"): `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-live"}}`,
 		// Dated now, so that the daemon does not fetch another one over it.
-		prices: fmt.Sprintf(`{"fetched_at":%q,"config":{"version":"remote-v2","last_updated":"2026-11-20",
+		prices: fmt.Sprintf(`{"fetched_at":%q,"config":{"version":"remote-v3","last_updated":"2026-11-20",
 			"models":{"gpt-test":{"context_window":200000,"pricing":{"input_per_mtok":1,"output_per_mtok":1}}}}}`, time.Now().UTC().Format(time.RFC3339)),
 	} {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {

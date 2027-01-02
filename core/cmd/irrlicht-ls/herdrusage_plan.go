@@ -11,13 +11,12 @@ import (
 )
 
 // accountRefOf names the account s runs on, as the accounts document does: the
-// one its quota reading is confirmed for, or else the one its plan share is of.
+// one its quota reading is confirmed for. The account of its plan share is no
+// help, for the session can have lost that one since.
 func accountRefOf(s *session.SessionState, unavailable map[string]string) *string {
-	account := s.PlanUsage.Account()
+	var account session.PlanAccount
 	if m := s.Metrics; m != nil && m.RateLimit != nil {
-		if of := (session.PlanAccount{Provider: m.RateLimit.Provider, Ref: m.RateLimit.ConfirmedAccountRef}); !of.IsZero() {
-			account = of
-		}
+		account = session.PlanAccount{Provider: m.RateLimit.Provider, Ref: m.RateLimit.ConfirmedAccountRef}
 	}
 	ref := strPtr(account.PublicRef())
 	if ref == nil {
@@ -34,7 +33,11 @@ const planSharePath = "plan_share"
 func planShareOf(s *session.SessionState, prefix string, unavailable map[string]string) *planShare {
 	u := s.PlanUsage
 	if u == nil {
-		unavailable[prefix+planSharePath] = "Irrlicht has counted no share of a plan for this session"
+		reason := "Irrlicht has counted no share of a plan for this session"
+		if s.State == "" { // from the record of a session that has ended
+			reason = "the session has ended, and Irrlicht does not keep its plan share"
+		}
+		unavailable[prefix+planSharePath] = reason
 		return nil
 	}
 	share := &planShare{MonthPercent: session.RoundPoints(u.MonthShare * 100), UncoveredUSD: u.UncoveredUSD}

@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 )
 
@@ -34,12 +35,13 @@ func (a PlanAccount) NoPublicRef() string {
 
 // QuotaSubject is what a quota reading is about: a subscription, or a part of it
 // with limits of its own. AccountRef is empty for a login Irrlicht could not
-// confirm.
+// confirm; Login then tells several of those apart (LoginOf).
 type QuotaSubject struct {
 	Provider   string `json:"provider"`
 	AccountRef string `json:"account_ref,omitempty"`
 	Scope      string `json:"quota_scope,omitempty"`
 	ID         string `json:"quota_id,omitempty"`
+	Login      int    `json:"login,omitempty"`
 }
 
 // Account is the login behind q, zero when it is not confirmed.
@@ -88,6 +90,44 @@ func (u SubscriptionUsage) LastConfirmed() int64 {
 		last = max(last, w.ConfirmedAt)
 	}
 	return last
+}
+
+// LoginOf picks the one of logins, whose accounts are not confirmed, that the
+// windows of a reading are of, or -1. Nothing but the windows tells: two logins
+// hardly ever have one that ends at the same time. It prefers a login with the
+// same window over one that only could have it.
+func LoginOf(logins []SubscriptionUsage, read []UsedWindow) int {
+	possible := -1
+	for i, u := range logins {
+		same, known := u.hasWindowsOf(read)
+		if same {
+			return i
+		}
+		if !known && possible < 0 {
+			possible = i
+		}
+	}
+	return possible
+}
+
+// hasWindowsOf reports whether u is the login that read is of. It goes by the
+// longest window that can tell. One cannot when it has ended, when it has no
+// reset time, and while it is unused: an unused window begins anew with every
+// reading.
+func (u SubscriptionUsage) hasWindowsOf(read []UsedWindow) (same, known bool) {
+	for _, next := range slices.SortedFunc(slices.Values(read), func(a, b UsedWindow) int { return b.Minutes - a.Minutes }) {
+		i := slices.IndexFunc(u.Windows, next.SameLimit)
+		if i < 0 {
+			continue
+		}
+		w := u.Windows[i]
+		unused := w.UsedPercent < minPlanRise && next.ResetsAt > w.ResetsAt
+		if w.ResetsAt == 0 || next.ResetsAt == 0 || w.Over(next.SampledAt) || unused {
+			continue
+		}
+		return abs64(next.ResetsAt-w.ResetsAt) <= sameWindowSeconds, true
+	}
+	return false, false
 }
 
 // UsedWindow is one limit window with the sessions that used it.
@@ -150,14 +190,15 @@ func (w UsedWindow) length() int64 { return int64(w.Minutes) * 60 }
 
 // Take folds next, a reading of the same limit, into w. rise is how many points
 // the window rose by, and begins whether next is the first reading of a new
-// window: that one starts at 0 and with no sessions, at SharedSince.
+// window: that one starts with no sessions, at SharedSince.
 //
 // PlanWindow.Advance has the rule for what counts. A reading it does not count
 // renews ConfirmedAt when it has the same value for the same window. A lower one
 // does not: an idle session goes on reporting what it last saw.
 func (w UsedWindow) Take(next UsedWindow) (out UsedWindow, rise float64, begins bool) {
 	if w.ResetsAt == 0 || next.ResetsAt == 0 {
-		return w.takeWithoutReset(next), 0, false
+		out, begins = w.takeWithoutReset(next)
+		return out, 0, begins
 	}
 	counted, share := w.Advance(next.PlanWindow)
 	if counted == w.PlanWindow {
@@ -178,13 +219,14 @@ func (w UsedWindow) Take(next UsedWindow) (out UsedWindow, rise float64, begins 
 }
 
 // takeWithoutReset is Take when one of the two has no reset time. Nothing tells
-// then where a window ends, so the newest reading holds and no rise is counted.
-// While a window with a known end runs, a reading without one is left aside.
-func (w UsedWindow) takeWithoutReset(next UsedWindow) UsedWindow {
+// then where a window ends, so the newest reading holds, no rise is counted and
+// each one can be the first of a new window. While a window with a known end
+// runs, a reading without one is left aside.
+func (w UsedWindow) takeWithoutReset(next UsedWindow) (out UsedWindow, begins bool) {
 	if next.SampledAt < w.ConfirmedAt || (w.ResetsAt > 0 && !w.Over(next.SampledAt)) {
-		return w
+		return w, false
 	}
-	return next
+	return next, true
 }
 
 // Give adds points to a session.

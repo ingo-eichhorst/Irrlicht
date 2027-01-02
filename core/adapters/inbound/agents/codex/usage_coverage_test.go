@@ -58,7 +58,8 @@ func TestParser_UsageCoverageFollowsTheFile(t *testing.T) {
 		withWrites = `{"input_tokens":100,"cached_input_tokens":40,"cache_write_input_tokens":0,"output_tokens":10}`
 		noWrites   = `{"input_tokens":90,"cached_input_tokens":40,"output_tokens":9}`
 	)
-	allButWrites := []session.TokenType{session.TokenInput, session.TokenOutput, session.TokenCacheRead}
+	// Without the count, the input may hold writes.
+	writesUnknown := []session.TokenType{session.TokenOutput, session.TokenCacheRead}
 	oldLedger := func(cursor tailer.UsageBreakdown) *Parser {
 		p := &Parser{}
 		p.SetParserLedger(tailer.ParserLedger{CumCursor: &cursor})
@@ -82,11 +83,11 @@ func TestParser_UsageCoverageFollowsTheFile(t *testing.T) {
 	}{
 		{"nothing read yet", read(), session.TokenTypes()},
 		{"every total has the count", read(withWrites), session.TokenTypes()},
-		{"no total has it", read(noWrites), allButWrites},
-		{"it came later", read(noWrites, withWrites), allButWrites},
+		{"no total has it", read(noWrites), writesUnknown},
+		{"it came later", read(noWrites, withWrites), writesUnknown},
 		{"an empty total without it", read(`{"input_tokens":0,"output_tokens":0}`, withWrites), session.TokenTypes()},
 		{"usage without a total", legacy, nil},
-		{"a ledger from before, with usage", oldLedger(tailer.UsageBreakdown{Input: 1}), allButWrites},
+		{"a ledger from before, with usage", oldLedger(tailer.UsageBreakdown{Input: 1}), writesUnknown},
 		{"a ledger from before, without usage", oldLedger(tailer.UsageBreakdown{}), session.TokenTypes()},
 	} {
 		for _, p := range map[string]*Parser{"": tc.p, " after a restart": restarted(t, tc.p)} {

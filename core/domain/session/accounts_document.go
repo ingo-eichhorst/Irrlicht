@@ -97,7 +97,7 @@ func BuildAccountsDocument(subs []SubscriptionUsage, now time.Time) AccountsDocu
 	}
 	slices.SortFunc(subs, func(a, b SubscriptionUsage) int {
 		return cmp.Or(rank(a)-rank(b), strings.Compare(a.Provider, b.Provider), strings.Compare(a.AccountRef, b.AccountRef),
-			strings.Compare(a.Scope, b.Scope), strings.Compare(a.ID, b.ID))
+			strings.Compare(a.Scope, b.Scope), strings.Compare(a.ID, b.ID), a.Login-b.Login)
 	})
 	for _, u := range subs {
 		doc.Accounts = append(doc.Accounts, limitsOf(u, now.Unix()))
@@ -114,7 +114,7 @@ func (u SubscriptionUsage) running(now int64) []UsedWindow {
 }
 
 // sameWindowSeconds is how far apart two readings may put the end of one window
-// to be taken for the same account's. Two accounts can well have windows that
+// to be taken for the same login's. Two accounts can well have windows that
 // end within the same hour, so it is tighter than planResetTolerance. That
 // constant's measurement found at most 237 s within one window.
 const sameWindowSeconds = 5 * 60

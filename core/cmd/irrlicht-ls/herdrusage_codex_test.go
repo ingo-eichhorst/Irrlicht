@@ -25,15 +25,15 @@ var codexPipelineChecks = map[string]func(*testing.T, *usagePipeline){
 	"a file without the cache-write count does not read as 0": func(t *testing.T, p *usagePipeline) {
 		s := p.answerFor(t, codex.AdapterName, "codex-old", codexModel("gpt-writes-priced"),
 			codexUsage(`"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100`))
-		wantTokens(t, s, 600.0, 100.0, 400.0, nil)
-		wantNoCost(t, s, "only the token types")
+		wantTokens(t, s, nil, 100.0, 400.0, nil)
+		wantNoCost(t, s, "complete count")
 	},
 	"a file that gets the count later stays unknown": func(t *testing.T, p *usagePipeline) {
 		s := p.answerFor(t, codex.AdapterName, "codex-upgraded", codexModel("gpt-writes-priced"),
 			codexUsage(`"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100`),
 			codexUsage(`"input_tokens":3000,"cached_input_tokens":1400,"cache_write_input_tokens":0,"output_tokens":200`))
-		wantTokens(t, s, 1600.0, 200.0, 1400.0, nil)
-		wantNoCost(t, s, "only the token types")
+		wantTokens(t, s, nil, 200.0, 1400.0, nil)
+		wantNoCost(t, s, "complete count")
 	},
 	"cache writes without a price make the cost null": func(t *testing.T, p *usagePipeline) {
 		s := p.answerFor(t, codex.AdapterName, "codex-unpriced", codexModel("gpt-writes-unpriced"),
