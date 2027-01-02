@@ -116,7 +116,8 @@ type routedPoll struct {
 // error and a zero Observation, also when the permission goes away while the
 // request runs. A failure after an earlier success returns that observation,
 // marked Stale, with the error on the attempt that failed and nil while the
-// poller backs off.
+// poller backs off; not so for a refused login of an agent (ownLogin), which has
+// no value any more.
 func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observation, error) {
 	if p.cred.Fingerprint == "" || p.cred.Key.IsZero() {
 		return Observation{}, fmt.Errorf("services: polling the %s needs a resolved credential", p.account.label)
@@ -147,6 +148,11 @@ func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observati
 		}
 		return obs, fmt.Errorf("services: %s not available yet", p.account.label)
 	}
+	// RefusedAt and not FailureReason: a network error after the refusal does not
+	// make the login a good one again.
+	if p.ownLogin && !obs.RefusedAt.IsZero() {
+		return Observation{FailureReason: obs.FailureReason, LastAttempt: obs.LastAttempt, RefusedAt: obs.RefusedAt}, fmt.Errorf("services: %s not available: %s", p.account.label, outbound.QuotaFailureAuthRejected)
+	}
 	return obs, err
 }
 
@@ -164,11 +170,6 @@ func (p routedPoll) snapshot(ctx context.Context, d routedDestination) (*session
 	obs, err := p.observe(ctx, d)
 	if !obs.HasValue {
 		return nil, err
-	}
-	// RefusedAt and not FailureReason: a network error after the refusal does not
-	// make the login a good one again.
-	if p.ownLogin && !obs.RefusedAt.IsZero() {
-		return nil, fmt.Errorf("services: %s not available: %s", p.account.label, outbound.QuotaFailureAuthRejected)
 	}
 	snap, err := p.poller.snapshot(obs, err, "the "+p.account.label, d.build)
 	if snap != nil && snap.Credits != nil && snap.QuotaScope == session.BalanceScopeAPIKey {

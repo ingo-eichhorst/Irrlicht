@@ -93,7 +93,7 @@ func (p *Parser) handleNonMessageEvent(ev *tailer.ParsedEvent, eventType string,
 			ev.ModelName = tailer.NormalizeModelName(model)
 		}
 		applyPiModelChangeProvider(ev, raw)
-		p.noteModelChange(raw)
+		p.provider = providerOf(raw)
 		ev.Skip = true
 		return true
 

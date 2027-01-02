@@ -72,13 +72,15 @@ func (l *loginRig) showsAnEarlierReading(st *session.SessionState) {
 }
 
 // Target of P1 in tools/lib/pi-plan-quota-mutations_test.sh: the transcript's
-// provider binds a Pi session, never its adapter.
+// provider binds a Pi session, never its adapter. A session on another provider
+// also loses what it showed, which a restarted daemon may no longer know from the
+// transcript ("").
 func TestRoutedLogin_BindsByTheProviderTheTranscriptNames(t *testing.T) {
 	l := newLoginRig(t)
 	l.addPi("a-zai", session.ProviderZai, "key-zai")
 	others := map[string]string{"b-kimi": session.ProviderKimi, "c-openai": session.ProviderOpenAI, "d-other": session.ProviderOther, "e-unknown": ""}
 	for id, provider := range others {
-		l.addPi(id, provider, "key-"+id)
+		l.showsAnEarlierReading(l.addPi(id, provider, "key-"+id))
 	}
 	child := l.addPi("f-child", session.ProviderZai, "key-child")
 	child.ParentSessionID = "a-zai"
@@ -159,19 +161,6 @@ func TestRoutedLogin_TheSameKeyInBothPlacesIsOnePoll(t *testing.T) {
 	}
 	if claude, pi := l.used("a-claude"), l.used("b-pi"); claude != "10" || pi != "10" {
 		t.Errorf("Claude Code shows %s and Pi %s, want 10 on both", claude, pi)
-	}
-}
-
-// A Pi session that is not on this provider any more loses the reading, also
-// when a restarted daemon no longer knows what the transcript said.
-func TestRoutedLogin_ASessionThatLeftTheProviderLosesTheReading(t *testing.T) {
-	for _, provider := range []string{session.ProviderOpenAI, session.ProviderOther, ""} {
-		l := newLoginRig(t)
-		l.showsAnEarlierReading(l.addPi("a", provider, "key"))
-		l.tick(0)
-		if got := l.used("a"); got != "nothing" || len(l.sent) != 0 {
-			t.Errorf("provider %q: the session shows %s after %q, want nothing and no request", provider, got, l.sent)
-		}
 	}
 }
 

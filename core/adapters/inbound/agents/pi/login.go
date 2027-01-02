@@ -25,14 +25,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"irrlicht/core/domain/session"
+	"irrlicht/core/adapters/inbound/agents/accountfile"
 	"irrlicht/core/pkg/jsonc"
 )
 
@@ -63,9 +61,9 @@ const (
 // maxConfigBytes bounds one file read. A larger file is unreadable.
 const maxConfigBytes = 1 << 20
 
-// signInPlans are the plans that Pi can also sign in to. For the others a stored
-// sign-in is of an unknown kind.
-var signInPlans = map[string]bool{session.ProviderKimi: true}
+// signInName is the one plan provider that Pi can also sign in to. A stored
+// sign-in of another one is of an unknown kind.
+const signInName = "kimi-coding"
 
 // PlanLogin returns the key or access token that Pi has stored for provider, a
 // session.Provider* constant, and every address that Pi's models.json gives for
@@ -87,7 +85,7 @@ func PlanLogin(transcriptPath, provider string) (login string, addresses []strin
 	if name == "" {
 		return "", nil, reasonNoProvider
 	}
-	if login, err = storedLogin(filepath.Join(dir, loginFileName), name, signInPlans[provider], time.Now()); err != nil {
+	if login, err = storedLogin(filepath.Join(dir, loginFileName), name); err != nil {
 		return "", nil, err
 	}
 	if addresses, err = configuredAddresses(filepath.Join(dir, modelsFileName), name); err != nil {
@@ -99,11 +97,11 @@ func PlanLogin(transcriptPath, provider string) (login string, addresses []strin
 // agentDirOf is the directory that holds the sessions folder of transcriptPath.
 func agentDirOf(transcriptPath string) (string, bool) {
 	sessions := filepath.Dir(filepath.Dir(transcriptPath))
-	return filepath.Dir(sessions), filepath.IsAbs(transcriptPath) && filepath.Base(sessions) == "sessions"
+	return filepath.Dir(sessions), filepath.IsAbs(transcriptPath) && filepath.Base(sessions) == sessionsSubdir
 }
 
 // storedLogin reads the entry called name. The other entries stay undecoded.
-func storedLogin(path, name string, signIn bool, now time.Time) (string, error) {
+func storedLogin(path, name string) (string, error) {
 	data, err := readConfig(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", reasonNoLogin
@@ -128,12 +126,12 @@ func storedLogin(path, name string, signIn bool, now time.Time) (string, error) 
 	switch {
 	case entry.Type == "api_key":
 		return plainKey(entry.Key)
-	case entry.Type == "oauth" && signIn && float64(now.UnixMilli()) < entry.Expires:
-		return plainKey(entry.Access)
-	case entry.Type == "oauth" && signIn:
+	case entry.Type != "oauth" || name != signInName:
+		return "", reasonKindUnknown
+	case entry.Expires <= float64(time.Now().UnixMilli()):
 		return "", reasonExpired
 	}
-	return "", reasonKindUnknown
+	return plainKey(entry.Access)
 }
 
 // plainKey refuses a value that Pi would not send as it stands: "!command", and
@@ -228,17 +226,6 @@ func withoutTrailingCommas(src []byte) []byte {
 // readConfig reads one of Pi's files without its byte order mark, which Pi
 // accepts too.
 func readConfig(path string) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- a fixed name in the directory of a session that the granted transcript permission found
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxConfigBytes {
-		return nil, errors.New("pi: configuration file too large")
-	}
-	return bytes.TrimPrefix(data, []byte("\ufeff")), nil
+	data, err := accountfile.ReadBounded(path, maxConfigBytes)
+	return bytes.TrimPrefix(data, []byte("\ufeff")), err
 }

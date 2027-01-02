@@ -36,7 +36,7 @@ type routedAccountProvider struct {
 	declaration func(apply, remove func() error) agent.Agent
 	// destinations are every reviewed address the transport may reach.
 	destinations []outbound.FixedDestination
-	newReader    func(routedkey.EnvFileReader) (routedKeyReader, error)
+	newReader    func(routedkey.EnvFileReader) (*routedkey.Reader, error)
 	newSweeper   func(services.RoutedAccountSweeperDeps) *services.RoutedAccountSweeper
 	// logins are the agents whose own login for this provider can be read, each
 	// with a consent row of its own.
@@ -69,13 +69,6 @@ func (p routedAccountProvider) declarations(apply, remove func() error) []agent.
 	return rows
 }
 
-// routedKeyReader is the slice of routedkey.Reader the daemon reads both kinds
-// of key through: a settings file's (Read) and an agent's own login.
-type routedKeyReader interface {
-	services.RoutedCredentialReader
-	ReadLogin(read routedkey.LoginFileReader, transcriptPath string) (routedkey.Credential, error)
-}
-
 // routedAccountAPI is one routed provider's daemon-side parts: the
 // permission's effects and the poller, credential reader and transport its
 // sweep polls through (museAccountAPI's shape).
@@ -84,7 +77,7 @@ type routedAccountAPI struct {
 
 	provider    routedAccountProvider
 	poller      *services.AccountPoller
-	credentials routedKeyReader
+	credentials *routedkey.Reader
 	transport   outbound.AccountQuotaTransport
 }
 
@@ -116,7 +109,7 @@ func routedAccountSweepers(apis []routedAccountAPI, detector services.ProviderRa
 // parts nil, so no sweep starts.
 func routedAccountAPIEffects(provider routedAccountProvider, logger outbound.Logger, poller *services.AccountPoller) routedAccountAPI {
 	var transport outbound.AccountQuotaTransport
-	var credentials routedKeyReader
+	var credentials *routedkey.Reader
 	t, terr := accountquota.NewHTTPTransport(provider.destinations)
 	reader, rerr := provider.newReader(claudesettings.ReadEnv)
 	switch {
@@ -146,7 +139,7 @@ func routedAccountAPIEffects(provider routedAccountProvider, logger outbound.Log
 // processActivity now loads under the lock the clear takes. A clear lost to
 // one of the remaining unlocked writers (SetProviderRateLimit's doc names
 // them) is re-applied a tick later.
-func newRoutedAccountAPI(provider routedAccountProvider, poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials routedKeyReader) routedAccountAPI {
+func newRoutedAccountAPI(provider routedAccountProvider, poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials *routedkey.Reader) routedAccountAPI {
 	return routedAccountAPI{
 		Start: func() error { return nil },
 		Stop: func() error {

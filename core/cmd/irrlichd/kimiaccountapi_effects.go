@@ -13,7 +13,7 @@ var kimiAccountProvider = routedAccountProvider{
 	permission:   kimiaccountapi.Name,
 	declaration:  kimiaccountapi.PermissionDeclaration,
 	destinations: kimiaccountapi.Destinations(),
-	newReader: func(read routedkey.EnvFileReader) (routedKeyReader, error) {
+	newReader: func(read routedkey.EnvFileReader) (*routedkey.Reader, error) {
 		return routedkey.NewReader(kimiaccountapi.KeyProvider, read)
 	},
 	newSweeper: services.NewKimiAccountSweeper,

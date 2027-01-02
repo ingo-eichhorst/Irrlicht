@@ -66,15 +66,14 @@ func ReadingFits(snap *RateLimitSnapshot, m *SessionMetrics) bool {
 	if snap == nil {
 		return true
 	}
-	var arrangement string
-	if m != nil {
-		arrangement = m.BillingArrangement
-		if m.TranscriptProvider != "" && m.TranscriptProvider != snap.Provider {
-			return false
-		}
+	if m == nil {
+		m = &SessionMetrics{}
+	}
+	if m.TranscriptProvider != "" && m.TranscriptProvider != snap.Provider {
+		return false
 	}
 	if snap.Provider != ProviderGitHubCopilot {
 		return true
 	}
-	return AllowanceCovers(snap, AllowanceUse{Provider: ProviderGitHubCopilot, Arrangement: arrangement})
+	return AllowanceCovers(snap, AllowanceUse{Provider: ProviderGitHubCopilot, Arrangement: m.BillingArrangement})
 }

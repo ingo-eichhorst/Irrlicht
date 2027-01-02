@@ -171,8 +171,8 @@ assert_go_test_goes_red \
   $'\t\t\treturn keySource{granted: func() bool { return false }}, true' \
   $'\t\t\treturn keySource{}, false // mutated: nothing clears it (#2396 fixture)' \
   "$SERVICES_PKG" \
-  "TestRoutedLogin_ASessionThatLeftTheProviderLosesTheReading" \
-  'the session shows 99 after [], want nothing and no request'
+  "TestRoutedLogin_BindsByTheProviderTheTranscriptNames" \
+  'shows 99, want nothing'
 
 assert_go_test_goes_red \
   "P6 keeping the last reading of a refused login reddens its test" \
@@ -242,8 +242,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "L6 using an expired sign-in reddens the stored-entries test" \
   "$LOGIN_GO" \
-  $' && float64(now.UnixMilli()) < entry.Expires:' \
-  $' && !now.IsZero() /* mutated: its end not looked at (#2396 fixture) */ :' \
+  $'\tcase entry.Expires <= float64(time.Now().UnixMilli()):' \
+  $'\tcase time.Now().IsZero(): // mutated: its end not looked at (#2396 fixture)' \
   "$PI_PKG" \
   "TestPlanLogin_StoredEntries" \
   'an expired sign-in: login'
@@ -262,8 +262,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "F1 letting a reading outlive its provider reddens the switch test" \
   "$FITS_GO" \
-  $'\t\tif m.TranscriptProvider != "" && m.TranscriptProvider != snap.Provider {' \
-  $'\t\tif false { // mutated: the provider not compared (#2396 fixture)' \
+  $'\tif m.TranscriptProvider != "" && m.TranscriptProvider != snap.Provider {' \
+  $'\tif false { // mutated: the provider not compared (#2396 fixture)' \
   "$SERVICES_PKG" \
   "TestSetProviderRateLimit_RefusesAReadingOfAProviderTheSessionLeft" \
   'the reading was written to a session that has left the provider'

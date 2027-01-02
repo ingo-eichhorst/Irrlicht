@@ -9,10 +9,10 @@
 //
 //	PI_PROVIDER=zai go test -tags live_probe ./core/cmd/irrlichd/ -run TestLiveProbe_PiPlanQuota -v
 //
-// PI_PROVIDER is zai or kimi-coding. It reads the login from Pi's own directory,
-// ~/.pi/agent or PI_AGENT_DIR, with the code the daemon uses, and sends it to the
-// provider's one reviewed address. When Pi's configuration names another address,
-// nothing is sent.
+// PI_PROVIDER is zai or kimi-coding. It reads the login from the directory where
+// the daemon finds Pi, ~/.pi/agent or PI_CODING_AGENT_DIR, with the code the daemon
+// uses, and sends it to the provider's one reviewed address. When Pi's configuration
+// names another address, nothing is sent.
 //
 // The result goes to PI_LIVE_PROBE_OUT, or to piplanquota_live_probe_result.json
 // beside this file (gitignored). Of the answer it holds only what the provider's
@@ -24,13 +24,17 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
+	"irrlicht/core/adapters/inbound/agents/agentpaths"
 	"irrlicht/core/adapters/inbound/agents/claudesettings"
+	"irrlicht/core/adapters/inbound/agents/pi"
 	"irrlicht/core/adapters/outbound/accountquota"
 	"irrlicht/core/adapters/outbound/kimiaccountapi"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
+	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
 )
@@ -54,20 +58,16 @@ func TestLiveProbe_PiPlanQuota(t *testing.T) {
 	if !ok {
 		t.Fatalf("PI_PROVIDER is %q, want zai or kimi-coding: no login read, no request made", name)
 	}
-	agentDir := os.Getenv("PI_AGENT_DIR")
-	if agentDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			t.Fatal(err)
-		}
-		agentDir = filepath.Join(home, ".pi", "agent")
+	sessions, err := agentpaths.AbsRoot(pi.Source().(agent.FilesUnderRoot).RootDirFor(runtime.GOOS))
+	if err != nil {
+		t.Fatal(err)
 	}
 	reader, err := plan.provider.newReader(claudesettings.ReadEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The reader finds Pi's directory from a transcript's path and does not open it.
-	cred, err := reader.ReadLogin(plan.provider.logins[0].read, filepath.Join(agentDir, "sessions", "--probe--", "probe.jsonl"))
+	cred, err := reader.ReadLogin(plan.provider.logins[0].read, filepath.Join(sessions, "--probe--", "probe.jsonl"))
 	if err != nil {
 		t.Fatalf("no request made: %v", err)
 	}

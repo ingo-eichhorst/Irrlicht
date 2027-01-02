@@ -1,7 +1,7 @@
 // Package accountfile holds the file mechanics the per-adapter account
 // readers share (#2095): a stat+read seam, an mtime+size cache that keeps the
-// last good observation across a transient failure, and the bounded scan for
-// a transcript's first timestamp. It performs NO consent check — each reader
+// last good observation across a transient failure, the bounded scan for a
+// transcript's first timestamp, and a bounded read. It performs NO consent check — each reader
 // checks its own grant before calling into it, so the gate stays visible (and
 // mutation-testable) in the adapter that owns the permission.
 package accountfile
@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -18,6 +19,24 @@ import (
 
 	"irrlicht/core/ports/outbound"
 )
+
+// ReadBounded returns the content of path, and refuses a file of more than limit
+// bytes instead of buffering it.
+func ReadBounded(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- a caller passes a location that its adapter resolved
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, limit)
+	}
+	return data, nil
+}
 
 // HeadBytes bounds the read TranscriptStart makes of a transcript.
 const HeadBytes = 64 << 10

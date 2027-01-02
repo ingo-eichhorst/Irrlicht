@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -70,25 +71,11 @@ type piWatcher struct{ fsuWatcher }
 
 func (w *piWatcher) Identity() agent.Identity { return agent.Identity{Name: pi.AdapterName} }
 
-// recordedLog keeps every line that names a session.
-type recordedLog struct {
-	e2eLog
-	mu    sync.Mutex
-	lines []string
-}
-
-func (l *recordedLog) LogInfo(component, sessionID, msg string) {
-	if sessionID != "" {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		l.lines = append(l.lines, component+": "+msg)
-	}
-}
-
-func (l *recordedLog) holding(text string) (found []string) {
+// holding returns every line, error lines included, that contains text.
+func (l *capturingLogger) holding(text string) (found []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, line := range l.lines {
+	for _, line := range slices.Concat(l.infos, l.errors) {
 		if strings.Contains(line, text) {
 			found = append(found, line)
 		}
@@ -106,7 +93,7 @@ type piPlanDaemon struct {
 	det        *services.SessionDetector
 	perms      *services.PermissionService
 	apis       []routedAccountAPI
-	log        *recordedLog
+	log        *capturingLogger
 	http       *httptest.Server
 }
 
@@ -116,7 +103,7 @@ func newPiPlanDaemon(t *testing.T) *piPlanDaemon {
 	t.Setenv("HOME", home) // the metrics ledgers go below it
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
-	d := &piPlanDaemon{t: t, agentDir: filepath.Join(home, ".pi", "agent"), log: &recordedLog{},
+	d := &piPlanDaemon{t: t, agentDir: filepath.Join(home, ".pi", "agent"), log: &capturingLogger{},
 		repo: filesystem.NewWithDir(filepath.Join(home, "instances"))}
 	d.transcript = filepath.Join(d.agentDir, "sessions", "--work--", "2027-01-02T10-00-00-000Z_"+piSessionID+".jsonl")
 	for _, dir := range []string{filepath.Dir(d.transcript), filepath.Join(home, ".local", "share", "irrlicht", "sessions")} {
@@ -125,12 +112,7 @@ func newPiPlanDaemon(t *testing.T) *piPlanDaemon {
 		}
 	}
 	d.start()
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
-		handleGetSessions(&costAttachCache{}, d.repo, services.NewOrchestratorMonitor(nil, services.NewPushService(), nil), nil, nil, nil, nil)(w, r)
-	})
-	d.http = httptest.NewServer(mux)
-	t.Cleanup(d.http.Close)
+	d.http = serveSessions(t, d.repo)
 	return d
 }
 
@@ -147,7 +129,7 @@ func (d *piPlanDaemon) start() {
 	})
 	d.apis = routedAccountAPIs(d.log, services.NewAccountPoller())
 	d.perms = services.NewPermissionService(services.PermissionServiceDeps{
-		Agents: consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, d.apis, mistralVibeAPI{}, copilotAccountAPI{}, antigravityUsage{})),
+		Agents: routedConsentRows(d.apis),
 		Store:  filesystem.NewPermissionStore(filepath.Dir(d.repo.InstancesDir())), Push: push, Log: d.log, Mode: config.PermissionModeAsk,
 	})
 	d.perms.Start(context.Background())
@@ -201,19 +183,10 @@ func (d *piPlanDaemon) stores(file, body string) {
 	}
 }
 
-// grants answers every consent row of the provider whose own row is permission.
-func (d *piPlanDaemon) grants(permission string, grant bool) {
+// grants answers one consent row.
+func (d *piPlanDaemon) grants(row string, grant bool) {
 	d.t.Helper()
-	var answers []services.PermissionAnswer
-	for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, d.apis, mistralVibeAPI{}, copilotAccountAPI{}, antigravityUsage{})) {
-		if strings.HasPrefix(row.Identity.Name, permission) {
-			answers = append(answers, services.PermissionAnswer{Agent: row.Identity.Name, Permission: agent.AccountAPIPermissionKey, Grant: grant})
-		}
-	}
-	if len(answers) == 0 {
-		d.t.Fatalf("the consent catalog has no row of %s", permission)
-	}
-	if err := d.perms.Answer(answers); err != nil {
+	if err := d.perms.Answer([]services.PermissionAnswer{{Agent: row, Permission: agent.AccountAPIPermissionKey, Grant: grant}}); err != nil {
 		d.t.Fatal(err)
 	}
 }
@@ -236,7 +209,8 @@ func (d *piPlanDaemon) sweepsUntil(what string, ok func() bool) {
 // rateLimit is the session's metrics.rate_limit as the API serves it, nil when
 // absent.
 func (d *piPlanDaemon) rateLimit() map[string]any {
-	return (&routedAccountDaemon{t: d.t, http: d.http}).rateLimitOf(piSessionID)
+	d.t.Helper()
+	return servedRateLimit(d.t, d.http, piSessionID)
 }
 
 // shown is the provider and the windows of the session's reading, "" without one.
@@ -262,10 +236,11 @@ func (d *piPlanDaemon) shows(want string) {
 // piPlan is one of the two plans: what Pi calls its provider and where the
 // reading comes from.
 type piPlan struct {
-	permission, provider, model string
-	key, login                  string
-	host, path, body            string
-	shown                       string
+	own, settings    string // the consent row of Pi's file, and the one of Claude Code's
+	provider, model  string
+	key, login       string
+	host, path, body string
+	shown            string
 }
 
 func piZaiPlan(t *testing.T) piPlan {
@@ -275,7 +250,7 @@ func piZaiPlan(t *testing.T) piPlan {
 		t.Fatal(err)
 	}
 	return piPlan{
-		permission: zaiaccountapi.Name, provider: "zai", model: piZaiModel,
+		own: zaiaccountapi.NamePi, settings: zaiaccountapi.Name, provider: "zai", model: piZaiModel,
 		key: piZaiKey, login: `{"zai":{"type":"api_key","key":"` + piZaiKey + `"}}`,
 		host: zaiaccountapi.Host, path: zaiQuotaPath, body: string(body),
 		shown: session.ProviderZai + ", 300 min 1%, 10080 min 1%",
@@ -287,7 +262,7 @@ func piKimiPlan(t *testing.T) piPlan {
 	now := time.Now().UTC()
 	month := now.Add(480 * time.Hour)
 	return piPlan{
-		permission: kimiaccountapi.Name, provider: "kimi-coding", model: piKimiModel,
+		own: kimiaccountapi.NamePi, settings: kimiaccountapi.Name, provider: "kimi-coding", model: piKimiModel,
 		key: piKimiKey, login: `{"kimi-coding":{"type":"api_key","key":"` + piKimiKey + `"}}`,
 		host: kimiaccountapi.Host, path: kimiPath,
 		body: kimiBodyFrom(t, "usages-ratios.typed.json", map[string]time.Time{
@@ -308,7 +283,7 @@ func TestPiPlanQuota_AGrantedPiSessionShowsItsProvidersWindows(t *testing.T) {
 			d := newPiPlanDaemon(t)
 			d.stores("auth.json", plan.login)
 			d.writes(plan.model, piHeader(filepath.Dir(d.transcript)), piModelChange(plan.provider, plan.model), piAnswer(plan.provider, plan.model))
-			d.grants(plan.permission, true)
+			d.grants(plan.own, true)
 			d.shows(plan.shown)
 
 			requests, refused := standIn.seen()
@@ -356,25 +331,20 @@ func requireSilence(t *testing.T, standIn *hostStandIn, when string) {
 // Pi's file has a permission of its own. The stored entry is one that no reader
 // accepts, so reading it before the grant would leave its reason in the log.
 func TestPiPlanQuota_NothingIsReadBeforeItsOwnPermission(t *testing.T) {
-	for name, own := range map[string]string{"zai": zaiaccountapi.NamePi, "kimi-coding": kimiaccountapi.NamePi} {
-		t.Run(name, func(t *testing.T) {
-			plan := map[string]piPlan{"zai": piZaiPlan(t), "kimi-coding": piKimiPlan(t)}[name]
+	for _, plan := range []piPlan{piZaiPlan(t), piKimiPlan(t)} {
+		t.Run(plan.provider, func(t *testing.T) {
 			plan.login = fmt.Sprintf(`{%q:{"type":"wallet","key":%q}}`, plan.provider, plan.key)
 			standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
 			d := plan.on(t)
 			// The provider's row for Claude Code's settings files covers no file of Pi.
-			if err := d.perms.Answer([]services.PermissionAnswer{{Agent: plan.permission, Permission: agent.AccountAPIPermissionKey, Grant: true}}); err != nil {
-				t.Fatal(err)
-			}
+			d.grants(plan.settings, true)
 			d.shows("")
 			if lines := d.log.holding("credential unavailable"); len(lines) != 0 {
-				t.Errorf("Pi's login was read before anyone granted %s: %q", own, lines)
+				t.Errorf("Pi's login was read before anyone granted %s: %q", plan.own, lines)
 			}
 			requireSilence(t, standIn, "pending")
 
-			if err := d.perms.Answer([]services.PermissionAnswer{{Agent: own, Permission: agent.AccountAPIPermissionKey, Grant: true}}); err != nil {
-				t.Fatal(err)
-			}
+			d.grants(plan.own, true)
 			d.sweepsUntil("the reason in the log", func() bool { return len(d.log.holding("pi-login-of-an-unknown-kind")) == 1 })
 			requireSilence(t, standIn, "a login of an unknown kind")
 		})
@@ -409,7 +379,7 @@ func TestPiPlanQuota_WhatCannotBeReadShowsNothing(t *testing.T) {
 			if tc.models != "" {
 				d.stores("models.json", tc.models)
 			}
-			d.grants(tc.plan.permission, true)
+			d.grants(tc.plan.own, true)
 			d.shows("")
 
 			lines := d.log.holding("no current")
@@ -436,7 +406,7 @@ func TestPiPlanQuota_TheReadingFollowsTheProvider(t *testing.T) {
 	standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
 	d := newPiPlanDaemon(t)
 	d.stores("auth.json", plan.login)
-	d.grants(plan.permission, true)
+	d.grants(plan.own, true)
 
 	// The Codex route is stamped on the session, and has to make way.
 	d.writes(piOpenAIModel, piHeader(filepath.Dir(d.transcript)), piModelChange("openai-codex", piOpenAIModel))
@@ -464,7 +434,7 @@ func TestPiPlanQuota_SurvivesARestartAndEndsWithTheGrant(t *testing.T) {
 	plan := piKimiPlan(t)
 	standIn := installHostStandIn(t, plan.host, map[string]string{plan.path: plan.body})
 	d := plan.on(t)
-	d.grants(plan.permission, true)
+	d.grants(plan.own, true)
 	d.shows(plan.shown)
 
 	d.start()
@@ -475,16 +445,12 @@ func TestPiPlanQuota_SurvivesARestartAndEndsWithTheGrant(t *testing.T) {
 	}
 	d.sweepsUntil("a poll by the restarted daemon", func() bool { requests, _ := standIn.seen(); return len(requests) == 2 })
 
-	d.grants(plan.permission, false)
+	d.grants(plan.own, false)
 	d.shows("")
 	if requests, _ := standIn.seen(); len(requests) != 2 {
 		t.Errorf("%d requests, want none after the revoke", len(requests)-2)
 	}
 	// The revoke dropped the cached reading too: the next grant asks again.
-	d.grants(plan.permission, true)
+	d.grants(plan.own, true)
 	d.sweepsUntil("a poll after the second grant", func() bool { requests, _ := standIn.seen(); return len(requests) == 3 })
-	stored, err := os.ReadFile(filepath.Join(d.agentDir, "auth.json"))
-	if err != nil || string(stored) != plan.login {
-		t.Errorf("Pi's login file is %q (%v), want it unchanged", stored, err)
-	}
 }

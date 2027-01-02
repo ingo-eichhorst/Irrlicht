@@ -43,12 +43,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"irrlicht/core/adapters/inbound/agents/accountfile"
 )
 
 // Layer names, in Claude Code's precedence order (highest first).
@@ -282,19 +283,7 @@ func FlagsTouchSettings(argv []string) bool {
 const maxSettingsBytes = 1 << 20
 
 func readBounded(path string) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- a Claude Code settings location from Sources, or the route file Sources produced
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxSettingsBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxSettingsBytes {
-		return nil, fmt.Errorf("claudesettings: %s exceeds %d bytes", path, maxSettingsBytes)
-	}
-	return data, nil
+	return accountfile.ReadBounded(path, maxSettingsBytes)
 }
 
 // ReadEnv returns the values of keys from the `env` block of the settings

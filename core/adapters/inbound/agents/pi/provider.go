@@ -22,28 +22,23 @@ var planProviders = map[string]string{
 // provider, this follows the answers.
 func (p *Parser) TranscriptProvider() string { return p.provider }
 
-// noteModelChange reads the provider of a model_change line. One that names no
-// provider is session.ProviderOther: the model before it is gone, so its
-// provider is not the current one any more.
-func (p *Parser) noteModelChange(raw map[string]interface{}) {
-	p.provider = providerOf(raw)
-}
-
 // noteAnswer reads the provider of an assistant message. One without the field
 // says nothing new.
 func (p *Parser) noteAnswer(message map[string]interface{}) {
-	if state, _ := classifyPiProviderRoute(message); state != piProviderRouteAbsent {
+	if _, named := message["provider"]; named {
 		p.provider = providerOf(message)
 	}
 }
 
 // providerOf is line's "provider" as a session.Provider* constant, or
-// session.ProviderOther for a name without one and for a field it cannot read.
+// session.ProviderOther for a name without one, for a field it cannot read, and
+// for no field: after a model change that names none, the provider before it is
+// gone.
 func providerOf(line map[string]interface{}) string {
-	if _, provider := classifyPiProviderRoute(line); provider != "" {
+	name, _ := line["provider"].(string)
+	if provider, ok := piProviderRoutes[name]; ok {
 		return provider
 	}
-	name, _ := line["provider"].(string)
 	if provider, ok := planProviders[name]; ok {
 		return provider
 	}
