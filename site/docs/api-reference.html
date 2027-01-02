@@ -404,7 +404,7 @@ curl "http://127.0.0.1:7837/api/v1/history?chart=state&granularity=24h" | jq</co
       <ul>
         <li><strong><code>calls</code></strong> says for how many calls it is known what they used: <code>known_target</code>, <code>unknown_target</code> (all or a part of it could not be read, also when other targets of the call are listed) and <code>no_target</code> (nothing, for example a to-do list). It is <code>null</code> for a session that was not watched, never <code>0</code>, and <code>unavailable.calls</code> says why.</li>
         <li><strong><code>areas</code></strong> has an entry for each of <code>file</code>, <code>network</code>, <code>database</code> and <code>secret</code> that was seen. One that is missing was not seen, which does not prove that it was not used. <code>uses</code> counts <code>read</code>, <code>written</code> and <code>reached</code>.</li>
-        <li><strong><code>outcome_unknown</code></strong> counts calls that have not ended, and those for which the transcript does not say whether they were allowed.</li>
+        <li><strong><code>outcome_unknown</code></strong> counts calls that have not ended, and those for which the transcript does not say whether they were allowed, or says it in words Irrlicht does not know.</li>
         <li><strong><code>targets</code></strong> comes with <code>names=1</code>, the newest first. <code>unnamed</code> is how many of the uses in <code>areas</code> are in no entry, for example from before the names were turned on. When the names may not be told, <code>unavailable.targets</code> says why.</li>
       </ul>
 

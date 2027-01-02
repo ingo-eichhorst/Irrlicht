@@ -707,8 +707,8 @@ customer, and the name of a secret says where to look.
   the program takes a file, a host, a database or the name of a secret are meant
   to be kept. As a second barrier, a word with a sign that scripts, queries and
   web addresses have, such as `=` or `?`, is not taken for a file
-  (`core/domain/access/command.go:220`). A test puts a marker word in the other
-  places (`TestAddCommand_ContentIsNeverAName`, `core/domain/access/command_test.go:268`).
+  (`core/domain/access/command.go:223`). A test puts a marker word in the other
+  places (`TestAddCommand_ContentIsNeverAName`, `core/domain/access/command_test.go:274`).
   The id of a call is kept as a hash, and a tool's name only when it looks like one
   (`TestRecord_KeepsNoTextAsIDOrTool`, `core/domain/access/record_test.go:235`).
 - A real daemon is run with a marker word in each text and in each name. The texts

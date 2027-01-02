@@ -169,7 +169,7 @@ func (l *lexer) redirect() {
 		l.pending = append(l.pending, heredoc{end: target.text, quoted: target.quoted, tabs: op == "<<-", cmd: len(l.cmds)})
 		l.cur.redirects = append(l.cur.redirects, redirect{op: "<<"})
 	case "<<<": // the text itself is the input
-		l.cur.redirects = append(l.cur.redirects, redirect{op: "<<"})
+		l.cur.redirects = append(l.cur.redirects, redirect{op: "<<", target: target})
 	case ">&", "<&":
 		if target.text == "-" || !target.open && strings.Trim(target.text, "0123456789") == "" {
 			return // another number, no file
@@ -179,6 +179,13 @@ func (l *lexer) redirect() {
 		l.cur.redirects = append(l.cur.redirects, redirect{op: op, target: target})
 	}
 }
+
+var (
+	// expands finds a variable in the text of a here-document. "$?" and the like
+	// show no more than a number.
+	expands = regexp.MustCompile(`\$[\w{@*]`)
+	escapes = strings.NewReplacer(`\\`, "", `\$`, "")
+)
 
 // readHeredocs takes the texts of the here-documents of the line that just ended.
 func (l *lexer) readHeredocs() {
@@ -212,7 +219,11 @@ func (l *lexer) readHeredocs() {
 			l.stopped = true // it runs commands of its own
 		}
 		if h.cmd < len(l.cmds) {
-			l.cmds[h.cmd].heredoc = text
+			c := &l.cmds[h.cmd]
+			c.heredoc = text
+			if !h.quoted && expands.MatchString(escapes.Replace(text)) {
+				c.redirects = append(c.redirects, redirect{op: "<<", target: word{named: true}})
+			}
 		}
 	}
 	l.pending = nil

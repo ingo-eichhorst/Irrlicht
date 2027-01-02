@@ -324,13 +324,31 @@ assert_go_test_goes_red \
   'second pass ='
 
 assert_go_test_goes_red \
+  'C11 a here-document hides that a variable is shown' \
+  "$COMMAND_GO" \
+  $'\t\t\tif re.target.named {\n\t\t\t\tr.fail()' \
+  $'\t\t\tif false {\n\t\t\t\tr.fail()' \
+  "$ACCESS_PKG" \
+  'TestAddCommand_SaysWhatItCannotRead' \
+  'want it marked unknown'
+
+assert_go_test_goes_red \
   'T2 a refused call is taken for one that ran' \
   "$CLAUDE_GO" \
-  $'\tcase refusedCall.MatchString(text):\n\t\treturn access.Decision{ID: id, Known: true, Refused: true}\n' \
-  '' \
+  'Known: ran || refused, Refused: refused}' \
+  'Known: ran || refused}' \
   "$CLAUDE_PKG" \
   'TestReadAccess_Decisions' \
   'Refused:true'
+
+assert_go_test_goes_red \
+  'T2b an error nobody knows is taken for a call that ran' \
+  "$CLAUDE_GO" \
+  'Known: ran || refused, Refused: refused}' \
+  'Known: true, Refused: refused}' \
+  "$CLAUDE_PKG" \
+  'TestReadAccess_Decisions' \
+  'a wording of a later version'
 
 assert_go_test_goes_red \
   'T3 the folder of one Codex command becomes the folder of the session' \

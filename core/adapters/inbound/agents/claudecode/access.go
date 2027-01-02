@@ -85,25 +85,26 @@ func readToolTargets(c *access.Call, input map[string]interface{}, cwd string) {
 	}
 }
 
-// refusedCall is how Claude Code begins the result of a call it did not run,
-// because the user said no, a rule or the auto mode denied it, nobody was there
-// to ask, or a hook blocked it. Read in 2.1.358; the first is in the recordings.
-var refusedCall = regexp.MustCompile(`^(The user doesn't want to proceed with this tool use` +
-	`|Permission (to use|for this action) .*(has been|was) denied` +
-	`|[^\n]{0,300}haven't granted it yet` +
-	`|(Hook )?PreToolUse:\S+ (hook error|denied this tool)` +
-	`|<tool_use_error>Blocked:)`)
+var (
+	// refusedCall is how Claude Code begins the result of a call it did not run,
+	// because the user said no, a rule or the auto mode denied it, nobody was there
+	// to ask, or a hook blocked it. Read in 2.1.358; the first is in the recordings.
+	refusedCall = regexp.MustCompile(`^(The user doesn't want to (proceed with this tool use|take this action right now)` +
+		`|Permission to (use|read|edit|write) (?s:.*)(has been|was) denied` +
+		`|Permission for this (action|command|tool use) (has been|was) denied` +
+		`|[^\n]{0,300}haven't granted it yet` +
+		`|[^\n]{0,300}' was blocked( by a deny rule|\. For security, Claude Code)` +
+		`|(Hook )?PreToolUse:\S+ (hook error|denied this tool)` +
+		`|<tool_use_error>Blocked:)`)
+	// failedCall is how the result of a call begins that ran and failed.
+	failedCall = regexp.MustCompile(`^(Exit code \d|E(ISDIR|NOTDIR|NOENT|ACCES|PERM): |File content \()`)
+)
 
+// accessDecision says what became of a call. An error it does not know is no
+// sign that the call ran: Claude Code has more wordings for one it did not run
+// than are listed here, and they change.
 func accessDecision(id string, isError bool, text string) access.Decision {
-	switch {
-	case !isError:
-		return access.Decision{ID: id, Known: true}
-	case strings.HasPrefix(text, "Exit code "):
-		return access.Decision{ID: id, Known: true} // a command that ran and failed
-	case refusedCall.MatchString(text):
-		return access.Decision{ID: id, Known: true, Refused: true}
-	case strings.HasPrefix(text, "<tool_use_error>"), strings.HasPrefix(text, "[Request interrupted"):
-		return access.Decision{ID: id}
-	}
-	return access.Decision{ID: id, Known: true}
+	ran := !isError || failedCall.MatchString(text)
+	refused := !ran && refusedCall.MatchString(text)
+	return access.Decision{ID: id, Known: ran || refused, Refused: refused}
 }

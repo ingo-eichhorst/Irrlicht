@@ -55,6 +55,9 @@ func (r *reading) simple(cmd simple, ownShell bool) {
 	for _, re := range cmd.redirects {
 		switch re.op {
 		case "<<":
+			if re.target.named {
+				r.fail() // as "echo $KEY" below
+			}
 		case "<":
 			r.file(re.target, Read)
 		case "<>":
