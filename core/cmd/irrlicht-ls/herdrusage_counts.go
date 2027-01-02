@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"irrlicht/core/domain/session"
 )
@@ -56,62 +55,13 @@ func tokensOf(m *session.SessionMetrics, r nullReasons) tokenCounts {
 	return tokens
 }
 
-// costOf prints the cost only when its provenance vouches for it: nothing
-// unpriced, and a table price only over a complete set of counted token
-// types. The cost's dotted path is r's prefix plus costPath.
+// costOf prints the cost only when its provenance vouches for it. The cost's
+// dotted path is r's prefix plus costPath.
 func costOf(m *session.SessionMetrics, r nullReasons) usageCost {
-	key := r.prefix + costPath
-	if reason := unvouchedCost(m, r.adapter); reason != "" {
-		r.into[key] = reason
+	usd, why := session.VouchedCost(m, r.adapter)
+	if why != "" {
+		r.into[r.prefix+costPath] = why
 		return usageCost{}
 	}
-	if m.PricingSource != "" {
-		usd := m.EstimatedCostUSD
-		return usageCost{USD: &usd, PricingSource: strPtr(m.PricingSource)}
-	}
-	if nothingCountedYet(m) {
-		// A declared adapter that has counted nothing yet: nothing to price.
-		zero := 0.0
-		return usageCost{USD: &zero}
-	}
-	r.into[key] = "Irrlicht did not record how this cost was formed"
-	return usageCost{}
-}
-
-// unvouchedCost is why m's recorded cost cannot be printed — an unpriced
-// model, or a table price over token types the adapter does not declare or
-// does not all read — or "" when nothing stands against it.
-func unvouchedCost(m *session.SessionMetrics, adapter string) string {
-	cov := m.UsageCoverage
-	fromTable := session.PricedFromTable(m.PricingSource)
-	switch {
-	case len(m.UnpricedModels) > 0:
-		return "no price known for " + describeModels(m.UnpricedModels)
-	case fromTable && cov == nil:
-		return fmt.Sprintf("priced from token counts the %s adapter does not declare", adapter)
-	case fromTable && !cov.ObservesAll():
-		return fmt.Sprintf("priced from only the token types the %s adapter reads", adapter)
-	}
-	return ""
-}
-
-// nothingCountedYet reports a declared adapter whose session has neither a
-// cost nor a counted token yet.
-func nothingCountedYet(m *session.SessionMetrics) bool {
-	return m.UsageCoverage != nil && !m.TokensUnobserved && m.EstimatedCostUSD == 0 && countedTokens(m) == 0
-}
-
-func countedTokens(m *session.SessionMetrics) int64 {
-	return m.CumInputTokens + m.CumOutputTokens + m.CumCacheReadTokens + m.CumCacheCreationTokens
-}
-
-func describeModels(models []string) string {
-	named := make([]string, len(models))
-	for i, m := range models {
-		if m == "" {
-			m = "tokens with no model name"
-		}
-		named[i] = m
-	}
-	return strings.Join(named, ", ")
+	return usageCost{USD: &usd, PricingSource: strPtr(m.PricingSource)}
 }

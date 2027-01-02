@@ -252,6 +252,11 @@ type SessionState struct {
 	// Nil when this session has no children.
 	Subagents *subagentSummary `json:"subagents,omitempty"`
 
+	// Refs are labels another program put on the session, such as the agent or
+	// the run that owns it (#2373). A subagent has those of its parent. Left
+	// out when there are none.
+	Refs Refs `json:"refs,omitempty"`
+
 	// DaemonVersion records which irrlichd version created this session,
 	// enabling future data migrations when the schema evolves.
 	DaemonVersion string `json:"daemon_version,omitempty"`

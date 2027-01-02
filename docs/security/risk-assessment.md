@@ -296,6 +296,24 @@ L medium, I medium.
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
 
+- Labels on a Herdr pane (#2373) can be written by any program that can talk to
+  that Herdr server, and Herdr does not say which one did. So a label never
+  decides anything: it is shown, stored with its source, and used to filter
+  costs. Only names with a listed beginning are taken over, at most 16 labels of
+  80 characters each (`core/domain/session/refs.go`). The path of the server comes
+  from the environment of an agent's process, so Irrlicht talks only to a socket
+  in Herdr's own directory
+  (`core/adapters/inbound/agents/processlifecycle/herdrtokens.go:91`;
+  `TestHerdrTokensOnlyInHerdrsDirectory`,
+  `core/adapters/inbound/agents/processlifecycle/herdrtokens_test.go:81`).
+- In the other direction Irrlicht writes numbers, times and words from a fixed
+  list to the pane, and no text of an agent, a user or a provider
+  (`core/application/services/panestate_tokens.go`;
+  `TestDaemonShowsTheStateOnTheHerdrPane`,
+  `core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:111`). Both directions
+  have a permission of their own, which only a person can grant
+  (`TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll`,
+  `core/cmd/irrlichd/explicit_grant_test.go:21`).
 - Five fuzz targets look for input that breaks a reader: the transcript parsers
   of every adapter, compressed transcripts, hook bodies, the installer that
   edits a user's settings file, and the providers' quota answers
@@ -343,7 +361,7 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:74`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:75`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
 - With publishing, the daemon also sends its usage history of up to 400 days
   (#2385). This is on by default, by decision of the owner, and each machine can
@@ -356,9 +374,10 @@ L low with tokens on and medium without, I high.
   `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
   not carry what the cost log knows about a subscription account
   (`TestRelayHistoryNeverNamesTheAccount`,
-  `core/cmd/irrlichd/relay_history_test.go:147`). The live session frames do: a
-  session's state names its account and its share of the plan
-  (`core/domain/session/session.go:225`). An older app that
+  `core/cmd/irrlichd/relay_history_test.go:147`), and no label of a session. The
+  live session frames do: a session's state names its account, its share of the
+  plan (`core/domain/session/session.go:225`) and, where labels are read from
+  Herdr panes, those labels (line 258). An older app that
   does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
   `core/cmd/irrlichd/relay_history_test.go:201`), and neither can a newer one whose
   switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
