@@ -99,6 +99,7 @@ func runDaemon() {
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
 	quotaLog := initQuotaLog(logger)
+	finishedSessions := initFinishedSessionStore(logger)
 	historyTracker, historyCancel := startHistoryTracker(logger)
 	defer historyCancel()
 
@@ -262,6 +263,7 @@ func runDaemon() {
 		PlanUsage:         planUsage,
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
+		FinishedSessions:  finishedSessions,
 		HistoryTracker:    historyTracker,
 	}, setupPermissionServiceDeps{
 		Push:      push,
@@ -283,7 +285,9 @@ func runDaemon() {
 		PlanUsage:         planUsage,
 		PlanPrices:        detector,
 		AutonomySpans:     autonomySpans,
+		QuotaLog:          quotaLog,
 		FinishedSubagents: finishedSubagents,
+		FinishedSessions:  finishedSessions,
 		SockPath:          sockPath,
 		Push:              push,
 		Logger:            logger,

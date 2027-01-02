@@ -8,7 +8,7 @@ import { join } from 'node:path';
 // irrlicht.js first: it is the page's entry (see quotaBalance.test.js).
 import { costCellDisplay } from './irrlicht.js';
 import { PLAN_COST_TEXT, parsePlanPrice, sessionCost, totalCost } from './planCost.js';
-import { planAccountLabel } from './quotaChips.js';
+import { planAccountLabel } from './planLabels.js';
 import { WEB_DIR } from './shippedFiles.testutil.js';
 import table from './snapshots/planCostCases.json';
 

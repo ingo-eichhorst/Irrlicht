@@ -195,6 +195,12 @@ type registerSessionRoutesDeps struct {
 	// FinishedSubagents serves removed child sessions' final usage on
 	// /api/v1/sessions?include=finished_subagents (#2061). nil serves none.
 	FinishedSubagents outbound.FinishedSubagentStore
+	// QuotaLog backs the History view's chart Plans (#2378). nil says that no
+	// readings are stored.
+	QuotaLog *filesystem.QuotaLog
+	// FinishedSessions serves the sessions that ended in a herdr pane on
+	// ?include=finished_sessions (#2374). nil serves none.
+	FinishedSessions outbound.FinishedSessionStore
 	// AutonomySpans backs the History view's Autonomy section (#1905). nil is
 	// valid and yields empty-but-valid payloads.
 	AutonomySpans outbound.AutonomySpanStore
@@ -223,7 +229,8 @@ type registerSessionRoutesDeps struct {
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	costs := &costAttachCache{}
 	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
-		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
+		deps.HookHealth, deps.ObserveGranted,
+		&finishedUsage{subagents: deps.FinishedSubagents, sessions: deps.FinishedSessions, log: deps.Logger}))
 	if deps.PlanUsage != nil {
 		registerPlanPriceRoutes(mux, deps.PlanUsage, deps.PlanPrices, costs.clear, deps.Logger)
 	}
@@ -240,7 +247,8 @@ func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	// #1905 adds chart=autonomy_duration / chart=autonomy_spans, served from
 	// the always-on span log rather than the opt-in recordings.
 	mux.HandleFunc("GET /api/v1/history", historyByMachine(deps.CostTracker, deps.RelayIdentity,
-		handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans)))
+		historyPlans(deps.QuotaLog, deps.Logger,
+			handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans))))
 
 	focusService := services.NewFocusService(deps.CachedRepo, deps.Push, deps.Logger)
 	// localhostOnly: focus raises a window on the machine the daemon runs on,

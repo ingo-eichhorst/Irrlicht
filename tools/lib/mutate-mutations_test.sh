@@ -2,9 +2,9 @@
 # mutate-mutations_test.sh — committed mutation fixtures for
 # tools/lib/mutate_test.sh, covering tools/mutate.sh's MUTATE_LOG (#2237).
 #
-# The nightly run reads that log to decide whether a suite mutated anything and
-# whether its subjects row is complete, so each rule of the log is broken here
-# and mutate_test.sh must fail for that rule's reason.
+# tools/mutation-suites.sh reads that log to decide whether a suite mutated
+# anything and whether its subjects row is complete, so each rule of the log is
+# broken here and mutate_test.sh must fail for that rule's reason.
 #
 # The rows are applied by a COPY of tools/mutate.sh: bash reads a script while
 # it runs it, so the tool must not rewrite the file it is running from.

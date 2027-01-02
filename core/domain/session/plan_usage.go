@@ -75,25 +75,30 @@ type PlanWindow struct {
 }
 
 // PlanWindowOf returns the longest subscription-allowance window of s. A
+// reading with a QuotaScope does not count: 1% of a limit for some models is not
+// 1% of the plan, and its reset time would pass for the plan's.
+func PlanWindowOf(s *RateLimitSnapshot) (PlanWindow, bool) {
+	if s == nil || s.QuotaScope != "" {
+		return PlanWindow{}, false
+	}
+	return longestPlanWindow(s.Windows, s.SampledAt)
+}
+
+// longestPlanWindow is the longest subscription-allowance window in windows. A
 // window with no reset time, or one that was already over when it was sampled,
 // does not count: an idle session goes on reporting the window it last saw.
-// Nor does a reading with a QuotaScope: 1% of a limit for some models is not 1%
-// of the plan, and its reset time would pass for the plan's.
-func PlanWindowOf(s *RateLimitSnapshot) (PlanWindow, bool) {
+func longestPlanWindow(windows []RateLimitWindow, sampledAt int64) (PlanWindow, bool) {
 	var longest PlanWindow
-	if s == nil || s.QuotaScope != "" {
-		return longest, false
-	}
-	for i := range s.Windows {
-		w := &s.Windows[i]
-		if !w.IsSubscriptionAllowance() || w.ResetsAt <= s.SampledAt || w.WindowMinutes <= longest.Minutes {
+	for i := range windows {
+		w := &windows[i]
+		if !w.IsSubscriptionAllowance() || w.ResetsAt <= sampledAt || w.WindowMinutes <= longest.Minutes {
 			continue
 		}
 		longest = PlanWindow{
 			Minutes:     w.WindowMinutes,
 			ResetsAt:    w.ResetsAt,
 			UsedPercent: min(max(w.UsedPercent, 0), 100),
-			SampledAt:   s.SampledAt,
+			SampledAt:   sampledAt,
 		}
 	}
 	return longest, longest.Minutes > 0
@@ -107,44 +112,75 @@ func (w PlanWindow) months() float64 {
 	return float64(w.Minutes) / minutesPerMonth
 }
 
-// Advance folds the next reading of the same account into w, the reading
-// counted so far. It returns the reading to count from now on and the rise
-// between the two as a share of a month of the plan, 0 when there is none.
+// planStep is what the next reading of an account is to the one counted so far.
+type planStep int
+
+const (
+	// planStepNone: an older reading, or one of an earlier or a shorter window.
+	planStepNone planStep = iota
+	// planStepStart: the first reading, or the first one of a window of another
+	// length.
+	planStepStart
+	// planStepNext: the next window of the same length.
+	planStepNext
+	// planStepSame: the same window.
+	planStepSame
+)
+
+// step is the one rule for where a window begins. Advance counts by it, and
+// PlanHistories draws by it.
 //
-//   - The first reading only sets the starting point.
-//   - A reading that is older, or not higher than the highest one seen in its
-//     window, changes nothing: the readings of one account arrive through
-//     several sessions and out of order. One of the same second counts like a
-//     newer one.
-//   - A reset time more than planResetTolerance later is the next window, which
-//     starts at 0. One that much earlier is an earlier window, which an idle
-//     session goes on reporting with a new sample time; it changes nothing.
+//   - A reading that is older changes nothing: the readings of one account
+//     arrive through several sessions and out of order. One of the same second
+//     counts like a newer one.
+//   - A reset time more than planResetTolerance later is the next window. One
+//     that much earlier is an earlier window, which an idle session goes on
+//     reporting with a new sample time; it changes nothing.
 //   - A longer window takes over as a new starting point. A shorter one does
 //     so only once the longer one is over, because a provider may leave a
 //     window out of a reading.
-func (w PlanWindow) Advance(next PlanWindow) (PlanWindow, float64) {
+func (w PlanWindow) step(next PlanWindow) planStep {
 	if w.Minutes == 0 {
-		return next, 0
+		return planStepStart
 	}
 	if next.SampledAt < w.SampledAt {
-		return w, 0
+		return planStepNone
 	}
 	// Codex reports 299 and 10079 for 300 and 10080 (RateLimitWindow).
 	switch longer := next.Minutes - w.Minutes; {
 	case longer > 1, longer < -1 && next.SampledAt >= w.ResetsAt:
-		return next, 0
+		return planStepStart
 	case longer < -1:
-		return w, 0
+		return planStepNone
 	}
 	moved := next.ResetsAt - w.ResetsAt
 	if moved < -planResetTolerance {
-		return w, 0
+		return planStepNone
 	}
-	counted := w.UsedPercent
 	if moved > planResetTolerance {
-		counted = 0
-	} else if next.UsedPercent-counted < minPlanRise {
+		return planStepNext
+	}
+	return planStepSame
+}
+
+// Advance folds the next reading of the same account into w, the reading
+// counted so far. It returns the reading to count from now on and the rise
+// between the two as a share of a month of the plan, 0 when there is none: a
+// starting point has no rise, the next window starts at 0, and a reading that is
+// not higher than the highest one seen in its window changes nothing.
+func (w PlanWindow) Advance(next PlanWindow) (PlanWindow, float64) {
+	counted := w.UsedPercent
+	switch w.step(next) {
+	case planStepNone:
 		return w, 0
+	case planStepStart:
+		return next, 0
+	case planStepNext:
+		counted = 0
+	case planStepSame:
+		if next.UsedPercent-counted < minPlanRise {
+			return w, 0
+		}
 	}
 	return next, (next.UsedPercent - counted) / 100 * next.months()
 }

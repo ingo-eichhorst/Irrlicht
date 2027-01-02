@@ -94,7 +94,9 @@ want "a failed gate stops before the push" 1 no 0 "run this command again"
 setup; STUB_ATTEST_RC=2 run
 want "a host that cannot attest is told to push plainly" 2 no 0 "plain git push"
 setup; STUB_HOOK_RC=1 run
-want "a refusing hook stops the push and the post" 1 no 0 "--chunk commands, run those first"
+want "a refusing hook stops the push and the post" 1 no 0 "TIMEOUT or NOT RUN: run this command again"
+
+if grep -qF -- '--chunk' "$TMP/out"; then fail "a refused push asks for mutation suites"; else pass "...and asks for no mutation suite"; fi
 
 # 3. pushed without a status is its own exit code
 setup; STUB_POST_RC=1 run

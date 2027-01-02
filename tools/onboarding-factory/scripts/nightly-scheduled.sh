@@ -352,11 +352,6 @@ push_record() {
   local rc
   "$OF" agent update --id "$agent" --verified-version "$version" --repo-root "$REPO_ROOT" || { PR_WHY="\`of agent update\` refused"; return 1; }
   git -C "$REPO_ROOT" commit -q -m "$title" -- replaydata/agents || { PR_WHY="git commit failed"; return 1; }
-  # The commit always selects a mutation suite, because it changes scenarios.json
-  # (tools/lib/mutation-subjects.tsv). The push only looks for its pass on record
-  # and starts none, so the first real night could not push (2026-12-25).
-  gates tools/preflight.sh --changed --chunk 1/1; rc=$?
-  [[ $rc -eq 0 ]] || { PR_WHY="the mutation suites this commit selects did not pass (tools/preflight.sh --changed --chunk 1/1, exit $rc)"; return 1; }
   # No tool call limit here, so one long budget instead of repeated short ones.
   # 3 is "pushed without a status": CI then runs every job itself.
   gates tools/push-attested.sh --budget 7200; rc=$?

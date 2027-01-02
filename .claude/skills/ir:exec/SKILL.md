@@ -119,10 +119,11 @@ fixtures when practical.
 When a guarded predicate gains a SECOND call site, re-check every committed
 mutation anchor that names it. `tools/mutate.sh` refuses a non-unique anchor —
 it exits 8 with "the anchor occurs N times ... not exactly once" — so an anchor
-that was unique when written fails the `tools` gate the moment the code it names
-appears twice. Grep each anchor before running the fixtures, not after CI
-reports it. Measured during #2013, where adding a second
-call site for one predicate made an existing anchor match twice.
+that was unique when written turns its suite red the moment the code it names
+appears twice. No push and no CI check runs that suite, so grep each anchor
+before you commit, rather than leave it to the weekly run. Measured during
+#2013, where adding a second call site for one predicate made an existing anchor
+match twice.
 
 Write every comment that asserts a mechanism from what you ran or read. A
 comment naming a tier, a guard, an ordering, an invariant, or "X cannot happen"
@@ -184,13 +185,19 @@ trigger the diff misses. It composes with `--only`:
 tools/preflight.sh --changed --only <group>
 ```
 
-`--only tools` also runs the mutation suites whose subjects the diff changes,
-unbounded, and that can outlast one call. When it would, run `tools/preflight.sh --changed
---only tools --budget 540`: the cheap tools gate runs, and the mutation-suite
-gate prints `tools/preflight.sh --changed --chunk k/n` calls. Run each as its
-own foreground call. No PR check runs these suites, so this is where they run
-before the nightly job (docs/ci-gates.md, "Mutation suites"). A new suite needs
-a row in `tools/lib/mutation-subjects.tsv`. A suite skipped here for want of
+The mutation suites (`tools/lib/*-mutations_test.sh`) are not part of these
+checks: they run once a week and before a release (docs/ci-gates.md, "Mutation
+suites"), and preflight reports their gate as a `SKIP`. One case is yours. If you
+wrote a new suite or edited one, run that one file once by hand, on the
+committed tree:
+
+```text
+MUTATION_FIXTURES_STRICT=1 bash tools/lib/<name>-mutations_test.sh
+```
+
+That run is the proof of the suite itself: a check that was added must be seen
+to go red. It is a proof, not a push gate. A new suite also needs a row in
+`tools/lib/mutation-subjects.tsv`. A suite this host cannot run for want of
 XCTest is graded by dispatching `mutation-suites.yml` on the pushed branch: name
 it in the hand-back.
 
@@ -293,11 +300,10 @@ tools/lib/pr-exists.sh feat/<N>-<slug>
 ```
 
 Give the call a 600 s timeout. When it reports `TIMEOUT` or `NOT RUN`, run it
-again: the gates that passed on this commit answer from the ledger. Run any
-`--chunk` commands it names first. Exit 2 with "refused to attest" means this
-host covers no gate: only then use `git push -u origin feat/<N>-<slug>`. Exit 3
-means it pushed but posted nothing: run `tools/preflight.sh --attest --post`
-within the 300 s.
+again: the gates that passed on this commit answer from the ledger. Exit 2 with
+"refused to attest" means this host covers no gate: only then use
+`git push -u origin feat/<N>-<slug>`. Exit 3 means it pushed but posted nothing:
+run `tools/preflight.sh --attest --post` within the 300 s.
 
 Confirm the push landed before opening the PR. The branch name is known here,
 so the check is an exact ref query. Section 2's work-in-progress search stays a

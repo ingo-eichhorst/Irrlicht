@@ -346,10 +346,8 @@ code.
 
 When a core night verifies an agent's version that is not the verified one (all core
 cells driven, none red, and at least one that held its spec), the script runs `of agent
-update --verified-version` on a branch `nightly/verified-<agent>-<version>`, runs
-the mutation suites that commit selects (`tools/preflight.sh --changed --chunk
-1/1`; the push looks for their pass and starts none), pushes the branch with
-`tools/push-attested.sh` and opens a **draft** pull request. Its text lists every
+update --verified-version` on a branch `nightly/verified-<agent>-<version>`, pushes
+the branch with `tools/push-attested.sh` and opens a **draft** pull request. Its text lists every
 known failing cell, format change and flaky cell, the host, the ref and the date (`of nightly outcome
 <night-dir> --body <agent>`).
 

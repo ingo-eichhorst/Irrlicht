@@ -133,16 +133,13 @@ done
 chmod +x "$STUBS/of" "$STUBS/bin/gh" "$STUBS/notify" "$STUBS/annotate"
 
 # The template repository: a catalog where codex and pi have three core cells
-# observed, the two helpers the script calls, and stubs of the gates. The push
-# stub refuses what the real pre-push hook refused on 2026-12-25: a commit whose
-# mutation suites have no pass on record. It starts none itself, as the real one.
+# observed, the two helpers the script calls, and stubs of the gates.
 SEED="$TMP/seed"
 mkdir -p "$SEED/replaydata/agents" "$SEED/tools/lib"
 cp "$REPO/tools/lib/ref-exists.sh" "$REPO/tools/lib/pr-exists.sh" "$SEED/tools/lib/" || exit 1
 cat > "$SEED/tools/push-attested.sh" <<'EOS'
 #!/usr/bin/env bash
-echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset}" >> "$CTL/push.calls"
-[[ "$(cat "$CTL/chunk.passed" 2>/dev/null)" == "$(git rev-parse HEAD)" ]] || { echo "tools/lib mutation suites NOT RUN. Run tools/preflight.sh --changed --chunk 1/1" >&2; exit 1; }
+echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset} annotate=${IRRLICHT_NIGHTLY_ANNOTATE-unset}" >> "$CTL/push.calls"
 [[ ! -f "$CTL/push-rc" ]] || { rc="$(cat "$CTL/push-rc")"; [[ "$rc" == 3 ]] || exit "$rc"; }
 if [[ -f "$CTL/push-kills" ]]; then # the night, as a scheduler's time limit would
   p=$PPID
@@ -155,10 +152,7 @@ exit "${rc:-0}"
 EOS
 cat > "$SEED/tools/preflight.sh" <<'EOS'
 #!/usr/bin/env bash
-echo "$* notify=${IRRLICHT_NIGHTLY_NOTIFY-unset} annotate=${IRRLICHT_NIGHTLY_ANNOTATE-unset}" >> "$CTL/chunk.calls"
-[[ "$*" == "--changed --chunk 1/1" ]] || exit 2
-[[ ! -f "$CTL/chunk-rc" ]] || exit "$(cat "$CTL/chunk-rc")"
-git rev-parse HEAD > "$CTL/chunk.passed"
+echo "$*" >> "$CTL/preflight.calls"
 EOS
 jq -n '{meta: {min_versions: {codex: "0.1.0", pi: "0.1.0"}, verified_versions: {codex: "0.147.0", pi: "0.83.0"},
     release_sources: {codex: {kind: "npm", id: "@openai/codex"}, pi: {kind: "npm", id: "pi"}}},
@@ -388,8 +382,8 @@ if section pr "the pull request that records a verified version"; then
   assert_contains "a new pull request is told with its address" "New draft PR for codex 0.181.0: https://github.com/o/r/pull/7" "$(cat "$CTL/notify.text")"
   assert_eq "and recorded" "opened https://github.com/o/r/pull/7" "$(rec '.prs[] | "\(.result) \(.url)"')"
   assert_eq "the checkout is back on the night's ref, clean, without the branch" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
-  assert_eq "the mutation suites the commit selects ran once, unbounded and without a notifier or an annotator" "--changed --chunk 1/1 notify=unset annotate=unset" "$(cat "$CTL/chunk.calls" 2>&1)"
-  assert_contains "the push saw no notifier" "notify=unset" "$(cat "$CTL/push.calls")"
+  assert_contains "the push saw no notifier and no annotator" "notify=unset annotate=unset" "$(cat "$CTL/push.calls")"
+  assert_eq "no gate runs but the push's own: no mutation suite" "0" "$(count preflight)"
   assert_lacks "nothing is merged or marked ready" "pr merge" "$(cat "$CTL/gh.calls")"
 
   new_case branchexists; new_release; git -C "$CASE/origin.git" branch "$B" main
@@ -402,12 +396,6 @@ if section pr "the pull request that records a verified version"; then
   assert_eq "an earlier pull request opens none, exit 0" "0 0 exists" "$RC $(creates) $(rec '.prs[].result')"
   assert_contains "and says so" "$B had a pull request before" "$OUT"
   assert_eq "nothing new, so nobody is told" "0" "$(count notify)"
-
-  new_case suitefails; new_release; echo 1 > "$CTL/chunk-rc"; ref="$(git -C "$NREPO" rev-parse HEAD)"
-  told --agents codex
-  assert_eq "a mutation suite that did not pass is exit 2, and nothing is pushed" "2 0 0" "$RC $(count push) $(creates)"
-  assert_contains "it is told with that reason" "no pull request for codex 0.181.0: the mutation suites this commit selects did not pass (tools/preflight.sh --changed --chunk 1/1, exit 1)" "$(cat "$CTL/notify.text")"
-  assert_eq "and the checkout is back" "$ref||" "$(git -C "$NREPO" rev-parse HEAD)|$(git -C "$NREPO" status --porcelain)|$(git -C "$NREPO" branch --list 'nightly/*')"
 
   new_case prunknown; new_release; echo 'not json' > "$CTL/pr-list"
   told --agents codex
