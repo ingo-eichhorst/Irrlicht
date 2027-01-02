@@ -25,6 +25,8 @@ type lockedTailer struct {
 	// this transcript's lines. Held so per-parser state (e.g. an adapter's
 	// open-subagent set) can be read back; see countOpenSubagents.
 	p tailer.TranscriptParser
+	// dropText keeps the conversation's text out of the ledger (#2372).
+	dropText bool
 }
 
 // Adapter implements ports/outbound.MetricsCollector using the transcript-tailer package.
@@ -45,6 +47,8 @@ type Adapter struct {
 	// intent/question headline compaction (issue #759). Built once from the
 	// Registry's compactor; nil compactor → identity headlines.
 	converter *replayengine.MetricsConverter
+	// ledgersWithoutText is Registry.LedgersWithoutText.
+	ledgersWithoutText bool
 }
 
 // Registry holds the per-adapter behaviour the metrics adapter dispatches
@@ -69,6 +73,11 @@ type Registry struct {
 	// Nil means identity (headlines carry the full text) — what existing tests
 	// that build a bare Registry get.
 	Compactor outbound.TextCompactor
+	// LedgersWithoutText keeps the conversation's text out of every ledger
+	// until KeepLedgerText allows it for that transcript (#2372). Set when the
+	// user lists numbers-only folders: a ledger is written before anyone can
+	// say which folder the session is in.
+	LedgersWithoutText bool
 }
 
 // New returns a metrics Adapter configured from the given Registry.
@@ -81,6 +90,8 @@ func New(r Registry) *Adapter {
 		usageCoverage:    r.UsageCoverage,
 		fallbackName:     r.FallbackName,
 		converter:        replayengine.NewMetricsConverter(r.Compactor),
+
+		ledgersWithoutText: r.LedgersWithoutText,
 	}
 }
 
@@ -130,6 +141,16 @@ func billingArrangement(p tailer.TranscriptParser) string {
 	return ""
 }
 
+// transcriptProvider is the provider that the live parser's transcript names
+// for the session's current model (agent.ProviderEvidencer, issue #2396), "" for
+// an adapter that reports nothing.
+func transcriptProvider(p tailer.TranscriptParser) string {
+	if pe, ok := p.(agent.ProviderEvidencer); ok {
+		return pe.TranscriptProvider()
+	}
+	return ""
+}
+
 // ComputeMetrics analyses the transcript at transcriptPath and returns session metrics.
 // The adapter parameter selects the correct transcript parser.
 // Returns (nil, nil) when the transcript doesn't exist yet or yields no data.
@@ -159,7 +180,7 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 		if s := loadLedger(lp); s != nil {
 			t.SetLedgerState(*s)
 		}
-		lt = &lockedTailer{t: t, lp: lp, p: parser}
+		lt = &lockedTailer{t: t, lp: lp, p: parser, dropText: a.ledgersWithoutText}
 		a.tailers[transcriptPath] = lt
 	}
 	a.mu.Unlock()
@@ -169,7 +190,7 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	lt.mu.Lock()
 	m, err := lt.t.TailAndProcess()
 	if err == nil && m != nil {
-		saveLedger(lt.lp, lt.t.GetLedgerState())
+		lt.saveLedger()
 	}
 	lt.mu.Unlock()
 	if err != nil || m == nil {
@@ -181,8 +202,12 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	result := a.converter.Convert(m)
 	result.OpenSubagents = a.countOpenSubagents(adapter, m, lt.p)
 	result.BillingArrangement = billingArrangement(lt.p)
-	if m.RateLimit != nil {
-		result.RateLimit = tailerRateLimitToDomain(m.RateLimit)
+	result.TranscriptProvider = transcriptProvider(lt.p)
+	// The tailer keeps the last snapshot it saw. After Pi has moved on to another
+	// provider that is the one of the provider before, which would also keep the
+	// new provider's reading out (SessionDetector.SetProviderRateLimit).
+	if own := RateLimitToDomain(m.RateLimit); own != nil && session.ReadingFits(own, result) {
+		result.RateLimit = own
 		history := tailerRateLimitHistoryToDomain(m.RateLimitHistory)
 		if eta := session.ForecastCap(history, time.Now()); eta != nil {
 			etaUnix := eta.Unix()

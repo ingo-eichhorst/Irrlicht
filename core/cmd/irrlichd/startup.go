@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
+	"irrlicht/core/adapters/inbound/agents/codex"
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
+	"irrlicht/core/adapters/outbound/filesystem"
 	"irrlicht/core/adapters/outbound/git"
 	"irrlicht/core/adapters/outbound/mdns"
 	"irrlicht/core/adapters/outbound/recorder"
@@ -35,8 +38,10 @@ type relaySetup struct {
 // activation endpoint can turn publishing on later) and seeds it once from
 // IRRLICHT_RELAY_URL / IRRLICHT_RELAY_TOKEN so headless/standalone daemons
 // keep working as before. Publishing is strictly one-way: the relay carries
-// this daemon's telemetry outward and accepts nothing inbound (#1875).
-func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRepo outbound.SessionRepository, allAgents []agent.Agent) *relaySetup {
+// this daemon's telemetry outward and accepts nothing inbound (#1875). The
+// history goes along unless the switch is off (#2385); without a cost tracker
+// there is none.
+func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRepo outbound.SessionRepository, allAgents []agent.Agent, costTracker outbound.CostTracker) *relaySetup {
 	r := &relaySetup{}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
@@ -65,8 +70,10 @@ func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRep
 	// Bearer token for an auth-enabled relay: IRRLICHT_RELAY_TOKEN or
 	// <dataDir>/relay-token.json (mode 0600). Empty against a no-auth relay.
 	r.publishController = relay.NewPublishController(ctx, identity, push, snapshot, logger)
+	usageLog, _ := costTracker.(outbound.UsageLogSource)
+	r.publishController.ShareHistory(usageLog, relay.LoadHistorySwitch(dataDir(home), logger))
 	if relayURL := os.Getenv("IRRLICHT_RELAY_URL"); relayURL != "" {
-		r.publishController.Apply(true, relayURL, relay.LoadDaemonToken(dataDir(home)))
+		r.publishController.Apply(relay.PublishConfig{Enabled: true, URL: relayURL, Token: relay.LoadDaemonToken(dataDir(home))})
 	}
 	return r
 }
@@ -158,7 +165,8 @@ func sweepZombies(demoMode bool, detector *services.SessionDetector, logger outb
 // permissions (re-apply hook/statusline installs, start watchers) and
 // launches the detection poller. Effects run synchronously so a grant-all
 // daemon (demo/record/test) is fully monitoring before startup proceeds.
-// Returns the cancel func for the shared context; the caller defers it.
+// Returns a func that cancels the shared context and waits for the loop that has
+// something to clear up; the caller defers it.
 // startBackgroundLoopsDeps bundles startBackgroundLoops' dependencies.
 type startBackgroundLoopsDeps struct {
 	Detector     *services.SessionDetector
@@ -169,6 +177,8 @@ type startBackgroundLoopsDeps struct {
 	Cfg          config.Config
 	DemoMode     bool
 	Logger       outbound.Logger
+	// QuotaLog gets the past of Codex (#2378); nil when it could not be opened.
+	QuotaLog *filesystem.QuotaLog
 	// MuseAccountSweeper polls Meta's account API for live Muse sessions
 	// (#2057); nil when its transport could not be built.
 	MuseAccountSweeper *services.MuseAccountSweeper
@@ -181,15 +191,23 @@ type startBackgroundLoopsDeps struct {
 	// AntigravityUsageSweeper shows the Antigravity plan on the sessions of the
 	// agy CLI (#2366).
 	AntigravityUsageSweeper *services.AntigravityUsageSweeper
+	// ClaudeLimitsSweeper shows the weekly limits that a Claude plan has for
+	// single models (#2410).
+	ClaudeLimitsSweeper *services.ClaudeModelLimitsSweeper
 	// RoutedAccountSweepers poll the account reading of sessions bound to a
 	// provider by their observed route, one per routedAccountProviders entry.
 	// A sweeper is nil when its parts could not be built.
 	RoutedAccountSweepers []*services.RoutedAccountSweeper
+	// PaneLabelSweeper gives sessions the labels of their herdr pane (#2373).
+	PaneLabelSweeper *services.PaneLabelSweeper
+	// PaneStateReporter shows each session's state on its herdr pane (#2373).
+	PaneStateReporter *services.PaneStateReporter
 }
 
-func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
+func startBackgroundLoops(deps startBackgroundLoopsDeps) (stop func()) {
 	logger := deps.Logger
 	detectorCtx, detectorCancel := context.WithCancel(context.Background())
+	var paneStateReporting sync.WaitGroup
 	go func() {
 		if err := deps.Detector.Run(detectorCtx); err != nil && err != context.Canceled {
 			logger.LogError("session-detector", "", fmt.Sprintf("detector error: %v", err))
@@ -213,6 +231,11 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		// check — demo mode has no real consent state, so a loop asking
 		// "is this granted" would be asking a fiction.
 		go deps.HookVerifier.Run(detectorCtx)
+		if deps.QuotaLog != nil {
+			go fillInCodexPast(detectorCtx, deps.QuotaLog, func() bool {
+				return deps.PermService.Granted(codex.AdapterName, codex.PermissionKeyTranscripts)
+			}, logger, codexPastCheckInterval)
+		}
 		// Started after PermService.Start for the same reason: the sweep
 		// reads the Muse account-API grant on every tick, and it is only real
 		// outside demo mode.
@@ -226,6 +249,9 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 			go deps.CopilotAccountSweeper.Run(detectorCtx)
 		}
 		go deps.AntigravityUsageSweeper.Run(detectorCtx)
+		go deps.ClaudeLimitsSweeper.Run(detectorCtx)
+		go deps.PaneLabelSweeper.Run(detectorCtx)
+		paneStateReporting.Go(func() { deps.PaneStateReporter.Run(detectorCtx) })
 		for _, sweeper := range deps.RoutedAccountSweepers {
 			if sweeper != nil {
 				go sweeper.Run(detectorCtx)
@@ -238,7 +264,11 @@ func startBackgroundLoops(deps startBackgroundLoopsDeps) context.CancelFunc {
 		// OpenToolStalled fallback (#488) still covers a down/unreachable daemon.
 	}
 
-	return detectorCancel
+	return func() {
+		detectorCancel()
+		// It takes its tokens off the panes on the way out.
+		paneStateReporting.Wait()
+	}
 }
 
 // shutdown gracefully stops mDNS advertising and the HTTP server, bounded

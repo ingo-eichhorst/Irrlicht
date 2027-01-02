@@ -256,25 +256,31 @@ func (f *vibeFixture) send(typ agent.EventType, seg vibeSegment) {
 	f.tw.ch <- agent.Event{Type: typ, SessionID: vibeFixtureID, TranscriptPath: f.segment(seg)}
 }
 
-// barrier returns once every event sent before it has been handled, observed
-// through a second session minted by a later event (see segmentFixture's).
+// barrier is vibeBarrier for this fixture.
 func (f *vibeFixture) barrier() {
 	f.t.Helper()
-	dir := filepath.Join(f.t.TempDir(), "unified", "barrier", "journal")
+	vibeBarrier(f.t, f.tw, f.repo)
+}
+
+// vibeBarrier returns once every event sent before it has been handled, observed
+// through a second session minted by a later event (see segmentFixture's).
+func vibeBarrier(t *testing.T, tw *mockAgentWatcher, repo *mockRepo) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "unified", "barrier", "journal")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "0000000000000001.jsonl")
 	if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
-		f.t.Fatal(err)
+		t.Fatal(err)
 	}
-	sid := "barrier-" + filepath.Base(f.t.TempDir())
-	f.tw.ch <- agent.Event{Type: agent.EventNewSession, SessionID: sid, TranscriptPath: p}
+	sid := "barrier-" + filepath.Base(t.TempDir())
+	tw.ch <- agent.Event{Type: agent.EventNewSession, SessionID: sid, TranscriptPath: p}
 	if !pollUntil(rotationDeadline, func() bool {
-		_, err := f.repo.Load(sid)
+		_, err := repo.Load(sid)
 		return err == nil
 	}) {
-		f.t.Fatal("the barrier session was never created, so nothing shows the earlier events were handled")
+		t.Fatal("the barrier session was never created, so nothing shows the earlier events were handled")
 	}
 }
 
@@ -641,6 +647,11 @@ func newLegacyVibeRun(t *testing.T, resolvers map[string]agent.CurrentTranscript
 func (r *legacyVibeRun) lifecycle() []string {
 	r.t.Helper()
 	r.send(agent.EventActivity)
+	// The pass over the empty transcript has to end before the prompt is
+	// written. A pass reads first and takes the file's size after that, so a
+	// line that lands in between counts as seen in the next pass, which then
+	// gives another reason for the same ready → working.
+	vibeBarrier(r.t, r.tw, r.repo)
 	appendTranscriptLine(r.t, r.transcript, `{"role":"user","content":"go","injected":false,"message_id":"u1"}`+"\n")
 	r.send(agent.EventActivity)
 	r.await(session.StateWorking)

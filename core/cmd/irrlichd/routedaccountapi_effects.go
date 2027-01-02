@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"irrlicht/core/adapters/inbound/agents/claudesettings"
+	"irrlicht/core/adapters/inbound/agents/pi"
 	"irrlicht/core/adapters/outbound/accountquota"
 	"irrlicht/core/adapters/outbound/routedkey"
 	"irrlicht/core/application/services"
@@ -12,7 +13,8 @@ import (
 )
 
 // routedAccountProviders is every provider whose account reading is bound to
-// a session by its observed route. The daemon builds their effects, consent
+// a session by its observed route, or by the provider that the transcript of an
+// agent with a login of its own names. The daemon builds their effects, consent
 // rows and sweeps from this one list, in this order, so adding a provider is
 // one entry here and its declaration in <provider>accountapi_effects.go.
 var routedAccountProviders = []routedAccountProvider{
@@ -34,8 +36,37 @@ type routedAccountProvider struct {
 	declaration func(apply, remove func() error) agent.Agent
 	// destinations are every reviewed address the transport may reach.
 	destinations []outbound.FixedDestination
-	newReader    func(routedkey.EnvFileReader) (services.RoutedCredentialReader, error)
+	newReader    func(routedkey.EnvFileReader) (*routedkey.Reader, error)
 	newSweeper   func(services.RoutedAccountSweeperDeps) *services.RoutedAccountSweeper
+	// logins are the agents whose own login for this provider can be read, each
+	// with a consent row of its own.
+	logins []routedAccountLogin
+}
+
+// routedAccountLogin declares one agent's own login for a provider
+// (issue #2396).
+type routedAccountLogin struct {
+	adapter     string // the agent
+	permission  string // as routedAccountProvider's, for this login
+	declaration func(apply, remove func() error) agent.Agent
+	read        routedkey.LoginFileReader
+}
+
+// piAccountLogin is the login that Pi stores for a provider.
+func piAccountLogin(permission string, declaration func(apply, remove func() error) agent.Agent) routedAccountLogin {
+	return routedAccountLogin{adapter: pi.AdapterName, permission: permission, declaration: declaration, read: pi.PlanLogin}
+}
+
+// declarations are the provider's consent rows, one for its key in a settings
+// file and one per login. They share their effects: what a revoke drops belongs
+// to the provider, and a source that stays granted is polled again at the next
+// sweep.
+func (p routedAccountProvider) declarations(apply, remove func() error) []agent.Agent {
+	rows := []agent.Agent{p.declaration(apply, remove)}
+	for _, login := range p.logins {
+		rows = append(rows, login.declaration(apply, remove))
+	}
+	return rows
 }
 
 // routedAccountAPI is one routed provider's daemon-side parts: the
@@ -46,7 +77,7 @@ type routedAccountAPI struct {
 
 	provider    routedAccountProvider
 	poller      *services.AccountPoller
-	credentials services.RoutedCredentialReader
+	credentials *routedkey.Reader
 	transport   outbound.AccountQuotaTransport
 }
 
@@ -78,7 +109,7 @@ func routedAccountSweepers(apis []routedAccountAPI, detector services.ProviderRa
 // parts nil, so no sweep starts.
 func routedAccountAPIEffects(provider routedAccountProvider, logger outbound.Logger, poller *services.AccountPoller) routedAccountAPI {
 	var transport outbound.AccountQuotaTransport
-	var credentials services.RoutedCredentialReader
+	var credentials *routedkey.Reader
 	t, terr := accountquota.NewHTTPTransport(provider.destinations)
 	reader, rerr := provider.newReader(claudesettings.ReadEnv)
 	switch {
@@ -108,7 +139,7 @@ func routedAccountAPIEffects(provider routedAccountProvider, logger outbound.Log
 // processActivity now loads under the lock the clear takes. A clear lost to
 // one of the remaining unlocked writers (SetProviderRateLimit's doc names
 // them) is re-applied a tick later.
-func newRoutedAccountAPI(provider routedAccountProvider, poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials services.RoutedCredentialReader) routedAccountAPI {
+func newRoutedAccountAPI(provider routedAccountProvider, poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials *routedkey.Reader) routedAccountAPI {
 	return routedAccountAPI{
 		Start: func() error { return nil },
 		Stop: func() error {
@@ -129,10 +160,24 @@ func newRoutedAccountAPI(provider routedAccountProvider, poller *services.Accoun
 const routedAccountSweepInterval = museAccountSweepInterval
 
 // sweeper builds the per-session sweep, gated on the provider's own
-// account-API permission, or nil when the parts could not be built.
+// account-API permission and each login's on its own, or nil when the parts
+// could not be built.
 func (a routedAccountAPI) sweeper(detector services.ProviderRateLimitWriter, repo outbound.SessionRepository, perms *services.PermissionService, logger outbound.Logger) *services.RoutedAccountSweeper {
 	if a.transport == nil || a.credentials == nil {
 		return nil
+	}
+	granted := func(permission string) func() bool {
+		return func() bool { return perms.Granted(permission, agent.AccountAPIPermissionKey) }
+	}
+	var logins []services.RoutedLogin
+	for _, login := range a.provider.logins {
+		logins = append(logins, services.RoutedLogin{
+			Adapter: login.adapter,
+			Granted: granted(login.permission),
+			Read: func(transcriptPath string) (routedkey.Credential, error) {
+				return a.credentials.ReadLogin(login.read, transcriptPath)
+			},
+		})
 	}
 	return a.provider.newSweeper(services.RoutedAccountSweeperDeps{
 		Sessions:    repo,
@@ -140,10 +185,9 @@ func (a routedAccountAPI) sweeper(detector services.ProviderRateLimitWriter, rep
 		Poller:      a.poller,
 		Credentials: a.credentials,
 		Transport:   a.transport,
-		Granted: func() bool {
-			return perms.Granted(a.provider.permission, agent.AccountAPIPermissionKey)
-		},
-		Log:      logger,
-		Interval: routedAccountSweepInterval,
+		Granted:     granted(a.provider.permission),
+		Logins:      logins,
+		Log:         logger,
+		Interval:    routedAccountSweepInterval,
 	})
 }

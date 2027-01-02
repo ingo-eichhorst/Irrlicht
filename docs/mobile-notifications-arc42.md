@@ -371,7 +371,7 @@ Division of labor: the **device token** is the phone's durable identity (an ordi
 | Party | Sees |
 |---|---|
 | Your Mac | Everything (unchanged) |
-| Your relay | Full session state — **already true today** for any relay user; it composes payloads (ADR-6) |
+| Your relay | Full session state — **already true today** for any relay user; it composes payloads (ADR-6). Since #2385 also each machine's usage history, in memory only, unless sharing it is turned off |
 | Apple/Google | Endpoint identity, **timing**, ciphertext padded to a fixed 2 KiB — **and four plaintext headers we long described as absent**: `TTL` (3600 for `waiting`, 600 for `ready` and daemon), `Urgency` (`high` vs `normal`, splitting the same way), the `Topic` collapse key, and the VAPID `k=` public key. The first two mean the push service can distinguish *which kind* of event fired, not merely that one did; `Topic` is a stable per-session key across its lifetime — a hash for a UUID session id, but the id itself for one that already fits RFC 8030's 32-char token (§8.4); `k=` groups every phone paired to one relay, and the `sub` claim (ADR-7) names the software. Content stays unreadable; the metadata is richer than "timing" implied (`core/pkg/webpush/sender.go:117-126`) | 
 | Phone | Structured payload; notification text is composed **on-device** by the service worker |
 

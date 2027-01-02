@@ -26,20 +26,23 @@ func (h *hub) serveDaemon(conn *websocket.Conn, hello relay.Hello, tokenID, work
 	conn.SetReadLimit(maxDaemonMsgBytes)
 
 	conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	if err := conn.WriteJSON(relay.HelloAck{Type: relay.MsgHelloAck, AcceptedVersion: relay.ProtocolVersion}); err != nil {
+	if err := conn.WriteJSON(relay.HelloAck{Type: relay.MsgHelloAck, AcceptedVersion: relay.ProtocolVersion, UsageLog: true}); err != nil {
 		return
 	}
 
+	// Before the clients hear of the daemon: one may ask for the history at once.
+	link := h.usage.connect(workspace, tokenID, hello)
 	h.daemonConnected(workspace, id, label)
 	defer h.daemonDisconnected(workspace, id)
+	defer h.usage.disconnect(link)
 
 	done := make(chan struct{})
 	defer close(done)
 	go h.daemonWritePump(conn, done, tokenID)
 
-	conn.SetReadDeadline(time.Now().Add(pongTimeout))
+	conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(pongTimeout))
+		conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 		return nil
 	})
 	for {
@@ -47,14 +50,17 @@ func (h *hub) serveDaemon(conn *websocket.Conn, hello relay.Hello, tokenID, work
 		if err != nil {
 			return
 		}
+		// A frame is a sign of life like a pong. On a slow line the pong waits
+		// behind the usage log in the daemon's send buffer.
+		conn.SetReadDeadline(time.Now().Add(h.daemonTimeout))
 		if h.closeIfRevoked(conn, tokenID) {
 			return
 		}
-		h.handleDaemonFrame(workspace, id, data)
+		h.handleDaemonFrame(workspace, id, link, data)
 	}
 }
 
-func (h *hub) handleDaemonFrame(workspace, daemonID string, data []byte) {
+func (h *hub) handleDaemonFrame(workspace, daemonID string, link *usageLink, data []byte) {
 	switch relay.FrameType(data) {
 	case relay.MsgDaemonSnapshot:
 		var ds relay.DaemonSnapshot
@@ -66,6 +72,10 @@ func (h *hub) handleDaemonFrame(workspace, daemonID string, data []byte) {
 		if json.Unmarshal(data, &p) == nil {
 			h.applyPush(workspace, daemonID, p)
 		}
+	case relay.MsgUsageLog:
+		var u relay.UsageLog
+		err := json.Unmarshal(data, &u)
+		h.usage.take(link, u, err)
 	}
 }
 

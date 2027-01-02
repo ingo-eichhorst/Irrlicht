@@ -62,6 +62,8 @@ enum MetricsSection: String, CaseIterable, Identifiable {
 
 struct HistoryView: View {
     let onClose: () -> Void
+    /// nil without a relay in the settings: then there is only this machine (#2385).
+    let relay: HistoryRelay?
 
     // Top-level view: each tab is a self-contained concern with its own controls
     // (Usage = cost/token time series, Metrics = Yield + DORA sections, Quota =
@@ -114,18 +116,32 @@ struct HistoryView: View {
     // flag that gates UI elsewhere (cf. showQuotaForecast).
     @AppStorage("enableActivityChart") private var enableActivityChart: Bool = false
 
+    @AppStorage(PlanCost.Basis.storageKey) private var costBasisRaw: String = PlanCost.Basis.plan.rawValue
+    private var costBasis: PlanCost.Basis { .from(costBasisRaw) }
+
     @State private var response: HistoryResponse?
     @State private var yieldResponse: HistoryYieldResponse?
     @State private var doraResponse: HistoryDoraResponse?
     @State private var stateResponse: HistoryStateResponse?
+    @State private var plansResponse: PlanHistoryResponse?
     // Autonomy fetches BOTH elements for one tab render, so it keeps two
     // responses rather than sharing the single-chart slot above.
     @State private var autonomyDuration: HistoryAutonomyDurationResponse?
     @State private var autonomyProjects: HistoryAutonomyProjectsResponse?
     @State private var loadFailed = false
 
-    init(onClose: @escaping () -> Void, initialTab: HistoryTab = .usage) {
+    // The machines of the Usage charts (#2385). All count unless the user takes one
+    // out, also one that is new.
+    @State private var machines: [HistoryMachines.Entry] = []
+    @State private var deselectedMachines: Set<String> = []
+    /// What the answer on screen says about its machines. It changes with the answer,
+    /// not with the selection, which is ahead of it for a moment.
+    @State private var usageNote: HistoryMachines.Note?
+    @State private var machineMemory = HistoryMachineMemory()
+
+    init(onClose: @escaping () -> Void, relay: HistoryRelay? = nil, initialTab: HistoryTab = .usage) {
         self.onClose = onClose
+        self.relay = relay
         self._tab = State(initialValue: initialTab)
     }
 
@@ -133,11 +149,27 @@ struct HistoryView: View {
     /// This is the macOS equivalent of the web's manual `historyFetchSeq`
     /// dedup — `.task(id:)` cancels the in-flight request when the key changes.
     private var queryKey: String {
-        let dims = "\(tab.rawValue)-\(fetchChart.rawValue)-\(effectiveGroup.rawValue)-\(scope?.query ?? "")-\(doraProject ?? "")-\(stateGranularity.rawValue)-\(autonomyRange.rawValue)"
+        let dims = "\(tab.rawValue)-\(fetchChart.rawValue)-\(effectiveGroup.rawValue)-\(scope?.query ?? "")-\(doraProject ?? "")-\(stateGranularity.rawValue)-\(autonomyRange.rawValue)-\(costBasisRaw)"
         if range == .custom {
             return "custom-\(appliedCustomStart ?? 0)-\(appliedCustomEnd ?? 0)-\(dims)"
         }
         return "\(range.rawValue)-\(dims)"
+    }
+
+    /// The relay that the chart on screen takes other machines from: only usage can
+    /// be added up over machines.
+    private var usageRelay: HistoryRelay? { tab == .usage && chart.addsUpOverMachines ? relay : nil }
+
+    /// What the chart on screen says about its machines, nil without a relay.
+    private var machinesNote: HistoryMachines.Note? {
+        guard relay != nil, tab != .quota else { return nil }
+        return usageRelay == nil ? .ownOnly : usageNote
+    }
+
+    private struct FetchKey: Equatable {
+        let query: String
+        let relay: HistoryRelay?
+        let deselected: Set<String>
     }
 
     /// The chart metric actually sent to the daemon: Activity forces `.state`,
@@ -186,7 +218,7 @@ struct HistoryView: View {
         }
         .frame(width: SessionListView.panelWidth, height: panelHeight)
         .background(Color(NSColor.windowBackgroundColor))
-        .task(id: queryKey) { await fetch() }
+        .task(id: FetchKey(query: queryKey, relay: usageRelay, deselected: deselectedMachines)) { await fetch() }
         .onChange(of: range) { newRange in
             if newRange == .custom { applyCustomRange() }
         }
@@ -289,24 +321,31 @@ struct HistoryView: View {
             }
             .labelsHidden()
             .frame(maxWidth: .infinity)
-            Picker("Group", selection: Binding(
-                get: { effectiveGroup },
-                set: { newGroup in
-                    group = newGroup
-                    if chart.pinnedGroup != nil { chart = .cost } // leave the presets
-                    scope = nil
+            if chart.hasGroups {
+                Picker("Group", selection: Binding(
+                    get: { effectiveGroup },
+                    set: { newGroup in
+                        group = newGroup
+                        if chart.pinnedGroup != nil { chart = .cost } // leave the presets
+                        scope = nil
+                    }
+                )) {
+                    ForEach(HistoryGroup.allCases) { Text($0.shortLabel).tag($0) }
                 }
-            )) {
-                ForEach(HistoryGroup.allCases) { Text($0.shortLabel).tag($0) }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
             }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
         }
         .pickerStyle(.menu)
         .controlSize(.small)
         .font(.caption)
 
         if range == .custom { customRangeRow }
+        if usageRelay != nil, !machines.isEmpty {
+            HistoryMachinesMenu(list: machines, deselected: $deselectedMachines)
+                .controlSize(.small)
+                .font(.caption)
+        }
     }
 
     /// Activity tab (#1028): just the granularity zoom level — there's no
@@ -413,9 +452,10 @@ struct HistoryView: View {
         .font(.caption)
     }
 
-    /// Metrics shown in the Chart dropdown — Cost, Tokens, and CO2 (issue #829;
-    /// Yield is its own tab; the models/providers presets fold into the Group axis).
-    private var visibleCharts: [HistoryChart] { [.cost, .tokens, .co2] }
+    /// Charts in the Chart dropdown: Cost, Tokens, CO2 (issue #829) and Plans
+    /// (#2378). Yield is its own tab; the models/providers presets fold into the
+    /// Group axis.
+    private var visibleCharts: [HistoryChart] { [.cost, .tokens, .co2, .plans] }
 
     // MARK: Content
 
@@ -437,12 +477,23 @@ struct HistoryView: View {
     @ViewBuilder private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                switch tab {
-                case .usage: usageContent
-                case .activity: activityContent
-                case .metrics: metricsContent
-                case .quota: quotaContent
-                case .autonomy: autonomyContent
+                // A failed request says so in every tab. The last answer would look
+                // like the one for the controls above it.
+                if loadFailed, tab != .quota {
+                    loadFailedText
+                } else {
+                    switch tab {
+                    case .usage: usageContent
+                    case .activity: activityContent
+                    case .metrics: metricsContent
+                    case .quota: quotaContent
+                    case .autonomy: autonomyContent
+                    }
+                    if usageRelay == nil, let machinesNote {
+                        HistoryMachinesNoteView(note: machinesNote)
+                            .padding(.horizontal, IrrSpacing.sp4)
+                            .padding(.bottom, IrrSpacing.sp3)
+                    }
                 }
             }
         }
@@ -451,20 +502,39 @@ struct HistoryView: View {
 
     /// Usage tab: the stacked-area cost/token time series.
     @ViewBuilder private var usageContent: some View {
-        if let r = response {
+        if chart == .plans {
+            plansContent
+        } else if let r = response {
             HistoryContentView(
                 data: r,
                 range: range,
                 chart: chart,
                 group: effectiveGroup,
                 scope: scope,
+                // A sum over machines is at the API token price in both settings.
+                costNote: PlanCost.historyNote(chart: chart, total: r.total, apiTotal: r.apiTotal,
+                                               basis: r.machines == nil ? costBasis : .api),
+                machinesNote: usageRelay == nil ? nil : machinesNote,
                 onDrill: { field, value in drill(into: field, value: value) },
                 onClearDrill: { clearDrill() },
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csv(r)) },
                 onExportJSON: { save(ext: "json", text: HistoryExport.json(r)) }
             )
-        } else if loadFailed {
-            loadFailedText
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 220)
+        }
+    }
+
+    /// Usage tab, chart Plans (#2378).
+    @ViewBuilder private var plansContent: some View {
+        if let p = plansResponse {
+            HistoryPlansContentView(
+                data: p,
+                range: range,
+                onExportCSV: { save(ext: "csv", text: HistoryExport.csvPlans(p)) },
+                onExportJSON: { save(ext: "json", text: HistoryExport.json(p)) }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -478,10 +548,8 @@ struct HistoryView: View {
                 data: s,
                 granularity: stateGranularity,
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csvState(s)) },
-                onExportJSON: { save(ext: "json", text: HistoryExport.jsonState(s)) }
+                onExportJSON: { save(ext: "json", text: HistoryExport.json(s)) }
             )
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -494,8 +562,6 @@ struct HistoryView: View {
         if let duration = autonomyDuration, let d = autonomyProjects {
             HistoryAutonomyContentView(duration: duration, data: d, range: autonomyRange,
                                        selectedProject: $autonomyProject)
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -516,9 +582,9 @@ struct HistoryView: View {
     /// Yield section: per-project productive-vs-reverted aggregate over the range.
     @ViewBuilder private var yieldContent: some View {
         if let y = yieldResponse {
-            HistoryYieldContentView(data: y, range: range)
-        } else if loadFailed {
-            loadFailedText
+            HistoryYieldContentView(data: y, range: range,
+                                    costNote: PlanCost.historyNote(chart: .yieldRatio, total: y.totalCost,
+                                                                   apiTotal: y.apiTotal, basis: costBasis))
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -535,8 +601,6 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity, minHeight: 220)
         } else if let d = doraResponse {
             HistoryDoraContentView(data: d)
-        } else if loadFailed {
-            loadFailedText
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
@@ -570,6 +634,11 @@ struct HistoryView: View {
 
     private func fetch() async {
         guard tab != .quota else { return }  // quota reads the live snapshot, no fetch
+        loadFailed = false
+        if tab == .usage, chart.addsUpOverMachines {
+            await fetchUsage()
+            return
+        }
         if tab == .autonomy {
             await fetchAutonomy()
             return
@@ -578,7 +647,6 @@ struct HistoryView: View {
         // nothing to fetch at all (a distinct empty state, not a load
         // failure or a spinner; see doraContent).
         if fetchChart == .dora, doraProject == nil { return }
-        loadFailed = false
         var comps = URLComponents(string: "\(DaemonEndpoint.httpBase)/api/v1/history")
         if fetchChart == .state {
             // Activity's first-ever fork away from range.queryItems(...):
@@ -592,6 +660,7 @@ struct HistoryView: View {
         } else {
             // queryItems ignores the custom bounds unless range == .custom.
             comps?.queryItems = range.queryItems(chart: fetchChart, group: effectiveGroup, scope: scope, forecast: false, customStart: appliedCustomStart, customEnd: appliedCustomEnd)
+            comps?.queryItems? += fetchChart.costBasisItems(costBasis)
             if fetchChart == .dora, let doraProject {
                 comps?.queryItems?.append(URLQueryItem(name: "project", value: doraProject))
             }
@@ -617,17 +686,45 @@ struct HistoryView: View {
                 if Task.isCancelled { return }
                 yieldResponse = decoded
             } else {
-                let decoded = try JSONDecoder().decode(HistoryResponse.self, from: data)
+                let decoded = try JSONDecoder().decode(PlanHistoryResponse.self, from: data)
                 if Task.isCancelled { return }
-                response = decoded
-                // Grows DORA's project picker vocabulary — no separate
-                // project-discovery fetch needed (#951).
-                if decoded.group == "project" {
-                    knownProjects = mergeKnownProjects(knownProjects, decoded.topContributors)
-                }
+                plansResponse = decoded
             }
         } catch {
             if !Task.isCancelled { loadFailed = true }
+        }
+    }
+
+    /// A cost, token or CO2 chart, over the selected machines when there is a relay
+    /// (#2385).
+    private func fetchUsage() async {
+        let items = range.queryItems(chart: chart, group: effectiveGroup, scope: scope, forecast: false,
+                                     customStart: appliedCustomStart, customEnd: appliedCustomEnd)
+            + chart.costBasisItems(costBasis)
+        let token = usageRelay == nil ? "" : KeychainStore.get(account: "relayToken")
+        var isLoading = true
+        while isLoading {
+            var memory = machineMemory
+            let usage = await HistoryMachinesClient.usage(
+                items, range: range, relay: usageRelay, token: token, deselected: deselectedMachines, memory: &memory)
+            if Task.isCancelled { return }
+            machineMemory = memory
+            machines = usage.list
+            usageNote = HistoryMachines.note(usage.list, deselected: deselectedMachines, chart: chart, problem: usage.problem)
+            response = usage.response
+            loadFailed = usage.response == nil
+            if let r = usage.response, r.group == "project" {
+                // Grows DORA's project picker vocabulary — no separate
+                // project-discovery fetch needed (#951). DORA reads the git repos of
+                // this machine only.
+                let own = usage.list.first { $0.own }?.values?.totals ?? [:]
+                knownProjects = mergeKnownProjects(knownProjects, r.machines == nil ? r.topContributors
+                    : own.map { HistoryContributor(label: $0.key, value: $0.value) })
+            }
+            isLoading = usage.isLoading
+            // The relay does not say when it has the rest of a machine's history.
+            if isLoading { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+            if Task.isCancelled { return }
         }
     }
 
@@ -636,7 +733,6 @@ struct HistoryView: View {
     /// single-chart fetch above. A failure in either marks the tab failed
     /// rather than showing one element beside a frame that never resolves.
     private func fetchAutonomy() async {
-        loadFailed = false
         async let duration: HistoryAutonomyDurationResponse? =
             fetchAutonomyPart(chart: "autonomy_duration", window: autonomyRange.rawValue)
         async let projects: HistoryAutonomyProjectsResponse? =
@@ -693,7 +789,10 @@ struct HistoryView: View {
         } else if tab == .autonomy {
             panel.nameFieldStringValue = "irrlicht-history-autonomy-\(autonomyRange.rawValue).\(ext)"
         } else {
-            panel.nameFieldStringValue = "irrlicht-history-\(range.rawValue)-\(chart.rawValue).\(ext)"
+            // A file with a part of the machines only has to show it: nothing else in
+            // a CSV does.
+            let part = machinesNote?.incomplete == true ? "-incomplete" : ""
+            panel.nameFieldStringValue = "irrlicht-history-\(range.rawValue)-\(chart.rawValue)\(part).\(ext)"
         }
         panel.begin { resp in
             guard resp == .OK, let url = panel.url else { return }
@@ -804,6 +903,10 @@ struct HistoryContentView: View {
     var chart: HistoryChart = .cost
     var group: HistoryGroup = .project
     var scope: HistoryScope?
+    /// The total's tooltip, which says what kind of cost it is (#2369).
+    var costNote: String = ""
+    /// Which machines the chart is for, nil without a relay (#2385).
+    var machinesNote: HistoryMachines.Note?
     // No-op defaults so previews/snapshot tests can host this view without
     // wiring drill-down interaction.
     var onDrill: (HistoryGroup, String) -> Void = { _, _ in
@@ -822,6 +925,7 @@ struct HistoryContentView: View {
                 .overlay(alignment: .topTrailing) {
                     if chart.isCO2 { co2MethodologyLink }
                 }
+            if let machinesNote { HistoryMachinesNoteView(note: machinesNote) }
             Divider()
             summary
         }
@@ -853,12 +957,15 @@ struct HistoryContentView: View {
             )
             .frame(height: 200)
         } else {
-            Text(chart == .tokens ? "no token usage in this range yet" : "no cost data in this range yet")
+            Text(noFigures ?? (chart == .tokens ? "no token usage in this range yet" : "no cost data in this range yet"))
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 200)
         }
     }
+
+    /// Why no machine gave figures, nil when one did.
+    private var noFigures: String? { machinesNote.flatMap { $0.empty.isEmpty ? nil : $0.empty } }
 
     /// Web parity (#1029): the web dashboard's CO2 chart has a "How is this
     /// calculated?" link to the CO2 Methodology docs page; the macOS chart had
@@ -885,15 +992,18 @@ struct HistoryContentView: View {
             Text("\(chart.label) · \(range.label)")
                 .font(.caption)
                 .foregroundColor(.secondary)
-            Text(HistoryFormat.value(data.total, chart: chart))
+            Text(machinesNote?.total(HistoryFormat.value(data.total, chart: chart)) ?? HistoryFormat.value(data.total, chart: chart))
                 .font(.title2)
                 .fontWeight(.semibold)
                 .monospacedDigit()
+                .tooltip(costNote)
 
             // The legend always reflects the stacking axis (the chart stacks by
             // group, for cost AND tokens alike) — only the Token-type grouping
             // gets friendly band labels. Cost vs Tokens is just the metric.
-            if group == .tokenType {
+            if noFigures != nil {
+                EmptyView()
+            } else if group == .tokenType {
                 tokenBandRows
             } else {
                 contributorRows
@@ -1001,6 +1111,8 @@ struct HistoryContentView: View {
 struct HistoryYieldContentView: View {
     let data: HistoryYieldResponse
     let range: HistoryRange
+    /// The amounts' tooltip, which says what kind of cost they are (#2369).
+    var costNote: String = ""
 
     private var projectsWithSpend: [HistoryYieldProject] {
         data.projects.filter { $0.totalCost > 0 || $0.unknownCost > 0 }
@@ -1040,6 +1152,7 @@ struct HistoryYieldContentView: View {
                 Text("\(HistoryFormat.dollar(data.productiveCost)) productive of \(HistoryFormat.dollar(data.totalCost))")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .tooltip(costNote)
             }
             if data.unknownCost > 0 {
                 Text("\(HistoryFormat.dollar(data.unknownCost)) unattributed (non-git)")
@@ -1796,6 +1909,7 @@ enum HistoryFormat {
     private static let hourMinuteFormat = "HH:mm"
     private static let monthDayFormat = "M/d"
     private static let weekdayClockFormat = "EEE h:mm a"
+    private static let dayFormat = "MMM d, yyyy"
 
     // Formatters are cached — `DateFormatter` init is expensive and these fire
     // per axis tick and per activity-grid cell — but keyed by the time zone
@@ -1847,6 +1961,17 @@ enum HistoryFormat {
         posix(weekdayClockFormat, timeZone).string(from: date)
     }
 
+    /// "Dec 10, 2026", in the chart Plans (#2378). The words around it are
+    /// English, and the dashboard writes the same.
+    static func day(_ date: Date, timeZone: TimeZone) -> String {
+        posix(dayFormat, timeZone).string(from: date)
+    }
+
+    /// "Dec 10, 2026 09:00".
+    static func dayAndTime(_ date: Date, timeZone: TimeZone) -> String {
+        posix(dayFormat + " " + hourMinuteFormat, timeZone).string(from: date)
+    }
+
     /// Full date + time for the activity grid's tooltip / accessibility label.
     ///
     /// Unlike the axis formatters this one is deliberately **localised** —
@@ -1878,16 +2003,21 @@ enum HistoryExport {
     /// web `exportHistoryCSV` (ISO-8601 UTC timestamps, 6-decimal values).
     static func csv(_ data: HistoryResponse) -> String {
         var lines = ["bucket_start,project,value"]
+        // In a sum over machines a name can come from somebody else. One that begins
+        // like a formula gets a mark, so that a spreadsheet shows it and does not run it.
+        func name(_ s: String) -> String {
+            data.machines != nil && s.first.map { "=+-@\t\r".contains($0) } == true ? "'" + s : s
+        }
         for pt in data.series {
             let ts = iso.string(from: Date(timeIntervalSince1970: TimeInterval(pt.ts)))
-            lines.append("\(ts),\(cell(pt.project)),\(String(format: "%.6f", pt.value))")
+            lines.append("\(ts),\(cell(name(pt.project))),\(String(format: "%.6f", pt.value))")
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
     /// Pretty-printed JSON of the whole response — matching the web
     /// `exportHistoryJSON`, which stringifies the raw payload.
-    static func json(_ data: HistoryResponse) -> String {
+    static func json(_ data: some Encodable) -> String {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let out = try? enc.encode(data), let s = String(data: out, encoding: .utf8) else {
@@ -1911,15 +2041,20 @@ enum HistoryExport {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Pretty-printed JSON of the whole state response, matching `json(_:)`'s
-    /// raw-payload-stringify convention.
-    static func jsonState(_ data: HistoryStateResponse) -> String {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let out = try? enc.encode(data), let s = String(data: out, encoding: .utf8) else {
-            return "{}"
+    /// One row per window and per gap of each subscription, matching the web's
+    /// `planHistoryCsvLines` (#2378). A gap has no percentage.
+    static func csvPlans(_ data: PlanHistoryResponse) -> String {
+        func when(_ ts: Int64) -> String { iso.string(from: Date(timeIntervalSince1970: TimeInterval(ts))) }
+        var lines = ["provider,account_ref,limit,kind,start,end,used_percent,at_least,running"]
+        for s in data.subscriptions {
+            let who = [s.provider, s.accountRef ?? "", s.quotaID ?? ""].map(cell).joined(separator: ",")
+            let windows = s.windows.map { w in
+                (w.start, "window,\(when(w.start)),\(when(w.end)),\(PlanHistory.number(w.usedPercent)),\(w.atLeast == true),\(w.running == true)")
+            }
+            let gaps = s.gaps.map { g in (g.start, "gap,\(when(g.start)),\(when(g.end)),,,") }
+            lines += (windows + gaps).sorted { $0.0 < $1.0 }.map { "\(who),\($0.1)" }
         }
-        return s
+        return lines.joined(separator: "\n") + "\n"
     }
 
     private static func fmt(_ v: Double) -> String {
@@ -1927,7 +2062,7 @@ enum HistoryExport {
     }
 
     private static func cell(_ s: String) -> String {
-        if s.contains("\"") || s.contains(",") || s.contains("\n") {
+        if s.rangeOfCharacter(from: CharacterSet(charactersIn: "\",\r\n")) != nil {
             return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return s

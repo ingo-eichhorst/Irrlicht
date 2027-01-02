@@ -99,7 +99,12 @@ struct SettingsView: View {
     // Independent of useRelayServer (subscribe); both share relayServerURL + the
     // Keychain token.
     @AppStorage("publishToRelay") private var publishToRelay: Bool = false
+    @AppStorage(RelayHistorySharing.key) private var shareRelayHistory: Bool?
     @AppStorage("relayServerURL") private var relayServerURL: String = ""
+    /// What the two switches say is sent. A release must never send more than
+    /// this, so it changes together with the daemon (#2385).
+    static let publishToRelayInfo = "Forward this Mac's sessions to the relay so machines signed in with a token from the same account can see them. This Mac's history of up to 400 days goes along, unless \"Share history\" is off. Keeps serving locally too."
+    static let shareHistoryInfo = "Also send this Mac's history to the relay: up to 400 days of costs, tokens and CO2, with the names of projects, branches and models and the session IDs. It has no folder paths and no text from a conversation. Everyone with a token from the same account can see it. The relay keeps it only in memory and drops it when this Mac disconnects. When this is off, only live sessions are sent."
     @State private var relayURLDraft: String = ""
     @State private var relayURLDebounceTask: Task<Void, Never>? = nil
     // Live publish-link state, polled from the daemon's /api/v1/relay/publish.
@@ -137,6 +142,8 @@ struct SettingsView: View {
                         label: "Show Estimated Cost",
                         info: "Display estimated USD cost per session and per project group. Cost estimates are approximate."
                     )
+
+                    PlanCostSettings(onSaved: { sessionManager.scheduleRehydration() })
 
                     VStack(alignment: .leading, spacing: IrrSpacing.sp2) {
                         LeadingToggle(
@@ -594,13 +601,22 @@ struct SettingsView: View {
                                 LeadingToggle(
                                     isOn: $useRelayServer,
                                     label: "Relay server",
-                                    info: "Also connect to a relay to see sessions from other machines."
+                                    info: "Also connect to a relay to see sessions from other machines, and their usage in History."
                                 )
 
                                 LeadingToggle(
                                     isOn: $publishToRelay,
                                     label: "Publish to relay",
-                                    info: "Forward this Mac's sessions to the relay so machines signed in with a token from the same account can see them. Keeps serving locally too."
+                                    info: Self.publishToRelayInfo
+                                )
+
+                                LeadingToggle(
+                                    isOn: Binding(
+                                        get: { RelayHistorySharing.shown(choice: shareRelayHistory, daemon: publishStatus.history) },
+                                        set: { shareRelayHistory = $0 }
+                                    ),
+                                    label: "Share history",
+                                    info: Self.shareHistoryInfo
                                 )
 
                                 // URL + token are shared by both directions: show
@@ -681,6 +697,9 @@ struct SettingsView: View {
                                 commitRelayURL()
                                 daemonManager.publishSettingsDidChange()
                                 if on { publishStatus.start() } else { publishStatus.stop() }
+                            }
+                            .onChange(of: shareRelayHistory) { _ in
+                                daemonManager.publishSettingsDidChange()
                             }
 
                             CLIToolSection()

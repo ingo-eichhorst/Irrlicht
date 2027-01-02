@@ -18,6 +18,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/claudeusage"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/application/services"
 )
@@ -76,6 +77,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		assertEveryRoutedSweepStarted(t, d)
 		assertSweepStarted(t, d, services.CopilotSweepStartedMessage, copilotaccountapi.Name)
 		assertSweepStarted(t, d, services.AntigravitySweepStartedMessage, antigravityusage.Name)
+		assertSweepStarted(t, d, services.ClaudeModelLimitsSweepStartedMessage, claudeusage.Name)
 
 		d.shutdown(t)
 	})
@@ -135,6 +137,13 @@ func bootSmokeDaemon(t *testing.T, bin string, extraEnv ...string) *smokeDaemon 
 // daemon reads it at startup.
 func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...string) *smokeDaemon {
 	t.Helper()
+	return bootSmokeDaemonWriting(t, nil, bin, homeDir, stateDir, extraEnv...)
+}
+
+// bootSmokeDaemonWriting is bootSmokeDaemonIn with the daemon's own stdout and
+// stderr written to output (nil discards them).
+func bootSmokeDaemonWriting(t *testing.T, output io.Writer, bin, homeDir, stateDir string, extraEnv ...string) *smokeDaemon {
+	t.Helper()
 	d := &smokeDaemon{
 		homeDir:  homeDir,
 		stateDir: stateDir,
@@ -148,6 +157,7 @@ func bootSmokeDaemonIn(t *testing.T, bin, homeDir, stateDir string, extraEnv ...
 	// See sanitizedChildEnv.
 	d.cmd.Env = append(sanitizedChildEnv(d.homeDir, d.stateDir), "IRRLICHT_BIND_ADDR=127.0.0.1:0")
 	d.cmd.Env = append(d.cmd.Env, extraEnv...)
+	d.cmd.Stdout, d.cmd.Stderr = output, output
 	if err := d.cmd.Start(); err != nil {
 		t.Fatalf("start daemon: %v", err)
 	}
@@ -461,14 +471,20 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	}
 	// Every agent adapter with declared permissions, plus the daemon-wide entries
 	// consentCatalog appends outside agents.All(): one per routedAccountProviders
-	// entry, and these ten: the Gas Town orchestrator, launcher-identity
+	// entry and one per login of it that an agent stores (issue #2396), and these
+	// twelve: the Gas Town orchestrator, launcher-identity
 	// capture, the kitty config patch, endpoint-route observation (#2002),
 	// Muse's account-quota permission (issue #2007), Claude Code's
 	// account-identity read (issue #2095), the worker-list orchestrator
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
-	// the GitHub Copilot plan quota (issue #2011), and the Antigravity plan
-	// quota (issue #2366).
-	if want := 10 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// the GitHub Copilot plan quota (issue #2011), the Antigravity plan
+	// quota (issue #2366), the labels and the state on a Herdr pane
+	// (issue #2373), and Claude's weekly limits per model (issue #2410).
+	want := 12 + countAgentsWithDeclaredPermissions()
+	for _, provider := range routedAccountProviders {
+		want += 1 + len(provider.logins)
+	}
+	if len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

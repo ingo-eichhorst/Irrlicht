@@ -9,6 +9,7 @@ struct GroupView: View {
     @EnvironmentObject var sessionManager: SessionManager
     @AppStorage("projectCostTimeframe") private var costTimeframeRaw: String = CostTimeframe.day.rawValue
     @AppStorage("showCostDisplay") private var showCostDisplay: Bool = false
+    @AppStorage(PlanCost.Basis.storageKey) private var costBasisRaw: String = PlanCost.Basis.plan.rawValue
 
     // Source-of-truth for expansion lives on SessionManager so
     // SessionListView's height estimator can see it too.
@@ -42,20 +43,19 @@ struct GroupView: View {
         return "\(action) group"
     }
 
+    /// This group's cost in the currently-selected time frame, on the basis the
+    /// setting asks for (#2369).
+    private var cost: PlanCost.Figure {
+        PlanCost.total(apiUSD: group.costs?[costTimeframe.rawValue], planUSD: group.planCosts?[costTimeframe.rawValue],
+                       basis: .from(costBasisRaw))
+    }
+
     /// Formatted cost for this group in the currently-selected time frame.
     /// Returns nil only when there is no cost data at all (hides the toggle).
-    /// Returns "$0 / <frame>" when data exists for other frames but not this one,
-    /// so the toggle remains visible and clickable.
     private var formattedCost: String? {
         guard showCostDisplay, isTopLevel, !group.isOrchestrator else { return nil }
         guard let costs = group.costs, !costs.isEmpty else { return nil }
-        let v = costs[costTimeframe.rawValue] ?? 0
-        guard v > 0 else { return "$0" + costTimeframe.suffix }
-        let formatted: String
-        if v < 0.01 { formatted = "<$0.01" }
-        else if v >= 100 { formatted = String(format: "$%.0f", v) }
-        else { formatted = String(format: "$%.2f", v) }
-        return formatted + costTimeframe.suffix
+        return PlanCost.groupText(cost) + costTimeframe.suffix
     }
 
     private func cycleCostTimeframe() {
@@ -92,15 +92,15 @@ struct GroupView: View {
                 .buttonStyle(.plain)
                 .tooltip(groupExpandTooltip)
 
-                if let cost = formattedCost {
+                if let text = formattedCost {
                     Button(action: cycleCostTimeframe) {
-                        Text(cost)
+                        Text(text)
                             .font(.system(size: 9, weight: .medium, design: .monospaced))
                             .foregroundColor(.secondary)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .tooltip("Click to cycle time frame (day → week → month → year)")
+                    .tooltip(cost.note + " Click to cycle time frame (day → week → month → year).")
                 }
 
                 // Rig/codebase status (Codebase.Status) on nested rig headers.

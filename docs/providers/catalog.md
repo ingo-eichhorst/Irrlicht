@@ -105,6 +105,24 @@ curl -q -sS --max-time 15 --max-redirs 0 \
 Kimi's pay-as-you-go platform is a separate product on other hosts
 (`api.moonshot.ai`, `api.moonshot.cn`), and its balance is not the plan's quota.
 
+### The Z.ai and Kimi plans on Pi, for #2396
+
+[Pi](https://github.com/earendil-works/pi) has both plans as providers of its
+own, `zai` and `kimi-coding`, so a Pi session needs no changed address. The
+quota addresses and the answers are the ones above. What is new is which session
+gets a reading, and where its login comes from.
+
+| | |
+|---|---|
+| Source, with version | The installed package of Pi 1.12.0, read on 2027-01-02, and one run of it per provider on that day, with made-up logins and a loopback stand-in for the provider |
+| Session | One whose own transcript names the provider. Pi writes `provider` into each `model_change` line and into each answer, and the later one counts. The name of the agent is never enough |
+| Login | The entry of that provider in Pi's `auth.json`. For `zai` an API key. For `kimi-coding` an API key or a sign-in, whose access token is used until the time in `expires`. Irrlicht renews nothing, so an expired sign-in shows no quota until Pi has renewed it |
+| Address | Pi sends `zai` to `https://api.z.ai/api/coding/paas/v4` and `kimi-coding` to `https://api.kimi.com/coding/v1`. When `models.json` names another address for the provider or one of its models, or a header that replaces the login, nothing is sent and no quota is shown. That includes `api.kimi.ai` and the pay-as-you-go path of `api.z.ai` |
+| Seen here | No real answer with a login that Pi stores: nobody here had a plan. This path is `fixture-verified` |
+| Not seen by Irrlicht | An address that a Pi extension sets in its code, and a key given with `--api-key`. The quota shown is then the one of the stored login |
+| Not read | A key that Pi takes from an environment variable or from a command, the provider `zai-coding-cn`, and sessions kept outside the `sessions` folder of Pi's own directory |
+| What would settle it | One run of the test that each manifest names, by a person with the plan |
+
 ### Qwen (Alibaba Cloud Model Studio: Coding Plan, Token Plan)
 
 | | |
@@ -156,6 +174,28 @@ Built. The evidence is in its manifest,
 | Terms | The [terms](https://antigravity.google/terms) forbid using Antigravity's login "directly within third-party software" and permit "running the unmodified Antigravity harness through its supported interfaces", with "calling it as a tool or subagent from another harness" and headless mode as examples. The [FAQ](https://antigravity.google/docs/faq) says the same |
 | Against it | Two answers in Google's forum on 2026-11-23 say that an app which runs `agy -p /usage` is "not supported under consumer plans" ([1](https://discuss.ai.google.dev/t/203283), [2](https://discuss.ai.google.dev/t/203369)); the second adds that polling it "carries risk under our Terms of Service and automated abuse protections". [A third](https://discuss.ai.google.dev/t/208545), of 2026-12-09, calls running `agy -p` from another harness permitted. `agy usage` gives the same output as `agy -p "/usage"`. The permission text names this risk |
 | When it runs | While a conversation that can show a reading is in use: it appeared, or its transcript grew, within about the last 10 minutes. At most every 5 minutes after a good answer. A limit changes when it is used, and one of the forum answers warns about polling, so a conversation that is only open gets one run after the grant and one after each start of the daemon, and keeps its reading. When a window of that reading resets, the clients draw it dimmed and say that it is older than the current window |
+
+## Claude's weekly limits per model, for #2410, 2027-01-02
+
+Built, as a second source beside Claude Code's status line, which names only the
+5-hour and the general weekly limit. The evidence is in the manifest
+[`anthropic`](../../replaydata/providers/anthropic/manifest.json). The census
+rows for `claude` below stay `unassessed`, as for the other built providers.
+
+| | |
+|---|---|
+| Route | The user's own `claude`, in the mode in which another program drives it (`-p --input-format stream-json --output-format stream-json`), and one control request, `get_usage`. Claude Code asks Anthropic with its own login; Irrlicht sends no request and reads no credential |
+| Source, with version | The types of Anthropic's own SDK, `@anthropic-ai/claude-agent-sdk` 0.3.358, read on 2027-01-02. They mark the request as experimental. They also have a list `model_scoped` of the same limits, which Irrlicht does not use, because it has no kind to tell a weekly limit by |
+| Probe | Claude Code 2.1.358 on macOS with a subscription, 2027-01-02: exit 0 after 0.5 s, an answer of 3364 bytes with three limits (`session`, `weekly_all`, and one `weekly_scoped` for Fable). In an empty configuration folder: exit 0, and `rate_limits` is `null` |
+| Names | The server's own, in `scope.model.display_name`. No list of them is kept. The older fields `seven_day_opus` and `seven_day_sonnet` were `null` |
+| Side effects | No transcript, no project entry, and hooks in the settings file of the configuration folder did not run. Claude Code writes files of its own: in an empty configuration folder its first `.claude.json` with a backup, and it may renew its login. The permission text says so |
+| Session | One on a model whose id has the limit's name in it, word for word: `Fable` is for `claude-fable-5-2`. Its own status line must have shown that the subscription pays, and its account must be confirmed. Any other session shows no limit of a model |
+| Account | The answer is not read for it. Irrlicht compares the login of the configuration folder before and after the run with the account of the session |
+| Seen here | One account with one limit for a model. Two limits, and a name of more than one word, are `fixture-verified` |
+| Terms | Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance), as quoted in #2410, says that developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". That rules out sending the login to Anthropic's usage address, as some other tools do. The page does not restrict a user who runs the unmodified Claude Code with their own subscription |
+| Not used | `claude -p "/usage"`, which gives the same limits in a documented form. It took 10 to 18 seconds, because it also reads the local transcripts |
+| When it runs | At most every 5 minutes for one account, also after a failure, and only while a session of that account is in use, which is until 10 minutes after its transcript last grew. Claude Code's documentation says that the address behind the request is itself rate limited |
+| What would settle the rest | One run of the test that the manifest names, by a person whose plan has limits for two models |
 
 ## Terms of the undocumented addresses, 2026-12-27
 

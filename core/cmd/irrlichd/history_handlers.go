@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"irrlicht/core/adapters/inbound/history"
 	"irrlicht/core/application/services"
 	"irrlicht/core/ports/outbound"
 )
@@ -173,7 +174,7 @@ func serveNonCostHistoryChart(w http.ResponseWriter, r *http.Request, hq history
 		serveHistoryAutonomyDurationChart(w, deps.autonomy, hq.rangeKey, hq.seriesQuery.BucketSeconds, hq.start, hq.end)
 	case "yield":
 		// A per-project aggregate over completed sessions, not a time series (#373).
-		writeHistoryJSON(w, buildYieldResponse(hq.rangeKey, hq.group, hq.start, hq.end, deps.sessions))
+		writeHistoryJSON(w, buildYieldResponse(hq.rangeKey, hq.group, hq.start, hq.end, hq.seriesQuery.PlanBasis, deps.sessions))
 	case "dora":
 		// A per-project period summary computed from git on request (#951).
 		serveHistoryDoraChart(r.Context(), w, deps.git, deps.sessions, r.URL.Query().Get("project"), hq)
@@ -205,15 +206,11 @@ func handleGetHistory(tracker outbound.CostTracker, sessions historySessionListe
 			return
 		}
 
-		projects, providers, tokenTypes, ok := historyCrossFilters(q, hq.group)
-		if !ok {
-			http.Error(w, "invalid token_type: use input|output|cache_read|cache_creation", http.StatusBadRequest)
+		hq.seriesQuery.Metric = hq.metric
+		if err := history.SetCrossFilters(q, &hq.seriesQuery); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		hq.seriesQuery.Metric = hq.metric
-		hq.seriesQuery.Projects = projects
-		hq.seriesQuery.Providers = providers
-		hq.seriesQuery.TokenTypes = tokenTypes
 
 		series, ok := fetchHistoryCostSeries(tracker, hq.seriesQuery)
 		if !ok {
@@ -221,6 +218,8 @@ func handleGetHistory(tracker outbound.CostTracker, sessions historySessionListe
 			return
 		}
 
-		writeHistoryJSON(w, buildHistoryResponse(hq.rangeKey, hq.chart, hq.group, hq.scopeEcho, series, q))
+		resp := buildHistoryResponse(hq.rangeKey, hq.chart, hq.group, hq.scopeEcho, series, q)
+		resp.Ref = hq.seriesQuery.Refs.Strings()
+		writeHistoryJSON(w, resp)
 	}
 }

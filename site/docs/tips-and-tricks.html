@@ -141,6 +141,10 @@
 
       <p><strong>macOS and web.</strong> <strong>Settings &rarr; Show Estimated Cost</strong> puts a running USD estimate on each session and each project group. Estimates are approximate &mdash; they are derived from reported token counts and published prices, not from your provider invoice.</p>
 
+      <p><strong>On a subscription?</strong> A session on a Claude or ChatGPT plan is not billed by the token. Enter what the plan costs per month under <strong>Settings &rarr; Cost of subscription sessions</strong>, and such a session costs its share of that price instead: one that used 1% of a month of a $100 plan shows $1. Rows, project totals and the History cost charts all follow, and each tooltip names the other figure. The share is an estimate: Irrlicht splits every rise of the account&rsquo;s usage among the sessions that were active, by their API token price. Until you enter a price, the API token price is shown. Time without a share, such as before the account&rsquo;s first reading, stays at the API token price, and the tooltip names that part. The same setting switches back to the API token price everywhere. Extra usage on top of a plan is not added.</p>
+
+      <p>Four limits to know. A Claude Code session that an API key, Bedrock or Vertex pays for keeps its API token price, but Irrlicht cannot tell a <code>claude -p</code> run on an API key from one on the plan: while you are signed in to a plan, such a run takes part in the split. An interactive session on an API key may take part with its first answers, until its status line shows that it has no quota. When the daemon restarts, a rise it had not split yet, usually one step of the usage display, is lost. And an emptied price field removes every price you entered for that account, not only the last one.</p>
+
       <p>On the web dashboard the toggle is called <strong>"Show cost"</strong>, and the figures themselves are buttons: <strong>click any row's cost</strong> and every row switches to an estimated CO<sub>2</sub> footprint instead; <strong>click any group header's cost</strong> and every group cycles the time frame it is summed over (day &rarr; week &rarr; month &rarr; year). Both are global and both are remembered across reloads. See <a href="co2-methodology.html">CO2 Methodology</a> for how the footprint is derived.</p>
 
       <!-- ── Notifications ── -->
@@ -194,6 +198,8 @@
       </figure>
 
       <p>The web dashboard exposes the same chart and grouping controls in a single History panel (with export buttons labelled just <strong>CSV</strong> and <strong>JSON</strong>) rather than as separate tabs.</p>
+
+      <p><strong>Several machines.</strong> With a relay under Settings &rarr; Sources, cost, tokens, CO<sub>2</sub>, models and providers add up over all machines that share their history with it: a project shows what every one of them spent. The <strong>Machines</strong> choice takes any of them out. The line under the chart names the machines in the figures and those that are missing, with the reason, and a total without a missing machine starts with <strong>&ge;</strong>. As soon as another machine is selected, every cost is at the API token price, because the share of a plan is known only on the machine itself. All other charts are for the machine whose daemon you are connected to.</p>
 
       <!-- ── Pending questions ── -->
       <h2>Tame the List When Several Agents Ask at Once</h2>

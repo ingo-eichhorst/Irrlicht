@@ -61,6 +61,7 @@ struct SessionRowView: View {
     // row's figure cycles all rows together, mirroring the web dashboard's
     // localStorage-backed costDisplayMode.
     @AppStorage("costDisplayMode") private var costDisplayModeRaw: String = "cost"
+    @AppStorage(PlanCost.Basis.storageKey) private var costBasisRaw: String = PlanCost.Basis.plan.rawValue
     @AppStorage("displayMode") private var displayModeRaw: String = DisplayMode.context.rawValue
     @AppStorage(ContextPressureThreshold.valueKey) private var contextThresholdValue: Double = ContextPressureThreshold.defaultValue
     @AppStorage(ContextPressureThreshold.unitKey) private var contextThresholdUnitRaw: String = ContextPressureThreshold.defaultUnit.rawValue
@@ -71,6 +72,15 @@ struct SessionRowView: View {
     @State private var isHovered = false
 
     private var displayMode: DisplayMode { DisplayMode(rawValue: displayModeRaw) ?? .context }
+
+    /// The row's label, with a lock ahead of it for a numbers-only session
+    /// (#2372). Inside the label's own column, so no other column moves; the
+    /// tooltip says why.
+    private var rowLabelText: Text {
+        let label = Text(session.rowLabel ?? "—")
+        guard session.numbersOnlyNote != nil else { return label }
+        return Text(Image(systemName: "lock.fill")).foregroundColor(.secondary) + Text(" ") + label
+    }
 
     /// ↩ shown next to cost when the session's work was later git-reverted (#373).
     @ViewBuilder private var yieldRevertGlyph: some View {
@@ -85,14 +95,15 @@ struct SessionRowView: View {
     /// CO2e (issue #829), keeping the mode-branching out of `body` so it
     /// doesn't add to this already-large view's complexity at each call site.
     /// `isReverted` preserves the existing yield-revert tooltip nuance in
-    /// cost mode; CO2 mode always shows its confidence-tier tooltip.
+    /// cost mode; CO2 mode always shows its confidence-tier tooltip. Which cost
+    /// it is, `PlanCost.session` decides (#2369).
     @ViewBuilder
     private func costOrCO2Label(_ metrics: SessionMetrics, placeholder: String, isReverted: Bool = false) -> some View {
         let showingCO2 = costDisplayModeRaw == "co2"
-        let text = showingCO2 ? (metrics.formattedCO2 ?? placeholder) : (metrics.formattedCost ?? placeholder)
-        let costTooltip = isReverted
-            ? "Estimated cost — session work was reverted — click to show CO2 estimate"
-            : "Click to show CO2 estimate"
+        let cost = PlanCost.session(apiUSD: metrics.estimatedCostUSD, usage: session.planUsage, basis: .from(costBasisRaw))
+        let costText = cost.isShare ? PlanCost.cellText(cost.usd) : metrics.formattedCost
+        let text = (showingCO2 ? metrics.formattedCO2 : costText) ?? placeholder
+        let costTooltip = cost.note + (isReverted ? " The session's work was reverted." : "") + " Click to show CO2 estimate."
         let tooltip = showingCO2 ? metrics.co2TierTooltip : costTooltip
         Button(action: { costDisplayModeRaw = showingCO2 ? "cost" : "co2" }) {
             Text(text)
@@ -391,7 +402,7 @@ struct SessionRowView: View {
                 // present (subagent count and/or background-agent), so the
                 // context-bar column downstream starts at the same x on every row
                 // regardless of how many badges a row carries.
-                Text(session.rowLabel ?? "—")
+                rowLabelText
                     .font(.system(.caption, design: .monospaced))
                     .foregroundColor(.primary)
                     .lineLimit(1)

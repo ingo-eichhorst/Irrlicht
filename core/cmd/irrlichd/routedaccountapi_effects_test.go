@@ -18,6 +18,7 @@ import (
 	"irrlicht/core/adapters/outbound/openrouteraccountapi"
 	"irrlicht/core/adapters/outbound/zaiaccountapi"
 	"irrlicht/core/application/services"
+	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
 )
@@ -186,11 +187,17 @@ func (f *routedFleet) requireCachedSecondSweep(t *testing.T) {
 	}
 }
 
+// routedConsentRows is the production consent catalog with only the effects of
+// the routed providers in it.
+func routedConsentRows(apis []routedAccountAPI) []agent.Agent {
+	return consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, apis, mistralVibeAPI{}, copilotAccountAPI{}, antigravityUsage{}))
+}
+
 // revoke turns off the consent row called permission, as the daemon offers it.
 func (f *routedFleet) revoke(t *testing.T, permission string) {
 	t.Helper()
 	revoked := false
-	for _, row := range consentCatalog(nil, accountQuotaConsentEffects(museAccountAPI{}, f.apis, mistralVibeAPI{}, copilotAccountAPI{}, antigravityUsage{})) {
+	for _, row := range routedConsentRows(f.apis) {
 		if row.Identity.Name == permission {
 			if err := row.Permissions[0].Remove(); err != nil {
 				t.Fatal(err)

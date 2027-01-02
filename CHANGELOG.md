@@ -12,6 +12,12 @@ beyond), see the [Roadmap](https://irrlicht.io/docs/roadmap.html).
 
 ## [Unreleased]
 
+**Added**
+- Numbers-only folders: for the folders you list in `privacy.json`, Irrlicht keeps state, tokens, cost and the other numbers of a session, and none of its text. The text is dropped in the daemon, so no client, relay, recording, log or diagnostics bundle gets it. Off until you list a folder (#2372)
+
+**Changed**
+- The daemon's own log no longer has the name of a task that an agent dropped from its list (#2372)
+
 ## [0.6.13] — 2027-01-01
 
 ### Kiro IDE, Antigravity and Vibe 3 sessions show the right state, and the installer checks the developer's signature

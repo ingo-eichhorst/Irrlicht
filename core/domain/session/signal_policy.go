@@ -212,7 +212,7 @@ var signalPolicies = []signalPolicy{
 		apply: func(c holdContext) {
 			c.Metrics.HookTurnDone = true
 			if c.Payload.LastAssistantText != "" {
-				c.Metrics.LastAssistantText = c.Payload.LastAssistantText
+				c.Metrics.SetLastAssistantText(c.Payload.LastAssistantText)
 			}
 			// Only ever adds to the cue verdict, never clears it: the hook
 			// can push a finished turn to waiting, but must not mask a cue

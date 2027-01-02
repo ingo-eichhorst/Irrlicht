@@ -28,6 +28,7 @@ const (
 	MsgSnapshot       = "snapshot"
 	MsgDaemonStatus   = "daemon_status"
 	MsgPush           = "push"
+	MsgUsageLog       = "usage_log"
 )
 
 // Peer roles announced in a hello.
@@ -52,7 +53,9 @@ const CloseRevoked = 4401
 // the Daemon* fields; clients leave them empty. Token carries the bearer token
 // when the relay runs with --auth; it is the only auth channel (works from a
 // browser, which can't set request headers on a WebSocket) and is omitted on a
-// no-auth (trusted-LAN) relay.
+// no-auth (trusted-LAN) relay. UsageLog is UsageLogShared or UsageLogNotShared,
+// so that a relay can tell a daemon that does not share its history from one
+// that is too old to do so.
 type Hello struct {
 	Type            string `json:"type"`
 	ProtocolVersion int    `json:"protocol_version"`
@@ -60,12 +63,15 @@ type Hello struct {
 	DaemonID        string `json:"daemon_id,omitempty"`
 	DaemonLabel     string `json:"daemon_label,omitempty"`
 	Token           string `json:"token,omitempty"`
+	UsageLog        string `json:"usage_log,omitempty"`
 }
 
 // HelloAck is the relay's reply to a hello, echoing the negotiated version.
+// UsageLog tells a daemon that this relay takes UsageLog frames.
 type HelloAck struct {
 	Type            string `json:"type"`
 	AcceptedVersion int    `json:"accepted_version"`
+	UsageLog        bool   `json:"usage_log,omitempty"`
 }
 
 // DaemonSnapshot reconciles the relay's cache with a daemon's full current

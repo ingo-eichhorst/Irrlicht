@@ -1,5 +1,11 @@
 package claudecode
 
+import (
+	"slices"
+
+	"irrlicht/core/adapters/outbound/claudeusage"
+)
+
 // IsInfraArgv reports whether a `claude`-binary process is Claude Code's
 // background infrastructure rather than an interactive session. Claude Code
 // 2.1.168 introduced a background-daemon architecture ("cc-daemon"): a
@@ -18,6 +24,7 @@ package claudecode
 //     (the PTY-host wrappers and pre-warmed spares; a flag occupies its own
 //     argv slot, whereas a prompt string is a single slot that won't equal the
 //     flag exactly)
+//   - the arguments of the claude that Irrlicht runs itself (isLimitsRun)
 //
 // A nil/empty argv (unreadable, e.g. a hardened-runtime process) is treated as
 // a session — we never exclude on the absence of evidence.
@@ -39,5 +46,25 @@ func IsInfraArgv(argv []string) bool {
 			return true
 		}
 	}
-	return false
+	return isLimitsRun(argv)
+}
+
+// isLimitsRun reports whether argv is that of the claude that Irrlicht itself runs
+// every few minutes while the weekly limits per model are switched on (issue #2410).
+// It sends no prompt and ends within a second, so nobody sits at it. Only the exact
+// arguments count, all of them and at the end: a claude that a program of the user's
+// drives over the same protocol is a session, and an npm install puts node and the
+// path of its script before them. The last argument is an empty one, which the reader of
+// /proc on Linux leaves out, so it is left out here on both sides.
+func isLimitsRun(argv []string) bool {
+	args := withoutEmptyEnd(claudeusage.Args())
+	argv = withoutEmptyEnd(argv)
+	return len(argv) > len(args) && slices.Equal(argv[len(argv)-len(args):], args)
+}
+
+func withoutEmptyEnd(argv []string) []string {
+	for len(argv) > 0 && argv[len(argv)-1] == "" {
+		argv = argv[:len(argv)-1]
+	}
+	return argv
 }

@@ -45,6 +45,30 @@ import SwiftUI
 /// string- and value-level assertion stays green under it (#1676 measured
 /// exactly that for the reset label, one read earlier).
 
+/// The rows of a subscription chip: the plan's windows, and under them the weekly
+/// limits that it has for single models (#2410).
+struct QuotaWindowRows: View {
+    let windows: [RateLimitWindowInfo]
+    let modelLimits: [ModelLimitInfo]
+    let density: QuotaChipDensity
+
+    /// The dense tier has no labels, and a bar that says no model would be taken for the
+    /// plan's own, so there only the tooltip has the limits.
+    private var shown: [ModelLimitInfo] { density.showsWindowLabel ? modelLimits : [] }
+
+    var body: some View {
+        let labelWidth = density.labelWidth(forNames: shown.map(\.name))
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(windows, id: \.windowMinutes) { window in
+                QuotaWindowRow(window: window, density: density, labelWidth: labelWidth)
+            }
+            ForEach(shown, id: \.name) { limit in
+                QuotaWindowRow(window: limit.window, density: density, modelName: limit.name, labelWidth: labelWidth)
+            }
+        }
+    }
+}
+
 /// One row inside a subscription chip: window label, the bar with its pace
 /// marker, the used percent, and — in the regular density only — the reset
 /// label.
@@ -61,33 +85,39 @@ import SwiftUI
 struct QuotaWindowRow: View {
     let window: RateLimitWindowInfo
     let density: QuotaChipDensity
+    /// The model that the limit is for, in the place of the window's length (#2410).
+    var modelName: String?
+    /// Wider than usual in a chip that has a limit for a model. The bar gives the width.
+    var labelWidth = QuotaChipDensity.windowLabelWidth
 
     @Environment(\.formatNow) private var formatNow
 
     var body: some View {
+        let given = labelWidth - QuotaChipDensity.windowLabelWidth
         // Computed once per row, from one read of the clock — SwiftUI
         // re-invokes view bodies on every SessionManager publish.
         let pace = SessionListView.quotaPacePercent(window, now: formatNow())
         HStack(spacing: density.rowSpacing) {
             if density.showsWindowLabel {
-                Text(SessionListView.quotaWindowLabel(window.windowMinutes))
+                Text(modelName ?? SessionListView.quotaWindowLabel(window.windowMinutes))
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
-                    .frame(width: 14, alignment: .leading)
+                    .lineLimit(modelName == nil ? nil : 1)
+                    .frame(width: labelWidth, alignment: .leading)
             }
 
             let bar = QuotaWindowRow.bar(percent: window.usedPercent,
                                          color: SessionListView.barColor(used: window.usedPercent, pace: pace),
                                          pacePercent: pace)
             if let fixed = density.fixedBarWidth {
-                bar.frame(width: fixed, height: 5)
+                bar.frame(width: fixed - given, height: 5)
             } else {
                 // The only flexible part of the row: the label and percent
                 // keep their fixed frames, so a crowded header takes width
                 // from the bar and never truncates the percent.
-                bar.frame(minWidth: density.minBarWidth,
-                          idealWidth: QuotaChipDensity.maxBarWidth,
-                          maxWidth: QuotaChipDensity.maxBarWidth,
+                bar.frame(minWidth: density.minBarWidth - given,
+                          idealWidth: QuotaChipDensity.maxBarWidth - given,
+                          maxWidth: QuotaChipDensity.maxBarWidth - given,
                           minHeight: 5, maxHeight: 5)
             }
 

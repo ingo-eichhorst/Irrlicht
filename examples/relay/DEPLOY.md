@@ -120,6 +120,10 @@ Each daemon and client then presents the token:
   (`{"token":"…"}`, mode `0600`).
 - **macOS / web**: enter it under **Settings → Sources** next to the relay URL.
 
+A daemon that publishes also sends its usage history of up to 400 days, and everyone with a token for
+the same workspace can see it. Turn that off with `IRRLICHT_RELAY_HISTORY=0`, or **Share history** in the
+macOS app. The relay keeps it in memory only, at most about 1,000,000 rows at roughly 140 bytes each.
+
 ## TLS
 
 ### Reverse-proxy termination (recommended)

@@ -26,6 +26,7 @@ func (d *SessionDetector) finalizeActivityPass(state *session.SessionState, ev a
 		state.EventCount++
 		state.LastEvent = "transcript_activity"
 	}
+	d.trackPlanUsage(state)
 
 	if err := d.repo.Save(state); err != nil {
 		d.log.LogError(logComponentSessionDetector, ev.SessionID,
@@ -33,6 +34,7 @@ func (d *SessionDetector) finalizeActivityPass(state *session.SessionState, ev a
 		return
 	}
 	d.recordCost(state)
+	d.recordQuotaReading(state)
 
 	d.broadcast(outbound.PushTypeUpdated, state)
 

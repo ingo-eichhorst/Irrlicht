@@ -3,6 +3,7 @@ package codex
 import (
 	"time"
 
+	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
 )
 
@@ -23,6 +24,10 @@ func applyCodexRateLimit(eventType string, raw map[string]interface{}, ev *taile
 		ev.RateLimit = extractCodexRateLimits(payload, ev.Timestamp)
 	}
 }
+
+// codexGeneralLimitID is the limit_id of the plan's general limits. Older
+// records, which have no limit_id, are about these too.
+const codexGeneralLimitID = "codex"
 
 // extractCodexRateLimits parses payload.rate_limits from a Codex token_count
 // event into a tailer.RateLimitSnapshot. Returns nil when no rate_limits
@@ -67,6 +72,9 @@ func extractCodexRateLimits(payload map[string]interface{}, sampledAt time.Time)
 
 	if v, ok := rl["plan_type"].(string); ok {
 		snap.PlanType = v
+	}
+	if v, _ := rl["limit_id"].(string); v != "" && v != codexGeneralLimitID {
+		snap.QuotaScope, snap.QuotaID = session.QuotaScopeLimit, v
 	}
 	if v, ok := rl["rate_limit_reached_type"].(string); ok {
 		snap.ReachedType = v

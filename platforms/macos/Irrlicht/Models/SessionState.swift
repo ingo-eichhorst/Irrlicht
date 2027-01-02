@@ -509,13 +509,16 @@ struct RateLimitInfo: Codable, Hashable {
     /// product spelled with a capital is already a name, "OpenRouter key limit"
     /// or "GLM Coding Plan", and is shown as it is; only an identifier such as
     /// "claude_free" is title-cased.
-    var productLabel: String? {
+    var productLabel: String? { Self.productLabel(product) }
+
+    static func productLabel(_ product: String?) -> String? {
         guard let p = product, !p.isEmpty else { return nil }
         switch p {
         case "claude_team": return "Claude Team"
         case "claude_max": return "Claude Max"
         case "claude_pro": return "Claude Pro"
         case "claude_enterprise": return "Claude Enterprise"
+        case "mistral-vibe": return "Mistral Vibe"
         default: return p.contains(where: \.isUppercase) ? p : p.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
@@ -531,8 +534,8 @@ struct RateLimitInfo: Codable, Hashable {
         providerNames[key] ?? key.capitalized
     }
 
-    static let providerNames = ["deepseek": "DeepSeek", "kimi": "Kimi Code", "minimax": "MiniMax",
-                                "openrouter": "OpenRouter"]
+    static let providerNames = ["deepseek": "DeepSeek", "github-copilot": "GitHub Copilot", "kimi": "Kimi Code",
+                                "minimax": "MiniMax", "openrouter": "OpenRouter"]
 
     /// What a bucket stands for, from its `bucketRef`: "Account …<last4>",
     /// "Account unconfirmed", or "API key #<last6>".
@@ -672,6 +675,7 @@ struct SessionMetrics: Codable {
     let tasks: [SessionTask]?              // Claude Code task list (nil when TaskCreate never called)
     let rateLimit: RateLimitInfo?          // subscription-quota snapshot (nil for API-key / Bedrock / Vertex)
     let rateLimitForecastEta: Date?        // projected wall-clock time when the imminent window hits 100% (nil when unforecastable)
+    let modelLimits: [ModelLimitInfo]?     // weekly limits the plan has for this session's own model (#2410; nil for none)
     let taskEstimate: TaskEstimateInfo?    // agent-authored task progress from the in-band marker (issue #558)
     let taskCompletionEta: Date?           // projected task completion (nil when no marker / no progress yet)
     let cacheBloat: Bool?                  // cache-creation regression detected for this session (issue #374)
@@ -714,6 +718,7 @@ struct SessionMetrics: Codable {
         case tasks
         case rateLimit = "rate_limit"
         case rateLimitForecastEta = "rate_limit_forecast_eta"
+        case modelLimits = "model_limits"
         case taskEstimate = "task_estimate"
         case taskCompletionEta = "task_completion_eta"
         case cacheBloat = "cache_bloat"
@@ -750,6 +755,8 @@ struct SessionMetrics: Codable {
         } else {
             rateLimitForecastEta = nil
         }
+        // Lenient, like the next one: no metrics are lost over a limit.
+        modelLimits = (try? c.decodeIfPresent([ModelLimitInfo].self, forKey: .modelLimits)) ?? nil
         // Lenient: a malformed task_estimate (e.g. an unexpected field type)
         // must degrade to "no estimate", never throw and nuke the whole
         // SessionMetrics decode (which would blank the row's elapsed/tokens/
@@ -792,6 +799,7 @@ struct SessionMetrics: Codable {
         tasks: [SessionTask]?,
         rateLimit: RateLimitInfo? = nil,
         rateLimitForecastEta: Date? = nil,
+        modelLimits: [ModelLimitInfo]? = nil,
         taskEstimate: TaskEstimateInfo? = nil,
         taskCompletionEta: Date? = nil,
         cacheBloat: Bool? = nil,
@@ -821,6 +829,7 @@ struct SessionMetrics: Codable {
         self.tasks = tasks
         self.rateLimit = rateLimit
         self.rateLimitForecastEta = rateLimitForecastEta
+        self.modelLimits = modelLimits
         self.taskEstimate = taskEstimate
         self.taskCompletionEta = taskCompletionEta
         self.cacheBloat = cacheBloat
@@ -853,6 +862,7 @@ struct SessionMetrics: Codable {
         try c.encodeIfPresent(tasks, forKey: .tasks)
         try c.encodeIfPresent(rateLimit, forKey: .rateLimit)
         try c.encodeIfPresent(rateLimitForecastEta.map { $0.timeIntervalSince1970 }, forKey: .rateLimitForecastEta)
+        try c.encodeIfPresent(modelLimits, forKey: .modelLimits)
         try c.encodeIfPresent(taskEstimate, forKey: .taskEstimate)
         try c.encodeIfPresent(taskCompletionEta.map { $0.timeIntervalSince1970 }, forKey: .taskCompletionEta)
         try c.encodeIfPresent(cacheBloat, forKey: .cacheBloat)
@@ -962,11 +972,7 @@ struct SessionMetrics: Codable {
         // Hide entirely when there's no session activity yet.
         guard totalTokens > 0 else { return nil }
         let cost = estimatedCostUSD ?? 0
-        if cost > 0 {
-            if cost < 0.01 { return "<$0.01" }
-            if cost >= 100 { return String(format: "$%.0f", cost) }
-            return String(format: "$%.2f", cost)
-        }
+        if cost > 0 { return PlanCost.cellText(cost) }
         // Cost is zero with tokens flowing. We only render the explicit
         // "—" placeholder when the daemon has positively told us cost
         // can't be computed (model has no LiteLLM pricing entry, signaled
@@ -1239,6 +1245,12 @@ struct SessionState: Identifiable, Codable {
     let launcher: Launcher?     // terminal/IDE that spawned this session (optional)
     let background: BackgroundAgent? // detached background agent marker (#744)
     let yieldState: String?     // yield verdict: "productive"/"reverted"/"unknown" (#373)
+    /// Why the daemon keeps no text of this session (#2372); nil when it does.
+    /// A string rather than an enum, so a reason added later still counts.
+    var numbersOnly: String? = nil
+
+    /// The session's share of its subscription (#2369); nil without one.
+    var planUsage: PlanUsageInfo? = nil
 
     // For duplicate handling (not stored in JSON, computed by SessionManager)
     var duplicateIndex: Int? = nil
@@ -1280,13 +1292,27 @@ struct SessionState: Identifiable, Codable {
     }
 
     /// The row label's tooltip (#2210): the full title, the branch and the
-    /// session id, so rows on one branch can be told apart. Mirrors
-    /// `sessionLabelTooltip` in platforms/web/formatters.js.
+    /// session id, so rows on one branch can be told apart. A numbers-only
+    /// session says so, and why. Mirrors `sessionLabelTooltip` in
+    /// platforms/web/formatters.js.
     var rowLabelTooltip: String {
-        [metrics?.sessionTitle, gitBranch, id]
+        [metrics?.sessionTitle, gitBranch, id, numbersOnlyNote]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+
+    /// Explains a session without text (#2372); nil for an ordinary one. The
+    /// tests hold the three clients to platforms/web/snapshots/numbersOnlyNotes.json.
+    var numbersOnlyNote: String? {
+        switch numbersOnly {
+        case nil, "": return nil
+        case "folder": return "Numbers only: its folder is on your numbers-only list"
+        case "parent": return "Numbers only: the session that started it is numbers-only"
+        case "unknown": return "Numbers only: Irrlicht does not know its folder yet"
+        case "settings": return "Numbers only: Irrlicht could not read your numbers-only list"
+        default: return "Numbers only"
+        }
     }
 
     /// Why this session failed, when `state == .error` (#1802).
@@ -1332,6 +1358,8 @@ struct SessionState: Identifiable, Codable {
         case launcher
         case background
         case yieldState = "yield_state"
+        case numbersOnly = "numbers_only"
+        case planUsage = "plan_usage"
     }
     
     // Custom decoder to handle multiple date formats and missing fields
@@ -1376,6 +1404,8 @@ struct SessionState: Identifiable, Codable {
         launcher = try container.decodeIfPresent(Launcher.self, forKey: .launcher)
         background = try container.decodeIfPresent(BackgroundAgent.self, forKey: .background)
         yieldState = try container.decodeIfPresent(String.self, forKey: .yieldState)
+        numbersOnly = try container.decodeIfPresent(String.self, forKey: .numbersOnly)
+        planUsage = try container.decodeIfPresent(PlanUsageInfo.self, forKey: .planUsage)
 
         // Handle firstSeen date (unix timestamp format)
         if let timestamp = try? container.decode(Double.self, forKey: .firstSeen) {
@@ -1598,8 +1628,10 @@ struct SessionState: Identifiable, Codable {
             children: newChildren, launcher: launcher,
             yieldState: yieldState
         )
+        copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 
@@ -1622,8 +1654,10 @@ struct SessionState: Identifiable, Codable {
             // rather than a fifth field this copy could drop.
             yieldState: yieldState
         )
+        copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 

@@ -15,8 +15,9 @@
 //	  }
 //	}
 //
-// An absent block can be normal for API keys, Bedrock and Vertex. Keep an
-// existing reading marked as last known until another sample arrives.
+// An absent block can be normal for API keys, Bedrock and Vertex. The handler
+// passes that on as a report without a quota. An existing reading stays, marked
+// as last known, until another sample arrives.
 package claudecode
 
 import (
@@ -54,7 +55,8 @@ type statuslineWindow struct {
 	ResetsAt       int64   `json:"resets_at"`
 }
 
-// StatuslineReceiver validates and publishes a complete statusline update.
+// StatuslineReceiver validates and publishes a complete statusline update. A nil
+// snap is a tick without a rate_limits block.
 // The detector implements this so the cache and saved session change together.
 type StatuslineReceiver interface {
 	ReceiveClaudeStatusline(sessionID, transcriptPath string, snap *session.RateLimitSnapshot) bool
@@ -116,8 +118,9 @@ func serveStatuslineRequest(target StatuslineReceiver, consent hookjson.Consent,
 	accepted := target.ReceiveClaudeStatusline(sessionID, transcriptPath, snap)
 	message := "discarded statusline update"
 	switch {
-	case accepted && snap == nil:
-		message = "missing rate_limits, kept last known reading"
+	case snap == nil:
+		// API-key / Bedrock / Vertex users, or a subscription before its first answer.
+		message = "received statusline tick with no rate_limits block"
 	case accepted:
 		message = "accepted rate-limit snapshot"
 	}

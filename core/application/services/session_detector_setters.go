@@ -78,6 +78,19 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 	d.costTracker = c
 }
 
+// SetPlanUsageTracker wires the tracker that gives each session its share of
+// the subscription it runs on (#2369). It needs an AccountBinder to know the
+// subscription. nil (the default) disables it. Call before Run.
+func (d *SessionDetector) SetPlanUsageTracker(t *PlanUsageTracker) {
+	d.planUsage = t
+}
+
+// SetQuotaRecorder wires where the quota readings of the sessions are kept
+// (#2378). nil (the default) keeps none. Call before Run.
+func (d *SessionDetector) SetQuotaRecorder(r QuotaRecorder) {
+	d.recordQuota = r
+}
+
 // SetAutonomySpanStore wires an optional AutonomySpanStore (#1905); closed
 // autonomy spans are appended to it as sessions leave `working`. Pass nil to
 // disable — the open-span bookkeeping on the session still runs, so a daemon
@@ -99,10 +112,26 @@ func (d *SessionDetector) SetFinishedSubagentStore(s outbound.FinishedSubagentSt
 	d.finishedSubagents = s
 }
 
+// SetFinishedSessionStore wires the store that keeps the final usage of a
+// session that ended in a herdr pane (#2374). Pass nil to disable.
+func (d *SessionDetector) SetFinishedSessionStore(s outbound.FinishedSessionStore) {
+	d.finishedSessions = s
+}
+
 // SetHistoryTracker wires an optional HistoryTracker that records per-session
 // state-transition timelines in memory. Pass nil to disable.
 func (d *SessionDetector) SetHistoryTracker(h outbound.HistoryTracker) {
 	d.historyTracker = h
+}
+
+// TransitionObserver is told of every state change as it is recorded, which is
+// before the session is saved. rule is the id of the classifier rule that decided
+// it, or "" when none did. state is "" once the session is gone.
+type TransitionObserver func(sessionID, state, rule string, at time.Time)
+
+// SetTransitionObserver installs fn. Call before Run.
+func (d *SessionDetector) SetTransitionObserver(fn TransitionObserver) {
+	d.transitions = fn
 }
 
 // SetCacheBloatDetector wires the optional cache-creation regression detector
@@ -138,6 +167,13 @@ func (d *SessionDetector) SetRouteReader(fn RouteReader) {
 // leaves snapshots unconfirmed. Call before Run.
 func (d *SessionDetector) SetAccountBinder(b *AccountBinder) {
 	d.enricher.binder = b
+}
+
+// SetNumbersOnlyGate installs the gate that keeps the text of sessions in the
+// user's numbers-only folders out of everything the detector saves and sends
+// (#2372). nil (the default) covers nothing. Call before Run.
+func (d *SessionDetector) SetNumbersOnlyGate(g *NumbersOnlyGate) {
+	d.enricher.numbersOnly = g
 }
 
 // SetHerdrPaneRecorder installs the seam that hands a session's own report of

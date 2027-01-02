@@ -338,6 +338,7 @@ func (t *TranscriptTailer) TailAndProcess() (*SessionMetrics, error) {
 	t.metrics.TranscriptPermissionResolvedThisPass = false
 	t.metrics.PassEventTypes = nil
 	t.metrics.PassEventCount = 0
+	t.metrics.PassCWDs = nil
 
 	// Where to resume, and whether the previous contents' accumulators survive
 	// this pass. See rotation_detect.go.

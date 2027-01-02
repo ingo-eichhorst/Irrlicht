@@ -95,6 +95,20 @@ func sessionStart(state *session.SessionState, r outbound.SessionAccountReader) 
 	return ts
 }
 
+// Reads reports whether the sessions of adapter can have an account at all.
+func (b *AccountBinder) Reads(adapter string) bool {
+	return b != nil && b.readers[adapter] != nil
+}
+
+// SessionStart is the earliest Unix time state is known to have existed, 0
+// when that is unknown.
+func (b *AccountBinder) SessionStart(state *session.SessionState) int64 {
+	if !b.Reads(state.Adapter) {
+		return 0
+	}
+	return sessionStart(state, b.readers[state.Adapter])
+}
+
 // Stamp binds state to its home's account (when the rule allows) and stamps
 // the session's rate-limit snapshot with the account it is confirmed against.
 // It replaces the snapshot with a copy rather than mutating it: the pointer
@@ -143,6 +157,44 @@ func (b *AccountBinder) Stamp(state *session.SessionState) {
 	stampSnapshot(state, binding, obs, r.Provider())
 }
 
+// PlanAccountOf returns the subscription state runs on right now, zero when it
+// has no confirmed one or something shows that another way of paying is in use.
+// parent is the session state is a subagent of, nil for none.
+func (b *AccountBinder) PlanAccountOf(state, parent *session.SessionState) session.PlanAccount {
+	if !b.Reads(state.Adapter) || state.AccountBinding == nil {
+		return session.PlanAccount{}
+	}
+	provider := b.readers[state.Adapter].Provider()
+	if !paidByPlan(state, parent, provider) {
+		return session.PlanAccount{}
+	}
+	return session.PlanAccount{Provider: provider, Ref: state.AccountBinding.RefAt(b.now().Unix())}
+}
+
+// paidByPlan reports whether a session in a home logged in at provider uses
+// that login's subscription. A login says nothing about that by itself: an API
+// key, Bedrock or Vertex can pay while it stays in place.
+func paidByPlan(state, parent *session.SessionState, provider string) bool {
+	m := state.Metrics
+	switch {
+	case m != nil && m.RateLimit != nil && m.RateLimit.Provider != "":
+		return m.RateLimit.Provider == provider // MergeMetrics keeps a reading
+	case provider != session.ProviderAnthropic:
+		// Codex writes its quota in the same event as its usage
+		// (codex/parser_ratelimit.go).
+		return false
+	case state.Route != nil && state.Route.Status == session.RouteObserved:
+		return false
+	case m != nil && m.BillingArrangement == session.BillingArrangementBYOK:
+		return false
+	case parent != nil && parent.Adapter == state.Adapter:
+		return paidByPlan(parent, nil, provider)
+	}
+	// Claude Code reports its quota to the statusline of a terminal session
+	// only. A -p session on an API key looks the same and is counted too.
+	return true
+}
+
 // stampSnapshot replaces the session's rate-limit snapshot with a copy carrying
 // the account binding confirms for the reading's sample time.
 //
@@ -172,4 +224,7 @@ func stampSnapshot(state *session.SessionState, binding session.AccountBinding, 
 		cp.Product = obs.Product
 	}
 	state.Metrics.RateLimit = &cp
+	if cp.ConfirmedAccountRef == "" {
+		state.Metrics.ModelLimits = nil // they were the account's (#2410)
+	}
 }

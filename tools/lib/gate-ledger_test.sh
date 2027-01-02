@@ -953,8 +953,7 @@ pf MUTATION_FIXTURES_STRICT=1 --only tools; pf MUTATION_FIXTURES_STRICT=1 --only
   && grep -q 'cached 2.*excluded 2 (\*-mutations_test\.sh)' <<<"$OUT" \
   && pass "strict: a and site-lint_test.sh CACHED on the second run, and the census counts them beside the suites it leaves out" \
   || { fail "strict: a was not cached (exit $ST)"; echo "$RAN" | indent; echo "$OUT" | grep -E '^== |shell-lib-suite' | indent; }
-# The mutation suites, which only --chunk or --changed starts: b passes, and c
-# skips itself.
+# The mutation suites, which only --chunk starts: b passes, and c skips itself.
 pf --chunk 1/1; pf --chunk 1/1
 [[ "$ST" == 0 ]] && ! grep -q '^file b' <<<"$RAN" && grep -q '^file c' <<<"$RAN" \
   && pass "a mutation suite is CACHED on the second --chunk run, and one that skips itself ran again" \

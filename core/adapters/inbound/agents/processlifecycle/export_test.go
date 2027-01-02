@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // FakeProcess is one row of the table SetFakeProcessesForTest installs.
@@ -81,6 +82,9 @@ func (o tableObserver) CWDOf(pid int) (string, error) {
 		return "", fmt.Errorf("no pid %d", pid)
 	}
 	return p.CWD, nil
+}
+func (o tableObserver) StartedAt(pid int) (time.Time, error) {
+	return time.Time{}, fmt.Errorf("no start time for pid %d", pid)
 }
 func (o tableObserver) WriterOf(string) (int, error)              { return 0, nil }
 func (o tableObserver) HoldsForWriting(int, string) (bool, error) { return false, nil }

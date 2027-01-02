@@ -4,6 +4,10 @@
 // reader (issue #2010), extracted for issue #2009 so that a provider is a
 // Provider literal instead of another copy.
 //
+// For an agent that names its provider itself and keeps a login for it in a file
+// of its own (Pi, issue #2396), it takes that login instead (Reader.ReadLogin,
+// login.go).
+//
 // It never sends a request and never unwraps a key it has returned: the one
 // caller of outbound.Credential.Reveal is the accountquota transport.
 package routedkey
@@ -50,6 +54,11 @@ type Provider struct {
 	// reads begins. A key without it is refused (ReasonNotAPlanKey) before it
 	// can be handed to anything that sends it. Empty accepts any key.
 	KeyPrefix string
+	// PlanPaths are the paths on Host, each ending in "/", below which a request
+	// is drawn from the plan. An agent's own login is refused when the agent has
+	// another address for the provider (Reader.ReadLogin). Without any, every
+	// changed address is refused.
+	PlanPaths []string
 }
 
 // Hosts returns every host a route may name.
@@ -115,8 +124,8 @@ const (
 	ReasonNotAPlanKey = "not-a-plan-key"
 )
 
-// UnavailableError is the classified result a routed session gets when no key
-// can be read for it. It carries no part of the file or the key.
+// UnavailableError is the classified result a session gets when no key can be
+// read for it. It carries no part of the file or the key.
 type UnavailableError struct {
 	Package string
 	Reason  string
@@ -134,7 +143,7 @@ type Credential struct {
 	Fingerprint string
 	// Host is the provider host the key's settings file and the route both
 	// name, in lower case: for a provider with regions, the only one the key
-	// may be sent to.
+	// may be sent to. Of an agent's own login it is Provider.Host.
 	Host string
 }
 
@@ -217,6 +226,11 @@ func (r *Reader) Read(route *session.RouteObservation) (Credential, error) {
 	if key == "" {
 		key = env[keyAPIKey]
 	}
+	return r.credential(key, host)
+}
+
+// credential is key for host, unless it is no key of the provider's plan.
+func (r *Reader) credential(key, host string) (Credential, error) {
 	if key == "" {
 		return r.unavailable(ReasonNoKey)
 	}

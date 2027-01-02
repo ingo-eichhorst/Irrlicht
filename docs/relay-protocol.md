@@ -1,14 +1,16 @@
 # Relay wire protocol (v0)
 
-The relay link lets an `irrlichd` daemon push its session events to a standalone
-`irrlichtrelay` server, which fans them out to macOS and web clients. The daemon
+The relay link lets an `irrlichd` daemon push its session events, and its usage
+history unless that is turned off, to a standalone `irrlichtrelay` server, which
+serves them to macOS and web clients. The daemon
 pushes **out** to the relay, so it needs no inbound reachability (works behind
 NAT). Traffic is **one-way**: session state flows daemon → relay → client, and
 nothing a client sends reaches a daemon. A `control` frame ran the other way
 until #1875 retired it with the rest of the remote-control path; a client's
 socket is now read and discarded, and the read serves only to notice the socket
 closing. (The relay still decodes every frame a *daemon* sends — that is the
-telemetry stream itself.) Hub-mode inside `irrlichd` was rejected — the relay
+telemetry stream itself.) A client that asks the relay for the history gets its
+answer from the relay's own memory; the daemon never learns of the question. Hub-mode inside `irrlichd` was rejected — the relay
 is always its own binary. See the
 [Relay-Server wiki](https://github.com/ingo-eichhorst/Irrlicht/wiki/Relay-Server).
 
@@ -29,11 +31,13 @@ irrlichd ──(daemon role)──▶ irrlichtrelay ◀──(client role)──
 - v0 is deliberately thin: **no session persistence, single node, one relay per
   daemon.** Auth and TLS are supported but off by default (see
   [Auth, TLS, and origins](#auth-tls-and-origins)). Relay state is in-memory
-  and rebuilt from each daemon's reconnect `daemon_snapshot`. The relay does
+  and rebuilt from each daemon's reconnect `daemon_snapshot` and
+  [`usage_log`](#usage_log-daemon--relay). The relay does
   write a few small files — hashed tokens, the push identity/registry once
   a phone is paired ([Push endpoints](#push-endpoints-elfdans)), and hashed
   desktop enrollment codes ([Enrollment endpoints](#enrollment-endpoints-desktops))
-  — but **no session content is ever at rest on the relay host.**
+  — but **no session content is ever at rest on the relay host**, and neither is
+  the history.
 
 ## Versioning
 
@@ -50,8 +54,12 @@ Every frame is a JSON text message with a `type` tag.
 ```jsonc
 { "type": "hello", "protocol_version": 1, "role": "daemon" | "client",
   "daemon_id": "uuid", "daemon_label": "laptop",     // daemon_* set by daemons only
+  "usage_log": "shared" | "not_shared",               // daemons only
   "token": "…" }                                      // both roles, when --auth is on
 ```
+
+`usage_log` says whether the daemon shares its [history](#usage_log-daemon--relay).
+A daemon from before #2385 leaves it out, and the relay reports it as too old.
 
 A daemon mints `daemon_id` once and persists it at
 `~/.local/share/irrlicht/relay-identity.json` (relocated by `IRRLICHT_HOME`), so
@@ -68,8 +76,12 @@ set headers on a WebSocket — one channel serves daemon, macOS, and web alike.
 ### `hello_ack` (relay → peer)
 
 ```jsonc
-{ "type": "hello_ack", "accepted_version": 1 }
+{ "type": "hello_ack", "accepted_version": 1, "usage_log": true }   // usage_log: to daemons only
 ```
+
+`usage_log` says that this relay takes `usage_log` frames. An older relay leaves
+it out, and a daemon then sends none. This is the only frame from the relay that
+a daemon reads; every later one is discarded.
 
 ### `daemon_snapshot` (daemon → relay, after the ack)
 
@@ -83,6 +95,58 @@ Sent once per (re)connect to reconcile the relay's cache. The relay replaces
 that daemon's cached sessions with the snapshot and reconciles connected
 clients: a `session_updated` push for each session present, a `session_deleted`
 for each that vanished since the prior snapshot.
+
+### `usage_log` (daemon → relay)
+
+The daemon's cost log, from which the relay answers
+[`GET /api/v1/history`](#history). The name is not `history_…`, because those
+messages of the live channel are the small state strip of each session.
+
+```jsonc
+{ "type": "usage_log",
+  "start": true,                     // opens the log: the relay drops this connection's earlier rows
+  "complete": true,                  // the relay now has all that was written so far
+  "log": "webapp",                   // the log these rows come from, named after the project
+  "names": ["webapp", "main", "anthropic", "claude-sonnet-5-6", "<session id>"],
+  "rows": {                          // one column per value; entry i of each belongs to row i
+    "ts": [1778800000], "project": [0], "branch": [1], "provider": [2], "model": [3], "session": [4],
+    "cost": [0.42], "co2_grams": [1.9],
+    "cum_in": [1200], "cum_out": [340], "cum_cache_read": [88000], "cum_cache_creation": [4100] } }
+```
+
+- **What a row has:** time, project, branch, provider, model, session id, cost,
+  estimated CO2 and four token counts. The columns `project` to `session` are
+  positions in `names`. A row has no folder path, no account and no text from a
+  conversation. It also leaves out what the cost log knows about a subscription:
+  the account, the share of its plan that was used, and the cost no share covers.
+  The daemon keeps its cost log for up to 400 days, and all of it
+  is sent.
+- **When it is sent:** after `daemon_snapshot`, in parts of at most 500 rows, and
+  only while no live frame waits. Then the daemon looks once a minute for rows
+  that were added, and sends those. The relay can therefore be a minute behind.
+- **It is on by default.** A daemon that publishes also sends its history. Each
+  machine can turn that off: *Share history* in the macOS app,
+  `IRRLICHT_RELAY_HISTORY=0` for a daemon without the app, or `"history": false`
+  in `PUT /api/v1/relay/publish`. A request without that field leaves the switch
+  as it is, and the app sends it only once the user has used the switch. A value
+  that cannot be read means off. The daemon keeps the choice in
+  `<data-dir>/relay-history.json`. A change starts a new connection, so the relay
+  drops the rows at once.
+- **Where it is kept:** in the relay's memory only, for the workspace of the
+  daemon's token. The rows go when the connection ends, and they no longer count
+  once the token is revoked. After a restart of the relay each daemon connects
+  again and sends its log again.
+- **Limits:** 300,000 rows for one machine and 1,000,000 for the relay. Names
+  count as further rows, by the memory they take. A machine over the limit is
+  reported as too much history; its figures are never cut. It stays so until its
+  daemon opens the log again, which a connection does only at its start and after
+  a read error.
+- **A part that cannot be read**, or that has a cost or CO2 beyond 10^15, closes
+  the log until the daemon opens it again, because its rows would be missing from
+  every sum.
+- **A cost log that the daemon cannot read** is withdrawn from the relay. The
+  daemon tries again after a minute, and waits twice as long after each further
+  failure, up to 64 minutes.
 
 ### `snapshot` (relay → client, after the ack)
 
@@ -149,6 +213,7 @@ without an empty first paint, and serves the `platforms/web/` dashboard:
 | --------------------- | -------------------------------------------------------------- |
 | `GET /api/v1/sessions` | `{ "groups": [...] }` — `BuildDashboard` over the cached sessions (grouped by project; no **orchestrator** (Gas Town) state in v0). **No `daemon_errors`** — see below. |
 | `GET /api/v1/agents`   | union of every connected daemon's registry, deduped by `name`. |
+| `GET /api/v1/history?by_machine=1` | the Usage charts, machine by machine — see [History](#history). |
 | `GET /api/v1/version`  | the relay's own build version.                                 |
 | `GET /` (+ assets)     | the dashboard, served from disk (`IRRLICHT_UI_DIR` override, else dev/bundle lookup). |
 
@@ -161,13 +226,78 @@ relay-connected dashboard shows no daemon-error banner. Same for
 `/api/v1/permissions`, which the relay does not re-serve, so its unapplied-grants
 banner is equally absent. Both need an envelope change rather than a field.
 
+### History
+
+`GET /api/v1/history?by_machine=1` takes the parameters of the daemon's route
+([API reference](../site/docs/api-reference.html)) for the charts `cost`,
+`tokens`, `co2`, `models` and `providers`. The relay calculates each machine with
+the daemon's own code and adds nothing up: a client may have the same machine from
+its local daemon, and counts it once by `daemon_id`.
+
+```jsonc
+{ "range": "custom", "chart": "cost", "group": "project",
+  "start": 1778800000, "end": 1778886400, "bucket_seconds": 60, "bucket_starts": [ … ],
+  "machines": [
+    { "daemon_id": "uuid", "daemon_label": "laptop", "state": "included",
+      "series": [ { "ts": 1778800060, "project": "webapp", "value": 0.42 } ],
+      "totals": { "webapp": 0.42, "": 0.01 } },
+    { "daemon_id": "uuid", "daemon_label": "studio", "state": "offline",
+      "last_contact": 1778790000, "series": [], "totals": {} } ] }
+```
+
+Every cost is at the API token price, for a subscription session too. The rows of
+the history have neither the share of the plan nor its price, so a request with
+`cost_basis` gets `400`. A client must not add these values to a daemon's answer for
+`cost_basis=plan`.
+
+The key `""` holds the rows without a value on the group axis. The daemon's plain
+answer hides them when they are less than 10 % of the total. Here they stay,
+because only the sum over all machines tells how large the share is.
+
+Every machine of the workspace is listed, also one whose values are missing:
+
+| `state` | Meaning |
+| --- | --- |
+| `included` | its values are complete, up to a minute ago |
+| `loading` | the relay does not have the whole log yet |
+| `offline` | not connected; `last_contact` says when it was |
+| `not_shared` | sharing the history is off on that machine |
+| `too_old` | its daemon cannot send a history |
+| `too_much` | more history than the relay keeps, or more than 5,000,000 values (names times buckets) in this answer: ask for wider buckets |
+
+The relay remembers a machine that left for 30 days, by name, id and last
+contact, in memory only, and at most 100 of them in a workspace. After a restart of the relay
+a machine is unknown until it connects again, so an answer cannot name it.
+
+Any other chart gets `400` with the reason, as its values cannot be added up over
+machines, and so does a parameter that the relay does not know. Without
+`by_machine=1` the answer is `400` too. The daemon answers the same request in
+the same form, with itself as the only machine, and also at the API token price.
+Its machine has `"self": true`, which a relay never sends.
+
+The macOS app and the dashboard send this request to the local daemon and to the
+relay, for the same window, and add the selected machines up themselves: all of
+them, unless the user takes some out. The relay gets the token in the
+`Authorization` header. Its answer has `Cache-Control: no-store`, and the app asks
+without a cache, so neither the token nor the names of the machines get to the
+client's disk. A client takes no answer with a figure or a time that no history can
+have: that counts as no answer. Both finish the sum by the daemon's rules, which
+`platforms/web/snapshots/historyMachinesCases.json` holds for the three of them.
+A selected machine without values is named with its `state`, and the total is then
+marked with `≥`. With only the local machine selected, they show the daemon's plain
+answer, at the user's cost setting. A percentage of a subscription is never added up.
+A dashboard that one relay serves and whose settings name another relay shows the
+machines of both, each once.
+
 By default a browser may open the WebSocket only from a loopback `Origin`, on
 any port, so the dashboard a daemon serves on `localhost:7837` can stream from a
 relay on `:7839`. A relay whose dashboard is opened under another host name
 needs `serve --origin-allowlist host1,host2`. The list replaces the default: it
 admits exactly the hosts it names, each with its port when the URL carries one.
 Non-browser peers send no `Origin` and pass this check, with auth still
-gating them.
+gating them. The same rule decides which page may read the history route: an
+allowed one gets `Access-Control-Allow-Origin`, any other `403`. The other routes
+send no such header.
 
 With `--auth off` the relay also checks the `Host` header of every request, from
 browsers, daemons and apps alike. It answers loopback names, the `--addr` host,
@@ -271,8 +401,8 @@ under a shared `$IRRLICHT_HOME`); macOS uses the Keychain (URL/enabled stay in
 UserDefaults); web keeps it in `localStorage`.
 
 When `--auth` is on the gate also covers the read endpoints `GET
-/api/v1/sessions` and `/api/v1/agents` — they carry the same session content as
-the WS stream, so a token is required via `Authorization: Bearer <t>` or a
+/api/v1/sessions`, `/api/v1/agents` and `/api/v1/history` — they carry what
+daemons sent, as the WS stream does, so a token is required via `Authorization: Bearer <t>` or a
 `?token=<t>` query param. `GET /api/v1/version` stays open as a health check.
 `/api/v1/tokens` REST management is deferred — CLI-only for now.
 
@@ -281,9 +411,10 @@ the WS stream, so a token is required via `Authorization: Bearer <t>` or a
 and is **server-derived at every handshake** — it is never read from the wire,
 so it cannot be spoofed (the `hello` frame has no workspace field, and daemons
 need no change). The relay partitions all cached state by
-`(workspace, daemon_id, session_id)` and scopes both the WS fan-out and the
+`(workspace, daemon_id, session_id)`, and the history by
+`(workspace, daemon_id)`, and scopes both the WS fan-out and the
 HTTP reads to the connection's own workspace, so a peer only ever sees its own
-tenant's sessions — even if a daemon in another workspace claims a colliding
+tenant's sessions, history and machine names — even if a daemon in another workspace claims a colliding
 `daemon_id`. Isolation is on routing metadata only; payloads stay unread. A
 token issued without `--workspace` (and every connection on a `--auth off`
 relay) lives in the default workspace `""`, i.e. single-tenant — the behavior of
@@ -293,7 +424,8 @@ every relay before workspaces existed.
 
 ```sh
 irrlichd                                          # daemon on :7837 (its default)
-IRRLICHT_RELAY_URL=ws://localhost:7839 irrlichd   # …also forwards to the relay
+IRRLICHT_RELAY_URL=ws://localhost:7839 irrlichd   # …also forwards to the relay, history included
+IRRLICHT_RELAY_URL=ws://localhost:7839 IRRLICHT_RELAY_HISTORY=0 irrlichd   # …live sessions only
 irrlichtrelay serve                               # the relay on 127.0.0.1:7839
 ```
 
@@ -323,5 +455,5 @@ connection-status tooltip lists the connected daemon(s).
   gap-free reconnection.
 - `/api/v1/tokens` REST management (POST/DELETE); token management is CLI-only.
 - Multiple relays per daemon; multi-node relays; session persistence.
-- History re-hydration of late-joining relay clients (bars fill from live ticks;
-  session state *is* replayed, history snapshots are not).
+- Re-hydration of the state strip for late-joining relay clients (bars fill from
+  live ticks; session state *is* replayed, `history_…` snapshots are not).

@@ -173,6 +173,26 @@ test("a prepaid API key's amount is drawn in its own unit, with the note of a fa
   }
 })
 
+// The weekly limit of this session's model (#2410) is a bar with the model's name, and
+// the two windows' labels are as wide, so that the bars line up.
+test("the weekly limit of this session's model is a bar with its name", async ($, on) => {
+  const payload = structuredClone(SESSIONS_PAYLOAD) as unknown as {
+    groups: { agents: { session_id: string; metrics: { model_limits?: unknown } }[] }[]
+  }
+  const here = payload.groups.flatMap(g => g.agents).find(a => a.session_id === HERE_ID)
+  if (here === undefined) throw new Error('the fixture lists no here session')
+  here.metrics.model_limits = [{ name: 'Fable', used_percent: 42, window_minutes: 10080, resets_at: 9_999_999_999, sampled_at: 1 }]
+  const { clock } = world(on, { answer: () => ({ status: 200, ok: true, text: JSON.stringify(payload) }) })
+  await $.session.start({ cwd: '/home/test/src/orchard', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: PANE, props: PANE_PROPS })
+    expect(await textOf(ui, { type: 'Text', text: /^Fable / }), surface).toMatch(/^Fable █+░+ +42%/)
+    expect(await textOf(ui, { type: 'Text', text: /^5h / }), surface).toMatch(/^5h {4}█/)
+    await ui.unmount()
+  }
+})
+
 // Red-first for the review finding that a docked sidebar of about 30 columns
 // never showed the hint: below 40 columns it was dropped, not moved. At 60 the
 // footer is one line as before (a lock: it passed before the change too).

@@ -71,3 +71,37 @@ func TestNotePassEventType_CostsAmortisedConstantTime(t *testing.T) {
 		t.Errorf("noting 10,000 event types made %.0f allocations, want a handful (amortised O(1) per event)", allocs)
 	}
 }
+
+// cwdStubParser reads the directory off a row.
+type cwdStubParser struct{}
+
+func (cwdStubParser) ParseLine(raw map[string]interface{}) *ParsedEvent {
+	cwd, _ := raw["cwd"].(string)
+	return &ParsedEvent{EventType: "assistant_message", CWD: cwd, Skip: raw["skip"] != nil}
+}
+
+// A pass names every directory it went through, each once, also one that only
+// a skipped row names, and none of an earlier pass (#2372).
+func TestTailAndProcess_PassCWDs(t *testing.T) {
+	path := writeTranscriptLines(t, nil)
+	tl := NewTranscriptTailer(path, cwdStubParser{}, "stub")
+	for _, pass := range []struct {
+		rows []permRow
+		want []string
+	}{
+		{[]permRow{{"cwd": "/a"}, {"cwd": "/b"}, {"cwd": "/a"}, {}, {"cwd": "/c", "skip": "1"}}, []string{"/a", "/b", "/c"}},
+		{[]permRow{{"cwd": "/b"}}, []string{"/b"}},
+		{nil, nil},
+	} {
+		for _, r := range pass.rows {
+			appendTranscriptLine(t, path, r)
+		}
+		m, err := tl.TailAndProcess()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(m.PassCWDs, pass.want) {
+			t.Errorf("after %v: %v, want %v", pass.rows, m.PassCWDs, pass.want)
+		}
+	}
+}

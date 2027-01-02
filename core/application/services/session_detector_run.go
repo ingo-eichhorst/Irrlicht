@@ -63,6 +63,7 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 
 	// Seed project sessions map from existing sessions on disk.
 	d.seedFromDisk()
+	d.seeded.Store(true)
 
 	// Periodic liveness sweep: detect dead PIDs that kqueue missed.
 	go d.pidMgr.SweepDeadPIDs(ctx)
@@ -94,6 +95,7 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 			d.noteHookPass(ev, res)
 		case <-refreshTicker.C:
 			d.refreshStaleSessions()
+			d.expireFinishedSessions()
 		case <-pruneTicker.C:
 			d.pruneFinishedSubagents()
 		}

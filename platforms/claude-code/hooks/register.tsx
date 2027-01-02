@@ -247,8 +247,10 @@ export const register: Register = (on, options) => {
     const toggle = (id: string) =>
       update($, expanded, list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]))
 
-    const barWidth = Math.min(10, Math.max(4, width - 22))
     const quota = current.quota
+    // As wide as the longest label, so that the bars line up; a longer name is cut off.
+    const labelWidth = Math.min(8, Math.max(3, ...(quota?.windows ?? []).map(w => w.label.length)))
+    const barWidth = Math.min(10, Math.max(4, width - 19 - labelWidth))
 
     const row = (r: IrrlichtPanelRow) => {
       const indent = r.depth > 0 ? '  '.repeat(r.depth - 1) + '↳ ' : ''
@@ -290,7 +292,7 @@ export const register: Register = (on, options) => {
             </Text>
             {quota.windows.map(w => (
               <Text key={'window:' + w.label} wrap="truncate-end">
-                {w.label.padEnd(3)} <Text color={TONE_COLOR[w.tone]}>{quotaBar(w.usedPercent, barWidth)}</Text>{' '}
+                {w.label.slice(0, labelWidth).padEnd(labelWidth)} <Text color={TONE_COLOR[w.tone]}>{quotaBar(w.usedPercent, barWidth)}</Text>{' '}
                 {(w.usedPercent + '%').padStart(4)}
                 {w.resetsIn !== '' ? '  ↻ ' + w.resetsIn : ''}
               </Text>

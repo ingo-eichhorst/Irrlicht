@@ -14,6 +14,7 @@ import (
 func (d *SessionDetector) onSessionRemoved(state *session.SessionState) {
 	d.cacheDeletedSnapshot(state)
 	d.retainFinishedSubagent(state)
+	d.retainFinishedSession(state)
 }
 
 // retainFinishedSubagent records a removed child session's final usage

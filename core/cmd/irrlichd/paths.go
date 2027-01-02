@@ -106,7 +106,7 @@ func resolveSessionRepo() (*filesystem.SessionRepository, error) {
 // passes nil, and hooks.json reports which it got. See hooksView. probeHealth
 // (#1534) is nil-meaningful the same way and for a sharper reason — probesView
 // carries it.
-func buildDiagnostics(fsRepo *filesystem.SessionRepository, allAgents []agent.Agent, cfg config.Config, hookHealth func() services.HookHealthSnapshot, probeHealth func() services.ProbeHealthSnapshot) *services.DiagnosticsService {
+func buildDiagnostics(fsRepo *filesystem.SessionRepository, allAgents []agent.Agent, cfg config.Config, hookHealth func() services.HookHealthSnapshot, probeHealth func() services.ProbeHealthSnapshot, numbersOnly *services.NumbersOnlyGate) *services.DiagnosticsService {
 	home, _ := os.UserHomeDir()
 	ledgerDir, _ := metrics.LedgerDir()
 	logsDir, _ := logging.LogDir()
@@ -120,6 +120,8 @@ func buildDiagnostics(fsRepo *filesystem.SessionRepository, allAgents []agent.Ag
 		Version:        Version,
 		HookHealth:     hookHealth,
 		ProbeHealth:    probeHealth,
+		NumbersOnly:    numbersOnly,
+		LedgerFilename: metrics.LedgerFilename,
 		Paths: services.DiagnosticsPaths{
 			Home:            home,
 			InstancesDir:    fsRepo.InstancesDir(),
@@ -271,7 +273,11 @@ func runDiagnose() {
 	// describe only that walk. Publishing them under the daemon's field names
 	// would be a plausible-looking number nobody would check. probes.json says
 	// so and points at GET /debug/bundle.
-	if err := buildDiagnostics(fsRepo, agents.All(), cfg, nil, nil).WriteBundle(f); err != nil {
+	//
+	// The list error is dropped on purpose: the gate that comes with it covers
+	// every session, which is what the bundle needs to know.
+	numbersOnly, _ := loadNumbersOnlyGate(fsRepo, func(string) {})
+	if err := buildDiagnostics(fsRepo, agents.All(), cfg, nil, nil, numbersOnly).WriteBundle(f); err != nil {
 		log.Fatalf("diagnose: write bundle: %v", err)
 	}
 	abs, _ := filepath.Abs(out)

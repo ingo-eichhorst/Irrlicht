@@ -20,13 +20,19 @@ struct HistoryResponse: Codable {
     let topContributors: [HistoryContributor]
     let tokenSplit: HistoryTokenSplit? // chart=tokens only
     let scope: String?                 // active drilldown filter "field:value"
+    /// `total` at the API token price (#2369); only with `cost_basis=plan` and a
+    /// known plan price.
+    var apiTotal: Double? = nil
+    /// Only in a sum over machines (#2385), which the app makes itself.
+    var machines: [HistoryMachinePart]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case range, chart, group, start, end, total, series, scope
+        case range, chart, group, start, end, total, series, scope, machines
         case bucketSeconds = "bucket_seconds"
         case bucketStarts = "bucket_starts"
         case topContributors = "top_contributors"
         case tokenSplit = "token_split"
+        case apiTotal = "api_total"
     }
 
     /// Mirrors the web `hasData` gate: a non-empty window with spend. Drives the
@@ -66,6 +72,8 @@ struct HistoryYieldResponse: Codable {
     let totalCost: Double
     let yieldRatio: Double
     let projects: [HistoryYieldProject]
+    /// `totalCost` at the API token price (#2369); only when a share was counted.
+    var apiTotal: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case range, projects
@@ -74,6 +82,7 @@ struct HistoryYieldResponse: Codable {
         case unknownCost = "unknown_cost"
         case totalCost = "total_cost"
         case yieldRatio = "yield"
+        case apiTotal = "api_total"
     }
 
     /// Anything to show: attributable spend, or unattributed (non-git) spend.
@@ -164,13 +173,13 @@ enum HistoryRange: String, CaseIterable, Identifiable {
     /// Query items for `GET /api/v1/history`, mirroring the web `historyQuery()`:
     /// presets send `range`; `.custom` sends explicit `start`/`end` unix seconds.
     func queryItems(chart: HistoryChart, group: HistoryGroup, scope: HistoryScope?, forecast: Bool, customStart: Int64?, customEnd: Int64?) -> [URLQueryItem] {
-        var items = [
-            URLQueryItem(name: "chart", value: chart.rawValue),
-            URLQueryItem(name: "group", value: group.rawValue),
-            URLQueryItem(name: "forecast", value: forecast ? "true" : "false"),
-        ]
-        if let scope {
-            items.append(URLQueryItem(name: "scope", value: scope.query))
+        var items = [URLQueryItem(name: "chart", value: chart.rawValue)]
+        if chart.hasGroups {
+            items.append(URLQueryItem(name: "group", value: group.rawValue))
+            items.append(URLQueryItem(name: "forecast", value: forecast ? "true" : "false"))
+            if let scope {
+                items.append(URLQueryItem(name: "scope", value: scope.query))
+            }
         }
         if self == .custom, let customStart, let customEnd {
             items.append(URLQueryItem(name: "start", value: String(customStart)))
@@ -210,6 +219,7 @@ enum HistoryChart: String, CaseIterable, Identifiable {
     case yieldRatio = "yield" // #373 — per-project productive vs reverted spend
     case dora // #951 — per-project DORA metrics (deploy frequency, lead time, CFR, MTTR)
     case state // #1028 — per-project/per-state Activity Matrix grid
+    case plans // #2378 — past use of each subscription
 
     var id: String { rawValue }
 
@@ -223,11 +233,28 @@ enum HistoryChart: String, CaseIterable, Identifiable {
         case .yieldRatio: return "Yield"
         case .dora: return "DORA"
         case .state: return "Activity"
+        case .plans: return "Plans"
         }
     }
 
-    /// True for the USD metrics (everything but tokens and co2) — they render a $ axis.
-    var isCost: Bool { self != .tokens && self != .co2 && self != .state }
+    /// True for the USD metrics — they render a $ axis.
+    var isCost: Bool { followsCostBasis }
+
+    /// False for a chart with nothing to group, scope or forecast: its request is
+    /// a range and nothing else.
+    var hasGroups: Bool { self != .plans }
+
+    /// True for the charts that measure USD, and so follow the "Cost of
+    /// subscription sessions" setting (#2369).
+    var followsCostBasis: Bool { [.cost, .models, .providers, .yieldRatio].contains(self) }
+
+    /// True for the charts that can be added up over machines (#2385).
+    var addsUpOverMachines: Bool { [.cost, .tokens, .co2, .models, .providers].contains(self) }
+
+    /// What the setting adds to a request for this chart.
+    func costBasisItems(_ basis: PlanCost.Basis) -> [URLQueryItem] {
+        followsCostBasis && basis == .plan ? [URLQueryItem(name: "cost_basis", value: "plan")] : []
+    }
 
     /// True for the co2 metric — renders a CO2e axis (mg/g/kg), not $ or tokens.
     var isCO2: Bool { self == .co2 }

@@ -2,6 +2,7 @@ import {
   agentRegistry, resolvedTheme, cycleUsageTimeframe, usageSpendForChip,
   COST_TIMEFRAMES, currentUsageTimeframe, collectFlatSessions,
 } from './irrlicht.js';
+import { accountSuffix, productLabel, providerFallbackLabel } from './planLabels.js';
 
 // --- Provider quota chips ---
 // Port of the macOS overlay's SessionListView.quotaChipView and
@@ -98,20 +99,6 @@ function plainTierLabel(planType) {
   return planType ? planType.charAt(0).toUpperCase() + planType.slice(1) : null;
 }
 
-const PRODUCT_LABELS = {
-  claude_team: 'Claude Team',
-  claude_max: 'Claude Max',
-  claude_pro: 'Claude Pro',
-  claude_enterprise: 'Claude Enterprise',
-};
-// Exported for quotaChips.test.js.
-export function productLabel(product) {
-  if (!product) return null;
-  if (PRODUCT_LABELS[product]) return PRODUCT_LABELS[product];
-  return product.split('_').filter(Boolean)
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-}
-
 // Tier label for a chip: the provider's own name for the plan, then the
 // product, then the plain tier word, then the provider's name (the overflow
 // and settings fallback). Callers that had no fallback before pass
@@ -121,27 +108,6 @@ function chipTierLabel(chip, fallback) {
       || productLabel(chip.snapshot.product)
       || plainTierLabel(chip.snapshot.plan_type)
       || (fallback ? providerFallbackLabel(chip.providerKey) : null);
-}
-// Providers whose name is not their capitalised key. Mirrors
-// RateLimitInfo.providerDisplayName in Swift. A Map, so a key such as
-// "constructor" finds nothing.
-const PROVIDER_NAMES = new Map([
-  ['deepseek', 'DeepSeek'],
-  ['kimi', 'Kimi Code'],
-  ['minimax', 'MiniMax'],
-  ['openrouter', 'OpenRouter'],
-]);
-// The provider's name, for a chip or row with no tier label: its own spelling
-// where PROVIDER_NAMES has one, else the capitalised key.
-function providerFallbackLabel(providerKey) {
-  return PROVIDER_NAMES.get(providerKey) || providerKey.charAt(0).toUpperCase() + providerKey.slice(1);
-}
-// "Account …<last 4 of ref>", or "Account unconfirmed" (#2095 D2). A chip for
-// one API key names no account: the daemon knows the key, not who owns it
-// (#2009).
-function accountSuffix(chip) {
-  if (chip.keyQuotaId) return keyQuotaLabel(chip.keyQuotaId);
-  return chip.accountRef ? 'Account …' + chip.accountRef.slice(-4) : 'Account unconfirmed';
 }
 
 // --- One bucket per API key (#2009) ---
@@ -170,13 +136,6 @@ const MODEL_GROUP_PREFIX = 'model_group:';
 function modelGroupRefFor(snap) {
   if (snap.quota_scope !== QUOTA_SCOPE_MODEL_GROUP || !snap.quota_id || !providerKeyFor(snap)) return '';
   return MODEL_GROUP_PREFIX + snap.quota_id;
-}
-
-// "API key #<last 6 of the quota id>". The id is the daemon's own salted
-// fingerprint, so it is written with a '#' and never as "…abcd": that is how
-// a provider's own dashboard masks a key, and these are not its characters.
-function keyQuotaLabel(keyQuotaId) {
-  return 'API key #' + keyQuotaId.slice(-6);
 }
 
 function providerModeStorageKey(providerKey) {
@@ -427,6 +386,27 @@ function mergeChipIntoBucket(existing, snap, s, mode, imm, stale) {
   }
 }
 
+// bucketKeyFor is the key of the bucket that session `s` lands in with `snap`, and the
+// parts it was built from.
+function bucketKeyFor(s, snap) {
+  const confirmedProvider = providerKeyFor(snap, s.adapter);
+  const providerKey = confirmedProvider || ('unknown:' + (s.adapter || ''));
+  // An account ref only counts when the provider is confirmed (the ref is
+  // meaningless against an inferred provider). Every unconfirmed snapshot of
+  // one provider shares that provider's one unconfirmed bucket, so N
+  // sessions on one subscription show one chip, not N (#2136, revising
+  // #2095's D3, which gave each unconfirmed session a bucket of its own). A
+  // confirmed account keeps its own bucket and never merges with it.
+  // A reading scoped to one API key is that key's alone: two keys of one
+  // provider are two buckets, so one key's balance never stands for a
+  // session on another (#2009).
+  const keyQuotaId = keyQuotaIdFor(snap);
+  const accountRef = (!keyQuotaId && confirmedProvider && snap.confirmed_account_ref) || '';
+  const key = providerKey + '|'
+    + ((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || modelGroupRefFor(snap) || accountRef || 'unconfirmed');
+  return { providerKey, accountRef, keyQuotaId, key };
+}
+
 // Fold session snapshots into one bucket per confirmed account, one per API
 // key (#2009) and one per model group of a plan (#2366), plus one
 // "Account unconfirmed" bucket per provider for every
@@ -444,21 +424,7 @@ export function bucketChips(sessions, nowMs) {
     // on resets_at let resets_at=0 windows slip through as "fresh"
     // here while macOS marked them stale.
     const stale = Array.isArray(snap.windows) && snap.windows.some(w => w && w.resets_at * 1000 <= nowMs);
-    const confirmedProvider = providerKeyFor(snap, s.adapter);
-    const providerKey = confirmedProvider || ('unknown:' + (s.adapter || ''));
-    // An account ref only counts when the provider is confirmed (the ref is
-    // meaningless against an inferred provider). Every unconfirmed snapshot of
-    // one provider shares that provider's one unconfirmed bucket, so N
-    // sessions on one subscription show one chip, not N (#2136, revising
-    // #2095's D3, which gave each unconfirmed session a bucket of its own). A
-    // confirmed account keeps its own bucket and never merges with it.
-    // A reading scoped to one API key is that key's alone: two keys of one
-    // provider are two buckets, so one key's balance never stands for a
-    // session on another (#2009).
-    const keyQuotaId = keyQuotaIdFor(snap);
-    const accountRef = (!keyQuotaId && confirmedProvider && snap.confirmed_account_ref) || '';
-    const key = providerKey + '|'
-      + ((keyQuotaId && KEY_QUOTA_PREFIX + keyQuotaId) || modelGroupRefFor(snap) || accountRef || 'unconfirmed');
+    const { providerKey, accountRef, keyQuotaId, key } = bucketKeyFor(s, snap);
     const mode = chipModeFor(snap, providerKey);
     const hasWindows = Array.isArray(snap.windows) && snap.windows.length > 0;
     // A subscription-mode snapshot with nothing to show — no windows, no
@@ -493,11 +459,35 @@ export function bucketChips(sessions, nowMs) {
   return Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
 }
 
+// withModelLimits gives each of `chips` its `modelLimits`: the weekly limits that the
+// account has for single models (#2410), sorted by name. The daemon puts a limit on the
+// sessions that run on its model, so a chip has those of the models that `sessions` of
+// its account run on. Of two answers about one model the newer counts, and a limit that
+// was reset since is left out. It is not part of bucketChips because the Claude Code
+// panel, whose buckets are held to these by quota.parity.test.js, shows one session.
+// Mirrors mergeIntoBuckets in SessionListView.swift.
+export function withModelLimits(chips, sessions, nowMs) {
+  const byChip = new Map(chips.map(c => [c.key, new Map()]));
+  for (const s of sessions) {
+    const snap = s?.metrics?.rate_limit;
+    const limits = snap && byChip.get(bucketKeyFor(s, snap).key);
+    if (!limits) continue;
+    for (const l of s.metrics.model_limits || []) {
+      if (l.resets_at * 1000 > nowMs && !(limits.get(l.name)?.sampled_at >= l.sampled_at)) limits.set(l.name, l);
+    }
+  }
+  return chips.map(c => ({
+    ...c,
+    modelLimits: Array.from(byChip.get(c.key).values()).sort((a, b) => a.name.localeCompare(b.name)),
+  }));
+}
+
 // subscriptionWindowLine renders one quota window's tooltip line: percent
 // used, pace verdict (if computable), and reset countdown.
 function subscriptionWindowLine(w, nowMs) {
   const used = Math.round(w.used_percent || 0);
-  const label = quotaWindowLabel(w.window_minutes || 0);
+  const length = quotaWindowLabel(w.window_minutes || 0);
+  const label = w.name ? w.name + ' (' + length + ')' : length;
   const pace = paceFor(w, nowMs);
   let line = label + ': ' + used + '% used';
   if (pace != null) {
@@ -684,7 +674,7 @@ export function quotaTooltip(chip, nowMs) {
   const failureLine = retrievalFailureLine(chip.snapshot);
   if (failureLine) lines.push(failureLine);
   if (chip.mode === 'subscription') {
-    for (const w of (chip.snapshot.windows || [])) {
+    for (const w of [...(chip.snapshot.windows || []), ...(chip.modelLimits || [])]) {
       lines.push(subscriptionWindowLine(w, nowMs));
     }
     const forecast = subscriptionForecastLine(chip);
@@ -751,6 +741,7 @@ function adapterIconHTML(adapterKey) {
   catch (e) { console.debug('quotaChips: failed to encode adapter icon svg', e); return ''; }
 }
 
+// `w` is a window of the plan, or the limit for one model, which has a name (#2410).
 // `density` is one of quotaChipLayout's tiers. The widths each tier implies
 // live in irrlicht.css under .quota-chips--<density>; this only decides which
 // parts a row carries. Exported for quotaChips.test.js.
@@ -760,8 +751,8 @@ export function buildQuotaRowDOM(w, density, nowMs) {
 
   if (density !== 'dense') {
     const label = document.createElement('span');
-    label.className = 'quota-row-label';
-    label.textContent = quotaWindowLabel(w.window_minutes || 0);
+    label.className = 'quota-row-label' + (w.name ? ' quota-row-label--model' : '');
+    label.textContent = w.name || quotaWindowLabel(w.window_minutes || 0);
     row.appendChild(label);
   }
 
@@ -819,6 +810,10 @@ function appendUsageLines(body, headline, sublabel) {
   body.appendChild(sub);
 }
 
+// The labels of a chip with a limit for a model are as wide as the longest name, so that
+// its bars line up, and a longer name than this is cut off.
+const MAX_MODEL_LABEL_CHARS = 9;
+
 // Exported for quotaBalance.test.js.
 export function buildQuotaChipDOM(chip, density, nowMs) {
   const balance = balanceBodyLines(chip, density);
@@ -840,8 +835,15 @@ export function buildQuotaChipDOM(chip, density, nowMs) {
   const body = document.createElement('span');
   body.className = 'quota-chip-body';
   if (chip.mode === 'subscription') {
-    for (const w of (chip.snapshot.windows || [])) {
+    // The dense tier has no labels, and a limit that does not say its model would be
+    // taken for the plan's own, so there only the tooltip has it.
+    const limits = density === 'dense' ? [] : chip.modelLimits || [];
+    for (const w of [...(chip.snapshot.windows || []), ...limits]) {
       body.appendChild(buildQuotaRowDOM(w, density, nowMs));
+    }
+    if (limits.length > 0) {
+      const longest = Math.max(...limits.map(l => l.name.length));
+      body.style.setProperty('--quota-label-width', Math.min(MAX_MODEL_LABEL_CHARS, longest) + 'ch');
     }
   } else if (balance) {
     // One key's prepaid balance, in its own unit (#2009). No click: the time
@@ -911,7 +913,8 @@ export function renderHeaderTitle() {
     const nowMs = Date.now();
     // Filtered before the layout, so a hidden account takes no slot and
     // does not count toward the density tier or the overflow pill.
-    const chips = visibleChips(bucketChips(collectFlatSessions(), nowMs), hiddenQuotaAccounts());
+    const sessions = collectFlatSessions();
+    const chips = visibleChips(withModelLimits(bucketChips(sessions, nowMs), sessions, nowMs), hiddenQuotaAccounts());
     if (chips.length === 0) {
       header.classList.remove('has-quota-chips');
       return;

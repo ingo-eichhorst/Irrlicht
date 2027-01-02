@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/pkg/tailer"
 )
@@ -9,9 +10,11 @@ import (
 // transcriptPath. Used by the Claude Code statusline hook receiver. No-op
 // when no tailer exists for the path (snapshot arrived before the session
 // was detected) — the snapshot is simply dropped; the next statusline tick
-// will populate it once the tailer exists.
+// will populate it once the tailer exists. A nil snap goes to the parser when
+// it is an agent.QuotaAbsenceObserver; the next ComputeMetrics saves what it
+// makes of it.
 func (a *Adapter) IngestRateLimit(transcriptPath string, snap *session.RateLimitSnapshot) {
-	if transcriptPath == "" || snap == nil {
+	if transcriptPath == "" {
 		return
 	}
 	a.mu.Lock()
@@ -20,10 +23,13 @@ func (a *Adapter) IngestRateLimit(transcriptPath string, snap *session.RateLimit
 	if !ok {
 		return
 	}
-	tailerSnap := domainRateLimitToTailer(snap)
 	lt.mu.Lock()
-	lt.t.IngestRateLimit(tailerSnap)
-	lt.mu.Unlock()
+	defer lt.mu.Unlock()
+	if snap != nil {
+		lt.t.IngestRateLimit(domainRateLimitToTailer(snap))
+	} else if o, ok := lt.p.(agent.QuotaAbsenceObserver); ok {
+		o.ObserveNoQuota()
+	}
 }
 
 // IngestTaskEstimate implements ports/outbound.MetricsCollector. Mirrors
@@ -113,7 +119,7 @@ func (a *Adapter) PurgeDeadBackgroundProcs(transcriptPath string, outputs []stri
 	}
 	lt.mu.Lock()
 	lt.t.PurgeBackgroundProcs(outputs)
-	saveLedger(lt.lp, lt.t.GetLedgerState())
+	lt.saveLedger()
 	lt.mu.Unlock()
 }
 
@@ -133,6 +139,6 @@ func (a *Adapter) PurgeDeadBackgroundPIDs(transcriptPath string, pids []string) 
 	}
 	lt.mu.Lock()
 	lt.t.PurgeBackgroundProcsByID(pids)
-	saveLedger(lt.lp, lt.t.GetLedgerState())
+	lt.saveLedger()
 	lt.mu.Unlock()
 }

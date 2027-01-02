@@ -115,7 +115,7 @@ func newAntigravityDaemon(t *testing.T, mode string, agy agyScript) *antigravity
 	d.perms.Start(context.Background())
 	d.sweeper = usage.sweeper(detector, d.repo, d.perms, d.log)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(d.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, nil))
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, d.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, nil))
 	d.http = httptest.NewServer(mux)
 	t.Cleanup(d.http.Close)
 	return d

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/adapters/outbound/routedkey"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/agent"
 	"irrlicht/core/domain/config"
@@ -35,7 +36,7 @@ func zaiAccountAPIEffects(logger outbound.Logger, poller *services.AccountPoller
 	return routedAccountAPIEffects(zaiAccountProvider, logger, poller)
 }
 
-func newZaiAccountAPI(poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials services.ZaiCredentialReader) routedAccountAPI {
+func newZaiAccountAPI(poller *services.AccountPoller, transport outbound.AccountQuotaTransport, credentials *routedkey.Reader) routedAccountAPI {
 	return newRoutedAccountAPI(zaiAccountProvider, poller, transport, credentials)
 }
 
@@ -97,11 +98,19 @@ func newRoutedAccountDaemon(t *testing.T, provider routedAccountProvider, endpoi
 		Store:  filesystem.NewPermissionStore(t.TempDir()), Push: push, Log: e2eLog{}, Mode: config.PermissionModeAsk,
 	})
 	d.perms.Start(context.Background())
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(d.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, nil))
-	d.http = httptest.NewServer(mux)
-	t.Cleanup(d.http.Close)
+	d.http = serveSessions(t, d.repo)
 	return d
+}
+
+// serveSessions serves repo through the real GET /api/v1/sessions handler.
+func serveSessions(t *testing.T, repo *filesystem.SessionRepository) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, repo,
+		services.NewOrchestratorMonitor(nil, services.NewPushService(), nil), nil, nil, nil, nil))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 func (d *routedAccountDaemon) answer(grant bool) {
@@ -111,13 +120,18 @@ func (d *routedAccountDaemon) answer(grant bool) {
 	}
 }
 
-// rateLimit is the session's metrics.rate_limit object as the API serves it,
-// nil when absent.
 func (d *routedAccountDaemon) rateLimit() map[string]any {
 	d.t.Helper()
-	resp, err := http.Get(d.http.URL + "/api/v1/sessions")
+	return servedRateLimit(d.t, d.http, routedTestSessionID)
+}
+
+// servedRateLimit is the session's metrics.rate_limit object as the API at srv
+// serves it, nil when absent.
+func servedRateLimit(t *testing.T, srv *httptest.Server, sessionID string) map[string]any {
+	t.Helper()
+	resp, err := http.Get(srv.URL + "/api/v1/sessions")
 	if err != nil {
-		d.t.Fatal(err)
+		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	var payload struct {
@@ -131,16 +145,16 @@ func (d *routedAccountDaemon) rateLimit() map[string]any {
 		} `json:"groups"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		d.t.Fatal(err)
+		t.Fatal(err)
 	}
 	for _, g := range payload.Groups {
 		for _, a := range g.Agents {
-			if a.SessionID == routedTestSessionID {
+			if a.SessionID == sessionID {
 				return a.Metrics.RateLimit
 			}
 		}
 	}
-	d.t.Fatalf("the API does not serve the session; payload groups = %+v", payload.Groups)
+	t.Fatalf("the API does not serve the session; payload groups = %+v", payload.Groups)
 	return nil
 }
 

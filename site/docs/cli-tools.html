@@ -181,7 +181,7 @@ irrlicht-ls --state waiting --adapter claude-code --format json</code></pre>
 
       <h3>Output Format</h3>
 
-      <p>Columns: state, project name, session ID (8 chars), model, context utilization (percent, color-coded by pressure level on a TTY; set <code>NO_COLOR</code> to disable) with context window, cost (USD), adapter, subagent badge, age. Child sessions are indented below their parent. When sessions span multiple projects, each project gets a header line with its session count. <code>waiting</code> sessions show the assistant's last message beneath the row; sessions with a task list show <code>N/M completed</code>.</p>
+      <p>Columns: state, project name, session ID (8 chars), model, context utilization (percent, color-coded by pressure level on a TTY; set <code>NO_COLOR</code> to disable) with context window, cost (USD), adapter, subagent badge, <code>[numbers only]</code> for a session in a <a href="configuration.html#numbers-only-folders">numbers-only folder</a>, age. Child sessions are indented below their parent. When sessions span multiple projects, each project gets a header line with its session count. <code>waiting</code> sessions show the assistant's last message beneath the row; sessions with a task list show <code>N/M completed</code>.</p>
 
       <p>Example output:</p>
 
@@ -244,7 +244,7 @@ ready    api-server   e5f6g7h8 gpt-5 3% 400k codex  (1m ago)</code></pre>
       <!-- ── irrlichtrelay ── -->
       <h2>irrlichtrelay</h2>
 
-      <p>The standalone relay server. Daemons push their session events to it over a WebSocket, and it fans them out to connected macOS/web clients while re-serving the dashboard and the daemon's HTTP API (<code>/api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>) from an in-memory cache.</p>
+      <p>The standalone relay server. Daemons push their session events and, unless it is turned off, their usage history to it over a WebSocket. It fans the events out to connected macOS/web clients and re-serves the dashboard and the daemon's HTTP API (<code>/api/v1/sessions</code>, <code>/api/v1/agents</code>, <code>/api/v1/version</code>, and <code>/api/v1/history</code> by machine) from an in-memory cache.</p>
 
       <h3>Usage</h3>
 

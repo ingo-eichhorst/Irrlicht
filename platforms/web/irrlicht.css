@@ -304,9 +304,11 @@
       font-size: 9px;
       font-weight: 500;
       color: var(--muted);
-      width: 14px;
+      /* Set by buildQuotaChipDOM for a chip with a limit for a model (#2410). */
+      width: var(--quota-label-width, 14px);
       text-align: left;
     }
+    .quota-row-label--model { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .quota-bar {
       position: relative;
       height: 5px;
@@ -799,6 +801,20 @@
       flex: 1 1 64px;
       min-width: 64px;
       max-width: 220px;
+    }
+    /* A lock ahead of the label of a numbers-only session (#2372); the label's
+       tooltip says why. Inside the label, so no column moves. */
+    .row-branch.is-numbers-only::before {
+      content: '';
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      margin-right: 3px;
+      vertical-align: -1px;
+      background: var(--muted);
+      -webkit-mask: var(--lock-icon) center / contain no-repeat;
+      mask: var(--lock-icon) center / contain no-repeat;
+      --lock-icon: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"%3E%3Cpath d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/%3E%3C/svg%3E');
     }
     /* Each leading badge (subagent count and/or background-agent) drops the
        branch column by one badge's width (14px + 6px gap = 20px) so the
@@ -1553,6 +1569,20 @@
     .settings-modal .settings-label-text .settings-hint { color: var(--muted); font-size: 11px; }
     /* Relay URL row: label text stacked above a full-width text field. */
     .settings-modal label.settings-text-row { flex-direction: column; align-items: stretch; gap: 6px; cursor: default; }
+    /* A label with a select under it, and the plan price fields (#2369). */
+    .settings-modal label.settings-select-row { flex-direction: column; align-items: flex-start; gap: 6px; cursor: default; }
+    .settings-modal label.settings-select-row select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 12px;
+      padding: 3px 6px;
+      cursor: pointer;
+    }
+    .settings-modal label.plan-price-row { flex-wrap: wrap; align-items: center; cursor: default; }
+    .settings-modal label.plan-price-row .settings-text-input { width: 110px; }
+    .settings-modal label.plan-price-row .provider-empty { flex-basis: 100%; }
     .settings-modal .settings-text-input {
       width: 100%;
       box-sizing: border-box;
@@ -1899,6 +1929,10 @@
     }
     .history-filter .menu label:hover { background: var(--surface-hover); color: var(--text-bright); }
     .history-filter .menu .history-empty-contrib { color: var(--muted); font-size: 10px; padding: 4px 6px; }
+    #history-machines .menu { width: max-content; max-width: min(480px, 80vw); }
+    .history-machine-reason { color: var(--muted); }
+    .history-machines-note { margin-top: 10px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+    .history-machines-note .missing { color: var(--waiting); }
 
     .history-custom { display: inline-flex; align-items: center; gap: 6px; }
     .history-custom[hidden] { display: none; }
@@ -1920,6 +1954,8 @@
       display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
       font-family: var(--font-mono); font-size: 10px; color: var(--muted); cursor: pointer;
     }
+
+    .history-forecast-toggle[hidden] { display: none; }
 
     /* Drilldown breadcrumb (#750). Sits above the chart; back-navigates the
        single-level scope filter. */
@@ -2140,6 +2176,39 @@
     .hsm-tooltip-key { display: flex; align-items: center; gap: 6px; color: var(--muted); }
     .hsm-tooltip-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
     .hsm-tooltip-val { color: var(--text-bright); font-weight: 600; }
+
+    /* Plans (#2378): one block per subscription. A window is a pale track with
+       its use in it, so 0% still shows a track. A time without a window is
+       hatched. The card grows with the number of blocks. */
+    .history-chart-wrap.plans { height: auto; min-height: 220px; }
+    .plan-block + .plan-block { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .plan-head, .plan-axis { display: flex; justify-content: space-between; gap: 10px; }
+    .plan-name { font-size: 12px; font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
+    .plan-length, .plan-axis, .plan-summary, .plan-note, .plan-percent, .plan-gap-text { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+    .plan-length { white-space: nowrap; }
+    .plan-plot { position: relative; height: 110px; margin: 6px 0 4px; overflow: hidden; }
+    .plan-window, .plan-gap { position: absolute; bottom: 0; min-width: 3px; container-type: inline-size; }
+    .plan-window { top: 0; }
+    .plan-gap { top: 16px; }
+    .plan-percent { height: 16px; line-height: 14px; text-align: center; white-space: nowrap; color: var(--text); }
+    .plan-track { position: absolute; top: 16px; bottom: 0; left: 0; right: 1px; background: var(--ctx-bar-track); }
+    .plan-fill { position: absolute; bottom: 0; left: 0; right: 0; min-height: 2px; background: var(--working); border-radius: 3px 3px 0 0; }
+    .plan-window:hover .plan-track { outline: 1px solid var(--text); outline-offset: -1px; }
+    .plan-window.full .plan-fill { background: var(--pressure-high); }
+    .plan-window.running .plan-fill, .history-contrib .dot.plan-key-running { opacity: 0.45; }
+    .history-contrib .dot.plan-key-running { background: var(--working); }
+    .plan-gap, .history-contrib .dot.plan-key-gap { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 45%, transparent) 0 1px, transparent 1px 5px); }
+    .plan-gap-text { display: flex; align-items: center; justify-content: center; height: 100%; }
+    .plan-gap-text span { padding: 0 4px; background: var(--surface); }
+    /* A label that its span has no room for is left to the tooltip. */
+    @container (max-width: 38px) { .plan-percent { visibility: hidden; } }
+    @container (max-width: 80px) { .plan-gap-text { display: none; } }
+    .plan-summary { margin-top: 6px; line-height: 1.5; color: var(--text); }
+    .plan-note { margin-top: 3px; line-height: 1.5; }
+    .plan-empty { display: flex; align-items: center; justify-content: center; min-height: 198px; padding: 0 24px; text-align: center; font-size: 12px; color: var(--muted); }
+    .history-contrib li.plan-average .label, .history-contrib li.plan-key .label { white-space: normal; }
+    .history-contrib li.plan-key { font-size: 10px; }
+    .history-chart-wrap.plans ~ .history-panel .history-forecast-line { color: var(--muted); }
 
     .history-panel {
       flex: 0 0 260px; display: flex; flex-direction: column;

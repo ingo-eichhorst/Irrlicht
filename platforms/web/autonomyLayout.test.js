@@ -450,7 +450,8 @@ describe('QA-2: the axis and the “+N more” line are inside the rendered card
   // be hidden for this section — and inside an auto-height card its own
   // `height: 100%` resolves to nothing, which is why it is given a px height.
   test('the shared canvas keeps its place, with a height an auto card cannot supply', () => {
-    expect(js).toMatch(/canvas\.hidden = isState;/);
+    expect(js).toMatch(/canvas\.hidden = CANVASLESS_CHARTS\.has\(historyState\.chart\);/);
+    expect(js).toMatch(/const CANVASLESS_CHARTS = new Set\(\['state', 'plans'\]\);/);
     expect(px(ruleBody('.history-chart-wrap.autonomy #history-chart'), 'height',
       '.history-chart-wrap.autonomy #history-chart')).toBeGreaterThan(100);
   });

@@ -190,6 +190,12 @@ type SessionMetrics struct {
 	// Extracted during parsing so callers don't need a separate file read.
 	LastCWD string `json:"last_cwd,omitempty"`
 
+	// PassCWDs are the working directories the lines of this pass named, each
+	// once. Per-pass transient, cleared at the start of every TailAndProcess.
+	// LastCWD alone does not show a directory that was entered and left again
+	// between two passes (#2372).
+	PassCWDs []string `json:"-"`
+
 	// LastAssistantText is the text content of the most recent assistant
 	// message, truncated to ~200 characters.
 	LastAssistantText string `json:"last_assistant_text,omitempty"`

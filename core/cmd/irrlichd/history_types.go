@@ -97,6 +97,8 @@ type historyResponse struct {
 	TokenSplit      *historyTokenSplit   `json:"token_split,omitempty"` // chart=tokens only
 	Concurrency     *historyConcurrency  `json:"concurrency,omitempty"` // chart=agents only
 	Scope           string               `json:"scope,omitempty"`       // active drilldown filter "field:value"
+	Ref             []string             `json:"ref,omitempty"`         // active ?ref= filters "name:value" (#2373)
+	APITotal        *float64             `json:"api_total,omitempty"`   // total at the API token price; only with cost_basis=plan and a known price (#2369)
 }
 
 // historyYieldProject is one project's productive/reverted/unknown cost split
@@ -127,6 +129,7 @@ type historyYieldResponse struct {
 	TotalCost      float64               `json:"total_cost"`
 	Yield          float64               `json:"yield"`
 	Projects       []historyYieldProject `json:"projects"`
+	APITotal       *float64              `json:"api_total,omitempty"` // total_cost at the API token price; only when a share was counted (#2369)
 }
 
 // historySessionLister is the narrow read the yield aggregation needs over the

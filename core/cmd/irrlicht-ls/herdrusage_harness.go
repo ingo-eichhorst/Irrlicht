@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"time"
 
 	"irrlicht/core/domain/session"
 )
@@ -36,7 +35,7 @@ func harnessUsageFor(s *session.SessionState, subs []*session.SessionState) harn
 	// may show a parent's own counts next to them; for any other, the counts
 	// of every listed session that has listed children — the root included —
 	// are withheld.
-	excludes := excludesSubagents(m)
+	excludes := session.ExcludesSubagents(m)
 	u.Tokens, u.Cost = accountUsage(m, reasons)
 	if len(subs) > 0 && !excludes {
 		u.Tokens, u.Cost = withheld(reasons)
@@ -47,12 +46,6 @@ func harnessUsageFor(s *session.SessionState, subs []*session.SessionState) harn
 	u.Unavailable["active_seconds"] = "Irrlicht does not record per-session active time"
 	u.RateLimit = rateLimitFor(m, u.Unavailable)
 	return u
-}
-
-// excludesSubagents reports whether m's adapter has established that a
-// parent's counts exclude its children's usage.
-func excludesSubagents(m *session.SessionMetrics) bool {
-	return m != nil && m.UsageCoverage != nil && m.UsageCoverage.ExcludesSubagents
 }
 
 // rateLimitFor maps m's quota snapshot, or records why there is none.
@@ -171,7 +164,7 @@ func rateLimitOf(rl *session.RateLimitSnapshot) *rateLimit {
 		used := w.UsedPercent
 		win.UsedPercent = &used
 		if w.ResetsAt > 0 {
-			win.ResetsAt = strPtr(time.Unix(w.ResetsAt, 0).UTC().Format(time.RFC3339))
+			win.ResetsAt = strPtr(rfc3339(w.ResetsAt))
 		}
 		out.Windows = append(out.Windows, win)
 	}

@@ -31,4 +31,19 @@ final class PublishStatusMonitorTests: XCTestCase {
         XCTAssertEqual(PublishStatusMonitor.State.connected.label, "connected")
         XCTAssertEqual(PublishStatusMonitor.State.authFailed.label, "token rejected")
     }
+
+    /// #2385: "Share history" shows what the daemon does until the user chooses.
+    /// A daemon from before that, or one that does not publish, says nothing.
+    func testReadsWhetherTheDaemonSharesTheHistory() throws {
+        let answers: [(String, Bool?)] = [
+            (#"{"enabled":true,"state":"connected","history":false}"#, false),
+            (#"{"enabled":true,"state":"connected","history":true}"#, true),
+            (#"{"enabled":true,"state":"connected"}"#, nil),
+            (#"{"enabled":false}"#, nil),
+        ]
+        for (json, expected) in answers {
+            let answer = try JSONDecoder().decode(PublishStatusResponse.self, from: Data(json.utf8))
+            XCTAssertEqual(answer.history, expected, json)
+        }
+    }
 }

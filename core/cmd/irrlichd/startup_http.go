@@ -54,6 +54,8 @@ type registerCoreRoutesDeps struct {
 	// built before this call, its consent collaborators injected after the
 	// permission service exists.
 	HookVerifier *services.HookEntryVerifier
+	// NumbersOnly keeps covered sessions' text out of the bundle (#2372).
+	NumbersOnly *services.NumbersOnlyGate
 }
 
 // registerCoreRoutes wires the always-on API surface: session state, the
@@ -83,7 +85,7 @@ func registerCoreRoutes(mux *http.ServeMux, deps registerCoreRoutesDeps) {
 	// per-PID liveness, trimmed logs, and config for bug reports. Localhost
 	// only — it carries session paths and (pre-redaction) process argv. Reads
 	// fsRepo directly for a fresh, uncached snapshot.
-	diagSvc := buildDiagnostics(deps.FSRepo, deps.AllAgents, deps.Cfg, liveHookHealth(deps.HookLiveness, deps.HookVerifier), liveProbeHealth())
+	diagSvc := buildDiagnostics(deps.FSRepo, deps.AllAgents, deps.Cfg, liveHookHealth(deps.HookLiveness, deps.HookVerifier), liveProbeHealth(), deps.NumbersOnly)
 	mux.HandleFunc("GET /debug/bundle", localhostOnly(handleDiagnosticsBundle(diagSvc)))
 }
 
@@ -188,9 +190,19 @@ type registerSessionRoutesDeps struct {
 	CachedRepo  outbound.SessionRepository
 	OrchMonitor *services.OrchestratorMonitor
 	CostTracker outbound.CostTracker
+	// PlanUsage lists the subscriptions and their prices, PlanPrices changes
+	// one (#2369). A nil PlanUsage serves no /api/v1/plan-prices.
+	PlanUsage  *services.PlanUsageTracker
+	PlanPrices planPriceSetter
 	// FinishedSubagents serves removed child sessions' final usage on
 	// /api/v1/sessions?include=finished_subagents (#2061). nil serves none.
 	FinishedSubagents outbound.FinishedSubagentStore
+	// QuotaLog backs the History view's chart Plans (#2378). nil says that no
+	// readings are stored.
+	QuotaLog *filesystem.QuotaLog
+	// FinishedSessions serves the sessions that ended in a herdr pane on
+	// ?include=finished_sessions (#2374). nil serves none.
+	FinishedSessions outbound.FinishedSessionStore
 	// AutonomySpans backs the History view's Autonomy section (#1905). nil is
 	// valid and yields empty-but-valid payloads.
 	AutonomySpans outbound.AutonomySpanStore
@@ -210,13 +222,24 @@ type registerSessionRoutesDeps struct {
 	// reads of the rate-limit inheritance pass on /api/v1/sessions (#2095).
 	// nil fails closed: no wrapper file is read and nothing is inherited.
 	ObserveGranted func(adapter string) bool
+	// StandingFaults are daemon-wide faults found at start that last until a
+	// restart; /api/v1/sessions lists them before the hook faults.
+	StandingFaults []services.DaemonError
+	// RelayIdentity names this machine in a history answer by machine (#2385).
+	RelayIdentity relay.Identity
 }
 
 // registerSessionRoutes wires the sessions/history/focus endpoints. Kept
 // separate from registerCoreRoutes because it needs orchMonitor.
 func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
-		deps.HookHealth, deps.ObserveGranted, deps.FinishedSubagents))
+	costs := &costAttachCache{}
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(costs, deps.CachedRepo, deps.OrchMonitor, deps.CostTracker,
+		deps.HookHealth, deps.ObserveGranted,
+		&finishedUsage{subagents: deps.FinishedSubagents, sessions: deps.FinishedSessions, log: deps.Logger},
+		deps.StandingFaults...))
+	if deps.PlanUsage != nil {
+		registerPlanPriceRoutes(mux, deps.PlanUsage, deps.PlanPrices, costs.clear, deps.Logger)
+	}
 
 	// History tab analytics (issue #369): trailing/calendar/custom-range cost
 	// series + linear forecast, computed from the cost snapshot files. #373 adds
@@ -229,7 +252,9 @@ func registerSessionRoutes(mux *http.ServeMux, deps registerSessionRoutesDeps) {
 	concurrencyTracker := filesystem.NewConcurrencyTrackerWithDir(resolveRecordingsDir(deps.SockPath), deps.GitResolver)
 	// #1905 adds chart=autonomy_duration / chart=autonomy_spans, served from
 	// the always-on span log rather than the opt-in recordings.
-	mux.HandleFunc("GET /api/v1/history", handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans))
+	mux.HandleFunc("GET /api/v1/history", historyByMachine(deps.CostTracker, deps.RelayIdentity,
+		historyPlans(deps.QuotaLog, deps.Logger,
+			handleGetHistory(deps.CostTracker, deps.CachedRepo, concurrencyTracker, deps.GitResolver, deps.AutonomySpans))))
 
 	focusService := services.NewFocusService(deps.CachedRepo, deps.Push, deps.Logger)
 	// localhostOnly: focus raises a window on the machine the daemon runs on,

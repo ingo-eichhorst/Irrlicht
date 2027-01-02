@@ -3,7 +3,7 @@
 // lib/view.test.js checks a built view round-trips through JSON, since the
 // host keeps these values as plain data.
 
-/** One quota window of the bucket shown: label, percent used, bar tone, time to reset. */
+/** One quota window of the bucket shown, or the limit for this session's model, which has its name for a label: label, percent used, bar tone, time to reset. */
 export type IrrlichtPanelWindow = {
   label: string
   usedPercent: number
@@ -27,7 +27,7 @@ export type IrrlichtPanelDetail = {
   state: string
   elapsed: string
   cost: string
-  textKind: '' | 'question' | 'last reply'
+  textKind: '' | 'question' | 'last reply' | 'numbers only'
   text: string
   branch: string
 }
@@ -44,6 +44,8 @@ export type IrrlichtPanelRow = {
   context: string
   model: string
   adapterTag: string
+  /** True when the daemon keeps no text of this session (`numbers_only`). */
+  isNumbersOnly: boolean
   isHere: boolean
   detail: IrrlichtPanelDetail
 }

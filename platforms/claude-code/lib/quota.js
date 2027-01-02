@@ -353,6 +353,7 @@ const PRODUCT_LABELS = {
   claude_max: 'Claude Max',
   claude_pro: 'Claude Pro',
   claude_enterprise: 'Claude Enterprise',
+  'mistral-vibe': 'Mistral Vibe',
 };
 
 function productLabel(product) {
@@ -363,7 +364,8 @@ function productLabel(product) {
 
 // Providers whose name is not their capitalised key, as in quotaChips.js.
 const PROVIDER_NAMES = new Map([
-  ['deepseek', 'DeepSeek'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'], ['openrouter', 'OpenRouter'],
+  ['deepseek', 'DeepSeek'], ['github-copilot', 'GitHub Copilot'], ['kimi', 'Kimi Code'], ['minimax', 'MiniMax'],
+  ['openrouter', 'OpenRouter'],
 ]);
 
 // bucketTitle mirrors the dashboard's chip heading: tier (the provider's own
@@ -431,13 +433,16 @@ function withUnit(amount, currency) {
 
 // quotaView is what the panel draws for one bucket: a title, one line per
 // window (label, percent used, tone, time to reset), what an API key has left,
-// the note of a failed refresh, and whether the sample is stale.
-export function quotaView(bucket, nowMs) {
+// the note of a failed refresh, and whether the sample is stale. Under the windows
+// come the weekly limits that the plan has for the model of `current`, the session the
+// panel belongs to (#2410). The dashboard's chip is the account's, so it shows those of
+// every session (withModelLimits); this is why no bucket carries them here.
+export function quotaView(bucket, nowMs, current) {
   if (!bucket) return null;
-  const windows = (bucket.snapshot.windows || []).filter(Boolean).map(w => windowView(w, nowMs));
+  const limits = (current?.metrics?.model_limits || []).filter(l => l.resets_at * 1000 > nowMs);
   return {
     title: bucketTitle(bucket),
-    windows,
+    windows: [...(bucket.snapshot.windows || []), ...limits].filter(Boolean).map(w => windowView(w, nowMs)),
     isStale: bucket.isStale,
     creditsLine: creditsLine(bucket),
     failureNote: failureNote(bucket),
@@ -452,7 +457,7 @@ function windowView(w, nowMs) {
   // orange here while the dashboard shows it green.
   const used = usedPercentOf(w);
   return {
-    label: quotaWindowLabel(w.window_minutes || 0),
+    label: w.name || quotaWindowLabel(w.window_minutes || 0),
     usedPercent: Math.round(used),
     tone: barTone(used, paceFor(w, nowMs)),
     resetsIn: w.resets_at > 0 ? formatTimeUntil(w.resets_at, nowMs) : '',

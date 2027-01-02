@@ -3,10 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
+	"irrlicht/core/adapters/inbound/history"
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
 	"irrlicht/core/ports/outbound"
@@ -24,16 +27,9 @@ const (
 	contentTypeJSON   = "application/json"
 )
 
-// costTimeframeSeconds maps the four supported time-frame keys to their
-// trailing-window duration in seconds. These are rolling windows (not
-// calendar-aligned) and are embedded under each project group's "costs"
-// field in the /api/v1/sessions response.
-var costTimeframeSeconds = map[string]int64{
-	"day":   24 * 3600,
-	"week":  7 * 24 * 3600,
-	"month": 30 * 24 * 3600,
-	"year":  365 * 24 * 3600,
-}
+// costTimeframeSeconds are the time frames embedded under each project group's
+// "costs" field in the /api/v1/sessions response, with their length.
+var costTimeframeSeconds = history.TrailingSeconds
 
 // costAttachTTL bounds how stale the cached per-project cost maps may be
 // before the handler recomputes them. Well below either client's 30 s
@@ -70,38 +66,78 @@ type sessionsResponse struct {
 	// `irrlicht-ls --herdr-usage`. Without the parameter the payload is what
 	// it always was, so no dashboard sees a change.
 	FinishedSubagents []session.FinishedSubagent `json:"finished_subagents,omitempty"`
+	// Ref repeats the ?ref= filters the costs in this payload are for (#2373).
+	// A daemon that does not know the parameter answers with everybody's costs
+	// and without this field.
+	Ref []string `json:"ref,omitempty"`
+	// FinishedSessions is served only on request too
+	// (?include=finished_sessions, #2374): the sessions that ended in a herdr
+	// pane in which no other session runs now.
+	FinishedSessions []session.FinishedSession `json:"finished_sessions,omitempty"`
 }
 
-// includeFinishedSubagents is the /api/v1/sessions ?include= value that adds
-// FinishedSubagents to the payload.
-const includeFinishedSubagents = "finished_subagents"
+// The /api/v1/sessions ?include= values that add FinishedSubagents and
+// FinishedSessions to the payload. The parameter may be repeated to ask for
+// both.
+const (
+	includeFinishedSubagents = "finished_subagents"
+	includeFinishedSessions  = "finished_sessions"
+)
 
-// costAttachCache caches the last project + provider cost scans so successive
-// /api/v1/sessions hits within costAttachTTL reuse them. A single TTL governs
-// both maps. Shared across requests; the zero value is an empty cache.
+// finishedUsage is what /api/v1/sessions serves about sessions that are gone.
+// A nil store adds nothing, and so does a nil *finishedUsage.
+type finishedUsage struct {
+	subagents outbound.FinishedSubagentStore
+	sessions  outbound.FinishedSessionStore
+	log       outbound.Logger
+}
+
+// addTo puts what include asks for into resp. live is the session list of the
+// same answer (see FinishedSessionStore.List).
+func (f *finishedUsage) addTo(resp *sessionsResponse, include []string, live []*session.SessionState) {
+	if f == nil {
+		return
+	}
+	if f.subagents != nil && slices.Contains(include, includeFinishedSubagents) {
+		resp.FinishedSubagents = f.subagents.List()
+	}
+	if f.sessions != nil && slices.Contains(include, includeFinishedSessions) {
+		records, err := f.sessions.List(live)
+		if err != nil {
+			f.log.LogError("finished-sessions", "", err.Error())
+		}
+		resp.FinishedSessions = records
+	}
+}
+
+// costAttachCache caches the last cost scan so successive /api/v1/sessions
+// hits within costAttachTTL reuse it. Shared across requests; the zero value is
+// an empty cache.
 type costAttachCache struct {
 	mu          sync.RWMutex
 	generatedAt time.Time
-	byProject   map[string]map[string]float64 // timeframe → project → USD
-	byProvider  map[string]map[string]float64 // timeframe → provider → USD
+	costs       outbound.WindowCosts // timeframe → project or provider → USD
 }
 
-func (c *costAttachCache) get(now time.Time) (byProject, byProvider map[string]map[string]float64, ok bool) {
+func (c *costAttachCache) get(now time.Time) (costs outbound.WindowCosts, ok bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.byProject == nil || now.Sub(c.generatedAt) > costAttachTTL {
-		return nil, nil, false
+	if c.costs.ByProject == nil || now.Sub(c.generatedAt) > costAttachTTL {
+		return outbound.WindowCosts{}, false
 	}
-	return c.byProject, c.byProvider, true
+	return c.costs, true
 }
 
-func (c *costAttachCache) put(now time.Time, byProject, byProvider map[string]map[string]float64) {
+func (c *costAttachCache) put(now time.Time, costs outbound.WindowCosts) {
 	c.mu.Lock()
 	c.generatedAt = now
-	c.byProject = byProject
-	c.byProvider = byProvider
+	c.costs = costs
 	c.mu.Unlock()
 }
+
+// clear makes the next request scan again, so a changed plan price shows at
+// once (#2369).
+func (c *costAttachCache) clear() { c.put(time.Time{}, outbound.WindowCosts{}) }
 
 // handleGetSessions serves the dashboard payload. hookHealth is nil-tolerant
 // and nil in every context that has no live hook counters to report (the tests
@@ -110,11 +146,20 @@ func (c *costAttachCache) put(now time.Time, byProject, byProvider map[string]ma
 // diagnostics bundle. observeGranted gates the rate-limit inheritance pass's
 // wrapper auth.json reads per adapter; nil fails closed.
 //
-// finished is nil-tolerant too: with no store, ?include=finished_subagents
-// adds nothing.
-func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
-	cache := &costAttachCache{}
+// finished is nil-tolerant too: with none, ?include= adds nothing.
+//
+// standing are the faults that hold until the daemon restarts.
+//
+// ?ref=name:value narrows the costs of the groups and providers to what was
+// spent under those labels (#2373). The list of sessions stays whole: each one
+// has its refs, so a client can filter it.
+func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished *finishedUsage, standing ...services.DaemonError) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		refs, err := session.ParseRefFilter(r.URL.Query()["ref"])
+		if err != nil {
+			http.Error(w, "invalid ref: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 		sessions, err := repo.ListAll()
 		if err != nil {
 			http.Error(w, errInternalErrorMsg, http.StatusInternalServerError)
@@ -132,38 +177,44 @@ func handleGetSessions(repo outbound.SessionRepository, orchMonitor *services.Or
 		// Every orchestrator the monitor holds gets its own group (#2148),
 		// in States()' adapter-name order.
 		groups := session.BuildDashboard(sessions, orchMonitor.States()...)
-		resp := sessionsResponse{Groups: groups}
+		resp := sessionsResponse{Groups: groups, DaemonErrors: slices.Clone(standing), Ref: refs.Strings()}
 		if hookHealth != nil {
-			resp.DaemonErrors = services.DaemonErrors(hookHealth())
+			resp.DaemonErrors = append(resp.DaemonErrors, services.DaemonErrors(hookHealth())...)
 		}
 		if tracker != nil {
-			byProject, byProvider := costMaps(tracker, cache)
-			attachGroupCosts(groups, byProject)
-			resp.ProviderCosts = providerCostsByProvider(byProvider)
+			costs := costMaps(tracker, cache, refs)
+			attachGroupCosts(groups, costs)
+			resp.ProviderCosts = providerCostsByProvider(costs.ByProvider)
 		}
-		if finished != nil && r.URL.Query().Get("include") == includeFinishedSubagents {
-			resp.FinishedSubagents = finished.List()
-		}
+		finished.addTo(&resp, r.URL.Query()["include"], sessions)
 		w.Header().Set(headerContentType, contentTypeJSON)
 		json.NewEncoder(w).Encode(resp)
 	}
 }
 
-// costMaps returns the per-project and per-provider trailing-window cost maps,
-// recomputing both via a single tracker scan when the cache is cold or stale.
-// Either map is nil if the scan failed; callers must tolerate nil. The single
-// scan keeps I/O bounded under concurrent polling.
-func costMaps(tracker outbound.CostTracker, cache *costAttachCache) (byProject, byProvider map[string]map[string]float64) {
+// costMaps returns the trailing-window cost maps, recomputing them via a
+// single tracker scan when the cache is cold or stale. The maps are nil if the
+// scan failed; callers must tolerate nil. The single scan keeps I/O bounded
+// under concurrent polling. Costs narrowed to refs are scanned anew every time:
+// no dashboard polls them.
+func costMaps(tracker outbound.CostTracker, cache *costAttachCache, refs session.RefFilter) outbound.WindowCosts {
+	if len(refs) > 0 {
+		costs, err := tracker.RefCostsInWindows(costTimeframeSeconds, refs)
+		if err != nil {
+			return outbound.WindowCosts{}
+		}
+		return costs
+	}
 	now := time.Now()
-	if p, pv, ok := cache.get(now); ok {
-		return p, pv
+	if costs, ok := cache.get(now); ok {
+		return costs
 	}
-	p, pv, err := tracker.CostsInWindows(costTimeframeSeconds)
+	costs, err := tracker.CostsInWindows(costTimeframeSeconds)
 	if err != nil {
-		return nil, nil
+		return outbound.WindowCosts{}
 	}
-	cache.put(now, p, pv)
-	return p, pv
+	cache.put(now, costs)
+	return costs
 }
 
 // attachGroupCosts populates each top-level group's Costs map with the
@@ -173,24 +224,43 @@ func costMaps(tracker outbound.CostTracker, cache *costAttachCache) (byProject, 
 // costs across every session beneath it (rigs span projects), counting a
 // shared project once. An orchestrator group is never priced by its name: a
 // worker pool named like a project has none of that project's sessions.
-func attachGroupCosts(groups []*session.AgentGroup, byTf map[string]map[string]float64) {
-	if byTf == nil {
-		return
-	}
+// PlanCosts gets the same on the plan basis while a plan price is known.
+func attachGroupCosts(groups []*session.AgentGroup, costs outbound.WindowCosts) {
 	for _, g := range groups {
 		if g == nil {
 			continue
 		}
-		var costs map[string]float64
-		if g.Type != "" {
-			costs = orchestratorGroupCosts(g, byTf)
-		} else {
-			costs = regularGroupCosts(g, byTf)
-		}
-		if len(costs) > 0 {
-			g.Costs = costs
+		g.Costs = groupCosts(g, costs.ByProject)
+		if costs.PlanByProject != nil {
+			g.PlanCosts = planGroupCosts(g, costs.PlanByProject)
 		}
 	}
+}
+
+// planGroupCosts is groupCosts on the plan basis. A window the group has a cost
+// in but no share yet is a 0 here, not a gap: a client reads a gap as "no plan
+// price" and would show the API token cost.
+func planGroupCosts(g *session.AgentGroup, byTf map[string]map[string]float64) map[string]float64 {
+	plan := make(map[string]float64, len(g.Costs))
+	for tf := range g.Costs {
+		plan[tf] = 0
+	}
+	maps.Copy(plan, groupCosts(g, byTf))
+	return plan
+}
+
+// groupCosts is one group's trailing-window costs, nil when it has none.
+func groupCosts(g *session.AgentGroup, byTf map[string]map[string]float64) map[string]float64 {
+	var costs map[string]float64
+	if g.Type != "" {
+		costs = orchestratorGroupCosts(g, byTf)
+	} else {
+		costs = regularGroupCosts(g, byTf)
+	}
+	if len(costs) == 0 {
+		return nil
+	}
+	return costs
 }
 
 // orchestratorGroupCosts sums the distinct project costs across every session

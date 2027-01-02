@@ -51,13 +51,12 @@
 # is itself is one `--no-verify` away from never running at all.
 #
 # The tools/lib MUTATION suites (`*-mutations_test.sh`) are a gate of their
-# own, "tools/lib mutation suites", at the end of phase 2 (#2237). They run all
-# together once a night, on the build host (tools/nightly-mutation-run.sh), so an
-# unscoped run here skips the gate. Under --changed it runs the suites whose subjects,
-# listed in tools/lib/mutation-subjects.tsv, the diff touches
-# (tools/lib/mutation-scope.sh); under --budget it starts none the pass ledger
-# cannot answer, and prints the --chunk calls that run them instead. To run
-# every suite here: tools/preflight.sh --chunk 1/1, or --chunk k/n in slices.
+# own, "tools/lib mutation suites", at the end of phase 2 (#2237). They run once
+# a week on the build host and before a release (tools/mutation-run.sh; owner
+# decision 2027-01-02), so here the gate is a SKIP, with or without --changed
+# and --budget, and no push waits for one. By hand, --chunk 1/1 runs every suite
+# and --changed --chunk 1/1 those whose subjects, listed in
+# tools/lib/mutation-subjects.tsv, the diff touches (tools/lib/mutation-scope.sh).
 #
 # The `skills` group lints .claude/skills/**/*.md — the files that tell agents
 # how to triage, plan, implement and review. It exists because those files had
@@ -107,22 +106,22 @@
 #                                        the pushed HEAD if every covered gate
 #                                        is PASS or CACHED (see "attestation"
 #                                        below)
-#   tools/preflight.sh --changed --chunk 2/5
-#                                      # only the tools/lib mutation suites,
-#                                        and of the ones this diff selects only
-#                                        the 2nd of 5 disjoint slices (the
-#                                        suites in name order, dealt round-
-#                                        robin), so each slice is one
+#   tools/preflight.sh --chunk 2/5     # only the tools/lib mutation suites,
+#                                        which no other call here starts, and
+#                                        of those the 2nd of 5 disjoint slices
+#                                        (the suites in name order, dealt
+#                                        round-robin), so each slice is one
 #                                        foreground call: 1/5 .. 5/5 together
-#                                        run every selected suite once. Implies
+#                                        run every suite once. Implies
 #                                        --only tools; refused with --budget,
-#                                        --linux or another --only group.
-#                                        The suites run with
+#                                        --linux, --attest or another --only
+#                                        group. The suites run with
 #                                        MUTATION_FIXTURES_STRICT=1, so a dirty
 #                                        tree fails them instead of letting
 #                                        them exit 0 unrun.
-#   tools/preflight.sh --chunk 1/1     # every tools/lib mutation suite, in one
-#                                        call; --chunk k/n for a slice of all
+#   tools/preflight.sh --changed --chunk 1/1
+#                                      # the same, of the suites whose subjects
+#                                        this diff touches
 #   tools/preflight.sh --budget 540    # bound the WHOLE run to 540s of wall
 #                                        clock. Each gate gets whatever is
 #                                        left; one that outlives it is killed
@@ -352,7 +351,7 @@ attest_covers() {
 # not speak for it. run_gate asks this first, and so do the swift group's two
 # SKIP rows, which are appended outside run_gate. run_gate_scoped appends its
 # own SKIP only under --changed, which attest mode refuses. The mutation-suite
-# gate asks it before planning, since its plan can append a row of its own
+# gate asks it before planning, since its plan appends a row of its own
 # (#2237).
 attest_skips() {
   [[ "$ATTEST" == 1 ]] && ! attest_covers "$ATTEST_GATES" "$1" || return 1
@@ -416,9 +415,9 @@ fi
 
 budget_open "$BUDGET" || exit 2
 if [[ "$CHUNK_GIVEN" == 1 ]] && budget_is_bounded; then
-  # Under a budget the mutation gate starts no suite the ledger cannot answer,
-  # so a bounded chunk could only ever report NOT RUN.
-  echo "--chunk cannot be combined with --budget: a chunk is how the mutation suites a budget will not start get run" >&2
+  # A budget kills the gate that outlives it, and a mutation suite killed
+  # mid-row leaves its mutation in a tracked file.
+  echo "--chunk cannot be combined with --budget: a mutation suite killed by a budget leaves its mutation in a tracked file" >&2
   exit 2
 fi
 if budget_is_bounded; then
@@ -879,44 +878,36 @@ shell_lib_tests() {
 }
 
 # -- the mutation-suite gate (#2237) ----------------------------------------
-# Suites per --chunk call when the gate prints its chunk commands. Measured on
-# the Factory host on 2026-12-22 (docs/ci-gates.md, "Mutation suites"): 85
-# suites took 3,498 s, 41 s on average. Five average about 210 s a call; the
-# chunk holding the slowest suite (pr-merge-candidates, 332 s) about 500 s,
-# inside a 600 s call.
-MUTATION_SUITES_PER_CHUNK=5
-# Set by mutation_suites_plan: the runner's skip table, and the chunk commands
-# a NOT RUN printed (read by the closing note).
+# Set by mutation_suites_plan: the runner's skip table.
 MUTATION_SKIP_TABLE=""
-MUTATION_CHUNK_CMDS=""
 
-# mutation_gate_row <result> <why> — record the gate's row without running it.
-mutation_gate_row() {
+# mutation_gate_skip <why> — record the gate's SKIP row without running it.
+mutation_gate_skip() {
   echo
   echo "$SEPARATOR"
-  echo "  tools/lib mutation suites  — $1 ($2)"
+  echo "  tools/lib mutation suites  — SKIP ($1)"
   echo "$SEPARATOR"
-  NAMES+=("tools/lib mutation suites"); RESULTS+=("$1")
+  NAMES+=("tools/lib mutation suites"); RESULTS+=("SKIP")
 }
 
 # mutation_suites_plan — decide which mutation suites run, print why, and set
-# MUTATION_SKIP_TABLE. 0: run the gate. 1: it recorded the gate's row itself
-# (an unscoped run, nothing selected, an empty chunk, or NOT RUN under a
-# budget).
+# MUTATION_SKIP_TABLE. 0: run the gate. 1: it recorded the gate's SKIP row
+# itself (a run without --chunk, nothing selected, or an empty chunk).
 mutation_suites_plan() {
   local suites=() s sel="" all_why="" verdict suite why gone
-  local runnable=() run_why=() probe="" i j kept=() uncached=() n k prefix
+  local runnable=() run_why=() probe="" i j kept=()
   while IFS= read -r s; do
     [[ -n "$s" ]] && suites+=("$s")
   done < <(for s in tools/lib/$MUTATION_SCOPE_PATTERN; do [[ -e "$s" ]] && printf '%s\n' "$s"; done | LC_ALL=C sort)
   if [[ ${#suites[@]} -eq 0 ]]; then
-    mutation_gate_row SKIP "there is no tools/lib/$MUTATION_SCOPE_PATTERN"
+    mutation_gate_skip "there is no tools/lib/$MUTATION_SCOPE_PATTERN"
     return 1
   fi
-  if [[ "$CHANGED" != 1 && "$CHUNK_GIVEN" != 1 ]]; then
-    mutation_gate_row SKIP "all ${#suites[@]} run nightly, on the build host (tools/nightly-mutation-run.sh)"
-    echo "  Here:  tools/preflight.sh --changed runs those whose subjects the branch changes,"
-    echo "         tools/preflight.sh --chunk 1/1 runs every one (--chunk k/n a slice)."
+  if [[ "$CHUNK_GIVEN" != 1 ]]; then
+    mutation_gate_skip "all ${#suites[@]} run weekly on the build host and before a release (tools/mutation-run.sh)"
+    echo "  By hand:  tools/preflight.sh --changed --chunk 1/1    those whose subjects the branch changes"
+    echo "            tools/preflight.sh --chunk 1/1              every one (--chunk k/n a slice)"
+    echo "            bash tools/lib/<x>-mutations_test.sh        one"
     return 1
   fi
 
@@ -952,7 +943,7 @@ mutation_suites_plan() {
         # This run is strict, and swift_mutation_skip_without_xctest refuses to
         # skip under strict, so the suite would FAIL. It is skipped here
         # instead, by name, and listed with the files that skipped themselves.
-        why="no XCTest on this host (swift_xctest_probe=absent), so it cannot run here; the nightly run grades it, or on this branch: gh workflow run mutation-suites.yml --ref <branch>"
+        why="no XCTest on this host (swift_xctest_probe=absent), so it cannot run here; the weekly run grades it, or on this branch: gh workflow run mutation-suites.yml --ref <branch>"
         MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${suite##*/}"$'\t'"$why"$'\n'
         printf '%s\t%s\n' "${suite##*/}" "$why" >>"$SHELL_LIB_SUITE_SKIP_LOG"
         continue
@@ -965,65 +956,30 @@ mutation_suites_plan() {
     while IFS=$'\t' read -r suite why; do
       [[ -n "$suite" ]] && echo "  == tools/lib/$suite == SKIPPED: $why"
     done <<<"$MUTATION_SKIP_TABLE"
-    mutation_gate_row SKIP "none of the ${#suites[@]} suites runs: each is named above with its reason"
+    mutation_gate_skip "none of the ${#suites[@]} suites runs: each is named above with its reason"
     return 1
   fi
 
   # --chunk k/n: deal the selected suites round-robin, in name order.
-  if [[ "$CHUNK_GIVEN" == 1 ]]; then
-    for i in "${!runnable[@]}"; do
-      j=$(( i % CHUNK_N + 1 ))
-      if [[ "$j" -eq "$CHUNK_K" ]]; then
-        kept+=("$i")
-      else
-        MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${runnable[$i]##*/}"$'\t'"selected (${run_why[$i]}); it runs in --chunk $j/$CHUNK_N"$'\n'
-      fi
-    done
-    if [[ ${#kept[@]} -eq 0 ]]; then
-      mutation_gate_row SKIP "--chunk $CHUNK holds none of the ${#runnable[@]} selected suites"
-      return 1
+  for i in "${!runnable[@]}"; do
+    j=$(( i % CHUNK_N + 1 ))
+    if [[ "$j" -eq "$CHUNK_K" ]]; then
+      kept+=("$i")
+    else
+      MUTATION_SKIP_TABLE="$MUTATION_SKIP_TABLE${runnable[$i]##*/}"$'\t'"selected (${run_why[$i]}); it runs in --chunk $j/$CHUNK_N"$'\n'
     fi
-  else
-    kept=("${!runnable[@]}")
+  done
+  if [[ ${#kept[@]} -eq 0 ]]; then
+    mutation_gate_skip "--chunk $CHUNK holds none of the ${#runnable[@]} selected suites"
+    return 1
   fi
 
   echo
-  echo "mutation suites: ${#kept[@]} of ${#suites[@]} selected for this run${CHUNK:+ (--chunk $CHUNK of ${#runnable[@]} selected)}:"
+  echo "mutation suites: ${#kept[@]} of ${#suites[@]} selected for this run (--chunk $CHUNK of ${#runnable[@]} selected):"
   for i in "${kept[@]}"; do
     echo "  ${runnable[$i]##*/} — ${run_why[$i]}"
   done
   echo "mutation suites: they run with MUTATION_FIXTURES_STRICT=1, so on a dirty tree they fail rather than exit 0 unrun."
-
-  # Under a budget, none starts that the ledger cannot answer: a suite takes
-  # seconds to minutes, and one killed mid-row has broken a tracked file. A
-  # lookup derives the suite's input set, about 0.4 s each, so once the budget
-  # is spent the rest count as unanswered.
-  if budget_is_bounded; then
-    for i in "${kept[@]}"; do
-      s=${runnable[$i]}
-      if [[ "$NO_CACHE" == 1 || "$(budget_remaining)" -le 0 ]] || ! gate_ledger_suite_lookup "$s" 2>/dev/null; then
-        uncached+=("${s##*/}")
-      fi
-    done
-    if [[ ${#uncached[@]} -gt 0 ]]; then
-      n=$(( (${#uncached[@]} + MUTATION_SUITES_PER_CHUNK - 1) / MUTATION_SUITES_PER_CHUNK ))
-      # --chunk is refused with --budget, so a bounded run that gets here has
-      # --changed.
-      prefix="tools/preflight.sh --changed"
-      MUTATION_CHUNK_CMDS=""
-      for (( k = 1; k <= n; k++ )); do
-        MUTATION_CHUNK_CMDS="${MUTATION_CHUNK_CMDS}$prefix --chunk $k/$n"$'\n'
-      done
-      mutation_gate_row "NOT RUN" "${#uncached[@]} selected suite(s) have no passing record for these inputs"
-      echo "  Under --budget no mutation suite starts unless the pass ledger already holds a"
-      echo "  pass for its exact inputs (ledger: $GATE_LEDGER_STATE$([[ "$NO_CACHE" == 1 ]] && echo ', and --no-cache reads none')). These have none:"
-      printf '    %s\n' "${uncached[@]}"
-      echo "  Run them, each line as its own foreground call (a strict run records its passes):"
-      sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
-      overall=1
-      return 1
-    fi
-  fi
   return 0
 }
 
@@ -1229,15 +1185,13 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # assertion that an unreadable diff REFUSES rather than printing the pass
   # line lives entirely in this gate. Same story, fifth file: a commit editing
   # only that workflow is exactly the one that breaks it.
-  # .github/workflows/codescene-badge.yml and .github/workflows/coverage.yml
-  # join them for the sixth time (#1710), and as one entry rather than two:
-  # gist-badge-guards_test.sh EXTRACTS each of their gist-write steps and
-  # executes it, so the assertions that a transport failure is ANNOUNCED rather
-  # than aborting the step silently, and that a non-numeric `%{http_code}` is
-  # refused rather than falling through to the success line, live entirely in
-  # this gate. Both defects were live on `main` while the two badges they
-  # publish were the two that worked, so a commit editing only one of these
-  # workflows is exactly the one that breaks it.
+  # .github/workflows/coverage.yml joins them for the sixth time (#1710):
+  # gist-badge-guards_test.sh EXTRACTS its gist-write step and executes it, so
+  # the assertions that a transport failure is ANNOUNCED rather than aborting
+  # the step silently, and that a non-numeric `%{http_code}` is refused rather
+  # than falling through to the success line, live entirely in this gate. Both
+  # defects were live on `main` while the badge it publishes worked, so a commit
+  # editing only that workflow is exactly the one that breaks it.
   # AGENTS.md joins the trigger for a seventh reason (#1742):
   # agents-md-lint_test.sh holds AGENTS.md itself to a 400-line budget (it is
   # force-injected into every agent session via CLAUDE.md's `@AGENTS.md`
@@ -1257,13 +1211,15 @@ if want tools && [[ "$CHUNK_GIVEN" != 1 ]]; then
   # that could drop a rule. It sits before ir:test-mac/ so
   # test-mac-script-mutations_test.sh's anchor, which spans ir:test-mac/ and the
   # workflow entry after it, still matches.
+  # .claude/skills/ir:release/ joins it because mutation-scope_test.sh extracts
+  # and runs the step of that skill that stops a release on an unproven suite.
   # Every workflow file triggers it since workflow-action-pins_test.sh, which
   # reads all of them: a new `uses:` with a tag instead of a commit can appear in
   # any one. The entries above name what else is lost for some of them.
   # tools/homebrew-tap/ is in it because cask-zap_test.sh runs the cask's own
   # clean-up script.
   tools_skip_log_open
-  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/(workflows|actions)/|^tools/homebrew-tap/' \
+  run_gate_scoped '^tools/lib/|^tools/[^/]*\.sh$|^tools/git-hooks/|^go\.work$|^\.github/dependabot\.yml$|^site/(install|relay)\.sh$|^AGENTS\.md$|^\.claude/skills/ir:release/|^\.claude/skills/ir:pr-merge/|^\.claude/skills/ir:test-mac/|^\.github/(workflows|actions)/|^tools/homebrew-tap/' \
                   "tools/lib shell-lib tests" shell_lib_tests
   tools_skip_log_close
 
@@ -1411,9 +1367,9 @@ if want web; then
   # dashboard's vitest.setup.js scaffold) and requires identical quota buckets
   # from both. A push that edits only that shared rule is the change the parity
   # test exists to catch, so every top-level module of platforms/web re-runs
-  # it under --changed, not only quotaChips.js. So does the case table the
-  # three clients' quota tests share (#2009).
-  run_gate_scoped '^platforms/claude-code/|^platforms/web/[^/]+\.js$|^platforms/web/snapshots/quotaBalanceCases\.json$' \
+  # it under --changed, not only quotaChips.js. So do the two tables the three
+  # clients' tests share: quota cases (#2009) and numbers-only notes (#2372).
+  run_gate_scoped '^platforms/claude-code/|^platforms/web/[^/]+\.js$|^platforms/web/snapshots/(quotaBalanceCases|numbersOnlyNotes)\.json$' \
                   "web: Claude Code panel"         web_tree platforms/claude-code
   # The Herdr mod (platforms/herdr/mods/irrlicht). Its lib/ modules are
   # tested directly. Its main.js imports Herdr's runtime: the vitest suite
@@ -1574,9 +1530,11 @@ if want swift; then
   # gate runs lives there rather than in this file — without it, a push that
   # rewrites the watchdog skips the one gate that exercises it against a real
   # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
-  # quotaBalanceCases.json is the table QuotaBalanceTests shares with the
-  # dashboard and the Claude Code panel (#2009).
-  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/quotaBalanceCases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
+  # quotaBalanceCases.json and numbersOnlyNotes.json are the tables that
+  # QuotaBalanceTests (#2009) and SessionTitleTests (#2372) share with the
+  # dashboard and the Claude Code panel. PlanCostTests (#2369), PlanHistoryTests
+  # (#2378) and HistoryMachinesTests (#2385) share theirs with the dashboard.
+  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/((quotaBalance|planCost|planHistory|historyMachines)Cases|numbersOnlyNotes)\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # A Mac with the Command Line Tools and no Xcode has `swift` but no
     # XCTest.framework, so `swift test` cannot run there at all — not today,
@@ -1620,9 +1578,9 @@ fi
 # ---- tools group, expensive half: the mutation suites (#2237) -------------
 # Every tools/lib/*-mutations_test.sh, as one gate, LAST: 89 suites took 73 of
 # the 76.5 minutes test.yml's shell-lib step spent on main 83e1c2b9b (run
-# 50857991754), so CI runs none and the build host runs them nightly. Here the
-# suites whose subjects the diff touches run (mutation_suites_plan); under
-# --budget none starts that the pass ledger cannot answer.
+# 50857991754), so CI runs none, and the build host runs them weekly and before
+# a release. Here only --chunk starts any (mutation_suites_plan); otherwise the
+# gate is a SKIP.
 if want tools; then
   CURRENT_GROUP=tools
   # Attest mode asks first: an uncovered gate gets no plan, no printed list
@@ -1701,16 +1659,10 @@ fi
 # the last thing printed. SKIP is deliberately absent from this list — "this
 # diff cannot break it" is a finished answer, where TIMEOUT and NOT RUN are the
 # absence of one.
-# A mutation-suite gate with chunk commands is left out, and named in its own
-# note below: under any budget it starts only the suites the ledger can answer,
-# so a larger one is not what finishes it (#2237).
 unfinished=()
 for i in "${!NAMES[@]}"; do
   case "${RESULTS[$i]}" in
-    TIMEOUT|"NOT RUN")
-      if [[ "${NAMES[$i]}" != "tools/lib mutation suites" || -z "$MUTATION_CHUNK_CMDS" ]]; then
-        unfinished+=("${NAMES[$i]} (${RESULTS[$i]})")
-      fi ;;
+    TIMEOUT|"NOT RUN") unfinished+=("${NAMES[$i]} (${RESULTS[$i]})") ;;
     *) ;; # finished, whatever its result
   esac
 done
@@ -1720,17 +1672,6 @@ if [[ ${#unfinished[@]} -gt 0 ]]; then
   printf '    - %s\n' "${unfinished[@]}"
   echo "  They are NOT passes. Run them unbounded before pushing, or push with a"
   echo "  larger budget:  PREPUSH_BUDGET=1800 git push"
-fi
-
-# A larger budget does not help the mutation-suite gate (#2237): under any
-# budget it starts only suites the ledger can answer.
-if [[ -n "$MUTATION_CHUNK_CMDS" ]]; then
-  echo
-  echo "  tools/lib mutation suites was NOT RUN, and no budget changes that: under"
-  echo "  --budget it starts no suite without a passing record. Run, each as its own"
-  echo "  foreground call, then push again:"
-  sed -n 's/^./    &/p' <<<"$MUTATION_CHUNK_CMDS"
-  echo "  or run them inside the hook, unbounded:  PREPUSH_BUDGET=0 git push"
 fi
 
 # Unlike a scope SKIP, the no-XCTest one is not "this diff cannot break it": the

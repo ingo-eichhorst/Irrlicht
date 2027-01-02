@@ -125,9 +125,12 @@ type BashOutputPoll struct {
 // adapter glue (core/adapters/outbound/metrics) converts to the domain type
 // at the same boundary it converts Task and SubagentCompletion.
 //
-// Keep the identity stamp and the statusline's last-known marker across
-// transcript refreshes (TestStatuslineFailureSurvivesMetricsRefresh).
-// The detector binds the account after converting back to the domain type.
+// Of session.RateLimitSnapshot's additive fields (issue #1994) it has the identity
+// stamp, which a transcript parser sets too (codex/parser_ratelimit.go), and the
+// statusline's last-known marker, which has to outlive a transcript refresh
+// (TestStatuslineFailureSurvivesMetricsRefresh). Product and ConfirmedAccountRef
+// are not here: the detector binds the account after converting back to the domain
+// type.
 type RateLimitSnapshot struct {
 	LastSuccessAt    int64
 	LastAttemptAt    int64
@@ -143,6 +146,8 @@ type RateLimitSnapshot struct {
 	ObservationSource   string
 	AttributionEvidence string
 	AttributionQuality  string
+	QuotaScope          string
+	QuotaID             string
 }
 
 // ProviderAnthropic and ProviderOpenAI mirror session.ProviderAnthropic and
@@ -225,6 +230,9 @@ type TaskQuestion struct {
 	// ObservedAt is the unix-seconds timestamp of the transcript event the
 	// marker appeared in (replay-deterministic), used for latest-wins.
 	ObservedAt int64
+	// TextDropped is set in the ledger of a numbers-only session (#2372): a
+	// question was asked and still stands, and its text was not kept.
+	TextDropped bool `json:",omitempty"`
 }
 
 // AwaySummary mirrors Claude Code's own idle recap — a system transcript

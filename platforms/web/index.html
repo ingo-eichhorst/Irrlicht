@@ -70,6 +70,17 @@
           <span class="settings-hint">Display the per-session running cost in each row. Click the figure to switch to an estimated CO2 footprint.</span>
         </span>
       </label>
+      <label class="settings-select-row">
+        <span class="settings-label-text">
+          <span class="settings-title">Cost of subscription sessions</span>
+          <span class="settings-hint">A session on a subscription costs the share of the plan it used, an estimate. It keeps its API token price until you enter the monthly price of the plan below.</span>
+        </span>
+        <select data-setting="subscriptionCostBasis">
+          <option value="plan">Share of plan price</option>
+          <option value="api">API token price</option>
+        </select>
+      </label>
+      <div id="settings-plan-prices"></div>
 
       <h2>Permissions</h2>
       <div class="settings-action-row">
@@ -150,7 +161,7 @@
           <input type="checkbox" data-setting="enableRelaySource">
           <span class="settings-label-text">
             <span class="settings-title">Relay server</span>
-            <span class="settings-hint">Also connect to a relay to see other machines' sessions.</span>
+            <span class="settings-hint">Also connect to a relay to see other machines' sessions and their usage in History.</span>
           </span>
         </label>
         <label class="settings-text-row">
@@ -256,6 +267,7 @@
             <button type="button" data-chart="co2" title="Estimated CO2e footprint — modeled, not measured">CO2</button>
             <button type="button" data-chart="models">Models</button>
             <button type="button" data-chart="providers">Providers</button>
+            <button type="button" data-chart="plans" title="How much of each subscription was used in the past">Plans</button>
             <button type="button" data-chart="agents">Agents</button>
             <!-- hidden here so a default-off gate never flashes it; applySettings
                  unhides it. Keep in sync with SETTINGS_DEFAULTS.enableActivityChart. -->
@@ -323,6 +335,14 @@
             <button type="button" data-group="token_type" title="Stack by token kind (tokens metric)">Token type</button>
           </fieldset>
         </div>
+        <!-- Shown with a relay only (#2385): the machines whose usage is added up. -->
+        <div class="history-ctl-row" id="history-machines-row" hidden>
+          <span class="history-ctl-label">Machines</span>
+          <details class="history-filter" id="history-machines">
+            <summary></summary>
+            <div class="menu"></div>
+          </details>
+        </div>
         <div class="history-ctl-row" id="history-filter-row">
           <span class="history-ctl-label">Filter</span>
           <details class="history-filter" data-dim="provider">
@@ -356,6 +376,7 @@
                aggregate p95/p50/p5 chart over every project. Two elements, one
                Range control, one card that grows to hold both. -->
           <div class="history-autonomy-panels" id="history-autonomy-panels" hidden></div>
+          <div class="history-plans" id="history-plans" hidden></div>
           <div class="history-chart-empty" id="history-chart-empty">no cost data in this range yet</div>
           <a id="history-co2-info" class="history-co2-info" href="https://irrlicht.io/docs/co2-methodology.html" target="_blank" rel="noopener" title="How the CO2e estimate and its equivalents are calculated" hidden>How is this calculated?</a>
         </div>
@@ -369,6 +390,10 @@
             <button type="button" id="history-export-json">JSON</button>
           </div>
         </aside>
+      </div>
+      <div class="history-machines-note" id="history-machines-note" aria-live="polite" hidden>
+        <div></div>
+        <div class="missing"></div>
       </div>
     </section>
   </main>

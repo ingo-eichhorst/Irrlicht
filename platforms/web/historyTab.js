@@ -1,3 +1,9 @@
+import { API_BASIS, COST_CHARTS, PLAN_BASIS, totalCost } from './planCost.js';
+import {
+  MACHINES_TEXT, loadUsage, machineReason, machinesNote, machinesTotal, newMachineMemory,
+} from './historyMachines.js';
+import { planHistoryCsvLines, renderPlanHistory, renderPlanHistoryPanel } from './planHistory.js';
+
 // --- History tab (issue #369) ---
 // A top-level view (toggled by #history-tab-toggle) that charts historical
 // USD cost from GET /api/v1/history. Hard constraint: exactly one chart +
@@ -11,7 +17,7 @@ const HISTORY_COLORS = [
   '#5E5CE6', '#FFD60A', '#30D158', '#BF5AF2', '#64D2FF',
 ];
 const RANGE_LABELS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year', 'this-month': 'This Month', custom: 'Custom' };
-export const CHART_LABELS = { cost: 'Cost', tokens: 'Tokens', co2: 'CO2', models: 'Models', providers: 'Providers', agents: 'Agents', state: 'Activity', yield: 'Yield', dora: 'DORA', autonomy: 'Autonomy' };
+export const CHART_LABELS = { cost: 'Cost', tokens: 'Tokens', co2: 'CO2', models: 'Models', providers: 'Providers', plans: 'Plans', agents: 'Agents', state: 'Activity', yield: 'Yield', dora: 'DORA', autonomy: 'Autonomy' };
 // Autonomy (#1905). `autonomy` is a CLIENT-SIDE pseudo-chart name that fans out
 // into the daemon's TWO real charts, both over the same window:
 //
@@ -60,6 +66,10 @@ export const DRILL_NEXT = { project: 'branch', branch: 'session', provider: 'mod
 // Cross-filter dimensions and the fixed token-type vocabulary. A dimension
 // is never both the active group and a filter (the grouped one is hidden).
 const HISTORY_FILTER_DIMS = ['provider', 'token_type', 'project'];
+// Charts with nothing to group or filter by.
+const UNGROUPED_CHARTS = new Set(['autonomy', 'plans']);
+// Charts drawn as elements of their own, in place of the shared canvas.
+const CANVASLESS_CHARTS = new Set(['state', 'plans']);
 const TOKEN_TYPE_OPTIONS = [['input', 'Input'], ['output', 'Output'], ['cache_read', 'Cache read'], ['cache_creation', 'Cache create']];
 const TOKEN_TYPE_LABEL = { input: 'Input', output: 'Output', cache_read: 'Cache read', cache_creation: 'Cache create' };
 // scope is null or { field, value } — a single-level drilldown filter.
@@ -87,13 +97,30 @@ const historyState = {
   // Holds BOTH payloads: { duration, projects }.
   autonomyData: null,
   filters: { provider: [], token_type: [], project: [] },
-  known: { provider: [], project: [] },
+  // The "Cost of subscription sessions" setting (#2369); irrlicht.js owns it.
+  costBasis: PLAN_BASIS,
+  // ownProject has the projects of this machine only: DORA reads their git repos.
+  known: { provider: [], project: [], ownProject: [] },
   // DORA (#951) is inherently repo-scoped — needs exactly one project,
   // unlike cost/yield's implicit "all projects." Sourced from
-  // known.project (already populated from cost fetches grouped by
+  // known.ownProject (already populated from cost fetches grouped by
   // project), so no separate project-discovery fetch is needed.
   doraProject: null,
+  // True after a request that got no answer: then the tab must not say that there
+  // is no data.
+  failed: false,
 };
+
+// The machines of the Usage charts (#2385). The list is empty without a relay. All
+// machines count unless the reader takes one out, also one that is new. note is what
+// stands at the chart on screen about its machines, null without a relay.
+const historyMachines = {
+  list: [], deselected: new Set(), problem: '', note: null, memory: newMachineMemory(), relay: () => null, relayKey: '',
+};
+const LOADING_RETRY_MS = 5000;
+let historyLoadingTimer = 0;
+// The charts that can be added up over machines.
+const USAGE_CHARTS = new Set(['cost', 'tokens', 'co2', 'models', 'providers']);
 let historyFetchSeq = 0;
 let historyResizeRAF = 0;
 
@@ -284,15 +311,51 @@ export function autonomyQuery(element, state = historyState) {
 export function historyQuery(state = historyState) {
   const p = new URLSearchParams();
   p.set('chart', state.chart);
+  setHistoryWindowParams(p, state);
+  if (UNGROUPED_CHARTS.has(state.chart)) return p.toString(); // its window, and nothing else
   p.set('group', state.group);
   p.set('forecast', state.forecast ? 'true' : 'false');
   if (state.scope) p.set('scope', state.scope.field + ':' + state.scope.value);
-  setHistoryWindowParams(p, state);
   setHistoryFilterParams(p, state);
   // DORA is repo-scoped — exactly one project, not the multi-select project
   // filter above (#951).
   if (state.chart === 'dora' && state.doraProject) p.set('project', state.doraProject);
+  if (COST_CHARTS.has(state.chart) && state.costBasis === PLAN_BASIS) p.set('cost_basis', 'plan');
   return p.toString();
+}
+
+// setHistoryCostBasis takes the setting over and reloads a cost chart on
+// screen. Safe before initHistoryTab, which loads the restored tab itself.
+export function setHistoryCostBasis(basis) {
+  if (historyState.costBasis === basis) return;
+  historyState.costBasis = basis;
+  reloadHistoryCosts();
+}
+
+// reloadHistoryCosts fetches the chart on screen again when it shows costs.
+export function reloadHistoryCosts() {
+  if (historyTabOn() && COST_CHARTS.has(historyState.chart)) fetchHistory();
+}
+
+// syncHistoryCostNote gives the panel's amount the tooltip that says which kind
+// of figure it is (#2369). The daemon sends `api_total`, the total at the API
+// token price, only with cost_basis=plan. So on the API setting there is no
+// second figure to name.
+function syncHistoryCostNote() {
+  const { chart, data, costBasis } = historyState;
+  const isYield = chart === 'yield';
+  let note = '';
+  if (data && COST_CHARTS.has(chart)) {
+    const total = isYield ? data.total_cost : data.total;
+    const onPlan = costBasis === PLAN_BASIS && typeof data.api_total === 'number';
+    // A sum over machines (#2385) is at the API token price in both settings.
+    note = totalCost(onPlan ? data.api_total : total, onPlan ? total : undefined, data.machines ? API_BASIS : costBasis).note;
+  }
+  // Yield's amounts are in the line below its percentage.
+  const totalEl = document.getElementById('history-total');
+  const lineEl = document.getElementById('history-forecast-line');
+  if (totalEl) totalEl.title = isYield ? '' : note;
+  if (lineEl) lineEl.title = isYield ? note : '';
 }
 
 // fetchAutonomy fetches BOTH elements. Either failing marks the whole section
@@ -307,6 +370,7 @@ function fetchAutonomy() {
   return Promise.all([get('duration'), get('projects')]).then(([duration, projects]) => {
     if (seq !== historyFetchSeq) return; // superseded by a newer request
     historyState.autonomyData = (duration && projects) ? { duration, projects } : null;
+    historyState.failed = !historyState.autonomyData;
     // `data` drives the shared empty/export paths, and the aggregate chart is
     // what the shared canvas draws, so it is the one that goes there.
     historyState.data = historyState.autonomyData ? duration : null;
@@ -315,33 +379,120 @@ function fetchAutonomy() {
 }
 
 function loadHistory() {
+  clearTimeout(historyLoadingTimer);
   if (historyState.chart === 'autonomy') return fetchAutonomy();
   // DORA needs exactly one project — with none selected, there's nothing
   // to fetch at all (a distinct empty state, not a load failure or a
   // spinner; see renderDoraPanel).
   if (historyState.chart === 'dora' && !historyState.doraProject) {
+    historyFetchSeq++; // an answer on its way is for another chart
     historyState.data = null;
+    historyState.failed = historyMachines.memory.originIsRelay;
     renderHistory();
     return Promise.resolve();
   }
   const seq = ++historyFetchSeq;
-  return fetch('/api/v1/history?' + historyQuery())
+  return (USAGE_CHARTS.has(historyState.chart) ? loadHistoryUsage() : fetch('/api/v1/history?' + historyQuery())
     .then(r => (r.ok ? r.json() : null))
     .catch(() => null)
-    .then(data => {
+    .then(data => ({ data })))
+    .then(({ data, list, problem }) => {
       if (seq !== historyFetchSeq) return; // superseded by a newer request
+      if (list) keepHistoryMachines(list, problem);
       historyState.data = data || null;
+      historyState.failed = !data;
       // Grow the provider/project filter vocabularies from any response
       // grouped on that axis (token_type's options are fixed).
       if (data && (data.group === 'provider' || data.group === 'project')) {
-        const set = new Set(historyState.known[data.group]);
-        for (const c of (data.top_contributors || [])) {
-          if (c.label && c.label !== 'unknown') set.add(c.label);
-        }
-        historyState.known[data.group] = [...set].sort((a, b) => a.localeCompare(b));
+        const labels = (data.top_contributors || []).map((c) => c.label);
+        growHistoryKnown(data.group, labels);
+        if (data.group === 'project') growHistoryKnown('ownProject', data.machines ? ownProjects() : labels);
       }
       renderHistory();
     });
+}
+
+function growHistoryKnown(list, labels) {
+  const set = new Set(historyState.known[list]);
+  for (const label of labels) if (label && label !== 'unknown') set.add(label);
+  historyState.known[list] = [...set].sort((a, b) => a.localeCompare(b));
+}
+
+// The projects that this machine has in a sum over machines.
+function ownProjects() {
+  return Object.keys(historyMachines.list.find((m) => m.own)?.values?.totals || {});
+}
+
+// loadHistoryUsage gets a Usage chart from this machine and from the relay.
+function loadHistoryUsage() {
+  const { range, forecast } = historyState;
+  const { relay, deselected, memory } = historyMachines;
+  return loadUsage({ query: historyQuery(), range, forecast, relay: relay(), deselected, memory });
+}
+
+// keepHistoryMachines takes the machines over that came with a chart.
+function keepHistoryMachines(list, problem) {
+  Object.assign(historyMachines, { list, problem });
+  // The relay does not say when it has the rest of a machine's history.
+  if (list.some((m) => m.state === 'loading' && !historyMachines.deselected.has(m.id))) {
+    historyLoadingTimer = setTimeout(() => { if (historyTabOn()) fetchHistory(); }, LOADING_RETRY_MS);
+  }
+}
+
+// noteHistoryRelay loads a Usage chart again when the relay, its connection or its
+// machines have changed. irrlicht.js calls it after every such event. pageMachines
+// are the machines that a relay serving this page has.
+export function noteHistoryRelay(pageMachines) {
+  const key = JSON.stringify([historyMachines.relay(), pageMachines]);
+  if (key === historyMachines.relayKey) return;
+  historyMachines.relayKey = key;
+  if (!historyTabOn()) return;
+  if (USAGE_CHARTS.has(historyState.chart)) fetchHistory(); else syncHistoryMachines();
+}
+
+function toggleHistoryMachine(id, on) {
+  if (on) historyMachines.deselected.delete(id); else historyMachines.deselected.add(id);
+  fetchHistory();
+}
+
+// syncHistoryMachines shows the choice of machines and the lines that say which of
+// them the chart is for. Without a relay there is nothing to choose and to say.
+function syncHistoryMachines() {
+  const { list, deselected, problem, relay, memory } = historyMachines;
+  const usage = USAGE_CHARTS.has(historyState.chart);
+  historyMachines.note = null;
+  if (!historyState.failed && (relay() || memory.originIsRelay)) {
+    historyMachines.note = usage
+      ? machinesNote(list, deselected, { chart: historyState.chart, problem })
+      : { included: MACHINES_TEXT.ownOnly };
+  }
+  const row = document.getElementById('history-machines-row');
+  const noteEl = document.getElementById('history-machines-note');
+  if (!row || !noteEl) return;
+  row.hidden = !usage || list.length === 0;
+  if (!row.hidden) renderMachinesMenu(document.getElementById('history-machines'), list, deselected);
+  const [included, missing] = noteEl.children;
+  noteEl.hidden = !historyMachines.note;
+  included.textContent = historyMachines.note?.included || '';
+  missing.textContent = historyMachines.note?.missing || '';
+}
+
+// renderMachinesMenu fills the choice of machines: a checkbox for each, with the
+// reason at one that has no figures.
+function renderMachinesMenu(details, list, deselected) {
+  const selected = list.filter((m) => !deselected.has(m.id)).length;
+  details.querySelector('summary').textContent = selected === list.length ? 'All ' + list.length : selected + ' of ' + list.length;
+  details.querySelector('.menu').replaceChildren(...list.map((m) => {
+    const label = buildHistoryFilterOption(m.id, m.name, !deselected.has(m.id), toggleHistoryMachine);
+    const reason = machineReason(m);
+    if (reason) {
+      const why = document.createElement('span');
+      why.className = 'history-machine-reason';
+      why.textContent = reason;
+      label.append(why);
+    }
+    return label;
+  }));
 }
 
 // fetchHistory is how every control fires loadHistory: fire-and-forget, a
@@ -362,6 +513,12 @@ function syncHistoryCO2Info() {
 // Yield counts completed sessions; agents/state are reconstructed from opt-in
 // recordings — each gets its own wording.
 function historyEmptyCaption() {
+  if (historyState.failed) {
+    if (historyMachines.memory.originIsRelay && !USAGE_CHARTS.has(historyState.chart)) {
+      return 'a relay does not have this chart: open the dashboard of the machine itself';
+    }
+    return historyState.chart === 'plans' ? 'the use of your plans could not be loaded' : 'the history could not be loaded';
+  }
   switch (historyState.chart) {
     case 'yield':
       return 'no completed sessions in this range yet';
@@ -376,7 +533,7 @@ function historyEmptyCaption() {
       // sentence lives in the side panel; this is the canvas overlay.
       return autonomyEverRecorded() ? 'no runs in this range' : 'not collecting yet — runs appear as sessions run';
     default:
-      return 'no cost data in this range yet';
+      return historyMachines.note?.empty || 'no cost data in this range yet';
   }
 }
 
@@ -408,10 +565,26 @@ function paintActiveHistoryChart() {
       renderAutonomyPanel();
       renderAutonomySidePanel();
       break;
+    case 'plans':
+      renderPlansChart();
+      break;
     default:
       paintHistoryChart();
       renderHistoryPanel();
   }
+}
+
+// renderPlansChart draws the past use of each subscription (#2378) as elements
+// of its own, in place of the shared canvas.
+function renderPlansChart() {
+  document.getElementById('history-chart-wrap').classList.remove('empty');
+  renderPlanHistory(document.getElementById('history-plans'), historyState.data);
+  document.getElementById('history-panel-title').textContent = 'Plans · ' + (RANGE_LABELS[historyState.range] || historyState.range);
+  renderPlanHistoryPanel({
+    total: document.getElementById('history-total'),
+    line: document.getElementById('history-forecast-line'),
+    list: document.getElementById('history-contrib'),
+  }, historyState.data);
 }
 
 function renderHistory() {
@@ -421,15 +594,19 @@ function renderHistory() {
   syncGranularityRow();
   syncHistoryRangeRow();
   syncHistoryCO2Info();
+  syncHistoryCostNote();
+  syncHistoryMachines();
   // The activity matrix is a grid, not a time-series line — it replaces the
   // shared canvas with its own scrollable DOM grid (see history-matrix-scroll).
   syncHistoryMatrixVisibility(historyState.chart === 'state');
   syncAutonomyRows(historyState.chart === 'autonomy');
+  syncPlansChart(historyState.chart === 'plans');
   const emptyEl = document.getElementById('history-chart-empty');
   if (emptyEl) emptyEl.textContent = historyEmptyCaption();
   if (!historyState.data) {
     markHistoryCanvasEmpty();
-    if (historyState.chart === 'dora') renderDoraPanel();
+    if (historyState.failed) renderHistoryFailedPanel();
+    else if (historyState.chart === 'dora') renderDoraPanel();
     return;
   }
   paintActiveHistoryChart();
@@ -444,8 +621,8 @@ function syncHistoryMatrixVisibility(isState) {
   const isAutonomy = historyState.chart === 'autonomy';
   // Autonomy KEEPS the shared canvas — that is where its aggregate percentile
   // chart is drawn — and adds its project panel underneath, inside the same
-  // card. Only chart=state replaces the canvas outright.
-  if (canvas) canvas.hidden = isState;
+  // card.
+  if (canvas) canvas.hidden = CANVASLESS_CHARTS.has(historyState.chart);
   if (matrixScroll) matrixScroll.hidden = !isState;
   const panels = document.getElementById('history-autonomy-panels');
   if (panels) panels.hidden = !isAutonomy;
@@ -480,9 +657,20 @@ function syncAutonomyRows(isAutonomy) {
   const groupRow = document.getElementById('history-group-sel')?.closest('.history-ctl-row');
   // Group and the cross-filters do not apply to the panels - the section has no
   // stacking axis at all, and its own axis is the project.
-  if (groupRow) groupRow.hidden = isAutonomy;
+  const ungrouped = UNGROUPED_CHARTS.has(historyState.chart);
+  if (groupRow) groupRow.hidden = ungrouped;
   const filterRow = document.getElementById('history-filter-row');
-  if (filterRow) filterRow.hidden = isAutonomy;
+  if (filterRow) filterRow.hidden = ungrouped;
+}
+
+// syncPlansChart shows the blocks of the chart Plans only while it is active, and
+// the forecast switch only while it is not.
+function syncPlansChart(isPlans) {
+  document.getElementById('history-chart-wrap')?.classList.toggle('plans', isPlans);
+  const plans = document.getElementById('history-plans');
+  if (plans) plans.hidden = !isPlans || !historyState.data;
+  const forecast = document.querySelector('.history-forecast-toggle');
+  if (forecast) forecast.hidden = isPlans;
 }
 
 // syncGranularityRow shows the granularity zoom-level control only while
@@ -2545,15 +2733,17 @@ function renderHistoryPanel() {
     return;
   }
 
-  if (totalEl) totalEl.textContent = histValue(data.total);
+  const { note } = historyMachines;
+  if (totalEl) totalEl.textContent = machinesTotal(histValue(data.total), note);
   if (fcEl) {
     // Forecast is USD-only; the daemon omits it for the tokens chart.
     fcEl.textContent = (historyState.forecast && data.forecast)
-      ? '▲ projected ' + histDollar(data.forecast.projected) + ' (' + (data.forecast.basis || 'linear') + ')'
+      ? '▲ projected ' + machinesTotal(histDollar(data.forecast.projected), note) + ' (' + (data.forecast.basis || 'linear') + ')'
       : '';
   }
   if (!listEl) return;
   listEl.innerHTML = '';
+  if (note?.empty) return; // the chart says why
 
   if (historyState.chart === 'tokens') {
     renderTokensPanel(data, listEl);
@@ -2561,6 +2751,19 @@ function renderHistoryPanel() {
   }
 
   renderContributorsPanel(data, listEl);
+}
+
+// renderHistoryFailedPanel takes the figures of the last answer off the panel: they
+// are not those of the chart and range that the controls show.
+function renderHistoryFailedPanel() {
+  const { chart, range } = historyState;
+  const ownRange = chart === 'autonomy' || chart === 'state'; // not the one of the Range control
+  const title = (CHART_LABELS[chart] || 'Total') + (ownRange ? '' : ' · ' + (RANGE_LABELS[range] || range));
+  const text = { 'history-panel-title': title, 'history-total': '—', 'history-forecast-line': '', 'history-contrib': '' };
+  for (const [id, value] of Object.entries(text)) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  }
 }
 
 function appendHistoryEmpty(listEl, text) {
@@ -2576,11 +2779,11 @@ function historyFilterOptions(dim) {
 }
 
 // buildHistoryFilterOption renders one filter dropdown's checkbox row.
-function buildHistoryFilterOption(dim, val, label, sel) {
+function buildHistoryFilterOption(val, label, checked, onChange) {
   const lab = document.createElement('label');
   const cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.value = val; cb.checked = sel.has(val);
-  cb.addEventListener('change', () => toggleHistoryFilter(dim, val, cb.checked));
+  cb.type = 'checkbox'; cb.value = val; cb.checked = checked;
+  cb.addEventListener('change', () => onChange(val, cb.checked));
   const span = document.createElement('span'); span.textContent = label;
   lab.append(cb, span);
   return lab;
@@ -2594,7 +2797,7 @@ function renderHistoryFilterDetail(det, dim, sel) {
     menu.innerHTML = '';
     const opts = historyFilterOptions(dim);
     for (const [val, label] of opts) {
-      menu.appendChild(buildHistoryFilterOption(dim, val, label, sel));
+      menu.appendChild(buildHistoryFilterOption(val, label, sel.has(val), (v, on) => toggleHistoryFilter(dim, v, on)));
     }
     if (!opts.length) appendHistoryEmpty(menu, 'none seen yet');
   }
@@ -2815,14 +3018,14 @@ function renderYieldPanel() {
 }
 
 // syncDoraProjectRow shows/hides the DORA project picker and refreshes its
-// option list from known.project — called on every render so a project
+// option list from known.ownProject — called on every render so a project
 // discovered after switching to DORA still shows up (#951).
 function syncDoraProjectRow() {
   const row = document.getElementById('history-dora-row');
   if (row) row.hidden = historyState.chart !== 'dora';
   const sel = document.getElementById('history-dora-project');
   if (!sel) return;
-  const known = historyState.known.project || [];
+  const known = historyState.known.ownProject;
   const current = sel.value;
   sel.innerHTML = '<option value="">Select a project…</option>';
   for (const p of known) {
@@ -2899,7 +3102,7 @@ function historyDownload(filename, mime, text) {
 }
 function historyCsvCell(s) {
   s = String(s);
-  return /[",\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+  return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
 }
 // Each *CsvLines builder returns the full CSV for one chart family, header
 // first. HISTORY_CSV_BUILDERS maps a chart to its builder; anything not listed
@@ -2954,10 +3157,13 @@ function doraCsvLines(d) {
   return lines;
 }
 
+// In a sum over machines a name can come from somebody else. One that begins like a
+// formula gets a mark, so that a spreadsheet shows it and does not run it.
 function seriesCsvLines(d) {
   const lines = ['bucket_start,project,value'];
+  const name = (s) => historyCsvCell(d.machines && /^[=+\-@\t\r]/.test(s) ? "'" + s : s);
   for (const pt of (d.series || [])) {
-    lines.push([new Date(pt.ts * 1000).toISOString(), historyCsvCell(pt.project), pt.value.toFixed(6)].join(','));
+    lines.push([new Date(pt.ts * 1000).toISOString(), name(pt.project), pt.value.toFixed(6)].join(','));
   }
   return lines;
 }
@@ -2991,26 +3197,35 @@ const HISTORY_CSV_BUILDERS = {
   state: stateCsvLines,
   dora: doraCsvLines,
   autonomy: autonomyCsvLines,
+  plans: (d) => planHistoryCsvLines(d, historyCsvCell),
 };
+
+// A file with a part of the machines only has to show it: nothing else in a CSV
+// does.
+function historyFileName(ext) {
+  return 'irrlicht-history-' + historyState.range + '-' + historyState.chart + (historyMachines.note?.incomplete ? '-incomplete' : '') + '.' + ext;
+}
 
 function exportHistoryCSV() {
   const d = historyState.data;
   if (!d) return;
   const build = HISTORY_CSV_BUILDERS[historyState.chart] || seriesCsvLines;
-  historyDownload('irrlicht-history-' + historyState.range + '-' + historyState.chart + '.csv', 'text/csv;charset=utf-8', build(d).join('\n') + '\n');
+  historyDownload(historyFileName('csv'), 'text/csv;charset=utf-8', build(d).join('\n') + '\n');
 }
 function exportHistoryJSON() {
   // Autonomy exports BOTH payloads: either alone is a partial answer.
   const d = historyState.chart === 'autonomy' ? historyState.autonomyData : historyState.data;
   if (!d) return;
-  historyDownload('irrlicht-history-' + historyState.range + '-' + historyState.chart + '.json', 'application/json', JSON.stringify(d, null, 2));
+  historyDownload(historyFileName('json'), 'application/json', JSON.stringify(d, null, 2));
 }
 
 
 // initHistoryTab wires the History tab's controls and restores the tab if it
 // was active last session. Called once from irrlicht.js's top-level init, in
-// the same relative position as this code used to run inline.
-export function initHistoryTab() {
+// the same relative position as this code used to run inline. relay returns what
+// loadUsage in historyMachines.js needs to know of the relay, null without one.
+export function initHistoryTab({ relay = () => null } = {}) {
+  historyMachines.relay = relay;
   const histToggleBtn = document.getElementById('history-tab-toggle');
   if (histToggleBtn) histToggleBtn.addEventListener('click', () => setHistoryTab(!historyTabOn()));
 
@@ -3134,6 +3349,7 @@ export function initHistoryTab() {
 
   window.addEventListener('resize', () => {
     if (!historyTabOn() || !historyState.data) return;
+    if (CANVASLESS_CHARTS.has(historyState.chart)) return; // its elements follow the width
     if (historyResizeRAF) cancelAnimationFrame(historyResizeRAF);
     // Autonomy repaints BOTH of its elements: the panel is its own
     // width-dependent canvas, so the shared painter alone would leave a stale

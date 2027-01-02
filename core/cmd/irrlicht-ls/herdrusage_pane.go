@@ -27,36 +27,6 @@ func childrenIndex(all []*session.SessionState) map[string][]*session.SessionSta
 	return childrenOf
 }
 
-// rootsOf returns the matched sessions that are not a subagent of another
-// matched one, most recently active first.
-func rootsOf(matched []*session.SessionState) []*session.SessionState {
-	inPane := make(map[string]bool, len(matched))
-	for _, s := range matched {
-		inPane[s.SessionID] = true
-	}
-	var roots []*session.SessionState
-	for _, s := range matched {
-		// A child whose parent is in this pane is that parent's subagent.
-		if s.ParentSessionID == "" || !inPane[s.ParentSessionID] {
-			roots = append(roots, s)
-		}
-	}
-	sortMostRecentFirst(roots)
-	return roots
-}
-
-// sortMostRecentFirst orders roots deterministically, most recently active
-// first: Factory picks "the first session whose adapter is X"
-// (SessionUsage::session_for_adapter).
-func sortMostRecentFirst(roots []*session.SessionState) {
-	sort.SliceStable(roots, func(i, j int) bool {
-		if roots[i].UpdatedAt != roots[j].UpdatedAt {
-			return roots[i].UpdatedAt > roots[j].UpdatedAt
-		}
-		return roots[i].SessionID < roots[j].SessionID
-	})
-}
-
 // sessionsInPane returns the sessions whose launcher names the pane. Pane ids
 // repeat across herdr servers (each server has its own w1:p1), so with a
 // socket path the match also requires the session's socket; without one, a

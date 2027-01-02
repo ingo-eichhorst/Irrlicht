@@ -6,11 +6,12 @@ contract family (those live in
 [testing-contracts.md](testing-contracts.md)) or a replay/Swift-specific
 suite (those live in [replay-testing.md](replay-testing.md) and
 [swift-testing.md](swift-testing.md)): the core `go test` + architecture +
-ARS score + CodeScene gates; the skill-file, static-site, POSIX-shell, and bash linters and
+ARS score gates, and the two code-health scans that are run by hand; the
+skill-file, static-site, POSIX-shell, and bash linters and
 the recording-driver teardown tripwire and the sourced-shell-library and
 shell-lib-suite-runner tripwires; the
-extract-and-execute harnesses over the ARS badge job, the two other gist
-badge jobs, the replaydata deletion guard, the Swift snapshot-evidence copy
+extract-and-execute harnesses over the ARS badge job, the coverage
+badge job, the replaydata deletion guard, the Swift snapshot-evidence copy
 step, and the Swift test-harness source step; the "which bash a workflow step
 gets" derivation; the web test suites; and `tools/preflight.sh`'s full Local
 CI parity section (chunking, the budget, and what it makes visible).
@@ -75,25 +76,19 @@ CI parity section (chunking, the budget, and what it makes visible).
   correct behaviour with a confusing symptom; rebase the PR and the checks
   appear.
   The ARS score is also what the README's ARS badge shows, and since #1654 it
-  is published the way the CodeScene one is: `.github/workflows/ars.yml`
+  is published the way the coverage one is: `.github/workflows/ars.yml`
   PATCHes a shields.io endpoint payload into the badges gist on every push to
   `main` and writes nothing to the repository. It used to commit a rewritten
   README.md and push it to `main` — which the `pull_request` rule above refused
   on every run from 2026-04-26 onward, silently until #1647.
-- Code health: CodeScene posts a "CodeScene Code Health Review" check on every
-  PR automatically (via the CodeScene GitHub App, configured on codescene.io
-  project 82148 — not a workflow in this repo). Like the ARS score, it's
-  advisory, not a merge gate: neither branch protection nor the "Protect
-  Main" ruleset requires it to pass — that ruleset's required contexts are
-  `go-test` and `build-test` and nothing else (bullet above). A red result is
-  a prompt to look closer, not something to chase to green before merging or
-  releasing. The
-  README's CodeScene badge shows the live score, auto-refreshed on every
-  push to `main` by `.github/workflows/codescene-badge.yml`. For concrete,
-  file:line-level findings (rule, message, fix effort) rather than a
-  hotspot/trend view, run `/ir:sonarqube-report`, which reads SonarQube
-  Cloud's issue list via `tools/sonarqube-report.sh` (needs `SONAR_TOKEN`
-  in a local `.env` — see `.env.example`).
+- Code health is no PR check. Two tools look at `main` instead, both from the
+  build host, by hand or in the monthly clean-up, never in CI: SonarQube Cloud
+  for concrete findings and repowise for a score (the next two bullets).
+  CodeScene did this job until #2364 (owner decision 2027-01-01) took it out of
+  the repo; its GitHub App posted its last PR check on #2257 (2026-12-21). Its
+  name is off the advisory list in `tools/pr-merge-candidates.sh`, which now
+  holds only `ars-gate`. If the app ever posts again, a red one counts like any
+  other red check, and the PR waits.
 - SonarQube Cloud is not a CI check (owner decision 2026-12-28, #2352): no
   workflow scans, and the project's automatic analysis is off, because the
   server refuses a local scan while it is on. `tools/sonar-scan.sh` scans a clean
@@ -105,6 +100,25 @@ CI parity section (chunking, the budget, and what it makes visible).
   `tools/sonar-scan.sh --trial` scans `HEAD` under a throwaway Sonar branch and
   deletes it, which proves the scan and its server-side task and nothing about
   findings. `tools/lib/sonar-scan_test.sh` drives each way a run can fail.
+  `/ir:sonarqube-report` reads the published findings (rule, message, file:line,
+  fix effort) through `tools/sonarqube-report.sh`, which needs `SONAR_TOKEN` in a
+  local `.env` — see `.env.example`.
+- repowise (#2364) gives a code-health score, and is no CI check either: the
+  owner decided on 2027-01-01 that it runs like Sonar.
+  `tools/repowise-scan.sh [--top N]` scans a fresh clone of `origin/main` on the
+  build host (macOS only, about two minutes) and prints the score for production
+  code, the hotspot score and the weakest files. Production code is repowise's
+  own choice: no tests, and nothing under `tools/` or `examples/`, so a weak script
+  there is never in the list. It installs the pinned repowise
+  0.66.0 from `tools/repowise-requirements.txt` by hash into
+  `~/.cache/irrlicht/repowise`, and runs it without network and with writes only
+  into the run's own temporary directory. It covers Swift, which
+  `tools/ars-gate.sh` does not: that one scans `core/`. **The score is a hint, not
+  a target.** In the trial (#2364) it did not find the files with later bug fixes
+  better than the number of commits or the file size did, so a low score is a
+  reason to read a file, and alone no reason to refactor it.
+  **Never run a plain `repowise init` in a checkout**: it installs Git hooks and
+  edits Claude Code and VS Code settings. The script is the way to run it.
 
 - Skill files: `tools/skill-lint.sh` reads every `.md` under
   `.claude/skills/` plus any other tracked `SKILL.md` (there is one under
@@ -508,10 +522,10 @@ CI parity section (chunking, the budget, and what it makes visible).
   five retries could ever clear it. Every run since 2026-04-26 computed a
   score, rewrote README.md on the runner and threw it away: README read
   `8.1/10` while the scan returned `7.9/10`. Before #1647 made the failure
-  loud, it did that behind a green check. The fix is codescene-badge.yml's
+  loud, it did that behind a green check. The fix is the other gist badges'
   shape — the extract step builds a shields.io ENDPOINT payload, a new "Update
   Gist with ARS score" step PATCHes it into the same badges gist coverage.yml
-  and codescene-badge.yml already write to (no new secret: `GIST_SECRET` and
+  already writes to (no new secret: `GIST_SECRET` and
   `COVERAGE_GIST_ID` were already configured), and README's badge became an
   `img.shields.io/endpoint?url=…` pointing at `ars.json` in that gist. Nothing
   is committed, so nothing can be refused, and the job dropped from
@@ -563,14 +577,13 @@ CI parity section (chunking, the budget, and what it makes visible).
   `%{http_code}` with a bare `[ -z … ]` lets a non-numeric code print
   `integer expression expected` twice, evaluate FALSE, and reach the SUCCESS
   line: a failed publish reported as a publish. Both spellings were
-  codescene-badge.yml's and coverage.yml's, noted here rather than changed
-  there — which is what #1710 was filed about and has since fixed; the bullet
-  below is where those two now live.
-- The other two gist badge jobs: `tools/lib/gist-badge-guards_test.sh` is the
+  coverage.yml's, noted here rather than changed there — which is what #1710 was
+  filed about and has since fixed; the bullet below is where that step now lives.
+- The coverage badge job: `tools/lib/gist-badge-guards_test.sh` is the
   same extract-and-execute treatment for `coverage.yml`'s "Update Gist with
-  coverage" and `codescene-badge.yml`'s "Update Gist with code health score"
-  (#1710) — the two steps the bullet above found the defects in and left
-  alone. **Both were LIVE, on the two badges that were working.** A transport
+  coverage" (#1710) — the step the bullet above found the defects in and left
+  alone. (A second workflow with the same step sat beside it until #2364.)
+  **Both defects were LIVE, on a badge that was working.** A transport
   failure never reached its own refusal (errexit aborts at an assignment from
   a failing command substitution, so `http_code=$(curl …)` ended the step
   before the `echo` — measured, exit 6 with no `HTTP …` line and no
@@ -580,36 +593,33 @@ CI parity section (chunking, the budget, and what it makes visible).
   reported published on a run where the gist was never written). The second is
   #1654's own failure class, a silently frozen badge behind a green job, one
   workflow over. ars.yml's guards were ported rather than redesigned, so the
-  three gist-writing workflows carry ONE shape.
-  Four things are worth knowing. **It is one file for TWO workflows**, which
-  looks like a violation of ars-badge-push_test.sh's "one harness per
-  workflow" and is the same rule applied: what these two share is not a
-  workflow file but the gist-write SHAPE — one step each, identical apart from
-  the badge name, the gist filename and the rendered variable — plus the curl
-  stub, the refusal vocabulary and one preflight trigger, and two files would
-  duplicate all four and let the copies disagree. **The refusal table spans
-  both workflows**, six needles rather than three, so a step that grew the
-  other badge's sentence is caught — that copy-paste is where this whole class
-  came from. **The `000` comment was DELETED, not reworded**: it documented a
-  branch errexit made unreachable, and a comment describing a branch that
-  cannot execute is the reason nobody re-checks it. And both steps moved from
+  two gist-writing workflows carry ONE shape.
+  Three things are worth knowing. **The refusal table spans both gist-writing
+  workflows**, six needles rather than three: this step's own, and ars.yml's for
+  the same three failures, read back out of ars.yml so that a reworded one is an
+  error and not a check that cannot fail. So a step that grew the other badge's
+  sentence is caught, in either direction — that copy-paste is where this whole
+  class came from. **The `000` comment was DELETED, not reworded**: it documented
+  a branch errexit made unreachable, and a comment describing a branch that
+  cannot execute is the reason nobody re-checks it. And the step moved from
   `/tmp/gist-*.json` to workspace-relative paths, matching ars.yml — a shared
   absolute path is not isolable per case, so two arms would read each other's
   response file.
   Mutation evidence is seven deliberate mutations, each seen red and each
-  reverted: the capture guard and the shape check removed from EACH workflow
-  (four), coverage's refusal given codescene's sentence, its success line
-  deleted, and the preflight trigger narrowed back. The first pair is the one
-  to remember — dropping `|| curl_status=$?` leaves every STATUS arm green,
+  reverted (run again for #2364): the capture guard and the shape check removed
+  from coverage.yml, its refusal given the ARS sentence, its success line
+  deleted; and in ars.yml a refusal reworded, a refusal given the coverage
+  sentence, and the success line given the coverage name. The first one is the
+  one to remember — dropping `|| curl_status=$?` leaves every STATUS arm green,
   because the step still exits non-zero (7, from the abort); only the wording
   arms and the "reaching the line the abort used to skip" arm go red. That is
   #1644's measurement, reproduced two families on.
-  The two pre-fix bodies are committed verbatim and re-measured on every run
+  The pre-fix body is committed verbatim and re-measured on every run
   rather than quoted in the PR, which is the permanent vacuity guard: if
   errexit ever stopped aborting on a failed capture, or `[` stopped evaluating
   a bad integer as false, the guards would be protecting nothing and would
-  pass for the wrong reason. `preflight.sh`'s `tools` trigger gains both
-  workflows, its sixth widening for this reason (#1591, #1629, #1639, #1641,
+  pass for the wrong reason. `preflight.sh`'s `tools` trigger covers the
+  workflow, its sixth widening for this reason (#1591, #1629, #1639, #1641,
   #1645).
   **The decode is the guard that is easy to leave out**, and it is the same
   class of defect one level down. shields.io's STATIC-badge path is escaped
@@ -827,9 +837,9 @@ CI parity section (chunking, the budget, and what it makes visible).
   write files rather than piping, and its `curl` status is captured with
   `|| curl_status=$?`); the deletion guard sets its own
   `set -euo pipefail`; macos-swift.yml is on the `shell: bash` side already;
-  test.yml's is inside an `echo` message; and codescene-badge.yml's
-  `SCORE=$(… | jq -r …)` and coverage.yml's `pct=$(…)` are each followed
-  immediately by an explicit emptiness guard that does the work pipefail would.
+  test.yml's is inside an `echo` message; and coverage.yml's `pct=$(…)` is
+  followed immediately by an explicit emptiness guard that does the work pipefail
+  would, as was the one in the badge workflow #2364 removed.
 
 - Web (only when touching a `web/` tree): `npm test` in that tree. There are
   five independent suites, each with its own `node_modules`:
@@ -1152,7 +1162,7 @@ on a dirty tree exits 0 without running, and that exit must not become a
 record; a lax pass of a strict gate prints why it was not recorded. A lax run
 may still use a strict record. To fill the ledger, on a committed tree, run
 `MUTATION_FIXTURES_STRICT=1 tools/preflight.sh --only tools` for the ordinary
-files; a mutation suite started by `--changed` or `--chunk` is always strict.
+files; a mutation suite started by `--chunk` is always strict.
 
 **Loud, never a hit.** Each of these is reported with one line naming the
 cause, and the gate runs:
@@ -1174,8 +1184,8 @@ invents one.
 tests` and `tools/lib mutation suites` themselves are never cached. A record for the
 whole gate would hide the files that skip themselves. `tools/lib/shell-lib-suite.sh` caches file by file instead,
 but only when the caller sets `SHELL_LIB_SUITE_CACHE`. Preflight sets it;
-test.yml, smoke-test.sh and the nightly run do not, so CI never answers a file
-from a ledger.
+test.yml, smoke-test.sh and `tools/mutation-suites.sh` do not, so neither CI nor
+the weekly run answers a file from a ledger.
 
 - A cached file prints `== <file> == CACHED <hash> (passed <timestamp>)`.
 - An attest run records a file's pass under its plain key as well as its attest
@@ -1199,8 +1209,8 @@ A file is keyed by `gate_ledger_suite_key`, with toolchain
 - **This derivation is a heuristic over shell and workflow literals.** A read
   that a Go, JS or Swift test assembles from path pieces is dropped, not
   widened, unless one of those hand-kept lists names it. CI never reads a
-  ledger, and the nightly run executes every suite, so a miss can leave a stale
-  CACHED on a developer's machine until the next night.
+  ledger, and the weekly run executes every suite, so a miss can leave a stale
+  CACHED on a developer's machine until the next weekly run.
 - **A suite whose scan reaches a whole-repository command** (`git ls-files`,
   `git grep`, `find "$ROOT"`), that exceeds 40 scripts, or that tests a Go
   package whose own tests walk the whole repository
@@ -1371,7 +1381,7 @@ at #2238. The two Swift gates share `platforms/macos`, so it is counted once.
 
 Its mutation fixtures, 28 rows over four files
 (`gate-ledger-{record,keys,sets,reads}-mutations_test.sh`, at most eight rows
-each, so each fits one `--only tools --budget 560` call on the Factory host),
+each, so each fits one 600 s foreground call on the Factory host),
 break one of these rules or one recording rule each, and the lock test goes
 red each time.
 The two core gates and their key share one predicate, `core_run_scoped`, so a
@@ -1436,9 +1446,9 @@ gate runs `swift build --build-tests`, CI's `swift-build` command, before the
 suite, so one gate stands for both Swift jobs.
 
 **The mutation suites have no row.** `go-test` does not run them (they run
-nightly, #2237), so a status covers `go-test` without speaking for them. An
-attested run skips their gate: `--attest` refuses `--changed` and `--chunk`,
-the two flags that start a suite.
+weekly and before a release, #2237), so a status covers `go-test` without
+speaking for them. An attested run names their gate as not covered and gives it
+no row, and `--attest` refuses `--chunk`, the one flag that starts a suite.
 
 CI skips a job only when one host covers every row of it: all three macOS jobs,
 for a status either host posted.
@@ -1455,9 +1465,7 @@ none is installed it runs `tools/preflight.sh --changed` itself. `--budget`
 (default 540 s) spans the attest run and the hook. The hook answers CACHED for
 every keyed gate the attest run passed, so of the slow gates it runs only those
 this host does not cover. When the budget runs out, run the
-command again: the ledger keeps the gates that passed on this commit. A diff
-that touches a mutation suite or its subject needs the `--chunk` commands the
-hook names run first. Exit
+command again: the ledger keeps the gates that passed on this commit. Exit
 codes: 0 pushed and posted; 1 nothing pushed (a gate or the push failed); 2
 nothing pushed (usage, or this host cannot attest); 3 pushed WITHOUT a status,
 so CI runs the macOS jobs. `tools/lib/push-attested_test.sh` holds it to that,
@@ -1575,38 +1583,61 @@ shell libs" step took 76.5 min of that, and the 89 mutation suites took 4,372 s
 of the step, against 221 s for the other 55 files. These are the job log's
 per-file header timestamps, differenced.
 
-So nothing but the nightly run executes all of them (owner decision
-2026-12-22, replacing the 2026-12-17 one that every push to main does), and
-that run is on the build host, not on GitHub (owner decision 2026-12-24):
+So no push and no PR check runs any of them. All of them run **once a week and
+before a release** (owner decision 2027-01-02: once a week and before a release
+is enough, they do not have to run every time). It replaces the decisions of
+2026-12-22 (the suites a diff touches run before every push) and 2026-12-24 (all
+of them run every night). Both runs are on the build host, not on GitHub, which is
+what stays of the latter.
 
 | Where | What runs |
 |---|---|
-| `tools/nightly-mutation-run.sh`, nightly on the build host `factory` | every suite |
+| `tools/mutation-run.sh`, weekly on the build host `factory` | every suite |
+| `tools/mutation-run.sh <repo> <commit>`, in every release (`ir:release`, Steps 1.6 and 7b-mutations) | every suite, on the commit the release is cut from |
 | `.github/workflows/mutation-suites.yml`, only when started by hand | every suite |
 | test.yml: a push to main, and a PR from anyone, a bot or a fork included | none (`SHELL_LIB_SUITE_EXCLUDE`) |
-| `tools/preflight.sh --changed`, the pre-push hook | the suites whose subjects the diff touches |
-| `tools/preflight.sh` without `--changed` | none; the gate is SKIP and says how to run them |
-| `tools/preflight.sh --chunk 1/1`, or `--chunk k/n` for slices | every suite |
-| `bash tools/lib/<x>-mutations_test.sh` | that one |
+| `tools/preflight.sh`, with or without `--changed` and `--budget`; the pre-push hook | none; the gate is a SKIP that says where they run and how to run them by hand |
+| `tools/push-attested.sh` | none; its attest run names the gate as not covered, its hook run shows the SKIP |
+| `tools/preflight.sh --chunk k/n`, by hand | a slice of every suite (`1/1` is all) |
+| `tools/preflight.sh --changed --chunk k/n`, by hand | a slice of the suites whose subjects the diff touches |
+| `bash tools/lib/<x>-mutations_test.sh`, by hand | that one |
 
-By the figures above, go-test drops to about 15 min: the 87.5 min less 4,372 s.
-That is an estimate; the next push to main measures it.
+**What this costs.** A change that stops a check from catching what it is there
+for, or that moves the text a mutation is anchored on, can sit on `main` for up
+to a week, or until the next release. Nothing on the PR shows it. The `ir:release`
+skill stops before the merge on a red run, on one that could not judge and on a
+missing answer. That is a step the releaser follows: GitHub does not enforce it.
+It adds the run's own time to a release, so the skill starts it first. The first
+full run took 152 minutes for 101 suites.
 
-**The nightly run.** A Factory task on the host `factory` runs this command on
+**Writing or editing a suite.** Whoever adds a mutation suite or edits one runs
+that one file once by hand, on the committed tree. That run is the proof of the
+suite itself (AGENTS.md: a check that was added must be seen to go red). It is a
+proof, not a push gate, and nothing asks for it at the push.
+
+```bash
+MUTATION_FIXTURES_STRICT=1 bash tools/lib/<x>-mutations_test.sh
+```
+
+**The weekly run.** A Factory task on the host `factory` runs this command on
 a schedule. The task is Factory's, not this repository's:
 
 ```bash
 R=<this checkout>; git -C "$R" fetch -q origin main &&
-  S=$(git -C "$R" show origin/main:tools/nightly-mutation-run.sh) &&
-  /bin/bash -c "$S" nightly-mutation-run "$R"
+  S=$(git -C "$R" show origin/main:tools/mutation-run.sh) &&
+  /bin/bash -c "$S" mutation-run "$R"
 ```
 
 The script is read from `origin/main` rather than from the checkout, whose copy
 can be days old. It makes a worktree of `origin/main`, calls
-`tools/nightly-mutation-suites.sh` there under bash 3.2 and with none of the
-caller's variables but `HOME`, `USER`, `LOGNAME` and `TMPDIR`, removes the
-worktree and passes the answer on. A red run is a failed Factory run. Nothing
-on GitHub shows it.
+`tools/mutation-suites.sh` there under bash 3.2 and with none of the caller's
+variables but `HOME`, `USER`, `LOGNAME` and `TMPDIR`, removes the worktree and
+passes the answer on. Its last line names the exit code and the commit:
+`mutation-run: exit 0 after <n> min, origin/main at <sha>`. A red run is a failed
+Factory run. Nothing on GitHub shows it.
+
+A release may take the weekly run's answer for its own only when that line names
+exit 0 and exactly the commit the release is cut from.
 
 The suites run with `MUTATION_FIXTURES_STRICT=1`, and every suite runs even
 when one fails. A red run repeats the failed rows of each suite after the last
@@ -1624,13 +1655,10 @@ the run on 2026-12-25). The run is red, and its last lines say why, when:
   list (below);
 - no suite was found.
 
-It is not a required check. A break in a check can sit on main until the next
-morning.
-
 **A PR that changes an XCTest suite.** Some suites call
 `swift_mutation_skip_without_xctest`. On a host without XCTest (a Mac with only
-the Command Line Tools) preflight skips them by name, and no PR check runs
-them. On a Mac with Xcode, `tools/nightly-mutation-run.sh . <branch>` runs every
+the Command Line Tools) `--chunk` skips them by name, and no PR check runs
+them. On a Mac with Xcode, `tools/mutation-run.sh . <branch>` runs every
 suite on the branch as committed. Without one, start the workflow on the
 branch, once it is pushed; this is what it is kept for:
 
@@ -1641,19 +1669,20 @@ gh workflow run mutation-suites.yml --ref <branch>
 **What a suite's subjects are.** Every suite has one row in
 `tools/lib/mutation-subjects.tsv`: its file name, a tab, and the files it
 mutates and the tests that judge it. A path ending in `/` stands for everything
-under it. `mutation_scope_select` (`tools/lib/mutation-scope.sh`) runs a suite
-when the diff changes, deletes or renames away one of those paths, or changes
-the suite itself. A change to a shared file selects only the suites that list
-it: for `tools/preflight.sh`, 9 of 98, and for `tools/mutate.sh`, only its own.
+under it. Under `--changed --chunk`, `mutation_scope_select`
+(`tools/lib/mutation-scope.sh`) selects a suite when the diff changes, deletes or
+renames away one of those paths, or changes the suite itself. A change to a
+shared file selects only the suites that list it: for `tools/preflight.sh`, 9 of
+98, and for `tools/mutate.sh`, only its own.
 
 A new suite needs a row. Three things enforce it:
 
 - `tools/lib/mutation-scope_test.sh`, which test.yml runs on every PR, fails
   when a suite has no row or two, a row names no suite or no path, a path does
   not exist, or a suite sits outside `tools/lib`;
-- until the row exists, the suite runs on every `--changed` diff, and the gate
-  prints `NO SUBJECTS DECLARED`;
-- the nightly run compares the files `tools/mutate.sh` really mutated
+- until the row exists, every `--changed --chunk` run selects the suite, and the
+  gate prints `NO SUBJECTS DECLARED`;
+- `tools/mutation-suites.sh` compares the files `tools/mutate.sh` really mutated
   (`MUTATE_LOG`) with the row. It cannot see a test the row leaves out, nor a
   suite that does not use `tools/mutate.sh`
   (`opencode-v2-spec-bounce-mutations_test.sh`).
@@ -1681,52 +1710,38 @@ mutation_scope_select tools/preflight.sh tools/lib/mutation-subjects.tsv tools/l
 **The preflight gate.** Preflight's `tools` group has two gates:
 `tools/lib shell-lib tests`, in phase 1, runs every `tools/lib/*_test.sh` but
 the mutation suites, and `tools/lib mutation suites` is the last gate of
-phase 2. It prints each selected suite with its reason, and the runner names
-each skipped one with its own. The suites run with
+phase 2. Without `--chunk` that gate is one SKIP row: it starts no suite, is
+never a PASS or a NOT RUN, and cannot fail the run. `--budget` and the pass
+ledger do not change that.
+
+**`--chunk k/n`** runs only the mutation-suite gate, and of the suites only every
+n-th, starting at the k-th, in name order. With `--changed` it deals out only the
+suites whose subjects the diff touches. `1/n` to `n/n` together run each of them
+exactly once. Each is one foreground call. It implies `--only tools`, and is
+refused with `--budget`, `--linux`, `--attest` or another `--only` group: a suite
+killed by a budget would leave its mutation in a tracked file.
+
+The gate prints each selected suite with its reason, and the runner names each
+skipped one with its own. A red suite fails the run. The suites run with
 `MUTATION_FIXTURES_STRICT=1`, so on a dirty tree they fail instead of exiting 0
 unrun. A strict run would fail the XCTest suites on a host without XCTest, so
 there the gate skips them by name and lists them with the files that skipped
-themselves.
+themselves. A chunk run records its passes in the pass ledger, so a second one
+on the same inputs answers them CACHED. `tools/mutation-run.sh` reads no ledger.
 
-**Under `--budget`, no suite the ledger cannot answer starts.** A suite takes
-seconds to minutes, and one killed mid-row leaves its mutation in a tracked
-file. If any selected suite has no passing record for its exact inputs, the
-gate reports NOT RUN, names the suites and prints the `--chunk` calls that run
-them. A larger budget does not change this.
-
-So the pre-push hook (`--changed --budget 540`) refuses a push until the
-selected suites have records. A suite with no bounded input set is keyed on
-the whole tree, so its record must come from the tree being pushed. Commit, run
-the printed chunk calls, then push. `tools/push-attested.sh --budget 0` runs
-them inside the hook instead.
-
-**`--chunk k/n`** runs only the mutation-suite gate, and of the selected suites
-only every n-th, starting at the k-th, in name order. Without `--changed` every
-suite is selected. `1/n` to `n/n` together run each selected suite exactly
-once. Each is one foreground call. It implies `--only tools`, and is refused
-with `--budget`, `--linux`, `--attest` or another `--only` group. A chunk run
-records its passes, so the hook's next lookup finds them.
-
-The printed calls number one per `MUTATION_SUITES_PER_CHUNK` (5) suites with
-no record, rounded up. Every selected suite is dealt to a chunk, so each chunk
-runs about five of those, and the ledger answers the rest.
-That figure was measured on the Factory host on 2026-12-22, by differencing
-the timestamps of the runner's `== <file> ==` lines over
+How long a slice takes, measured on the Factory host on 2026-12-22 by
+differencing the timestamps of the runner's `== <file> ==` lines over
 `tools/preflight.sh --changed --chunk k/10` runs:
 
-- the 85 suites that run there took 3,498 s in all;
+- the 85 suites that ran there took 3,498 s in all;
 - the mean was 41 s and the median 20 s;
 - the slowest were `pr-merge-candidates` 332 s, `gate-ledger-reads` 288 s,
   `gate-ledger-record` 276 s, `gate-ledger-keys` 212 s and `gate-ledger-sets`
   208 s.
 
-Five suites then average about 210 s a call. The chunk holding
-`pr-merge-candidates` comes to about 500 s, unless a second slow suite lands
-beside it.
-
-If a chunk outlives one call, split it. `k/n` is exactly `k/2n` plus
-`(k+n)/2n`, so one slice can be re-run in two halves without disturbing the
-rest.
+So about five suites fit one 600 s call. If a chunk outlives one call, split it.
+`k/n` is exactly `k/2n` plus `(k+n)/2n`, so one slice can be re-run in two halves
+without disturbing the rest.
 
 ### CI skips a covered macOS job (#2264)
 

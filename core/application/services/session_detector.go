@@ -11,6 +11,7 @@ package services
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"irrlicht/core/domain/agent"
@@ -133,8 +134,11 @@ type SessionDetector struct {
 	enricher       *metadataEnricher
 	pidMgr         *PIDManager
 	costTracker    outbound.CostTracker       // optional; nil = disabled
+	planUsage      *PlanUsageTracker          // optional; nil = disabled (#2369)
+	recordQuota    QuotaRecorder              // optional; nil = disabled (#2378)
 	autonomySpans  outbound.AutonomySpanStore // optional; nil = disabled (#1905)
 	historyTracker outbound.HistoryTracker    // optional; nil = disabled
+	transitions    TransitionObserver         // optional; nil = disabled
 	cacheBloat     *CacheBloatDetector        // optional; nil = disabled (#374)
 	hookLiveness   *HookLivenessWatchdog      // optional; nil = disabled (#1368)
 	metrics        outbound.MetricsCollector
@@ -142,6 +146,12 @@ type SessionDetector struct {
 	// finishedSubagents keeps the final usage of removed child sessions
 	// (#2061). Optional; nil = nothing retained.
 	finishedSubagents outbound.FinishedSubagentStore
+
+	// finishedSessions keeps the final usage of sessions that ended in a herdr
+	// pane (#2374). Optional; nil = nothing retained. seeded turns true when
+	// Run has finished its startup cleanup.
+	finishedSessions outbound.FinishedSessionStore
+	seeded           atomic.Bool
 
 	// projectSessions tracks sessionID → projectDir for pre-session cleanup.
 	mu              sync.Mutex

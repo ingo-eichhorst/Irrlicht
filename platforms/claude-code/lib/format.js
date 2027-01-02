@@ -115,10 +115,11 @@ export function footerLines(dayCost, width) {
   return both.length <= width ? [both] : [cost, DETAILS_HINT];
 }
 
-// rowTail is what fitRow never drops, in the order it is drawn: the adapter
-// tag, then the here-marker.
+// rowTail is what fitRow never drops, in the order it is drawn: the lock of a
+// numbers-only session, the adapter tag, then the here-marker.
 function rowTail(row) {
   const tail = [];
+  if (row.isNumbersOnly) tail.push('🔒');
   if (row.adapterTag) tail.push(row.adapterTag);
   if (row.isHere) tail.push('← here');
   return tail;

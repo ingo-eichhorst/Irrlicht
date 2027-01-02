@@ -371,7 +371,7 @@ final class QuotaBalanceTests: XCTestCase {
         XCTAssertEqual(["OpenRouter key limit", "OpenRouter budget", "OpenRouter credits", "GLM Coding Plan"].map(label),
                        ["OpenRouter key limit", "OpenRouter budget", "OpenRouter credits", "GLM Coding Plan"])
         XCTAssertEqual(["mistral-vibe", "claude_free", "Muse Code Everyday Usage"].map(label),
-                       ["Mistral-Vibe", "Claude Free", "Muse Code Everyday Usage"])
+                       ["Mistral Vibe", "Claude Free", "Muse Code Everyday Usage"])
     }
 
     // MARK: - The plan a chip names (#2011)

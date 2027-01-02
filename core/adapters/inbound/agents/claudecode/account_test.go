@@ -108,6 +108,23 @@ func TestAccountReader_ConfigDirRootUsesItsOwnIdentityFile(t *testing.T) {
 	}
 }
 
+// The two homes that ReadHomeAccount can give (issue #2410). Claude Code keeps the login
+// of a folder that it is told apart from the default one's, so the default is not told.
+func TestConfigDirOf(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	own := filepath.Join(home, ".claude-work")
+	for identity, want := range map[string]string{
+		filepath.Join(home, ".claude.json"):            "",
+		filepath.Join(own, ".claude.json"):             own,
+		filepath.Join(home, ".claude", ".claude.json"): filepath.Join(home, ".claude"),
+	} {
+		if got := ConfigDirOf(identity); got != want {
+			t.Errorf("ConfigDirOf(%s) = %q, want %q", identity, got, want)
+		}
+	}
+}
+
 func TestAccountReader_OutsideTheWatchedRootIsNotAttributed(t *testing.T) {
 	_, _ = rig(t, identityJSON)
 	for _, p := range []string{"", "/elsewhere/projects/x/s.jsonl", filepath.Join(os.Getenv("HOME"), ".claude", "x.jsonl"), filepath.Join(os.Getenv("HOME"), ".claude", "projects")} {
@@ -235,4 +252,16 @@ func TestAccountPermission_GateContract(t *testing.T) {
 		},
 		Observe: func() bool { return touches.Load() > 0 },
 	})
+}
+
+// A subagent's transcript lies below its parent's, in the same home, so the
+// subagent is bound to the same account (#2369 charges it to that plan).
+func TestAccountReader_SubagentTranscriptHasTheParentsHome(t *testing.T) {
+	_, tr := rig(t, identityJSON)
+	r := NewAccountReader(always)
+	parent, ok := r.ReadHomeAccount(sess(tr))
+	child, childOK := r.ReadHomeAccount(sess(filepath.Join(strings.TrimSuffix(tr, ".jsonl"), "subagents", "agent-1.jsonl")))
+	if !ok || !childOK || child != parent || child.Ref == "" {
+		t.Errorf("subagent account = %+v, %v, want the parent's %+v, %v", child, childOK, parent, ok)
+	}
 }

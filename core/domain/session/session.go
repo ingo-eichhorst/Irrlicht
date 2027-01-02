@@ -219,6 +219,11 @@ type SessionState struct {
 	// while consent was granted; the daemon drops it when consent is withdrawn.
 	AccountBinding *AccountBinding `json:"account_binding,omitempty"`
 
+	// PlanUsage is the share of its subscription this session has used (issue
+	// #2369). Set while AccountBinding names an account that has given a quota
+	// reading; services.PlanUsageTracker owns the value.
+	PlanUsage *PlanUsage `json:"plan_usage,omitempty"`
+
 	// PID of the Claude Code process that owns this session (set on SessionStart).
 	PID int `json:"pid,omitempty"`
 
@@ -239,6 +244,11 @@ type SessionState struct {
 	// View bg agent living in the daemon pool). Nil for normal sessions (#744).
 	Background *BackgroundAgent `json:"background,omitempty"`
 
+	// NumbersOnly says that Irrlicht keeps no text of this session's
+	// conversation, and why: one of the NumbersOnly* reasons (#2372). Empty for
+	// every other session. Written by the services package's NumbersOnlyGate.
+	NumbersOnly string `json:"numbers_only,omitempty"`
+
 	// ParentSessionID links a subagent session to its spawning parent session.
 	// Derived from file path or heuristic matching in SessionDetector.
 	ParentSessionID string `json:"parent_session_id,omitempty"`
@@ -246,6 +256,11 @@ type SessionState struct {
 	// Subagents holds the aggregate state of all child sessions.
 	// Nil when this session has no children.
 	Subagents *subagentSummary `json:"subagents,omitempty"`
+
+	// Refs are labels another program put on the session, such as the agent or
+	// the run that owns it (#2373). A subagent has those of its parent. Left
+	// out when there are none.
+	Refs Refs `json:"refs,omitempty"`
 
 	// DaemonVersion records which irrlichd version created this session,
 	// enabling future data migrations when the schema evolves.

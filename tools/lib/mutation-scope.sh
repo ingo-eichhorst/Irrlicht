@@ -14,14 +14,15 @@
 # ordinary test file to both, and always runs.
 #
 # Mutation suites test this repository's checks, not the product, and all of
-# them take over an hour. So (maintainer decisions of 2026-12-22 and -24):
+# them take over two hours. So (owner decision 2027-01-02):
 #
-#   - tools/nightly-mutation-run.sh runs every one, nightly on the build host.
-#     .github/workflows/mutation-suites.yml does so when started by hand. No
-#     other workflow runs any: test.yml excludes MUTATION_SCOPE_PATTERN for
-#     every event and every author.
-#   - tools/preflight.sh --changed, the pre-push hook, runs the ones whose
-#     subject the diff touches (mutation_scope_select).
+#   - tools/mutation-run.sh runs every one on the build host, once a week and
+#     before a release. .github/workflows/mutation-suites.yml does so when
+#     started by hand. No other workflow runs any: test.yml excludes
+#     MUTATION_SCOPE_PATTERN for every event and every author.
+#   - no push and no ordinary tools/preflight.sh run starts one. By hand,
+#     --chunk k/n runs a slice of them, and --changed --chunk k/n a slice of
+#     those whose subject the diff touches (mutation_scope_select).
 #
 # A suite's subjects are its row in tools/lib/mutation-subjects.tsv, whose
 # header gives the format. They are declared, not derived: a set derived from
@@ -118,8 +119,8 @@ mutation_scope_gone_paths() {
 
 # mutation_scope_table_check <table> — run from the repository root: 0 when
 # <table> and the suites in the work tree agree, else 1 with one `FAIL:` line
-# per problem. Every suite lives in tools/lib, the only directory the nightly
-# run and preflight read; every suite has exactly one row with at least one
+# per problem. Every suite lives in tools/lib, the only directory
+# tools/mutation-suites.sh and preflight read; every suite has exactly one row with at least one
 # path; every row names a suite; every path exists.
 mutation_scope_table_check() {
   local table="${1:-}" suites f base row paths p n bad=0 tab=$'\t'
@@ -135,7 +136,7 @@ mutation_scope_table_check() {
     [[ -e "$f" ]] || continue
     base=${f##*/}
     if [[ "$f" != "tools/lib/$base" ]]; then
-      printf 'FAIL: %s is a mutation suite outside tools/lib, where neither the nightly run nor preflight finds it\n' "$f"
+      printf 'FAIL: %s is a mutation suite outside tools/lib, where neither tools/mutation-suites.sh nor preflight finds it\n' "$f"
       bad=1
       continue
     fi

@@ -1,8 +1,9 @@
 # Irrlicht usage — a herdr plugin
 
 One herdr plugin action, `usage`. Invoke it for a pane and it prints the token, cost and
-rate-limit usage of the agent sessions Irrlicht has seen running in that pane, as one
-JSON document in [Factory](https://github.com/ingo-eichhorst/factory)'s usage schema 1
+rate-limit usage of the agent sessions running in that pane, or of the one that has just
+ended there, as one JSON document in
+[Factory](https://github.com/ingo-eichhorst/factory)'s usage schema 1
 (`crates/factory-agents/src/usage.rs`).
 
 ```sh
@@ -20,8 +21,7 @@ Irrlicht does not install the plugin or touch herdr's configuration.
 - **herdr 0.8.0 or later.**
 - **Irrlicht's "Terminal focus" permission** (launcher capture). Irrlicht learns which herdr
   pane a session runs in from that capture. Without it no session carries a pane, and the
-  action answers every pane with `"sessions": []`. That answer is correct, but it is not
-  informative.
+  action lists no session for any pane.
 
 ## Which pane
 
@@ -51,6 +51,31 @@ under `unavailable`, keyed by the field's dotted path. For example:
 - a parent whose adapter has not established that its counts exclude its subagents leaves
   its own counts null.
 
+## Sessions that have ended
+
+A session is often asked for just after its agent's process has ended. Irrlicht therefore
+keeps the last figures of a session that ended in a herdr pane for **10 minutes**, also
+across a restart of its daemon.
+
+- Such an entry has **`ended_at`**, the time Irrlicht saw the session end. The entry of a
+  running session has no such field. `rate_limit` is `null`, because it is not kept.
+- It is listed only while no other session runs in the pane. Once another one was listed
+  there, the ended session does not come back, so its usage cannot be taken for new usage
+  of the next agent in the pane.
+- A session that ended while Irrlicht was not running is not kept.
+
+## When no session is listed
+
+`"sessions": []` comes with the reason, in `unavailable.sessions` at the top level of the
+document:
+
+- **Irrlicht knows of no agent session in this pane.** None ran there, or Irrlicht could not
+  tell that it did: a process that ends about a second after it started can be gone before
+  Irrlicht has found its pane. If another pi is open in the same directory, Irrlicht can
+  then take the short one's session for that pi's, and list it in that pi's pane instead.
+- **The last session in this pane ended at a given time,** more than 10 minutes ago.
+  Irrlicht remembers that for a day.
+
 ## Subagents that have finished
 
 The daemon removes a subagent's session once it is done, but it keeps that subagent's final
@@ -61,6 +86,15 @@ usage (tokens, cost and pricing source), and `subagents[]` still lists it.
   (`claude --continue`) still finds them.
 - **Failed write:** the record is still served, but only until the daemon restarts. The daemon
   logs the failure.
+
+## The same numbers on the pane
+
+With its "Show session state on Herdr panes" permission, Irrlicht also writes the state,
+cost, tokens and quota of a session to the pane, as tokens whose names begin with `irr_`
+([list](https://irrlicht.io/docs/configuration.html#herdr)). They follow the rules of this
+action: a number it would print as `null` is missing there. They are rounded and carry no
+reasons, so use this action when you need the exact numbers. This plugin is not needed for
+the tokens, and the permission is not needed for this plugin.
 
 ## When it fails
 

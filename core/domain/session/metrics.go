@@ -45,14 +45,22 @@ type SessionMetrics struct {
 	// domain model is agnostic to how each adapter represents subagents.
 	OpenSubagents int `json:"open_subagents,omitempty"`
 
-	// BillingArrangement is who the transcript shows paying for the session's
-	// current model: one of the BillingArrangement* constants, or "" when it
-	// shows nothing (issue #2011). Only Copilot's parser reports one, and only
+	// BillingArrangement is who is shown to pay for the session's current model:
+	// one of the BillingArrangement* constants, or "" when nothing shows it
+	// (issue #2011). Two parsers report one. Copilot's reports only
 	// BillingArrangementPlanAllowance: its transcript can show that Copilot
-	// charged a request, and cannot name a request it did not charge. So "" is
-	// "not established", never "the user's own key". MergeMetrics drops a Copilot
-	// reading in the pass that turns this to "".
+	// charged a request, and cannot name a request it did not charge. Claude
+	// Code's reports only BillingArrangementBYOK (issue #2369): an API key,
+	// Bedrock or Vertex pays. So "" is "not established", never "the user's own
+	// key". MergeMetrics drops a Copilot reading in the pass that turns this to
+	// "".
 	BillingArrangement string `json:"billing_arrangement,omitempty"`
+
+	// TranscriptProvider is the provider that the session's own transcript names
+	// for its current model: a Provider* constant, ProviderOther, or "" when it
+	// names none (issue #2396). Only Pi's parser reports it. A reading of any
+	// other provider does not fit the session (ReadingFits).
+	TranscriptProvider string `json:"transcript_provider,omitempty"`
 
 	// PendingBackgroundAgentCount is Claude Code's own last-reported count of
 	// still-running background subagents (Agent-tool launches), read from the
@@ -293,10 +301,22 @@ type SessionMetrics struct {
 	// transcript during metrics parsing. Used to avoid a separate file read.
 	LastCWD string `json:"-"` // transient — not persisted in session JSON
 
+	// PassCWDs is the last tailer pass's tailer.SessionMetrics field of the
+	// same name: every directory the pass's lines named. Transient, and read
+	// only by the numbers-only gate (#2372).
+	PassCWDs []string `json:"-"`
+
 	// LastAssistantText is the text content of the most recent assistant
 	// message, truncated to ~200 characters. Used to surface the question
 	// or request when the session is in the waiting state.
 	LastAssistantText string `json:"last_assistant_text,omitempty"`
+
+	// LastTextAsks stands in for LastAssistantText in a numbers-only session
+	// (#2372): whether that text, dropped by DropText, read as waiting for the
+	// user (ProseIndicatesWaiting). Nil means the text was not dropped. It has
+	// a real JSON tag because a pass that reads no transcript is classified
+	// from the stored session.
+	LastTextAsks *bool `json:"last_text_asks,omitempty"`
 
 	// TaskSummary is a human-readable one-line description of what the
 	// session's current task is about (issue #738). The irrlicht-summary agent
@@ -565,6 +585,12 @@ type SessionMetrics struct {
 	// not possible — insufficient history, flat or decreasing burn rate,
 	// or the projected ETA exceeds the window's ResetsAt.
 	RateLimitForecastEta *int64 `json:"rate_limit_forecast_eta,omitempty"`
+
+	// ModelLimits are the weekly limits the account in RateLimit has for this
+	// session's own model (issue #2410), nil for none. No transcript has them: a
+	// sweep puts them here (SessionDetector.SetModelLimits), and a pass keeps them
+	// while the model is the same (carryForwardModelLimits).
+	ModelLimits []ModelLimit `json:"model_limits,omitempty"`
 
 	// TaskEstimate is the agent's self-reported task progress, parsed from
 	// the most recent in-band marker in its transcript (issue #558). Nil

@@ -19,8 +19,8 @@
 # Every row drives the real tools/mutate.sh through tools/lib/mutation-assert.sh,
 # which owns the stale-anchor guard and the byte-for-byte restore. Each row
 # re-runs the whole lock test (about 30 s on the Factory host), so the rows
-# are split over four files of at most eight rows each, to fit one
-# `tools/preflight.sh --only tools --budget 560` call apiece:
+# are split over four files of at most eight rows each, to fit one 600 s
+# foreground call apiece:
 # gate-ledger-{record,keys,sets,reads}-mutations_test.sh.
 set -uo pipefail
 

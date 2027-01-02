@@ -11,6 +11,18 @@
     "by adapter or model. The pseudo-adapter holding the consent row is",
     "'zai-account-api'.",
     "",
+    "Issue #2396: a Pi session binds by the provider 'zai' that its own",
+    "transcript names, and its key is the one in Pi's auth.json. That file has a",
+    "consent row of its own, 'zai-account-api-pi'. Pi 1.12.0 was run with a",
+    "made-up key against a loopback stand-in (2027-01-02): it writes the provider",
+    "into every model_change and answer, and sends the key as a Bearer token to",
+    "/api/coding/paas/v4.",
+    "",
+    "Live probe of Pi's key blocked on 2027-01-02: nobody working on #2396 had a",
+    "plan. Command: PI_PROVIDER=zai go test -tags live_probe ./core/cmd/irrlichd/",
+    "-run TestLiveProbe_PiPlanQuota -v",
+    "A blocked probe says nothing about what the route returns.",
+    "",
     "The coding plan is a separate product from Z.ai's general API",
     "(/api/paas/v4, prepaid bundles). Nothing here reads that product. China",
     "region (open.bigmodel.cn) and team scope are not covered."
@@ -38,10 +50,16 @@
         "core/application/services/zaiaccountsweep_test.go",
         "core/cmd/irrlichd/zaiaccountapi_effects_test.go",
         "core/adapters/inbound/agents/processlifecycle/endpoint_route_claudecode_test.go",
-        "core/domain/session/rate_limit_provider_test.go"
+        "core/domain/session/rate_limit_provider_test.go",
+        "core/adapters/inbound/agents/pi/login_test.go",
+        "core/adapters/inbound/agents/pi/provider_test.go",
+        "core/adapters/outbound/routedkey/login_test.go",
+        "core/application/services/routedloginsweep_test.go",
+        "core/cmd/irrlichd/piplanquota_e2e_test.go"
       ],
       "mutation_fixtures": [
-        "tools/lib/zai-coding-plan-mutations_test.sh"
+        "tools/lib/zai-coding-plan-mutations_test.sh",
+        "tools/lib/pi-plan-quota-mutations_test.sh"
       ]
     }
   },
@@ -54,6 +72,11 @@
     {
       "kind": "file",
       "location": "the Claude Code settings file that set the session's observed api.z.ai route: env.ANTHROPIC_AUTH_TOKEN, else env.ANTHROPIC_API_KEY, read only while that file still names api.z.ai",
+      "format": "json"
+    },
+    {
+      "kind": "file",
+      "location": "Pi's auth.json in the agent directory that holds the session: the key of its 'zai' entry, for a session whose transcript names the provider zai; not read when models.json beside it sends zai to another address",
       "format": "json"
     }
   ],
@@ -91,7 +114,7 @@
     "quota_windows": {
       "claim": "live-verified",
       "evidence": ["zai-live-probe-2026-11-21", "zai-quota-response-fixtures"],
-      "note": "Two CREDIT_LIMIT windows, measured in credits: unit 3 number 5 (five hours, reset five hours after first use, absent before it) and unit 6 number 1 (one week, reset seven days after the subscription began). usage is the limit and currentValue the amount used; remaining is not usage minus currentValue and is taken as reported; percentage is an integer that rounds up."
+      "note": "Two CREDIT_LIMIT windows, measured in credits: unit 3 number 5 (five hours, reset five hours after first use, absent before it) and unit 6 number 1 (one week, reset seven days after the subscription began). usage is the limit and currentValue the amount used; remaining is not usage minus currentValue and is taken as reported; percentage is an integer that rounds up. Seen with the key of a Claude Code settings file. With the key that Pi stores, the same answer reaches GET /api/v1/sessions over a loopback stand-in only, so for Pi sessions this is fixture-verified."
     },
     "balance": {
       "claim": "unassessed",

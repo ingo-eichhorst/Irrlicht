@@ -61,9 +61,9 @@
 # away. README read `8.1/10` while the scan returned `7.9/10` — four months
 # wrong, and green about it until #1647 made the failure loud.
 #
-# The fix is codescene-badge.yml's shape: build a shields.io ENDPOINT payload
-# and PATCH it into the gist README already reads its Coverage and CodeScene
-# badges from. Nothing is committed, so nothing can be refused.
+# The fix is the other gist badges' shape: build a shields.io ENDPOINT payload
+# and PATCH it into the gist README already reads its Coverage badge from.
+# Nothing is committed, so nothing can be refused.
 #
 # The obligations, in order. A-group is #1644's, unchanged in kind; B-group is
 # #1644's extract obligations adapted to a step that builds a payload instead
@@ -323,8 +323,8 @@ STUB
 }
 
 # The `curl` stub. This is the ONLY thing standing between this file and a
-# write to the live badges gist — the one the README's Coverage and CodeScene
-# badges render from right now — so it is a shell FUNCTION shadowing the real
+# write to the live badges gist — the one the README's Coverage and ARS badges
+# render from right now — so it is a shell FUNCTION shadowing the real
 # binary rather than a PATH shim that a body could route around, and it
 # records every call it received. `.curl-calls` existing at all is the witness
 # that the request was attempted; its ABSENCE is what the refusal arms assert,
