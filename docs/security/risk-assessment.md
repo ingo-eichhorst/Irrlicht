@@ -184,18 +184,22 @@ L low, I high.
   |---|---|---|
   | Codex `auth.json` | `auth_mode` and `tokens.account_id` only (`core/adapters/inbound/agents/codex/account.go:23`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/codex/account_test.go:167`) | Naming the account a quota belongs to |
   | `~/.claude.json` | Account id and plan type only (`core/adapters/inbound/agents/claudecode/account.go:26`; `TestAccountReader_AllowlistKeepsOnlyTheNamedFields`, `core/adapters/inbound/agents/claudecode/account_test.go:74`) | The same |
-  | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:395`) | The same |
-  | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:433`) | The same |
+  | Pi `auth.json` | Entry type and account id (`core/application/services/quotainherit.go:400`) | The same |
+  | OpenCode `auth.json` | Entry type, and the account id claim inside the access token; the token is decoded and dropped (`core/application/services/quotainherit.go:438`) | The same |
   | Muse `auth.json` or Keychain item | The OAuth token (`core/adapters/outbound/museaccountapi/credential_keychain_darwin.go:59`) | Sent to `api.meta.ai` |
-  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:226`) | Sent to `api.z.ai` |
+  | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:240`) | Sent to `api.z.ai` |
   | Claude Code settings file that routes to MiniMax | The MiniMax plan key (the same code) | Sent to `api.minimax.io` or `api.minimax.cn`, whichever the file and the route both name |
   | Claude Code settings file that routes to Kimi | The Kimi key (the same code) | Sent to `api.kimi.com` or `api.kimi.ai`, whichever the file and the route both name |
+  | Pi `auth.json`, the `zai` entry of a session on that provider | The Z.ai key (`core/adapters/inbound/agents/pi/login.go:106`) | Sent to `api.z.ai` |
+  | Pi `auth.json`, the `kimi-coding` entry of a session on that provider | The Kimi key, or the access token of a sign-in (the same code) | Sent to `api.kimi.com` |
+  | Pi `models.json` | The addresses of those two providers, and whether a header replaces the login (`core/adapters/inbound/agents/pi/login.go:164`) | Deciding that the login is not sent: it is used somewhere else |
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
   | The GitHub CLI, by running `gh auth token --hostname github.com` | The GitHub login it stores (`core/adapters/outbound/copilotaccountapi/ghlogin.go:109`) | Sent to `api.github.com` |
 
-- The last eight each have their own permission. Two of them can only be granted
+- Each credential from the Muse one down has its own permission. Those of Pi's two
+  logins also cover its `models.json`. Two of them can only be granted
   by a person: the Copilot one
   (`core/adapters/outbound/copilotaccountapi/permission.go:53`;
   `TestCopilotPlan_GrantAllGrantsNothing`,
@@ -567,6 +571,8 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
 `core/adapters/outbound/kimiaccountapi/permission.go:35`,
+for the two plans on Pi `core/adapters/outbound/zaiaccountapi/permission_pi.go:35`
+and `core/adapters/outbound/kimiaccountapi/permission_pi.go:37`,
 `core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 
