@@ -65,6 +65,14 @@ func (cm *CapacityManager) PricedCostFromBreakdown(b TokenBreakdown) (float64, b
 	return cost / 1_000_000, true
 }
 
+// LacksCacheWritePrice reports whether the price table has the model but names no
+// rate for its cache writes. What PricedCostUSD and PricedCostFromBreakdown
+// return for such a model leaves its cache writes out.
+func (cm *CapacityManager) LacksCacheWritePrice(model string) bool {
+	p := cm.GetModelCapacity(model).Pricing
+	return p != nil && p.CacheCreationUnpriced
+}
+
 // PriceTableSource names the price table this manager prices from, for a
 // cost's provenance (#2061): "litellm@<date>", the date being the table's
 // own LastUpdated stamp (parseLiteLLMData sets it to the day the table was

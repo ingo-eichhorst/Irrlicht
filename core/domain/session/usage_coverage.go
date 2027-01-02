@@ -85,6 +85,10 @@ func (c *UsageCoverage) ObservesAll() bool {
 // price table (#2061).
 const PricingSourceProviderReported = "provider-reported"
 
+// UnpricedCacheWrites follows a model's name in SessionMetrics.UnpricedModels
+// when only its cache writes have no price (#2374).
+const UnpricedCacheWrites = " (cache writes)"
+
 // PricingSourceSeparator joins the parts of a PricingSource that names more
 // than one source.
 const PricingSourceSeparator = "+"

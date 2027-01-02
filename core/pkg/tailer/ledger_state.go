@@ -22,6 +22,10 @@ type ParserLedger struct {
 	// paying for the session (issue #2369). A ledger written before this field
 	// restores as false until an answer or a statusline shows it again.
 	OffPlan bool `json:"off_plan,omitempty"`
+	// TokenTypes are the token types the Codex parser counted in all the usage up
+	// to CumCursor (issue #2374), empty when it can vouch for none. nil in a
+	// ledger written before this field.
+	TokenTypes []session.TokenType `json:"token_types,omitzero"`
 }
 
 // BillingEvidence is a session-wide charge counter as last read, and what has

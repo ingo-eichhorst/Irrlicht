@@ -24,6 +24,9 @@ type ModelPricing struct {
 	// (~2× the 5m rate per Anthropic docs).
 	// Zero means fall back to CacheCreation5mPerMTok or CacheCreationPerMTok.
 	CacheCreation1hPerMTok float64 `json:"cache_creation_1h_per_mtok,omitempty"`
+	// CacheCreationUnpriced says that LiteLLM names no cache-write rate for the
+	// model at all. A rate of 0 that it does name is a price (#2374).
+	CacheCreationUnpriced bool `json:"cache_creation_unpriced,omitempty"`
 }
 
 // ModelCapacity represents the capacity configuration for a specific model.

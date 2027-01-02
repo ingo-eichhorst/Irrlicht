@@ -18,6 +18,8 @@ type Parser struct {
 	// cursor tracks the last committed cumulative total from total_token_usage.
 	// Deltas (current − cursor) are emitted as PerTurnContribution.
 	cursor tailer.UsageBreakdown
+	// gaps is what the usage read so far did not count (usage_coverage.go).
+	gaps usageGaps
 }
 
 // ParseLine parses a Codex JSONL line into a normalized ParsedEvent.
@@ -56,6 +58,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	ev.ModelName, ev.ContextWindow, ev.Tokens, cumBreakdown = extractCodexMetadata(raw)
 
 	applyCodexRateLimit(eventType, raw, ev)
+	p.gaps.note(raw, ev.Tokens, cumBreakdown)
 	p.applyCumulativeContribution(cumBreakdown, ev)
 
 	// Map event types to normalized forms.

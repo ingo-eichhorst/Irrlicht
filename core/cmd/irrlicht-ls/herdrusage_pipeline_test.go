@@ -41,11 +41,16 @@ func TestHerdrUsage_PipelineKeepsUnknownsNull(t *testing.T) {
 	t.Run("a priced session shows its cost and names the table", p.checkPricedSession)
 	t.Run("an unpriced model makes the cost null, not the priced part", p.checkUnpricedModel)
 	t.Run("a provider-cost turn makes the tokens null, keeps its cost", p.checkProviderCostTurn)
+	// Here and not in a test of their own, because the price table is read once
+	// per process.
+	for name, check := range codexPipelineChecks {
+		t.Run("codex: "+name, func(t *testing.T) { check(t, p) })
+	}
 }
 
 // usagePipeline is the daemon-side path under test: a metrics adapter over
-// scriptedUsageParser, pricing from a dated one-model table, its transcripts
-// and ledgers under home.
+// scriptedUsageParser and the Codex adapter's own parser, pricing from a dated
+// table, its transcripts and ledgers under home.
 type usagePipeline struct {
 	home      string
 	collector *metrics.Adapter
@@ -54,23 +59,27 @@ type usagePipeline struct {
 func newUsagePipeline(t *testing.T) *usagePipeline {
 	home := t.TempDir()
 	t.Setenv("HOME", home) // the metrics adapter's ledgers live under HOME
-	// A dated one-model price table. capacity.DefaultCapacityManager reads it
+	// A dated price table. capacity.DefaultCapacityManager reads it
 	// once per process, so nothing else in this package may price first.
 	priceTable := filepath.Join(home, "prices.json")
 	if err := os.WriteFile(priceTable, []byte(`{"fetched_at":"2026-11-20T00:00:00Z","config":{"version":"remote-v2",
 		"last_updated":"2026-11-20","models":{"claude-sonnet-4-5":{"context_window":200000,
-		"pricing":{"input_per_mtok":3,"output_per_mtok":15,"cache_read_per_mtok":0.3,"cache_creation_per_mtok":3.75}}}}}`), 0o644); err != nil {
+		"pricing":{"input_per_mtok":3,"output_per_mtok":15,"cache_read_per_mtok":0.3,"cache_creation_per_mtok":3.75}},
+		"gpt-writes-priced":{"context_window":200000,
+		"pricing":{"input_per_mtok":5,"output_per_mtok":30,"cache_read_per_mtok":0.5,"cache_creation_per_mtok":6.25}},
+		"gpt-writes-free":{"context_window":200000,
+		"pricing":{"input_per_mtok":5,"output_per_mtok":30,"cache_read_per_mtok":0.5,"cache_creation_per_mtok":0}},
+		"gpt-writes-unpriced":{"context_window":200000,
+		"pricing":{"input_per_mtok":5,"output_per_mtok":30,"cache_read_per_mtok":0.5,"cache_creation_per_mtok":0,
+		"cache_creation_unpriced":true}}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("IRRLICHT_MODEL_CAPACITY_CACHE", priceTable)
 
-	collector := metrics.New(metrics.Registry{
-		Parsers: map[string]agents.ParserFactory{"scripted": func() tailer.TranscriptParser { return scriptedUsageParser{} }},
-		UsageCoverage: map[string]*session.UsageCoverage{"scripted": {
-			TokenTypes: session.TokenTypes(), ExcludesSubagents: true,
-		}},
-		FallbackName: "scripted",
-	})
+	parsers, coverages := agents.Parsers(agents.All()), agents.UsageCoverages(agents.All())
+	parsers["scripted"] = func() tailer.TranscriptParser { return scriptedUsageParser{} }
+	coverages["scripted"] = &session.UsageCoverage{TokenTypes: session.TokenTypes(), ExcludesSubagents: true}
+	collector := metrics.New(metrics.Registry{Parsers: parsers, UsageCoverage: coverages, FallbackName: "scripted"})
 	return &usagePipeline{home: home, collector: collector}
 }
 
@@ -78,10 +87,16 @@ func newUsagePipeline(t *testing.T) *usagePipeline {
 // pane w1:p1, and returns the usage document's one session.
 func (p *usagePipeline) answer(t *testing.T, name string, lines ...string) map[string]any {
 	t.Helper()
+	return p.answerFor(t, "scripted", name, lines...)
+}
+
+// answerFor is answer for a session of adapter.
+func (p *usagePipeline) answerFor(t *testing.T, adapter, name string, lines ...string) map[string]any {
+	t.Helper()
 	state := &session.SessionState{
-		SessionID: name, State: session.StateWorking, Adapter: "scripted",
+		SessionID: name, State: session.StateWorking, Adapter: adapter,
 		Launcher: &session.Launcher{HerdrPaneID: "w1:p1"},
-		Metrics:  session.MergeMetrics(p.computeMetrics(t, name, lines), &session.SessionMetrics{LastEventType: "user"}),
+		Metrics:  session.MergeMetrics(p.computeMetrics(t, adapter, name, lines), &session.SessionMetrics{LastEventType: "user"}),
 	}
 	served, err := json.Marshal(map[string]any{"groups": session.BuildDashboard([]*session.SessionState{state})})
 	if err != nil {
@@ -92,7 +107,7 @@ func (p *usagePipeline) answer(t *testing.T, name string, lines ...string) map[s
 
 // computeMetrics writes the lines as a transcript and runs the metrics
 // adapter over it.
-func (p *usagePipeline) computeMetrics(t *testing.T, name string, lines []string) *session.SessionMetrics {
+func (p *usagePipeline) computeMetrics(t *testing.T, adapter, name string, lines []string) *session.SessionMetrics {
 	t.Helper()
 	path := filepath.Join(p.home, name+".jsonl")
 	body := ""
@@ -102,7 +117,7 @@ func (p *usagePipeline) computeMetrics(t *testing.T, name string, lines []string
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := p.collector.ComputeMetrics(path, "scripted")
+	fresh, err := p.collector.ComputeMetrics(path, adapter)
 	if err != nil || fresh == nil {
 		t.Fatalf("ComputeMetrics = (%v, %v)", fresh, err)
 	}

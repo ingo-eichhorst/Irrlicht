@@ -130,6 +130,16 @@ func billingArrangement(p tailer.TranscriptParser) string {
 	return ""
 }
 
+// sessionUsageCoverage is what the live parser says its session's usage counts
+// (agent.UsageCoverer, issue #2374), nil for an adapter whose declaration holds
+// for every session.
+func sessionUsageCoverage(p tailer.TranscriptParser) *session.UsageCoverage {
+	if uc, ok := p.(agent.UsageCoverer); ok {
+		return uc.UsageCoverage()
+	}
+	return nil
+}
+
 // ComputeMetrics analyses the transcript at transcriptPath and returns session metrics.
 // The adapter parameter selects the correct transcript parser.
 // Returns (nil, nil) when the transcript doesn't exist yet or yields no data.
@@ -181,6 +191,7 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	result := a.converter.Convert(m)
 	result.OpenSubagents = a.countOpenSubagents(adapter, m, lt.p)
 	result.BillingArrangement = billingArrangement(lt.p)
+	result.UsageCoverage = sessionUsageCoverage(lt.p)
 	if m.RateLimit != nil {
 		result.RateLimit = RateLimitToDomain(m.RateLimit)
 		history := tailerRateLimitHistoryToDomain(m.RateLimitHistory)
@@ -213,7 +224,8 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 //
 // A coverage the metrics path already set is kept: opencode's 2.x store path
 // declares its own (opencode/metrics_v2.go), because what it counts differs
-// from the same adapter's 1.x path.
+// from the same adapter's 1.x path, and so does a parser that is an
+// agent.UsageCoverer.
 func (a *Adapter) stampUsageCoverage(m *session.SessionMetrics, adapter string) {
 	if m == nil || m.UsageCoverage != nil {
 		return

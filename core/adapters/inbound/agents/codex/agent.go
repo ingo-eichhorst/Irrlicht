@@ -59,6 +59,7 @@ func Agent() agent.Agent {
 			ClientPIDs: ClientPIDs,
 		},
 		Source: Source(),
+		Usage:  usageCoverage(),
 		Permissions: []agent.Permission{
 			{
 				Key:             PermissionKeyTranscripts,
