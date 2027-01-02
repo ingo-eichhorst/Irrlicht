@@ -453,6 +453,12 @@ extension SessionManager {
         offlineDaemons.merging(relayDaemons) { _, connected in connected }
     }
 
+    /// The relay for the History view (#2385), nil without one in the settings.
+    var historyRelay: HistoryRelay? {
+        guard useRelayServer, !relayServerURL.isEmpty else { return nil }
+        return HistoryRelay(address: relayServerURL, connected: relayConnectionState == .connected, machines: daemonLabels)
+    }
+
     /// The name to show for one daemon, falling back to its bare id.
     ///
     /// Spelled as the chain rather than as `daemonLabels[id] ?? id`: the map

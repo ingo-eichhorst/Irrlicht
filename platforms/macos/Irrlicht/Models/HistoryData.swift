@@ -23,9 +23,11 @@ struct HistoryResponse: Codable {
     /// `total` at the API token price (#2369); only with `cost_basis=plan` and a
     /// known plan price.
     var apiTotal: Double? = nil
+    /// Only in a sum over machines (#2385), which the app makes itself.
+    var machines: [HistoryMachinePart]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case range, chart, group, start, end, total, series, scope
+        case range, chart, group, start, end, total, series, scope, machines
         case bucketSeconds = "bucket_seconds"
         case bucketStarts = "bucket_starts"
         case topContributors = "top_contributors"
@@ -187,6 +189,23 @@ enum HistoryRange: String, CaseIterable, Identifiable {
         }
         return items
     }
+
+    /// The request that the daemon and the relay both get (#2385): the same as
+    /// `queryItems`, with the window in seconds and without what only the daemon can
+    /// answer. nil for a custom range that is not set yet.
+    func machineItems(chart: HistoryChart, group: HistoryGroup, scope: HistoryScope?, customStart: Int64?, customEnd: Int64?,
+                      now: Date = Date()) -> [URLQueryItem]? {
+        let nowSeconds = Int64(now.timeIntervalSince1970)
+        let window = HistoryMachines.trailingDays[rawValue].map { (start: nowSeconds - $0 * 86_400, end: nowSeconds) }
+        guard let start = window?.start ?? customStart, let end = window?.end ?? customEnd else { return nil }
+        var items = [
+            URLQueryItem(name: "by_machine", value: "1"),
+            URLQueryItem(name: "chart", value: chart.rawValue), URLQueryItem(name: "group", value: group.rawValue),
+            URLQueryItem(name: "start", value: String(start)), URLQueryItem(name: "end", value: String(end)),
+        ]
+        if let scope { items.append(URLQueryItem(name: "scope", value: scope.query)) }
+        return items
+    }
 }
 
 /// Token kind for the `token_type` group axis and its band labels in the
@@ -239,6 +258,9 @@ enum HistoryChart: String, CaseIterable, Identifiable {
     /// True for the charts that measure USD, and so follow the "Cost of
     /// subscription sessions" setting (#2369).
     var followsCostBasis: Bool { [.cost, .models, .providers, .yieldRatio].contains(self) }
+
+    /// True for the charts that can be added up over machines (#2385).
+    var addsUpOverMachines: Bool { [.cost, .tokens, .co2, .models, .providers].contains(self) }
 
     /// What the setting adds to a request for this chart.
     func costBasisItems(_ basis: PlanCost.Basis) -> [URLQueryItem] {
