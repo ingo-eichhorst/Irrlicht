@@ -30,7 +30,8 @@ import (
 // coding-plan quotas, issue #2010; the Kimi Code plan quota, issue #2367;
 // DeepSeek's prepaid balance and OpenRouter's credits, issue #2009 — each
 // covers the key from the settings file that routed a session to the provider,
-// plus the egress to that provider), and Mistral Vibe's
+// plus the egress to that provider) and one per login of those providers that an
+// agent stores itself (Pi's for Z.ai and Kimi, issue #2396), and Mistral Vibe's
 // browser-session permission (issue #2012 — the Chrome cookie and Keychain
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
@@ -62,7 +63,7 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 		claudecode.AccountPermissionDeclaration(),
 		workerlist.PermissionDeclaration(fx.StartWorkerlist, fx.StopWorkerlist))
 	for _, api := range fx.RoutedAccounts {
-		catalog = append(catalog, api.provider.declaration(api.Start, api.Stop))
+		catalog = append(catalog, api.provider.declarations(api.Start, api.Stop)...)
 	}
 	return append(catalog,
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
@@ -82,8 +83,8 @@ type consentEffects struct {
 	StartGastown, StopGastown               func() error
 	StartMuseAccountAPI, StopMuseAccountAPI func() error
 	StartWorkerlist, StopWorkerlist         func() error
-	// RoutedAccounts carries one entry, and so one consent row, per routed
-	// provider.
+	// RoutedAccounts carries one entry per routed provider, and so its consent
+	// rows (routedAccountProvider.declarations).
 	RoutedAccounts []routedAccountAPI
 	// Mistral Vibe's browser-session permission (mistralvibe_effects.go).
 	StartMistralVibe, StopMistralVibe func() error

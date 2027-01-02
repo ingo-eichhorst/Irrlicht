@@ -82,7 +82,7 @@ Event types are the `event_type` field in `events.log`.
 | Event | Logged | Where in the code |
 |---|---|---|
 | The Muse credential cannot be read | `permissions`, with the reason | `core/cmd/irrlichd/museaccountapi_effects.go:114` |
-| No current Meta, Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:256` |
+| No current Meta, Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter reading, whatever the cause | With the reason | `core/application/services/museaccountsweep.go:174`, `core/application/services/routedaccountsweep.go:306` |
 | No current Mistral reading, for example a refused Keychain dialog | Once per run of failures, not on every try | `core/application/services/mistralvibesweep.go:207` |
 | No current Copilot reading, for example no login in `gh`, or a plan that is not shown | Once per run of failures and per grant. A refused answer is logged even inside a run of failed requests. | `core/application/services/copilotaccountsweep.go:179` |
 | No current Antigravity reading, for example `agy` is missing or not signed in | Once per run of failures and per grant, for the Gemini models and for the Claude and GPT models apart. Nothing that `agy` printed is logged. | `core/application/services/antigravityusagesweep.go:252` |

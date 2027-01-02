@@ -13,7 +13,7 @@ var minimaxAccountProvider = routedAccountProvider{
 	permission:   minimaxaccountapi.Name,
 	declaration:  minimaxaccountapi.PermissionDeclaration,
 	destinations: minimaxaccountapi.Destinations(),
-	newReader: func(read routedkey.EnvFileReader) (services.RoutedCredentialReader, error) {
+	newReader: func(read routedkey.EnvFileReader) (*routedkey.Reader, error) {
 		return routedkey.NewReader(minimaxaccountapi.KeyProvider, read)
 	},
 	newSweeper: services.NewMinimaxAccountSweeper,

@@ -1096,6 +1096,11 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
             <td><code>plan-allowance</code> while the transcript shows that the provider charged its plan for the model in use. Copilot CLI sessions only, and only there does the Copilot plan appear in <code>rate_limit</code>. <code>byok</code> on a Claude Code session once something shows that an API key, Bedrock or Vertex pays instead of the subscription. Absent when nothing shows it, which does not mean that somebody else paid</td>
           </tr>
           <tr>
+            <td><code>transcript_provider</code></td>
+            <td>string</td>
+            <td>Whose quota the session can show, by the model provider that its own transcript names. Pi sessions only: <code>zai</code> for Pi&rsquo;s <code>zai</code>, <code>kimi</code> for <code>kimi-coding</code>, <code>openai</code> for <code>openai-codex</code>, and <code>other</code> for every other one, also for Pi&rsquo;s <code>openai</code>. A <code>rate_limit</code> of any other provider is not shown on the session. Absent when the transcript names none</td>
+          </tr>
+          <tr>
             <td><code>rate_limit_forecast_eta</code></td>
             <td>int64</td>
             <td>Projected unix-seconds time at which the most imminent rate-limit window reaches 100%; absent when no forecast is possible</td>

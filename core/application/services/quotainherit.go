@@ -283,6 +283,11 @@ func applyDonors(sessions []*session.SessionState, home string, donors map[strin
 			if d.accountID != key.AccountID {
 				continue
 			}
+			// auth.json says which logins exist, not which one the session uses:
+			// a Pi session on another provider keeps its Codex login.
+			if !session.ReadingFits(d.snapshot, s.Metrics) {
+				continue
+			}
 			if s.Metrics == nil {
 				s.Metrics = &session.SessionMetrics{}
 			}

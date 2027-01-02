@@ -126,13 +126,14 @@ Adjacent hardcoded list: `isPermissionGatedEditTool` (`metrics_predicates.go`) m
 | `TranscriptParser` (required) | all |
 | `RawLineParser` | aider |
 | `idleFlusher` | aider, kiro-ide (not a turn flush: it re-reads `session.json` so a status change with no new row still lands) |
-| `rotationResetter` (`ResetForRotation`) | vibe |
+| `rotationResetter` (`ResetForRotation`) | vibe, pi |
 | `queuedTurnSplitter` | vibe |
 | `TranscriptPathAware` | vibe, kiro-cli, antigravity, kiro-ide |
 | `pendingContributor` | claude-code |
-| `ParserStateProvider` | claude-code, codex, dsh, vibe (3.x token cursor) |
+| `ParserStateProvider` | claude-code, codex, dsh, vibe (3.x token cursor), pi (provider of the last answer) |
 | `ReplayStoreStager` | antigravity, kiro-ide |
 | `SubagentCounter` | claude-code, copilot |
+| `ProviderEvidencer` | pi (the `provider` of `model_change` and of each answer binds the Z.ai and Kimi plan quota, #2396) |
 
 `core/pkg/tailer/parser.go:316-439`.
 

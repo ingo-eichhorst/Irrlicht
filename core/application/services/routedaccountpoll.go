@@ -101,6 +101,10 @@ type routedPoll struct {
 	granted   func() bool
 	sessionID string
 	cred      routedkey.Credential
+	// ownLogin says that cred is an agent's own login. Once the provider refuses
+	// it, its last reading is not shown any more (#2396). A settings file's key
+	// keeps it, marked (#2010).
+	ownLogin bool
 	// polled, when set, is told every poll key used, so the sweep can forget
 	// the ones no session uses any more.
 	polled func(AccountQuotaKey)
@@ -112,7 +116,8 @@ type routedPoll struct {
 // error and a zero Observation, also when the permission goes away while the
 // request runs. A failure after an earlier success returns that observation,
 // marked Stale, with the error on the attempt that failed and nil while the
-// poller backs off.
+// poller backs off; not so for a refused login of an agent (ownLogin), which has
+// no value any more.
 func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observation, error) {
 	if p.cred.Fingerprint == "" || p.cred.Key.IsZero() {
 		return Observation{}, fmt.Errorf("services: polling the %s needs a resolved credential", p.account.label)
@@ -142,6 +147,11 @@ func (p routedPoll) observe(ctx context.Context, d routedDestination) (Observati
 			return obs, fmt.Errorf("services: %s not available: %s", p.account.label, obs.FailureReason)
 		}
 		return obs, fmt.Errorf("services: %s not available yet", p.account.label)
+	}
+	// RefusedAt and not FailureReason: a network error after the refusal does not
+	// make the login a good one again.
+	if p.ownLogin && !obs.RefusedAt.IsZero() {
+		return Observation{FailureReason: obs.FailureReason, LastAttempt: obs.LastAttempt, RefusedAt: obs.RefusedAt}, fmt.Errorf("services: %s not available: %s", p.account.label, outbound.QuotaFailureAuthRejected)
 	}
 	return obs, err
 }

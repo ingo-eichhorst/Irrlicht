@@ -52,3 +52,46 @@ func TestAllowanceCovers(t *testing.T) {
 		}
 	}
 }
+
+// TestReadingFits drives both reasons for a reading to leave a session, and the
+// case of neither: an agent that reports nothing keeps what its producer wrote.
+func TestReadingFits(t *testing.T) {
+	zai := &RateLimitSnapshot{Provider: ProviderZai}
+	copilot := copilotAllowance(RateLimitWindow{Measure: MeasureAICredits, LimitKind: LimitKindAllowance})
+	on := func(provider string) *SessionMetrics { return &SessionMetrics{TranscriptProvider: provider} }
+	for name, tc := range map[string]struct {
+		snap *RateLimitSnapshot
+		m    *SessionMetrics
+		want bool
+	}{
+		"no reading":                              {nil, on(ProviderOther), true},
+		"a session without metrics":               {zai, nil, true},
+		"a transcript that names no provider":     {zai, on(""), true},
+		"the provider the transcript names":       {zai, on(ProviderZai), true},
+		"another provider":                        {zai, on(ProviderOpenAI), false},
+		"a provider without a name here":          {zai, on(ProviderOther), false},
+		"a reading that names no provider":        {&RateLimitSnapshot{}, on(ProviderZai), false},
+		"Copilot without evidence of who paid":    {copilot, on(""), false},
+		"Copilot on a session that Copilot bills": {copilot, &SessionMetrics{BillingArrangement: BillingArrangementPlanAllowance}, true},
+	} {
+		if got := ReadingFits(tc.snap, tc.m); got != tc.want {
+			t.Errorf("%s: ReadingFits = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// A transcript pass that finds the session on another provider takes the reading
+// away, with its forecast. A pass on the same provider keeps both.
+func TestMergeMetrics_AReadingGoesWithItsProvider(t *testing.T) {
+	eta := int64(1)
+	old := &SessionMetrics{TranscriptProvider: ProviderZai, RateLimit: &RateLimitSnapshot{Provider: ProviderZai}, RateLimitForecastEta: &eta}
+	for provider, kept := range map[string]bool{ProviderZai: true, ProviderOther: false, ProviderOpenAI: false} {
+		m := MergeMetrics(&SessionMetrics{TranscriptProvider: provider}, old)
+		if got := m.RateLimit != nil && m.RateLimitForecastEta != nil; got != kept {
+			t.Errorf("moved to %s: reading kept = %v, want %v", provider, got, kept)
+		}
+		if m.TranscriptProvider != provider {
+			t.Errorf("the merge lost the provider %s: %q", provider, m.TranscriptProvider)
+		}
+	}
+}

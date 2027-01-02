@@ -77,6 +77,7 @@ var keptStrings = []string{
 	"Metrics.TaskEstimate.Source",
 	"Metrics.Tasks.ID",
 	"Metrics.Tasks.Status",
+	"Metrics.TranscriptProvider", // one of the Provider constants, never the transcript's own word
 	"Metrics.UnpricedModels",
 	"Metrics.UsageCoverage.TokenTypes",
 	"Model",

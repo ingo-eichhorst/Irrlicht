@@ -27,6 +27,7 @@ var keptLedgerStrings = []string{
 	"ModelName",
 	"OpenBackgroundAgents",
 	"ParserState.LastRequestID",
+	"ParserState.Provider", // one of the session.Provider constants, never the transcript's own word
 	"ParserState.UnsupportedFormatVersion",
 	"PendingBashPolls",
 	"PendingBashPolls.key",

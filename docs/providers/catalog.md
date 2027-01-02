@@ -105,6 +105,24 @@ curl -q -sS --max-time 15 --max-redirs 0 \
 Kimi's pay-as-you-go platform is a separate product on other hosts
 (`api.moonshot.ai`, `api.moonshot.cn`), and its balance is not the plan's quota.
 
+### The Z.ai and Kimi plans on Pi, for #2396
+
+[Pi](https://github.com/earendil-works/pi) has both plans as providers of its
+own, `zai` and `kimi-coding`, so a Pi session needs no changed address. The
+quota addresses and the answers are the ones above. What is new is which session
+gets a reading, and where its login comes from.
+
+| | |
+|---|---|
+| Source, with version | The installed package of Pi 1.12.0, read on 2027-01-02, and one run of it per provider on that day, with made-up logins and a loopback stand-in for the provider |
+| Session | One whose own transcript names the provider. Pi writes `provider` into each `model_change` line and into each answer, and the later one counts. The name of the agent is never enough |
+| Login | The entry of that provider in Pi's `auth.json`. For `zai` an API key. For `kimi-coding` an API key or a sign-in, whose access token is used until the time in `expires`. Irrlicht renews nothing, so an expired sign-in shows no quota until Pi has renewed it |
+| Address | Pi sends `zai` to `https://api.z.ai/api/coding/paas/v4` and `kimi-coding` to `https://api.kimi.com/coding/v1`. When `models.json` names another address for the provider or one of its models, or a header that replaces the login, nothing is sent and no quota is shown. That includes `api.kimi.ai` and the pay-as-you-go path of `api.z.ai` |
+| Seen here | No real answer with a login that Pi stores: nobody here had a plan. This path is `fixture-verified` |
+| Not seen by Irrlicht | An address that a Pi extension sets in its code, and a key given with `--api-key`. The quota shown is then the one of the stored login |
+| Not read | A key that Pi takes from an environment variable or from a command, the provider `zai-coding-cn`, and sessions kept outside the `sessions` folder of Pi's own directory |
+| What would settle it | One run of the test that each manifest names, by a person with the plan |
+
 ### Qwen (Alibaba Cloud Model Studio: Coding Plan, Token Plan)
 
 | | |

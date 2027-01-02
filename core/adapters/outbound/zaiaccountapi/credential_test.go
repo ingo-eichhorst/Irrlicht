@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"irrlicht/core/adapters/inbound/agents/claudesettings"
+	"irrlicht/core/adapters/outbound/routedkey"
 	"irrlicht/core/domain/session"
 )
 
-func newTestReader(t *testing.T) *CredentialReader {
+func newTestReader(t *testing.T) *routedkey.Reader {
 	t.Helper()
-	r, err := NewCredentialReader(claudesettings.ReadEnv)
+	r, err := routedkey.NewReader(KeyProvider, claudesettings.ReadEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestCredentialReader_ReadsTheRouteFilesToken(t *testing.T) {
 // fingerprint identifies a key only inside the process that drew the salt.
 func TestCredentialReader_SaltIsPerInstance(t *testing.T) {
 	a, b := newTestReader(t), newTestReader(t)
-	if a.fingerprint("k") == b.fingerprint("k") {
+	if a.Fingerprint("k") == b.Fingerprint("k") {
 		t.Fatal("two salts produced one fingerprint")
 	}
 }

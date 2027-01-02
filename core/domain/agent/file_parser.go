@@ -101,6 +101,15 @@ type BillingEvidencer interface {
 	BillingArrangement() string
 }
 
+// ProviderEvidencer is an optional refinement on LineParser. An adapter whose
+// transcript names the provider of the session's current model implements it
+// (Pi, issue #2396). The answer is a session.Provider* constant,
+// session.ProviderOther, or "" when nothing names one. It lands on
+// SessionMetrics.TranscriptProvider and on no other signal.
+type ProviderEvidencer interface {
+	TranscriptProvider() string
+}
+
 // QuotaAbsenceObserver is an optional refinement on LineParser for an agent
 // that reports its quota outside the transcript (Claude Code's statusline).
 // ObserveNoQuota is called for a report that came without one.

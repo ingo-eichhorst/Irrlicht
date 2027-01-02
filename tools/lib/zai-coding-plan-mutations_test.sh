@@ -324,8 +324,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S2 reading the key before checking the grant reddens the not-granted test" \
   "$SWEEP_GO" \
-  $'\t\tif !s.deps.Granted() {' \
-  $'\t\t_, _ = s.deps.Credentials.Read(st.Route) // mutated: key read before the grant check (#2010 fixture)\n\t\tif !s.deps.Granted() {' \
+  $'\t\tif !src.granted() {' \
+  $'\t\t_, _ = src.read() // mutated: key read before the grant check (#2010 fixture)\n\t\tif !src.granted() {' \
   "$SERVICES_PKG" \
   "TestZaiAccountSweep_NotGrantedReadsNoKeyAndClears" \
   'without the grant, want 0'
@@ -354,8 +354,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "S5 reading the grant once per sweep reddens the revoke-mid-sweep test" \
   "$SWEEP_GO" \
-  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !s.deps.Granted() {' \
-  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2010 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !grantedOnce {' \
+  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tsrc, bound := s.binding(st)\n\t\tif !bound {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !src.granted() {' \
+  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2010 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tsrc, bound := s.binding(st)\n\t\tif !bound {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !grantedOnce {' \
   "$SERVICES_PKG" \
   "TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead" \
   'the second session'"'"'s key was read after the permission was revoked'

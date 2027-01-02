@@ -141,6 +141,16 @@ func billingArrangement(p tailer.TranscriptParser) string {
 	return ""
 }
 
+// transcriptProvider is the provider that the live parser's transcript names
+// for the session's current model (agent.ProviderEvidencer, issue #2396), "" for
+// an adapter that reports nothing.
+func transcriptProvider(p tailer.TranscriptParser) string {
+	if pe, ok := p.(agent.ProviderEvidencer); ok {
+		return pe.TranscriptProvider()
+	}
+	return ""
+}
+
 // ComputeMetrics analyses the transcript at transcriptPath and returns session metrics.
 // The adapter parameter selects the correct transcript parser.
 // Returns (nil, nil) when the transcript doesn't exist yet or yields no data.
@@ -192,8 +202,12 @@ func (a *Adapter) ComputeMetrics(transcriptPath, adapter string) (*session.Sessi
 	result := a.converter.Convert(m)
 	result.OpenSubagents = a.countOpenSubagents(adapter, m, lt.p)
 	result.BillingArrangement = billingArrangement(lt.p)
-	if m.RateLimit != nil {
-		result.RateLimit = RateLimitToDomain(m.RateLimit)
+	result.TranscriptProvider = transcriptProvider(lt.p)
+	// The tailer keeps the last snapshot it saw. After Pi has moved on to another
+	// provider that is the one of the provider before, which would also keep the
+	// new provider's reading out (SessionDetector.SetProviderRateLimit).
+	if own := RateLimitToDomain(m.RateLimit); own != nil && session.ReadingFits(own, result) {
+		result.RateLimit = own
 		history := tailerRateLimitHistoryToDomain(m.RateLimitHistory)
 		if eta := session.ForecastCap(history, time.Now()); eta != nil {
 			etaUnix := eta.Unix()

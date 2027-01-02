@@ -320,13 +320,13 @@ func TestParserSeamCensus(t *testing.T) {
 		{"queuedTurnSplitter", func(p any) bool { _, ok := p.(queuedTurnSplitter); return ok },
 			[]string{vibe.AdapterName}},
 		{"rotationResetter (ResetForRotation)", func(p any) bool { _, ok := p.(rotationResetter); return ok },
-			[]string{vibe.AdapterName}},
+			[]string{vibe.AdapterName, pi.AdapterName}},
 		// agent.PendingContributor is the exported public twin of
 		// tailer.pendingContributor, kept in sync at file_parser.go.
 		{"pendingContributor", func(p any) bool { _, ok := p.(agent.PendingContributor); return ok },
 			[]string{claudecode.AdapterName}},
 		{"ParserStateProvider", func(p any) bool { _, ok := p.(tailer.ParserStateProvider); return ok },
-			[]string{claudecode.AdapterName, codex.AdapterName, copilot.AdapterName, dsh.AdapterName, vibe.AdapterName}},
+			[]string{claudecode.AdapterName, codex.AdapterName, copilot.AdapterName, dsh.AdapterName, vibe.AdapterName, pi.AdapterName}},
 		{"TranscriptPathAware", func(p any) bool { _, ok := p.(tailer.TranscriptPathAware); return ok },
 			[]string{kirocli.AdapterName, vibe.AdapterName, antigravity.AdapterName, kiroide.AdapterName}},
 		{"ReplayStoreStager", func(p any) bool { _, ok := p.(tailer.ReplayStoreStager); return ok },
@@ -343,6 +343,11 @@ func TestParserSeamCensus(t *testing.T) {
 		// sessions, so gaining it is a decision, not a side effect (#2011).
 		{"BillingEvidencer", func(p any) bool { _, ok := p.(agent.BillingEvidencer); return ok },
 			[]string{claudecode.AdapterName, copilot.AdapterName}},
+		// agent.ProviderEvidencer — read off the live parser by the metrics
+		// adapter. An adapter gaining it can get the quota of a plan on its
+		// sessions, and loses any reading of another provider (#2396).
+		{"ProviderEvidencer", func(p any) bool { _, ok := p.(agent.ProviderEvidencer); return ok },
+			[]string{pi.AdapterName}},
 		// agent.QuotaAbsenceObserver — told by the metrics adapter when a
 		// statusline comes without a quota (#2369).
 		{"QuotaAbsenceObserver", func(p any) bool { _, ok := p.(agent.QuotaAbsenceObserver); return ok },
