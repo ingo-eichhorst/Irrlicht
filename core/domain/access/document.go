@@ -2,6 +2,7 @@ package access
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
@@ -92,12 +93,14 @@ type Names struct {
 }
 
 // Document returns what r has to say. An area or a tool nobody used is absent,
-// because the record shows only what was seen and never that nothing was.
+// because the record shows only what was seen and never that nothing was. What it
+// returns shares nothing with r, so r can change while it is written out.
 func (r *Record) Document(names Names) SessionDocument {
+	calls := r.Calls
 	d := SessionDocument{
 		SessionID: r.SessionID, ParentID: r.ParentID, Adapter: r.Adapter,
 		Since: stamp(r.Since), Complete: r.Complete, LastAt: stamp(r.LastAt),
-		Calls: &r.Calls, Tools: []ToolDocument{}, Areas: []AreaDocument{},
+		Calls: &calls, Tools: []ToolDocument{}, Areas: []AreaDocument{},
 	}
 	for name, t := range r.Tools {
 		d.Tools = append(d.Tools, ToolDocument{name, t.outcome(), FromToolCall})
@@ -108,7 +111,7 @@ func (r *Record) Document(names Names) SessionDocument {
 	uses := 0
 	for _, area := range Areas() {
 		if t := r.Areas[area]; t != nil {
-			d.Areas = append(d.Areas, AreaDocument{area, t.outcome(), t.Uses, t.Sources})
+			d.Areas = append(d.Areas, AreaDocument{area, t.outcome(), maps.Clone(t.Uses), maps.Clone(t.Sources)})
 			uses += t.Count
 		}
 	}

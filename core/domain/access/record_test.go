@@ -230,6 +230,20 @@ func TestRecord_Document(t *testing.T) {
 	}
 }
 
+// An answer is written out after the lock on the record is released, so it must
+// share nothing with it: reading a map while another goroutine writes it ends the
+// whole daemon.
+func TestRecord_DocumentIsACopy(t *testing.T) {
+	r := newTestRecord()
+	r.Add(firstRead(), at(100))
+	d := r.Document(Names{Asked: true})
+	before := asJSON(t, d)
+	r.Add(&Pass{Calls: firstRead().Calls, Decisions: firstRead().Decisions}, at(200))
+	if after := asJSON(t, d); after != before {
+		t.Errorf("an answer changed with the record:\n%s\n%s", after, before)
+	}
+}
+
 func TestNotWatched(t *testing.T) {
 	text := asJSON(t, NotWatched(Session{ID: "s", Adapter: "a"}, "why"))
 	if !strings.Contains(text, `"calls":null`) || !strings.Contains(text, `"unavailable":{"calls":"why"}`) || strings.Contains(text, "since") {
