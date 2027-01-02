@@ -571,8 +571,8 @@ the read or act against the account (`core/adapters/outbound/mistralvibe/permiss
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
 `core/adapters/outbound/kimiaccountapi/permission.go:35`,
-for the two plans on Pi `core/adapters/outbound/zaiaccountapi/permission_pi.go:35`
-and `core/adapters/outbound/kimiaccountapi/permission_pi.go:37`,
+for the two plans on Pi `core/adapters/outbound/zaiaccountapi/permission_pi.go:36`
+and `core/adapters/outbound/kimiaccountapi/permission_pi.go:38`,
 `core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 

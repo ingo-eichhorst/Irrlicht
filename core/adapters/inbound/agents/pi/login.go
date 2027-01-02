@@ -157,7 +157,7 @@ type modelSettings struct {
 }
 
 // configuredAddresses returns every address models.json gives for the provider
-// called name. Which model the session uses does not matter: one changed address
+// called name. The other providers stay undecoded. Which model the session uses does not matter: one changed address
 // is enough for the caller to refuse. Pi ignores a file that it cannot parse and
 // uses its own address; here such a file is refused, because this reader and
 // Pi's may not agree on what parses.
@@ -167,16 +167,23 @@ func configuredAddresses(path, name string) ([]string, error) {
 		return nil, nil
 	}
 	var file struct {
-		Providers map[string]struct {
-			modelSettings
-			Models         []modelSettings          `json:"models"`
-			ModelOverrides map[string]modelSettings `json:"modelOverrides"`
-		} `json:"providers"`
+		Providers map[string]json.RawMessage `json:"providers"`
 	}
 	if err != nil || json.Unmarshal(withoutTrailingCommas(jsonc.Blank(data)), &file) != nil {
 		return nil, reasonModelsFile
 	}
-	provider := file.Providers[name]
+	raw, ok := file.Providers[name]
+	if !ok {
+		return nil, nil
+	}
+	var provider struct {
+		modelSettings
+		Models         []modelSettings          `json:"models"`
+		ModelOverrides map[string]modelSettings `json:"modelOverrides"`
+	}
+	if json.Unmarshal(raw, &provider) != nil {
+		return nil, reasonModelsFile
+	}
 	all := append([]modelSettings{provider.modelSettings}, provider.Models...)
 	for _, override := range provider.ModelOverrides {
 		all = append(all, override)

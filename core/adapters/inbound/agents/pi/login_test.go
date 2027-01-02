@@ -106,6 +106,7 @@ func TestPlanLogin_AddressesFromModelsJSON(t *testing.T) {
 		want      loginReason
 	}{
 		"another provider":     {`{"providers":{"ollama":{"baseUrl":"http://localhost:1","headers":{"Authorization":"x"}}}}`, nil, ""},
+		"only its own entry":   {`{"providers":{"ollama":{"baseUrl":7},"zai":{"baseUrl":"https://a.test"}}}`, []string{"https://a.test"}, ""},
 		"no providers":         {`{}`, nil, ""},
 		"the provider's":       {`{"providers":{"zai":{"baseUrl":"https://a.test/v1"}}}`, []string{"https://a.test/v1"}, ""},
 		"one of its models'":   {`{"providers":{"zai":{"models":[{"id":"a"},{"id":"b","baseUrl":"https://b.test"}]}}}`, []string{"https://b.test"}, ""},

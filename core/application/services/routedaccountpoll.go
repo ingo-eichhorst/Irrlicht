@@ -165,8 +165,10 @@ func (p routedPoll) snapshot(ctx context.Context, d routedDestination) (*session
 	if !obs.HasValue {
 		return nil, err
 	}
-	if p.ownLogin && obs.FailureReason == string(outbound.QuotaFailureAuthRejected) {
-		return nil, fmt.Errorf("services: %s not available: %s", p.account.label, obs.FailureReason)
+	// RefusedAt and not FailureReason: a network error after the refusal does not
+	// make the login a good one again.
+	if p.ownLogin && !obs.RefusedAt.IsZero() {
+		return nil, fmt.Errorf("services: %s not available: %s", p.account.label, outbound.QuotaFailureAuthRejected)
 	}
 	snap, err := p.poller.snapshot(obs, err, "the "+p.account.label, d.build)
 	if snap != nil && snap.Credits != nil && snap.QuotaScope == session.BalanceScopeAPIKey {

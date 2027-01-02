@@ -11,6 +11,7 @@
 #   P4  the sweep asking the settings key's permission for every source
 #   P5  a session that left the provider keeping the reading
 #   P6  a refused login keeping the last reading
+#   P7  a refusal forgotten at the next failure of another kind
 # Phase 2 — which login, for which address
 #   L1  the login sent although Pi uses it at another host
 #   L2  the login sent although Pi uses it at the pay-as-you-go path
@@ -176,11 +177,20 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "P6 keeping the last reading of a refused login reddens its test" \
   "$POLL_GO" \
-  $'\tif p.ownLogin && obs.FailureReason == string(outbound.QuotaFailureAuthRejected) {' \
+  $'\tif p.ownLogin && !obs.RefusedAt.IsZero() {' \
   $'\tif false { // mutated: the last reading stays (#2396 fixture)' \
   "$SERVICES_PKG" \
   "TestRoutedLogin_ARefusedLoginTakesTheReadingAway" \
   'refused: Claude Code shows 10 and Pi 10, want 10 and nothing'
+
+assert_go_test_goes_red \
+  "P7 looking at the latest failure only reddens the refused-login test" \
+  "$POLL_GO" \
+  $'\tif p.ownLogin && !obs.RefusedAt.IsZero() {' \
+  $'\tif p.ownLogin && obs.FailureReason == string(outbound.QuotaFailureAuthRejected) { // mutated (#2396 fixture)' \
+  "$SERVICES_PKG" \
+  "TestRoutedLogin_ARefusedLoginTakesTheReadingAway" \
+  'a network failure after the refusal: Pi shows 10, want nothing'
 
 # ── Phase 2 ───────────────────────────────────────────────────────────────────
 
@@ -214,8 +224,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "L4 taking a broken models.json for none reddens the models.json test" \
   "$LOGIN_GO" \
-  $'\t\treturn nil, reasonModelsFile\n' \
-  $'\t\treturn nil, nil // mutated: a broken file changes nothing (#2396 fixture)\n' \
+  $'&file) != nil {\n\t\treturn nil, reasonModelsFile\n' \
+  $'&file) != nil {\n\t\treturn nil, nil // mutated: a broken file changes nothing (#2396 fixture)\n' \
   "$PI_PKG" \
   "TestPlanLogin_AddressesFromModelsJSON" \
   'does not parse: login'

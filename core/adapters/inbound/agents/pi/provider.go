@@ -17,8 +17,9 @@ var planProviders = map[string]string{
 }
 
 // TranscriptProvider implements agent.ProviderEvidencer. Of a model change and
-// an answer the later one counts, which is how Pi itself finds the model when it
-// opens the session again.
+// an answer the later one counts. An answer names the provider that gave it, so
+// with a virtual model of a Pi extension, which can send each turn to another
+// provider, this follows the answers.
 func (p *Parser) TranscriptProvider() string { return p.provider }
 
 // noteModelChange reads the provider of a model_change line. One that names no

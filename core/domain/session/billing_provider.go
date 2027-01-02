@@ -69,8 +69,10 @@ const (
 )
 
 // ProviderOther is SessionMetrics.TranscriptProvider when the transcript names a
-// provider that has no constant above, or names one in a form its parser cannot
-// read (issue #2396). No snapshot is stamped with it, so no reading fits a
+// provider that its parser does not map to a constant above, or names one in a
+// form it cannot read (issue #2396). Pi's parser maps only the providers of a
+// quota that a Pi session can show: on Pi's "openai" or "openrouter" the session
+// has this one. No snapshot is stamped with it, so no reading fits a
 // session that has it.
 const ProviderOther = "other"
 

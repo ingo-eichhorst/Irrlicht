@@ -210,8 +210,16 @@ func TestRoutedLogin_ARefusedLoginTakesTheReadingAway(t *testing.T) {
 	if pi := l.used("b-pi"); pi != "nothing" {
 		t.Errorf("while the poller waits, Pi shows %s, want nothing", pi)
 	}
-	l.answer = good
+	// A later failure of another kind does not make the login a good one.
+	l.answer = func(string) (string, error) {
+		return "", &outbound.QuotaError{Reason: outbound.QuotaFailureNetwork}
+	}
 	l.tick(time.Minute)
+	if pi := l.used("b-pi"); pi != "nothing" {
+		t.Errorf("a network failure after the refusal: Pi shows %s, want nothing", pi)
+	}
+	l.answer = good
+	l.tick(3 * time.Minute)
 	if pi := l.used("b-pi"); pi != "10" {
 		t.Errorf("accepted again: Pi shows %s, want 10", pi)
 	}
