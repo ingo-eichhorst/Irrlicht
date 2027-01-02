@@ -190,9 +190,9 @@ L low, I high.
   | Claude Code settings file that routes to Z.ai | The Z.ai key (`core/adapters/outbound/routedkey/routedkey.go:240`) | Sent to `api.z.ai` |
   | Claude Code settings file that routes to MiniMax | The MiniMax plan key (the same code) | Sent to `api.minimax.io` or `api.minimax.cn`, whichever the file and the route both name |
   | Claude Code settings file that routes to Kimi | The Kimi key (the same code) | Sent to `api.kimi.com` or `api.kimi.ai`, whichever the file and the route both name |
-  | Pi `auth.json`, the `zai` entry of a session on that provider | The Z.ai key (`core/adapters/inbound/agents/pi/login.go:106`) | Sent to `api.z.ai` |
+  | Pi `auth.json`, the `zai` entry of a session on that provider | The Z.ai key (`core/adapters/inbound/agents/pi/login.go:104`) | Sent to `api.z.ai` |
   | Pi `auth.json`, the `kimi-coding` entry of a session on that provider | The Kimi key, or the access token of a sign-in (the same code) | Sent to `api.kimi.com` |
-  | Pi `models.json` | The addresses of those two providers, and whether a header replaces the login (`core/adapters/inbound/agents/pi/login.go:164`) | Deciding that the login is not sent: it is used somewhere else |
+  | Pi `models.json` | The addresses of those two providers, and whether a header replaces the login (`core/adapters/inbound/agents/pi/login.go:162`) | Deciding that the login is not sent: it is used somewhere else |
   | Claude Code settings file that routes to DeepSeek | The DeepSeek key (the same code) | Sent to `api.deepseek.com` |
   | Claude Code settings file that routes to OpenRouter | The OpenRouter key (the same code) | Sent to `openrouter.ai` |
   | Chrome cookie store and Safe Storage key | The Mistral console session cookies (`core/adapters/outbound/chromecookies/store.go:74`) | Sent to `console.mistral.ai` |
