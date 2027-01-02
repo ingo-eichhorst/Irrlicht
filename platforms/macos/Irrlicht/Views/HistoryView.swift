@@ -114,6 +114,9 @@ struct HistoryView: View {
     // flag that gates UI elsewhere (cf. showQuotaForecast).
     @AppStorage("enableActivityChart") private var enableActivityChart: Bool = false
 
+    @AppStorage(PlanCost.Basis.storageKey) private var costBasisRaw: String = PlanCost.Basis.plan.rawValue
+    private var costBasis: PlanCost.Basis { .from(costBasisRaw) }
+
     @State private var response: HistoryResponse?
     @State private var yieldResponse: HistoryYieldResponse?
     @State private var doraResponse: HistoryDoraResponse?
@@ -133,7 +136,7 @@ struct HistoryView: View {
     /// This is the macOS equivalent of the web's manual `historyFetchSeq`
     /// dedup — `.task(id:)` cancels the in-flight request when the key changes.
     private var queryKey: String {
-        let dims = "\(tab.rawValue)-\(fetchChart.rawValue)-\(effectiveGroup.rawValue)-\(scope?.query ?? "")-\(doraProject ?? "")-\(stateGranularity.rawValue)-\(autonomyRange.rawValue)"
+        let dims = "\(tab.rawValue)-\(fetchChart.rawValue)-\(effectiveGroup.rawValue)-\(scope?.query ?? "")-\(doraProject ?? "")-\(stateGranularity.rawValue)-\(autonomyRange.rawValue)-\(costBasisRaw)"
         if range == .custom {
             return "custom-\(appliedCustomStart ?? 0)-\(appliedCustomEnd ?? 0)-\(dims)"
         }
@@ -458,6 +461,7 @@ struct HistoryView: View {
                 chart: chart,
                 group: effectiveGroup,
                 scope: scope,
+                costNote: PlanCost.historyNote(chart: chart, total: r.total, apiTotal: r.apiTotal, basis: costBasis),
                 onDrill: { field, value in drill(into: field, value: value) },
                 onClearDrill: { clearDrill() },
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csv(r)) },
@@ -516,7 +520,9 @@ struct HistoryView: View {
     /// Yield section: per-project productive-vs-reverted aggregate over the range.
     @ViewBuilder private var yieldContent: some View {
         if let y = yieldResponse {
-            HistoryYieldContentView(data: y, range: range)
+            HistoryYieldContentView(data: y, range: range,
+                                    costNote: PlanCost.historyNote(chart: .yieldRatio, total: y.totalCost,
+                                                                   apiTotal: y.apiTotal, basis: costBasis))
         } else if loadFailed {
             loadFailedText
         } else {
@@ -592,6 +598,7 @@ struct HistoryView: View {
         } else {
             // queryItems ignores the custom bounds unless range == .custom.
             comps?.queryItems = range.queryItems(chart: fetchChart, group: effectiveGroup, scope: scope, forecast: false, customStart: appliedCustomStart, customEnd: appliedCustomEnd)
+            comps?.queryItems? += fetchChart.costBasisItems(costBasis)
             if fetchChart == .dora, let doraProject {
                 comps?.queryItems?.append(URLQueryItem(name: "project", value: doraProject))
             }
@@ -804,6 +811,8 @@ struct HistoryContentView: View {
     var chart: HistoryChart = .cost
     var group: HistoryGroup = .project
     var scope: HistoryScope?
+    /// The total's tooltip, which says what kind of cost it is (#2369).
+    var costNote: String = ""
     // No-op defaults so previews/snapshot tests can host this view without
     // wiring drill-down interaction.
     var onDrill: (HistoryGroup, String) -> Void = { _, _ in
@@ -889,6 +898,7 @@ struct HistoryContentView: View {
                 .font(.title2)
                 .fontWeight(.semibold)
                 .monospacedDigit()
+                .tooltip(costNote)
 
             // The legend always reflects the stacking axis (the chart stacks by
             // group, for cost AND tokens alike) — only the Token-type grouping
@@ -1001,6 +1011,8 @@ struct HistoryContentView: View {
 struct HistoryYieldContentView: View {
     let data: HistoryYieldResponse
     let range: HistoryRange
+    /// The amounts' tooltip, which says what kind of cost they are (#2369).
+    var costNote: String = ""
 
     private var projectsWithSpend: [HistoryYieldProject] {
         data.projects.filter { $0.totalCost > 0 || $0.unknownCost > 0 }
@@ -1040,6 +1052,7 @@ struct HistoryYieldContentView: View {
                 Text("\(HistoryFormat.dollar(data.productiveCost)) productive of \(HistoryFormat.dollar(data.totalCost))")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .tooltip(costNote)
             }
             if data.unknownCost > 0 {
                 Text("\(HistoryFormat.dollar(data.unknownCost)) unattributed (non-git)")

@@ -144,6 +144,14 @@ function accountSuffix(chip) {
   return chip.accountRef ? 'Account …' + chip.accountRef.slice(-4) : 'Account unconfirmed';
 }
 
+// An account in the plan price list (#2369): provider, plan, account. Mirrors
+// PlanCost.accountLabel in Swift.
+export function planAccountLabel(account) {
+  const provider = account.provider === 'openai' ? 'OpenAI' : providerFallbackLabel(account.provider);
+  return [provider, productLabel(account.product), accountSuffix({ accountRef: account.account_ref })]
+    .filter(Boolean).join(' · ');
+}
+
 // --- One bucket per API key (#2009) ---
 // Mirrors session.BalanceScopeAPIKey (core/domain/session/balance_coverage.go).
 const QUOTA_SCOPE_API_KEY = 'api_key';

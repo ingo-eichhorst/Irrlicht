@@ -248,7 +248,7 @@
             <td><code>IRRLICHT_HOME</code></td>
             <td>Path</td>
             <td><code>~/.local/share/irrlicht</code></td>
-            <td>Relocate the daemon's state tree &mdash; socket, addr file, <code>permissions.json</code>, history rollups, session/cost/ledger stores, and recordings &mdash; for an isolated dev / test daemon. Two files do not move: the event log (always <code>~/Library/Application Support/Irrlicht/logs/events.log</code>) and the model capacity cache (<code>~/.local/share/irrlicht/model-capacity-cache.json</code>, relocatable only via <code>IRRLICHT_MODEL_CAPACITY_CACHE</code>)</td>
+            <td>Relocate the daemon's state tree &mdash; socket, addr file, <code>permissions.json</code>, <code>plans.json</code>, history rollups, session/cost/ledger stores, and recordings &mdash; for an isolated dev / test daemon. Two files do not move: the event log (always <code>~/Library/Application Support/Irrlicht/logs/events.log</code>) and the model capacity cache (<code>~/.local/share/irrlicht/model-capacity-cache.json</code>, relocatable only via <code>IRRLICHT_MODEL_CAPACITY_CACHE</code>)</td>
           </tr>
           <tr>
             <td><code>IRRLICHT_DEMO_MODE</code></td>
@@ -446,6 +446,7 @@ launchctl setenv IRRLICHT_DEBUG 1
         <li><strong>Session instances:</strong> <code>~/Library/Application Support/Irrlicht/instances/</code></li>
         <li><strong>Plan usage readings:</strong> <code>~/Library/Application Support/Irrlicht/quota/</code> &mdash; how full each usage limit of your subscriptions was, and when. Kept for 400 days, one file per account. Providers report only the current value, so the past starts when this version first runs; for Codex, older session files fill in what came before</li>
         <li><strong>Permissions:</strong> <code>~/.local/share/irrlicht/permissions.json</code> &mdash; the per-agent consent answers behind the permission wizard. A missing file (or a missing key) means pending: the wizard re-asks and nothing is monitored until granted</li>
+        <li><strong>Plan prices:</strong> <code>~/.local/share/irrlicht/plans.json</code> &mdash; the monthly prices entered under <strong>Settings &rarr; Cost of subscription sessions</strong>, with the last usage reading counted for each account</li>
         <li><strong>Logs:</strong> <code>~/Library/Application Support/Irrlicht/logs/</code></li>
         <li><strong>Unix socket:</strong> <code>~/.local/share/irrlicht/irrlichd.sock</code></li>
       </ul>

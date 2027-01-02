@@ -137,7 +137,7 @@ func newCodexDaemon(t *testing.T, mode string, script codexScript) *codexDaemon 
 	}, nil, d.log, nil))
 	d.sweeper = resets.sweeper(d.detector, d.repo, d.perms, d.log)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(d.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, nil))
+	mux.HandleFunc("GET /api/v1/sessions", handleGetSessions(&costAttachCache{}, d.repo, services.NewOrchestratorMonitor(nil, push, nil), nil, nil, nil, nil))
 	d.http = httptest.NewServer(mux)
 	t.Cleanup(d.http.Close)
 	d.session()

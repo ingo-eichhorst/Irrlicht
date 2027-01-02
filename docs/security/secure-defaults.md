@@ -22,12 +22,13 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Malformed `IRRLICHT_BIND_ADDR` | Falls back to the default address | `core/pkg/daemonaddr/daemonaddr.go:99` | `TestResolveBindAddr` (`core/pkg/daemonaddr/daemonaddr_test.go:48`) |
 | Announcement on the local network (mDNS) | Off. `IRRLICHT_MDNS=1` turns it on. | `core/cmd/irrlichd/startup_http.go:173` | None |
 | WebSocket stream | Loopback peers with a loopback `Origin`, or none | `core/adapters/outbound/websocket/hub.go:25` | `TestLoopbackCheckOrigin` (`core/adapters/outbound/websocket/hub_test.go:14`), `TestGate_WebSocketRejectsForeignOrigin` (`core/cmd/irrlichd/main_test.go:205`) |
-| Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/adapters/outbound/httputil/hostpolicy.go:45`; applied in `core/cmd/irrlichd/main.go:206` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
-| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:249`, line 258, line 310 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
-| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:73`, lines 76–87 and 265 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
+| Host names the daemon answers to | On TCP: loopback names, the address it is bound to and the IP address a request arrived on. Any other `Host` gets `403`. `IRRLICHT_ALLOWED_HOSTS` adds names. The Unix socket is not checked. | `core/adapters/outbound/httputil/hostpolicy.go:45`; applied in `core/cmd/irrlichd/main.go:208` | `TestDaemonServesKnownHostsOnly` (`core/cmd/irrlichd/hostcheck_live_test.go:15`), `TestHostPolicyAllows` (`core/adapters/outbound/httputil/hostpolicy_test.go:13`) |
+| Permission answers, permission reload, hook receivers | Loopback callers only | `core/cmd/irrlichd/hostcheck.go:37`; applied in `core/cmd/irrlichd/startup_http.go:257`, line 266, line 318 | `TestConsentAndHookRoutesAnswerLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:32`) |
+| Profiling, diagnostics bundle, relay settings, the older `task-eta` switch | Loopback callers only | The same guard; applied in `core/cmd/irrlichd/startup_http.go:73`, lines 76–87 and 273 | `TestLocalhostOnlyGuardsDebugBundle` (`core/cmd/irrlichd/diagnostics_test.go:14`) pins the guard, not the list of routes |
 | Permission answers sent from another website | Refused | `core/adapters/inbound/permissions/handlers.go:54` | `TestAnswerHandlerRejectsCrossSiteRequests` (`core/adapters/inbound/permissions/handlers_test.go:119`) |
 | Time to send a request | 10 s for headers, 30 s in total | `core/cmd/irrlichd/startup_http.go:127` | None |
-| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:238`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Request to bring a session's window to the front | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/startup_http.go:246`, `core/adapters/inbound/sessions/focus.go:37` | `TestFocusRouteAnswersLoopbackOnly` (`core/cmd/irrlichd/loopback_routes_test.go:78`), `TestFocusHandler_CrossOrigin` (`core/adapters/inbound/sessions/focus_test.go:68`) |
+| Changing a plan price | Loopback callers only, and refused when sent from another website | `core/cmd/irrlichd/plan_prices.go:45`, line 46 | `TestPlanPrices_Refusals` (`core/cmd/irrlichd/plan_prices_test.go:120`) |
 | Login on the API | None. Loopback is the protection. | — | — |
 
 ## Daemon: consent and reading
@@ -61,6 +62,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Daemon log | Folder `0700`, file `0600` | `core/adapters/outbound/logging/logger.go:58`, line 66 | `TestLogger_FilePermissions` (`core/adapters/outbound/logging/logger_test.go:105`) |
 | Daemon log rotation | A new file at 10 MiB, five older ones kept | `core/adapters/outbound/logging/logger.go:15`, line 16 | `TestLogger_RotatesAtTenMiB` (`core/adapters/outbound/logging/logger_test.go:53`), `TestLogger_KeepsFiveRotatedFiles` (line 83) |
 | `permissions.json` | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/permission_store.go:65`, line 73 | None |
+| `plans.json`: prices entered for a plan, account id and plan name | Folder `0700`, file `0600` | `core/adapters/outbound/filesystem/plan_store.go:57`, line 64 | `TestPlanStore_RoundTrip` (`core/adapters/outbound/filesystem/plan_cost_test.go:266`) pins the file |
 | Log of the quota readings | Folder `0700`, files `0600`, rows kept for 400 days | `core/adapters/outbound/filesystem/quota_log.go:177`, line 262 | `TestQuotaLog_FilesAreForTheUserOnly` (`core/adapters/outbound/filesystem/quota_log_test.go:254`), `TestQuotaLog_KeepsRowsFor400Days` (line 225) |
 | Daemon socket folder | `0700` | `core/cmd/irrlichd/startup_http.go:137` | None |
 | Session recordings (off by default) | Folder `0755`, files `0644`: other local users can read them if the folders above allow it | `core/adapters/outbound/recorder/jsonl.go:45`, line 70 | None |
@@ -74,7 +76,7 @@ where searching the tests for `IRRLICHT_MDNS` found nothing. For the macOS app,
 | Reading from a relay, and publishing to one | Both off | `platforms/macos/Irrlicht/Managers/SessionManager.swift:407`, line 409 | None |
 | Relay token | In the Keychain, on this device only | `platforms/macos/Irrlicht/Managers/KeychainStore.swift:242` | The attribute check in `platforms/macos/Tests/SystemKeychainBackendAttributeTests.swift:39` |
 | Update checks | On, over HTTPS | `platforms/macos/Irrlicht/Resources/Info.plist:41`, line 37 | None |
-| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:649` | None |
+| Key that updates must be signed with | Built into the app | `platforms/macos/Irrlicht/Resources/Info.plist:39`; for releases `tools/build-release.sh:650` | None |
 
 ## Relay
 

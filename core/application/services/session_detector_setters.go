@@ -78,6 +78,13 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 	d.costTracker = c
 }
 
+// SetPlanUsageTracker wires the tracker that gives each session its share of
+// the subscription it runs on (#2369). It needs an AccountBinder to know the
+// subscription. nil (the default) disables it. Call before Run.
+func (d *SessionDetector) SetPlanUsageTracker(t *PlanUsageTracker) {
+	d.planUsage = t
+}
+
 // SetQuotaRecorder wires where the quota readings of the sessions are kept
 // (#2378). nil (the default) keeps none. Call before Run.
 func (d *SessionDetector) SetQuotaRecorder(r QuotaRecorder) {

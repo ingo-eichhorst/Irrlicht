@@ -38,7 +38,7 @@ func TestBuildYieldResponse(t *testing.T) {
 		{SessionID: "s6", State: session.StateWorking, ProjectName: "alpha", UpdatedAt: now - 100, Metrics: &session.SessionMetrics{EstimatedCostUSD: 99}},
 	}}
 
-	resp := buildYieldResponse("day", "project", now-86400, now+1, lister)
+	resp := buildYieldResponse("day", "project", now-86400, now+1, false, lister)
 
 	approx := func(name string, got, want float64) {
 		if math.Abs(got-want) > 1e-9 {
@@ -65,7 +65,7 @@ func TestBuildYieldResponse(t *testing.T) {
 }
 
 func TestBuildYieldResponse_NilLister(t *testing.T) {
-	resp := buildYieldResponse("day", "project", 0, 1, nil)
+	resp := buildYieldResponse("day", "project", 0, 1, false, nil)
 	if resp.TotalCost != 0 || len(resp.Projects) != 0 {
 		t.Errorf("nil lister: want empty, got %+v", resp)
 	}
