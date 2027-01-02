@@ -115,6 +115,11 @@ func (d *routedAccountDaemon) answer(grant bool) {
 // nil when absent.
 func (d *routedAccountDaemon) rateLimit() map[string]any {
 	d.t.Helper()
+	return d.rateLimitOf(routedTestSessionID)
+}
+
+func (d *routedAccountDaemon) rateLimitOf(sessionID string) map[string]any {
+	d.t.Helper()
 	resp, err := http.Get(d.http.URL + "/api/v1/sessions")
 	if err != nil {
 		d.t.Fatal(err)
@@ -135,7 +140,7 @@ func (d *routedAccountDaemon) rateLimit() map[string]any {
 	}
 	for _, g := range payload.Groups {
 		for _, a := range g.Agents {
-			if a.SessionID == routedTestSessionID {
+			if a.SessionID == sessionID {
 				return a.Metrics.RateLimit
 			}
 		}
