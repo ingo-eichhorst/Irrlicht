@@ -114,6 +114,7 @@ func TestDaemonShowsTheStateOnTheHerdrPane(t *testing.T) {
 	r := newStateRig(t, processlifecycle.PermissionKeyPaneState)
 	r.server.SetTokens(herdrRigPane, map[string]string{"owner_agent": "builder"})
 	r.boot()
+	defer r.checkReports() // also when a step fails: what was sent, was sent
 	r.waitForTokens("after the start", 15*time.Second, map[string]string{"irr_state": "working", "irr_reason": "", "irr_tokens": "1234"})
 
 	asked := time.Now()
@@ -153,12 +154,14 @@ func TestDaemonShowsTheStateOnTheHerdrPane(t *testing.T) {
 		t.Errorf("the pane has %v, want the other program's token untouched", got)
 	}
 	r.daemon.shutdown(t)
-	r.checkReports()
 }
 
 // checkReports goes through every report the server had.
 func (r *stateRig) checkReports() {
 	r.t.Helper()
+	if len(r.server.Reports()) == 0 {
+		r.t.Error("the server had no report at all")
+	}
 	names := []string{"irr_cost_usd", "irr_quota", "irr_quota_reset", "irr_reason", "irr_since", "irr_state", "irr_tokens"}
 	var last time.Time
 	for _, report := range r.server.Reports() {

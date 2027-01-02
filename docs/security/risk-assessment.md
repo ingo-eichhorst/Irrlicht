@@ -292,6 +292,24 @@ L medium, I medium.
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
 
+- Labels on a Herdr pane (#2373) can be written by any program that can talk to
+  that Herdr server, and Herdr does not say which one did. So a label never
+  decides anything: it is shown, stored with its source, and used to filter
+  costs. Only names with a listed beginning are taken over, at most 16 labels of
+  80 characters each (`core/domain/session/refs.go`). The path of the server comes
+  from the environment of an agent's process, so Irrlicht talks only to a socket
+  in Herdr's own directory
+  (`core/adapters/inbound/agents/processlifecycle/herdrtokens.go:91`;
+  `TestHerdrTokensOnlyInHerdrsDirectory`,
+  `core/adapters/inbound/agents/processlifecycle/herdrtokens_test.go:81`).
+- In the other direction Irrlicht writes numbers, times and words from a fixed
+  list to the pane, and no text of an agent, a user or a provider
+  (`core/application/services/panestate_tokens.go`;
+  `TestDaemonShowsTheStateOnTheHerdrPane`,
+  `core/cmd/irrlichd/herdr_pane_state_live_daemon_test.go:111`). Both directions
+  have a permission of their own, which only a person can grant
+  (`TestConsentCatalog_ExplicitGrantPermissionsSurviveGrantAll`,
+  `core/cmd/irrlichd/explicit_grant_test.go:21`).
 - Five fuzz targets look for input that breaks a reader: the transcript parsers
   of every adapter, compressed transcripts, hook bodies, the installer that
   edits a user's settings file, and the providers' quota answers

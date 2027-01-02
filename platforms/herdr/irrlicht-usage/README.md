@@ -62,6 +62,15 @@ usage (tokens, cost and pricing source), and `subagents[]` still lists it.
 - **Failed write:** the record is still served, but only until the daemon restarts. The daemon
   logs the failure.
 
+## The same numbers on the pane
+
+With its "Show session state on Herdr panes" permission, Irrlicht also writes the state,
+cost, tokens and quota of a session to the pane, as tokens whose names begin with `irr_`
+([list](https://irrlicht.io/docs/configuration.html#herdr)). They follow the rules of this
+action: a number it would print as `null` is missing there. They are rounded and carry no
+reasons, so use this action when you need the exact numbers. This plugin is not needed for
+the tokens, and the permission is not needed for this plugin.
+
 ## When it fails
 
 If Irrlicht's daemon is unreachable or answers badly, the action exits non-zero with one

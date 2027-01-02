@@ -446,6 +446,7 @@ launchctl setenv IRRLICHT_DEBUG 1
         <li><strong>Session instances:</strong> <code>~/Library/Application Support/Irrlicht/instances/</code></li>
         <li><strong>Plan usage readings:</strong> <code>~/Library/Application Support/Irrlicht/quota/</code> &mdash; how full each usage limit of your subscriptions was, and when. Kept for 400 days, one file per account. Providers report only the current value, so the past starts when this version first runs; for Codex, older session files fill in what came before</li>
         <li><strong>Permissions:</strong> <code>~/.local/share/irrlicht/permissions.json</code> &mdash; the per-agent consent answers behind the permission wizard. A missing file (or a missing key) means pending: the wizard re-asks and nothing is monitored until granted</li>
+        <li><strong>Labels to take over:</strong> <code>~/.local/share/irrlicht/refs.json</code> &mdash; optional, see <a href="#herdr">Herdr</a></li>
         <li><strong>Logs:</strong> <code>~/Library/Application Support/Irrlicht/logs/</code></li>
         <li><strong>Unix socket:</strong> <code>~/.local/share/irrlicht/irrlichd.sock</code></li>
       </ul>
@@ -528,6 +529,59 @@ launchctl setenv IRRLICHT_DEBUG 1
       <h3>Kitty</h3>
 
       <p>Kitty needs two lines in <code>~/.config/kitty/kitty.conf</code> to enable precise tab focus. See <a href="macos-setup.html#kitty">macOS Setup &rarr; Kitty Terminal</a> for the full steps.</p>
+
+      <h3 id="herdr">Herdr</h3>
+
+      <p>Irrlicht can exchange short texts, which Herdr calls tokens, with the Herdr pane a session runs in. There is one permission for each direction. Both are off until you turn them on, and both need the &ldquo;Terminal focus&rdquo; permission, because it tells Irrlicht which pane a session is in.</p>
+
+      <p><strong>Read labels from Herdr panes.</strong> A program that starts agents can write on the pane who a session belongs to, for example <code>owner_agent=builder</code>. Irrlicht shows these labels as <code>refs</code> on the session and can filter costs by them (<a href="api-reference.html">API reference</a>). It takes over the tokens whose names begin with <code>owner_</code>. For other names, write the beginnings into <code>refs.json</code> in the data directory and restart the daemon:</p>
+
+      <pre><code>{"prefixes": ["owner_", "team_"]}</code></pre>
+
+      <p>An empty list, or a file that cannot be read, takes nothing over.</p>
+
+      <p><strong>Show session state on Herdr panes.</strong> Irrlicht writes these tokens to the pane, so that Herdr, a plugin or a script can read them without asking Irrlicht:</p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Token</th>
+            <th>Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>irr_state</code></td>
+            <td>The session&rsquo;s state: <code>working</code>, <code>waiting</code>, <code>ready</code> or <code>error</code></td>
+          </tr>
+          <tr>
+            <td><code>irr_reason</code></td>
+            <td>While waiting: <code>permission_prompt</code>, <code>user_blocking_tool</code>, <code>open_tool_stalled</code> or <code>question</code>. After an error: <code>provider</code>, <code>rate_limit</code>, <code>quota</code>, <code>auth</code>, <code>context_limit</code>, <code>query</code>, <code>session_failed</code>, <code>aborted</code>, <code>task_failed</code>, <code>turn_failed</code> or <code>other</code></td>
+          </tr>
+          <tr>
+            <td><code>irr_since</code></td>
+            <td>When the state began, as a UTC time such as <code>2027-01-02T09:30:00Z</code></td>
+          </tr>
+          <tr>
+            <td><code>irr_cost_usd</code></td>
+            <td>Cost of the session so far, rounded to four decimals</td>
+          </tr>
+          <tr>
+            <td><code>irr_tokens</code></td>
+            <td>All tokens of the session so far: input, output, cache reads and cache writes</td>
+          </tr>
+          <tr>
+            <td><code>irr_quota</code></td>
+            <td>Used percent of the plan limit that is used up the most</td>
+          </tr>
+          <tr>
+            <td><code>irr_quota_reset</code></td>
+            <td>When that limit starts over</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p>A value Irrlicht does not know is left out, and never shown as 0. A change is on the pane within about a second. The tokens end 60 seconds after Irrlicht last renewed them, so after a crash nothing old stays there. With several sessions in one pane, the tokens are about the one that was active last.</p>
 
       <!-- ── Bottom nav ── -->
       <nav class="docs-nav-bottom" aria-label="Previous and next page">
