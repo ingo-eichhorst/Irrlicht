@@ -185,8 +185,8 @@ func parseLiteLLMEntry(key string, rawEntry json.RawMessage) (mc ModelCapacity, 
 		}
 		if rate := entry.CacheCreationInputTokenCost; rate != nil {
 			p.CacheCreationPerMTok = *rate * 1_000_000
-		} else {
-			p.CacheCreationUnpriced = entry.CacheCreation1hInputTokenCost <= 0
+		} else if entry.CacheCreation1hInputTokenCost <= 0 {
+			p.withoutCacheWriteRate()
 		}
 		// When LiteLLM publishes the 1h rate, populate both sub-rates.
 		// CacheCreationPerMTok stays equal to the 5m rate as the legacy fallback.
@@ -258,7 +258,7 @@ func loadCachedRemoteData() *capacityConfig {
 func (c *capacityConfig) forgetZeroCacheWriteRates() {
 	for _, m := range c.Models {
 		if p := m.Pricing; p != nil && p.CacheCreationPerMTok == 0 && p.CacheCreation5mPerMTok == 0 && p.CacheCreation1hPerMTok == 0 {
-			p.CacheCreationUnpriced = true
+			p.withoutCacheWriteRate()
 		}
 	}
 }

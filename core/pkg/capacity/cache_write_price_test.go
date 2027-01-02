@@ -40,10 +40,10 @@ func TestLacksCacheWritePrice(t *testing.T) {
 // the estimate takes the input rate for them, as it did when the writes were not
 // told apart (#2374).
 func TestUnpricedCacheWritesCostTheInputRate(t *testing.T) {
-	cm := NewForTest(map[string]ModelCapacity{
-		"none": {Pricing: &ModelPricing{InputPerMTok: 5, CacheCreationUnpriced: true}},
-		"zero": {Pricing: &ModelPricing{InputPerMTok: 5}},
-	})
+	const entry = `{"max_input_tokens":1000,"mode":"chat","input_cost_per_token":0.000005`
+	none, _ := parseLiteLLMEntry("none", json.RawMessage(entry+`}`))
+	zero, _ := parseLiteLLMEntry("zero", json.RawMessage(entry+`,"cache_creation_input_token_cost":0}`))
+	cm := NewForTest(map[string]ModelCapacity{"none": none, "zero": zero})
 	for model, want := range map[string]float64{"none": 10, "zero": 0} {
 		if got, _ := cm.PricedCostUSD(Tokens{Model: model, CacheCreation: 2_000_000}); got != want {
 			t.Errorf("PricedCostUSD(%s) = %v, want %v", model, got, want)

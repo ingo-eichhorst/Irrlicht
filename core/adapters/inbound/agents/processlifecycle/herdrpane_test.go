@@ -260,25 +260,25 @@ func TestHerdrInstalled(t *testing.T) {
 		{"the default session", "herdr.sock", true},
 		{"a session directory without a socket", "sessions/work/other", false},
 	} {
-		home := t.TempDir()
-		prev := herdrSessionsDirFn
-		herdrSessionsDirFn = func() string { return filepath.Join(home, "sessions") }
-		if tc.socket != "" {
-			path := filepath.Join(home, tc.socket)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			useSessionsDir(t, filepath.Join(home, "sessions"))
+			if tc.socket != "" {
+				path := filepath.Join(home, tc.socket)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				t.Fatal(err)
+			if got := HerdrInstalled(); got != tc.want {
+				t.Errorf("HerdrInstalled = %v, want %v", got, tc.want)
 			}
-		}
-		if got := HerdrInstalled(); got != tc.want {
-			t.Errorf("%s: HerdrInstalled = %v, want %v", tc.name, got, tc.want)
-		}
-		herdrSessionsDirFn = func() string { return "" }
-		if HerdrInstalled() {
-			t.Errorf("%s: installed without a home directory", tc.name)
-		}
-		herdrSessionsDirFn = prev
+			useSessionsDir(t, "")
+			if HerdrInstalled() {
+				t.Error("installed without a home directory")
+			}
+		})
 	}
 }

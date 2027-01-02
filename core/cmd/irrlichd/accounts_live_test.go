@@ -70,9 +70,11 @@ func TestDaemonAnswersAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = bootSmokeDaemonIn(t, bin, homeDir, stateDir)
-	ls := filepath.Join(t.TempDir(), "irrlicht-ls")
-	if out, err := exec.Command("go", "build", "-o", ls, "../irrlicht-ls").CombinedOutput(); err != nil {
-		t.Fatalf("go build irrlicht-ls: %v\n%s", err, out)
+	ls := buildIrrlichtLS(t)
+	// macOS checks a new program when it first starts, which took 5 s on a busy
+	// machine. That is not the time it takes to answer.
+	if out, err := exec.Command(ls, "-h").CombinedOutput(); err != nil {
+		t.Fatalf("irrlicht-ls -h: %v: %s", err, out)
 	}
 	cmd := exec.Command(ls, "--herdr-accounts")
 	cmd.Env = append(sanitizedChildEnv(homeDir, stateDir), "IRRLICHT_BIND_ADDR="+d.addr)

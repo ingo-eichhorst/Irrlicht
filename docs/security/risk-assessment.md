@@ -124,13 +124,13 @@ L medium, I high.
   (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:120`).
 - How full the accounts are, and which sessions used them, is told only to this
   machine: `core/cmd/irrlichd/accounts.go:15`
-  (`TestAccountsRouteAnswersLoopbackOnly`, `core/cmd/irrlichd/accounts_live_test.go:99`),
+  (`TestAccountsRouteAnswersLoopbackOnly`, `core/cmd/irrlichd/accounts_live_test.go:101`),
   and only while the user's permission for it stands, which the daemon checks on
   every request: `core/adapters/inbound/accounts/handler.go:23` (`TestHandler`,
   `core/adapters/inbound/accounts/handler_test.go:13`; `TestDaemonAnswersAccounts`,
   `core/cmd/irrlichd/accounts_live_test.go:44`). `grant-all` does not grant it. An
   account is named by a part of a SHA-256 of its id, and not at all when the id
-  holds an email address: `core/domain/session/account_usage.go:19`
+  holds an email address: `core/domain/session/account_usage.go:20`
   (`TestPublicRef`, `core/domain/session/accounts_document_test.go:178`). Who already
   knows an id can work out its name.
 

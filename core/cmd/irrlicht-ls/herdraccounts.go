@@ -58,7 +58,7 @@ func runHerdrAccounts(env herdrAccountsEnv, stdout, stderr io.Writer) (code int)
 		return fail(code, err)
 	}
 	cut := accountsCut(doc)
-	out, err := fitted(env.limit, len(cut), func(n int) any { return withoutEntries(doc, cut[:n]) })
+	out, err := fitted(env.limit, len(cut)+len(doc.Accounts), func(n int) any { return withoutEntries(doc, cut, n) })
 	if err != nil {
 		return fail(1, err)
 	}
@@ -95,74 +95,68 @@ func fetchAccounts(env herdrAccountsEnv) (doc session.AccountsDocument, code int
 	return doc, 0, nil
 }
 
-// accountsEntry is one entry that can be left out: a session of a window, or a
-// whole account when window is -1.
-type accountsEntry struct{ account, window, session int }
+// windowAt is where a window is in a document.
+type windowAt struct{ account, window int }
 
-// accountsCut are the entries of doc in the order in which they are left out:
-// the sessions, fewest points first, then the accounts from the end.
-func accountsCut(doc session.AccountsDocument) []accountsEntry {
-	var cut []accountsEntry
+// accountsCut is the window of each session in doc, in the order in which the
+// sessions are left out: fewest points first. A window lists its sessions most
+// points first, so what it loses is always the end of its list.
+func accountsCut(doc session.AccountsDocument) []windowAt {
+	type entry struct {
+		at     windowAt
+		points float64
+	}
+	var all []entry
 	for a := range doc.Accounts {
-		for w := range doc.Accounts[a].Windows {
-			for s := range doc.Accounts[a].Windows[w].Sessions {
-				cut = append(cut, accountsEntry{a, w, s})
+		for w, window := range doc.Accounts[a].Windows {
+			for _, s := range window.Sessions {
+				all = append(all, entry{windowAt{a, w}, s.Points})
 			}
 		}
 	}
-	points := func(e accountsEntry) float64 {
-		return doc.Accounts[e.account].Windows[e.window].Sessions[e.session].Points
-	}
-	slices.SortStableFunc(cut, func(x, y accountsEntry) int { return cmp.Compare(points(x), points(y)) })
-	for a := len(doc.Accounts) - 1; a >= 0; a-- {
-		cut = append(cut, accountsEntry{account: a, window: -1})
+	slices.SortStableFunc(all, func(x, y entry) int { return cmp.Compare(x.points, y.points) })
+	cut := make([]windowAt, len(all))
+	for i, e := range all {
+		cut[i] = e.at
 	}
 	return cut
 }
 
-// withoutEntries is doc without the entries in cut. It says how many those are,
-// and for a window also how many points they have.
-func withoutEntries(doc session.AccountsDocument, cut []accountsEntry) session.AccountsDocument {
-	if len(cut) == 0 {
+// withoutEntries is doc without n entries: the sessions in the order of cut, then
+// the accounts from the end. It says how many those are, and for a window also how
+// many points they have.
+func withoutEntries(doc session.AccountsDocument, cut []windowAt, n int) session.AccountsDocument {
+	if n == 0 {
 		return doc
 	}
-	gone := make(map[accountsEntry]bool, len(cut))
-	for _, e := range cut {
-		gone[e] = true
+	sessions := min(n, len(cut))
+	drop := map[windowAt]int{}
+	for _, at := range cut[:sessions] {
+		drop[at]++
 	}
-	doc.Shortened = &session.LeftOut{}
-	accounts := []session.AccountLimits{}
-	for a, account := range doc.Accounts {
-		if gone[accountsEntry{account: a, window: -1}] {
-			doc.Shortened.Accounts++
-			continue
+	left := session.LeftOut{Accounts: n - sessions}
+	doc.Accounts = slices.Clone(doc.Accounts[:len(doc.Accounts)-left.Accounts])
+	for a := range doc.Accounts {
+		windows := slices.Clone(doc.Accounts[a].Windows)
+		for w := range windows {
+			lost := drop[windowAt{a, w}]
+			leaveOutLast(&windows[w], lost)
+			left.Sessions += lost
 		}
-		account.Windows = slices.Clone(account.Windows)
-		for w := range account.Windows {
-			doc.Shortened.Sessions += leaveOutSessions(&account.Windows[w], func(s int) bool { return gone[accountsEntry{a, w, s}] })
-		}
-		accounts = append(accounts, account)
+		doc.Accounts[a].Windows = windows
 	}
-	doc.Accounts = accounts
+	doc.Shortened = &left
 	return doc
 }
 
-// leaveOutSessions removes the sessions of w that gone names and returns how
-// many there were.
-func leaveOutSessions(w *session.AccountWindow, gone func(s int) bool) int {
-	left := session.WindowLeftOut{}
-	kept := make([]session.WindowSession, 0, len(w.Sessions))
-	for s, entry := range w.Sessions {
-		if gone(s) {
-			left.Sessions++
-			left.Points += entry.Points
-		} else {
-			kept = append(kept, entry)
-		}
+// leaveOutLast removes the last n sessions of w and sums them up.
+func leaveOutLast(w *session.AccountWindow, n int) {
+	if n == 0 {
+		return
 	}
-	if left.Sessions > 0 {
-		left.Points = session.RoundPoints(left.Points)
-		w.Sessions, w.LeftOut = kept, &left
+	keep, points := len(w.Sessions)-n, 0.0
+	for _, s := range w.Sessions[keep:] {
+		points += s.Points
 	}
-	return left.Sessions
+	w.Sessions, w.LeftOut = w.Sessions[:keep], &session.WindowLeftOut{Sessions: n, Points: session.RoundPoints(points)}
 }

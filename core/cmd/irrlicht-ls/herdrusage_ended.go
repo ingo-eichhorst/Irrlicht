@@ -29,9 +29,18 @@ func endedStates(finished []session.FinishedSession) []*session.SessionState {
 func endedUsageFor(s *session.SessionState, childrenOf map[string][]*session.SessionState) harnessUsage {
 	u := harnessUsageFor(s, descendants(s, childrenOf))
 	u.EndedAt = strPtr(rfc3339(s.UpdatedAt))
-	u.Unavailable["rate_limit"] = "the session has ended, and Irrlicht does not keep its rate-limit snapshot"
-	u.Unavailable["account_ref"] = "the session has ended, and Irrlicht does not keep its account"
 	return u
+}
+
+// whyMissing is why s has no value of what: reason, unless s comes from the record
+// of a session or subagent that has ended, which does not hold it. Such a record
+// has no state (endedStates, withFinishedSubagents), and a running session always
+// has one.
+func whyMissing(s *session.SessionState, what, reason string) string {
+	if s.State == "" {
+		return "the session has ended, and Irrlicht does not keep its " + what
+	}
+	return reason
 }
 
 // noSessionReason says why a document lists no session, given the sessions that

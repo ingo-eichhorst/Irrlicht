@@ -446,16 +446,16 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "not noticing usage without a count of cache writes" \
   "core/adapters/inbound/agents/codex/parser.go" \
-  $'\tp.gaps.note(raw, ev.Tokens, cumBreakdown)\n' \
+  $'\tp.noteGaps(raw, ev.Tokens, cumBreakdown)\n' \
   $'\n' \
   "$LS_PKG" "$PIPELINE" \
   "tokens.cache_write = 0, want <nil>"
 
 assert_go_test_goes_red \
   "forgetting after a restart what was not counted before it" \
-  "core/adapters/inbound/agents/codex/usage_coverage.go" \
-  $'\t\treturn usageGaps{cacheWrites: cursor.Total() > 0}\n' \
-  $'\t\treturn usageGaps{}\n' \
+  "core/adapters/inbound/agents/codex/parser_usage.go" \
+  $'\t\tp.gaps = tailer.UsageGaps{CacheWrites: p.cursor.Total() > 0}\n' \
+  $'\t\tp.gaps = tailer.UsageGaps{}\n' \
   "./core/adapters/inbound/agents/codex/" "TestParser_UsageCoverageFollowsTheFile" \
   "cache_write"
 

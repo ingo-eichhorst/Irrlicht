@@ -80,7 +80,7 @@ type WindowLeftOut struct {
 
 // BuildAccountsDocument lists subs as they stand at now: confirmed accounts with
 // a running window first, so that what is left out of a long document last is
-// what matters most.
+// what matters most. Within a rank they keep the order they come in.
 func BuildAccountsDocument(subs []SubscriptionUsage, now time.Time) AccountsDocument {
 	doc := AccountsDocument{Schema: AccountsSchema, SampledAt: utc(now.Unix()), Accounts: []AccountLimits{}}
 	subs = slices.DeleteFunc(slices.Clone(subs), func(u SubscriptionUsage) bool {
@@ -95,10 +95,7 @@ func BuildAccountsDocument(subs []SubscriptionUsage, now time.Time) AccountsDocu
 		}
 		return 0
 	}
-	slices.SortFunc(subs, func(a, b SubscriptionUsage) int {
-		return cmp.Or(rank(a)-rank(b), strings.Compare(a.Provider, b.Provider), strings.Compare(a.AccountRef, b.AccountRef),
-			strings.Compare(a.Scope, b.Scope), strings.Compare(a.ID, b.ID), a.Login-b.Login)
-	})
+	slices.SortStableFunc(subs, func(a, b SubscriptionUsage) int { return rank(a) - rank(b) })
 	for _, u := range subs {
 		doc.Accounts = append(doc.Accounts, limitsOf(u, now.Unix()))
 	}

@@ -28,25 +28,14 @@ func usageCoverage() *session.UsageCoverage {
 	return &session.UsageCoverage{TokenTypes: session.TokenTypes(), ExcludesSubagents: true}
 }
 
-// usageGaps is what the usage a parser has read did not count.
-type usageGaps struct {
-	// cacheWrites: some usage came without cacheWriteField. Codex began to write
-	// it during 2026, and a session from before can go on after it. Such an input
-	// count can hold cache writes, so it cannot be vouched for either.
-	cacheWrites bool
-	// totals: some usage came without total_token_usage. The cached part of such
-	// an input is not read, so none of the counts can be vouched for.
-	totals bool
-}
-
-// note takes in the usage one line carries: last is its snapshot of a turn, sum
-// its total for the session. Both are nil for a line without one.
-func (g *usageGaps) note(raw map[string]interface{}, last *tailer.TokenSnapshot, sum *tailer.UsageBreakdown) {
+// noteGaps takes in the usage one line carries: last is its snapshot of a turn,
+// sum its total for the session. Both are nil for a line without one.
+func (p *Parser) noteGaps(raw map[string]interface{}, last *tailer.TokenSnapshot, sum *tailer.UsageBreakdown) {
 	switch {
 	case sum != nil:
-		g.cacheWrites = g.cacheWrites || sum.Total() > 0 && !hasCacheWriteCount(raw)
+		p.gaps.CacheWrites = p.gaps.CacheWrites || sum.Total() > 0 && !hasCacheWriteCount(raw)
 	case last != nil:
-		g.totals = true
+		p.gaps.Totals = true
 	}
 }
 
@@ -60,32 +49,18 @@ func hasCacheWriteCount(raw map[string]interface{}) bool {
 	return ok
 }
 
-// counted are the token types without a gap; empty, never nil, when none is.
-func (g usageGaps) counted() []session.TokenType {
+// UsageCoverage implements agent.UsageCoverer: usageCoverage without the token
+// types this session's file did not count. An input count without its cache
+// writes can hold them, so it cannot be vouched for either.
+func (p *Parser) UsageCoverage() *session.UsageCoverage {
+	cov := usageCoverage()
 	switch {
-	case g.totals:
-		return []session.TokenType{}
-	case g.cacheWrites:
-		return slices.DeleteFunc(session.TokenTypes(), func(t session.TokenType) bool {
+	case p.gaps.Totals:
+		cov.TokenTypes = nil
+	case p.gaps.CacheWrites:
+		cov.TokenTypes = slices.DeleteFunc(cov.TokenTypes, func(t session.TokenType) bool {
 			return t == session.TokenCacheWrite || t == session.TokenInput
 		})
 	}
-	return session.TokenTypes()
-}
-
-// gapsFromLedger restores the gaps behind cursor. types is nil in a ledger from
-// before they were kept: nobody looked for cache writes in what it counted.
-func gapsFromLedger(types []session.TokenType, cursor tailer.UsageBreakdown) usageGaps {
-	if types == nil {
-		return usageGaps{cacheWrites: cursor.Total() > 0}
-	}
-	return usageGaps{totals: len(types) == 0, cacheWrites: !slices.Contains(types, session.TokenCacheWrite)}
-}
-
-// UsageCoverage implements agent.UsageCoverer: usageCoverage without the token
-// types this session's file did not count.
-func (p *Parser) UsageCoverage() *session.UsageCoverage {
-	cov := usageCoverage()
-	cov.TokenTypes = p.gaps.counted()
 	return cov
 }

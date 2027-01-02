@@ -27,7 +27,7 @@ func (a PlanAccount) PublicRef() string {
 
 // NoPublicRef is why a has no PublicRef, "" when it is no account at all.
 func (a PlanAccount) NoPublicRef() string {
-	if a.IsZero() || a.PublicRef() != "" {
+	if a.IsZero() || !strings.Contains(a.Ref, "@") {
 		return ""
 	}
 	return "the account id holds an email address, which Irrlicht does not pass on"
@@ -44,12 +44,18 @@ type QuotaSubject struct {
 	Login      int    `json:"login,omitempty"`
 }
 
-// Account is the login behind q, zero when it is not confirmed.
+// Account is the login behind q, IsZero when it is not confirmed.
 func (q QuotaSubject) Account() PlanAccount {
-	if q.AccountRef == "" {
+	return PlanAccount{Provider: q.Provider, Ref: q.AccountRef}
+}
+
+// ConfirmedAccount is the login s is confirmed to be of, IsZero when there is
+// none.
+func (s *RateLimitSnapshot) ConfirmedAccount() PlanAccount {
+	if s == nil {
 		return PlanAccount{}
 	}
-	return PlanAccount{Provider: q.Provider, Ref: q.AccountRef}
+	return PlanAccount{Provider: s.Provider, Ref: s.ConfirmedAccountRef}
 }
 
 // QuotaSubjectOf is the subject of s. ok is false for a reading that says
@@ -75,12 +81,6 @@ type SubscriptionUsage struct {
 	// Source is the ObservationSource of the last reading.
 	Source  string       `json:"source,omitempty"`
 	Windows []UsedWindow `json:"windows"`
-}
-
-// Describe takes over what s says about the plan itself.
-func (u *SubscriptionUsage) Describe(s *RateLimitSnapshot) {
-	u.PlanType = cmp.Or(s.PlanType, s.Product, u.PlanType)
-	u.Source = cmp.Or(s.ObservationSource, u.Source)
 }
 
 // LastConfirmed is when a reading last told the state of any window.

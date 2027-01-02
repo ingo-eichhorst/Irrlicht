@@ -3,6 +3,7 @@ package services
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -42,14 +43,14 @@ type AccountUsageTracker struct {
 }
 
 type accountUsage struct {
-	session.SubscriptionUsage // without its Windows, which are below
-	windows                   []*openWindow
+	planType, source string
+	windows          []*openWindow
 }
 
 type openWindow struct {
 	session.UsedWindow
 	costs map[costKey]float64 // API token cost added since the last rise that was given out
-	rises []windowRise        // no session found yet, oldest first
+	rises []planRise          // no session found yet, oldest first
 }
 
 // costKey is one session in one minute, so that a new window can tell the cost
@@ -57,11 +58,6 @@ type openWindow struct {
 type costKey struct {
 	sessionID, parentID string
 	minute              int64
-}
-
-type windowRise struct {
-	points float64
-	at     time.Time
 }
 
 // NewAccountUsageTracker loads the stored windows. now may be nil.
@@ -76,7 +72,7 @@ func NewAccountUsageTracker(store outbound.AccountUsageStore, log outbound.Logge
 		log.LogError("account-usage", "", t.loadErr.Error())
 	}
 	for _, u := range stored {
-		a := &accountUsage{SubscriptionUsage: u}
+		a := &accountUsage{planType: u.PlanType, source: u.Source}
 		for _, w := range u.Windows {
 			a.windows = append(a.windows, &openWindow{UsedWindow: w})
 		}
@@ -106,17 +102,17 @@ func (t *AccountUsageTracker) ObserveReading(s *session.RateLimitSnapshot) {
 	}
 	a := t.subjects[subject]
 	if a == nil {
-		a = &accountUsage{SubscriptionUsage: session.SubscriptionUsage{QuotaSubject: subject}}
+		a = &accountUsage{}
 		t.subjects[subject] = a
 	}
-	last := a.stored().LastConfirmed()
+	last := a.usage(subject).LastConfirmed()
 	newest := s.SampledAt >= last
-	plan, source := a.PlanType, a.Source
+	changed, aged := false, false
 	if newest {
-		a.Describe(s)
+		plan, source := cmp.Or(s.PlanType, s.Product, a.planType), cmp.Or(s.ObservationSource, a.source)
+		changed = plan != a.planType || source != a.source
+		a.planType, a.source = plan, source
 	}
-	changed := plan != a.PlanType || source != a.Source
-	aged := false
 	for _, next := range read {
 		c, o := a.take(next, last, now)
 		changed, aged = changed || c, aged || o
@@ -137,7 +133,7 @@ func (t *AccountUsageTracker) loginOf(subject session.QuotaSubject, read []sessi
 	var logins []session.SubscriptionUsage
 	for s, a := range t.subjects {
 		if subject.Login = s.Login; s == subject {
-			logins = append(logins, a.stored())
+			logins = append(logins, a.usage(s))
 		}
 	}
 	if len(logins) == 0 {
@@ -198,7 +194,7 @@ func (a *accountUsage) take(next session.UsedWindow, last int64, now time.Time) 
 		w.dropCostsBefore(taken.SharedSince)
 	}
 	if rise > 0 {
-		w.rises = append(w.rises, windowRise{points: rise, at: now})
+		w.rises = append(w.rises, planRise{share: rise, at: now})
 	}
 	shared := w.share(now)
 	return shared || was.PlanWindow != taken.PlanWindow, was.ConfirmedAt != taken.ConfirmedAt
@@ -236,21 +232,17 @@ func (w *openWindow) dropCostsBefore(start int64) {
 // share gives the rises that wait to the sessions that added cost, or does
 // nothing while there are none. It reports whether it gave any.
 func (w *openWindow) share(now time.Time) bool {
-	w.rises = slices.DeleteFunc(w.rises, func(r windowRise) bool { return now.Sub(r.at) > planRiseGrace })
+	w.rises = recentRises(w.rises, now)
 	if len(w.rises) == 0 || len(w.costs) == 0 {
 		return false
-	}
-	var points float64
-	for _, r := range w.rises {
-		points += r.points
 	}
 	bySession, parents := map[string]float64{}, map[string]string{}
 	for key, usd := range w.costs {
 		bySession[key.sessionID] += usd
 		parents[key.sessionID] = key.parentID
 	}
-	w.Sessions = cloneSessionPoints(w.Sessions)
-	for id, part := range session.SplitPlanShare(points, bySession) {
+	w.Sessions = maps.Clone(w.Sessions) // Accounts has handed the old one out
+	for id, part := range splitRises(w.rises, bySession) {
 		w.Give(id, parents[id], part)
 	}
 	w.rises = nil
@@ -258,17 +250,9 @@ func (w *openWindow) share(now time.Time) bool {
 	return true
 }
 
-// cloneSessionPoints keeps what Accounts handed out from changing.
-func cloneSessionPoints(m map[string]session.SessionPoints) map[string]session.SessionPoints {
-	out := make(map[string]session.SessionPoints, len(m)+1)
-	for id, p := range m {
-		out[id] = p
-	}
-	return out
-}
-
-func (a *accountUsage) stored() session.SubscriptionUsage {
-	u := a.SubscriptionUsage
+// usage is a as the account or login subject.
+func (a *accountUsage) usage(subject session.QuotaSubject) session.SubscriptionUsage {
+	u := session.SubscriptionUsage{QuotaSubject: subject, PlanType: a.planType, Source: a.source}
 	u.Windows = make([]session.UsedWindow, 0, len(a.windows))
 	for _, w := range a.windows {
 		u.Windows = append(u.Windows, w.UsedWindow)
@@ -288,7 +272,7 @@ func (t *AccountUsageTracker) Accounts() []session.SubscriptionUsage {
 func (t *AccountUsageTracker) accounts(now time.Time) []session.SubscriptionUsage {
 	out := []session.SubscriptionUsage{}
 	for subject, a := range t.subjects {
-		u := a.stored()
+		u := a.usage(subject)
 		if now.Sub(time.Unix(u.LastConfirmed(), 0)) > accountUsageRetention {
 			delete(t.subjects, subject)
 			continue

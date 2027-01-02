@@ -25,8 +25,15 @@ type ModelPricing struct {
 	// Zero means fall back to CacheCreation5mPerMTok or CacheCreationPerMTok.
 	CacheCreation1hPerMTok float64 `json:"cache_creation_1h_per_mtok,omitempty"`
 	// CacheCreationUnpriced says that LiteLLM names no cache-write rate for the
-	// model at all. A rate of 0 that it does name is a price (#2374).
+	// model at all, and that CacheCreationPerMTok is the input rate instead. A
+	// rate of 0 that it does name is a price (#2374).
 	CacheCreationUnpriced bool `json:"cache_creation_unpriced,omitempty"`
+}
+
+// withoutCacheWriteRate sets what an estimate takes for cache writes that have no
+// rate: what plain input costs.
+func (p *ModelPricing) withoutCacheWriteRate() {
+	p.CacheCreationPerMTok, p.CacheCreationUnpriced = p.InputPerMTok, true
 }
 
 // ModelCapacity represents the capacity configuration for a specific model.

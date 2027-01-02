@@ -22,10 +22,20 @@ type ParserLedger struct {
 	// paying for the session (issue #2369). A ledger written before this field
 	// restores as false until an answer or a statusline shows it again.
 	OffPlan bool `json:"off_plan,omitempty"`
-	// TokenTypes are the token types the Codex parser counted in all the usage up
-	// to CumCursor (issue #2374), empty when it can vouch for none. nil in a
-	// ledger written before this field.
-	TokenTypes []session.TokenType `json:"token_types,omitzero"`
+	// UsageGaps is what the usage up to CumCursor did not count (issue #2374), as
+	// the Codex parser saw it. nil in a ledger written before this field.
+	UsageGaps *UsageGaps `json:"usage_gaps,omitempty"`
+}
+
+// UsageGaps is what the usage in a Codex session file did not count (issue
+// #2374). See codex's usage_coverage.go for what follows from it.
+type UsageGaps struct {
+	// CacheWrites: some usage came without the count of cache writes. Codex began
+	// to write it during 2026, and a session from before can go on after it.
+	CacheWrites bool `json:"cache_writes,omitempty"`
+	// Totals: some usage came without the session's totals. The cached part of
+	// such an input is not read.
+	Totals bool `json:"totals,omitempty"`
 }
 
 // BillingEvidence is a session-wide charge counter as last read, and what has

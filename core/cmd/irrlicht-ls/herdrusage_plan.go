@@ -2,9 +2,9 @@ package main
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"irrlicht/core/domain/session"
@@ -15,12 +15,12 @@ import (
 // help, for the session can have lost that one since.
 func accountRefOf(s *session.SessionState, unavailable map[string]string) *string {
 	var account session.PlanAccount
-	if m := s.Metrics; m != nil && m.RateLimit != nil {
-		account = session.PlanAccount{Provider: m.RateLimit.Provider, Ref: m.RateLimit.ConfirmedAccountRef}
+	if s.Metrics != nil {
+		account = s.Metrics.RateLimit.ConfirmedAccount()
 	}
 	ref := strPtr(account.PublicRef())
 	if ref == nil {
-		unavailable["account_ref"] = cmp.Or(account.NoPublicRef(), "Irrlicht could not confirm which account this session runs on")
+		unavailable["account_ref"] = cmp.Or(account.NoPublicRef(), whyMissing(s, "account", "Irrlicht could not confirm which account this session runs on"))
 	}
 	return ref
 }
@@ -33,11 +33,7 @@ const planSharePath = "plan_share"
 func planShareOf(s *session.SessionState, prefix string, unavailable map[string]string) *planShare {
 	u := s.PlanUsage
 	if u == nil {
-		reason := "Irrlicht has counted no share of a plan for this session"
-		if s.State == "" { // from the record of a session that has ended
-			reason = "the session has ended, and Irrlicht does not keep its plan share"
-		}
-		unavailable[prefix+planSharePath] = reason
+		unavailable[prefix+planSharePath] = whyMissing(s, "plan share", "Irrlicht has counted no share of a plan for this session")
 		return nil
 	}
 	share := &planShare{MonthPercent: session.RoundPoints(u.MonthShare * 100), UncoveredUSD: u.UncoveredUSD}
@@ -60,6 +56,17 @@ func (d usageDoc) entries() int {
 	return n
 }
 
+// subagentIndex is the i of a field "subagents.<i>.…", -1 for any other.
+func subagentIndex(field string) int {
+	rest, ok := strings.CutPrefix(field, "subagents.")
+	index, _, _ := strings.Cut(rest, ".")
+	i, err := strconv.Atoi(index)
+	if !ok || err != nil {
+		return -1
+	}
+	return i
+}
+
 // without is d without its last n entries, which it counts: the subagents from
 // the end first, then the sessions from the end.
 func (d usageDoc) without(n int) usageDoc {
@@ -73,10 +80,7 @@ func (d usageDoc) without(n int) usageDoc {
 		cut := min(n, len(s.Subagents))
 		keep := len(s.Subagents) - cut
 		s.Unavailable = maps.Clone(s.Unavailable)
-		for j := keep; j < len(s.Subagents); j++ {
-			prefix := fmt.Sprintf("subagents.%d.", j)
-			maps.DeleteFunc(s.Unavailable, func(field, _ string) bool { return strings.HasPrefix(field, prefix) })
-		}
+		maps.DeleteFunc(s.Unavailable, func(field, _ string) bool { return subagentIndex(field) >= keep })
 		s.Subagents = s.Subagents[:keep:keep]
 		left.Subagents += cut
 		n -= cut
