@@ -666,6 +666,62 @@ function usageLines(chip) {
   ];
 }
 
+// A chip is marked from this long before the next reset expires.
+const RESETS_SOON_SECONDS = 48 * 3600;
+
+// resetsView is what there is to say about the account's open limit resets (#2380),
+// or null when the daemon sent none: that says "unknown", never 0. Which resets are
+// still open is the daemon's to decide; it sends the next one to expire first.
+// The wording is checked by the `resets` cases of snapshots/quotaBalanceCases.json,
+// which the dashboard, macOS's QuotaResets and the Claude Code panel all run.
+export function resetsView(snap, nowMs) {
+  const resets = snap.resets;
+  if (!resets || typeof resets.available !== 'number') return null;
+  const list = resets.list || [];
+  const first = list[0]?.expires_at || 0;
+  const untilFirst = first - nowMs / 1000;
+  const soon = first > 0 && untilFirst <= RESETS_SOON_SECONDS;
+  return { count: resets.available, list, first, soon, left: soon ? formatTimeLeft(untilFirst) : '' };
+}
+
+// formatTimeLeft is a short "31h" or "25m": only times of at most 48 hours get here.
+function formatTimeLeft(seconds) {
+  const s = Math.max(0, seconds);
+  return s >= 3600 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 60) + 'm';
+}
+
+function countedResets(count) {
+  return count + (count === 1 ? ' reset' : ' resets');
+}
+
+// The line under a chip's bars, "" for none. The narrow tiers shorten it, so that it
+// stays within the narrowest row of bars (#2063).
+export function resetsChipText(view, density) {
+  if (!view || view.count <= 0) return '';
+  if (density === 'dense') return view.count + '↻' + (view.soon ? ' ' + view.left : '');
+  if (!view.soon) return countedResets(view.count);
+  return countedResets(view.count) + (density === 'tight' ? ' ' + view.left : ' · ' + view.left + ' left');
+}
+
+function formatResetDate(unixSec) {
+  return new Date(unixSec * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// The tooltip's lines: the count with the next expiry, then each reset.
+export function resetsTooltipLines(view) {
+  if (!view) return [];
+  if (view.count <= 0) return ['No resets open'];
+  let head = (view.soon ? '⚠️ ' : '') + countedResets(view.count) + ' open';
+  if (view.first > 0) {
+    head += (view.count === 1 ? ' · expires ' : ' · first expires ') + formatResetDate(view.first)
+      + (view.soon ? ' (' + view.left + ' left)' : '');
+  }
+  const lines = view.list.map(r => (r.title || 'Reset')
+    + (r.expires_at > 0 ? ' · expires ' + formatResetDate(r.expires_at) : ' · does not expire'));
+  const unlisted = view.count - view.list.length;
+  return [head, ...lines, ...(unlisted > 0 ? [unlisted + ' without details'] : [])];
+}
+
 // Exported for quotaChips.test.js.
 export function quotaTooltip(chip, nowMs) {
   const lines = [];
@@ -693,6 +749,7 @@ export function quotaTooltip(chip, nowMs) {
     lines.push(...usageLines(chip));
   }
   if (chip.snapshot.reached_type) lines.push('⚠️ rate limit reached: ' + chip.snapshot.reached_type);
+  lines.push(...resetsTooltipLines(resetsView(chip.snapshot, nowMs)));
   return lines.join('\n');
 }
 
@@ -819,6 +876,17 @@ function appendUsageLines(body, headline, sublabel) {
   body.appendChild(sub);
 }
 
+// Adds the open limit resets to a chip's body (#2380), marked when the next one
+// expires soon.
+function appendResetsLine(body, view, density) {
+  const text = resetsChipText(view, density);
+  if (!text) return;
+  const line = document.createElement('span');
+  line.className = 'quota-resets' + (view.soon ? ' quota-resets--soon' : '');
+  line.textContent = text;
+  body.appendChild(line);
+}
+
 // Exported for quotaBalance.test.js.
 export function buildQuotaChipDOM(chip, density, nowMs) {
   const balance = balanceBodyLines(chip, density);
@@ -859,26 +927,33 @@ export function buildQuotaChipDOM(chip, density, nowMs) {
     body.title = 'Click to cycle time frame (day → week → month → year)';
     body.addEventListener('click', (e) => { e.stopPropagation(); cycleUsageTimeframe(); });
   }
+  appendResetsLine(body, resetsView(chip.snapshot, nowMs), density);
   root.appendChild(body);
   return root;
 }
 
 // Exported for quotaChips.test.js.
-export function buildOverflowChipDOM(hidden) {
+export function buildOverflowChipDOM(hidden, nowMs) {
   const pill = document.createElement('span');
   pill.className = 'quota-overflow';
   pill.textContent = '+' + hidden.length + ' more';
   pill.title = hidden.map(h => {
-    const label = chipTierLabel(h, true) + ' · ' + accountSuffix(h);
-    if (h.mode === 'subscription') {
-      const imm = h.imminent;
-      return imm ? (label + ': ' + Math.round(imm.used_percent || 0) + '%') : label;
-    }
-    const balance = chipBalance(h);
-    if (balance !== null) return label + ': ' + withUnit(balance.toFixed(2), h.snapshot.credits.currency);
-    return label + ': ' + formatUsageCost(usageSpendForChip(h)) + usageFrameSuffix();
+    const resets = resetsChipText(resetsView(h.snapshot, nowMs), 'regular');
+    return overflowLine(h) + (resets ? ' · ' + resets : '');
   }).join('\n');
   return pill;
+}
+
+// What the pill's tooltip says about one hidden chip.
+function overflowLine(h) {
+  const label = chipTierLabel(h, true) + ' · ' + accountSuffix(h);
+  if (h.mode === 'subscription') {
+    const imm = h.imminent;
+    return imm ? (label + ': ' + Math.round(imm.used_percent || 0) + '%') : label;
+  }
+  const balance = chipBalance(h);
+  if (balance !== null) return label + ': ' + withUnit(balance.toFixed(2), h.snapshot.credits.currency);
+  return label + ': ' + formatUsageCost(usageSpendForChip(h)) + usageFrameSuffix();
 }
 
 // Puts `quota-chips--<density>` on #quota-chips, plus `quota-chips--flex` for
@@ -921,7 +996,7 @@ export function renderHeaderTitle() {
     const hidden = chips.slice(layout.visible);
     applyStripDensity(host, layout.density);
     for (const c of visible) host.appendChild(buildQuotaChipDOM(c, layout.density, nowMs));
-    if (hidden.length > 0) host.appendChild(buildOverflowChipDOM(hidden));
+    if (hidden.length > 0) host.appendChild(buildOverflowChipDOM(hidden, nowMs));
     header.classList.add('has-quota-chips');
   } catch (e) {
     console.error('quota chip render failed:', e);

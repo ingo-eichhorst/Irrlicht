@@ -56,6 +56,8 @@ describe('buildView over the synthetic payload', () => {
       isStale: false,
       creditsLine: '',
       failureNote: '',
+      resetLines: [],
+      resetsSoon: false,
     });
   });
 

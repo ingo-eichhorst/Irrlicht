@@ -641,7 +641,8 @@ below.
   (#2148), Z.ai's and MiniMax's coding-plan quotas (#2010), the Kimi Code plan
   quota (#2367), DeepSeek's prepaid balance and OpenRouter's credits (#2009),
   Mistral Vibe's browser session (#2012), the GitHub Copilot plan quota (#2011),
-  and the Antigravity plan quota (#2366) at the time of writing;
+  the Antigravity plan quota (#2366), and the limit resets of a Codex
+  subscription (#2380) at the time of writing;
   `consentCatalog` is the list — are appended outside the adapter registry,
   and
   projecting only the registry is exactly how the kitty config patch was

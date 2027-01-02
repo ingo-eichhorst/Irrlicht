@@ -227,7 +227,8 @@ func runDaemon() {
 	// AccountPoller per daemon"), shared by every account-quota provider:
 	// Muse (issue #2007), the routed providers (routedAccountProviders),
 	// Mistral Vibe (issue #2012), the GitHub Copilot plan
-	// (issue #2011) and the Antigravity plan (issue #2366). Revoke and Forget act only on a provider's own keys, so
+	// (issue #2011), the Antigravity plan (issue #2366) and the limit resets of a
+	// Codex subscription (issue #2380). Revoke and Forget act only on a provider's own keys, so
 	// the providers cannot disturb each other's cached readings. Each
 	// provider's grant/revoke effects wire into the permission catalog below;
 	// its per-session sweep is started with the other background loops once
@@ -237,6 +238,7 @@ func runDaemon() {
 	routedAPIs := routedAccountAPIs(logger, accountPoller)
 	vibeAPI := mistralVibeEffects(logger, accountPoller)
 	copilotAPI := copilotAccountAPIEffects(logger, accountPoller)
+	codexLimitResets := codexResetsEffects(accountPoller)
 	antigravityPlan := antigravityUsageEffects(accountPoller)
 
 	home, _ := os.UserHomeDir()
@@ -246,6 +248,7 @@ func runDaemon() {
 	// is resolved once, at startup.
 	effects.StartWorkerlist, effects.StopWorkerlist = workerlistEffects(orchCtx, orchMonitor,
 		workerlist.ResolvePath(dataDir(home)), logger)
+	effects.StartCodexResets, effects.StopCodexResets = codexLimitResets.Start, codexLimitResets.Stop
 	detector, permService := setupDetectorAndPermissions(mux, buildDetectorDeps{
 		DemoMode:          demoMode,
 		PWPort:            pwPort,
@@ -272,6 +275,12 @@ func runDaemon() {
 	})
 
 	connectQuotaLog(quotaLog, logger, accountPoller, detector)
+	// Before anything is served: a hook can start a transcript pass, which reads what
+	// this gives the detector. A demo's sessions keep what they were seeded with.
+	var codexResetsSweeper *services.CodexResetsSweeper
+	if !demoMode {
+		codexResetsSweeper = codexLimitResets.sweeper(detector, cachedRepo, permService, logger)
+	}
 
 	// Register API endpoints that need orchMonitor.
 	registerSessionRoutes(mux, registerSessionRoutesDeps{
@@ -348,6 +357,7 @@ func runDaemon() {
 		MistralVibeSweeper:      vibeAPI.sweeper(detector, cachedRepo, permService, logger),
 		CopilotAccountSweeper:   copilotAPI.sweeper(detector, cachedRepo, permService, logger),
 		AntigravityUsageSweeper: antigravityPlan.sweeper(detector, cachedRepo, permService, logger),
+		CodexResetsSweeper:      codexResetsSweeper,
 		RoutedAccountSweepers:   routedAccountSweepers(routedAPIs, detector, cachedRepo, permService, logger),
 	})()
 

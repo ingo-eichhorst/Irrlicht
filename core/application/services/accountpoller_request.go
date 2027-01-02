@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"time"
 
 	"irrlicht/core/ports/outbound"
 )
@@ -103,6 +104,12 @@ type PollRequest struct {
 	// if it has not tried yet since the daemon started or the key was revoked or
 	// forgotten, and otherwise serves what it has, however old (issue #2366).
 	Idle bool
+
+	// MinInterval is the least time between two fetches, whether the first one
+	// worked or not, for a source that is asked less often than pollFreshWindow and
+	// the backoff would (issue #2380). Within it Poll serves what it has. Zero
+	// leaves those two alone in charge.
+	MinInterval time.Duration
 }
 
 // cacheKeyFor is the ONLY place that decides what key admits req into the

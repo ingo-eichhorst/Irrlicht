@@ -1,0 +1,22 @@
+{
+  "rateLimitResetCredits": {
+    "availableCount": 3,
+    "credits": [
+      {
+        "status": "available",
+        "title": "Weekly reset",
+        "expiresAt": 1900500000
+      },
+      {
+        "status": "available",
+        "title": "Full reset",
+        "expiresAt": 1900100000
+      },
+      {
+        "status": "unknown",
+        "title": null,
+        "expiresAt": null
+      }
+    ]
+  }
+}

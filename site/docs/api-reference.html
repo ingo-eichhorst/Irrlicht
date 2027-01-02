@@ -1034,7 +1034,7 @@ go tool pprof 'http://127.0.0.1:7837/debug/pprof/profile?seconds=10'</code></pre
           <tr>
             <td><code>rate_limit</code></td>
             <td>object</td>
-            <td>Most recent subscription quota snapshot for this session, including <code>windows</code> (each with <code>used_percent</code>, <code>window_minutes</code>, <code>resets_at</code>), <code>plan_type</code>, <code>credits</code>, <code>reached_type</code>, <code>sampled_at</code> and <code>confirmed_account_ref</code> (the account the reading is attributed to, from <code>account_binding</code>; absent when unconfirmed); absent when the provider surfaces no quota or none has arrived yet</td>
+            <td>Most recent subscription quota snapshot for this session, including <code>windows</code> (each with <code>used_percent</code>, <code>window_minutes</code>, <code>resets_at</code>), <code>plan_type</code>, <code>credits</code>, <code>reached_type</code>, <code>sampled_at</code> and <code>confirmed_account_ref</code> (the account the reading is attributed to, from <code>account_binding</code>; absent when unconfirmed). <code>resets</code> is there when the number of open limit resets of a Codex subscription is known: <code>available</code> (0 when OpenAI says that none is open), <code>list</code> (the ones with details, the next to expire first, each with <code>title</code> and <code>expires_at</code>, which is absent for one that does not expire) and <code>sampled_at</code>. The object is absent when the provider surfaces no quota or none has arrived yet</td>
           </tr>
           <tr>
             <td><code>billing_arrangement</code></td>

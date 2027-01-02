@@ -18,6 +18,7 @@ import (
 
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/outbound/antigravityusage"
+	"irrlicht/core/adapters/outbound/codexresets"
 	"irrlicht/core/adapters/outbound/copilotaccountapi"
 	"irrlicht/core/application/services"
 )
@@ -76,6 +77,7 @@ func TestDaemonStartupSmoke(t *testing.T) {
 		assertEveryRoutedSweepStarted(t, d)
 		assertSweepStarted(t, d, services.CopilotSweepStartedMessage, copilotaccountapi.Name)
 		assertSweepStarted(t, d, services.AntigravitySweepStartedMessage, antigravityusage.Name)
+		assertSweepStarted(t, d, services.CodexResetsSweepStartedMessage, codexresets.Name)
 
 		d.shutdown(t)
 	})
@@ -461,14 +463,15 @@ func assertPermissionsAllPending(t *testing.T, client *http.Client, url string) 
 	}
 	// Every agent adapter with declared permissions, plus the daemon-wide entries
 	// consentCatalog appends outside agents.All(): one per routedAccountProviders
-	// entry, and these ten: the Gas Town orchestrator, launcher-identity
+	// entry, and these eleven: the Gas Town orchestrator, launcher-identity
 	// capture, the kitty config patch, endpoint-route observation (#2002),
 	// Muse's account-quota permission (issue #2007), Claude Code's
 	// account-identity read (issue #2095), the worker-list orchestrator
 	// (issue #2148), Mistral Vibe's browser-session permission (issue #2012),
-	// the GitHub Copilot plan quota (issue #2011), and the Antigravity plan
-	// quota (issue #2366).
-	if want := 10 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
+	// the GitHub Copilot plan quota (issue #2011), the Antigravity plan
+	// quota (issue #2366), and the limit resets of a Codex subscription
+	// (issue #2380).
+	if want := 11 + len(routedAccountProviders) + countAgentsWithDeclaredPermissions(); len(snap.Agents) != want {
 		t.Fatalf("GET %s returned %d agents, want %d", url, len(snap.Agents), want)
 	}
 	assertAllPermissionsPending(t, snap.Agents)

@@ -12,8 +12,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 // irrlicht.js first: it is the page's entry, and the two modules import each
 // other (see platforms/claude-code/lib/quota.parity.test.js).
-import * as dashboard from './irrlicht.js';
+import './irrlicht.js';
 import * as shipped from './quotaChips.js';
+import { loadQuotaChips, mutate, quotaChipsSource } from './quotaChipsMutant.testutil.js';
 import { WEB_DIR } from './shippedFiles.testutil.js';
 import table from './snapshots/quotaBalanceCases.json';
 
@@ -295,7 +296,7 @@ describe('locks: the chips that were there before', () => {
 // shipped source with one line changed and must turn the shared table red.
 // An anchor that is gone, or is no longer unique, throws.
 describe('mutations of quotaChips.js the table must catch', () => {
-  const source = readFileSync(join(WEB_DIR, 'quotaChips.js'), 'utf8');
+  const source = quotaChipsSource();
 
   // What the table asserts, as a verdict: the names of the cases `impl` gets
   // wrong.
@@ -346,25 +347,3 @@ describe('mutations of quotaChips.js the table must catch', () => {
     expect(wrongCases(loadQuotaChips(mutate(source, from, to)))).toEqual(expect.arrayContaining(caught));
   });
 });
-
-function mutate(source, from, to) {
-  if (source.split(from).length !== 2) {
-    throw new Error('stale mutation: quotaChips.js does not contain exactly once ' + JSON.stringify(from));
-  }
-  return source.replace(from, () => to);
-}
-
-// quotaChips.js evaluated from `source` rather than from disk. Its one import
-// is replaced by arguments, so a mutant never touches the working tree.
-function loadQuotaChips(source) {
-  const imports = /^import \{([^}]*)\} from '\.\/irrlicht\.js';\n/.exec(source);
-  if (!imports) throw new Error('fail-loud: quotaChips.js no longer starts with its import from irrlicht.js');
-  const names = imports[1].split(',').map((n) => n.trim()).filter(Boolean);
-  const body = source.slice(imports[0].length).replace(/^export /gm, '');
-  if (/^\s*(import|export)\b/m.test(body)) throw new Error('fail-loud: quotaChips.js has an import or export this loader does not handle');
-  const exported = '{ bucketChips, quotaTooltip, balanceBodyLines, buildQuotaChipDOM }';
-  return new Function(...names, body + '\nreturn ' + exported + ';')(...names.map((n) => {
-    if (!(n in dashboard)) throw new Error('fail-loud: irrlicht.js exports no ' + n);
-    return dashboard[n];
-  }));
-}

@@ -9,7 +9,21 @@
     "",
     "This is the one axis set with a committed capture of a real session, so",
     "it is the manifest that shows what live-verified means here: the",
-    "evidence is a recording, not a fixture."
+    "evidence is a recording, not a fixture.",
+    "",
+    "Open limit resets (issue #2380) come by a second route, which 'observation'",
+    "below cannot name because it has room for one. Irrlicht runs the user's own",
+    "'codex app-server' and sends it account/rateLimits/read, at most once an hour.",
+    "codex holds the login and asks OpenAI; Irrlicht reads no credential and sends",
+    "no request. The code is core/adapters/outbound/codexresets and",
+    "core/application/services/codexresetssweep.go, the consent row is",
+    "'codex-limit-resets', and the committed mutations are",
+    "tools/lib/codex-resets-mutations_test.sh. The method that uses a reset is not",
+    "named in the product, and a test holds that.",
+    "",
+    "A count of 0 is live-verified, from one answer of codex 0.180.0. A count above 0",
+    "is fixture-verified: no account with an open reset has been seen, so the titles",
+    "and dates of a real one, and whether OpenAI sends the list, are open."
   ],
   "products": [
     {
@@ -54,9 +68,10 @@
       "individual_limit",
       "spend_control_reached",
       "plan_type",
-      "rate_limit_reached_type"
+      "rate_limit_reached_type",
+      "rateLimitResetCredits"
     ],
-    "note": "The rate_limits block itself carries no credential or personal datum; the allowlist is the block's own key set at schema v3, so a field Codex adds later is reported rather than absorbed silently."
+    "note": "rateLimitResetCredits is all that is kept of the app-server's answer: the count, and the status, title and expiry date of each reset (keptJSON in core/adapters/outbound/codexresets/answer.go). The others are the transcript's. The rate_limits block itself carries no credential or personal datum; the allowlist is the block's own key set at schema v3, so a field Codex adds later is reported rather than absorbed silently."
   },
   "fixtures": [
     {
@@ -64,6 +79,18 @@
       "kind": "response",
       "path": "fixtures/token-count-rate-limits.json",
       "note": "Copied verbatim out of the committed 2026-08-18 codex recording named in the evidence below."
+    },
+    {
+      "name": "limit-resets-none",
+      "kind": "response",
+      "path": "fixtures/limit-resets-none.redacted.json",
+      "note": "What is kept of the answer codex 0.180.0 gave on 2027-01-02 for an account without an open reset."
+    },
+    {
+      "name": "limit-resets-open-typed",
+      "kind": "shape",
+      "path": "fixtures/limit-resets-open.typed.json",
+      "note": "Not a capture. Made up after the types of openai/codex at rust-v0.180.0 (RateLimitResetCreditsSummary in the app-server protocol): three open, two with details."
     }
   ],
   "capabilities": {
@@ -84,7 +111,7 @@
     },
     "account_identity": {
       "claim": "unassessed",
-      "note": "RateLimitSnapshot.ConfirmedAccountRef has no producer on this route."
+      "note": "The rate_limits block names no account. The daemon takes it from auth.json in the session's own CODEX_HOME (issue #2095). The app-server's answer names its account, and the limit resets of another one are refused."
     }
   },
   "evidence": [
@@ -107,6 +134,26 @@
       "date": "2026-09-22",
       "ref": "core/adapters/inbound/agents/codex/parser.go",
       "note": "extractCodexRateLimits and the three schema versions it tolerates."
+    },
+    {
+      "id": "codex-limit-resets-live-probe",
+      "kind": "live-probe",
+      "date": "2027-01-02",
+      "ref": "replaydata/providers/openai/fixtures/limit-resets-none.redacted.json",
+      "note": "codex 0.180.0 on macOS, one run through core/adapters/outbound/codexresets/live_probe_test.go: count 0 after one read, in 1.5 s. The answer named the account of the login; that was compared and is not committed."
+    },
+    {
+      "id": "codex-limit-resets-typed-fixture",
+      "kind": "fixture",
+      "date": "2027-01-02",
+      "ref": "replaydata/providers/openai/fixtures/limit-resets-open.typed.json"
+    },
+    {
+      "id": "codex-limit-resets-source",
+      "kind": "source",
+      "date": "2027-01-02",
+      "ref": "core/adapters/outbound/codexresets/answer.go",
+      "note": "The allowlist decode, the account check and the rules for the list."
     }
   ]
 }

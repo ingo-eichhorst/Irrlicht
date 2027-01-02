@@ -120,7 +120,7 @@ assert_go_test_goes_red() {
 }
 
 PROGRAM_GO="core/adapters/outbound/antigravityusage/program.go"
-INSTALLED_GO="core/adapters/outbound/antigravityusage/installed.go"
+AGENTCLI_GO="core/adapters/outbound/agentcli/agentcli.go"
 ANSWER_GO="core/adapters/outbound/antigravityusage/answer.go"
 PERMISSION_GO="core/adapters/outbound/antigravityusage/permission.go"
 SWEEP_GO="core/application/services/antigravityusagesweep.go"
@@ -169,7 +169,7 @@ assert_go_test_goes_red \
 # A1: with an API key agy could report on another account.
 assert_go_test_goes_red \
   "A1 the environment of the daemon reaches agy" \
-  "$PROGRAM_GO" \
+  "$AGENTCLI_GO" \
   $'slices.Contains(passedOn, name) {' \
   $'name != "PATH" || slices.Contains(passedOn, name) { // mutated (#2366 fixture)' \
   "$USAGE_PKG" \
@@ -180,8 +180,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "A2 agy runs without the option that keeps its log away" \
   "$PROGRAM_GO" \
-  $'\tcmd := exec.CommandContext(ctx, agy, usageArgs...)\n' \
-  $'\tcmd := exec.CommandContext(ctx, agy, usageArgs[2:]...) // mutated (#2366 fixture)\n' \
+  $'agentcli.SystemPath, noUpdate), usageArgs...)\n' \
+  $'agentcli.SystemPath, noUpdate), usageArgs[2:]...) // mutated (#2366 fixture)\n' \
   "$USAGE_PKG" \
   "TestProgram_RunsTheOneCommand" \
   'agy ran with "usage --json"'
@@ -199,9 +199,9 @@ assert_go_test_goes_red \
 # A4: PATH is set by whoever started the daemon.
 assert_go_test_goes_red \
   "A4 agy is taken from a folder in PATH" \
-  "$INSTALLED_GO" \
-  $'\tif path, err := pathutil.Resolve("agy"); err == nil {\n' \
-  $'\t_ = pathutil.Resolve // mutated (#2366 fixture)\n\tif path := filepath.Join(os.Getenv("PATH"), "agy"); path != "agy" {\n' \
+  "$AGENTCLI_GO" \
+  $'\tif path, err := pathutil.Resolve(name); err == nil {\n' \
+  $'\t_ = pathutil.Resolve // mutated (#2366 fixture)\n\tif path := filepath.Join(os.Getenv("PATH"), name); path != name {\n' \
   "$USAGE_PKG" \
   "TestInstalledAgy_LooksInFixedFoldersOnly" \
   'found through PATH'
@@ -209,7 +209,7 @@ assert_go_test_goes_red \
 # A5: agy and a process it started.
 assert_go_test_goes_red \
   "A5 a revoke ends agy alone" \
-  "$PROGRAM_GO" \
+  "$AGENTCLI_GO" \
   $'syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)' \
   $'syscall.Kill(cmd.Process.Pid, syscall.SIGKILL) /* mutated (#2366 fixture) */' \
   "$USAGE_PKG" \

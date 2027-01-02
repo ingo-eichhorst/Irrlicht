@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"testing"
+	"time"
 
 	"irrlicht/core/application/services"
 	"irrlicht/core/domain/session"
@@ -144,5 +145,46 @@ func TestSetProviderRateLimit_CopilotNeedsTheStoredSessionsEvidence(t *testing.T
 	}
 	if !det.SetProviderRateLimit("charged", session.ProviderGitHubCopilot, plan) {
 		t.Error("the plan was refused on a session Copilot charged")
+	}
+}
+
+// Issue #2380: RefreshLimitResets brings a stored session up to date that has no
+// transcript pass of its own, and is not session activity.
+func TestRefreshLimitResets_SavesAndBroadcastsOnlyAChange(t *testing.T) {
+	det, repo, bc := newRateLimitDetector(t)
+	granted := true
+	resets := services.NewAccountLimitResets(func() bool { return granted })
+	det.SetAccountLimitResets(resets)
+	reading := &session.RateLimitSnapshot{Provider: session.ProviderOpenAI, ConfirmedAccountRef: "one"}
+	_ = repo.Save(&session.SessionState{SessionID: "s1", Adapter: "codex", State: session.StateReady, UpdatedAt: 7,
+		Metrics: &session.SessionMetrics{RateLimit: reading}})
+
+	resets.Learn("one", session.LimitResets{Available: 2, SampledAt: time.Now().Unix()})
+	for _, step := range []struct {
+		when       string
+		do         func()
+		broadcasts int
+		shown      bool
+	}{
+		{"a first answer", func() {}, 1, true},
+		{"nothing new", func() {}, 1, true},
+		{"revoked", func() { granted = false }, 2, false},
+	} {
+		step.do()
+		before := updatedBroadcasts(bc)
+		changed := det.RefreshLimitResets("s1")
+		got := rateLimitOf(t, repo, "s1").Resets
+		if (got != nil) != step.shown || (got != nil && got.Available != 2) {
+			t.Errorf("%s: stored resets = %+v", step.when, got)
+		}
+		if n := updatedBroadcasts(bc); n != step.broadcasts || changed != (n > before) {
+			t.Errorf("%s: %d broadcasts, changed = %v, want %d", step.when, n, changed, step.broadcasts)
+		}
+	}
+	if s, _ := repo.Load("s1"); s.UpdatedAt != 7 {
+		t.Errorf("UpdatedAt = %d, want 7: this is not session activity", s.UpdatedAt)
+	}
+	if det.RefreshLimitResets("missing") {
+		t.Error("a session that does not exist was changed")
 	}
 }

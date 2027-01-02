@@ -129,7 +129,7 @@ final class QuotaBalanceTests: XCTestCase {
             for (i, want) in c.chips.enumerated() {
                 guard let label = want.label else { continue }
                 XCTAssertEqual(rows[i].label, label, c.name)
-                let overflow = SessionListView.quotaOverflowSummary(live[i])
+                let overflow = SessionListView.quotaOverflowSummary(live[i], now: now)
                 XCTAssertTrue(overflow.hasPrefix(label + ": "), "\(c.name): \(overflow)")
                 // The line has room for the whole amount, so it carries the
                 // unit also where the chip puts it on a second line.
@@ -433,14 +433,14 @@ final class QuotaBalanceTests: XCTestCase {
         XCTAssertEqual(windows.mode, .subscription)
         XCTAssertEqual(tooltip(windows), ["ChatGPT Plus", "Account …abcd", "5h: 40% used · 40pt under pace · resets in 1h 0m",
                                           "Forecast: won't hit cap this window"])
-        XCTAssertEqual(SessionListView.quotaOverflowSummary(windows), "ChatGPT Plus: 40%")
+        XCTAssertEqual(SessionListView.quotaOverflowSummary(windows, now: now), "ChatGPT Plus: 40%")
 
         let codex = try chip([], planType: nil, ref: nil)
         XCTAssertEqual(codex.mode, .usage)
         XCTAssertNil(QuotaBalance.bodyLines(codex.snapshot, density: .regular), "the spend body stays")
         XCTAssertEqual(tooltip(codex, providerSpend: 9),
                        ["Account unconfirmed", "$3.00 · cumulative spend across active sessions", "Credits balance: $42.50"])
-        XCTAssertEqual(SessionListView.quotaOverflowSummary(codex), "Openai: $3.00")
+        XCTAssertEqual(SessionListView.quotaOverflowSummary(codex, now: now), "Openai: $3.00")
     }
 
     // MARK: - Lock: the menu bar draws windows only

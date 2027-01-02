@@ -13,11 +13,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"slices"
-	"strings"
-	"syscall"
 	"time"
 
+	"irrlicht/core/adapters/outbound/agentcli"
 	"irrlicht/core/pkg/shellout"
 	"irrlicht/core/ports/outbound"
 )
@@ -39,22 +37,6 @@ const (
 	// one bucket, has 931 bytes.
 	maxAnswerBytes = 64 << 10
 )
-
-// systemPath is the PATH agy gets, so that nothing it starts is looked up in a
-// folder of the daemon's own PATH.
-const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
-
-// passedOn are the variables agy gets from the daemon's environment when they are
-// set: what it needs to find its login, its language and the way to the network.
-// Everything else stays behind, an API key among it: with one, agy could report
-// on another account than the one it is logged in to.
-var passedOn = []string{
-	"HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL",
-	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
-	"DBUS_SESSION_BUS_ADDRESS",
-	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-	"http_proxy", "https_proxy", "all_proxy", "no_proxy",
-}
 
 // noUpdate keeps a run from updating agy. agy does that in the background of an
 // ordinary run, and its log says that this variable stops it (agy 1.6.7).
@@ -109,29 +91,11 @@ func (p Program) Fetch(ctx context.Context, req outbound.AccountQuotaRequest) (o
 }
 
 // command is the run: in the home folder, because agy takes its working directory
-// for a workspace, with nothing on standard input, and as the leader of a session
-// of its own. So it has no terminal to ask in, and at the time limit everything it
-// started ends with it.
+// for a workspace, and with nothing on standard input.
 func command(ctx context.Context, agy, home string, out *shellout.CappedBuffer) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, agy, usageArgs...)
-	cmd.Dir = home
-	cmd.Env = environment(os.Environ())
+	cmd := agentcli.Command(ctx, agy, home, agentcli.Environment(os.Environ(), agentcli.SystemPath, noUpdate), usageArgs...)
 	cmd.Stdout = out
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = shellout.WaitDelay
 	return cmd
-}
-
-// environment is the part of env that agy gets, plus systemPath and noUpdate.
-func environment(env []string) []string {
-	kept := []string{"PATH=" + systemPath, noUpdate}
-	for _, entry := range env {
-		if name, _, _ := strings.Cut(entry, "="); slices.Contains(passedOn, name) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept
 }
 
 // runFailure classifies a run that gave no answer. caller is the poller's

@@ -157,6 +157,43 @@ Built. The evidence is in its manifest,
 | Against it | Two answers in Google's forum on 2026-11-23 say that an app which runs `agy -p /usage` is "not supported under consumer plans" ([1](https://discuss.ai.google.dev/t/203283), [2](https://discuss.ai.google.dev/t/203369)); the second adds that polling it "carries risk under our Terms of Service and automated abuse protections". [A third](https://discuss.ai.google.dev/t/208545), of 2026-12-09, calls running `agy -p` from another harness permitted. `agy usage` gives the same output as `agy -p "/usage"`. The permission text names this risk |
 | When it runs | While a conversation that can show a reading is in use: it appeared, or its transcript grew, within about the last 10 minutes. At most every 5 minutes after a good answer. A limit changes when it is used, and one of the forum answers warns about polling, so a conversation that is only open gets one run after the grant and one after each start of the daemon, and keeps its reading. When a window of that reading resets, the clients draw it dimmed and say that it is older than the current window |
 
+## Limit resets, for #2380, 2027-01-02
+
+A limit reset sets a used-up limit back to full once, and is lost when it expires.
+Irrlicht shows how many are open, and until when, for Codex alone. The evidence is in
+the manifest [`openai`](../../replaydata/providers/openai/manifest.json).
+
+### Codex: built
+
+| | |
+|---|---|
+| Route | The user's own `codex app-server`, over its standard input and output: `initialize`, `initialized`, `account/rateLimits/read`. `codex` asks OpenAI with its own login; Irrlicht sends no request and reads no credential |
+| Source, with version | The [app-server documentation](https://learn.chatgpt.com/docs/app-server), and [`openai/codex`](https://github.com/openai/codex) at `rust-v0.180.0` (`codex-rs/app-server-protocol`, `RateLimitResetCreditsSummary`), both read on 2027-01-02 |
+| Answer | `rateLimitResetCredits` with the count, and a list with status, title and expiry date that can be shorter than the count or missing. `null`, no field (an older `codex`) and an error mean unknown, which is never shown as 0 |
+| Probe | `codex` 0.180.0 on macOS, 2027-01-02: count 0 after one read, in 1.5 s. So 0 is `live-verified`. No account with an open reset has been seen, so a count above 0 is `fixture-verified`, with a made-up answer after the published types |
+| Requests | The details cost OpenAI a second request. They are left out of the first read and asked for only when the count is above 0 |
+| Account | Proven. The answer names its account, and Irrlicht refuses one about another account than the session's, or about none |
+| When it runs | For each account that a listed Codex session has shown usage of: once after the grant and after each start of the daemon, then at most once an hour while a session of the account was active in the last 10 minutes, and otherwise at most every 12 hours. A failure does not shorten that. [openai/codex#37934](https://github.com/openai/codex/issues/37934) reports "too many requests" for this read |
+| Expiry | The daemon takes an expired reset away and lowers the count, without a new answer. When the last one expires, the number is unknown until the next answer, because only OpenAI can say 0. An answer is shown for at most 24 hours |
+| Mark | From 48 hours before the next one expires. That is when OpenAI [loosens its rule](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex), read on 2027-01-02: before it, a limit must be below 80% remaining, and in those last hours below 100% is enough |
+| Never | Using a reset. The protocol has a method for it, which the product does not name. A test holds that, and that only four fixed messages can be sent. In the source of 0.180.0 the app-server uses a reset only when that method is called, so starting it and reading does not |
+| Terms | OpenAI documents the app-server for use inside other products. Its terms also forbid to "automatically or programmatically extract data", and do not say whether this read is meant. The permission text says that OpenAI may object |
+
+### Claude: not shown
+
+Anthropic offers resets too, and no route to their number is both documented and
+allowed. What was looked at, by 2027-01-01:
+
+| Route | Why it is not used |
+|---|---|
+| The status line's input, which Irrlicht reads for the limits | It documents no field for resets. [anthropics/claude-code#99699](https://github.com/anthropics/claude-code/issues/99699) and [#114480](https://github.com/anthropics/claude-code/issues/114480) ask for one and are open |
+| `claude -p "/usage"` | It prints no resets |
+| The Agent SDK's `get_usage` | Its field for them is `null` |
+| `api/oauth/usage` | It needs Claude Code's login. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) forbid other products to collect that |
+| The usage answer that Claude Code keeps in `~/.claude.json` | It has a place for the resets, which one user reports filled and others empty. Not reliable enough to show |
+
+So a Claude chip says nothing about resets, which means "not known" and not "none".
+
 ## Terms of the undocumented addresses, 2026-12-27
 
 Five quota readings use an address that the provider's documentation does not

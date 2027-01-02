@@ -62,9 +62,8 @@ type AntigravityUsageSweeperDeps struct {
 // daemon needs no use (PollRequest.Idle).
 type AntigravityUsageSweeper struct {
 	deps AntigravityUsageSweeperDeps
-	// used is every session of the last tick, nil before the first. Like the rest
-	// it is touched only from the sweep goroutine.
-	used map[string]sessionUse
+	// use is which conversations were in use lately.
+	use useLog
 	// failing is the kind of each pool's current failure streak and grants the
 	// grant they belong to, listFailing marks a session-listing streak; each
 	// streak is logged once. All are touched only from the sweep goroutine.
@@ -72,21 +71,6 @@ type AntigravityUsageSweeper struct {
 	grants      int64
 	listFailing bool
 }
-
-// sessionUse is when the sweep saw a session's transcript grow. events is the
-// session's EventCount then, which rises with each pass that found the transcript
-// grown and with nothing else (finalizeActivityPass). UpdatedAt would not do: a
-// start of the daemon renews it on an idle session (PIDManager.backfillRoute, while
-// the endpoint permission is not granted).
-type sessionUse struct {
-	events int
-	at     time.Time
-}
-
-// antigravityUseWindow is how long after its last growth a session counts as in use.
-// It is longer than pollFreshWindow, so that agy runs at least once more after the
-// last turn.
-const antigravityUseWindow = 10 * time.Minute
 
 // NewAntigravityUsageSweeper builds a sweeper; Run starts it.
 func NewAntigravityUsageSweeper(deps AntigravityUsageSweeperDeps) *AntigravityUsageSweeper {
@@ -123,7 +107,7 @@ func (s *AntigravityUsageSweeper) RunOnce(ctx context.Context) {
 	if !s.deps.Granted() {
 		s.deps.Poller.Forget(AntigravityUsageKey())
 	}
-	s.noteUse(sessions)
+	s.use.note(sessions, s.deps.Poller.now())
 	idle := !slices.ContainsFunc(sessions, func(st *session.SessionState) bool {
 		return s.inUse(st) && s.poolOf(st) != antigravityusage.PoolNone
 	})
@@ -141,24 +125,8 @@ func (s *AntigravityUsageSweeper) RunOnce(ctx context.Context) {
 	}
 }
 
-// noteUse compares each session's EventCount with the last tick's. A session that was
-// not there then was just opened or begun, which is use. On the first tick nothing is:
-// the daemon may have started long after the last turn.
-func (s *AntigravityUsageSweeper) noteUse(sessions []*session.SessionState) {
-	now, used := s.deps.Poller.now(), make(map[string]sessionUse, len(sessions))
-	for _, st := range sessions {
-		use, known := s.used[st.SessionID]
-		if s.used != nil && (!known || use.events != st.EventCount) {
-			use.at = now
-		}
-		use.events = st.EventCount
-		used[st.SessionID] = use
-	}
-	s.used = used
-}
-
 func (s *AntigravityUsageSweeper) inUse(st *session.SessionState) bool {
-	return s.deps.Poller.now().Sub(s.used[st.SessionID].at) < antigravityUseWindow
+	return s.use.inUse(st, s.deps.Poller.now())
 }
 
 // list is every live top-level Antigravity session, of the CLI and of the desktop

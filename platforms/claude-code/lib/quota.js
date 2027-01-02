@@ -429,18 +429,57 @@ function withUnit(amount, currency) {
   return amount.startsWith('-') ? '-$' + amount.slice(1) : '$' + amount;
 }
 
+// How long before the next reset expires its line gets a mark, as in quotaChips.js.
+const RESETS_SOON_SECONDS = 48 * 3600;
+
+// resetsView mirrors quotaChips.js resetsView: what there is to say about the
+// account's open limit resets (#2380),
+// or null when the daemon sent none: that says "unknown", never 0. Which resets are
+// still open is the daemon's to decide; it sends the next one to expire first.
+// The wording is checked by the `resets` cases of snapshots/quotaBalanceCases.json,
+// which the dashboard, macOS's QuotaResets and the Claude Code panel all run.
+function resetsView(snap, nowMs) {
+  const resets = snap.resets;
+  if (!resets || typeof resets.available !== 'number') return null;
+  const list = resets.list || [];
+  const first = list[0]?.expires_at || 0;
+  return { count: resets.available, list, first, soon: first > 0 && first - nowMs / 1000 <= RESETS_SOON_SECONDS };
+}
+
+function countedResets(count) {
+  return count + (count === 1 ? ' reset' : ' resets');
+}
+
+// resetLines are quotaChips.js resetsTooltipLines, which the panel draws as they are:
+// it has no chip to hover. A date would need the person's time zone, which the hooks
+// runtime does not know (formatTimeUntil), so each says how long it is until then.
+function resetLines(view, nowMs) {
+  if (!view) return [];
+  if (view.count <= 0) return ['No resets open'];
+  let head = (view.soon ? '⚠️ ' : '') + countedResets(view.count) + ' open';
+  if (view.first > 0) head += (view.count === 1 ? ' · expires in ' : ' · first expires in ') + formatTimeUntil(view.first, nowMs);
+  const lines = view.list.map(r => (r.title || 'Reset') +
+    (r.expires_at > 0 ? ' · expires in ' + formatTimeUntil(r.expires_at, nowMs) : ' · does not expire'));
+  const unlisted = view.count - view.list.length;
+  return [head, ...lines, ...(unlisted > 0 ? [unlisted + ' without details'] : [])];
+}
+
 // quotaView is what the panel draws for one bucket: a title, one line per
 // window (label, percent used, tone, time to reset), what an API key has left,
-// the note of a failed refresh, and whether the sample is stale.
+// the note of a failed refresh, the open limit resets and whether one of them expires
+// soon, and whether the sample is stale.
 export function quotaView(bucket, nowMs) {
   if (!bucket) return null;
   const windows = (bucket.snapshot.windows || []).filter(Boolean).map(w => windowView(w, nowMs));
+  const resets = resetsView(bucket.snapshot, nowMs);
   return {
     title: bucketTitle(bucket),
     windows,
     isStale: bucket.isStale,
     creditsLine: creditsLine(bucket),
     failureNote: failureNote(bucket),
+    resetLines: resetLines(resets, nowMs),
+    resetsSoon: resets !== null && resets.soon,
   };
 }
 

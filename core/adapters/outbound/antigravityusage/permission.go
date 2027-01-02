@@ -12,7 +12,7 @@ const Name = "antigravity-plan-quota"
 
 // Permission text. What it says is what the code does: the command and its folders
 // are program.go's and installed.go's, what is kept is answerJSON, the intervals are
-// the AccountPoller's, what counts as use is AntigravityUsageSweeper.noteUse's, the
+// the AccountPoller's, what counts as use is services.useLog's, the
 // sessions are its poolOf's, and the stop is the daemon's Stop effect.
 const (
 	permissionTitle   = "Read Antigravity plan quota"

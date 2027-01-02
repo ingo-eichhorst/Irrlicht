@@ -215,11 +215,11 @@ L low, I high.
   (`core/adapters/outbound/copilotaccountapi/ghlogin.go:95`).
 - `agy`, the Antigravity CLI, is run for the plan quota, and Irrlicht reads no
   login of it: `agy` asks Google itself. It too is found in fixed directories and
-  not through `PATH` (`core/adapters/outbound/antigravityusage/installed.go:24`;
+  not through `PATH` (`core/adapters/outbound/antigravityusage/installed.go:21`;
   `TestInstalledAgy_LooksInFixedFoldersOnly`,
   `core/adapters/outbound/antigravityusage/program_test.go:223`). It gets a fixed list of
   environment variables, no API key among them
-  (`core/adapters/outbound/antigravityusage/program.go:51`;
+  (`core/adapters/outbound/agentcli/agentcli.go:50`;
   `TestProgram_RunsTheOneCommand`,
   `core/adapters/outbound/antigravityusage/program_test.go:64`). Of its answer only the
   limits are kept, and nothing it prints is in an error
@@ -229,6 +229,26 @@ L low, I high.
   `core/adapters/outbound/antigravityusage/program_test.go:109`). Only a person can grant
   this permission (`TestAntigravityPlan_GrantAllGrantsNothing`,
   `core/cmd/irrlichd/antigravityusage_effects_test.go:270`).
+- `codex` is run for the open limit resets of a subscription, and Irrlicht reads no
+  login for it: `codex` asks OpenAI itself. A used reset cannot be given back, so
+  what Irrlicht can send is a closed list of four messages
+  (`core/adapters/outbound/codexresets/messages.go:17`;
+  `TestProgram_SendsTheClosedList`,
+  `core/adapters/outbound/codexresets/program_test.go:132`), and nothing in the
+  product names the method that uses one
+  (`TestNoProductCodeNamesTheMethodThatUsesAReset`, line 168). `codex` is found
+  like `agy` (`TestInstalledCodex_LooksInFixedFoldersOnly`, line 353) and gets the
+  same fixed list of environment variables with the session's `CODEX_HOME`
+  (`TestProgram_RunsTheOneCommand`, line 84). It never runs for a home that is not
+  signed in to the account it is asked about
+  (`TestCodexResetsSweep_AHomeWithAnotherLoginIsNotAsked`,
+  `core/application/services/codexresetssweep_test.go:266`), and an answer about
+  another account is refused (`TestCodexLimitResets_AnotherAccountsAnswerIsRefused`,
+  `core/cmd/irrlichd/codexresets_effects_test.go:327`). Nothing it prints is in an
+  error (`TestProgram_FailuresAreClassifiedAndRepeatNothing`,
+  `core/adapters/outbound/codexresets/program_test.go:208`). Only a person can grant
+  this permission (`TestCodexLimitResets_GrantAllGrantsNothing`,
+  `core/cmd/irrlichd/codexresets_effects_test.go:347`).
 - The cookie query selects the named cookies and nothing else
   (`TestRead_SelectsOnlyTheSelectedCookies`,
   `core/adapters/outbound/chromecookies/store_test.go:66`;
@@ -513,6 +533,15 @@ that is only open, after the grant and after each start of the daemon.
 The links are in the [provider catalog](../providers/catalog.md), "Antigravity,
 for #2366".
 
+Codex's limit resets are not in the table for the same reason: Irrlicht runs
+`codex app-server`, which OpenAI documents for use inside other products, and sends
+nothing itself. OpenAI's terms also forbid extracting data automatically, and do not
+say whether this read is meant. It runs at most once an hour for an account, and every
+12 hours for one that is not in use
+(`TestCodexResetsSweep_HowOftenCodexRuns`,
+`core/application/services/codexresetssweep_test.go:162`). The passages are in the
+catalog, "Limit resets, for #2380".
+
 A provider could change or block the address, or treat the call as a breach of
 its terms and act against the user's account. The terms were read on the same
 days, by a coding agent and not by a lawyer; of Kimi's, only the community
@@ -524,13 +553,14 @@ The passages are in the
 addresses".
 
 Mitigation: each reading is off until the user grants a permission that names
-the address, or for Antigravity the command, and says that the provider may block
-the read or act against the account (`core/adapters/outbound/mistralvibe/permission.go:49`,
+the address, or for Antigravity and Codex's limit resets the command, and says that
+the provider may block the read, object, or act against the account (`core/adapters/outbound/mistralvibe/permission.go:49`,
 `core/adapters/outbound/museaccountapi/permission.go:39`,
 `core/adapters/outbound/zaiaccountapi/permission.go:35`,
 `core/adapters/outbound/copilotaccountapi/permission.go:27`,
 `core/adapters/outbound/kimiaccountapi/permission.go:35`,
-`core/adapters/outbound/antigravityusage/permission.go:33`). Revoking it stops the
+`core/adapters/outbound/antigravityusage/permission.go:33`,
+`core/adapters/outbound/codexresets/permission.go:23`). Revoking it stops the
 calls. Whoever granted one before this text was added is not asked again.
 
 ## Residual risks in short
