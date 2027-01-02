@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,6 +74,32 @@ func storedQuota(t *testing.T, stateDir string) string {
 	return strings.Join(got, ", ")
 }
 
+// plansOf is the daemon's answer for chart=plans: every subscription as
+// "<provider> <account> <used>%", and whether the log has a beginning.
+func plansOf(t *testing.T, addr string) string {
+	t.Helper()
+	resp, err := http.Get("http://" + addr + "/api/v1/history?chart=plans&range=month")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got historyPlansResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("chart=plans answered %d: %v", resp.StatusCode, err)
+	}
+	var out []string
+	for _, s := range got.Subscriptions {
+		for _, w := range s.Windows {
+			text := fmt.Sprintf("%s %q %v%%", s.Provider, s.AccountRef, w.UsedPercent)
+			if s.FilledInUntil > 0 {
+				text += " filled in"
+			}
+			out = append(out, text)
+		}
+	}
+	return strings.Join(append(out, fmt.Sprintf("since=%v", got.RecordingSince > 0)), ", ")
+}
+
 // TestDaemonStoresQuotaReadings boots a real irrlichd (#2378). With the Codex
 // transcripts granted it stores the limits an older session file holds, once, and
 // those of a new session; without the grant it stores nothing of them.
@@ -113,6 +140,9 @@ func TestDaemonStoresQuotaReadings(t *testing.T) {
 		stored("after the first start", past)
 		writeCodexSession(t, filepath.Join(homeDir, ".codex"), liveCodexSessionID, codexLimitLine(time.Now(), 33))
 		stored("with a new session", all)
+		if got, want := plansOf(t, d.addr), `openai "" 32% filled in, openai "" 33% filled in, since=true`; got != want {
+			t.Errorf("chart=plans shows [%s], want [%s]", got, want)
+		}
 		d.shutdown(t)
 
 		d = bootSmokeDaemonIn(t, bin, homeDir, stateDir)

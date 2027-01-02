@@ -283,6 +283,7 @@ func runDaemon() {
 		PlanUsage:         planUsage,
 		PlanPrices:        detector,
 		AutonomySpans:     autonomySpans,
+		QuotaLog:          quotaLog,
 		FinishedSubagents: finishedSubagents,
 		SockPath:          sockPath,
 		Push:              push,

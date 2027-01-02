@@ -13,6 +13,7 @@ import { join } from 'node:path';
 // irrlicht.js first: it is the page's entry, and the two modules import each
 // other (see platforms/claude-code/lib/quota.parity.test.js).
 import * as dashboard from './irrlicht.js';
+import * as planLabels from './planLabels.js';
 import * as shipped from './quotaChips.js';
 import { WEB_DIR } from './shippedFiles.testutil.js';
 import table from './snapshots/quotaBalanceCases.json';
@@ -354,17 +355,18 @@ function mutate(source, from, to) {
   return source.replace(from, () => to);
 }
 
-// quotaChips.js evaluated from `source` rather than from disk. Its one import
-// is replaced by arguments, so a mutant never touches the working tree.
+// quotaChips.js evaluated from `source` rather than from disk. Its imports are
+// replaced by arguments, so a mutant never touches the working tree.
 function loadQuotaChips(source) {
-  const imports = /^import \{([^}]*)\} from '\.\/irrlicht\.js';\n/.exec(source);
-  if (!imports) throw new Error('fail-loud: quotaChips.js no longer starts with its import from irrlicht.js');
-  const names = imports[1].split(',').map((n) => n.trim()).filter(Boolean);
+  const imports = /^import \{([^}]*)\} from '\.\/irrlicht\.js';\nimport \{([^}]*)\} from '\.\/planLabels\.js';\n/.exec(source);
+  if (!imports) throw new Error('fail-loud: quotaChips.js no longer starts with its imports from irrlicht.js and planLabels.js');
+  const names = (imports[1] + ',' + imports[2]).split(',').map((n) => n.trim()).filter(Boolean);
   const body = source.slice(imports[0].length).replace(/^export /gm, '');
   if (/^\s*(import|export)\b/m.test(body)) throw new Error('fail-loud: quotaChips.js has an import or export this loader does not handle');
   const exported = '{ bucketChips, quotaTooltip, balanceBodyLines, buildQuotaChipDOM }';
   return new Function(...names, body + '\nreturn ' + exported + ';')(...names.map((n) => {
-    if (!(n in dashboard)) throw new Error('fail-loud: irrlicht.js exports no ' + n);
-    return dashboard[n];
+    const from = [dashboard, planLabels].find((module) => n in module);
+    if (!from) throw new Error('fail-loud: neither irrlicht.js nor planLabels.js exports ' + n);
+    return from[n];
   }));
 }

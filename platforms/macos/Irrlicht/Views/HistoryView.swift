@@ -121,6 +121,7 @@ struct HistoryView: View {
     @State private var yieldResponse: HistoryYieldResponse?
     @State private var doraResponse: HistoryDoraResponse?
     @State private var stateResponse: HistoryStateResponse?
+    @State private var plansResponse: PlanHistoryResponse?
     // Autonomy fetches BOTH elements for one tab render, so it keeps two
     // responses rather than sharing the single-chart slot above.
     @State private var autonomyDuration: HistoryAutonomyDurationResponse?
@@ -292,18 +293,20 @@ struct HistoryView: View {
             }
             .labelsHidden()
             .frame(maxWidth: .infinity)
-            Picker("Group", selection: Binding(
-                get: { effectiveGroup },
-                set: { newGroup in
-                    group = newGroup
-                    if chart.pinnedGroup != nil { chart = .cost } // leave the presets
-                    scope = nil
+            if chart.hasGroups {
+                Picker("Group", selection: Binding(
+                    get: { effectiveGroup },
+                    set: { newGroup in
+                        group = newGroup
+                        if chart.pinnedGroup != nil { chart = .cost } // leave the presets
+                        scope = nil
+                    }
+                )) {
+                    ForEach(HistoryGroup.allCases) { Text($0.shortLabel).tag($0) }
                 }
-            )) {
-                ForEach(HistoryGroup.allCases) { Text($0.shortLabel).tag($0) }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
             }
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
         }
         .pickerStyle(.menu)
         .controlSize(.small)
@@ -416,9 +419,10 @@ struct HistoryView: View {
         .font(.caption)
     }
 
-    /// Metrics shown in the Chart dropdown — Cost, Tokens, and CO2 (issue #829;
-    /// Yield is its own tab; the models/providers presets fold into the Group axis).
-    private var visibleCharts: [HistoryChart] { [.cost, .tokens, .co2] }
+    /// Charts in the Chart dropdown: Cost, Tokens, CO2 (issue #829) and Plans
+    /// (#2378). Yield is its own tab; the models/providers presets fold into the
+    /// Group axis.
+    private var visibleCharts: [HistoryChart] { [.cost, .tokens, .co2, .plans] }
 
     // MARK: Content
 
@@ -454,7 +458,9 @@ struct HistoryView: View {
 
     /// Usage tab: the stacked-area cost/token time series.
     @ViewBuilder private var usageContent: some View {
-        if let r = response {
+        if chart == .plans {
+            plansContent
+        } else if let r = response {
             HistoryContentView(
                 data: r,
                 range: range,
@@ -475,6 +481,24 @@ struct HistoryView: View {
         }
     }
 
+    /// Usage tab, chart Plans (#2378). A failed request says so, because an old
+    /// answer or an empty one would look like a plan without use.
+    @ViewBuilder private var plansContent: some View {
+        if loadFailed {
+            loadFailedText
+        } else if let p = plansResponse {
+            HistoryPlansContentView(
+                data: p,
+                range: range,
+                onExportCSV: { save(ext: "csv", text: HistoryExport.csvPlans(p)) },
+                onExportJSON: { save(ext: "json", text: HistoryExport.json(p)) }
+            )
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 220)
+        }
+    }
+
     /// Activity tab (#1028): the projects × time-bucket grid.
     @ViewBuilder private var activityContent: some View {
         if let s = stateResponse {
@@ -482,7 +506,7 @@ struct HistoryView: View {
                 data: s,
                 granularity: stateGranularity,
                 onExportCSV: { save(ext: "csv", text: HistoryExport.csvState(s)) },
-                onExportJSON: { save(ext: "json", text: HistoryExport.jsonState(s)) }
+                onExportJSON: { save(ext: "json", text: HistoryExport.json(s)) }
             )
         } else if loadFailed {
             loadFailedText
@@ -623,6 +647,10 @@ struct HistoryView: View {
                 let decoded = try JSONDecoder().decode(HistoryYieldResponse.self, from: data)
                 if Task.isCancelled { return }
                 yieldResponse = decoded
+            } else if fetchChart == .plans {
+                let decoded = try JSONDecoder().decode(PlanHistoryResponse.self, from: data)
+                if Task.isCancelled { return }
+                plansResponse = decoded
             } else {
                 let decoded = try JSONDecoder().decode(HistoryResponse.self, from: data)
                 if Task.isCancelled { return }
@@ -1809,6 +1837,7 @@ enum HistoryFormat {
     private static let hourMinuteFormat = "HH:mm"
     private static let monthDayFormat = "M/d"
     private static let weekdayClockFormat = "EEE h:mm a"
+    private static let dayFormat = "MMM d, yyyy"
 
     // Formatters are cached — `DateFormatter` init is expensive and these fire
     // per axis tick and per activity-grid cell — but keyed by the time zone
@@ -1860,6 +1889,17 @@ enum HistoryFormat {
         posix(weekdayClockFormat, timeZone).string(from: date)
     }
 
+    /// "Dec 10, 2026", in the chart Plans (#2378). The words around it are
+    /// English, and the dashboard writes the same.
+    static func day(_ date: Date, timeZone: TimeZone) -> String {
+        posix(dayFormat, timeZone).string(from: date)
+    }
+
+    /// "Dec 10, 2026 09:00".
+    static func dayAndTime(_ date: Date, timeZone: TimeZone) -> String {
+        posix(dayFormat + " " + hourMinuteFormat, timeZone).string(from: date)
+    }
+
     /// Full date + time for the activity grid's tooltip / accessibility label.
     ///
     /// Unlike the axis formatters this one is deliberately **localised** —
@@ -1900,7 +1940,7 @@ enum HistoryExport {
 
     /// Pretty-printed JSON of the whole response — matching the web
     /// `exportHistoryJSON`, which stringifies the raw payload.
-    static func json(_ data: HistoryResponse) -> String {
+    static func json(_ data: some Encodable) -> String {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let out = try? enc.encode(data), let s = String(data: out, encoding: .utf8) else {
@@ -1924,15 +1964,20 @@ enum HistoryExport {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Pretty-printed JSON of the whole state response, matching `json(_:)`'s
-    /// raw-payload-stringify convention.
-    static func jsonState(_ data: HistoryStateResponse) -> String {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let out = try? enc.encode(data), let s = String(data: out, encoding: .utf8) else {
-            return "{}"
+    /// One row per window and per gap of each subscription, matching the web's
+    /// `planHistoryCsvLines` (#2378). A gap has no percentage.
+    static func csvPlans(_ data: PlanHistoryResponse) -> String {
+        func when(_ ts: Int64) -> String { iso.string(from: Date(timeIntervalSince1970: TimeInterval(ts))) }
+        var lines = ["provider,account_ref,limit,kind,start,end,used_percent,at_least,running"]
+        for s in data.subscriptions {
+            let who = [s.provider, s.accountRef ?? "", s.quotaID ?? ""].map(cell).joined(separator: ",")
+            let windows = s.windows.map { w in
+                (w.start, "window,\(when(w.start)),\(when(w.end)),\(PlanHistory.number(w.usedPercent)),\(w.atLeast == true),\(w.running == true)")
+            }
+            let gaps = s.gaps.map { g in (g.start, "gap,\(when(g.start)),\(when(g.end)),,,") }
+            lines += (windows + gaps).sorted { $0.0 < $1.0 }.map { "\(who),\($0.1)" }
         }
-        return s
+        return lines.joined(separator: "\n") + "\n"
     }
 
     private static func fmt(_ v: Double) -> String {

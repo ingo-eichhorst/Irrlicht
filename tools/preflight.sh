@@ -1532,8 +1532,9 @@ if want swift; then
   # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
   # quotaBalanceCases.json is the table QuotaBalanceTests shares with the
   # dashboard and the Claude Code panel (#2009), planCostCases.json the one
-  # PlanCostTests shares with the dashboard (#2369).
-  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/(quotaBalance|planCost)Cases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
+  # PlanCostTests shares with the dashboard (#2369), planHistoryCases.json the one
+  # of PlanHistoryTests (#2378).
+  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/(quotaBalance|planCost|planHistory)Cases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # A Mac with the Command Line Tools and no Xcode has `swift` but no
     # XCTest.framework, so `swift test` cannot run there at all — not today,
