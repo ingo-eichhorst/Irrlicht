@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"irrlicht/core/domain/agent"
 )
@@ -103,6 +104,45 @@ func PIDsByCWDExcludingArgv(processName, cwd string, excludeArgv func([]string) 
 		}
 	}
 	return matches, nil
+}
+
+// PIDStartedJustBefore returns the one process named processName that runs in
+// cwd and started at most within before at. It returns 0 when there is none,
+// and when there are several: it is for a caller that wants the process a
+// session was started in, and not merely one in the same directory. A process that cannot be
+// read is an error, as in PIDsByCWDExcludingArgv.
+func PIDStartedJustBefore(processName, cwd string, at time.Time, within time.Duration) (int, error) {
+	if cwd == "" {
+		return 0, nil
+	}
+	pids, err := osProc.FindByName(processName)
+	if err != nil {
+		return 0, fmt.Errorf("find %s processes: %w", processName, err)
+	}
+	cwd = canonicalCWD(cwd)
+	owner := 0
+	for _, pid := range pids {
+		// The start time first: reading a directory starts an lsof on darwin.
+		started, err := osProc.StartedAt(pid)
+		if err != nil {
+			return 0, err
+		}
+		if started.After(at) || at.Sub(started) > within {
+			continue
+		}
+		dir, err := osProc.CWDOf(pid)
+		if err != nil {
+			return 0, fmt.Errorf("cwd of %s pid %d: %w", processName, pid, err)
+		}
+		if dir != cwd {
+			continue
+		}
+		if owner != 0 {
+			return 0, nil
+		}
+		owner = pid
+	}
+	return owner, nil
 }
 
 // withoutExcludedArgv drops the PIDs whose argv excludeArgv rejects. A nil

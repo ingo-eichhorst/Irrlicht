@@ -15,6 +15,10 @@ import (
 // types herdrusage.go writes with; they are an independent mirror, so a field
 // this mode adds, renames or retypes fails to decode below.
 //
+// Two fields are Irrlicht's own additions (#2374): a session's ended_at and the
+// document's unavailable. Factory's types at 09c439107 do not have them, and
+// its parser drops them: none of its usage types refuses unknown fields.
+//
 // Two places it is stricter than Factory, on purpose:
 //   - DisallowUnknownFields: Factory's serde drops unknown fields, which is
 //     what keeps transcript text out of its store; refusing them here is how
@@ -62,6 +66,8 @@ type factoryHarnessUsage struct {
 	Subagents      []factorySubagentUsage `json:"subagents"`
 	RateLimit      *factoryRateLimit      `json:"rate_limit"`
 	Unavailable    map[string]string      `json:"unavailable"`
+
+	EndedAt *string `json:"ended_at"` // Irrlicht's addition
 }
 
 type factorySessionUsage struct {
@@ -69,6 +75,8 @@ type factorySessionUsage struct {
 	PaneID    *string               `json:"pane_id"` // Rust: `handle`, alias "pane_id"
 	SampledAt *string               `json:"sampled_at"`
 	Sessions  []factoryHarnessUsage `json:"sessions"`
+
+	Unavailable map[string]string `json:"unavailable"` // Irrlicht's addition
 }
 
 // TestHerdrUsage_GoldensMatchFactorysSchema decodes every committed golden
@@ -80,8 +88,8 @@ func TestHerdrUsage_GoldensMatchFactorysSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(goldens) < 10 {
-		t.Fatalf("found %d goldens, want every case's (10); the glob must have missed them", len(goldens))
+	if len(goldens) < 14 {
+		t.Fatalf("found %d goldens, want every case's (14); the glob must have missed them", len(goldens))
 	}
 	for _, path := range goldens {
 		t.Run(path, func(t *testing.T) { checkGoldenMatchesFactory(t, path) })
@@ -105,6 +113,9 @@ func checkGoldenMatchesFactory(t *testing.T, path string) {
 	}
 	if doc.Sessions == nil {
 		t.Error("sessions is absent; an empty pane must still say sessions: []")
+	}
+	if reason := doc.Unavailable["sessions"]; (reason != "") != (len(doc.Sessions) == 0) {
+		t.Errorf("%d sessions with the reason %q; a document has a reason for listing none, and only then", len(doc.Sessions), reason)
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil {

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "pane_id": "w1:p4",
+  "sampled_at": "2026-11-21T12:00:00Z",
+  "sessions": [
+    {
+      "session_id": "pi-on-b",
+      "adapter": "pi",
+      "model": "claude-haiku-4-5",
+      "tokens": {
+        "input": 2,
+        "output": 2,
+        "cache_read": 2,
+        "cache_write": 0
+      },
+      "cost": {
+        "usd": 0.2,
+        "pricing_source": "litellm@2026-12-20"
+      },
+      "elapsed_seconds": 42,
+      "active_seconds": null,
+      "subagents": [],
+      "rate_limit": null,
+      "ended_at": "2026-11-21T11:54:30Z",
+      "unavailable": {
+        "active_seconds": "Irrlicht does not record per-session active time",
+        "rate_limit": "the session has ended, and Irrlicht does not keep its rate-limit snapshot"
+      }
+    }
+  ]
+}

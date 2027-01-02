@@ -41,7 +41,10 @@ func (f *diagFakeObserver) ParentPIDOf(context.Context, int) (int, error) {
 func (f *diagFakeObserver) FindByCmdline(string) ([]int, error) { return nil, nil }
 func (f *diagFakeObserver) ArgvOf(pid int) ([]string, error)    { return f.argv[pid], nil }
 func (f *diagFakeObserver) CWDOf(pid int) (string, error)       { return f.cwd[pid], nil }
-func (f *diagFakeObserver) WriterOf(string) (int, error)        { return 0, nil }
+func (f *diagFakeObserver) StartedAt(int) (time.Time, error) {
+	return time.Time{}, fmt.Errorf("start time not configured")
+}
+func (f *diagFakeObserver) WriterOf(string) (int, error) { return 0, nil }
 func (f *diagFakeObserver) HoldsForWriting(int, string) (bool, error) {
 	return false, nil
 }

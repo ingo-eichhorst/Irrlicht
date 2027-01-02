@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,11 +66,45 @@ type sessionsResponse struct {
 	// `irrlicht-ls --herdr-usage`. Without the parameter the payload is what
 	// it always was, so no dashboard sees a change.
 	FinishedSubagents []session.FinishedSubagent `json:"finished_subagents,omitempty"`
+	// FinishedSessions is served only on request too
+	// (?include=finished_sessions, #2374): the sessions that ended in a herdr
+	// pane in which no other session runs now.
+	FinishedSessions []session.FinishedSession `json:"finished_sessions,omitempty"`
 }
 
-// includeFinishedSubagents is the /api/v1/sessions ?include= value that adds
-// FinishedSubagents to the payload.
-const includeFinishedSubagents = "finished_subagents"
+// The /api/v1/sessions ?include= values that add FinishedSubagents and
+// FinishedSessions to the payload. The parameter may be repeated to ask for
+// both.
+const (
+	includeFinishedSubagents = "finished_subagents"
+	includeFinishedSessions  = "finished_sessions"
+)
+
+// finishedUsage is what /api/v1/sessions serves about sessions that are gone.
+// A nil store adds nothing, and so does a nil *finishedUsage.
+type finishedUsage struct {
+	subagents outbound.FinishedSubagentStore
+	sessions  outbound.FinishedSessionStore
+	log       outbound.Logger
+}
+
+// addTo puts what include asks for into resp. live is the session list of the
+// same answer (see FinishedSessionStore.List).
+func (f *finishedUsage) addTo(resp *sessionsResponse, include []string, live []*session.SessionState) {
+	if f == nil {
+		return
+	}
+	if f.subagents != nil && slices.Contains(include, includeFinishedSubagents) {
+		resp.FinishedSubagents = f.subagents.List()
+	}
+	if f.sessions != nil && slices.Contains(include, includeFinishedSessions) {
+		records, err := f.sessions.List(live)
+		if err != nil {
+			f.log.LogError("finished-sessions", "", err.Error())
+		}
+		resp.FinishedSessions = records
+	}
+}
 
 // costAttachCache caches the last cost scan so successive /api/v1/sessions
 // hits within costAttachTTL reuse it. Shared across requests; the zero value is
@@ -107,9 +142,8 @@ func (c *costAttachCache) clear() { c.put(time.Time{}, outbound.WindowCosts{}) }
 // diagnostics bundle. observeGranted gates the rate-limit inheritance pass's
 // wrapper auth.json reads per adapter; nil fails closed.
 //
-// finished is nil-tolerant too: with no store, ?include=finished_subagents
-// adds nothing.
-func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished outbound.FinishedSubagentStore) http.HandlerFunc {
+// finished is nil-tolerant too: with none, ?include= adds nothing.
+func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, orchMonitor *services.OrchestratorMonitor, tracker outbound.CostTracker, hookHealth func() services.HookHealthSnapshot, observeGranted func(adapter string) bool, finished *finishedUsage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessions, err := repo.ListAll()
 		if err != nil {
@@ -137,9 +171,7 @@ func handleGetSessions(cache *costAttachCache, repo outbound.SessionRepository, 
 			attachGroupCosts(groups, costs)
 			resp.ProviderCosts = providerCostsByProvider(costs.ByProvider)
 		}
-		if finished != nil && r.URL.Query().Get("include") == includeFinishedSubagents {
-			resp.FinishedSubagents = finished.List()
-		}
+		finished.addTo(&resp, r.URL.Query()["include"], sessions)
 		w.Header().Set(headerContentType, contentTypeJSON)
 		json.NewEncoder(w).Encode(resp)
 	}
