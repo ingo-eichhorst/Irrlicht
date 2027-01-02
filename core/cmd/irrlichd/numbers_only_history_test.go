@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net"
 	"net/http"
 	"os/exec"
@@ -22,22 +23,10 @@ import (
 // historyOutput starts the name of every output of the history by machine.
 const historyOutput = "history "
 
-// byMachineQueries asks for every chart that is answered by machine, by
-// everything it can be stacked by.
-func byMachineQueries() []string {
-	queries := []string{"chart=models", "chart=providers", "chart=tokens&group=token_type", "chart=cost&group=session&scope=project:app"}
-	for _, chart := range []string{"cost", "tokens", "co2"} {
-		for _, group := range []string{"project", "branch", "provider", "model", "session"} {
-			queries = append(queries, "chart="+chart+"&group="+group)
-		}
-	}
-	return queries
-}
-
 // spentBefore gives every session a row in the cost log from an hour ago. The
-// history counts what came on top of a session's first row, and for the sessions
-// of r.ends the daemon writes only one while the test runs: without an earlier row
-// they are in no answer.
+// history counts what came on top of a session's first row, and every row that the
+// daemon writes for the sessions of r.ends has the same cost: without an earlier
+// row they are in no answer.
 func (r *numbersOnlyRig) spentBefore(t *testing.T) {
 	t.Helper()
 	anHourAgo := time.Now().Add(-time.Hour).Unix()
@@ -83,8 +72,8 @@ func startRelay(t *testing.T) string {
 	return addr
 }
 
-// byMachine asks the daemon or the relay at addr, and returns its one machine and
-// the answer as it came.
+// byMachine asks the daemon or the relay at addr for the last day, and returns
+// its one machine and the answer as it came.
 func byMachine(t *testing.T, addr, query string) (history.Machine, []byte) {
 	t.Helper()
 	body := httpGetBody(t, "http://"+addr+"/api/v1/history?by_machine=1&range=day&"+query)
@@ -116,20 +105,46 @@ func (o outputs) collectHistory(t *testing.T, daemon string, got []byte, session
 		_, body := byMachine(t, relayAddr, "")
 		t.Fatalf("the relay did not get the whole usage log within 20 s: %s", body)
 	}
-	for from, addr := range map[string]string{"daemon": daemon, "relay": relayAddr} {
-		for _, query := range byMachineQueries() {
-			m, body := byMachine(t, addr, query)
-			o.add(historyOutput+from+" "+query, body)
-			if len(m.Totals) == 0 {
-				t.Errorf("the %s's history for %s is empty, so the search in it says nothing: %s", from, query, body)
+	o.askByMachine(t, "daemon", daemon, sessions)
+	o.askByMachine(t, "relay", relayAddr, sessions)
+}
+
+// askByMachine reads every chart that is answered by machine, by everything it
+// can be stacked by. A search in an answer without the sessions would say nothing:
+// stacked by session an answer must have them all, and stacked by anything else it
+// must add up to the same.
+func (o outputs) askByMachine(t *testing.T, from, addr string, sessions []numbersOnlySession) {
+	t.Helper()
+	ask := func(query string) (totals map[string]float64, sum float64) {
+		m, body := byMachine(t, addr, query)
+		o.add(historyOutput+from+" "+query, body)
+		for _, v := range m.Totals {
+			sum += v
+		}
+		return m.Totals, sum
+	}
+	for chart, others := range map[string][]string{
+		"cost": {
+			"chart=cost&group=project", "chart=cost&group=branch", "chart=cost&group=provider", "chart=cost&group=model",
+			"chart=models", "chart=providers",
+		},
+		"tokens": {
+			"chart=tokens&group=project", "chart=tokens&group=branch", "chart=tokens&group=provider", "chart=tokens&group=model",
+			"chart=tokens&group=token_type",
+		},
+		"co2": {
+			"chart=co2&group=project", "chart=co2&group=branch", "chart=co2&group=provider", "chart=co2&group=model",
+		},
+	} {
+		bySession, want := ask("chart=" + chart + "&group=session")
+		for _, s := range sessions {
+			if bySession[s.id] <= 0 {
+				t.Errorf("the %s's history has no %s of %s's session %s: %v", from, chart, s.word, s.id, bySession)
 			}
-			if query != "chart=cost&group=session" {
-				continue
-			}
-			for _, s := range sessions {
-				if m.Totals[s.id] <= 0 {
-					t.Errorf("the %s's history has no cost of %s's session %s: %v", from, s.word, s.id, m.Totals)
-				}
+		}
+		for _, query := range others {
+			if totals, sum := ask(query); math.Abs(sum-want) > want*1e-9 {
+				t.Errorf("the %s's history for %s adds up to %v, and by session to %v: %v", from, query, sum, want, totals)
 			}
 		}
 	}
