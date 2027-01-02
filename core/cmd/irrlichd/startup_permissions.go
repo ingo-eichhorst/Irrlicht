@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 
+	"irrlicht/core/adapters/inbound/access"
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/inbound/agents/antigravity"
 	"irrlicht/core/adapters/inbound/agents/claudecode"
@@ -179,6 +180,9 @@ func setupPermissionService(mux *http.ServeMux, deps setupPermissionServiceDeps)
 	// process or an existing kitty config directory.
 	permService.SetDetectionProbe(processlifecycle.KittyName, processlifecycle.KittyDetected)
 	permService.SetDetectionProbe(processlifecycle.HerdrName, processlifecycle.HerdrDetected)
+	// The record of accesses is for who runs agents from Herdr. Anyone else finds
+	// its permissions in the settings and is not asked.
+	permService.SetDetectionProbe(access.Name, processlifecycle.HerdrDetected)
 	setAdapterLiveProbes(permService, allAgents)
 
 	// Capture terminal/IDE identity at first PID assignment so the menu-bar

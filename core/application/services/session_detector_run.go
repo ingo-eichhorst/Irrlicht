@@ -95,7 +95,7 @@ func (d *SessionDetector) Run(ctx context.Context) error {
 			d.noteHookPass(ev, res)
 		case <-refreshTicker.C:
 			d.refreshStaleSessions()
-			d.expireFinishedSessions()
+			d.expireRecords()
 		case <-pruneTicker.C:
 			d.pruneFinishedSubagents()
 		}

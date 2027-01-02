@@ -50,6 +50,13 @@ var keptStrings = []string{
 	"Metrics.LastOpenToolNames",
 	"Metrics.ModelName",
 	"Metrics.OpenBackgroundAgentIDs",
+	"Metrics.PassAccess.Calls.ID",
+	"Metrics.PassAccess.Calls.Targets.Area",
+	"Metrics.PassAccess.Calls.Targets.Source",
+	"Metrics.PassAccess.Calls.Targets.Use",
+	"Metrics.PassAccess.Calls.Tool",
+	"Metrics.PassAccess.Decisions.ID",
+	"Metrics.PassAccess.File", // the last part of TranscriptPath
 	"Metrics.PassCWDs",
 	"Metrics.PassEventTypes",
 	"Metrics.PermissionMode",

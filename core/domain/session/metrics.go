@@ -7,6 +7,8 @@
 // carried from before, is in metrics_merge.go.
 package session
 
+import "irrlicht/core/domain/access"
+
 // SessionMetrics holds computed performance metrics from transcript analysis.
 type SessionMetrics struct {
 	ElapsedSeconds int64  `json:"elapsed_seconds"`
@@ -305,6 +307,11 @@ type SessionMetrics struct {
 	// same name: every directory the pass's lines named. Transient, and read
 	// only by the numbers-only gate (#2372).
 	PassCWDs []string `json:"-"`
+
+	// PassAccess is the last tailer pass's tailer.SessionMetrics field of the same
+	// name (#2375). The access recorder takes it out again at the end of the pass,
+	// so it is in no saved or sent session.
+	PassAccess *access.Pass `json:"-"`
 
 	// LastAssistantText is the text content of the most recent assistant
 	// message, truncated to ~200 characters. Used to surface the question

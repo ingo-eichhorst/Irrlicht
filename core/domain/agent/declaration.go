@@ -23,6 +23,11 @@ type Agent struct {
 	// unknown. Declared beside the adapter's parser, never inferred from the
 	// adapter's name.
 	Usage *session.UsageCoverage
+
+	// ReadsAccess says that the adapter's parser reports what each tool call
+	// touches (ParsedEvent.AccessCalls, #2375). Without it a session's record of
+	// accesses answers that this agent is not read, never that it touched nothing.
+	ReadsAccess bool
 }
 
 // Identity is the always-required adapter metadata served via

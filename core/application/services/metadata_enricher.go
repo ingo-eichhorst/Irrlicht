@@ -27,6 +27,8 @@ type metadataEnricher struct {
 	// numbersOnly drops the text of sessions in the folders the user listed
 	// (#2372). Nil when none is listed.
 	numbersOnly *NumbersOnlyGate
+	// access keeps what the tool calls of each pass touched (#2375).
+	access *AccessRecorder
 }
 
 // baseNameOf is the non-git project-name fallback: the directory's own name,
@@ -154,10 +156,25 @@ func (e *metadataEnricher) EnrichNewSession(state *session.SessionState, ev agen
 			e.adoptGitMetadata(state, m.LastCWD)
 		}
 	}
-	e.dropCoveredText(state, ev.TranscriptPath, metricsCWD)
+	e.finishPass(state, ev.TranscriptPath, metricsCWD)
 }
 
-// dropCoveredText ends every pass that read a transcript or learned a
+// finishPass ends every pass that read a transcript. Whether the session is
+// numbers-only is settled first, because that decides what may be recorded of
+// the pass.
+func (e *metadataEnricher) finishPass(state *session.SessionState, transcriptPath, alsoIn string) {
+	e.dropCoveredText(state, transcriptPath, alsoIn)
+	e.access.Observe(state)
+}
+
+// finishLastPass is finishPass for the last look at a transcript whose session is
+// being removed: nothing may write its ledger any more.
+func (e *metadataEnricher) finishLastPass(state *session.SessionState) {
+	e.numbersOnly.Apply(state, "")
+	e.access.Observe(state)
+}
+
+// dropCoveredText follows every pass that read a transcript or learned a
 // directory: it asks whether the session is numbers-only now and, if so, takes
 // the text out again before the caller saves or broadcasts the session. The
 // ledger of the same pass is told the answer too. alsoIn is a directory the
@@ -277,7 +294,7 @@ func (e *metadataEnricher) RefreshOnActivity(state *session.SessionState, transc
 			state.ProjectName = baseNameOf(cwd)
 		}
 	}
-	e.dropCoveredText(state, transcriptPath, "")
+	e.finishPass(state, transcriptPath, "")
 }
 
 // RefreshMetrics recomputes metrics from the transcript without touching
@@ -290,7 +307,7 @@ func (e *metadataEnricher) RefreshMetrics(state *session.SessionState) {
 	if m, _ := e.metrics.ComputeMetrics(state.TranscriptPath, state.Adapter); m != nil {
 		e.merge(state, m)
 	}
-	e.dropCoveredText(state, state.TranscriptPath, "")
+	e.finishPass(state, state.TranscriptPath, "")
 }
 
 // BackfillMetadata fills in missing ProjectName, CWD, and GitBranch for

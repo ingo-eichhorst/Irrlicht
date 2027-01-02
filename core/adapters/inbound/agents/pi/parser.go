@@ -14,6 +14,8 @@ import (
 //	{"type": "message", "message": {"role": "assistant", "stopReason": "stop", ...}}
 type Parser struct {
 	provider string // see provider.go
+	// cwd is the session's working directory (access.go).
+	cwd string
 }
 
 // ParseLine parses a Pi JSONL line into a normalized ParsedEvent.
@@ -29,6 +31,8 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 		ev.Skip = true
 		return ev
 	}
+
+	p.readAccess(raw, ev)
 
 	if p.handleNonMessageEvent(ev, eventType, raw) {
 		return ev

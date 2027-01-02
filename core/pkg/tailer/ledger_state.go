@@ -26,6 +26,11 @@ type ParserLedger struct {
 	// current model (issue #2396). A ledger written before this field restores as
 	// "", "not established", until the next answer or model change names one.
 	Provider string `json:"provider,omitempty"`
+	// CWD is the working directory the parser last saw, for an agent that names it
+	// only now and then, where its tool calls name files relative to it (#2375). A
+	// ledger written before this field leaves such files unnamed until the
+	// transcript names the directory again.
+	CWD string `json:"cwd,omitempty"`
 }
 
 // BillingEvidence is a session-wide charge counter as last read, and what has

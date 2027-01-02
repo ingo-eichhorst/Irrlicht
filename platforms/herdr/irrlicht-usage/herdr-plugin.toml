@@ -1,13 +1,19 @@
-# Irrlicht's herdr plugin (#2061). One action, `usage`: herdr hands it the pane
-# it is asked about as HERDR_PANE_ID, and it prints one schema-1 usage
-# document for the agent sessions Irrlicht has seen running in that pane.
-# The schema is Factory's (ingo-eichhorst/factory, crates/factory-agents/src/
-# usage.rs); the document itself comes from `irrlicht-ls --herdr-usage`.
+# Irrlicht's herdr plugin. Three actions, each of which prints one JSON document.
+# herdr hands each the pane it is asked about as HERDR_PANE_ID, and it answers for
+# the agent sessions Irrlicht has seen running in that pane.
+#   usage         (#2061) what they used. The schema is Factory's
+#                 (ingo-eichhorst/factory, crates/factory-agents/src/usage.rs).
+#   access        (#2375) what they accessed, in numbers. It needs a permission that
+#                 the user grants in Irrlicht.
+#   access-names  (#2375) the same with the names of the files, hosts, databases and
+#                 secrets, which need a permission of their own.
+# The documents come from `irrlicht-ls --herdr-usage`, `--herdr-access` and
+# `--herdr-access-names`.
 id = "irrlicht-usage"
 name = "Irrlicht usage"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.8.0"
-description = "Token, cost and rate-limit usage of the agent sessions in a pane, from Irrlicht"
+description = "Token, cost and rate-limit usage of the agent sessions in a pane, and what they accessed, from Irrlicht"
 # macOS only: irrlicht-ls ships inside the macOS app bundle and is not yet a
 # Linux release asset.
 platforms = ["macos"]
@@ -17,3 +23,15 @@ id = "usage"
 title = "Irrlicht: usage of this pane"
 contexts = ["pane"]
 command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/usage.sh\""]
+
+[[actions]]
+id = "access"
+title = "Irrlicht: what this pane accessed"
+contexts = ["pane"]
+command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/usage.sh\" --herdr-access"]
+
+[[actions]]
+id = "access-names"
+title = "Irrlicht: what this pane accessed, by name"
+contexts = ["pane"]
+command = ["sh", "-c", "exec sh \"$HERDR_PLUGIN_ROOT/usage.sh\" --herdr-access-names"]

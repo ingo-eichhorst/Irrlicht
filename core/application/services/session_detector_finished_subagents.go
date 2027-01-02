@@ -15,6 +15,9 @@ func (d *SessionDetector) onSessionRemoved(state *session.SessionState) {
 	d.cacheDeletedSnapshot(state)
 	d.retainFinishedSubagent(state)
 	d.retainFinishedSession(state)
+	if d.enricher.access.Records(state.Adapter) {
+		d.finalMetrics(state) // for the accesses the last pass did not see
+	}
 }
 
 // retainFinishedSubagent records a removed child session's final usage
@@ -60,7 +63,10 @@ func (d *SessionDetector) finalMetrics(state *session.SessionState) *session.Ses
 		return state.Metrics
 	}
 	fresh, _ := d.metrics.ComputeMetrics(state.TranscriptPath, state.Adapter)
-	return session.MergeMetrics(fresh, state.Metrics)
+	final := *state
+	final.Metrics = session.MergeMetrics(fresh, state.Metrics)
+	d.enricher.finishLastPass(&final)
+	return final.Metrics
 }
 
 // isChildSession reports whether state is a session with a parent.

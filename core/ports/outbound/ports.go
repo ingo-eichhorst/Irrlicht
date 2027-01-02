@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"irrlicht/core/domain/access"
 	"irrlicht/core/domain/lifecycle"
 	"irrlicht/core/domain/permission"
 	"irrlicht/core/domain/session"
@@ -348,6 +349,20 @@ type FinishedSessionStore interface {
 	List(live []*session.SessionState) ([]session.FinishedSession, error)
 	// Expire drops what is older than the store keeps it.
 	Expire() error
+}
+
+// AccessStore keeps what the tool calls of each session touched (#2375), one
+// record per session, for the user of this machine only.
+type AccessStore interface {
+	// Load returns the record of a session, nil when there is none.
+	Load(sessionID string) (*access.Record, error)
+	Save(rec *access.Record) error
+	// All returns every record. One that cannot be read is left out and is in err.
+	All() ([]*access.Record, error)
+	// DeleteAll removes every record, also those that cannot be read.
+	DeleteAll() error
+	// Expire removes the records whose last access was earlier than before.
+	Expire(before time.Time) error
 }
 
 // HistoryTracker maintains per-session rolling state buffers for three

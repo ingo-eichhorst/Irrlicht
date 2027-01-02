@@ -43,6 +43,16 @@ func isPaneRoot(state *session.SessionState) bool {
 	return state.Launcher != nil && state.Launcher.HerdrPaneID != ""
 }
 
+// expireRecords drops what is kept of sessions for a time only, so it leaves the
+// disk also when nobody asks for it.
+func (d *SessionDetector) expireRecords() {
+	d.expireFinishedSessions()
+	d.enricher.access.Expire()
+}
+
+// RunRecordExpiryForTest runs one expireRecords pass.
+func (d *SessionDetector) RunRecordExpiryForTest() { d.expireRecords() }
+
 // expireFinishedSessions drops the ended sessions' usage that is older than the
 // store keeps it, so it leaves the disk in time also when nobody asks.
 func (d *SessionDetector) expireFinishedSessions() {

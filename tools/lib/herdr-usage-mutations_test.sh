@@ -202,8 +202,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "keeping the stored metrics instead of the transcript's tail" \
   "core/application/services/session_detector_finished_subagents.go" \
-  $'\treturn session.MergeMetrics(fresh, state.Metrics)\n' \
-  $'\t_ = fresh\n\treturn state.Metrics\n' \
+  $'\tfinal.Metrics = session.MergeMetrics(fresh, state.Metrics)\n' \
+  $'\t_ = fresh\n\tfinal.Metrics = state.Metrics\n' \
   "./core/application/services/" "TestSessionDetector_RetainedUsageReadsTheTranscriptTail" \
   "not the stored 5/1"
 
@@ -387,7 +387,7 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "leaving an expired session on disk until somebody asks" \
   "core/application/services/session_detector_run.go" \
-  $'\t\t\td.expireFinishedSessions()\n' \
+  $'\t\t\td.expireRecords()\n' \
   $'\n' \
   "$SERVICES_PKG" "TestSessionDetector_AnEndedSessionsUsageLeavesTheDiskUnasked" \
   "want the pane and no session"
@@ -420,9 +420,9 @@ assert_go_test_goes_red \
 
 assert_go_test_goes_red \
   "listing an ended session beside the one that runs" \
-  "core/cmd/irrlicht-ls/herdrusage.go" \
-  $'\tif len(doc.Sessions) > 0 {\n\t\treturn doc, nil\n\t}\n' \
-  $'\n' \
+  "core/cmd/irrlicht-ls/herdrusage_pane.go" \
+  $'\t\treturn running, nil, nil\n\t}\n\tended, err = sessionsInPane(endedStates(finished), pane)\n\treturn nil, ended, err\n' \
+  $'\t}\n\tended, err = sessionsInPane(endedStates(finished), pane)\n\treturn running, ended, err\n' \
   "$LS_PKG" "TestHerdrUsage_Goldens/ended_but_another_one_runs" \
   "document differs from testdata/herdr-usage/ended/want-live.json"
 

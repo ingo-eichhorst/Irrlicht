@@ -36,6 +36,7 @@ func Agent() agent.Agent {
 	// disclosure, so the two cannot drift.
 	const displayName = "Codex"
 	return agent.Agent{
+		ReadsAccess: true,
 		Identity: agent.Identity{
 			Name:         AdapterName,
 			DisplayName:  displayName,

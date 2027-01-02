@@ -168,7 +168,7 @@ func oneLine(s string) string {
 // with its child sessions listed as subagents. Only when none runs there does
 // it answer with the sessions that ended there.
 func buildUsageDoc(all []*session.SessionState, finished []session.FinishedSession, pane paneRequest, now time.Time) (usageDoc, error) {
-	matched, err := sessionsInPane(all, pane)
+	running, ended, err := sessionsOfPane(all, finished, pane)
 	if err != nil {
 		return usageDoc{}, err
 	}
@@ -179,17 +179,8 @@ func buildUsageDoc(all []*session.SessionState, finished []session.FinishedSessi
 		SampledAt: now.UTC().Format(time.RFC3339),
 		Sessions:  []harnessUsage{},
 	}
-	// The order matters: Factory picks "the first session whose adapter is X"
-	// (SessionUsage::session_for_adapter).
-	for _, r := range session.PaneRoots(matched) {
+	for _, r := range running {
 		doc.Sessions = append(doc.Sessions, harnessUsageFor(r, descendants(r, childrenOf)))
-	}
-	if len(doc.Sessions) > 0 {
-		return doc, nil
-	}
-	ended, err := sessionsInPane(endedStates(finished), pane)
-	if err != nil {
-		return usageDoc{}, err
 	}
 	for _, s := range ended {
 		if s.SessionID != "" {

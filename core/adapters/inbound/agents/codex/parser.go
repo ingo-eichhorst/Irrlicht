@@ -18,6 +18,8 @@ type Parser struct {
 	// cursor tracks the last committed cumulative total from total_token_usage.
 	// Deltas (current − cursor) are emitted as PerTurnContribution.
 	cursor tailer.UsageBreakdown
+	// cwd is the last working directory a line named (access.go).
+	cwd string
 }
 
 // ParseLine parses a Codex JSONL line into a normalized ParsedEvent.
@@ -50,6 +52,7 @@ func (p *Parser) ParseLine(raw map[string]interface{}) *tailer.ParsedEvent {
 	}
 
 	ev.CWD = transcript.ExtractCWDFromLine(raw)
+	p.readAccess(raw, ev)
 
 	// Model/token extraction from payload-wrapped events.
 	var cumBreakdown *tailer.UsageBreakdown

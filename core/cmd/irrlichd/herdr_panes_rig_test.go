@@ -95,15 +95,21 @@ func (r *herdrRig) boot(extraEnv ...string) {
 
 func (r *herdrRig) answer(key string, grant bool) {
 	r.t.Helper()
-	body := fmt.Sprintf(`{"answers":[{"agent":%q,"permission":%q,"grant":%t}]}`, processlifecycle.HerdrName, key, grant)
-	resp, err := http.Post("http://"+r.daemon.addr+"/api/v1/permissions/answer", contentTypeJSON, strings.NewReader(body))
+	answerPermission(r.t, r.daemon.addr, processlifecycle.HerdrName, key, grant)
+}
+
+// answerPermission answers one permission as the user would.
+func answerPermission(t *testing.T, addr, agent, key string, grant bool) {
+	t.Helper()
+	body := fmt.Sprintf(`{"answers":[{"agent":%q,"permission":%q,"grant":%t}]}`, agent, key, grant)
+	resp, err := http.Post("http://"+addr+"/api/v1/permissions/answer", contentTypeJSON, strings.NewReader(body))
 	if err != nil {
-		r.t.Fatal(err)
+		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
 		text, _ := io.ReadAll(resp.Body)
-		r.t.Fatalf("answering %s: %d %s", key, resp.StatusCode, text)
+		t.Fatalf("answering %s: %d %s", key, resp.StatusCode, text)
 	}
 }
 

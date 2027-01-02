@@ -464,6 +464,32 @@ launchctl setenv IRRLICHT_DEBUG 1
 
       <p>The file is read once, when the daemon starts. That start also removes the text Irrlicht had stored for the sessions it covers. It does not change older logs and session recordings, a relay&rsquo;s copy from before, or the agent&rsquo;s own transcripts. Folder names, branch names and file paths are not text from the conversation, so they stay. So do the labels that another program wrote on the session&rsquo;s <a href="#herdr">Herdr pane</a>; they can say something too. With a relay, the usage history of these sessions is shared like that of any other session: costs, tokens, project, branch and model names, and session ids. Turn off <em>Share history</em> to keep it on this computer.</p>
 
+      <!-- ── What agents accessed ── -->
+      <h2 id="access-record">What agents accessed</h2>
+
+      <p>Irrlicht can keep a record of which files, hosts, databases and secrets each session&rsquo;s tool calls used. It only watches: it blocks nothing and changes nothing. The record is off until you turn it on in the permissions, and there are two steps:</p>
+
+      <ul>
+        <li><strong>Keep a record of what agents accessed:</strong> counts only. How often each tool was called, how many files, hosts, databases and secrets the calls named, how many were refused, and when the last one was.</li>
+        <li><strong>Keep the names of what agents accessed:</strong> also the path of each file, the name of each host and database, and the name of each secret. It needs the first permission as well.</li>
+      </ul>
+
+      <p>It never keeps what a file or an answer holds, a command, a search text, a full web address or the value of a secret.</p>
+
+      <ul>
+        <li><strong>Which agents:</strong> Claude Code, Codex and Pi. For the others the record says that Irrlicht does not read it.</li>
+        <li><strong>Where a name comes from:</strong> <code>tool_call</code> means that the agent&rsquo;s own tool named it, for example its tool for reading a file. <code>from_command</code> means that Irrlicht worked it out from the text of a shell command, so it shows what was asked for, not what the program did.</li>
+        <li><strong>What it does not see:</strong> what a script or a program does by itself, for example the files a test run opens. A call with a part that Irrlicht cannot read with confidence counts under <code>unknown_target</code>. That is true of most shell commands, so the record shows what was seen and is no proof that nothing else was used.</li>
+        <li><strong>Allowed and refused:</strong> a call counts as allowed when it ran. It counts as refused when the agent&rsquo;s transcript says that you, a rule or a hook said no. Where the transcript does not say it, the record does not either.</li>
+        <li><strong>From when:</strong> from the moment you turn it on. A session that Irrlicht reads from its first line has <code>complete: true</code>.</li>
+        <li><strong>Subagents</strong> have a record of their own, with the id of the session that started them.</li>
+        <li><strong><a href="#numbers-only-folders">Numbers-only folders</a>:</strong> counts only, also when the names are turned on. If you list a folder later, the next start of Irrlicht deletes the names of the sessions that ran in it.</li>
+      </ul>
+
+      <p>Ask for it with <a href="api-reference.html#access-record"><code>GET /api/v1/access</code></a>, or with <a href="cli-tools.html"><code>irrlicht-ls --herdr-access</code></a> from a Herdr pane. Any program on this machine can ask. The record is not in the session list, a relay, a recording or the diagnostics bundle.</p>
+
+      <p><strong>Deleting it:</strong> a session&rsquo;s record is deleted 30 days after its last access, and sooner with <code>DELETE /api/v1/access</code>, for one session or for a folder. Turning off the names deletes every name, and turning off the record deletes all of it, at once. At most 2000 names are kept for a session; what comes after that is only counted.</p>
+
       <!-- ── Filesystem Paths ── -->
       <h2>Filesystem Paths</h2>
 
@@ -475,6 +501,7 @@ launchctl setenv IRRLICHT_DEBUG 1
         <li><strong>Plan usage readings:</strong> <code>~/Library/Application Support/Irrlicht/quota/</code> &mdash; how full each usage limit of your subscriptions was, and when. Kept for 400 days, one file per account. Providers report only the current value, so the past starts when this version first runs; for Codex, older session files fill in what came before</li>
         <li><strong>Permissions:</strong> <code>~/.local/share/irrlicht/permissions.json</code> &mdash; the per-agent consent answers behind the permission wizard. A missing file (or a missing key) means pending: the wizard re-asks and nothing is monitored until granted</li>
         <li><strong>Numbers-only folders:</strong> <code>~/.local/share/irrlicht/privacy.json</code> &mdash; see <a href="#numbers-only-folders">Numbers-only folders</a></li>
+        <li><strong>What agents accessed:</strong> <code>~/.local/share/irrlicht/access/</code> &mdash; one file per session, only after you turned it on, see <a href="#access-record">What agents accessed</a></li>
         <li><strong>Labels to take over:</strong> <code>~/.local/share/irrlicht/refs.json</code> &mdash; optional, see <a href="#herdr">Herdr</a></li>
         <li><strong>Plan prices:</strong> <code>~/.local/share/irrlicht/plans.json</code> &mdash; the monthly prices entered under <strong>Settings &rarr; Cost of subscription sessions</strong>, with the last usage reading counted for each account</li>
         <li><strong>Logs:</strong> <code>~/Library/Application Support/Irrlicht/logs/</code></li>

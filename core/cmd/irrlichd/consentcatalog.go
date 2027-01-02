@@ -1,6 +1,7 @@
 package main
 
 import (
+	"irrlicht/core/adapters/inbound/access"
 	"irrlicht/core/adapters/inbound/agents"
 	"irrlicht/core/adapters/inbound/agents/claudecode"
 	"irrlicht/core/adapters/inbound/agents/processlifecycle"
@@ -36,7 +37,9 @@ import (
 // read plus the console.mistral.ai egress), and the GitHub Copilot plan quota
 // (issue #2011 — the read of the GitHub CLI's login plus the api.github.com
 // egress), the Antigravity plan quota (issue #2366 — the run of `agy usage`), and
-// the two for herdr panes (issue #2373 — reading labels, writing session state).
+// the two for herdr panes (issue #2373 — reading labels, writing session state),
+// and the two for the record of what agents accessed (issue #2375 — the counts,
+// and the names in it).
 //
 // It exists so the composition lives in ONE place (#1383). This list is what
 // IRRLICHT_PERMISSION_MODE=grant-all grants, so it is also the set whose Apply
@@ -69,7 +72,8 @@ func consentCatalog(all []agent.Agent, fx consentEffects) []agent.Agent {
 		mistralvibe.PermissionDeclaration(fx.StartMistralVibe, fx.StopMistralVibe),
 		copilotaccountapi.PermissionDeclaration(fx.StartCopilotAccount, fx.StopCopilotAccount),
 		antigravityusage.PermissionDeclaration(fx.StartAntigravityUsage, fx.StopAntigravityUsage),
-		processlifecycle.HerdrPermissionDeclaration(fx.RefPrefixes))
+		processlifecycle.HerdrPermissionDeclaration(fx.RefPrefixes),
+		access.PermissionDeclaration(fx.DeleteAccessRecord, fx.DropAccessNames))
 }
 
 // consentEffects are the grant/revoke effects of the daemon-wide permissions
@@ -96,6 +100,8 @@ type consentEffects struct {
 	// That permission has no effect of its own: the sweep and the reporter ask
 	// for it at every tick (herdrpanes.go).
 	RefPrefixes session.RefPrefixes
+	// What taking back the permissions of the access record deletes (access.go).
+	DeleteAccessRecord, DropAccessNames func() error
 }
 
 // accountQuotaConsentEffects is the consentEffects of the account-quota
@@ -133,6 +139,7 @@ func declaredConsentCatalog() []agent.Agent {
 		StartMistralVibe: noop, StopMistralVibe: noop,
 		StartCopilotAccount: noop, StopCopilotAccount: noop,
 		StartAntigravityUsage: noop, StopAntigravityUsage: noop,
-		RefPrefixes: session.DefaultRefPrefixes(),
+		RefPrefixes:        session.DefaultRefPrefixes(),
+		DeleteAccessRecord: noop, DropAccessNames: noop,
 	})
 }

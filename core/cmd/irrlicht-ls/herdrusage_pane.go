@@ -27,6 +27,22 @@ func childrenIndex(all []*session.SessionState) map[string][]*session.SessionSta
 	return childrenOf
 }
 
+// sessionsOfPane returns the root sessions that run in the pane or, only when
+// none does, those that ended there.
+func sessionsOfPane(all []*session.SessionState, finished []session.FinishedSession, pane paneRequest) (running, ended []*session.SessionState, err error) {
+	matched, err := sessionsInPane(all, pane)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The order matters: Factory picks "the first session whose adapter is X"
+	// (SessionUsage::session_for_adapter).
+	if running = session.PaneRoots(matched); len(running) > 0 {
+		return running, nil, nil
+	}
+	ended, err = sessionsInPane(endedStates(finished), pane)
+	return nil, ended, err
+}
+
 // sessionsInPane returns the sessions whose launcher names the pane. Pane ids
 // repeat across herdr servers (each server has its own w1:p1), so with a
 // socket path the match also requires the session's socket; without one, a

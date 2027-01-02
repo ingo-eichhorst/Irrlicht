@@ -34,6 +34,7 @@ type buildDetectorDeps struct {
 	FinishedSessions  outbound.FinishedSessionStore
 	HistoryTracker    *services.HistoryTracker
 	NumbersOnly       *services.NumbersOnlyGate
+	Access            *services.AccessRecorder
 	DSHObserveGranted func() bool
 }
 
@@ -116,6 +117,7 @@ func buildDetector(deps buildDetectorDeps) (*services.SessionDetector, map[strin
 	detector.SetFinishedSubagentStore(deps.FinishedSubagents)
 	detector.SetFinishedSessionStore(deps.FinishedSessions)
 	detector.SetNumbersOnlyGate(deps.NumbersOnly)
+	detector.SetAccessRecorder(deps.Access)
 	detector.SetHistoryTracker(deps.HistoryTracker)
 
 	// Cache-creation regression detector (#374): per-project baseline from the
