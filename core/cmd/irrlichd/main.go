@@ -94,10 +94,13 @@ func runDaemon() {
 
 	fsRepo, cachedRepo := initSessionStorage(logger, cfg)
 	numbersOnly, settingsFaults := initNumbersOnly(logger, fsRepo)
-	costTracker := initCostTracker(logger, fsRepo)
+	home, _ := os.UserHomeDir()
+	planUsage := initPlanUsage(logger, home)
+	costTracker := initCostTracker(logger, fsRepo, planUsage.Pricer)
 	autonomySpans := initAutonomySpanStore(logger)
 	finishedSubagents := initFinishedSubagentStore(logger)
 	quotaLog := initQuotaLog(logger)
+	finishedSessions := initFinishedSessionStore(logger)
 	historyTracker, historyCancel := startHistoryTracker(logger)
 	defer historyCancel()
 
@@ -119,7 +122,7 @@ func runDaemon() {
 	// Outbound relay publishing (#722) — see setupRelay's doc comment for the
 	// full rationale. One-way since #1875: the daemon publishes telemetry and
 	// accepts no instruction back.
-	rel := setupRelay(logger, push, cachedRepo, allAgents)
+	rel := setupRelay(logger, push, cachedRepo, allAgents, costTracker)
 	defer rel.cancel()
 
 	// Shared adapters for SessionDetector.
@@ -241,7 +244,6 @@ func runDaemon() {
 	copilotAPI := copilotAccountAPIEffects(logger, accountPoller)
 	antigravityPlan := antigravityUsageEffects(accountPoller)
 
-	home, _ := os.UserHomeDir()
 	effects := accountQuotaConsentEffects(museAPI, routedAPIs, vibeAPI, copilotAPI, antigravityPlan)
 	effects.StartGastown, effects.StopGastown = gastownEffects(orchCtx, orchMonitor, gtPath, cachedRepo, logger)
 	// The worker-list watcher (#2148), consent-gated like Gas Town; its path
@@ -260,8 +262,10 @@ func runDaemon() {
 		Cfg:               cfg,
 		AllAgents:         allAgents,
 		CostTracker:       costTracker,
+		PlanUsage:         planUsage,
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
+		FinishedSessions:  finishedSessions,
 		HistoryTracker:    historyTracker,
 		NumbersOnly:       numbersOnly,
 	}, setupPermissionServiceDeps{
@@ -281,8 +285,11 @@ func runDaemon() {
 		CachedRepo:        cachedRepo,
 		OrchMonitor:       orchMonitor,
 		CostTracker:       costTracker,
+		PlanUsage:         planUsage,
+		PlanPrices:        detector,
 		AutonomySpans:     autonomySpans,
 		FinishedSubagents: finishedSubagents,
+		FinishedSessions:  finishedSessions,
 		SockPath:          sockPath,
 		Push:              push,
 		Logger:            logger,
@@ -293,6 +300,7 @@ func runDaemon() {
 		HookHealth:     liveHookHealth(hookLiveness, hookVerifier),
 		ObserveGranted: permService.ObserveGranted,
 		StandingFaults: settingsFaults,
+		RelayIdentity:  rel.publishController.Identity(),
 	})
 
 	// The watchdog's second collaborator, available only now: "is this channel

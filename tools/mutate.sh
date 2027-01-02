@@ -95,9 +95,9 @@
 #
 # MUTATE_LOG=<file>: append `<suite><TAB><file>` after every guard above has
 # passed and before <file> is written, <suite> being $SHELL_LIB_SUITE_FILE (the
-# test file tools/lib/shell-lib-suite.sh is running) or `?`. The nightly run
-# (tools/nightly-mutation-suites.sh) compares it with the suites it found and
-# with tools/lib/mutation-subjects.tsv. <test-cmd> does not inherit it.
+# test file tools/lib/shell-lib-suite.sh is running) or `?`.
+# tools/mutation-suites.sh compares it with the suites it found and with
+# tools/lib/mutation-subjects.tsv. <test-cmd> does not inherit it.
 #
 # Implementation notes:
 #   - Literal text, not regex/glob. <anchor>/<replacement> are matched and

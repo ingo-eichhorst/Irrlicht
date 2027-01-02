@@ -78,6 +78,13 @@ func (d *SessionDetector) SetCostTracker(c outbound.CostTracker) {
 	d.costTracker = c
 }
 
+// SetPlanUsageTracker wires the tracker that gives each session its share of
+// the subscription it runs on (#2369). It needs an AccountBinder to know the
+// subscription. nil (the default) disables it. Call before Run.
+func (d *SessionDetector) SetPlanUsageTracker(t *PlanUsageTracker) {
+	d.planUsage = t
+}
+
 // SetQuotaRecorder wires where the quota readings of the sessions are kept
 // (#2378). nil (the default) keeps none. Call before Run.
 func (d *SessionDetector) SetQuotaRecorder(r QuotaRecorder) {
@@ -103,6 +110,12 @@ func (d *SessionDetector) SetAutonomySpanStore(s outbound.AutonomySpanStore) {
 // session's final usage (#2061). Pass nil to disable.
 func (d *SessionDetector) SetFinishedSubagentStore(s outbound.FinishedSubagentStore) {
 	d.finishedSubagents = s
+}
+
+// SetFinishedSessionStore wires the store that keeps the final usage of a
+// session that ended in a herdr pane (#2374). Pass nil to disable.
+func (d *SessionDetector) SetFinishedSessionStore(s outbound.FinishedSessionStore) {
+	d.finishedSessions = s
 }
 
 // SetHistoryTracker wires an optional HistoryTracker that records per-session

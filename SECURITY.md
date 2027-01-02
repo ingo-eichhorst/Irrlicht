@@ -105,6 +105,15 @@ as `last_assistant_text` (about 200 characters of the latest assistant
 message). Sessions in [numbers-only folders](https://irrlicht.io/docs/configuration.html#numbers-only-folders)
 are the exception: the daemon drops their text before it stores or sends
 anything.
+
+The relay also receives this machine's usage history of up to 400 days:
+costs, tokens and estimated CO2, with project, branch and model names and
+session ids, without folder paths and without text from a conversation. The
+sessions in numbers-only folders are part of it. Everyone with a token for the
+same relay workspace can see it. The relay keeps it in memory only. Sharing the
+history is on by default once publishing is on, and each machine can turn it
+off: *Share history* in the app's settings, or `IRRLICHT_RELAY_HISTORY=0`.
+
 Security-relevant areas include: any path traversal or TOCTOU around
 transcript watching, the loopback HTTP/WS surface, file-permission handling
 on the two state directories (including `permissions.json`), and the

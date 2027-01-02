@@ -613,7 +613,7 @@ func TestEveryChildProcessRunsThroughRunProbe(t *testing.T) {
 }
 
 // namedCeilings are the durations a context.WithTimeout in this package may be
-// given. Both are package-level constants, and the rule is still that the
+// given. All are package-level constants, and the rule is still that the
 // argument is a NAMED one — an inline literal, or a local whose value nothing
 // names, fails whichever site writes it.
 //
@@ -626,12 +626,15 @@ func TestEveryChildProcessRunsThroughRunProbe(t *testing.T) {
 //   - clientHostBudget bounds a SEQUENCE of them — the lsof scan plus every
 //     herdr client candidate behind it — which is a bound shelloutTimeout
 //     cannot express, and its absence is exactly what #1529 was filed about.
+//   - herdrDialTimeout bounds the requests of one pane scan to one herdr
+//     server's socket (#2374). No child process is started for them.
 //
 // A third entry is a reviewable diff, which is the property an "any named
 // identifier" rule would have thrown away.
 var namedCeilings = map[string]bool{
 	"shelloutTimeout":  true,
 	"clientHostBudget": true,
+	"herdrDialTimeout": true,
 }
 
 // TestEveryBoundedShelloutUsesTheNamedCeiling is #1538's second half. The 2s
@@ -644,7 +647,7 @@ var namedCeilings = map[string]bool{
 // expressible". Re-derived against the tree as it actually is, that argument
 // does not hold, and it fails twice over:
 //
-//   - There are TWO WithTimeout sites after runProbe, not one. clientHostBudget
+//   - There were TWO WithTimeout sites after runProbe, not one. clientHostBudget
 //     bounds a SEQUENCE of children (#1529) and so is not a child shellout and
 //     does not live inside runProbe. A second aggregate is foreseeable —
 //     noAggregateBudget's own doc names IsKnownInteractiveHost's ancestry walk
@@ -683,10 +686,11 @@ func TestEveryBoundedShelloutUsesTheNamedCeiling(t *testing.T) {
 	// A floor, not "> 0", for the same reason the classification rule counts
 	// run sites rather than asking whether it saw any at all. Since #1547 it
 	// equals the population rather than sitting below it: there is exactly one
-	// child ceiling (runProbe's) and one aggregate (clientHostBudget's), and
-	// either disappearing means the scan is looking somewhere else — a third
-	// entry raises this number in the same reviewable diff that adds it.
-	const knownCeilings = 2
+	// child ceiling (runProbe's), one aggregate (clientHostBudget's) and one
+	// pane scan (paneOnSocket's), and any of them disappearing means the scan is
+	// looking somewhere else — a further entry raises this number in the same
+	// reviewable diff that adds it.
+	const knownCeilings = 3
 	if seen < knownCeilings {
 		t.Fatalf("found %d context.WithTimeout calls, expected at least %d: the scan is not looking where it thinks it is",
 			seen, knownCeilings)

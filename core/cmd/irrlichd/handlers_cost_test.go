@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"irrlicht/core/domain/session"
+	"irrlicht/core/ports/outbound"
 )
 
 func gtAgent(project string) *session.Agent {
@@ -32,7 +33,7 @@ func TestAttachGroupCosts_GastownSumsDistinctProjects(t *testing.T) {
 		"week": {"proj-a": 2.00, "proj-b": 0.50, "proj-c": 9.00},
 	}
 
-	attachGroupCosts([]*session.AgentGroup{gastown, regular}, byTf)
+	attachGroupCosts([]*session.AgentGroup{gastown, regular}, outbound.WindowCosts{ByProject: byTf})
 
 	// proj-a (1.00) + proj-b (0.50) counted once each; proj-c excluded.
 	if got := gastown.Costs["day"]; got != 1.50 {
@@ -63,7 +64,7 @@ func TestAttachGroupCosts_OtherOrchestratorIsNotPricedByName(t *testing.T) {
 	}
 	byTf := map[string]map[string]float64{"day": {"proj-c": 9.00}}
 
-	attachGroupCosts([]*session.AgentGroup{pool}, byTf)
+	attachGroupCosts([]*session.AgentGroup{pool}, outbound.WindowCosts{ByProject: byTf})
 
 	if pool.Costs != nil {
 		t.Errorf("workerlist group named like a project got that project's cost: %v", pool.Costs)

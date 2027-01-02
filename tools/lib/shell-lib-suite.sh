@@ -136,7 +136,7 @@ SHELL_LIB_SUITE_SKIP_STATUS=77
 # The glob is a variable so the census message can name it. Two callers narrow
 # it to `*-mutations_test.sh`: tools/preflight.sh's "tools/lib mutation suites"
 # gate (#2237), as a `local` so it never leaks into another call, and
-# tools/nightly-mutation-suites.sh. `*_test.sh` is the convention every test
+# tools/mutation-suites.sh. `*_test.sh` is the convention every test
 # file in tools/lib/ follows.
 SHELL_LIB_SUITE_GLOB='*_test.sh'
 
@@ -146,12 +146,12 @@ SHELL_LIB_SUITE_GLOB='*_test.sh'
 #
 # SHELL_LIB_SUITE_EXCLUDE — a `case` pattern. Files matching it are not part of
 #   this run's corpus at all: test.yml and tools/preflight.sh's "tools/lib
-#   shell-lib tests" gate exclude `*-mutations_test.sh`, which run nightly and
-#   in preflight's "tools/lib mutation suites" gate. The
-#   census says how many it excluded and by which pattern, when any. A pattern
-#   that matches nothing is not a refusal: a corpus with no mutation suite in
-#   it is a real state (shell-lib-self-skip_test.sh's sandbox is one), and the
-#   other gate then says it found none.
+#   shell-lib tests" gate exclude `*-mutations_test.sh`, which
+#   tools/mutation-run.sh runs weekly and before a release. The census says how
+#   many it excluded and by which pattern, when any. A pattern that matches
+#   nothing is not a refusal: a corpus with no mutation suite in it is a real
+#   state (shell-lib-self-skip_test.sh's sandbox is one), and the other gate
+#   then says it found none.
 #
 # SHELL_LIB_SUITE_SKIP_TABLE — `<basename><TAB><reason>` lines. Each named file
 #   is not run and prints `== <file> == SKIPPED: <reason>`; the census counts
@@ -305,9 +305,9 @@ shell_lib_suite_exec() {
 # The per-file pass ledger (#2238)
 #
 # Off unless the caller sets SHELL_LIB_SUITE_CACHE (tools/preflight.sh does,
-# as a plain shell variable; test.yml, smoke-test.sh and the nightly run do
-# not, so CI never answers a file from a ledger). `on`: a file whose exact
-# inputs passed a strict run before is not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
+# as a plain shell variable; test.yml, smoke-test.sh and
+# tools/mutation-suites.sh do not, so CI never answers a file from a ledger).
+# `on`: a file whose exact inputs passed a strict run before is not run, and prints `== <file> == CACHED <hash> (passed <timestamp>)`;
 # `record` (--no-cache): every file runs. In both, a file that exits 0 in a
 # strict run is recorded, as soon as it finishes, so a run killed by a budget
 # keeps what it already passed. A file that FAILED, skipped itself (77) or was

@@ -60,11 +60,13 @@ final class DaemonManagerTests: XCTestCase {
         // daemon would publish to a stale relay the user never configured until
         // the app's corrective PUT landed.
         let env = DaemonManager.buildDaemonEnv(
-            base: ["IRRLICHT_RELAY_URL": "wss://stale", "IRRLICHT_RELAY_TOKEN": "stale", "PATH": "/usr/bin"],  // NOSONAR (swift:S1075) — test fixture value, not a real endpoint
+            base: ["IRRLICHT_RELAY_URL": "wss://stale", "IRRLICHT_RELAY_TOKEN": "stale",
+                   "IRRLICHT_RELAY_HISTORY": "0", "PATH": "/usr/bin"],  // NOSONAR (swift:S1075) — test fixture value, not a real endpoint
             bindAddr: "127.0.0.1:7837"
         )
         XCTAssertNil(env["IRRLICHT_RELAY_URL"], "inherited relay URL must be stripped")
         XCTAssertNil(env["IRRLICHT_RELAY_TOKEN"], "inherited relay token must be stripped")
+        XCTAssertNil(env["IRRLICHT_RELAY_HISTORY"], "inherited history switch must be stripped")
         XCTAssertEqual(env["IRRLICHT_BIND_ADDR"], "127.0.0.1:7837")
         XCTAssertEqual(env["PATH"], "/usr/bin", "unrelated base vars must be preserved")  // NOSONAR (swift:S1075) — test fixture value, not a real endpoint
     }
@@ -98,10 +100,60 @@ final class DaemonManagerTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         let elapsed = Date().timeIntervalSince(start)
-        let expected = PublishClient.Config(enabled: true, url: "wss://relay.example.test", token: "tok-123")
+        let expected = PublishClient.Config(enabled: true, url: "wss://relay.example.test", token: "tok-123", history: nil)
         XCTAssertEqual(recorder.published, [expected, expected],
                        "two settings nudges must publish the trimmed current config twice "
                        + "(observed \(recorder.published.count) after \(String(format: "%.2f", elapsed))s)")
+    }
+
+    /// The switch "Share history" reaches the daemon, and a manager made anew
+    /// from the same settings, as after a restart of the app, sends it again.
+    func testShareHistorySwitchIsSentAndSurvivesARestart() async {
+        let defaults = InMemoryDefaults()
+        defaults.set(true, forKey: "publishToRelay")
+        let keychain = KeychainSecrets(backend: InMemoryKeychainBackend())
+        for (stored, expected) in [(nil, nil), (false, false), (nil, false), (true, true)] as [(Bool?, Bool?)] {
+            if let stored { defaults.set(stored, forKey: RelayHistorySharing.key) }
+            let recorder = RecordingRelayPublisher()
+            let manager = DaemonManager(publisher: recorder, defaults: defaults, keychain: keychain)
+            defer { manager.stop() }
+            manager.publishSettingsDidChange()
+            let start = Date()
+            while recorder.published.isEmpty, Date().timeIntervalSince(start) < 5 {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertEqual(recorder.published.map(\.history), [expected],
+                           "stored \(String(describing: stored)), after \(Date().timeIntervalSince(start)) s")
+        }
+    }
+
+    /// A retry of an older setting must not arrive after a newer one: it would
+    /// turn on again what the user has just turned off (#2385).
+    func testALateRetryDoesNotBringBackAnOlderSetting() async {
+        let defaults = InMemoryDefaults()
+        defaults.set(true, forKey: "publishToRelay")
+        defaults.set(true, forKey: RelayHistorySharing.key)
+        let publisher = RefusingRelayPublisher()
+        let manager = DaemonManager(
+            publisher: publisher, defaults: defaults, keychain: KeychainSecrets(backend: InMemoryKeychainBackend()))
+        defer { manager.stop() }
+
+        func waitUntil(_ what: String, _ done: () -> Bool) async {
+            let start = Date()
+            while !done(), Date().timeIntervalSince(start) < 10 {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertTrue(done(), "\(what): not within \(Date().timeIntervalSince(start)) s")
+        }
+        manager.publishSettingsDidChange()
+        await waitUntil("the first try") { !publisher.seen.isEmpty }
+        defaults.set(false, forKey: RelayHistorySharing.key)
+        manager.publishSettingsDidChange()
+        // Each setting that the daemon refuses is tried three times.
+        await waitUntil("three tries of the new setting") { publisher.seen.filter { $0 == false }.count == 3 }
+
+        let firstNew = publisher.seen.firstIndex(of: false) ?? 0
+        XCTAssertFalse(publisher.seen[firstNew...].contains(true), "history sent, in order: \(publisher.seen)")
     }
 
     // MARK: - Bundle Path Tests
@@ -157,5 +209,30 @@ final class DaemonManagerTests: XCTestCase {
         XCTAssertEqual(control.calls, [.probe], "adopting must neither kill nor spawn")
         XCTAssertTrue(manager.daemonRunning)
         XCTAssertNil(manager.currentProcessForTesting)
+    }
+}
+
+/// A daemon that does not take any setting. Keeps what each try said about the
+/// history.
+private final class RefusingRelayPublisher: RelayPublishing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tries: [Bool?] = []
+
+    var seen: [Bool?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return tries
+    }
+
+    func publish(_ config: PublishClient.Config) async -> Bool {
+        record(config.history)
+        return false
+    }
+
+    /// Synchronous so the lock is never held across a suspension point.
+    private func record(_ history: Bool?) {
+        lock.lock()
+        defer { lock.unlock() }
+        tries.append(history)
     }
 }

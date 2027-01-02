@@ -82,6 +82,9 @@ var keptStrings = []string{
 	"Model",
 	"NumbersOnly",
 	"ParentSessionID",
+	"PlanUsage.Days.Day",
+	"PlanUsage.Provider",
+	"PlanUsage.Ref",
 	"ProjectName",
 	"Route.Endpoint",
 	"Route.SettingsFile",
@@ -119,6 +122,48 @@ func TestDropText_TripwireSeesANewField(t *testing.T) {
 	grown.DropText()
 	if got := stringfields.Left(grown); slices.Equal(got, keptStrings) || !slices.Contains(got, "Remark") {
 		t.Errorf("a new text field was not noticed: %v", got)
+	}
+}
+
+// keptUsageStrings lists the string fields of UsageSnapshot, which is all that
+// outlives a session and its subagents (FinishedSession, FinishedSubagent). The
+// snapshot is made from a last read of the transcript, text included, so only
+// what it leaves out keeps the text of a numbers-only session from being stored.
+var keptUsageStrings = []string{
+	"ModelName",
+	"PricingSource",
+	"UnpricedModels",
+	"UsageCoverage.TokenTypes",
+}
+
+func TestUsageSnapshot_TakesNoUnlistedText(t *testing.T) {
+	var m SessionMetrics
+	stringfields.Fill(&m)
+	if before := stringfields.Left(m); !slices.Contains(before, "SessionTitle") {
+		t.Fatalf("the fixture has no title, so the check below would not miss it: %v", before)
+	}
+	if got := stringfields.Left(UsageSnapshot(&m)); !slices.Equal(got, keptUsageStrings) {
+		t.Errorf("strings in the usage kept of an ended session:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// The records around that usage have only these strings of their own.
+func TestFinishedRecords_HaveNoUnlistedText(t *testing.T) {
+	var ended FinishedSession
+	var subagent FinishedSubagent
+	stringfields.Fill(&ended)
+	stringfields.Fill(&subagent)
+	ended.Usage, subagent.Usage = nil, nil
+	for _, c := range []struct {
+		record any
+		want   []string
+	}{
+		{ended, []string{"Adapter", "HerdrPaneID", "HerdrSocketPath", "SessionID"}},
+		{subagent, []string{"Adapter", "ParentSessionID", "SessionID"}},
+	} {
+		if got := stringfields.Left(c.record); !slices.Equal(got, c.want) {
+			t.Errorf("strings in %T: %v, want %v", c.record, got, c.want)
+		}
 	}
 }
 

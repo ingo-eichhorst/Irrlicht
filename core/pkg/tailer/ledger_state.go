@@ -18,6 +18,10 @@ type ParserLedger struct {
 	// session (issue #2011). A ledger written before this field restores as nil,
 	// which reads as "not established" until the transcript shows it again.
 	Billing *BillingEvidence `json:"billing,omitempty"`
+	// OffPlan is what the Claude Code parser knows about its subscription not
+	// paying for the session (issue #2369). A ledger written before this field
+	// restores as false until an answer or a statusline shows it again.
+	OffPlan bool `json:"off_plan,omitempty"`
 }
 
 // BillingEvidence is a session-wide charge counter as last read, and what has

@@ -3,10 +3,9 @@ package main
 import (
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
+	"irrlicht/core/adapters/inbound/history"
 	"irrlicht/core/ports/outbound"
 )
 
@@ -36,87 +35,6 @@ func historyChartKnown(w http.ResponseWriter, chart string) bool {
 		return false
 	}
 	return true
-}
-
-// historyGroupKnown validates the requested ?group= axis, writing a 400 and
-// returning false for anything outside the supported set.
-func historyGroupKnown(w http.ResponseWriter, group string) bool {
-	switch group {
-	case "project", "branch", "provider", "model", "session":
-		// implemented (Phase 2)
-	case "token_type":
-		// implemented (faceted) — tokens metric only (validated below)
-	default:
-		http.Error(w, "unknown group: "+group, http.StatusBadRequest)
-		return false
-	}
-	return true
-}
-
-// historyMetricAndGroup derives the measured metric and the effective
-// stacking axis from chart and the requested group. chart picks the measured
-// metric for tokens/co2; models/providers/agents are presets that pin the
-// stacking axis to that dimension (one-click "cost by X"; agents is
-// reconstructed per project only), overriding whatever ?group= requested.
-func historyMetricAndGroup(chart, group string) (metric, effectiveGroup string) {
-	switch chart {
-	case "tokens":
-		return "tokens", group
-	case "co2":
-		return "co2", group
-	case "models":
-		return "cost", "model"
-	case "providers":
-		return "cost", "provider"
-	case "agents":
-		return "cost", "project"
-	case "state":
-		// Same project-only limitation as agents: recordings carry no
-		// branch/provider/model axis. Metric is unused for chart=state (it
-		// never touches CostTracker), "cost" is just a harmless placeholder.
-		return "cost", "project"
-	default:
-		return "cost", group
-	}
-}
-
-// historyGroupMetricMismatch reports the one invalid chart/group combination:
-// token_type is inherently a token concept — it can't slice cost (we store no
-// per-token-type cost on disk).
-func historyGroupMetricMismatch(group, metric string) bool {
-	return group == "token_type" && metric != "tokens"
-}
-
-// historyScopeEcho renders a parsed ?scope= drilldown back into its
-// "field:value" wire form, or "" when there is no active scope.
-func historyScopeEcho(field, value string) string {
-	if field == "" {
-		return ""
-	}
-	return field + ":" + value
-}
-
-// historyCrossFilters resolves the orthogonal ?project=/?provider=/?token_type=
-// cross-filters (comma-separated, multi-value). The active group dimension is
-// never filtered — drop whichever matches it — so a dimension is never both a
-// stacking axis and a filter. ok is false for an invalid ?token_type=, which
-// the caller turns into a 400.
-func historyCrossFilters(q url.Values, group string) (projects, providers, tokenTypes []string, ok bool) {
-	projects = parseCSVParam(q.Get("project"))
-	providers = parseCSVParam(q.Get("provider"))
-	tokenTypes, ok = parseTokenTypeFilter(q.Get("token_type"))
-	if !ok {
-		return nil, nil, nil, false
-	}
-	switch group {
-	case "project":
-		projects = nil
-	case "provider":
-		providers = nil
-	case "token_type":
-		tokenTypes = nil
-	}
-	return projects, providers, tokenTypes, true
 }
 
 // handleGetHistory serves GET /api/v1/history?range=&chart=&group=&start=&end=
@@ -177,12 +95,12 @@ func resolveHistoryWindow(w http.ResponseWriter, q url.Values, chart string) (ra
 		}
 		return granularity, s, e, bs, true
 	default:
-		rk, s, e, valid := resolveHistoryRange(q)
-		if !valid {
-			http.Error(w, "invalid range: use range=day|week|month|year|this-month or start&end (unix seconds)", http.StatusBadRequest)
+		rk, s, e, bs, err := history.Window(q)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return "", 0, 0, 0, false
 		}
-		return rk, s, e, historyBucketSeconds(q, e-s), true
+		return rk, s, e, bs, true
 	}
 }
 
@@ -198,22 +116,18 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		return historyQuery{}, false
 	}
 
-	group := q.Get("group")
-	if group == "" {
-		group = "project"
-	}
-	if !historyGroupKnown(w, group) {
+	metric, group, err := history.Axis(chart, q.Get("group"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return historyQuery{}, false
 	}
 
-	metric, group := historyMetricAndGroup(chart, group)
-	if historyGroupMetricMismatch(group, metric) {
-		http.Error(w, "group=token_type requires chart=tokens", http.StatusBadRequest)
+	scopeField, scopeValue, scopeEcho := history.Scope(q.Get("scope"))
+
+	planBasis, bok := historyPlanBasis(w, q)
+	if !bok {
 		return historyQuery{}, false
 	}
-
-	scopeField, scopeValue := parseHistoryScope(q.Get("scope"))
-	scopeEcho := historyScopeEcho(scopeField, scopeValue)
 
 	rangeKey, start, end, bucketSeconds, wok := resolveHistoryWindow(w, q, chart)
 	if !wok {
@@ -227,6 +141,7 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 		Group:         group,
 		ScopeField:    scopeField,
 		ScopeValue:    scopeValue,
+		PlanBasis:     planBasis,
 	}
 
 	return historyQuery{
@@ -241,106 +156,18 @@ func resolveHistoryQuery(w http.ResponseWriter, q url.Values) (historyQuery, boo
 	}, true
 }
 
-// parseHistoryScope parses a ?scope=field:value drilldown filter, used to
-// re-scope the series to one contributor. Returns empty field/value (no filter)
-// for an empty, malformed, or unknown-field scope. The value may itself contain
-// colons (split on the first only).
-func parseHistoryScope(s string) (field, value string) {
-	i := strings.IndexByte(s, ':')
-	if i <= 0 || i == len(s)-1 {
-		return "", ""
-	}
-	switch f := s[:i]; f {
-	case "project", "branch", "provider", "model", "session":
-		return f, s[i+1:]
-	}
-	return "", ""
-}
-
-// parseCSVParam splits a comma-separated multi-value filter param into its
-// trimmed, non-empty values. Returns nil (no constraint) for an empty param.
-func parseCSVParam(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// parseTokenTypeFilter parses the ?token_type= cross-filter into validated token
-// kinds. An empty param is no filter (nil, true); an unrecognized kind is
-// rejected (nil, false) so the handler can 400 rather than silently ignore it.
-func parseTokenTypeFilter(s string) ([]string, bool) {
-	raw := parseCSVParam(s)
-	if raw == nil {
-		return nil, true
-	}
-	valid := map[string]bool{}
-	for _, k := range outbound.TokenTypeKeys {
-		valid[k] = true
-	}
-	for _, p := range raw {
-		if !valid[p] {
-			return nil, false
-		}
-	}
-	return raw, true
-}
-
-// resolveHistoryRange resolves the requested window to [start, end) unix
-// seconds. Precedence: explicit start&end → calendar shorthand / trailing
-// window via range. Missing range defaults to "day". Returns ok=false on a
-// malformed explicit range or an unknown range key.
-func resolveHistoryRange(q url.Values) (rangeKey string, start, end int64, ok bool) {
-	if s := q.Get("start"); s != "" {
-		startN, err1 := strconv.ParseInt(s, 10, 64)
-		endN, err2 := strconv.ParseInt(q.Get("end"), 10, 64)
-		if err1 != nil || err2 != nil || endN <= startN {
-			return "", 0, 0, false
-		}
-		return "custom", startN, endN, true
-	}
-	rk := q.Get("range")
-	if rk == "" {
-		rk = "day"
-	}
-	now := time.Now()
-	nowUnix := now.Unix()
-	switch rk {
-	case "day", "week", "month", "year":
-		return rk, nowUnix - costTimeframeSeconds[rk], nowUnix, true
-	case "this-month":
-		first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-		return rk, first.Unix(), nowUnix, true
+// historyPlanBasis reads ?cost_basis= (#2369): "plan" measures costs on the
+// plan basis, no value leaves them at the API token cost. Anything else is a
+// 400 and ok=false.
+func historyPlanBasis(w http.ResponseWriter, q url.Values) (planBasis, ok bool) {
+	switch q.Get("cost_basis") {
+	case "":
+		return false, true
+	case "plan":
+		return true, true
 	default:
-		return "", 0, 0, false
-	}
-}
-
-// historyBucketSeconds picks a bucket width: an explicit positive ?bucket=
-// override, else downsampled by span — 1 m for ≤2 d, 1 h for ≤14 d, else 1 d.
-func historyBucketSeconds(q url.Values, span int64) int64 {
-	if b := q.Get("bucket"); b != "" {
-		if v, err := strconv.ParseInt(b, 10, 64); err == nil && v > 0 {
-			return v
-		}
-	}
-	switch {
-	case span <= 2*24*3600:
-		return 60
-	case span <= 14*24*3600:
-		return 3600
-	default:
-		return 86400
+		http.Error(w, "invalid cost_basis: use cost_basis=plan or leave it out", http.StatusBadRequest)
+		return false, false
 	}
 }
 
@@ -355,7 +182,7 @@ type historyGranularitySpec struct {
 }
 
 // historyGranularitySpecs is chart=state's only bucket-width source — unlike
-// every other chart (downsampled by span via historyBucketSeconds), the
+// every other chart (downsampled by span in history.Window), the
 // activity matrix always resolves both bucket width and window from a single
 // named step. The month/6-month/year entries use an averaged bucket width
 // (30/182/365 days) rather than true calendar boundaries: the shared series

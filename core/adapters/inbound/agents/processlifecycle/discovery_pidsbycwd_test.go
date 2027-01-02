@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 // cwdErrObserver is fakeObserver with one PID whose cwd cannot be read, and a
@@ -86,5 +87,28 @@ func TestPIDsByCWDExcludingArgv(t *testing.T) {
 				t.Errorf("read the cwd of the excluded app-server (cwd reads %v)", reads)
 			}
 		})
+	}
+}
+
+// Several processes that fit are no answer, and neither is one that cannot be
+// read: the caller asks again, and a guess would take another session's process.
+func TestPIDStartedJustBefore(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	prev := osProc
+	defer func() { osProc = prev }()
+	for _, tc := range []struct {
+		name    string
+		started map[int]time.Time
+		want    int
+		wantErr bool
+	}{
+		{"one in time, one long before", map[int]time.Time{1: at.Add(-time.Second), 2: at.Add(-time.Minute)}, 1, false},
+		{"two in time", map[int]time.Time{1: at.Add(-time.Second), 2: at.Add(-2 * time.Second)}, 0, false},
+		{"one in time, one unreadable", map[int]time.Time{1: at.Add(-time.Second)}, 0, true},
+	} {
+		osProc = fakeObserver{pids: []int{1, 2}, cwd: map[int]string{1: "/work", 2: "/work"}, started: tc.started}
+		if got, err := PIDStartedJustBefore("pi", "/work", at, 3*time.Second); got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("%s: pid %d (%v), want %d, an error: %v", tc.name, got, err, tc.want, tc.wantErr)
+		}
 	}
 }

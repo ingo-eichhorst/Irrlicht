@@ -37,8 +37,10 @@ type relaySetup struct {
 // activation endpoint can turn publishing on later) and seeds it once from
 // IRRLICHT_RELAY_URL / IRRLICHT_RELAY_TOKEN so headless/standalone daemons
 // keep working as before. Publishing is strictly one-way: the relay carries
-// this daemon's telemetry outward and accepts nothing inbound (#1875).
-func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRepo outbound.SessionRepository, allAgents []agent.Agent) *relaySetup {
+// this daemon's telemetry outward and accepts nothing inbound (#1875). The
+// history goes along unless the switch is off (#2385); without a cost tracker
+// there is none.
+func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRepo outbound.SessionRepository, allAgents []agent.Agent, costTracker outbound.CostTracker) *relaySetup {
 	r := &relaySetup{}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
@@ -67,8 +69,10 @@ func setupRelay(logger outbound.Logger, push outbound.PushBroadcaster, cachedRep
 	// Bearer token for an auth-enabled relay: IRRLICHT_RELAY_TOKEN or
 	// <dataDir>/relay-token.json (mode 0600). Empty against a no-auth relay.
 	r.publishController = relay.NewPublishController(ctx, identity, push, snapshot, logger)
+	usageLog, _ := costTracker.(outbound.UsageLogSource)
+	r.publishController.ShareHistory(usageLog, relay.LoadHistorySwitch(dataDir(home), logger))
 	if relayURL := os.Getenv("IRRLICHT_RELAY_URL"); relayURL != "" {
-		r.publishController.Apply(true, relayURL, relay.LoadDaemonToken(dataDir(home)))
+		r.publishController.Apply(relay.PublishConfig{Enabled: true, URL: relayURL, Token: relay.LoadDaemonToken(dataDir(home))})
 	}
 	return r
 }

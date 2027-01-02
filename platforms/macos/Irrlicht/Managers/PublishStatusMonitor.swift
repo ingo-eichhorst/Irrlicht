@@ -56,6 +56,9 @@ final class PublishStatusMonitor: ObservableObject {
     }
 
     @Published private(set) var state: State = .off
+    /// Whether the daemon shares this Mac's history (#2385). nil while it does
+    /// not publish or does not say.
+    @Published private(set) var history: Bool?
 
     private var pollTask: Task<Void, Never>?
     private let pollInterval: TimeInterval = 3
@@ -77,6 +80,7 @@ final class PublishStatusMonitor: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         state = .off
+        history = nil
     }
 
     private func poll() async {
@@ -91,13 +95,16 @@ final class PublishStatusMonitor: ObservableObject {
             }
             let decoded = try JSONDecoder().decode(PublishStatusResponse.self, from: data)
             state = State.from(enabled: decoded.enabled, state: decoded.state)
+            history = decoded.history
         } catch {
             state = .unknown
         }
     }
 }
 
-private struct PublishStatusResponse: Decodable {
+/// The endpoint's answer, as far as the app reads it.
+struct PublishStatusResponse: Decodable {
     let enabled: Bool
     let state: String?
+    let history: Bool?
 }

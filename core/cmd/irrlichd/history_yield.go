@@ -13,7 +13,7 @@ import (
 // Only sessions that have gone ready (non-empty YieldState) are counted; spend
 // from sessions still in flight is excluded. Unknown (non-git) spend is reported
 // separately and kept out of the ratio's denominator.
-func buildYieldResponse(rangeKey, group string, start, end int64, lister historySessionLister) historyYieldResponse {
+func buildYieldResponse(rangeKey, group string, start, end int64, planBasis bool, lister historySessionLister) historyYieldResponse {
 	resp := historyYieldResponse{
 		Range:    rangeKey,
 		Chart:    "yield",
@@ -30,7 +30,7 @@ func buildYieldResponse(rangeKey, group string, start, end int64, lister history
 		return resp
 	}
 
-	byProject := aggregateYieldBySession(sessions, start, end)
+	byProject := aggregateYieldBySession(sessions, start, end, planBasis)
 
 	// Project order: total (productive+reverted) desc, then name.
 	names := make([]string, 0, len(byProject))
@@ -46,14 +46,21 @@ func buildYieldResponse(rangeKey, group string, start, end int64, lister history
 		return names[i] < names[j]
 	})
 
+	var apiTotal float64
+	shares := false
 	for _, p := range names {
 		a := byProject[p]
+		apiTotal += a.api
+		shares = shares || a.shares
 		resp.Projects = append(resp.Projects, yieldProjectRow(p, a))
 		resp.ProductiveCost += a.productive
 		resp.RevertedCost += a.reverted
 		resp.UnknownCost += a.unknown
 	}
 	resp.TotalCost = resp.ProductiveCost + resp.RevertedCost
+	if shares {
+		resp.APITotal = &apiTotal
+	}
 	if resp.TotalCost > 0 {
 		resp.Yield = resp.ProductiveCost / resp.TotalCost
 	}
@@ -65,6 +72,8 @@ func buildYieldResponse(rangeKey, group string, start, end int64, lister history
 type yieldAgg struct {
 	productive, reverted, unknown float64
 	revertedCount                 int
+	api                           float64 // productive + reverted at the API token price
+	shares                        bool    // a session counted with its share of a plan
 }
 
 // aggregateYieldBySession folds completed (ready) sessions within [start,end)
@@ -73,7 +82,8 @@ type yieldAgg struct {
 // their completion time — so a revert detected later never moves a session
 // into a newer window. Only sessions that have gone ready (non-empty
 // YieldState) are counted; spend from sessions still in flight is excluded.
-func aggregateYieldBySession(sessions []*session.SessionState, start, end int64) map[string]*yieldAgg {
+// On the plan basis (#2369) a session with a priced share counts with that.
+func aggregateYieldBySession(sessions []*session.SessionState, start, end int64, planBasis bool) map[string]*yieldAgg {
 	byProject := make(map[string]*yieldAgg)
 	for _, st := range sessions {
 		if st == nil || st.YieldState == "" {
@@ -82,9 +92,14 @@ func aggregateYieldBySession(sessions []*session.SessionState, start, end int64)
 		if st.UpdatedAt < start || st.UpdatedAt >= end {
 			continue
 		}
-		cost := 0.0
+		apiCost := 0.0
 		if st.Metrics != nil {
-			cost = st.Metrics.EstimatedCostUSD
+			apiCost = st.Metrics.EstimatedCostUSD
+		}
+		cost := apiCost
+		share := planBasis && st.PlanUsage != nil && st.PlanUsage.CostUSD != nil
+		if share {
+			cost = *st.PlanUsage.CostUSD
 		}
 		project := st.ProjectName
 		if project == "" {
@@ -94,6 +109,10 @@ func aggregateYieldBySession(sessions []*session.SessionState, start, end int64)
 		if a == nil {
 			a = &yieldAgg{}
 			byProject[project] = a
+		}
+		a.shares = a.shares || share
+		if st.YieldState != session.YieldUnknown {
+			a.api += apiCost
 		}
 		switch st.YieldState {
 		case session.YieldReverted:

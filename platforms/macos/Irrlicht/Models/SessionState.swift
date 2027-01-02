@@ -509,7 +509,9 @@ struct RateLimitInfo: Codable, Hashable {
     /// product spelled with a capital is already a name, "OpenRouter key limit"
     /// or "GLM Coding Plan", and is shown as it is; only an identifier such as
     /// "claude_free" is title-cased.
-    var productLabel: String? {
+    var productLabel: String? { Self.productLabel(product) }
+
+    static func productLabel(_ product: String?) -> String? {
         guard let p = product, !p.isEmpty else { return nil }
         switch p {
         case "claude_team": return "Claude Team"
@@ -962,11 +964,7 @@ struct SessionMetrics: Codable {
         // Hide entirely when there's no session activity yet.
         guard totalTokens > 0 else { return nil }
         let cost = estimatedCostUSD ?? 0
-        if cost > 0 {
-            if cost < 0.01 { return "<$0.01" }
-            if cost >= 100 { return String(format: "$%.0f", cost) }
-            return String(format: "$%.2f", cost)
-        }
+        if cost > 0 { return PlanCost.cellText(cost) }
         // Cost is zero with tokens flowing. We only render the explicit
         // "—" placeholder when the daemon has positively told us cost
         // can't be computed (model has no LiteLLM pricing entry, signaled
@@ -1243,6 +1241,9 @@ struct SessionState: Identifiable, Codable {
     /// A string rather than an enum, so a reason added later still counts.
     var numbersOnly: String? = nil
 
+    /// The session's share of its subscription (#2369); nil without one.
+    var planUsage: PlanUsageInfo? = nil
+
     // For duplicate handling (not stored in JSON, computed by SessionManager)
     var duplicateIndex: Int? = nil
 
@@ -1350,6 +1351,7 @@ struct SessionState: Identifiable, Codable {
         case background
         case yieldState = "yield_state"
         case numbersOnly = "numbers_only"
+        case planUsage = "plan_usage"
     }
     
     // Custom decoder to handle multiple date formats and missing fields
@@ -1395,6 +1397,7 @@ struct SessionState: Identifiable, Codable {
         background = try container.decodeIfPresent(BackgroundAgent.self, forKey: .background)
         yieldState = try container.decodeIfPresent(String.self, forKey: .yieldState)
         numbersOnly = try container.decodeIfPresent(String.self, forKey: .numbersOnly)
+        planUsage = try container.decodeIfPresent(PlanUsageInfo.self, forKey: .planUsage)
 
         // Handle firstSeen date (unix timestamp format)
         if let timestamp = try? container.decode(Double.self, forKey: .firstSeen) {
@@ -1620,6 +1623,7 @@ struct SessionState: Identifiable, Codable {
         copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 
@@ -1645,6 +1649,7 @@ struct SessionState: Identifiable, Codable {
         copy.numbersOnly = numbersOnly
         copy.duplicateIndex = duplicateIndex
         copy.daemonID = daemonID
+        copy.planUsage = planUsage
         return copy
     }
 

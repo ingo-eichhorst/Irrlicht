@@ -1,159 +1,25 @@
 package processlifecycle
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"net"
+	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"irrlicht/core/domain/session"
+	"irrlicht/core/internal/fakeherdr"
 )
 
-// fakeHerdr serves herdr's newline-delimited JSON-RPC on a unix socket, so
-// these tests exercise the real dial/encode/decode path rather than a stub of
-// it. The wire format is copied from a live herdr 0.8.0: a request is
-// {"id","method","params"} and a reply is {"id","result":{...}}.
-type fakeHerdr struct {
-	t *testing.T
-
-	panes map[string]fakePane // pane id -> its processes
-
-	mu    sync.Mutex
-	calls []string // methods served, in order, so a test can assert cost
-}
-
-type fakePane struct {
-	cwd           string
-	foregroundCWD string
-	shellPID      int
-	foreground    []int
-}
-
-// start listens on <dir>/<session>/herdr.sock and points herdrSessionsDirFn at
-// dir for the duration of the test.
-func (f *fakeHerdr) start(dir, sessionName string) string {
-	f.t.Helper()
-	sessionDir := filepath.Join(dir, sessionName)
-	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
-		f.t.Fatalf("mkdir session dir: %v", err)
+// startHerdr serves f on <dir>/<session>/herdr.sock and returns that path.
+func startHerdr(t *testing.T, f *fakeherdr.Server, dir, sessionName string) string {
+	t.Helper()
+	sock := filepath.Join(dir, sessionName, "herdr.sock")
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatalf("mkdir session dir: %v", err)
 	}
-	sock := filepath.Join(sessionDir, "herdr.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		f.t.Fatalf("listen on %s: %v", sock, err)
-	}
-	f.t.Cleanup(func() { _ = ln.Close() })
-
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go f.serve(conn)
-		}
-	}()
+	f.Listen(t, sock)
 	return sock
-}
-
-func (f *fakeHerdr) serve(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
-	scanner := bufio.NewScanner(conn)
-	for scanner.Scan() {
-		var req struct {
-			ID     string         `json:"id"`
-			Method string         `json:"method"`
-			Params map[string]any `json:"params"`
-		}
-		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
-			return
-		}
-		f.mu.Lock()
-		f.calls = append(f.calls, req.Method)
-		f.mu.Unlock()
-
-		result, ok := f.result(req.Method, req.Params)
-		if !ok {
-			return
-		}
-		body, err := json.Marshal(map[string]any{"id": req.ID, "result": result})
-		if err != nil {
-			return
-		}
-		if _, err := conn.Write(append(body, '\n')); err != nil {
-			return
-		}
-	}
-}
-
-func (f *fakeHerdr) result(method string, params map[string]any) (any, bool) {
-	switch method {
-	case "pane.list":
-		panes := make([]map[string]any, 0, len(f.panes))
-		for _, id := range f.sortedPaneIDs() {
-			p := f.panes[id]
-			panes = append(panes, map[string]any{
-				"pane_id":        id,
-				"cwd":            p.cwd,
-				"foreground_cwd": p.foregroundCWD,
-			})
-		}
-		return map[string]any{"type": "pane_list", "panes": panes}, true
-	case "pane.process_info":
-		id, _ := params["pane_id"].(string)
-		p, ok := f.panes[id]
-		if !ok {
-			return nil, false
-		}
-		procs := make([]map[string]any, 0, len(p.foreground))
-		for _, pid := range p.foreground {
-			procs = append(procs, map[string]any{"pid": pid, "name": "node", "argv0": "pi"})
-		}
-		return map[string]any{
-			"type": "pane_process_info",
-			"process_info": map[string]any{
-				"pane_id":              id,
-				"shell_pid":            p.shellPID,
-				"foreground_processes": procs,
-			},
-		}, true
-	default:
-		return nil, false
-	}
-}
-
-// sortedPaneIDs keeps pane.list deterministic, so a test asserting which pane
-// was asked about first is asserting the code's ordering rather than Go's map
-// iteration.
-func (f *fakeHerdr) sortedPaneIDs() []string {
-	ids := make([]string, 0, len(f.panes))
-	for id := range f.panes {
-		ids = append(ids, id)
-	}
-	for i := range ids {
-		for j := i + 1; j < len(ids); j++ {
-			if ids[j] < ids[i] {
-				ids[i], ids[j] = ids[j], ids[i]
-			}
-		}
-	}
-	return ids
-}
-
-func (f *fakeHerdr) methodCalls(method string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n := 0
-	for _, m := range f.calls {
-		if m == method {
-			n++
-		}
-	}
-	return n
 }
 
 // shortTempDir returns a directory short enough to hold a unix socket path.
@@ -185,11 +51,11 @@ func useSessionsDir(t *testing.T, dir string) {
 // a process whose environment could not be read, which is the whole bug.
 func TestHerdrPaneForPIDResolvesByExactPID(t *testing.T) {
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w1:p1": {cwd: "/work/a", foregroundCWD: "/work/a", shellPID: 100, foreground: []int{101}},
-		"w1:p2": {cwd: "/work/b", foregroundCWD: "/work/b", shellPID: 200, foreground: []int{201}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w1:p1": {CWD: "/work/a", ForegroundCWD: "/work/a", ShellPID: 100, Foreground: []int{101}},
+		"w1:p2": {CWD: "/work/b", ForegroundCWD: "/work/b", ShellPID: 200, Foreground: []int{201}},
 	}}
-	sock := f.start(dir, "factory")
+	sock := startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	pane, gotSock, probed := herdrPaneForPID(context.Background(), 201, "/work/b")
@@ -209,11 +75,11 @@ func TestHerdrPaneForPIDResolvesByExactPID(t *testing.T) {
 // cwd-based correlation unusable in the first place.
 func TestHerdrPaneForPIDDoesNotGuessFromCWD(t *testing.T) {
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w2:p1": {cwd: "/shared", foregroundCWD: "/shared", shellPID: 300, foreground: []int{301}},
-		"w2:p2": {cwd: "/shared", foregroundCWD: "/shared", shellPID: 400, foreground: []int{401}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w2:p1": {CWD: "/shared", ForegroundCWD: "/shared", ShellPID: 300, Foreground: []int{301}},
+		"w2:p2": {CWD: "/shared", ForegroundCWD: "/shared", ShellPID: 400, Foreground: []int{401}},
 	}}
-	f.start(dir, "factory")
+	startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	for pid, want := range map[int]string{301: "w2:p1", 401: "w2:p2"} {
@@ -231,10 +97,10 @@ func TestHerdrPaneForPIDDoesNotGuessFromCWD(t *testing.T) {
 // instant, so the shell pid counts as a match.
 func TestHerdrPaneForPIDMatchesTheShell(t *testing.T) {
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w3:p1": {cwd: "/work", foregroundCWD: "/work", shellPID: 500, foreground: nil},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w3:p1": {CWD: "/work", ForegroundCWD: "/work", ShellPID: 500, Foreground: nil},
 	}}
-	f.start(dir, "factory")
+	startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	pane, _, probed := herdrPaneForPID(context.Background(), 500, "/work")
@@ -271,10 +137,10 @@ func TestHerdrPaneForPIDUnansweredSocketIsNotEvidence(t *testing.T) {
 // because that IS evidence, unlike the case above.
 func TestHerdrPaneForPIDAnsweredWithNoMatchIsEvidence(t *testing.T) {
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w4:p1": {cwd: "/work", foregroundCWD: "/work", shellPID: 600, foreground: []int{601}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w4:p1": {CWD: "/work", ForegroundCWD: "/work", ShellPID: 600, Foreground: []int{601}},
 	}}
-	f.start(dir, "factory")
+	startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	pane, _, probed := herdrPaneForPID(context.Background(), 77777, "/work")
@@ -290,36 +156,42 @@ func TestHerdrPaneForPIDAnsweredWithNoMatchIsEvidence(t *testing.T) {
 // on the server would be asked for its process list.
 func TestHerdrPaneForPIDAsksOnlyAboutMatchingDirectories(t *testing.T) {
 	dir := shortTempDir(t)
-	panes := map[string]fakePane{}
+	panes := map[string]fakeherdr.Pane{}
 	for i := range 12 {
 		id := string(rune('a'+i)) + ":p1"
-		panes[id] = fakePane{cwd: "/elsewhere", foregroundCWD: "/elsewhere", shellPID: 1000 + i, foreground: []int{2000 + i}}
+		panes[id] = fakeherdr.Pane{CWD: "/elsewhere", ForegroundCWD: "/elsewhere", ShellPID: 1000 + i, Foreground: []int{2000 + i}}
 	}
-	panes["z:p1"] = fakePane{cwd: "/target", foregroundCWD: "/target", shellPID: 900, foreground: []int{901}}
-	f := &fakeHerdr{t: t, panes: panes}
-	f.start(dir, "factory")
+	panes["z:p1"] = fakeherdr.Pane{CWD: "/target", ForegroundCWD: "/target", ShellPID: 900, Foreground: []int{901}}
+	f := &fakeherdr.Server{Panes: panes}
+	startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	pane, _, _ := herdrPaneForPID(context.Background(), 901, "/target")
 	if pane != "z:p1" {
 		t.Fatalf("pane = %q, want z:p1", pane)
 	}
-	if got := f.methodCalls("pane.process_info"); got != 1 {
+	if got := f.Calls("pane.process_info"); got != 1 {
 		t.Errorf("pane.process_info called %d times, want 1 — the cwd filter should have excluded the other 12 panes", got)
 	}
 }
 
-func TestCandidatePanesCapsUnfilterableInput(t *testing.T) {
-	var panes []herdrPane
-	for i := range maxPaneCandidates + 5 {
-		panes = append(panes, herdrPane{PaneID: string(rune('a' + i)), CWD: "/same", ForegroundCWD: "/same"})
+// Many panes in one directory, with the agent in the newest: the filter cannot
+// narrow them, and pane.list names the newest last (#2374).
+func TestHerdrPaneForPIDFindsTheNewestOfManyPanesInOneDirectory(t *testing.T) {
+	dir := shortTempDir(t)
+	panes := map[string]fakeherdr.Pane{}
+	for i := range 20 {
+		panes[fmt.Sprintf("w1:p%02d", i)] = fakeherdr.Pane{CWD: "/work", ForegroundCWD: "/work", ShellPID: 1000 + i, Foreground: []int{2000 + i}}
 	}
-	if got := len(candidatePanes(panes, "/same")); got != maxPaneCandidates {
-		t.Errorf("candidates = %d, want the cap %d", got, maxPaneCandidates)
+	f := &fakeherdr.Server{Panes: panes}
+	startHerdr(t, f, dir, "factory")
+	useSessionsDir(t, dir)
+
+	if pane, _, _ := herdrPaneForPID(context.Background(), 2019, "/work"); pane != "w1:p19" {
+		t.Errorf("pane = %q, want w1:p19, the newest of 20 panes in one directory", pane)
 	}
-	// An unknown cwd disables the filter but not the cap.
-	if got := len(candidatePanes(panes, "")); got != maxPaneCandidates {
-		t.Errorf("candidates with empty cwd = %d, want the cap %d", got, maxPaneCandidates)
+	if got := f.Calls("pane.process_info"); got != 1 {
+		t.Errorf("%d panes asked, want 1: the newest is asked first", got)
 	}
 }
 
@@ -327,10 +199,10 @@ func TestCandidatePanesCapsUnfilterableInput(t *testing.T) {
 // carries a pane must not be second-guessed — and must cost nothing.
 func TestAdoptHerdrPaneLeavesAKnownPaneAlone(t *testing.T) {
 	dir := shortTempDir(t)
-	f := &fakeHerdr{t: t, panes: map[string]fakePane{
-		"w5:p1": {cwd: "/work", foregroundCWD: "/work", shellPID: 700, foreground: []int{701}},
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w5:p1": {CWD: "/work", ForegroundCWD: "/work", ShellPID: 700, Foreground: []int{701}},
 	}}
-	f.start(dir, "factory")
+	startHerdr(t, f, dir, "factory")
 	useSessionsDir(t, dir)
 
 	l := &session.Launcher{HerdrPaneID: "from:env", HerdrSocketPath: "/env/sock"}
@@ -339,8 +211,35 @@ func TestAdoptHerdrPaneLeavesAKnownPaneAlone(t *testing.T) {
 	if l.HerdrPaneID != "from:env" || l.HerdrSocketPath != "/env/sock" {
 		t.Errorf("launcher was overwritten: %+v", l)
 	}
-	if got := f.methodCalls("pane.list"); got != 0 {
+	if got := f.Calls("pane.list"); got != 0 {
 		t.Errorf("pane.list called %d times for a launcher that already had a pane, want 0", got)
+	}
+}
+
+// The liveness sweep reads a pane's launcher again every few seconds. The scan
+// is for the first read only, and a tmux pane is not looked for at all.
+func TestAdoptHerdrPaneScansOnce(t *testing.T) {
+	dir := shortTempDir(t)
+	f := &fakeherdr.Server{Panes: map[string]fakeherdr.Pane{
+		"w5:p1": {CWD: "/work", ForegroundCWD: "/work", ShellPID: 700, Foreground: []int{deadPID}},
+	}}
+	sock := startHerdr(t, f, dir, "factory")
+	useSessionsDir(t, dir)
+	t.Cleanup(func() { forgetHerdrPane(deadPID) })
+
+	adoptHerdrPane(&session.Launcher{TmuxPane: "%1"}, deadPID)
+	if got := f.Calls("pane.list"); got != 0 {
+		t.Errorf("pane.list called %d times for a tmux pane, want 0", got)
+	}
+	for range 3 {
+		l := &session.Launcher{}
+		adoptHerdrPane(l, deadPID)
+		if l.HerdrPaneID != "w5:p1" || l.HerdrSocketPath != sock {
+			t.Fatalf("launcher = %+v, want pane w5:p1 on %s", l, sock)
+		}
+	}
+	if got := f.Calls("pane.list"); got != 1 {
+		t.Errorf("pane.list called %d times over 3 reads, want 1", got)
 	}
 }
 

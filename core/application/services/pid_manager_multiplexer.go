@@ -225,7 +225,9 @@ func (pm *PIDManager) applySelfReportedHerdrPane(sessionID string, fresh *sessio
 // controlling-tty `ps` plus one aggregate deadline over the whole herdr client
 // indirection. That sum is asserted to fit inside SweepDeadPIDs' baseInterval,
 // by processlifecycle's TestClientHostReadFitsTheLivenessSweepTick, which reads
-// that cadence out of pid_manager_liveness.go rather than restating it.
+// that cadence out of pid_manager_liveness.go rather than restating it. A pane
+// whose process hides its environment is asked of herdr first, which is not in
+// that sum (processlifecycle.ReadLauncherEnv).
 //
 // This said "for up to two seconds", and it was wrong in the same way the
 // bullet above was: each shellout was bounded at 2s and the herdr candidate

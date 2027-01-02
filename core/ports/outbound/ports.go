@@ -233,7 +233,8 @@ type MetricsCollector interface {
 	// Used by the Claude Code statusline hook, which delivers rate-limit
 	// data out-of-band from the transcript stream. No-op when the tailer
 	// hasn't been created yet — the next ComputeMetrics will create one
-	// and the next statusline tick will populate it.
+	// and the next statusline tick will populate it. A nil snap says that the
+	// agent reported without any quota (issue #2369).
 	IngestRateLimit(transcriptPath string, snap *session.RateLimitSnapshot)
 	// IngestTaskEstimate attaches an out-of-band task-progress estimate to
 	// the session associated with transcriptPath (#604). Used by the Claude
@@ -335,6 +336,20 @@ type FinishedSubagentStore interface {
 	List() []session.FinishedSubagent
 }
 
+// FinishedSessionStore keeps the final usage of sessions that ended in a herdr
+// pane (#2374), so the herdr usage action still has an answer just after the
+// agent's process ended.
+type FinishedSessionStore interface {
+	// Retain records a session that just ended.
+	Retain(rec session.FinishedSession) error
+	// List returns the records to answer with beside live, the sessions of the
+	// same answer. A record whose pane another live session runs in is dropped
+	// for good.
+	List(live []*session.SessionState) ([]session.FinishedSession, error)
+	// Expire drops what is older than the store keeps it.
+	Expire() error
+}
+
 // HistoryTracker maintains per-session rolling state buffers for three
 // granularities (1s, 10s, 60s), using priority aggregation waiting>working>ready.
 // Implementations must be safe for concurrent use.
@@ -391,6 +406,8 @@ type ProcessObserver interface {
 	ArgvOf(pid int) ([]string, error)
 	// CWDOf returns the working directory of pid.
 	CWDOf(pid int) (string, error)
+	// StartedAt returns the time pid started.
+	StartedAt(pid int) (time.Time, error)
 	// WriterOf returns the PID that currently has path open for writing, or
 	// 0 when no process is writing it. A missing/unopened file is not an
 	// error — it returns 0, nil. A probe that could not RUN is: 0, nil means

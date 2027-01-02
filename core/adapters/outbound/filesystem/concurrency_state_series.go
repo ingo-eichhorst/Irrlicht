@@ -15,19 +15,14 @@ func (t *ConcurrencyTracker) StateSeries(q outbound.SeriesQuery) (*outbound.Stat
 	if bucketSeconds <= 0 || end <= start {
 		return emptyStateSeriesResult(start, end, bucketSeconds), nil
 	}
-	if span := end - start; span/bucketSeconds+1 > maxSeriesBuckets {
-		bucketSeconds = (span + maxSeriesBuckets - 1) / maxSeriesBuckets
-	}
-	n := int((end - start + bucketSeconds - 1) / bucketSeconds)
+	bucketSeconds, starts := q.Buckets()
+	n := len(starts)
 	out := &outbound.StateSeriesResult{
 		Start:         start,
 		End:           end,
 		BucketSeconds: bucketSeconds,
-		BucketStarts:  make([]int64, n),
+		BucketStarts:  starts,
 		ByState:       outbound.NewStateBuckets(),
-	}
-	for i := range out.BucketStarts {
-		out.BucketStarts[i] = start + int64(i)*bucketSeconds
 	}
 
 	timelines, err := t.loadTimelines()

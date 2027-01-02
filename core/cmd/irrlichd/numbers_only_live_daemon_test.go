@@ -30,6 +30,11 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	stream := recordStream(t, d.addr)
 	out := outputs{}
 	start := time.Now().Add(-10 * time.Second)
+	resetsAt := start.Add(5 * 24 * time.Hour).Unix()
+	// The daemon sends its usage log when it connects and then once a minute, so
+	// the log with these sessions goes to a second relay at the end.
+	live, late := newHelloRelay(t), newHelloRelay(t)
+	publishTo(t, d.addr, live)
 
 	for _, s := range r.all() {
 		s.append(t, s.text(numbersOnlyOpening, start))
@@ -51,6 +56,9 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 			t.Errorf("open session: numbers_only = %v, want it left out", v)
 		}
 	}
+	for _, s := range r.asks {
+		reportQuota(t, d.addr, s, 10, resetsAt)
+	}
 	for _, s := range r.all() {
 		postClaudeHook(t, d.addr, s, map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t2",
 			"tool_input": map[string]string{"command": "echo " + s.word + "-hookinput",
@@ -65,6 +73,7 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 	out.collectRoutes(t, d.addr)
 
 	for _, s := range r.asks {
+		waitForRow(t, d.addr, s, "on the plan", hasPlanShare(0))
 		s.append(t, s.text(numbersOnlyAsks, start))
 		postClaudeHook(t, d.addr, s, map[string]any{"hook_event_name": "Stop",
 			"last_assistant_message": "The answer is done. Should I delete " + s.word + "-hookquestion?"})
@@ -77,17 +86,26 @@ func TestNumbersOnlyFolder_TextReachesNoOutput(t *testing.T) {
 		open := waitForRow(t, d.addr, pair[1], "state "+state, hasState(state))
 		requireSameNumbers(t, "in state "+state, listed, open)
 	}
+	r.runToTheEnd(t, d.addr, start)
+	r.spreadPlanShare(t, d.addr, resetsAt)
+	publishTo(t, d.addr, late)
+	late.requireWholeLog(t, append(r.all(), r.ends[:]...))
 	out.collectRoutes(t, d.addr)
+	for _, s := range r.ends {
+		out.add("irrlicht-ls --herdr-usage", herdrUsage(t, d.addr, s.pane(), r.herdrSocket()))
+	}
 	out.collectFiles(t, r)
 	d.shutdown(t)
 	out.collectFiles(t, r)
 	out.add("websocket", stream.bytes())
+	out.add("relay", append(live.frames.bytes(), late.frames.bytes()...))
 	out.add("stderr", stderr.bytes())
 
 	for name, words := range out.words(listedWord) {
 		t.Errorf("text of the listed folder in %s: %v", name, words)
 	}
 	requireControlWords(t, out)
+	requireStores(t, out)
 }
 
 // requireControlWords checks that the search finds what it looks for: the open
@@ -96,7 +114,8 @@ func requireControlWords(t *testing.T, out outputs) {
 	t.Helper()
 	want := map[string][]string{
 		"GET /api/v1/sessions": {"title", "prompt", "hooksummary", "subject", "description", "active", "hookrisk", "question", "failure"},
-		"websocket":            {"title", "summary", "subject", "risk", "question", "failure", "hookquestion"},
+		"websocket":            {"title", "summary", "subject", "risk", "question", "failure", "hookquestion", "job"},
+		"relay":                {"title", "summary", "subject", "risk", "question", "failure", "hookquestion", "job"},
 		"bundle sessions.json": {"title", "failure"},
 		"file instances/":      {"title", "question", "failure"},
 		"file sessions/":       {"title", "prompt", "subject", "question", "failure"},

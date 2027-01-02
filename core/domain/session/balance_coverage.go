@@ -36,7 +36,8 @@ const (
 	BillingArrangementProviderCredits = "provider-credits"
 	// BillingArrangementBYOK: the request went through a gateway with the
 	// user's own upstream key, so the upstream provider billed it. The
-	// gateway's credits balance does not describe it.
+	// gateway's credits balance does not describe it. For Claude Code, a key or
+	// cloud account of the user's own instead of the subscription.
 	BillingArrangementBYOK = "byok"
 	// BillingArrangementPlanAllowance: the request was drawn from what the
 	// user's plan with this provider includes (issue #2011).

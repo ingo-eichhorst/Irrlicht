@@ -511,9 +511,9 @@ gate_ledger_record() {
 # or Swift test builds from path pieces is invisible to it and is DROPPED,
 # not widened, unless a hand-kept list above names it
 # (GATE_LEDGER_GO_TEST_READS, GATE_LEDGER_GO_WHOLE_TREE_TESTS,
-# _gate_ledger_package_reads). CI never reads a ledger, and the
-# nightly run executes every suite (tools/nightly-mutation-run.sh), so
-# a read missed here can leave a stale CACHED locally until the next night.
+# _gate_ledger_package_reads). CI never reads a ledger, and neither does
+# tools/mutation-run.sh, which executes every suite once a week and before a
+# release, so a read missed here can leave a stale CACHED locally until then.
 
 # _gate_ledger_package_reads <package-dir> — files a package's tests read
 # from outside it, hand-listed from a grep of its test sources for `..` and
@@ -540,7 +540,7 @@ _gate_ledger_package_reads() {
       tools/lib/checker-assert.sh tools/mutate.sh ;;
     platforms/macos) printf '%s\n' core/domain/session/metrics.go core/cmd/irrlichd/testdata/push/session_updated.golden.json \
       .github/workflows/macos-swift.yml platforms/web/snapshots/quotaBalanceCases.json \
-      platforms/web/snapshots/numbersOnlyNotes.json ;;
+      platforms/web/snapshots/planCostCases.json platforms/web/snapshots/numbersOnlyNotes.json ;;
     *) ;; # the tests of any other package read only their own tree
   esac
   return 0

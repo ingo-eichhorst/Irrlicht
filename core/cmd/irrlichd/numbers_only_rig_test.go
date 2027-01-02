@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,7 +23,9 @@ import (
 	"time"
 
 	"irrlicht/core/adapters/inbound/agents/claudecode"
+	"irrlicht/core/adapters/inbound/agents/processlifecycle"
 	"irrlicht/core/adapters/outbound/filesystem"
+	"irrlicht/core/domain/permission"
 	"irrlicht/core/domain/session"
 
 	"github.com/gorilla/websocket"
@@ -53,8 +56,12 @@ const numbersOnlyWorking = `{"type":"assistant","uuid":"a1","timestamp":"T1","cw
 `
 
 // numbersOnlyAsks ends the turn on a question, numbersOnlyFails on a provider
-// error. Both follow numbersOnlyWorking.
+// error and numbersOnlyEnds on neither. Each follows numbersOnlyWorking.
 const (
+	numbersOnlyEnds = `{"type":"user","uuid":"u3","timestamp":"T4","cwd":"CWD","sessionId":"SID","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"MARK-output"}]}}
+{"type":"assistant","uuid":"a3","timestamp":"T5","cwd":"CWD","sessionId":"SID","message":{"id":"m3","role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"The MARK-answer is done."}],"stop_reason":"end_turn","usage":{"input_tokens":60,"output_tokens":30}}}
+{"type":"system","subtype":"turn_duration","uuid":"s1","timestamp":"T6","cwd":"CWD","sessionId":"SID","durationMs":4000}
+`
 	numbersOnlyAsks = `{"type":"user","uuid":"u3","timestamp":"T4","cwd":"CWD","sessionId":"SID","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"MARK-output"}]}}
 {"type":"assistant","uuid":"a3","timestamp":"T5","cwd":"CWD","sessionId":"SID","message":{"id":"m3","role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"The MARK-answer is done. Should I delete MARK-question?"}],"stop_reason":"end_turn","usage":{"input_tokens":60,"output_tokens":30}}}
 {"type":"system","subtype":"turn_duration","uuid":"s1","timestamp":"T6","cwd":"CWD","sessionId":"SID","durationMs":4000}
@@ -90,9 +97,9 @@ func (s numbersOnlySession) append(t *testing.T, text string) {
 // numbersOnlyRig is one daemon home with a listed and an open folder.
 type numbersOnlyRig struct {
 	bin, homeDir, stateDir string
-	// pairs holds the two sessions of each ending, the listed one first.
-	asks, fails [2]numbersOnlySession
-	env         []string
+	// Each is the two sessions of one ending, the listed one first.
+	asks, fails, ends [2]numbersOnlySession
+	env               []string
 }
 
 func newNumbersOnlyRig(t *testing.T) *numbersOnlyRig {
@@ -104,22 +111,38 @@ func newNumbersOnlyRig(t *testing.T) *numbersOnlyRig {
 		t.Fatal(err)
 	}
 	r := &numbersOnlyRig{bin: buildIrrlichd(t), homeDir: t.TempDir(), stateDir: shortTempDir(t)}
-	pair := func(kind string) [2]numbersOnlySession {
+	pair := func(app, number string) [2]numbersOnlySession {
 		var out [2]numbersOnlySession
 		for i, f := range []struct{ dir, word, id string }{{"listed", listedWord, "a"}, {"opened", openWord, "b"}} {
-			cwd := filepath.Join(work, f.dir, "app")
+			cwd := filepath.Join(work, f.dir, app)
 			if err := os.MkdirAll(cwd, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			id := fmt.Sprintf("2372%s000-0000-4000-8000-00000000%s", f.id, map[string]string{"asks": "0001", "fails": "0002"}[kind])
+			id := fmt.Sprintf("2372%s000-0000-4000-8000-00000000%s", f.id, number)
 			out[i] = numbersOnlySession{id: id, word: f.word, cwd: cwd,
-				transcript: filepath.Join(r.homeDir, ".claude", "projects", "-"+f.dir+"-app", id+".jsonl")}
+				transcript: filepath.Join(r.homeDir, ".claude", "projects", "-"+f.dir+"-"+app, id+".jsonl")}
 		}
 		return out
 	}
-	r.asks, r.fails = pair("asks"), pair("fails")
+	r.asks, r.fails, r.ends = pair("app", "0001"), pair("app", "0002"), pair("ended", "0003")
 
-	seedGrantedConsent(t, r.stateDir, claudecode.PermissionKeyTranscripts, claudecode.PermissionKeyHooks)
+	// A daemon that starts without ~/.claude waits for a new entry in the home
+	// and looks once for ~/.claude/projects. When the two are made one after the
+	// other, that look can come between them, and no session is seen any more.
+	if err := os.MkdirAll(filepath.Join(r.homeDir, ".claude", "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	consent := permission.Set{}
+	for _, key := range []string{claudecode.PermissionKeyTranscripts, claudecode.PermissionKeyHooks, claudecode.PermissionKeyStatusline} {
+		consent.Put(claudecode.AdapterName, key, permission.StateGranted)
+	}
+	consent.Put(claudecode.AccountName, claudecode.PermissionKeyAccount, permission.StateGranted)
+	consent.Put(processlifecycle.LauncherName, processlifecycle.PermissionKeyLauncherEnv, permission.StateGranted)
+	if err := filesystem.NewPermissionStore(r.stateDir).Save(consent); err != nil {
+		t.Fatal(err)
+	}
+	r.logIn(t)
 	prices := filepath.Join(r.stateDir, "prices.json")
 	body := strings.Replace(numbersOnlyPrices, "FETCHED_AT", time.Now().UTC().Format(time.RFC3339), 1)
 	if err := os.WriteFile(prices, []byte(body), 0o644); err != nil {
@@ -179,7 +202,9 @@ func (o outputs) words(word string) map[string][]string {
 func (o outputs) collectRoutes(t *testing.T, addr string) {
 	t.Helper()
 	for _, path := range []string{
-		"/state", "/api/v1/sessions", "/api/v1/agents", "/api/v1/permissions", "/api/v1/relay/publish",
+		"/state", "/api/v1/sessions", "/api/v1/agents", "/api/v1/permissions", "/api/v1/relay/publish", "/api/v1/plan-prices",
+		"/api/v1/sessions?include=finished_subagents&include=finished_sessions",
+		"/api/v1/history?range=day&by_machine=1", "/api/v1/history?range=day&cost_basis=plan",
 		"/api/v1/history?range=day", "/api/v1/history?range=day&chart=agents", "/api/v1/history?range=day&chart=yield",
 		"/api/v1/history?range=day&chart=autonomy", "/api/v1/history?range=day&chart=activity",
 	} {
@@ -191,21 +216,29 @@ func (o outputs) collectRoutes(t *testing.T, addr string) {
 }
 
 // collectFiles reads every file below the daemon's two homes, except the
-// agent's own transcripts: those are the input.
+// agent's own transcripts and process files: those are the input. A file that is gone between the
+// listing and the read is left out: a running daemon writes each stored file
+// under a temporary name first and then renames it.
 func (o outputs) collectFiles(t *testing.T, r *numbersOnlyRig) {
 	t.Helper()
 	for _, root := range []string{r.homeDir, r.stateDir} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) && path != root {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && path == filepath.Join(r.homeDir, ".claude", "projects") {
+			if dir := filepath.Dir(path); d.IsDir() && dir == filepath.Join(r.homeDir, ".claude") {
 				return filepath.SkipDir
 			}
 			if !d.Type().IsRegular() {
 				return nil
 			}
 			data, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -321,7 +354,8 @@ func numbersOf(row map[string]any) map[string]any {
 	for k, v := range row {
 		switch k {
 		case "session_id", "cwd", "transcript_path", "project_name", "first_seen", "updated_at",
-			"event_count", "waiting_start_time", "autonomy_span_start", "autonomy_span_pending_end", "numbers_only", "metrics":
+			"event_count", "waiting_start_time", "autonomy_span_start", "autonomy_span_pending_end", "numbers_only", "metrics",
+			"account_binding":
 		default:
 			out[k] = v
 		}
@@ -341,6 +375,8 @@ func numbersOf(row map[string]any) map[string]any {
 			delete(v.(map[string]any), "message")
 		case "task_estimate":
 			delete(v.(map[string]any), "risk")
+		case "rate_limit":
+			delete(v.(map[string]any), "sampled_at")
 		}
 		out["metrics."+k] = v
 	}

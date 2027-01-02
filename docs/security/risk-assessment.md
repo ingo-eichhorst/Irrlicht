@@ -26,7 +26,8 @@ Related documents: [secure defaults](secure-defaults.md),
 Irrlicht shows one person what the coding agents on their own computer are
 doing. It is free and open source and has no user accounts. Session data leaves
 the machine only when the user turns on publishing to a relay, which they run
-themselves ([SECURITY.md](../../SECURITY.md), "Threat model, briefly").
+themselves ([SECURITY.md](../../SECURITY.md), "Threat model, briefly"). The usage
+history then goes along, unless it is turned off.
 
 | Part | What it does | Where |
 |---|---|---|
@@ -47,7 +48,7 @@ one machine, or making the daemon reachable from the internet.
 | ID | Asset | Why it matters |
 |---|---|---|
 | A1 | Agent transcripts | They hold prompts, source code and whatever the agent printed, which can include secrets. |
-| A2 | Session and account metadata | Project paths, models, cost, account id, plan type and how full each usage limit was. |
+| A2 | Session and account metadata | Project paths, models, cost, account id, plan type, how full each usage limit was, and the plan price the user entered. |
 | A3 | Provider credentials | The Muse OAuth token, and the Z.ai, MiniMax, Kimi, DeepSeek or OpenRouter key, and the GitHub login the GitHub CLI stores, read to fetch a quota or balance reading. |
 | A4 | Browser session cookies | The Mistral console cookies, and the Chrome Safe Storage key that decrypts them. |
 | A5 | Relay secrets | Bearer tokens, the Web Push signing key, push subscriptions, one-time codes. |
@@ -86,12 +87,12 @@ L medium, I high.
   `core/pkg/daemonaddr/daemonaddr_test.go:41`). A malformed value falls back to
   loopback (`TestResolveBindAddr`, `core/pkg/daemonaddr/daemonaddr_test.go:48`).
 - When the macOS app starts the daemon, it passes a loopback address:
-  `platforms/macos/Irrlicht/Managers/DaemonManager.swift:221`.
+  `platforms/macos/Irrlicht/Managers/DaemonManager.swift:233`.
 - Over TCP, the daemon answers only requests whose `Host` names it: a loopback
   name, the address it is bound to, the IP address the request arrived on, or a
   name listed in `IRRLICHT_ALLOWED_HOSTS`. Any other gets `403`:
   `core/adapters/outbound/httputil/hostpolicy.go:45`, applied to every route in
-  `core/cmd/irrlichd/main.go:208` (`TestDaemonServesKnownHostsOnly`,
+  `core/cmd/irrlichd/main.go:211` (`TestDaemonServesKnownHostsOnly`,
   `core/cmd/irrlichd/hostcheck_live_test.go:15`; `TestHostPolicyAllows`,
   `core/adapters/outbound/httputil/hostpolicy_test.go:13`).
 - The WebSocket stream accepts only loopback peers with a loopback `Origin` or
@@ -99,7 +100,7 @@ L medium, I high.
   (`TestLoopbackCheckOrigin`, `core/adapters/outbound/websocket/hub_test.go:14`;
   `TestGate_WebSocketRejectsForeignOrigin`, `core/cmd/irrlichd/main_test.go:205`).
 - Answering a permission prompt and sending a hook event work from loopback
-  only: `core/cmd/irrlichd/startup_http.go:254`, line 315
+  only: `core/cmd/irrlichd/startup_http.go:270`, line 331
   (`TestConsentAndHookRoutesAnswerLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:32`). An answer is also refused when
   the browser marks the request as coming from another site:
@@ -112,12 +113,15 @@ L medium, I high.
   `core/cmd/irrlichd/diagnostics_test.go:14`).
 - Bringing a session's window to the front is for loopback callers only, and is
   refused when the browser marks the request as coming from another site:
-  `core/cmd/irrlichd/startup_http.go:243`
+  `core/cmd/irrlichd/startup_http.go:259`
   (`TestFocusRouteAnswersLoopbackOnly`,
   `core/cmd/irrlichd/loopback_routes_test.go:78`),
   `core/adapters/inbound/sessions/focus.go:37`
   (`TestFocusHandler_CrossOrigin`,
   `core/adapters/inbound/sessions/focus_test.go:68`).
+- Changing a plan price is refused the same way, for other machines and for
+  requests from other sites: `core/cmd/irrlichd/plan_prices.go:45`
+  (`TestPlanPrices_Refusals`, `core/cmd/irrlichd/plan_prices_test.go:120`).
 
 Residual risk: every program on the machine that can open a loopback
 connection can read session state, including programs of other local users. The
@@ -287,7 +291,7 @@ L medium, I medium.
   `core/pkg/sqlitero/sqlitero_test.go:48`;
   `TestOpen_RefusesToSetJournalMode`, line 88).
 - The dashboard escapes text before it builds markup
-  (`platforms/web/formatters.js:342`). For the daemon error banner, a test
+  (`platforms/web/formatters.js:354`). For the daemon error banner, a test
   feeds in markup and checks that it stays text
   (`platforms/web/sessionError.test.js:344`). The VS Code panel limits itself
   with a content security policy (`platforms/vscode/src/webviewHtml.ts:23`).
@@ -339,8 +343,31 @@ them if it is run first, and the
 L low with tokens on and medium without, I high.
 
 - Nothing is published until the user sets a relay address
-  (`core/cmd/irrlichd/startup.go:70`; `TestPublishControllerEmptyURLActsAsOff`,
+  (`core/cmd/irrlichd/startup.go:74`; `TestPublishControllerEmptyURLActsAsOff`,
   `core/adapters/outbound/relay/controller_test.go:95`).
+- With publishing, the daemon also sends its usage history of up to 400 days
+  (#2385). This is on by default, by decision of the owner, and each machine can
+  turn it off; a value that cannot be read means off
+  (`core/adapters/outbound/relay/history_switch.go:48`; `TestHistorySwitchStartValue`,
+  `core/adapters/outbound/relay/history_switch_test.go:21`). What is sent is a fixed
+  set of columns without a folder path, an account or text from a conversation
+  (`core/ports/outbound/usage_log.go:7`). A new column of the cost log is not sent
+  until somebody adds it there (`TestUsageRowHasEveryColumn`,
+  `core/adapters/outbound/filesystem/usage_log_test.go:140`). The history does
+  not carry what the cost log knows about a subscription account
+  (`TestRelayHistoryNeverNamesTheAccount`,
+  `core/cmd/irrlichd/relay_history_test.go:150`). The live session frames do: a
+  session's state names its account and its share of the plan
+  (`core/domain/session/session.go:225`). An older app that
+  does not know the switch cannot turn it on again (`TestPutPublishHistorySwitch`,
+  `core/cmd/irrlichd/relay_history_test.go:204`), and neither can a newer one whose
+  switch nobody has used (`testHistoryChoiceIsSentOnlyOnceTheUserMadeOne`,
+  `platforms/macos/Tests/PublishClientTests.swift:34`).
+- The relay keeps that history in memory only, drops it with the connection, and
+  bounds it (`core/cmd/irrlichtrelay/usage_store.go:34`; `TestRelayHistoryIsNeverOnDisk`,
+  `core/cmd/irrlichtrelay/usage_log_test.go:1047`;
+  `TestRelayHistoryDropsRowsWithTheConnection`, line 621;
+  `TestUsageStoreLimits`, line 687).
 - The relay listens on loopback by default: `core/cmd/irrlichtrelay/serve_flags.go:78`
   (`TestServeFlagDefaults`, `core/cmd/irrlichtrelay/serve_defaults_test.go:9`).
 - Without tokens it refuses to start on any other address, unless it is given
@@ -351,7 +378,9 @@ L low with tokens on and medium without, I high.
 - Browser pages may connect from loopback origins only, or from the hosts in
   `--origin-allowlist` when it is set: `core/cmd/irrlichtrelay/hub_admission.go:49`
   (`TestOriginChecker`, `core/cmd/irrlichtrelay/hub_test.go:547`;
-  `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586).
+  `TestDefaultFlagsAcceptLoopbackOriginsOnly`, line 586). The same rule decides
+  which page may read the history (`core/cmd/irrlichtrelay/history_handler.go:30`;
+  `TestRelayHistoryOrigins`, `core/cmd/irrlichtrelay/usage_log_test.go:977`).
 - A refused token leaves a line in the relay's log, without the token
   (`TestRefusedTokenIsLoggedWithoutTheToken`,
   `core/cmd/irrlichtrelay/refusal_log_test.go:53`).
@@ -366,7 +395,9 @@ L low with tokens on and medium without, I high.
   (`TestTokensFileMode0600`, line 116). Revoking one closes the live connection
   (`TestAuthRevokeClosesLiveDaemon`, `core/cmd/irrlichtrelay/hub_test.go:441`).
 - A token sees its own workspace only (`TestWorkspaceIsolation`,
-  `core/cmd/irrlichtrelay/hub_test.go:476`).
+  `core/cmd/irrlichtrelay/hub_test.go:476`). That holds for the history and the
+  names of machines too (`TestRelayHistoryOneWorkspaceNeverSeesAnother`,
+  `core/cmd/irrlichtrelay/usage_log_test.go:541`).
 - Pairing and enrollment codes expire after 10 minutes, and 10 wrong tries in a
   minute lock redemption (`core/pkg/onetimecode/onetimecode.go:53`, line 63;
   `TestEnrollRedeemFailureWindowAnswers429ThroughRoute`,
@@ -385,9 +416,15 @@ lets every program on the machine read it, and `--allow-unauthenticated` lets
 everyone who can reach the address do so. The container examples in `examples/`
 use that flag behind a port that is published on loopback only. Start a relay
 that others reach with `--auth tokens-file`. An address without a scheme becomes
-unencrypted `ws://` (`core/adapters/outbound/relay/forwarder.go:60`). Whoever
+unencrypted `ws://` (`core/adapters/outbound/relay/forwarder.go:65`). Whoever
 runs the relay sees full session state, with an excerpt of about 200 characters
-from the agent's latest message ([SECURITY.md](../../SECURITY.md)). The phone
+from the agent's latest message ([SECURITY.md](../../SECURITY.md)), and so does
+everyone with a token for the same workspace. They also see the usage history of
+each machine that shares it: what was worked on, when, and at what cost, for up to
+400 days. A machine that published before #2385 starts to send its history with
+the update, without being asked again; the settings text, the documents and the
+release notes say so. What somebody has already seen cannot be taken back by
+turning the switch off. The phone
 vendor's push service cannot read a notification, but it sees when one is sent,
 which kind it is and a stable key per session
 (`docs/mobile-notifications-arc42.md:375`).
@@ -403,7 +440,7 @@ L low, I high.
   `grep -c 'sparkle:edSignature'`). Sparkle does the checking. This assessment
   did not test Sparkle.
 - The app and the disk image are signed with a Developer ID, and the disk image
-  is notarized (`tools/build-release.sh:704`, line 772).
+  is notarized (`tools/build-release.sh:705`, line 773).
 - `install.sh` and `relay.sh` allow HTTPS only, for redirects too
   (`site/install.sh:71`, `site/relay.sh:59`), and stop when a SHA-256 checksum
   does not match (`site/install.sh:523`, `site/relay.sh:437`;
@@ -433,7 +470,7 @@ Residual risk:
   first start (`site/install.sh:553`). It does not check that the app is
   notarized.
 - The `.pkg` installer is built without an installer signature
-  (`tools/build-release.sh:871`). The app inside it is signed.
+  (`tools/build-release.sh:872`). The app inside it is signed.
 - An old release is validly signed too. Whoever controls the GitHub account could
   present one as the newest, and `install.sh` would install it.
 - The feed itself is not signed. Someone who controls it could hide an update,
@@ -546,15 +583,19 @@ the state that T1 and T7 describe.
   `core/application/services/metadata_enricher.go:165`. What is left is a fixed
   list of fields, and a field added later fails a test until someone decides
   about it (`TestDropText_LeavesNoUnlistedText`,
-  `core/domain/session/numbers_only_test.go:96`; for the ledgers on
+  `core/domain/session/numbers_only_test.go:99`; for the ledgers on
   disk `TestDropText_LeavesNoUnlistedLedgerText`,
   `core/adapters/outbound/metrics/ledger_text_test.go:41`).
 - A real daemon is run with one listed and one open folder and the same
   session in each. Every text field holds a marker word. The listed folder's
-  words are in no route, stream, recording, log, stored file or diagnostics
-  bundle, and the numbers of both sessions are equal
+  words are in no route, stream, recording, log, stored file, diagnostics
+  bundle or message to a relay, and the numbers of both sessions are equal
   (`TestNumbersOnlyFolder_TextReachesNoOutput`,
   `core/cmd/irrlichd/numbers_only_live_daemon_test.go:25`).
+- What stays of a session and its subagents after their end is a fixed list of
+  figures with the names of the models
+  (`TestUsageSnapshot_TakesNoUnlistedText`,
+  `core/domain/session/numbers_only_test.go:139`).
 - Doubt counts as covered: a folder that is not known yet, a parent session
   that cannot be found and a list that cannot be read
   (`TestNumbersOnlyGate_Reasons`,
@@ -567,7 +608,7 @@ the state that T1 and T7 describe.
   `core/application/services/numbers_only_test.go:295`).
 - Text stored before a folder was listed is removed at the next start, before
   the daemon answers anything (`TestNumbersOnlyFolder_ListedLater`,
-  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:146`).
+  `core/cmd/irrlichd/numbers_only_live_daemon_test.go:165`).
 - The state does not depend on the dropped text: over every recorded session in
   `replaydata`, the state and the numbers are the same with and without it
   (`TestDropText_ChangesNoVerdictOnRecordedSessions`,
@@ -577,7 +618,9 @@ the state that T1 and T7 describe.
   `core/adapters/inbound/agents/agentwiring/numbers_only_replay_test.go:121`).
 
 Residual risk: folder, branch and project names, file paths and the ids of tasks
-and tools stay, and a name can say something too. The daemon still reads the
+and tools stay, and a name can say something too. The usage history that goes to
+a relay (T7) has the covered sessions in it, with project and branch name, until
+*Share history* is turned off. The daemon still reads the
 transcript and holds its text in memory while it does. Older logs, recordings
 and a relay's earlier copy are not cleaned. A visit to a listed folder is missed
 when it was over before the folder was listed, when the link or worktree that
