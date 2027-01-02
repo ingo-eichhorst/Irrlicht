@@ -221,7 +221,7 @@ assert_go_test_goes_red \
   $'parents[st.SessionID] && !excludes' \
   $'false && !excludes' \
   "./core/application/services/" "TestPaneStateCountsNoSubagentTwice" \
-  "with a subagent the pane gets"
+  "with a subagent there are 0 reports"
 
 assert_go_test_goes_red \
   "summing tokens of which one type was not counted" \
