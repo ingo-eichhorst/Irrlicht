@@ -1573,9 +1573,9 @@ if want swift; then
   # rewrites the watchdog skips the one gate that exercises it against a real
   # `swift test`. Same reasoning as site/install.sh's entry in the tools gate.
   # quotaBalanceCases.json is the table QuotaBalanceTests shares with the
-  # dashboard and the Claude Code panel (#2009), planCostCases.json the one
-  # PlanCostTests shares with the dashboard (#2369).
-  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/(quotaBalance|planCost)Cases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
+  # dashboard and the Claude Code panel (#2009). PlanCostTests (#2369) and
+  # HistoryMachinesTests (#2385) share theirs with the dashboard.
+  SWIFT_GATE_RE='^platforms/macos/|^platforms/web/snapshots/(quotaBalance|planCost|historyMachines)Cases\.json$|^\.github/workflows/macos-swift\.yml$|^tools/preflight\.sh$|^tools/lib/swift-suite(_test)?\.sh$'
   if [[ "$(uname -s)" == "Darwin" ]]; then
     # A Mac with the Command Line Tools and no Xcode has `swift` but no
     # XCTest.framework, so `swift test` cannot run there at all — not today,

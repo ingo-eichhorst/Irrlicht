@@ -3,6 +3,8 @@
 // platforms/macos/Tests/HistoryMachinesTests.swift reads too, so neither client can
 // be changed alone. core/cmd/irrlichd/history_machines_cases_test.go holds the
 // figures in it to the daemon's rules.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   MACHINES_TEXT, TRAILING_DAYS, combineMachines, loadUsage, machineList, machineQuery, machineReason, machinesNote, machinesTotal,
@@ -10,18 +12,52 @@ import {
 } from './historyMachines.js';
 import table from './snapshots/historyMachinesCases.json';
 
+const rules = { combineMachines, machineList, machineReason, machinesNote, machinesTotal };
+
+function checkCase(c, r = rules) {
+  const list = r.machineList(c);
+  const deselected = new Set(c.deselected);
+  expect(list.map((m) => ({ id: m.id, name: m.name, own: m.own, reason: r.machineReason(m, 'UTC') }))).toEqual(c.want.machines);
+  const problem = c.problem || c.relay.problem;
+  const note = r.machinesNote(list, deselected, { chart: c.head.chart, problem, timeZone: 'UTC' });
+  expect(note).toEqual(c.want.note);
+  expect(r.machinesTotal('$1.00', note)).toBe(c.want.total);
+  const { start, end, bucket_seconds, bucket_starts } = c.head;
+  expect(r.combineMachines(c.head, list.filter((m) => !deselected.has(m.id)), { range: 'week', forecast: c.forecast }))
+    .toEqual({ ...c.want.data, start, end, bucket_seconds, bucket_starts });
+}
+
 describe('the shared cases', () => {
-  test.each(table.cases)('$name', (c) => {
-    const list = machineList(c);
-    const deselected = new Set(c.deselected);
-    expect(list.map((m) => ({ id: m.id, name: m.name, own: m.own, reason: machineReason(m, 'UTC') }))).toEqual(c.want.machines);
-    const problem = c.problem || c.relay.problem;
-    const note = machinesNote(list, deselected, { chart: c.head.chart, problem, timeZone: 'UTC' });
-    expect(note).toEqual(c.want.note);
-    expect(machinesTotal('$1.00', note)).toBe(c.want.total);
-    const { start, end, bucket_seconds, bucket_starts } = c.head;
-    expect(combineMachines(c.head, list.filter((m) => !deselected.has(m.id)), { range: 'week', forecast: c.forecast }))
-      .toEqual({ ...c.want.data, start, end, bucket_seconds, bucket_starts });
+  test.each(table.cases)('$name', (c) => checkCase(c));
+
+  // Each rule broken on purpose, in a copy of the module. The cases have to notice,
+  // or they would hold neither client to it.
+  describe('notice when', () => {
+    const source = readFileSync(resolve(__dirname, 'historyMachines.js'), 'utf8');
+    const mutant = async (from, to) => {
+      expect(source.split(from), 'the text to change is there once').toHaveLength(2);
+      return import(/* @vite-ignore */ 'data:text/javascript;base64,' + Buffer.from(source.replace(from, () => to)).toString('base64'));
+    };
+    const failing = (r) => table.cases.filter((c) => { try { checkCase(c, r); return false; } catch { return true; } }).length;
+
+    test('nothing is changed: no case fails', async () => {
+      expect(failing(await mutant('// The keys that more', '// the keys that more'))).toBe(0);
+    });
+
+    test.each([
+      ['this machine counts twice', "others.filter((m) => m.daemon_id !== own?.daemon_id)", 'others.filter(() => true)'],
+      ['a missing machine is not named', 'const missing = selected.filter((m) => !m.values);', 'const missing = [];'],
+      ['a missing machine is named without its reason', "m.name + ' (' + machineReason(m, timeZone) + ')'", 'm.name'],
+      ['the relay that does not answer is not named', "left = MACHINES_TEXT.othersMissing + REASONS[problem];", ''],
+      ['an incomplete total looks complete', "(note?.incomplete ? '≥ ' : '')", "''"],
+      ['a total of nothing looks like a figure', "if (note?.empty) return '—';", ''],
+      ['the chart does not name the price', "else if (USD_CHARTS.has(chart)) included", 'else if (false) included'],
+      ['a state from a newer relay has no reason', 'REASONS[m.state] || MACHINES_TEXT.unknown', "REASONS[m.state] || ''"],
+      ['two machines of one name look the same', "if (count.get(m.name) > 1)", 'if (false)'],
+      ['a machine that is not selected is asked for', 'const selected = list.filter((m) => !deselected.has(m.id));\n  const others', 'const selected = list;\n  const others'],
+    ])('%s', async (_, from, to) => {
+      expect(failing(await mutant(from, to))).toBeGreaterThan(0);
+    });
   });
 
   test('the words and the ranges', () => {

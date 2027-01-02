@@ -53,6 +53,12 @@
 #   A5  a chart answered whose values cannot be added up
 #   A6  an answer that JSON cannot hold sent as an empty success
 #   A7  the plan basis asked for by machine, and answered at the API token price
+#   A8  the daemon's own machine not marked, so that a client counts it twice
+#
+# How the two clients add up and name the machines is held by
+# platforms/web/snapshots/historyMachinesCases.json, which historyMachines.test.js
+# (with its own broken copies) and HistoryMachinesTests.swift both read, and not
+# from here: this suite needs only go and git.
 #
 # Shape follows tools/lib/kimi-plan-quota-mutations_test.sh: tools/mutate.sh applies
 # each mutation and restores byte-for-byte without touching git.
@@ -155,6 +161,7 @@ HANDLER_GO="core/cmd/irrlichtrelay/history_handler.go"
 BY_MACHINE_GO="core/adapters/inbound/history/by_machine.go"
 RELAY_PKG="./core/adapters/outbound/relay/"
 FILES_PKG="./core/adapters/outbound/filesystem/"
+DAEMON_BY_MACHINE_GO="core/cmd/irrlichd/history_by_machine.go"
 DAEMON_PKG="./core/cmd/irrlichd/"
 HUB_PKG="./core/cmd/irrlichtrelay/"
 HISTORY_PKG="./core/adapters/inbound/history/"
@@ -571,6 +578,15 @@ assert_go_test_goes_red \
   "$DAEMON_PKG" \
   "TestHistoryByMachineIsTheDaemonsOwnAnswer" \
   'want 400 naming cost_basis'
+
+assert_go_test_goes_red \
+  "A8 a daemon that does not mark itself reddens its answer test" \
+  "$DAEMON_BY_MACHINE_GO" \
+  $'Self: true' \
+  $'Self: false /* mutated (#2385 fixture) */' \
+  "$DAEMON_PKG" \
+  "TestHistoryByMachineIsTheDaemonsOwnAnswer" \
+  'Self:false'
 
 if [[ $fails -gt 0 ]]; then
   echo "relay-history-mutations: $fails mutation(s) did not behave as required" >&2
