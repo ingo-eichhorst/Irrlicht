@@ -480,6 +480,9 @@ func TestPiPlanQuota_SurvivesARestartAndEndsWithTheGrant(t *testing.T) {
 	if requests, _ := standIn.seen(); len(requests) != 2 {
 		t.Errorf("%d requests, want none after the revoke", len(requests)-2)
 	}
+	// The revoke dropped the cached reading too: the next grant asks again.
+	d.grants(plan.permission, true)
+	d.sweepsUntil("a poll after the second grant", func() bool { requests, _ := standIn.seen(); return len(requests) == 3 })
 	stored, err := os.ReadFile(filepath.Join(d.agentDir, "auth.json"))
 	if err != nil || string(stored) != plan.login {
 		t.Errorf("Pi's login file is %q (%v), want it unchanged", stored, err)

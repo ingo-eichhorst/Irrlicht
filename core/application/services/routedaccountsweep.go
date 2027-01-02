@@ -145,26 +145,26 @@ type keySource struct {
 // provider's hosts, or, for an agent with a login of its own, by the provider
 // that its transcript names.
 //
-// stray is set for a session of such an agent that is not bound. It may still
-// show this provider's reading, when a restarted daemon no longer knows what the
-// transcript said, and nothing else would take it away.
-func (s *RoutedAccountSweeper) binding(st *session.SessionState) (src keySource, bound, stray bool) {
+// A session of such an agent on any other provider gets a source that is never
+// granted, so that the sweep clears what it still shows of this one: when a
+// restarted daemon no longer knows what the transcript said, nothing else would.
+func (s *RoutedAccountSweeper) binding(st *session.SessionState) (src keySource, bound bool) {
 	if st == nil || st.ParentSessionID != "" {
-		return keySource{}, false, false
+		return keySource{}, false
 	}
 	for _, login := range s.deps.Logins {
 		if login.Adapter != st.Adapter {
 			continue
 		}
 		if st.Metrics == nil || st.Metrics.TranscriptProvider != s.account.key.ID {
-			return keySource{}, false, true
+			return keySource{granted: func() bool { return false }}, true
 		}
-		return keySource{login.Granted, func() (routedkey.Credential, error) { return login.Read(st.TranscriptPath) }}, true, false
+		return keySource{login.Granted, func() (routedkey.Credential, error) { return login.Read(st.TranscriptPath) }}, true
 	}
 	if st.Route == nil || st.Route.Status != session.RouteObserved || !s.account.key.Routes(st.Route.Endpoint) {
-		return keySource{}, false, false
+		return keySource{}, false
 	}
-	return keySource{s.deps.Granted, func() (routedkey.Credential, error) { return s.deps.Credentials.Read(st.Route) }}, true, false
+	return keySource{s.deps.Granted, func() (routedkey.Credential, error) { return s.deps.Credentials.Read(st.Route) }}, true
 }
 
 func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
@@ -184,10 +184,7 @@ func (s *RoutedAccountSweeper) sweep(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		src, bound, stray := s.binding(st)
-		if stray {
-			s.clear(st.SessionID, listedProviderSnapshot(st, s.account.key.ID))
-		}
+		src, bound := s.binding(st)
 		if !bound {
 			continue
 		}

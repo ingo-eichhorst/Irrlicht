@@ -125,8 +125,8 @@ DAEMON_PKG="./core/cmd/irrlichd/"
 assert_go_test_goes_red \
   "D1 reading the grant once per sweep reddens the revoke-mid-sweep test" \
   "$SWEEP_GO" \
-  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !s.deps.Granted() {' \
-  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2009 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tif !s.bound(st) {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\tif !grantedOnce {' \
+  $'\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tsrc, bound := s.binding(st)\n\t\tif !bound {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\t// Read live for every session, immediately before its key read: a\n\t\t// fetch can block for the transport timeout, and a revoke that lands\n\t\t// meanwhile must stop the next key read, not the next sweep\'s\n\t\t// (#2161 review; TestZaiAccountSweep_RevokeMidSweepStopsTheNextKeyRead\n\t\t// was seen red against a once-per-sweep read).\n\t\tif !src.granted() {' \
+  $'\tgrantedOnce := s.deps.Granted() // mutated: grant read once per sweep (#2009 fixture)\n\tfor _, st := range sessions {\n\t\tif ctx.Err() != nil {\n\t\t\treturn\n\t\t}\n\t\tsrc, bound := s.binding(st)\n\t\tif !bound {\n\t\t\tcontinue\n\t\t}\n\t\tseen[st.SessionID] = true\n\t\tlisted := listedProviderSnapshot(st, s.account.key.ID)\n\t\tif !grantedOnce {' \
   "$SERVICES_PKG" \
   "TestDeepSeekAccountSweep_RevokeMidSweepStopsTheNextKeyRead" \
   'the second session'"'"'s key was read after the permission was revoked'
@@ -226,8 +226,8 @@ assert_go_test_goes_red \
 assert_go_test_goes_red \
   "D10a wiring the DeepSeek row's revoke to Z.ai reddens the own-provider-only test" \
   "$CATALOG_GO" \
-  $'\t\tcatalog = append(catalog, api.provider.declaration(api.Start, api.Stop))' \
-  $'\t\tcatalog = append(catalog, api.provider.declaration(api.Start, fx.RoutedAccounts[0].Stop)) // mutated: Z.ai\'s revoke on every row (#2009 fixture)' \
+  $'\t\tcatalog = append(catalog, api.provider.declarations(api.Start, api.Stop)...)' \
+  $'\t\tcatalog = append(catalog, api.provider.declarations(api.Start, fx.RoutedAccounts[0].Stop)...) // mutated: Z.ai\'s revoke on every row (#2009 fixture)' \
   "$DAEMON_PKG" \
   "TestRoutedAccountAPI_StopRevokesItsOwnProviderOnly" \
   'after revoking deepseek-account-api, deepseek-account-api: fetches = 1, want 2'
